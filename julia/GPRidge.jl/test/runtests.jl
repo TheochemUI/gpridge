@@ -165,7 +165,7 @@ end
     @test !isempty(version())
 end
 
-@testset "ABI 1.12 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
+@testset "ABI 1.13 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
     maj, min = abi_version()
     @test maj == GPR_C_ABI_MAJOR
     @test min >= GPR_C_ABI_MINOR

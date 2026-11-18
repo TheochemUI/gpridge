@@ -1148,6 +1148,167 @@ static SEXP gpridge_model_update(SEXP model, SEXP positions, SEXP energies,
     return R_NilValue;
 }
 
+static SEXP gpridge_model_train_marginal_likelihood(SEXP model, SEXP positions,
+                                                    SEXP energies,
+                                                    SEXP gradients)
+{
+    int n_obs, n_coords, status, n_ls, i;
+    double *r_flat, *g_flat, *ls = NULL;
+    gpr_marginal_likelihood_report_t report;
+    SEXP out, ls_out, names, nms;
+    if (!Rf_isMatrix(positions) || TYPEOF(positions) != REALSXP)
+        Rf_error("positions must be a numeric matrix");
+    if (!Rf_isMatrix(gradients) || TYPEOF(gradients) != REALSXP)
+        Rf_error("gradients must be a numeric matrix");
+    if (TYPEOF(energies) != REALSXP)
+        Rf_error("energies must be a numeric vector");
+    n_obs = Rf_nrows(positions);
+    n_coords = Rf_ncols(positions);
+    if (n_obs <= 0 || n_coords <= 0) Rf_error("positions must be non-empty");
+    if (Rf_nrows(gradients) != n_obs || Rf_ncols(gradients) != n_coords)
+        Rf_error("gradients must have the same dimensions as positions");
+    if (Rf_length(energies) != n_obs)
+        Rf_error("energies must have one value per observation");
+    n_ls = gpr_model_n_lengthscales(as_model(model));
+    if (n_ls < 0) gpr_r_error(gpr_last_status());
+    r_flat = (double*)R_alloc((size_t)n_obs * (size_t)n_coords, sizeof(double));
+    g_flat = (double*)R_alloc((size_t)n_obs * (size_t)n_coords, sizeof(double));
+    if (n_ls > 0) ls = (double*)R_alloc((size_t)n_ls, sizeof(double));
+    copy_rows(REAL(positions), n_obs, n_coords, r_flat);
+    copy_rows(REAL(gradients), n_obs, n_coords, g_flat);
+    memset(&report, 0, sizeof report);
+    status = gpr_model_train_marginal_likelihood_checked(
+        as_model(model), r_flat, (size_t)n_obs * (size_t)n_coords,
+        REAL(energies), (size_t)n_obs, g_flat, (size_t)n_obs * (size_t)n_coords,
+        n_obs, n_coords, &report, ls, (size_t)n_ls);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    PROTECT(out = Rf_allocVector(VECSXP, 8));
+    PROTECT(nms = Rf_allocVector(STRSXP, 8));
+    SET_STRING_ELT(nms, 0, Rf_mkChar("objective"));
+    SET_STRING_ELT(nms, 1, Rf_mkChar("log_determinant"));
+    SET_STRING_ELT(nms, 2, Rf_mkChar("quadratic"));
+    SET_STRING_ELT(nms, 3, Rf_mkChar("signal_variance"));
+    SET_STRING_ELT(nms, 4, Rf_mkChar("noise_variance"));
+    SET_STRING_ELT(nms, 5, Rf_mkChar("n_lengthscales"));
+    SET_STRING_ELT(nms, 6, Rf_mkChar("optimizer_iterations"));
+    SET_STRING_ELT(nms, 7, Rf_mkChar("lengthscales"));
+    SET_VECTOR_ELT(out, 0, scalar_real(report.objective));
+    SET_VECTOR_ELT(out, 1, scalar_real(report.log_determinant));
+    SET_VECTOR_ELT(out, 2, scalar_real(report.quadratic));
+    SET_VECTOR_ELT(out, 3, scalar_real(report.signal_variance));
+    SET_VECTOR_ELT(out, 4, scalar_real(report.noise_variance));
+    SET_VECTOR_ELT(out, 5, scalar_int(report.n_lengthscales));
+    SET_VECTOR_ELT(out, 6, scalar_int(report.optimizer_iterations));
+    PROTECT(ls_out = Rf_allocVector(REALSXP, n_ls));
+    for (i = 0; i < n_ls; ++i)
+        REAL(ls_out)[i] = ls ? ls[i] : 0.0;
+    SET_VECTOR_ELT(out, 7, ls_out);
+    Rf_setAttrib(out, R_NamesSymbol, nms);
+    PROTECT(names = Rf_mkString("gpr_marginal_likelihood_report"));
+    Rf_setAttrib(out, R_ClassSymbol, names);
+    UNPROTECT(4);
+    return out;
+}
+
+static SEXP gpridge_model_append_fixed(SEXP model, SEXP positions,
+                                       SEXP energies, SEXP gradients)
+{
+    int n_new, n_coords, status;
+    double *r_flat, *g_flat;
+    if (!Rf_isMatrix(positions) || TYPEOF(positions) != REALSXP)
+        Rf_error("positions must be a numeric matrix");
+    if (!Rf_isMatrix(gradients) || TYPEOF(gradients) != REALSXP)
+        Rf_error("gradients must be a numeric matrix");
+    if (TYPEOF(energies) != REALSXP)
+        Rf_error("energies must be a numeric vector");
+    n_new = Rf_nrows(positions);
+    n_coords = Rf_ncols(positions);
+    if (n_new <= 0 || n_coords <= 0) Rf_error("positions must be non-empty");
+    if (Rf_nrows(gradients) != n_new || Rf_ncols(gradients) != n_coords)
+        Rf_error("gradients must have the same dimensions as positions");
+    if (Rf_length(energies) != n_new)
+        Rf_error("energies must have one value per observation");
+    r_flat = (double*)R_alloc((size_t)n_new * (size_t)n_coords, sizeof(double));
+    g_flat = (double*)R_alloc((size_t)n_new * (size_t)n_coords, sizeof(double));
+    copy_rows(REAL(positions), n_new, n_coords, r_flat);
+    copy_rows(REAL(gradients), n_new, n_coords, g_flat);
+    status = gpr_model_append_fixed_checked(
+        as_model(model), r_flat, (size_t)n_new * (size_t)n_coords,
+        REAL(energies), (size_t)n_new, g_flat, (size_t)n_new * (size_t)n_coords,
+        n_new, n_coords);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP calibration_report_to_r(const gpr_calibration_report_t* report)
+{
+    const char* names[9] = {"components",
+                            "nominal_probability",
+                            "empirical_coverage",
+                            "calibrated_coverage",
+                            "posterior_variance_scale",
+                            "calibration_scale",
+                            "mean_standardized_residual",
+                            "rms_standardized_residual",
+                            "mean_log_predictive_density"};
+    SEXP elts[9], out;
+    PROTECT(elts[0] = scalar_real((double)report->components));
+    PROTECT(elts[1] = scalar_real(report->nominal_probability));
+    PROTECT(elts[2] = scalar_real(report->empirical_coverage));
+    PROTECT(elts[3] = scalar_real(report->calibrated_coverage));
+    PROTECT(elts[4] = scalar_real(report->posterior_variance_scale));
+    PROTECT(elts[5] = scalar_real(report->calibration_scale));
+    PROTECT(elts[6] = scalar_real(report->mean_standardized_residual));
+    PROTECT(elts[7] = scalar_real(report->rms_standardized_residual));
+    PROTECT(elts[8] = scalar_real(report->mean_log_predictive_density));
+    PROTECT(out = named_list(names, elts, 9));
+    UNPROTECT(10);
+    return out;
+}
+
+static SEXP gpridge_model_calibrate_forces(SEXP model, SEXP positions,
+                                           SEXP gradients,
+                                           SEXP nominal_probability)
+{
+    int n_holdout, n_coords, status;
+    double *r_flat, *g_flat;
+    gpr_calibration_report_t report;
+    if (!Rf_isMatrix(positions) || TYPEOF(positions) != REALSXP)
+        Rf_error("positions must be a numeric matrix");
+    if (!Rf_isMatrix(gradients) || TYPEOF(gradients) != REALSXP)
+        Rf_error("gradients must be a numeric matrix");
+    n_holdout = Rf_nrows(positions);
+    n_coords = Rf_ncols(positions);
+    if (n_holdout <= 0 || n_coords <= 0)
+        Rf_error("positions must be non-empty");
+    if (Rf_nrows(gradients) != n_holdout || Rf_ncols(gradients) != n_coords)
+        Rf_error("gradients must have the same dimensions as positions");
+    r_flat =
+        (double*)R_alloc((size_t)n_holdout * (size_t)n_coords, sizeof(double));
+    g_flat =
+        (double*)R_alloc((size_t)n_holdout * (size_t)n_coords, sizeof(double));
+    copy_rows(REAL(positions), n_holdout, n_coords, r_flat);
+    copy_rows(REAL(gradients), n_holdout, n_coords, g_flat);
+    memset(&report, 0, sizeof report);
+    status = gpr_model_calibrate_forces_checked(
+        as_model(model), r_flat, (size_t)n_holdout * (size_t)n_coords, g_flat,
+        (size_t)n_holdout * (size_t)n_coords, n_holdout, n_coords,
+        require_double(nominal_probability), &report);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return calibration_report_to_r(&report);
+}
+
+static SEXP gpridge_model_calibrate_loo(SEXP model, SEXP nominal_probability)
+{
+    int status;
+    gpr_calibration_report_t report;
+    memset(&report, 0, sizeof report);
+    status = gpr_model_calibrate_loo_checked(
+        as_model(model), require_double(nominal_probability), &report);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return calibration_report_to_r(&report);
+}
+
 static SEXP gpridge_model_type(SEXP model)
 {
     return scalar_int((int)gpr_model_type(as_model(model)));
@@ -2421,7 +2582,13 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_type", (DL_FUNC)&gpridge_model_type, 1},
     {"gpridge_model_init", (DL_FUNC)&gpridge_model_init, 4},
     {"gpridge_model_train", (DL_FUNC)&gpridge_model_train, 5},
+    {"gpridge_model_train_marginal_likelihood",
+     (DL_FUNC)&gpridge_model_train_marginal_likelihood, 4},
     {"gpridge_model_update", (DL_FUNC)&gpridge_model_update, 5},
+    {"gpridge_model_append_fixed", (DL_FUNC)&gpridge_model_append_fixed, 4},
+    {"gpridge_model_calibrate_forces", (DL_FUNC)&gpridge_model_calibrate_forces,
+     4},
+    {"gpridge_model_calibrate_loo", (DL_FUNC)&gpridge_model_calibrate_loo, 2},
     {"gpridge_model_predict", (DL_FUNC)&gpridge_model_predict, 3},
     {"gpridge_model_predict_variance", (DL_FUNC)&gpridge_model_predict_variance, 3},
     {"gpridge_model_predict_full", (DL_FUNC)&gpridge_model_predict_full, 3},

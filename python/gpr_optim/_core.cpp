@@ -1660,6 +1660,139 @@ NB_MODULE(_core, m) {
           },
           "observations"_a,
           "Optimize hyperparameters. Releases the GIL during computation.")
+      .def(
+          "train_marginal_likelihood",
+          [](gpr::GaussianProcessRegression &self,
+             const gpr::Observation &observations) {
+            if (observations.R.rows() <= 0 || observations.R.cols() <= 0 ||
+                observations.E.rows() != observations.R.rows() ||
+                observations.G.rows() != observations.R.rows() ||
+                observations.G.cols() != observations.R.cols()) {
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "observations must contain non-empty matched R/E/G rows");
+            }
+            gpr::GaussianProcessRegression::MarginalLikelihoodReport report;
+            {
+              nb::gil_scoped_release release;
+              report = self.optimizeMarginalLikelihood(observations);
+            }
+            const auto &ls = report.length_scales;
+            std::vector<double> lengthscales(
+                static_cast<std::size_t>(ls.size()));
+            for (Eigen::Index i = 0; i < ls.size(); ++i)
+              lengthscales[static_cast<std::size_t>(i)] = ls(i);
+            nb::dict out;
+            out["objective"] = report.objective;
+            out["log_determinant"] = report.log_determinant;
+            out["quadratic"] = report.quadratic;
+            out["signal_variance"] = report.signal_variance;
+            out["noise_variance"] = report.noise_variance;
+            out["n_lengthscales"] = static_cast<int>(ls.size());
+            out["optimizer_iterations"] = report.iterations;
+            out["lengthscales"] = lengthscales;
+            return out;
+          },
+          "observations"_a,
+          "Fit by prior-free Gaussian marginal likelihood and return the fit "
+          "report plus fitted length scales.")
+      .def(
+          "append_fixed",
+          [](gpr::GaussianProcessRegression &self,
+             const gpr::Observation &observations,
+             const gpr::Observation &new_observations) {
+            if (self.getAlpha().size() <= 0)
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            if (new_observations.R.rows() <= 0 ||
+                new_observations.R.cols() <= 0 ||
+                new_observations.R.cols() != observations.R.cols() ||
+                new_observations.E.rows() != new_observations.R.rows() ||
+                new_observations.G.rows() != new_observations.R.rows() ||
+                new_observations.G.cols() != new_observations.R.cols()) {
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "new_observations shape mismatch with training data");
+            }
+            gpr::Observation combined = observations;
+            combined.append(new_observations);
+            bool ok = false;
+            {
+              nb::gil_scoped_release release;
+              ok = self.appendFixedHyperparameters(combined);
+            }
+            if (!ok)
+              raise_gpridge(
+                  "UnsupportedError",
+                  "append_fixed failed to extend the active posterior");
+            return combined;
+          },
+          "observations"_a, "new_observations"_a,
+          "Append new rows at fixed hyperparameters via a Cholesky block "
+          "update and return the combined observation set.")
+      .def(
+          "calibrate_forces",
+          [](gpr::GaussianProcessRegression &self,
+             const gpr::Observation &held_out, double nominal_probability) {
+            if (self.getAlpha().size() <= 0)
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            if (held_out.R.rows() <= 0 || held_out.R.cols() <= 0 ||
+                held_out.G.rows() != held_out.R.rows() ||
+                held_out.G.cols() != held_out.R.cols()) {
+              raise_gpridge("InvalidArgumentError",
+                            "held_out must contain non-empty matched R/G rows");
+            }
+            gpr::GaussianProcessRegression::ForceCalibrationReport report;
+            {
+              nb::gil_scoped_release release;
+              report =
+                  self.calibrateHeldOutForces(held_out, nominal_probability);
+            }
+            nb::dict out;
+            out["components"] = report.components;
+            out["nominal_probability"] = report.nominal_probability;
+            out["empirical_coverage"] = report.empirical_coverage;
+            out["calibrated_coverage"] = report.calibrated_coverage;
+            out["posterior_variance_scale"] = report.posterior_variance_scale;
+            out["calibration_scale"] = report.calibration_scale;
+            out["mean_standardized_residual"] =
+                report.mean_standardized_residual;
+            out["rms_standardized_residual"] = report.rms_standardized_residual;
+            out["mean_log_predictive_density"] =
+                report.mean_log_predictive_density;
+            return out;
+          },
+          "held_out"_a, "nominal_probability"_a,
+          "Evaluate held-out force residual calibration.")
+      .def(
+          "calibrate_loo",
+          [](const gpr::GaussianProcessRegression &self,
+             double nominal_probability) {
+            if (self.getAlpha().size() <= 0)
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            gpr::GaussianProcessRegression::LeaveOneOutCalibrationReport report;
+            {
+              nb::gil_scoped_release release;
+              report = self.calibrateLeaveOneOut(nominal_probability);
+            }
+            nb::dict out;
+            out["components"] = report.components;
+            out["nominal_probability"] = report.nominal_probability;
+            out["empirical_coverage"] = report.empirical_coverage;
+            out["calibrated_coverage"] = report.calibrated_coverage;
+            out["posterior_variance_scale"] = 1.0;
+            out["calibration_scale"] = report.calibration_scale;
+            out["mean_standardized_residual"] =
+                report.mean_standardized_residual;
+            out["rms_standardized_residual"] = report.rms_standardized_residual;
+            out["mean_log_predictive_density"] =
+                report.mean_log_predictive_density;
+            return out;
+          },
+          "nominal_probability"_a,
+          "Evaluate closed-form leave-one-out calibration on fitted channels.")
       // Dispatched, not the raw predictors. The trained model works in
       // standardized targets, and only the dispatched entries apply
       // E = y_scale*E~ + y_mean on the way out; binding the raw ones here

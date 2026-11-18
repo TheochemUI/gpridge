@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 12
+const GPR_C_ABI_MINOR = 13
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -416,6 +416,43 @@ function model_train(model::Model, positions::AbstractMatrix{<:Real},
     return model
 end
 
+function model_train_marginal_likelihood(model::Model, positions::AbstractMatrix{<:Real},
+                                         energies::AbstractVector{<:Real},
+                                         gradients::AbstractMatrix{<:Real})
+    flat_r, nobs, ncoord = row_major(positions)
+    flat_g, grow, gcol = row_major(gradients)
+    (grow, gcol) == (nobs, ncoord) ||
+        throw(ArgumentError("gradients must have the same shape as positions"))
+    length(energies) == nobs ||
+        throw(ArgumentError("energies must have one value per observation"))
+    flat_e = Vector{Float64}(energies)
+    n_ls = model_n_lengthscales(model)
+    n_ls >= 0 || throw(ArgumentError("model_n_lengthscales returned a negative value"))
+    ls = Vector{Float64}(undef, n_ls)
+    rep = Ref(zero_struct(MarginalLikelihoodReport))
+    status = GC.@preserve rep begin
+        ccall((:gpr_model_train_marginal_likelihood_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+               Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{MarginalLikelihoodReport},
+               Ptr{Cdouble}, Csize_t),
+              handle(model), flat_r, Csize_t(length(flat_r)),
+              flat_e, Csize_t(length(flat_e)),
+              flat_g, Csize_t(length(flat_g)), Cint(nobs), Cint(ncoord),
+              Base.unsafe_convert(Ptr{MarginalLikelihoodReport}, rep),
+              ls, Csize_t(length(ls)))
+    end
+    check(status)
+    r = rep[]
+    return (objective=r.objective,
+            log_determinant=r.log_determinant,
+            quadratic=r.quadratic,
+            signal_variance=r.signal_variance,
+            noise_variance=r.noise_variance,
+            n_lengthscales=Int(r.n_lengthscales),
+            optimizer_iterations=Int(r.optimizer_iterations),
+            lengthscales=ls)
+end
+
 function model_update(model::Model, positions::AbstractMatrix{<:Real},
                       energies::AbstractVector{<:Real}, gradients::AbstractMatrix{<:Real};
                       checked::Bool=true)
@@ -440,6 +477,71 @@ function model_update(model::Model, positions::AbstractMatrix{<:Real},
     end
     check(status)
     return model
+end
+
+function model_append_fixed(model::Model, positions::AbstractMatrix{<:Real},
+                            energies::AbstractVector{<:Real},
+                            gradients::AbstractMatrix{<:Real})
+    flat_r, nnew, ncoord = row_major(positions)
+    flat_g, grow, gcol = row_major(gradients)
+    (grow, gcol) == (nnew, ncoord) ||
+        throw(ArgumentError("gradients must have the same shape as positions"))
+    length(energies) == nnew ||
+        throw(ArgumentError("energies must have one value per observation"))
+    flat_e = Vector{Float64}(energies)
+    status = ccall((:gpr_model_append_fixed_checked, lib[]), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                    Ptr{Cdouble}, Csize_t, Cint, Cint),
+                   handle(model), flat_r, Csize_t(length(flat_r)),
+                   flat_e, Csize_t(length(flat_e)),
+                   flat_g, Csize_t(length(flat_g)), Cint(nnew), Cint(ncoord))
+    check(status)
+    return model
+end
+
+function _calibration_report_named(report::CalibrationReport)
+    return (components=Int(report.components),
+            nominal_probability=report.nominal_probability,
+            empirical_coverage=report.empirical_coverage,
+            calibrated_coverage=report.calibrated_coverage,
+            posterior_variance_scale=report.posterior_variance_scale,
+            calibration_scale=report.calibration_scale,
+            mean_standardized_residual=report.mean_standardized_residual,
+            rms_standardized_residual=report.rms_standardized_residual,
+            mean_log_predictive_density=report.mean_log_predictive_density)
+end
+
+function model_calibrate_forces(model::Model, positions::AbstractMatrix{<:Real},
+                                gradients::AbstractMatrix{<:Real},
+                                nominal_probability::Real)
+    flat_r, nhold, ncoord = row_major(positions)
+    flat_g, grow, gcol = row_major(gradients)
+    (grow, gcol) == (nhold, ncoord) ||
+        throw(ArgumentError("gradients must have the same shape as positions"))
+    rep = Ref(zero_struct(CalibrationReport))
+    status = GC.@preserve rep begin
+        ccall((:gpr_model_calibrate_forces_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+               Cint, Cint, Cdouble, Ptr{CalibrationReport}),
+              handle(model), flat_r, Csize_t(length(flat_r)),
+              flat_g, Csize_t(length(flat_g)),
+              Cint(nhold), Cint(ncoord), Cdouble(nominal_probability),
+              Base.unsafe_convert(Ptr{CalibrationReport}, rep))
+    end
+    check(status)
+    return _calibration_report_named(rep[])
+end
+
+function model_calibrate_loo(model::Model, nominal_probability::Real)
+    rep = Ref(zero_struct(CalibrationReport))
+    status = GC.@preserve rep begin
+        ccall((:gpr_model_calibrate_loo_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Cdouble, Ptr{CalibrationReport}),
+              handle(model), Cdouble(nominal_probability),
+              Base.unsafe_convert(Ptr{CalibrationReport}, rep))
+    end
+    check(status)
+    return _calibration_report_named(rep[])
 end
 
 function model_predict(model::Model, query::AbstractVector{<:Real}; checked::Bool=true)

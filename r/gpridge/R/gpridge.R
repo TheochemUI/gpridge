@@ -252,6 +252,22 @@ model_train <- function(model, positions, energies, gradients, checked = TRUE) {
   invisible(model)
 }
 
+#' Train by marginal likelihood (ABI 1.13)
+#'
+#' @param model An initialized `gpr_model`.
+#' @param positions Numeric matrix, observations in rows and coordinates in
+#'   columns.
+#' @param energies Numeric vector, one energy per row.
+#' @param gradients Numeric matrix with the same shape as `positions`.
+#' @return A list with the fit report and fitted lengthscales.
+#' @export
+model_train_marginal_likelihood <- function(model, positions, energies, gradients) {
+  .Call(
+    "gpridge_model_train_marginal_likelihood", model,
+    as.matrix(positions), as.numeric(energies), as.matrix(gradients),
+    PACKAGE = "gpridge")
+}
+
 #' Predict energy and gradient
 #'
 #' @param model A trained `gpr_model`.
@@ -445,7 +461,7 @@ dimer_search <- function(force, atoms, positions, orientation,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 12L,
+    GPR_C_ABI_MINOR = 13L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -606,6 +622,22 @@ model_update <- function(model, positions, energies, gradients, checked = TRUE) 
   .Call("gpridge_model_update", model, as.matrix(positions), as.numeric(energies),
         as.matrix(gradients), isTRUE(checked), PACKAGE = "gpridge")
   invisible(model)
+}
+#' @export
+model_append_fixed <- function(model, positions, energies, gradients) {
+  .Call("gpridge_model_append_fixed", model, as.matrix(positions),
+        as.numeric(energies), as.matrix(gradients), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_calibrate_forces <- function(model, positions, gradients, nominal_probability) {
+  .Call("gpridge_model_calibrate_forces", model, as.matrix(positions),
+        as.matrix(gradients), as.numeric(nominal_probability), PACKAGE = "gpridge")
+}
+#' @export
+model_calibrate_loo <- function(model, nominal_probability) {
+  .Call("gpridge_model_calibrate_loo", model, as.numeric(nominal_probability),
+        PACKAGE = "gpridge")
 }
 #' @export
 model_predict_full <- function(model, query, checked = TRUE) {
