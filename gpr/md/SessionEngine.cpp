@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/md/LongStrideMode.h"
 #include "gpr/potentials/ActiveGprModelPotential.h"
 #include "gpr/potentials/EnginePotential.h"
 #include "rgpot/Potential.hpp"
@@ -107,6 +108,8 @@ std::vector<unsigned char> parseHex(const std::string& text)
 }
 
 struct Config {
+    enum class Mode { Standard, LongStride };
+
     std::size_t atoms = 0;
     std::vector<double> masses;
     std::vector<int> atomic_numbers;
@@ -116,6 +119,10 @@ struct Config {
     std::vector<unsigned char> oracle_config;
     double energy_threshold = 0.0;
     double force_threshold = 0.0;
+    Mode mode = Mode::Standard;
+    std::size_t stride_microsteps = 10;
+    double flow_variance_threshold = 1.0;
+    gpr::md::LongStrideMode::Config flow;
 };
 
 Config parseConfig(const void* data, std::size_t size, const char* options)
@@ -143,8 +150,13 @@ Config parseConfig(const void* data, std::size_t size, const char* options)
     Config config;
     for (const auto& [key, value]: fields) {
         if (key == "mode") {
-            if (value != "standard")
-                throw std::invalid_argument("mode must be standard");
+            if (value == "standard")
+                config.mode = Config::Mode::Standard;
+            else if (value == "long_stride")
+                config.mode = Config::Mode::LongStride;
+            else
+                throw std::invalid_argument(
+                    "mode must be standard or long_stride");
         } else if (key == "n_atoms") {
             config.atoms = parseSize(value, "n_atoms");
         } else if (key == "masses_amu") {
@@ -170,6 +182,28 @@ Config parseConfig(const void* data, std::size_t size, const char* options)
         } else if (key == "force_variance_threshold_ev2_per_a2") {
             config.force_threshold =
                 parseDouble(value, "force_variance_threshold_ev2_per_a2");
+        } else if (key == "stride_microsteps") {
+            config.stride_microsteps = parseSize(value, "stride_microsteps");
+        } else if (key == "flow_variance_threshold") {
+            config.flow_variance_threshold =
+                parseDouble(value, "flow_variance_threshold");
+        } else if (key == "flow_length_scale") {
+            config.flow.gp.length_scale =
+                parseDouble(value, "flow_length_scale");
+        } else if (key == "flow_signal_variance") {
+            config.flow.gp.signal_variance =
+                parseDouble(value, "flow_signal_variance");
+        } else if (key == "flow_noise_variance") {
+            config.flow.gp.noise_variance =
+                parseDouble(value, "flow_noise_variance");
+        } else if (key == "energy_rescale") {
+            if (value == "true")
+                config.flow.rescale_energy = true;
+            else if (value == "false")
+                config.flow.rescale_energy = false;
+            else
+                throw std::invalid_argument(
+                    "energy_rescale must be true or false");
         } else {
             throw std::invalid_argument("unknown session key: " + key);
         }
@@ -188,6 +222,11 @@ Config parseConfig(const void* data, std::size_t size, const char* options)
     if (!(config.energy_threshold >= 0.0) ||
         !(config.force_threshold >= 0.0))
         throw std::invalid_argument("variance thresholds must be non-negative");
+    if (config.mode == Config::Mode::LongStride &&
+        (config.stride_microsteps == 0 ||
+         !(config.flow_variance_threshold >= 0.0)))
+        throw std::invalid_argument(
+            "long-stride microsteps and variance threshold are invalid");
     return config;
 }
 
@@ -279,6 +318,7 @@ struct PreparedWall {
 struct GpridgeMdSession {
     Config config;
     std::shared_ptr<pot::ActiveGprModelPotential> potential;
+    std::unique_ptr<gpr::md::LongStrideMode> long_stride;
     std::vector<double> positions;
     std::vector<double> velocities;
     std::vector<double> forces;
@@ -332,6 +372,11 @@ struct GpridgeMdSession {
         storePrediction(prediction);
     }
 
+    void evaluateSurrogate()
+    {
+        storePrediction(potential->predict(coordinateMatrix()));
+    }
+
     void ensureEvaluated()
     {
         if (dirty) evaluate();
@@ -358,6 +403,65 @@ struct GpridgeMdSession {
         for (std::size_t i = 0; i < positions.size(); ++i)
             positions[i] += time * velocities[i];
         dirty = true;
+    }
+
+    void oracleStride(double time_step)
+    {
+        evaluateOracle();
+        for (std::size_t microstep = 0;
+             microstep < config.stride_microsteps; ++microstep) {
+            kick(0.5 * time_step);
+            drift(time_step);
+            evaluateOracle();
+            kick(0.5 * time_step);
+        }
+    }
+
+    void longStrideStep(double time_step)
+    {
+        const Eigen::Map<const Eigen::VectorXd> initial_positions(
+            positions.data(), static_cast<Eigen::Index>(positions.size()));
+        const Eigen::Map<const Eigen::VectorXd> initial_velocities(
+            velocities.data(), static_cast<Eigen::Index>(velocities.size()));
+        const Eigen::VectorXd before_positions = initial_positions;
+        const Eigen::VectorXd before_velocities = initial_velocities;
+        const double target_energy =
+            (dirty ? potential->predict(coordinateMatrix()).energy : energy) +
+            kineticEnergy();
+
+        if (long_stride->fitted()) {
+            Eigen::VectorXd predicted_positions;
+            Eigen::VectorXd predicted_velocities;
+            double variance = 0.0;
+            long_stride->predictFlow(
+                before_positions, before_velocities, predicted_positions,
+                predicted_velocities, variance);
+            if (variance <= config.flow_variance_threshold) {
+                positions.assign(predicted_positions.data(),
+                                 predicted_positions.data() +
+                                     predicted_positions.size());
+                velocities.assign(predicted_velocities.data(),
+                                  predicted_velocities.data() +
+                                      predicted_velocities.size());
+                dirty = true;
+                evaluateSurrogate();
+                long_stride->rescaleVelocities(predicted_velocities,
+                                               target_energy, energy);
+                velocities.assign(predicted_velocities.data(),
+                                  predicted_velocities.data() +
+                                      predicted_velocities.size());
+                return;
+            }
+        }
+
+        oracleStride(time_step);
+        const Eigen::Map<const Eigen::VectorXd> after_positions(
+            positions.data(), static_cast<Eigen::Index>(positions.size()));
+        const Eigen::Map<const Eigen::VectorXd> after_velocities(
+            velocities.data(), static_cast<Eigen::Index>(velocities.size()));
+        long_stride->observe(before_positions, before_velocities,
+                             after_positions, after_velocities);
+        long_stride->fit();
     }
 
     PreparedGeometry preparePlane(const double* point,
@@ -552,6 +656,11 @@ int stepNve(void* context, double time_step, std::size_t steps, char* error,
         auto& session = checked(context);
         if (!(time_step > 0.0) || !std::isfinite(time_step))
             throw std::invalid_argument("NVE time step must be positive");
+        if (session.config.mode == Config::Mode::LongStride) {
+            for (std::size_t step = 0; step < steps; ++step)
+                session.longStrideStep(time_step);
+            return;
+        }
         session.ensureEvaluated();
         for (std::size_t step = 0; step < steps; ++step) {
             session.kick(0.5 * time_step);
@@ -572,6 +681,9 @@ int stepLangevin(void* context, double kT, double friction, double time_step,
     return protect(error, error_size, [&] {
         auto& session = checked(context);
         checkLength(session, n3);
+        if (session.config.mode == Config::Mode::LongStride)
+            throw std::invalid_argument(
+                "long_stride mode supports step_nve only");
         if (!(kT > 0.0) || !std::isfinite(kT) || !(friction >= 0.0) ||
             !std::isfinite(friction) || !(time_step > 0.0) ||
             !std::isfinite(time_step) || plane_point == nullptr ||
@@ -715,6 +827,11 @@ extern "C" GPRIDGE_SESSION_EXPORT int rgpot_md_session_engine_create(
         session->force_variances.assign(3 * config.atoms, 0.0);
         session->config = std::move(config);
         session->potential = std::move(potential);
+        if (session->config.mode == Config::Mode::LongStride)
+            session->long_stride =
+                std::make_unique<gpr::md::LongStrideMode>(
+                    session->config.masses, session->config.flow);
+
         *operations = {};
         operations->struct_size = sizeof(*operations);
         operations->set_positions = setPositions;

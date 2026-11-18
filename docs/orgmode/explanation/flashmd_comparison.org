@@ -1,0 +1,48 @@
+#+TITLE: Long-stride GP dynamics and FlashMD
+#+OPTIONS: toc:2 num:nil
+
+* Method boundary
+
+The regression implementation in this repository is GPRidge and should be
+cited first: Goswami et al., [[https://doi.org/10.48550/arXiv.2611.20591][GPRidge (2026)]], and Goswami et al.,
+[[https://doi.org/10.1021/acs.jctc.5c00866][JCTC 21, 7935 (2025)]].  The optional
+long-stride engine is a GP flow-map analogue.  It is not the PET neural
+network reported as FlashMD by Bigi, Chong, Kristiadi and Ceriotti,
+[[https://arxiv.org/abs/2505.19350][arXiv:2505.19350 (2025)]], whose reference implementation is
+[[https://github.com/lab-cosmo/flashmd][lab-cosmo/flashmd]].
+
+* What FlashMD does
+
+FlashMD augments a PET equivariant graph neural network with each atom's
+momentum, encoded by a node MLP, while keeping relative positions as edge
+features.  Two output heads predict the future momentum and displacement
+directly across a fixed stride.  Its training targets are mass-scaled
+displacement, =Delta q sqrt(m)=, and mass-scaled momentum, =p/sqrt(m)=.  The
+two mean-square losses are standardized by the corresponding data-set
+standard deviations.
+
+Training applies time-reversed trajectory augmentation and can apply random
+rotations.  The model removes centre-of-mass momentum and centre-of-mass
+motion.  At inference it can enforce the initial total energy by rescaling the
+predicted momentum by
+
+#+begin_example
+alpha = sqrt(1 - (E' - E) / K').
+#+end_example
+
+A separate NVE model is trained for each stride.  Thermostats and barostats
+are composed around it as split operators.  The learned map is not
+symplectic.  The paper explicitly cautions that energy conservation alone
+does not establish equipartition and recommends comparison with conventional
+MD.
+
+* What this engine implements
+
+The optional GP flow map follows the transferable parts of that method:
+mass-scaled displacement and momentum targets, time-reversal augmentation,
+centre-of-mass removal, a fixed long stride, and optional energy rescaling.
+Posterior variance supplies the active-query gate.
+
+This page states no position error, velocity error, or speedup.  The
+liquid-Ar comparison in the FlashMD paper has not been run here.  The unit
+tests check the flow map on synthetic data only.

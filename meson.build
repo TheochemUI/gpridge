@@ -551,6 +551,8 @@ gpr_optim_sources = files(
     'gpr/OptimAbi.cpp',
     'gpr/AtomicDimerInit.cpp',
     'gpr/ParameterDefaults.cpp',
+    'gpr/md/LongStrideGP.cpp',
+    'gpr/md/LongStrideMode.cpp',
     'gpr/potentials/PotentialWrapper.cpp',
     'gpr/potentials/ActiveGP.cpp',
     'gpr/potentials/ActiveGPPotential.cpp',
@@ -2645,6 +2647,10 @@ if get_option('do_install')
             'PsisLaplace.h',
             'SliceSampler.h',
             'SteinVariational.h',
+        ],
+        'gpr/md': [
+            'LongStrideGP.h',
+            'LongStrideMode.h',
         ],
         'gpr/neb': [
             'AcquisitionStrategy.h',

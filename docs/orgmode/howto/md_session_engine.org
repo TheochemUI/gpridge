@@ -46,3 +46,32 @@ same mass-metric hyperplane projection and tangent hard-wall reflection as
 rgpot's OpenMM session: B, A, projected O, A, B, with position restoration
 and wall reflection after both A substeps.  Units are Angstrom, eV, ps and
 amu throughout.
+
+* Long-stride flow map
+
+Set =mode=long_stride= to make each requested =step_nve(time_step, steps)=
+step one learned macro-stride.  The following optional settings apply:
+
+#+begin_example
+stride_microsteps=10
+flow_variance_threshold=1
+flow_length_scale=1
+flow_signal_variance=1
+energy_rescale=false
+#+end_example
+
+On a cold flow map, or when its shared latent variance exceeds
+=flow_variance_threshold=, the session runs =stride_microsteps= velocity
+Verlet microsteps of the call's =time_step=.  Every force in that reference
+trajectory comes from =ActiveGprModelPotential::evaluateOracle=, so it is
+ground truth and also updates the saved-model surrogate.  The resulting
+mass-scaled displacement and momentum transition, plus its exact
+time-reversed partner, are appended to =LongStrideMode= and the flow GP is
+refitted.
+
+Below the threshold the flow GP directly predicts the endpoint without
+potential or oracle microsteps.  Centre-of-mass displacement and momentum
+are removed.  With =energy_rescale=true=, the endpoint velocities are
+rescaled against the saved-model surrogate PES to preserve the total energy
+at the start of the macro-stride.  =step_langevin= is rejected in this mode;
+projected BAOAB remains the =standard= mode behavior.

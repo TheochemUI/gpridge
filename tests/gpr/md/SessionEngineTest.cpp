@@ -68,6 +68,27 @@ std::string specification(const std::filesystem::path& model,
            "\nforce_variance_threshold_ev2_per_a2=" + threshold.str() + "\n";
 }
 
+std::string longStrideSpecification(const std::filesystem::path& model,
+                                    double flow_threshold)
+{
+    std::string spec = specification(model, 0.0);
+    const std::size_t mode = spec.find("mode=standard");
+    spec.replace(mode, std::string("mode=standard").size(),
+                 "mode=long_stride");
+    std::ostringstream threshold;
+    threshold << std::setprecision(std::numeric_limits<double>::max_digits10)
+              << flow_threshold;
+    spec += "stride_microsteps=3\n"
+            "flow_variance_threshold=" +
+            threshold.str() +
+            "\nflow_length_scale=10\n"
+            "flow_signal_variance=1\n"
+            "flow_noise_variance=" +
+            std::to_string(std::numeric_limits<double>::epsilon()) +
+            "\nenergy_rescale=true\n";
+    return spec;
+}
+
 struct DirectSession {
     void* context = nullptr;
     rgpot_md_session_ops operations{};
@@ -287,6 +308,73 @@ TEST(MdSessionEngine, VelocityVerletNveIsDeterministic)
         EXPECT_DOUBLE_EQ(first_positions[i], second_positions[i]);
         EXPECT_DOUBLE_EQ(first_velocities[i], second_velocities[i]);
     }
+    std::error_code ignored;
+    std::filesystem::remove(model, ignored);
+}
+
+TEST(MdSessionEngine, LongStrideAcquiresRefitsThenPredictsDirectly)
+{
+    const auto model = saveModel();
+    DirectSession session =
+        createDirect(longStrideSpecification(model, 1.0));
+    initialize(session);
+    char error[512]{};
+    ASSERT_EQ(session.operations.step_nve(session.context, 0.0005, 1, error,
+                                          sizeof error),
+              0)
+        << error;
+    const std::uint64_t acquired = oracleCalls(session);
+    EXPECT_EQ(acquired, 4u);
+
+    // The just-observed phase-space point is in the fitted flow map.
+    initialize(session);
+    ASSERT_EQ(session.operations.step_nve(session.context, 0.0005, 1, error,
+                                          sizeof error),
+              0)
+        << error;
+    EXPECT_EQ(oracleCalls(session), acquired);
+
+    double positions[6]{}, velocities[6]{}, energy = 0.0;
+    ASSERT_EQ(session.operations.get_state(
+                  session.context, positions, velocities, nullptr, 6, &energy,
+                  nullptr, error, sizeof error),
+              0)
+        << error;
+    EXPECT_TRUE(std::isfinite(energy));
+    for (double value: positions) EXPECT_TRUE(std::isfinite(value));
+    for (double value: velocities) EXPECT_TRUE(std::isfinite(value));
+    std::error_code ignored;
+    std::filesystem::remove(model, ignored);
+}
+
+TEST(MdSessionEngine, LongStrideReacquiresAboveFlowVarianceThreshold)
+{
+    const auto model = saveModel();
+    DirectSession session = createDirect(longStrideSpecification(
+        model, std::numeric_limits<double>::min()));
+    initialize(session);
+    char error[512]{};
+    ASSERT_EQ(session.operations.step_nve(session.context, 0.0005, 1, error,
+                                          sizeof error),
+              0)
+        << error;
+    const std::uint64_t first = oracleCalls(session);
+    EXPECT_EQ(first, 4u);
+    const double distant_positions[6] = {3, 0, 0, -2, 0, 0};
+    const double distant_velocities[6] = {0, 0.1, 0, 0, -0.025, 0};
+    ASSERT_EQ(session.operations.set_positions(
+                  session.context, distant_positions, 6, error, sizeof error),
+              0)
+        << error;
+    ASSERT_EQ(session.operations.set_velocities(
+                  session.context, distant_velocities, 6, error, sizeof error),
+              0)
+        << error;
+    ASSERT_EQ(session.operations.step_nve(session.context, 0.0005, 1, error,
+                                          sizeof error),
+              0)
+        << error;
+    EXPECT_EQ(oracleCalls(session), first + 4u);
     std::error_code ignored;
     std::filesystem::remove(model, ignored);
 }

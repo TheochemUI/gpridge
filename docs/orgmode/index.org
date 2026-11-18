@@ -192,6 +192,7 @@ priors, and where the time goes.
    explanation/line_integral_instanton
    explanation/quantum_paths
    explanation/reference_force_gradient
+   explanation/flashmd_comparison
    explanation/performance
    explanation/history
 #+end_export

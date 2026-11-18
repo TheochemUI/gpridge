@@ -952,6 +952,7 @@ test_array = [  #
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
     ['test_rg_eon_neb_engine', files('gpr/neb/RgEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
+    ['test_long_stride_mode', files('gpr/md/LongStrideModeTest.cpp')],
     [
         'test_active_gp_potential',
         files('gpr/potentials/ActiveGPPotentialTest.cpp'),
