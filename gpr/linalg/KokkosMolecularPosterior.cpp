@@ -124,60 +124,58 @@ struct Pair {
 struct DescriptorKernel {
     V::matrix xyz, q;
     Spatial spatial;
-    Kokkos::View<Pair*,V::memory_space> vocabulary;
+    Kokkos::View<Pair*, V::memory_space> vocabulary;
     V::matrix fixed;
     Cell periodic;
     int nm;
-    double R,shell;
-    Kokkos::View<int,V::memory_space> invalid;
-    KOKKOS_INLINE_FUNCTION void operator()(const int row,const int p) const
-{
-                const auto pair = vocabulary(p);
-                double dr[3];
-                for (int d = 0; d < 3; ++d)
-                    dr[d] = xyz(row, 3 * pair.first + d) -
-                            (pair.linear        ? pair.centre[d]
-                             : pair.second < nm ? xyz(row, 3 * pair.second + d)
-                                                : fixed(pair.second - nm, d));
-                bool ok = periodic.wrap(dr);
-                double r2 = 0;
-                for (int d = 0; d < 3; ++d)
-                    r2 += dr[d] * dr[d];
-                if ((!pair.linear && !(r2 > 0.0)) || !Kokkos::isfinite(r2) ||
-                    !ok) {
-                    Kokkos::atomic_exchange(&invalid(), 1);
-                    q(row, p) = 0;
-                    for (int d = 0; d < 3; ++d)
-                        spatial(row, p, d) = 0;
-                    return;
-                }
-                if (pair.linear) {
-                    double value = 0;
-                    for (int d = 0; d < 3; ++d) {
-                        value += pair.slope[d] * dr[d];
-                        spatial(row, p, d) = pair.slope[d];
-                    }
-                    q(row, p) = value;
-                    return;
-                }
-                const double r = Kokkos::sqrt(r2), inverse = 1 / r;
-                double value = inverse, slope = -inverse * inverse;
-                if (R > 0 && r >= R) {
-                    value = 0;
-                    slope = 0;
-                } else if (R > 0 && r > R - shell) {
-                    const double u = (R - r) / shell, v = 1 - u;
-                    const double sw =
-                        u * u * u *
-                        Kokkos::fma(v, Kokkos::fma(6.0, v, 3.0), 1.0);
-                    const double ds = -30 * u * u * v * v / shell;
-                    value = sw * inverse;
-                    slope = (ds - sw * inverse) * inverse;
-                }
-                q(row, p) = value;
-                for (int d = 0; d < 3; ++d)
-                    spatial(row, p, d) = slope * dr[d] * inverse;
+    double R, shell;
+    Kokkos::View<int, V::memory_space> invalid;
+    KOKKOS_INLINE_FUNCTION void operator()(const int row, const int p) const
+    {
+        const auto pair = vocabulary(p);
+        double dr[3];
+        for (int d = 0; d < 3; ++d)
+            dr[d] = xyz(row, 3 * pair.first + d) -
+                    (pair.linear        ? pair.centre[d]
+                     : pair.second < nm ? xyz(row, 3 * pair.second + d)
+                                        : fixed(pair.second - nm, d));
+        bool ok = periodic.wrap(dr);
+        double r2 = 0;
+        for (int d = 0; d < 3; ++d)
+            r2 += dr[d] * dr[d];
+        if ((!pair.linear && !(r2 > 0.0)) || !Kokkos::isfinite(r2) || !ok) {
+            Kokkos::atomic_exchange(&invalid(), 1);
+            q(row, p) = 0;
+            for (int d = 0; d < 3; ++d)
+                spatial(row, p, d) = 0;
+            return;
+        }
+        if (pair.linear) {
+            double value = 0;
+            for (int d = 0; d < 3; ++d) {
+                value += pair.slope[d] * dr[d];
+                spatial(row, p, d) = pair.slope[d];
             }
+            q(row, p) = value;
+            return;
+        }
+        const double r = Kokkos::sqrt(r2), inverse = 1 / r;
+        double value = inverse, slope = -inverse * inverse;
+        if (R > 0 && r >= R) {
+            value = 0;
+            slope = 0;
+        } else if (R > 0 && r > R - shell) {
+            const double u = (R - r) / shell, v = 1 - u;
+            const double sw =
+                u * u * u * Kokkos::fma(v, Kokkos::fma(6.0, v, 3.0), 1.0);
+            const double ds = -30 * u * u * v * v / shell;
+            value = sw * inverse;
+            slope = (ds - sw * inverse) * inverse;
+        }
+        q(row, p) = value;
+        for (int d = 0; d < 3; ++d)
+            spatial(row, p, d) = slope * dr[d] * inverse;
+    }
 };
 struct DescriptorRows {
     V::matrix q;
@@ -427,7 +425,8 @@ struct KokkosMolecularPosterior::Impl {
             "gpr molecular descriptors",
             Kokkos::MDRangePolicy<Exec, Kokkos::Rank<2>>(
                 exec, {0, 0}, {positions.size(), pairs.extent(0)}),
-            DescriptorKernel{xyz,q,spatial,vocabulary,fixed,periodic,nm,R,shell,invalid});
+            DescriptorKernel{xyz, q, spatial, vocabulary, fixed, periodic, nm,
+                             R, shell, invalid});
         int status = 0;
         Kokkos::deep_copy(exec, status, invalid);
         exec.fence("gpr molecular descriptor validation");
