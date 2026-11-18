@@ -1147,11 +1147,13 @@ if linalg_backend == 'kokkos'
     kokkos_posterior_source = files(
         'gpr/linalg/KokkosPosteriorTest.cpp',
         'gpr/linalg/KokkosJointKernelTest.cpp',
+        'gpr/linalg/KokkosMolecularPosteriorTest.cpp',
     )
     if kokkos_cuda
         kokkos_posterior_source = files(
             'gpr/linalg/KokkosPosteriorTest.cu',
             'gpr/linalg/KokkosJointKernelTest.cu',
+            'gpr/linalg/KokkosMolecularPosteriorTest.cu',
         )
     endif
     kokkos_posterior_test = executable(
