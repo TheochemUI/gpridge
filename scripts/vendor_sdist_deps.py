@@ -317,7 +317,12 @@ def refresh_stale_wraps() -> None:
             continue
         stamp = dest / ".gpridge-wrap-revision"
         recorded = stamp.read_text(encoding="utf-8").strip() if stamp.is_file() else ""
-        if recorded != revision:
+        missing_test_input = any(
+            not (sub / relative).is_file()
+            for relative in KEEP_TEST_INPUTS
+            if relative.parts[0] == directory
+        )
+        if recorded != revision or missing_test_input:
             print(
                 f"refresh {directory} ({recorded or 'unrecorded'} -> {revision})",
                 flush=True,
