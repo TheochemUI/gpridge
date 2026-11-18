@@ -441,6 +441,91 @@ static void test_model_hessian(void)
     CHECK(gpr_model_prediction_supported(model, query, N_COORDS, NULL) ==
           GPR_ERR_INVALID_ARG);
 
+    /* ABI 1.14: checked energy variance interval and unsupported paths */
+    {
+        double lo[2] = {-9.0, -9.0};
+        double hi[2] = {-9.0, -9.0};
+        double queries[2 * N_COORDS];
+        int j;
+        for (j = 0; j < N_COORDS; ++j) {
+            queries[j] = query[j];
+            queries[N_COORDS + j] = query[j] + 0.15;
+        }
+        CHECK(gpr_abi_check(1, 14) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  model, queries, 2, N_COORDS, lo, hi) == GPR_SUCCESS);
+        for (j = 0; j < 2; ++j) {
+            double point = 0.0;
+            double gradient[N_COORDS];
+            CHECK(gpr_model_predict_variance(
+                      model, queries + j * N_COORDS, &point, gradient,
+                      N_COORDS) == GPR_SUCCESS);
+            CHECK(hi[j] > lo[j]);
+            CHECK(lo[j] <= point);
+            CHECK(hi[j] >= point);
+        }
+        {
+            double checked_lo[2] = {0.0, 0.0};
+            double checked_hi[2] = {0.0, 0.0};
+            CHECK(gpr_model_predict_energy_variance_interval_checked(
+                      model, queries, 2 * N_COORDS, 2, N_COORDS, checked_lo, 2,
+                      checked_hi, 2) == GPR_SUCCESS);
+            CHECK(checked_lo[0] == lo[0]);
+            CHECK(checked_lo[1] == lo[1]);
+            CHECK(checked_hi[0] == hi[0]);
+            CHECK(checked_hi[1] == hi[1]);
+            CHECK(gpr_model_predict_energy_variance_interval_checked(
+                      model, queries, 2 * N_COORDS - 1, 2, N_COORDS,
+                      checked_lo, 2, checked_hi, 2) == GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_predict_energy_variance_interval_checked(
+                      model, queries, 2 * N_COORDS, 2, N_COORDS, checked_lo, 1,
+                      checked_hi, 2) == GPR_ERR_INVALID_ARG);
+        }
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  untrained, queries, 2, N_COORDS, lo, hi) ==
+              GPR_ERR_NOT_TRAINED);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  NULL, queries, 2, N_COORDS, lo, hi) == GPR_ERR_NULL_HANDLE);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  model, queries, 0, N_COORDS, lo, hi) == GPR_ERR_INVALID_ARG);
+
+        /* Non-HS-SVD model (RFF active) must return GPR_ERR_UNSUPPORTED. */
+        gpr_model_t rff_model = gpr_model_create(GPR_MODEL_GP);
+        gpr_model_config_t rff_cfg = gpr_model_config_defaults();
+        double unsupported_lo = 0.0, unsupported_hi = 0.0;
+        const double R_train[2 * N_COORDS] = {
+            0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+        const double E_train[2] = {0.0, 0.2};
+        const double G_train[2 * N_COORDS] = {
+            0.0, 0.0, 0.0, 0.1, 0.0, 0.0,
+            0.0, 0.0, 0.0, -0.1, 0.0, 0.0};
+        CHECK(gpr_model_init(rff_model, &rff_cfg, atoms) == GPR_SUCCESS);
+        CHECK(gpr_model_set_rff_features(rff_model, 4, 0.0) == GPR_SUCCESS);
+        CHECK(gpr_model_train(rff_model, R_train, E_train, G_train, 2,
+                              N_COORDS) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  rff_model, query, 1, N_COORDS, &unsupported_lo,
+                  &unsupported_hi) ==
+              GPR_ERR_UNSUPPORTED);
+        gpr_model_destroy(rff_model);
+
+        /* Sub-resolution noise must be refused rather than returning [v, v] */
+        gpr_model_t subres_model = gpr_model_create(GPR_MODEL_GP);
+        gpr_model_config_t subres_cfg = gpr_model_config_defaults();
+        double sub_lo = 0.0, sub_hi = 0.0;
+        subres_cfg.sigma2 = 1e-32;
+        subres_cfg.jitter_sigma2 = 0.0;
+        CHECK(gpr_model_init(subres_model, &subres_cfg, atoms) == GPR_SUCCESS);
+        CHECK(gpr_model_train(subres_model, R_train, E_train, G_train, 2,
+                              N_COORDS) == GPR_SUCCESS);
+        CHECK(gpr_model_set_sigma2(subres_model, 1e-32) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  subres_model, query, 1, N_COORDS, &sub_lo, &sub_hi) ==
+              GPR_ERR_UNSUPPORTED);
+        gpr_model_destroy(subres_model);
+    }
+
     gpr_model_destroy(untrained);
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);

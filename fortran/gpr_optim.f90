@@ -1147,6 +1147,30 @@ module gpr_optim
       integer(c_int) :: supported
     end function
 
+    integer(c_int) function c_gpr_model_predict_energy_variance_interval( &
+        model, R_q, n_queries, n_coords, lower, upper) &
+        bind(C, name='gpr_model_predict_energy_variance_interval')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_int), value :: n_queries, n_coords
+      real(c_double) :: lower(*), upper(*)
+    end function
+
+    integer(c_int) function &
+        c_gpr_model_predict_energy_variance_interval_checked( &
+        model, R_q, R_len, n_queries, n_coords, lower, lower_len, upper, &
+        upper_len) &
+        bind(C, name='gpr_model_predict_energy_variance_interval_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
+      integer(c_int), value :: n_queries, n_coords
+      real(c_double) :: lower(*), upper(*)
+      integer(c_size_t), value :: lower_len, upper_len
+    end function
+
     integer(c_int) function c_gpr_neb_result_max_energy_image(r) &
         bind(C, name='gpr_neb_result_max_energy_image')
       import :: c_ptr, c_int
@@ -1524,6 +1548,8 @@ module gpr_optim
     procedure :: fit_stop_reason => gpmodel_fit_stop_reason
     procedure :: set_rff_features => gpmodel_set_rff_features
     procedure :: get_rff_selection => gpmodel_get_rff_selection
+    procedure :: predict_energy_variance_interval => &
+        gpmodel_predict_energy_variance_interval
     procedure :: model_type => gpmodel_model_type
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
@@ -2004,6 +2030,23 @@ contains
         R_query, size(R_query, kind=c_size_t), &
         v, size(v, kind=c_size_t), Hv_out, size(Hv_out, kind=c_size_t), &
         int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Certified energy-variance intervals for n_queries contiguous points.
+  subroutine gpmodel_predict_energy_variance_interval(self, R_queries, &
+      n_queries, n_coords, lower, upper, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_queries(:)
+    integer, intent(in) :: n_queries, n_coords
+    real(c_double), contiguous :: lower(:), upper(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_predict_energy_variance_interval_checked(self%handle, &
+        R_queries, size(R_queries, kind=c_size_t), int(n_queries, c_int), &
+        int(n_coords, c_int), lower, size(lower, kind=c_size_t), upper, &
+        size(upper, kind=c_size_t))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

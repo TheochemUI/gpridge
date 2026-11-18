@@ -1162,6 +1162,42 @@ int gpr_model_prediction_supported_checked(gpr_model_t model,
                                            const double* R_query, size_t R_len,
                                            int n_coords, int* supported);
 
+/**
+ * @brief Certified energy-variance enclosure [lower, upper] for each query (ABI 1.14).
+ *
+ * Evaluates the HS-SVD MAP bordered Schur variance enclosure
+ *   var_E_lower_out[j] <= var_E(x_j) <= var_E_upper_out[j]
+ * for n_queries points in R_queries (n_queries * n_coords). Both output
+ * arrays have length n_queries. Endpoints are rounded outward to binary64 and
+ * scaled by y_scale^2 * calibration_factor.
+ *
+ * Preconditions and failure modes:
+ * - Requires a trained exact-kernel HS-SVD MAP model using the requested
+ *   noise unchanged. Other paths return GPR_ERR_UNSUPPORTED without writing
+ *   output buffers.
+ * - Requires K + sigma2 I to be certified positive definite above the factor's
+ *   eigen/QR backward-error bound. Certification failure returns
+ *   GPR_ERR_CHOLESKY. This precondition applies to K + sigma2 I; the bordered
+ *   matrix and its Schur value need not be positive semidefinite.
+ */
+int gpr_model_predict_energy_variance_interval(gpr_model_t model,
+                                               const double* R_queries,
+                                               int n_queries, int n_coords,
+                                               double* var_E_lower_out,
+                                               double* var_E_upper_out);
+
+/**
+ * @brief Extent-checked energy-variance enclosure (ABI 1.14).
+ *
+ * R_queries must hold at least n_queries*n_coords doubles and each output
+ * must hold at least n_queries doubles. Short buffers return
+ * GPR_ERR_INVALID_ARG without writing either output.
+ */
+int gpr_model_predict_energy_variance_interval_checked(
+    gpr_model_t model, const double* R_queries, size_t R_len, int n_queries,
+    int n_coords, double* var_E_lower_out, size_t var_E_lower_len,
+    double* var_E_upper_out, size_t var_E_upper_len);
+
 /** @} */
 
 /* ======================================================================

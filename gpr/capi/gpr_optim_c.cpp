@@ -1316,6 +1316,49 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
     GPR_CATCH
 }
 
+int gpr_model_predict_energy_variance_interval(gpr_model_t model,
+                                               const double* R_queries,
+                                               int n_queries, int n_coords,
+                                               double* var_E_lower_out,
+                                               double* var_E_upper_out)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained || model->model == nullptr)
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_queries || !var_E_lower_out || !var_E_upper_out || n_queries <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_coords != model->n_coords) {
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
+    }
+
+    gpr::Observation query;
+    query.R = Eigen::Map<const Eigen::Matrix<
+        double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(
+        R_queries, n_queries, n_coords);
+
+    Eigen::RowVectorXd lower;
+    Eigen::RowVectorXd upper;
+    try {
+        if (!model->model->tryGateEnergyVarianceInterval(query, lower, upper) ||
+            lower.size() != n_queries || upper.size() != n_queries) {
+            return fail(
+                GPR_ERR_UNSUPPORTED,
+                "energy variance interval requires an exact-kernel HS-SVD MAP model using the requested noise");
+        }
+    } catch (const std::domain_error& err) {
+        return fail(GPR_ERR_CHOLESKY, err.what());
+    } catch (const std::exception& err) {
+        return fail(GPR_ERR_INTERNAL, err.what());
+    }
+    std::memcpy(var_E_lower_out, lower.data(),
+                static_cast<std::size_t>(n_queries) * sizeof(double));
+    std::memcpy(var_E_upper_out, upper.data(),
+                static_cast<std::size_t>(n_queries) * sizeof(double));
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_predict_full(gpr_model_t model, const double* R_query,
                            double* E_out, double* G_out, double* var_E_out,
                            double* var_G_out, int n_coords)
@@ -1810,6 +1853,21 @@ int gpr_model_prediction_supported_checked(gpr_model_t model,
 {
     GPR_CHECK_EXTENT("R_query", R_query, R_len, n_coords > 0 ? n_coords : -1);
     return gpr_model_prediction_supported(model, R_query, n_coords, supported);
+}
+
+int gpr_model_predict_energy_variance_interval_checked(
+    gpr_model_t model, const double* R_queries, size_t R_len, int n_queries,
+    int n_coords, double* var_E_lower_out, size_t var_E_lower_len,
+    double* var_E_upper_out, size_t var_E_upper_len)
+{
+    const long long grid = extent_product(n_queries, n_coords);
+    const long long rows = n_queries > 0 ? n_queries : -1;
+    GPR_CHECK_EXTENT("R_queries", R_queries, R_len, grid);
+    GPR_CHECK_EXTENT("var_E_lower_out", var_E_lower_out, var_E_lower_len, rows);
+    GPR_CHECK_EXTENT("var_E_upper_out", var_E_upper_out, var_E_upper_len, rows);
+    return gpr_model_predict_energy_variance_interval(
+        model, R_queries, n_queries, n_coords, var_E_lower_out,
+        var_E_upper_out);
 }
 
 // ======================================================================
