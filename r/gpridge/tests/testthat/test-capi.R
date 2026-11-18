@@ -180,3 +180,107 @@ test_that("a dimer search converges to the bond maximum", {
   expect_lt(abs(result$energy + result$energy_zero_level), 1e-4)
   expect_gt(result$n_force_calls, 0)
 })
+
+test_that("ABI 1.12 HVP, support, RFF, uncertainty, certificate and minimize work", {
+  consts <- gpr_constants()
+  expect_identical(consts$GPR_C_ABI_MINOR, 12L)
+  expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
+  av <- abi_version()
+  expect_identical(av$major, 1L)
+  expect_gte(av$minor, 12L)
+  expect_gte(omp_max_threads(), 1L)
+
+  n_obs <- 5L
+  n_coords <- 6L
+  positions <- matrix(0, n_obs, n_coords)
+  energies <- numeric(n_obs)
+  gradients <- matrix(0, n_obs, n_coords)
+  for (i in seq_len(n_obs)) {
+    x <- numeric(n_coords)
+    x[4] <- 1 + 0.12 * (i - 1)
+    x[5] <- 0.04 * (i - 1)
+    pot <- lennard_jones(x, 2L)
+    positions[i, ] <- x
+    energies[i] <- pot$energy
+    gradients[i, ] <- pot$gradient
+  }
+  atoms <- atoms_simple(2L)
+  model <- model_create("gp")
+  model_init(model, atoms, max_iter = 25L, report_level = 0L)
+
+  q0 <- c(0, 0, 0, 1.2, 0.02, 0)
+  expect_false(model_prediction_supported(model, q0))
+
+  set_library_serial(TRUE)
+  train_phase_reset()
+  model_train(model, positions, energies, gradients)
+  set_library_serial(FALSE)
+  expect_gte(model_fit_iterations(model), 0L)
+  expect_true(nzchar(model_fit_stop_reason(model)))
+  leaves <- train_phase_read_leaves()
+  expect_gte(leaves$condition_s, 0)
+
+  expect_true(model_prediction_supported(model, q0))
+  expect_false(model_prediction_supported(model, c(0, 0, 0, 20, 0, 0)))
+
+  H <- model_predict_hessian(model, q0)
+  v <- c(0.1, -0.2, 0.3, 0.7, -0.4, 0.2)
+  hv <- model_predict_hessian_action(model, q0, v)
+  expect_lt(max(abs(as.numeric(H %*% v) - hv)), 1e-8)
+
+  pf <- model_prediction_factors(model, q0)
+  expect_true(is.finite(pf$energy))
+  expect_gt(length(pf$kstar), 0L)
+  expect_identical(length(pf$kstar), length(pf$weights))
+
+  model_set_rff_features(model, 0L, 0.0)
+  sel <- model_rff_selection(model)
+  expect_false(sel$automatic)
+
+  model_set_sigma2(model, 1e-4)
+  expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
+  expect_gt(model_jitter(model), 0)
+  expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
+
+  morse_u <- function(pos, z) {
+    d <- pos[4:6] - pos[1:3]
+    r <- sqrt(sum(d * d))
+    ex <- exp(-1.5 * (r - 2.5))
+    one_minus <- 1.0 - ex
+    energy <- 0.5 * one_minus^2 - 0.5
+    de_dr <- 2.0 * 0.5 * 1.5 * one_minus * ex
+    inv_r <- if (r > 0) 1.0 / r else 0.0
+    f1 <- (de_dr * inv_r) * d
+    list(energy = energy, forces = c(f1, -f1),
+         energy_noise_rms = 1e-4, force_noise_rms = 2e-4)
+  }
+  pot <- potential_from_force_with_uncertainty(morse_u)
+  res_u <- potential_force_with_uncertainty(pot, c(0, 0, 0, 2.7, 0, 0), c(29L, 29L))
+  expect_lt(abs(res_u$energy_noise_rms - 1e-4), 1e-12)
+  expect_lt(abs(res_u$force_noise_rms - 2e-4), 1e-12)
+
+  plateau <- dimer_search(
+    function(pos, z) list(energy = 0.0, forces = numeric(length(pos))),
+    atoms,
+    positions = c(0, 0, 0, 2.7, 0, 0),
+    orientation = c(0, 0, 0, 1, 0, 0),
+    force_tol = 0.1,
+    report_level = 0L
+  )
+  expect_false(plateau$converged)
+  expect_identical(plateau$stop_name, "uncertified_force_stop")
+  expect_false(plateau$certified)
+  expect_gt(plateau$n_certificate_calls, 0)
+
+  min_res <- minimize(
+    function(x) oracle_lj(x, 2L),
+    c(0, 0, 0, 1.35, 0, 0),
+    atoms,
+    conv_tol = 1e-2,
+    max_oracle_calls = 25L,
+    verbose = 0L
+  )
+  expect_gt(min_res$oracle_calls, 0L)
+  expect_lte(min_res$oracle_calls, 25L)
+  expect_true(is.finite(min_res$e_final))
+})
