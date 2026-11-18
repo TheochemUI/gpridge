@@ -237,8 +237,8 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         std::size_t n_found = 0;
         // A linear buffer covers dilute lists in one call. An undersized
         // buffer reports the exact count and parks the rows for the retry.
-        std::vector<lc_pair> found(std::max(
-            static_cast<std::size_t>(n_all), out.capacity()));
+        std::vector<lc_pair> found(
+            std::max(static_cast<std::size_t>(n_all), out.capacity()));
         // closed=1 keeps dist^2 <= reach^2, the same cut as the direct loop.
         int status = lc_pairs_within_pbc(
             xyz.data(), static_cast<std::size_t>(n_all), &raw, pbc, reach,
@@ -293,10 +293,12 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         }
         return true;
     };
-    auto same_pairs = [](const std::vector<Pair>& a, const std::vector<Pair>& b) {
+    auto same_pairs = [](const std::vector<Pair>& a,
+                         const std::vector<Pair>& b) {
         if (a.size() != b.size()) return false;
         for (std::size_t i = 0; i < a.size(); ++i) {
-            if (a[i].i != b[i].i || a[i].j != b[i].j || a[i].frozen != b[i].frozen)
+            if (a[i].i != b[i].i || a[i].j != b[i].j ||
+                a[i].frozen != b[i].frozen)
                 return false;
             if (a[i].shift != b[i].shift) return false;
         }
@@ -320,8 +322,8 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         const Eigen::Vector3d axis_b(cell_[3], cell_[4], cell_[5]);
         const Eigen::Vector3d axis_c(cell_[6], cell_[7], cell_[8]);
         const double volume = std::abs(axis_a.dot(axis_b.cross(axis_c)));
-        const bool cells_cheaper = cells_ok && volume > 0.0 &&
-                                   side * side * side < 0.5 * volume;
+        const bool cells_cheaper =
+            cells_ok && volume > 0.0 && side * side * side < 0.5 * volume;
         if (cells_cheaper && same_pairs(by_cell, by_direct)) {
             list_ = std::move(by_cell);
             list_method_ = 1;
