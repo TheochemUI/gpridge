@@ -186,7 +186,7 @@ class GPNEBSession(ObservableDriver):
         NEB spring constant in eV/Angstrom^2.
     seed : int, default 42
         Random seed of the search.
-    use_idpp : bool, default True
+    use_idpp : bool, default False
         Lets the session seed the band with an IDPP-family path. It applies
         where the session builds the interior images: :meth:`interpolate`
         and ``from_endpoints`` or ``from_matters`` without an explicit
@@ -199,7 +199,7 @@ class GPNEBSession(ObservableDriver):
         ``False`` whatever this argument says.
     verbose : bool, default True
         Write the C++ progress report to standard error.
-    acquisition : str, default "ucb"
+    acquisition : str, default "tpe"
         Rule that picks the next image to measure: ``"ucb"``,
         ``"max_variance"``, ``"max_force"``, ``"thompson_sampling"``,
         ``"expected_improvement"``, ``"imspe"``, ``"tpe"`` or ``"psbax"``.
@@ -214,7 +214,7 @@ class GPNEBSession(ObservableDriver):
         Use the geometric (cubic-potential) spring, which keeps dense bands
         from developing a stiff-spring instability
         (``GPNEBConfig.use_geometric_spring``).
-    use_sidpp : bool, default False
+    use_sidpp : bool, default True
         Forwarded to ``GPNEBConfig.use_sidpp``, the sequential-IDPP flag of
         the C++ path initialisation.
     sidpp_alpha : float, default 0.33
@@ -285,12 +285,12 @@ class GPNEBSession(ObservableDriver):
         climb: bool = True,
         spring_constant: float = 5.0,
         seed: int = 42,
-        use_idpp: bool = True,
+        use_idpp: bool = False,
         verbose: bool = True,
-        acquisition: str = "ucb",
+        acquisition: str = "tpe",
         model_profile: Any = None,
         geometric_spring: bool = False,
-        use_sidpp: bool = False,
+        use_sidpp: bool = True,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
         rg_minmode_dimer: bool = False,
@@ -364,7 +364,7 @@ class GPNEBSession(ObservableDriver):
         """
         from gpr_optim.ase_bridge import images_from_endpoints
 
-        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", True)))
+        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", False)))
         spring = float(kwargs.get("spring_constant", 5.0))
         alpha = float(kwargs.get("sidpp_alpha", 0.33))
         images = images_from_endpoints(
@@ -399,7 +399,7 @@ class GPNEBSession(ObservableDriver):
         """
         from gpr_optim.pyeon_bridge import images_from_matters
 
-        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", True)))
+        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", False)))
         calc = calculator if calculator is not None else oracle
         images = images_from_matters(
             initial,
@@ -470,7 +470,7 @@ class GPNEBSession(ObservableDriver):
     def prepare(
         self,
         fmax: float = 0.05,
-        steps: int = 500,
+        steps: int = 200,
         *,
         max_inner_iter_gp: int = 0,
         inner_conv_tol: float = 1e-3,
@@ -494,7 +494,7 @@ class GPNEBSession(ObservableDriver):
         fmax : float, default 0.05
             Force tolerance of the band in eV/Angstrom
             (``GPNEBConfig.conv_tol``).
-        steps : int, default 500
+        steps : int, default 200
             Outer-iteration budget (``GPNEBConfig.max_outer_iter``).
         max_inner_iter_gp : int, default 0
             Cap on the inner relaxation on the surrogate. Zero or less stops
@@ -626,7 +626,7 @@ class GPNEBSession(ObservableDriver):
     def compute(
         self,
         fmax: float = 0.05,
-        steps: int = 500,
+        steps: int = 200,
         *,
         prepared: Optional[PreparedGPNEB] = None,
         apply: bool = True,
@@ -747,7 +747,7 @@ class GPNEBSession(ObservableDriver):
             res = self.result.neb_result
         apply_gpneb_result(self.images, res)
 
-    def run(self, fmax: float = 0.05, steps: int = 500, **kw) -> bool:
+    def run(self, fmax: float = 0.05, steps: int = 200, **kw) -> bool:
         """Run :meth:`prepare`, :meth:`compute` and :meth:`apply` in one call.
 
         ``fmax`` and ``steps`` are the force tolerance in eV/Angstrom and the

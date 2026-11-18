@@ -54,14 +54,15 @@ std::size_t editDistance(std::string_view left, std::string_view right)
 {
     std::vector<std::size_t> previous(right.size() + 1);
     std::vector<std::size_t> current(right.size() + 1);
-    for (std::size_t j = 0; j <= right.size(); ++j) previous[j] = j;
+    for (std::size_t j = 0; j <= right.size(); ++j)
+        previous[j] = j;
     for (std::size_t i = 1; i <= left.size(); ++i) {
         current[0] = i;
         for (std::size_t j = 1; j <= right.size(); ++j) {
             const std::size_t substitution =
                 previous[j - 1] + (left[i - 1] == right[j - 1] ? 0 : 1);
-            current[j] = std::min({previous[j] + 1, current[j - 1] + 1,
-                                   substitution});
+            current[j] =
+                std::min({previous[j] + 1, current[j - 1] + 1, substitution});
         }
         std::swap(previous, current);
     }
@@ -79,14 +80,14 @@ void rejectUnknownKeys(const toml::table& table,
         if (std::find(allowed.begin(), allowed.end(), key) != allowed.end())
             continue;
         const auto closest = std::min_element(
-            allowed.begin(), allowed.end(), [&](const auto& left, const auto& right) {
+            allowed.begin(), allowed.end(),
+            [&](const auto& left, const auto& right) {
                 return editDistance(key, left) < editDistance(key, right);
             });
-        const auto hint = closest != allowed.end() &&
-                                  editDistance(key, *closest) <= 3
-                              ? std::string("; did you mean '") +
-                                    std::string(*closest) + "'?"
-                              : "";
+        const auto hint =
+            closest != allowed.end() && editDistance(key, *closest) <= 3
+                ? std::string("; did you mean '") + std::string(*closest) + "'?"
+                : "";
         throw std::invalid_argument(
             "Unknown configuration key: " +
             (context.empty() ? std::string() : std::string(context) + ".") +

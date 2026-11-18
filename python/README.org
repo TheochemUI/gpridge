@@ -75,7 +75,7 @@ sess = GPNEBSession.from_endpoints(
     **production_baker_high_level_kwargs(),
 )
 # sess.interpolate("idpp")  # already done by from_endpoints when path_method set
-ok = sess.compute(fmax=0.05, steps=500)
+ok = sess.compute(fmax=0.05, steps=500, inner_conv_tol=0.05)
 # sess.images updated; sess.result has barrier / oracle counters
 assert ok and sess.result.converged
 assert sess.result.oracle_calls == sess.result.oracle_calls_to_convergence
