@@ -17,6 +17,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -2257,4 +2258,235 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     // the cancelled zero. A double product without the ulp snap is negative.
     CHECK(posterior(0, 0) >= 0.0);
     CHECK(posterior(0, 0) <= ulp);
+}
+
+namespace {
+bool exactLdltSchur(const Eigen::MatrixXd& K, const Eigen::VectorXd& kstar,
+                    double prior, double sigma2, long double& out)
+{
+    using Extended = long double;
+    const Eigen::Index n = K.rows();
+    Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic> M(n, n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = 0; j < n; ++j) {
+            M(i, j) = static_cast<Extended>(K(i, j)) +
+                      (i == j ? static_cast<Extended>(sigma2) : 0.0L);
+        }
+    }
+    M = 0.5L * (M + M.transpose());
+    Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic> L =
+        Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>::Identity(n, n);
+    Eigen::Matrix<Extended, Eigen::Dynamic, 1> D(n);
+    for (Eigen::Index j = 0; j < n; ++j) {
+        Extended s = M(j, j);
+        for (Eigen::Index k = 0; k < j; ++k) s -= L(j, k) * L(j, k) * D(k);
+        if (!(s > 0.0L) || !std::isfinite(s)) return false;
+        D(j) = s;
+        for (Eigen::Index i = j + 1; i < n; ++i) {
+            Extended v = M(i, j);
+            for (Eigen::Index k = 0; k < j; ++k) v -= L(i, k) * L(j, k) * D(k);
+            L(i, j) = v / s;
+        }
+    }
+    Eigen::Matrix<Extended, Eigen::Dynamic, 1> y(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        Extended v = static_cast<Extended>(kstar(i));
+        for (Eigen::Index k = 0; k < i; ++k) v -= L(i, k) * y(k);
+        y(i) = v;
+    }
+    Eigen::Matrix<Extended, Eigen::Dynamic, 1> x(n);
+    for (Eigen::Index i = n - 1; i >= 0; --i) {
+        Extended v = y(i) / D(i);
+        for (Eigen::Index k = i + 1; k < n; ++k) v -= L(k, i) * x(k);
+        x(i) = v;
+    }
+    Extended quad = 0.0L;
+    for (Eigen::Index i = 0; i < n; ++i)
+        quad += static_cast<Extended>(kstar(i)) * x(i);
+    out = static_cast<Extended>(prior) - quad;
+    return std::isfinite(out);
+}
+}  // namespace
+
+TEST_CASE("Bordered variance enclosure requires binary extended precision",
+          "[hssvd][variance][enclosure]")
+{
+    CHECK(std::numeric_limits<long double>::digits > 53);
+    CHECK(std::numeric_limits<long double>::radix == 2);
+    CHECK(std::numeric_limits<long double>::is_iec559);
+}
+
+TEST_CASE("Bordered variance encloses exact LDLT reference across kernel families",
+          "[hssvd][variance][enclosure]")
+{
+    auto check_kernel = [](const Eigen::MatrixXd& K,
+                           const Eigen::MatrixXd& Kstar,
+                           const Eigen::VectorXd& prior, double sigma2) {
+        gpr::StableBasisND basis;
+        basis.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0);
+        basis.setBorderedKernel(K);
+        const auto ivs =
+            basis.noisyBorderedVarianceIntervals(Kstar, prior, sigma2);
+        REQUIRE(static_cast<Eigen::Index>(ivs.size()) == Kstar.cols());
+        for (Eigen::Index c = 0; c < Kstar.cols(); ++c) {
+            long double ref = 0.0L;
+            REQUIRE(exactLdltSchur(K, Kstar.col(c), prior(c), sigma2, ref));
+            const auto& iv = ivs[static_cast<std::size_t>(c)];
+            CHECK(iv.lower >= 0.0);
+            CHECK(iv.upper >= iv.lower);
+            CHECK(static_cast<long double>(iv.lower) <= ref);
+            CHECK(static_cast<long double>(iv.upper) >= ref);
+        }
+    };
+
+    // 1. Eigenvalue spread & near-duplicate RBF
+    {
+        const Eigen::Index n = 12;
+        Eigen::VectorXd pts(n);
+        for (Eigen::Index i = 0; i < n; ++i)
+            pts(i) = (i % 2 == 0) ? 0.05 * i : 0.05 * (i - 1) + 1e-4;
+        Eigen::MatrixXd K(n, n);
+        for (Eigen::Index i = 0; i < n; ++i)
+            for (Eigen::Index j = 0; j < n; ++j) {
+                const double d = pts(i) - pts(j);
+                K(i, j) = std::exp(-0.5 * d * d / 0.1);
+            }
+        Eigen::MatrixXd Kstar(n, 4);
+        Eigen::VectorXd prior(4);
+        for (Eigen::Index c = 0; c < 4; ++c) {
+            const double xq = -0.1 + 0.35 * c;
+            for (Eigen::Index i = 0; i < n; ++i) {
+                const double d = pts(i) - xq;
+                Kstar(i, c) = std::exp(-0.5 * d * d / 0.1);
+            }
+            prior(c) = 1.0;
+        }
+        check_kernel(K, Kstar, prior, 1e-4);
+        check_kernel(K, Kstar, prior, 1e-8);
+    }
+
+    // 2. Badly scaled diagonal
+    {
+        const Eigen::Index n = 8;
+        Eigen::VectorXd scales(n);
+        for (Eigen::Index i = 0; i < n; ++i)
+            scales(i) = std::pow(10.0, 1.5 * i / (n - 1));
+        Eigen::MatrixXd K(n, n);
+        for (Eigen::Index i = 0; i < n; ++i)
+            for (Eigen::Index j = 0; j < n; ++j) {
+                const double d = 0.25 * (i - j);
+                K(i, j) = scales(i) * scales(j) * std::exp(-0.5 * d * d);
+            }
+        Eigen::MatrixXd Kstar = K.leftCols(3);
+        Eigen::VectorXd prior = K.diagonal().head(3);
+        check_kernel(K, Kstar, prior, 1e-4);
+    }
+
+    // 3. Rank-deficient design-like kernel (tests k_perp complement)
+    {
+        const Eigen::Index n = 10;
+        const Eigen::Index r = 3;
+        Eigen::MatrixXd A(n, r);
+        for (Eigen::Index i = 0; i < n; ++i)
+            for (Eigen::Index k = 0; k < r; ++k)
+                A(i, k) = std::sin(0.7 * (i + 1) * (k + 1));
+        const Eigen::MatrixXd K = A * A.transpose();
+        Eigen::MatrixXd Kstar = K.leftCols(2);
+        Eigen::VectorXd prior = K.diagonal().head(2);
+        check_kernel(K, Kstar, prior, 1e-4);
+        check_kernel(K, Kstar, prior, 1e-8);
+    }
+}
+
+TEST_CASE("Bordered variance rejects indefinite M, sub-resolution noise, and caches factor builds",
+          "[hssvd][variance][enclosure]")
+{
+    // Indefinite M must throw BorderedVarianceError and cache the failure
+    Eigen::MatrixXd K_indef(3, 3);
+    K_indef << 1.0, 0.0, 0.0,
+               0.0, -0.5, 0.0,
+               0.0, 0.0, 1.0;
+    gpr::StableBasisND bad_basis;
+    bad_basis.factorizeKernel(K_indef, 0.0, 0.0);
+    bad_basis.setBorderedKernel(K_indef);
+    Eigen::MatrixXd Kstar = Eigen::MatrixXd::Identity(3, 1);
+    Eigen::VectorXd prior = Eigen::VectorXd::Ones(1);
+    CHECK_THROWS_AS(bad_basis.noisyBorderedVarianceIntervals(Kstar, prior, 0.1),
+                    gpr::BorderedVarianceError);
+    const int builds_after_err = bad_basis.borderedFactorBuildsForTesting();
+    CHECK_THROWS_AS(bad_basis.noisyBorderedVarianceIntervals(Kstar, prior, 0.1),
+                    gpr::BorderedVarianceError);
+    CHECK(bad_basis.borderedFactorBuildsForTesting() == builds_after_err);
+
+    // Sub-resolution noise throws BorderedVarianceError on a singular PSD kernel
+    Eigen::MatrixXd A_sub(4, 2);
+    A_sub << 1.0, 0.2,
+             0.5, 1.0,
+             -0.3, 0.7,
+             0.8, -0.4;
+    const Eigen::MatrixXd K_sub = A_sub * A_sub.transpose();
+    gpr::StableBasisND sub_basis;
+    sub_basis.factorizeKernel(K_sub, 0.0, 0.0);
+    sub_basis.setBorderedKernel(K_sub);
+    CHECK_THROWS_AS(
+        sub_basis.noisyBorderedVarianceIntervals(
+            K_sub.leftCols(1), K_sub.diagonal().head(1), 1e-32),
+        gpr::BorderedVarianceError);
+
+    // Unset Cartesian path encloses truncated spectrum with positive truncation charge
+    Eigen::MatrixXd X(10, 2);
+    for (int i = 0; i < 10; ++i) {
+        X(i, 0) = -1.0 + 0.22 * i;
+        X(i, 1) = 0.5 * std::cos(0.4 * i);
+    }
+    gpr::StableBasisND cart;
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
+    const Eigen::MatrixXd K_full = cart.reconstructKernel(false);
+    const auto cart_ivs = cart.noisyBorderedVarianceIntervals(
+        K_full.leftCols(3), K_full.diagonal().head(3), 1e-4);
+    for (Eigen::Index c = 0; c < 3; ++c) {
+        long double ref = 0.0L;
+        REQUIRE(exactLdltSchur(K_full, K_full.col(c), K_full(c, c), 1e-4, ref));
+        CHECK(static_cast<long double>(cart_ivs[static_cast<std::size_t>(c)].lower) <= ref);
+        CHECK(static_cast<long double>(cart_ivs[static_cast<std::size_t>(c)].upper) >= ref);
+    }
+
+    // Large-n factor build caching
+    const Eigen::Index n_big = 240;
+    Eigen::MatrixXd K_big(n_big, n_big);
+    for (Eigen::Index i = 0; i < n_big; ++i)
+        for (Eigen::Index j = 0; j < n_big; ++j) {
+            const double d = 0.05 * (i - j);
+            K_big(i, j) = std::exp(-0.5 * d * d);
+        }
+    gpr::StableBasisND big_basis;
+    big_basis.factorizeKernel(K_big, 0.0, 0.0);
+    big_basis.setBorderedKernel(K_big);
+    const auto iv1 = big_basis.noisyBorderedVarianceIntervals(
+        K_big.leftCols(4), K_big.diagonal().head(4), 1e-4);
+    const auto iv2 = big_basis.noisyBorderedVarianceIntervals(
+        K_big.rightCols(4), K_big.diagonal().tail(4), 1e-4);
+    CHECK(iv1.size() == 4);
+    CHECK(iv2.size() == 4);
+    CHECK(big_basis.borderedFactorBuildsForTesting() == 1);
+
+    // Concurrent readers must reuse the single cached factor safely
+    std::vector<std::vector<gpr::BorderedVarianceInterval>> thread_ivs(4);
+    std::vector<std::thread> workers;
+    for (int t = 0; t < 4; ++t) {
+        workers.emplace_back([&, t]() {
+            const double sig = (t % 2 == 0) ? 1e-4 : 1e-3;
+            thread_ivs[static_cast<std::size_t>(t)] =
+                big_basis.noisyBorderedVarianceIntervals(
+                    K_big.leftCols(4), K_big.diagonal().head(4), sig);
+        });
+    }
+    for (auto& w : workers) w.join();
+    CHECK(big_basis.borderedFactorBuildsForTesting() == 1);
+    for (int t : {0, 2}) {
+        for (std::size_t c = 0; c < 4; ++c) {
+            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].lower == iv1[c].lower);
+            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].upper == iv1[c].upper);
+        }
+    }
 }

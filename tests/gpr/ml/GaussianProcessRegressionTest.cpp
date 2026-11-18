@@ -17384,4 +17384,71 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       EnergyVarianceIntervalGateRejectsNonHssvdAndEnclosesHssvd)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 1.0e-4;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-4);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.05;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R.resize(3, R2.cols());
+    observation_all.R.row(0) = R2.row(0);
+    observation_all.R.row(1) = R2.row(1);
+    observation_all.R.row(2) = R2.row(0);
+    observation_all.R(2, 0) += 1.0e-9;
+    observation_all.E.resize(1, 3);
+    observation_all.E << 0.0, 3.7e-4, 2.2e-11;
+    observation_all.G = gpr::EigenMatrix::Zero(3, R2.cols());
+    observation_all.G(0, 0) = 2.2e-2;
+    observation_all.G(1, 0) = 2.1e-2;
+    observation_all.G(2, 0) = 2.2e-2;
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualKernelActiveForTesting());
+
+    gpr::Observation query;
+    query.R.resize(2, R2.cols());
+    query.R.row(0) = R2.row(0);
+    query.R.row(1) = R2.row(1);
+    query.R(1, 0) += 0.05;
+    Eigen::RowVectorXd lo, hi;
+    ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+    ASSERT_EQ(lo.size(), 2);
+    ASSERT_EQ(hi.size(), 2);
+    for (Eigen::Index i = 0; i < 2; ++i) {
+        EXPECT_GE(lo(i), 0.0);
+        EXPECT_GE(hi(i), lo(i));
+    }
+    EXPECT_GT(hi(1), lo(1));
+
+    // Non-MAP uncertainty mode must return false rather than [v, v]
+    this->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    EXPECT_FALSE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+
+    // Sub-resolution noise must throw BorderedVarianceError
+    this->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+    this->getLikGaussian().setSigma2(1.0e-32);
+    this->setJitterSigma2(0.0);
+    EXPECT_THROW(
+        (void)this->tryGateEnergyVarianceInterval(query, lo, hi),
+        gpr::BorderedVarianceError);
+}
+
 }  // namespace gpr::tests
