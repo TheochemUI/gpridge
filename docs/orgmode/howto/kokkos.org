@@ -94,30 +94,21 @@ sufficient for this backend.
 * Configure and check GPRidge
 
 From the GPRidge checkout, extend =CMAKE_PREFIX_PATH= with the dependency
-prefix. The HIP build uses =CXX=hipcc=. For CUDA, use the installed Kokkos
-compiler launcher so Meson can identify the host compiler and route
-Kokkos-dependent translation units to =nvcc_wrapper=:
+prefix. A CUDA build uses the host C++ compiler for GP code and Meson's
+CUDA compiler for the device implementation. Set =CXX= to the supported
+host compiler and =NVCC= to the toolkit's =nvcc=. Both compilers must use
+the same host toolchain. Meson takes the device architecture from
+=Kokkos_CUDA_ARCHITECTURES= in the installed Kokkos configuration.
 
 #+begin_src bash :eval no :why needs-cuda-toolchain-and-compute-allocation
-export NVCC_WRAPPER_DEFAULT_COMPILER=$(command -v g++)
-export CXX="$kokkos_prefix/bin/kokkos_launch_compiler $kokkos_prefix/bin/nvcc_wrapper $NVCC_WRAPPER_DEFAULT_COMPILER $NVCC_WRAPPER_DEFAULT_COMPILER"
-export HOST_CXX=$NVCC_WRAPPER_DEFAULT_COMPILER
-export TARGET_CXX=$NVCC_WRAPPER_DEFAULT_COMPILER
-cat > kokkos-cuda.ini <<EOF
-[cmake]
-CMAKE_CXX_COMPILER = '$NVCC_WRAPPER_DEFAULT_COMPILER'
-CMAKE_CXX_COMPILER_ARG1 = ''
-CMAKE_CXX_COMPILER_LAUNCHER = []
-EOF
+export CXX=$(command -v g++)
+export NVCC="$(command -v nvcc) -ccbin $CXX"
 #+end_src
 
-The host compiler must be supported by the selected CUDA toolkit. The
-=HOST_CXX= and =TARGET_CXX= settings keep the Rust subprojects' host C++
-builds on that compiler. Meson adds =KOKKOS_DEPENDENCE= for the backend.
-For CUDA, add =--native-file kokkos-cuda.ini= to =meson setup=. The
-[[https://mesonbuild.com/Machine-files.html#cmake-variables][CMake section of a Meson native file]] gives dependency discovery the host
-compiler; the GPRidge compilation still uses the Kokkos launcher. A
-toolchain that needs a sysroot also sets =CMAKE_CXX_FLAGS= in this section.
+The HIP build uses =CXX=hipcc=. Its implementation uses the same compiled
+host interface; the configured Kokkos execution space selects HIP. The
+GPRidge library owns the device templates, so its callers include the
+ordinary host C++ interface.
 
 Configure the library and run its numerical and runtime-ownership checks:
 
