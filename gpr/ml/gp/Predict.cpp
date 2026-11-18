@@ -160,6 +160,13 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 void GaussianProcessRegression::calculatePosteriorMeanPrediction(
     const Eigen::VectorXd& y)
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        device_posterior_->setTargets(permuteTrainingVector(y));
+        a.resize(0);
+        return;
+    }
+#endif
     if (use_precision_) {
         const EigenMatrix precision = trainingSolver().inverse();
         a.noalias() = precision * permuteTrainingVector(y);
@@ -220,6 +227,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior()) {
         device_posterior_->setTargets(permuteTrainingVector(y));
+        a.resize(0);
         return;
     }
 #endif
@@ -573,6 +581,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior()) {
         device_posterior_->setTargets(permuteTrainingVector(y));
+        a.resize(0);
         return;
     }
 #endif

@@ -196,6 +196,7 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
 void GaussianProcessRegression::retainTrainingCholeskyFactor()
 {
 #ifdef GPR_LINALG_KOKKOS
+    device_posterior_.reset();
     resident_training_factor_ = std::make_shared<linalg::KokkosFactor>(L);
 #endif
 }
