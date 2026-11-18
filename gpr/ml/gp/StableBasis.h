@@ -583,12 +583,14 @@ public:
                                     Eigen::MatrixXd& residuals);
 
     double conditionNumber() const;  // cond(Psi); ~1 when stable
-    /// @brief Condition-floored likelihood noise for the retained spectrum.
+    /// @brief Variance-specific likelihood-noise floor for the retained
+    /// spectrum.
     ///
     /// The floor resolves one squared eigenvalue to eps*s2_max; it is
     /// independent of the observation count because posterior variances use
-    /// nonnegative terms and exact reductions. Every mean/logdet/LOO/variance
-    /// path applies the same floor.
+    /// nonnegative terms and exact reductions. Inverse, mean, logdet, and LOO
+    /// paths separately retain the n*eps conditioning floor required by their
+    /// rounded observation-space projector.
     [[nodiscard]] double conditionFlooredNoise(double sigma2) const;
 
     int rank() const
