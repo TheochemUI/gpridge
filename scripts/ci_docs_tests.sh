@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run every code example of the documentation against a build and against the
-# installed library. This is the entry point for cloud-agent and CI runs:
+# installed library. This is the entry point for CI and developer checks:
 #
 #   scripts/ci_docs_tests.sh            # build tree ./builddir
 #   BUILD_DIR=out scripts/ci_docs_tests.sh
