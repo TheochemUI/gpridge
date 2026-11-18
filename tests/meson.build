@@ -1075,7 +1075,14 @@ if linalg_backend == 'kokkos'
     kokkos_lifetime_deps = [gpr_optim_dep]
     if kokkos_cuda
         kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cu')
-        kokkos_lifetime_deps += kokkos_full_deps
+        kokkos_lifetime_deps = [
+            gpr_optim_dep.partial_dependency(
+                includes: true,
+                link_args: true,
+                links: true,
+            ),
+            eigen_dep,
+        ] + kokkos_full_deps
     endif
     kokkos_lifetime_probe = executable(
         'test_kokkos_lifetime',
