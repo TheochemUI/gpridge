@@ -49,9 +49,12 @@ one plain kernel value function.
 | Generic stationary chart blocks | `StationaryChartKernel::entry` | A concrete radial's derivatives; virtual or runtime-selected radials still need an Enzyme-visible specialization |
 | Inverse-distance values, Jacobians, and directional Hessians | `PairCutoff`, `radialPairFeatures`, `Gradient::calculateDerivatives*`, and `InverseDistanceDescriptor` | A standalone `1/r` or cutoff radial; pair enumeration, minimum-image displacement, sparse pair alignment, and pullback assembly remain outside that scalar |
 | Sexpat joint blocks | `assembleRadialPairCovariance` and `SexpatCF::ginput2`, `ginput3`, and `ginput4` | Individual scalar pair contributions, not pair vocabulary alignment or observation-block assembly |
+| Optimized pair-local Sexpat blocks | `pairlocal::TileEvaluator` and `pairlocal::buildGeometry` | Per-feature scalar jets, not cached geometry, compensated contractions, MPI ownership, or tile scattering |
 | Additive inverse-distance pair blocks | `configurationPairBlocks`, `pairTermWeights`, and `AdditivePairKernel::meanHessianVector` | One pair radial and its HVP, not scattering to moving/frozen Cartesian atoms |
 | SOAP/environment blocks | `SpeciesEnvironmentKernel::environmentBlocks` and `GaussianEnvironmentWeights` | The Gaussian in descriptor space, not the descriptor's Cartesian derivatives |
 | Internal-coordinate pullback | `InternalCoordinateSet::jacobian`, `primitiveGradient`, and `Pullback::meanHessianVector` | The scalar chart kernel; chart Jacobians and chart curvature remain separate |
+| Geodesic heat, conditioned, and summed kernels | `GeodesicHeatEnergyForceKernel`, `ConditionedKernel`, and `Sum` | Scalar summand jets only; path softmax curvature, Schur conditioning, and operator composition remain explicit |
+| Local Cartesian GP blocks | `LocalCartesianGP::kernelBlock` | The Euclidean squared-exponential derivatives; local-coordinate reduction and observation-block layout remain explicit |
 | Posterior-mean Hessian action | `Sexpat::prepareMeanHessian`, `Pullback::meanHessianVector`, `SpeciesEnvironmentKernel::applyMeanHessianBasis`, and the HSSVD helpers in `Decompose.cpp` | An HVP for a self-contained scalar posterior mean, if all descriptors and contractions are in the differentiated function |
 | C API Hessian and action | `gpr_model_predict_hessian` and `gpr_model_predict_hessian_action` | Nothing additional; these functions validate arguments and apply the prepared kernel-level operator |
 
