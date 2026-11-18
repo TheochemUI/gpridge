@@ -418,7 +418,7 @@ if linalg_backend == 'eigen' or (
     and get_variable(
     'kokkos_cuda',
         false,
-            )
+    )
 )
     gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 14}
 endif

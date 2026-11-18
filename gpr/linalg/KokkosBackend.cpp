@@ -146,8 +146,8 @@ inline void fill_identity(const device_matrix_t& identity)
     const std::size_t n = identity.extent(0);
     Kokkos::parallel_for(
         "eye",
-        Kokkos::RangePolicy<exec_space, Kokkos::IndexType<std::size_t>>(
-            0, n * n),
+        Kokkos::RangePolicy<exec_space, Kokkos::IndexType<std::size_t>>(0,
+                                                                        n * n),
         KOKKOS_LAMBDA(std::size_t index) {
             const std::size_t i = index % n;
             const std::size_t j = index / n;
@@ -198,18 +198,18 @@ inline void reserve_view(device_matrix_t& view, std::size_t rows,
         view.extent(1) == cols)
         return;
     view = device_matrix_t();
-    view = device_matrix_t(Kokkos::view_alloc(Kokkos::WithoutInitializing,
-                                              std::string(label)),
-                           rows, cols);
+    view = device_matrix_t(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)),
+        rows, cols);
 }
 inline void reserve_view(device_vector_t& view, std::size_t size,
                          const char* label)
 {
     if (view.data() != nullptr && view.extent(0) == size) return;
     view = device_vector_t();
-    view = device_vector_t(Kokkos::view_alloc(Kokkos::WithoutInitializing,
-                                              std::string(label)),
-                           size);
+    view = device_vector_t(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)),
+        size);
 }
 
 inline std::size_t byte_count(Eigen::Index entries)
@@ -460,8 +460,7 @@ KokkosWorkspace::KokkosWorkspace() : impl_(new Impl)
 
 KokkosWorkspace::~KokkosWorkspace() = default;
 
-EigenMatrix KokkosWorkspace::forward(const EigenMatrix& L,
-                                     const EigenMatrix& B)
+EigenMatrix KokkosWorkspace::forward(const EigenMatrix& L, const EigenMatrix& B)
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
@@ -479,8 +478,7 @@ EigenMatrix KokkosWorkspace::backward(const EigenMatrix& L,
     if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
     KernelWall wall(KernelWall::Kind::Solve);
     impl_->beginSolve(L, B);
-    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
-                        true);
+    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work, true);
     return impl_->download(impl_->work);
 }
 
@@ -492,8 +490,7 @@ EigenMatrix KokkosWorkspace::solve(const EigenMatrix& L, const EigenMatrix& B)
     impl_->beginSolve(L, B);
     detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
                         false);
-    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
-                        true);
+    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work, true);
     return impl_->download(impl_->work);
 }
 

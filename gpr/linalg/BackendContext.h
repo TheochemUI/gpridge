@@ -90,7 +90,7 @@ public:
 
     /// Apply (L L^T)^-1 without exposing its intermediate triangular solve.
     [[nodiscard]] EigenMatrix solve_covariance_mat(const EigenMatrix& L,
-                                                    const EigenMatrix& B)
+                                                   const EigenMatrix& B)
     {
 #ifdef GPR_LINALG_KOKKOS
         return kokkos_.solve(L, B);
@@ -99,8 +99,8 @@ public:
 #endif
     }
 
-    [[nodiscard]] Eigen::VectorXd solve_covariance(
-        const EigenMatrix& L, const Eigen::VectorXd& b)
+    [[nodiscard]] Eigen::VectorXd solve_covariance(const EigenMatrix& L,
+                                                   const Eigen::VectorXd& b)
     {
 #ifdef GPR_LINALG_KOKKOS
         const EigenMatrix rhs = b;
