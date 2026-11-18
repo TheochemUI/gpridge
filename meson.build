@@ -2630,6 +2630,7 @@ if get_option('do_install')
             'StationaryKernel.h',
         ],
         'gpr/capi': [
+            'gpr_optim.hpp',
             'gpr_optim_c.h',
         ],
         'gpr/covariance_functions': [
