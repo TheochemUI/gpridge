@@ -129,6 +129,8 @@ def fit(model, configs, obs):
     params["sigma2"] = 1e-8
     params["gp_sigma2"] = 1e-8
     params["jitter_sigma2"] = 1e-5
+    params["tolerance_func"] = 1e-4
+    params["tolerance_sol"] = 1e-4
     model.initialize(params, cfg)
     model.set_hyperparameters(obs, cfg)
     model.optimize(obs)
@@ -174,8 +176,8 @@ seed  spike  GP error  TP error  TP prefactor
    0    0.5   159.1 meV   37.2 meV    2.18e+03
    1    0.0     0.0 meV    0.1 meV        1.09
    1    0.5   216.3 meV   27.1 meV    1.33e+03
-   2    0.0     0.3 meV    0.0 meV        1.64
-   2    0.5    41.4 meV   41.4 meV       0.226
+   2    0.0     0.3 meV    0.1 meV        31.4
+   2    0.5    41.4 meV   10.9 meV    2.31e+03
 #+end_example
 
 On clean rows both models predict within 2 meV, which the block asserts.
@@ -223,6 +225,11 @@ static double predict(gpr_model_type_t type, double hyperprior, const double *R,
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = gpr_model_create(type);
     gpr_model_config_t config = gpr_model_config_defaults();
+    /* This analytic data is noiseless; keep the strict interpolation check. */
+    config.sigma2 = 1e-8;
+    config.jitter_sigma2 = 1e-5;
+    config.tol_func = 1e-4;
+    config.tol_sol = 1e-4;
     config.tp_hyperprior_a = hyperprior;
     config.tp_hyperprior_b = hyperprior;
     if (gpr_model_init(model, &config, atoms) != GPR_SUCCESS) exit(2);
