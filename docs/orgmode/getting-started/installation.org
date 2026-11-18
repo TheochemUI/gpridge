@@ -23,7 +23,7 @@ project page of each registry).
 | Conda recipe                               | =libgpr_optim=, pkg-config and CMake packages, Python module, no drivers | Linux (the variants file sets a glibc 2.28 sysroot)               | Local =rattler-build= recipe, built without upload by =native-registries.yml=; conda-forge returns 404 |
 | [[file:../howto/easybuild.org][EasyBuild generator]]                        | an easyconfig for one tagged source archive                            | HPC systems with EasyBuild                                         | Generator in =easybuild/=; no CI job; no =GPRidge= easyconfig in =easybuild-easyconfigs= (probed)       |
 | [[file:../howto/eessi_overlay.org][EESSI overlay]]                              | the library and drivers against the EESSI software stack               | Linux x86-64 with =/cvmfs/software.eessi.io= (the overlay manifest declares =linux-64=) | In the tree; no CI job                                                                       |
-| Spack recipe                               | the library, optionally drivers and Python module                      | Linux                                                             | Recipe in =packaging/spack=; =develop= version only; no CI job; no =gpridge= package in =spack-packages= (probed) |
+| [[file:../howto/spack.org][Spack recipe]]                                 | the library, Fortran module, drivers, and optional Python module       | Linux                                                             | Recipe in =packaging/spack= (latest tag + =develop=); no CI job; no =gpridge= package in =spack-packages= (probed) |
 
 Other registries return 404 for the project as well: conda-forge, CRAN
 (=gpridge=), crates.io (=gpr_optim-sys=), and the Julia General registry and
@@ -248,43 +248,37 @@ Checked: =.github/workflows/native-registries.yml= runs this command with
 
 * Spack
 
-The recipe is in =packaging/spack= and is not in the =spack-packages=
-repository. Register the checkout as a Spack repository, then install the
-=develop= version (the recipe has no release version):
+The recipe repository is in =packaging/spack= and is not in upstream
+=spack-packages= yet. Register it and install either the pinned release tag
+(the default spec) or =develop=:
 
 #+begin_src bash :eval no :why needs-spack-and-a-long-build
 git clone --branch develop https://github.com/TheochemUI/gpridge.git
 cd gpridge
 spack repo add packaging/spack
 spack spec gpridge
-spack install gpridge@develop
+spack install gpridge
 #+end_src
 
-The default spec uses Eigen 3.4, HDF5 1.12 or newer without MPI, and OpenBLAS
-for the =blas= and =lapack= virtuals. The variants and their Meson options are
-tabulated in =packaging/spack/UPSTREAM_PR.md=. The =+mpi= variant with the
-default =linalg=eigen= builds the ScaLAPACK backend, because Meson rejects
-=use_mpi=true= for any other backend. The =rgmin= variant needs Rust 1.88 or
-newer and a libclang that bindgen can load (=LIBCLANG_PATH= or a system
-=libclang.so=); the recipe installs cbindgen 0.29.4 in its build stage.
-
-The recipes under =packaging/spack/packages= for linkcell, minimage, rgmin,
-anneal, rgpot, readcon-core, readcon-db and rgsaddle-headers record the pins of
-the =subprojects/*.wrap= files and their patches. The gpridge package does not
-depend on them: it passes =-Dwrap_mode=default= so that Meson fetches the
-pinned sources and applies the wrap patches.
+See [[file:../howto/spack.org][Spack installation]] for the full variant matrix (including =+python=,
+=+mpi=, =+uma=, =+metatomic=, and =+highway=), the nine companion recipes
+under =packaging/spack/packages=, and the verified =spack test run= and
+=spack audit packages= checks.
 
 #+begin_src bash :eval no :why needs-spack-and-a-long-build
-spack install --test=root gpridge@develop
+spack install --test=root "gpridge@develop +python +capnp +highway"
 spack test run gpridge
 #+end_src
 
-=spack test run gpridge= runs =gprd --help= and =gprn --help=, then =gprn= on a
-Lennard-Jones pentamer band.
+=spack test run gpridge= runs the seven stand-alone tests: C API pkg-config
+smoke and C99 consumer, CMake =find_package(gpr_optim)= consumer, Fortran
+2018 module consumer, Python =gpr_optim.wheel_smoke=, =gprd=/=gprn --help=, and
+a seven-image Lennard-Jones pentamer band.
 
-Checked: by reading =packaging/spack/packages/gpridge/package.py= and
-comparing the companion pins with =subprojects/*.wrap=. Spack was not run for
-this page, and no workflow builds the recipe.
+Checked: on Ubuntu 24.04.5 LTS with Spack =1.3.0.dev0= and GCC 13.3.0 across
+the default tagged release spec (6 passed, 1 skipped),
+=gpridge@develop +python +capnp +highway= (7 passed), and all nine companion
+packages.
 
 * Check the install
 

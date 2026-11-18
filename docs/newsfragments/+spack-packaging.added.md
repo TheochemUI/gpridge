@@ -1,0 +1,1 @@
+Added Spack packaging updates for gpridge (latest tagged release and `develop`, Fortran/Python/rgpot/UMA/Kokkos variants, and seven install tests), updated companion recipes including `ira@2.2.0`, and Spack installation documentation (`docs/orgmode/howto/spack.org`).
