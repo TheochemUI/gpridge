@@ -105,13 +105,13 @@ bool subtractStableBasisProjectedCrossCovariance(
     // (K + sigma2 I)^-1 k* = Psi diag(1/(s^2 + sigma2)) Psi^T k*
     //                        + w_c (k* - Psi Psi^T k*).
     // The second term is the complement of the retained basis, weighted by
-    // w_c = 1/(s2_drop + sigma2) with s2_drop at least the resolution
-    // eps s2_max, so it never exceeds the exact weight of a dropped
-    // component and the joint covariance stays positive semidefinite when
-    // sigma2 sits at the condition floor. Dropping it (range-only
-    // subtraction) left the training-row latent variance 1.66x the explicit
-    // posterior on the CuH2 fixture, because the complement carries the k*
-    // mass of the near-null directions that the noise alone resolves.
+    // w_c = 1/(s2_drop + sigma2). A complement below the eigensolver's
+    // backward-error threshold is model nullspace (s2_drop = 0); the second
+    // projection below makes its numerical residual quadratic in the
+    // orthogonality error before applying 1/sigma2. Dropping the complement
+    // (range-only subtraction) left the training-row latent variance 1.66x
+    // the explicit posterior on the CuH2 fixture, because near-null directions
+    // still carry cross-covariance mass resolved by the observation noise.
     if (!(sigma2_eff > 0.0) || !std::isfinite(sigma2_eff)) return false;
     if (contracted_mean) {
         if (Kright.cols() != 1) return false;
