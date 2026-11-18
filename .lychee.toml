@@ -40,6 +40,10 @@ exclude = [
   "doi.org",
   "pubs.acs.org",
   "onlinelibrary.wiley.com",
+  # Private reproduction records. Actions' repository token cannot read
+  # HaoZeke/gpridge_repro, so those trees answer 404. The four linked paths
+  # are on main and are cited from the GPU and EasyBuild pages.
+  "github.com/HaoZeke/gpridge_repro",
 ]
 
 include_mail = false
