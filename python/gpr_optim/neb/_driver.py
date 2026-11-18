@@ -260,6 +260,17 @@ class GPNEB(ObservableDriver):
         self.barrier_eV = float("nan")
         """Forward barrier in eV, the energy of the highest image minus the
         energy of the reactant. ``nan`` before the run."""
+        self.reverse_barrier_eV = float("nan")
+        """Reverse barrier in eV, the energy of the highest image minus the
+        energy of the product. ``nan`` before the run."""
+        self.certified = False
+        """True when the band index certificate holds."""
+        self.index = 0
+        """Negative-mode count of the band index certificate."""
+        self.n_certificate_calls = 0
+        """True oracle evaluations spent by the band index certificate."""
+        self.stop_reason = "not_run"
+        """Terminal stop reason of the NEB search."""
         self.max_force_history: List[float] = []
         """Largest band force after each outer iteration, in eV/Angstrom."""
         self.elapsed_s = float("nan")
@@ -509,6 +520,11 @@ class GPNEB(ObservableDriver):
         self.oracle_calls_to_convergence = r.oracle_calls_to_convergence
         self.dimer_oracle_calls = r.dimer_oracle_calls
         self.mmf_bursts = r.mmf_bursts
+        self.certified = r.certified
+        self.index = r.index
+        self.n_certificate_calls = r.n_certificate_calls
+        self.reverse_barrier_eV = r.reverse_barrier_eV
+        self.stop_reason = r.stop_reason
         self.elapsed_s = r.elapsed_s
         self.images = self._session.images
 
