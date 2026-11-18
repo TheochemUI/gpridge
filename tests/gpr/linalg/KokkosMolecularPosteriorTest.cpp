@@ -5,8 +5,8 @@
 #include <Eigen/Cholesky>
 #include <cmath>
 #include <cstdint>
-#include <string_view>
 #include <impl/Kokkos_Profiling.hpp>
+#include <string_view>
 
 #include "gpr/linalg/KokkosMolecularPosterior.h"
 #include "structures/Structures.h"
@@ -180,7 +180,8 @@ TEST(KokkosMolecularPosterior,
 namespace {
 struct TransferAudit {
     decltype(Kokkos::Tools::Experimental::get_callbacks()) saved;
-    std::uint64_t largest_download = 0, matrix_uploads = 0, matrix_downloads = 0;
+    std::uint64_t largest_download = 0, matrix_uploads = 0,
+                  matrix_downloads = 0;
     static TransferAudit* active;
     TransferAudit() : saved(Kokkos::Tools::Experimental::get_callbacks())
     {
@@ -201,30 +202,36 @@ struct TransferAudit {
         const bool to_host = std::string_view(destination.name) == "HostSpace";
         if (to_host && !from_host) {
             audit.largest_download = std::max(audit.largest_download, bytes);
-            if (bytes == 14*14*sizeof(double)) ++audit.matrix_downloads;
+            if (bytes == 14 * 14 * sizeof(double)) ++audit.matrix_downloads;
         }
-        if (from_host && !to_host && bytes == 14*14*sizeof(double)) ++audit.matrix_uploads;
+        if (from_host && !to_host && bytes == 14 * 14 * sizeof(double))
+            ++audit.matrix_uploads;
         if (audit.saved.begin_deep_copy)
-            audit.saved.begin_deep_copy(destination, dl, dp, source, sl, sp, bytes);
+            audit.saved.begin_deep_copy(destination, dl, dp, source, sl, sp,
+                                        bytes);
     }
 };
 TransferAudit* TransferAudit::active = nullptr;
-}
+}  // namespace
 
 TEST(KokkosMolecularPosterior, RuntimeCopiesExcludeIntermediateMatrices)
 {
     KokkosMolecularPosterior model(configuration());
     const auto data = observations();
-    const Eigen::VectorXd y=Eigen::VectorXd::Ones(14),noise=Eigen::VectorXd::Constant(14,.01),lengths=Eigen::VectorXd::Constant(1,.8);
+    const Eigen::VectorXd y = Eigen::VectorXd::Ones(14),
+                          noise = Eigen::VectorXd::Constant(14, .01),
+                          lengths = Eigen::VectorXd::Constant(1, .8);
     TransferAudit copies;
-    ASSERT_TRUE(std::isfinite(model.condition(data.rows,data.channels,y,noise,lengths,1.,.2,0.,0.)));
-    const auto gradient=model.gradient();
+    ASSERT_TRUE(std::isfinite(model.condition(data.rows, data.channels, y,
+                                              noise, lengths, 1., .2, 0., 0.)));
+    const auto gradient = model.gradient();
     EXPECT_TRUE(gradient.allFinite());
-    Eigen::VectorXd mean,variance;
-    model.predict(data.rows,data.channels,&mean,&variance);
-    EXPECT_TRUE(mean.allFinite());EXPECT_TRUE(variance.allFinite());
-    EXPECT_EQ(copies.matrix_uploads,0u);
-    EXPECT_EQ(copies.matrix_downloads,0u);
-    EXPECT_LE(copies.largest_download,14*sizeof(double));
-    EXPECT_EQ(model.factorHandle()->transferStats().factor_uploads,0u);
+    Eigen::VectorXd mean, variance;
+    model.predict(data.rows, data.channels, &mean, &variance);
+    EXPECT_TRUE(mean.allFinite());
+    EXPECT_TRUE(variance.allFinite());
+    EXPECT_EQ(copies.matrix_uploads, 0u);
+    EXPECT_EQ(copies.matrix_downloads, 0u);
+    EXPECT_LE(copies.largest_download, 14 * sizeof(double));
+    EXPECT_EQ(model.factorHandle()->transferStats().factor_uploads, 0u);
 }
