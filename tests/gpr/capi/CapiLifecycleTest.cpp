@@ -360,6 +360,32 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                          energies + row, gradients + row * n_coords);
     }
 
+    {
+        gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+        gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+        ASSERT_NE(atoms, nullptr);
+        ASSERT_NE(model, nullptr);
+        gpr_model_config_t config = gpr_model_config_defaults();
+        config.max_iter = 1;
+        ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+        gpr_marginal_likelihood_report_t report;
+        std::memset(&report, 0xa5, sizeof report);
+        const gpr_marginal_likelihood_report_t untouched_report = report;
+        double lengthscale = -1.0;
+        EXPECT_EQ(
+            gpr_model_train_marginal_likelihood_checked(
+                model, positions, n_train * n_coords, energies, n_train,
+                gradients, n_train * n_coords, n_train, n_coords, &report,
+                &lengthscale, 1),
+            GPR_ERR_OPTIMIZER);
+        EXPECT_EQ(std::memcmp(&report, &untouched_report, sizeof report), 0);
+        EXPECT_DOUBLE_EQ(lengthscale, -1.0);
+
+        gpr_model_destroy(model);
+        gpr_atoms_destroy(atoms);
+    }
+
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
     ASSERT_NE(atoms, nullptr);

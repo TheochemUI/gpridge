@@ -1583,8 +1583,13 @@ int gpr_model_train_marginal_likelihood_checked(
     observation.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
 
     gpr_train_phase_reset();
-    model->model->setHyperparameters(observation, model->atoms_config);
-    const auto fitted = model->model->optimizeMarginalLikelihood(observation);
+    gpr::GaussianProcessRegression::MarginalLikelihoodReport fitted;
+    try {
+        model->model->setHyperparameters(observation, model->atoms_config);
+        fitted = model->model->optimizeMarginalLikelihood(observation);
+    } catch (const std::runtime_error& error) {
+        return fail(GPR_ERR_OPTIMIZER, error.what());
+    }
     if (!std::isfinite(fitted.objective) ||
         fitted.length_scales.size() != n_lengthscales)
         return fail(GPR_ERR_OPTIMIZER,
