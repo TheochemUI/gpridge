@@ -126,6 +126,11 @@ The workflow =.github/workflows/docbuilder.yml= runs the checks in four jobs:
 publishes =docs/build= from =main= when the repository is public and the
 variable =DOCS_DEPLOY= is =true=.
 
+To deploy a tagged release's documentation once the repository is public,
+select =main= in the =Build GPRidge docs= workflow and choose =Run workflow=.
+The reference checks, executable examples and site build must succeed.
+Both manual runs and pushes to =main= use the same deployment setting.
+
 =.lychee.toml= accepts status 200, 204, 206 and 429. It skips
 =localhost=, the site's own address =theochemui.github.io/gpridge= (the
 pages resolve only after a deploy), the custom host
