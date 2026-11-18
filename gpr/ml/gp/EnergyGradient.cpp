@@ -753,6 +753,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 linalg::linop::DenseCholeskySolver::factorize(
                     backend(), C, constant_update, L);
 #endif
+#ifdef GPR_LINALG_KOKKOS
+            resident_training_factor_.reset();
+            if (chol_ok) retainTrainingCholeskyFactor();
+#endif
             double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
 #ifdef GPR_LINALG_SCALAPACK
             if (distributed_covariance && report_level >= 3) {
@@ -936,6 +940,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #else
     is_decomposed_succesfully = linalg::linop::DenseCholeskySolver::factorize(
         backend(), C, constant_update, L);
+#endif
+#ifdef GPR_LINALG_KOKKOS
+    resident_training_factor_.reset();
+    if (is_decomposed_succesfully) retainTrainingCholeskyFactor();
 #endif
     if (is_decomposed_succesfully && !distributed_covariance)
         C.noalias() += constant_update * constant_update.transpose();
