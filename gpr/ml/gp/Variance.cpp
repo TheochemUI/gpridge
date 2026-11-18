@@ -64,12 +64,32 @@ Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
                                                    const Eigen::VectorXd& rhs,
                                                    double noise)
 {
-    // This helper feeds conditional posterior means, not variance diagonals.
-    // Reuse the mean operator so its n*eps projector-conditioning floor and
-    // discarded-complement model cannot diverge from the base mean weights.
-    const StableBasisPosteriorWeights weights =
-        basis.noisyPosteriorWeights(rhs, noise);
-    return weights.alpha;
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        // This helper feeds conditional posterior means, not variance
+        // diagonals. Reuse the mean operator so its n*eps
+        // projector-conditioning floor and discarded-complement model cannot
+        // diverge from the base mean weights.
+        const StableBasisPosteriorWeights weights =
+            basis.noisyPosteriorWeights(rhs, noise);
+        return weights.alpha;
+    }
+    // Preserve the historical default operator and complement policy bit for
+    // bit while the cancellation-free variance feature remains opt-in.
+    const auto& psi = basis.leftSingularVectors();
+    const auto& singular = basis.singularValues();
+    const double sigma2 = basis.conditionFlooredNoise(noise);
+    if (psi.rows() != rhs.size() || psi.cols() != singular.size() ||
+        !(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return {};
+    const Eigen::VectorXd z = psi.transpose() * rhs;
+    const Eigen::VectorXd residual = rhs - psi * z;
+    Eigen::VectorXd action =
+        psi * (z.array() / (singular.array().square() + sigma2)).matrix();
+    const double weight = basis.covarianceComplementWeight(sigma2);
+    if (weight > 0.0)
+        action.noalias() +=
+            weight * (residual - psi * (psi.transpose() * residual));
+    return action;
 }
 
 bool subtractStableBasisProjectedCrossCovariance(
