@@ -59,8 +59,7 @@ cmake --build "$kokkos_source/build" --parallel "${SLURM_CPUS_PER_TASK:-1}"
 cmake --install "$kokkos_source/build"
 #+end_src
 
-For CUDA, add =-DKokkos_ENABLE_CUDA=ON=,
-=-DKokkos_ENABLE_CUDA_LAMBDA=ON= and an architecture such as
+For CUDA, add =-DKokkos_ENABLE_CUDA=ON= and an architecture such as
 =-DKokkos_ARCH_AMPERE80=ON= for an A100. Set
 =-DCMAKE_CXX_COMPILER="$kokkos_source/bin/nvcc_wrapper"= and
 =NVCC_WRAPPER_DEFAULT_COMPILER= to the supported host compiler. For HIP,
@@ -76,7 +75,8 @@ cmake -S "$kernels_source" -B "$kernels_source/build" -G Ninja \
     -DCMAKE_PREFIX_PATH="$kokkos_prefix" \
     -DCMAKE_INSTALL_PREFIX="$kokkos_prefix" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 \
-    -DBUILD_SHARED_LIBS=ON -DKokkosKernels_ENABLED_COMPONENTS=BLAS \
+    -DBUILD_SHARED_LIBS=ON -DKokkosKernels_ENABLE_ALL_COMPONENTS=OFF \
+    -DKokkosKernels_ENABLE_COMPONENT_BLAS=ON \
     -DKokkosKernels_INST_DOUBLE=ON -DKokkosKernels_INST_FLOAT=OFF \
     -DKokkosKernels_INST_COMPLEX_FLOAT=OFF \
     -DKokkosKernels_INST_COMPLEX_DOUBLE=OFF \
