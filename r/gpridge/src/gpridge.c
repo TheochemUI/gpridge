@@ -1132,7 +1132,8 @@ static SEXP gpridge_atoms_create(SEXP n_atoms, SEXP frozen, SEXP types,
     cfg.atom_types = optional_ints(types, n, "types");
     cfg.atomic_nrs = optional_ints(atomic_numbers, n, "atomic_numbers");
     cfg.positions = pos;
-    if (actdist_fro != R_NilValue) cfg.actdist_fro = require_double(actdist_fro);
+    if (actdist_fro != R_NilValue)
+        cfg.actdist_fro = require_double(actdist_fro);
     atoms = gpr_atoms_create(&cfg);
     if (!atoms) gpr_r_error(gpr_last_status());
     return wrap_atoms(atoms);
@@ -2166,9 +2167,10 @@ static SEXP gpridge_neb_search(SEXP fn, SEXP reactant, SEXP product,
     return neb_result(path, n_coords);
 }
 
-static SEXP gpridge_neb_local(SEXP fn, SEXP reactant, SEXP product, SEXP n_images,
-                              SEXP max_outer, SEXP conv_tol, SEXP verbose,
-                              SEXP initial_sweep, SEXP inner_max, SEXP refit_iters)
+static SEXP gpridge_neb_local(SEXP fn, SEXP reactant, SEXP product,
+                              SEXP n_images, SEXP max_outer, SEXP conv_tol,
+                              SEXP verbose, SEXP initial_sweep, SEXP inner_max,
+                              SEXP refit_iters)
 {
     int n_coords, n_img;
     double *r0, *r1;
@@ -2198,7 +2200,8 @@ static SEXP gpridge_neb_local(SEXP fn, SEXP reactant, SEXP product, SEXP n_image
 
 static SEXP gpridge_neb_periodic(SEXP fn, SEXP atoms, SEXP box, SEXP reactant,
                                  SEXP product, SEXP n_images, SEXP fmax,
-                                 SEXP steps, SEXP verbose, SEXP convergence_norm)
+                                 SEXP steps, SEXP verbose,
+                                 SEXP convergence_norm)
 {
     int n_coords, n_img;
     double *r0, *r1, *cell;
@@ -2217,8 +2220,8 @@ static SEXP gpridge_neb_periodic(SEXP fn, SEXP atoms, SEXP box, SEXP reactant,
     if (convergence_norm != R_NilValue)
         band.convergence_norm = require_int(convergence_norm);
     cb_reset(fn);
-    path = gpr_neb_search_periodic(oracle_cb, NULL, as_atoms(atoms), cell, r0, r1,
-                                   n_coords, n_img, &band, NULL);
+    path = gpr_neb_search_periodic(oracle_cb, NULL, as_atoms(atoms), cell, r0,
+                                   r1, n_coords, n_img, &band, NULL);
     if (cb.failed) {
         gpr_neb_result_destroy(path);
         cb_r_error();
@@ -2242,13 +2245,17 @@ static SEXP gpridge_dimer_search(SEXP fn, SEXP atoms, SEXP positions,
 
     if (TYPEOF(positions) != REALSXP || TYPEOF(orientation) != REALSXP)
         Rf_error("positions and orientation must be numeric vectors");
-    if (Rf_length(positions) <= 0 || Rf_length(positions) != Rf_length(orientation))
-        Rf_error("positions and orientation must be non-empty and the same length");
-    if (Rf_length(positions) > INT_MAX) Rf_error("coordinate vector is too long");
+    if (Rf_length(positions) <= 0 ||
+        Rf_length(positions) != Rf_length(orientation))
+        Rf_error(
+            "positions and orientation must be non-empty and the same length");
+    if (Rf_length(positions) > INT_MAX)
+        Rf_error("coordinate vector is too long");
     n_coords = (int)Rf_length(positions);
     cfg = gpr_dimer_config_defaults();
     if (t_dimer != R_NilValue) cfg.T_dimer = require_double(t_dimer);
-    if (report_level != R_NilValue) cfg.report_level = require_int(report_level);
+    if (report_level != R_NilValue)
+        cfg.report_level = require_int(report_level);
     r0 = copy_real(positions, n_coords);
     orient = copy_real(orientation, n_coords);
     saddle = (double*)R_alloc((size_t)n_coords, sizeof(double));
@@ -2261,9 +2268,9 @@ static SEXP gpridge_dimer_search(SEXP fn, SEXP atoms, SEXP positions,
         if (cb.failed) cb_r_error();
         gpr_r_error(gpr_last_status());
     }
-    status = gpr_dimer_search_report(pot, as_atoms(atoms), r0, orient, &cfg, NULL,
-                                     NULL, NULL, 0, saddle, &energy, orient_out,
-                                     &report);
+    status = gpr_dimer_search_report(pot, as_atoms(atoms), r0, orient, &cfg,
+                                     NULL, NULL, NULL, 0, saddle, &energy,
+                                     orient_out, &report);
     gpr_potential_destroy(pot);
     if (cb.failed) cb_r_error();
     if (status != GPR_SUCCESS) gpr_r_error(status);
