@@ -39,7 +39,8 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     prepareTrainingPermutation(indices);
     const EigenMatrix ordered = rowsInTrainingFactorLayout(x);
     const Eigen::VectorXd ordered_indices = permuteTrainingVector(indices);
-    const Eigen::VectorXd noise = lik_gaussian->evaluateTrainingVariance(ordered);
+    const Eigen::VectorXd noise =
+        lik_gaussian->evaluateTrainingVariance(ordered);
     const auto& length_matrix = sexpat_cov_func->getLengthScaleRef();
     const Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
         length_matrix.data(), length_matrix.size());
@@ -50,7 +51,8 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         return device_posterior_->condition(
             ordered, ordered_indices, permuteTrainingVector(targets), noise,
             lengths, sexpat_cov_func->getMagnSigma2(),
-            const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(x.rows()), jitter);
+            const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(x.rows()),
+            jitter);
     };
     result = condition(jitter_sigma2);
     double rescue = std::max(jitter_sigma2, 1e-10);
@@ -61,17 +63,22 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     is_decomposed_succesfully = std::isfinite(result);
     is_training_cov_matrix_evaluated = is_decomposed_succesfully;
     resident_training_factor_ = device_posterior_->factorHandle();
-    L.resize(0, 0); C.resize(0, 0); a.resize(0); b.resize(0);
+    L.resize(0, 0);
+    C.resize(0, 0);
+    a.resize(0);
+    b.resize(0);
     dense_results_.clear();
     serial_factor_signature_.valid = false;
     hssvd_basis_valid_ = false;
     descriptor_predictor_ready_ = false;
     hssvd_variance_calibration_factor_ = 1.0;
     return result - const_cov_fun->calculateLogPrior() -
-           sexpat_cov_func->calculateLogPrior() - lik_gaussian->evaluateLogPrior();
+           sexpat_cov_func->calculateLogPrior() -
+           lik_gaussian->evaluateLogPrior();
 }
 
-bool GaussianProcessRegression::devicePosteriorGradient(Eigen::VectorXd& gradient)
+bool GaussianProcessRegression::devicePosteriorGradient(
+    Eigen::VectorXd& gradient)
 {
     if (!hasDevicePosterior()) return false;
     gradient = device_posterior_->gradient(
@@ -79,12 +86,14 @@ bool GaussianProcessRegression::devicePosteriorGradient(Eigen::VectorXd& gradien
     const FieldMatrixd prior = sexpat_cov_func->calculateLogPriorGradient();
     if (prior.size() > gradient.size())
         throw std::logic_error("kernel prior exceeds device parameter count");
-    if (prior.size()) gradient.head(prior.size()) -=
-        Eigen::Map<const Eigen::VectorXd>(prior.data(), prior.size());
+    if (prior.size())
+        gradient.head(prior.size()) -=
+            Eigen::Map<const Eigen::VectorXd>(prior.data(), prior.size());
     return true;
 }
 
-bool GaussianProcessRegression::predictDevicePosterior(Observation& image, bool variance)
+bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
+                                                       bool variance)
 {
     if (!hasDevicePosterior()) return false;
     EigenMatrix rows;
@@ -92,12 +101,12 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image, bool 
     aux::AuxiliaryFunctionality auxiliary;
     auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
     device_posterior_->predict(rows, indices, variance ? nullptr : &result,
-                              variance ? &result : nullptr);
+                               variance ? &result : nullptr);
     if (variance) result *= hssvd_variance_calibration_factor_;
     const Eigen::Index n = image.R.rows(), d = image.R.cols();
     image.E = Eigen::Map<const Eigen::RowVectorXd>(result.data(), n);
     image.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
-                                            Eigen::Dynamic, Eigen::ColMajor>>(
+                                             Eigen::Dynamic, Eigen::ColMajor>>(
         result.data() + n, n, d);
     if (!variance) ++num_of_potential_calls;
     return true;

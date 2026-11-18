@@ -179,7 +179,8 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     const Eigen::Index n = expected_rows;
     if (n <= 0) return false;
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior() && resident_training_factor_->order() == n) return true;
+    if (hasDevicePosterior() && resident_training_factor_->order() == n)
+        return true;
 #endif
     if (L.rows() == n && L.cols() == n) return true;
 #ifdef GPR_LINALG_SCALAPACK
@@ -2906,8 +2907,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
 #ifdef GPR_LINALG_KOKKOS
-    if (const auto value = conditionDevicePosterior(
-            x, x_ind, Eigen::VectorXd::Zero(x.rows())))
+    if (const auto value =
+            conditionDevicePosterior(x, x_ind, Eigen::VectorXd::Zero(x.rows())))
         return std::isfinite(*value);
 #endif
     prepareTrainingPermutation(x_ind);

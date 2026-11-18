@@ -409,7 +409,7 @@ bool GaussianProcessRegression::evaluateGradientAfterEnergy(
 #ifdef GPR_LINALG_KOKKOS
     if (!hasDevicePosterior())
 #endif
-    if (L.rows() != y.size() || L.cols() != y.size()) return false;
+        if (L.rows() != y.size() || L.cols() != y.size()) return false;
 #endif
     gradient.resize(w.size());
     evaluateGradient(x, x_ind, y, gradient);
