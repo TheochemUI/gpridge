@@ -19,8 +19,8 @@
 #include <string>
 #include <string_view>
 
-#include "gpr/ParameterDefaults.h"
 #include "TomlConfigLoader.h"
+#include "gpr/ParameterDefaults.h"
 
 namespace gpr::io {
 namespace {
@@ -38,13 +38,26 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     for (const auto field: params.asReader().getGpInitializationFields()) {
         using Field = gpr::schema::GpInitializationField;
         switch (field) {
-            case Field::COVARIANCE_NOISE: explicit_gp_sigma2 = true; break;
-            case Field::JITTER: explicit_jitter = true; break;
-            case Field::LIKELIHOOD_NOISE: explicit_sigma2 = true; break;
-            case Field::MAX_ITERATIONS: explicit_max_iter = true; break;
-            case Field::FUNCTION_TOLERANCE: explicit_tol_func = true; break;
-            case Field::SOLUTION_TOLERANCE: explicit_tol_sol = true; break;
-            default: break;
+            case Field::COVARIANCE_NOISE:
+                explicit_gp_sigma2 = true;
+                break;
+            case Field::JITTER:
+                explicit_jitter = true;
+                break;
+            case Field::LIKELIHOOD_NOISE:
+                explicit_sigma2 = true;
+                break;
+            case Field::MAX_ITERATIONS:
+                explicit_max_iter = true;
+                break;
+            case Field::FUNCTION_TOLERANCE:
+                explicit_tol_func = true;
+                break;
+            case Field::SOLUTION_TOLERANCE:
+                explicit_tol_sol = true;
+                break;
+            default:
+                break;
         }
     }
     auto gp = params.getGpr();
@@ -57,22 +70,19 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     prior.setS2(defaults.prior_s2.value);
     auto optimizer = params.getOptimizer();
     if (!explicit_max_iter) optimizer.setMaxIter(defaults.max_iter.value);
-    if (!explicit_tol_func)
-        optimizer.setTolFunc(defaults.tolerance_func.value);
+    if (!explicit_tol_func) optimizer.setTolFunc(defaults.tolerance_func.value);
     if (!explicit_tol_sol) optimizer.setTolSol(defaults.tolerance_sol.value);
     optimizer.setCheckDerivative(defaults.check_derivative.value == "true");
     auto scg = optimizer.initScg();
     scg.setLambdaLimit(defaults.lambda_limit.value);
     scg.setLambda(defaults.lambda.value);
-    scg.setCurvatureMode(
-        defaults.curvature_mode.value == "finite_difference"
-            ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
-            : gpr::schema::ScgCurvatureMode::EXACT);
+    scg.setCurvatureMode(defaults.curvature_mode.value == "finite_difference"
+                             ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
+                             : gpr::schema::ScgCurvatureMode::EXACT);
     auto early = params.getEarlyStopping();
     early.setDistMetric(gpr::schema::DistanceMetric::EMD);
     early.setThreshold(defaults.es_threshold.value);
-    early.setUseAdaptiveThreshold(
-        defaults.es_use_adaptive_threshold.value);
+    early.setUseAdaptiveThreshold(defaults.es_use_adaptive_threshold.value);
     early.setAdaptiveA(defaults.es_adaptive_A.value);
     early.setAdaptiveFloor(defaults.es_adaptive_floor.value);
     early.setTMin(defaults.es_t_min.value);
@@ -85,8 +95,7 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     debug.setDebugPosFile(defaults.debug_output_file_R.value.c_str());
     debug.setDebugEnergyFile(defaults.debug_output_file_E.value.c_str());
     debug.setDebugGradFile(defaults.debug_output_file_G.value.c_str());
-    debug.setDebugOutExt(
-        defaults.debug_output_file_extension.value.c_str());
+    debug.setDebugOutExt(defaults.debug_output_file_extension.value.c_str());
     auto dimer = params.getMethod().initDimer();
     dimer.setActdistFro(defaults.actdist_fro.value);
     dimer.setDimerSep(defaults.dimer_sep.value);
@@ -108,8 +117,7 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     relaxation.setMaxRotationIterations(defaults.num_iter_rot_gp.value);
     relaxation.initConvergence().setAngle(defaults.T_anglerot_gp.value);
     relaxation.setAssumeManyIterations(defaults.islarge_num_iter.value != 0);
-    relaxation.setWarmupFromInitialLocation(
-        defaults.num_bigiter_initloc.value);
+    relaxation.setWarmupFromInitialLocation(defaults.num_bigiter_initloc.value);
     relaxation.setWarmupFromInitHyperparameters(
         defaults.num_bigiter_initparam.value);
     dimer.setDivisorTdimerGP(defaults.divisor_T_dimer_gp.value);

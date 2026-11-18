@@ -30,7 +30,8 @@ void registerComponent(Component component);
 [[nodiscard]] std::vector<Component> components();
 
 /// Canonical JSON record used by run provenance. Keys and components are
-/// sorted, so its SHA-256 is a reproducible runtime-dependency identifier.
+/// sorted. The top-level sha256 identifies the same record with that digest
+/// field omitted, avoiding a self-referential hash.
 [[nodiscard]] std::string manifestJson();
 [[nodiscard]] std::string manifestSha256();
 

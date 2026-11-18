@@ -103,8 +103,8 @@ assert np.abs(prediction.forces - true_forces).max() < 0.1
 #+begin_example
 GaussianProcess(chain='map', n_obs=3, fit=False)
 GaussianProcess(chain='map', n_obs=3, fit=True)
-GP 4.3333 eV, oracle 4.3347 eV
-largest force error 0.0061 eV/A
+GP 4.3299 eV, oracle 4.3347 eV
+largest force error 0.0247 eV/A
 #+end_example
 
 =fit= rebuilds the underlying C++ model from all stored observations. After

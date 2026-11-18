@@ -19,6 +19,8 @@ TEST(RuntimeManifest, CanonicalRecordIsDeterministic)
     EXPECT_EQ(first, second);
     EXPECT_EQ(first_hash, second_hash);
     EXPECT_EQ(first_hash.size(), 64U);
+    EXPECT_NE(first.find("\"sha256\":\"" + first_hash + "\""),
+              std::string::npos);
 }
 
 TEST(RuntimeManifest, ContainsLinkedAndRegisteredComponents)

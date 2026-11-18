@@ -379,9 +379,10 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
             gpr::io::loadInputParametersFromToml(path, message);
             ADD_FAILURE() << "the unknown key was accepted";
         } catch (const std::invalid_argument& error) {
-            EXPECT_EQ(std::string(error.what()).find(
-                          std::string("Unknown configuration key: ") + key),
-                      0u);
+            EXPECT_EQ(
+                std::string(error.what())
+                    .find(std::string("Unknown configuration key: ") + key),
+                0u);
         }
         std::remove(path.c_str());
     }
@@ -583,8 +584,8 @@ TEST(TomlConfigLoader, UnifiedDimerUsesCanonicalDefaultsAndTomlGpOverrides)
     const auto toml_path = temporary + ".toml";
     std::filesystem::rename(temporary, toml_path);
 
-    gpr::io::UnifiedConfigMessage message(
-        toml_path, gpr::io::UnifiedConfigMethod::Dimer);
+    gpr::io::UnifiedConfigMessage message(toml_path,
+                                          gpr::io::UnifiedConfigMethod::Dimer);
     gpr::InputParameters actual;
     ASSERT_NO_THROW(
         gpr::io::applyDimerConfigFromCapnp(message.reader(), actual));

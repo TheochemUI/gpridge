@@ -100,9 +100,8 @@ void loadParametersFromCapnp(const std::string& binary_filename,
  * The reader may be backed by either a params.capnp binary or TOML through
  * UnifiedConfigMessage. The message must select InputParameters.method.dimer.
  */
-void applyDimerConfigFromCapnp(
-    gpr::schema::InputParameters::Reader params,
-    gpr::InputParameters& parameters);
+void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                               gpr::InputParameters& parameters);
 
 /**
  * @brief Load the NEB-chain knobs from a unified-schema (params.capnp)
