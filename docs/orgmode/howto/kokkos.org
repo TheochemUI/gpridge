@@ -8,9 +8,20 @@ a HIP installation uses rocSOLVER and rocBLAS. Select the backend with
 =-Dlinalg_backend=kokkos= when configuring GPRidge. The choice applies to
 both GP dimer and GP-NEB calculations in that build.
 
-The dense GP operations accept and return host Eigen matrices. Each GPU
-operation copies its operands to the device and its result back, so a
-small training set can run faster on the CPU. The measurements in
+The dense GP operations accept and return host Eigen matrices. Each GP
+backend context retains its physical Cholesky factor on the device across
+solves and variance queries. Reuse requires the supplied factor to match
+its host witness exactly; replacing or modifying the factor uploads it
+again. A covariance solve uploads its right-hand side once, runs both
+triangular solves on the device and downloads the final solution. A
+variance-diagonal query downloads only the column norms. Independent
+models own separate workspaces.
+
+Covariance and query assembly remain host operations. The factor witness
+comparison reads the host factor, and query operands and returned results
+still cross the device boundary. The stateless dense functions also copy
+their supplied factor for each call. Small training sets can therefore run
+faster on the CPU. The measurements in
 [[file:gpu.org][Run GPRidge on a GPU]] compare complete fits and complete searches for the
 separate cuSOLVER backend.
 The oracle has its own device selection.
