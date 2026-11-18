@@ -113,6 +113,13 @@ The compiler entry can also carry toolchain flags such as
 =-Xcompiler=--sysroot=/path/to/sysroot= on compute nodes that use a
 separate development sysroot.
 
+CUDA driver stubs supply link symbols when building on a CPU node. The
+GPU allocation needs the installed NVIDIA driver at runtime. GPRidge uses
+RUNPATH on supported Linux linkers so the allocation's library path can
+select that driver ahead of a toolkit stub directory. Check the
+=libcuda.so.1= entry of =ldd= on the built executable inside the GPU
+allocation: it must resolve to the installed driver.
+
 The HIP build uses =CXX=hipcc=. Its implementation uses the same compiled
 host interface; the configured Kokkos execution space selects HIP. The
 GPRidge library owns the device templates, so its callers include the

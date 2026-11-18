@@ -458,6 +458,15 @@ elif linalg_backend == 'kokkos'
                     modules: ['CUDA::cusolver'],
                     required: true,
                 )
+                # Driver stubs supply link symbols on CPU build nodes.
+                # RUNPATH lets the GPU environment select the installed driver.
+                if host_machine.system() == 'linux' and cpp_compiler.has_link_argument(
+                    '-Wl,--enable-new-dtags',
+                )
+                    kokkos_deps += declare_dependency(
+                        link_args: ['-Wl,--enable-new-dtags'],
+                    )
+                endif
                 if 'CUBLAS' not in kokkos_tpls
                     error(
                         'The CUDA Kokkos backend requires KokkosKernels_ENABLE_TPL_CUBLAS=ON',
