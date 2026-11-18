@@ -84,6 +84,19 @@ public:
 #endif
     }
 
+    /// Apply (L L^T)^-1 without exposing its intermediate triangular solve.
+    [[nodiscard]] EigenMatrix solve_covariance_mat(const EigenMatrix& L,
+                                                    const EigenMatrix& B)
+    {
+        return back_solve_mat(L, forward_solve_mat(L, B));
+    }
+
+    [[nodiscard]] Eigen::VectorXd solve_covariance(
+        const EigenMatrix& L, const Eigen::VectorXd& b)
+    {
+        return back_solve(L, forward_solve(L, b));
+    }
+
     [[nodiscard]] Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
         const EigenMatrix& L, const EigenMatrix& B)
     {
