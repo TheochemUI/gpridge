@@ -395,11 +395,13 @@ double KokkosFactor::halfLogDeterminant() const
     state.rejectFinalized();
     const auto factor = state.factor;
     double result = 0.0;
-    Kokkos::parallel_reduce("gpr resident log determinant",
+    Kokkos::parallel_reduce(
+        "gpr resident log determinant",
         Kokkos::RangePolicy<detail::exec_space>(0, order_),
         KOKKOS_LAMBDA(const int row, double& sum) {
             sum += Kokkos::log(factor(row, row));
-        }, result);
+        },
+        result);
     state.stats.result_download_bytes += sizeof(double);
     return result;
 }
