@@ -572,6 +572,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     const Eigen::VectorXd fallback_parameters =
         sexpat_cov_func->combineParameters();
     bool retry_full_observation = false;
+    bool optimizer_attempted = false;
 
     while (retry_count <= max_retries) {
         if (wallClockLimitReached()) {
@@ -603,6 +604,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             break;
         }
         const std::vector<bool> entry_mask = scg_opt_settings.active_parameters;
+        if (optimizer_attempted) PhaseTimers::recordFitRestart();
+        optimizer_attempted = true;
 
         // 2. Run the numerical optimization on the subset.
         // Pre-cache inverse distances: positions are fixed during optimization,
