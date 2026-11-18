@@ -204,24 +204,22 @@ EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     return X;
 }
 
-Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b)
+Eigen::VectorXd forward_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
 {
     const EigenMatrix rhs = b;
     const EigenMatrix solved = forward_solve_mat(L, rhs);
     return solved.col(0);
 }
 
-Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b)
+Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
 {
     const EigenMatrix rhs = b;
     const EigenMatrix solved = back_solve_mat(L, rhs);
     return solved.col(0);
 }
 
-Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
-    const EigenMatrix& L, const EigenMatrix& B)
+Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
+                                                       const EigenMatrix& B)
 {
     const EigenMatrix X = forward_solve_mat(L, B);
     return X.colwise().squaredNorm().transpose();
@@ -281,4 +279,3 @@ double log_det_cholesky(const EigenMatrix& L)
 
 }  // namespace linalg
 }  // namespace gpr
-

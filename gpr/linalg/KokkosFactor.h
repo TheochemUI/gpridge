@@ -2,8 +2,6 @@
 // Copyright (c) gpridge developers
 #pragma once
 
-#include "KokkosBackend.h"
-
 #include <Eigen/Cholesky>
 #include <Kokkos_Core.hpp>
 #include <limits>
@@ -11,6 +9,8 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+
+#include "KokkosBackend.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
 #include <cuda_runtime_api.h>

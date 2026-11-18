@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) gpridge developers
 
+#include <Kokkos_Core.hpp>
 #include <iostream>
 #include <stdexcept>
-
-#include <Kokkos_Core.hpp>
 
 #include "gpr/linalg/Backend.h"
 
