@@ -134,6 +134,7 @@ the exception is =GPRidgeError= with the fields =status=, =status_name= and
 =neb_search=, are two calls that raise it; the package tests check both.
 
 #+begin_src R
+library(gpridge)
 err <- tryCatch(
   atoms_create(4L, actdist_fro = -1),
   gpridge_error = function(e) e
@@ -207,6 +208,7 @@ tests train on four geometries of a two-atom system and expect the
 prediction at the first training point to match its energy to 1e-2:
 
 #+begin_src R
+library(gpridge)
 n_coords <- 6L
 positions <- matrix(0, 4, n_coords)
 energies <- numeric(4)
@@ -249,6 +251,8 @@ A dimer search on the bond energy \(E = d^4/4 - d^2/2\) with
 curvature and a final bond length within 0.02 of 3:
 
 #+begin_src R
+library(gpridge)
+
 force <- function(positions, atomic_numbers) {
   dx <- positions[4] - positions[1]
   dy <- positions[5] - positions[2]
