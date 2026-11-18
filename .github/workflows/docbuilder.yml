@@ -136,7 +136,8 @@ jobs:
     # "true" once the repository has a Pages site to publish to.
     if: >-
       github.event.repository.visibility == 'public' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main' &&
       vars.DOCS_DEPLOY == 'true'
     runs-on: ubuntu-latest
     environment:

@@ -64,6 +64,11 @@ version tag. Before an authorized upload, it calls
 name and version match the tag. The upload job selects stable release tags. Documentation deployment also requires public repository visibility
 and its deployment setting.
 
+If the release reaches =main= while the repository is private, an authorized
+visibility change can precede a manual documentation run. With GitHub Pages
+configured for Actions and =DOCS_DEPLOY=true=, run =Build GPRidge docs= on
+=main=. Its reference, example and site-build jobs precede deployment.
+
 * Reproduction archive
 
 A deposit contains the tagged software or its exact source archive,
