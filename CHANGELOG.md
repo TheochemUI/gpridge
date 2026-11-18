@@ -127,6 +127,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Fixed
 
+- Kokkos CUDA builds use RUNPATH with supported Linux linkers so the GPU runtime environment can select the installed driver ahead of toolkit stubs used during CPU-node compilation.
 - Kokkos device selection reads the installed CMake device and vendor BLAS metadata. CUDA dependencies stay on the device translation units, while GP callers compile with the host C++ compiler.
 - The Kokkos backend uses status-returning cuSOLVER and rocSOLVER Cholesky on CUDA and HIP, retaining the GP jitter retry for non-positive covariance matrices. Vector solves use the portable matrix triangular-solve interface.
 - Pair-spline neighbor lists reuse pairs with unchanged endpoints and recompute pairs touching changed atoms. Periodic-motion checks compare their energies, gradients and Hessians with fresh lists.
