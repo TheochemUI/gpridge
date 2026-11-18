@@ -83,6 +83,7 @@ from gpr_optim.errors import (
     OracleError,
     SizeLimitError,
     UnsupportedError,
+    status_name,
 )
 
 __version__ = _resolve_version()
@@ -115,6 +116,7 @@ try:
         GPModelProfile,
         Image,
         LinalgMode,
+        LocalBandConfig,
         MinimizationConfig,
         MinimizationResult,
         NEBMode,
@@ -122,6 +124,8 @@ try:
         OCINEBConfig,
         Observation,
         OptimizationAlgorithms,
+        PeriodicBandConfig,
+        PeriodicBandInitial,
         PotentialWrapper,
         PriorBase,
         StudentTProcessRegression,
@@ -148,6 +152,13 @@ try:
         neb_idpp_collective_path,
         neb_idpp_path,
         neb_linear_path,
+        neb_request_index_certificate,
+        neb_search_gp_potential,
+        neb_search_local,
+        neb_search_local_potential,
+        neb_search_periodic,
+        neb_search_periodic_potential,
+        neb_search_potential,
         neb_sidpp_geodesic_path,
         neb_sidpp_path,
         omp_max_threads,
@@ -190,7 +201,7 @@ try:
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
     from gpr_optim.gp import GaussianProcess, Prediction
-    from gpr_optim.neb import GPNEB, GPLocalBand, search_local
+    from gpr_optim.neb import GPNEB, GPLocalBand, search_local, search_periodic
     from gpr_optim.dimer import GPDimer
 
     # Legacy GPRCalculator stays for now (some code paths still reference
@@ -229,12 +240,14 @@ __all__ = [
     "ABIError",
     "InternalError",
     "EngineError",
+    "status_name",
     # New class-based API (preferred)
     "GaussianProcess",
     "Prediction",
     "GPDimer",
     "GPLocalBand",
     "search_local",
+    "search_periodic",
     "GPNEB",
     "GPNEBSession",
     "Surrogate",
@@ -261,9 +274,19 @@ __all__ = [
     "GPModelProfile",
     "Image",
     "LinalgMode",
+    "LocalBandConfig",
     "MinimizationConfig",
     "MinimizationResult",
+    "PeriodicBandConfig",
+    "PeriodicBandInitial",
     "gp_minimize",
+    "neb_request_index_certificate",
+    "neb_search_potential",
+    "neb_search_gp_potential",
+    "neb_search_local",
+    "neb_search_local_potential",
+    "neb_search_periodic",
+    "neb_search_periodic_potential",
     "production_baker_gpneb_config",
     "production_baker_high_level_kwargs",
     "production_baker_nimages",
