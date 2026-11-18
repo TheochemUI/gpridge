@@ -614,6 +614,8 @@ const char* gpr_backend_name(void)
     return "kokkos";
 #elif defined(GPR_LINALG_CUSOLVER)
     return "cusolver";
+#elif defined(GPR_LINALG_CHOLMOD)
+    return "cholmod";
 #elif defined(GPR_LINALG_STDPAR)
     return "stdpar";
 #else

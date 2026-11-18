@@ -565,7 +565,8 @@ typedef struct {
  */
 
 /** @brief Returns a static C string naming the compiled linalg backend:
- *  "slate", "scalapack", "kokkos", "cusolver", "stdpar", or "eigen".
+ *  "slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar", or
+ *  "eigen".
  *  Caller must NOT free. */
 const char* gpr_backend_name(void);
 
