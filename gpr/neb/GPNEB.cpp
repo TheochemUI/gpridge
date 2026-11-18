@@ -10237,8 +10237,7 @@ GPNEBResult runGpOieNeb(
     double longest_outer_seconds = 0.0;
     bool wall_clock_stopped = false;
     const auto wallClockReached = [&]() {
-        if (!config.wall_clock_limit ||
-            !config.wall_clock_limit->reached())
+        if (!gpr::collectiveWallClockLimitReached(config.wall_clock_limit))
             return false;
         wall_clock_stopped = true;
         result.converged = false;
@@ -17887,8 +17886,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                           GPNEBResult& result, bool ci_active)
 {
     const auto wallClockReached = [&]() {
-        if (!config.wall_clock_limit ||
-            !config.wall_clock_limit->reached())
+        if (!gpr::collectiveWallClockLimitReached(config.wall_clock_limit))
             return false;
         result.converged = false;
         result.convergence_status = GPNEBConvergenceStatus::NotConverged;
@@ -19416,8 +19414,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     const NebVerboseGuard verbose_guard(config.verbose);
     GPNEBResult result;
     const auto wallClockReached = [&]() {
-        if (!config.wall_clock_limit ||
-            !config.wall_clock_limit->reached())
+        if (!gpr::collectiveWallClockLimitReached(config.wall_clock_limit))
             return false;
         result.converged = false;
         result.convergence_status = GPNEBConvergenceStatus::NotConverged;
@@ -19522,6 +19519,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                        &config.batch_oracle,
                                        config.oracle_batch_chunk);
             } catch (const OracleSessionRestartRequested&) {
+                throw;
+            } catch (const gpr::WallClockLimitReached&) {
                 throw;
             } catch (const std::exception& error) {
                 throw std::runtime_error(
@@ -20568,6 +20567,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.reverse_barrier_energy =
                 path.image(result.max_energy_image).energy -
                 path.image(path.numImages() - 1).energy;
+        } else {
+            result.barrier_energy = std::numeric_limits<double>::quiet_NaN();
+            result.reverse_barrier_energy =
+                std::numeric_limits<double>::quiet_NaN();
         }
         result.path = std::move(path_ptr);
         return result;

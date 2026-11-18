@@ -5272,8 +5272,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
         result.neb_result.stop_reason = GPNEBStopReason::WallClockLimit;
         result.dimer_converged = false;
     };
-    if (neb_config.wall_clock_limit &&
-        neb_config.wall_clock_limit->reached()) {
+    if (gpr::collectiveWallClockLimitReached(neb_config.wall_clock_limit)) {
         markWallClockStop();
         return;
     }
