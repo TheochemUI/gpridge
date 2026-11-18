@@ -20558,9 +20558,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         result.max_energy_image =
             detail::highestEvaluatedInteriorImageIndex(path);
+        const bool measured_saddle = result.max_energy_image > 0;
         if (result.max_energy_image <= 0)
             result.max_energy_image = path.highestEnergyImageIndex();
-        if (path.image(0).evaluated &&
+        if (measured_saddle && path.image(0).evaluated &&
             path.image(path.numImages() - 1).evaluated) {
             result.barrier_energy =
                 detail::forwardBarrierEnergy(path, result.max_energy_image);
