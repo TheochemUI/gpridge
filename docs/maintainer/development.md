@@ -1,6 +1,6 @@
 # Development quick reference
 
-Build, test and compatibility commands for `TheochemUI/gpridge` (`libgpr_optim` in C/C++, `gpr_optim` in Python, drivers `gprn` and `gprd`).
+Build, test and compatibility commands for `TheochemUI/gpridge` (`libgpr_optim` in C/C++, `gpr_optim` in Python, drivers `gprn` and `gprd`). `AGENTS.md` at the repository root is the short entry point for the same build, the C ABI rules and the bindings.
 
 ## Build and test commands
 
