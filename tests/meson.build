@@ -348,6 +348,15 @@ fortran_search_test = executable(
     build_rpath: env_libdir,
 )
 test('test_fortran_search', fortran_search_test, env: test_env, timeout: 300)
+fortran_capi_parity_test = executable(
+    'test_fortran_capi_parity',
+    files('../fortran/gpr_optim.f90', 'fortran/CapiParityTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test('test_fortran_capi_parity', fortran_capi_parity_test, env: test_env, timeout: 300)
 
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
@@ -964,6 +973,7 @@ test_array = [  #
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
+    ['test_capi_cpp_wrapper', files('gpr/capi/CapiCppWrapperTest.cpp')],
     [
         'test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),
