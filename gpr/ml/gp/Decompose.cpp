@@ -2715,6 +2715,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         training_cholesky_is_distributed_ = true;
         return true;
     }
+    if (require_factor_append_) return false;
     discard_factor();
 
     const std::vector<double> base_covariance = build_distributed_covariance(0);
@@ -3107,6 +3108,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     if (reuseSerialFactorIfCurrent(x_ordered, ind_ordered, constant_update))
         return true;
     if (try_serial_append()) return true;
+    if (require_factor_append_) return false;
     training_inverse_diagonal_.resize(0);
 
     // Assemble C and apply every configured diagonal regularisation. Factored

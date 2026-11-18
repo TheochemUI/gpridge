@@ -16,6 +16,8 @@ program extent_check_test
   type(AtomsConfig) :: atoms
   type(GPModel) :: model
   type(ModelConfig) :: config
+  type(MarginalLikelihoodReport) :: fit_report
+  type(CalibrationReport) :: calibration_report
   real(c_double) :: R(n_obs * n_coords), E(n_obs), G(n_obs * n_coords)
   real(c_double) :: query(2 * n_coords)
   real(c_double) :: e_ref, g_ref(n_coords), ve_ref, vg_ref(n_coords)
@@ -23,6 +25,7 @@ program extent_check_test
   real(c_double) :: be(2), bg(2 * n_coords), bve(2), bvg(2 * n_coords)
   real(c_double) :: direction(n_coords), hv(n_coords)
   real(c_double) :: gradient(6), energy
+  real(c_double) :: append_gradient(n_coords), append_energy
   real(c_double), allocatable :: ls(:)
   integer :: ierr, i, n_ls
   logical :: supported
@@ -35,7 +38,7 @@ program extent_check_test
     if (ierr /= GPR_SUCCESS) error stop 'lj failed'
   end do
   query = [0.0d0, 0.0d0, 0.0d0, 1.2d0, 0.02d0, 0.0d0, &
-           0.0d0, 0.0d0, 0.0d0, 1.4d0, 0.1d0, 0.0d0]
+           0.0d0, 0.0d0, 0.0d0, 3.0d0, 0.1d0, 0.0d0]
 
   atoms = AtomsConfig(2)
   config%max_iter = 20
@@ -165,6 +168,62 @@ program extent_check_test
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short lengthscale values'
   call model%set_lengthscales(ls, n_ls, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'set_lengthscales failed'
+
+  ! ABI 1.13 study workflow. Short inputs leave reports and model state alone.
+  call model%release()
+  config%max_iter = 400
+  model = GPModel(GPR_MODEL_GP)
+  call model%init(config, atoms, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'study model init failed'
+  fit_report%objective = sentinel
+  fit_report%log_determinant = sentinel
+  fit_report%quadratic = sentinel
+  ls = sentinel
+  call model%train_marginal_likelihood(R(1:n_obs * n_coords - 1), E, G, &
+      n_obs, n_coords, fit_report, ls, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short evidence R accepted'
+  if (fit_report%objective /= sentinel .or. any(ls /= sentinel)) &
+    error stop 'a refused evidence fit wrote outputs'
+  call model%train_marginal_likelihood(R, E, G, n_obs, n_coords, fit_report, &
+      ls, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'evidence fit failed'
+  if (fit_report%n_lengthscales /= n_ls) error stop 'evidence report mismatch'
+
+  call gpr_lj_energy(query(1:n_coords), 2, 1.0d0, 1.0d0, append_energy, &
+      append_gradient, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'append oracle failed'
+  call model%append_fixed(query(1:n_coords - 1), [append_energy], &
+      append_gradient, 1, n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short fixed append accepted'
+  if (model%n_observations() /= n_obs) error stop 'refused append kept data'
+  call model%append_fixed(query(1:n_coords), [append_energy], append_gradient, &
+      1, n_coords, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'fixed append failed'
+
+  calibration_report%calibration_scale = sentinel
+  call model%calibrate_forces(query(n_coords + 1:2 * n_coords - 1), &
+      G(1:n_coords), 1, n_coords, 0.95d0, calibration_report, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short calibration R accepted'
+  if (calibration_report%calibration_scale /= sentinel) &
+    error stop 'a refused calibration wrote its report'
+  call gpr_lj_energy(query(n_coords + 1:2 * n_coords), 2, 1.0d0, 1.0d0, &
+      energy, gradient, ierr)
+  call model%calibrate_forces(query(n_coords + 1:2 * n_coords), gradient, 1, &
+      n_coords, 0.95d0, calibration_report, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'force calibration failed'
+  if (calibration_report%components <= 0 .or. &
+      calibration_report%components > n_coords) &
+    error stop 'force calibration component mismatch'
+
+  calibration_report%calibration_scale = sentinel
+  call model%calibrate_loo(0.0d0, calibration_report, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'invalid LOO probability accepted'
+  if (calibration_report%calibration_scale /= sentinel) &
+    error stop 'a refused LOO calibration wrote its report'
+  call model%calibrate_loo(0.95d0, calibration_report, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'LOO calibration failed'
+  if (calibration_report%components <= 0) &
+    error stop 'LOO calibration component mismatch'
 
   ! the analytic potential
   gradient = sentinel
