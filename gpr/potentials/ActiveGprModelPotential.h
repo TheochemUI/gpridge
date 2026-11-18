@@ -3,8 +3,10 @@
 // See LICENSE for details.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -25,6 +27,27 @@ public:
         /// Query when any force-component variance exceeds this value in
         /// (eV/Angstrom)^2. Non-positive disables this gate.
         double force_variance_threshold = 0.0;
+
+        [[nodiscard]] static Config defaults()
+        {
+            return {};
+        }
+        Config& with_energy_variance_threshold(double value)
+        {
+            if (!std::isfinite(value))
+                throw std::invalid_argument(
+                    "energy variance threshold must be finite");
+            energy_variance_threshold = value;
+            return *this;
+        }
+        Config& with_force_variance_threshold(double value)
+        {
+            if (!std::isfinite(value))
+                throw std::invalid_argument(
+                    "force variance threshold must be finite");
+            force_variance_threshold = value;
+            return *this;
+        }
     };
 
     ActiveGprModelPotential(const std::string& model_path,

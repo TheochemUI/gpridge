@@ -15,8 +15,8 @@
 #include <string>
 #include <thread>
 
-#include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/potentials/ActiveGprModelPotential.h"
+#include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/potentials/GprModelPotential.h"
 #include "gpr/potentials/RgpotFactory.h"
 #ifdef USE_RGMIN
@@ -163,14 +163,35 @@ TEST(RgpotFactory, ActiveSavedModelQueriesOnForceVariance)
     rgpot::types::AtomMatrix query{{0, 0, 0}, {1.5, 0, 0}};
     const std::vector<int> atomic_numbers = {1, 1};
     std::array<std::array<double, 3>, 3> query_cell{};
+    const auto prior = active.predict(query);
     const auto [energy, forces, variance] =
         active(query, atomic_numbers, query_cell);
+    const auto posterior = active.predict(query);
     EXPECT_EQ(oracle->calls, 1);
     EXPECT_EQ(active.oracleCalls(), 1u);
     EXPECT_DOUBLE_EQ(energy, 3.0);
     EXPECT_DOUBLE_EQ(variance, 0.0);
+    EXPECT_NE(posterior.energy, prior.energy);
     for (std::size_t i = 0; i < forces.size(); ++i)
         EXPECT_DOUBLE_EQ(forces.data()[i], 0.25);
+    auto quiet_oracle = std::make_shared<CountingOracle>();
+    const auto quiet =
+        pot::ActiveGprModelPotential::Config::defaults()
+            .with_energy_variance_threshold(
+                std::numeric_limits<double>::max())
+            .with_force_variance_threshold(std::numeric_limits<double>::max());
+    pot::ActiveGprModelPotential quiet_active(path.string(), quiet_oracle,
+                                              quiet);
+    const auto before_quiet = quiet_active.predict(query);
+    const auto [quiet_energy, quiet_forces, quiet_variance] =
+        quiet_active(query, atomic_numbers, query_cell);
+    const auto after_quiet = quiet_active.predict(query);
+    EXPECT_EQ(quiet_oracle->calls, 0);
+    EXPECT_EQ(quiet_active.oracleCalls(), 0u);
+    EXPECT_DOUBLE_EQ(after_quiet.energy, before_quiet.energy);
+    EXPECT_DOUBLE_EQ(quiet_energy, before_quiet.energy);
+    EXPECT_EQ(quiet_forces.rows(), query.rows());
+    EXPECT_GT(quiet_variance, 0.0);
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
     gpr_model_destroy(model);
