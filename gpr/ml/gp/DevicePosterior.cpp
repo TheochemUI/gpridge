@@ -25,7 +25,7 @@ bool GaussianProcessRegression::hasDevicePosterior() const noexcept
 
 std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const EigenMatrix& x, const Eigen::VectorXd& indices,
-    const Eigen::VectorXd& targets)
+    const Eigen::VectorXd& targets, bool placeholder_targets)
 {
     if (!canUseDevicePosterior() || x.rows() == 0) {
         device_posterior_.reset();
@@ -80,6 +80,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         result = condition(jitter_sigma2 + rescue);
         rescue *= 10.0;
     }
+    device_targets_placeholder_ = placeholder_targets;
     is_decomposed_succesfully = std::isfinite(result);
     is_training_cov_matrix_evaluated = is_decomposed_succesfully;
     resident_training_factor_ = device_posterior_->factorHandle();
