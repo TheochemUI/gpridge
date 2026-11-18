@@ -448,8 +448,11 @@ a new or changed page:
 4.  Mark every code block. A `python`, `bash`, `sh`, `c`, `cpp` or `fortran`
     block runs in CI against the build. Use `#+begin_src bash :eval no :why
        REASON` for a block that must not run, and put output in a
-    `#+begin_example` block. The docstring of `scripts/run_doc_examples.py` lists
-    the other header arguments.
+    `#+begin_example` block. Put `#+DOC_OUTPUT:` directly before that block to
+    have the runner check it against the output of the block, and write a
+    value that varies between machines as `<s>`, `<n>` or another placeholder.
+    The docstring of `scripts/run_doc_examples.py` lists the header arguments
+    and the placeholders.
 5.  Run the example runner, the lint and the export:
 
     python3 scripts/run_doc_examples.py --lint docs/orgmode/howto/PAGE.org
