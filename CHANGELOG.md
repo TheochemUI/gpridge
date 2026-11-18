@@ -18,7 +18,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 - Kokkos GP models retain an owned device factor across posterior queries. Combined covariance solves keep their intermediate on the device, and variance queries return only the column norms. A native benchmark reports operation times and transfer counts for host, stateless, mutable-workspace and immutable-factor routes.
 - Python engine oracles connect ASE calculators, live LAMMPS instances and OpenMM contexts to GP band and dimer searches. A PLUMED wrapper adds static bias energies and forces, and a GROMACS quantity adapter converts results supplied by an evaluator.
 - The custom EasyBuild easyblock checks installed headers, CMake/pkg-config metadata and the exported C ABI. The tagged-source generator selects it explicitly and records the choice with source and recipe checksums.
-- A Spack repository under `packaging/spack` builds the develop branch and its pinned numerical dependencies.
+- Added Spack packaging updates for gpridge (latest tagged release and `develop`, Fortran/Python/rgpot/UMA/Kokkos variants, and seven install tests), updated companion recipes including `ira@2.2.0`, and Spack installation documentation (`docs/orgmode/howto/spack.org`).
 - Native-package documentation covers C, C++, Fortran/fpm, Rust, R and Julia consumers; the small CMake example checks the loaded library's C ABI.
 - `tools/campaign_csv.py` collects search counts, timings, connectivity verdicts and launch provenance from GP-OIE run logs. It also recomputes the maximum atomic force norm from the recorded climbing-image forces.
 - The C API provides `gpr_model_predict_hessian_action`, which applies the posterior-mean Hessian to one direction without assembling every column.
