@@ -124,6 +124,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Fixed
 
+- Source distributions select their packaged Rust crate cache for every Meson subproject, so plain pip builds work with Cargo offline and an empty external cache.
 - Source-distribution preparation removes generated Meson redirects into dependency checkouts it refreshes, allowing vendoring from a configured tree. Project-tracked redirects and redirects to other checkouts remain intact.
 - The UMA package checker takes atomic numbers from ASE, so magnesium and bromine in the grignard cell resolve instead of raising KeyError.
 - The Python test extra, wheel tests and contributor environment select the chemfiles-enabled readcon distribution, so XYZ reader tests exercise the installed feature without colliding with a base readcon installation.
