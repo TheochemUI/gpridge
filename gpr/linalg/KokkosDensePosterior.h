@@ -1,0 +1,508 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+#ifndef GPR_LINALG_KOKKOS_DENSE_POSTERIOR_H_
+#define GPR_LINALG_KOKKOS_DENSE_POSTERIOR_H_
+
+#include <Kokkos_Core.hpp>
+
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace gpr::linalg::detail {
+
+struct TransferCounters {
+  std::size_t bulk_host_to_device = 0;
+  std::size_t bulk_device_to_host = 0;
+  std::size_t scalar_device_to_host_bytes = 0;
+};
+
+template <class ExecutionSpace, class Scalar = double>
+/// @brief Dense conditioning and prediction with device-owned intermediates.
+class KokkosDensePosterior {
+ public:
+  using execution_space = ExecutionSpace;
+  using scalar_type = Scalar;
+  using memory_space = typename execution_space::memory_space;
+  using device_type = Kokkos::Device<execution_space, memory_space>;
+  using matrix_type =
+      Kokkos::View<scalar_type**, Kokkos::LayoutLeft, device_type>;
+  using const_matrix_type =
+      Kokkos::View<const scalar_type**, Kokkos::LayoutLeft, device_type>;
+  using vector_type = Kokkos::View<scalar_type*, device_type>;
+  using const_vector_type = Kokkos::View<const scalar_type*, device_type>;
+
+  using Factorize =
+      std::function<bool(const execution_space&, const matrix_type&)>;
+  using SolveLower = std::function<void(const execution_space&,
+                                        const matrix_type&, const matrix_type&,
+                                        bool transpose)>;
+
+ private:
+  struct DeviceState {
+    matrix_type factor;
+    vector_type alpha;
+    vector_type whitened_targets;
+    vector_type scale;
+    matrix_type rhs;
+    vector_type mean;
+    vector_type variance;
+    matrix_type objective;
+    Kokkos::View<scalar_type*, device_type> scalar_workspace;
+    Kokkos::View<int, device_type> status_workspace;
+    std::vector<matrix_type> retired_matrices;
+    std::vector<vector_type> retired_vectors;
+    std::vector<Kokkos::View<int, device_type>> retired_status;
+    bool valid = false;
+    bool objective_valid = false;
+    std::size_t rows = 0;
+
+    void invalidate_preserving_allocations() {
+      valid = false;
+      objective_valid = false;
+      rows = 0;
+      retire(factor);
+      retire(alpha);
+      retire(whitened_targets);
+      retire(scale);
+      retire(rhs);
+      retire(mean);
+      retire(variance);
+      retire(objective);
+      retire(scalar_workspace);
+      if (status_workspace.data()) {
+        retired_status.push_back(status_workspace);
+        status_workspace = Kokkos::View<int, device_type>();
+      }
+    }
+
+    void retire_prediction_storage() {
+      retire(rhs);
+      retire(mean);
+      retire(variance);
+    }
+
+    void retire_objective_storage() { retire(objective); }
+
+    void clear_retired() {
+      retired_matrices.clear();
+      retired_vectors.clear();
+      retired_status.clear();
+    }
+
+    void release() noexcept {
+      valid = false;
+      objective_valid = false;
+      rows = 0;
+      factor = matrix_type();
+      alpha = vector_type();
+      whitened_targets = vector_type();
+      scale = vector_type();
+      rhs = matrix_type();
+      mean = vector_type();
+      variance = vector_type();
+      objective = matrix_type();
+      scalar_workspace = Kokkos::View<scalar_type*, device_type>();
+      status_workspace = Kokkos::View<int, device_type>();
+      retired_matrices.clear();
+      retired_vectors.clear();
+      retired_status.clear();
+    }
+
+   private:
+    void retire(matrix_type& view) {
+      if (view.data()) retired_matrices.push_back(view);
+      view = matrix_type();
+    }
+    void retire(vector_type& view) {
+      if (view.data()) retired_vectors.push_back(view);
+      view = vector_type();
+    }
+  };
+
+ public:
+  KokkosDensePosterior(execution_space exec, Factorize factorize,
+                         SolveLower solve_lower,
+                         TransferCounters* counters = nullptr)
+      : exec_(std::move(exec)),
+        factorize_(std::move(factorize)),
+        solve_lower_(std::move(solve_lower)),
+        counters_(counters),
+        state_(std::make_shared<DeviceState>()) {
+    if (!runtime_alive()) {
+      throw std::runtime_error(
+          "KokkosDensePosterior requires an initialized Kokkos runtime");
+    }
+    if (!factorize_ || !solve_lower_) {
+      throw std::invalid_argument(
+          "KokkosDensePosterior requires factorize and solve_lower");
+    }
+
+    std::weak_ptr<DeviceState> weak = state_;
+    Kokkos::push_finalize_hook([weak]() noexcept {
+      if (auto state = weak.lock()) state->release();
+    });
+  }
+
+  KokkosDensePosterior(const KokkosDensePosterior&) = delete;
+  KokkosDensePosterior& operator=(const KokkosDensePosterior&) = delete;
+  KokkosDensePosterior(KokkosDensePosterior&&) noexcept = default;
+  KokkosDensePosterior& operator=(KokkosDensePosterior&&) noexcept =
+      default;
+  ~KokkosDensePosterior() = default;
+
+  scalar_type condition(const const_matrix_type& covariance,
+                        const const_vector_type& targets,
+                        const const_vector_type& noise_variance,
+                        const const_vector_type& constant_vector =
+                            const_vector_type(),
+                        scalar_type jitter = scalar_type(0)) {
+    if (!runtime_alive()) {
+      state_->valid = false;
+      return infinity();
+    }
+
+    // A failed attempt must not leave an earlier posterior usable.
+    exec_.fence("gpr recycle resident conditioning buffers");
+    state_->clear_retired();
+    state_->invalidate_preserving_allocations();
+
+    const std::size_t n = covariance.extent(0);
+    const bool have_u = constant_vector.extent(0) != 0;
+    if (covariance.extent(1) != n || targets.extent(0) != n ||
+        noise_variance.extent(0) != n ||
+        (have_u && constant_vector.extent(0) != n) || n == 0 ||
+        !finite_nonnegative(jitter)) {
+      return infinity();
+    }
+
+    try {
+      allocate_condition_workspace(n);
+
+      const auto factor = state_->factor;
+      const auto scale = state_->scale;
+
+      Kokkos::parallel_for(
+          "resident_gp_form_covariance",
+          Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+              exec_, {0, 0}, {n, n}),
+          KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+            scalar_type value = covariance(i, j);
+            if (have_u) value += constant_vector(i) * constant_vector(j);
+            if (i == j) value += noise_variance(i) + jitter;
+            factor(i, j) = value;
+          });
+
+      const auto status = state_->status_workspace;
+      Kokkos::parallel_reduce(
+          "resident_gp_check_diagonal",
+          Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+          KOKKOS_LAMBDA(const std::size_t i, int& bad) {
+            const scalar_type d = factor(i, i);
+            const scalar_type v = noise_variance(i);
+            const bool finite =
+                (d == d) &&
+                (d < std::numeric_limits<scalar_type>::infinity());
+            const bool variance_valid =
+                (v == v) && (v >= scalar_type(0)) &&
+                (v < std::numeric_limits<scalar_type>::infinity());
+            if (!(d > scalar_type(0)) || !finite || !variance_valid) {
+              bad += 1;
+              scale(i) = scalar_type(1);
+            } else {
+              const int exponent = Kokkos::ilogb(d);
+              const int half = exponent >= 0 ? exponent / 2 : -((-exponent + 1) / 2);
+              scale(i) = Kokkos::scalbn(scalar_type(1), half);
+            }
+          },
+          status);
+
+      int bad_diagonal = 0;
+      copy_scalar_to_host(status, bad_diagonal);
+      if (bad_diagonal != 0) {
+        state_->release();
+        return infinity();
+      }
+
+      Kokkos::parallel_for(
+          "resident_gp_equilibrate",
+          Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+              exec_, {0, 0}, {n, n}),
+          KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+            factor(i, j) = Kokkos::scalbn(
+                factor(i, j), -Kokkos::ilogb(scale(i)) - Kokkos::ilogb(scale(j)));
+          });
+
+      if (!factorize_(exec_, factor)) {
+        state_->release();
+        return infinity();
+      }
+
+      Kokkos::parallel_for(
+          "resident_gp_restore_physical_factor",
+          Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+              exec_, {0, 0}, {n, n}),
+          KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+            factor(i, j) =
+                (j <= i) ? scale(i) * factor(i, j) : scalar_type(0);
+          });
+
+      auto rhs = state_->rhs;
+      Kokkos::parallel_for(
+          "resident_gp_copy_targets",
+          Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+          KOKKOS_LAMBDA(const std::size_t i) { rhs(i, 0) = targets(i); });
+
+      solve_lower_(exec_, factor, rhs, false);
+      const auto whitened = state_->whitened_targets;
+      Kokkos::parallel_for(
+          "resident_gp_save_whitened_targets",
+          Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+          KOKKOS_LAMBDA(const std::size_t i) {
+            whitened(i) = rhs(i, 0);
+          });
+
+      solve_lower_(exec_, factor, rhs, true);
+      const auto alpha = state_->alpha;
+      Kokkos::parallel_for(
+          "resident_gp_save_alpha",
+          Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+          KOKKOS_LAMBDA(const std::size_t i) { alpha(i) = rhs(i, 0); });
+
+      const auto stats = state_->scalar_workspace;
+      const auto logdet_half = Kokkos::subview(stats, 0);
+      const auto quadratic = Kokkos::subview(stats, 1);
+      Kokkos::parallel_reduce(
+          "resident_gp_logdet_half",
+          Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+          KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
+            sum += Kokkos::log(factor(i, i));
+          },
+          logdet_half);
+      Kokkos::parallel_reduce(
+          "resident_gp_quadratic",
+          Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+          KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
+            sum += targets(i) * alpha(i);
+          },
+          quadratic);
+
+      scalar_type host_stats[2] = {};
+      using host_unmanaged =
+          Kokkos::View<scalar_type*, Kokkos::HostSpace,
+                       Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+      host_unmanaged host_view(host_stats, 2);
+      Kokkos::deep_copy(exec_, host_view, stats);
+      if (counters_) counters_->scalar_device_to_host_bytes += 2 * sizeof(scalar_type);
+      exec_.fence("resident_gp_condition_scalar_results");
+
+      const scalar_type pi = std::acos(scalar_type(-1));
+      const scalar_type nll =
+          host_stats[0] + scalar_type(0.5) * host_stats[1] +
+          scalar_type(0.5) * scalar_type(n) *
+              std::log(scalar_type(2) * pi);
+      if (!std::isfinite(nll)) {
+        state_->release();
+        return infinity();
+      }
+      state_->clear_retired();
+      state_->valid = true;
+      state_->rows = n;
+      return nll;
+    } catch (...) {
+      if (runtime_alive()) state_->release();
+      throw;
+    }
+  }
+
+  // Convenience for homoscedastic noise.  The temporary is a device View and
+  // is filled on the supplied execution-space instance.
+  scalar_type condition(const const_matrix_type& covariance,
+                        const const_vector_type& targets,
+                        scalar_type noise_variance,
+                        const const_vector_type& constant_vector =
+                            const_vector_type(),
+                        scalar_type jitter = scalar_type(0)) {
+    if (!runtime_alive()) {
+      state_->valid = false;
+      return infinity();
+    }
+    if (!finite_nonnegative(noise_variance)) {
+      exec_.fence("gpr recycle resident conditioning buffers");
+    state_->clear_retired();
+    state_->invalidate_preserving_allocations();
+      return infinity();
+    }
+    const std::size_t n = covariance.extent(0);
+    vector_type variance("resident_gp_constant_noise", n);
+    Kokkos::deep_copy(exec_, variance, noise_variance);
+    return condition(covariance, targets, const_vector_type(variance),
+                     constant_vector, jitter);
+  }
+
+  void predict(const const_matrix_type& cross_covariance,
+               const const_vector_type& prior_diagonal) {
+    require_valid("predict");
+    const std::size_t n = state_->rows;
+    const std::size_t q = cross_covariance.extent(1);
+    if (cross_covariance.extent(0) != n ||
+        prior_diagonal.extent(0) != q) {
+      throw std::invalid_argument("predict input extents do not match");
+    }
+
+    exec_.fence("gpr recycle resident prediction buffers");
+    state_->clear_retired();
+    state_->retire_prediction_storage();
+    state_->rhs = matrix_type("resident_gp_predict_rhs", n, q);
+    state_->mean = vector_type("resident_gp_predict_mean", q);
+    state_->variance = vector_type("resident_gp_predict_variance", q);
+
+    const auto rhs = state_->rhs;
+    Kokkos::deep_copy(exec_, rhs, cross_covariance);
+    solve_lower_(exec_, state_->factor, rhs, false);
+
+    const auto alpha = state_->alpha;
+    const auto mean = state_->mean;
+    const auto variance = state_->variance;
+    Kokkos::parallel_for(
+        "resident_gp_prediction",
+        Kokkos::RangePolicy<execution_space>(exec_, 0, q),
+        KOKKOS_LAMBDA(const std::size_t j) {
+          scalar_type m = 0;
+          scalar_type reduction = 0;
+          for (std::size_t i = 0; i < n; ++i) {
+            m += cross_covariance(i, j) * alpha(i);
+            reduction += rhs(i, j) * rhs(i, j);
+          }
+          mean(j) = m;
+          variance(j) = prior_diagonal(j) - reduction;
+        });
+  }
+
+  matrix_type objective_weight() {
+    require_valid("objective_weight");
+    const std::size_t n = state_->rows;
+    if (state_->objective_valid) return state_->objective;
+    exec_.fence("gpr recycle resident objective buffers");
+    state_->clear_retired();
+    state_->retire_objective_storage();
+    state_->objective =
+        matrix_type("resident_gp_objective_weight", n, n);
+    auto weight = state_->objective;
+
+    Kokkos::parallel_for(
+        "resident_gp_identity",
+        Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+            exec_, {0, 0}, {n, n}),
+        KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+          weight(i, j) = (i == j) ? scalar_type(1) : scalar_type(0);
+        });
+    solve_lower_(exec_, state_->factor, weight, false);
+    solve_lower_(exec_, state_->factor, weight, true);
+
+    const auto alpha = state_->alpha;
+    Kokkos::parallel_for(
+        "resident_gp_finish_objective_weight",
+        Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+            exec_, {0, 0}, {n, n}),
+        KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+          weight(i, j) =
+              scalar_type(0.5) *
+              (weight(i, j) - alpha(i) * alpha(j));
+        });
+    state_->objective_valid = true;
+    return weight;
+  }
+
+  bool valid() const noexcept {
+    return runtime_alive() && state_ && state_->valid;
+  }
+  std::size_t rows() const noexcept { return valid() ? state_->rows : 0; }
+
+  matrix_type factor() const noexcept {
+    return state_ ? state_->factor : matrix_type();
+  }
+  vector_type alpha() const noexcept {
+    return state_ ? state_->alpha : vector_type();
+  }
+  vector_type whitened_targets() const noexcept {
+    return state_ ? state_->whitened_targets : vector_type();
+  }
+  vector_type mean() const noexcept {
+    return state_ ? state_->mean : vector_type();
+  }
+  vector_type variance() const noexcept {
+    return state_ ? state_->variance : vector_type();
+  }
+
+  TransferCounters transfer_counters() const noexcept {
+    return counters_ ? *counters_ : TransferCounters{};
+  }
+
+ private:
+  bool runtime_alive() const noexcept {
+    return Kokkos::is_initialized() && !Kokkos::is_finalized();
+  }
+
+  static scalar_type infinity() noexcept {
+    return std::numeric_limits<scalar_type>::infinity();
+  }
+
+  static bool finite_nonnegative(scalar_type value) noexcept {
+    return std::isfinite(value) && value >= scalar_type(0);
+  }
+
+  void require_valid(const char* operation) const {
+    if (!runtime_alive()) {
+      throw std::runtime_error(std::string(operation) +
+                               " called after Kokkos finalization");
+    }
+    if (!state_->valid) {
+      throw std::logic_error(std::string(operation) +
+                             " requires a conditioned posterior");
+    }
+  }
+
+  void allocate_condition_workspace(std::size_t n) {
+    state_->factor = matrix_type("resident_gp_factor", n, n);
+    state_->alpha = vector_type("resident_gp_alpha", n);
+    state_->whitened_targets =
+        vector_type("resident_gp_whitened_targets", n);
+    state_->scale = vector_type("resident_gp_scale", n);
+    state_->rhs = matrix_type("resident_gp_rhs", n, 1);
+    state_->scalar_workspace =
+        Kokkos::View<scalar_type*, device_type>(
+            "resident_gp_scalar_workspace", 2);
+    state_->status_workspace =
+        Kokkos::View<int, device_type>("resident_gp_status_workspace");
+  }
+
+  template <class DeviceScalarView, class HostScalar>
+  void copy_scalar_to_host(const DeviceScalarView& source,
+                           HostScalar& destination) {
+    using host_scalar_view =
+        Kokkos::View<HostScalar, Kokkos::HostSpace,
+                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+    host_scalar_view host_view(&destination);
+    Kokkos::deep_copy(exec_, host_view, source);
+    if (counters_) counters_->scalar_device_to_host_bytes += sizeof(HostScalar);
+    exec_.fence("resident_gp_scalar_validation");
+  }
+
+  execution_space exec_;
+  Factorize factorize_;
+  SolveLower solve_lower_;
+  TransferCounters* counters_ = nullptr;
+  std::shared_ptr<DeviceState> state_;
+};
+
+}  // namespace gpr::linalg::detail
+
+#endif
+
