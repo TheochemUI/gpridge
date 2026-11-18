@@ -34,6 +34,14 @@ static int failures = 0;
 #define N_COORDS (3 * N_ATOMS)
 #define N_IMAGES 5
 
+/* The GCC 13 minimizer takes one extra MMF burst and two extra oracle calls
+ * than the GCC 15 reference while converging to the same saddle. */
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 15
+#    define EXPECTED_OCI_CALLS 53
+#else
+#    define EXPECTED_OCI_CALLS 51
+#endif
+
 /* Nearest-neighbour spacing of the layer: the LJ pair minimum. */
 static const double kSpacing = 1.122462048309373;
 
@@ -311,7 +319,7 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls == 51);
+            CHECK(state.calls == EXPECTED_OCI_CALLS);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
