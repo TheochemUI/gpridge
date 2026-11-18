@@ -408,8 +408,8 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     // 0.5*(log |K| + y^T K^-1 y + n log(2*pi)). This deliberately does not
     // use the report's decomposition fields.
     gpr::AtomsConfiguration native_atoms;
-    native_atoms.number_of_pair_types = 1;
-    native_atoms.pairtype.resize(2, 2);
+    native_atoms.n_pt = 1;
+    native_atoms.pairtype.resize(1, 1);
     native_atoms.pairtype.setZero();
     native_atoms.atoms_mov.type.resize(1, 2);
     native_atoms.atoms_mov.type.setZero();
@@ -450,7 +450,7 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
         native_model.getRMatrix(), native_model.getRIndices(), covariance,
         /*serial_per_rank=*/true);
     covariance.diagonal().array() += native_model.getJitterSigma2();
-    gpr::aux::AuxiliaryFunctionality auxiliary;
+    aux::AuxiliaryFunctionality auxiliary;
     Eigen::VectorXd targets;
     auxiliary.assembleVectorFromEnergyAndGradient(native_observation, targets);
     targets.head(n_train).array() -= native_model.outputMean();
