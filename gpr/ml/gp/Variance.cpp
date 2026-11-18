@@ -159,15 +159,29 @@ bool subtractStableBasisProjectedCrossCovariance(
     }
     const EigenMatrix& Z_other = same_operand ? Z : right_Z;
     const EigenMatrix& R_other = same_operand ? R : right_R;
-    EigenMatrix posterior = prior;
-    posterior.noalias() -=
+    const EigenMatrix projected_term =
         Z.transpose() * inv_projected.matrix().asDiagonal() * Z_other;
+    EigenMatrix posterior = prior;
+    posterior.noalias() -= projected_term;
     const double w_c = basis.covarianceComplementWeight(sigma2_eff);
-    if (w_c > 0.0) posterior.noalias() -= w_c * (R.transpose() * R_other);
+    EigenMatrix complement_term;
+    if (w_c > 0.0) {
+        complement_term = w_c * (R.transpose() * R_other);
+        posterior.noalias() -= complement_term;
+    }
     for (Eigen::Index i = 0; i < posterior.rows() && i < posterior.cols();
          ++i) {
-        const double roundoff = std::numeric_limits<double>::epsilon() *
-                                std::abs(prior(i, i));
+        // ASan builds can expose cancellation at around 4.5 ulps of the
+        // prior-only envelope in StableBasisTest's cancellation probe.
+        // Scale the clamp by the local subtraction magnitudes instead of an
+        // absolute floor so tiny-prior coordinates stay scale-sensitive.
+        constexpr double kCancellationUlps = 4.0;
+        const double local_scale =
+            std::abs(prior(i, i)) + std::abs(projected_term(i, i)) +
+            (w_c > 0.0 ? std::abs(complement_term(i, i)) : 0.0);
+        const double roundoff = kCancellationUlps *
+                                std::numeric_limits<double>::epsilon() *
+                                local_scale;
         if (posterior(i, i) < 0.0 && std::abs(posterior(i, i)) <= roundoff)
             posterior(i, i) = 0.0;
     }

@@ -142,10 +142,13 @@ int main()
         const double ulp =
             std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
         cancel_ok = ran && posterior(0, 0) >= 0.0 && posterior(0, 0) <= ulp;
-        std::printf("[cancel] posterior=%.3e ulp=%.3e rank=%ld rows=%ld\n",
-                    ran ? posterior(0, 0) : -1.0, ulp,
-                    static_cast<long>(psi.cols()),
-                    static_cast<long>(psi.rows()));
+        const double ratio =
+            ulp > 0.0 ? std::abs(ran ? posterior(0, 0) : 0.0) / ulp : -1.0;
+        std::printf(
+            "[cancel] posterior=%.3e prior=%.3e ulp=%.3e ratio=%.3f rank=%ld "
+            "rows=%ld\n",
+            ran ? posterior(0, 0) : -1.0, prior(0, 0), ulp, ratio,
+            static_cast<long>(psi.cols()), static_cast<long>(psi.rows()));
     }
     const bool ok = (condPsi < condK / 1e3) && (max_err_target < 1e-6) &&
                     (train_rmse < 1e-8) && eps_ok && cancel_ok;
