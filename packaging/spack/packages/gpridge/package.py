@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
 
 import os
+import shutil
 
 from spack_repo.builtin.build_systems.cuda import CudaPackage
 from spack_repo.builtin.build_systems.meson import MesonPackage
@@ -14,32 +15,36 @@ from spack.package import *
 class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     """Gaussian-process band and dimer searches on potential energy surfaces.
 
-    GPRidge (Git repository gpridge, C++ library libgpr_optim, Python import
-    gpr_optim) accelerates minimum-energy path and first-order saddle searches
-    with one shared archive of energy and gradient observations. The software
-    paper for this line of work is arXiv:2611.20591
-    (https://arxiv.org/abs/2611.20591).
+    GPRidge (Git repository gpridge, C++ library libgpr_optim, Fortran 2018
+    module gpr_optim, Python package gpr_optim) accelerates minimum-energy path
+    and first-order saddle searches with one shared archive of energy and
+    gradient observations. The software paper for this line of work is
+    arXiv:2611.20591 (https://arxiv.org/abs/2611.20591).
 
     Documentation: https://theochemui.github.io/gpridge/
     Source: https://github.com/TheochemUI/gpridge
-
-    The develop version follows the integration branch. A stable release
-    version is registered with its verified source archive checksum.
     """
 
     homepage = "https://theochemui.github.io/gpridge/"
+    url = "https://github.com/TheochemUI/gpridge/archive/refs/tags/v0.7.0-rc.18.tar.gz"
     git = "https://github.com/TheochemUI/gpridge.git"
 
     maintainers("HaoZeke")
 
     license("MIT", checked_by="HaoZeke")
 
+    test_requires_compiler = True
+
     version("develop", branch="develop")
+    version(
+        "0.7.0-rc.18",
+        sha256="f275d02d66d8f78302ac6dcacfb629486cbba5f186ee50677a7e13821843db08",
+    )
 
     variant(
         "mpi",
         default=False,
-        description="Distributed build. Selects ScaLAPACK unless linalg=slate",
+        description="Distributed build; selects ScaLAPACK unless linalg=slate",
     )
     variant(
         "linalg",
@@ -75,6 +80,11 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     )
     variant("python", default=False, description="Build the nanobind Python bindings")
     variant(
+        "fortran",
+        default=True,
+        description="Build and install the Fortran 2018 module over the C API",
+    )
+    variant(
         "rgmin",
         default=True,
         description="Fit GP parameters and dimer steps with rgmin",
@@ -87,17 +97,75 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     )
     variant("readcon", default=True, description="Read .con files with readcon-core")
     variant(
+        "readcon_db",
+        default=True,
+        when="+readcon",
+        description="Persist oracle frames in a readcon-db observation archive",
+    )
+    variant(
         "ira",
         default=True,
         when="+drivers",
         description="Build vendored IRA for gprn endpoint assignment",
     )
+    variant("highway", default=False, description="Google Highway SIMD kernels")
+    variant("openmp", default=False, description="OpenMP distance/covariance loops")
     variant(
-        "highway", default=False, description="Google Highway SIMD distance kernels"
+        "stdpar",
+        default=False,
+        description="Bounded parallel-STL kernel blocks through TBB",
     )
     variant(
-        "openmp", default=False, description="OpenMP in distance and covariance loops"
+        "capnp",
+        default=False,
+        description="Enable Cap'n Proto configuration schemas and engine plugins",
     )
+    variant(
+        "uma",
+        default=False,
+        description="Enable rgpot UmaPot for AOTInductor .pt2 models",
+    )
+    variant(
+        "metatomic",
+        default=False,
+        description="Enable rgpot MetatomicPot for TorchScript .pt models",
+    )
+    variant("xtb", default=False, description="Enable rgpot xTB/GFN potential support")
+    variant(
+        "mopac",
+        default=False,
+        description="Enable rgpot MOPACPot (runtime dlopen of libmopacc)",
+    )
+    variant(
+        "nwchem",
+        default=False,
+        description="Enable rgpot NWChemPot (runtime dlopen of libnwchemc)",
+    )
+    variant(
+        "skala",
+        default=False,
+        description="Enable rgpot SkalaPot via NWChem DFT",
+    )
+    variant(
+        "lammps",
+        default=False,
+        description="Build the LAMMPS generic engine plugin",
+    )
+    variant("chemfiles", default=False, description="chemfiles molecular file I/O")
+    variant(
+        "ceres",
+        default=False,
+        description="Enable Ceres Solver hyperparameter optimization",
+    )
+    variant(
+        "simd",
+        default="default",
+        values=("default", "x86-64-v3", "x86-64-v2", "native", "none"),
+        multi=False,
+        description="Instruction-set baseline passed as -Dsimd_baseline",
+    )
+
+    extends("python", when="+python")
 
     # use_mpi=true is rejected unless the backend is scalapack or slate.
     # `gpridge +mpi` keeps the default linalg=eigen variant and the build
@@ -126,12 +194,40 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     conflicts("~mpi", when="linalg=scalapack", msg="ScaLAPACK requires +mpi")
     conflicts("~mpi", when="linalg=slate", msg="SLATE requires +mpi")
     conflicts("+cuda", when="+rocm", msg="Select one GPU execution space")
-    for backend in ("eigen", "cholmod", "stdpar", "scalapack", "slate"):
+    for _backend_name in ("eigen", "cholmod", "stdpar", "scalapack", "slate"):
         conflicts(
-            "+cuda", when="linalg=" + backend, msg="CUDA requires linalg=kokkos or cusolver"
+            "+cuda",
+            when="linalg=" + _backend_name,
+            msg="CUDA requires linalg=kokkos or cusolver",
         )
-    for backend in ("eigen", "cholmod", "cusolver", "stdpar", "scalapack", "slate"):
-        conflicts("+rocm", when="linalg=" + backend, msg="ROCm requires linalg=kokkos")
+    for _backend_name in (
+        "eigen",
+        "cholmod",
+        "cusolver",
+        "stdpar",
+        "scalapack",
+        "slate",
+    ):
+        conflicts(
+            "+rocm",
+            when="linalg=" + _backend_name,
+            msg="ROCm requires linalg=kokkos",
+        )
+    conflicts(
+        "+openmp",
+        when="+mpi",
+        msg="Project-level OpenMP is incompatible with MPI backends",
+    )
+    conflicts(
+        "+openmp",
+        when="linalg=scalapack",
+        msg="Project-level OpenMP is incompatible with ScaLAPACK",
+    )
+    conflicts(
+        "+openmp",
+        when="linalg=slate",
+        msg="Project-level OpenMP is incompatible with SLATE",
+    )
     conflicts(
         "linalg=stdpar",
         when="blas=flexiblas",
@@ -142,16 +238,38 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         when="blas=netlib",
         msg="stdpar needs OpenBLAS CBLAS and LAPACKE",
     )
+    conflicts(
+        "default_library=static",
+        when="+python",
+        msg="Installed Python bindings require shared libraries",
+    )
+    conflicts(
+        "blas=openblas",
+        when="+uma",
+        msg="Use blas=flexiblas or blas=netlib with +uma in Spack",
+    )
+    conflicts(
+        "blas=openblas",
+        when="+metatomic",
+        msg="Use blas=flexiblas or blas=netlib with +metatomic in Spack",
+    )
+
+    requires("+capnp", when="+uma")
+    requires("+capnp", when="+nwchem")
+    requires("+capnp", when="+skala")
+    requires("+capnp", when="+lammps")
+    requires("+nwchem", when="+skala")
 
     depends_on("c", type="build")
     depends_on("cxx", type="build")
     depends_on("fortran", type="build")
 
-    depends_on("cmake@3.22:", type="build")
-    depends_on("meson@1.10:", type="build")
+    depends_on("cmake@3.22:", type=("build", "test"))
+    depends_on("meson@1.8:", type="build")
     # Cargo 1.91 hands C build scripts a fifo jobserver. GNU make 4.3
     # rejects `--jobserver-auth=fifo:` and aborts those scripts.
-    depends_on("gmake@4.4:", type="build")
+    depends_on("gmake@4.4:", type=("build", "test"))
+    depends_on("pkgconfig", type=("build", "test"))
     depends_on("git", type="build")
     depends_on("python@3.9:", type="build")
     depends_on("python@3.11:", when="+python", type=("build", "link", "run"))
@@ -177,31 +295,47 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     depends_on("suite-sparse", when="linalg=cholmod")
     depends_on("kokkos@4.7: cxxstd=20", when="linalg=kokkos")
     depends_on("kokkos-kernels@4.7: layouts=left scalars=double", when="linalg=kokkos")
-    depends_on("kokkos~cuda~rocm", when="linalg=kokkos~cuda~rocm")
-    depends_on("kokkos-kernels~cuda~cublas~rocblas", when="linalg=kokkos~cuda~rocm")
-    depends_on("kokkos+cuda+wrapper", when="linalg=kokkos+cuda")
-    depends_on("kokkos-kernels+cuda+cublas", when="linalg=kokkos+cuda")
-    depends_on("kokkos+rocm~cuda", when="linalg=kokkos+rocm")
-    depends_on("kokkos-kernels+rocblas~cuda", when="linalg=kokkos+rocm")
-    depends_on("rocsolver", when="linalg=kokkos+rocm")
+    depends_on("kokkos~cuda~rocm", when="linalg=kokkos ~cuda ~rocm")
+    depends_on("kokkos-kernels~cuda~cublas~rocblas", when="linalg=kokkos ~cuda ~rocm")
+    depends_on("kokkos+cuda+wrapper", when="linalg=kokkos +cuda")
+    depends_on("kokkos-kernels+cuda+cublas", when="linalg=kokkos +cuda")
+    depends_on("kokkos+rocm~cuda", when="linalg=kokkos +rocm")
+    depends_on("kokkos-kernels+rocblas~cuda", when="linalg=kokkos +rocm")
+    depends_on("rocsolver", when="linalg=kokkos +rocm")
     for arch in CudaPackage.cuda_arch_values:
         depends_on(
             "kokkos cuda_arch=" + arch,
-            when="linalg=kokkos+cuda cuda_arch=" + arch,
+            when="linalg=kokkos +cuda cuda_arch=" + arch,
         )
     for arch in ROCmPackage.amdgpu_targets:
         depends_on(
             "kokkos amdgpu_target=" + arch,
-            when="linalg=kokkos+rocm amdgpu_target=" + arch,
+            when="linalg=kokkos +rocm amdgpu_target=" + arch,
         )
-    depends_on("intel-tbb", when="linalg=stdpar")
+    depends_on("tbb", when="linalg=stdpar")
+    depends_on("tbb", when="+stdpar")
 
-    depends_on("highway", when="+highway")
+    depends_on("highway@1.2:", when="+highway")
+    depends_on("capnproto@1.3:1", when="+capnp")
+    depends_on("xtb@6.6:", when="+xtb")
+    depends_on("chemfiles@0.10:", when="+chemfiles")
+    depends_on("ceres-solver", when="+ceres")
 
-    # rgmin and anneal are Rust 1.88 / edition 2024. cbindgen 0.29.4 is
-    # installed in the build stage; the Spack cbindgen recipe stops at 0.29.0.
-    depends_on("rust@1.88:", when="+rgmin", type="build")
-    depends_on("rust@1.88:", when="+readcon", type="build")
+    depends_on("py-torch@2.3:", when="+metatomic")
+    depends_on("py-torch@2.3:", when="+uma")
+    depends_on("py-metatensor-torch@0.8:", when="+metatomic")
+    depends_on("py-metatensor-torch@0.8:", when="+uma")
+    depends_on("py-metatomic-torch@0.1:", when="+metatomic")
+    depends_on("py-metatomic-torch@0.1:", when="+uma")
+    depends_on("patchelf", when="+uma", type="build")
+    depends_on("patchelf", when="+metatomic", type="build")
+    depends_on("binutils", when="+uma", type="build")
+    depends_on("binutils", when="+metatomic", type="build")
+
+    # minimage and linkcell invoke cargo unconditionally, and rgmin,
+    # readcon-core and readcon-db require rust-version 1.88+.
+    depends_on("rust@1.88:", type="build")
+    depends_on("cbindgen@0.29:", when="+anneal", type="build")
     depends_on("llvm+clang", when="+rgmin", type="build")
 
     # linkcell, minimage, rgmin, anneal, rgpot, readcon-core, readcon-db and
@@ -210,6 +344,20 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     # Companion recipes live next to this file. This package builds the pins
     # (wrap_mode=default overrides MesonPackage's nodownload) instead of
     # depends_on(), so the patched revisions are the ones that get linked.
+
+    @property
+    def libs(self):
+        shared = self.spec.satisfies("default_library=shared")
+        return find_libraries(
+            "libgpr_optim*",
+            self.prefix,
+            shared=shared,
+            recursive=True,
+        )
+
+    @property
+    def headers(self):
+        return find_headers("gpr/capi/gpr_optim_c", self.prefix.include, recursive=True)
 
     def setup_build_environment(self, env):
         env.set("CARGO_HOME", join_path(self.stage.path, "cargo-home"))
@@ -222,11 +370,10 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         if self.spec.satisfies("linalg=kokkos+rocm"):
             env.set("CXX", self.spec["hip"].hipcc)
         self._prefer_openblas_names(env)
+        env.append_flags("LDFLAGS", "-Wl,-rpath,{0}".format(self.prefix.lib))
         ca = "/etc/ssl/certs/ca-certificates.crt"
         if os.path.isfile(ca):
             env.set("CARGO_HTTP_CAINFO", ca)
-        cbindgen_root = join_path(self.stage.path, "cbindgen-root")
-        env.prepend_path("PATH", join_path(cbindgen_root, "bin"))
         if self.spec.satisfies("+rgmin"):
             libclang = self._libclang_dir()
             if libclang is None:
@@ -235,6 +382,30 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
                     "directory that contains libclang.so."
                 )
             env.set("LIBCLANG_PATH", libclang)
+        if self.spec.satisfies("+uma") or self.spec.satisfies("+metatomic"):
+            torch_root = join_path(
+                self.spec["py-torch"].prefix,
+                self.spec["python"].package.platlib,
+                "torch",
+            )
+            if os.path.isdir(torch_root):
+                env.set("RGPOT_TORCH_ROOT", torch_root)
+
+    def setup_run_environment(self, env):
+        if self.spec.satisfies("+python"):
+            py_pkg = self.spec["python"].package
+            for rel in {py_pkg.platlib, py_pkg.purelib}:
+                site_dir = join_path(self.prefix, rel)
+                if os.path.isdir(site_dir):
+                    env.prepend_path("PYTHONPATH", site_dir)
+            py_ver = str(self.spec["python"].version.up_to(2))
+            std_site = join_path(self.prefix.lib, "python" + py_ver, "site-packages")
+            if os.path.isdir(std_site):
+                env.prepend_path("PYTHONPATH", std_site)
+            env.set(
+                "GPR_ENGINE_LIBRARY",
+                join_path(self.prefix.lib, "libgpr_engine." + dso_suffix),
+            )
 
     @run_before("meson")
     def publish_openblas_names(self):
@@ -322,24 +493,6 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
                     return cand
         return None
 
-    @run_before("meson")
-    def ensure_cbindgen(self):
-        """Install cbindgen 0.29.4 for the anneal wrap."""
-        if not self.spec.satisfies("+anneal"):
-            return
-        root = join_path(self.stage.path, "cbindgen-root")
-        cargo = which("cargo", required=True)
-        cargo(
-            "install",
-            "--locked",
-            "--version",
-            "0.29.4",
-            "--root",
-            root,
-            "--force",
-            "cbindgen",
-        )
-
     def _backend(self):
         backend = str(self.spec.variants["linalg"].value)
         # +mpi on the default eigen backend is the distributed ScaLAPACK build.
@@ -351,9 +504,16 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         spec = self.spec
         backend = self._backend()
         use_mpi = backend in ("scalapack", "slate")
-        use_openblas = spec.satisfies("blas=openblas") or spec.satisfies(
-            "linalg=stdpar"
-        )
+        ob_blas = spec.satisfies("blas=openblas")
+        use_openblas = ob_blas or spec.satisfies("linalg=stdpar")
+        use_stdpar = spec.satisfies("+stdpar") or spec.satisfies("linalg=stdpar")
+
+        def _tf(name):
+            return "true" if spec.satisfies(name) else "false"
+
+        def _ed(name):
+            return "enabled" if spec.satisfies(name) else "disabled"
+
         args = [
             # MesonPackage passes wrap_mode=nodownload. gpridge fetches the
             # pinned wraps (and their patches) during configure.
@@ -362,58 +522,65 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             "-Dwith_tests=false",
             "-Dwith_fuzzers=false",
             "-Duse_mkl=false",
-            "-Duse_capnp=false",
             "-Duse_highs=false",
-            "-Duse_ceres=false",
-            "-Duse_chemfiles=false",
             "-Duse_cutlass=false",
             "-Dscheme2_cuda=false",
-            "-Duse_rgpot_xtb=false",
-            "-Duse_rgpot_metatomic=false",
-            "-Duse_rgpot_uma=false",
-            "-Duse_rgpot_mopac=false",
-            "-Duse_rgpot_nwchem=false",
-            "-Duse_rgpot_skala=false",
-            "-Duse_lammps=disabled",
             "-Duse_cp2k=disabled",
             "-Duse_featomic=disabled",
-            "-Duse_stdpar=disabled",
             "-Duse_stdpar_gpu=disabled",
             "-Dlinalg_backend={0}".format(backend),
             "-Duse_mpi={0}".format("true" if use_mpi else "false"),
             "-Duse_openblas={0}".format("true" if use_openblas else "false"),
-            "-Duse_hdf5={0}".format("true" if spec.satisfies("+hdf5") else "false"),
-            "-Duse_readcon={0}".format(
-                "true" if spec.satisfies("+readcon") else "false"
-            ),
-            "-Duse_openmp={0}".format("true" if spec.satisfies("+openmp") else "false"),
-            "-Duse_highway={0}".format(
-                "enabled" if spec.satisfies("+highway") else "disabled"
-            ),
-            "-Duse_rgmin={0}".format(
-                "enabled" if spec.satisfies("+rgmin") else "disabled"
-            ),
-            "-Dwith_python={0}".format(
-                "true" if spec.satisfies("+python") else "false"
+            "-Duse_hdf5={0}".format(_tf("+hdf5")),
+            "-Duse_capnp={0}".format(_tf("+capnp")),
+            "-Duse_ceres={0}".format(_tf("+ceres")),
+            "-Duse_chemfiles={0}".format(_tf("+chemfiles")),
+            "-Duse_readcon={0}".format(_tf("+readcon")),
+            "-Duse_openmp={0}".format(_tf("+openmp")),
+            "-Duse_stdpar={0}".format("enabled" if use_stdpar else "disabled"),
+            "-Duse_highway={0}".format(_ed("+highway")),
+            "-Duse_rgmin={0}".format(_ed("+rgmin")),
+            "-Dwith_python={0}".format(_tf("+python")),
+            "-Duse_rgpot_xtb={0}".format(_tf("+xtb")),
+            "-Duse_rgpot_metatomic={0}".format(_tf("+metatomic")),
+            "-Duse_rgpot_uma={0}".format(_tf("+uma")),
+            "-Duse_rgpot_mopac={0}".format(_tf("+mopac")),
+            "-Duse_rgpot_nwchem={0}".format(_tf("+nwchem")),
+            "-Duse_rgpot_skala={0}".format(_tf("+skala")),
+            "-Duse_lammps={0}".format(
+                "auto" if spec.satisfies("+lammps") else "disabled",
             ),
         ]
         if spec.satisfies("linalg=kokkos+cuda"):
             native_file = join_path(self.stage.path, "kokkos-cuda.ini")
-            command = [join_path(spec["cuda"].prefix.bin, "nvcc"), "-ccbin", spack_cxx]
-            quoted = [
-                "'" + str(arg).replace("\\", "\\\\").replace("'", "\\'") + "'"
-                for arg in command
-            ]
+            nvcc = join_path(spec["cuda"].prefix.bin, "nvcc")
+            quoted = []
+            for arg in (nvcc, "-ccbin", spack_cxx):
+                esc = str(arg).replace("\\", "\\\\").replace("'", "\\'")
+                quoted.append("'" + esc + "'")
             with open(native_file, "w", encoding="utf-8") as handle:
                 handle.write("[binaries]\ncuda = [" + ", ".join(quoted) + "]\n")
             args.append("--native-file=" + native_file)
-        if spec.satisfies("~readcon"):
+        simd = str(spec.variants["simd"].value)
+        if simd != "default":
+            args.append("-Dsimd_baseline={0}".format("" if simd == "none" else simd))
+        if spec.satisfies("+python"):
+            py_pkg = spec["python"].package
+            plat = join_path(self.prefix, py_pkg.platlib)
+            pure = join_path(self.prefix, py_pkg.purelib)
+            args.extend(
+                [
+                    "-Dpython.platlibdir={0}".format(plat),
+                    "-Dpython.purelibdir={0}".format(pure),
+                ]
+            )
+        if spec.satisfies("+readcon_db"):
+            args.append("-Duse_readcon_db=enabled")
+        else:
             args.append("-Duse_readcon_db=disabled")
         if spec.satisfies("+drivers"):
             args.append("-Dwith_drivers=enabled")
-            args.append(
-                "-Dwith_ira={0}".format("true" if spec.satisfies("+ira") else "false")
-            )
+            args.append("-Dwith_ira={0}".format(_tf("+ira")))
         else:
             args.append("-Dwith_drivers=disabled")
             args.append("-Dwith_ira=false")
@@ -422,6 +589,191 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         else:
             args.append("-Duse_anneal=disabled")
         return args
+
+    @run_after("install")
+    def install_fortran_module(self):
+        """Compile and install the Fortran 2018 module and wrapper archive."""
+        if self.spec.satisfies("~fortran"):
+            return
+        fsrc = join_path(self.stage.source_path, "fortran", "gpr_optim.f90")
+        if not os.path.isfile(fsrc):
+            return
+        fc = which(spack_fc, required=True)
+        ar = which("ar", required=True)
+        ranlib = which("ranlib", required=True)
+        fdir = join_path(self.build_directory, "spack-fortran")
+        mkdirp(fdir)
+        obj = join_path(fdir, "gpr_optim.o")
+        archive = join_path(self.prefix.lib, "libgpridge_fortran.a")
+        fflags = [self.compiler.fc_pic_flag, "-O2"]
+        if self.spec.satisfies("%fortran=gcc"):
+            fflags.append("-std=f2018")
+        fc(*(fflags + ["-c", fsrc, "-J", fdir, "-o", obj]))
+        ar("rcs", archive, obj)
+        ranlib(archive)
+        mkdirp(self.prefix.include)
+        install(join_path(fdir, "gpr_optim.mod"), self.prefix.include)
+        fshare = join_path(self.prefix.share, "gpridge", "fortran")
+        mkdirp(fshare)
+        install(fsrc, fshare)
+
+    @run_after("install")
+    def install_rgpot_plugins(self):
+        """Install UMA/metatomic engine plugins built inside the rgpot subproject."""
+        if self.spec.satisfies("~uma") and self.spec.satisfies("~metatomic"):
+            return
+        rgpot_dir = join_path(self.build_directory, "subprojects", "rgpot", "CppCore")
+        for subdir, libname in (
+            ("UmaPot", "libuma_engine." + dso_suffix),
+            ("MetatomicPot", "libmetatomic_engine." + dso_suffix),
+        ):
+            src = join_path(rgpot_dir, "rgpot", subdir, libname)
+            if os.path.isfile(src):
+                install(src, self.prefix.lib)
+
+    @run_after("install")
+    def cache_test_sources(self):
+        """Save examples, Fortran bindings, and ABI consumers for tests."""
+        cache_extra_test_sources(
+            self,
+            [
+                "examples",
+                "fortran",
+                "packaging/conda/smoke.c",
+                "packaging/native/cmake",
+            ],
+        )
+
+    def _pkg_config_env(self):
+        pc_dir = join_path(self.prefix.lib, "pkgconfig")
+        pkg_path = "{0}:{1}".format(pc_dir, os.environ.get("PKG_CONFIG_PATH", ""))
+        ld_cur = os.environ.get("LD_LIBRARY_PATH", "")
+        ld_path = "{0}:{1}".format(self.prefix.lib, ld_cur)
+        return {
+            "PKG_CONFIG_PATH": pkg_path,
+            "LD_LIBRARY_PATH": ld_path,
+            "HDF5_DISABLE_VERSION_CHECK": "1",
+        }
+
+    def test_capi_smoke(self):
+        """Compile and run the C API ABI smoke test via pkg-config."""
+        cache_dir = self.test_suite.current_test_cache_dir
+        smoke_c = join_path(cache_dir, "packaging", "conda", "smoke.c")
+        if not os.path.isfile(smoke_c):
+            raise SkipTest("smoke.c not present in cached test sources")
+        pkg_config = which("pkg-config", required=True)
+        env = self._pkg_config_env()
+        cflags = pkg_config("--cflags", "gpr_optim", output=str, extra_env=env).split()
+        libs = pkg_config("--libs", "gpr_optim", output=str, extra_env=env).split()
+        cc_bin = os.environ.get("CC") or self.compiler.cc
+        cc = which(cc_bin, required=True)
+        rpath = "-Wl,-rpath," + self.prefix.lib
+        cc(*(cflags + [smoke_c, "-lm", rpath] + libs + ["-o", "smoke"]))
+        out = Executable("./smoke")(output=str, error=str, extra_env=env)
+        check_outputs(["gpr_optim "], out)
+
+    def test_capi_consumer(self):
+        """Compile and run the C99 Muller-Brown NEB example via pkg-config."""
+        cache_dir = self.test_suite.current_test_cache_dir
+        src = join_path(cache_dir, "examples", "capi_neb_muller_brown.c")
+        if not os.path.isfile(src):
+            raise SkipTest("capi_neb_muller_brown.c not present in cached test sources")
+        pkg_config = which("pkg-config", required=True)
+        env = self._pkg_config_env()
+        cflags = pkg_config("--cflags", "gpr_optim", output=str, extra_env=env).split()
+        libs = pkg_config("--libs", "gpr_optim", output=str, extra_env=env).split()
+        cxx_bin = os.environ.get("CXX") or self.compiler.cxx
+        cxx = which(cxx_bin, required=True)
+        rpath = "-Wl,-rpath," + self.prefix.lib
+        c99_flags = ["-x", "c", "-std=c99", "-Wall", "-Wextra", "-Wpedantic", "-Werror"]
+        cxx(*(c99_flags + cflags + [src] + libs + ["-lm", rpath, "-o", "capi_mb"]))
+        out = Executable("./capi_mb")(output=str, error=str, extra_env=env)
+        check_outputs(["gpr_optim ", "converged 1 "], out)
+
+    def test_cmake_consumer(self):
+        """Configure, build, and run the CMake install-consumer ABI check."""
+        cache_dir = self.test_suite.current_test_cache_dir
+        cmake_src = join_path(cache_dir, "packaging", "native", "cmake")
+        if not os.path.isdir(cmake_src):
+            raise SkipTest("packaging/native/cmake not present in cached test sources")
+        cmake_dir = join_path(self.prefix.lib, "cmake", "gpr_optim")
+        cmake = which("cmake", required=True)
+        build_dir = "cmake-consumer-build"
+        if os.path.exists(build_dir):
+            shutil.rmtree(build_dir)
+        cc_bin = os.environ.get("CC") or self.compiler.cc
+        cmake(
+            "-S",
+            cmake_src,
+            "-B",
+            build_dir,
+            "-Dgpr_optim_DIR={0}".format(cmake_dir),
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_C_COMPILER={0}".format(cc_bin),
+        )
+        cmake("--build", build_dir)
+        out = Executable(join_path(build_dir, "gpridge_abi_check"))(
+            output=str, error=str, extra_env=self._pkg_config_env()
+        )
+        check_outputs(["gpr_optim ", "C ABI "], out)
+
+    def test_fortran_consumer(self):
+        """Compile and run the Fortran NEB example against the installed module."""
+        if self.spec.satisfies("~fortran"):
+            raise SkipTest("Package must be installed with +fortran")
+        cache_dir = self.test_suite.current_test_cache_dir
+        src = join_path(cache_dir, "examples", "fortran_neb_muller_brown.f90")
+        if not os.path.isfile(src):
+            raise SkipTest("fortran_neb_muller_brown.f90 not in cached test sources")
+        pkg_config = which("pkg-config", required=True)
+        env = self._pkg_config_env()
+        libs = pkg_config("--libs", "gpr_optim", output=str, extra_env=env).split()
+        fc_bin = os.environ.get("FC") or self.compiler.fc
+        fc = which(fc_bin, required=True)
+        archive = join_path(self.prefix.lib, "libgpridge_fortran.a")
+        rpath = "-Wl,-rpath," + self.prefix.lib
+        fc_args = ["-I", self.prefix.include, src, archive] + libs
+        fc_args += ["-lstdc++", rpath, "-o", "f_mb"]
+        fc(*fc_args)
+        out = Executable("./f_mb")(output=str, error=str, extra_env=env)
+        check_outputs(["gpr_optim ", "converged T"], out)
+
+    def test_python_smoke(self):
+        """Import gpr_optim and run the Muller-Brown GP-dimer smoke test."""
+        if self.spec.satisfies("~python"):
+            raise SkipTest("Package must be installed with +python")
+        py = self.spec["python"].command
+        ld_cur = os.environ.get("LD_LIBRARY_PATH", "")
+        ld_path = "{0}:{1}".format(self.prefix.lib, ld_cur)
+        engine_lib = join_path(self.prefix.lib, "libgpr_engine." + dso_suffix)
+        py_pkg = self.spec["python"].package
+        rels = {py_pkg.platlib, py_pkg.purelib}
+        py_paths = [join_path(self.prefix, rel) for rel in rels]
+        if os.environ.get("PYTHONPATH"):
+            py_paths.append(os.environ["PYTHONPATH"])
+        env = {
+            "OMP_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "LD_LIBRARY_PATH": ld_path,
+            "PYTHONPATH": ":".join(p for p in py_paths if p),
+            "GPR_ENGINE_LIBRARY": engine_lib,
+        }
+        abi_out = py(
+            "-c",
+            "import gpr_optim; gpr_optim.check_abi(); print(gpr_optim.__version__)",
+            output=str,
+            error=str,
+            extra_env=env,
+        )
+        assert abi_out.strip(), "expected non-empty gpr_optim version"
+        smoke_out = py(
+            "-m",
+            "gpr_optim.wheel_smoke",
+            output=str,
+            error=str,
+            extra_env=env,
+        )
+        check_outputs(["Muller-Brown GP-dimer calls=", "energy="], smoke_out)
 
     def test_driver_help(self):
         """gprd and gprn print their help text."""
@@ -501,10 +853,12 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             "Coordinates of Component 1",
         ]
         for index, (x, y, z) in enumerate(atoms):
-            lines.append(
-                "{0:.6f} {1:.6f} {2:.6f} 0 {3}".format(
-                    15.0 + x, 15.0 + y, 15.0 + z, index
-                )
+            row = "{0:.6f} {1:.6f} {2:.6f} 0 {3}".format(
+                15.0 + x,
+                15.0 + y,
+                15.0 + z,
+                index,
             )
+            lines.append(row)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")

@@ -23,7 +23,14 @@ class RgsaddleHeaders(Package):
     maintainers("HaoZeke")
     license("MIT", checked_by="HaoZeke")
 
-    version("0.3.2", commit="31f48d2cb0f196bd28b2ac9774fecdaad8571688")
+    version(
+        "0.3.2",
+        sha256="0969e0f29d785cff633214e4cb58ef13984e4ba745f42c7c069d5d8b1459be5f",
+        url=(
+            "https://github.com/OmniPotentRPC/rgsaddle/archive/"
+            "31f48d2cb0f196bd28b2ac9774fecdaad8571688.tar.gz"
+        ),
+    )
 
     def install(self, spec, prefix):
         install_tree("include", prefix.include)
