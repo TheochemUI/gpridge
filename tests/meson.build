@@ -408,9 +408,31 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
+gp_neb_expected_calls = {
+    'GP_CALLS': 21,
+    'OCI_CALLS': 20,
+    'BACKEND_NAME': linalg_backend,
+}
+if linalg_backend == 'eigen' or (
+    linalg_backend == 'kokkos'
+    and get_variable(
+    'kokkos_cuda',
+        false,
+            )
+)
+    gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 14}
+endif
+gp_neb_call_contract = configure_file(
+    input: 'fortran/GpNebCallContract.f90.in',
+    output: 'gp_neb_call_contract.f90',
+    configuration: gp_neb_expected_calls,
+)
+
 fortran_gp_neb_test = executable(
     'test_fortran_gp_neb',
-    files('../fortran/gpr_optim.f90', 'fortran/GpNebTest.f90'),
+    files('../fortran/gpr_optim.f90', 'fortran/GpNebTest.f90') + [
+        gp_neb_call_contract,
+    ],
     dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
     link_language: 'fortran',
     build_rpath: env_libdir,
