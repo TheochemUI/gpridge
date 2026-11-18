@@ -37,9 +37,9 @@ static int failures = 0;
 /* The GCC 13 minimizer takes one extra MMF burst and two extra oracle calls
  * than the GCC 15 reference while converging to the same saddle. */
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 15
-#    define EXPECTED_OCI_CALLS 53
+#define EXPECTED_OCI_CALLS 53
 #else
-#    define EXPECTED_OCI_CALLS 51
+#define EXPECTED_OCI_CALLS 51
 #endif
 
 /* Nearest-neighbour spacing of the layer: the LJ pair minimum. */
