@@ -1677,6 +1677,7 @@ NB_MODULE(_core, m) {
             gpr::GaussianProcessRegression::MarginalLikelihoodReport report;
             {
               nb::gil_scoped_release release;
+              self.setHyperparameters(observations, self.getAtomsConfig());
               report = self.optimizeMarginalLikelihood(observations);
             }
             const auto &ls = report.length_scales;
