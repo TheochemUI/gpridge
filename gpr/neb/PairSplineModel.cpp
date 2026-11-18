@@ -332,9 +332,9 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         auto append = [&](Eigen::Index i, Eigen::Index j, bool frozen) {
             Eigen::Vector3d d, shift;
             separation(xp + 3 * i, (frozen ? fp : xp) + 3 * j, d, shift);
-            if (d.squaredNorm() <= reach2)
-                list_.push_back(
-                    {static_cast<int>(i), static_cast<int>(j), frozen, shift});
+            if (d.squaredNorm() > reach2) return;
+            list_.push_back(
+                {static_cast<int>(i), static_cast<int>(j), frozen, shift});
         };
         for (Eigen::Index i = 0; i < n_moving_; ++i) {
             if (moved[static_cast<std::size_t>(i)]) {
