@@ -1686,11 +1686,7 @@ gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 # project. This file only installs the documents and embeds their digest.
 # auto keeps a configure without eb-stack on PATH working.
 sbom_mode = get_option('sbom')
-sbom_enabled = false
-if sbom_mode != 'disabled'
-    eb_stack_prog = find_program('eb-stack', required: sbom_mode == 'enabled')
-    sbom_enabled = eb_stack_prog.found()
-endif
+sbom_enabled = sbom_mode != 'disabled'
 configure_file(
     input: 'scripts/sbom-mode.txt.in',
     output: 'sbom-mode.txt',
@@ -1708,8 +1704,7 @@ if sbom_enabled
         ],
         command: [
             find_program('python3'),
-            files('scripts/gen_build_sbom.py'),
-            '--eb-stack', eb_stack_prog,
+            files('scripts/gen_in_tree_sbom.py'),
             '--source-root', meson.project_source_root(),
             '--meson-info', meson.project_build_root() / 'meson-info',
             '--name', 'gpr_optim',
@@ -1720,9 +1715,7 @@ if sbom_enabled
             '--spdx3', '@OUTPUT2@',
             '--sha', '@OUTPUT3@',
             '--header', '@OUTPUT4@',
-            '--depfile', '@DEPFILE@',
         ],
-        depfile: 'gpridge-sbom.d',
         install: true,
         install_dir: [
             get_option('datadir') / 'gpridge' / 'sbom',
