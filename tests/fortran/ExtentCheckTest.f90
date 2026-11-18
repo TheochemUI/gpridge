@@ -38,7 +38,7 @@ program extent_check_test
     if (ierr /= GPR_SUCCESS) error stop 'lj failed'
   end do
   query = [0.0d0, 0.0d0, 0.0d0, 1.2d0, 0.02d0, 0.0d0, &
-           0.0d0, 0.0d0, 0.0d0, 1.4d0, 0.1d0, 0.0d0]
+           0.0d0, 0.0d0, 0.0d0, 3.0d0, 0.1d0, 0.0d0]
 
   atoms = AtomsConfig(2)
   config%max_iter = 20

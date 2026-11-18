@@ -347,8 +347,10 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     constexpr double nominal_probability = 0.95;
     constexpr double central_normal_95_quantile = 1.959963984540054;
     constexpr double comparison_tolerance = 1.0e-12;
-    const double distances[n_train + 2] = {0.95, 1.05, 1.2, 1.4,
-                                           1.7,  1.3,  1.55};
+    // Independent Eigen LLT accumulation differs from the production
+    // compensated factorization by a few parts per billion on this matrix.
+    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
+    const double distances[n_train + 2] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3, 3.0};
     double positions[(n_train + 2) * n_coords] = {};
     double energies[n_train + 2] = {};
     double gradients[(n_train + 2) * n_coords] = {};
@@ -467,11 +469,12 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                dense_log_determinant + dense_quadratic) +
         static_cast<double>(targets.size()) *
             std::log(native_model.outputScale());
-    EXPECT_NEAR(
-        native_fit.objective, dense_evidence,
-        comparison_tolerance * std::max(1.0, std::abs(native_fit.objective)));
+    EXPECT_NEAR(native_fit.objective, dense_evidence,
+                dense_evidence_relative_tolerance *
+                    std::max(1.0, std::abs(native_fit.objective)));
     EXPECT_NEAR(fit.objective, dense_evidence,
-                comparison_tolerance * std::max(1.0, std::abs(fit.objective)));
+                dense_evidence_relative_tolerance *
+                    std::max(1.0, std::abs(fit.objective)));
     const int fit_iterations = fit.optimizer_iterations;
 
     EXPECT_EQ(gpr_model_append_fixed_checked(
