@@ -1,0 +1,153 @@
+#+TITLE: Build the Kokkos backend for CPU, CUDA or HIP
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+The Kokkos backend selects the execution space of its installed Kokkos
+library. A CPU installation uses Eigen for Cholesky and Kokkos Kernels for
+solves and matrix products. A CUDA installation uses cuSOLVER and cuBLAS;
+a HIP installation uses rocSOLVER and rocBLAS. Select the backend with
+=-Dlinalg_backend=kokkos= when configuring GPRidge. The choice applies to
+both GP dimer and GP-NEB calculations in that build.
+
+The dense GP operations accept and return host Eigen matrices. Each GPU
+operation copies its operands to the device and its result back, so a
+small training set can run faster on the CPU. The measurements in
+[[file:gpu.org][Run GPRidge on a GPU]] compare complete fits and complete searches for the
+separate cuSOLVER backend.
+The oracle has its own device selection.
+
+* Choose compatible dependencies
+
+Use Kokkos and Kokkos Kernels from matching releases, built with the same
+C++ compiler and execution space. GPRidge requires version 4.7 or newer;
+the commands below pin both dependencies to 5.2.2. Kokkos 5 requires
+C++20 and a supported device compiler. Check the
+[[https://kokkos.org/kokkos-core-wiki/get-started/requirements.html][Kokkos compiler requirements]] against the toolkit installed at the site.
+
+| Execution space | C++ compiler | Dense dependencies |
+|-----------------+--------------+--------------------|
+| Serial or OpenMP | supported host compiler | Kokkos Kernels BLAS component |
+| CUDA | Kokkos =nvcc_wrapper= with a CUDA-supported host compiler | cuSOLVER and Kokkos Kernels with cuBLAS |
+| HIP | =hipcc= | rocSOLVER and Kokkos Kernels with rocBLAS |
+
+The backend rejects a SYCL configuration at configure time because it
+has no SYCL dense factorization implementation.
+
+Build on an allocated compute node. Load the site's compiler and toolkit
+before configuring dependencies, and keep one toolchain throughout the
+build. The [[file:hpc.org][HPC guide]] covers allocation, storage, threads and runtime
+library paths. Prefer the site's native modules or packages; the commands
+below describe the dependency settings when a suitable installation is
+not available.
+
+* Build the dependency pair
+
+Download and verify the tagged Kokkos and Kokkos Kernels sources before
+entering a node without network access. Set =kokkos_source= and
+=kernels_source= to the two extracted source directories, and
+=kokkos_prefix= to an owned installation prefix. Put temporary sources,
+build trees and compiler caches on node-local disk; retain the installed
+prefix, checksums and logs on project storage.
+
+For a CPU installation, configure the core with the host C++ compiler:
+
+#+begin_src bash :eval no :why needs-native-toolchain-and-compute-allocation
+cmake -S "$kokkos_source" -B "$kokkos_source/build" -G Ninja \
+    -DCMAKE_INSTALL_PREFIX="$kokkos_prefix" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 \
+    -DBUILD_SHARED_LIBS=ON -DKokkos_ENABLE_SERIAL=ON
+cmake --build "$kokkos_source/build" --parallel "${SLURM_CPUS_PER_TASK:-1}"
+cmake --install "$kokkos_source/build"
+#+end_src
+
+For CUDA, add =-DKokkos_ENABLE_CUDA=ON=,
+=-DKokkos_ENABLE_CUDA_LAMBDA=ON= and an architecture such as
+=-DKokkos_ARCH_AMPERE80=ON= for an A100. Set
+=-DCMAKE_CXX_COMPILER="$kokkos_source/bin/nvcc_wrapper"= and
+=NVCC_WRAPPER_DEFAULT_COMPILER= to the supported host compiler. For HIP,
+use =-DCMAKE_CXX_COMPILER=hipcc=, =-DKokkos_ENABLE_HIP=ON= and the
+architecture of the allocated GPU. A MI250X uses
+=-DKokkos_ARCH_AMD_GFX90A=ON= in the pinned release. Set the architecture
+explicitly when configuring without a visible GPU.
+
+Build Kokkos Kernels against that prefix. The CPU configuration is:
+
+#+begin_src bash :eval no :why needs-native-toolchain-and-compute-allocation
+cmake -S "$kernels_source" -B "$kernels_source/build" -G Ninja \
+    -DCMAKE_PREFIX_PATH="$kokkos_prefix" \
+    -DCMAKE_INSTALL_PREFIX="$kokkos_prefix" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 \
+    -DBUILD_SHARED_LIBS=ON -DKokkosKernels_ENABLED_COMPONENTS=BLAS \
+    -DKokkosKernels_INST_DOUBLE=ON -DKokkosKernels_INST_FLOAT=OFF \
+    -DKokkosKernels_INST_COMPLEX_FLOAT=OFF \
+    -DKokkosKernels_INST_COMPLEX_DOUBLE=OFF \
+    -DKokkosKernels_INST_LAYOUTRIGHT=OFF
+cmake --build "$kernels_source/build" --parallel "${SLURM_CPUS_PER_TASK:-1}"
+cmake --install "$kernels_source/build"
+#+end_src
+
+Use the same device compiler for this step. CUDA also needs
+=-DKokkosKernels_ENABLE_TPL_CUBLAS=ON=; HIP needs
+=-DKokkosKernels_ENABLE_TPL_ROCBLAS=ON=. The factorization bridge links
+cuSOLVER or rocSOLVER directly. The Kokkos Kernels BLAS component is
+sufficient for this backend.
+
+* Configure and check GPRidge
+
+From the GPRidge checkout, extend =CMAKE_PREFIX_PATH= with the dependency
+prefix. The HIP build uses =CXX=hipcc=. For CUDA, use the installed Kokkos
+compiler launcher so Meson can identify the host compiler and route
+Kokkos-dependent translation units to =nvcc_wrapper=:
+
+#+begin_src bash :eval no :why needs-cuda-toolchain-and-compute-allocation
+export NVCC_WRAPPER_DEFAULT_COMPILER=$(command -v g++)
+export CXX="$kokkos_prefix/bin/kokkos_launch_compiler $kokkos_prefix/bin/nvcc_wrapper $NVCC_WRAPPER_DEFAULT_COMPILER $NVCC_WRAPPER_DEFAULT_COMPILER"
+export HOST_CXX=$NVCC_WRAPPER_DEFAULT_COMPILER
+export TARGET_CXX=$NVCC_WRAPPER_DEFAULT_COMPILER
+#+end_src
+
+The host compiler must be supported by the selected CUDA toolkit. The
+=HOST_CXX= and =TARGET_CXX= settings keep the Rust subprojects' host C++
+builds on that compiler. Meson adds =KOKKOS_DEPENDENCE= for the backend.
+
+Configure the library and run its numerical and runtime-ownership checks:
+
+#+begin_src bash :eval no :why needs-kokkos-toolchain-and-compute-allocation
+export CMAKE_PREFIX_PATH="$kokkos_prefix${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+meson setup build -Dlinalg_backend=kokkos -Dwith_tests=true
+meson compile -C build test_eigenbackend test_kokkos_backend test_kokkos_lifetime
+meson test -C build --print-errorlogs \
+    test_eigenbackend test_kokkos_backend test_kokkos_lifetime
+#+end_src
+
+=test_eigenbackend= exercises the selected backend despite its name.
+The checks cover factor reconstruction, triangular solves, inverse,
+physical row scaling and rejection of indefinite covariance matrices.
+=test_kokkos_lifetime= prints =execution_space=Serial=, =Cuda= or =HIP=
+and checks that an externally initialized runtime stays under its
+caller's ownership. Run the GPU tests inside a scheduler allocation with
+a GPU assigned to the test process.
+
+Numerical rejection must return control to the GP's jitter retry.
+GPRidge calls the status-returning native factorization routines because
+the Kokkos Kernels 5.2.2 =potrf= wrapper aborts on a non-positive leading
+minor. HIP triangular solves also call rocBLAS directly: that release has
+no rocBLAS =trsm= specialization. Device and library errors propagate as
+errors, rather than being treated as rejected covariance matrices.
+
+* Prepare a LUMI build
+
+LUMI-G has MI250X devices with two graphics compute dies per device. Use
+the site's [[https://docs.lumi-supercomputer.eu/software/installing/spack/][Spack instructions]] or
+[[https://lumi-supercomputer.github.io/LUMI-EasyBuild-docs/k/Kokkos/][Kokkos module documentation]] to choose a consistent compiler and ROCm
+stack. The =spack-gpu= environment and a =LUMI/= EasyBuild programming
+environment are separate stacks. Choose one stack for the build. Use the
+ROCm version supplied by the chosen stack rather than building a second
+runtime into the home directory.
+
+Pin =gfx90a= for the device code, keep package stages and caches under an
+owned project or scratch root, and check inode quotas before unpacking
+sources. Preserve the concretized package specification or module list,
+compiler versions, source checksums and numerical test logs. A successful
+compile verifies the build route; performance and numerical validation
+require a GPU allocation. No LUMI performance measurement accompanies
+this recipe.
