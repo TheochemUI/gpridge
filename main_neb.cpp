@@ -487,7 +487,7 @@ struct CliArgs {
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;      // --uncertainty-mode
     std::string variance_convention = "latent";  // --gp-variance-convention
-    bool stable_posterior_variance = false;  // --stable-posterior-variance
+    bool stable_posterior_variance = false;      // --stable-posterior-variance
     const char* hyperparameter_mode = nullptr;   // --hyperparameter-mode
     const char* rgsaddle_library = nullptr;      // --rgsaddle-library
     const char* index_test = nullptr;            // --index-test dimer|lanczos
@@ -995,7 +995,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -2017,6 +2018,9 @@ CliArgs parseCli(int argc, char** argv)
     auto flagFalse = [&](const char* name, bool& field) {
         parser.add(Option(name).handler([&field] { field = false; }));
     };
+    auto flagTrue = [&](const char* name, bool& field) {
+        parser.add(Option(name).handler([&field] { field = true; }));
+    };
 
     parser.add(Option("--help", "-h").handler([&] {
         printGroupedHelp(argc > 0 ? argv[0] : "gprn");
@@ -2252,7 +2256,8 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
-    boolOpt("--stable-posterior-variance", a.stable_posterior_variance);
+    // Documented as a bare flag: keep default false, set true when present.
+    flagTrue("--stable-posterior-variance", a.stable_posterior_variance);
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);

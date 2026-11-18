@@ -1094,8 +1094,11 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
         if (weights) {
             const Eigen::VectorXd projected =
                 factor.L.triangularView<Eigen::Lower>().solve(cross * *weights);
-            const double conditional = linalg::borderedCholeskyActionVariance(
-                prior, *weights, projected);
+            const double conditional =
+                linalg::stablePosteriorVarianceEnabled()
+                    ? linalg::borderedCholeskyActionVariance(prior, *weights,
+                                                             projected)
+                    : weights->dot(prior * *weights) - projected.squaredNorm();
             const double mean_shift = weights->dot(delta);
             covariance(0, 0) += factor.weight * (prefactor * conditional +
                                                  mean_shift * mean_shift);
@@ -1103,8 +1106,10 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
             const EigenMatrix projected =
                 factor.L.triangularView<Eigen::Lower>().solve(cross);
             EigenMatrix conditional = prior - projected.transpose() * projected;
-            conditional.diagonal() =
-                linalg::borderedCholeskyDiagonal(prior.diagonal(), projected);
+            if (linalg::stablePosteriorVarianceEnabled()) {
+                conditional.diagonal() = linalg::borderedCholeskyDiagonal(
+                    prior.diagonal(), projected);
+            }
             covariance.noalias() += factor.weight * (prefactor * conditional +
                                                      delta * delta.transpose());
         }

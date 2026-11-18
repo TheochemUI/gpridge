@@ -184,18 +184,13 @@ bool subtractStableBasisProjectedCrossCovariance(
     if (w_c > 0.0) posterior.noalias() -= w_c * (R.transpose() * R_other);
     for (Eigen::Index i = 0; i < posterior.rows() && i < posterior.cols();
          ++i) {
-        const double scale =
-            linalg::stablePosteriorVarianceEnabled()
-                ? std::abs(prior(i, i))
-                : std::max(1.0, std::abs(prior(i, i)));
-        const double roundoff =
-            std::numeric_limits<double>::epsilon() * scale;
+        const double roundoff = std::numeric_limits<double>::epsilon() *
+                                std::abs(prior(i, i));
         if (posterior(i, i) < 0.0 && std::abs(posterior(i, i)) <= roundoff)
             posterior(i, i) = 0.0;
     }
     if (linalg::stablePosteriorVarianceEnabled() && same_operand &&
-        posterior.rows() == posterior.cols() &&
-        prior.rows() == prior.cols()) {
+        posterior.rows() == posterior.cols() && prior.rows() == prior.cols()) {
         const Eigen::VectorXd diagonal = basis.posteriorVarianceDiagonal(
             Kstar, prior.diagonal(), total_sigma2);
         if (diagonal.size() != posterior.rows() || !diagonal.allFinite())
@@ -228,9 +223,8 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
         K_post.diagonal() = diagonal;
     } else {
         for (Eigen::Index row = 0; row < K_post.rows(); ++row) {
-            const double roundoff =
-                std::numeric_limits<double>::epsilon() *
-                std::max(1.0, std::abs(K_qq(row, row)));
+            const double roundoff = std::numeric_limits<double>::epsilon() *
+                                    std::max(1.0, std::abs(K_qq(row, row)));
             if (K_post(row, row) < 0.0 &&
                 std::abs(K_post(row, row)) <= roundoff)
                 K_post(row, row) = 0.0;
@@ -622,8 +616,8 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         const double total_sigma2 = totalPosteriorNoiseVariance();
         Eigen::VectorXd var_e;
         if (linalg::stablePosteriorVarianceEnabled()) {
-            var_e = hssvd_basis_.posteriorVarianceDiagonal(
-                Kstar, prior_diag, total_sigma2);
+            var_e = hssvd_basis_.posteriorVarianceDiagonal(Kstar, prior_diag,
+                                                           total_sigma2);
         } else {
             Eigen::VectorXd projected =
                 hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
@@ -703,11 +697,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
                 prior_diag);
         } else {
             const Eigen::VectorXd projected =
-                backend()
-                    .forward_solve_mat_colwise_squared_norm_distributed(
-                        L, std::move(KK_dist), desc_kk,
-                        static_cast<int>(R_train.rows()),
-                        static_cast<int>(n));
+                backend().forward_solve_mat_colwise_squared_norm_distributed(
+                    L, std::move(KK_dist), desc_kk,
+                    static_cast<int>(R_train.rows()), static_cast<int>(n));
             if (projected.size() != n) return false;
             var_e = prior_diag - projected;
         }
@@ -898,12 +890,10 @@ void GaussianProcessRegression::
     variance_subset_queries_ += 2;
 
     for (Eigen::Index row = 0; row < diagonal.rows(); ++row) {
-        const double scale =
-            linalg::stablePosteriorVarianceEnabled()
-                ? std::abs(prior(row))
-                : std::max(1.0, std::abs(prior(row)));
-        const double roundoff =
-            std::numeric_limits<double>::epsilon() * scale;
+        const double scale = linalg::stablePosteriorVarianceEnabled()
+                                 ? std::abs(prior(row))
+                                 : std::max(1.0, std::abs(prior(row)));
+        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
         if (diagonal(row, 0) < 0.0 && std::abs(diagonal(row, 0)) <= roundoff)
             diagonal(row, 0) = 0.0;
     }
@@ -1276,10 +1266,9 @@ void GaussianProcessRegression::
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
         const Eigen::Index column = diagonal_only ? 0 : i;
-        const double scale =
-            linalg::stablePosteriorVarianceEnabled()
-                ? std::abs(prior(i, column))
-                : std::max(1.0, std::abs(prior(i, column)));
+        const double scale = linalg::stablePosteriorVarianceEnabled()
+                                 ? std::abs(prior(i, column))
+                                 : std::max(1.0, std::abs(prior(i, column)));
         const double roundoff = std::numeric_limits<double>::epsilon() * scale;
         if (K_post(i, column) < 0.0 &&
             std::abs(K_post(i, column)) <= roundoff) {
@@ -1287,8 +1276,7 @@ void GaussianProcessRegression::
         }
     }
     if (linalg::stablePosteriorVarianceEnabled() && used_global_hssvd &&
-        !diagonal_only &&
-        !stabilizePosteriorCovariance(K_post)) {
+        !diagonal_only && !stabilizePosteriorCovariance(K_post)) {
         throw std::runtime_error("failed to stabilize posterior covariance");
     }
     K_post *= outputVarianceScaleSquared();
@@ -1512,7 +1500,8 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
     if (!prepareVarianceSubset(positions)) return false;
     EigenMatrix cross;
     if (!linalg::stablePosteriorVarianceEnabled()) {
-        if (!varianceSubsetSolve(query_rows, query_indices, cross)) return false;
+        if (!varianceSubsetSolve(query_rows, query_indices, cross))
+            return false;
         if (diagonal_only)
             K_post = prior.col(0) - cross.colwise().squaredNorm().transpose();
         else

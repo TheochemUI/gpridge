@@ -87,9 +87,10 @@ template <typename PriorDerived, typename WeightDerived, typename SolvedDerived>
         throw std::invalid_argument(
             "bordered Cholesky action prior and weights disagree");
     if (!stablePosteriorVarianceEnabled()) {
-        const long double prior_variance = weights.template cast<long double>()
-                                               .dot(prior.template cast<long double>() *
-                                                    weights.template cast<long double>());
+        const long double prior_variance =
+            weights.template cast<long double>().dot(
+                prior.template cast<long double>() *
+                weights.template cast<long double>());
         const long double projected_variance =
             whitened_action.template cast<long double>().squaredNorm();
         return static_cast<double>(prior_variance - projected_variance);
