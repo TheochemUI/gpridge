@@ -113,6 +113,7 @@ reject that trial and continue; more than eight consecutive failures give
 | =GPModel=, =AtomsConfig=      | GP model training and prediction ([[file:../../tutorials/fortran.org][tutorial]]) |
 | =NEBResult%report(report, stat, errmsg)=, =NEBResult%max_energy_image()= | =NEBReport= of any NEB run |
 | =GPModel%predict_full=, =GPModel%predict_batch=, =GPModel%model_type= | Mean and variance in one call, many points |
+| =GPModel%train_marginal_likelihood=, =GPModel%append_fixed=, =GPModel%calibrate_forces= | ABI 1.13 prior-free fit, fixed-factor append, and held-out force calibration |
 
 =AtomsConfig(n_atoms)= gives identical moving atoms;
 =AtomsConfig(n_atoms, is_frozen=..., atom_types=..., atomic_nrs=...,
@@ -124,13 +125,21 @@ Arrays are assumed-shape: the procedures take sizes from the arguments and
 refuse mismatched lengths with =GPR_ERR_INVALID_ARG= before calling the
 library. That includes the =GPModel= procedures =train=, =update=, =predict=,
 =predict_variance=, =predict_full=, =predict_batch=, =get_lengthscales= and
-=set_lengthscales=, the =NEBResult%image_positions= procedure and
+=set_lengthscales=, =train_marginal_likelihood=, =append_fixed=,
+=calibrate_forces=, the =NEBResult%image_positions= procedure and
 =gpr_lj_energy=: a buffer shorter than the call needs returns the status and
 is left unwritten, where an assumed-size dummy argument used to let the C
 layer read or write past it. The =GPModel= calls go through the extent-checked
-C functions of ABI 1.11, so the check lives in the C layer. A section such as
+C functions of ABI 1.11 through 1.13, so the check lives in the C layer. A section such as
 =query(7:12)= is accepted, and a non-contiguous section is copied by the
 compiler. =NEBResult%energies= returns an allocatable array.
+
+=MarginalLikelihoodReport= and =ForceCalibrationReport= are interoperable
+copies of the C reports. The former returns the prior-free Gaussian negative
+log marginal likelihood, physical signal and noise variances, optimizer
+iterations, and length-scale count. The latter returns componentwise
+standardized-residual moments and central-normal coverage before and after
+the held-out RMS calibration scale is applied.
 
 ** Callback interfaces
 

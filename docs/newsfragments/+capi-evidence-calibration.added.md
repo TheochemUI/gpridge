@@ -1,0 +1,1 @@
+C ABI 1.13 adds prior-free marginal-likelihood fitting with a selected-parameter report, held-out true-force interval coverage and residual-only calibration, and fixed-hyperparameter Cholesky block appends. The new calls are extent-checked; no existing declaration or struct layout changes.

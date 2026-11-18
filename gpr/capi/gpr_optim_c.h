@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 12
+#define GPR_C_ABI_MINOR 13
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -376,13 +376,54 @@ typedef struct {
 
 gpr_model_config_t gpr_model_config_defaults(void);
 
+/** @brief Prior-free marginal-likelihood fit result (ABI 1.13).
+ *
+ * `objective` is the selected Gaussian negative log marginal likelihood,
+ * including its normalization constant and no hyperparameter-prior term.
+ * `log_determinant` and `quadratic` are the log determinant of the fitted
+ * training covariance and the fitted whitened-target squared norm, so
+ * objective = (n*log(2*pi) + log_determinant + quadratic)/2.
+ * Signal and noise variances are in physical output units. Length scales are
+ * written separately by gpr_model_train_marginal_likelihood_checked.
+ */
+typedef struct {
+    double objective;
+    double log_determinant;
+    double quadratic;
+    double signal_variance;
+    double noise_variance;
+    int n_lengthscales;
+    int optimizer_iterations;
+} gpr_marginal_likelihood_report_t;
+
+/** @brief Held-out componentwise true-force calibration (ABI 1.13).
+ *
+ * Standardized residuals use the uncalibrated latent posterior force
+ * standard deviation. `calibration_scale = sqrt(mean(z*z))`; it is neither
+ * clipped nor fitted with a prior. Coverage uses the central Gaussian
+ * interval for `nominal_probability`, before and after multiplying posterior
+ * standard deviations by that scale. `posterior_variance_scale` is the
+ * fitted model's pre-existing training-residual variance multiplier removed
+ * from the public variance before this held-out calculation.
+ */
+typedef struct {
+    size_t components;
+    double nominal_probability;
+    double empirical_coverage;
+    double calibrated_coverage;
+    double posterior_variance_scale;
+    double calibration_scale;
+    double mean_standardized_residual;
+    double rms_standardized_residual;
+} gpr_force_calibration_report_t;
+
 /**
  * @brief Dimer search configuration.
  */
 typedef struct {
-    double dimer_sep; /**< Dimer half-length. Default: 0.01 */
-    double T_dimer;   /**< Force convergence threshold. Default: 0.1,
-                           the unflagged gprd value */
+    double dimer_sep;          /**< Dimer half-length. Default: 0.01 */
+    double T_dimer;            /**< Force convergence threshold. Default: 0.1,
+                                    the unflagged gprd value */
     gpr_conv_norm_t conv_norm; /**< Force norm type. Default: L2 */
 
     /* Rotation */
@@ -677,41 +718,45 @@ gpr_neb_config_t gpr_neb_config_defaults(void);
  * GPR_NEB_GP_LOCAL.
  */
 typedef struct {
-    double fraction;          /**< Endpoint-displacement fraction. Default: 0.1 */
-    double radius;            /**< Neighbour radius, 0 keeps the fraction. Default: 0 */
-    int window;               /**< Retained local observations. Default: 16 */
-    double trust;             /**< Polish trust radius. Default: 0.3 */
-    int inner_max;            /**< Quasi-Newton iterations per polish. Default: 20 */
-    int refit_iters;          /**< Marginal-likelihood iterations, 0 keeps the seed.
-                                   Default: 0 */
-    double inner_tol_factor; /**< Polish exit, multiple of conv_tol. Default: 0.5 */
-    int phase;                /**< 1: finish local atoms after the substrate. Default: 1 */
-    int refit_every;          /**< Rebuild the residual every this many outers.
-                                   0 never rebuilds. Default: 4 */
-    double noise;             /**< Energy and gradient noise. Default: 1e-3 */
-    double pair_cutoff;       /**< Pair spline cutoff, 0 disables it. Default: 9.5 */
-    double pair_spacing;      /**< Knot spacing, 0 derives it. Default: 0 */
-    double far_trust;         /**< Substrate step trust. Default: 0.5 */
-    double far_refresh;       /**< Displacement that refreshes the substrate Hessian.
-                                   Default: 0.05 */
-    int initial_sweep;        /**< 1: measure the seeded interior first. Default: 1 */
-    int batch;                /**< Images measured per round. Default: 1 */
-    int batch_growth;         /**< Rounds per extra batch image, 0 holds it. Default: 8 */
-    int batch_max;            /**< Largest batch. Default: 3 */
-    int sweep_images;         /**< Bands this small measure every image. Default: 0 */
-    int jacobi;               /**< 1: scale the local block by the baseline Hessian.
-                                   Default: 0 */
-    double grow_radius;       /**< Radius that grows a stalled local set, 0 never.
-                                   Default: 3 */
-    int safeguard;            /**< 1: halve a step that raises the surrogate force.
-                                   Default: 1 */
-    int keep_memory;          /**< 1: keep quasi-Newton memory across outers. Default: 1 */
-    int residual;             /**< 1: add the local GP residual. Default: 1 */
+    double fraction; /**< Endpoint-displacement fraction. Default: 0.1 */
+    double radius;   /**< Neighbour radius, 0 keeps the fraction. Default: 0 */
+    int window;      /**< Retained local observations. Default: 16 */
+    double trust;    /**< Polish trust radius. Default: 0.3 */
+    int inner_max;   /**< Quasi-Newton iterations per polish. Default: 20 */
+    int refit_iters; /**< Marginal-likelihood iterations, 0 keeps the seed.
+                          Default: 0 */
+    double inner_tol_factor; /**< Polish exit, multiple of conv_tol. Default:
+                                0.5 */
+    int phase; /**< 1: finish local atoms after the substrate. Default: 1 */
+    int refit_every;     /**< Rebuild the residual every this many outers.
+                              0 never rebuilds. Default: 4 */
+    double noise;        /**< Energy and gradient noise. Default: 1e-3 */
+    double pair_cutoff;  /**< Pair spline cutoff, 0 disables it. Default: 9.5 */
+    double pair_spacing; /**< Knot spacing, 0 derives it. Default: 0 */
+    double far_trust;    /**< Substrate step trust. Default: 0.5 */
+    double far_refresh;  /**< Displacement that refreshes the substrate Hessian.
+                              Default: 0.05 */
+    int initial_sweep; /**< 1: measure the seeded interior first. Default: 1 */
+    int batch;         /**< Images measured per round. Default: 1 */
+    int batch_growth;  /**< Rounds per extra batch image, 0 holds it. Default: 8
+                        */
+    int batch_max;     /**< Largest batch. Default: 3 */
+    int sweep_images;  /**< Bands this small measure every image. Default: 0 */
+    int jacobi;        /**< 1: scale the local block by the baseline Hessian.
+                            Default: 0 */
+    double grow_radius; /**< Radius that grows a stalled local set, 0 never.
+                             Default: 3 */
+    int safeguard;      /**< 1: halve a step that raises the surrogate force.
+                             Default: 1 */
+    int keep_memory; /**< 1: keep quasi-Newton memory across outers. Default: 1
+                      */
+    int residual;    /**< 1: add the local GP residual. Default: 1 */
     double pair_split;        /**< Pairs beyond this distance are held linear.
                                    0 evaluates every pair. Default: 7 */
-    double pair_tail_refresh; /**< Resum the held pairs after this move. Default: 0 */
-    int cycles;               /**< Substrate and polish cycles per outer. Default: 2 */
-    int sweep;                /**< 1: measure every image after each polish. Default: 0 */
+    double pair_tail_refresh; /**< Resum the held pairs after this move.
+                                 Default: 0 */
+    int cycles; /**< Substrate and polish cycles per outer. Default: 2 */
+    int sweep;  /**< 1: measure every image after each polish. Default: 0 */
     int force_stop_certificate; /**< 1: certify the stopped band. Default: 0 */
     double certificate_step;    /**< Stencil step. 0 selects the library step.
                                      Default: 0 */
@@ -738,15 +783,15 @@ typedef enum {
  * gpr_neb_request_index_certificate: this struct does not repeat them.
  */
 typedef struct {
-    double fmax;             /**< Force tolerance. Default: 0.05 */
-    double spring_constant;  /**< Uniform spring, eV/A^2. Default: 5 */
-    double max_move;         /**< Per-atom step cap. Default: 0.2 */
-    int steps;               /**< Outer-iteration budget. Default: 1000 */
-    int climb;               /**< 1: the highest image climbs. Default: 1 */
-    int initial;             /**< gpr_periodic_band_initial_t. Default: linear */
-    unsigned int seed;       /**< Default: 42 */
-    int verbose;             /**< Default: 0 */
-    int convergence_norm;    /**< -1, or a gpr_conv_norm_t. Default: -1 */
+    double fmax;            /**< Force tolerance. Default: 0.05 */
+    double spring_constant; /**< Uniform spring, eV/A^2. Default: 5 */
+    double max_move;        /**< Per-atom step cap. Default: 0.2 */
+    int steps;              /**< Outer-iteration budget. Default: 1000 */
+    int climb;              /**< 1: the highest image climbs. Default: 1 */
+    int initial;            /**< gpr_periodic_band_initial_t. Default: linear */
+    unsigned int seed;      /**< Default: 42 */
+    int verbose;            /**< Default: 0 */
+    int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
 } gpr_periodic_band_config_t;
 
 gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
@@ -848,6 +893,20 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
  */
 int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords);
+
+/**
+ * @brief Fit all supplied rows by prior-free Gaussian marginal likelihood
+ * (ABI 1.13).
+ *
+ * Every array extent is measured in doubles. `lengthscales_len` must hold the
+ * value returned by gpr_model_n_lengthscales. This entry point installs the
+ * fitted posterior exactly as gpr_model_train does.
+ */
+int gpr_model_train_marginal_likelihood_checked(
+    gpr_model_t model, const double* R, size_t R_len, const double* E,
+    size_t E_len, const double* G, size_t G_len, int n_obs, int n_coords,
+    gpr_marginal_likelihood_report_t* report, double* lengthscales,
+    size_t lengthscales_len);
 
 /**
  * @brief Zero the train-phase walls. The next train or predict accumulates into
@@ -969,13 +1028,38 @@ int gpr_model_update_checked(gpr_model_t model, const double* R_new,
                              size_t R_len, const double* E_new, size_t E_len,
                              const double* G_new, size_t G_len, int n_new,
                              int n_coords);
+
+/**
+ * @brief Append rows at the fitted hyperparameters by a Cholesky block update
+ * (ABI 1.13).
+ *
+ * No hyperparameter optimization or full factorization is attempted. Returns
+ * GPR_ERR_UNSUPPORTED when the live posterior cannot be extended in place.
+ */
+int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
+                                   size_t R_len, const double* E_new,
+                                   size_t E_len, const double* G_new,
+                                   size_t G_len, int n_new, int n_coords);
+
+/**
+ * @brief Evaluate true-force calibration on held-out rows (ABI 1.13).
+ *
+ * `G_true` is the true energy gradient; force residual signs are converted
+ * internally. The held-out rows are never added to the fitted model.
+ */
+int gpr_model_calibrate_forces_checked(gpr_model_t model,
+                                       const double* R_holdout, size_t R_len,
+                                       const double* G_true, size_t G_len,
+                                       int n_holdout, int n_coords,
+                                       double nominal_probability,
+                                       gpr_force_calibration_report_t* report);
 int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
                               size_t R_len, double* E_out, double* G_out,
                               size_t G_len, int n_coords);
-int gpr_model_predict_variance_checked(gpr_model_t model,
-                                       const double* R_query, size_t R_len,
-                                       double* var_E_out, double* var_G_out,
-                                       size_t var_G_len, int n_coords);
+int gpr_model_predict_variance_checked(gpr_model_t model, const double* R_query,
+                                       size_t R_len, double* var_E_out,
+                                       double* var_G_out, size_t var_G_len,
+                                       int n_coords);
 int gpr_model_predict_full_checked(gpr_model_t model, const double* R_query,
                                    size_t R_len, double* E_out, double* G_out,
                                    size_t G_len, double* var_E_out,
@@ -1029,9 +1113,11 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
  * R_query, v and Hv_out must each hold at least n_coords doubles. A short
  * buffer returns GPR_ERR_INVALID_ARG before Hv_out is written.
  */
-int gpr_model_predict_hessian_action_checked(
-    gpr_model_t model, const double* R_query, size_t R_len, const double* v,
-    size_t v_len, double* Hv_out, size_t Hv_len, int n_coords);
+int gpr_model_predict_hessian_action_checked(gpr_model_t model,
+                                             const double* R_query,
+                                             size_t R_len, const double* v,
+                                             size_t v_len, double* Hv_out,
+                                             size_t Hv_len, int n_coords);
 
 /**
  * @brief Whether the trained prediction kernel supports a query (ABI 1.12).
@@ -1050,9 +1136,9 @@ int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
  * R_query must hold at least n_coords doubles. A short buffer returns
  * GPR_ERR_INVALID_ARG before supported is written.
  */
-int gpr_model_prediction_supported_checked(
-    gpr_model_t model, const double* R_query, size_t R_len, int n_coords,
-    int* supported);
+int gpr_model_prediction_supported_checked(gpr_model_t model,
+                                           const double* R_query, size_t R_len,
+                                           int n_coords, int* supported);
 
 /** @} */
 
@@ -1091,10 +1177,10 @@ int gpr_model_set_sigma2(gpr_model_t model, double value);
 
 /** @brief Report of the held-out random-feature selection (ABI 1.9). */
 typedef struct gpr_rff_selection {
-    int accepted; /**< 1 when a count was accepted. */
-    int deferred; /**< 1 when fewer than two geometries deferred selection. */
+    int accepted;  /**< 1 when a count was accepted. */
+    int deferred;  /**< 1 when fewer than two geometries deferred selection. */
     int automatic; /**< 1 when automatic selection is enabled. */
-    int features; /**< Accepted count, otherwise 0. */
+    int features;  /**< Accepted count, otherwise 0. */
     int start_features;
     int limit_features;
     int fit_geometries;
@@ -1131,7 +1217,8 @@ typedef struct gpr_rff_selection {
 int gpr_model_set_rff_features(gpr_model_t model, int n_features,
                                double force_tol_fraction);
 
-/** @brief Copy the stored selection. Before a train this is the empty report. */
+/** @brief Copy the stored selection. Before a train this is the empty report.
+ */
 int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 
 /** @brief Get the initialized model's numerical diagonal jitter variance. */
@@ -1410,8 +1497,9 @@ gpr_neb_t gpr_neb_search_local_potential(
  */
 gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
                                   gpr_atoms_t atoms, const double* box,
-                                  const double* R_initial, const double* R_final,
-                                  int n_coords, int n_images,
+                                  const double* R_initial,
+                                  const double* R_final, int n_coords,
+                                  int n_images,
                                   const gpr_periodic_band_config_t* periodic,
                                   const gpr_local_band_config_t* local);
 
@@ -1507,23 +1595,23 @@ typedef struct {
                                  acquisitions, validation) */
     long oracle_calls_to_convergence; /**< oracle_calls without the
                                            post-convergence validation */
-    long callback_calls;        /**< Every oracle evaluation the run made,
-                                     band and dimer bursts together */
-    long outer_iterations;      /**< Outer iterations */
-    long hyperparameter_refits; /**< GP hyperparameter optimizations */
-    double barrier;             /**< E(max image) - E(image 0) */
-    double reverse_barrier;     /**< E(max image) - E(last image) */
-    int dimer_ran;              /**< OCINEB: 1 when a dimer burst ran */
-    int dimer_converged;        /**< OCINEB: 1 when the run converged */
-    long dimer_oracle_calls;    /**< OCINEB: evaluations of the bursts */
-    long mmf_bursts;            /**< OCINEB: number of bursts */
-    int certified;              /**< (ABI 1.6) 1 when the band index
-                                     certificate holds */
-    int index;                  /**< (ABI 1.6) Negative-mode count of that
-                                     certificate. 0 when none was stored */
-    long n_certificate_calls;   /**< (ABI 1.6) True oracle evaluations the
-                                     certificate spent. Not part of
-                                     oracle_calls_to_convergence */
+    long callback_calls;              /**< Every oracle evaluation the run made,
+                                           band and dimer bursts together */
+    long outer_iterations;            /**< Outer iterations */
+    long hyperparameter_refits;       /**< GP hyperparameter optimizations */
+    double barrier;                   /**< E(max image) - E(image 0) */
+    double reverse_barrier;           /**< E(max image) - E(last image) */
+    int dimer_ran;                    /**< OCINEB: 1 when a dimer burst ran */
+    int dimer_converged;              /**< OCINEB: 1 when the run converged */
+    long dimer_oracle_calls;          /**< OCINEB: evaluations of the bursts */
+    long mmf_bursts;                  /**< OCINEB: number of bursts */
+    int certified;                    /**< (ABI 1.6) 1 when the band index
+                                           certificate holds */
+    int index;                        /**< (ABI 1.6) Negative-mode count of that
+                                           certificate. 0 when none was stored */
+    long n_certificate_calls;         /**< (ABI 1.6) True oracle evaluations the
+                                           certificate spent. Not part of
+                                           oracle_calls_to_convergence */
 } gpr_neb_report_t;
 
 /**
@@ -1590,24 +1678,24 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
  * gpr_ocineb_config_defaults().
  */
 typedef struct {
-    int use_mmf;              /**< 1: run the bursts. Default: 1 */
-    double trigger_force;     /**< Band force that hands over to the dimer;
-                                   0 selects trigger_factor. Default: 0 */
-    double trigger_factor;    /**< Hand over once the band force falls to
-                                   this fraction of its value at the first
-                                   eligible outer iteration. Default: 0.31 */
-    long max_steps;           /**< Burst step cap; 0 = condition-driven.
-                                   Default: 0 */
-    double alignment_cos_tol; /**< Minimum absolute cosine between the dimer axis and
-                                   the band tangent. Default: 0.85 */
-    double force_tolerance;   /**< Dimer force criterion. Default: 0.05 */
-    int dimer_max_phases;     /**< 0 = condition-driven. Default: 0 */
-    int dimer_max_inner_iter; /**< 0 = condition-driven. Default: 0 */
-    int dimer_max_rot_iter;   /**< Rotations per translation. Default: 10 */
-    int dimer_eval_image1;    /**< 1: measure the dimer's second image.
-                                   Default: 1 */
-    double perturb_along_tangent;  /**< Step along the initial mode before
-                                        each burst; 0 = none. Default: 0.05 */
+    int use_mmf;                  /**< 1: run the bursts. Default: 1 */
+    double trigger_force;         /**< Band force that hands over to the dimer;
+                                       0 selects trigger_factor. Default: 0 */
+    double trigger_factor;        /**< Hand over once the band force falls to
+                                       this fraction of its value at the first
+                                       eligible outer iteration. Default: 0.31 */
+    long max_steps;               /**< Burst step cap; 0 = condition-driven.
+                                       Default: 0 */
+    double alignment_cos_tol;     /**< Minimum absolute cosine between the dimer
+                                     axis and     the band tangent. Default: 0.85 */
+    double force_tolerance;       /**< Dimer force criterion. Default: 0.05 */
+    int dimer_max_phases;         /**< 0 = condition-driven. Default: 0 */
+    int dimer_max_inner_iter;     /**< 0 = condition-driven. Default: 0 */
+    int dimer_max_rot_iter;       /**< Rotations per translation. Default: 10 */
+    int dimer_eval_image1;        /**< 1: measure the dimer's second image.
+                                       Default: 1 */
+    double perturb_along_tangent; /**< Step along the initial mode before
+                                       each burst; 0 = none. Default: 0.05 */
     double max_burst_displacement; /**< Per-burst displacement cap of the
                                         climbing image (EMD); 0 = none.
                                         Default: 0 */

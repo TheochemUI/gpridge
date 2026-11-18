@@ -38,6 +38,39 @@ integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
 #+end_src
 
+** ~MarginalLikelihoodReport~
+
+Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+real(c_double) :: objective
+real(c_double) :: log_determinant
+real(c_double) :: quadratic
+real(c_double) :: signal_variance
+real(c_double) :: noise_variance
+integer(c_int) :: n_lengthscales
+integer(c_int) :: optimizer_iterations
+#+end_src
+
+** ~ForceCalibrationReport~
+
+Held-out componentwise force-calibration result (ABI 1.13).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_size_t) :: components
+real(c_double) :: nominal_probability
+real(c_double) :: empirical_coverage
+real(c_double) :: calibrated_coverage
+real(c_double) :: posterior_variance_scale
+real(c_double) :: calibration_scale
+real(c_double) :: mean_standardized_residual
+real(c_double) :: rms_standardized_residual
+#+end_src
+
 ** ~NEBConfig~
 
 NEB search configuration. Field order matches gpr_neb_config_t; the initializers are gpr_neb_config_defaults(), which NEBConfig() returns.
@@ -370,7 +403,10 @@ Gaussian/Student-t process model (wraps opaque C handle).
 |---------+----------------|
 | ~%init~ | ~gpmodel_init~ |
 | ~%train~ | ~gpmodel_train~ |
+| ~%train_marginal_likelihood~ | ~gpmodel_train_marginal_likelihood~ |
 | ~%update~ | ~gpmodel_update~ |
+| ~%append_fixed~ | ~gpmodel_append_fixed~ |
+| ~%calibrate_forces~ | ~gpmodel_calibrate_forces~ |
 | ~%predict~ | ~gpmodel_predict~ |
 | ~%predict_variance~ | ~gpmodel_predict_variance~ |
 | ~%predict_full~ | ~gpmodel_predict_full~ |
@@ -416,6 +452,20 @@ subroutine gpmodel_train(self, R, E, G, n_obs, n_coords, ierr)
   integer, intent(out), optional :: ierr
 #+end_src
 
+*** ~%train_marginal_likelihood~
+
+Fit all rows by prior-free Gaussian marginal likelihood. The report and lengthscales are unchanged when an extent check rejects the call.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_train_marginal_likelihood(self, R, E, G, n_obs, n_coords, report, lengthscales, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+  integer, intent(in) :: n_obs, n_coords
+  type(MarginalLikelihoodReport) :: report
+  real(c_double), contiguous :: lengthscales(:)
+  integer, intent(out), optional :: ierr
+#+end_src
+
 *** ~%update~
 
 Add observations and retrain. The array extents are checked as in train.
@@ -425,6 +475,32 @@ subroutine gpmodel_update(self, R, E, G, n_new, n_coords, ierr)
   class(GPModel), intent(inout) :: self
   real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
   integer, intent(in) :: n_new, n_coords
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%append_fixed~
+
+Append rows without changing fitted hyperparameters or refactorizing.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_append_fixed(self, R, E, G, n_new, n_coords, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+  integer, intent(in) :: n_new, n_coords
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%calibrate_forces~
+
+Calibrate latent force marginals against held-out true gradients.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_calibrate_forces(self, R, G_true, n_holdout, n_coords, nominal_probability, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), G_true(:)
+  integer, intent(in) :: n_holdout, n_coords
+  real(c_double), intent(in) :: nominal_probability
+  type(ForceCalibrationReport) :: report
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -1351,7 +1427,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 12 |
+| ~GPR_C_ABI_MINOR~ | 13 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

@@ -338,6 +338,32 @@ public:
         double gradient_sexpat_seconds = 0.0;
     };
 
+    /// Result of a prior-free negative log marginal-likelihood fit.
+    struct MarginalLikelihoodReport {
+        double objective = std::numeric_limits<double>::quiet_NaN();
+        double log_determinant = std::numeric_limits<double>::quiet_NaN();
+        double quadratic = std::numeric_limits<double>::quiet_NaN();
+        double signal_variance = std::numeric_limits<double>::quiet_NaN();
+        double noise_variance = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd length_scales;
+        int iterations = 0;
+    };
+
+    /// Componentwise held-out force calibration in physical units.
+    struct ForceCalibrationReport {
+        std::size_t components = 0;
+        double nominal_probability = std::numeric_limits<double>::quiet_NaN();
+        double empirical_coverage = std::numeric_limits<double>::quiet_NaN();
+        double calibrated_coverage = std::numeric_limits<double>::quiet_NaN();
+        double posterior_variance_scale =
+            std::numeric_limits<double>::quiet_NaN();
+        double calibration_scale = std::numeric_limits<double>::quiet_NaN();
+        double mean_standardized_residual =
+            std::numeric_limits<double>::quiet_NaN();
+        double rms_standardized_residual =
+            std::numeric_limits<double>::quiet_NaN();
+    };
+
     GaussianProcessRegression();
     explicit GaussianProcessRegression(
         std::shared_ptr<const linalg::MpiCommunicator> communication);
@@ -939,6 +965,25 @@ public:
      * of training inputs and vector Y of training targets.
      */
     void optimize(const Observation& observation);
+
+    /// Fit by the Gaussian negative log marginal likelihood alone. The
+    /// optimizer's MAP prior and barrier penalties are disabled; the positive
+    /// parameter domain remains part of the covariance definition.
+    [[nodiscard]] MarginalLikelihoodReport optimizeMarginalLikelihood(
+        const Observation& observation);
+
+    /// Append to a fitted posterior at fixed hyperparameters. The existing
+    /// Cholesky factor must be appendable; otherwise this returns false
+    /// without rebuilding or optimizing.
+    [[nodiscard]] bool appendFixedHyperparameters(
+        const Observation& full_observation);
+
+    /// Compare held-out true Cartesian gradients with the posterior force
+    /// marginal. The scale is sqrt(mean(z^2)) for
+    /// z=(F_true-F_mean)/sd=(G_mean-G_true)/sd and is not clipped or
+    /// regularized.
+    [[nodiscard]] ForceCalibrationReport calibrateHeldOutForces(
+        const Observation& held_out, double nominal_probability);
 
     enum class LikelihoodNoiseVarianceUpdate {
         Invalid,
@@ -3826,6 +3871,8 @@ private:
         HyperparameterOptimizationMode::INLA;
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =
         HyperparameterObjectiveMode::NLML;
+    bool unregularized_marginal_likelihood_ = false;
+    bool require_factor_append_ = false;
     GPModelProfile model_profile_ = GPModelProfile::EXTENDED;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
@@ -4671,7 +4718,8 @@ private:
     // and calculatePotentialRFF is unchanged.
     bool rff_standardized_targets_ = false;
     RFFFeatureSelection rff_selection_;
-    void rffObservationNoise(double& energy_noise, double& gradient_noise) const;
+    void rffObservationNoise(double& energy_noise,
+                             double& gradient_noise) const;
     [[nodiscard]] Observation rffResidualObservation(
         const Observation& training_data) const;
     [[nodiscard]] Observation rffStandardizedResidual(

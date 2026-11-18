@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 12
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 13
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -179,6 +179,20 @@ module gpr_optim
       integer(c_int), value :: n_obs, n_coords
     end function
 
+    integer(c_int) function c_gpr_model_train_marginal_likelihood_checked( &
+        model, R, R_len, E, E_len, G, G_len, n_obs, n_coords, report, &
+        lengthscales, lengthscales_len) &
+        bind(C, name='gpr_model_train_marginal_likelihood_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R(*), E(*), G(*)
+      integer(c_size_t), value :: R_len, E_len, G_len
+      integer(c_int), value :: n_obs, n_coords
+      type(*) :: report
+      real(c_double) :: lengthscales(*)
+      integer(c_size_t), value :: lengthscales_len
+    end function
+
     integer(c_int) function c_gpr_model_update_checked(model, R, R_len, E, &
         E_len, G, G_len, n_new, n_coords) &
         bind(C, name='gpr_model_update_checked')
@@ -191,6 +205,28 @@ module gpr_optim
       real(c_double), intent(in) :: G(*)
       integer(c_size_t), value :: G_len
       integer(c_int), value :: n_new, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_append_fixed_checked(model, R, R_len, &
+        E, E_len, G, G_len, n_new, n_coords) &
+        bind(C, name='gpr_model_append_fixed_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R(*), E(*), G(*)
+      integer(c_size_t), value :: R_len, E_len, G_len
+      integer(c_int), value :: n_new, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_calibrate_forces_checked(model, R, &
+        R_len, G, G_len, n_holdout, n_coords, nominal_probability, report) &
+        bind(C, name='gpr_model_calibrate_forces_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R(*), G(*)
+      integer(c_size_t), value :: R_len, G_len
+      integer(c_int), value :: n_holdout, n_coords
+      real(c_double), value :: nominal_probability
+      type(*) :: report
     end function
 
     integer(c_int) function c_gpr_model_predict_checked(model, R_q, R_len, &
@@ -417,6 +453,29 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+  end type
+
+  !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
+  type, public, bind(C) :: MarginalLikelihoodReport
+    real(c_double) :: objective
+    real(c_double) :: log_determinant
+    real(c_double) :: quadratic
+    real(c_double) :: signal_variance
+    real(c_double) :: noise_variance
+    integer(c_int) :: n_lengthscales
+    integer(c_int) :: optimizer_iterations
+  end type
+
+  !> Held-out componentwise force-calibration result (ABI 1.13).
+  type, public, bind(C) :: ForceCalibrationReport
+    integer(c_size_t) :: components
+    real(c_double) :: nominal_probability
+    real(c_double) :: empirical_coverage
+    real(c_double) :: calibrated_coverage
+    real(c_double) :: posterior_variance_scale
+    real(c_double) :: calibration_scale
+    real(c_double) :: mean_standardized_residual
+    real(c_double) :: rms_standardized_residual
   end type
 
   !> NEB search configuration. Field order matches gpr_neb_config_t;
@@ -1157,7 +1216,10 @@ module gpr_optim
   contains
     procedure :: init => gpmodel_init
     procedure :: train => gpmodel_train
+    procedure :: train_marginal_likelihood => gpmodel_train_marginal_likelihood
     procedure :: update => gpmodel_update
+    procedure :: append_fixed => gpmodel_append_fixed
+    procedure :: calibrate_forces => gpmodel_calibrate_forces
     procedure :: predict => gpmodel_predict
     procedure :: predict_variance => gpmodel_predict_variance
     procedure :: predict_full => gpmodel_predict_full
@@ -1435,6 +1497,25 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
+  !> Fit all rows by prior-free Gaussian marginal likelihood. The report and
+  !> lengthscales are unchanged when an extent check rejects the call.
+  subroutine gpmodel_train_marginal_likelihood(self, R, E, G, n_obs, &
+      n_coords, report, lengthscales, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+    integer, intent(in) :: n_obs, n_coords
+    type(MarginalLikelihoodReport) :: report
+    real(c_double), contiguous :: lengthscales(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_train_marginal_likelihood_checked(self%handle, &
+        R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
+        G, size(G, kind=c_size_t), int(n_obs, c_int), int(n_coords, c_int), &
+        report, lengthscales, size(lengthscales, kind=c_size_t))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
   !> Add observations and retrain. The array extents are checked as in train.
   subroutine gpmodel_update(self, R, E, G, n_new, n_coords, ierr)
     class(GPModel), intent(inout) :: self
@@ -1446,6 +1527,38 @@ contains
     rc = c_gpr_model_update_checked(self%handle, &
         R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
         G, size(G, kind=c_size_t), int(n_new, c_int), int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Append rows without changing fitted hyperparameters or refactorizing.
+  subroutine gpmodel_append_fixed(self, R, E, G, n_new, n_coords, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+    integer, intent(in) :: n_new, n_coords
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_append_fixed_checked(self%handle, &
+        R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
+        G, size(G, kind=c_size_t), int(n_new, c_int), int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Calibrate latent force marginals against held-out true gradients.
+  subroutine gpmodel_calibrate_forces(self, R, G_true, n_holdout, n_coords, &
+      nominal_probability, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), G_true(:)
+    integer, intent(in) :: n_holdout, n_coords
+    real(c_double), intent(in) :: nominal_probability
+    type(ForceCalibrationReport) :: report
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_calibrate_forces_checked(self%handle, &
+        R, size(R, kind=c_size_t), G_true, size(G_true, kind=c_size_t), &
+        int(n_holdout, c_int), int(n_coords, c_int), nominal_probability, &
+        report)
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

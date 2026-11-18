@@ -131,7 +131,7 @@ if(NOT TARGET gpr_optim::gpr_optim)
 endif()
 if(NOT gpr_optim_C_ABI_MAJOR STREQUAL "1" OR NOT gpr_optim_C_ABI_MINOR STREQUAL "12")
   message(FATAL_ERROR
-    "ABI ${gpr_optim_C_ABI_MAJOR}.${gpr_optim_C_ABI_MINOR}, expected 1.12")
+    "ABI ${gpr_optim_C_ABI_MAJOR}.${gpr_optim_C_ABI_MINOR}, expected 1.13")
 endif()
 set(_header "${gpr_optim_INCLUDE_DIR}/gpr/capi/gpr_optim_c.h")
 if(NOT EXISTS "${_header}")

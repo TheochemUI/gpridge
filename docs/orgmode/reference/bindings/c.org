@@ -254,6 +254,55 @@ d2E/dx2^2 9.526 (H v = Hv checked)
 The library prints a diagnostic line starting with =[hssvd]= on standard
 error during a train; it does not affect the result.
 
+* Marginal likelihood, held-out calibration and fixed-parameter appends
+
+ABI 1.13 adds a complete low-level workflow for reproducible GP studies.
+=gpr_model_train_marginal_likelihood_checked= fits the signal variance and
+descriptor length scales by the Gaussian negative log marginal likelihood
+alone. It uses every supplied row and disables hyperparameter-prior and
+barrier terms; positivity remains the parameter domain, not a tuned prior.
+The report returns the selected objective, its log-determinant and quadratic
+components, physical signal and noise variances, optimizer iteration count
+and number of length scales. The caller supplies the length-scale output
+buffer and its extent.
+
+=gpr_model_calibrate_forces_checked= takes positions and true held-out energy
+gradients that were not used for training. For each Cartesian force component
+it forms
+
+#+begin_export rst
+.. math::
+
+   z_i = \frac{F_i^{\mathrm{true}}-\mu_i}
+               {\sqrt{\operatorname{Var}(F_i\mid\mathcal D)}}.
+#+end_export
+
+The empirical coverage is the fraction with
+=abs(z)= below the central-normal quantile for the requested nominal
+probability. The calibration scale is exactly
+=sqrt(mean(z*z))=, computed only from these held-out standardized residuals;
+there is no floor, cap, prior or training-residual contribution. The report
+also gives coverage after scaling posterior standard deviations by this
+value. =posterior_variance_scale= records the model's existing
+training-residual variance multiplier, which this held-out calculation
+removes from the public posterior variance before forming \(z_i\).
+
+=gpr_model_append_fixed_checked= appends complete energy-gradient rows while
+holding the selected hyperparameters fixed. It accepts the append only when
+the live Cholesky factor represents the old prefix and can be extended by the
+block identity
+
+#+begin_export rst
+.. math::
+
+   L_{21}=K_{21}L_{11}^{-T},\qquad
+   L_{22}L_{22}^{T}=K_{22}-L_{21}L_{21}^{T}.
+#+end_export
+
+It neither reruns hyperparameter optimization nor silently performs a full
+factorization. An ineligible model returns =GPR_ERR_UNSUPPORTED=. All three
+entry points take the extent of every caller-owned array.
+
 * Example: a local band and a periodic band
 
 =gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=. The result is the same
@@ -585,9 +634,10 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Group            | Functions                                                                 |
 |------------------+---------------------------------------------------------------------------|
 | Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_destroy=, =gpr_model_type= |
-| Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
+| Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_train_marginal_likelihood_checked=, =gpr_model_append_fixed_checked=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
 | Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch= |
-| Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11), =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported_checked= (ABI 1.12) |
+| Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11), =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported_checked= (ABI 1.12), plus the three ABI 1.13 study calls described above |
+| Calibration      | =gpr_model_calibrate_forces_checked= and =gpr_force_calibration_report_t= (ABI 1.13) |
 | Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
 | Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
@@ -749,6 +799,7 @@ repository:
 | 1.10  | =GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP=. A dimer force stop is converged only when its index stencil certifies it. |
 | 1.11  | The six extent-checked model calls =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked= and =gpr_model_predict_batch_checked=. No existing declaration or struct layout changed. |
 | 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
+| 1.13  | Prior-free marginal-likelihood fitting and its parameter report, held-out true-force coverage and residual-only calibration, and fixed-hyperparameter Cholesky append through three extent-checked calls. The Fortran =GPModel= exposes all three; no existing declaration or struct layout changed. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
