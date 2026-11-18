@@ -2,7 +2,6 @@
 // Copyright (c) gpridge developers
 
 #include "KokkosBackend.h"
-#include "KokkosDeviceOps.h"
 
 #include <KokkosBlas3_gemm.hpp>
 #include <KokkosBlas3_trsm.hpp>
@@ -18,6 +17,7 @@
 #include <utility>
 
 #include "CovarianceEquilibration.h"
+#include "KokkosDeviceOps.h"
 #include "KokkosFactor.h"
 #include "TeamFactor.h"
 
