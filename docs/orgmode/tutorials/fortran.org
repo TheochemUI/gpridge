@@ -268,6 +268,10 @@ program hyperparameters_and_update
   atoms = AtomsConfig(n_atoms)
   model = GPModel(GPR_MODEL_GP)
   config = ModelConfig()
+  ! This analytic training set is noiseless. Pin a lower noise model so the
+  ! strict interpolation check below tests update(), not production noise.
+  config%sigma2 = 1.0d-8
+  config%jitter_sigma2 = 1.0d-5
   call model%init(config, atoms)
   call model%train(R, E, G, n_obs, n_coords)
 
@@ -328,9 +332,10 @@ variance at 1.2: 2.52E-06 -> 1.89E-06
 
 The fitted lengthscale and signal variance come from the optimiser and are
 the digits of the reference build; the program asserts only that they are
-positive. =sigma2= and =jitter= are the model defaults. =sigma2= is the
-noise variance of the observations and =jitter= is the numerical term added
-to the diagonal of the covariance matrix. The model's =magn_sigma2= and
+positive. =sigma2= and =jitter= are explicitly set for this noiseless analytic
+example; the production defaults are documented above. =sigma2= is the noise
+variance of the observations and =jitter= is the numerical term added to the
+diagonal of the covariance matrix. The model's =magn_sigma2= and
 lengthscale setters, =set_magn_sigma2= and =set_lengthscales=, store the new
 values but do not recompute the posterior of a trained model.
 =set_sigma2= does refresh the noise-dependent posterior state.
