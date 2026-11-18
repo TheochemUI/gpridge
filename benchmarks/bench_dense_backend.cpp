@@ -3,7 +3,6 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -48,9 +47,8 @@ gpr::EigenMatrix makeCovariance(int order)
         for (int row = 0; row < order; ++row) {
             const int distance = std::abs(row - column);
             const double toeplitz = std::exp(-0.075 * distance);
-            const double rank_one =
-                0.05 * std::sin(0.031 * (row + 1)) *
-                std::sin(0.031 * (column + 1));
+            const double rank_one = 0.05 * std::sin(0.031 * (row + 1)) *
+                                    std::sin(0.031 * (column + 1));
             covariance(row, column) = toeplitz + rank_one;
         }
         covariance(column, column) += 1.5;
@@ -72,8 +70,7 @@ gpr::EigenMatrix makeRhs(int order, int columns)
 gpr::EigenMatrix eigenSolve(const gpr::EigenMatrix& factor,
                             const gpr::EigenMatrix& rhs)
 {
-    gpr::EigenMatrix result =
-        factor.triangularView<Eigen::Lower>().solve(rhs);
+    gpr::EigenMatrix result = factor.triangularView<Eigen::Lower>().solve(rhs);
     result = factor.transpose().triangularView<Eigen::Upper>().solve(result);
     return result;
 }
@@ -101,8 +98,7 @@ double relativeDifference(const Eigen::VectorXd& actual,
 }
 
 double solveError(const gpr::EigenMatrix& covariance,
-                  const gpr::EigenMatrix& rhs,
-                  const gpr::EigenMatrix& actual,
+                  const gpr::EigenMatrix& rhs, const gpr::EigenMatrix& actual,
                   const gpr::EigenMatrix& reference)
 {
     const double agreement = relativeDifference(actual, reference);
@@ -137,21 +133,19 @@ double factorError(const gpr::EigenMatrix& covariance,
 
     if (factor.rows() <= 256) {
         const gpr::EigenMatrix reconstructed = factor * factor.transpose();
-        error = std::max(
-            error,
-            (reconstructed - covariance).norm() /
-                std::max(covariance.norm(),
-                         std::numeric_limits<double>::min()));
+        error =
+            std::max(error, (reconstructed - covariance).norm() /
+                                std::max(covariance.norm(),
+                                         std::numeric_limits<double>::min()));
         return error;
     }
 
     const Eigen::Index last = factor.rows() - 1;
     const std::array<Eigen::Index, 5> samples{
-        0, factor.rows() / 4, factor.rows() / 2,
-        (3 * factor.rows()) / 4, last};
+        0, factor.rows() / 4, factor.rows() / 2, (3 * factor.rows()) / 4, last};
 
-    for (const Eigen::Index row : samples) {
-        for (const Eigen::Index column : samples) {
+    for (const Eigen::Index row: samples) {
+        for (const Eigen::Index column: samples) {
             long double reconstructed = 0.0;
             const Eigen::Index extent = std::min(row, column);
             for (Eigen::Index k = 0; k <= extent; ++k)
@@ -159,11 +153,10 @@ double factorError(const gpr::EigenMatrix& covariance,
                                  factor(column, k);
             const double denominator =
                 std::max(1.0, std::abs(covariance(row, column)));
-            error = std::max(
-                error,
-                std::abs(static_cast<double>(reconstructed) -
-                         covariance(row, column)) /
-                    denominator);
+            error =
+                std::max(error, std::abs(static_cast<double>(reconstructed) -
+                                         covariance(row, column)) /
+                                    denominator);
         }
     }
     return error;
@@ -231,8 +224,8 @@ int main(int argc, char** argv)
         const int rhs_columns = parseInteger(argv[2], "rhs_columns");
         const int repeats = parseInteger(argv[3], "repeats");
 
-        if (order < 2 || order > 4096 || rhs_columns < 1 ||
-            rhs_columns > 512 || repeats < 1 || repeats > 100)
+        if (order < 2 || order > 4096 || rhs_columns < 1 || rhs_columns > 512 ||
+            repeats < 1 || repeats > 100)
             throw std::invalid_argument(
                 "order, rhs_columns, or repeats is outside its safe range");
 
@@ -240,8 +233,7 @@ int main(int argc, char** argv)
         const std::size_t q = static_cast<std::size_t>(rhs_columns);
         const std::size_t estimated_bytes =
             sizeof(double) * (8U * n * n + 12U * n * q);
-        constexpr std::size_t memory_limit =
-            1536ULL * 1024ULL * 1024ULL;
+        constexpr std::size_t memory_limit = 1536ULL * 1024ULL * 1024ULL;
         if (estimated_bytes > memory_limit)
             throw std::invalid_argument(
                 "requested dimensions exceed the benchmark memory limit");
@@ -273,8 +265,7 @@ int main(int argc, char** argv)
                 const auto start = Clock::now();
                 Eigen::LLT<gpr::EigenMatrix> decomposition(covariance);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
+                    std::chrono::duration<double>(Clock::now() - start).count();
                 if (decomposition.info() != Eigen::Success)
                     throw std::runtime_error("Eigen factorization failed");
                 const gpr::EigenMatrix factor(decomposition.matrixL());
@@ -295,11 +286,9 @@ int main(int argc, char** argv)
             for (int repeat = 0; repeat < repeats; ++repeat) {
                 gpr::EigenMatrix factor;
                 const auto start = Clock::now();
-                const bool accepted =
-                    gpr::linalg::cholesky(covariance, factor);
+                const bool accepted = gpr::linalg::cholesky(covariance, factor);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
+                    std::chrono::duration<double>(Clock::now() - start).count();
                 if (!accepted)
                     throw std::runtime_error(
                         "selected-backend factorization failed");
@@ -318,31 +307,28 @@ int main(int argc, char** argv)
                 const gpr::EigenMatrix result =
                     eigenSolve(reference_factor, rhs);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
-                const double error = solveError(
-                    covariance, rhs, result, reference_solution);
+                    std::chrono::duration<double>(Clock::now() - start).count();
+                const double error =
+                    solveError(covariance, rhs, result, reference_solution);
                 requireAccurate(error, "Eigen covariance solve");
-                printRow("eigen_host", "covariance_solve", order,
-                         rhs_columns, repeat, seconds, error);
+                printRow("eigen_host", "covariance_solve", order, rhs_columns,
+                         repeat, seconds, error);
             }
         }
 
         {
-            static_cast<void>(
-                eigenSquaredNorms(reference_factor, rhs));
+            static_cast<void>(eigenSquaredNorms(reference_factor, rhs));
             for (int repeat = 0; repeat < repeats; ++repeat) {
                 const auto start = Clock::now();
                 const Eigen::VectorXd result =
                     eigenSquaredNorms(reference_factor, rhs);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
+                    std::chrono::duration<double>(Clock::now() - start).count();
                 const double error =
                     relativeDifference(result, reference_variance);
                 requireAccurate(error, "Eigen variance diagonal");
-                printRow("eigen_host", "variance_diagonal", order,
-                         rhs_columns, repeat, seconds, error);
+                printRow("eigen_host", "variance_diagonal", order, rhs_columns,
+                         repeat, seconds, error);
             }
         }
 
@@ -355,15 +341,12 @@ int main(int argc, char** argv)
                 const auto start = Clock::now();
                 gpr::EigenMatrix result =
                     gpr::linalg::forward_solve_mat(reference_factor, rhs);
-                result =
-                    gpr::linalg::back_solve_mat(reference_factor, result);
+                result = gpr::linalg::back_solve_mat(reference_factor, result);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
-                const double error = solveError(
-                    covariance, rhs, result, reference_solution);
-                requireAccurate(error,
-                                "selected-backend covariance solve");
+                    std::chrono::duration<double>(Clock::now() - start).count();
+                const double error =
+                    solveError(covariance, rhs, result, reference_solution);
+                requireAccurate(error, "selected-backend covariance solve");
                 printRow(selectedRouteName(), "covariance_solve", order,
                          rhs_columns, repeat, seconds, error);
             }
@@ -377,16 +360,13 @@ int main(int argc, char** argv)
             for (int repeat = 0; repeat < repeats; ++repeat) {
                 const auto start = Clock::now();
                 const Eigen::VectorXd result =
-                    gpr::linalg::
-                        forward_solve_mat_colwise_squared_norm(
-                            reference_factor, rhs);
+                    gpr::linalg::forward_solve_mat_colwise_squared_norm(
+                        reference_factor, rhs);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
+                    std::chrono::duration<double>(Clock::now() - start).count();
                 const double error =
                     relativeDifference(result, reference_variance);
-                requireAccurate(
-                    error, "selected-backend variance diagonal");
+                requireAccurate(error, "selected-backend variance diagonal");
                 printRow(selectedRouteName(), "variance_diagonal", order,
                          rhs_columns, repeat, seconds, error);
             }
@@ -405,12 +385,11 @@ int main(int argc, char** argv)
                 const gpr::EigenMatrix result =
                     workspace.solve(reference_factor, rhs);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
+                    std::chrono::duration<double>(Clock::now() - start).count();
                 const auto after = workspace.transferStats();
 
-                const double error = solveError(
-                    covariance, rhs, result, reference_solution);
+                const double error =
+                    solveError(covariance, rhs, result, reference_solution);
                 requireAccurate(error, "workspace covariance solve");
                 printRow("kokkos_workspace", "covariance_solve", order,
                          rhs_columns, repeat, seconds, error,
@@ -420,8 +399,7 @@ int main(int argc, char** argv)
 
         {
             gpr::linalg::KokkosWorkspace workspace;
-            static_cast<void>(
-                workspace.squaredNorms(reference_factor, rhs));
+            static_cast<void>(workspace.squaredNorms(reference_factor, rhs));
             workspace.clear();
             workspace.resetTransferStats();
 
@@ -431,8 +409,7 @@ int main(int argc, char** argv)
                 const Eigen::VectorXd result =
                     workspace.squaredNorms(reference_factor, rhs);
                 const double seconds =
-                    std::chrono::duration<double>(Clock::now() - start)
-                        .count();
+                    std::chrono::duration<double>(Clock::now() - start).count();
                 const auto after = workspace.transferStats();
 
                 const double error =

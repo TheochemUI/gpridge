@@ -4,7 +4,6 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
-
 #include <cstddef>
 #include <stdexcept>
 
@@ -160,8 +159,7 @@ TEST(KokkosWorkspace, ExactWitnessRejectsInterleavedAndMutatedFactors)
     EXPECT_LT((covariance_a * second_a - rhs).norm(), 1e-12);
 
     factor_a(0, 0) += 0.25;
-    const gpr::EigenMatrix mutated_covariance =
-        factor_a * factor_a.transpose();
+    const gpr::EigenMatrix mutated_covariance = factor_a * factor_a.transpose();
     const gpr::EigenMatrix mutated = workspace.solve(factor_a, rhs);
     EXPECT_LT((mutated_covariance * mutated - rhs).norm(), 1e-12);
 
