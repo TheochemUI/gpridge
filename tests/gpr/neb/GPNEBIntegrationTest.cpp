@@ -639,7 +639,7 @@ TEST(GPNEBTest, DeadlineAfterEndpointsDoesNotReportAnUnmeasuredBarrier)
     EXPECT_FALSE(result.converged);
     ASSERT_NE(result.path, nullptr);
     EXPECT_TRUE(result.path->image(0).evaluated);
-    EXPECT_TRUE(result.path->image(2).evaluated);
+    EXPECT_TRUE(result.path->image(result.path->numImages() - 1).evaluated);
     EXPECT_FALSE(result.path->image(1).evaluated);
     EXPECT_TRUE(std::isnan(result.barrier_energy));
     EXPECT_TRUE(std::isnan(result.reverse_barrier_energy));

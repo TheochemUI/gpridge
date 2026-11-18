@@ -275,22 +275,26 @@ print("last log row:", last_row[0], last_row[1], last_row[3], last_row[4])
 
 assert len(frames) == len(energies) == logged.nsteps == logged.oracle_calls
 assert abs(frames[-1].get_potential_energy() - energies[-1]) < 1e-6
-assert abs(frames[-1].get_potential_energy()
+saddle_frame = min(frames, key=lambda frame:
+                   np.linalg.norm(frame.positions - logged.atoms.positions))
+assert np.max(np.abs(saddle_frame.positions - logged.atoms.positions)) < 1e-8
+assert abs(saddle_frame.get_potential_energy()
            - (frames[0].get_potential_energy() + logged.energy_eV)) < 1e-6
 #+end_src
 
 #+begin_example
 24 24 24
-last log row: GPDimer: 24 0.249996 0.0054
+last log row: GPDimer: 24 0.249861 0.0333
 #+end_example
 
 The log has a header and one row per oracle call: the call number, the
 wall-clock time, the absolute energy in eV and =fmax=, the largest force
 magnitude on any single atom in eV/Å. The last 12 rows are the index
 stencil around the saddle, 0.01 Å from it. The trajectory frames are the same geometries in the same order, and
-the energy stored in each frame matches the observer's value. Frame energies
-are absolute, unlike =dimer.energy_eV=, so the last assertion adds
-=energy_eV= to the first frame's energy.
+the energy stored in each frame matches the observer's value. The last
+recorded frame can belong to the validation stencil. The final assertion
+selects the frame at the returned saddle geometry and checks its absolute
+energy against the starting energy plus =energy_eV=.
 
 * Step 7: change the oracle
 
