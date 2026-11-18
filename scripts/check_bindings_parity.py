@@ -17,6 +17,7 @@ value, and struct field, failing with nonzero exit status on any drift.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import sys
@@ -417,255 +418,731 @@ def check_julia(spec: dict) -> dict:
     }
 
 
-def check_python(spec: dict) -> dict:
-    core_cpp = (ROOT / "python" / "gpr_optim" / "_core.cpp").read_text(encoding="utf-8")
-    core_pyi = (ROOT / "python" / "gpr_optim" / "_core.pyi").read_text(encoding="utf-8")
-    errors_py = (ROOT / "python" / "gpr_optim" / "errors.py").read_text(encoding="utf-8")
-    model_py = (ROOT / "python" / "gpr_optim" / "gp" / "_model.py").read_text(encoding="utf-8")
-    dimer_py = (ROOT / "python" / "gpr_optim" / "dimer" / "_driver.py").read_text(encoding="utf-8")
-    neb_py = (ROOT / "python" / "gpr_optim" / "neb" / "_driver.py").read_text(encoding="utf-8")
-    session_py = (ROOT / "python" / "gpr_optim" / "session.py").read_text(encoding="utf-8")
-    local_py = (ROOT / "python" / "gpr_optim" / "neb" / "_local.py").read_text(encoding="utf-8")
-    api_py = (ROOT / "python" / "gpr_optim" / "_api.py").read_text(encoding="utf-8")
-    corpus = "\n".join(
-        [core_cpp, core_pyi, errors_py, model_py, dimer_py, neb_py, session_py, local_py, api_py]
+def _py_parse_module(path: Path) -> dict:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    funcs: dict[str, dict] = {}
+    classes: dict[str, dict] = {}
+    enums: dict[str, set[str]] = {}
+    attrs: set[str] = set()
+    all_names: set[str] = set()
+
+    def _sig_info(fn: ast.FunctionDef) -> dict:
+        args = [a.arg for a in fn.args.args if a.arg != "self" and a.arg != "cls"]
+        kwonly = [a.arg for a in fn.args.kwonlyargs]
+        ret = ast.unparse(fn.returns) if fn.returns is not None else ""
+        return {
+            "args": args,
+            "kwonly": kwonly,
+            "all_params": args + kwonly,
+            "has_vararg": fn.args.vararg is not None,
+            "has_kwarg": fn.args.kwarg is not None,
+            "returns": ret,
+        }
+
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            funcs[node.name] = _sig_info(node)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            attrs.add(node.target.id)
+        elif isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name):
+                    attrs.add(tgt.id)
+                    if tgt.id == "__all__" and isinstance(
+                        node.value, (ast.List, ast.Tuple)
+                    ):
+                        for elt in node.value.elts:
+                            if isinstance(elt, ast.Constant) and isinstance(
+                                elt.value, str
+                            ):
+                                all_names.add(elt.value)
+        elif isinstance(node, ast.ClassDef):
+            bases = [ast.unparse(b) for b in node.bases]
+            methods: dict[str, dict] = {}
+            c_attrs: set[str] = set()
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef):
+                    methods[item.name] = _sig_info(item)
+                elif isinstance(item, ast.AnnAssign) and isinstance(
+                    item.target, ast.Name
+                ):
+                    c_attrs.add(item.target.id)
+                elif isinstance(item, ast.Assign):
+                    for tgt in item.targets:
+                        if isinstance(tgt, ast.Name):
+                            c_attrs.add(tgt.id)
+            if any("Enum" in b for b in bases):
+                enums[node.name] = c_attrs
+            classes[node.name] = {
+                "bases": bases,
+                "methods": methods,
+                "attrs": c_attrs,
+            }
+    return {
+        "funcs": funcs,
+        "classes": classes,
+        "enums": enums,
+        "attrs": attrs,
+        "all": all_names,
+    }
+
+
+def _extract_cpp_bindings(core_cpp: str) -> dict:
+    """Extract nanobind class, enum, and module definitions from _core.cpp."""
+    classes: dict[str, str] = {}
+    enums: dict[str, set[str]] = {}
+    mod_funcs: dict[str, str] = {}
+
+    # Split class bindings: nb::class_<...>(m, "Name" ...) ... ;
+    for m in re.finditer(
+        r'nb::class_<[^>]+>\s*\(\s*m\s*,\s*"(\w+)"(.*?)\n\s*\)\s*;',
+        core_cpp,
+        re.DOTALL,
+    ):
+        pass
+    # More robust: locate each `nb::class_<` or `nb::enum_<` or `m.def(` statement up to `;`
+    # at statement end (`\n  ` or `\n` followed by `//` or `nb::` or `m.`).
+    class_starts = [
+        (m.start(), m.group(1))
+        for m in re.finditer(r'nb::class_<[^>]+>\s*\(\s*m\s*,\s*"(\w+)"', core_cpp)
+    ]
+    for idx, (start, cname) in enumerate(class_starts):
+        end = class_starts[idx + 1][0] if idx + 1 < len(class_starts) else len(core_cpp)
+        # Bound at next top-level `m.def(` or `nb::enum_` if earlier
+        sub = core_cpp[start:end]
+        classes[cname] = sub
+
+    for m in re.finditer(
+        r'nb::enum_<[^>]+>\s*\(\s*m\s*,\s*"(\w+)"(.*?);',
+        core_cpp,
+        re.DOTALL,
+    ):
+        ename, body = m.group(1), m.group(2)
+        vals = set(re.findall(r'\.value\(\s*"(\w+)"', body))
+        enums[ename] = vals
+
+    # Extract module-level `m.def("name", ...);` blocks
+    def_starts = [
+        (m.start(), m.group(1))
+        for m in re.finditer(r'\bm\.def\(\s*"(\w+)"', core_cpp)
+    ]
+    for idx, (start, fname) in enumerate(def_starts):
+        end = def_starts[idx + 1][0] if idx + 1 < len(def_starts) else len(core_cpp)
+        mod_funcs[fname] = core_cpp[start:end]
+
+    return {
+        "classes": classes,
+        "enums": enums,
+        "mod_funcs": mod_funcs,
+    }
+
+
+def _cpp_class_member_body(cls_block: str, member: str) -> str | None:
+    pat = re.compile(
+        rf'\.(?:def|def_static|def_prop_ro|def_prop_rw|def_ro|def_rw)\(\s*"{re.escape(member)}"'
     )
-    errors = []
+    m = pat.search(cls_block)
+    if not m:
+        return None
+    start = m.start()
+    nxt = re.search(
+        r'\n\s*\.(?:def|def_static|def_prop_ro|def_prop_rw|def_ro|def_rw)\(\s*"|\n\s*;',
+        cls_block[m.end() :],
+    )
+    end = m.end() + nxt.start() if nxt else len(cls_block)
+    return cls_block[start:end]
 
-    # Map C API function groups to their Python _core / package counterparts.
-    py_func_tokens: dict[str, str] = {
-        "gpr_version": "__version__",
-        "gpr_version_components": "version_components",
-        "gpr_abi_version": "abi_version",
-        "gpr_abi_check": "check_abi",
-        "gpr_last_error": "GPRidgeError",
-        "gpr_last_error_message": "GPRidgeError",
-        "gpr_last_error_copy": "GPRidgeError",
-        "gpr_last_status": "GPRidgeError",
-        "gpr_status_name": "status_name",
-        "gpr_backend_name": "backend_name",
-        "gpr_backend_requires_mpi": "backend_requires_mpi",
-        "gpr_mpi_initialized": "mpi_initialized",
-        "gpr_mpi_world_rank": "mpi_world_rank",
-        "gpr_mpi_world_size": "mpi_world_size",
-        "gpr_omp_max_threads": "omp_max_threads",
-        "gpr_set_linalg_mode": "set_linalg_mode",
-        "gpr_linalg_mode": "linalg_mode",
-        "gpr_set_linalg_threads": "set_linalg_threads",
-        "gpr_set_library_serial": "set_library_serial",
-        "gpr_set_training_product": "set_training_product",
-        "gpr_training_product_configured": "training_product_configured",
-        "gpr_check_model_package": "check_model_package",
-        "gpr_train_phase_reset": "train_phase_reset",
-        "gpr_train_phase_read": "train_phase_read",
-        "gpr_train_phase_read_leaves": "train_phase_read_leaves",
-        "gpr_atoms_config_defaults": "AtomsConfiguration",
-        "gpr_atoms_simple": "AtomsConfiguration",
-        "gpr_atoms_create": "initialize_atoms_config",
-        "gpr_atoms_create_simple": "AtomsConfiguration",
-        "gpr_atoms_destroy": "AtomsConfiguration",
-        "gpr_atoms_n_moving": "count_moving_atoms",
-        "gpr_atoms_n_pairtypes": "AtomsConfiguration",
-        "gpr_model_config_defaults": "default_gpr_parameters",
-        "gpr_model_create": "GaussianProcessRegression",
-        "gpr_model_destroy": "GaussianProcessRegression",
-        "gpr_model_type": "StudentTProcessRegression",
-        "gpr_model_init": "initialize",
-        "gpr_model_train": "optimize",
-        "gpr_model_train_checked": "optimize",
-        "gpr_model_update": "optimize",
-        "gpr_model_update_checked": "optimize",
-        "gpr_model_predict": "predict",
-        "gpr_model_predict_checked": "predict",
-        "gpr_model_predict_variance": "predict_variance",
-        "gpr_model_predict_variance_checked": "predict_variance",
-        "gpr_model_predict_full": "predict_with_uncertainty",
-        "gpr_model_predict_full_checked": "predict_with_uncertainty",
-        "gpr_model_predict_batch": "predict",
-        "gpr_model_predict_batch_checked": "predict",
-        "gpr_model_predict_hessian": "predict_hessian",
-        "gpr_model_predict_hessian_action": "predict_hessian_action",
-        "gpr_model_predict_hessian_action_checked": "predict_hessian_action",
-        "gpr_model_prediction_supported": "prediction_supported",
-        "gpr_model_prediction_supported_checked": "prediction_supported",
-        "gpr_model_prediction_factors": "prediction_factors",
-        "gpr_model_fit_iterations": "fit_iterations",
-        "gpr_model_fit_stop_reason": "fit_stop_reason",
-        "gpr_model_n_lengthscales": "n_lengthscales",
-        "gpr_model_get_lengthscales": "get_length_scales",
-        "gpr_model_set_lengthscales": "set_length_scales",
-        "gpr_model_get_magn_sigma2": "get_magn_sigma2",
-        "gpr_model_set_magn_sigma2": "set_magn_sigma2",
-        "gpr_model_get_sigma2": "get_sigma2",
-        "gpr_model_set_sigma2": "set_sigma2",
-        "gpr_model_set_rff_features": "set_rff_features_requested",
-        "gpr_model_get_rff_selection": "rff_feature_selection",
-        "gpr_model_get_jitter": "get_jitter",
-        "gpr_model_n_observations": "n_observations",
-        "gpr_model_get_alpha": "get_alpha",
-        "gpr_model_tp_prefactor": "get_tp_prefactor",
-        "gpr_potential_from_force": "PotentialWrapper",
-        "gpr_potential_from_force_with_uncertainty": "from_rgpot",
-        "gpr_potential_destroy": "PotentialWrapper",
-        "gpr_potential_force": "force",
-        "gpr_potential_force_with_uncertainty": "force_with_uncertainty",
-        "gpr_dimer_config_defaults": "canonical_dimer_parameters",
-        "gpr_dimer_search": "AtomicDimer",
-        "gpr_dimer_search_potential": "AtomicDimer",
-        "gpr_dimer_search_report": "get_termination_reason",
-        "gpr_neb_config_defaults": "GPNEBConfig",
-        "gpr_local_band_config_defaults": "GPLocalBand",
-        "gpr_periodic_band_config_defaults": "periodic_band_defaults",
-        "gpr_neb_request_index_certificate": "force_stop_certificate",
-        "gpr_neb_search": "gp_neb",
-        "gpr_neb_search_potential": "gp_neb",
-        "gpr_neb_search_gp": "gp_neb",
-        "gpr_neb_search_gp_potential": "gp_neb",
-        "gpr_neb_search_local": "search_local",
-        "gpr_neb_search_local_potential": "GPLocalBand",
-        "gpr_neb_search_periodic": "GPLocalBand",
-        "gpr_neb_search_periodic_potential": "GPLocalBand",
-        "gpr_ocineb_config_defaults": "OCINEBConfig",
-        "gpr_ocineb_search": "run_ocineb",
-        "gpr_neb_result_converged": "GPNEBResult",
-        "gpr_neb_result_convergence_status": "convergence_status",
-        "gpr_neb_result_oracle_calls": "oracle_calls",
-        "gpr_neb_result_outer_iterations": "outer_iterations",
-        "gpr_neb_result_barrier": "barrier_energy",
-        "gpr_neb_result_max_energy_image": "max_energy_image",
-        "gpr_neb_result_n_images": "num_images",
-        "gpr_neb_result_image_positions": "image_positions",
-        "gpr_neb_result_image_energy": "image_energies",
-        "gpr_neb_result_all_energies": "image_energies",
-        "gpr_neb_result_destroy": "GPNEBResult",
-        "gpr_neb_result_report": "GPNEBResult",
-        "gpr_minimize_config_defaults": "MinimizationConfig",
-        "gpr_minimize": "gp_minimize",
-        "gpr_potential_lj": "potential_lj",
-        "gpr_potential_muller_brown": "potential_muller_brown",
-        "gpr_potential_leps": "potential_leps",
-        "gpr_oracle_lj": "potential_lj",
-        "gpr_oracle_muller_brown": "potential_muller_brown",
-        "gpr_oracle_leps": "potential_leps",
+
+def check_python(spec: dict) -> dict:
+    core_cpp_path = ROOT / "python" / "gpr_optim" / "_core.cpp"
+    core_pyi_path = ROOT / "python" / "gpr_optim" / "_core.pyi"
+    errors_py_path = ROOT / "python" / "gpr_optim" / "errors.py"
+    model_py_path = ROOT / "python" / "gpr_optim" / "gp" / "_model.py"
+    dimer_py_path = ROOT / "python" / "gpr_optim" / "dimer" / "_driver.py"
+    neb_py_path = ROOT / "python" / "gpr_optim" / "neb" / "_driver.py"
+    session_py_path = ROOT / "python" / "gpr_optim" / "session.py"
+    local_py_path = ROOT / "python" / "gpr_optim" / "neb" / "_local.py"
+    api_py_path = ROOT / "python" / "gpr_optim" / "_api.py"
+    init_py_path = ROOT / "python" / "gpr_optim" / "__init__.py"
+
+    core_cpp = core_cpp_path.read_text(encoding="utf-8")
+    pyi_ast = _py_parse_module(core_pyi_path)
+    errors_ast = _py_parse_module(errors_py_path)
+    model_ast = _py_parse_module(model_py_path)
+    local_ast = _py_parse_module(local_py_path)
+    api_ast = _py_parse_module(api_py_path)
+    init_ast = _py_parse_module(init_py_path)
+    dimer_ast = _py_parse_module(dimer_py_path)
+    neb_ast = _py_parse_module(neb_py_path)
+    session_ast = _py_parse_module(session_py_path)
+    cpp_bindings = _extract_cpp_bindings(core_cpp)
+
+    pkg_modules = {
+        "errors": errors_ast,
+        "gp": model_ast,
+        "neb_local": local_ast,
+        "neb_driver": neb_ast,
+        "dimer": dimer_ast,
+        "session": session_ast,
+        "_api": api_ast,
+        "__init__": init_ast,
     }
-    missing_funcs = []
+    errors: list[str] = []
+
+    # 1. Verify every C function against explicit signature, status, and ownership contracts.
+    # Contract tuple:
+    #   (target_kind, owner, symbol_name, required_params, return_substr, required_cpp_statuses)
+    # target_kind:
+    #   "core_fn"  -> bound via m.def in _core.cpp AND defined in _core.pyi
+    #   "core_cls" -> bound via nb::class_ in _core.cpp AND defined in _core.pyi
+    #   "core_attr"-> attribute on _core module (e.g. __version__)
+    #   "pkg_fn"   -> function in pkg_modules[owner]
+    #   "pkg_cls"  -> method/attr on class in pkg_modules[owner]
+    contracts: dict[str, tuple[str, str, str, tuple[str, ...], str, tuple[str, ...]]] = {
+        "gpr_version": ("core_attr", "_core", "__version__", (), "str", ()),
+        "gpr_version_components": ("core_fn", "_core", "version_components", (), "tuple[int, int, int]", ()),
+        "gpr_abi_version": ("core_fn", "_core", "abi_version", (), "tuple[int, int]", ()),
+        "gpr_abi_check": ("core_fn", "_core", "check_abi", (), "None", ("ABIError",)),
+        "gpr_last_error": ("pkg_cls", "errors", "GPRidgeError.status_name", (), "", ()),
+        "gpr_last_error_message": ("pkg_cls", "errors", "GPRidgeError.status", (), "", ()),
+        "gpr_last_error_copy": ("pkg_fn", "errors", "error_for_status", ("status",), "type[GPRidgeError]", ()),
+        "gpr_last_status": ("pkg_cls", "errors", "GPRidgeError.status", (), "", ()),
+        "gpr_status_name": ("core_fn", "_core", "status_name", ("status",), "str", ()),
+        "gpr_backend_name": ("core_fn", "_core", "backend_name", (), "str", ()),
+        "gpr_backend_requires_mpi": ("core_fn", "_core", "backend_requires_mpi", (), "bool", ()),
+        "gpr_mpi_initialized": ("core_fn", "_core", "mpi_initialized", (), "bool", ()),
+        "gpr_mpi_world_rank": ("core_fn", "_core", "mpi_world_rank", (), "int", ()),
+        "gpr_mpi_world_size": ("core_fn", "_core", "mpi_world_size", (), "int", ()),
+        "gpr_omp_max_threads": ("core_fn", "_core", "omp_max_threads", (), "int", ()),
+        "gpr_set_linalg_mode": ("core_fn", "_core", "set_linalg_mode", ("mode",), "None", ("InvalidArgumentError",)),
+        "gpr_linalg_mode": ("core_fn", "_core", "linalg_mode", (), "str", ()),
+        "gpr_set_linalg_threads": ("core_fn", "_core", "set_linalg_threads", ("threads",), "None", ("InvalidArgumentError",)),
+        "gpr_set_library_serial": ("core_fn", "_core", "set_library_serial", ("enabled",), "None", ("InternalError",)),
+        "gpr_set_training_product": ("core_fn", "_core", "set_training_product", ("spec",), "None", ()),
+        "gpr_training_product_configured": ("core_fn", "_core", "training_product_configured", (), "bool", ()),
+        "gpr_check_model_package": ("core_fn", "_core", "check_model_package", ("path",), "None", ()),
+        "gpr_train_phase_reset": ("core_fn", "_core", "train_phase_reset", (), "None", ()),
+        "gpr_train_phase_read": ("core_fn", "_core", "train_phase_read", (), "dict[str, float]", ()),
+        "gpr_train_phase_read_leaves": ("core_fn", "_core", "train_phase_read_leaves", (), "dict[str, float]", ()),
+        "gpr_atoms_config_defaults": ("core_cls", "_core", "AtomsConfiguration.__init__", (), "None", ()),
+        "gpr_atoms_simple": ("core_cls", "_core", "AtomsConfiguration.__init__", (), "None", ()),
+        "gpr_atoms_create": ("core_fn", "_core", "initialize_atoms_config", ("atoms_config", "atom_types", "R_init", "actdist_fro", "n_atom_types"), "None", ("InvalidArgumentError",)),
+        "gpr_atoms_create_simple": ("core_cls", "_core", "AtomsConfiguration.__init__", (), "None", ()),
+        "gpr_atoms_destroy": ("core_cls", "_core", "AtomsConfiguration.clear", (), "None", ()),
+        "gpr_atoms_n_moving": ("core_cls", "_core", "AtomsConfiguration.count_moving_atoms", (), "int", ()),
+        "gpr_atoms_n_pairtypes": ("core_cls", "_core", "AtomsConfiguration.n_pairtypes", (), "int", ()),
+        "gpr_model_config_defaults": ("pkg_fn", "_api", "default_gpr_parameters", (), "", ()),
+        "gpr_model_create": ("core_cls", "_core", "GaussianProcessRegression.__init__", (), "None", ()),
+        "gpr_model_destroy": ("core_cls", "_core", "GaussianProcessRegression.__init__", (), "None", ()),
+        "gpr_model_type": ("core_cls", "_core", "StudentTProcessRegression.get_tp_prefactor", (), "float", ()),
+        "gpr_model_init": ("core_cls", "_core", "GaussianProcessRegression.initialize", ("parameters", "atoms_config"), "None", ()),
+        "gpr_model_train": ("core_cls", "_core", "GaussianProcessRegression.optimize", ("observations",), "None", ()),
+        "gpr_model_train_checked": ("core_cls", "_core", "GaussianProcessRegression.optimize", ("observations",), "None", ()),
+        "gpr_model_update": ("core_cls", "_core", "GaussianProcessRegression.update", ("observations", "new_observations"), "Observation", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_update_checked": ("core_cls", "_core", "GaussianProcessRegression.update", ("observations", "new_observations"), "Observation", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict": ("core_cls", "_core", "GaussianProcessRegression.predict", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_checked": ("core_cls", "_core", "GaussianProcessRegression.predict", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_variance": ("core_cls", "_core", "GaussianProcessRegression.predict_variance", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_variance_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_variance", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_full": ("core_cls", "_core", "GaussianProcessRegression.predict_full", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_full_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_full", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_batch": ("core_cls", "_core", "GaussianProcessRegression.predict_batch", ("positions", "with_variance"), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_batch_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_batch", ("positions", "with_variance"), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_predict_hessian": ("core_cls", "_core", "GaussianProcessRegression.predict_hessian", ("positions",), "NDArray[np.float64]", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError")),
+        "gpr_model_predict_hessian_action": ("core_cls", "_core", "GaussianProcessRegression.predict_hessian_action", ("positions", "direction"), "NDArray[np.float64]", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError")),
+        "gpr_model_predict_hessian_action_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_hessian_action", ("positions", "direction"), "NDArray[np.float64]", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError")),
+        "gpr_model_prediction_supported": ("core_cls", "_core", "GaussianProcessRegression.prediction_supported", ("positions", "atoms_config", "observations"), "bool", ("InvalidArgumentError",)),
+        "gpr_model_prediction_supported_checked": ("core_cls", "_core", "GaussianProcessRegression.prediction_supported", ("positions", "atoms_config", "observations"), "bool", ("InvalidArgumentError",)),
+        "gpr_model_prediction_factors": ("core_cls", "_core", "GaussianProcessRegression.prediction_factors", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
+        "gpr_model_fit_iterations": ("core_cls", "_core", "GaussianProcessRegression.fit_iterations", (), "int", ()),
+        "gpr_model_fit_stop_reason": ("core_cls", "_core", "GaussianProcessRegression.fit_stop_reason", (), "str", ()),
+        "gpr_model_n_lengthscales": ("core_cls", "_core", "GaussianProcessRegression.n_lengthscales", (), "int", ()),
+        "gpr_model_get_lengthscales": ("core_cls", "_core", "GaussianProcessRegression.get_length_scales", (), "list[float]", ()),
+        "gpr_model_set_lengthscales": ("core_cls", "_core", "GaussianProcessRegression.set_length_scales", ("length_scales",), "None", ()),
+        "gpr_model_get_magn_sigma2": ("core_cls", "_core", "GaussianProcessRegression.get_magn_sigma2", (), "float", ()),
+        "gpr_model_set_magn_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_magn_sigma2", ("magn_sigma2",), "None", ()),
+        "gpr_model_get_sigma2": ("core_cls", "_core", "GaussianProcessRegression.get_sigma2", (), "float", ()),
+        "gpr_model_set_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_sigma2", ("sigma2", "observations"), "None", ("InvalidArgumentError",)),
+        "gpr_model_set_rff_features": ("core_cls", "_core", "GaussianProcessRegression.set_rff_features_requested", ("n_features",), "None", ()),
+        "gpr_model_get_rff_selection": ("core_cls", "_core", "GaussianProcessRegression.rff_feature_selection", (), "RFFFeatureSelection", ()),
+        "gpr_model_get_jitter": ("core_cls", "_core", "GaussianProcessRegression.get_jitter", (), "float", ()),
+        "gpr_model_n_observations": ("pkg_cls", "gp", "GaussianProcess.n_observations", (), "int", ()),
+        "gpr_model_get_alpha": ("core_cls", "_core", "GaussianProcessRegression.get_alpha", (), "NDArray[np.float64]", ("NotTrainedError",)),
+        "gpr_model_tp_prefactor": ("core_cls", "_core", "StudentTProcessRegression.get_tp_prefactor", (), "float", ()),
+        "gpr_potential_from_force": ("core_cls", "_core", "PotentialWrapper.__init__", ("fn",), "None", ()),
+        "gpr_potential_from_force_with_uncertainty": ("core_cls", "_core", "PotentialWrapper.from_rgpot", ("pot",), "PotentialWrapper", ("NullHandleError",)),
+        "gpr_potential_destroy": ("core_cls", "_core", "PotentialWrapper.__init__", ("fn",), "None", ()),
+        "gpr_potential_force": ("core_cls", "_core", "PotentialWrapper.force", ("positions", "atomic_numbers", "box"), "tuple[float, NDArray[np.float64]]", ()),
+        "gpr_potential_force_with_uncertainty": ("core_cls", "_core", "PotentialWrapper.force_with_uncertainty", ("positions", "atomic_numbers", "box"), "tuple[float, NDArray[np.float64], float, float]", ()),
+        "gpr_dimer_config_defaults": ("core_fn", "_core", "canonical_dimer_parameters", ("report_level",), "dict[str, Any]", ()),
+        "gpr_dimer_search": ("core_cls", "_core", "AtomicDimer.execute", ("potential",), "None", ("InvalidArgumentError",)),
+        "gpr_dimer_search_potential": ("core_cls", "_core", "AtomicDimer.execute", ("potential",), "None", ("InvalidArgumentError",)),
+        "gpr_dimer_search_report": ("core_cls", "_core", "AtomicDimer.get_termination_reason", (), "str", ()),
+        "gpr_neb_config_defaults": ("core_cls", "_core", "GPNEBConfig.__init__", (), "None", ()),
+        "gpr_local_band_config_defaults": ("core_cls", "_core", "LocalBandConfig.__init__", (), "None", ()),
+        "gpr_periodic_band_config_defaults": ("core_cls", "_core", "PeriodicBandConfig.__init__", (), "None", ()),
+        "gpr_neb_request_index_certificate": ("core_fn", "_core", "neb_request_index_certificate", ("enable", "step"), "None", ("InvalidArgumentError",)),
+        "gpr_neb_search": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
+        "gpr_neb_search_potential": ("core_fn", "_core", "neb_search_potential", ("potential", "atomic_numbers", "box", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
+        "gpr_neb_search_gp": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config", "gp_params", "atoms_config"), "GPNEBResult", ()),
+        "gpr_neb_search_gp_potential": ("core_fn", "_core", "neb_search_gp_potential", ("potential", "atoms_config", "initial", "final_state", "n_images", "config", "box", "gp_params"), "GPNEBResult", ()),
+        "gpr_neb_search_local": ("core_fn", "_core", "neb_search_local", ("oracle", "initial", "final_state", "n_images", "atoms_config", "box", "config", "local_config"), "GPNEBResult", ()),
+        "gpr_neb_search_local_potential": ("core_fn", "_core", "neb_search_local_potential", ("potential", "initial", "final_state", "n_images", "atomic_numbers", "box", "atoms_config", "config", "local_config"), "GPNEBResult", ()),
+        "gpr_neb_search_periodic": ("core_fn", "_core", "neb_search_periodic", ("oracle", "initial", "final_state", "n_images", "atoms_config", "box", "periodic_config", "local_config"), "GPNEBResult", ()),
+        "gpr_neb_search_periodic_potential": ("core_fn", "_core", "neb_search_periodic_potential", ("potential", "initial", "final_state", "n_images", "atomic_numbers", "box", "atoms_config", "periodic_config", "local_config"), "GPNEBResult", ()),
+        "gpr_ocineb_config_defaults": ("core_cls", "_core", "OCINEBConfig.__init__", (), "None", ()),
+        "gpr_ocineb_search": ("core_fn", "_core", "run_ocineb", ("oracle", "initial", "final_state", "n_images", "config", "oci_config", "gp_params", "atoms_config"), "OCINEBResult", ()),
+        "gpr_neb_result_converged": ("core_cls", "_core", "GPNEBResult.converged", (), "bool", ()),
+        "gpr_neb_result_convergence_status": ("core_cls", "_core", "GPNEBResult.convergence_status", (), "str", ()),
+        "gpr_neb_result_oracle_calls": ("core_cls", "_core", "GPNEBResult.oracle_calls", (), "int", ()),
+        "gpr_neb_result_outer_iterations": ("core_cls", "_core", "GPNEBResult.outer_iterations", (), "int", ()),
+        "gpr_neb_result_barrier": ("core_cls", "_core", "GPNEBResult.barrier_energy", (), "float", ()),
+        "gpr_neb_result_max_energy_image": ("core_cls", "_core", "GPNEBResult.max_energy_image", (), "int", ()),
+        "gpr_neb_result_n_images": ("core_cls", "_core", "GPNEBResult.path", (), "NEBPath | None", ()),
+        "gpr_neb_result_image_positions": ("core_cls", "_core", "GPNEBResult.image_positions", ("i",), "NDArray[np.float64]", ()),
+        "gpr_neb_result_image_energy": ("core_cls", "_core", "GPNEBResult.image_energies", (), "NDArray[np.float64]", ()),
+        "gpr_neb_result_all_energies": ("core_cls", "_core", "GPNEBResult.image_energies", (), "NDArray[np.float64]", ()),
+        "gpr_neb_result_destroy": ("core_cls", "_core", "GPNEBResult.path", (), "", ()),
+        "gpr_neb_result_report": ("core_cls", "_core", "GPNEBResult.reverse_barrier_energy", (), "float", ()),
+        "gpr_minimize_config_defaults": ("core_cls", "_core", "MinimizationConfig.__init__", (), "None", ()),
+        "gpr_minimize": ("core_fn", "_core", "gp_minimize", ("oracle", "x_init", "atoms_config", "config"), "MinimizationResult", ()),
+        "gpr_potential_lj": ("core_fn", "_core", "potential_lj", ("positions", "n_atoms", "epsilon", "sigma"), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
+        "gpr_potential_muller_brown": ("core_fn", "_core", "potential_muller_brown", ("xy",), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
+        "gpr_potential_leps": ("core_fn", "_core", "potential_leps", ("r",), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
+        "gpr_oracle_lj": ("core_fn", "_core", "potential_lj", ("positions", "n_atoms", "epsilon", "sigma"), "tuple[float, NDArray[np.float64]]", ()),
+        "gpr_oracle_muller_brown": ("core_fn", "_core", "potential_muller_brown", ("xy",), "tuple[float, NDArray[np.float64]]", ()),
+        "gpr_oracle_leps": ("core_fn", "_core", "potential_leps", ("r",), "tuple[float, NDArray[np.float64]]", ()),
+    }
+
+    missing_funcs: list[str] = []
     for fn in spec["functions"]:
-        tok = py_func_tokens.get(fn)
-        if tok is None or not re.search(rf"\b{re.escape(tok)}\b", corpus):
+        spec_entry = contracts.get(fn)
+        if spec_entry is None:
             missing_funcs.append(fn)
-            errors.append(f"python: missing function {fn} (mapped token={tok!r})")
+            errors.append(f"python: unmapped C function {fn}")
+            continue
+        kind, owner, sym, req_params, ret_sub, req_statuses = spec_entry
+        if kind == "core_attr":
+            if sym not in pyi_ast["attrs"] or sym not in core_cpp:
+                missing_funcs.append(fn)
+                errors.append(f"python: missing _core attribute {sym} for {fn}")
+            continue
+        if kind == "core_fn":
+            sig = pyi_ast["funcs"].get(sym)
+            cpp_body = cpp_bindings["mod_funcs"].get(sym)
+            if sig is None or cpp_body is None:
+                missing_funcs.append(fn)
+                errors.append(f"python: missing _core function {sym} for {fn} (pyi={sig is not None}, cpp={cpp_body is not None})")
+                continue
+            for p in req_params:
+                if p not in sig["all_params"]:
+                    errors.append(f"python: _core.{sym} signature missing parameter {p!r} for {fn}")
+                if f'"{p}"_a' not in cpp_body:
+                    errors.append(f"python: _core.cpp binding for {sym} missing argument literal {p!r} for {fn}")
+            if ret_sub and ret_sub not in sig["returns"]:
+                errors.append(f"python: _core.{sym} return annotation {sig['returns']!r} lacks {ret_sub!r} for {fn}")
+            for st in req_statuses:
+                if f'"{st}"' not in cpp_body:
+                    errors.append(f"python: _core.cpp {sym} does not raise {st} for {fn}")
+        elif kind == "core_cls":
+            cls_name, mem_name = sym.split(".", 1)
+            pyi_cls = pyi_ast["classes"].get(cls_name)
+            cpp_cls = cpp_bindings["classes"].get(cls_name)
+            if pyi_cls is None or cpp_cls is None:
+                missing_funcs.append(fn)
+                errors.append(f"python: missing _core class {cls_name} for {fn}")
+                continue
+            sig = pyi_cls["methods"].get(mem_name)
+            is_attr = mem_name in pyi_cls["attrs"]
+            cpp_body = _cpp_class_member_body(cpp_cls, mem_name) if mem_name != "__init__" else cpp_cls
+            if (sig is None and not is_attr) or cpp_body is None:
+                missing_funcs.append(fn)
+                errors.append(f"python: missing _core.{cls_name}.{mem_name} for {fn} (pyi={sig is not None or is_attr}, cpp={cpp_body is not None})")
+                continue
+            if sig is not None:
+                for p in req_params:
+                    if p not in sig["all_params"]:
+                        errors.append(f"python: _core.{cls_name}.{mem_name} signature missing parameter {p!r} for {fn}")
+                    if f'"{p}"_a' not in cpp_body:
+                        errors.append(f"python: _core.cpp {cls_name}.{mem_name} missing argument literal {p!r} for {fn}")
+                if ret_sub and ret_sub not in sig["returns"]:
+                    errors.append(f"python: _core.{cls_name}.{mem_name} return annotation {sig['returns']!r} lacks {ret_sub!r} for {fn}")
+            for st in req_statuses:
+                if f'"{st}"' not in cpp_body:
+                    errors.append(f"python: _core.cpp {cls_name}.{mem_name} does not raise {st} for {fn}")
+        elif kind == "pkg_fn":
+            mod = pkg_modules[owner]
+            sig = mod["funcs"].get(sym)
+            if sig is None:
+                missing_funcs.append(fn)
+                errors.append(f"python: missing {owner}.{sym} for {fn}")
+                continue
+            for p in req_params:
+                if p not in sig["all_params"]:
+                    errors.append(f"python: {owner}.{sym} signature missing parameter {p!r} for {fn}")
+            if ret_sub and ret_sub not in sig["returns"]:
+                errors.append(f"python: {owner}.{sym} return annotation {sig['returns']!r} lacks {ret_sub!r} for {fn}")
+        elif kind == "pkg_cls":
+            cls_name, mem_name = sym.split(".", 1)
+            mod = pkg_modules[owner]
+            cls = mod["classes"].get(cls_name)
+            if cls is None:
+                missing_funcs.append(fn)
+                errors.append(f"python: missing class {owner}.{cls_name} for {fn}")
+                continue
+            if mem_name not in cls["methods"] and mem_name not in cls["attrs"]:
+                missing_funcs.append(fn)
+                errors.append(f"python: missing {owner}.{cls_name}.{mem_name} for {fn}")
+                continue
 
-    # Enum value mappings in Python
-    py_enum_tokens: dict[str, str] = {
-        "GPR_SUCCESS": "GPR_SUCCESS",
-        "GPR_ERR_NULL_HANDLE": "NullHandleError",
-        "GPR_ERR_INVALID_ARG": "InvalidArgumentError",
-        "GPR_ERR_NOT_TRAINED": "NotTrainedError",
-        "GPR_ERR_ALLOC": "AllocationError",
-        "GPR_ERR_CHOLESKY": "CholeskyError",
-        "GPR_ERR_OPTIMIZER": "OptimizerError",
-        "GPR_ERR_NOT_CONVERGED": "NotConvergedError",
-        "GPR_ERR_SIZE_LIMIT": "SizeLimitError",
-        "GPR_ERR_ORACLE": "OracleError",
-        "GPR_ERR_UNSUPPORTED": "UnsupportedError",
-        "GPR_ERR_ABI": "ABIError",
-        "GPR_ERR_INTERNAL": "InternalError",
-        "GPR_OPT_SCG": "SCG_opt",
-        "GPR_OPT_FACTORIZED": "OptimizationAlgorithms",
-        "GPR_NEB_STANDARD": "Standard",
-        "GPR_NEB_AIE": "AIE",
-        "GPR_NEB_OIE": "OIE",
-        "GPR_NEB_GP_AIE": "GP_AIE",
-        "GPR_NEB_GP_OIE": "GP_OIE",
-        "GPR_NEB_GP_LOCAL": "GP_LOCAL",
-        "GPR_ACQ_MAX_VARIANCE": "MaxVariance",
-        "GPR_ACQ_MAX_FORCE": "MaxForce",
-        "GPR_ACQ_UCB": "UCB",
-        "GPR_ACQ_THOMPSON": "ThompsonSampling",
-        "GPR_ACQ_IMSPE": "IMSPE",
-        "GPR_ACQ_EI": "ExpectedImprovement",
-        "GPR_ACQ_PRIORITY_CASCADE": "PriorityCascade",
-        "GPR_ACQ_TPE": "TPE",
-        "GPR_ACQ_PSBAX": "PSBAX",
-        "GPR_NORM_L2": "L2",
-        "GPR_NORM_LINF": "LINF",
-        "GPR_NORM_MAX_ATOM": "MAX_FORCE_ON_ATOM",
-        "GPR_DIST_MAX_1D_LOG": "MAX_1D_LOG",
-        "GPR_DIST_RMSD": "RMSD",
-        "GPR_DIST_EMD": "EMD",
-        "GPR_MODEL_GP": "GaussianProcessRegression",
-        "GPR_MODEL_TP": "StudentTProcessRegression",
-        "GPR_UQ_MAP": "MAP",
-        "GPR_UQ_BMA": "BMA",
-        "GPR_UQ_LAPLACE": "LAPLACE",
-        "GPR_UQ_EB": "EB",
-        "GPR_UQ_SVGD": "SVGD",
-        "GPR_UQ_LAPLACE_SLICE": "LAPLACE_SLICE",
-        "GPR_HOPT_SCG": "SCG",
-        "GPR_HOPT_INLA": "INLA",
-        "GPR_HOBJ_NLML": "NLML",
-        "GPR_HOBJ_LOO": "LOO",
-        "GPR_PERIODIC_BAND_LINEAR": "linear",
-        "GPR_PERIODIC_BAND_IDPP": "idpp",
-        "GPR_PERIODIC_BAND_SIDPP": "sidpp",
-        "GPR_DIMER_STOP_UNSPECIFIED": "unspecified",
-        "GPR_DIMER_STOP_FORCE_CONVERGED": "force_converged",
-        "GPR_DIMER_STOP_MEASURED_NON_DESCENT": "measured_non_descent",
-        "GPR_DIMER_STOP_DEGENERATE_PROBE": "degenerate_probe",
-        "GPR_DIMER_STOP_UNINFORMATIVE_ROTATION": "uninformative_rotation",
-        "GPR_DIMER_STOP_ALIGNMENT_LOSS": "alignment_loss",
-        "GPR_DIMER_STOP_ITERATION_BUDGET": "iteration_budget",
-        "GPR_DIMER_STOP_INTERATOMIC_COLLAPSE": "interatomic_collapse",
-        "GPR_DIMER_STOP_INVALID_ATOMS": "invalid_atoms_configuration",
-        "GPR_DIMER_STOP_ORACLE_BUDGET": "oracle_budget",
-        "GPR_DIMER_STOP_INVALID_PARAMETERS": "invalid_parameters",
-        "GPR_DIMER_STOP_MEASURED_INDEX_ZERO": "measured_index_zero",
-        "GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP": "uncertified_force_stop",
-        "GPR_NEB_NOT_CONVERGED": "not_converged",
-        "GPR_NEB_FORCE_TOLERANCE": "force_tolerance",
-        "GPR_NEB_MODEL_NOISE_FLOOR": "model_noise_floor",
+    # 2. High-level package wrappers must also expose batch predict, local/periodic NEB with C parity params
+    gp_cls = model_ast["classes"].get("GaussianProcess", {})
+    pb_sig = gp_cls.get("methods", {}).get("predict_batch")
+    if pb_sig is None or "atoms_list" not in pb_sig["all_params"] or "with_variance" not in pb_sig["all_params"]:
+        errors.append("python: GaussianProcess.predict_batch(atoms_list, *, with_variance=...) missing or incomplete")
+    sl_sig = local_ast["funcs"].get("search_local")
+    if sl_sig is None or not {"oracle", "initial", "final", "n_images", "atoms_config", "box", "config", "local_config"}.issubset(sl_sig["all_params"]):
+        errors.append("python: gpr_optim.neb._local.search_local missing C-parity parameters (atoms_config, box, local_config)")
+    sp_sig = local_ast["funcs"].get("search_periodic")
+    if sp_sig is None or not {"oracle", "initial", "final", "n_images", "atoms_config", "box", "periodic_config", "local_config"}.issubset(sp_sig["all_params"]):
+        errors.append("python: gpr_optim.neb._local.search_periodic missing or lacks C-parity parameters")
+
+    # 3. Verify ownership & status-code contracts in _core.cpp and errors.py
+    errors_src = errors_py_path.read_text(encoding="utf-8")
+    for status_enum_val in [k for k, _ in spec["enums"].get("gpr_status_t", [])]:
+        if status_enum_val != "GPR_SUCCESS":
+            # Every GPR_ERR_* must have a GPRidgeError subclass mapped in _BY_STATUS
+            if not re.search(rf'status_name\s*=\s*"{re.escape(status_enum_val)}"', errors_src):
+                errors.append(f"python: errors.py missing GPRidgeError subclass for {status_enum_val}")
+    if "def status_name(" not in errors_src:
+        errors.append("python: errors.py missing status_name() helper")
+    if "OracleError" not in core_cpp:
+        errors.append("python: _core.cpp does not map oracle failures to OracleError")
+
+    # Ownership checks: no raw stack vector pointer passed to nb::ndarray without owner/copy
+    if re.search(r'nb::ndarray<[^>]+>\s*\(\s*\w+\.data\(\)\s*,', cpp_bindings["mod_funcs"].get("_test_force_call", "") + core_cpp):
+        # Specifically disallow raw local vector `.data()` in call_wrapper_force*
+        for helper_name in ("call_wrapper_force", "call_wrapper_force_with_uncertainty"):
+            hm = re.search(rf'{helper_name}\([^)]*\)\s*\{{(.*?)\n\}}', core_cpp, re.DOTALL)
+            if hm and "std::vector<double> forces" in hm.group(1) and "forces.data()" in hm.group(1):
+                errors.append(f"python: ownership bug in _core.cpp {helper_name}: returns nb::ndarray over stack std::vector")
+
+    gp_cpp = cpp_bindings["classes"].get("GaussianProcessRegression", "")
+    alpha_body = _cpp_class_member_body(gp_cpp, "get_alpha") or ""
+    if "nb::rv_policy::copy" not in alpha_body:
+        errors.append("python: _core.cpp GaussianProcessRegression.get_alpha must use nb::rv_policy::copy")
+    for ref_owner, ref_member in (
+        ("NEBPath", "image"),
+        ("GPNEBResult", "path"),
+        ("AtomicDimer", "get_gpr_model"),
+    ):
+        rb = _cpp_class_member_body(cpp_bindings["classes"].get(ref_owner, ""), ref_member) or ""
+        if "nb::rv_policy::reference_internal" not in rb:
+            errors.append(f"python: _core.cpp {ref_owner}.{ref_member} must use nb::rv_policy::reference_internal")
+
+    # 4. Enum value mappings checked against AST enum classes / _core.cpp nb::enum_
+    py_enum_contracts: dict[str, tuple[str, str]] = {
+        "GPR_SUCCESS": ("errors", "GPRidgeError"),
+        "GPR_ERR_NULL_HANDLE": ("errors", "NullHandleError"),
+        "GPR_ERR_INVALID_ARG": ("errors", "InvalidArgumentError"),
+        "GPR_ERR_NOT_TRAINED": ("errors", "NotTrainedError"),
+        "GPR_ERR_ALLOC": ("errors", "AllocationError"),
+        "GPR_ERR_CHOLESKY": ("errors", "CholeskyError"),
+        "GPR_ERR_OPTIMIZER": ("errors", "OptimizerError"),
+        "GPR_ERR_NOT_CONVERGED": ("errors", "NotConvergedError"),
+        "GPR_ERR_SIZE_LIMIT": ("errors", "SizeLimitError"),
+        "GPR_ERR_ORACLE": ("errors", "OracleError"),
+        "GPR_ERR_UNSUPPORTED": ("errors", "UnsupportedError"),
+        "GPR_ERR_ABI": ("errors", "ABIError"),
+        "GPR_ERR_INTERNAL": ("errors", "InternalError"),
+        "GPR_OPT_SCG": ("core_enum", "OptimizationAlgorithms.SCG_opt"),
+        "GPR_OPT_FACTORIZED": ("core_enum", "OptimizationAlgorithms.INLA_opt"),
+        "GPR_NEB_STANDARD": ("core_enum", "NEBMode.Standard"),
+        "GPR_NEB_AIE": ("core_enum", "NEBMode.AIE"),
+        "GPR_NEB_OIE": ("core_enum", "NEBMode.OIE"),
+        "GPR_NEB_GP_AIE": ("core_enum", "NEBMode.GP_AIE"),
+        "GPR_NEB_GP_OIE": ("core_enum", "NEBMode.GP_OIE"),
+        "GPR_NEB_GP_LOCAL": ("core_enum", "NEBMode.GP_LOCAL"),
+        "GPR_ACQ_MAX_VARIANCE": ("core_enum", "AcquisitionType.MaxVariance"),
+        "GPR_ACQ_MAX_FORCE": ("core_enum", "AcquisitionType.MaxForce"),
+        "GPR_ACQ_UCB": ("core_enum", "AcquisitionType.UCB"),
+        "GPR_ACQ_THOMPSON": ("core_enum", "AcquisitionType.ThompsonSampling"),
+        "GPR_ACQ_IMSPE": ("core_enum", "AcquisitionType.IMSPE"),
+        "GPR_ACQ_EI": ("core_enum", "AcquisitionType.ExpectedImprovement"),
+        "GPR_ACQ_PRIORITY_CASCADE": ("core_enum", "AcquisitionType.PriorityCascade"),
+        "GPR_ACQ_TPE": ("core_enum", "AcquisitionType.TPE"),
+        "GPR_ACQ_PSBAX": ("core_enum", "AcquisitionType.PSBAX"),
+        "GPR_NORM_L2": ("core_enum", "ConvergenceNorm.L2"),
+        "GPR_NORM_LINF": ("core_enum", "ConvergenceNorm.LINF"),
+        "GPR_NORM_MAX_ATOM": ("core_enum", "ConvergenceNorm.MAX_FORCE_ON_ATOM"),
+        "GPR_DIST_MAX_1D_LOG": ("core_enum", "DistanceMetricType.MAX_1D_LOG"),
+        "GPR_DIST_RMSD": ("core_enum", "DistanceMetricType.RMSD"),
+        "GPR_DIST_EMD": ("core_enum", "DistanceMetricType.EMD"),
+        "GPR_MODEL_GP": ("core_cls_name", "GaussianProcessRegression"),
+        "GPR_MODEL_TP": ("core_cls_name", "StudentTProcessRegression"),
+        "GPR_UQ_MAP": ("core_enum", "UncertaintyMode.MAP"),
+        "GPR_UQ_BMA": ("core_enum", "UncertaintyMode.BMA"),
+        "GPR_UQ_LAPLACE": ("core_enum", "UncertaintyMode.LAPLACE"),
+        "GPR_UQ_EB": ("core_enum", "UncertaintyMode.EB"),
+        "GPR_UQ_SVGD": ("core_enum", "UncertaintyMode.SVGD"),
+        "GPR_UQ_LAPLACE_SLICE": ("core_enum", "UncertaintyMode.LAPLACE_SLICE"),
+        "GPR_HOPT_SCG": ("core_enum", "HyperparameterOptimizationMode.SCG"),
+        "GPR_HOPT_INLA": ("core_enum", "HyperparameterOptimizationMode.INLA"),
+        "GPR_HOBJ_NLML": ("core_enum", "HyperparameterObjectiveMode.NLML"),
+        "GPR_HOBJ_LOO": ("core_enum", "HyperparameterObjectiveMode.LOO"),
+        "GPR_PERIODIC_BAND_LINEAR": ("core_enum", "PeriodicBandInitial.Linear"),
+        "GPR_PERIODIC_BAND_IDPP": ("core_enum", "PeriodicBandInitial.Idpp"),
+        "GPR_PERIODIC_BAND_SIDPP": ("core_enum", "PeriodicBandInitial.Sidpp"),
+        "GPR_DIMER_STOP_UNSPECIFIED": ("dimer_reason", "unspecified"),
+        "GPR_DIMER_STOP_FORCE_CONVERGED": ("dimer_reason", "force_converged"),
+        "GPR_DIMER_STOP_MEASURED_NON_DESCENT": ("dimer_reason", "measured_non_descent"),
+        "GPR_DIMER_STOP_DEGENERATE_PROBE": ("dimer_reason", "degenerate_probe"),
+        "GPR_DIMER_STOP_UNINFORMATIVE_ROTATION": ("dimer_reason", "uninformative_rotation"),
+        "GPR_DIMER_STOP_ALIGNMENT_LOSS": ("dimer_reason", "alignment_loss"),
+        "GPR_DIMER_STOP_ITERATION_BUDGET": ("dimer_reason", "iteration_budget"),
+        "GPR_DIMER_STOP_INTERATOMIC_COLLAPSE": ("dimer_reason", "interatomic_collapse"),
+        "GPR_DIMER_STOP_INVALID_ATOMS": ("dimer_reason", "invalid_atoms_configuration"),
+        "GPR_DIMER_STOP_ORACLE_BUDGET": ("dimer_reason", "oracle_budget"),
+        "GPR_DIMER_STOP_INVALID_PARAMETERS": ("dimer_reason", "invalid_parameters"),
+        "GPR_DIMER_STOP_MEASURED_INDEX_ZERO": ("dimer_reason", "measured_index_zero"),
+        "GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP": ("dimer_reason", "uncertified_force_stop"),
+        "GPR_NEB_NOT_CONVERGED": ("neb_status", "not_converged"),
+        "GPR_NEB_FORCE_TOLERANCE": ("neb_status", "force_tolerance"),
+        "GPR_NEB_MODEL_NOISE_FLOOR": ("neb_status", "model_noise_floor"),
     }
+    dimer_reason_body = _cpp_class_member_body(
+        cpp_bindings["classes"].get("AtomicDimer", ""), "get_termination_reason"
+    ) or ""
+    neb_status_body = _cpp_class_member_body(
+        cpp_bindings["classes"].get("GPNEBResult", ""), "convergence_status"
+    ) or ""
     missing_enums = []
     for items in spec["enums"].values():
         for k, _ in items:
-            tok = py_enum_tokens.get(k)
-            if tok is None or not re.search(rf"\b{re.escape(tok)}\b", corpus):
+            entry = py_enum_contracts.get(k)
+            if entry is None:
                 missing_enums.append(k)
-                errors.append(f"python: missing enum value {k} (mapped token={tok!r})")
+                errors.append(f"python: unmapped enum value {k}")
+                continue
+            ekind, eval_target = entry
+            if ekind == "errors":
+                if eval_target not in errors_ast["classes"]:
+                    missing_enums.append(k)
+                    errors.append(f"python: missing error class {eval_target} for {k}")
+            elif ekind == "core_enum":
+                ename, emem = eval_target.split(".", 1)
+                if emem not in cpp_bindings["enums"].get(ename, set()) or emem not in pyi_ast["enums"].get(ename, set()):
+                    missing_enums.append(k)
+                    errors.append(f"python: missing enum member {ename}.{emem} in _core.cpp/_core.pyi for {k}")
+            elif ekind == "core_cls_name":
+                if eval_target not in cpp_bindings["classes"] or eval_target not in pyi_ast["classes"]:
+                    missing_enums.append(k)
+                    errors.append(f"python: missing class {eval_target} for {k}")
+            elif ekind == "dimer_reason":
+                if f'"{eval_target}"' not in dimer_reason_body:
+                    missing_enums.append(k)
+                    errors.append(f"python: AtomicDimer.get_termination_reason missing {eval_target!r} for {k}")
+            elif ekind == "neb_status":
+                if f'"{eval_target}"' not in neb_status_body:
+                    missing_enums.append(k)
+                    errors.append(f"python: GPNEBResult.convergence_status missing {eval_target!r} for {k}")
 
-    # Verify RFFFeatureSelection, MinimizationConfig, GPNEBResult, OCINEBResult fields
-    required_py_fields = [
-        # gpr_rff_selection_t fields
-        *(f for f in spec["structs"].get("gpr_rff_selection_t", []) if f != "automatic"),
-        "rff_feature_selection_auto",
-        # gpr_minimize_config_t fields
-        *spec["structs"].get("gpr_minimize_config_t", []),
-        # Certificate and conditioning fields on GPNEBResult / OCINEBResult / AtomicDimer
-        "certified",
-        "index",
-        "n_certificate_calls",
-        "reverse_barrier_energy",
-        "stop_reason",
-        "WallClockLimit",
-        "wall_clock_limit",
-        "uncertified_force_stop",
-        "band_certificate_evaluated",
-        "band_certificate_holds",
-        "ci_index_evaluated",
-        "ci_index_certified",
-        "get_force_stop_certified",
-        "get_force_stop_certificate_calls",
-        "set_max_wall_seconds",
+    # 5. Verify all 12 C structs & their fields against AST / _core.cpp bindings
+    struct_field_checks: list[tuple[str, str, set[str]]] = [
+        ("gpr_rff_selection_t", "RFFFeatureSelection", {f for f in spec["structs"].get("gpr_rff_selection_t", []) if f != "automatic"}),
+        ("gpr_minimize_config_t", "MinimizationConfig", set(spec["structs"].get("gpr_minimize_config_t", []))),
+        ("gpr_local_band_config_t", "LocalBandConfig", set(spec["structs"].get("gpr_local_band_config_t", []))),
+        ("gpr_periodic_band_config_t", "PeriodicBandConfig", set(spec["structs"].get("gpr_periodic_band_config_t", []))),
+        ("gpr_ocineb_config_t", "OCINEBConfig", {f for f in spec["structs"].get("gpr_ocineb_config_t", [])}),
     ]
-    for f in required_py_fields:
-        if f not in corpus:
-            errors.append(f"python: missing field {f}")
+    checked_structs = 0
+    for c_struct, py_cls, fields in struct_field_checks:
+        pyi_cls = pyi_ast["classes"].get(py_cls)
+        cpp_cls = cpp_bindings["classes"].get(py_cls, "")
+        if pyi_cls is None or not cpp_cls:
+            errors.append(f"python: missing struct class {py_cls} for {c_struct}")
+            continue
+        cls_ok = True
+        for fld in sorted(fields):
+            if fld not in pyi_cls["attrs"]:
+                cls_ok = False
+                errors.append(f"python: _core.pyi {py_cls} missing field {fld} (from {c_struct})")
+            if _cpp_class_member_body(cpp_cls, fld) is None:
+                cls_ok = False
+                errors.append(f"python: _core.cpp {py_cls} missing binding for field {fld} (from {c_struct})")
+        if cls_ok:
+            checked_structs += 1
+
+    # Also verify struct drift detection when arbitrary fields are added to spec["structs"]
+    known_struct_py_map: dict[str, dict[str, str]] = {
+        "gpr_atoms_config_t": {
+            "n_atoms_total": "AtomsConfiguration",
+            "is_frozen": "is_frozen",
+            "atom_types": "initialize_atoms_config",
+            "atomic_nrs": "atomic_nrs",
+            "positions": "positions",
+            "actdist_fro": "initialize_atoms_config",
+        },
+        "gpr_model_config_t": {
+            "sigma2": "get_sigma2",
+            "jitter_sigma2": "get_jitter",
+            "magn_sigma2": "get_magn_sigma2",
+            "const_sigma2": "default_gpr_parameters",
+            "prior_mu": "PriorBase",
+            "prior_nu": "PriorBase",
+            "prior_s2": "PriorBase",
+            "optim_alg": "OptimizationAlgorithms",
+            "max_iter": "fit_iterations",
+            "tol_func": "default_gpr_parameters",
+            "tol_sol": "default_gpr_parameters",
+            "report_level": "default_gpr_parameters",
+            "tp_hyperprior_a": "get_hyperprior_a",
+            "tp_hyperprior_b": "get_hyperprior_b",
+            "use_zbl_prior_mean": "set_use_zbl_prior_mean",
+            "use_ff_prior_mean": "set_use_ff_prior_mean",
+        },
+        "gpr_dimer_config_t": {
+            "dimer_sep": "canonical_dimer_parameters",
+            "T_dimer": "canonical_dimer_parameters",
+            "conv_norm": "ConvergenceNorm",
+            "T_anglerot_init": "canonical_dimer_parameters",
+            "num_iter_initrot": "canonical_dimer_parameters",
+            "T_anglerot_gp": "canonical_dimer_parameters",
+            "num_iter_rot_gp": "canonical_dimer_parameters",
+            "initrot_nogp": "default_parameters",
+            "step_length": "default_parameters",
+            "max_step_length": "default_parameters",
+            "disp_max": "canonical_dimer_parameters",
+            "ratio_at_limit": "canonical_dimer_parameters",
+            "num_bigiter": "canonical_dimer_parameters",
+            "num_iter": "canonical_dimer_parameters",
+            "num_bigiter_initloc": "default_parameters",
+            "num_bigiter_initparam": "default_parameters",
+            "islarge_num_iter": "canonical_dimer_parameters",
+            "eval_image1": "default_parameters",
+            "divisor_T_dimer_gp": "canonical_dimer_parameters",
+            "use_prune": "canonical_dimer_parameters",
+            "start_prune_at": "canonical_dimer_parameters",
+            "nprune_vals": "canonical_dimer_parameters",
+            "prune_threshold": "canonical_dimer_parameters",
+            "cell": "default_parameters",
+            "gp_sigma2": "default_parameters",
+            "gp_jitter": "default_parameters",
+            "gp_max_iter": "default_parameters",
+            "uncertainty_mode": "UncertaintyMode",
+            "variance_accept_tau": "dimer_variance_tau_abs",
+            "variance_accept_tau_relative": "dimer_variance_tau_rel",
+            "use_psis_laplace": "set_use_psis_laplace",
+            "use_psis_deterministic": "set_use_psis_deterministic_grid",
+            "use_delta_method": "set_use_delta_method",
+            "use_zbl_prior_mean": "set_use_zbl_prior_mean",
+            "report_level": "canonical_dimer_parameters",
+            "es_use_adaptive_threshold": "default_parameters",
+            "es_threshold": "default_parameters",
+            "es_adaptive_A": "default_parameters",
+            "es_adaptive_floor": "default_parameters",
+            "es_t_min": "default_parameters",
+            "es_delta_explore": "default_parameters",
+            "es_half_life": "default_parameters",
+            "use_ff_prior_mean": "set_use_ff_prior_mean",
+        },
+        "gpr_neb_config_t": {f: f for f in spec["structs"].get("gpr_neb_config_t", [])} | {
+            "use_zbl_prior_mean": "set_use_zbl_prior_mean",
+            "use_ff_prior_mean": "set_use_ff_prior_mean",
+        },
+        "gpr_dimer_report_t": {
+            "struct_size": "AtomicDimer",
+            "converged": "get_converged",
+            "stop": "get_termination_reason",
+            "curvature": "get_final_curvature",
+            "final_force_norm": "get_final_gradient_at_mid_point",
+            "n_force_calls": "get_total_force_calls",
+            "n_gp_calls": "get_total_gpr_force_calls",
+            "n_iterations": "get_iterations",
+            "max_oracle_calls": "set_max_oracle_calls",
+            "energy_zero_level": "get_energy_zero_level",
+            "certificate_step": "neb_request_index_certificate",
+            "n_certificate_calls": "get_force_stop_certificate_calls",
+            "certified": "get_force_stop_certified",
+        },
+        "gpr_neb_report_t": {
+            "struct_size": "GPNEBResult",
+            "converged": "converged",
+            "convergence_status": "convergence_status",
+            "gp_used": "GPNEBResult",
+            "max_energy_image": "max_energy_image",
+            "oracle_calls": "oracle_calls",
+            "oracle_calls_to_convergence": "oracle_calls_to_convergence",
+            "callback_calls": "oracle_calls",
+            "outer_iterations": "outer_iterations",
+            "hyperparameter_refits": "GPNEBResult",
+            "barrier": "barrier_energy",
+            "reverse_barrier": "reverse_barrier_energy",
+            "dimer_ran": "dimer_ran",
+            "dimer_converged": "dimer_converged",
+            "dimer_oracle_calls": "dimer_oracle_calls",
+            "mmf_bursts": "mmf_bursts",
+            "certified": "certified",
+            "index": "index",
+            "n_certificate_calls": "n_certificate_calls",
+        },
+        "gpr_lj_params_t": {
+            "n_atoms": "n_atoms",
+            "epsilon": "epsilon",
+            "sigma": "sigma",
+        },
+    }
+    py_all_symbols = (
+        set(pyi_ast["funcs"])
+        | set(pyi_ast["classes"])
+        | set(pyi_ast["enums"])
+        | set().union(*(c["attrs"] | set(c["methods"]) for c in pyi_ast["classes"].values()))
+        | set().union(*(c["all_params"] for c in pyi_ast["funcs"].values()))
+        | set(api_ast["funcs"])
+    )
+    for st_name, c_fields in spec["structs"].items():
+        if st_name in {s for s, _, _ in struct_field_checks}:
+            continue
+        fmap = known_struct_py_map.get(st_name, {})
+        st_ok = True
+        for fld in c_fields:
+            target = fmap.get(fld)
+            if target is None or target not in py_all_symbols:
+                st_ok = False
+                errors.append(f"python: missing struct field {st_name}.{fld} (mapped={target!r})")
+        if st_ok:
+            checked_structs += 1
+
+    # Verify GPNEBResult, OCINEBResult, and AtomicDimer fields
+    neb_res_pyi = pyi_ast["classes"].get("GPNEBResult", {}).get("methods", {})
+    oci_res_pyi = pyi_ast["classes"].get("OCINEBResult", {}).get("methods", {})
+    dimer_pyi = pyi_ast["classes"].get("AtomicDimer", {}).get("methods", {})
+    for fld in (
+        "certified", "index", "n_certificate_calls", "reverse_barrier_energy",
+        "stop_reason", "index_checked",
+    ):
+        if fld not in neb_res_pyi:
+            errors.append(f"python: GPNEBResult missing property {fld}")
+    for fld in (
+        "band_certificate_evaluated", "band_certificate_holds",
+        "ci_index_evaluated", "ci_index_certified",
+    ):
+        if fld not in oci_res_pyi:
+            errors.append(f"python: OCINEBResult missing property {fld}")
+    for fld in (
+        "get_force_stop_certified", "get_force_stop_certificate_calls",
+        "set_max_wall_seconds",
+    ):
+        if fld not in dimer_pyi:
+            errors.append(f"python: AtomicDimer missing method {fld}")
+    if "WallClockLimit" not in pyi_ast["enums"].get("GPNEBStopReason", set()):
+        errors.append("python: GPNEBStopReason missing WallClockLimit")
 
     return {
         "ok": not errors,
         "functions": f"{len(spec['functions']) - len(missing_funcs)}/{len(spec['functions'])}",
         "enums": f"{sum(len(v) for v in spec['enums'].values()) - len(missing_enums)}/{sum(len(v) for v in spec['enums'].values())}",
-        "structs": "mapped (C++ classes + _core.pyi)",
+        "structs": f"{checked_structs}/{len(spec['structs'])} structs (AST + _core.cpp + _core.pyi)",
         "errors": errors,
     }
 
