@@ -1,0 +1,29 @@
+diff --git a/CppCore/rgpot/UmaPot/UmaPot.cc b/CppCore/rgpot/UmaPot/UmaPot.cc
+--- a/CppCore/rgpot/UmaPot/UmaPot.cc
++++ b/CppCore/rgpot/UmaPot/UmaPot.cc
+@@ -11,6 +11,7 @@
+ #include <vector>
+ 
+ #include <torch/csrc/inductor/aoti_runner/model_container_runner.h>
++#include <torch/version.h>
+ #include <torch/torch.h>
+ 
+ #include <algorithm>
+@@ -273,8 +274,17 @@
+   m_impl->runner =
+       create->second(unpacked.so.string(), 1, device.str(),
+                      unpacked.model_dir.string(), false);
++#if TORCH_VERSION_MAJOR > 2 ||                                                \
++    (TORCH_VERSION_MAJOR == 2 && TORCH_VERSION_MINOR >= 10)
+   if (!unpacked.blob.empty())
+     m_impl->runner->update_constant_buffer_from_blob(unpacked.blob.string());
++#else
++  // torch 2.8, the scalapack lock, has no update_constant_buffer_from_blob.
++  // Archived packages embed constants in the model library.
++  if (!unpacked.blob.empty())
++    throw std::runtime_error(
++        "UmaPot: external AOTI constant blob requires torch>=2.10");
++#endif
+   auto num = [&](const char *key, double fallback) {
+     const auto it = meta.find(key);
+     if (it == meta.end() || it->second.empty())

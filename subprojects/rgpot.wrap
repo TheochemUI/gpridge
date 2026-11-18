@@ -5,4 +5,4 @@ revision = cd82fec853ca201296eef92cf23832b9c0355498
 # static-archive nm fix. PotentialConfig follows potentials-schema
 # 190fee6. A prefix inside this source tree is still skipped; the pin
 # only relativizes a prefix inside rgpot itself.
-diff_files = rgpot/aoti-deterministic-export.patch, rgpot/md-session-uncertainty.patch
+diff_files = rgpot/aoti-deterministic-export.patch, rgpot/md-session-uncertainty.patch, rgpot/uma-torch28-constant-blob.patch
