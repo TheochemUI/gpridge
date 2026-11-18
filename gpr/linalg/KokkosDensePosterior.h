@@ -169,7 +169,7 @@ public:
     KokkosDensePosterior(const KokkosDensePosterior&) = delete;
     KokkosDensePosterior& operator=(const KokkosDensePosterior&) = delete;
     KokkosDensePosterior(KokkosDensePosterior&&) noexcept = default;
-    KokkosDensePosterior& operator=(KokkosDensePosterior&&) noexcept = default;
+    KokkosDensePosterior& operator=(KokkosDensePosterior&&) = delete;
     ~KokkosDensePosterior()
     {
         if (state_ && runtime_alive()) {
@@ -372,6 +372,31 @@ public:
                          constant_vector, jitter);
     }
 
+    void set_targets(const const_vector_type& targets)
+    {
+        require_valid("set_targets");
+        const std::size_t n = state_->rows;
+        if (targets.extent(0) != n)
+            throw std::invalid_argument("target extent does not match posterior");
+        exec_.fence("gpr refresh resident targets");
+        state_->objective_valid = false;
+        state_->rhs = matrix_type("resident_gp_target_rhs", n, 1);
+        const auto rhs = state_->rhs;
+        const auto whitened = state_->whitened_targets;
+        const auto alpha = state_->alpha;
+        Kokkos::parallel_for("resident_gp_copy_targets",
+            Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+            KOKKOS_LAMBDA(const std::size_t row) { rhs(row, 0) = targets(row); });
+        solve_lower_(exec_, state_->factor, rhs, false);
+        Kokkos::parallel_for("resident_gp_save_whitened_targets",
+            Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+            KOKKOS_LAMBDA(const std::size_t row) { whitened(row) = rhs(row, 0); });
+        solve_lower_(exec_, state_->factor, rhs, true);
+        Kokkos::parallel_for("resident_gp_save_coefficients",
+            Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+            KOKKOS_LAMBDA(const std::size_t row) { alpha(row) = rhs(row, 0); });
+    }
+
     void predict(const const_matrix_type& cross_covariance,
                  const const_vector_type& prior_diagonal)
     {
@@ -402,14 +427,23 @@ public:
             "resident_gp_prediction",
             Kokkos::RangePolicy<execution_space>(exec_, 0, q),
             KOKKOS_LAMBDA(const std::size_t j) {
-                scalar_type m = 0;
-                scalar_type reduction = 0;
+                scalar_type m = 0, correction = 0;
+                scalar_type reduction = 0, norm_correction = 0;
                 for (std::size_t i = 0; i < n; ++i) {
-                    m += cross_covariance(i, j) * alpha(i);
-                    reduction += rhs(i, j) * rhs(i, j);
+                    const scalar_type value = cross_covariance(i, j) * alpha(i);
+                    const scalar_type sum = m + value;
+                    correction += Kokkos::abs(m) >= Kokkos::abs(value)
+                                      ? (m - sum) + value : (value - sum) + m;
+                    m = sum;
+                    const scalar_type square = rhs(i, j) * rhs(i, j);
+                    const scalar_type norm_sum = reduction + square;
+                    norm_correction += Kokkos::abs(reduction) >= Kokkos::abs(square)
+                                           ? (reduction - norm_sum) + square
+                                           : (square - norm_sum) + reduction;
+                    reduction = norm_sum;
                 }
-                mean(j) = m;
-                variance(j) = prior_diagonal(j) - reduction;
+                mean(j) = m + correction;
+                variance(j) = prior_diagonal(j) - (reduction + norm_correction);
             });
     }
 

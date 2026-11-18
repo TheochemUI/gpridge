@@ -579,8 +579,10 @@ void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)
 {
     auto& s = *impl_;
     if (s.target_witness == targets) return;
-    throw std::logic_error(
-        "posterior targets differ from the conditioned observations");
+    s.targets = s.upload(targets, "gpr observation targets");
+    s.posterior.set_targets(s.targets);
+    s.target_witness = targets;
+    s.predicted = false;
 }
 bool KokkosMolecularPosterior::valid() const noexcept
 {
