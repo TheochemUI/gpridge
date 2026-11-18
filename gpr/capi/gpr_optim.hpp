@@ -159,13 +159,17 @@ using LjParams = gpr_lj_params_t;
 class Error : public std::runtime_error {
 public:
     Error(int status_code, std::string msg)
-        : std::runtime_error(msg.empty() ? std::string(gpr_status_name(status_code))
-                                         : std::move(msg)),
+        : std::runtime_error(msg.empty()
+                                 ? std::string(gpr_status_name(status_code))
+                                 : std::move(msg)),
           status_(status_code)
     {
     }
 
-    [[nodiscard]] int status() const noexcept { return status_; }
+    [[nodiscard]] int status() const noexcept
+    {
+        return status_;
+    }
     [[nodiscard]] const char* status_name() const noexcept
     {
         return gpr_status_name(status_);
@@ -183,7 +187,10 @@ inline void check(int status)
     }
 }
 
-[[nodiscard]] inline std::string version() { return gpr_version(); }
+[[nodiscard]] inline std::string version()
+{
+    return gpr_version();
+}
 
 [[nodiscard]] inline std::tuple<int, int, int> version_components()
 {
@@ -208,7 +215,10 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
     }
 }
 
-[[nodiscard]] inline std::string last_error() { return gpr_last_error(); }
+[[nodiscard]] inline std::string last_error()
+{
+    return gpr_last_error();
+}
 
 [[nodiscard]] inline std::string last_error_message()
 {
@@ -221,7 +231,10 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
     return gpr_last_error_copy(buf, capacity);
 }
 
-[[nodiscard]] inline int last_status() { return gpr_last_status(); }
+[[nodiscard]] inline int last_status()
+{
+    return gpr_last_status();
+}
 
 [[nodiscard]] inline const char* status_name(int status)
 {
@@ -273,8 +286,8 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
     return gpr_ocineb_config_defaults();
 }
 
-[[nodiscard]] inline DimerReport make_dimer_report(int max_oracle_calls = 0,
-                                                   double certificate_step = 0.0)
+[[nodiscard]] inline DimerReport make_dimer_report(
+    int max_oracle_calls = 0, double certificate_step = 0.0)
 {
     DimerReport report{};
     report.struct_size = sizeof(DimerReport);
@@ -293,14 +306,16 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
 class Atoms {
 public:
     Atoms() = default;
-    Atoms(gpr_atoms_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
-    Atoms(gpr_atoms_t h, borrow_t) noexcept : handle_(h), owns_(false) {}
-    ~Atoms() { reset(); }
+    Atoms(gpr_atoms_t h, adopt_t) noexcept : handle_(h), owns_(true) { }
+    Atoms(gpr_atoms_t h, borrow_t) noexcept : handle_(h), owns_(false) { }
+    ~Atoms()
+    {
+        reset();
+    }
 
     Atoms(const Atoms&) = delete;
     Atoms& operator=(const Atoms&) = delete;
-    Atoms(Atoms&& other) noexcept
-        : handle_(other.handle_), owns_(other.owns_)
+    Atoms(Atoms&& other) noexcept : handle_(other.handle_), owns_(other.owns_)
     {
         other.handle_ = nullptr;
         other.owns_ = false;
@@ -348,14 +363,23 @@ public:
         return h;
     }
 
-    [[nodiscard]] bool owns() const noexcept { return owns_; }
-    [[nodiscard]] gpr_atoms_t handle() const noexcept { return handle_; }
+    [[nodiscard]] bool owns() const noexcept
+    {
+        return owns_;
+    }
+    [[nodiscard]] gpr_atoms_t handle() const noexcept
+    {
+        return handle_;
+    }
     [[nodiscard]] explicit operator bool() const noexcept
     {
         return handle_ != nullptr;
     }
 
-    [[nodiscard]] int n_moving() const { return gpr_atoms_n_moving(handle_); }
+    [[nodiscard]] int n_moving() const
+    {
+        return gpr_atoms_n_moving(handle_);
+    }
     [[nodiscard]] int n_pairtypes() const
     {
         return gpr_atoms_n_pairtypes(handle_);
@@ -369,12 +393,14 @@ private:
 class Potential {
 public:
     Potential() = default;
-    Potential(gpr_potential_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
-    Potential(gpr_potential_t h, borrow_t) noexcept
-        : handle_(h), owns_(false)
+    Potential(gpr_potential_t h, adopt_t) noexcept : handle_(h), owns_(true) { }
+    Potential(gpr_potential_t h, borrow_t) noexcept : handle_(h), owns_(false)
     {
     }
-    ~Potential() { reset(); }
+    ~Potential()
+    {
+        reset();
+    }
 
     Potential(const Potential&) = delete;
     Potential& operator=(const Potential&) = delete;
@@ -430,8 +456,14 @@ public:
         return h;
     }
 
-    [[nodiscard]] bool owns() const noexcept { return owns_; }
-    [[nodiscard]] gpr_potential_t handle() const noexcept { return handle_; }
+    [[nodiscard]] bool owns() const noexcept
+    {
+        return owns_;
+    }
+    [[nodiscard]] gpr_potential_t handle() const noexcept
+    {
+        return handle_;
+    }
     [[nodiscard]] explicit operator bool() const noexcept
     {
         return handle_ != nullptr;
@@ -441,7 +473,8 @@ public:
                double* energy, double* energy_noise_rms = nullptr,
                const double* box = nullptr) const
     {
-        const double zero_box[9] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        const double zero_box[9] = {0.0, 0.0, 0.0, 0.0, 0.0,
+                                    0.0, 0.0, 0.0, 0.0};
         check(gpr_potential_force(handle_, n_atoms, R, atomic_nrs, F, energy,
                                   energy_noise_rms, box ? box : zero_box));
     }
@@ -453,7 +486,8 @@ public:
                                 double* force_noise_rms = nullptr,
                                 const double* box = nullptr) const
     {
-        const double zero_box[9] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        const double zero_box[9] = {0.0, 0.0, 0.0, 0.0, 0.0,
+                                    0.0, 0.0, 0.0, 0.0};
         check(gpr_potential_force_with_uncertainty(
             handle_, n_atoms, R, atomic_nrs, F, energy, energy_noise_rms,
             force_noise_rms, box ? box : zero_box));
@@ -467,14 +501,16 @@ private:
 class Model {
 public:
     Model() = default;
-    Model(gpr_model_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
-    Model(gpr_model_t h, borrow_t) noexcept : handle_(h), owns_(false) {}
-    ~Model() { reset(); }
+    Model(gpr_model_t h, adopt_t) noexcept : handle_(h), owns_(true) { }
+    Model(gpr_model_t h, borrow_t) noexcept : handle_(h), owns_(false) { }
+    ~Model()
+    {
+        reset();
+    }
 
     Model(const Model&) = delete;
     Model& operator=(const Model&) = delete;
-    Model(Model&& other) noexcept
-        : handle_(other.handle_), owns_(other.owns_)
+    Model(Model&& other) noexcept : handle_(other.handle_), owns_(other.owns_)
     {
         other.handle_ = nullptr;
         other.owns_ = false;
@@ -493,8 +529,7 @@ public:
 
     [[nodiscard]] static Model create(ModelType type = ModelType::Gp)
     {
-        gpr_model_t h =
-            gpr_model_create(static_cast<gpr_model_type_t>(type));
+        gpr_model_t h = gpr_model_create(static_cast<gpr_model_type_t>(type));
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
         return Model(h, adopt);
     }
@@ -516,8 +551,14 @@ public:
         return h;
     }
 
-    [[nodiscard]] bool owns() const noexcept { return owns_; }
-    [[nodiscard]] gpr_model_t handle() const noexcept { return handle_; }
+    [[nodiscard]] bool owns() const noexcept
+    {
+        return owns_;
+    }
+    [[nodiscard]] gpr_model_t handle() const noexcept
+    {
+        return handle_;
+    }
     [[nodiscard]] explicit operator bool() const noexcept
     {
         return handle_ != nullptr;
@@ -534,8 +575,8 @@ public:
     }
 
     void train(const double* R, std::size_t R_len, const double* E,
-               std::size_t E_len, const double* G, std::size_t G_len,
-               int n_obs, int n_coords)
+               std::size_t E_len, const double* G, std::size_t G_len, int n_obs,
+               int n_coords)
     {
         check(gpr_model_train_checked(handle_, R, R_len, E, E_len, G, G_len,
                                       n_obs, n_coords));
@@ -651,28 +692,6 @@ public:
         return report;
     }
 
-    void update(const double* R_new, std::size_t R_len, const double* E_new,
-                std::size_t E_len, const double* G_new, std::size_t G_len,
-                int n_new, int n_coords)
-    {
-        check(gpr_model_update_checked(handle_, R_new, R_len, E_new, E_len,
-                                       G_new, G_len, n_new, n_coords));
-    }
-
-    void update(const std::vector<double>& R_new,
-                const std::vector<double>& E_new,
-                const std::vector<double>& G_new, int n_new, int n_coords)
-    {
-        update(R_new.data(), R_new.size(), E_new.data(), E_new.size(),
-               G_new.data(), G_new.size(), n_new, n_coords);
-    }
-
-    void update_unchecked(const double* R_new, const double* E_new,
-                          const double* G_new, int n_new, int n_coords)
-    {
-        check(gpr_model_update(handle_, R_new, E_new, G_new, n_new, n_coords));
-    }
-
     void predict(const double* R_query, std::size_t R_len, double* E_out,
                  double* G_out, std::size_t G_len, int n_coords) const
     {
@@ -701,9 +720,9 @@ public:
                           double* var_E_out, double* var_G_out,
                           std::size_t var_G_len, int n_coords) const
     {
-        check(gpr_model_predict_variance_checked(
-            handle_, R_query, R_len, var_E_out, var_G_out, var_G_len,
-            n_coords));
+        check(gpr_model_predict_variance_checked(handle_, R_query, R_len,
+                                                 var_E_out, var_G_out,
+                                                 var_G_len, n_coords));
     }
 
     std::pair<double, std::vector<double>> predict_variance(
@@ -767,8 +786,7 @@ public:
         const std::vector<double>& R_query) const
     {
         const int n_coords = static_cast<int>(R_query.size());
-        std::vector<double> H(
-            static_cast<std::size_t>(n_coords) * n_coords);
+        std::vector<double> H(static_cast<std::size_t>(n_coords) * n_coords);
         check(gpr_model_predict_hessian(handle_, R_query.data(), H.data(),
                                         n_coords));
         return H;
@@ -932,9 +950,12 @@ private:
 class NebResult {
 public:
     NebResult() = default;
-    NebResult(gpr_neb_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
-    NebResult(gpr_neb_t h, borrow_t) noexcept : handle_(h), owns_(false) {}
-    ~NebResult() { reset(); }
+    NebResult(gpr_neb_t h, adopt_t) noexcept : handle_(h), owns_(true) { }
+    NebResult(gpr_neb_t h, borrow_t) noexcept : handle_(h), owns_(false) { }
+    ~NebResult()
+    {
+        reset();
+    }
 
     NebResult(const NebResult&) = delete;
     NebResult& operator=(const NebResult&) = delete;
@@ -973,8 +994,14 @@ public:
         return h;
     }
 
-    [[nodiscard]] bool owns() const noexcept { return owns_; }
-    [[nodiscard]] gpr_neb_t handle() const noexcept { return handle_; }
+    [[nodiscard]] bool owns() const noexcept
+    {
+        return owns_;
+    }
+    [[nodiscard]] gpr_neb_t handle() const noexcept
+    {
+        return handle_;
+    }
     [[nodiscard]] explicit operator bool() const noexcept
     {
         return handle_ != nullptr;
@@ -1090,10 +1117,9 @@ inline void dimer_search_report(const Potential& pot, const Atoms& atoms,
                                 DimerReport& report)
 {
     if (report.struct_size == 0) report.struct_size = sizeof(DimerReport);
-    check(gpr_dimer_search_report(pot.handle(), atoms.handle(), R_init,
-                                  orient_init, &config, R_obs, E_obs, G_obs,
-                                  n_init_obs, R_saddle, E_saddle, orient_out,
-                                  &report));
+    check(gpr_dimer_search_report(
+        pot.handle(), atoms.handle(), R_init, orient_init, &config, R_obs,
+        E_obs, G_obs, n_init_obs, R_saddle, E_saddle, orient_out, &report));
 }
 
 inline void neb_request_index_certificate(bool enable, double step = 0.0)
@@ -1117,9 +1143,9 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
     const double* R_initial, const double* R_final, int n_coords, int n_images,
     const NebConfig& config)
 {
-    gpr_neb_t h = gpr_neb_search_potential(pot.handle(), atomic_nrs, box,
-                                           R_initial, R_final, n_coords,
-                                           n_images, &config);
+    gpr_neb_t h =
+        gpr_neb_search_potential(pot.handle(), atomic_nrs, box, R_initial,
+                                 R_final, n_coords, n_images, &config);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
     return NebResult(h, adopt);
 }
@@ -1129,9 +1155,9 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
     const ModelConfig* model, const double* R_initial, const double* R_final,
     int n_coords, int n_images, const NebConfig& config)
 {
-    gpr_neb_t h = gpr_neb_search_gp(oracle, user_data, atoms.handle(), model,
-                                    R_initial, R_final, n_coords, n_images,
-                                    &config);
+    gpr_neb_t h =
+        gpr_neb_search_gp(oracle, user_data, atoms.handle(), model, R_initial,
+                          R_final, n_coords, n_images, &config);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
     return NebResult(h, adopt);
 }
@@ -1206,15 +1232,15 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
     int n_coords, int n_images, const NebConfig& config,
     const OcinebConfig* oci = nullptr)
 {
-    gpr_neb_t h = gpr_ocineb_search(oracle, user_data, atoms.handle(), model,
-                                    R_initial, R_final, n_coords, n_images,
-                                    &config, oci);
+    gpr_neb_t h =
+        gpr_ocineb_search(oracle, user_data, atoms.handle(), model, R_initial,
+                          R_final, n_coords, n_images, &config, oci);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
     return NebResult(h, adopt);
 }
 
-inline void minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
-                     int n_coords, const Atoms& atoms,
+inline void minimize(gpr_oracle_fn oracle, void* user_data,
+                     const double* R_init, int n_coords, const Atoms& atoms,
                      const MinimizeConfig& config, double* R_final,
                      double* E_final, double* G_final, int* converged,
                      int* n_oracle_calls)
@@ -1271,7 +1297,10 @@ inline void oracle_leps(int n_coords, const double* positions, double* energy,
     gpr_oracle_leps(n_coords, positions, energy, gradient, user_data);
 }
 
-[[nodiscard]] inline std::string backend_name() { return gpr_backend_name(); }
+[[nodiscard]] inline std::string backend_name()
+{
+    return gpr_backend_name();
+}
 
 [[nodiscard]] inline bool backend_requires_mpi()
 {
@@ -1283,18 +1312,30 @@ inline void oracle_leps(int n_coords, const double* positions, double* energy,
     return gpr_mpi_initialized() != 0;
 }
 
-[[nodiscard]] inline int mpi_world_rank() { return gpr_mpi_world_rank(); }
+[[nodiscard]] inline int mpi_world_rank()
+{
+    return gpr_mpi_world_rank();
+}
 
-[[nodiscard]] inline int mpi_world_size() { return gpr_mpi_world_size(); }
+[[nodiscard]] inline int mpi_world_size()
+{
+    return gpr_mpi_world_size();
+}
 
-[[nodiscard]] inline int omp_max_threads() { return gpr_omp_max_threads(); }
+[[nodiscard]] inline int omp_max_threads()
+{
+    return gpr_omp_max_threads();
+}
 
 inline void set_linalg_mode(const std::string& mode)
 {
     check(gpr_set_linalg_mode(mode.c_str()));
 }
 
-[[nodiscard]] inline std::string linalg_mode() { return gpr_linalg_mode(); }
+[[nodiscard]] inline std::string linalg_mode()
+{
+    return gpr_linalg_mode();
+}
 
 inline void set_linalg_threads(int threads)
 {
@@ -1321,7 +1362,10 @@ inline void check_model_package(const std::string& path)
     check(gpr_check_model_package(path.c_str()));
 }
 
-inline void train_phase_reset() { gpr_train_phase_reset(); }
+inline void train_phase_reset()
+{
+    gpr_train_phase_reset();
+}
 
 inline void train_phase_read(double* factor_s, double* solve_s, double* eigen_s,
                              double* kernel_s, double* hessian_s)
