@@ -1124,6 +1124,20 @@ TEST_F(DimerIntegrationTest,
     EXPECT_TRUE(dimer.getFinalCoordOfMidPoint().allFinite());
 }
 
+TEST_F(DimerIntegrationTest, DeadlineFollowsAnAttachedModel)
+{
+    int ticks = 0;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    auto limit = std::make_shared<gpr::WallClockLimit>(
+        0.005, [&] { return epoch + std::chrono::milliseconds(10 * ticks); });
+    gpr::GaussianProcessRegression external;
+    atmd::AtomicDimer dimer;
+    dimer.setWallClockLimit(limit);
+    dimer.attachExternalGP(&external);
+    ticks = 1;
+    EXPECT_TRUE(external.wallClockLimitReached());
+}
+
 // The stall rule: a run of probes that add nothing ends the search at the
 // documented length, not before and not never.
 TEST(DimerStallRule, EndsAtTheDocumentedRunLength)
