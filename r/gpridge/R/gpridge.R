@@ -77,7 +77,14 @@ NULL
         }
         energy <- as.numeric(out$energy)
         if (length(energy) != 1L) stop("energy must be a single number")
-        list(ok = TRUE, energy = energy, forces = forces)
+        res <- list(ok = TRUE, energy = energy, forces = forces)
+        if (!is.null(out$energy_noise_rms)) {
+          res$energy_noise_rms <- as.numeric(out$energy_noise_rms)[1L]
+        }
+        if (!is.null(out$force_noise_rms)) {
+          res$force_noise_rms <- as.numeric(out$force_noise_rms)[1L]
+        }
+        res
       },
       error = function(e) list(ok = FALSE, message = conditionMessage(e))
     )
@@ -237,10 +244,11 @@ model_init <- function(model, atoms, max_iter = NULL, report_level = NULL) {
 #' @param gradients Numeric matrix with the same shape as `positions`.
 #' @return `model`, invisibly.
 #' @export
-model_train <- function(model, positions, energies, gradients) {
+model_train <- function(model, positions, energies, gradients, checked = TRUE) {
   .Call(
     "gpridge_model_train", model,
-    as.matrix(positions), as.numeric(energies), as.matrix(gradients), PACKAGE = "gpridge")
+    as.matrix(positions), as.numeric(energies), as.matrix(gradients),
+    isTRUE(checked), PACKAGE = "gpridge")
   invisible(model)
 }
 
@@ -248,20 +256,22 @@ model_train <- function(model, positions, energies, gradients) {
 #'
 #' @param model A trained `gpr_model`.
 #' @param query Numeric coordinates.
+#' @param checked Use extent-checked C entry point.
 #' @return A list with `energy` and `gradient`.
 #' @export
-model_predict <- function(model, query) {
-  .Call("gpridge_model_predict", model, as.numeric(query), PACKAGE = "gpridge")
+model_predict <- function(model, query, checked = TRUE) {
+  .Call("gpridge_model_predict", model, as.numeric(query), isTRUE(checked), PACKAGE = "gpridge")
 }
 
 #' Predict variance
 #'
 #' @param model A trained `gpr_model`.
 #' @param query Numeric coordinates.
+#' @param checked Use extent-checked C entry point.
 #' @return A list with `variance` and `gradient` (the gradient variance).
 #' @export
-model_predict_variance <- function(model, query) {
-  out <- .Call("gpridge_model_predict_variance", model, as.numeric(query), PACKAGE = "gpridge")
+model_predict_variance <- function(model, query, checked = TRUE) {
+  out <- .Call("gpridge_model_predict_variance", model, as.numeric(query), isTRUE(checked), PACKAGE = "gpridge")
   list(variance = out$energy, gradient = out$gradient)
 }
 
@@ -427,4 +437,357 @@ dimer_search <- function(force, atoms, positions, orientation,
     .safe_force(force), atoms,
     as.numeric(positions), as.numeric(orientation),
     .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
+}
+
+#' Enum constants of the gpr_optim C API
+#'
+#' @export
+gpr_constants <- function() {
+  list(
+    GPR_C_ABI_MAJOR = 1L,
+    GPR_C_ABI_MINOR = 12L,
+    GPR_SUCCESS = 0L,
+    GPR_ERR_NULL_HANDLE = -1L,
+    GPR_ERR_INVALID_ARG = -2L,
+    GPR_ERR_NOT_TRAINED = -3L,
+    GPR_ERR_ALLOC = -4L,
+    GPR_ERR_CHOLESKY = -5L,
+    GPR_ERR_OPTIMIZER = -6L,
+    GPR_ERR_NOT_CONVERGED = -7L,
+    GPR_ERR_SIZE_LIMIT = -8L,
+    GPR_ERR_ORACLE = -9L,
+    GPR_ERR_UNSUPPORTED = -10L,
+    GPR_ERR_ABI = -11L,
+    GPR_ERR_INTERNAL = -99L,
+    GPR_OPT_SCG = 0L,
+    GPR_OPT_FACTORIZED = 2L,
+    GPR_NEB_STANDARD = 0L,
+    GPR_NEB_AIE = 1L,
+    GPR_NEB_OIE = 2L,
+    GPR_NEB_GP_AIE = 3L,
+    GPR_NEB_GP_OIE = 4L,
+    GPR_NEB_GP_LOCAL = 5L,
+    GPR_ACQ_MAX_VARIANCE = 0L,
+    GPR_ACQ_MAX_FORCE = 1L,
+    GPR_ACQ_UCB = 2L,
+    GPR_ACQ_THOMPSON = 3L,
+    GPR_ACQ_IMSPE = 4L,
+    GPR_ACQ_EI = 5L,
+    GPR_ACQ_PRIORITY_CASCADE = 6L,
+    GPR_ACQ_TPE = 7L,
+    GPR_ACQ_PSBAX = 8L,
+    GPR_NORM_L2 = 0L,
+    GPR_NORM_LINF = 1L,
+    GPR_NORM_MAX_ATOM = 2L,
+    GPR_DIST_MAX_1D_LOG = 0L,
+    GPR_DIST_RMSD = 1L,
+    GPR_DIST_EMD = 2L,
+    GPR_MODEL_GP = 0L,
+    GPR_MODEL_TP = 1L,
+    GPR_UQ_MAP = 0L,
+    GPR_UQ_BMA = 1L,
+    GPR_UQ_LAPLACE = 2L,
+    GPR_UQ_EB = 3L,
+    GPR_UQ_SVGD = 4L,
+    GPR_UQ_LAPLACE_SLICE = 5L,
+    GPR_HOPT_SCG = 0L,
+    GPR_HOPT_INLA = 1L,
+    GPR_HOBJ_NLML = 0L,
+    GPR_HOBJ_LOO = 1L,
+    GPR_PERIODIC_BAND_LINEAR = 0L,
+    GPR_PERIODIC_BAND_IDPP = 1L,
+    GPR_PERIODIC_BAND_SIDPP = 2L,
+    GPR_DIMER_STOP_UNSPECIFIED = 0L,
+    GPR_DIMER_STOP_FORCE_CONVERGED = 1L,
+    GPR_DIMER_STOP_MEASURED_NON_DESCENT = 2L,
+    GPR_DIMER_STOP_DEGENERATE_PROBE = 3L,
+    GPR_DIMER_STOP_UNINFORMATIVE_ROTATION = 4L,
+    GPR_DIMER_STOP_ALIGNMENT_LOSS = 5L,
+    GPR_DIMER_STOP_ITERATION_BUDGET = 6L,
+    GPR_DIMER_STOP_INTERATOMIC_COLLAPSE = 7L,
+    GPR_DIMER_STOP_INVALID_ATOMS = 8L,
+    GPR_DIMER_STOP_ORACLE_BUDGET = 9L,
+    GPR_DIMER_STOP_INVALID_PARAMETERS = 10L,
+    GPR_DIMER_STOP_MEASURED_INDEX_ZERO = 11L,
+    GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = 12L,
+    GPR_NEB_NOT_CONVERGED = 0L,
+    GPR_NEB_FORCE_TOLERANCE = 1L,
+    GPR_NEB_MODEL_NOISE_FLOOR = 2L
+  )
+}
+
+#' @export
+version_components <- function() .Call("gpridge_version_components", PACKAGE = "gpridge")
+#' @export
+abi_version <- function() .Call("gpridge_abi_version", PACKAGE = "gpridge")
+#' @export
+abi_check_version <- function(major, minor) {
+  .Call("gpridge_abi_check_version", as.integer(major), as.integer(minor), PACKAGE = "gpridge")
+}
+#' @export
+last_error <- function() .Call("gpridge_last_error", PACKAGE = "gpridge")
+#' @export
+last_error_copy <- function(capacity = 256L) {
+  .Call("gpridge_last_error_copy", as.integer(capacity), PACKAGE = "gpridge")
+}
+#' @export
+last_status <- function() .Call("gpridge_last_status", PACKAGE = "gpridge")
+#' @export
+backend_requires_mpi <- function() .Call("gpridge_backend_requires_mpi", PACKAGE = "gpridge")
+#' @export
+mpi_initialized <- function() .Call("gpridge_mpi_initialized", PACKAGE = "gpridge")
+#' @export
+mpi_world_rank <- function() .Call("gpridge_mpi_world_rank", PACKAGE = "gpridge")
+#' @export
+mpi_world_size <- function() .Call("gpridge_mpi_world_size", PACKAGE = "gpridge")
+#' @export
+omp_max_threads <- function() .Call("gpridge_omp_max_threads", PACKAGE = "gpridge")
+#' @export
+set_linalg_mode <- function(mode) {
+  .Call("gpridge_set_linalg_mode", as.character(mode), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+set_linalg_threads <- function(threads) {
+  .Call("gpridge_set_linalg_threads", as.integer(threads), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+set_library_serial <- function(enabled) {
+  .Call("gpridge_set_library_serial", isTRUE(enabled), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+set_training_product <- function(spec) {
+  .Call("gpridge_set_training_product", as.character(spec), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+training_product_configured <- function() {
+  .Call("gpridge_training_product_configured", PACKAGE = "gpridge")
+}
+#' @export
+check_model_package <- function(path) {
+  .Call("gpridge_check_model_package", as.character(path), PACKAGE = "gpridge")
+}
+#' @export
+train_phase_reset <- function() {
+  .Call("gpridge_train_phase_reset", PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+train_phase_read <- function() .Call("gpridge_train_phase_read", PACKAGE = "gpridge")
+#' @export
+train_phase_read_leaves <- function() .Call("gpridge_train_phase_read_leaves", PACKAGE = "gpridge")
+
+#' @export
+atoms_config_defaults <- function() .Call("gpridge_atoms_config_defaults", PACKAGE = "gpridge")
+#' @export
+atoms_simple_config <- function(n_atoms) .Call("gpridge_atoms_simple_config", as.integer(n_atoms), PACKAGE = "gpridge")
+#' @export
+model_config_defaults <- function() .Call("gpridge_model_config_defaults", PACKAGE = "gpridge")
+#' @export
+dimer_config_defaults <- function() .Call("gpridge_dimer_config_defaults", PACKAGE = "gpridge")
+#' @export
+neb_config_defaults <- function() .Call("gpridge_neb_config_defaults", PACKAGE = "gpridge")
+#' @export
+local_band_config_defaults <- function() .Call("gpridge_local_band_config_defaults", PACKAGE = "gpridge")
+#' @export
+periodic_band_config_defaults <- function() .Call("gpridge_periodic_band_config_defaults", PACKAGE = "gpridge")
+#' @export
+minimize_config_defaults <- function() .Call("gpridge_minimize_config_defaults", PACKAGE = "gpridge")
+#' @export
+ocineb_config_defaults <- function() .Call("gpridge_ocineb_config_defaults", PACKAGE = "gpridge")
+
+#' @export
+model_type <- function(model) .Call("gpridge_model_type", model, PACKAGE = "gpridge")
+#' @export
+model_update <- function(model, positions, energies, gradients, checked = TRUE) {
+  .Call("gpridge_model_update", model, as.matrix(positions), as.numeric(energies),
+        as.matrix(gradients), isTRUE(checked), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_predict_full <- function(model, query, checked = TRUE) {
+  .Call("gpridge_model_predict_full", model, as.numeric(query), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_predict_batch <- function(model, queries, with_variance = TRUE, checked = TRUE) {
+  .Call("gpridge_model_predict_batch", model, as.matrix(queries),
+        isTRUE(with_variance), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_predict_hessian <- function(model, query) {
+  .Call("gpridge_model_predict_hessian", model, as.numeric(query), PACKAGE = "gpridge")
+}
+#' @export
+model_predict_hessian_action <- function(model, query, direction, checked = TRUE) {
+  .Call("gpridge_model_predict_hessian_action", model, as.numeric(query),
+        as.numeric(direction), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_prediction_supported <- function(model, query, checked = TRUE) {
+  .Call("gpridge_model_prediction_supported", model, as.numeric(query),
+        isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_prediction_factors <- function(model, query, capacity = 1024L) {
+  .Call("gpridge_model_prediction_factors", model, as.numeric(query),
+        as.integer(capacity), PACKAGE = "gpridge")
+}
+#' @export
+model_fit_iterations <- function(model) .Call("gpridge_model_fit_iterations", model, PACKAGE = "gpridge")
+#' @export
+model_fit_stop_reason <- function(model) .Call("gpridge_model_fit_stop_reason", model, PACKAGE = "gpridge")
+#' @export
+model_set_rff_features <- function(model, n_features, force_tol_fraction = 0) {
+  .Call("gpridge_model_set_rff_features", model, as.integer(n_features),
+        as.numeric(force_tol_fraction), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_rff_selection <- function(model) .Call("gpridge_model_rff_selection", model, PACKAGE = "gpridge")
+#' @export
+model_n_lengthscales <- function(model) .Call("gpridge_model_n_lengthscales", model, PACKAGE = "gpridge")
+#' @export
+model_set_lengthscales <- function(model, values) {
+  .Call("gpridge_model_set_lengthscales", model, as.numeric(values), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_set_magn_sigma2 <- function(model, value) {
+  .Call("gpridge_model_set_magn_sigma2", model, as.numeric(value), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_sigma2 <- function(model) .Call("gpridge_model_sigma2", model, PACKAGE = "gpridge")
+#' @export
+model_set_sigma2 <- function(model, value) {
+  .Call("gpridge_model_set_sigma2", model, as.numeric(value), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_jitter <- function(model) .Call("gpridge_model_jitter", model, PACKAGE = "gpridge")
+#' @export
+model_alpha <- function(model, capacity) {
+  .Call("gpridge_model_alpha", model, as.integer(capacity), PACKAGE = "gpridge")
+}
+#' @export
+model_tp_prefactor <- function(model) .Call("gpridge_model_tp_prefactor", model, PACKAGE = "gpridge")
+
+#' @export
+potential_from_force <- function(force) {
+  .Call("gpridge_potential_from_force", .safe_force(force), PACKAGE = "gpridge")
+}
+#' @export
+potential_from_force_with_uncertainty <- function(force) {
+  .Call("gpridge_potential_from_force_with_uncertainty", .safe_force(force), PACKAGE = "gpridge")
+}
+#' @export
+potential_force <- function(pot, positions, atomic_numbers, box = NULL) {
+  .Call("gpridge_potential_force", pot, as.numeric(positions),
+        as.integer(atomic_numbers), .opt_num(box), PACKAGE = "gpridge")
+}
+#' @export
+potential_force_with_uncertainty <- function(pot, positions, atomic_numbers, box = NULL) {
+  .Call("gpridge_potential_force_with_uncertainty", pot, as.numeric(positions),
+        as.integer(atomic_numbers), .opt_num(box), PACKAGE = "gpridge")
+}
+#' @export
+leps <- function(r) .Call("gpridge_leps", as.numeric(r), PACKAGE = "gpridge")
+#' @export
+oracle_lj <- function(x, n_atoms, epsilon = 1, sigma = 1) {
+  .Call("gpridge_oracle_lj", as.numeric(x), as.integer(n_atoms),
+        as.numeric(epsilon), as.numeric(sigma), PACKAGE = "gpridge")
+}
+#' @export
+oracle_muller_brown <- function(xy) .Call("gpridge_oracle_muller_brown", as.numeric(xy), PACKAGE = "gpridge")
+#' @export
+oracle_leps <- function(r) .Call("gpridge_oracle_leps", as.numeric(r), PACKAGE = "gpridge")
+
+#' @export
+neb_request_index_certificate <- function(enable, step = 0) {
+  .Call("gpridge_neb_request_index_certificate", isTRUE(enable), as.numeric(step), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+neb_search_potential <- function(pot, atomic_numbers, box, reactant, product, n_images,
+                                 mode = NULL, max_outer_iter = NULL, conv_tol = NULL,
+                                 verbose = NULL) {
+  .Call("gpridge_neb_search_potential", pot, as.integer(atomic_numbers),
+        as.numeric(box), as.numeric(reactant), as.numeric(product),
+        as.integer(n_images), .pick(mode, .neb_modes, "mode"),
+        .opt_int(max_outer_iter), .opt_num(conv_tol), .opt_int(verbose), PACKAGE = "gpridge")
+}
+#' @export
+neb_search_gp <- function(oracle, atoms, reactant, product, n_images,
+                          mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL,
+                          verbose = NULL) {
+  .Call("gpridge_neb_search_gp", .safe_oracle(oracle), atoms,
+        as.numeric(reactant), as.numeric(product), as.integer(n_images),
+        .pick(mode, .neb_modes, "mode"), .opt_int(max_outer_iter),
+        .opt_num(conv_tol), .opt_int(verbose), PACKAGE = "gpridge")
+}
+#' @export
+neb_search_gp_potential <- function(pot, atoms, reactant, product, n_images,
+                                    box = NULL, mode = "gp_oie", max_outer_iter = NULL,
+                                    conv_tol = NULL, verbose = NULL) {
+  .Call("gpridge_neb_search_gp_potential", pot, atoms,
+        if (is.null(box)) NULL else as.numeric(box),
+        as.numeric(reactant), as.numeric(product), as.integer(n_images),
+        .pick(mode, .neb_modes, "mode"), .opt_int(max_outer_iter),
+        .opt_num(conv_tol), .opt_int(verbose), PACKAGE = "gpridge")
+}
+#' @export
+neb_search_local_potential <- function(pot, atomic_numbers, reactant, product, n_images,
+                                       box = NULL, atoms = NULL,
+                                       max_outer_iter = NULL, conv_tol = NULL, verbose = NULL,
+                                       initial_sweep = NULL, inner_max = NULL, refit_iters = NULL) {
+  .Call("gpridge_neb_local_potential", pot,
+        if (is.null(atomic_numbers)) NULL else as.integer(atomic_numbers),
+        if (is.null(box)) NULL else as.numeric(box), atoms,
+        as.numeric(reactant), as.numeric(product), as.integer(n_images),
+        .opt_int(max_outer_iter), .opt_num(conv_tol), .opt_int(verbose),
+        .opt_int(initial_sweep), .opt_int(inner_max), .opt_int(refit_iters), PACKAGE = "gpridge")
+}
+#' @export
+neb_search_periodic_potential <- function(pot, atomic_numbers, box, reactant, product, n_images,
+                                          atoms = NULL, fmax = NULL, steps = NULL,
+                                          verbose = NULL, convergence_norm = NULL) {
+  .Call("gpridge_neb_periodic_potential", pot,
+        if (is.null(atomic_numbers)) NULL else as.integer(atomic_numbers),
+        if (is.null(box)) NULL else as.numeric(box), atoms,
+        as.numeric(reactant), as.numeric(product), as.integer(n_images),
+        .opt_num(fmax), .opt_int(steps), .opt_int(verbose),
+        .pick(convergence_norm, .norms, "convergence_norm"), PACKAGE = "gpridge")
+}
+#' @export
+ocineb_search <- function(oracle, atoms, reactant, product, n_images,
+                          mode = "gp_oie", max_outer_iter = NULL, conv_tol = NULL,
+                          verbose = NULL, use_mmf = NULL) {
+  .Call("gpridge_ocineb_search", .safe_oracle(oracle), atoms,
+        as.numeric(reactant), as.numeric(product), as.integer(n_images),
+        .pick(mode, .neb_modes, "mode"), .opt_int(max_outer_iter),
+        .opt_num(conv_tol), .opt_int(verbose), .opt_int(use_mmf), PACKAGE = "gpridge")
+}
+#' @export
+dimer_search_raw <- function(force, atoms, positions, orientation,
+                             force_tol = NULL, report_level = NULL) {
+  .Call("gpridge_dimer_search_raw", .safe_force(force), atoms,
+        as.numeric(positions), as.numeric(orientation),
+        .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
+}
+#' @export
+dimer_search_potential <- function(pot, atoms, positions, orientation,
+                                   force_tol = NULL, report_level = NULL) {
+  .Call("gpridge_dimer_search_potential", pot, atoms,
+        as.numeric(positions), as.numeric(orientation),
+        .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
+}
+#' @export
+minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
+                     max_oracle_calls = NULL, verbose = NULL) {
+  .Call("gpridge_minimize", .safe_oracle(oracle), as.numeric(x_init), atoms,
+        .opt_num(conv_tol), .opt_int(max_iter), .opt_int(max_oracle_calls),
+        .opt_int(verbose), PACKAGE = "gpridge")
 }
