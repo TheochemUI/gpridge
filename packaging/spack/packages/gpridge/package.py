@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
 
 import os
-import shlex
 
 from spack_repo.builtin.build_systems.cuda import CudaPackage
 from spack_repo.builtin.build_systems.meson import MesonPackage
@@ -220,14 +219,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         # cmake. Ninja is already on PATH and does not parse MAKEFLAGS.
         env.set("CMAKE_GENERATOR", "Ninja")
         env.set("CARGO_MAKEFLAGS", "-j{0}".format(make_jobs))
-        if self.spec.satisfies("linalg=kokkos+cuda"):
-            env.set(
-                "NVCC",
-                shlex.join(
-                    [join_path(self.spec["cuda"].prefix.bin, "nvcc"), "-ccbin", spack_cxx]
-                ),
-            )
-        elif self.spec.satisfies("linalg=kokkos+rocm"):
+        if self.spec.satisfies("linalg=kokkos+rocm"):
             env.set("CXX", self.spec["hip"].hipcc)
         self._prefer_openblas_names(env)
         ca = "/etc/ssl/certs/ca-certificates.crt"
@@ -405,6 +397,16 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
                 "true" if spec.satisfies("+python") else "false"
             ),
         ]
+        if spec.satisfies("linalg=kokkos+cuda"):
+            native_file = join_path(self.stage.path, "kokkos-cuda.ini")
+            command = [join_path(spec["cuda"].prefix.bin, "nvcc"), "-ccbin", spack_cxx]
+            quoted = [
+                "'" + str(arg).replace("\\", "\\\\").replace("'", "\\'") + "'"
+                for arg in command
+            ]
+            with open(native_file, "w", encoding="utf-8") as handle:
+                handle.write("[binaries]\ncuda = [" + ", ".join(quoted) + "]\n")
+            args.append("--native-file=" + native_file)
         if spec.satisfies("~readcon"):
             args.append("-Duse_readcon_db=disabled")
         if spec.satisfies("+drivers"):
