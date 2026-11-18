@@ -235,17 +235,22 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         const auto axes = box_.periodicAxes();
         const int pbc[3] = {axes[0] ? 1 : 0, axes[1] ? 1 : 0, axes[2] ? 1 : 0};
         std::size_t n_found = 0;
+        // A linear buffer covers dilute lists in one call. An undersized
+        // buffer reports the exact count and parks the rows for the retry.
+        std::vector<lc_pair> found(std::max(
+            static_cast<std::size_t>(n_all), out.capacity()));
         // closed=1 keeps dist^2 <= reach^2, the same cut as the direct loop.
-        if (lc_pairs_within_pbc(xyz.data(), static_cast<std::size_t>(n_all),
-                                &raw, pbc, reach, nullptr, reach, 1, 1, 1,
-                                nullptr, 0, &n_found) != 0)
-            return false;
-        std::vector<lc_pair> found(n_found);
-        if (n_found > 0 &&
-            lc_pairs_within_pbc(xyz.data(), static_cast<std::size_t>(n_all),
-                                &raw, pbc, reach, nullptr, reach, 1, 1, 1,
-                                found.data(), n_found, &n_found) != 0)
-            return false;
+        int status = lc_pairs_within_pbc(
+            xyz.data(), static_cast<std::size_t>(n_all), &raw, pbc, reach,
+            nullptr, reach, 1, 1, 1, found.data(), found.size(), &n_found);
+        if (status != 0) {
+            if (n_found <= found.size()) return false;
+            found.resize(n_found);
+            status = lc_pairs_within_pbc(
+                xyz.data(), static_cast<std::size_t>(n_all), &raw, pbc, reach,
+                nullptr, reach, 1, 1, 1, found.data(), found.size(), &n_found);
+            if (status != 0) return false;
+        }
         found.resize(n_found);
         struct Key {
             int i;
