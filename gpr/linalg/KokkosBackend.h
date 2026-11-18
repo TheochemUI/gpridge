@@ -79,7 +79,32 @@ public:
     void clear();
 
 private:
+    friend class KokkosFactor;
     struct Impl;
     std::shared_ptr<Impl> impl_;
+};
+
+/// Immutable physical factor, copied once into owned execution-space storage.
+/// The source matrix may change or be destroyed without changing this factor.
+/// Queries upload their right-hand sides and return only their results; they
+/// do not inspect the host factor. Each factor owns its solve workspace.
+class KokkosFactor {
+public:
+    explicit KokkosFactor(const EigenMatrix& factor);
+    KokkosFactor(const KokkosFactor&) = delete;
+    KokkosFactor& operator=(const KokkosFactor&) = delete;
+
+    [[nodiscard]] Eigen::Index order() const noexcept { return order_; }
+    EigenMatrix forward(const EigenMatrix& rhs) const;
+    EigenMatrix backward(const EigenMatrix& rhs) const;
+    EigenMatrix solve(const EigenMatrix& rhs) const;
+    Eigen::VectorXd squaredNorms(const EigenMatrix& rhs) const;
+    EigenMatrix inverse() const;
+    [[nodiscard]] KokkosTransferStats transferStats() const;
+    void resetTransferStats();
+
+private:
+    Eigen::Index order_;
+    mutable KokkosWorkspace workspace_;
 };
 }  // namespace gpr::linalg
