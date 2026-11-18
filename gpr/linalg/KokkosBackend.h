@@ -14,7 +14,7 @@ namespace gpr::linalg {
 
 /// Dense operations execute in the installed Kokkos execution space.
 /// GPU inputs and results cross the host interface as Eigen matrices.
-bool cholesky(const EigenMatrix& covariance, EigenMatrix& factor);
+bool cholesky(const EigenMatrix& C, EigenMatrix& L);
 Eigen::VectorXd forward_solve(const EigenMatrix& factor,
                               const Eigen::VectorXd& rhs);
 Eigen::VectorXd back_solve(const EigenMatrix& factor,
