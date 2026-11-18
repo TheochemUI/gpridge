@@ -51,3 +51,45 @@ def test_parity_checker_names_binding_and_missing_symbol_on_drift():
             assert "GPR_DIMER_STOP_WALL_CLOCK_LIMIT" in joined
         if binding in ("fortran", "r", "julia"):
             assert "wall_clock_seconds" in joined
+
+
+def test_parity_checker_detects_python_signature_status_and_ownership_drift(tmp_path):
+    mod = _load_checker()
+    spec = mod.parse_c_header()
+    orig_root = mod.ROOT
+    try:
+        # Mirror python/ subtree with one signature, status, and ownership regression.
+        fake_root = tmp_path / "repo"
+        py_dir = fake_root / "python" / "gpr_optim"
+        (py_dir / "gp").mkdir(parents=True)
+        (py_dir / "neb").mkdir(parents=True)
+        (py_dir / "dimer").mkdir(parents=True)
+        for rel in (
+            "python/gpr_optim/_core.cpp",
+            "python/gpr_optim/_core.pyi",
+            "python/gpr_optim/errors.py",
+            "python/gpr_optim/gp/_model.py",
+            "python/gpr_optim/neb/_driver.py",
+            "python/gpr_optim/neb/_local.py",
+            "python/gpr_optim/dimer/_driver.py",
+            "python/gpr_optim/session.py",
+            "python/gpr_optim/_api.py",
+            "python/gpr_optim/__init__.py",
+        ):
+            src = (orig_root / rel).read_text(encoding="utf-8")
+            if rel.endswith("_core.pyi"):
+                # Drop with_variance parameter from predict_batch stub
+                src = src.replace("with_variance: bool = True,", "")
+            elif rel.endswith("_core.cpp"):
+                # Break ownership rv_policy::copy on get_alpha
+                src = src.replace("nb::rv_policy::copy,", "nb::rv_policy::reference,")
+            (fake_root / rel).write_text(src, encoding="utf-8")
+
+        mod.ROOT = fake_root
+        res = mod.check_python(spec)
+        assert res["ok"] is False
+        joined = "\n".join(res["errors"])
+        assert "with_variance" in joined
+        assert "nb::rv_policy::copy" in joined
+    finally:
+        mod.ROOT = orig_root
