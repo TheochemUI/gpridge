@@ -11,6 +11,9 @@ Follows the https://llmstxt.org/ specification:
 - H2 sections (`## Getting started`, `## Tutorials`, `## How-to guides`,
   `## Explanation`, `## Reference`, `## Optional`) containing Markdown link
   lists `- [Title](URL): description`.
+
+`--validate` checks that shape and that every non-generated page linked
+from `llms.txt` is present, at the same URL, in `llms-full.txt`.
 """
 
 from __future__ import annotations
@@ -357,6 +360,7 @@ def validate_outputs(
     current_h2: str | None = None
     seen_sections: list[str] = []
     link_count = 0
+    prose_links: list[tuple[int, str]] = []
     for lineno, line in enumerate(lines, 1):
         if line.startswith("```"):
             in_code = not in_code
@@ -381,6 +385,8 @@ def validate_outputs(
             url = match.group(2)
             if url.startswith(base_url):
                 rel = url[len(base_url) :]
+                if not rel.startswith(GENERATED_PREFIXES):
+                    prose_links.append((lineno, url))
                 if not rel or rel.endswith("/"):
                     rel = rel + "index.html"
                 target = outdir / rel
@@ -403,6 +409,11 @@ def validate_outputs(
         errors.append(f"llms.txt has too few page links ({link_count})")
 
     full_text = full_path.read_text(encoding="utf-8")
+    # llms.txt is the index. llms-full.txt concatenates the same prose
+    # pages, each headed by the URL the index published.
+    for lineno, url in prose_links:
+        if url not in full_text:
+            errors.append(f"llms.txt:{lineno}: {url} is not in llms-full.txt")
     if not full_text.startswith("# GPRidge\n"):
         errors.append("llms-full.txt must start with '# GPRidge'")
     required_sections = [

@@ -118,6 +118,7 @@ ORG_SOURCES = [
 ]
 MD_SOURCES = [
     "README.md",
+    "AGENTS.md",
     "docs/*.md",
     "docs/dev/*.md",
     "docs/maintainer/*.md",
