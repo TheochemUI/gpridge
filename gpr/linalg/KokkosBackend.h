@@ -38,8 +38,8 @@ inline int kokkosSolverExtent(std::size_t extent)
 }
 }  // namespace detail
 
-/// Host-to-device and device-to-host copies made by one KokkosWorkspace.
-/// Byte counts are the sizes of the copied double arrays.
+/// Copies between host matrices and one workspace's execution memory space.
+/// Byte counts include explicit copies for CPU execution spaces.
 struct KokkosTransferStats {
     std::size_t factor_uploads = 0, factor_upload_bytes = 0,
                 rhs_upload_bytes = 0, result_download_bytes = 0;

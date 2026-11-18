@@ -1122,6 +1122,29 @@ if linalg_backend == 'kokkos'
         env: test_env,
         timeout: 60,
     )
+    kokkos_resident_lifetime_source = files(
+        'gpr/linalg/KokkosResidentLifetimeProbe.cpp',
+    )
+    if kokkos_cuda
+        kokkos_resident_lifetime_source = files(
+            'gpr/linalg/KokkosResidentLifetimeProbe.cu',
+        )
+    endif
+    kokkos_resident_lifetime_probe = executable(
+        'test_kokkos_resident_lifetime',
+        kokkos_resident_lifetime_source,
+        dependencies: kokkos_lifetime_deps,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        link_language: 'cpp',
+    )
+    test(
+        'test_kokkos_resident_lifetime',
+        kokkos_resident_lifetime_probe,
+        env: test_env,
+        timeout: 60,
+    )
 endif
 
 if rgpot_rpc_enabled
