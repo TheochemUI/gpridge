@@ -96,14 +96,22 @@ sufficient for this backend.
 From the GPRidge checkout, extend =CMAKE_PREFIX_PATH= with the dependency
 prefix. A CUDA build uses the host C++ compiler for GP code and Meson's
 CUDA compiler for the device implementation. Set =CXX= to the supported
-host compiler and =NVCC= to the toolkit's =nvcc=. Both compilers must use
-the same host toolchain. Meson takes the device architecture from
+host compiler and select =nvcc= in a Meson native file. Both compilers must
+use the same host toolchain. Meson takes the device architecture from
 =Kokkos_CUDA_ARCHITECTURES= in the installed Kokkos configuration.
 
 #+begin_src bash :eval no :why needs-cuda-toolchain-and-compute-allocation
 export CXX=$(command -v g++)
-export NVCC="$(command -v nvcc) -ccbin $CXX"
+cat > kokkos-cuda.ini <<EOF
+[binaries]
+cuda = ['$(command -v nvcc)', '-ccbin', '$CXX']
+EOF
 #+end_src
+
+Pass =--native-file=kokkos-cuda.ini= to =meson setup= for CUDA.
+The compiler entry can also carry toolchain flags such as
+=-Xcompiler=--sysroot=/path/to/sysroot= on compute nodes that use a
+separate development sysroot.
 
 The HIP build uses =CXX=hipcc=. Its implementation uses the same compiled
 host interface; the configured Kokkos execution space selects HIP. The
