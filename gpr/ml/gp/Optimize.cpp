@@ -844,7 +844,14 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
             "prior-free marginal-likelihood fit did not produce a posterior");
 
     MarginalLikelihoodReport report;
-    report.log_determinant = 2.0 * trainingSolver().halfLogDeterminant();
+    const double output_scale = outputScale();
+    if (!(output_scale > 0.0) || !std::isfinite(output_scale))
+        throw std::runtime_error(
+            "prior-free marginal-likelihood output scale is invalid");
+    const double physical_log_scale =
+        static_cast<double>(b.size()) * 2.0 * numerics::log(output_scale);
+    report.log_determinant =
+        2.0 * trainingSolver().halfLogDeterminant() + physical_log_scale;
     report.quadratic = b.squaredNorm();
     report.objective =
         0.5 * static_cast<double>(b.size()) * numerics::log(2.0 * M_PI) +
@@ -902,6 +909,7 @@ bool GaussianProcessRegression::appendFixedHyperparameters(
         try {
             updateModelWithFullData(previous_observation);
         } catch (...) {
+            // Preserve the original append exception for the C API boundary.
         }
         throw;
     }
@@ -932,6 +940,15 @@ GaussianProcessRegression::calibrateHeldOutForces(
     Observation mean;
     mean.R = held_out.R;
     calculatePotentialDispatched(mean);
+    struct RestoreVarianceConvention {
+        GaussianProcessRegression& model;
+        VarianceConvention saved;
+        ~RestoreVarianceConvention()
+        {
+            model.setVarianceConvention(saved);
+        }
+    } restore_variance{*this, varianceConvention()};
+    setVarianceConvention(VarianceConvention::Latent);
     Observation variance;
     variance.R = held_out.R;
     calculateVarianceDispatched(variance);

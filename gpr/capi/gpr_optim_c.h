@@ -381,10 +381,11 @@ gpr_model_config_t gpr_model_config_defaults(void);
  * `objective` is the selected Gaussian negative log marginal likelihood,
  * including its normalization constant and no hyperparameter-prior term.
  * `log_determinant` and `quadratic` are the log determinant of the fitted
- * training covariance and the fitted whitened-target squared norm, so
- * objective = (n*log(2*pi) + log_determinant + quadratic)/2.
- * Signal and noise variances are in physical output units. Length scales are
- * written separately by gpr_model_train_marginal_likelihood_checked.
+ * training covariance and the fitted whitened-target squared norm in physical
+ * output coordinates, so objective =
+ * (n*log(2*pi) + log_determinant + quadratic)/2. Signal and noise variances
+ * are also in physical output units. Length scales are written separately by
+ * gpr_model_train_marginal_likelihood_checked.
  */
 typedef struct {
     double objective;
@@ -1687,7 +1688,7 @@ typedef struct {
     long max_steps;               /**< Burst step cap; 0 = condition-driven.
                                        Default: 0 */
     double alignment_cos_tol;     /**< Minimum absolute cosine between the dimer
-                                     axis and     the band tangent. Default: 0.85 */
+                                     axis and the band tangent. Default: 0.85 */
     double force_tolerance;       /**< Dimer force criterion. Default: 0.05 */
     int dimer_max_phases;         /**< 0 = condition-driven. Default: 0 */
     int dimer_max_inner_iter;     /**< 0 = condition-driven. Default: 0 */

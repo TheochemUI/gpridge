@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
@@ -402,6 +403,75 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                fit.log_determinant + fit.quadratic);
     EXPECT_NEAR(fit.objective, independently_assembled_evidence,
                 comparison_tolerance * std::max(1.0, std::abs(fit.objective)));
+
+    // Independently rebuild the dense fitted covariance and evaluate
+    // 0.5*(log |K| + y^T K^-1 y + n log(2*pi)). This deliberately does not
+    // use the report's decomposition fields.
+    gpr::AtomsConfiguration native_atoms;
+    native_atoms.number_of_pair_types = 1;
+    native_atoms.pairtype.resize(2, 2);
+    native_atoms.pairtype.setZero();
+    native_atoms.atoms_mov.type.resize(1, 2);
+    native_atoms.atoms_mov.type.setZero();
+    native_atoms.is_frozen.resize(1, 2);
+    native_atoms.is_frozen.setConstant(MOVING_ATOM);
+    native_atoms.atomicNrs.resize(1, 2);
+    native_atoms.atomicNrs.setOnes();
+    native_atoms.id.resize(1, 2);
+    native_atoms.id << 0, 1;
+    gpr::InputParameters native_params;
+    native_params.gp_sigma2.value = config.sigma2;
+    native_params.sigma2.value = config.sigma2;
+    native_params.jitter_sigma2.value = config.jitter_sigma2;
+    native_params.magnSigma2.value = config.magn_sigma2;
+    native_params.constSigma2.value = config.const_sigma2;
+    native_params.prior_mu.value = config.prior_mu;
+    native_params.prior_nu.value = config.prior_nu;
+    native_params.prior_s2.value = config.prior_s2;
+    native_params.max_iter.value = config.max_iter;
+    native_params.tolerance_func.value = config.tol_func;
+    native_params.tolerance_sol.value = config.tol_sol;
+    native_params.report_level.value = 0;
+    native_params.optimization_alg.value = "SCG_opt";
+    gpr::Observation native_observation;
+    native_observation.R =
+        Eigen::Map<const gpr::FieldMatrixd>(positions, n_train, n_coords);
+    native_observation.E =
+        Eigen::Map<const gpr::FieldMatrixd>(energies, n_train, 1);
+    native_observation.G =
+        Eigen::Map<const gpr::FieldMatrixd>(gradients, n_train, n_coords);
+    gpr::GaussianProcessRegression native_model;
+    native_model.initialize(native_params, native_atoms);
+    native_model.setHyperparameters(native_observation, native_atoms);
+    const auto native_fit =
+        native_model.optimizeMarginalLikelihood(native_observation);
+    Eigen::MatrixXd covariance;
+    native_model.evaluateTrainingCovarianceMatrix(
+        native_model.getRMatrix(), native_model.getRIndices(), covariance,
+        /*serial_per_rank=*/true);
+    covariance.diagonal().array() += native_model.getJitterSigma2();
+    gpr::aux::AuxiliaryFunctionality auxiliary;
+    Eigen::VectorXd targets;
+    auxiliary.assembleVectorFromEnergyAndGradient(native_observation, targets);
+    targets.head(n_train).array() -= native_model.outputMean();
+    targets /= native_model.outputScale();
+    const Eigen::LLT<Eigen::MatrixXd> dense_factor(covariance);
+    ASSERT_EQ(dense_factor.info(), Eigen::Success);
+    const double dense_log_determinant =
+        2.0 *
+        dense_factor.matrixL().toDenseMatrix().diagonal().array().log().sum();
+    const double dense_quadratic = targets.dot(dense_factor.solve(targets));
+    const double dense_evidence =
+        0.5 * (static_cast<double>(targets.size()) *
+                   std::log(2.0 * std::acos(-1.0)) +
+               dense_log_determinant + dense_quadratic) +
+        static_cast<double>(targets.size()) *
+            std::log(native_model.outputScale());
+    EXPECT_NEAR(
+        native_fit.objective, dense_evidence,
+        comparison_tolerance * std::max(1.0, std::abs(native_fit.objective)));
+    EXPECT_NEAR(fit.objective, dense_evidence,
+                comparison_tolerance * std::max(1.0, std::abs(fit.objective)));
     const int fit_iterations = fit.optimizer_iterations;
 
     EXPECT_EQ(gpr_model_append_fixed_checked(
@@ -462,12 +532,14 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     std::size_t covered = 0;
     std::size_t calibrated_covered = 0;
     for (int coordinate = 0; coordinate < n_coords; ++coordinate) {
-        const double raw_variance = predicted_gradient_variance[coordinate] /
-                                    calibration.posterior_variance_scale;
-        ASSERT_GT(raw_variance, 0.0);
+        const double latent_variance =
+            predicted_gradient_variance[coordinate] /
+                calibration.posterior_variance_scale -
+            fit.noise_variance;
+        ASSERT_GT(latent_variance, 0.0);
         const double z = (predicted_gradient[coordinate] -
                           gradients[(n_train + 1) * n_coords + coordinate]) /
-                         std::sqrt(raw_variance);
+                         std::sqrt(latent_variance);
         z_sum += z;
         z_square_sum += z * z;
         if (std::abs(z) <= central_normal_95_quantile) ++covered;

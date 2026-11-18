@@ -171,6 +171,7 @@ program extent_check_test
 
   ! ABI 1.13 study workflow. Short inputs leave reports and model state alone.
   call model%release()
+  config%max_iter = 400
   model = GPModel(GPR_MODEL_GP)
   call model%init(config, atoms, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'study model init failed'

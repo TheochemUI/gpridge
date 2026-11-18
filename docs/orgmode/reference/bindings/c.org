@@ -261,10 +261,10 @@ ABI 1.13 adds a complete low-level workflow for reproducible GP studies.
 descriptor length scales by the Gaussian negative log marginal likelihood
 alone. It uses every supplied row and disables hyperparameter-prior and
 barrier terms; positivity remains the parameter domain, not a tuned prior.
-The report returns the selected objective, its log-determinant and quadratic
-components, physical signal and noise variances, optimizer iteration count
-and number of length scales. The caller supplies the length-scale output
-buffer and its extent.
+The report returns the selected objective and its log-determinant and
+quadratic components in physical output coordinates, together with physical
+signal and noise variances, optimizer iteration count and number of length
+scales. The caller supplies the length-scale output buffer and its extent.
 
 =gpr_model_calibrate_forces_checked= takes positions and true held-out energy
 gradients that were not used for training. For each Cartesian force component
