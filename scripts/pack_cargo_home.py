@@ -25,7 +25,7 @@ def main() -> None:
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    for name in ('registry', 'git'):
+    for name in ("registry", "git"):
         cache = src / name
         if cache.is_dir():
             shutil.copytree(cache, dest / name)

@@ -441,9 +441,18 @@ def prune_unneeded_trees() -> None:
         rel_dir = Path(dirpath).relative_to(sub)
         if len(rel_dir.parts) == 1:
             for name in filenames:
-                if name.endswith('.md') and not name.upper().startswith(
-                    ('README', 'LICENSE', 'COPYING', 'NOTICE', 'AUTHORS',
-                     'COPYRIGHT', 'ACKNOWLEDG', 'CITATION', 'THIRD_PARTY')
+                if name.endswith(".md") and not name.upper().startswith(
+                    (
+                        "README",
+                        "LICENSE",
+                        "COPYING",
+                        "NOTICE",
+                        "AUTHORS",
+                        "COPYRIGHT",
+                        "ACKNOWLEDG",
+                        "CITATION",
+                        "THIRD_PARTY",
+                    )
                 ):
                     (Path(dirpath) / name).unlink()
         inside_src = "src" in rel_dir.parts
