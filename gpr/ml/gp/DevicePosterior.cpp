@@ -108,6 +108,11 @@ bool GaussianProcessRegression::devicePosteriorGradient(
     if (!unregularized_marginal_likelihood_ && prior.size())
         gradient.head(prior.size()) -=
             Eigen::Map<const Eigen::VectorXd>(prior.data(), prior.size());
+    const auto& active = scg_opt_settings.active_parameters;
+    const std::size_t held = std::min<std::size_t>(
+        active.size(), static_cast<std::size_t>(gradient.size()));
+    for (std::size_t i = 0; i < held; ++i)
+        if (!active[i]) gradient(static_cast<Eigen::Index>(i)) = 0.0;
     return true;
 }
 
