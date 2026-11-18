@@ -264,6 +264,7 @@ KEEP_PREFIXES = (Path("rgpot/docs"),)
 KEEP_TEST_INPUTS = (
     Path("anneal/.github/workflows/ci.yml"),
     Path("anneal/.github/workflows/release.yml"),
+    Path("anneal/paper/seeds.toml"),
     Path("rgpot/CppCore/tests/test_schema_ledger.py"),
 )
 # ``tests``, ``examples`` and ``benches`` stay. Cargo refuses to load a
