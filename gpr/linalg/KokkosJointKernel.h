@@ -32,9 +32,29 @@ struct JointRows {
     typename Views<ExecSpace>::const_matrix J;         // n x P
     typename Views<ExecSpace>::const_ivector channel;  // n
 
+    // Compact molecular rows share one value and three Cartesian slopes per
+    // geometry/pair; observation channels select a signed slope on demand.
+    typename Views<ExecSpace>::const_ivector geometry, first, second;
+    Kokkos::View<const double***, Kokkos::LayoutLeft,
+                 typename Views<ExecSpace>::memory_space> spatial;
+
+    KOKKOS_INLINE_FUNCTION double value(index_type row, int pair) const
+    {
+        return q(geometry.extent(0) ? geometry(row) : row, pair);
+    }
+    KOKKOS_INLINE_FUNCTION double derivative(index_type row, int pair) const
+    {
+        if (!geometry.extent(0)) return J(row, pair);
+        const int coordinate = channel(row) - 1;
+        if (coordinate < 0) return 0.0;
+        const int atom = coordinate / 3;
+        const double sign = atom == first(pair) ? 1.0 :
+                            atom == second(pair) ? -1.0 : 0.0;
+        return sign * spatial(geometry(row), pair, coordinate % 3);
+    }
     index_type rows() const
     {
-        return static_cast<index_type>(q.extent(0));
+        return static_cast<index_type>(channel.extent(0));
     }
     index_type features() const
     {
@@ -105,10 +125,20 @@ inline index_type checked_product(index_type a, index_type b)
 template <class ExecSpace>
 void check_rows(const JointRows<ExecSpace>& r)
 {
-    require(r.J.extent(0) == r.q.extent(0) && r.J.extent(1) == r.q.extent(1),
-            "J extents must equal q extents");
-    require(r.channel.extent(0) == r.q.extent(0),
-            "channel extent must equal number of rows");
+    if (r.geometry.extent(0)) {
+        require(r.geometry.extent(0) == r.channel.extent(0) &&
+                r.first.extent(0) == r.q.extent(1) &&
+                r.second.extent(0) == r.q.extent(1) &&
+                r.spatial.extent(0) == r.q.extent(0) &&
+                r.spatial.extent(1) == r.q.extent(1) &&
+                r.spatial.extent(2) == 3,
+                "compact descriptor extents do not match");
+    } else {
+        require(r.J.extent(0) == r.q.extent(0) && r.J.extent(1) == r.q.extent(1),
+                "J extents must equal q extents");
+        require(r.channel.extent(0) == r.q.extent(0),
+                "channel extent must equal number of rows");
+    }
     require(r.q.extent(1) <=
                 static_cast<std::size_t>(std::numeric_limits<int>::max()),
             "feature count exceeds int range");
@@ -135,48 +165,34 @@ struct Sums {
     double t, A, B, C;
 };
 
-template <class Matrix, class IVector, class Vector>
-KOKKOS_INLINE_FUNCTION Sums type_sums(const Matrix& q1, const Matrix& J1,
-                                      index_type i, const Matrix& q2,
-                                      const Matrix& J2, index_type j,
-                                      const IVector& offsets,
-                                      const IVector& perm, const Vector& s,
-                                      int g)
+template <class Rows, class IVector, class Vector>
+KOKKOS_INLINE_FUNCTION Sums type_sums(const Rows& left, index_type i,
+                                      const Rows& right, index_type j,
+                                      const IVector& offsets, const IVector& perm,
+                                      const Vector& s, int g)
 {
     Sums r{0.0, 0.0, 0.0, 0.0};
     for (int k = offsets(g); k < offsets(g + 1); ++k) {
         const int p = perm(k);
-        const double d = q1(i, p) - q2(j, p);
-        const double ji = J1(i, p);
-        const double jj = J2(j, p);
-        r.t += d * d;
-        r.A += d * ji;
-        r.B += d * jj;
-        r.C += ji * jj;
+        const double d = left.value(i, p) - right.value(j, p);
+        const double ji = left.derivative(i, p), jj = right.derivative(j, p);
+        r.t += d * d; r.A += d * ji; r.B += d * jj; r.C += ji * jj;
     }
     const double sg = s(g);
-    r.t *= sg;
-    r.A *= sg;
-    r.B *= sg;
-    r.C *= sg;
+    r.t *= sg; r.A *= sg; r.B *= sg; r.C *= sg;
     return r;
 }
 
-template <class Matrix, class IVector, class Vector>
-KOKKOS_INLINE_FUNCTION Sums total_sums(const Matrix& q1, const Matrix& J1,
-                                       index_type i, const Matrix& q2,
-                                       const Matrix& J2, index_type j,
-                                       const IVector& offsets,
-                                       const IVector& perm, const Vector& s,
-                                       int n_types)
+template <class Rows, class IVector, class Vector>
+KOKKOS_INLINE_FUNCTION Sums total_sums(const Rows& left, index_type i,
+                                       const Rows& right, index_type j,
+                                       const IVector& offsets, const IVector& perm,
+                                       const Vector& s, int n_types)
 {
     Sums r{0.0, 0.0, 0.0, 0.0};
     for (int g = 0; g < n_types; ++g) {
-        const Sums sg = type_sums(q1, J1, i, q2, J2, j, offsets, perm, s, g);
-        r.t += sg.t;
-        r.A += sg.A;
-        r.B += sg.B;
-        r.C += sg.C;
+        const Sums sg = type_sums(left, i, right, j, offsets, perm, s, g);
+        r.t += sg.t; r.A += sg.A; r.B += sg.B; r.C += sg.C;
     }
     return r;
 }
@@ -229,8 +245,8 @@ struct BuildIndexFunctor {
 template <class ExecSpace>
 struct AssembleFunctor {
     using V = Views<ExecSpace>;
-    typename V::const_matrix q1, J1, q2, J2;
-    typename V::const_ivector ch1, ch2, offsets, perm;
+    JointRows<ExecSpace> left, right;
+    typename V::const_ivector offsets, perm;
     typename V::const_vector s;
     typename V::const_vector noise;  // empty unless training diagonal
     typename V::matrix K;
@@ -244,9 +260,9 @@ struct AssembleFunctor {
         const index_type i = idx % n1;
         const index_type j = idx / n1;
         const Sums u =
-            total_sums(q1, J1, i, q2, J2, j, offsets, perm, s, n_types);
-        const bool di = ch1(i) > 0;
-        const bool dj = ch2(j) > 0;
+            total_sums(left, i, right, j, offsets, perm, s, n_types);
+        const bool di = left.channel(i) > 0;
+        const bool dj = right.channel(j) > 0;
         double v = block(di, dj, m * Kokkos::exp(-u.t), u);
         if (!di && !dj) v += c;
         if (training && i == j) {
@@ -260,8 +276,8 @@ struct AssembleFunctor {
 template <class ExecSpace>
 struct DiagonalFunctor {
     using V = Views<ExecSpace>;
-    typename V::const_matrix J;
-    typename V::const_ivector ch, offsets, perm;
+    JointRows<ExecSpace> rows;
+    typename V::const_ivector offsets, perm;
     typename V::const_vector s;
     typename V::const_vector noise;
     typename V::vector diag;
@@ -271,13 +287,13 @@ struct DiagonalFunctor {
     KOKKOS_INLINE_FUNCTION void operator()(const index_type i) const
     {
         double v;
-        if (ch(i) > 0) {
+        if (rows.channel(i) > 0) {
             // d = 0 on the diagonal: t = A = B = 0, k = m, K_ii = 2 m C.
             double C = 0.0;
             for (int g = 0; g < n_types; ++g) {
                 double cg = 0.0;
                 for (int k = offsets(g); k < offsets(g + 1); ++k) {
-                    const double ji = J(i, perm(k));
+                    const double ji = rows.derivative(i, perm(k));
                     cg += ji * ji;
                 }
                 C += cg * s(g);
@@ -300,8 +316,9 @@ struct ContractFunctor {
     using size_type = std::size_t;
 
     size_type value_count;
-    typename V::const_matrix q, J, W;
-    typename V::const_ivector ch, offsets, perm;
+    JointRows<ExecSpace> rows;
+    typename V::const_matrix W;
+    typename V::const_ivector offsets, perm;
     typename V::const_vector s;
     double m, c, eta;
     index_type n;
@@ -327,15 +344,15 @@ struct ContractFunctor {
         double w = W(i, j);
         if (i == j) w *= 1.0 + eta;
 
-        const Sums u = total_sums(q, J, i, q, J, j, offsets, perm, s, n_types);
+        const Sums u = total_sums(rows, i, rows, j, offsets, perm, s, n_types);
         const double k = m * Kokkos::exp(-u.t);
-        const bool di = ch(i) > 0;
-        const bool dj = ch(j) > 0;
+        const bool di = rows.channel(i) > 0;
+        const bool dj = rows.channel(j) > 0;
 
         acc[0] += w * block(di, dj, k, u);  // d/dlog m of the kernel part
         if (!di && !dj) acc[1] += w * c;    // d/dlog c
         for (int g = 0; g < n_types; ++g) {
-            const Sums ug = type_sums(q, J, i, q, J, j, offsets, perm, s, g);
+            const Sums ug = type_sums(rows, i, rows, j, offsets, perm, s, g);
             const Sums du{-2.0 * ug.t, -2.0 * ug.A, -2.0 * ug.B, -2.0 * ug.C};
             const double dk = 2.0 * ug.t * k;
             acc[2 + g] += w * block_derivative(di, dj, k, u, dk, du);
@@ -405,7 +422,7 @@ KOKKOS_INLINE_FUNCTION Counts& operator+=(Counts& a, const Counts& b)
 template <class ExecSpace>
 struct ValidateFunctor {
     using V = Views<ExecSpace>;
-    typename V::const_matrix q, J;
+    JointRows<ExecSpace> rows;
     typename V::const_ivector channel, pair_type;
     typename V::const_vector s;
     typename V::const_matrix W;
@@ -419,8 +436,10 @@ struct ValidateFunctor {
     {
         if (idx < e_feat) {
             const index_type i = idx % n, p = idx / n;
-            if (!finite(q(i, p))) ++acc.v[0];
-            if (!finite(J(i, p))) ++acc.v[1];
+            if (rows.geometry.extent(0) && (rows.geometry(i) < 0 ||
+                rows.geometry(i) >= rows.q.extent(0))) { ++acc.v[0]; return; }
+            if (!finite(rows.value(i, p))) ++acc.v[0];
+            if (!finite(rows.derivative(i, p))) ++acc.v[1];
             return;
         }
         idx -= e_feat;
@@ -537,8 +556,7 @@ ValidationReport validate_joint_inputs(
     detail::require(pair_type.extent(0) == rows.q.extent(1),
                     "pair_type extent must equal feature count");
     detail::ValidateFunctor<ExecSpace> f{};
-    f.q = rows.q;
-    f.J = rows.J;
+    f.rows = rows;
     f.channel = rows.channel;
     f.pair_type = pair_type;
     f.s = hyper.inverse_squared_lengths;
@@ -603,17 +621,12 @@ void assemble_rectangular(const ExecSpace& exec,
                     "row sets must have the same feature count");
     detail::check_index(index, rows1.features(), hyper.types());
     detail::require(
-        K.extent(0) == rows1.q.extent(0) && K.extent(1) == rows2.q.extent(0),
+        K.extent(0) == rows1.rows() && K.extent(1) == rows2.rows(),
         "K must be n1 x n2");
     const index_type total =
         detail::checked_product(rows1.rows(), rows2.rows());
     if (total == 0) return;
-    detail::AssembleFunctor<ExecSpace> f{rows1.q,
-                                         rows1.J,
-                                         rows2.q,
-                                         rows2.J,
-                                         rows1.channel,
-                                         rows2.channel,
+    detail::AssembleFunctor<ExecSpace> f{rows1, rows2,
                                          index.offsets,
                                          index.perm,
                                          hyper.inverse_squared_lengths,
@@ -643,18 +656,13 @@ void assemble_training(const ExecSpace& exec, const JointRows<ExecSpace>& rows,
     detail::check_rows(rows);
     detail::check_index(index, rows.features(), hyper.types());
     detail::require(
-        K.extent(0) == rows.q.extent(0) && K.extent(1) == rows.q.extent(0),
+        K.extent(0) == rows.rows() && K.extent(1) == rows.rows(),
         "K must be n x n");
-    detail::require(noise.extent(0) == 0 || noise.extent(0) == rows.q.extent(0),
+    detail::require(noise.extent(0) == 0 || noise.extent(0) == rows.rows(),
                     "noise extent must be 0 or n");
     const index_type total = detail::checked_product(rows.rows(), rows.rows());
     if (total == 0) return;
-    detail::AssembleFunctor<ExecSpace> f{rows.q,
-                                         rows.J,
-                                         rows.q,
-                                         rows.J,
-                                         rows.channel,
-                                         rows.channel,
+    detail::AssembleFunctor<ExecSpace> f{rows, rows,
                                          index.offsets,
                                          index.perm,
                                          hyper.inverse_squared_lengths,
@@ -684,13 +692,12 @@ void assemble_diagonal(const ExecSpace& exec, const JointRows<ExecSpace>& rows,
 {
     detail::check_rows(rows);
     detail::check_index(index, rows.features(), hyper.types());
-    detail::require(diag.extent(0) == rows.q.extent(0),
+    detail::require(diag.extent(0) == rows.rows(),
                     "diag must have n entries");
-    detail::require(noise.extent(0) == 0 || noise.extent(0) == rows.q.extent(0),
+    detail::require(noise.extent(0) == 0 || noise.extent(0) == rows.rows(),
                     "noise extent must be 0 or n");
     if (rows.rows() == 0) return;
-    detail::DiagonalFunctor<ExecSpace> f{rows.J,
-                                         rows.channel,
+    detail::DiagonalFunctor<ExecSpace> f{rows,
                                          index.offsets,
                                          index.perm,
                                          hyper.inverse_squared_lengths,
@@ -726,16 +733,12 @@ void contract_kernel_derivatives(
     detail::check_rows(rows);
     detail::check_index(index, rows.features(), hyper.types());
     detail::require(
-        W.extent(0) == rows.q.extent(0) && W.extent(1) == rows.q.extent(0),
+        W.extent(0) == rows.rows() && W.extent(1) == rows.rows(),
         "W must be n x n");
     const std::size_t count = 2 + static_cast<std::size_t>(hyper.types());
     detail::require(out.extent(0) == count, "out must have 2 + G entries");
     const index_type total = detail::checked_product(rows.rows(), rows.rows());
-    detail::ContractFunctor<ExecSpace> f{count,
-                                         rows.q,
-                                         rows.J,
-                                         W,
-                                         rows.channel,
+    detail::ContractFunctor<ExecSpace> f{count, rows, W,
                                          index.offsets,
                                          index.perm,
                                          hyper.inverse_squared_lengths,
