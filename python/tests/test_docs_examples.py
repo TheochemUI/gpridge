@@ -1,9 +1,11 @@
-"""The code blocks of the org documentation pages run as written.
+"""The code blocks of the documentation run as written.
 
-scripts/run_doc_examples.py executes each page as one session. Python
-blocks use this interpreter. Shell, C, C++ and Fortran blocks need the
-meson build tree (gprn, gprd, libgpr_optim): set GPRIDGE_BUILD_DIR or
-build into ./builddir. Without it those blocks are skipped, not failed.
+scripts/run_doc_examples.py executes each page (org pages, README, python
+README, Markdown pages) as one session and checks every ``#+DOC_OUTPUT:``
+listing against the output of the block before it. Python blocks use this
+interpreter. Shell, C, C++, Fortran and Rust blocks need the meson build
+tree (gprn, gprd, libgpr_optim): set GPRIDGE_BUILD_DIR or build into
+./builddir. Without it those blocks are skipped, not failed.
 """
 
 import importlib.util
@@ -27,12 +29,16 @@ spec.loader.exec_module(runner)
 
 PAGES = [
     page
-    for page in sorted(DOCS.rglob("*.org"))
-    if any(
-        b.args.get("eval", "").lower() not in ("no", "never")
-        for b in runner.blocks_of(page)
-    )
+    for page in runner.source_pages()
+    if runner.runnable_blocks(page, no_python=False)
 ]
+
+
+def test_every_documentation_file_with_code_is_a_source():
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--coverage"], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_every_executable_block_is_run_or_justified():
@@ -54,7 +60,7 @@ def test_no_python_mode_excludes_python_shell_commands(page):
     assert all(not runner.needs_python(block) for block in blocks)
 
 
-@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(ROOT)))
 def test_page_runs(page):
     command = [sys.executable, str(SCRIPT), str(page), "--python", sys.executable]
     build = os.environ.get("GPRIDGE_BUILD_DIR")
@@ -62,3 +68,35 @@ def test_page_runs(page):
         command += ["--build-dir", build]
     result = subprocess.run(command, capture_output=True, text=True, timeout=900)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def header_abi_minor():
+    import re
+
+    header = (ROOT / "gpr" / "capi" / "gpr_optim_c.h").read_text()
+    return int(re.search(r"#define GPR_C_ABI_MINOR (\d+)", header).group(1))
+
+
+def test_cpp_reference_names_the_current_abi():
+    text = (DOCS / "reference" / "cpp_api.org").read_text()
+    assert f"ABI 1.{header_abi_minor()}," in text
+
+
+def test_c_abi_history_ends_at_the_current_minor():
+    text = (DOCS / "reference" / "bindings" / "c.org").read_text()
+    assert f"| 1.{header_abi_minor()}  |" in text
+
+
+def test_termination_reason_table_lists_every_name_the_binding_returns():
+    import re
+
+    binding = (ROOT / "python" / "gpr_optim" / "_core.cpp").read_text()
+    start = binding.index('"get_termination_reason"')
+    returned = set(
+        re.findall(r'return "([a-z_]+)";', binding[start : start + 2500])
+    )
+    page = (DOCS / "reference" / "bindings" / "python.org").read_text()
+    table = page[page.index("** Termination reasons") :]
+    listed = set(re.findall(r"^\| =([a-z_]+)=", table, re.M))
+    assert returned
+    assert returned <= listed, sorted(returned - listed)
