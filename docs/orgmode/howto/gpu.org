@@ -77,7 +77,8 @@ installed backend:
 - =-Dlinalg_backend=stdpar= runs independent kernel blocks through
   parallel C++ standard-library algorithms on the host with Intel oneTBB.
 - =-Dlinalg_backend=kokkos= runs on the execution space that the installed
-  Kokkos was built for. Record that execution space with the build.
+  Kokkos was built for. The [[file:kokkos.org][Kokkos build guide]] gives the CPU, CUDA and
+  HIP dependencies and checks. Record that execution space with the build.
 - =-Dlinalg_backend=scalapack= and =slate= distribute the factorisation over
   Message Passing Interface (MPI) ranks (see [[file:mpi.org][MPI how-to]]).
 
