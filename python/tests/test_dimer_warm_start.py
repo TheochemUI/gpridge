@@ -2,10 +2,10 @@
 
 The GP that GPNEB filled carries the climbing-image data, so a dimer that
 starts at the climbing image finds the saddle with its first oracle call.
-Since 74641d1c6 a force stop is also certified: the Cartesian index stencil
-(one displacement either side of the midpoint along each coordinate) is
-measured at the stopped midpoint and counts as oracle calls. The search
-itself therefore costs one call and the certificate 2 * 3 * n_atoms more.
+A force stop includes a Cartesian index certificate: one displacement
+either side of the midpoint along each coordinate is measured and counts
+as an oracle call. The search itself costs one call and the certificate
+2 * 3 * n_atoms more.
 """
 
 import numpy as np
