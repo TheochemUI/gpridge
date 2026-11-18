@@ -94,7 +94,10 @@ public:
     KokkosFactor(const KokkosFactor&) = delete;
     KokkosFactor& operator=(const KokkosFactor&) = delete;
 
-    [[nodiscard]] Eigen::Index order() const noexcept { return order_; }
+    [[nodiscard]] Eigen::Index order() const noexcept
+    {
+        return order_;
+    }
     EigenMatrix forward(const EigenMatrix& rhs) const;
     EigenMatrix backward(const EigenMatrix& rhs) const;
     EigenMatrix solve(const EigenMatrix& rhs) const;

@@ -377,9 +377,11 @@ int main(int argc, char** argv)
             const auto upload_start = Clock::now();
             gpr::linalg::KokkosFactor factor(reference_factor);
             const double upload_seconds =
-                std::chrono::duration<double>(Clock::now() - upload_start).count();
+                std::chrono::duration<double>(Clock::now() - upload_start)
+                    .count();
             printRow("kokkos_immutable", "factor_upload", order, rhs_columns,
-                     -1, upload_seconds, 0.0, difference(factor.transferStats(), {}));
+                     -1, upload_seconds, 0.0,
+                     difference(factor.transferStats(), {}));
             static_cast<void>(factor.solve(rhs));
             static_cast<void>(factor.squaredNorms(rhs));
             factor.resetTransferStats();
@@ -390,10 +392,12 @@ int main(int argc, char** argv)
                 const double seconds =
                     std::chrono::duration<double>(Clock::now() - start).count();
                 const auto after = factor.transferStats();
-                const double error = solveError(covariance, rhs, result, reference_solution);
+                const double error =
+                    solveError(covariance, rhs, result, reference_solution);
                 requireAccurate(error, "immutable factor covariance solve");
-                printRow("kokkos_immutable", "covariance_solve", order, rhs_columns,
-                         repeat, seconds, error, difference(after, before));
+                printRow("kokkos_immutable", "covariance_solve", order,
+                         rhs_columns, repeat, seconds, error,
+                         difference(after, before));
             }
             for (int repeat = 0; repeat < repeats; ++repeat) {
                 const auto before = factor.transferStats();
@@ -402,10 +406,12 @@ int main(int argc, char** argv)
                 const double seconds =
                     std::chrono::duration<double>(Clock::now() - start).count();
                 const auto after = factor.transferStats();
-                const double error = relativeDifference(result, reference_variance);
+                const double error =
+                    relativeDifference(result, reference_variance);
                 requireAccurate(error, "immutable factor variance diagonal");
-                printRow("kokkos_immutable", "variance_diagonal", order, rhs_columns,
-                         repeat, seconds, error, difference(after, before));
+                printRow("kokkos_immutable", "variance_diagonal", order,
+                         rhs_columns, repeat, seconds, error,
+                         difference(after, before));
             }
         }
 #endif

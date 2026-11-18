@@ -54,11 +54,12 @@ void DenseResultCache::clear()
     inverse_valid_ = false;
 }
 
-DenseCholeskySolver::DenseCholeskySolver(BackendContext& backend,
-                                         const EigenMatrix& factor,
-                                         DenseResultCache* cache,
-                                         std::shared_ptr<const KokkosFactor> resident)
-    : backend_(backend), factor_(factor), cache_(cache),
+DenseCholeskySolver::DenseCholeskySolver(
+    BackendContext& backend, const EigenMatrix& factor, DenseResultCache* cache,
+    std::shared_ptr<const KokkosFactor> resident)
+    : backend_(backend),
+      factor_(factor),
+      cache_(cache),
       resident_(std::move(resident))
 {
 }
