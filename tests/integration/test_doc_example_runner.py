@@ -96,6 +96,91 @@ class DocExampleRunnerTest(unittest.TestCase):
             self.assertIn("print('input')", native[0].body)
             self.assertEqual(native[1].body.strip(), "gprn --help")
 
+    def run_page(self, text, suffix=".org"):
+        with tempfile.TemporaryDirectory(prefix="gpr-doc-listing-") as temporary:
+            page = Path(temporary) / f"example{suffix}"
+            page.write_text(text)
+            output = io.StringIO()
+            with redirect_stdout(output):
+                result = RUNNER["run_page"](
+                    page, None, sys.executable, False, False, False
+                )
+            return result, output.getvalue()
+
+    def test_output_listing_is_asserted_against_the_block(self):
+        page = (
+            "#+begin_src bash\nprintf 'E = -1.2346 eV\\ncalls 12\\n'\n#+end_src\n"
+            "#+DOC_OUTPUT:\n#+begin_example\nE = -1.2346 eV\ncalls 12\n#+end_example\n"
+        )
+        result, _ = self.run_page(page)
+        self.assertEqual(result, (2, 0, 0))
+
+    def test_stale_output_listing_fails(self):
+        page = (
+            "#+begin_src bash\nprintf 'calls 12\\n'\n#+end_src\n"
+            "#+DOC_OUTPUT:\n#+begin_example\ncalls 7\n#+end_example\n"
+        )
+        result, output = self.run_page(page)
+        self.assertEqual(result[2], 1)
+        self.assertIn("line not in the output: 'calls 7'", output)
+
+    def test_listing_numbers_agree_to_the_printed_precision(self):
+        token = RUNNER["token_matches"]
+        self.assertTrue(token("0.2500", "0.2500"))
+        self.assertTrue(token("0.2500", "0.25004"))
+        self.assertTrue(token("0.2500", "0.2501"))
+        self.assertFalse(token("0.2500", "0.2502"))
+        self.assertTrue(token("1.5e-04", "1.5e-04"))
+        self.assertFalse(token("1.5e-04", "1.7e-04"))
+        self.assertTrue(token("12", "12"))
+        self.assertFalse(token("12", "13"))
+        self.assertFalse(token("12", "12.0"))
+
+    def test_listing_placeholders_stand_for_one_value(self):
+        line = RUNNER["line_matches"]
+        self.assertTrue(line("wall <s>s across <n> calls", "wall 4.6e-05s across 30 calls"))
+        self.assertFalse(line("wall <s>s across <n> calls", "wall fast across 30 calls"))
+        self.assertTrue(line("gpr_optim <version>", "gpr_optim 1.12.0"))
+        self.assertTrue(line("calls=<positive integer>", "calls=3"))
+        self.assertFalse(line("calls=<positive integer>", "calls=0"))
+        self.assertFalse(line("a b", "a b c"))
+
+    def test_listing_elision_and_ansi_codes(self):
+        page = (
+            "#+begin_src bash\nprintf '\\033[1mtitle\\033[0m\\nx\\ny\\nlast 1\\n'\n#+end_src\n"
+            "#+DOC_OUTPUT:\n#+begin_example\ntitle\n...\nlast 1\n#+end_example\n"
+        )
+        result, _ = self.run_page(page)
+        self.assertEqual(result, (2, 0, 0))
+
+    def test_markdown_fences_and_file_blocks(self):
+        page = (
+            "```sh\ncat > in.txt <<'EOF'\nx\nEOF\n```\n\n"
+            "```toml :file settings.toml\nkey = 1\n```\n\n"
+            "```sh :eval no :why needs a network\nfalse\n```\n\n"
+            "```sh\ngrep -q 'key = 1' settings.toml\n```\n"
+        )
+        result, _ = self.run_page(page, ".md")
+        self.assertEqual(result[2], 0)
+        self.assertGreaterEqual(result[0], 3)
+
+    def test_unjustified_skipped_block_fails_the_lint(self):
+        with tempfile.TemporaryDirectory(prefix="gpr-doc-lint-") as temporary:
+            page = Path(temporary) / "example.org"
+            page.write_text("#+begin_src bash :eval no\nfalse\n#+end_src\n")
+            self.assertNotEqual(RUNNER["lint"]([page]), 0)
+
+    def test_inventory_classifies_every_block(self):
+        with tempfile.TemporaryDirectory(prefix="gpr-doc-inventory-") as temporary:
+            page = Path(temporary) / "example.org"
+            page.write_text(
+                "#+begin_src bash\ntrue\n#+end_src\n"
+                "#+begin_src bash :eval no :why needs a cluster\ntrue\n#+end_src\n"
+            )
+            kinds = [RUNNER["classify"](b) for b in RUNNER["blocks_of"](page)]
+            self.assertEqual(len(kinds), 2)
+            self.assertNotEqual(kinds[0], kinds[1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -252,6 +252,7 @@ bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 # Needs a meson build tree with gprn, gprd and libgpr_optim in ./builddir
 # (or GPRIDGE_BUILD_DIR): every code block of the org pages runs as written.
 docs-examples = { cmd = "python scripts/run_doc_examples.py --strict", depends-on = ["build"] }
+docs-tests = { cmd = "bash scripts/ci_docs_tests.sh", depends-on = ["build"] }
 
 [feature.cutlass.dependencies]
 cutlass = ">=4.4.2,<5"

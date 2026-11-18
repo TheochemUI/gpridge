@@ -2447,9 +2447,12 @@ if get_option('with_tests')
                 timeout: 60,
             )
         endif
-        # Every shell, C, C++ and Fortran block of the org pages runs as
-        # written against this build (python blocks run under pytest, see
-        # python/tests/test_docs_examples.py). A block that cannot run on a
+        # Every shell, C, C++, Fortran and Rust block of the documentation
+        # (org pages, README, Markdown pages) runs as written against this
+        # build, and every output listing is checked against what the block
+        # printed. Python blocks run under pytest, see
+        # python/tests/test_docs_examples.py. scripts/ci_docs_tests.sh also
+        # runs the C, Fortran and Rust pages against the installed library. A block that cannot run on a
         # given build names its requirement in its header.
         doc_runner = meson.project_source_root() / 'scripts/run_doc_examples.py'
         doc_pages = run_command(
@@ -2481,6 +2484,12 @@ if get_option('with_tests')
             'docs_example_lint',
             find_program('python3'),
             args: [doc_runner, '--lint'],
+            suite: 'docs',
+        )
+        test(
+            'docs_example_coverage',
+            find_program('python3'),
+            args: [doc_runner, '--coverage'],
             suite: 'docs',
         )
     endif

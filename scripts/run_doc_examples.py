@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Run the code blocks of the org documentation pages, in order, as written.
+"""Run the code blocks of the documentation pages, in order, as written.
 
-Each page under docs/orgmode is one session in a scratch directory. Blocks
-run in document order:
+Each page is one session in a scratch directory. The pages are every org
+file under docs/orgmode, the org files outside it that carry code
+(README.org, CONTRIBUTING.org, python/README.org, schema/readme.org and
+docs/verification/*.org) and the Markdown pages of docs/, UPSTREAM.md and
+README.md. A Markdown fence takes the same header arguments as an org block,
+written after the language: ``bash :eval no :why REASON``. Blocks run in
+document order:
 
 * ``python`` blocks share one interpreter namespace.
 * ``bash`` and ``sh`` blocks share one shell (working directory and
   variables persist) started with ``set -euo pipefail``.
 * ``c``, ``cpp`` and ``fortran`` blocks are complete programs. Each is
-  compiled against the build tree's ``libgpr_optim`` and executed.
+  compiled against the build tree's ``libgpr_optim`` and executed, or, with
+  ``--prefix``, against the installed headers, ``gpr_optim.pc`` and library
+  of that prefix.
+* ``r``, ``julia`` and ``rust`` blocks run with ``Rscript``, ``julia`` and
+  ``cargo`` where the host has them (``:needs-bin``).
 
 Header arguments on ``#+begin_src`` lines:
 
@@ -20,14 +29,35 @@ Header arguments on ``#+begin_src`` lines:
     Run only when the environment variable NAME is set and non-empty.
 ``:requires mod1,mod2``
     Run only when these Python modules import.
+``:needs-option NAME``
+    Run only when the meson build tree has the option NAME on (``use_capnp``,
+    ``use_openmp``): a boolean that is true or a feature that is enabled.
 ``:needs-bin NAME``
     Run only when the executable NAME is found (``gprn`` and ``gprd``
     resolve to the build tree).
+``:file NAME``
+    Write the block to NAME in the scratch directory instead of running it,
+    so that a later block can read it. Used for TOML and other data files.
 ``:expect REGEX``
     The block's standard output must match the regular expression
     (``re.search`` with ``re.M``). Quote the value if it holds spaces.
 
+Output listings: ``#+DOC_OUTPUT:`` placed directly before a
+``#+begin_example`` block (in Markdown, before a fence tagged ``text``)
+states what the nearest preceding runnable block prints. Every line of the
+listing must appear, in order, in that output; ``...`` alone on a line stands
+for any run of lines, and ANSI colour codes are ignored. A number must agree
+to the precision it prints: exactly for an integer, within one unit of its
+last printed decimal otherwise. A value that depends on the machine or the
+build is written as a placeholder: ``<s>`` or ``<p>`` (a real number),
+``<n>`` (an integer), ``<positive integer>``, ``<version>``, ``<reason>``
+and ``X.Y.Z``. ``#+DOC_OUTPUT: since-last`` checks against the output of all
+blocks since the previous listing.
+
 ``--lint`` fails when an executable block is neither run nor justified.
+``--inventory`` counts every block by source and class; ``--coverage`` fails
+when a tracked documentation file with code is neither a source above nor
+listed in ``EXCLUDED`` with its reason.
 """
 
 from __future__ import annotations
@@ -59,12 +89,62 @@ LANGS = {
     "c++": "cpp",
     "fortran": "fortran",
     "f90": "fortran",
+    "r": "r",
+    "julia": "julia",
+    "rust": "rust",
 }
-BLOCK = re.compile(
+# Languages whose blocks are data. They run only through ``:file``, which
+# writes them for a later block to read.
+DATA_LANGS = {"toml", "json", "yaml", "text", "conf", "cmake", "meson"}
+ORG_BLOCK = re.compile(
     r"^[ \t]*#\+begin_src[ \t]+(?P<lang>[\w+]+)(?P<hdr>[^\n]*)\n"
     r"(?P<body>.*?)^[ \t]*#\+end_src",
     re.S | re.M | re.I,
 )
+MD_BLOCK = re.compile(
+    r"^(?P<indent>[ \t]*)(?P<fence>`{3,})[ \t]*(?P<lang>[\w+.-]*)(?P<hdr>[^\n]*)\n"
+    r"(?P<body>.*?)^(?P=indent)(?P=fence)[ \t]*$",
+    re.S | re.M,
+)
+BLOCK = ORG_BLOCK
+
+# Org files outside docs/orgmode and Markdown pages that carry code.
+ORG_SOURCES = [
+    "README.org",
+    "CONTRIBUTING.org",
+    "python/README.org",
+    "schema/readme.org",
+    "docs/verification/*.org",
+]
+MD_SOURCES = [
+    "README.md",
+    "docs/*.md",
+    "docs/dev/*.md",
+    "docs/maintainer/*.md",
+    "docs/irc-protocol/*.md",
+]
+# Pages that show a command from the repository root: the scratch directory
+# gets the repository's examples and input directories and the build tree
+# under their repository names.
+REPO_LAYOUT_PAGES = {"README.org", "README.md", "docs/configuration.md", "python/README.org"}
+# Files that hold code or command lines and are not run, with the reason.
+# --coverage fails on a tracked org or Markdown file with fenced code that is
+# neither a source above nor named here.
+EXCLUDED = {
+    "bench/": "benchmark campaign records and cluster run books; they need the "
+    "HPC allocations and datasets they describe, and BenchBot owns timing runs",
+    "eessi/": "EESSI cluster run records",
+    "assets/branding/": "HTML snippets for the branding assets, not GPRidge code",
+    "benchmarks/README.md": "commands that build and run the timing benchmarks, "
+    "which BenchBot owns",
+    "CHANGELOG.md": "release notes generated by towncrier",
+    "docs/newsfragments/": "release-note fragments",
+    "docs/theory/": "supplementary-information TeX and its README",
+    "paper/": "paper sources",
+    "UPSTREAM.md": "drafts of reports to toml++, vesin, rgpot and GCC; the examples "
+    "exercise those projects, and nothing in the note has been filed",
+    "CONTRIBUTING.md": "generated from CONTRIBUTING.org, which is a source",
+}
 SENTINEL = "__GPR_DOC_BLOCK_DONE__"
 
 
@@ -108,29 +188,64 @@ def parse_header(header: str) -> dict:
 
 def blocks_of(page: Path) -> list[Block]:
     text = page.read_text()
+    markdown = page.suffix == ".md"
     out = []
-    for m in BLOCK.finditer(text):
-        kind = LANGS.get(m.group("lang").lower())
+    for m in (MD_BLOCK if markdown else ORG_BLOCK).finditer(text):
+        lang = m.group("lang").lower()
+        hdr = m.group("hdr")
+        args = parse_header(hdr)
+        if "file" in args:
+            kind = "file"
+        else:
+            kind = LANGS.get(lang)
         if kind is None:
             continue
         line = text.count("\n", 0, m.start()) + 1
-        body = textwrap.dedent(m.group("body"))
-        out.append(
-            Block(
-                page,
-                line,
-                m.group("lang").lower(),
-                kind,
-                m.group("hdr"),
-                body,
-                parse_header(m.group("hdr")),
+        if markdown:
+            indent = m.group("indent")
+            body = "".join(
+                row[len(indent) :] if row.startswith(indent) else row
+                for row in m.group("body").splitlines(keepends=True)
             )
-        )
+        else:
+            body = textwrap.dedent(m.group("body"))
+        out.append(Block(page, line, lang, kind, hdr, body, args))
     return out
 
 
-def skip_reason(block: Block, bindirs: list[Path]) -> str | None:
+def fenced_blocks(page: Path) -> list[tuple[int, str, str]]:
+    """Every fenced code block of the page as (line, language, header),
+    whether or not the runner handles its language."""
+    text = page.read_text()
+    pattern = MD_BLOCK if page.suffix == ".md" else ORG_BLOCK
+    return [
+        (text.count("\n", 0, m.start()) + 1, m.group("lang").lower(), m.group("hdr"))
+        for m in pattern.finditer(text)
+    ]
+
+
+FOREIGN_TOOL = {"r": "Rscript", "julia": "julia", "rust": "cargo"}
+
+
+def build_option_on(build: Path | None, name: str) -> bool:
+    if build is None:
+        return False
+    try:
+        options = json.loads((build / "meson-info" / "intro-buildoptions.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return any(
+        o["name"] == name and o["value"] in (True, "enabled") for o in options
+    )
+
+
+def skip_reason(
+    block: Block, bindirs: list[Path], build: Path | None = None
+) -> str | None:
     a = block.args
+    option = a.get("needs-option")
+    if option and not build_option_on(build, option):
+        return f"needs build option {option}"
     if a.get("eval", "").lower() in ("no", "never"):
         return f"eval no ({a.get('why', 'no reason')})"
     env_name = a.get("needs-env")
@@ -141,7 +256,7 @@ def skip_reason(block: Block, bindirs: list[Path]) -> str | None:
         importlib.util.find_spec(m) is None for m in mods.replace(",", " ").split()
     ):
         return f"needs module {mods}"
-    binary = a.get("needs-bin")
+    binary = a.get("needs-bin") or FOREIGN_TOOL.get(block.kind)
     if binary and find_binary(binary, bindirs) is None:
         return f"needs binary {binary}"
     return None
@@ -236,6 +351,16 @@ def lint(pages: list[Path]) -> int:
                     )
             if "expect" in a and not a["expect"]:
                 errors.append(f"{b.where}: empty ':expect'")
+            if b.kind == "file" and not a["file"]:
+                errors.append(f"{b.where}: empty ':file'")
+        if page.suffix == ".org":
+            text = page.read_text()
+            keywords = len(re.findall(r"^[ \t]*#\+DOC_OUTPUT:", text, re.M | re.I))
+            if keywords != len(listings_of(page)):
+                errors.append(
+                    f"{shown(page)}: #+DOC_OUTPUT: must be followed directly "
+                    "by #+begin_example"
+                )
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
@@ -267,6 +392,23 @@ while True:
 """
 
 
+def installed_pc_dir(prefix: Path) -> Path:
+    """The directory that holds gpr_optim.pc under an install root."""
+    found = sorted(Path(prefix).rglob("gpr_optim.pc"))
+    if not found:
+        raise FileNotFoundError(f"no gpr_optim.pc under {prefix}")
+    return found[0].parent
+
+
+def engine_library(build: Path | None) -> Path | None:
+    """libgpr_engine.so of the build tree or of the editable Python build."""
+    candidates = []
+    if build is not None:
+        candidates.append(build / "libgpr_engine.so")
+    candidates += sorted((ROOT / "build").glob("cp*/libgpr_engine.so"))
+    return next((c for c in candidates if c.is_file()), None)
+
+
 class Session:
     def __init__(
         self,
@@ -276,8 +418,10 @@ class Session:
         build: Path | None,
         python: str,
         verbose: bool,
+        prefix: Path | None = None,
     ):
         self.page, self.workdir, self.bindir, self.build = page, workdir, bindir, build
+        self.pc_dir = installed_pc_dir(prefix) if prefix is not None else None
         executable = shutil.which(python)
         if executable is None:
             raise FileNotFoundError(f"Python interpreter not found: {python}")
@@ -293,6 +437,18 @@ class Session:
         if build is not None:
             self.env["LD_LIBRARY_PATH"] = (
                 f"{build}{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
+            )
+            self.env["GPRIDGE_BUILD_DIR"] = str(build)
+        engine = engine_library(build)
+        if engine is not None and not self.env.get("GPR_ENGINE_LIBRARY"):
+            self.env["GPR_ENGINE_LIBRARY"] = str(engine)
+        if self.pc_dir is not None:
+            self.env["PKG_CONFIG_PATH"] = (
+                f"{self.pc_dir}{os.pathsep}{self.env.get('PKG_CONFIG_PATH', '')}"
+            )
+            self.env["LD_LIBRARY_PATH"] = (
+                f"{self.pkg_config('--variable=libdir').strip()}"
+                f"{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
             )
         self.py = None
         self.py_out = None
@@ -372,22 +528,116 @@ class Session:
             return False, out + f"\nshell exited with status {self.sh.returncode}"
         return True, out
 
+    def pkg_config(self, *flags: str) -> str:
+        r = subprocess.run(
+            ["pkg-config", "--define-prefix", *flags, "gpr_optim"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode != 0:
+            raise RuntimeError(f"pkg-config gpr_optim failed: {r.stderr}")
+        return r.stdout
+
+    def run_file(self, b: Block) -> tuple[bool, str]:
+        target = (self.workdir / b.args["file"]).resolve()
+        if self.workdir.resolve() not in target.parents:
+            return False, f"':file {b.args['file']}' leaves the scratch directory"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(b.body)
+        return True, ""
+
+    def run_foreign(self, b: Block, index: int) -> tuple[bool, str]:
+        """R, Julia and Rust blocks, with the toolchain of the host."""
+        if b.kind == "r":
+            src = self.workdir / f"doc_block_{index}.R"
+            src.write_text(b.body)
+            cmd = ["Rscript", str(src)]
+        elif b.kind == "julia":
+            src = self.workdir / f"doc_block_{index}.jl"
+            src.write_text(b.body)
+            cmd = ["julia", f"--project={ROOT / 'julia' / 'GPRidge.jl'}", str(src)]
+        else:
+            crate = self.workdir / f"rust_block_{index}"
+            (crate / "src").mkdir(parents=True)
+            (crate / "src" / "main.rs").write_text(b.body)
+            manifest = self.workdir / "Cargo.toml"
+            deps = manifest.read_text() if manifest.exists() else ""
+            deps = deps.replace(
+                "/path/to/gpridge", str(ROOT)
+            )
+            (crate / "Cargo.toml").write_text(
+                f'[package]\nname = "doc_block_{index}"\nversion = "0.0.0"\n'
+                f'edition = "2021"\n\n[workspace]\n\n{deps}'
+            )
+            env = dict(self.env)
+            if self.pc_dir is None and self.build is not None:
+                env["GPR_OPTIM_LIBDIR"] = str(self.build)
+                env["GPR_OPTIM_INCLUDE"] = str(ROOT)
+            cmd = ["cargo", "run", "--quiet", "--manifest-path", str(crate / "Cargo.toml")]
+            r = subprocess.run(
+                cmd, cwd=self.workdir, env=env, capture_output=True, text=True,
+                timeout=900,
+            )
+            return r.returncode == 0, r.stdout + r.stderr
+        r = subprocess.run(
+            cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True,
+            timeout=900,
+        )
+        return r.returncode == 0, r.stdout + r.stderr
+
     def run_compiled(self, b: Block, index: int) -> tuple[bool, str]:
-        if self.build is None:
-            return False, "no build tree: pass --build-dir"
+        if self.build is None and self.pc_dir is None:
+            return False, "no build tree: pass --build-dir or --prefix"
         suffix = {"c": ".c", "cpp": ".cpp", "fortran": ".f90"}[b.kind]
         src = self.workdir / f"doc_block_{index}{suffix}"
         src.write_text(b.body)
         exe = self.workdir / f"doc_block_{index}.out"
-        libdir = self.build
-        flags = []
         if b.kind == "c":
             cc = [compiler("gcc", "cc"), "-std=c11"]
-            flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
         elif b.kind == "cpp":
             cc = [compiler("g++", "c++"), "-std=c++20"]
-            flags = ["-I", str(ROOT), "-I", str(ROOT / "include"), "-I", str(libdir)]
-            flags += build_cxx_flags(libdir)
+        else:
+            cc = [compiler("gfortran", "gfortran")]
+        flags: list[str] = []
+        # The C++ headers include subproject headers (minimage.h) that the
+        # install does not carry, so C++ blocks keep the build tree when
+        # there is one. C and Fortran blocks link the installed library.
+        installed = self.pc_dir is not None and (
+            b.kind != "cpp" or self.build is None
+        )
+        if installed:
+            libdir = self.pc_dir.parent
+            link = shlex.split(self.pkg_config("--libs")) + [
+                f"-Wl,-rpath,{libdir}",
+                "-Wl,--allow-shlib-undefined",
+                "-lstdc++",
+                "-lm",
+            ]
+            if b.kind == "fortran":
+                flags = ["-J", str(self.workdir), str(ROOT / "fortran" / "gpr_optim.f90")]
+            else:
+                flags = shlex.split(self.pkg_config("--cflags"))
+        else:
+            libdir = self.build
+            link = [
+                f"-L{libdir}",
+                "-lgpr_optim",
+                f"-Wl,-rpath,{libdir}",
+                "-Wl,--allow-shlib-undefined",
+                "-lm",
+            ]
+            if b.kind == "c":
+                flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
+            elif b.kind == "cpp":
+                flags = ["-I", str(ROOT), "-I", str(ROOT / "include"), "-I", str(libdir)]
+                flags += build_cxx_flags(libdir)
+            else:
+                flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
+                fsrc = ROOT / "fortran" / "gpr_optim.f90"
+                if fsrc.exists():
+                    flags = flags + [str(fsrc)]
+        if b.kind == "cpp":
             candidates = [
                 os.environ.get("EIGEN_INCLUDE"),
                 os.path.join(os.environ.get("CONDA_PREFIX", ""), "include", "eigen3"),
@@ -396,26 +646,7 @@ class Session:
             eigen = next((Path(c) for c in candidates if c and Path(c).is_dir()), None)
             if eigen is not None:
                 flags += ["-I", str(eigen)]
-        else:
-            cc = [compiler("gfortran", "gfortran")]
-            flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
-            fsrc = ROOT / "fortran" / "gpr_optim.f90"
-            if fsrc.exists():
-                flags = flags + [str(fsrc)]
-        cmd = (
-            cc
-            + flags
-            + [
-                str(src),
-                "-o",
-                str(exe),
-                f"-L{libdir}",
-                "-lgpr_optim",
-                f"-Wl,-rpath,{libdir}",
-                "-Wl,--allow-shlib-undefined",
-                "-lm",
-            ]
-        )
+        cmd = cc + flags + [str(src), "-o", str(exe)] + link
         r = subprocess.run(
             cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True
         )
@@ -454,6 +685,144 @@ def report_failure_logs(workdir: Path) -> None:
             break
 
 
+@dataclass
+class Listing:
+    """An output listing that the page asserts against what ran before it."""
+
+    page: Path
+    line: int
+    body: str
+    since_last: bool = False
+
+    @property
+    def where(self) -> str:
+        return f"{shown(self.page)}:{self.line}"
+
+
+ORG_LISTING = re.compile(
+    r"^[ \t]*#\+DOC_OUTPUT:(?P<mode>[^\n]*)\n[ \t]*#\+begin_example[^\n]*\n"
+    r"(?P<body>.*?)^[ \t]*#\+end_example",
+    re.S | re.M | re.I,
+)
+# A listing writes the part of a line that depends on the machine or the
+# build as one of these placeholders. A token that holds one is matched as a
+# regular expression, with the literal text around it escaped.
+REAL = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+PLACEHOLDERS = {
+    "<s>": REAL,
+    "<p>": REAL,
+    "<n>": r"[+-]?\d+",
+    "<positive-integer>": r"[1-9]\d*",
+    "<version>": r"\d+\.\d+\.\d+[\w.+-]*",
+    "<reason>": r"[\w-]+",
+    "X.Y.Z": r"\d+\.\d+\.\d+[\w.+-]*",
+}
+PLACEHOLDER_SPLIT = re.compile("(" + "|".join(map(re.escape, PLACEHOLDERS)) + ")")
+ROUNDING_EPSILONS = 16
+NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+
+
+def listings_of(page: Path) -> list[Listing]:
+    text = page.read_text()
+    out = []
+    if page.suffix == ".md":
+        for m in MD_BLOCK.finditer(text):
+            if ":output" in m.group("hdr"):
+                out.append(
+                    Listing(
+                        page,
+                        text.count("\n", 0, m.start()) + 1,
+                        m.group("body"),
+                        "since-last" in m.group("hdr"),
+                    )
+                )
+        return out
+    for m in ORG_LISTING.finditer(text):
+        out.append(
+            Listing(
+                page,
+                text.count("\n", 0, m.start()) + 1,
+                textwrap.dedent(m.group("body")),
+                "since-last" in m.group("mode"),
+            )
+        )
+    return out
+
+
+def decimals(token: str) -> int:
+    mantissa = re.split(r"[eE]", token)[0]
+    return len(mantissa.split(".")[1]) if "." in mantissa else 0
+
+
+def token_matches(shown_token: str, got: str) -> bool:
+    """One whitespace-separated token of a listing against the output.
+
+    A number must agree to the precision the listing prints: exactly for an
+    integer, and within one unit of its last printed decimal otherwise. The
+    shown digits are rounded from the true value, so a value that the
+    machine moves across a rounding boundary still agrees to one unit.
+    """
+    if shown_token == got:
+        return True
+    if PLACEHOLDER_SPLIT.search(shown_token):
+        pattern = "".join(
+            PLACEHOLDERS[part] if part in PLACEHOLDERS else re.escape(part)
+            for part in PLACEHOLDER_SPLIT.split(shown_token)
+        )
+        return re.fullmatch(pattern, got) is not None
+    shown_token, got = shown_token.strip("[](),;"), got.strip("[](),;")
+    if shown_token == got:
+        return True
+    if NUMBER.match(shown_token) and NUMBER.match(got):
+        lower = shown_token.lower()
+        if "." not in lower and "e" not in lower:
+            return float(shown_token) == float(got) and "." not in got
+        exponent = int(lower.split("e")[1]) if "e" in lower else 0
+        units = abs(float(shown_token) - float(got)) * 10.0 ** (
+            decimals(shown_token) - exponent
+        )
+        # The units are a ratio of two doubles: allow the rounding of that
+        # division, a few epsilons, when two values differ by exactly one.
+        return units <= 1.0 + ROUNDING_EPSILONS * sys.float_info.epsilon
+    return False
+
+
+def line_matches(shown_line: str, got_line: str) -> bool:
+    want = shown_line.replace("<positive integer>", "<positive-integer>").split()
+    have = got_line.split()
+    return len(want) == len(have) and all(map(token_matches, want, have))
+
+
+ANSI_SEQUENCE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def check_listing(listing: Listing, output: str) -> str | None:
+    """None when every line of the listing appears, in order, in the output.
+    A line that is only ``...`` stands for any run of lines."""
+    have = [ln for ln in ANSI_SEQUENCE.sub("", output).splitlines() if ln.strip()]
+    cursor = 0
+    for raw in listing.body.splitlines():
+        want = raw.strip()
+        if not want or want == "...":
+            continue
+        for i in range(cursor, len(have)):
+            if line_matches(want, have[i]):
+                cursor = i + 1
+                break
+        else:
+            return f"line not in the output: {want!r}"
+    return None
+
+
+def stage_repo_layout(workdir: Path, build: Path | None) -> None:
+    """Give a page that runs commands from the repository root the paths
+    those commands use."""
+    for name in ("examples", "input"):
+        (workdir / name).symlink_to(ROOT / name, target_is_directory=True)
+    if build is not None:
+        (workdir / "builddir").symlink_to(build, target_is_directory=True)
+
+
 def run_page(
     page: Path,
     build: Path | None,
@@ -462,8 +831,10 @@ def run_page(
     verbose: bool,
     strict: bool,
     no_python: bool = False,
+    prefix: Path | None = None,
 ) -> tuple[int, int, int]:
     blocks = blocks_of(page)
+    listings = {li.line: li for li in listings_of(page)}
     bindirs = []
     if build is not None:
         bindirs.append(build)
@@ -474,12 +845,40 @@ def run_page(
         exe = find_binary(name, bindirs)
         if exe is not None:
             (bindir / name).symlink_to(exe.resolve())
-    session = Session(page, workdir, bindir, build, python, verbose)
+    if shown(page) in REPO_LAYOUT_PAGES:
+        stage_repo_layout(workdir, build)
+    session = Session(page, workdir, bindir, build, python, verbose, prefix)
     ran = skipped = failed = 0
     python_pending = False
+    span_output: list[str] = []
+    span_complete = True
+    last_output: str | None = None
+    items: list[tuple[int, object]] = [(b.line, b) for b in blocks]
+    items += [(li.line, li) for li in listings.values()]
+    items.sort(key=lambda item: item[0])
     try:
-        for i, b in enumerate(blocks):
-            reason = skip_reason(b, [bindir])
+        for i, (_, item) in enumerate(items):
+            if isinstance(item, Listing):
+                source = "".join(span_output) if item.since_last else last_output
+                complete = span_complete if item.since_last else last_output is not None
+                if complete and source:
+                    problem = check_listing(item, source)
+                    if problem:
+                        failed += 1
+                        print(f"FAIL {item.where} [output]\n    {problem}")
+                        print(textwrap.indent(source.rstrip()[-4000:], "    > "))
+                        break
+                    ran += 1
+                    if verbose:
+                        print(f"ok   {item.where} [output]")
+                else:
+                    skipped += 1
+                    if verbose:
+                        print(f"skip {item.where} [output]: its blocks did not all run")
+                span_output, span_complete, last_output = [], True, None
+                continue
+            b = item
+            reason = skip_reason(b, [bindir], build)
             if reason is None and no_python and is_python_package_shell(b):
                 reason = "installed Python module runs under pytest"
             elif reason is None and no_python and b.kind == "python":
@@ -501,10 +900,18 @@ def run_page(
                     print(f"FAIL {b.where}: driver binary missing (pass --build-dir)")
                     failed += 1
                     break
-            if reason is None and b.kind in ("c", "cpp", "fortran") and build is None:
+            if (
+                reason is None
+                and b.kind in ("c", "cpp", "fortran")
+                and build is None
+                and prefix is None
+            ):
                 reason = "no build tree" if not strict else None
             if reason:
                 skipped += 1
+                if b.kind != "file" and not reason.startswith("eval no"):
+                    span_complete = False
+                    last_output = None
                 if verbose:
                     print(f"skip {b.where} [{b.lang}]: {reason}")
                 continue
@@ -512,6 +919,10 @@ def run_page(
                 ok, out = session.run_python(b)
             elif b.kind == "shell":
                 ok, out = session.run_shell(b)
+            elif b.kind == "file":
+                ok, out = session.run_file(b)
+            elif b.kind in ("r", "julia", "rust"):
+                ok, out = session.run_foreign(b, i)
             else:
                 ok, out = session.run_compiled(b, i)
             if ok and "expect" in b.args:
@@ -520,6 +931,9 @@ def run_page(
                     out += f"\n(output did not match :expect {b.args['expect']!r})"
             if ok:
                 ran += 1
+                if b.kind != "file":
+                    span_output.append(out)
+                    last_output = out
                 if verbose:
                     print(f"ok   {b.where} [{b.lang}]")
             else:
@@ -558,8 +972,135 @@ def runnable_blocks(page: Path, no_python: bool) -> list[Block]:
     return out
 
 
+def source_pages() -> list[Path]:
+    """Every page the runner reads: org pages, other org files with code and
+    the Markdown pages."""
+    pages = set(DOCS.rglob("*.org"))
+    for pattern in ORG_SOURCES + MD_SOURCES:
+        pages.update(ROOT.glob(pattern))
+    return sorted(p for p in pages if p.is_file())
+
+
 def all_pages() -> list[Path]:
-    return sorted(DOCS.rglob("*.org"))
+    return source_pages()
+
+
+def tracked_documents() -> list[str]:
+    out = subprocess.run(
+        ["git", "ls-files", "*.org", "*.md"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return out.split()
+
+
+def excluded_reason(path: str) -> str | None:
+    for prefix, reason in EXCLUDED.items():
+        if path == prefix or (prefix.endswith("/") and path.startswith(prefix)):
+            return reason
+    return None
+
+
+def coverage() -> int:
+    """Fail on a tracked document with fenced code that the runner does not
+    read and that EXCLUDED does not explain."""
+    read = {shown(p) for p in source_pages()}
+    missing, stale = [], []
+    for path in tracked_documents():
+        if path in read:
+            continue
+        page = ROOT / path
+        if not page.is_file():
+            continue
+        reason = excluded_reason(path)
+        has_code = any(
+            lang in LANGS or "file" in parse_header(hdr)
+            for _, lang, hdr in fenced_blocks(page)
+        )
+        if has_code and reason is None:
+            missing.append(path)
+    for prefix in EXCLUDED:
+        if not any(
+            p == prefix or (prefix.endswith("/") and p.startswith(prefix))
+            for p in tracked_documents()
+        ):
+            stale.append(prefix)
+    for path in missing:
+        print(
+            f"{path}: has executable code blocks, is not a runner source and is "
+            "not listed in EXCLUDED",
+            file=sys.stderr,
+        )
+    for prefix in stale:
+        print(f"EXCLUDED names no tracked file: {prefix}", file=sys.stderr)
+    if missing or stale:
+        return 1
+    print(f"doc example coverage: {len(read)} sources, every other file explained")
+    return 0
+
+
+def classify(block: Block) -> str:
+    a = block.args
+    if a.get("eval", "").lower() in ("no", "never"):
+        return "illustrative"
+    if block.kind == "file":
+        return "data"
+    if (
+        "needs-env" in a
+        or "needs-option" in a
+        or "needs-bin" in a
+        or "requires" in a
+        or block.kind in FOREIGN_TOOL
+    ):
+        return "conditional"
+    return "runnable"
+
+
+def inventory(pages: list[Path], as_json: bool) -> int:
+    rows: dict[str, dict[str, int]] = {}
+    totals: dict[str, int] = {}
+    for page in pages:
+        group = (
+            "docs/orgmode"
+            if DOCS in page.parents
+            else "other org"
+            if page.suffix == ".org"
+            else "markdown"
+        )
+        row = rows.setdefault(group, {})
+        executable = {b.line for b in blocks_of(page)}
+        for b in blocks_of(page):
+            key = f"{classify(b)}:{b.kind}"
+            row[key] = row.get(key, 0) + 1
+            totals[key] = totals.get(key, 0) + 1
+        for line, lang, hdr in fenced_blocks(page):
+            if lang in LANGS or "file" in parse_header(hdr):
+                continue
+            key = "listing:" + (lang or "plain")
+            row[key] = row.get(key, 0) + 1
+            totals[key] = totals.get(key, 0) + 1
+        asserted = len(listings_of(page))
+        if asserted:
+            row["asserted-output"] = row.get("asserted-output", 0) + asserted
+            totals["asserted-output"] = totals.get("asserted-output", 0) + asserted
+    if as_json:
+        print(json.dumps({"groups": rows, "totals": totals}, indent=2, sort_keys=True))
+        return 0
+    classes: dict[str, int] = {}
+    for key, n in totals.items():
+        cls = key.split(":")[0]
+        classes[cls] = classes.get(cls, 0) + n
+    for group, row in sorted(rows.items()):
+        print(f"{group}:")
+        for key, n in sorted(row.items()):
+            print(f"  {key:28s} {n:4d}")
+    print("by class:")
+    for cls, n in sorted(classes.items()):
+        print(f"  {cls:28s} {n:4d}")
+    print(f"  {'pages':28s} {len(pages):4d}")
+    return 0
 
 
 def default_build() -> Path | None:
@@ -575,7 +1116,7 @@ def main() -> int:
         description=__doc__.splitlines()[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("pages", nargs="*", type=Path, help="org pages (default: all)")
+    ap.add_argument("pages", nargs="*", type=Path, help="pages (default: all)")
     ap.add_argument(
         "--build-dir",
         type=Path,
@@ -589,6 +1130,12 @@ def main() -> int:
         "--list", action="store_true", help="list pages that have runnable blocks"
     )
     ap.add_argument(
+        "--kinds",
+        default="",
+        help="with --list, only pages with a runnable block of one of these "
+        "comma-separated kinds (c, cpp, fortran, rust, shell, python, r, julia)",
+    )
+    ap.add_argument(
         "--strict",
         action="store_true",
         help="fail instead of skip when a driver binary or build tree is missing",
@@ -599,16 +1146,42 @@ def main() -> int:
         help="skip python blocks and the blocks after the first one "
         "(the pytest suite runs those pages end to end)",
     )
+    ap.add_argument(
+        "--prefix",
+        type=Path,
+        help="install root (a DESTDIR or prefix with lib/pkgconfig/gpr_optim.pc): "
+        "C, C++ and Fortran blocks compile and link against the installed library",
+    )
+    ap.add_argument(
+        "--inventory",
+        action="store_true",
+        help="count the blocks of every source by class",
+    )
+    ap.add_argument("--json", action="store_true", help="--inventory as JSON")
+    ap.add_argument(
+        "--coverage",
+        action="store_true",
+        help="fail on a documentation file with code that is neither a source "
+        "nor explained in EXCLUDED",
+    )
     ap.add_argument("--keep", action="store_true", help="keep scratch directories")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
 
     pages = [p.resolve() for p in args.pages] or all_pages()
+    if args.coverage:
+        return coverage()
+    if args.inventory:
+        return inventory(pages, args.json)
     if args.lint:
         return lint(pages)
     if args.list:
+        kinds = {k for k in args.kinds.split(",") if k}
         for p in pages:
-            if runnable_blocks(p, args.no_python):
+            blocks = runnable_blocks(p, args.no_python)
+            if kinds:
+                blocks = [b for b in blocks if b.kind in kinds]
+            if blocks:
                 print(shown(p))
         return 0
 
@@ -625,6 +1198,7 @@ def main() -> int:
             args.verbose,
             args.strict,
             args.no_python,
+            args.prefix.resolve() if args.prefix else None,
         )
         status = "FAIL" if failed else "ok"
         print(f"{status:4s} {shown(page)}: {ran} run, {skipped} skipped")
