@@ -741,6 +741,10 @@ Eigen::VectorXd KokkosMolecularPosterior::downloadFactorDiagonal() const
     s.stats.output_bytes += result.size() * sizeof(double);
     return result;
 }
+const EigenMatrix& KokkosMolecularPosterior::trainingRows() const
+{
+    return impl_->training.witness;
+}
 KokkosMolecularStats KokkosMolecularPosterior::stats() const
 {
     auto result = impl_->stats;
