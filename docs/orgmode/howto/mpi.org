@@ -149,8 +149,9 @@ assert s['complete'] and s['oracle_calls'] == 30 and len(s['energies_eV']) == 31
 
 The run on the machine that produced this page printed
 
+#+DOC_OUTPUT:
 #+begin_example
-Cartesian validation stencil: calls=30 wall_s=4.6163e-05 complete=1
+Cartesian validation stencil: calls=30 wall_s=<s> complete=1
 Oracle calls: 47  (neb=47, dimer=0, certificate=0, transition=0)
 Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)
 Converged: yes

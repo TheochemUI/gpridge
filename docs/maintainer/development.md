@@ -8,7 +8,7 @@ Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.8
 
 ### C++ library, drivers, and Meson test suites
 
-```bash
+```bash :eval no :why configures and compiles the whole tree under pixi, which the suite has already done
 pixi run bash scripts/install_cbindgen_pixi.sh
 CC=gcc CXX=g++ FC=gfortran pixi run meson setup builddir -Dwith_tests=true -Duse_openblas=true -Duse_anneal=enabled -Duse_hdf5=true -Duse_capnp=true -Duse_readcon=true -Drgpot:with_rpc=true --buildtype=release
 pixi run meson compile -C builddir
@@ -17,21 +17,21 @@ CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir --no-suite g
 
 List or filter Meson tests:
 
-```bash
+```bash :eval no :why drives the meson suite that contains this check
 pixi run meson test -C builddir --list
 CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir test_capi_abi_symbols --print-errorlogs
 ```
 
 ### Python bindings and pytest
 
-```bash
+```bash :eval no :why builds the Python package and runs its whole pytest suite
 pixi run -e python build
 LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e python test
 ```
 
 ### Documentation, references, and repository checks
 
-```bash
+```bash :eval no :why needs the docs pixi environment, network access and a clean git checkout
 LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e docs check-docs-reference
 pixi run -e docs docbld
 pixi run -e docs lychee-check
@@ -43,7 +43,7 @@ python3 tools/check_copyright.py
 
 With `builddir` compiled (`gprn`, `gprd`, `libgpr_optim`) and `gpr_optim` installed, execute all runnable Org code blocks:
 
-```bash
+```bash :eval no :why this is the runner itself
 LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e python docs-examples
 ```
 

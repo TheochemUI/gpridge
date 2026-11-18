@@ -99,8 +99,9 @@ assert gp.n_observations == dimer.oracle_calls
 The call counts and the bond length below are from one run. The counts
 can differ by a few with another build or BLAS library.
 
+#+DOC_OUTPUT:
 #+begin_example
-True force_converged 24
+True force_converged <n>
 bond length at the saddle: 1.501 A
 #+end_example
 
@@ -147,6 +148,7 @@ assert abs(saddle_energy - 0.25) < 1e-3
 assert abs(start_energy + dimer.energy_eV - saddle_energy) < 1e-3
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 saddle 0.2500 eV, start 0.2070 eV, relative 0.0430 eV
 #+end_example
@@ -189,6 +191,7 @@ assert abs(shift - spacing / 2) < 0.05
 assert np.array_equal(hop.atoms.positions[:-1], start.positions[:-1])
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 True force_converged 14
 adatom 1.43 A from the hollow; the bridge site is 1.43 A
@@ -224,7 +227,7 @@ saddle.calc = EMT()
 hollow = slab.copy()
 hollow.calc = EMT()
 dimer_barrier = saddle.get_potential_energy() - hollow.get_potential_energy()
-print(ok, band.oracle_calls, band.max_energy_image)
+print(ok, band.max_energy_image)
 print(f"band barrier {band.barrier_eV:.3f} eV, dimer barrier {dimer_barrier:.3f} eV")
 
 assert ok
@@ -232,8 +235,9 @@ assert band.max_energy_image == 3
 assert abs(band.barrier_eV - dimer_barrier) < 0.01
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
-True 16 3
+True 3
 band barrier 0.344 eV, dimer barrier 0.344 eV
 #+end_example
 
@@ -282,9 +286,10 @@ assert abs(saddle_frame.get_potential_energy()
            - (frames[0].get_potential_energy() + logged.energy_eV)) < 1e-6
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
-24 24 24
-last log row: GPDimer: 24 0.249861 0.0333
+<n> <n> <n>
+last log row: GPDimer: <n> <s> <s>
 #+end_example
 
 The log has a header and one row per oracle call: the call number, the

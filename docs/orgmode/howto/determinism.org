@@ -122,6 +122,7 @@ run c --seed 7
 grep -E '^(Oracle calls \(to convergence\)|Converged:|IRC certificate record)' a/gprn.log
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls (to convergence): 17  (endpoints=2, initial=0, outer=15, dimer=0, certificate=0, transition=0)
 Converged: yes
@@ -137,6 +138,7 @@ cmp a/irc_certificate.txt b/irc_certificate.txt
 echo "a and b: band and certificate identical"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 a and b: band and certificate identical
 #+end_example
@@ -149,6 +151,7 @@ cmp a/band.con c/band.con
 echo "a and c: band identical"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 a and c: band identical
 #+end_example
@@ -227,6 +230,7 @@ print(different.stdout.strip())
 assert different.returncode == 1
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 cells 1/1 calls 17/17 differing 0
 toy/lj5 calls=17/18
@@ -252,6 +256,7 @@ cell's archived 0.5.0 band arguments from
 =results/gpridge-0.5.0-<set>-r1/<set>/<cell>/band/gprn.argv.json=,
 rewrites the output paths, and applies these overrides:
 
+#+DOC_OUTPUT:
 #+begin_example
 --converged-force 0.0514221
 --linalg-threads 1

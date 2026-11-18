@@ -37,7 +37,7 @@ The exceptions are the following; each is stated in the Meaning column of {doc}`
 For example, save this as `run.toml`.
 The two `.con` paths name the reactant and product geometries of the band:
 
-```toml
+```toml :file run.toml
 [run]
 reactant = "reactant.con"
 product = "product.con"
@@ -58,7 +58,8 @@ hyperparameter_objective = "nlml"
 
 With a `gprn` built with `-Duse_readcon=true` and `-Duse_capnp=true`, run:
 
-```sh
+```sh :needs-option use_capnp
+cp examples/lj-pentamer/reactant.con examples/lj-pentamer/product.con .
 builddir/gprn --config run.toml --nimages 5
 ```
 

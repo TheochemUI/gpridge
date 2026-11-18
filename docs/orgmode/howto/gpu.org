@@ -111,6 +111,7 @@ print("nvidia-smi on PATH:", shutil.which("nvidia-smi") is not None)
 The output depends on the build and the host. On the CPU build used for
 this page:
 
+#+DOC_OUTPUT:
 #+begin_example
 linalg backend: eigen
 nvidia-smi on PATH: False
@@ -130,6 +131,7 @@ grep -q -e "--training-product-library" gprn_help.txt
 echo "gpu flags present"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 gpu flags present
 #+end_example
@@ -181,6 +183,7 @@ cmp cpu/band.con cuda/band.con
 echo "lj band identical for --device cpu and cuda"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls (to convergence): 17  (endpoints=2, initial=0, outer=15, dimer=0, certificate=0, transition=0)
 Converged: yes

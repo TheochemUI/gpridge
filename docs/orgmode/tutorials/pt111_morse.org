@@ -50,6 +50,7 @@ assert len(fixed) == 168 and not np.isin(np.flatnonzero(moved), fixed).any()
 assert moved.sum() == 11
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 343 [19.2088 19.0118 30.    ] 168 11
 #+end_example
@@ -111,6 +112,7 @@ assert abs(relative.max() - band.barrier) < 1e-9
 assert abs(relative[band.max_energy_image] - band.barrier) < 1e-9
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 True 20 0.5897 eV
 [ 0.     0.088  0.296  0.504  0.59   0.534  0.384  0.198  0.047 -0.012]
@@ -158,6 +160,7 @@ assert abs(band.barrier - recorded_barrier) < 0.005
 assert int(ci_neb["calls"]) > 10 * band.oracle_calls
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 recorded gp_local: 20 calls, 0.5887 eV; band.con: 0.5887 eV
 recorded ci_neb: 442 calls, 0.5887 eV

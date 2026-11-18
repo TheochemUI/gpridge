@@ -296,6 +296,7 @@ assert sum(parts) == result.oracle_calls
 assert result.oracle_calls_to_convergence == sum(parts[:3])
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 barrier 106.03 eV after 163 calls, force_tolerance
 endpoints, initial, outer, validation: 2 7 154 0
@@ -320,6 +321,8 @@ on, so a standalone =GPDimer= does not report these two.
 | =uninformative_rotation=      | Three consecutive phases ended with non-negative surrogate curvature after a true image evaluation each |
 | =alignment_loss=              | The dimer axis fell out of alignment with its reference |
 | =interatomic_collapse=        | The shortest interatomic distance of the measured midpoint fell below =ratio_at_limit= times that of the start |
+| =wall_clock_limit=            | The deadline set with =AtomicDimer.set_max_wall_seconds= passed; the search returns the best measured state, not converged |
+| =uncertified_force_stop=      | The force criterion was met but the index stencil did not certify one negative mode |
 | =invalid_parameters=          | The dimer separation is not positive; =execute= raises =InvalidArgumentError= instead |
 | =invalid_atoms_configuration= | The atoms configuration has no moving-atom set; =execute= raises =InvalidArgumentError= for this case |
 | =unspecified=                 | No reason was recorded                                       |
@@ -515,10 +518,11 @@ for bad in (dict(default, no_such_key=1), dict(default, param_trans=np.zeros(3))
         raise AssertionError("the bad parameter was accepted")
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Unknown preset: 'slow'. Use 'default', 'fast', or 'accurate'.
 Unknown parameter key: no_such_key
-Expected array of size 2
+parameter 'param_trans': expected array of size 2, got 3
 dimer_sep must be finite and positive
 #+end_example
 
@@ -662,6 +666,7 @@ print(line.split()[-1])
 assert line.split()[-1] == "status=verified"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 InternalError - the oracle failed at image 3 of the initial band
 FloatingPointError: surface unavailable
@@ -766,6 +771,7 @@ for call in (lambda: _core.GaussianProcessRegression().get_alpha(),
         raise AssertionError("no error")
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 NotTrainedError (GPR_ERR_NOT_TRAINED): posterior weights are unavailable until the model has been trained
 InvalidArgumentError (GPR_ERR_INVALID_ARG): dimer_sep must be finite and positive

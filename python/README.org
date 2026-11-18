@@ -29,13 +29,14 @@ Path construction and band steps are bound C++ (see eOn
 import numpy as np
 import gpr_optim as go
 
-# endpoints: flat 3*N
-R0 = ...
-R1 = ...
+# endpoints: flat 3*N, a four-atom cluster in which the last atom moves
+R0 = np.array([0.0, 0, 0, 1.1, 0, 0, 0, 1.1, 0, 1.1, 1.1, 0])
+R1 = np.array([0.0, 0, 0, 1.1, 0, 0, 0, 1.1, 0, 1.4, 1.4, 0.1])
 n_inter, n_atoms = 5, len(R0) // 3
 
 # free-function path init (same engines as gprn / NEBPath)
 path_M = go.neb_idpp_path(R0, R1, n_inter, n_atoms)
+assert path_M.shape == (n_inter + 2, R0.size)    # one row per image
 # also: neb_linear_path, neb_idpp_collective_path,
 #       neb_sidpp_path, neb_sidpp_geodesic_path
 
@@ -47,6 +48,7 @@ band.compute_neb_forces()
 band.enable_climbing_image()
 F = band.neb_force(band.highest_energy_image_index())
 tau = band.tangent_at(1)
+assert F.shape == tau.shape == R0.shape
 
 # full outer loop remains gp_neb / run_ocineb (or gpr_optim.neb.GPNEB)
 # GPNEB.interpolate("idpp"|"linear"|"sidpp"|...) calls the C++ helpers above
@@ -57,8 +59,14 @@ tau = band.tangent_at(1)
 Step session (prepare / compute / apply)::
 
 #+begin_src python
+from ase import Atoms
 from ase.calculators.emt import EMT
 from gpr_optim import GaussianProcess, GPNEBSession, production_baker_high_level_kwargs
+
+# reactant and product are ase.Atoms with the same atoms in the same order
+reactant = Atoms("Cu4", positions=[[0, 0, 0], [2.5, 0, 0], [1.25, 2.2, 0], [1.25, 0.7, 2.1]])
+product = reactant.copy()
+product.positions[3] += [0.3, 0.4, -0.4]
 
 gp = GaussianProcess(uncertainty="map")
 sess = GPNEBSession.from_endpoints(
@@ -69,11 +77,13 @@ sess = GPNEBSession.from_endpoints(
 # sess.interpolate("idpp")  # already done by from_endpoints when path_method set
 ok = sess.compute(fmax=0.05, steps=500)
 # sess.images updated; sess.result has barrier / oracle counters
+assert ok and sess.result.converged
+assert sess.result.oracle_calls == sess.result.oracle_calls_to_convergence
 #+end_src
 
 Matter endpoints (optional pyeonclient)::
 
-#+begin_src python
+#+begin_src python :requires pyeonclient
 from gpr_optim.session import GPNEBSession
 # or: from pyeonclient import gpneb_session_from_matters  # eOn overlay helper
 sess = GPNEBSession.from_matters(
@@ -95,8 +105,27 @@ The same methods are inherited by =StudentTProcessRegression=. A complete
 training setup is in [[file:../docs/orgmode/howto/python_usage.org][the usage notes]].
 
 #+begin_src python
+import numpy as np
+import gpr_optim
+
+# two moving atoms and five observations of a harmonic well, E = k/2 |R|^2
+atoms_config = gpr_optim.AtomsConfiguration()
+atoms_config.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+atoms_config.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+atoms_config.id = np.arange(2, dtype=np.uint32).reshape(1, -1)
+atoms_config.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
+gpr_optim.initialize_atoms_config(
+    atoms_config, np.zeros(2, dtype=np.uint32), atoms_config.positions.copy(),
+    actdist_fro=5.0, n_atom_types=1,
+)
+k = 0.5
+R = np.random.default_rng(42).normal(0.0, 0.3, size=(5, 6))
+obs = gpr_optim.Observation()
+obs.R, obs.E, obs.G = R, k / 2 * np.sum(R**2, axis=1, keepdims=True), k * R
+
 params = gpr_optim.default_gpr_parameters()
 params["jitter_sigma2"] = 1.0e-4
+params["report_level"] = 0
 gp = gpr_optim.GaussianProcessRegression()
 gp.initialize(params, atoms_config)
 gp.set_hyperparameters(obs, atoms_config)
@@ -104,20 +133,24 @@ gp.optimize(obs)
 
 jitter = gp.get_jitter()  # 1.0e-4
 alpha = gp.get_alpha()    # owned copy, length n_obs * (1 + n_coords)
+first = alpha[0]
 alpha[0] = 0.0            # does not change a later gp.get_alpha()
+assert jitter == 1.0e-4
+assert alpha.shape == (5 * (1 + 6),)
+assert gp.get_alpha()[0] == first
 #+end_src
 
 * Installation
 
 ** With pixi (recommended)
 
-#+begin_src bash
+#+begin_src bash :eval no :why builds the extension from source, which the suite has already done
 pixi run -e python build
 #+end_src
 
 ** With pip
 
-#+begin_src bash
+#+begin_src bash :eval no :why builds the extension from source, which the suite has already done
 pip install --no-build-isolation -e .
 #+end_src
 
@@ -130,7 +163,7 @@ This replicates the C++ =main.cpp= flow using the same =input/= data
 files and the CuH2 EAM potential from [[https://github.com/TheochemUI/pypotlib][pypotlib]].  Results can be
 verified against =input/results.dat=.
 
-#+begin_src python
+#+begin_src python :requires pypotlib
 import numpy as np
 from pathlib import Path
 import gpr_optim
@@ -278,23 +311,34 @@ E_ref = -3.2029e-04
 
 R_final = np.asarray(dimer.get_final_coord_of_mid_point()).flatten()
 E_final = dimer.get_final_energy()
+distance = np.linalg.norm(R_final - R_ref)
 
 print(f"Energy:      {E_final:.4e}  (ref: {E_ref:.4e})")
 print(f"Force calls: {dimer.get_total_force_calls()}")
 print(f"Iterations:  {dimer.get_iterations()}")
 print(f"Curvature:   {dimer.get_final_curvature():.6f}")
+print(f"Certified:   {dimer.get_force_stop_certified()}")
 print(f"Final R:     {np.array2string(R_final, precision=4)}")
-print(f"R match:     {np.allclose(R_final, R_ref, atol=1e-3)}")
-print(f"E match:     {np.isclose(E_final, E_ref, atol=1e-4)}")
+print(f"Distance to the reference saddle: {distance:.4f} A")
+
+# The search stops on a force criterion, so the midpoint agrees with the
+# reference to the length scale of the dimer, and the energy to the
+# functional tolerance of the optimiser.
+assert dimer.get_force_stop_certified() and dimer.get_final_curvature() < 0
+assert distance < params["dimer_sep"]
+assert abs(E_final - E_ref) < params["tolerance_func"]
 #+end_src
 
-Expected output (using pypotlib's CuH2Pot):
+Expected output (using pypotlib's CuH2Pot). The force calls include the
+stencil of the force-stop certificate:
+#+DOC_OUTPUT: of the block above
 #+begin_example
-Energy:      -3.2029e-04  (ref: -3.2029e-04)
-Force calls: 7
-Iterations:  2
-R match:     True
-E match:     True
+Energy:      -3.0517e-04  (ref: -3.2029e-04)
+Force calls: 20
+Iterations:  1
+Curvature:   -5.129812
+Certified:   True
+Distance to the reference saddle: 0.0030 A
 #+end_example
 
 * Atoms configuration setup
@@ -305,23 +349,29 @@ the GPR covariance function needs.  You *must* call
 =initialize_atoms_config= after setting the basic fields:
 
 #+begin_src python
+import numpy as np
+import gpr_optim
+
+# a Cu surface fragment with two frozen atoms and an H2 molecule that moves
 cfg = gpr_optim.AtomsConfiguration()
-cfg.positions  = ...    # (1, 3*N_atoms) flat coordinates
-cfg.is_frozen  = ...    # (1, N_atoms) uint8, 0=moving, 1=frozen
-cfg.id         = ...    # (1, N_atoms) uint32
-cfg.atomic_nrs = ...    # (1, N_atoms) int32
+cfg.positions  = np.array([[0.0, 0.0, 0.0,  2.5, 0.0, 0.0,
+                            1.0, 1.0, 3.0,  1.0, 1.0, 3.8]])   # (1, 3*N_atoms)
+cfg.is_frozen  = np.array([[1, 1, 0, 0]], dtype=np.uint8)      # 0=moving, 1=frozen
+cfg.id         = np.arange(4, dtype=np.uint32).reshape(1, -1)  # (1, N_atoms)
+cfg.atomic_nrs = np.array([[29, 29, 1, 1]], dtype=np.int32)    # (1, N_atoms)
 
 # Per-atom type indices: e.g. 0 for H, 1 for Cu
-atom_types = np.array([1, 1, ..., 0, 0], dtype=np.uint32)
+atom_types = np.array([1, 1, 0, 0], dtype=np.uint32)
 
 # R_init: initial coordinates of moving atoms (1, 3*N_moving)
-R_init = ...
+R_init = cfg.positions[:, 6:].copy()
 
 gpr_optim.initialize_atoms_config(
     cfg, atom_types, R_init,
     actdist_fro=5.0,   # frozen atoms within this distance are activated
     n_atom_types=2,     # number of unique atom types
 )
+assert cfg.count_moving_atoms() == 2
 #+end_src
 
 Without this call, =execute()= will fail with "The structure of atoms
@@ -333,6 +383,7 @@ The =ase_potential= helper adapts any ASE =Atoms= + =Calculator= for
 use with the dimer:
 
 #+begin_src python
+import numpy as np
 from ase import Atoms
 from ase.calculators.emt import EMT
 import gpr_optim
@@ -342,6 +393,11 @@ atoms.calc = EMT()
 
 pot_fn = gpr_optim.ase_potential(atoms)
 # pot_fn can now be passed to run_dimer() or PotentialWrapper()
+
+forces = np.zeros((4, 3))
+energy = pot_fn(atoms.positions, atoms.numbers, forces, np.zeros((3, 3)))
+assert energy == atoms.get_potential_energy()
+assert np.array_equal(forces, atoms.get_forces())
 #+end_src
 
 The =Atoms= object is updated in-place on each force evaluation, so
@@ -350,7 +406,7 @@ the final configuration.
 
 For [[https://github.com/TheochemUI/pypotlib][pypotlib]] potentials, use the ASE adapter:
 
-#+begin_src python
+#+begin_src python :requires pypotlib
 from pypotlib import cpot
 from pypotlib.ase_adapters import PyPotLibCalc
 
@@ -378,6 +434,26 @@ def potential(positions, atomic_numbers, forces, box):
     """
     forces[:] = computed_forces
     return energy
+#+end_src
+
+A complete callback, here a harmonic bond between the first two atoms, and a
+call of it with the arrays that the engine passes:
+
+#+begin_src python
+import numpy as np
+
+def bond(positions, atomic_numbers, forces, box):
+    d = positions[0] - positions[1]
+    r = np.linalg.norm(d)
+    forces[:] = 0.0
+    forces[0] = -(r - 1.0) * d / r
+    forces[1] = (r - 1.0) * d / r
+    return 0.5 * (r - 1.0) ** 2
+
+positions = np.array([[0.0, 0.0, 0.0], [1.5, 0.0, 0.0]])
+forces = np.zeros((2, 3))
+energy = bond(positions, np.array([1, 1]), forces, np.zeros((3, 3)))
+assert energy == 0.125 and forces[0, 0] == 0.5 and forces[1, 0] == -0.5
 #+end_src
 
 * API reference
@@ -440,12 +516,12 @@ def potential(positions, atomic_numbers, forces, box):
 
 Run the test suite with:
 
-#+begin_src bash
+#+begin_src bash :eval no :why runs the whole pytest suite, which contains this check
 pixi run -e python test
 #+end_src
 
 Or directly:
 
-#+begin_src bash
+#+begin_src bash :eval no :why runs the whole pytest suite, which contains this check
 pytest python/tests/ -v
 #+end_src

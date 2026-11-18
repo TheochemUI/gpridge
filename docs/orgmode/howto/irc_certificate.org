@@ -64,6 +64,7 @@ gprn --reactant reactant.con --product product.con \
 grep -E '^(Converged|Endpoint connectivity|Certified):' gprn.log
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Converged: yes
 Endpoint connectivity: connected
@@ -137,6 +138,7 @@ print(f"reverse end: {int(record['reverse_steps'][0])} steps, "
       f"{int(record['reverse_calls'][0])} oracle calls")
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 forward end: 32 steps, 66 oracle calls
 reverse end: 20 steps, 46 oracle calls

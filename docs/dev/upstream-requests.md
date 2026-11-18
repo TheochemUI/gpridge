@@ -33,7 +33,7 @@ patched from this tree.
 periodic image of the source atom. `mindist_interatomic` keeps the
 minimage displacement and never pairs an atom with itself.
 
-```c
+```c :eval no :why proposed declaration for a sibling crate, not code of this repository
 /* out and out_d2 have length n * k. Unused index slots are -1.
  * exclude_self_images nonzero does not return a periodic image of
  * the source. */
