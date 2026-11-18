@@ -269,3 +269,52 @@ end
     @test 0 < min_res.oracle_calls <= 25
     @test isfinite(min_res.e_final)
 end
+
+@testset "oracle callback errors" begin
+    atoms = atoms_simple(2)
+
+    err_neb = try
+        neb_search(x -> error("boom in neb"), [0.0, 0.0], [1.0, 0.0]; n_images=1, mode=NEB_STANDARD)
+        nothing
+    catch e
+        e
+    end
+    @test err_neb isa GPRidgeError
+    @test err_neb.status == GPR_ERR_ORACLE
+    @test err_neb.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in neb", err_neb.message)
+
+    err_dimer = try
+        dimer_search((pos, _z) -> error("boom in dimer"), atoms, [0.0, 0.0, 0.0, 2.7, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+        nothing
+    catch e
+        e
+    end
+    @test err_dimer isa GPRidgeError
+    @test err_dimer.status == GPR_ERR_ORACLE
+    @test err_dimer.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in dimer", err_dimer.message)
+
+    err_min = try
+        minimize(x -> error("boom in minimize"), [0.0, 0.0, 0.0, 1.35, 0.0, 0.0], atoms)
+        nothing
+    catch e
+        e
+    end
+    @test err_min isa GPRidgeError
+    @test err_min.status == GPR_ERR_ORACLE
+    @test err_min.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in minimize", err_min.message)
+
+    pot = potential_from_force((pos, _z) -> error("boom in pot"))
+    err_pot = try
+        potential_force(pot, [0.0, 0.0, 0.0, 2.7, 0.0, 0.0], [29, 29])
+        nothing
+    catch e
+        e
+    end
+    @test err_pot isa GPRidgeError
+    @test err_pot.status == GPR_ERR_ORACLE
+    @test err_pot.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in pot", err_pot.message)
+end

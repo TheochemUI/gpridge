@@ -789,6 +789,19 @@ function _fail!(cb::Callback, err)
     return
 end
 
+function _reset_cb!(cb::Callback)
+    cb.failed = false
+    cb.message = ""
+    return cb
+end
+
+function _throw_callback_error(cb::Callback, status::Integer=GPR_ERR_ORACLE)
+    st = Int(status) == 0 ? GPR_ERR_ORACLE : Cint(status)
+    name = status_name(st)
+    msg = isempty(cb.message) ? last_error_message() : cb.message
+    throw(GPRidgeError(st, name, msg))
+end
+
 function oracle_trampoline(n::Cint, x::Ptr{Cdouble}, energy::Ptr{Cdouble},
                            grad::Ptr{Cdouble}, user_data::Ptr{Cvoid})::Cvoid
     cb = unsafe_pointer_to_objref(user_data)::Callback
@@ -938,13 +951,14 @@ function potential_force(pot::Potential, positions::AbstractVector{<:Real},
     forces = Vector{Float64}(undef, 3 * n)
     energy = Ref{Cdouble}(0.0)
     e_rms = Ref{Cdouble}(0.0)
+    _reset_cb!(pot.cb)
     status = GC.@preserve pot pos z forces cell begin
         ccall((:gpr_potential_force, lib[]), Cint,
               (Ptr{Cvoid}, Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, cell)
     end
-    pot.cb.failed && error(pot.cb.message)
+    pot.cb.failed && _throw_callback_error(pot.cb, status)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[])
 end
@@ -962,13 +976,14 @@ function potential_force_with_uncertainty(pot::Potential, positions::AbstractVec
     energy = Ref{Cdouble}(0.0)
     e_rms = Ref{Cdouble}(0.0)
     f_rms = Ref{Cdouble}(0.0)
+    _reset_cb!(pot.cb)
     status = GC.@preserve pot pos z forces cell begin
         ccall((:gpr_potential_force_with_uncertainty, lib[]), Cint,
               (Ptr{Cvoid}, Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, f_rms, cell)
     end
-    pot.cb.failed && error(pot.cb.message)
+    pot.cb.failed && _throw_callback_error(pot.cb, status)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[], force_noise_rms=f_rms[])
 end
@@ -1053,11 +1068,39 @@ end
 
 function _run_oracle(body, oracle)
     callback = Callback(oracle)
-    path = GC.@preserve callback begin
-        body(pointer_from_objref(callback))
+    path = C_NULL
+    try
+        path = GC.@preserve callback begin
+            body(pointer_from_objref(callback))
+        end
+        if callback.failed
+            st = ccall((:gpr_last_status, lib[]), Cint, ())
+            _throw_callback_error(callback, st)
+        end
+        res = check_ptr(path)
+        path = C_NULL
+        return res
+    finally
+        if path != C_NULL
+            ccall((:gpr_neb_result_destroy, lib[]), Cvoid, (Ptr{Cvoid},), path)
+        end
     end
-    callback.failed && error(callback.message)
-    return check_ptr(path)
+end
+
+function _finish_neb_potential(pot::Potential, path::Ptr{Cvoid})
+    try
+        if pot.cb.failed
+            st = ccall((:gpr_last_status, lib[]), Cint, ())
+            _throw_callback_error(pot.cb, st)
+        end
+        res = check_ptr(path)
+        path = C_NULL
+        return res
+    finally
+        if path != C_NULL
+            ccall((:gpr_neb_result_destroy, lib[]), Cvoid, (Ptr{Cvoid},), path)
+        end
+    end
 end
 
 """
@@ -1165,19 +1208,21 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
                     (Ptr{Cvoid}, Ptr{Cvoid}),
                     force_c[], pointer_from_objref(callback))
         pot == C_NULL && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
-        status = ccall((:gpr_dimer_search_report, lib[]), Cint,
-                       (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
-                        Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
-                        Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerReport}),
-                       pot, handle(atoms), initial, orient,
-                       Base.unsafe_convert(Ptr{DimerConfig}, pref),
-                       Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
-                       saddle, energy, orient_out,
-                       Base.unsafe_convert(Ptr{DimerReport}, report))
-        ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
-        status
+        try
+            ccall((:gpr_dimer_search_report, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerReport}),
+                  pot, handle(atoms), initial, orient,
+                  Base.unsafe_convert(Ptr{DimerConfig}, pref),
+                  Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
+                  saddle, energy, orient_out,
+                  Base.unsafe_convert(Ptr{DimerReport}, report))
+        finally
+            ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
+        end
     end
-    callback.failed && error(callback.message)
+    callback.failed && _throw_callback_error(callback, status)
     check(status)
     filled = report[]
     return (
@@ -1216,14 +1261,14 @@ function neb_search_potential(pot::Potential, atomic_numbers::AbstractVector{<:I
     length(cell) == 9 || throw(ArgumentError("box must have 9 entries"))
     cfg = _neb_config(; mode, max_outer_iter, conv_tol, verbose)
     pref = Ref(cfg)
+    _reset_cb!(pot.cb)
     path = GC.@preserve pot z cell initial final pref begin
         p = ccall((:gpr_neb_search_potential, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
                    Cint, Cint, Ptr{NebConfig}),
                   handle(pot), z, cell, initial, final, Cint(length(initial)),
                   Cint(n_images), Base.unsafe_convert(Ptr{NebConfig}, pref))
-        pot.cb.failed && error(pot.cb.message)
-        check_ptr(p)
+        _finish_neb_potential(pot, p)
     end
     return _consume_neb(path, length(initial))
 end
@@ -1261,6 +1306,7 @@ function neb_search_gp_potential(pot::Potential, atoms::Atoms, reactant, product
     mref = model === nothing ? nothing : Ref(model)
     mptr = mref === nothing ? Ptr{ModelConfig}(0) : Base.unsafe_convert(Ptr{ModelConfig}, mref)
     bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
+    _reset_cb!(pot.cb)
     path = GC.@preserve pot cell initial final pref mref begin
         p = ccall((:gpr_neb_search_gp_potential, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{ModelConfig},
@@ -1268,8 +1314,7 @@ function neb_search_gp_potential(pot::Potential, atoms::Atoms, reactant, product
                   handle(pot), handle(atoms), bptr, mptr, initial, final,
                   Cint(length(initial)), Cint(n_images),
                   Base.unsafe_convert(Ptr{NebConfig}, pref))
-        pot.cb.failed && error(pot.cb.message)
-        check_ptr(p)
+        _finish_neb_potential(pot, p)
     end
     return _consume_neb(path, length(initial))
 end
@@ -1291,6 +1336,7 @@ function neb_search_local_potential(pot::Potential, atomic_numbers, reactant, pr
     zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
     bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
     aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
+    _reset_cb!(pot.cb)
     path = GC.@preserve pot z cell initial final pref lref begin
         p = ccall((:gpr_neb_search_local_potential, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cvoid},
@@ -1298,8 +1344,7 @@ function neb_search_local_potential(pot::Potential, atomic_numbers, reactant, pr
                   handle(pot), zptr, bptr, aptr, initial, final, Cint(length(initial)), Cint(n_images),
                   Base.unsafe_convert(Ptr{NebConfig}, pref),
                   Base.unsafe_convert(Ptr{LocalBandConfig}, lref))
-        pot.cb.failed && error(pot.cb.message)
-        check_ptr(p)
+        _finish_neb_potential(pot, p)
     end
     return _consume_neb(path, length(initial))
 end
@@ -1320,14 +1365,14 @@ function neb_search_periodic_potential(pot::Potential, atomic_numbers, box, reac
     zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
     bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
     aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
+    _reset_cb!(pot.cb)
     path = GC.@preserve pot z cell initial final pref begin
         p = ccall((:gpr_neb_search_periodic_potential, lib[]), Ptr{Cvoid},
                   (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cvoid},
                    Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{PeriodicBandConfig}, Ptr{LocalBandConfig}),
                   handle(pot), zptr, bptr, aptr, initial, final, Cint(length(initial)), Cint(n_images),
                   Base.unsafe_convert(Ptr{PeriodicBandConfig}, pref), Ptr{LocalBandConfig}(0))
-        pot.cb.failed && error(pot.cb.message)
-        check_ptr(p)
+        _finish_neb_potential(pot, p)
     end
     return _consume_neb(path, length(initial))
 end
@@ -1380,7 +1425,7 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
               Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
               r_final, e_final, g_final, conv, ncalls)
     end
-    cb.failed && error(cb.message)
+    cb.failed && _throw_callback_error(cb, status)
     check(status)
     return (x_final=r_final, e_final=e_final[], g_final=g_final,
             converged=conv[] != 0, oracle_calls=Int(ncalls[]))
@@ -1411,7 +1456,7 @@ function dimer_search_raw(force, atoms::Atoms, positions, orientation;
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    cb.failed && error(cb.message)
+    cb.failed && _throw_callback_error(cb, status)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
@@ -1431,6 +1476,7 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
     curvature = Ref{Cdouble}(0.0)
     nfc = Ref{Cint}(0)
     ngc = Ref{Cint}(0)
+    _reset_cb!(pot.cb)
     status = GC.@preserve pot initial orient pref saddle orient_out energy curvature nfc ngc begin
         ccall((:gpr_dimer_search_potential, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
@@ -1441,7 +1487,7 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    pot.cb.failed && error(pot.cb.message)
+    pot.cb.failed && _throw_callback_error(pot.cb, status)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
