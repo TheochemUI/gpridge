@@ -173,17 +173,25 @@ libs=$(pkgc --libs)
 libdir=$(pkgc --variable=libdir)
 includedir=$(pkgc --variable=includedir)
 
-# pkg-config must not point a consumer at the uninstalled source tree.
+# pkg-config must not point a consumer at the uninstalled sources.
 # The staged prefix lives under the build tree, which may itself sit
-# inside the source tree; that path is the install, not the sources.
+# inside the checkout, and a toolchain prefix (Eigen) may too. Those are
+# not the library sources. The wrap checkout under subprojects/ is.
 reject_source_include() {
     for flag in $1; do
         case $flag in
         -I*)
             dir=${flag#-I}
             case $dir in
-            "$build" | "$build"/*) ;;
-            "$src" | "$src"/*)
+            "$build" | "$build"/*) continue ;;
+            esac
+            case $dir in
+            "$src" | \
+                "$src"/include | "$src"/include/* | \
+                "$src"/gpr | "$src"/gpr/* | \
+                "$src"/subprojects | "$src"/subprojects/* | \
+                "$src"/fortran | "$src"/fortran/* | \
+                "$src"/python | "$src"/python/*)
                 echo "include path is the source tree: $flag" >&2
                 exit 1
                 ;;
@@ -360,10 +368,16 @@ fi
 # from outside the source tree. minimage itself comes only from
 # gpr_optim.pc (Requires, or -I${includedir} plus -lminimage).
 eigen_cflags=
+# Meson builds the test environment itself, so CONDA_PREFIX is not
+# necessarily set. The compiler named in CXX lives in that prefix.
+cxx_bin=${cxx%% *}
+cxx_prefix=$(CDPATH= cd -- "$(dirname "$cxx_bin")/.." && pwd)
 for candidate in \
     ${EIGEN_INCLUDE:+$EIGEN_INCLUDE} \
     ${CONDA_PREFIX:+$CONDA_PREFIX/include/eigen3} \
     ${CONDA_PREFIX:+$CONDA_PREFIX/include} \
+    "$cxx_prefix/include/eigen3" \
+    "$cxx_prefix/include" \
     /usr/include/eigen3 \
     /usr/include; do
     if [ -f "$candidate/Eigen/Dense" ]; then
