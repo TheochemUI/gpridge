@@ -4572,8 +4572,14 @@ protected:
     /// backend, on the current factor L.
     [[nodiscard]] linalg::linop::DenseCholeskySolver trainingSolver() const
     {
+#ifdef GPR_LINALG_KOKKOS
+        return {backend(), L, &dense_results_, resident_training_factor_};
+#else
         return {backend(), L, &dense_results_};
+#endif
     }
+    void retainTrainingCholeskyFactor();
+    void clearTrainingCholeskyFactor();
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
     static int chooseFarthestPointDeterministic(
@@ -4694,6 +4700,9 @@ private:
 protected:
     bool use_precision_ = false;
     mutable linalg::linop::DenseResultCache dense_results_;
+#ifdef GPR_LINALG_KOKKOS
+    std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
+#endif
     std::size_t gradient_replicated_inverse_entries_for_testing_ = 0;
     struct KrylovObjectiveState {
         ObjectivePlan plan;

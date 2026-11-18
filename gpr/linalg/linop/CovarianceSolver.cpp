@@ -56,8 +56,10 @@ void DenseResultCache::clear()
 
 DenseCholeskySolver::DenseCholeskySolver(BackendContext& backend,
                                          const EigenMatrix& factor,
-                                         DenseResultCache* cache)
-    : backend_(backend), factor_(factor), cache_(cache)
+                                         DenseResultCache* cache,
+                                         std::shared_ptr<const KokkosFactor> resident)
+    : backend_(backend), factor_(factor), cache_(cache),
+      resident_(std::move(resident))
 {
 }
 
@@ -72,26 +74,47 @@ bool DenseCholeskySolver::factorize(BackendContext& backend,
 
 Eigen::VectorXd DenseCholeskySolver::whiten(const Eigen::VectorXd& y) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) {
+        const EigenMatrix rhs = y;
+        return resident_->forward(rhs).col(0);
+    }
+#endif
     return backend_.forward_solve(factor_, y);
 }
 
 EigenMatrix DenseCholeskySolver::whitenColumns(const EigenMatrix& B) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) return resident_->forward(B);
+#endif
     return backend_.forward_solve_mat(factor_, B);
 }
 
 EigenMatrix DenseCholeskySolver::unwhitenColumns(const EigenMatrix& B) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) return resident_->backward(B);
+#endif
     return backend_.back_solve_mat(factor_, B);
 }
 
 EigenMatrix DenseCholeskySolver::solveColumns(const EigenMatrix& B) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) return resident_->solve(B);
+#endif
     return backend_.solve_covariance_mat(factor_, B);
 }
 
 Eigen::VectorXd DenseCholeskySolver::unwhiten(const Eigen::VectorXd& b) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) {
+        const EigenMatrix rhs = b;
+        return resident_->backward(rhs).col(0);
+    }
+#endif
     return backend_.back_solve(factor_, b);
 }
 
@@ -102,9 +125,15 @@ double DenseCholeskySolver::halfLogDeterminant() const
 
 EigenMatrix DenseCholeskySolver::inverse() const
 {
-    if (cache_ == nullptr) return backend_.cholesky_inverse(factor_);
+    const auto build_inverse = [&]() {
+#ifdef GPR_LINALG_KOKKOS
+        if (resident_) return resident_->inverse();
+#endif
+        return backend_.cholesky_inverse(factor_);
+    };
+    if (cache_ == nullptr) return build_inverse();
     if (const EigenMatrix* hit = cache_->inverse(factor_)) return *hit;
-    EigenMatrix result = backend_.cholesky_inverse(factor_);
+    EigenMatrix result = build_inverse();
     cache_->storeInverse(factor_, result);
     return result;
 }
@@ -119,6 +148,12 @@ Eigen::Index DenseCholeskySolver::order() const
 
 Eigen::VectorXd DenseCholeskySolver::solve(const Eigen::VectorXd& y) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) {
+        const EigenMatrix rhs = y;
+        return resident_->solve(rhs).col(0);
+    }
+#endif
     return backend_.solve_covariance(factor_, y);
 }
 
@@ -136,6 +171,9 @@ double DenseCholeskySolver::inverseQuadratic(const Eigen::VectorXd& y) const
 Eigen::VectorXd DenseCholeskySolver::quadraticDiagonal(
     const EigenMatrix& B) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) return resident_->squaredNorms(B);
+#endif
     return backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
 }
 

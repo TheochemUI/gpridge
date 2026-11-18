@@ -139,7 +139,7 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
         return {};
     }
     C = *covariance;
-    L.resize(0, 0);
+    clearTrainingCholeskyFactor();
     b.resize(0);
     is_decomposed_succesfully = true;
     krylov_objective_.covariance = covariance;

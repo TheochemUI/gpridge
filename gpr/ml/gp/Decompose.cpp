@@ -189,6 +189,21 @@ bool GaussianProcessRegression::hasTrainingCholeskyFactor(
     return false;
 }
 
+void GaussianProcessRegression::retainTrainingCholeskyFactor()
+{
+#ifdef GPR_LINALG_KOKKOS
+    resident_training_factor_ = std::make_shared<linalg::KokkosFactor>(L);
+#endif
+}
+
+void GaussianProcessRegression::clearTrainingCholeskyFactor()
+{
+    L.resize(0, 0);
+#ifdef GPR_LINALG_KOKKOS
+    resident_training_factor_.reset();
+#endif
+}
+
 Eigen::VectorXd
 GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
     const Eigen::VectorXd& rhs) const
@@ -861,7 +876,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     st.invalidate_inv();
 #endif
     C.resize(0, 0);
-    L.resize(0, 0);
+    clearTrainingCholeskyFactor();
     b.resize(0);
 #ifdef GPR_LINALG_SCALAPACK
     training_cholesky_is_distributed_ = false;
@@ -2670,7 +2685,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 #endif
         st.cache_L(std::move(factor), desc, n);
         st.claim_cached_L(this);
-        L.resize(0, 0);
+        clearTrainingCholeskyFactor();
         extendTrainingInverseDiagonal(n_old, n);
         ++distributed_factor_appends_for_testing_;
         signature.rows = x_tiled;
@@ -2685,7 +2700,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         return true;
     };
     if (attempt_append()) {
-        L.resize(0, 0);
+        clearTrainingCholeskyFactor();
         C.resize(0, 0);
         is_training_cov_matrix_evaluated = true;
         training_cholesky_is_distributed_ = true;
@@ -2890,8 +2905,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const auto timedFactor = [&](const EigenMatrix& matrix) {
         ++full_cholesky_factorizations_for_testing_;
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
-        return linalg::linop::DenseCholeskySolver::factorize(
+        const bool accepted = linalg::linop::DenseCholeskySolver::factorize(
             backend(), matrix, factor_constant, L);
+#ifdef GPR_LINALG_KOKKOS
+        resident_training_factor_.reset();
+#endif
+        if (accepted) retainTrainingCholeskyFactor();
+        return accepted;
     };
 #ifdef GPR_LINALG_SCALAPACK
     return decomposeCovarianceMatrixScalapack(x, x_ind);
@@ -3056,6 +3076,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         factor.bottomRightCorner(k, k) = schur_factor.matrixL();
         signature.valid = false;
         L = std::move(factor);
+        retainTrainingCholeskyFactor();
         EigenMatrix covariance = EigenMatrix::Zero(n_rows, n_rows);
         covariance.topLeftCorner(n_old, n_old) = C;
         covariance.bottomLeftCorner(k, n_old) = kernel.leftCols(n_old);

@@ -209,7 +209,7 @@ void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
     C.resize(0, 0);
-    L.resize(0, 0);
+    clearTrainingCholeskyFactor();
     a.resize(0);
     b.resize(0);
     rff_features_ = 0;
