@@ -155,9 +155,9 @@ whole force vector), ="l2"=, ="linf"= (the largest absolute component),
 or an object with =write=.
 
 If =gp= already holds observations, for example after a =GPNEB= run, the dimer
-starts from them. =GPDimer= fixes =sigma2= at 1e-7 and
-=jitter_sigma2= at 0 for the GP inside the search and refits =gp= on all
-observations when it finishes.
+starts from them. =GPDimer= uses the canonical =sigma2= and
+=jitter_sigma2= defaults (both 1e-4) for the GP inside the search and refits
+=gp= on all observations when it finishes.
 
 =run= stops before an oracle call that would exceed =max_oracle_calls=, so
 =oracle_calls= never ends above it. =converged= is True only when the true
