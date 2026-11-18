@@ -63,6 +63,14 @@ fs = import('fs')
 # scripts/vendor_sdist_deps.py fills it; this copies it into the archive.
 meson.add_dist_script('scripts/pack_cargo_home.py')
 
+# Every Rust subproject uses the crate cache carried by a wheel sdist.
+if fs.is_dir(meson.current_source_dir() / 'subprojects' / 'cargo-home')
+    meson.override_find_program(
+        'cargo',
+        find_program('scripts/cargo_with_cache.sh'),
+    )
+endif
+
 if get_option('with_fuzzers')
     if not get_option('with_tests')
         error('with_fuzzers=true requires with_tests=true')
