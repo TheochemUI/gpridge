@@ -24,7 +24,29 @@
 namespace gpr {
 namespace linalg {
 
+const ExecutionKind BackendTraits<backend::KokkosTag>::execution =
+#if defined(KOKKOS_ENABLE_CUDA)
+    ExecutionKind::Cuda;
+#elif defined(KOKKOS_ENABLE_HIP)
+    ExecutionKind::Hip;
+#elif defined(KOKKOS_ENABLE_SYCL)
+    ExecutionKind::Sycl;
+#elif defined(KOKKOS_ENABLE_OPENMP)
+    ExecutionKind::HostThreads;
+#else
+    ExecutionKind::Serial;
+#endif
 
+const MemoryKind BackendTraits<backend::KokkosTag>::memory =
+#if defined(KOKKOS_ENABLE_CUDA)
+    MemoryKind::CudaDevice;
+#elif defined(KOKKOS_ENABLE_HIP)
+    MemoryKind::HipDevice;
+#elif defined(KOKKOS_ENABLE_SYCL)
+    MemoryKind::SyclDevice;
+#else
+    MemoryKind::Host;
+#endif
 
 bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {

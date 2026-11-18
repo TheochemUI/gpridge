@@ -2657,6 +2657,7 @@ if get_option('do_install')
         'gpr/linalg': [
             'Backend.h',
             'BackendContext.h',
+            'BackendInterface.h',
             'CanonicalTriangular.h',
             'CanonicalTileKernels.h',
             'CholeskyPanels.h',
