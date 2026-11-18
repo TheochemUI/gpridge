@@ -150,6 +150,28 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
 
     model.set_sigma2(1e-4).expect("set_sigma2");
     assert!((model.sigma2().expect("sigma2") - 1e-4).abs() < 1e-12);
+
+    let (ml, lengthscales) = model
+        .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
+        .expect("train_marginal_likelihood");
+    assert!(ml.n_lengthscales > 0);
+    assert_eq!(lengthscales.len(), ml.n_lengthscales as usize);
+    let held_out = model
+        .calibrate_forces(&r[..n_coords], &g[..n_coords], 1, n_coords as i32, 0.8)
+        .expect("calibrate_forces");
+    assert!(held_out.components > 0);
+    let loo = model.calibrate_loo(0.8).expect("calibrate_loo");
+    assert!(loo.components > 0);
+    model
+        .append_fixed(
+            &r[..n_coords],
+            &e[..1],
+            &g[..n_coords],
+            1,
+            n_coords as i32,
+        )
+        .expect("append_fixed");
+    assert_eq!(model.n_observations(), n_obs as i32 + 1);
 }
 
 #[test]
