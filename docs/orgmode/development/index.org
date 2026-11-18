@@ -53,6 +53,7 @@ line. The table gives that status.
 | [[file:design/oie_tpe_acquisition.org][TPE acquisition for GP-OIE oracle targeting]] | implemented, default | oracle-target choice among images |
 | [[file:design/cutlass_rff_kernelinverse.org][CUTLASS backend for RFF and KernelInverse]] | partially implemented | optional GPU matrix products |
 | [[file:design/params_capnp.org][Unified InputParameters schema]] | implemented for =gprn= | the =params.capnp= configuration schema |
+| [[file:design/slate_backend.org][SLATE as a linear-algebra backend]] | requirements | distributed layout, kernel providers, the backend interface |
 
 #+begin_export rst
 .. toctree::
