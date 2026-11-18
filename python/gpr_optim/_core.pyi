@@ -1319,6 +1319,10 @@ def abi_report() -> list[str]:
     """
     ...
 
+def component_registry() -> dict[str, Any]:
+    """Canonical runtime component registry, its SHA-256, and components."""
+    ...
+
 def check_abi() -> None:
     """Raise ``ABIError`` naming both stamps when a loaded native library
     does not match the header that gpr_optim was built against."""

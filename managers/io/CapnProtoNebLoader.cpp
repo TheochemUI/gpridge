@@ -333,9 +333,8 @@ GpInitializationOverrides readGpInitializationOverrides(
     return result;
 }
 
-void applyDimerConfigFromCapnp(
-    gpr::schema::InputParameters::Reader params,
-    gpr::InputParameters& parameters)
+void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                               gpr::InputParameters& parameters)
 {
     if (!params.getMethod().isDimer())
         throw std::runtime_error(
@@ -463,7 +462,8 @@ void applyDimerConfigFromCapnp(
     parameters.debug_output_file_R.value = debug.getDebugPosFile().cStr();
     parameters.debug_output_file_E.value = debug.getDebugEnergyFile().cStr();
     parameters.debug_output_file_G.value = debug.getDebugGradFile().cStr();
-    parameters.debug_output_file_extension.value = debug.getDebugOutExt().cStr();
+    parameters.debug_output_file_extension.value =
+        debug.getDebugOutExt().cStr();
     parameters.debug_offset_from_mid_point.value =
         debug.getDebugOffsetMidPoint();
     parameters.debug_dy.value = debug.getDebugDy();

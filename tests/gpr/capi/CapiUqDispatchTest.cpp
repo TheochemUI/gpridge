@@ -280,8 +280,7 @@ std::string catalogueDefault(const std::string& catalogue,
 
 TEST(CapiUqDispatch, NativeAndBindingDefaultsMatchOptionCatalogue)
 {
-    const std::string catalogue =
-        readRepoFile("schema/option_surfaces.toml");
+    const std::string catalogue = readRepoFile("schema/option_surfaces.toml");
     ASSERT_FALSE(catalogue.empty());
     const auto number = [&](const char* key) {
         const auto value = catalogueDefault(catalogue, key);
@@ -297,7 +296,8 @@ TEST(CapiUqDispatch, NativeAndBindingDefaultsMatchOptionCatalogue)
     EXPECT_DOUBLE_EQ(c.conv_tol, number("band.converged_force"));
     EXPECT_EQ(native.max_outer_iter,
               static_cast<int>(number("band.max_iterations")));
-    EXPECT_EQ(c.max_outer_iter, static_cast<int>(number("band.max_iterations")));
+    EXPECT_EQ(c.max_outer_iter,
+              static_cast<int>(number("band.max_iterations")));
     EXPECT_EQ(native.use_idpp,
               catalogueDefault(catalogue, "band.idpp") == "true");
     EXPECT_EQ(c.use_idpp, native.use_idpp);
@@ -305,9 +305,9 @@ TEST(CapiUqDispatch, NativeAndBindingDefaultsMatchOptionCatalogue)
               catalogueDefault(catalogue, "band.sidpp") == "true");
     EXPECT_DOUBLE_EQ(native.hssvd_dual_chop_tol,
                      number("gp.hssvd.dual_chop_tol"));
-    EXPECT_EQ(native.hssvd_dual_lapack_rrr,
-              catalogueDefault(catalogue, "gp.hssvd.dual_lapack_rrr") ==
-                  "true");
+    EXPECT_EQ(
+        native.hssvd_dual_lapack_rrr,
+        catalogueDefault(catalogue, "gp.hssvd.dual_lapack_rrr") == "true");
     EXPECT_EQ(native.use_adaptive_trust,
               catalogueDefault(catalogue, "trust.use_adaptive") == "true");
     EXPECT_EQ(c.use_adaptive_trust, native.use_adaptive_trust);

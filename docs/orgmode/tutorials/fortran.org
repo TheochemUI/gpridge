@@ -200,10 +200,10 @@ end program train_and_predict
 #+DOC_OUTPUT:
 #+begin_example
 trained on 6 observations
-energy   exact -0.89097  predicted -0.89223
-dE/dx(2) exact  2.21169  predicted  2.24501
-variance at 1.2 =  2.52E-06
-variance at 3.0 =  1.94E+00
+energy   exact -0.89097  predicted -0.89697
+dE/dx(2) exact  2.21169  predicted  2.27691
+variance at 1.2 =  1.44E-04
+variance at 3.0 =  4.87E+00
 #+end_example
 
 The program asserts three things: the predicted energy at separation 1.2
