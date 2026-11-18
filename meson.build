@@ -421,15 +421,15 @@ elif linalg_backend == 'kokkos'
             links: true,
         )
     endforeach
-    kokkos_cuda = false
+    kokkos_devices = kokkos_dep.get_variable(cmake: 'Kokkos_DEVICES').split(';')
+    kokkos_tpls = kokkos_kernels_dep.get_variable(
+        cmake: 'KokkosKernels_TPLS',
+        default_value: '',
+    ).split(';')
+    kokkos_cuda = 'CUDA' in kokkos_devices
     foreach device : ['CUDA', 'HIP', 'SYCL']
-        if cpp_compiler.compiles(
-            '#include <KokkosCore_config.h>\n#ifndef KOKKOS_ENABLE_' + device + '\n#error inactive execution space\n#endif\nint main() {}',
-            dependencies: kokkos_deps,
-            name: 'Kokkos ' + device + ' execution',
-        )
+        if device in kokkos_devices
             if device == 'CUDA'
-                kokkos_cuda = true
                 add_languages('cuda', native: false, required: true)
                 kokkos_cuda_arch = kokkos_dep.get_variable(
                     cmake: 'Kokkos_CUDA_ARCHITECTURES',
@@ -458,11 +458,7 @@ elif linalg_backend == 'kokkos'
                     modules: ['CUDA::cusolver'],
                     required: true,
                 )
-                if not cpp_compiler.compiles(
-                    '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_CUBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
-                    dependencies: kokkos_deps,
-                    name: 'Kokkos Kernels cuBLAS dispatch',
-                )
+                if 'CUBLAS' not in kokkos_tpls
                     error(
                         'The CUDA Kokkos backend requires KokkosKernels_ENABLE_TPL_CUBLAS=ON',
                     )
@@ -474,11 +470,7 @@ elif linalg_backend == 'kokkos'
                     modules: ['roc::rocsolver'],
                     required: true,
                 )
-                if not cpp_compiler.compiles(
-                    '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_ROCBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
-                    dependencies: kokkos_deps,
-                    name: 'Kokkos Kernels rocBLAS dispatch',
-                )
+                if 'ROCBLAS' not in kokkos_tpls
                     error(
                         'The HIP Kokkos backend requires KokkosKernels_ENABLE_TPL_ROCBLAS=ON',
                     )
@@ -491,7 +483,18 @@ elif linalg_backend == 'kokkos'
         endif
     endforeach
     if kokkos_cuda
-        gpr_optim_extra_sources += files('gpr/linalg/KokkosBackend.cu')
+        # Device dependencies keep their compiler options on the CUDA target.
+        # The GP callers use host Eigen buffers and ordinary C++ compilation.
+        kokkos_backend = static_library(
+            'gpr_kokkos_backend',
+            'gpr/linalg/KokkosBackend.cu',
+            dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
+            include_directories: gpr_optim_incdirs,
+            cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+            pic: true,
+            install: false,
+        )
+        gpr_optim_link_with += kokkos_backend
     else
         gpr_optim_extra_sources += files('gpr/linalg/KokkosBackend.cpp')
         kokkos_deps = kokkos_full_deps + kokkos_deps

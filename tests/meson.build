@@ -1071,12 +1071,20 @@ if linalg_backend == 'kokkos'
     test_array += [
         ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],
     ]
+    kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cpp')
+    kokkos_lifetime_deps = [gpr_optim_dep]
+    if kokkos_cuda
+        kokkos_lifetime_source = files('gpr/linalg/KokkosLifetimeProbe.cu')
+        kokkos_lifetime_deps += kokkos_full_deps
+    endif
     kokkos_lifetime_probe = executable(
         'test_kokkos_lifetime',
-        'gpr/linalg/KokkosLifetimeProbe.cpp',
-        dependencies: gpr_optim_dep,
+        kokkos_lifetime_source,
+        dependencies: kokkos_lifetime_deps,
         include_directories: gpr_optim_incdirs,
         cpp_args: test_args,
+        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        link_language: 'cpp',
     )
     test(
         'test_kokkos_lifetime',
