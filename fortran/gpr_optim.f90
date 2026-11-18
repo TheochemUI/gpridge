@@ -446,8 +446,8 @@ module gpr_optim
   !> GP/TP model configuration (gpr_model_config_t). The initializers
   !> are gpr_model_config_defaults(), which ModelConfig() returns.
   type, public, bind(C) :: ModelConfig
-    real(c_double) :: sigma2 = 1.0d-8
-    real(c_double) :: jitter_sigma2 = 1.0d-5
+    real(c_double) :: sigma2 = 1.0d-4
+    real(c_double) :: jitter_sigma2 = 1.0d-4
     real(c_double) :: magn_sigma2 = 0.0d0
     real(c_double) :: const_sigma2 = 0.0d0
     real(c_double) :: prior_mu = 0.0d0
@@ -455,8 +455,8 @@ module gpr_optim
     real(c_double) :: prior_s2 = 1.0d0
     integer(c_int) :: optim_alg = 0  ! GPR_OPT_SCG
     integer(c_int) :: max_iter = 400
-    real(c_double) :: tol_func = 1.0d-4
-    real(c_double) :: tol_sol = 1.0d-4
+    real(c_double) :: tol_func = 1.0d-3
+    real(c_double) :: tol_sol = 1.0d-3
     integer(c_int) :: report_level = 0
     real(c_double) :: tp_hyperprior_a = 1.0d-20
     real(c_double) :: tp_hyperprior_b = 1.0d-20
@@ -492,17 +492,17 @@ module gpr_optim
   !> the initializers are gpr_neb_config_defaults(), which NEBConfig()
   !> returns.
   type, public, bind(C) :: NEBConfig
-    integer(c_int) :: mode = 2  ! GPR_NEB_OIE
+    integer(c_int) :: mode = 4  ! GPR_NEB_GP_OIE
     real(c_double) :: conv_tol = 0.05d0
-    integer(c_int) :: max_outer_iter = 50
+    integer(c_int) :: max_outer_iter = 200
     integer(c_int) :: max_inner_iter = 100
     real(c_double) :: inner_step_size = 0.01d0
     real(c_double) :: spring_constant = 5.0d0
     integer(c_int) :: climbing_image = 1
     real(c_double) :: ci_activation_tol = 0.5d0
     integer(c_int) :: n_atoms = 0
-    integer(c_int) :: use_idpp = 1
-    integer(c_int) :: acquisition = 3  ! GPR_ACQ_THOMPSON
+    integer(c_int) :: use_idpp = 0
+    integer(c_int) :: acquisition = 7  ! GPR_ACQ_TPE
     real(c_double) :: ucb_kappa = 1.0d0
     integer(c_int) :: evals_per_iter = 1
     integer(c_int) :: use_triplet = 0
@@ -519,7 +519,7 @@ module gpr_optim
     integer(c_int) :: max_inner_iter_gp = 0
     real(c_double) :: inner_conv_tol = 1.0d-3
     integer(c_int) :: trust_metric = 2  ! GPR_DIST_EMD
-    integer(c_int) :: use_adaptive_trust = 1
+    integer(c_int) :: use_adaptive_trust = 0
     real(c_double) :: trust_radius = 0.5d0
     real(c_double) :: trust_adaptive_A = 1.3d0
     real(c_double) :: trust_adaptive_floor = 0.25d0
@@ -586,7 +586,7 @@ module gpr_optim
     integer(c_int) :: nprune_vals = 4
     real(c_double) :: prune_threshold = 0.5d0
     real(c_double) :: cell(9) = 0.0d0
-    real(c_double) :: gp_sigma2 = 1.0d-5
+    real(c_double) :: gp_sigma2 = 1.0d-4
     real(c_double) :: gp_jitter = 1.0d-4
     integer(c_int) :: gp_max_iter = 400
     integer(c_int) :: uncertainty_mode = 0  ! GPR_UQ_MAP

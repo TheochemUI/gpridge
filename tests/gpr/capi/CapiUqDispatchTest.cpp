@@ -205,11 +205,11 @@ TEST(CapiUqDispatch, UncertaintyModeEnumIncludesLaplaceSlice)
     EXPECT_EQ(static_cast<int>(GPR_UQ_LAPLACE_SLICE), 5);
 }
 
-TEST(CapiUqDispatch, NebConfigDefaultsUseAdaptiveEmdTrust)
+TEST(CapiUqDispatch, NebConfigDefaultsUseFixedEmdTrust)
 {
     const gpr_neb_config_t c = gpr_neb_config_defaults();
     EXPECT_EQ(c.trust_metric, GPR_DIST_EMD);
-    EXPECT_EQ(c.use_adaptive_trust, 1);
+    EXPECT_EQ(c.use_adaptive_trust, 0);
     EXPECT_DOUBLE_EQ(c.trust_radius, 0.5);
     EXPECT_DOUBLE_EQ(c.trust_adaptive_A, 1.3);
     EXPECT_DOUBLE_EQ(c.trust_adaptive_floor, 0.25);
@@ -227,6 +227,19 @@ TEST(CapiUqDispatch, NebConfigDefaultCiActivationMatchesNativeConfig)
 {
     const gpr_neb_config_t c = gpr_neb_config_defaults();
     const gpr::neb::GPNEBConfig native;
+    EXPECT_EQ(c.mode, GPR_NEB_GP_OIE);
+    EXPECT_EQ(native.mode, gpr::neb::NEBMode::GP_OIE);
+    EXPECT_DOUBLE_EQ(c.conv_tol, native.conv_tol);
+    EXPECT_DOUBLE_EQ(c.conv_tol, 0.05);
+    EXPECT_EQ(c.max_outer_iter, native.max_outer_iter);
+    EXPECT_EQ(c.max_outer_iter, 200);
+    EXPECT_EQ(c.use_idpp, static_cast<int>(native.use_idpp));
+    EXPECT_EQ(c.use_idpp, 0);
+    EXPECT_EQ(c.acquisition, GPR_ACQ_TPE);
+    EXPECT_EQ(native.acquisition, gpr::neb::AcquisitionType::TPE);
+    EXPECT_TRUE(native.use_sidpp);
+    EXPECT_DOUBLE_EQ(native.hssvd_dual_chop_tol, 1e-6);
+    EXPECT_TRUE(native.hssvd_dual_lapack_rrr);
     EXPECT_DOUBLE_EQ(c.ci_activation_tol, native.ci_activation_tol);
     EXPECT_DOUBLE_EQ(c.spring_constant, native.spring_constant);
     EXPECT_DOUBLE_EQ(c.spring_constant, 5.0);
@@ -245,6 +258,69 @@ std::string readRepoFile(const char* path)
                        std::istreambuf_iterator<char>());
 }
 
+std::string catalogueDefault(const std::string& catalogue,
+                             const std::string& key)
+{
+    const std::string marker = "key = \"" + key + "\"";
+    const auto begin = catalogue.find(marker);
+    if (begin == std::string::npos) return {};
+    const auto next = catalogue.find("[[option]]", begin + marker.size());
+    const auto value = catalogue.find("default = \"", begin);
+    if (value == std::string::npos ||
+        (next != std::string::npos && value > next))
+        return {};
+    const auto first = value + std::string("default = \"").size();
+    const auto last = catalogue.find('"', first);
+    if (last == std::string::npos) return {};
+    std::string result = catalogue.substr(first, last - first);
+    if (result.size() >= 2 && result.front() == '`' && result.back() == '`')
+        result = result.substr(1, result.size() - 2);
+    return result;
+}
+
+TEST(CapiUqDispatch, NativeAndBindingDefaultsMatchOptionCatalogue)
+{
+    const std::string catalogue =
+        readRepoFile("schema/option_surfaces.toml");
+    ASSERT_FALSE(catalogue.empty());
+    const auto number = [&](const char* key) {
+        const auto value = catalogueDefault(catalogue, key);
+        EXPECT_FALSE(value.empty()) << key;
+        return std::stod(value);
+    };
+    const gpr::neb::GPNEBConfig native;
+    const gpr_neb_config_t c = gpr_neb_config_defaults();
+    const gpr_dimer_config_t dimer = gpr_dimer_config_defaults();
+    const gpr_model_config_t model = gpr_model_config_defaults();
+
+    EXPECT_DOUBLE_EQ(native.conv_tol, number("band.converged_force"));
+    EXPECT_DOUBLE_EQ(c.conv_tol, number("band.converged_force"));
+    EXPECT_EQ(native.max_outer_iter,
+              static_cast<int>(number("band.max_iterations")));
+    EXPECT_EQ(c.max_outer_iter, static_cast<int>(number("band.max_iterations")));
+    EXPECT_EQ(native.use_idpp,
+              catalogueDefault(catalogue, "band.idpp") == "true");
+    EXPECT_EQ(c.use_idpp, native.use_idpp);
+    EXPECT_EQ(native.use_sidpp,
+              catalogueDefault(catalogue, "band.sidpp") == "true");
+    EXPECT_DOUBLE_EQ(native.hssvd_dual_chop_tol,
+                     number("gp.hssvd.dual_chop_tol"));
+    EXPECT_EQ(native.hssvd_dual_lapack_rrr,
+              catalogueDefault(catalogue, "gp.hssvd.dual_lapack_rrr") ==
+                  "true");
+    EXPECT_EQ(native.use_adaptive_trust,
+              catalogueDefault(catalogue, "trust.use_adaptive") == "true");
+    EXPECT_EQ(c.use_adaptive_trust, native.use_adaptive_trust);
+    EXPECT_DOUBLE_EQ(dimer.gp_sigma2, number("gp.gp_sigma2"));
+    EXPECT_DOUBLE_EQ(dimer.gp_jitter, number("gp.jitter_sigma2"));
+    EXPECT_EQ(dimer.gp_max_iter, static_cast<int>(number("gp.max_iter")));
+    EXPECT_DOUBLE_EQ(model.sigma2, number("gp.noise_sigma2"));
+    EXPECT_DOUBLE_EQ(model.jitter_sigma2, number("gp.jitter_sigma2"));
+    EXPECT_EQ(model.max_iter, static_cast<int>(number("gp.max_iter")));
+    EXPECT_DOUBLE_EQ(model.tol_func, number("gp.tol_func"));
+    EXPECT_DOUBLE_EQ(model.tol_sol, number("gp.tol_sol"));
+}
+
 TEST(CapiUqDispatch, FortranBindCTypesMatchCAbi)
 {
     const std::string src = readRepoFile("fortran/gpr_optim.f90");
@@ -257,7 +333,11 @@ TEST(CapiUqDispatch, FortranBindCTypesMatchCAbi)
     EXPECT_NE(src.find("trust_metric"), std::string::npos);
     EXPECT_NE(src.find("lbfgs_distance_reset"), std::string::npos);
     EXPECT_NE(src.find("reparam_tol"), std::string::npos);
-    EXPECT_NE(src.find("mode = 2"), std::string::npos);
+    EXPECT_NE(src.find("mode = 4"), std::string::npos);
+    EXPECT_NE(src.find("max_outer_iter = 200"), std::string::npos);
+    EXPECT_NE(src.find("use_idpp = 0"), std::string::npos);
+    EXPECT_NE(src.find("acquisition = 7"), std::string::npos);
+    EXPECT_NE(src.find("use_adaptive_trust = 0"), std::string::npos);
     EXPECT_NE(src.find("conv_tol = 0.05d0"), std::string::npos);
     EXPECT_NE(src.find("spring_constant = 5.0d0"), std::string::npos);
 }
