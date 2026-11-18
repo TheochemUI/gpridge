@@ -191,6 +191,14 @@ pub fn neb_report_default() -> raw::gpr_neb_report_t {
     r
 }
 
+pub fn marginal_likelihood_report_default() -> raw::gpr_marginal_likelihood_report_t {
+    unsafe { std::mem::zeroed() }
+}
+
+pub fn calibration_report_default() -> raw::gpr_calibration_report_t {
+    unsafe { std::mem::zeroed() }
+}
+
 /// RAII wrapper for `gpr_atoms_t`.
 pub struct Atoms {
     ptr: raw::gpr_atoms_t,
@@ -430,6 +438,126 @@ impl Model {
                 n_coords,
             )
         })
+    }
+
+    pub fn train_marginal_likelihood(
+        &mut self,
+        r: &[f64],
+        e: &[f64],
+        g: &[f64],
+        n_obs: i32,
+        n_coords: i32,
+    ) -> Result<(raw::gpr_marginal_likelihood_report_t, Vec<f64>)> {
+        let no = dim_to_usize(n_obs, "n_obs")?;
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let needed = no
+            .checked_mul(nc)
+            .ok_or_else(|| invalid_arg("n_obs * n_coords overflows"))?;
+        if r.len() != needed || e.len() != no || g.len() != needed {
+            return Err(invalid_arg(
+                "buffer lengths must exactly match n_obs and n_obs * n_coords",
+            ));
+        }
+        let n_ls = self.n_lengthscales();
+        if n_ls < 0 {
+            return Err(last_error_err());
+        }
+        let n_ls_usize = dim_to_usize(n_ls, "n_lengthscales")?;
+        let mut report = marginal_likelihood_report_default();
+        let mut lengthscales = vec![0.0f64; n_ls_usize];
+        check(unsafe {
+            raw::gpr_model_train_marginal_likelihood_checked(
+                self.ptr,
+                r.as_ptr(),
+                r.len(),
+                e.as_ptr(),
+                e.len(),
+                g.as_ptr(),
+                g.len(),
+                n_obs,
+                n_coords,
+                &mut report,
+                lengthscales.as_mut_ptr(),
+                lengthscales.len(),
+            )
+        })?;
+        Ok((report, lengthscales))
+    }
+
+    pub fn append_fixed(
+        &mut self,
+        r_new: &[f64],
+        e_new: &[f64],
+        g_new: &[f64],
+        n_new: i32,
+        n_coords: i32,
+    ) -> Result<()> {
+        let nn = dim_to_usize(n_new, "n_new")?;
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let needed = nn
+            .checked_mul(nc)
+            .ok_or_else(|| invalid_arg("n_new * n_coords overflows"))?;
+        if r_new.len() != needed || e_new.len() != nn || g_new.len() != needed {
+            return Err(invalid_arg(
+                "buffer lengths must exactly match n_new and n_new * n_coords",
+            ));
+        }
+        check(unsafe {
+            raw::gpr_model_append_fixed_checked(
+                self.ptr,
+                r_new.as_ptr(),
+                r_new.len(),
+                e_new.as_ptr(),
+                e_new.len(),
+                g_new.as_ptr(),
+                g_new.len(),
+                n_new,
+                n_coords,
+            )
+        })
+    }
+
+    pub fn calibrate_forces(
+        &self,
+        r_holdout: &[f64],
+        g_true: &[f64],
+        n_holdout: i32,
+        n_coords: i32,
+        nominal_probability: f64,
+    ) -> Result<raw::gpr_calibration_report_t> {
+        let nh = dim_to_usize(n_holdout, "n_holdout")?;
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let needed = nh
+            .checked_mul(nc)
+            .ok_or_else(|| invalid_arg("n_holdout * n_coords overflows"))?;
+        if r_holdout.len() != needed || g_true.len() != needed {
+            return Err(invalid_arg(
+                "buffer lengths must exactly match n_holdout * n_coords",
+            ));
+        }
+        let mut report = calibration_report_default();
+        check(unsafe {
+            raw::gpr_model_calibrate_forces_checked(
+                self.ptr,
+                r_holdout.as_ptr(),
+                r_holdout.len(),
+                g_true.as_ptr(),
+                g_true.len(),
+                n_holdout,
+                n_coords,
+                nominal_probability,
+                &mut report,
+            )
+        })?;
+        Ok(report)
+    }
+
+    pub fn calibrate_loo(&self, nominal_probability: f64) -> Result<raw::gpr_calibration_report_t> {
+        let mut report = calibration_report_default();
+        check(unsafe {
+            raw::gpr_model_calibrate_loo_checked(self.ptr, nominal_probability, &mut report)
+        })?;
+        Ok(report)
     }
 
     pub fn predict(&self, r_query: &[f64]) -> Result<(f64, Vec<f64>)> {
