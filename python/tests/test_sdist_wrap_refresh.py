@@ -31,6 +31,12 @@ class WrapRefreshTest(unittest.TestCase):
         self.parent_wrap.write_text("[wrap-git]\nurl = /unused\nrevision = expected\n")
         self.checkout = self.sub / "rgpot"
         self.checkout.mkdir()
+        for relative in vendor.KEEP_TEST_INPUTS:
+            if relative.parts[0] != "rgpot":
+                continue
+            required = self.sub / relative
+            required.parent.mkdir(parents=True, exist_ok=True)
+            required.touch()
         self.redirect = self.sub / "potentials-schema.wrap"
         self.redirect.write_text(
             "[wrap-redirect]\nfilename = rgpot/subprojects/potentials-schema.wrap\n"
