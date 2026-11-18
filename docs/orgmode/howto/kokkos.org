@@ -109,6 +109,9 @@ The HIP build uses =CXX=hipcc=. Its implementation uses the same compiled
 host interface; the configured Kokkos execution space selects HIP. The
 GPRidge library owns the device templates, so its callers include the
 ordinary host C++ interface.
+Eigen supplies host matrix storage and arithmetic. The build defines
+=EIGEN_NO_CUDA= and =EIGEN_NO_HIP= for this backend; Kokkos views and the
+native solver libraries supply its device operations.
 
 Configure the library and run its numerical and runtime-ownership checks:
 
