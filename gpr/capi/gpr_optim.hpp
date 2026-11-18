@@ -26,6 +26,15 @@ namespace capi {
 inline constexpr int kAbiMajor = GPR_C_ABI_MAJOR;
 inline constexpr int kAbiMinor = GPR_C_ABI_MINOR;
 
+struct adopt_t {
+    explicit adopt_t() = default;
+};
+struct borrow_t {
+    explicit borrow_t() = default;
+};
+inline constexpr adopt_t adopt{};
+inline constexpr borrow_t borrow{};
+
 enum class Status : int {
     Success = GPR_SUCCESS,
     NullHandle = GPR_ERR_NULL_HANDLE,
@@ -282,21 +291,26 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
 class Atoms {
 public:
     Atoms() = default;
-    explicit Atoms(gpr_atoms_t h) : handle_(h) {}
+    Atoms(gpr_atoms_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
+    Atoms(gpr_atoms_t h, borrow_t) noexcept : handle_(h), owns_(false) {}
     ~Atoms() { reset(); }
 
     Atoms(const Atoms&) = delete;
     Atoms& operator=(const Atoms&) = delete;
-    Atoms(Atoms&& other) noexcept : handle_(other.handle_)
+    Atoms(Atoms&& other) noexcept
+        : handle_(other.handle_), owns_(other.owns_)
     {
         other.handle_ = nullptr;
+        other.owns_ = false;
     }
     Atoms& operator=(Atoms&& other) noexcept
     {
         if (this != &other) {
             reset();
             handle_ = other.handle_;
+            owns_ = other.owns_;
             other.handle_ = nullptr;
+            other.owns_ = false;
         }
         return *this;
     }
@@ -305,24 +319,34 @@ public:
     {
         gpr_atoms_t h = gpr_atoms_create_simple(n_atoms);
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-        return Atoms(h);
+        return Atoms(h, adopt);
     }
 
     [[nodiscard]] static Atoms create(const AtomsConfig& config)
     {
         gpr_atoms_t h = gpr_atoms_create(&config);
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-        return Atoms(h);
+        return Atoms(h, adopt);
     }
 
     void reset() noexcept
     {
-        if (handle_) {
+        if (handle_ && owns_) {
             gpr_atoms_destroy(handle_);
-            handle_ = nullptr;
         }
+        handle_ = nullptr;
+        owns_ = false;
     }
 
+    [[nodiscard]] gpr_atoms_t release() noexcept
+    {
+        gpr_atoms_t h = handle_;
+        handle_ = nullptr;
+        owns_ = false;
+        return h;
+    }
+
+    [[nodiscard]] bool owns() const noexcept { return owns_; }
     [[nodiscard]] gpr_atoms_t handle() const noexcept { return handle_; }
     [[nodiscard]] explicit operator bool() const noexcept
     {
@@ -337,26 +361,35 @@ public:
 
 private:
     gpr_atoms_t handle_ = nullptr;
+    bool owns_ = false;
 };
 
 class Potential {
 public:
     Potential() = default;
-    explicit Potential(gpr_potential_t h) : handle_(h) {}
+    Potential(gpr_potential_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
+    Potential(gpr_potential_t h, borrow_t) noexcept
+        : handle_(h), owns_(false)
+    {
+    }
     ~Potential() { reset(); }
 
     Potential(const Potential&) = delete;
     Potential& operator=(const Potential&) = delete;
-    Potential(Potential&& other) noexcept : handle_(other.handle_)
+    Potential(Potential&& other) noexcept
+        : handle_(other.handle_), owns_(other.owns_)
     {
         other.handle_ = nullptr;
+        other.owns_ = false;
     }
     Potential& operator=(Potential&& other) noexcept
     {
         if (this != &other) {
             reset();
             handle_ = other.handle_;
+            owns_ = other.owns_;
             other.handle_ = nullptr;
+            other.owns_ = false;
         }
         return *this;
     }
@@ -366,7 +399,7 @@ public:
     {
         gpr_potential_t h = gpr_potential_from_force(fn, user_data);
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-        return Potential(h);
+        return Potential(h, adopt);
     }
 
     [[nodiscard]] static Potential from_force_with_uncertainty(
@@ -375,17 +408,27 @@ public:
         gpr_potential_t h =
             gpr_potential_from_force_with_uncertainty(fn, user_data);
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-        return Potential(h);
+        return Potential(h, adopt);
     }
 
     void reset() noexcept
     {
-        if (handle_) {
+        if (handle_ && owns_) {
             gpr_potential_destroy(handle_);
-            handle_ = nullptr;
         }
+        handle_ = nullptr;
+        owns_ = false;
     }
 
+    [[nodiscard]] gpr_potential_t release() noexcept
+    {
+        gpr_potential_t h = handle_;
+        handle_ = nullptr;
+        owns_ = false;
+        return h;
+    }
+
+    [[nodiscard]] bool owns() const noexcept { return owns_; }
     [[nodiscard]] gpr_potential_t handle() const noexcept { return handle_; }
     [[nodiscard]] explicit operator bool() const noexcept
     {
@@ -416,26 +459,32 @@ public:
 
 private:
     gpr_potential_t handle_ = nullptr;
+    bool owns_ = false;
 };
 
 class Model {
 public:
     Model() = default;
-    explicit Model(gpr_model_t h) : handle_(h) {}
+    Model(gpr_model_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
+    Model(gpr_model_t h, borrow_t) noexcept : handle_(h), owns_(false) {}
     ~Model() { reset(); }
 
     Model(const Model&) = delete;
     Model& operator=(const Model&) = delete;
-    Model(Model&& other) noexcept : handle_(other.handle_)
+    Model(Model&& other) noexcept
+        : handle_(other.handle_), owns_(other.owns_)
     {
         other.handle_ = nullptr;
+        other.owns_ = false;
     }
     Model& operator=(Model&& other) noexcept
     {
         if (this != &other) {
             reset();
             handle_ = other.handle_;
+            owns_ = other.owns_;
             other.handle_ = nullptr;
+            other.owns_ = false;
         }
         return *this;
     }
@@ -445,17 +494,27 @@ public:
         gpr_model_t h =
             gpr_model_create(static_cast<gpr_model_type_t>(type));
         if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-        return Model(h);
+        return Model(h, adopt);
     }
 
     void reset() noexcept
     {
-        if (handle_) {
+        if (handle_ && owns_) {
             gpr_model_destroy(handle_);
-            handle_ = nullptr;
         }
+        handle_ = nullptr;
+        owns_ = false;
     }
 
+    [[nodiscard]] gpr_model_t release() noexcept
+    {
+        gpr_model_t h = handle_;
+        handle_ = nullptr;
+        owns_ = false;
+        return h;
+    }
+
+    [[nodiscard]] bool owns() const noexcept { return owns_; }
     [[nodiscard]] gpr_model_t handle() const noexcept { return handle_; }
     [[nodiscard]] explicit operator bool() const noexcept
     {
@@ -768,38 +827,54 @@ public:
 
 private:
     gpr_model_t handle_ = nullptr;
+    bool owns_ = false;
 };
 
 class NebResult {
 public:
     NebResult() = default;
-    explicit NebResult(gpr_neb_t h) : handle_(h) {}
+    NebResult(gpr_neb_t h, adopt_t) noexcept : handle_(h), owns_(true) {}
+    NebResult(gpr_neb_t h, borrow_t) noexcept : handle_(h), owns_(false) {}
     ~NebResult() { reset(); }
 
     NebResult(const NebResult&) = delete;
     NebResult& operator=(const NebResult&) = delete;
-    NebResult(NebResult&& other) noexcept : handle_(other.handle_)
+    NebResult(NebResult&& other) noexcept
+        : handle_(other.handle_), owns_(other.owns_)
     {
         other.handle_ = nullptr;
+        other.owns_ = false;
     }
     NebResult& operator=(NebResult&& other) noexcept
     {
         if (this != &other) {
             reset();
             handle_ = other.handle_;
+            owns_ = other.owns_;
             other.handle_ = nullptr;
+            other.owns_ = false;
         }
         return *this;
     }
 
     void reset() noexcept
     {
-        if (handle_) {
+        if (handle_ && owns_) {
             gpr_neb_result_destroy(handle_);
-            handle_ = nullptr;
         }
+        handle_ = nullptr;
+        owns_ = false;
     }
 
+    [[nodiscard]] gpr_neb_t release() noexcept
+    {
+        gpr_neb_t h = handle_;
+        handle_ = nullptr;
+        owns_ = false;
+        return h;
+    }
+
+    [[nodiscard]] bool owns() const noexcept { return owns_; }
     [[nodiscard]] gpr_neb_t handle() const noexcept { return handle_; }
     [[nodiscard]] explicit operator bool() const noexcept
     {
@@ -875,6 +950,7 @@ public:
 
 private:
     gpr_neb_t handle_ = nullptr;
+    bool owns_ = false;
 };
 
 inline void dimer_search(gpr_force_fn force_fn, void* user_data,
@@ -934,7 +1010,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
     gpr_neb_t h = gpr_neb_search(oracle, user_data, R_initial, R_final,
                                  n_coords, n_images, &config);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult neb_search_potential(
@@ -946,7 +1022,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
                                            R_initial, R_final, n_coords,
                                            n_images, &config);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult neb_search_gp(
@@ -958,7 +1034,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
                                     R_initial, R_final, n_coords, n_images,
                                     &config);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult neb_search_gp_potential(
@@ -970,7 +1046,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
                                               model, R_initial, R_final,
                                               n_coords, n_images, &config);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult neb_search_local(
@@ -983,7 +1059,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
         oracle, user_data, atoms ? atoms->handle() : nullptr, box, R_initial,
         R_final, n_coords, n_images, config, local);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult neb_search_local_potential(
@@ -996,7 +1072,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
         pot.handle(), atomic_nrs, box, atoms ? atoms->handle() : nullptr,
         R_initial, R_final, n_coords, n_images, config, local);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult neb_search_periodic(
@@ -1009,7 +1085,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
         oracle, user_data, atoms ? atoms->handle() : nullptr, box, R_initial,
         R_final, n_coords, n_images, periodic, local);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult neb_search_periodic_potential(
@@ -1022,7 +1098,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
         pot.handle(), atomic_nrs, box, atoms ? atoms->handle() : nullptr,
         R_initial, R_final, n_coords, n_images, periodic, local);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 [[nodiscard]] inline NebResult ocineb_search(
@@ -1035,7 +1111,7 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
                                     R_initial, R_final, n_coords, n_images,
                                     &config, oci);
     if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
-    return NebResult(h);
+    return NebResult(h, adopt);
 }
 
 inline void minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
