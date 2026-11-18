@@ -235,3 +235,37 @@ TEST(KokkosMolecularPosterior, RuntimeCopiesExcludeIntermediateMatrices)
     EXPECT_LE(copies.largest_download, 14 * sizeof(double));
     EXPECT_EQ(model.factorHandle()->transferStats().factor_uploads, 0u);
 }
+
+TEST(KokkosMolecularPosterior, BordersFixedHyperparametersAndPreservesRejectedAppend)
+{
+    KokkosMolecularPosterior model(configuration());
+    const auto old=observations();
+    const Eigen::VectorXd noise=Eigen::VectorXd::Constant(14,.02),y=Eigen::VectorXd::LinSpaced(14,-.2,.3),lengths=Eigen::VectorXd::Constant(1,.9);
+    ASSERT_TRUE(std::isfinite(model.condition(old.rows,old.channels,y,noise,lengths,1.7,.3,0.,1e-8)));
+    Observations extended{EigenMatrix(21,6),Eigen::VectorXd(21)};
+    extended.rows.topRows(14)=old.rows;extended.channels.head(14)=old.channels;
+    const Eigen::RowVectorXd point=(Eigen::RowVectorXd(6)<<-.1,.2,.1,1.7,.3,-.2).finished();
+    for(int c=0;c<7;++c){extended.rows.row(14+c)=point;extended.channels(14+c)=c;}
+    Eigen::VectorXd targets=Eigen::VectorXd::LinSpaced(21,-.2,.4);targets.head(14)=y;
+    const Eigen::VectorXd extended_noise=Eigen::VectorXd::Constant(21,.02);
+    const auto before=model.stats();
+    const double result=model.condition(extended.rows,extended.channels,targets,extended_noise,lengths,1.7,.3,0.,1e-8,true);
+    ASSERT_TRUE(std::isfinite(result));
+    EXPECT_EQ(model.stats().factorizations,before.factorizations);
+    EXPECT_EQ(model.stats().appends,before.appends+1);
+    auto covariance=kernel(extended,extended,1.7,.3,.9);
+    covariance.diagonal().array()+=.02+1e-8;
+    const Eigen::LLT<EigenMatrix> reference(covariance);
+    const EigenMatrix expected_factor=reference.matrixL();
+    EXPECT_NEAR(result,nll(covariance,targets),1e-10);
+    EXPECT_LT((model.downloadFactor()-expected_factor).norm(),1e-10);
+    EXPECT_LT((model.downloadAlpha()-reference.solve(targets)).norm(),1e-9);
+    Eigen::VectorXd mean,variance;
+    model.predict(extended.rows,extended.channels,&mean,&variance);
+    const auto saved=mean;
+    const double refused=model.condition(extended.rows,extended.channels,targets,extended_noise,lengths,2.,.3,0.,1e-8,true);
+    EXPECT_FALSE(std::isfinite(refused));
+    ASSERT_TRUE(model.valid());
+    model.predict(extended.rows,extended.channels,&mean,nullptr);
+    EXPECT_EQ((mean-saved).norm(),0.);
+}
