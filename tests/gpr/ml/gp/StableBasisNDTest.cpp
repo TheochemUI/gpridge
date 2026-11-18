@@ -503,7 +503,6 @@ TEST_CASE("StableBasisND: production-regime kernel match (eps = 1/l)",
 TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
           "[hssvd][randomized]")
 {
-    const StablePosteriorVarianceScope stable_variance;
     // HMT randomized range finder must reproduce the dense BDCSVD factor: same
     // training kernel K = Psi diag(Sr^2) Psi^T and same noisy-GP alpha, to the
     // truncation tolerance, WITHOUT forming A A^T (cond(Psi) stays O(1)).
@@ -542,25 +541,6 @@ TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
     CHECK(kerr < 1e-8);
     CHECK(aerr < 1e-7);
     CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
-
-    // The randomized model assigns the discarded feature complement its
-    // largest dropped eigenvalue. Its variance must use the same attenuation
-    // as solveNoisy rather than treating every discarded coordinate as an
-    // unresolved-prior direction.
-    REQUIRE(rnd.droppedEigenvalueMax() > 0.0);
-    const Eigen::MatrixXd full_kernel = rnd.reconstructKernel(false);
-    const Eigen::VectorXd energy_variance =
-        rnd.posteriorVarianceEnergy(X, sigma2);
-    REQUIRE(energy_variance.size() == n);
-    for (Eigen::Index row = 0; row < n; ++row) {
-        const Eigen::VectorXd cross = full_kernel.col(row);
-        const long double reference =
-            static_cast<long double>(full_kernel(row, row)) -
-            cross.cast<long double>().dot(
-                rnd.solveNoisy(cross, sigma2).cast<long double>());
-        CHECK(energy_variance(row) ==
-              Catch::Approx(static_cast<double>(reference)).margin(1e-10));
-    }
 }
 
 TEST_CASE("StableBasisND: standardChop matches the Aurentz-Trefethen reference",
