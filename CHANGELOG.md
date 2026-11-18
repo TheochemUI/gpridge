@@ -11,7 +11,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 <!-- towncrier release notes start -->
 
-## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-17
+## [0.7.0](https://github.com/TheochemUI/gpridge/tree/v0.7.0) - 2026-11-18
 
 ### Added
 
@@ -125,7 +125,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Fixed
 
-- Search drivers check `--max-wall-seconds` between surrogate, hyperparameter, dimer and IRC steps and before oracle calls. Expiry reports the `wall-clock limit` stop reason and retains measured search results. MPI participants agree the stop decision at shared phase boundaries; an expired band with unmeasured endpoints reports undefined barriers.
+- Search drivers check `--max-wall-seconds` between surrogate, hyperparameter, dimer and IRC steps and before oracle calls. Expiry reports the `wall-clock limit` stop reason, prints `wall-clock limit reached`, and retains measured search results. MPI participants agree the stop decision at shared phase boundaries; an expired band with unmeasured endpoints reports undefined barriers.
 - Source archives carry only Cargo's registry and Git caches and omit dependency instruction files, unused dependency binding tests, cache locks and local cache databases.
 - Shared Pixi native-build tasks take library and pkg-config paths from the selected environment, so GPU environments retain their own numerical libraries.
 - Source distributions select their packaged Rust crate cache for every Meson subproject, so plain pip builds work with Cargo offline and an empty external cache.

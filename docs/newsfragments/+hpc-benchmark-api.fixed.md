@@ -1,1 +1,0 @@
-HPC benchmarks use the installed optimizer API and library thread controls, time independent complete MAP fits, and expose production ARD and model-averaging searches with covariance callbacks. Callback failures propagate as exceptions across parallel searches.

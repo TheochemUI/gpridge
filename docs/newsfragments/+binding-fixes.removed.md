@@ -1,1 +1,0 @@
-`PotentialWrapper::from_rpc_client` and the `PotClient` forward declaration: the factory was declared and never defined, so a call failed at link time. The `_core` module no longer declares `Py_MOD_GIL_NOT_USED`, so a free-threaded interpreter turns the GIL back on when it imports it; the module had no synchronisation to back the declaration.
