@@ -102,6 +102,7 @@ python3 make_endpoints.py
 cat reactant.con
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 LJ5
 Berry pseudorotation endpoint
@@ -151,6 +152,7 @@ test -f gp/obs-archive/irc_certificate.txt
 The run on the machine that produced this page took 11 to 14 s and
 printed
 
+#+DOC_OUTPUT:
 #+begin_example
 Outer relaxation iterations: 10 across 1 attempt(s)
 Oracle calls: 17  (neb=17, dimer=0, certificate=0, transition=0)
@@ -217,6 +219,7 @@ test "$gp" -lt "$std"
 awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' standard/gprn.log
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls: 93  (neb=93, dimer=0, certificate=0, transition=0)
 Barrier energy (eV): 0.623232  (forward: E_saddle - E_reactant)
@@ -297,6 +300,7 @@ EOF
 python3 plot_profile.py
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 9 images, barrier 0.6232 eV
 #+end_example
@@ -336,6 +340,7 @@ EOF
 python3 check_energies.py
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 reactant  stored -9.103849  direct -9.103849 eV
 climbing  stored -8.480612  direct -8.480612 eV

@@ -151,6 +151,7 @@ run extended_rff8 --rff-features 8 --max-iterations 40
 for name in classic default published classic_rff8 extended_rff8; do summary "$name"; done
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 classic       exit=0 calls=17   barrier=0.623237 eV converged=yes
 default       exit=0 calls=29   barrier=0.623239 eV converged=yes
@@ -178,6 +179,7 @@ test "$(cat extended_rff8/exit_status)" = 2
 echo "profiles agree; rff ignored under gprd_zbl; rff 8 fails under extended"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 profiles agree; rff ignored under gprd_zbl; rff 8 fails under extended
 #+end_example
@@ -266,6 +268,7 @@ for label, options in [("exact", {}), ("rff 64", {"rff_features": 64}), ("rff 51
             assert abs(pred.energy - e_true) > abs(exact.energy - e_true)
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 exact    energy error   0.094 meV   force error   1.163 meV/A
 rff 64   energy error   1.799 meV   force error  27.066 meV/A

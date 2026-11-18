@@ -94,6 +94,7 @@ The CLI reference lists every flag with its default:
 and the lines printed above are the ones to look at first. A
 representative run prints:
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls: 17  (neb=17, dimer=0, certificate=0, transition=0)
 Barrier energy (eV): 0.623237  (forward: E_saddle - E_reactant)

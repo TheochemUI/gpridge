@@ -58,7 +58,12 @@ The code-block runner uses the =python= environment, not =docs=:
 =pixi run -e python docs-examples= runs =scripts/run_doc_examples.py --strict=
 after building the Python package. It needs a meson build tree with =gprn=,
 =gprd= and =libgpr_optim= in =builddir/=, or the directory named by
-=GPRIDGE_BUILD_DIR=.
+=GPRIDGE_BUILD_DIR=. =scripts/ci_docs_tests.sh= runs everything that tests
+the examples in one go: the lint, the coverage check, =meson test --suite
+docs=, the C, Fortran and Rust pages against a scratch =meson install=, and
+the pytest suites for the Python blocks and the docstring examples. The
+examples use Lennard-Jones, Morse, the rgpot test surfaces and EMT, never
+GFN2, xtb or a UMA model.
 
 #+begin_src bash :eval no :why builds the whole site and needs network access on the first run
 pixi run -e docs mkrst
@@ -115,7 +120,9 @@ build sets it.
 | Documented flags | =python scripts/check_doc_cli_flags.py= | a =gprn= or =gprd= command in a shell block of an org page, =README.org=, =CONTRIBUTING.md= or a =docs/*.md= page uses a flag that the generated reference of that driver does not list; =--self-test= tests the parser |
 | Fortran page | =python scripts/gen_fortran_reference.py --check= | the committed page differs from what =fortran/gpr_optim.f90= produces |
 | Block lint | =python3 scripts/run_doc_examples.py --lint= | a =python=, =bash=, =sh=, =c=, =cpp= or =fortran= block is neither run nor marked =:eval no= with a reason |
-| Block run | =pixi run -e python docs-examples= | a block fails, or a needed binary is missing under =--strict= |
+| Block coverage | =python3 scripts/run_doc_examples.py --coverage= | a documentation file that holds code is neither a runner source nor explained in =EXCLUDED= |
+| Block run | =pixi run -e python docs-examples= | a block fails, an output listing differs from what its block prints, or a needed binary is missing under =--strict= |
+| Docs tests | =pixi run -e python docs-tests= | any of the above, the installed-library run or the pytest suites fails |
 | Sphinx build | =pixi run -e docs sphinxbld= | any warning |
 | Links | =pixi run -e docs lychee-check= | a link in the scanned files is dead |
 
@@ -167,6 +174,15 @@ arguments are:
 | =:requires mod1,mod2= | Run only when the Python modules import. |
 | =:needs-bin NAME= | Run only when the program is found; =gprn= and =gprd= resolve to the build tree. |
 | =:expect REGEX= | The standard output must match the regular expression. |
+| =:needs-option NAME= | Run only when the meson build has the option on, for example =use_capnp=. |
+| =:file NAME= | Write the block to =NAME= in the scratch directory so a later block can read it. |
+
+A =#+DOC_OUTPUT:= line directly before a =#+begin_example= block states what
+the nearest preceding runnable block prints, and the runner checks it. Every
+line of the listing must appear, in order, in the output. A number agrees to
+the precision it prints. Write a value that depends on the machine or the
+build as =<s>= (a real number), =<n>= (an integer), =<positive integer>=,
+=<version>= or =<reason>=. A line with only =...= stands for any lines.
 
 For example, a block of =bash= that installs software ends with the header
 =:eval no :why installs packages=.

@@ -96,6 +96,7 @@ gprn --reactant reactant.con --product product.con \
 grep -E '^(Oracle calls \(to convergence\)|Converged:)' gprn.log
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls (to convergence): 17  (endpoints=2, initial=0, outer=15, dimer=0, certificate=0, transition=0)
 Converged: yes
@@ -141,6 +142,7 @@ print("input and band endpoints agree; pbc", from_input.pbc)
 print(f"barrier from the band file: {energies.max() - energies[0]:.6f} eV")
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 9 frames: reactant ... climbing ... product
 input and band endpoints agree; pbc [ True  True  True]
@@ -204,6 +206,7 @@ print(f"ASE minus gprn, the other 6 frames: {min(others):.4f} to {max(others):.4
 assert max(checked) - min(checked) < 1e-4
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 True 0.623250 eV 21 21
 ASE minus gprn, reactant/climbing/product: 0.0548 0.0548 0.0548 eV
@@ -297,6 +300,7 @@ print("plain BFGS:", plain_calls, "EMT calls; engine:", oracle_calls, "oracle ca
 assert oracle_calls == CountingEMT.calls and true_fmax < fmax
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 plain BFGS: 17 EMT calls; engine: 17 oracle calls, 17 EMT calls; true fmax 0.0104 eV/A
 #+end_example
@@ -382,6 +386,7 @@ assert err.value.startswith(b"gpr engine:")
 print("zero-filled config rejected:", err.value.decode())
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 empty config accepted
 gate config accepted
@@ -479,6 +484,7 @@ assert table["problem"]["relaxation"]["maxOuterIterations"] == 50
 print(sorted(table))
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 ['cellDimensions', 'debug', 'early_stopping', 'gpr', 'optimizer', 'problem', 'pruning', 'runSelector']
 #+end_example
@@ -543,6 +549,7 @@ done
 echo "five flags mention eOn"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 five flags mention eOn
 #+end_example

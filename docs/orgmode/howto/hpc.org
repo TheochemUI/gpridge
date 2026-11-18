@@ -202,6 +202,7 @@ test "$status" -eq 2
 grep -E '^(Oracle calls:|Converged:)' first.log
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls: 8  (neb=8, dimer=0, certificate=0, transition=0)
 Converged: no
@@ -220,6 +221,7 @@ grep -q '^Converged: yes' second.log
 awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' second.log
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls (to convergence): 7  (endpoints=0, initial=0, outer=7, dimer=0, certificate=0, transition=0)
 Oracle calls (with validation): 7  (validation=0)
