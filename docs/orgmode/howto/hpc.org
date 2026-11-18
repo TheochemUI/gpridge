@@ -42,6 +42,8 @@ The routes to a binary are:
   build environment that records library paths in the executable, so the
   program runs without =LD_LIBRARY_PATH= ([[https://stackhands.github.io/eb-local/howto/compile.html][Compile your code against EESSI]]).
 - Spack with the =mpi= variant ([[file:../getting-started/installation.org][Installation]]).
+- Kokkos with CUDA or HIP for local dense GP operations:
+  [[file:kokkos.org][Build the Kokkos backend for CPU, CUDA or HIP]].
 - Downstream packages of =libgpr_optim=: [[file:native_packages.org][Native packages and downstream bindings]].
 
 Two rules apply to every route.
