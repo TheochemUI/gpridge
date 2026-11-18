@@ -172,6 +172,37 @@ TEST(PairSplineModel, HessianAndPartialEnergyMatchTheFullModel)
     EXPECT_NEAR(gp_part(1), gp_full(1), 1e-10);
 }
 
+TEST(PairSplineModel, LocalRebuildMatchesFreshListsAcrossPeriodicMotion)
+{
+    Cluster cluster;
+    gpr::neb::PairSplineModel model(cluster.n_moving, cluster.frozen,
+                                    cluster.cell, 2.0, kCut, 0.2);
+    std::mt19937 rng(8);
+    for (int n = 0; n < 24; ++n) {
+        const Eigen::VectorXd x = cluster.sample(rng, cluster.n_moving, cluster.frozen);
+        Eigen::VectorXd gradient;
+        const double energy = cluster.energy(x, gradient);
+        model.observe(x, energy, gradient);
+    }
+    ASSERT_TRUE(model.fit());
+    Eigen::VectorXd x = cluster.sample(rng, cluster.n_moving, cluster.frozen);
+    model.energy(x, nullptr);
+    const std::vector<Eigen::Index> dofs = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    for (int step = 0; step < 3; ++step) {
+        x(3 * step) += step == 1 ? cluster.cell[0] : 0.7;
+        auto reference = model;
+        reference.setTailSplit(0.0, 0.0);
+        Eigen::VectorXd expected_gradient, actual_gradient;
+        const double expected = reference.energy(x, &expected_gradient);
+        const int builds = model.listBuilds();
+        const double actual = model.energy(x, &actual_gradient);
+        EXPECT_EQ(model.listBuilds(), builds + 1);
+        EXPECT_NEAR(actual, expected, 1e-12);
+        EXPECT_LT((actual_gradient - expected_gradient).norm(), 1e-12);
+        EXPECT_LT((model.hessian(x, dofs) - reference.hessian(x, dofs)).norm(), 1e-12);
+    }
+}
+
 TEST(PairSplineModel, LinkCellListMatchesTheDirectPairSum)
 {
     Cluster cluster;
