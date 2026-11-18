@@ -87,7 +87,7 @@ EigenMatrix DenseCholeskySolver::unwhitenColumns(const EigenMatrix& B) const
 
 EigenMatrix DenseCholeskySolver::solveColumns(const EigenMatrix& B) const
 {
-    return unwhitenColumns(whitenColumns(B));
+    return backend_.solve_covariance_mat(factor_, B);
 }
 
 Eigen::VectorXd DenseCholeskySolver::unwhiten(const Eigen::VectorXd& b) const
@@ -119,7 +119,7 @@ Eigen::Index DenseCholeskySolver::order() const
 
 Eigen::VectorXd DenseCholeskySolver::solve(const Eigen::VectorXd& y) const
 {
-    return unwhiten(whiten(y));
+    return backend_.solve_covariance(factor_, y);
 }
 
 double DenseCholeskySolver::logDeterminant() const
