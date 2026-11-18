@@ -587,8 +587,9 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_destroy=, =gpr_model_type= |
 | Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
 | Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch= |
-| Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11) |
+| Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11), =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported_checked= (ABI 1.12) |
 | Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
+| Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
 | Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
@@ -624,6 +625,10 @@ Rules that the functions share:
   =n_coords= actions of the operator that
   =gpr_model_predict_hessian_action= applies once. A model without a
   mean-Hessian operator returns =GPR_ERR_UNSUPPORTED=.
+- =gpr_model_prediction_supported= returns the same correlation-support
+  decision used by the GP active-learning loops. It adds no distance or
+  uncertainty threshold. An untrained model reports zero. The checked form
+  measures the query before writing the result.
 - =gpr_model_get_alpha= needs a buffer of at least
   \(n_{\mathrm{obs}} (1 + n_{\mathrm{coords}})\) doubles and writes nothing
   to a smaller one.
@@ -743,6 +748,7 @@ repository:
 | 1.9   | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= and =gpr_rff_selection_t=. A feature count of -1 selects the count by the held-out rule; the NEB config struct is unchanged. |
 | 1.10  | =GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP=. A dimer force stop is converged only when its index stencil certifies it. |
 | 1.11  | The six extent-checked model calls =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked= and =gpr_model_predict_batch_checked=. No existing declaration or struct layout changed. |
+| 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
