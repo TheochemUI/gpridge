@@ -254,7 +254,7 @@ def test_library_embeds_the_generated_sbom_digest(sbom_build: Path) -> None:
         capture_output=True,
         text=True,
     ).stdout
-    assert digest in strings
+    assert f"GPR_SBOM_SHA256={digest}" in strings
 
 
 def test_spdx_documents_have_the_required_shape(sbom_dir: Path) -> None:
