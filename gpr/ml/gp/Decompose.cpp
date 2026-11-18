@@ -2821,7 +2821,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         return device_posterior_->canAppend(
             observations,
             lik_gaussian->evaluateTrainingVariance(
-                rowsInTrainingFactorLayout(R_matrix)),
+                device_posterior_->trainingRows()),
             Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size()),
             sexpat_cov_func->getMagnSigma2(), const_cov_fun->getConstSigma2(),
             jitter_sigma2);

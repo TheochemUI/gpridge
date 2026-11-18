@@ -58,6 +58,7 @@ public:
     EigenMatrix downloadFactor() const;
     Eigen::VectorXd downloadAlpha() const;
     Eigen::VectorXd downloadFactorDiagonal() const;
+    const EigenMatrix& trainingRows() const;
     KokkosMolecularStats stats() const;
 
 private:
