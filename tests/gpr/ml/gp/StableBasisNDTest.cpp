@@ -10,6 +10,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "gpr/linalg/CanonicalEigen.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/StableBasis.h"
 
@@ -1762,7 +1764,8 @@ TEST_CASE("StableBasisND: a bordered kernel reuses the cached spectrum",
     base = (0.5 * (base + base.transpose())).eval();
 
     Eigen::VectorXd border(n + 1);
-    for (Eigen::Index i = 0; i < n + 1; ++i) border(i) = 0.1 * nd(rng);
+    for (Eigen::Index i = 0; i < n + 1; ++i)
+        border(i) = 0.1 * nd(rng);
     Eigen::MatrixXd grown(n + 1, n + 1);
     grown.setZero();
     grown.topLeftCorner(n, n) = base;
@@ -1785,11 +1788,11 @@ TEST_CASE("StableBasisND: a bordered kernel reuses the cached spectrum",
     REQUIRE(prefix.rank() == fresh.rank());
     REQUIRE(prefix.rank() == n + 1);
     const double scale = grown.cwiseAbs().maxCoeff();
-    const double tol =
-        1024.0 * std::sqrt(static_cast<double>(n + 1)) *
-        gpr::linalg::symmetricBackwardError(n + 1, scale);
-    const double sv_diff =
-        (prefix.singularValues() - fresh.singularValues()).cwiseAbs().maxCoeff();
+    const double tol = 1024.0 * std::sqrt(static_cast<double>(n + 1)) *
+                       gpr::linalg::symmetricBackwardError(n + 1, scale);
+    const double sv_diff = (prefix.singularValues() - fresh.singularValues())
+                               .cwiseAbs()
+                               .maxCoeff();
     const Eigen::MatrixXd prefix_proj =
         prefix.leftSingularVectors() * prefix.leftSingularVectors().transpose();
     const Eigen::MatrixXd fresh_proj =
@@ -2257,4 +2260,139 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     // the cancelled zero. A double product without the ulp snap is negative.
     CHECK(posterior(0, 0) >= 0.0);
     CHECK(posterior(0, 0) <= ulp);
+}
+
+TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",
+          "[variance][cholesky][accuracy]")
+{
+    constexpr long double target_variance = 0.01L;
+    constexpr std::array<Eigen::Index, 5> orders = {8, 32, 128, 512, 8192};
+    std::array<long double, orders.size()> old_errors{};
+
+    for (std::size_t sample = 0; sample < orders.size(); ++sample) {
+        const Eigen::Index order = orders[sample];
+        const double entry = std::sqrt(static_cast<double>(
+            (1.0L - target_variance) / static_cast<long double>(order)));
+        Eigen::MatrixXd whitened = Eigen::MatrixXd::Constant(order, 1, entry);
+        const Eigen::VectorXd prior = Eigen::VectorXd::Ones(1);
+
+        double old_projection = 0.0;
+        for (Eigen::Index row = 0; row < order; ++row)
+            old_projection += whitened(row, 0) * whitened(row, 0);
+        const double old_variance = prior(0) - old_projection;
+        const double new_variance =
+            gpr::linalg::borderedCholeskyDiagonal(prior, whitened)(0);
+
+        // Every entry is identical, so this closed long-double expression is
+        // the high-precision value for the binary64 inputs without an
+        // order-length accumulation.
+        const long double entry_wide = static_cast<long double>(entry);
+        const long double reference =
+            1.0L - static_cast<long double>(order) * entry_wide * entry_wide;
+        const long double old_error =
+            std::abs(static_cast<long double>(old_variance) - reference);
+        const long double new_error =
+            std::abs(static_cast<long double>(new_variance) - reference);
+        old_errors[sample] = old_error;
+
+        const long double binary64_roundoff =
+            static_cast<long double>(std::numeric_limits<double>::epsilon()) *
+            std::abs(reference);
+        // The reference uses one square, one integer product, and one
+        // subtraction in extended precision.
+        constexpr int reference_operations = 3;
+        const long double reference_roundoff =
+            reference_operations * std::numeric_limits<long double>::epsilon();
+        CHECK(new_error <= binary64_roundoff + reference_roundoff);
+        std::printf(
+            "[variance-error] N=%lld old=%.3Le new=%.3Le "
+            "old/(eps*variance)=%.3Le\n",
+            static_cast<long long>(order), old_error, new_error,
+            old_error / binary64_roundoff);
+    }
+
+    const long double order_ratio =
+        static_cast<long double>(orders.back()) / orders.front();
+    CHECK(old_errors.back() > std::sqrt(order_ratio) * old_errors.front());
+}
+
+TEST_CASE("StableBasis variance floor and error do not grow with observations",
+          "[hssvd][variance][floor][accuracy]")
+{
+    constexpr std::array<Eigen::Index, 2> orders = {16, 256};
+    std::array<double, orders.size()> floors{};
+    constexpr double requested_noise = 0.0;
+
+    for (std::size_t sample = 0; sample < orders.size(); ++sample) {
+        const Eigen::Index order = orders[sample];
+        Eigen::MatrixXd kernel = Eigen::MatrixXd::Zero(order, order);
+        kernel(0, 0) = 1.0;
+        gpr::StableBasisND basis;
+        basis.factorizeKernel(kernel, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                              /*sv_chop_tol=*/0.0);
+        floors[sample] = basis.conditionFlooredNoise(requested_noise);
+
+        const double eps = std::numeric_limits<double>::epsilon();
+        const double expected = eps / (1.0 - eps);
+        CHECK(floors[sample] == Catch::Approx(expected));
+        const double old_floor = static_cast<double>(order) * eps /
+                                 (1.0 - static_cast<double>(order) * eps);
+        std::printf("[variance-floor] N=%lld old=%.17g new=%.17g\n",
+                    static_cast<long long>(order), old_floor, floors[sample]);
+    }
+    CHECK(floors.front() == floors.back());
+
+    // A full-rank diagonal fit gives a closed high-precision eigenbasis
+    // reference. Two columns exercise energy/derivative marginals; their
+    // linear combination exercises the directional-action path.
+    constexpr Eigen::Index order = 128;
+    constexpr long double requested = 0.01L;
+    Eigen::MatrixXd kernel = Eigen::MatrixXd::Identity(order, order);
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(kernel, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                          /*sv_chop_tol=*/0.0);
+    const double sigma2 =
+        basis.conditionFlooredNoise(static_cast<double>(requested));
+    Eigen::MatrixXd cross(order, 2);
+    const double first = std::sqrt(0.99 / static_cast<double>(order));
+    const double second = std::sqrt(0.79 / static_cast<double>(order));
+    cross.col(0).setConstant(first);
+    cross.col(1).setConstant(second);
+    Eigen::VectorXd prior(2);
+    prior << 1.0, 0.8;
+
+    const Eigen::VectorXd variance =
+        basis.posteriorVarianceDiagonal(cross, prior, sigma2);
+    REQUIRE(variance.size() == 2);
+    for (Eigen::Index column = 0; column < cross.cols(); ++column) {
+        const long double coordinate =
+            static_cast<long double>(cross(0, column));
+        const long double represented =
+            static_cast<long double>(order) * coordinate * coordinate;
+        const long double reference =
+            static_cast<long double>(prior(column)) - represented +
+            static_cast<long double>(sigma2) /
+                (1.0L + static_cast<long double>(sigma2)) * represented;
+        const long double error =
+            std::abs(static_cast<long double>(variance(column)) - reference);
+        const long double bound =
+            std::numeric_limits<double>::epsilon() * std::abs(reference) +
+            3 * std::numeric_limits<long double>::epsilon();
+        CHECK(error <= bound);
+    }
+
+    const Eigen::VectorXd weights =
+        (Eigen::VectorXd(2) << 0.5, -0.25).finished();
+    const Eigen::MatrixXd prior_matrix = prior.asDiagonal();
+    const double action =
+        basis.posteriorVarianceAction(cross, prior_matrix, weights, sigma2);
+    const Eigen::VectorXd cross_action = cross * weights;
+    const double prior_action = weights.dot(prior_matrix * weights);
+    const double action_reference = basis.posteriorVarianceDiagonal(
+        cross_action, Eigen::VectorXd::Constant(1, prior_action), sigma2)(0);
+    const double action_eps = static_cast<double>(weights.size()) *
+                              std::numeric_limits<double>::epsilon();
+    const double action_roundoff =
+        action_eps / (1.0 - action_eps) * std::abs(action_reference);
+    CHECK(std::abs(action - action_reference) <= action_roundoff);
 }
