@@ -148,17 +148,22 @@ Configure the library and run its numerical and runtime-ownership checks:
 #+begin_src bash :eval no :why needs-kokkos-toolchain-and-compute-allocation
 export CMAKE_PREFIX_PATH="$kokkos_prefix${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
 meson setup build -Dlinalg_backend=kokkos -Dwith_tests=true
-meson compile -C build test_eigenbackend test_kokkos_backend test_kokkos_lifetime
+meson compile -C build test_eigenbackend test_kokkos_backend \
+    test_kokkos_resident test_kokkos_lifetime test_kokkos_resident_lifetime
 meson test -C build --print-errorlogs \
-    test_eigenbackend test_kokkos_backend test_kokkos_lifetime
+    test_eigenbackend test_kokkos_backend test_kokkos_resident \
+    test_kokkos_lifetime test_kokkos_resident_lifetime
 #+end_src
 
 =test_eigenbackend= exercises the selected backend despite its name.
 The checks cover factor reconstruction, triangular solves, inverse,
 physical row scaling and rejection of indefinite covariance matrices.
-=test_kokkos_lifetime= prints =execution_space=Serial=, =Cuda= or =HIP=
+=test_kokkos_lifetime= prints ~execution_space=Serial~, ~execution_space=Cuda~
+or ~execution_space=HIP~
 and checks that an externally initialized runtime stays under its
-caller's ownership. Run the GPU tests inside a scheduler allocation with
+caller's ownership. The resident tests check immutable snapshots, factor
+replacement, transfer counts and queries after external finalization.
+Run the GPU tests inside a scheduler allocation with
 a GPU assigned to the test process.
 
 Numerical rejection must return control to the GP's jitter retry.
@@ -195,6 +200,33 @@ Record the compiler, Kokkos configuration, CPU and GPU models, thread
 counts and raw repetitions with the results. These dense-operation
 measurements do not include covariance assembly, hyperparameter fitting,
 oracle evaluations or a complete dimer or NEB search.
+
+** A100 measurement
+
+The [[https://github.com/HaoZeke/gpridge_repro/tree/main/analysis/microarchitecture/kokkos-resident-a100-f6764d464][retained A100 data and reduction]] contain 1065 raw rows from 15 workloads,
+including all factor-upload and query-transfer counts. The run uses one
+A100 PCIe 40 GB, CUDA 12.2.0, GCC 12.3.0, Kokkos and Kokkos Kernels 5.2.2.
+The CPU reference uses one Eigen thread on a Xeon Platinum 8358 with AVX2
+available and floating-point contraction disabled. For 64 right-hand-side
+columns, covariance-solve medians are:
+
+| Order | One-thread Eigen (ms) | Stateless GPU (ms) | Immutable GPU (ms) |
+|-------+-----------------------+--------------------+--------------------|
+|   128 |                 0.108 |              0.335 |              0.168 |
+|   512 |                 1.221 |              1.517 |              0.594 |
+|  1024 |                 4.208 |              3.056 |              1.097 |
+|  2048 |                16.214 |             11.139 |              2.746 |
+|  4096 |                71.067 |             41.510 |              4.838 |
+
+These medians use repetitions 1 through 6 of seven recorded queries and
+include RHS and result transfers. The immutable factor's initial upload
+is recorded separately and excluded from repeated-query medians. At order
+4096 the solve improves by a factor of 8.58 over stateless GPU calls; at
+order 128 the CPU is faster. The corresponding immutable variance-diagonal
+query at order 4096 takes 2.475 ms. These measurements concern the dense
+API at source revision =f6764d464=; the data record also identifies the GP
+objective-owner correction. They do not measure complete fitting or search
+performance, or compare against a fully threaded CPU solve.
 
 * Prepare a LUMI build
 
