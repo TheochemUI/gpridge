@@ -284,3 +284,61 @@ test_that("ABI 1.12 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_lte(min_res$oracle_calls, 25L)
   expect_true(is.finite(min_res$e_final))
 })
+
+test_that("callback failures propagate GPR_ERR_ORACLE", {
+  consts <- gpr_constants()
+  atoms <- atoms_simple(2L)
+
+  err_neb <- tryCatch(
+    neb_search(
+      function(x) stop("boom in neb"),
+      c(0, 0), c(1, 0), n_images = 1L, mode = "standard"
+    ),
+    gpridge_error = function(e) e,
+    error = function(e) e
+  )
+  expect_s3_class(err_neb, "gpridge_error")
+  expect_identical(err_neb$status, consts$GPR_ERR_ORACLE)
+  expect_identical(err_neb$status_name, "GPR_ERR_ORACLE")
+  expect_match(conditionMessage(err_neb), "boom in neb")
+
+  err_dimer <- tryCatch(
+    dimer_search(
+      function(pos, z) stop("boom in dimer"),
+      atoms,
+      positions = c(0, 0, 0, 2.7, 0, 0),
+      orientation = c(0, 0, 0, 1, 0, 0)
+    ),
+    gpridge_error = function(e) e,
+    error = function(e) e
+  )
+  expect_s3_class(err_dimer, "gpridge_error")
+  expect_identical(err_dimer$status, consts$GPR_ERR_ORACLE)
+  expect_identical(err_dimer$status_name, "GPR_ERR_ORACLE")
+  expect_match(conditionMessage(err_dimer), "boom in dimer")
+
+  err_min <- tryCatch(
+    minimize(
+      function(x) stop("boom in minimize"),
+      c(0, 0, 0, 1.35, 0, 0),
+      atoms
+    ),
+    gpridge_error = function(e) e,
+    error = function(e) e
+  )
+  expect_s3_class(err_min, "gpridge_error")
+  expect_identical(err_min$status, consts$GPR_ERR_ORACLE)
+  expect_identical(err_min$status_name, "GPR_ERR_ORACLE")
+  expect_match(conditionMessage(err_min), "boom in minimize")
+
+  pot <- potential_from_force(function(pos, z) stop("boom in pot"))
+  err_pot <- tryCatch(
+    potential_force(pot, c(0, 0, 0, 2.7, 0, 0), c(29L, 29L)),
+    gpridge_error = function(e) e,
+    error = function(e) e
+  )
+  expect_s3_class(err_pot, "gpridge_error")
+  expect_identical(err_pot$status, consts$GPR_ERR_ORACLE)
+  expect_identical(err_pot$status_name, "GPR_ERR_ORACLE")
+  expect_match(conditionMessage(err_pot), "boom in pot")
+})
