@@ -94,6 +94,17 @@ void loadParametersFromCapnp(const std::string& binary_filename,
                              gpr::InputParameters& parameters);
 
 /**
+ * @brief Project the dimer arm of a unified configuration into the runtime
+ *        parameter record.
+ *
+ * The reader may be backed by either a params.capnp binary or TOML through
+ * UnifiedConfigMessage. The message must select InputParameters.method.dimer.
+ */
+void applyDimerConfigFromCapnp(
+    gpr::schema::InputParameters::Reader params,
+    gpr::InputParameters& parameters);
+
+/**
  * @brief Load the NEB-chain knobs from a unified-schema (params.capnp)
  *        Cap'n Proto binary into a gpr::neb::GPNEBConfig.
  *
