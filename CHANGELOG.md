@@ -124,6 +124,10 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Fixed
 
+- Source-distribution preparation removes generated Meson redirects into dependency checkouts it refreshes, allowing vendoring from a configured tree. Project-tracked redirects and redirects to other checkouts remain intact.
+- The UMA package checker takes atomic numbers from ASE, so magnesium and bromine in the grignard cell resolve instead of raising KeyError.
+- The Python test extra, wheel tests and contributor environment select the chemfiles-enabled readcon distribution, so XYZ reader tests exercise the installed feature without colliding with a base readcon installation.
+
 - OpenMM particle masses are converted from their units, and virtual sites are recomputed when parent coordinates change. Energies and parent forces therefore use the requested geometry.
 - PLUMED action parameters can use explicit host units or native PLUMED units. Failed initialization or wrapper construction finalizes the owned kernel while retaining the caller's oracle.
 - ASE adapter snapshots preserve species, and calculator cache hits check periodic axes and the oracle's open state.
