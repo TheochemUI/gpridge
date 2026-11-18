@@ -11,12 +11,13 @@ namespace gpr {
 
 bool GaussianProcessRegression::canUseDevicePosterior() const
 {
-    if (std::getenv("GPR_NO_DEVICE")) return false;
     return sexpat_cov_func && const_cov_fun && lik_gaussian &&
            !atomic_environment_model_ && !use_hssvd_backend_ &&
            !use_correction_ && !sexpat_cov_func->usesManifoldChart() &&
            !sexpat_cov_func->usesGeodesicHeatKernel() &&
-           hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML;
+           hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML &&
+           sexpat_cov_func->getLengthScaleRef().size() ==
+               sexpat_cov_func->getConfInfo().n_pt;
 }
 
 bool GaussianProcessRegression::hasDevicePosterior() const noexcept
