@@ -28,8 +28,8 @@ also train the saddle search. The Python distribution and import name is
 
 The current preprint is
 [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
-(*physics.chem-ph*; submitted 16 Nov 2026); [[file:reference/citing.org][Citing GPRidge]]
-gives the entry to use.
+(v1, 16 Nov 2026; *physics.chem-ph*). [[file:reference/citing.org][Citing GPRidge]]
+gives the BibTeX entry.
 
 ** Start here
 

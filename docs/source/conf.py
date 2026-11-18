@@ -247,6 +247,7 @@ _SOFTWARE_JSONLD = json.dumps(
             "url": _PREF["url"],
             "sameAs": _PREF["url"],
             "datePublished": str(_PREF["date-published"]),
+            "version": str(_PREF["version"]),
             "author": [_cff_person(a) for a in _PREF["authors"]],
         },
     },

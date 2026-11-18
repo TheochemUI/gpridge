@@ -112,7 +112,8 @@ lists the tutorials, how-to guides, explanations and references. The Sphinx
 site is built with `pixi run -e docs docbld` and served with
 `pixi run -e docs srv_docs`.
 The [development quick reference](https://github.com/TheochemUI/gpridge/blob/develop/docs/maintainer/development.md) lists build commands, source paths and
-compatibility checks.
+compatibility checks. [AGENTS.md](AGENTS.md) records the C ABI 1.12
+entry points and the wall-clock limit.
 The tutorials include UMA band and dimer searches on HCN and a periodic
 Pt(111) Morse band; the how-to guides cover HPC, EasyBuild, determinism and
 reproducing the paper.
@@ -120,11 +121,33 @@ reproducing the paper.
 
 # Citation
 
-The GPRidge preprint, [arXiv:2611.20591](https://arxiv.org/abs/2611.20591),
-describes the path searches and the shared-observation handoff to the dimer.
-Cite it alongside the software release you used. The references for the
-implementation, the pruning method and the reproduction data, with BibTeX
-entries, are in
+The GPRidge preprint is
+[arXiv:2611.20591](https://arxiv.org/abs/2611.20591) (v1, 16 Nov 2026).
+It describes the path searches and the shared-observation handoff to the dimer.
+Cite it alongside the software release you used.
+
+    @misc{goswami2026gpridge,
+      author        = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish and
+                       Pe{\~n}a-Torres, Alejandro and Vishart, Andreas Lynge and
+                       Bligaard, Thomas and J{\'o}nsson, Hannes},
+      title         = {{GPRidge}: {Gaussian}-process Accelerated Calculations of
+                       Minimum Energy Paths and First-order Saddle Points},
+      year          = {2026},
+      month         = nov,
+      eprint        = {2611.20591},
+      archiveprefix = {arXiv},
+      primaryclass  = {physics.chem-ph},
+      doi           = {10.48550/arXiv.2611.20591},
+      url           = {https://arxiv.org/abs/2611.20591},
+      note          = {arXiv:2611.20591 (v1, 16 Nov 2026)},
+    }
+
+The authors and ORCIDs are those in `CITATION.cff`. Rohit Goswami
+(0000-0002-2393-8056), Alejandro Peña-Torres (0000-0001-8745-2912) and
+Hannes Jónsson (0000-0001-8285-5421) have ORCIDs there. Maxim Masterov,
+Satish Kamath, Andreas Lynge Vishart and Thomas Bligaard are listed with
+no ORCID. The references for the implementation, the pruning method and
+the reproduction data are in
 [Citing GPRidge](https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/reference/citing.org)
 and in `CITATION.cff`.
 

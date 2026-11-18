@@ -32,7 +32,8 @@ this repository are built from checkout directories against an installed
 library; [[file:../howto/native_packages.org][Native packages and downstream bindings]] shows how.
 
 For publication-aligned runs, use [[file:../howto/reproducing.org][the reproducing guide]]
-and the preprint, [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]].
+and the preprint, [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
+(v1, 16 Nov 2026).
 
 * Prerequisites
 

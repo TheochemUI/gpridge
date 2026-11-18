@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite the following papers."
+message: "If you use this software, please cite the GPRidge preprint arXiv:2611.20591 (v1, 16 Nov 2026)."
 authors:
   - family-names: Goswami
     given-names: Rohit
@@ -58,6 +58,7 @@ preferred-citation:
   year: 2026
   month: 11
   date-published: 2026-11-16
+  version: "1"
   status: preprint
 references:
   - type: article
@@ -128,6 +129,7 @@ references:
     year: 2026
     month: 11
     date-published: 2026-11-16
+    version: "1"
     status: preprint
   - type: data
     authors:

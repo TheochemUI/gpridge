@@ -12,8 +12,9 @@ this repository" button exports them.
 handoff to the dimer, and molecular and periodic applications.
 #+end_export
 
-The [[https://arxiv.org/abs/2611.20591][GPRidge preprint]] is available on arXiv.
-Cite its identifier and the software release used for your calculation.
+The [[https://arxiv.org/abs/2611.20591][GPRidge preprint]] is
+arXiv:2611.20591 (v1, 16 Nov 2026).
+Cite that identifier and the software release used for your calculation.
 
 #+begin_src bibtex
 @misc{goswami2026gpridge,
@@ -29,8 +30,14 @@ Cite its identifier and the software release used for your calculation.
   primaryclass  = {physics.chem-ph},
   doi           = {10.48550/arXiv.2611.20591},
   url           = {https://arxiv.org/abs/2611.20591},
+  note          = {arXiv:2611.20591 (v1, 16 Nov 2026)},
 }
 #+end_src
+
+=CITATION.cff= records these authors. Three have an ORCID there: Rohit
+Goswami 0000-0002-2393-8056, Alejandro Peña-Torres 0000-0001-8745-2912,
+and Hannes Jónsson 0000-0001-8285-5421. Maxim Masterov, Satish Kamath,
+Andreas Lynge Vishart and Thomas Bligaard are listed with no ORCID.
 
 * Molecular dimer implementation
 

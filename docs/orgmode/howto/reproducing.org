@@ -19,14 +19,14 @@ The paper is :cite:t:`goswami2026gpridge`. The archive is
 
 * Identifiers
 
-The preprint is [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]],
-submitted on 16 Nov 2026. Its primary subject is =physics.chem-ph=, with
+The preprint is [[https://arxiv.org/abs/2611.20591][arXiv:2611.20591]]
+(v1, 16 Nov 2026). Its primary subject is =physics.chem-ph=, with
 =cond-mat.mtrl-sci= and =physics.comp-ph= as additional subjects.
 
 
 | Item                      | Value                                                                                    |
 |---------------------------+------------------------------------------------------------------------------------------|
-| Paper                     | arXiv:2611.20591, [[https://arxiv.org/abs/2611.20591]]                                        |
+| Paper                     | arXiv:2611.20591 (v1, 16 Nov 2026), [[https://arxiv.org/abs/2611.20591]]                      |
 | Archive record            | Zenodo DOI [[https://doi.org/10.5281/zenodo.23776354][10.5281/zenodo.23776354]], version 2026.10.29                             |
 | Archive file              | =gpridge-jcim-repro-2026.10.29.tar.gz=, 1,906,525,901 bytes                                |
 | SHA-256 of the file       | =d34a9b057e8c4eeb818b1feaae129d08f05924f8eaf439d41c1697700c52e2d4= (=ZENODO-README.org=)     |

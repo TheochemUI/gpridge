@@ -57,6 +57,44 @@ def readme_org_section_code(heading: str) -> str:
     return block.group(1).strip()
 
 
+_MONTHS = {
+    "01": "Jan",
+    "02": "Feb",
+    "03": "Mar",
+    "04": "Apr",
+    "05": "May",
+    "06": "Jun",
+    "07": "Jul",
+    "08": "Aug",
+    "09": "Sep",
+    "10": "Oct",
+    "11": "Nov",
+    "12": "Dec",
+}
+
+
+def arxiv_label(pref: dict) -> str:
+    """arXiv:2611.20591 (v1, 16 Nov 2026) from the preferred-citation fields."""
+    arxiv_id = str(pref["url"]).rstrip("/").rsplit("/", 1)[-1]
+    version = str(pref["version"]).lstrip("vV")
+    year, month, day = str(pref["date-published"]).split("-")
+    return f"arXiv:{arxiv_id} (v{version}, {int(day)} {_MONTHS[month]} {year})"
+
+
+def preprint_bibtex() -> str:
+    text = (ROOT / "docs/source/references.bib").read_text(encoding="utf-8")
+    match = re.search(
+        r"@misc\{goswami2026gpridge,.*?\n\}",
+        text,
+        re.DOTALL,
+    )
+    if match is None:
+        raise RuntimeError(
+            "docs/source/references.bib has no @misc{goswami2026gpridge} entry"
+        )
+    return match.group(0).strip()
+
+
 def format_preferred_citation(cff: dict) -> str:
     pref = cff["preferred-citation"]
     authors = ", ".join(
@@ -65,9 +103,7 @@ def format_preferred_citation(cff: dict) -> str:
     title = pref["title"]
     url = pref["url"]
     doi = pref["doi"]
-    year = pref["year"]
-    arxiv_id = url.rstrip("/").rsplit("/", 1)[-1]
-    return f'{authors}, "{title}", arXiv:{arxiv_id} ({year}), {url} (DOI: {doi}).'
+    return f'{authors}, "{title}", {arxiv_label(pref)}, {url} (DOI: {doi}).'
 
 
 def collapse_ws(text: str) -> str:
@@ -197,6 +233,10 @@ def build_header_blocks(base_url: str, version: str, cff: dict) -> list[str]:
     install_code = readme_org_section_code("Install")
     quickstart_code = readme_org_section_code("A first search")
     citation_line = format_preferred_citation(cff)
+    label = arxiv_label(cff["preferred-citation"])
+    bib = preprint_bibtex()
+    if label not in bib:
+        raise RuntimeError(f"references.bib preprint entry must contain {label!r}")
     return [
         "# GPRidge",
         f"> {summary}",
@@ -214,6 +254,19 @@ def build_header_blocks(base_url: str, version: str, cff: dict) -> list[str]:
             f"```bash\n{quickstart_code}\n```"
         ),
         f"**Citation**: {citation_line}",
+        f"**BibTeX**:\n\n```bibtex\n{bib}\n```",
+        (
+            "**C ABI 1.12** entry points: `gpr_model_predict_hessian_action_checked`, "
+            "`gpr_model_prediction_supported` and "
+            "`gpr_model_prediction_supported_checked`. A buffer shorter than the "
+            "call needs returns `GPR_ERR_INVALID_ARG` and leaves its output untouched."
+        ),
+        (
+            "**Wall-clock limit**: `gprn` and `gprd` enforce `--max-wall-seconds` "
+            "during surrogate, hyperparameter, dimer and IRC work and before oracle "
+            "calls. Expiry returns the best measured state, reports the stop reason "
+            "`wall-clock limit` and prints `wall-clock limit reached`."
+        ),
     ]
 
 
@@ -346,6 +399,13 @@ def validate_outputs(
 
     for required in (
         "arXiv:2611.20591",
+        "arXiv:2611.20591 (v1, 16 Nov 2026)",
+        "@misc{goswami2026gpridge",
+        "gpr_model_predict_hessian_action_checked",
+        "gpr_model_prediction_supported",
+        "gpr_model_prediction_supported_checked",
+        "wall-clock limit",
+        "wall-clock limit reached",
         "Install",
         "Quickstart",
         "llms-full.txt",
@@ -406,7 +466,10 @@ def validate_outputs(
     if not full_text.startswith("# GPRidge\n"):
         errors.append("llms-full.txt must start with '# GPRidge'")
     required_sections = [
-        "arXiv:2611.20591",
+        "arXiv:2611.20591 (v1, 16 Nov 2026)",
+        "gpr_model_predict_hessian_action_checked",
+        "gpr_model_prediction_supported_checked",
+        "wall-clock limit reached",
         "Install GPRidge",
         "Command-line reference",
     ]
