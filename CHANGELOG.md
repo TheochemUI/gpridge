@@ -15,6 +15,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Added
 
+- Kokkos GP models retain an owned device factor across posterior queries. Combined covariance solves keep their intermediate on the device, and variance queries return only the column norms. A native benchmark reports operation times and transfer counts for host, stateless, mutable-workspace and immutable-factor routes.
 - Python engine oracles connect ASE calculators, live LAMMPS instances and OpenMM contexts to GP band and dimer searches. A PLUMED wrapper adds static bias energies and forces, and a GROMACS quantity adapter converts results supplied by an evaluator.
 - The custom EasyBuild easyblock checks installed headers, CMake/pkg-config metadata and the exported C ABI. The tagged-source generator selects it explicitly and records the choice with source and recipe checksums.
 - A Spack repository under `packaging/spack` builds the develop branch and its pinned numerical dependencies.
