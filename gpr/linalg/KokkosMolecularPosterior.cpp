@@ -727,6 +727,20 @@ Eigen::VectorXd KokkosMolecularPosterior::downloadAlpha() const
     impl_->stats.output_bytes += result.size() * sizeof(double);
     return result;
 }
+Eigen::VectorXd KokkosMolecularPosterior::downloadFactorDiagonal() const
+{
+    auto& s = *impl_;
+    const auto factor = s.posterior.factor();
+    const std::size_t order = factor.extent(0);
+    V::vector diagonal("gpr factor diagonal", order);
+    Kokkos::parallel_for(
+        "gpr factor diagonal", Kokkos::RangePolicy<Exec>(s.exec, 0, order),
+        KOKKOS_LAMBDA(const std::size_t i) { diagonal(i) = factor(i, i); });
+    Eigen::VectorXd result;
+    detail::to_eigen(diagonal, result);
+    s.stats.output_bytes += result.size() * sizeof(double);
+    return result;
+}
 KokkosMolecularStats KokkosMolecularPosterior::stats() const
 {
     auto result = impl_->stats;
