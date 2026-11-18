@@ -4174,6 +4174,7 @@ bool GaussianProcessRegression::observationBandInfluence(
 #else
         const auto& signature = serial_factor_signature_;
         reuse_factor =
+            signature.valid && signature.indices.size() == x_ind.size() &&
             signature.jitter_sigma2 == jitter_sigma2 &&
             !signature.manifold_chart && !signature.geodesic_heat &&
             signature.indices == permuteTrainingVector(x_ind) &&
