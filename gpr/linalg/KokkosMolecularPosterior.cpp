@@ -485,59 +485,85 @@ bool KokkosMolecularPosterior::matchesConfiguration(const AtomsConfiguration& c,
            std::equal(c.cell, c.cell + 9, a.cell);
 }
 
-double KokkosMolecularPosterior::condition(const EigenMatrix& rows,
-                                           const Eigen::VectorXd& channels,
-                                           const Eigen::VectorXd& y,
-                                           const Eigen::VectorXd& noise,
-                                           const Eigen::VectorXd& lengths,
-                                           double magnitude, double constant,
-                                           double nugget, double jitter, bool append_only)
+double KokkosMolecularPosterior::condition(
+    const EigenMatrix& rows, const Eigen::VectorXd& channels,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& noise,
+    const Eigen::VectorXd& lengths, double magnitude, double constant,
+    double nugget, double jitter, bool append_only)
 {
     auto& s = *impl_;
-    if(lengths.size()!=s.types || !(lengths.array()>0).all() || !lengths.allFinite())
-        throw std::invalid_argument("molecular kernel lengths must be finite and positive");
-    if(rows.rows()!=channels.size() || rows.rows()!=y.size() || rows.rows()!=noise.size() ||
-       !y.allFinite() || !noise.allFinite() || !(noise.array()>=0.0).all() ||
-       !std::isfinite(magnitude) || !(magnitude>0.0) || !std::isfinite(constant) || constant<0.0 ||
-       !std::isfinite(nugget) || nugget<0.0 || !std::isfinite(jitter) || jitter<0.0)
+    if (lengths.size() != s.types || !(lengths.array() > 0).all() ||
+        !lengths.allFinite())
+        throw std::invalid_argument(
+            "molecular kernel lengths must be finite and positive");
+    if (rows.rows() != channels.size() || rows.rows() != y.size() ||
+        rows.rows() != noise.size() || !y.allFinite() || !noise.allFinite() ||
+        !(noise.array() >= 0.0).all() || !std::isfinite(magnitude) ||
+        !(magnitude > 0.0) || !std::isfinite(constant) || constant < 0.0 ||
+        !std::isfinite(nugget) || nugget < 0.0 || !std::isfinite(jitter) ||
+        jitter < 0.0)
         throw std::invalid_argument("invalid molecular conditioning inputs");
-    const bool same_parameters = valid() && sameVector(lengths,s.length_witness) &&
-        magnitude==s.hyper.magnitude && constant==s.hyper.energy_constant &&
-        nugget==s.nugget && jitter==s.configured_jitter;
-    if(same_parameters && identical(rows,s.training.witness) &&
-       sameVector(channels,s.training.indices) && sameVector(noise,s.noise_witness)) {
-        setTargets(y);++s.stats.reuses;
-        const auto parts=s.posterior.objective_parts();
-        return parts[0]+.5*parts[1]+.5*rows.rows()*std::log(2*std::acos(-1.));
+    const bool same_parameters =
+        valid() && sameVector(lengths, s.length_witness) &&
+        magnitude == s.hyper.magnitude && constant == s.hyper.energy_constant &&
+        nugget == s.nugget && jitter == s.configured_jitter;
+    if (same_parameters && identical(rows, s.training.witness) &&
+        sameVector(channels, s.training.indices) &&
+        sameVector(noise, s.noise_witness)) {
+        setTargets(y);
+        ++s.stats.reuses;
+        const auto parts = s.posterior.objective_parts();
+        return parts[0] + .5 * parts[1] +
+               .5 * rows.rows() * std::log(2 * std::acos(-1.));
     }
-    const Eigen::Index old=s.posterior.rows(), extra=rows.rows()-old;
-    const bool prefix=same_parameters && extra>0 && nugget==0.0 &&
-        identical(EigenMatrix(rows.topRows(old)),s.training.witness) &&
-        sameVector(Eigen::VectorXd(channels.head(old)),s.training.indices) &&
-        sameVector(Eigen::VectorXd(noise.head(old)),s.noise_witness);
-    if(prefix) {
+    const Eigen::Index old = s.posterior.rows(), extra = rows.rows() - old;
+    const bool prefix =
+        same_parameters && extra > 0 && nugget == 0.0 &&
+        identical(EigenMatrix(rows.topRows(old)), s.training.witness) &&
+        sameVector(Eigen::VectorXd(channels.head(old)), s.training.indices) &&
+        sameVector(Eigen::VectorXd(noise.head(old)), s.noise_witness);
+    if (prefix) {
         DescriptorRows enlarged;
-        s.describe(enlarged,rows,channels);
-        auto tail=enlarged.rows(s.first,s.second);
-        tail.channel=Kokkos::subview(enlarged.channel,std::make_pair(old,rows.rows()));
-        tail.geometry=Kokkos::subview(enlarged.geometry,std::make_pair(old,rows.rows()));
-        V::matrix cross("gpr append cross",old,extra), diagonal("gpr append diagonal",extra,extra);
-        kokkos_joint::assemble_rectangular(s.exec,s.training.rows(s.first,s.second),tail,s.pair_index,s.hyper,cross);
-        kokkos_joint::assemble_training(s.exec,tail,s.pair_index,s.hyper,0.0,{},diagonal);
-        const auto device_noise=s.upload(noise,"gpr append noise");
-        const auto device_targets=s.upload(y,"gpr append targets");
-        Kokkos::parallel_for("gpr append diagonal noise",Kokkos::RangePolicy<Exec>(s.exec,0,extra),
-            KOKKOS_LAMBDA(const int i){diagonal(i,i)+=device_noise(old+i)+jitter;});
-        const double result=s.posterior.append(cross,diagonal,device_targets);
-        if(std::isfinite(result)) {
-            s.training=std::move(enlarged);s.targets=device_targets;s.noise=device_noise;
-            s.target_witness=y;s.noise_witness=noise;s.predicted=false;
-            s.factor=std::shared_ptr<const KokkosFactor>(new KokkosFactor(detail::KokkosDeviceFactor{s.posterior.factor()}));
-            ++s.stats.appends;return result;
+        s.describe(enlarged, rows, channels);
+        auto tail = enlarged.rows(s.first, s.second);
+        tail.channel =
+            Kokkos::subview(enlarged.channel, std::make_pair(old, rows.rows()));
+        tail.geometry = Kokkos::subview(enlarged.geometry,
+                                        std::make_pair(old, rows.rows()));
+        V::matrix cross("gpr append cross", old, extra),
+            diagonal("gpr append diagonal", extra, extra);
+        kokkos_joint::assemble_rectangular(s.exec,
+                                           s.training.rows(s.first, s.second),
+                                           tail, s.pair_index, s.hyper, cross);
+        kokkos_joint::assemble_training(s.exec, tail, s.pair_index, s.hyper,
+                                        0.0, {}, diagonal);
+        const auto device_noise = s.upload(noise, "gpr append noise");
+        const auto device_targets = s.upload(y, "gpr append targets");
+        Kokkos::parallel_for(
+            "gpr append diagonal noise",
+            Kokkos::RangePolicy<Exec>(s.exec, 0, extra),
+            KOKKOS_LAMBDA(const int i) {
+                diagonal(i, i) += device_noise(old + i) + jitter;
+            });
+        const double result =
+            s.posterior.append(cross, diagonal, device_targets);
+        if (std::isfinite(result)) {
+            s.training = std::move(enlarged);
+            s.targets = device_targets;
+            s.noise = device_noise;
+            s.target_witness = y;
+            s.noise_witness = noise;
+            s.predicted = false;
+            s.factor = std::shared_ptr<const KokkosFactor>(new KokkosFactor(
+                detail::KokkosDeviceFactor{s.posterior.factor()}));
+            ++s.stats.appends;
+            return result;
         }
-        if(append_only)return result;
-    } else if(append_only) return std::numeric_limits<double>::infinity();
-    s.factor.reset();s.predicted=false;
+        if (append_only) return result;
+    } else if (append_only)
+        return std::numeric_limits<double>::infinity();
+    s.factor.reset();
+    s.predicted = false;
     s.describe(s.training, rows, channels);
     s.lengths = s.upload(Eigen::VectorXd(lengths.array().square().inverse()),
                          "gpr inverse squared lengths");
@@ -567,23 +593,28 @@ double KokkosMolecularPosterior::condition(const EigenMatrix& rows,
     return value;
 }
 bool KokkosMolecularPosterior::canAppend(Eigen::Index geometries,
-    const Eigen::VectorXd& noise,const Eigen::VectorXd& lengths,
-    double magnitude,double constant,double jitter) const
+                                         const Eigen::VectorXd& noise,
+                                         const Eigen::VectorXd& lengths,
+                                         double magnitude, double constant,
+                                         double jitter) const
 {
-    const auto& s=*impl_;
-    return valid() && s.nugget==0.0 && geometries>static_cast<Eigen::Index>(s.training.q.extent(0)) &&
-        sameVector(noise,s.noise_witness) && sameVector(lengths,s.length_witness) &&
-        magnitude==s.hyper.magnitude && constant==s.hyper.energy_constant && jitter==s.configured_jitter;
+    const auto& s = *impl_;
+    return valid() && s.nugget == 0.0 &&
+           geometries > static_cast<Eigen::Index>(s.training.q.extent(0)) &&
+           sameVector(noise, s.noise_witness) &&
+           sameVector(lengths, s.length_witness) &&
+           magnitude == s.hyper.magnitude &&
+           constant == s.hyper.energy_constant && jitter == s.configured_jitter;
 }
-std::array<double,2> KokkosMolecularPosterior::objectiveParts()
+std::array<double, 2> KokkosMolecularPosterior::objectiveParts()
 {
     return impl_->posterior.objective_parts();
 }
 Eigen::VectorXd KokkosMolecularPosterior::downloadInverseDiagonal()
 {
     Eigen::VectorXd result;
-    detail::to_eigen(impl_->posterior.inverse_diagonal(),result);
-    impl_->stats.output_bytes+=result.size()*sizeof(double);
+    detail::to_eigen(impl_->posterior.inverse_diagonal(), result);
+    impl_->stats.output_bytes += result.size() * sizeof(double);
     return result;
 }
 Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)

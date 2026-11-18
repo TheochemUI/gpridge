@@ -3,8 +3,8 @@
 #pragma once
 
 #include <Eigen/Core>
-#include <cstddef>
 #include <array>
+#include <cstddef>
 #include <memory>
 
 #include "../../backend/Macros.h"
@@ -17,7 +17,8 @@ namespace gpr::linalg {
 
 struct KokkosMolecularStats {
     std::size_t input_bytes = 0, output_bytes = 0, descriptor_builds = 0,
-                factorizations = 0, descriptor_entries = 0, appends = 0, reuses = 0;
+                factorizations = 0, descriptor_entries = 0, appends = 0,
+                reuses = 0;
 };
 
 /// Device-owned inverse-distance GP. Coordinates, targets and noise enter
@@ -45,7 +46,7 @@ public:
     bool canAppend(Eigen::Index geometries, const Eigen::VectorXd& noise,
                    const Eigen::VectorXd& lengths, double magnitude,
                    double constant, double jitter) const;
-    std::array<double,2> objectiveParts();
+    std::array<double, 2> objectiveParts();
     Eigen::VectorXd downloadInverseDiagonal();
     Eigen::VectorXd gradient(double differentiable_noise = 0.0);
     void predict(const EigenMatrix& rows, const Eigen::VectorXd& channels,

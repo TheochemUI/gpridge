@@ -3,10 +3,10 @@
 #ifndef GPR_LINALG_KOKKOS_DENSE_POSTERIOR_H_
 #define GPR_LINALG_KOKKOS_DENSE_POSTERIOR_H_
 
-#include <Kokkos_Core.hpp>
-#include <cmath>
-#include <array>
 #include <KokkosBlas3_gemm.hpp>
+#include <Kokkos_Core.hpp>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -384,22 +384,28 @@ public:
         const auto whitened = state_->whitened_targets;
         const auto stats = state_->scalar_workspace;
         const std::size_t n = state_->rows;
-        Kokkos::parallel_reduce("resident_gp_logdet_half",
+        Kokkos::parallel_reduce(
+            "resident_gp_logdet_half",
             Kokkos::RangePolicy<execution_space>(exec_, 0, n),
             KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
-                sum += Kokkos::log(factor(i,i));
-            }, Kokkos::subview(stats,0));
-        Kokkos::parallel_reduce("resident_gp_whitened_quadratic",
+                sum += Kokkos::log(factor(i, i));
+            },
+            Kokkos::subview(stats, 0));
+        Kokkos::parallel_reduce(
+            "resident_gp_whitened_quadratic",
             Kokkos::RangePolicy<execution_space>(exec_, 0, n),
             KOKKOS_LAMBDA(const std::size_t i, scalar_type& sum) {
-                sum += whitened(i)*whitened(i);
-            }, Kokkos::subview(stats,1));
-        std::array<scalar_type,2> result{};
+                sum += whitened(i) * whitened(i);
+            },
+            Kokkos::subview(stats, 1));
+        std::array<scalar_type, 2> result{};
         Kokkos::View<scalar_type*, Kokkos::HostSpace,
-                     Kokkos::MemoryTraits<Kokkos::Unmanaged>> host(result.data(),2);
-        Kokkos::deep_copy(exec_,host,stats);
+                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+            host(result.data(), 2);
+        Kokkos::deep_copy(exec_, host, stats);
         exec_.fence("gpr resident objective report");
-        if(counters_) counters_->scalar_device_to_host_bytes += 2*sizeof(scalar_type);
+        if (counters_)
+            counters_->scalar_device_to_host_bytes += 2 * sizeof(scalar_type);
         return result;
     }
 
@@ -417,38 +423,48 @@ public:
     {
         require_valid("append");
         const std::size_t old = state_->rows, extra = diagonal.extent(0);
-        if(extra == 0 || diagonal.extent(1)!=extra || cross.extent(0)!=old ||
-           cross.extent(1)!=extra || targets.extent(0)!=old+extra)
-            throw std::invalid_argument("append extents do not match posterior");
+        if (extra == 0 || diagonal.extent(1) != extra ||
+            cross.extent(0) != old || cross.extent(1) != extra ||
+            targets.extent(0) != old + extra)
+            throw std::invalid_argument(
+                "append extents do not match posterior");
         exec_.fence("gpr prepare resident border");
-        matrix_type projected("resident_gp_projected_border",old,extra);
-        matrix_type schur("resident_gp_schur",extra,extra);
-        Kokkos::deep_copy(exec_,projected,cross);
-        Kokkos::deep_copy(exec_,schur,diagonal);
-        solve_lower_(exec_,state_->factor,projected,false);
-        KokkosBlas::gemm(exec_,"T","N",scalar_type(-1),projected,projected,
-                         scalar_type(1),schur);
-        KokkosDensePosterior border(exec_,factorize_,solve_lower_,counters_);
-        vector_type zero("resident_gp_border_zero",extra);
-        const scalar_type accepted=border.condition(schur,zero,scalar_type(0));
-        if(!std::isfinite(accepted))return infinity();
-        const std::size_t n=old+extra;
-        matrix_type combined("resident_gp_bordered_factor",n,n);
-        const auto lower=state_->factor, tail=border.factor();
-        Kokkos::parallel_for("resident_gp_join_factor",
-            Kokkos::MDRangePolicy<execution_space,Kokkos::Rank<2>>(exec_,{0,0},{n,n}),
-            KOKKOS_LAMBDA(const std::size_t i,const std::size_t j){
-                combined(i,j)= j>i ? scalar_type(0) : i<old ? lower(i,j) :
-                    j<old ? projected(j,i-old) : tail(i-old,j-old);
+        matrix_type projected("resident_gp_projected_border", old, extra);
+        matrix_type schur("resident_gp_schur", extra, extra);
+        Kokkos::deep_copy(exec_, projected, cross);
+        Kokkos::deep_copy(exec_, schur, diagonal);
+        solve_lower_(exec_, state_->factor, projected, false);
+        KokkosBlas::gemm(exec_, "T", "N", scalar_type(-1), projected, projected,
+                         scalar_type(1), schur);
+        KokkosDensePosterior border(exec_, factorize_, solve_lower_, counters_);
+        vector_type zero("resident_gp_border_zero", extra);
+        const scalar_type accepted =
+            border.condition(schur, zero, scalar_type(0));
+        if (!std::isfinite(accepted)) return infinity();
+        const std::size_t n = old + extra;
+        matrix_type combined("resident_gp_bordered_factor", n, n);
+        const auto lower = state_->factor, tail = border.factor();
+        Kokkos::parallel_for(
+            "resident_gp_join_factor",
+            Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
+                exec_, {0, 0}, {n, n}),
+            KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
+                combined(i, j) = j > i     ? scalar_type(0)
+                                 : i < old ? lower(i, j)
+                                 : j < old ? projected(j, i - old)
+                                           : tail(i - old, j - old);
             });
         exec_.fence("gpr commit resident bordered factor");
-        state_->clear_retired();state_->invalidate_preserving_allocations();
-        allocate_condition_workspace(n,combined);
-        state_->rows=n;state_->valid=true;
+        state_->clear_retired();
+        state_->invalidate_preserving_allocations();
+        allocate_condition_workspace(n, combined);
+        state_->rows = n;
+        state_->valid = true;
         set_targets(targets);
-        const auto parts=objective_parts();
-        return parts[0]+scalar_type(.5)*parts[1]+scalar_type(.5)*n*
-               std::log(scalar_type(2)*std::acos(scalar_type(-1)));
+        const auto parts = objective_parts();
+        return parts[0] + scalar_type(.5) * parts[1] +
+               scalar_type(.5) * n *
+                   std::log(scalar_type(2) * std::acos(scalar_type(-1)));
     }
 
     void set_targets(const const_vector_type& targets)
@@ -558,14 +574,15 @@ public:
         solve_lower_(exec_, state_->factor, weight, true);
 
         const auto alpha = state_->alpha;
-        state_->inverse_diagonal = vector_type("resident_gp_inverse_diagonal",n);
+        state_->inverse_diagonal =
+            vector_type("resident_gp_inverse_diagonal", n);
         const auto inverse_diagonal = state_->inverse_diagonal;
         Kokkos::parallel_for(
             "resident_gp_finish_objective_weight",
             Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
                 exec_, {0, 0}, {n, n}),
             KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
-                if(i==j)inverse_diagonal(i)=weight(i,j);
+                if (i == j) inverse_diagonal(i) = weight(i, j);
                 weight(i, j) =
                     scalar_type(0.5) * (weight(i, j) - alpha(i) * alpha(j));
             });
@@ -636,9 +653,11 @@ private:
         }
     }
 
-    void allocate_condition_workspace(std::size_t n, matrix_type factor = matrix_type())
+    void allocate_condition_workspace(std::size_t n,
+                                      matrix_type factor = matrix_type())
     {
-        state_->factor = factor.data() ? factor : matrix_type("resident_gp_factor", n, n);
+        state_->factor =
+            factor.data() ? factor : matrix_type("resident_gp_factor", n, n);
         state_->alpha = vector_type("resident_gp_alpha", n);
         state_->whitened_targets =
             vector_type("resident_gp_whitened_targets", n);
