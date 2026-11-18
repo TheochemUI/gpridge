@@ -62,6 +62,26 @@ fn last_error_err() -> Error {
     }
 }
 
+fn invalid_arg(message: &str) -> Error {
+    Error {
+        status: raw::GPR_ERR_INVALID_ARG,
+        status_name: "GPR_ERR_INVALID_ARG".to_owned(),
+        message: message.to_owned(),
+    }
+}
+
+fn dim_to_usize(val: i32, name: &str) -> Result<usize> {
+    usize::try_from(val).map_err(|_| invalid_arg(&format!("{name} must be non-negative")))
+}
+
+fn long_to_usize(val: c_long, name: &str) -> Result<usize> {
+    usize::try_from(val).map_err(|_| invalid_arg(&format!("{name} must be non-negative")))
+}
+
+fn len_to_i32(len: usize, name: &str) -> Result<i32> {
+    i32::try_from(len).map_err(|_| invalid_arg(&format!("{name} length exceeds c_int::MAX")))
+}
+
 fn to_cstring(s: &str) -> Result<CString> {
     CString::new(s).map_err(|_| Error {
         status: raw::GPR_ERR_INVALID_ARG,
@@ -267,15 +287,12 @@ impl Potential {
         forces: &mut [f64],
         box_cell: Option<&[f64; 9]>,
     ) -> Result<(f64, f64)> {
-        if positions.len() < (3 * n_atoms as usize)
-            || forces.len() < (3 * n_atoms as usize)
-            || atomic_nrs.len() < n_atoms as usize
-        {
-            return Err(Error {
-                status: raw::GPR_ERR_INVALID_ARG,
-                status_name: "GPR_ERR_INVALID_ARG".to_owned(),
-                message: "buffer length smaller than n_atoms".to_owned(),
-            });
+        let n = long_to_usize(n_atoms, "n_atoms")?;
+        let n_coords = n
+            .checked_mul(3)
+            .ok_or_else(|| invalid_arg("n_atoms * 3 overflows"))?;
+        if positions.len() < n_coords || forces.len() < n_coords || atomic_nrs.len() < n {
+            return Err(invalid_arg("buffer length smaller than n_atoms"));
         }
         let mut energy = 0.0f64;
         let mut energy_noise_rms = 0.0f64;
@@ -304,15 +321,12 @@ impl Potential {
         forces: &mut [f64],
         box_cell: Option<&[f64; 9]>,
     ) -> Result<(f64, f64, f64)> {
-        if positions.len() < (3 * n_atoms as usize)
-            || forces.len() < (3 * n_atoms as usize)
-            || atomic_nrs.len() < n_atoms as usize
-        {
-            return Err(Error {
-                status: raw::GPR_ERR_INVALID_ARG,
-                status_name: "GPR_ERR_INVALID_ARG".to_owned(),
-                message: "buffer length smaller than n_atoms".to_owned(),
-            });
+        let n = long_to_usize(n_atoms, "n_atoms")?;
+        let n_coords = n
+            .checked_mul(3)
+            .ok_or_else(|| invalid_arg("n_atoms * 3 overflows"))?;
+        if positions.len() < n_coords || forces.len() < n_coords || atomic_nrs.len() < n {
+            return Err(invalid_arg("buffer length smaller than n_atoms"));
         }
         let mut energy = 0.0f64;
         let mut energy_noise_rms = 0.0f64;
@@ -484,13 +498,16 @@ impl Model {
         n_coords: i32,
         with_variance: bool,
     ) -> Result<(Vec<f64>, Vec<f64>, Option<Vec<f64>>, Option<Vec<f64>>)> {
-        let nq = n_queries.max(0) as usize;
-        let nc = n_coords.max(0) as usize;
+        let nq = dim_to_usize(n_queries, "n_queries")?;
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let needed = nq
+            .checked_mul(nc)
+            .ok_or_else(|| invalid_arg("n_queries * n_coords overflows"))?;
         let mut e_out = vec![0.0f64; nq];
-        let mut g_out = vec![0.0f64; nq * nc];
+        let mut g_out = vec![0.0f64; needed];
         if with_variance {
             let mut ve_out = vec![0.0f64; nq];
-            let mut vg_out = vec![0.0f64; nq * nc];
+            let mut vg_out = vec![0.0f64; needed];
             check(unsafe {
                 raw::gpr_model_predict_batch_checked(
                     self.ptr,
@@ -532,15 +549,14 @@ impl Model {
     }
 
     pub fn predict_hessian(&self, r_query: &[f64]) -> Result<Vec<f64>> {
-        let n_coords = r_query.len();
-        let mut h = vec![0.0f64; n_coords * n_coords];
+        let n_coords = len_to_i32(r_query.len(), "r_query")?;
+        let h_len = r_query
+            .len()
+            .checked_mul(r_query.len())
+            .ok_or_else(|| invalid_arg("hessian buffer size overflows"))?;
+        let mut h = vec![0.0f64; h_len];
         check(unsafe {
-            raw::gpr_model_predict_hessian(
-                self.ptr,
-                r_query.as_ptr(),
-                h.as_mut_ptr(),
-                n_coords as i32,
-            )
+            raw::gpr_model_predict_hessian(self.ptr, r_query.as_ptr(), h.as_mut_ptr(), n_coords)
         })?;
         Ok(h)
     }
@@ -582,7 +598,8 @@ impl Model {
         r_query: &[f64],
         capacity: i32,
     ) -> Result<(f64, f64, f64, Vec<f64>, Vec<f64>)> {
-        let cap = capacity.max(0) as usize;
+        let cap = dim_to_usize(capacity, "capacity")?;
+        let n_coords = len_to_i32(r_query.len(), "r_query")?;
         let mut energy = 0.0f64;
         let mut scale = 0.0f64;
         let mut mean = 0.0f64;
@@ -593,7 +610,7 @@ impl Model {
             raw::gpr_model_prediction_factors(
                 self.ptr,
                 r_query.as_ptr(),
-                r_query.len() as i32,
+                n_coords,
                 &mut energy,
                 &mut scale,
                 &mut mean,
@@ -603,7 +620,7 @@ impl Model {
                 &mut order,
             )
         })?;
-        let n = order.max(0) as usize;
+        let n = dim_to_usize(order, "order")?;
         kstar.truncate(n);
         weights.truncate(n);
         Ok((energy, scale, mean, kstar, weights))
@@ -660,9 +677,7 @@ impl Model {
     }
 
     pub fn set_rff_features(&mut self, n_features: i32, force_tol_fraction: f64) -> Result<()> {
-        check(unsafe {
-            raw::gpr_model_set_rff_features(self.ptr, n_features, force_tol_fraction)
-        })
+        check(unsafe { raw::gpr_model_set_rff_features(self.ptr, n_features, force_tol_fraction) })
     }
 
     pub fn rff_selection(&self) -> Result<raw::gpr_rff_selection_t> {
@@ -682,7 +697,8 @@ impl Model {
     }
 
     pub fn alpha(&self, capacity: i32) -> Result<Vec<f64>> {
-        let mut out = vec![0.0f64; capacity.max(0) as usize];
+        let cap = dim_to_usize(capacity, "capacity")?;
+        let mut out = vec![0.0f64; cap];
         check(unsafe { raw::gpr_model_get_alpha(self.ptr, out.as_mut_ptr(), capacity) })?;
         Ok(out)
     }
@@ -701,18 +717,23 @@ impl Model {
         n_obs: i32,
         n_coords: i32,
     ) -> Result<()> {
-        if r.len() < (n_obs as usize) * (n_coords as usize)
-            || e.len() < n_obs as usize
-            || g.len() < (n_obs as usize) * (n_coords as usize)
-        {
-            return Err(Error {
-                status: raw::GPR_ERR_INVALID_ARG,
-                status_name: "GPR_ERR_INVALID_ARG".to_owned(),
-                message: "buffer length smaller than n_obs * n_coords".to_owned(),
-            });
+        let no = dim_to_usize(n_obs, "n_obs")?;
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let needed = no
+            .checked_mul(nc)
+            .ok_or_else(|| invalid_arg("n_obs * n_coords overflows"))?;
+        if r.len() < needed || e.len() < no || g.len() < needed {
+            return Err(invalid_arg("buffer length smaller than n_obs * n_coords"));
         }
         check(unsafe {
-            raw::gpr_model_train(self.ptr, r.as_ptr(), e.as_ptr(), g.as_ptr(), n_obs, n_coords)
+            raw::gpr_model_train(
+                self.ptr,
+                r.as_ptr(),
+                e.as_ptr(),
+                g.as_ptr(),
+                n_obs,
+                n_coords,
+            )
         })
     }
 
@@ -724,15 +745,13 @@ impl Model {
         n_new: i32,
         n_coords: i32,
     ) -> Result<()> {
-        if r_new.len() < (n_new as usize) * (n_coords as usize)
-            || e_new.len() < n_new as usize
-            || g_new.len() < (n_new as usize) * (n_coords as usize)
-        {
-            return Err(Error {
-                status: raw::GPR_ERR_INVALID_ARG,
-                status_name: "GPR_ERR_INVALID_ARG".to_owned(),
-                message: "buffer length smaller than n_new * n_coords".to_owned(),
-            });
+        let nn = dim_to_usize(n_new, "n_new")?;
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let needed = nn
+            .checked_mul(nc)
+            .ok_or_else(|| invalid_arg("n_new * n_coords overflows"))?;
+        if r_new.len() < needed || e_new.len() < nn || g_new.len() < needed {
+            return Err(invalid_arg("buffer length smaller than n_new * n_coords"));
         }
         check(unsafe {
             raw::gpr_model_update(
@@ -807,12 +826,20 @@ impl Model {
         n_queries: i32,
         n_coords: i32,
     ) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>)> {
-        let nq = n_queries.max(0) as usize;
-        let nc = n_coords.max(0) as usize;
+        let nq = dim_to_usize(n_queries, "n_queries")?;
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let needed = nq
+            .checked_mul(nc)
+            .ok_or_else(|| invalid_arg("n_queries * n_coords overflows"))?;
+        if r_queries.len() < needed {
+            return Err(invalid_arg(
+                "r_queries length smaller than n_queries * n_coords",
+            ));
+        }
         let mut e_out = vec![0.0f64; nq];
-        let mut g_out = vec![0.0f64; nq * nc];
+        let mut g_out = vec![0.0f64; needed];
         let mut ve_out = vec![0.0f64; nq];
-        let mut vg_out = vec![0.0f64; nq * nc];
+        let mut vg_out = vec![0.0f64; needed];
         check(unsafe {
             raw::gpr_model_predict_batch(
                 self.ptr,
@@ -828,11 +855,7 @@ impl Model {
         Ok((e_out, g_out, ve_out, vg_out))
     }
 
-    pub fn predict_hessian_action_unchecked(
-        &self,
-        r_query: &[f64],
-        v: &[f64],
-    ) -> Result<Vec<f64>> {
+    pub fn predict_hessian_action_unchecked(&self, r_query: &[f64], v: &[f64]) -> Result<Vec<f64>> {
         let n_coords = r_query.len() as i32;
         if v.len() != r_query.len() {
             return Err(Error {
@@ -924,14 +947,10 @@ impl NebResult {
     }
 
     pub fn image_positions(&self, image_idx: i32, n_coords: i32) -> Result<Vec<f64>> {
-        let mut out = vec![0.0f64; n_coords.max(0) as usize];
+        let nc = dim_to_usize(n_coords, "n_coords")?;
+        let mut out = vec![0.0f64; nc];
         check(unsafe {
-            raw::gpr_neb_result_image_positions(
-                self.ptr,
-                image_idx,
-                out.as_mut_ptr(),
-                n_coords,
-            )
+            raw::gpr_neb_result_image_positions(self.ptr, image_idx, out.as_mut_ptr(), n_coords)
         })?;
         Ok(out)
     }
@@ -1156,8 +1175,15 @@ pub fn neb_search_periodic_potential(
 }
 
 pub fn potential_lj(x: &[f64], n_atoms: i32, epsilon: f64, sigma: f64) -> Result<(f64, Vec<f64>)> {
+    let n = dim_to_usize(n_atoms, "n_atoms")?;
+    let n_coords = n
+        .checked_mul(3)
+        .ok_or_else(|| invalid_arg("n_atoms * 3 overflows"))?;
+    if x.len() < n_coords {
+        return Err(invalid_arg("x length smaller than 3 * n_atoms"));
+    }
     let mut e = 0.0f64;
-    let mut g = vec![0.0f64; (3 * n_atoms.max(0)) as usize];
+    let mut g = vec![0.0f64; n_coords];
     check(unsafe {
         raw::gpr_potential_lj(x.as_ptr(), n_atoms, epsilon, sigma, &mut e, g.as_mut_ptr())
     })?;
@@ -1482,10 +1508,7 @@ pub unsafe fn ocineb_search_raw(
 
 /// # Safety
 /// `user_data` must point to a valid `gpr_lj_params_t`.
-pub unsafe fn oracle_lj(
-    positions: &[f64],
-    params: &raw::gpr_lj_params_t,
-) -> (f64, Vec<f64>) {
+pub unsafe fn oracle_lj(positions: &[f64], params: &raw::gpr_lj_params_t) -> (f64, Vec<f64>) {
     let mut e = 0.0f64;
     let mut g = vec![0.0f64; positions.len()];
     raw::gpr_oracle_lj(
