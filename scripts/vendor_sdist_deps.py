@@ -466,17 +466,17 @@ def prune_unneeded_trees() -> None:
                     name.endswith(".md")
                     and rel_dir / name not in KEEP_TEST_INPUTS
                     and not name.upper().startswith(
-                    (
-                        "README",
-                        "LICENSE",
-                        "COPYING",
-                        "NOTICE",
-                        "AUTHORS",
-                        "COPYRIGHT",
-                        "ACKNOWLEDG",
-                        "CITATION",
-                        "THIRD_PARTY",
-                    )
+                        (
+                            "README",
+                            "LICENSE",
+                            "COPYING",
+                            "NOTICE",
+                            "AUTHORS",
+                            "COPYRIGHT",
+                            "ACKNOWLEDG",
+                            "CITATION",
+                            "THIRD_PARTY",
+                        )
                     )
                 ):
                     (Path(dirpath) / name).unlink()
