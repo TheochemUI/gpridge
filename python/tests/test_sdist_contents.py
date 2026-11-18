@@ -24,6 +24,30 @@ vendor = load_script("vendor_sdist_deps")
 
 
 class SourceContentsTest(unittest.TestCase):
+    def test_unused_dependency_tests_are_omitted_without_removing_build_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            removed = [
+                "rgpot/tests/test_binding.py",
+                "rgpot/CppCore/tests/test_potential.cpp",
+                "rgpot/CppCore/examples/potential.cpp",
+            ]
+            kept = [
+                "rgpot/CppCore/rgpot/Potential.cpp",
+                "rgpot/docs/check_c_symbols.py",
+                "rgmin/tests/optimizer.rs",
+            ]
+            for name in removed + kept:
+                path = root / "subprojects" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+            with patch.object(vendor, "ROOT", root):
+                vendor.drop_cpp_test_trees()
+            for name in removed:
+                self.assertFalse((root / "subprojects" / name).exists())
+            for name in kept:
+                self.assertEqual((root / "subprojects" / name).read_text(), name)
+
     def test_cargo_archive_keeps_build_inputs_without_local_metadata(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

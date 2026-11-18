@@ -753,10 +753,11 @@ def stub_windows_import_libs() -> None:
 
 
 def drop_cpp_test_trees() -> None:
-    """C++ test trees meson only enters with with_tests/with_examples."""
+    """Dependency test trees unused by the wheel's configure and build."""
     for rel in (
         "rgpot/CppCore/tests",
         "rgpot/CppCore/examples",
+        "rgpot/tests",
     ):
         path = ROOT / "subprojects" / rel
         if path.is_dir():
