@@ -265,9 +265,9 @@ public:
                 Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
                     exec_, {0, 0}, {n, n}),
                 KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
-                    factor(i, j) = pow2::scalbn(
-                        factor(i, j),
-                        -pow2::ilogb(scale(i)) - pow2::ilogb(scale(j)));
+                    factor(i, j) =
+                        pow2::scalbn(factor(i, j), -pow2::ilogb(scale(i)) -
+                                                       pow2::ilogb(scale(j)));
                 });
 
             if (!factorize_(exec_, factor)) {
