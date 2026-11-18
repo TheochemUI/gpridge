@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "KokkosPow2Scale.h"
+
 namespace gpr::linalg::detail {
 
 struct TransferCounters {
@@ -243,10 +245,10 @@ public:
                         bad += 1;
                         scale(i) = scalar_type(1);
                     } else {
-                        const int exponent = Kokkos::ilogb(d);
+                        const int exponent = pow2::ilogb(d);
                         const int half = exponent >= 0 ? exponent / 2
                                                        : -((-exponent + 1) / 2);
-                        scale(i) = Kokkos::scalbn(scalar_type(1), half);
+                        scale(i) = pow2::scalbn(scalar_type(1), half);
                     }
                 },
                 status);
@@ -263,9 +265,9 @@ public:
                 Kokkos::MDRangePolicy<execution_space, Kokkos::Rank<2>>(
                     exec_, {0, 0}, {n, n}),
                 KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
-                    factor(i, j) = Kokkos::scalbn(
+                    factor(i, j) = pow2::scalbn(
                         factor(i, j),
-                        -Kokkos::ilogb(scale(i)) - Kokkos::ilogb(scale(j)));
+                        -pow2::ilogb(scale(i)) - pow2::ilogb(scale(j)));
                 });
 
             if (!factorize_(exec_, factor)) {
