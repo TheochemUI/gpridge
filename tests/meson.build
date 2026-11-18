@@ -1144,9 +1144,15 @@ if linalg_backend == 'kokkos'
         env: test_env,
         timeout: 60,
     )
-    kokkos_posterior_source = files('gpr/linalg/KokkosPosteriorTest.cpp')
+    kokkos_posterior_source = files(
+        'gpr/linalg/KokkosPosteriorTest.cpp',
+        'gpr/linalg/KokkosJointKernelTest.cpp',
+    )
     if kokkos_cuda
-        kokkos_posterior_source = files('gpr/linalg/KokkosPosteriorTest.cu')
+        kokkos_posterior_source = files(
+            'gpr/linalg/KokkosPosteriorTest.cu',
+            'gpr/linalg/KokkosJointKernelTest.cu',
+        )
     endif
     kokkos_posterior_test = executable(
         'test_kokkos_posterior',
