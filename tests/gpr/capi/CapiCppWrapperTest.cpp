@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <type_traits>
 #include <vector>
 
 #include "gpr_optim/CapiWrapper.h"
@@ -238,4 +239,79 @@ TEST(CapiCppWrapper, MinimizeAndNebOnLj)
     const auto rep = res.report();
     EXPECT_GE(rep.oracle_calls,
               rep.oracle_calls_to_convergence + rep.n_certificate_calls);
+}
+
+TEST(CapiCppWrapper, OwnershipBorrowAdoptAndRelease)
+{
+    static_assert(!std::is_constructible_v<capi::Atoms, gpr_atoms_t>,
+                  "raw gpr_atoms_t must not silently adopt ownership");
+    static_assert(!std::is_constructible_v<capi::Potential, gpr_potential_t>,
+                  "raw gpr_potential_t must not silently adopt ownership");
+    static_assert(!std::is_constructible_v<capi::Model, gpr_model_t>,
+                  "raw gpr_model_t must not silently adopt ownership");
+    static_assert(!std::is_constructible_v<capi::NebResult, gpr_neb_t>,
+                  "raw gpr_neb_t must not silently adopt ownership");
+
+    // Borrow does not destroy the underlying handle when the borrower exits.
+    auto owner = capi::Atoms::simple(2);
+    EXPECT_TRUE(owner.owns());
+    {
+        capi::Atoms borrowed(owner.handle(), capi::borrow);
+        EXPECT_FALSE(borrowed.owns());
+        EXPECT_EQ(borrowed.handle(), owner.handle());
+        EXPECT_EQ(borrowed.n_moving(), 2);
+    }
+    EXPECT_TRUE(static_cast<bool>(owner));
+    EXPECT_EQ(owner.n_moving(), 2);
+
+    // Release transfers ownership out cleanly for adopt.
+    gpr_atoms_t raw = owner.release();
+    EXPECT_FALSE(static_cast<bool>(owner));
+    EXPECT_FALSE(owner.owns());
+    EXPECT_EQ(owner.handle(), nullptr);
+    capi::Atoms adopted(raw, capi::adopt);
+    EXPECT_TRUE(adopted.owns());
+    EXPECT_EQ(adopted.n_moving(), 2);
+
+    // Borrow + release + adopt on Model, Potential, NebResult.
+    auto model = capi::Model::create(capi::ModelType::Gp);
+    {
+        capi::Model mb(model.handle(), capi::borrow);
+        EXPECT_FALSE(mb.owns());
+        EXPECT_EQ(mb.type(), capi::ModelType::Gp);
+    }
+    capi::Model ma(model.release(), capi::adopt);
+    EXPECT_FALSE(static_cast<bool>(model));
+    EXPECT_TRUE(ma.owns());
+
+    auto pot = capi::Potential::from_force(flat_morse_plateau_force, nullptr);
+    {
+        capi::Potential pb(pot.handle(), capi::borrow);
+        EXPECT_FALSE(pb.owns());
+    }
+    capi::Potential pa(pot.release(), capi::adopt);
+    EXPECT_FALSE(static_cast<bool>(pot));
+    EXPECT_TRUE(pa.owns());
+
+    capi::LjParams lj{2, 1.0, 1.0};
+    const std::vector<double> r0 = {0.0, 0.0, 0.0, 1.35, 0.0, 0.0};
+    const std::vector<double> r1 = {0.0, 0.0, 0.0, 1.05, 0.0, 0.0};
+    auto ncfg = capi::neb_config_defaults();
+    ncfg.verbose = 0;
+    ncfg.max_outer_iter = 1;
+    ncfg.conv_tol = 2.0;
+    auto lcfg = capi::local_band_config_defaults();
+    lcfg.initial_sweep = 0;
+    lcfg.inner_max = 1;
+    auto neb = capi::neb_search_local(lj_oracle, &lj, nullptr, nullptr,
+                                      r0.data(), r1.data(), 6, 1, &ncfg, &lcfg);
+    {
+        capi::NebResult nb(neb.handle(), capi::borrow);
+        EXPECT_FALSE(nb.owns());
+        EXPECT_EQ(nb.n_images(), 3);
+    }
+    capi::NebResult na(neb.release(), capi::adopt);
+    EXPECT_FALSE(static_cast<bool>(neb));
+    EXPECT_TRUE(na.owns());
+    EXPECT_EQ(na.n_images(), 3);
 }
