@@ -1050,6 +1050,20 @@ test_array = [  #
         files('gpr/potentials/EnginePotentialTest.cpp'),
     ],
 ]
+if linalg_backend == 'kokkos'
+    test_array += [
+        ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],
+    ]
+    kokkos_lifetime_probe = executable(
+        'test_kokkos_lifetime',
+        'gpr/linalg/KokkosLifetimeProbe.cpp',
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test('test_kokkos_lifetime', kokkos_lifetime_probe, env: test_env, timeout: 60)
+endif
+
 if rgpot_rpc_enabled
     test_array += [
         [
