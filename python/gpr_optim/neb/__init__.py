@@ -13,6 +13,6 @@ refinement.
 """
 
 from gpr_optim.neb._driver import GPNEB
-from gpr_optim.neb._local import GPLocalBand, search_local
+from gpr_optim.neb._local import GPLocalBand, search_local, search_periodic
 
-__all__ = ["GPNEB", "GPLocalBand", "search_local"]
+__all__ = ["GPNEB", "GPLocalBand", "search_local", "search_periodic"]

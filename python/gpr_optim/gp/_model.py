@@ -424,6 +424,47 @@ class GaussianProcess(_CALC_BASE):
         result = self._predict_energy_forces(atoms)
         return result.energy, result.forces
 
+    def predict_batch(
+        self, atoms_list: Sequence, *, with_variance: bool = True
+    ) -> Tuple[
+        np.ndarray,
+        np.ndarray,
+        Optional[np.ndarray],
+        Optional[np.ndarray],
+    ]:
+        """Batch predict energies, forces, and optional variances."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        items = list(atoms_list)
+        if not items:
+            raise ValueError("atoms_list must be non-empty")
+        for atoms in items:
+            self._validate_geometry(atoms)
+        pos_matrix = np.vstack(
+            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+        )
+        energies, gradients, var_e, var_g = self._gp.predict_batch(
+            pos_matrix, with_variance=bool(with_variance)
+        )
+        n_atoms = len(items[0])
+        forces = -np.asarray(gradients, dtype=np.float64).reshape(len(items), n_atoms, 3)
+        force_var = (
+            np.asarray(var_g, dtype=np.float64).reshape(len(items), n_atoms, 3)
+            if var_g is not None
+            else None
+        )
+        energy_var = (
+            np.asarray(var_e, dtype=np.float64).reshape(-1)
+            if var_e is not None
+            else None
+        )
+        return (
+            np.asarray(energies, dtype=np.float64).reshape(-1),
+            forces,
+            energy_var,
+            force_var,
+        )
+
     def predict_with_uncertainty(self, atoms) -> Prediction:
         """Return energy, forces, and predictive variance for ``atoms``."""
         result = self._predict_energy_forces(atoms)

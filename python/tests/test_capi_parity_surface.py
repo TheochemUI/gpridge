@@ -16,26 +16,42 @@ import gpr_optim
 from gpr_optim import (
     GPNEB,
     GPDimer,
+    GPNEBConfig,
     GPNEBStopReason,
     GaussianProcess,
+    LocalBandConfig,
     MinimizationConfig,
+    NEBMode,
+    PeriodicBandConfig,
+    PeriodicBandInitial,
+    PotentialWrapper,
     abi_version,
     backend_requires_mpi,
     gp_minimize,
     mpi_initialized,
     mpi_world_rank,
     mpi_world_size,
+    neb_request_index_certificate,
+    neb_search_gp_potential,
+    neb_search_local,
+    neb_search_local_potential,
+    neb_search_periodic,
+    neb_search_periodic_potential,
+    neb_search_potential,
     omp_max_threads,
     potential_leps,
     potential_lj,
     potential_muller_brown,
+    search_local,
+    search_periodic,
     set_library_serial,
+    status_name,
     train_phase_read,
     train_phase_read_leaves,
     train_phase_reset,
     version_components,
 )
-from gpr_optim.errors import InvalidArgumentError, NotTrainedError
+from gpr_optim.errors import InvalidArgumentError, NotTrainedError, OracleError
 
 
 def _lj_atoms(bond: float):
@@ -324,3 +340,205 @@ def test_gp_minimize_dimer_and_neb_certificate_fields():
     assert isinstance(oci.band_midpoint_evaluated, bool)
     assert oci.refinements >= 0
     assert isinstance(neb._session.result.neb_result.index_checked, bool)
+
+
+def test_python_batch_predict_full_update_and_status_parity():
+    pytest.importorskip("ase")
+    assert status_name(-9) == "GPR_ERR_ORACLE"
+    assert status_name(0) == "GPR_SUCCESS"
+
+    gp_core = gpr_optim.GaussianProcessRegression()
+    q_mat = np.array([[0.0, 0.0, 0.0, 1.2, 0.02, 0.0],
+                      [0.0, 0.0, 0.0, 1.3, 0.05, 0.0]])
+    with pytest.raises(NotTrainedError):
+        gp_core.predict(q_mat)
+    with pytest.raises(NotTrainedError):
+        gp_core.predict_variance(q_mat)
+    with pytest.raises(NotTrainedError):
+        gp_core.predict_full(q_mat)
+    with pytest.raises(NotTrainedError):
+        gp_core.predict_batch(q_mat, with_variance=True)
+
+    params = gpr_optim.default_gpr_parameters()
+    params["max_iter"] = 20
+    params["report_level"] = 0
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 6))
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+    assert cfg.n_pairtypes() == 1
+
+    obs = gpr_optim.Observation()
+    rs, es, gs = [], [], []
+    for i in range(4):
+        x = np.array([0.0, 0.0, 0.0, 1.0 + 0.12 * i, 0.04 * i, 0.0])
+        e, g = potential_lj(x, 2)
+        rs.append(x)
+        es.append([e])
+        gs.append(g)
+    obs.R = np.array(rs)
+    obs.E = np.array(es)
+    obs.G = np.array(gs)
+
+    gp_core.initialize(params, cfg)
+    gp_core.set_hyperparameters(obs, cfg)
+    gp_core.optimize(obs)
+
+    new_obs = gpr_optim.Observation()
+    x_new = np.array([0.0, 0.0, 0.0, 1.52, 0.16, 0.0])
+    e_new, g_new = potential_lj(x_new, 2)
+    new_obs.R = x_new.reshape(1, 6)
+    new_obs.E = np.array([[e_new]])
+    new_obs.G = g_new.reshape(1, 6)
+    combined = gp_core.update(obs, new_obs, cfg)
+    assert combined.R.shape == (5, 6)
+
+    with pytest.raises(InvalidArgumentError):
+        gp_core.predict_batch(np.zeros((0, 6)))
+    with pytest.raises(InvalidArgumentError):
+        gp_core.predict_full(np.zeros((0, 6)))
+
+    e_full, g_full, ve_full, vg_full = gp_core.predict_full(q_mat[:1])
+    e_b, g_b, ve_b, vg_b = gp_core.predict_batch(q_mat, with_variance=True)
+    assert e_b.shape == (2,) and g_b.shape == (2, 6)
+    assert ve_b.shape == (2,) and vg_b.shape == (2, 6)
+    assert e_b[0] == pytest.approx(float(e_full.reshape(-1)[0]), rel=1e-12, abs=1e-12)
+    np.testing.assert_allclose(g_b[0], g_full[0], atol=1e-12)
+    assert ve_b[0] == pytest.approx(float(ve_full.reshape(-1)[0]), rel=1e-12, abs=1e-12)
+    np.testing.assert_allclose(vg_b[0], vg_full[0], atol=1e-12)
+
+    e_b2, g_b2, ve_b2, vg_b2 = gp_core.predict_batch(q_mat, with_variance=False)
+    assert ve_b2 is None and vg_b2 is None
+    np.testing.assert_allclose(e_b2, e_b, atol=1e-12)
+    np.testing.assert_allclose(g_b2, g_b, atol=1e-12)
+
+    # High-level GaussianProcess.predict_batch
+    gp = GaussianProcess(
+        gpr_params={
+            **gpr_optim.default_gpr_parameters(),
+            "max_iter": 20,
+            "report_level": 0,
+        }
+    )
+    for b in (1.0, 1.15, 1.30, 1.45):
+        gp.observe(_lj_atoms(b))
+    gp.fit()
+    a1, a2 = _lj_atoms(1.2), _lj_atoms(1.35)
+    eb, fb, veb, fvb = gp.predict_batch([a1, a2], with_variance=True)
+    assert eb.shape == (2,) and fb.shape == (2, 2, 3)
+    assert veb.shape == (2,) and fvb.shape == (2, 2, 3)
+    e1, f1 = gp.predict(a1)
+    assert eb[0] == pytest.approx(e1, rel=1e-10, abs=1e-10)
+    np.testing.assert_allclose(fb[0], f1, atol=1e-10)
+
+
+def test_python_local_periodic_and_potential_neb_with_oracle_errors():
+    with pytest.raises(InvalidArgumentError):
+        neb_request_index_certificate(True, -0.1)
+    neb_request_index_certificate(False, 0.0)
+
+    def _lj_force_u(positions, atomic_numbers, cell):
+        pos = np.asarray(positions, dtype=np.float64).reshape(-1)
+        e, g = potential_lj(pos, len(atomic_numbers))
+        return float(e), (-g).reshape(-1, 3), 1e-4, 2e-4
+
+    pot = gpr_optim.from_rgpot(_lj_force_u)
+    box = np.eye(3) * 12.0
+    z = np.array([18, 18], dtype=np.int32)
+    r0 = np.array([0.0, 0.0, 0.0, 1.35, 0.0, 0.0])
+    r1 = np.array([0.0, 0.0, 0.0, 1.08, 0.0, 0.0])
+
+    # Check PotentialWrapper force ownership (two consecutive calls keep distinct arrays)
+    e_a, f_a = pot.force(r0.reshape(2, 3), z, box)
+    e_b, f_b = pot.force(r1.reshape(2, 3), z, box)
+    assert np.isfinite(e_a) and np.isfinite(e_b)
+    assert not np.allclose(f_a, f_b)
+
+    # neb_search_potential
+    ncfg = GPNEBConfig()
+    ncfg.mode = NEBMode.Standard
+    ncfg.max_outer_iter = 2
+    ncfg.conv_tol = 5.0
+    ncfg.verbose = False
+    res_pot = neb_search_potential(pot, z, box, r0, r1, 1, ncfg)
+    assert res_pot.oracle_calls > 0
+
+    # neb_search_gp_potential with frozen atom in AtomsConfiguration
+    acfg = gpr_optim.AtomsConfiguration()
+    acfg.positions = r0.reshape(1, 6)
+    acfg.is_frozen = np.array([[1, 0]], dtype=np.uint8)
+    acfg.id = np.array([[0, 1]], dtype=np.uint32)
+    acfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        acfg, np.array([0, 0], dtype=np.uint32), np.array([[1.35, 0.0, 0.0]]), -1.0, 1
+    )
+    gcfg = GPNEBConfig()
+    gcfg.mode = NEBMode.GP_OIE
+    gcfg.max_outer_iter = 2
+    gcfg.conv_tol = 5.0
+    gcfg.verbose = False
+    res_gp_pot = neb_search_gp_potential(pot, acfg, r0, r1, 1, gcfg, box=box)
+    assert res_gp_pot.oracle_calls > 0
+
+    # neb_search_local / search_local / neb_search_local_potential
+    lcfg = LocalBandConfig()
+    lcfg.initial_sweep = 0
+    lcfg.inner_max = 1
+    lcfg.window = 4
+    res_loc = search_local(
+        lambda x: potential_lj(x, 2),
+        r0,
+        r1,
+        1,
+        atoms_config=acfg,
+        box=box,
+        config=ncfg,
+        local_config=lcfg,
+    )
+    assert res_loc.path is not None
+    np.testing.assert_allclose(res_loc.image_positions(1)[:3], r0[:3], atol=1e-12)
+
+    res_loc_pot = neb_search_local_potential(
+        pot, r0, r1, 1, atomic_numbers=z, box=box, atoms_config=acfg, config=ncfg, local_config=lcfg
+    )
+    assert res_loc_pot.oracle_calls > 0
+
+    # neb_search_periodic / search_periodic / neb_search_periodic_potential
+    pcfg = PeriodicBandConfig()
+    pcfg.steps = 3
+    pcfg.fmax = 5.0
+    pcfg.verbose = 0
+    pcfg.initial = int(PeriodicBandInitial.Linear)
+    res_per = search_periodic(
+        lambda x: potential_lj(x, 2),
+        r0,
+        r1,
+        1,
+        atoms_config=acfg,
+        box=box,
+        periodic_config=pcfg,
+        local_config=lcfg,
+    )
+    assert res_per.oracle_calls > 0
+    res_per_pot = neb_search_periodic_potential(
+        pot, r0, r1, 1, atomic_numbers=z, box=box, atoms_config=acfg, periodic_config=pcfg, local_config=lcfg
+    )
+    assert res_per_pot.oracle_calls > 0
+
+    # OracleError propagation across local/periodic/potential NEB and PotentialWrapper
+    def _bad_oracle(_x):
+        raise RuntimeError("boom in oracle")
+
+    with pytest.raises(OracleError, match="boom in oracle"):
+        neb_search_local(_bad_oracle, r0, r1, 1, config=ncfg, local_config=lcfg)
+    with pytest.raises(OracleError, match="boom in oracle"):
+        neb_search_periodic(_bad_oracle, r0, r1, 1, periodic_config=pcfg, local_config=lcfg)
+    bad_pot = PotentialWrapper(lambda pos, z, f, b: float("nan"))
+    with pytest.raises(OracleError):
+        bad_pot.force(r0.reshape(2, 3), z, box)
+    with pytest.raises(OracleError):
+        neb_search_potential(bad_pot, z, box, r0, r1, 1, ncfg)

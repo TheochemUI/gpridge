@@ -253,6 +253,7 @@ class AtomsConfiguration:
     def __init__(self) -> None: ...
     def clear(self) -> None: ...
     def count_moving_atoms(self) -> int: ...
+    def n_pairtypes(self) -> int: ...
 
 # ---------- Priors ---------------------------------------------------
 
@@ -446,6 +447,12 @@ class GaussianProcessRegression:
         update_prior: bool = True,
     ) -> None: ...
     def optimize(self, observations: Observation) -> None: ...
+    def update(
+        self,
+        observations: Observation,
+        new_observations: Observation,
+        atoms_config: AtomsConfiguration,
+    ) -> Observation: ...
     def calculate_potential(self, observation: Observation) -> None: ...
     def calculate_variance(self, observation: Observation) -> None: ...
     def _predict_mean_observation(self, observation: Observation) -> None: ...
@@ -456,6 +463,24 @@ class GaussianProcessRegression:
     def predict_variance(
         self, positions: NDArray[np.float64]
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def predict_full(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ]: ...
+    def predict_batch(
+        self,
+        positions: NDArray[np.float64],
+        with_variance: bool = True,
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64] | None,
+        NDArray[np.float64] | None,
+    ]: ...
     def set_uncertainty_mode(self, mode: UncertaintyMode) -> None: ...
     def set_use_alpha_k_predict_mean(self, enabled: bool) -> None: ...
     def get_use_alpha_k_predict_mean(self) -> bool: ...
@@ -972,6 +997,131 @@ class PeriodicBandDefaults:
 def periodic_band_defaults() -> PeriodicBandDefaults:
     """The periodic local band defaults."""
     ...
+
+class PeriodicBandInitial(IntEnum):
+    Linear = 0
+    Idpp = 1
+    Sidpp = 2
+
+class LocalBandConfig:
+    fraction: float
+    radius: float
+    window: int
+    trust: float
+    inner_max: int
+    refit_iters: int
+    inner_tol_factor: float
+    phase: int
+    refit_every: int
+    noise: float
+    pair_cutoff: float
+    pair_spacing: float
+    far_trust: float
+    far_refresh: float
+    initial_sweep: int
+    batch: int
+    batch_growth: int
+    batch_max: int
+    sweep_images: int
+    jacobi: int
+    grow_radius: float
+    safeguard: int
+    keep_memory: int
+    residual: int
+    pair_split: float
+    pair_tail_refresh: float
+    cycles: int
+    sweep: int
+    force_stop_certificate: int
+    certificate_step: float
+    def __init__(self) -> None: ...
+
+class PeriodicBandConfig:
+    fmax: float
+    spring_constant: float
+    max_move: float
+    steps: int
+    climb: int
+    initial: int
+    seed: int
+    verbose: int
+    convergence_norm: int
+    def __init__(self) -> None: ...
+
+def status_name(status: int) -> str:
+    """Short static name of a GPR_* status code."""
+    ...
+
+def neb_request_index_certificate(enable: bool, step: float = 0.0) -> None:
+    """Request that the next NEB search on this thread certify the stopped band."""
+    ...
+
+def neb_search_potential(
+    potential: PotentialWrapper,
+    atomic_numbers: NDArray[np.int32],
+    box: NDArray[np.float64],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int,
+    config: GPNEBConfig = ...,
+) -> GPNEBResult: ...
+
+def neb_search_gp_potential(
+    potential: PotentialWrapper,
+    atoms_config: AtomsConfiguration,
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int,
+    config: GPNEBConfig = ...,
+    box: NDArray[np.float64] | None = None,
+    gp_params: dict[str, Any] | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_local(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atoms_config: AtomsConfiguration | None = None,
+    box: NDArray[np.float64] | None = None,
+    config: GPNEBConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_local_potential(
+    potential: PotentialWrapper,
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atomic_numbers: NDArray[np.int32] | None = None,
+    box: NDArray[np.float64] | None = None,
+    atoms_config: AtomsConfiguration | None = None,
+    config: GPNEBConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_periodic(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atoms_config: AtomsConfiguration | None = None,
+    box: NDArray[np.float64] | None = None,
+    periodic_config: PeriodicBandConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_periodic_potential(
+    potential: PotentialWrapper,
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atomic_numbers: NDArray[np.int32] | None = None,
+    box: NDArray[np.float64] | None = None,
+    atoms_config: AtomsConfiguration | None = None,
+    periodic_config: PeriodicBandConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
 
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
