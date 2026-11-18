@@ -2957,8 +2957,7 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
     Eigen::VectorXd variance =
-        prior_diag - backend().forward_solve_mat_colwise_squared_norm(
-                         L, training_energy);
+        prior_diag - trainingSolver().quadraticDiagonal(training_energy);
     if (variance.size() != n || !variance.allFinite()) return false;
     for (Eigen::Index i = 0; i < n; ++i) {
         const double scale = std::max(1.0, std::abs(prior_diag(i)));

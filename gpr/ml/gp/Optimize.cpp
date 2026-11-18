@@ -4016,7 +4016,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     if (excluded.minCoeff() != 0) return true;
     const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
         if (reuse_factor)
-            return backend().forward_solve_mat(L, permuteTrainingRows(rhs));
+            return trainingSolver().whitenColumns(permuteTrainingRows(rhs));
         rhs = observation_major * rhs;
         local_lower.template triangularView<Eigen::Lower>().solveInPlace(rhs);
         return rhs;
@@ -4024,7 +4024,7 @@ bool GaussianProcessRegression::observationBandInfluence(
     const auto solve = [&](const EigenMatrix& rhs) -> EigenMatrix {
         EigenMatrix result = whiten(rhs);
         if (reuse_factor) {
-            result = backend().back_solve_mat(L, result);
+            result = trainingSolver().unwhitenColumns(result);
             if (hasTrainingPermutation())
                 result =
                     gpr::unpermuteMatrixRows(result, training_permutation_);
