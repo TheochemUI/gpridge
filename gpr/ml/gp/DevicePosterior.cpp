@@ -52,11 +52,16 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
             ordered, ordered_indices, permuteTrainingVector(targets), noise,
             lengths, sexpat_cov_func->getMagnSigma2(),
             const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(x.rows()),
-            jitter);
+            jitter, require_factor_append_);
+        const auto after = device_posterior_->stats();
+        full_cholesky_factorizations_for_testing_ += after.factorizations - before.factorizations;
+        incremental_cholesky_updates_for_testing_ += after.appends - before.appends;
+        serial_factor_reuses_for_testing_ += after.reuses - before.reuses;
+        return value;
     };
     result = condition(jitter_sigma2);
     double rescue = std::max(jitter_sigma2, 1e-10);
-    for (int attempt = 0; !std::isfinite(result) && attempt < 5; ++attempt) {
+    for (int attempt = 0; !require_factor_append_ && !std::isfinite(result) && attempt < 5; ++attempt) {
         result = condition(jitter_sigma2 + rescue);
         rescue *= 10.0;
     }
