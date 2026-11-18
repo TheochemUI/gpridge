@@ -164,3 +164,157 @@ end
     GPRidge.check_layout()
     @test !isempty(version())
 end
+
+@testset "ABI 1.12 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
+    maj, min = abi_version()
+    @test maj == GPR_C_ABI_MAJOR
+    @test min >= GPR_C_ABI_MINOR
+    @test omp_max_threads() >= 1
+    @test GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP == 12
+
+    n_obs = 5
+    n_coords = 6
+    positions = zeros(n_obs, n_coords)
+    energies = zeros(n_obs)
+    gradients = zeros(n_obs, n_coords)
+    for i in 1:n_obs
+        x = zeros(n_coords)
+        x[4] = 1.0 + 0.12 * (i - 1)
+        x[5] = 0.04 * (i - 1)
+        pot = lennard_jones(x; n_atoms=2)
+        positions[i, :] = x
+        energies[i] = pot.energy
+        gradients[i, :] = pot.gradient
+    end
+
+    atoms = atoms_simple(2)
+    model = model_create(GPR_MODEL_GP)
+    model_init(model, atoms; max_iter=25, report_level=0)
+
+    q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0]
+    @test !model_prediction_supported(model, q0)
+
+    set_library_serial(true)
+    train_phase_reset()
+    model_train(model, positions, energies, gradients)
+    set_library_serial(false)
+    @test model_fit_iterations(model) >= 0
+    @test !isempty(model_fit_stop_reason(model))
+    leaves = train_phase_read_leaves()
+    @test leaves.condition_s >= 0.0
+
+    @test model_prediction_supported(model, q0)
+    @test !model_prediction_supported(model, [0.0, 0.0, 0.0, 20.0, 0.0, 0.0])
+
+    H = model_predict_hessian(model, q0)
+    v = [0.1, -0.2, 0.3, 0.7, -0.4, 0.2]
+    hv = model_predict_hessian_action(model, q0, v)
+    @test isapprox(H * v, hv; atol=1e-8)
+
+    pf = model_prediction_factors(model, q0)
+    @test isfinite(pf.energy)
+    @test !isempty(pf.kstar)
+    @test length(pf.kstar) == length(pf.weights)
+
+    model_set_rff_features(model, 0, 0.0)
+    sel = model_rff_selection(model)
+    @test sel.automatic == 0
+
+    model_set_sigma2(model, 1e-4)
+    @test isapprox(model_sigma2(model), 1e-4; atol=1e-12)
+    @test model_jitter(model) > 0.0
+    @test length(model_alpha(model, n_obs * (1 + n_coords))) == n_obs * (1 + n_coords)
+
+    # Morse potential with uncertainty channels (rgpot surface contract)
+    morse_u = function (pos, _z)
+        d = pos[4:6] .- pos[1:3]
+        r = sqrt(sum(abs2, d))
+        ex = exp(-1.5 * (r - 2.5))
+        one_minus = 1.0 - ex
+        energy = 0.5 * one_minus^2 - 0.5
+        de_dr = 2.0 * 0.5 * 1.5 * one_minus * ex
+        inv_r = r > 0 ? 1.0 / r : 0.0
+        f1 = (de_dr * inv_r) .* d
+        return energy, vcat(f1, -f1), 1e-4, 2e-4
+    end
+    pot = potential_from_force_with_uncertainty(morse_u)
+    res_u = potential_force_with_uncertainty(pot, [0.0, 0, 0, 2.7, 0, 0], [29, 29])
+    @test isapprox(res_u.energy_noise_rms, 1e-4; atol=1e-12)
+    @test isapprox(res_u.force_noise_rms, 2e-4; atol=1e-12)
+
+    # Uncertified force stop on flat plateau
+    plateau = dimer_search(
+        (pos, _z) -> (0.0, zeros(length(pos))),
+        atoms,
+        [0.0, 0, 0, 2.7, 0, 0],
+        [0.0, 0, 0, 1.0, 0, 0];
+        force_tol=0.1,
+        report_level=0,
+    )
+    @test !plateau.converged
+    @test plateau.stop == GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP
+    @test plateau.stop_name == "uncertified_force_stop"
+    @test !plateau.certified
+    @test plateau.n_certificate_calls > 0
+
+    # Minimize on LJ
+    min_res = minimize(
+        x -> oracle_lj(x; n_atoms=2),
+        [0.0, 0.0, 0.0, 1.35, 0.0, 0.0],
+        atoms;
+        conv_tol=1e-2,
+        max_oracle_calls=25,
+        verbose=0,
+    )
+    @test 0 < min_res.oracle_calls <= 25
+    @test isfinite(min_res.e_final)
+end
+
+@testset "oracle callback errors" begin
+    atoms = atoms_simple(2)
+
+    err_neb = try
+        neb_search(x -> error("boom in neb"), [0.0, 0.0], [1.0, 0.0]; n_images=1, mode=NEB_STANDARD)
+        nothing
+    catch e
+        e
+    end
+    @test err_neb isa GPRidgeError
+    @test err_neb.status == GPR_ERR_ORACLE
+    @test err_neb.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in neb", err_neb.message)
+
+    err_dimer = try
+        dimer_search((pos, _z) -> error("boom in dimer"), atoms, [0.0, 0.0, 0.0, 2.7, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+        nothing
+    catch e
+        e
+    end
+    @test err_dimer isa GPRidgeError
+    @test err_dimer.status == GPR_ERR_ORACLE
+    @test err_dimer.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in dimer", err_dimer.message)
+
+    err_min = try
+        minimize(x -> error("boom in minimize"), [0.0, 0.0, 0.0, 1.35, 0.0, 0.0], atoms)
+        nothing
+    catch e
+        e
+    end
+    @test err_min isa GPRidgeError
+    @test err_min.status == GPR_ERR_ORACLE
+    @test err_min.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in minimize", err_min.message)
+
+    pot = potential_from_force((pos, _z) -> error("boom in pot"))
+    err_pot = try
+        potential_force(pot, [0.0, 0.0, 0.0, 2.7, 0.0, 0.0], [29, 29])
+        nothing
+    catch e
+        e
+    end
+    @test err_pot isa GPRidgeError
+    @test err_pot.status == GPR_ERR_ORACLE
+    @test err_pot.status_name == "GPR_ERR_ORACLE"
+    @test occursin("boom in pot", err_pot.message)
+end

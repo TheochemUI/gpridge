@@ -253,6 +253,7 @@ class AtomsConfiguration:
     def __init__(self) -> None: ...
     def clear(self) -> None: ...
     def count_moving_atoms(self) -> int: ...
+    def n_pairtypes(self) -> int: ...
 
 # ---------- Priors ---------------------------------------------------
 
@@ -446,6 +447,12 @@ class GaussianProcessRegression:
         update_prior: bool = True,
     ) -> None: ...
     def optimize(self, observations: Observation) -> None: ...
+    def update(
+        self,
+        observations: Observation,
+        new_observations: Observation,
+        atoms_config: AtomsConfiguration,
+    ) -> Observation: ...
     def calculate_potential(self, observation: Observation) -> None: ...
     def calculate_variance(self, observation: Observation) -> None: ...
     def _predict_mean_observation(self, observation: Observation) -> None: ...
@@ -456,6 +463,24 @@ class GaussianProcessRegression:
     def predict_variance(
         self, positions: NDArray[np.float64]
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def predict_full(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ]: ...
+    def predict_batch(
+        self,
+        positions: NDArray[np.float64],
+        with_variance: bool = True,
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64] | None,
+        NDArray[np.float64] | None,
+    ]: ...
     def set_uncertainty_mode(self, mode: UncertaintyMode) -> None: ...
     def set_use_alpha_k_predict_mean(self, enabled: bool) -> None: ...
     def get_use_alpha_k_predict_mean(self) -> bool: ...
@@ -498,6 +523,36 @@ class GaussianProcessRegression:
     def set_hyperparameter_optimization_mode(
         self, mode: HyperparameterOptimizationMode
     ) -> None: ...
+    def set_sigma2(
+        self, sigma2: float, observations: Observation | None = None
+    ) -> None: ...
+    def get_sigma2(self) -> float: ...
+    def n_lengthscales(self) -> int: ...
+    def fit_iterations(self) -> int: ...
+    def fit_stop_reason(self) -> str: ...
+    def predict_hessian(
+        self, positions: NDArray[np.float64]
+    ) -> NDArray[np.float64]: ...
+    def predict_hessian_action(
+        self,
+        positions: NDArray[np.float64],
+        direction: NDArray[np.float64],
+    ) -> NDArray[np.float64]: ...
+    def prediction_supported(
+        self,
+        positions: NDArray[np.float64],
+        atoms_config: AtomsConfiguration,
+        observations: Observation,
+    ) -> bool: ...
+    def prediction_factors(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[
+        float,
+        float,
+        float,
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ]: ...
     def get_jitter(self) -> float:
         """Configured numerical diagonal jitter variance."""
         ...
@@ -726,12 +781,24 @@ class OCINEBConfig:
 
     def __init__(self) -> None: ...
 
+class GPNEBStopReason(IntEnum):
+    """Terminal stop reason recorded on GPNEBResult."""
+
+    Unspecified = ...
+    Converged = ...
+    IterationBudget = ...
+    WallClockLimit = ...
+
 class GPNEBResult:
     """Result of a gp_neb run. The .path holds the converged image chain."""
 
     @property
     def converged(self) -> bool:
         """True when the band met the force criterion."""
+        ...
+    @property
+    def stop_reason(self) -> GPNEBStopReason:
+        """Terminal stop reason of the search."""
         ...
     @property
     def convergence_status(self) -> str:
@@ -778,6 +845,44 @@ class GPNEBResult:
         ``oracle_calls`` and not in ``oracle_calls_to_convergence``."""
         ...
     @property
+    def index_checked(self) -> bool: ...
+    @property
+    def index_refused(self) -> bool: ...
+    @property
+    def index_continue(self) -> bool: ...
+    @property
+    def index_unresolved(self) -> int: ...
+    @property
+    def index_resolution(self) -> float: ...
+    @property
+    def index_gate_true_calls(self) -> int: ...
+    @property
+    def fixed_theta_refreshes(self) -> int: ...
+    @property
+    def returned_true_force(self) -> float: ...
+    @property
+    def force_stop_hand_off(self) -> bool: ...
+    @property
+    def force_stop_deferred(self) -> bool: ...
+    @property
+    def force_stop_inconclusive(self) -> bool: ...
+    @property
+    def force_stop_displacement(self) -> float: ...
+    @property
+    def force_stop_center_reused(self) -> bool: ...
+    @property
+    def force_stop_wall_s(self) -> float: ...
+    @property
+    def force_stop_negative_upper(self) -> float: ...
+    @property
+    def force_stop_positive_lower(self) -> float: ...
+    @property
+    def force_stop_negative_pair_upper(self) -> float: ...
+    @property
+    def force_stop_refinement_recorded(self) -> bool: ...
+    @property
+    def force_stop_refinement_higher_order(self) -> bool: ...
+    @property
     def outer_iterations(self) -> int:
         """Outer iterations completed."""
         ...
@@ -789,6 +894,12 @@ class GPNEBResult:
     def barrier_energy(self) -> float:
         """Highest image energy minus the reactant energy, in eV."""
         ...
+    @property
+    def reverse_barrier_energy(self) -> float: ...
+    @property
+    def ci_barrier_energy(self) -> float: ...
+    @property
+    def ci_reverse_barrier_energy(self) -> float: ...
     @property
     def max_force_history(self) -> list[float]:
         """Largest band force after each outer iteration, in eV/Angstrom."""
@@ -833,6 +944,42 @@ class OCINEBResult:
     def barrier_energy(self) -> float:
         """Barrier energy of the run in eV."""
         ...
+    @property
+    def ci_index_evaluated(self) -> bool: ...
+    @property
+    def refinements(self) -> int: ...
+    @property
+    def band_certificate_evaluated(self) -> bool: ...
+    @property
+    def band_certificate_holds(self) -> bool: ...
+    @property
+    def band_certificate_leak(self) -> float: ...
+    @property
+    def band_certificate_residual(self) -> float: ...
+    @property
+    def band_midpoint_evaluated(self) -> bool: ...
+    @property
+    def band_midpoint_holds(self) -> bool: ...
+    @property
+    def band_midpoint_excess(self) -> float: ...
+    @property
+    def band_midpoint_segment(self) -> int: ...
+    @property
+    def ci_index_certified(self) -> bool: ...
+    @property
+    def ci_index_attempts(self) -> int: ...
+    @property
+    def ci_index_oracle_calls(self) -> int: ...
+    @property
+    def ci_index_curvature1(self) -> float: ...
+    @property
+    def ci_index_curvature2(self) -> float: ...
+    @property
+    def ci_index_verified(self) -> bool: ...
+    @property
+    def ci_index_residual1(self) -> float: ...
+    @property
+    def ci_index_residual2(self) -> float: ...
 
 class PeriodicBandDefaults:
     """Defaults of the periodic local band, shared with the C API."""
@@ -850,6 +997,131 @@ class PeriodicBandDefaults:
 def periodic_band_defaults() -> PeriodicBandDefaults:
     """The periodic local band defaults."""
     ...
+
+class PeriodicBandInitial(IntEnum):
+    Linear = 0
+    Idpp = 1
+    Sidpp = 2
+
+class LocalBandConfig:
+    fraction: float
+    radius: float
+    window: int
+    trust: float
+    inner_max: int
+    refit_iters: int
+    inner_tol_factor: float
+    phase: int
+    refit_every: int
+    noise: float
+    pair_cutoff: float
+    pair_spacing: float
+    far_trust: float
+    far_refresh: float
+    initial_sweep: int
+    batch: int
+    batch_growth: int
+    batch_max: int
+    sweep_images: int
+    jacobi: int
+    grow_radius: float
+    safeguard: int
+    keep_memory: int
+    residual: int
+    pair_split: float
+    pair_tail_refresh: float
+    cycles: int
+    sweep: int
+    force_stop_certificate: int
+    certificate_step: float
+    def __init__(self) -> None: ...
+
+class PeriodicBandConfig:
+    fmax: float
+    spring_constant: float
+    max_move: float
+    steps: int
+    climb: int
+    initial: int
+    seed: int
+    verbose: int
+    convergence_norm: int
+    def __init__(self) -> None: ...
+
+def status_name(status: int) -> str:
+    """Short static name of a GPR_* status code."""
+    ...
+
+def neb_request_index_certificate(enable: bool, step: float = 0.0) -> None:
+    """Request that the next NEB search on this thread certify the stopped band."""
+    ...
+
+def neb_search_potential(
+    potential: PotentialWrapper,
+    atomic_numbers: NDArray[np.int32],
+    box: NDArray[np.float64],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int,
+    config: GPNEBConfig = ...,
+) -> GPNEBResult: ...
+
+def neb_search_gp_potential(
+    potential: PotentialWrapper,
+    atoms_config: AtomsConfiguration,
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int,
+    config: GPNEBConfig = ...,
+    box: NDArray[np.float64] | None = None,
+    gp_params: dict[str, Any] | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_local(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atoms_config: AtomsConfiguration | None = None,
+    box: NDArray[np.float64] | None = None,
+    config: GPNEBConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_local_potential(
+    potential: PotentialWrapper,
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atomic_numbers: NDArray[np.int32] | None = None,
+    box: NDArray[np.float64] | None = None,
+    atoms_config: AtomsConfiguration | None = None,
+    config: GPNEBConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_periodic(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atoms_config: AtomsConfiguration | None = None,
+    box: NDArray[np.float64] | None = None,
+    periodic_config: PeriodicBandConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
+
+def neb_search_periodic_potential(
+    potential: PotentialWrapper,
+    initial: NDArray[np.float64],
+    final_state: NDArray[np.float64],
+    n_images: int = 8,
+    atomic_numbers: NDArray[np.int32] | None = None,
+    box: NDArray[np.float64] | None = None,
+    atoms_config: AtomsConfiguration | None = None,
+    periodic_config: PeriodicBandConfig | None = None,
+    local_config: LocalBandConfig | None = None,
+) -> GPNEBResult: ...
 
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
@@ -1050,6 +1322,116 @@ def abi_report() -> list[str]:
 def check_abi() -> None:
     """Raise ``ABIError`` naming both stamps when a loaded native library
     does not match the header that gpr_optim was built against."""
+    ...
+
+class MinimizationConfig:
+    """Configuration for GP-accelerated geometry minimization."""
+
+    trust_radius: float
+    conv_tol: float
+    max_iter: int
+    max_oracle_calls: int
+    gp_train_iter: int
+    n_initial_perturb: int
+    perturb_scale: float
+    max_move: float
+    max_training_points: int
+    fps_history: int
+    jitter_sigma2: float
+    verbose: bool
+    seed: int
+    def __init__(self) -> None: ...
+
+class MinimizationResult:
+    """Result of gp_minimize."""
+
+    @property
+    def x_final(self) -> NDArray[np.float64]: ...
+    @property
+    def e_final(self) -> float: ...
+    @property
+    def g_final(self) -> NDArray[np.float64]: ...
+    @property
+    def converged(self) -> bool: ...
+    @property
+    def oracle_calls(self) -> int: ...
+    @property
+    def total_iterations(self) -> int: ...
+    @property
+    def energy_trajectory(self) -> list[float]: ...
+
+def gp_minimize(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    x_init: NDArray[np.float64],
+    atoms_config: AtomsConfiguration,
+    config: MinimizationConfig = ...,
+) -> MinimizationResult:
+    """Run GP-accelerated geometry minimization."""
+    ...
+
+def train_phase_reset() -> None:
+    """Zero the train-phase wall-time accumulators."""
+    ...
+
+def train_phase_read() -> dict[str, float]:
+    """Read the five train-phase wall-time accumulators."""
+    ...
+
+def train_phase_read_leaves() -> dict[str, float]:
+    """Read the ten train-phase leaf accumulators."""
+    ...
+
+def set_library_serial(enabled: bool) -> None:
+    """Select Eigen serial factor/solves (True) or OpenMP panel kernels (False)."""
+    ...
+
+def version_components() -> tuple[int, int, int]:
+    """Return (major, minor, patch) of the loaded library."""
+    ...
+
+def abi_version() -> tuple[int, int]:
+    """Return (major, minor) of the loaded library's C ABI."""
+    ...
+
+def backend_requires_mpi() -> bool:
+    """True if the compiled linear-algebra backend requires MPI_Init."""
+    ...
+
+def mpi_initialized() -> bool:
+    """True if MPI_Init has been called."""
+    ...
+
+def mpi_world_rank() -> int:
+    """MPI rank in MPI_COMM_WORLD, or 0 without MPI."""
+    ...
+
+def mpi_world_size() -> int:
+    """MPI size of MPI_COMM_WORLD, or 1 without MPI."""
+    ...
+
+def omp_max_threads() -> int:
+    """OpenMP thread budget for this process."""
+    ...
+
+def potential_lj(
+    positions: NDArray[np.float64],
+    n_atoms: int,
+    epsilon: float = 1.0,
+    sigma: float = 1.0,
+) -> tuple[float, NDArray[np.float64]]:
+    """Evaluate Lennard-Jones energy and gradient."""
+    ...
+
+def potential_muller_brown(
+    xy: NDArray[np.float64],
+) -> tuple[float, NDArray[np.float64]]:
+    """Evaluate Muller-Brown energy and gradient."""
+    ...
+
+def potential_leps(
+    r: NDArray[np.float64],
+) -> tuple[float, NDArray[np.float64]]:
+    """Evaluate LEPS collinear potential energy and gradient."""
     ...
 
 # ---------- Module-level helpers ------------------------------------

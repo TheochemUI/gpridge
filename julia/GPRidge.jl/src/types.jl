@@ -210,6 +210,72 @@ struct NebReport
     n_certificate_calls::Clong
 end
 
+struct MinimizeConfig
+    trust_radius::Cdouble
+    conv_tol::Cdouble
+    max_iter::Cint
+    max_oracle_calls::Cint
+    gp_train_iter::Cint
+    n_initial_perturb::Cint
+    perturb_scale::Cdouble
+    max_move::Cdouble
+    max_training_points::Cint
+    fps_history::Cint
+    jitter_sigma2::Cdouble
+    verbose::Cint
+    seed::Cuint
+end
+
+struct OciNebConfig
+    use_mmf::Cint
+    trigger_force::Cdouble
+    trigger_factor::Cdouble
+    max_steps::Clong
+    alignment_cos_tol::Cdouble
+    force_tolerance::Cdouble
+    dimer_max_phases::Cint
+    dimer_max_inner_iter::Cint
+    dimer_max_rot_iter::Cint
+    dimer_eval_image1::Cint
+    perturb_along_tangent::Cdouble
+    max_burst_displacement::Cdouble
+end
+
+struct RffSelection
+    accepted::Cint
+    deferred::Cint
+    automatic::Cint
+    features::Cint
+    start_features::Cint
+    limit_features::Cint
+    fit_geometries::Cint
+    holdout_geometries::Cint
+    full_geometries::Cint
+    cartesian_dimension::Cint
+    joint_rows::Cint
+    force_tol_fraction::Cdouble
+    force_convergence_tolerance::Cdouble
+    energy_tolerance::Cdouble
+    force_tolerance::Cdouble
+    energy_noise::Cdouble
+    gradient_noise::Cdouble
+    max_energy_error::Cdouble
+    max_force_error::Cdouble
+    max_energy_oracle_error::Cdouble
+    max_force_oracle_error::Cdouble
+    exact_energy_oracle_error::Cdouble
+    exact_force_oracle_error::Cdouble
+    exact_gram_bytes::Clonglong
+    memory_cap_bytes::Clonglong
+    full_gram_bytes::Clonglong
+end
+
+struct LjParams
+    n_atoms::Cint
+    epsilon::Cdouble
+    sigma::Cdouble
+end
+
 # name => (sizeof, (field, offsetof)...)
 const _LAYOUT = (
     (AtomsConfig, 48, (
@@ -284,6 +350,31 @@ const _LAYOUT = (
         (:reverse_barrier, 72), (:dimer_ran, 80), (:dimer_converged, 84),
         (:dimer_oracle_calls, 88), (:mmf_bursts, 96), (:certified, 104),
         (:index, 108), (:n_certificate_calls, 112))),
+    (MinimizeConfig, 72, (
+        (:trust_radius, 0), (:conv_tol, 8), (:max_iter, 16),
+        (:max_oracle_calls, 20), (:gp_train_iter, 24), (:n_initial_perturb, 28),
+        (:perturb_scale, 32), (:max_move, 40), (:max_training_points, 48),
+        (:fps_history, 52), (:jitter_sigma2, 56), (:verbose, 64), (:seed, 68))),
+    (OciNebConfig, 80, (
+        (:use_mmf, 0), (:trigger_force, 8), (:trigger_factor, 16),
+        (:max_steps, 24), (:alignment_cos_tol, 32), (:force_tolerance, 40),
+        (:dimer_max_phases, 48), (:dimer_max_inner_iter, 52),
+        (:dimer_max_rot_iter, 56), (:dimer_eval_image1, 60),
+        (:perturb_along_tangent, 64), (:max_burst_displacement, 72))),
+    (RffSelection, 168, (
+        (:accepted, 0), (:deferred, 4), (:automatic, 8), (:features, 12),
+        (:start_features, 16), (:limit_features, 20), (:fit_geometries, 24),
+        (:holdout_geometries, 28), (:full_geometries, 32),
+        (:cartesian_dimension, 36), (:joint_rows, 40),
+        (:force_tol_fraction, 48), (:force_convergence_tolerance, 56),
+        (:energy_tolerance, 64), (:force_tolerance, 72), (:energy_noise, 80),
+        (:gradient_noise, 88), (:max_energy_error, 96), (:max_force_error, 104),
+        (:max_energy_oracle_error, 112), (:max_force_oracle_error, 120),
+        (:exact_energy_oracle_error, 128), (:exact_force_oracle_error, 136),
+        (:exact_gram_bytes, 144), (:memory_cap_bytes, 152),
+        (:full_gram_bytes, 160))),
+    (LjParams, 24, (
+        (:n_atoms, 0), (:epsilon, 8), (:sigma, 16))),
 )
 
 function check_layout()

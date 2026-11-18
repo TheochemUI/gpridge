@@ -84,6 +84,8 @@ program layout_test
   type(LocalBandConfig) :: library_local
   type(PeriodicBandConfig), target :: periodic
   type(PeriodicBandConfig) :: library_periodic
+  type(RFFSelection), target :: rff_sel
+  type(LJParams), target :: lj_params
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -105,6 +107,10 @@ program layout_test
       offset_of(c_loc(local), c_loc(local%certificate_step)))
   call compare('gpr_periodic_band_config_t', 9_c_int, c_sizeof(periodic), &
       offset_of(c_loc(periodic), c_loc(periodic%convergence_norm)))
+  call compare('gpr_rff_selection_t', 10_c_int, c_sizeof(rff_sel), &
+      offset_of(c_loc(rff_sel), c_loc(rff_sel%full_gram_bytes)))
+  call compare('gpr_lj_params_t', 11_c_int, c_sizeof(lj_params), &
+      offset_of(c_loc(lj_params), c_loc(lj_params%sigma)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

@@ -1,16 +1,105 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 7
+const GPR_C_ABI_MINOR = 12
+
+# Status codes
+const GPR_SUCCESS = Cint(0)
+const GPR_ERR_NULL_HANDLE = Cint(-1)
+const GPR_ERR_INVALID_ARG = Cint(-2)
+const GPR_ERR_NOT_TRAINED = Cint(-3)
+const GPR_ERR_ALLOC = Cint(-4)
+const GPR_ERR_CHOLESKY = Cint(-5)
+const GPR_ERR_OPTIMIZER = Cint(-6)
+const GPR_ERR_NOT_CONVERGED = Cint(-7)
+const GPR_ERR_SIZE_LIMIT = Cint(-8)
+const GPR_ERR_ORACLE = Cint(-9)
+const GPR_ERR_UNSUPPORTED = Cint(-10)
+const GPR_ERR_ABI = Cint(-11)
+const GPR_ERR_INTERNAL = Cint(-99)
+
+# Model types (gpr_model_type_t)
 const GPR_MODEL_GP = Cint(0)
 const GPR_MODEL_TP = Cint(1)
+
+# Optimization algorithms (gpr_optim_alg_t)
+const GPR_OPT_SCG = Cint(0)
+const GPR_OPT_FACTORIZED = Cint(2)
+
+# NEB modes (gpr_neb_mode_t)
 const NEB_STANDARD = Cint(0)
 const NEB_AIE = Cint(1)
 const NEB_OIE = Cint(2)
 const NEB_GP_AIE = Cint(3)
 const NEB_GP_OIE = Cint(4)
 const NEB_GP_LOCAL = Cint(5)
+const GPR_NEB_STANDARD = NEB_STANDARD
+const GPR_NEB_AIE = NEB_AIE
+const GPR_NEB_OIE = NEB_OIE
+const GPR_NEB_GP_AIE = NEB_GP_AIE
+const GPR_NEB_GP_OIE = NEB_GP_OIE
+const GPR_NEB_GP_LOCAL = NEB_GP_LOCAL
+
+# Acquisition strategies (gpr_acquisition_t)
+const GPR_ACQ_MAX_VARIANCE = Cint(0)
+const GPR_ACQ_MAX_FORCE = Cint(1)
+const GPR_ACQ_UCB = Cint(2)
+const GPR_ACQ_THOMPSON = Cint(3)
+const GPR_ACQ_IMSPE = Cint(4)
+const GPR_ACQ_EI = Cint(5)
+const GPR_ACQ_PRIORITY_CASCADE = Cint(6)
+const GPR_ACQ_TPE = Cint(7)
+const GPR_ACQ_PSBAX = Cint(8)
+
+# Convergence norms (gpr_conv_norm_t)
 const NORM_L2 = Cint(0)
 const NORM_LINF = Cint(1)
 const NORM_MAX_ATOM = Cint(2)
+const GPR_NORM_L2 = NORM_L2
+const GPR_NORM_LINF = NORM_LINF
+const GPR_NORM_MAX_ATOM = NORM_MAX_ATOM
+
+# Distance metrics (gpr_distance_metric_t)
+const GPR_DIST_MAX_1D_LOG = Cint(0)
+const GPR_DIST_RMSD = Cint(1)
+const GPR_DIST_EMD = Cint(2)
+
+# Uncertainty modes (gpr_uncertainty_mode_t)
+const GPR_UQ_MAP = Cint(0)
+const GPR_UQ_BMA = Cint(1)
+const GPR_UQ_LAPLACE = Cint(2)
+const GPR_UQ_EB = Cint(3)
+const GPR_UQ_SVGD = Cint(4)
+const GPR_UQ_LAPLACE_SLICE = Cint(5)
+
+# Hyperparameter mode / objective
+const GPR_HOPT_SCG = Cint(0)
+const GPR_HOPT_INLA = Cint(1)
+const GPR_HOBJ_NLML = Cint(0)
+const GPR_HOBJ_LOO = Cint(1)
+
+# Periodic band initial path (gpr_periodic_band_initial_t)
+const GPR_PERIODIC_BAND_LINEAR = Cint(0)
+const GPR_PERIODIC_BAND_IDPP = Cint(1)
+const GPR_PERIODIC_BAND_SIDPP = Cint(2)
+
+# Dimer stop reasons (gpr_dimer_stop_t)
+const GPR_DIMER_STOP_UNSPECIFIED = Cint(0)
+const GPR_DIMER_STOP_FORCE_CONVERGED = Cint(1)
+const GPR_DIMER_STOP_MEASURED_NON_DESCENT = Cint(2)
+const GPR_DIMER_STOP_DEGENERATE_PROBE = Cint(3)
+const GPR_DIMER_STOP_UNINFORMATIVE_ROTATION = Cint(4)
+const GPR_DIMER_STOP_ALIGNMENT_LOSS = Cint(5)
+const GPR_DIMER_STOP_ITERATION_BUDGET = Cint(6)
+const GPR_DIMER_STOP_INTERATOMIC_COLLAPSE = Cint(7)
+const GPR_DIMER_STOP_INVALID_ATOMS = Cint(8)
+const GPR_DIMER_STOP_ORACLE_BUDGET = Cint(9)
+const GPR_DIMER_STOP_INVALID_PARAMETERS = Cint(10)
+const GPR_DIMER_STOP_MEASURED_INDEX_ZERO = Cint(11)
+const GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP = Cint(12)
+
+# NEB convergence status (gpr_neb_status_t)
+const GPR_NEB_NOT_CONVERGED = Cint(0)
+const GPR_NEB_FORCE_TOLERANCE = Cint(1)
+const GPR_NEB_MODEL_NOISE_FLOOR = Cint(2)
 
 const DIMER_STOP_NAMES = (
     "unspecified",
@@ -68,12 +157,116 @@ end
 
 last_error_message() = unsafe_string(ccall((:gpr_last_error_message, lib[]), Ptr{Cchar}, ()))
 
+last_error() = unsafe_string(ccall((:gpr_last_error, lib[]), Ptr{Cchar}, ()))
+
+function last_error_copy(capacity::Integer)
+    cap = Csize_t(max(0, Int(capacity)))
+    if cap == 0
+        len = ccall((:gpr_last_error_copy, lib[]), Csize_t, (Ptr{Cchar}, Csize_t), C_NULL, 0)
+        return (Int(len), "")
+    end
+    buf = Vector{UInt8}(undef, Int(cap))
+    len = ccall((:gpr_last_error_copy, lib[]), Csize_t, (Ptr{UInt8}, Csize_t), buf, cap)
+    nul = findfirst(==(0x00), buf)
+    text = nul === nothing ? String(buf) : String(buf[1:(nul - 1)])
+    return (Int(len), text)
+end
+
+last_status() = Int(ccall((:gpr_last_status, lib[]), Cint, ()))
+
+function version_components()
+    maj = Ref{Cint}(0)
+    min = Ref{Cint}(0)
+    pat = Ref{Cint}(0)
+    ccall((:gpr_version_components, lib[]), Cvoid, (Ptr{Cint}, Ptr{Cint}, Ptr{Cint}), maj, min, pat)
+    return (Int(maj[]), Int(min[]), Int(pat[]))
+end
+
+function abi_version()
+    maj = Ref{Cint}(0)
+    min = Ref{Cint}(0)
+    ccall((:gpr_abi_version, lib[]), Cvoid, (Ptr{Cint}, Ptr{Cint}), maj, min)
+    return (Int(maj[]), Int(min[]))
+end
+
 status_name(status::Integer) =
     unsafe_string(ccall((:gpr_status_name, lib[]), Ptr{Cchar}, (Cint,), Cint(status)))
 
 backend_name() = unsafe_string(ccall((:gpr_backend_name, lib[]), Ptr{Cchar}, ()))
 
+backend_requires_mpi() = ccall((:gpr_backend_requires_mpi, lib[]), Cint, ()) != 0
+
+mpi_initialized() = ccall((:gpr_mpi_initialized, lib[]), Cint, ()) != 0
+
+mpi_world_rank() = Int(ccall((:gpr_mpi_world_rank, lib[]), Cint, ()))
+
+mpi_world_size() = Int(ccall((:gpr_mpi_world_size, lib[]), Cint, ()))
+
+omp_max_threads() = Int(ccall((:gpr_omp_max_threads, lib[]), Cint, ()))
+
 linalg_mode() = unsafe_string(ccall((:gpr_linalg_mode, lib[]), Ptr{Cchar}, ()))
+
+function set_linalg_mode(mode::AbstractString)
+    check(ccall((:gpr_set_linalg_mode, lib[]), Cint, (Cstring,), mode))
+    return nothing
+end
+
+function set_linalg_threads(threads::Integer)
+    check(ccall((:gpr_set_linalg_threads, lib[]), Cint, (Cint,), Cint(threads)))
+    return nothing
+end
+
+function set_library_serial(enabled::Bool)
+    check(ccall((:gpr_set_library_serial, lib[]), Cint, (Cint,), Cint(enabled ? 1 : 0)))
+    return nothing
+end
+
+function set_training_product(spec::AbstractString)
+    check(ccall((:gpr_set_training_product, lib[]), Cint, (Cstring,), spec))
+    return nothing
+end
+
+training_product_configured() = ccall((:gpr_training_product_configured, lib[]), Cint, ()) != 0
+
+function check_model_package(path::AbstractString)
+    check(ccall((:gpr_check_model_package, lib[]), Cint, (Cstring,), path))
+    return nothing
+end
+
+train_phase_reset() = ccall((:gpr_train_phase_reset, lib[]), Cvoid, ())
+
+function train_phase_read()
+    fac = Ref{Cdouble}(0.0); sol = Ref{Cdouble}(0.0); eig = Ref{Cdouble}(0.0)
+    ker = Ref{Cdouble}(0.0); hes = Ref{Cdouble}(0.0)
+    ccall((:gpr_train_phase_read, lib[]), Cvoid,
+          (Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+          fac, sol, eig, ker, hes)
+    return (factor_s=fac[], solve_s=sol[], eigen_s=eig[], kernel_s=ker[], hessian_s=hes[])
+end
+
+function train_phase_read_leaves()
+    setup = Ref{Cdouble}(0.0); desc = Ref{Cdouble}(0.0); post = Ref{Cdouble}(0.0)
+    sub = Ref{Cdouble}(0.0); obj = Ref{Cdouble}(0.0); cond = Ref{Cdouble}(0.0)
+    cache = Ref{Cdouble}(0.0); curv = Ref{Cdouble}(0.0); en = Ref{Cdouble}(0.0)
+    sched = Ref{Cdouble}(0.0)
+    ccall((:gpr_train_phase_read_leaves, lib[]), Cvoid,
+          (Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
+           Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+          setup, desc, post, sub, obj, cond, cache, curv, en, sched)
+    return (setup_s=setup[], descriptor_s=desc[], posterior_s=post[], subset_s=sub[],
+            objective_s=obj[], condition_s=cond[], cache_s=cache[],
+            curvature_s=curv[], energy_s=en[], schedule_s=sched[])
+end
+
+atoms_config_defaults() = ccall((:gpr_atoms_config_defaults, lib[]), AtomsConfig, ())
+atoms_simple_config(n::Integer) = ccall((:gpr_atoms_simple, lib[]), AtomsConfig, (Cint,), Cint(n))
+model_config_defaults() = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
+dimer_config_defaults() = ccall((:gpr_dimer_config_defaults, lib[]), DimerConfig, ())
+neb_config_defaults() = ccall((:gpr_neb_config_defaults, lib[]), NebConfig, ())
+local_band_config_defaults() = ccall((:gpr_local_band_config_defaults, lib[]), LocalBandConfig, ())
+periodic_band_config_defaults() = ccall((:gpr_periodic_band_config_defaults, lib[]), PeriodicBandConfig, ())
+minimize_config_defaults() = ccall((:gpr_minimize_config_defaults, lib[]), MinimizeConfig, ())
+ocineb_config_defaults() = ccall((:gpr_ocineb_config_defaults, lib[]), OciNebConfig, ())
 
 mutable struct Atoms
     ptr::Ptr{Cvoid}
@@ -153,8 +346,10 @@ function atoms_create(; n_atoms::Integer, frozen=nothing, types=nothing,
             atomic_nrs=zn === nothing ? Ptr{Cint}(0) : pointer(zn),
             positions=pos === nothing ? Ptr{Cdouble}(0) : pointer(pos))
         pref = Ref(cfg)
-        ptr = ccall((:gpr_atoms_create, lib[]), Ptr{Cvoid}, (Ptr{AtomsConfig},),
-                    Base.unsafe_convert(Ptr{AtomsConfig}, pref))
+        ptr = GC.@preserve pref begin
+            ccall((:gpr_atoms_create, lib[]), Ptr{Cvoid}, (Ptr{AtomsConfig},),
+                  Base.unsafe_convert(Ptr{AtomsConfig}, pref))
+        end
         return Atoms(ptr)
     end
 end
@@ -196,7 +391,8 @@ function row_major(matrix::AbstractMatrix)
 end
 
 function model_train(model::Model, positions::AbstractMatrix{<:Real},
-                     energies::AbstractVector{<:Real}, gradients::AbstractMatrix{<:Real})
+                     energies::AbstractVector{<:Real}, gradients::AbstractMatrix{<:Real};
+                     checked::Bool=true)
     flat_r, nobs, ncoord = row_major(positions)
     flat_g, grow, gcol = row_major(gradients)
     (grow, gcol) == (nobs, ncoord) ||
@@ -204,33 +400,282 @@ function model_train(model::Model, positions::AbstractMatrix{<:Real},
     length(energies) == nobs ||
         throw(ArgumentError("energies must have one value per observation"))
     flat_e = Vector{Float64}(energies)
-    status = ccall((:gpr_model_train, lib[]), Cint,
-                   (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint),
-                   handle(model), flat_r, flat_e, flat_g, Cint(nobs), Cint(ncoord))
+    status = if checked
+        ccall((:gpr_model_train_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+               Ptr{Cdouble}, Csize_t, Cint, Cint),
+              handle(model), flat_r, Csize_t(length(flat_r)),
+              flat_e, Csize_t(length(flat_e)),
+              flat_g, Csize_t(length(flat_g)), Cint(nobs), Cint(ncoord))
+    else
+        ccall((:gpr_model_train, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint),
+              handle(model), flat_r, flat_e, flat_g, Cint(nobs), Cint(ncoord))
+    end
     check(status)
     return model
 end
 
-function model_predict(model::Model, query::AbstractVector{<:Real})
+function model_update(model::Model, positions::AbstractMatrix{<:Real},
+                      energies::AbstractVector{<:Real}, gradients::AbstractMatrix{<:Real};
+                      checked::Bool=true)
+    flat_r, nnew, ncoord = row_major(positions)
+    flat_g, grow, gcol = row_major(gradients)
+    (grow, gcol) == (nnew, ncoord) ||
+        throw(ArgumentError("gradients must have the same shape as positions"))
+    length(energies) == nnew ||
+        throw(ArgumentError("energies must have one value per observation"))
+    flat_e = Vector{Float64}(energies)
+    status = if checked
+        ccall((:gpr_model_update_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+               Ptr{Cdouble}, Csize_t, Cint, Cint),
+              handle(model), flat_r, Csize_t(length(flat_r)),
+              flat_e, Csize_t(length(flat_e)),
+              flat_g, Csize_t(length(flat_g)), Cint(nnew), Cint(ncoord))
+    else
+        ccall((:gpr_model_update, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint),
+              handle(model), flat_r, flat_e, flat_g, Cint(nnew), Cint(ncoord))
+    end
+    check(status)
+    return model
+end
+
+function model_predict(model::Model, query::AbstractVector{<:Real}; checked::Bool=true)
     point = Vector{Float64}(query)
     energy = Ref{Cdouble}()
     gradient = Vector{Float64}(undef, length(point))
-    status = ccall((:gpr_model_predict, lib[]), Cint,
-                   (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
-                   handle(model), point, energy, gradient, Cint(length(point)))
+    status = if checked
+        ccall((:gpr_model_predict_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}, Csize_t, Cint),
+              handle(model), point, Csize_t(length(point)), energy, gradient,
+              Csize_t(length(gradient)), Cint(length(point)))
+    else
+        ccall((:gpr_model_predict, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
+              handle(model), point, energy, gradient, Cint(length(point)))
+    end
     check(status)
     return (energy=energy[], gradient=gradient)
 end
 
-function model_predict_variance(model::Model, query::AbstractVector{<:Real})
+function model_predict_variance(model::Model, query::AbstractVector{<:Real}; checked::Bool=true)
     point = Vector{Float64}(query)
     variance = Ref{Cdouble}()
     gradient = Vector{Float64}(undef, length(point))
-    status = ccall((:gpr_model_predict_variance, lib[]), Cint,
-                   (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
-                   handle(model), point, variance, gradient, Cint(length(point)))
+    status = if checked
+        ccall((:gpr_model_predict_variance_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}, Csize_t, Cint),
+              handle(model), point, Csize_t(length(point)), variance, gradient,
+              Csize_t(length(gradient)), Cint(length(point)))
+    else
+        ccall((:gpr_model_predict_variance, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
+              handle(model), point, variance, gradient, Cint(length(point)))
+    end
     check(status)
     return (variance=variance[], gradient=gradient)
+end
+
+function model_predict_full(model::Model, query::AbstractVector{<:Real}; checked::Bool=true)
+    point = Vector{Float64}(query)
+    n = length(point)
+    e = Ref{Cdouble}()
+    g = Vector{Float64}(undef, n)
+    ve = Ref{Cdouble}()
+    vg = Vector{Float64}(undef, n)
+    status = if checked
+        ccall((:gpr_model_predict_full_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}, Csize_t,
+               Ptr{Cdouble}, Ptr{Cdouble}, Csize_t, Cint),
+              handle(model), point, Csize_t(n), e, g, Csize_t(n), ve, vg, Csize_t(n), Cint(n))
+    else
+        ccall((:gpr_model_predict_full, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
+              handle(model), point, e, g, ve, vg, Cint(n))
+    end
+    check(status)
+    return (energy=e[], gradient=g, variance=ve[], gradient_variance=vg)
+end
+
+function model_predict_batch(model::Model, queries::AbstractMatrix{<:Real};
+                             with_variance::Bool=true, checked::Bool=true)
+    flat_q, nq, ncoord = row_major(queries)
+    e_out = Vector{Float64}(undef, nq)
+    g_out = Vector{Float64}(undef, nq * ncoord)
+    ve_out = with_variance ? Vector{Float64}(undef, nq) : nothing
+    vg_out = with_variance ? Vector{Float64}(undef, nq * ncoord) : nothing
+    ve_ptr = ve_out === nothing ? Ptr{Cdouble}(0) : pointer(ve_out)
+    vg_ptr = vg_out === nothing ? Ptr{Cdouble}(0) : pointer(vg_out)
+    ve_len = ve_out === nothing ? Csize_t(0) : Csize_t(length(ve_out))
+    vg_len = vg_out === nothing ? Csize_t(0) : Csize_t(length(vg_out))
+    status = GC.@preserve ve_out vg_out begin
+        if checked
+            ccall((:gpr_model_predict_batch_checked, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                   Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                   Cint, Cint),
+                  handle(model), flat_q, Csize_t(length(flat_q)), e_out, Csize_t(length(e_out)),
+                  g_out, Csize_t(length(g_out)), ve_ptr, ve_len, vg_ptr, vg_len,
+                  Cint(nq), Cint(ncoord))
+        else
+            ccall((:gpr_model_predict_batch, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
+                   Ptr{Cdouble}, Cint, Cint),
+                  handle(model), flat_q, e_out, g_out, ve_ptr, vg_ptr, Cint(nq), Cint(ncoord))
+        end
+    end
+    check(status)
+    g_mat = permutedims(reshape(g_out, ncoord, nq))
+    vg_mat = vg_out === nothing ? nothing : permutedims(reshape(vg_out, ncoord, nq))
+    return (energies=e_out, gradients=g_mat, variances=ve_out, gradient_variances=vg_mat)
+end
+
+function model_predict_hessian(model::Model, query::AbstractVector{<:Real})
+    point = Vector{Float64}(query)
+    n = length(point)
+    h = Vector{Float64}(undef, n * n)
+    status = ccall((:gpr_model_predict_hessian, lib[]), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
+                   handle(model), point, h, Cint(n))
+    check(status)
+    return permutedims(reshape(h, n, n))
+end
+
+function model_predict_hessian_action(model::Model, query::AbstractVector{<:Real},
+                                      direction::AbstractVector{<:Real}; checked::Bool=true)
+    point = Vector{Float64}(query)
+    v = Vector{Float64}(direction)
+    n = length(point)
+    hv = Vector{Float64}(undef, n)
+    status = if checked
+        ccall((:gpr_model_predict_hessian_action_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+               Ptr{Cdouble}, Csize_t, Cint),
+              handle(model), point, Csize_t(n), v, Csize_t(length(v)),
+              hv, Csize_t(n), Cint(n))
+    else
+        ccall((:gpr_model_predict_hessian_action, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
+              handle(model), point, v, hv, Cint(n))
+    end
+    check(status)
+    return hv
+end
+
+function model_prediction_supported(model::Model, query::AbstractVector{<:Real};
+                                      checked::Bool=true)
+    point = Vector{Float64}(query)
+    n = length(point)
+    supported = Ref{Cint}(0)
+    status = if checked
+        ccall((:gpr_model_prediction_supported_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cint}),
+              handle(model), point, Csize_t(n), Cint(n), supported)
+    else
+        ccall((:gpr_model_prediction_supported, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cint}),
+              handle(model), point, Cint(n), supported)
+    end
+    check(status)
+    return supported[] != 0
+end
+
+function model_prediction_factors(model::Model, query::AbstractVector{<:Real},
+                                    capacity::Integer=1024)
+    point = Vector{Float64}(query)
+    cap = Int(capacity)
+    energy = Ref{Cdouble}(0.0)
+    scale = Ref{Cdouble}(0.0)
+    mean = Ref{Cdouble}(0.0)
+    order = Ref{Cint}(0)
+    kstar = Vector{Float64}(undef, max(0, cap))
+    weights = Vector{Float64}(undef, max(0, cap))
+    status = ccall((:gpr_model_prediction_factors, lib[]), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cdouble}, Ptr{Cdouble},
+                    Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Ptr{Cint}),
+                   handle(model), point, Cint(length(point)), energy, scale, mean,
+                   kstar, weights, Cint(cap), order)
+    check(status)
+    n = Int(order[])
+    return (energy=energy[], scale=scale[], mean=mean[],
+            kstar=kstar[1:n], weights=weights[1:n])
+end
+
+model_type(model::Model) =
+    ccall((:gpr_model_type, lib[]), Cint, (Ptr{Cvoid},), handle(model))
+
+model_fit_iterations(model::Model) =
+    Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
+
+model_fit_stop_reason(model::Model) =
+    unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))
+
+function model_set_rff_features(model::Model, n_features::Integer, force_tol_fraction::Real=0.0)
+    check(ccall((:gpr_model_set_rff_features, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Cdouble),
+                handle(model), Cint(n_features), Cdouble(force_tol_fraction)))
+    return model
+end
+
+function model_rff_selection(model::Model)
+    out = Ref(zero_struct(RffSelection))
+    status = GC.@preserve out begin
+        ccall((:gpr_model_get_rff_selection, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{RffSelection}),
+              handle(model), Base.unsafe_convert(Ptr{RffSelection}, out))
+    end
+    check(status)
+    return out[]
+end
+
+model_n_lengthscales(model::Model) =
+    Int(ccall((:gpr_model_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
+
+function model_set_lengthscales(model::Model, values::AbstractVector{<:Real})
+    vals = Vector{Float64}(values)
+    check(ccall((:gpr_model_set_lengthscales, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Cint),
+                handle(model), vals, Cint(length(vals))))
+    return model
+end
+
+function model_set_magn_sigma2(model::Model, value::Real)
+    check(ccall((:gpr_model_set_magn_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(model), Cdouble(value)))
+    return model
+end
+
+function model_sigma2(model::Model)
+    out = Ref{Cdouble}(0.0)
+    check(ccall((:gpr_model_get_sigma2, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
+    return out[]
+end
+
+function model_set_sigma2(model::Model, value::Real)
+    check(ccall((:gpr_model_set_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(model), Cdouble(value)))
+    return model
+end
+
+function model_jitter(model::Model)
+    out = Ref{Cdouble}(0.0)
+    check(ccall((:gpr_model_get_jitter, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
+    return out[]
+end
+
+function model_alpha(model::Model, capacity::Integer)
+    out = Vector{Float64}(undef, max(0, Int(capacity)))
+    check(ccall((:gpr_model_get_alpha, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Cint), handle(model), out, Cint(capacity)))
+    return out
+end
+
+function model_tp_prefactor(model::Model)
+    out = Ref{Cdouble}(0.0)
+    check(ccall((:gpr_model_tp_prefactor, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
+    return out[]
 end
 
 function model_n_observations(model::Model)
@@ -282,6 +727,51 @@ function lennard_jones(x::AbstractVector{<:Real}; n_atoms::Integer, epsilon::Rea
     return (energy=energy[], gradient=gradient)
 end
 
+function leps(r::AbstractVector{<:Real})
+    point = Vector{Float64}(r)
+    length(point) == 2 || throw(ArgumentError("LEPS expects two coordinates"))
+    energy = Ref{Cdouble}()
+    gradient = Vector{Float64}(undef, 2)
+    status = ccall((:gpr_potential_leps, lib[]), Cint,
+                   (Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}), point, energy, gradient)
+    check(status)
+    return (energy=energy[], gradient=gradient)
+end
+
+function oracle_lj(positions::AbstractVector{<:Real}; n_atoms::Integer, epsilon::Real=1.0, sigma::Real=1.0)
+    point = Vector{Float64}(positions)
+    energy = Ref{Cdouble}(0.0)
+    gradient = Vector{Float64}(undef, length(point))
+    params = Ref(LjParams(Cint(n_atoms), Cdouble(epsilon), Cdouble(sigma)))
+    GC.@preserve params begin
+        ccall((:gpr_oracle_lj, lib[]), Cvoid,
+              (Cint, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}),
+              Cint(length(point)), point, energy, gradient,
+              Base.unsafe_convert(Ptr{LjParams}, params))
+    end
+    return (energy=energy[], gradient=gradient)
+end
+
+function oracle_muller_brown(positions::AbstractVector{<:Real})
+    point = Vector{Float64}(positions)
+    energy = Ref{Cdouble}(0.0)
+    gradient = Vector{Float64}(undef, length(point))
+    ccall((:gpr_oracle_muller_brown, lib[]), Cvoid,
+          (Cint, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}),
+          Cint(length(point)), point, energy, gradient, C_NULL)
+    return (energy=energy[], gradient=gradient)
+end
+
+function oracle_leps(positions::AbstractVector{<:Real})
+    point = Vector{Float64}(positions)
+    energy = Ref{Cdouble}(0.0)
+    gradient = Vector{Float64}(undef, length(point))
+    ccall((:gpr_oracle_leps, lib[]), Cvoid,
+          (Cint, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}),
+          Cint(length(point)), point, energy, gradient, C_NULL)
+    return (energy=energy[], gradient=gradient)
+end
+
 # The C search calls this on one thread. `user_data` is a Callback rooted by
 # the caller for the duration of the ccall. A Julia error is stored and the
 # energy is made non-finite; it is not thrown through the C++ library.
@@ -297,6 +787,19 @@ function _fail!(cb::Callback, err)
     cb.failed = true
     cb.message = sprint(showerror, err)
     return
+end
+
+function _reset_cb!(cb::Callback)
+    cb.failed = false
+    cb.message = ""
+    return cb
+end
+
+function _throw_callback_error(cb::Callback, status::Integer=GPR_ERR_ORACLE)
+    st = Int(status) == 0 ? GPR_ERR_ORACLE : Cint(status)
+    name = status_name(st)
+    msg = isempty(cb.message) ? last_error_message() : cb.message
+    throw(GPRidgeError(st, name, msg))
 end
 
 function oracle_trampoline(n::Cint, x::Ptr{Cdouble}, energy::Ptr{Cdouble},
@@ -354,6 +857,137 @@ function force_trampoline(n_atoms::Clong, positions_ptr::Ptr{Cdouble}, numbers_p
     return
 end
 
+function force_with_uncertainty_trampoline(n_atoms::Clong, positions_ptr::Ptr{Cdouble},
+                                           numbers_ptr::Ptr{Cint}, forces_ptr::Ptr{Cdouble},
+                                           energy::Ptr{Cdouble}, energy_noise_rms::Ptr{Cdouble},
+                                           force_noise_rms::Ptr{Cdouble}, box::Ptr{Cdouble},
+                                           user_data::Ptr{Cvoid})::Cvoid
+    cb = unsafe_pointer_to_objref(user_data)::Callback
+    n = Int(n_atoms)
+    if cb.failed || n <= 0
+        unsafe_store!(energy, NaN)
+        return
+    end
+    ncoord = 3 * n
+    positions = Vector{Float64}(undef, ncoord)
+    unsafe_copyto!(pointer(positions), positions_ptr, ncoord)
+    numbers = Vector{Int32}(undef, n)
+    if numbers_ptr == C_NULL
+        fill!(numbers, Int32(1))
+    else
+        unsafe_copyto!(pointer(numbers), numbers_ptr, n)
+    end
+    try
+        res = cb.fn(positions, numbers)
+        value = res[1]
+        forces = res[2]
+        column = Vector{Float64}(vec(forces))
+        length(column) == ncoord || error("the force length does not match the positions")
+        unsafe_store!(energy, Float64(value))
+        unsafe_copyto!(forces_ptr, pointer(column), ncoord)
+        if energy_noise_rms != C_NULL && length(res) >= 3
+            unsafe_store!(energy_noise_rms, Float64(res[3]))
+        end
+        if force_noise_rms != C_NULL && length(res) >= 4
+            unsafe_store!(force_noise_rms, Float64(res[4]))
+        end
+    catch err
+        _fail!(cb, err)
+        unsafe_store!(energy, NaN)
+    end
+    return
+end
+
+mutable struct Potential
+    ptr::Ptr{Cvoid}
+    cb::Callback
+    function Potential(ptr::Ptr{Cvoid}, cb::Callback)
+        obj = new(check_ptr(ptr), cb)
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+function handle(pot::Potential)
+    pot.ptr == C_NULL && error("this potential handle has been finalized")
+    return pot.ptr
+end
+
+function destroy!(pot::Potential)
+    ptr = pot.ptr
+    ptr == C_NULL && return nothing
+    pot.ptr = C_NULL
+    ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+function potential_from_force(fn)
+    cb = Callback(fn)
+    ptr = GC.@preserve cb begin
+        ccall((:gpr_potential_from_force, lib[]), Ptr{Cvoid},
+              (Ptr{Cvoid}, Ptr{Cvoid}), force_c[], pointer_from_objref(cb))
+    end
+    return Potential(ptr, cb)
+end
+
+function potential_from_force_with_uncertainty(fn)
+    cb = Callback(fn)
+    ptr = GC.@preserve cb begin
+        ccall((:gpr_potential_from_force_with_uncertainty, lib[]), Ptr{Cvoid},
+              (Ptr{Cvoid}, Ptr{Cvoid}), force_u_c[], pointer_from_objref(cb))
+    end
+    return Potential(ptr, cb)
+end
+
+function potential_force(pot::Potential, positions::AbstractVector{<:Real},
+                         atomic_numbers::AbstractVector{<:Integer},
+                         box::AbstractVector{<:Real}=zeros(9))
+    pos = Vector{Float64}(positions)
+    z = Vector{Cint}(atomic_numbers)
+    cell = Vector{Float64}(box)
+    length(cell) == 9 || throw(ArgumentError("box must have 9 entries"))
+    n = length(z)
+    length(pos) == 3 * n || throw(ArgumentError("positions must have length 3 * n_atoms"))
+    forces = Vector{Float64}(undef, 3 * n)
+    energy = Ref{Cdouble}(0.0)
+    e_rms = Ref{Cdouble}(0.0)
+    _reset_cb!(pot.cb)
+    status = GC.@preserve pot pos z forces cell begin
+        ccall((:gpr_potential_force, lib[]), Cint,
+              (Ptr{Cvoid}, Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble},
+               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+              handle(pot), Clong(n), pos, z, forces, energy, e_rms, cell)
+    end
+    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    check(status)
+    return (energy=energy[], forces=forces, energy_noise_rms=e_rms[])
+end
+
+function potential_force_with_uncertainty(pot::Potential, positions::AbstractVector{<:Real},
+                                          atomic_numbers::AbstractVector{<:Integer},
+                                          box::AbstractVector{<:Real}=zeros(9))
+    pos = Vector{Float64}(positions)
+    z = Vector{Cint}(atomic_numbers)
+    cell = Vector{Float64}(box)
+    length(cell) == 9 || throw(ArgumentError("box must have 9 entries"))
+    n = length(z)
+    length(pos) == 3 * n || throw(ArgumentError("positions must have length 3 * n_atoms"))
+    forces = Vector{Float64}(undef, 3 * n)
+    energy = Ref{Cdouble}(0.0)
+    e_rms = Ref{Cdouble}(0.0)
+    f_rms = Ref{Cdouble}(0.0)
+    _reset_cb!(pot.cb)
+    status = GC.@preserve pot pos z forces cell begin
+        ccall((:gpr_potential_force_with_uncertainty, lib[]), Cint,
+              (Ptr{Cvoid}, Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble},
+               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+              handle(pot), Clong(n), pos, z, forces, energy, e_rms, f_rms, cell)
+    end
+    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    check(status)
+    return (energy=energy[], forces=forces, energy_noise_rms=e_rms[], force_noise_rms=f_rms[])
+end
+
 function _neb_config(; mode=nothing, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
     cfg = ccall((:gpr_neb_config_defaults, lib[]), NebConfig, ())
     mode === nothing || (cfg = with(cfg; mode=Cint(mode)))
@@ -374,9 +1008,12 @@ end
 function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
     try
         report = Ref(with(zero_struct(NebReport); struct_size=sizeof(NebReport)))
-        check(ccall((:gpr_neb_result_report, lib[]), Cint,
-                    (Ptr{Cvoid}, Ptr{NebReport}),
-                    path, Base.unsafe_convert(Ptr{NebReport}, report)))
+        status_rep = GC.@preserve report begin
+            ccall((:gpr_neb_result_report, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{NebReport}),
+                  path, Base.unsafe_convert(Ptr{NebReport}, report))
+        end
+        check(status_rep)
         n_images = Int(ccall((:gpr_neb_result_n_images, lib[]), Cint, (Ptr{Cvoid},), path))
         energies = Vector{Float64}(undef, n_images)
         check(ccall((:gpr_neb_result_all_energies, lib[]), Cint,
@@ -391,19 +1028,38 @@ function _consume_neb(path::Ptr{Cvoid}, n_coords::Int)
         end
         filled = report[]
         barrier = ccall((:gpr_neb_result_barrier, lib[]), Cdouble, (Ptr{Cvoid},), path)
+        # Also query the scalar result accessors directly for full C API coverage.
+        res_conv = ccall((:gpr_neb_result_converged, lib[]), Cint, (Ptr{Cvoid},), path) != 0
+        res_status = Int(ccall((:gpr_neb_result_convergence_status, lib[]), Cint, (Ptr{Cvoid},), path))
+        res_calls = Int(ccall((:gpr_neb_result_oracle_calls, lib[]), Cint, (Ptr{Cvoid},), path))
+        res_iters = Int(ccall((:gpr_neb_result_outer_iterations, lib[]), Cint, (Ptr{Cvoid},), path))
+        res_max_img = Int(ccall((:gpr_neb_result_max_energy_image, lib[]), Cint, (Ptr{Cvoid},), path))
+        e0 = Ref{Cdouble}(0.0)
+        check(ccall((:gpr_neb_result_image_energy, lib[]), Cint, (Ptr{Cvoid}, Cint, Ptr{Cdouble}), path, Cint(0), e0))
         return (
-            converged=filled.converged != 0,
-            convergence_status=Int(filled.convergence_status),
+            converged=filled.converged != 0 && res_conv,
+            convergence_status=res_status,
+            gp_used=filled.gp_used != 0,
+            max_energy_image=res_max_img,
             n_images=n_images,
             energies=energies,
             positions=positions,
             barrier=barrier,
+            reverse_barrier=filled.reverse_barrier,
             oracle_calls=Int(filled.oracle_calls),
+            oracle_calls_raw=res_calls,
             oracle_calls_to_convergence=Int(filled.oracle_calls_to_convergence),
+            callback_calls=Int(filled.callback_calls),
+            hyperparameter_refits=Int(filled.hyperparameter_refits),
+            dimer_ran=filled.dimer_ran != 0,
+            dimer_converged=filled.dimer_converged != 0,
+            dimer_oracle_calls=Int(filled.dimer_oracle_calls),
+            mmf_bursts=Int(filled.mmf_bursts),
             n_certificate_calls=Int(filled.n_certificate_calls),
             index=Int(filled.index),
             certified=filled.certified != 0,
-            outer_iterations=Int(filled.outer_iterations),
+            outer_iterations=res_iters,
+            image0_energy=e0[],
         )
     finally
         ccall((:gpr_neb_result_destroy, lib[]), Cvoid, (Ptr{Cvoid},), path)
@@ -412,11 +1068,39 @@ end
 
 function _run_oracle(body, oracle)
     callback = Callback(oracle)
-    path = GC.@preserve callback begin
-        body(pointer_from_objref(callback))
+    path = C_NULL
+    try
+        path = GC.@preserve callback begin
+            body(pointer_from_objref(callback))
+        end
+        if callback.failed
+            st = ccall((:gpr_last_status, lib[]), Cint, ())
+            _throw_callback_error(callback, st)
+        end
+        res = check_ptr(path)
+        path = C_NULL
+        return res
+    finally
+        if path != C_NULL
+            ccall((:gpr_neb_result_destroy, lib[]), Cvoid, (Ptr{Cvoid},), path)
+        end
     end
-    callback.failed && error(callback.message)
-    return check_ptr(path)
+end
+
+function _finish_neb_potential(pot::Potential, path::Ptr{Cvoid})
+    try
+        if pot.cb.failed
+            st = ccall((:gpr_last_status, lib[]), Cint, ())
+            _throw_callback_error(pot.cb, st)
+        end
+        res = check_ptr(path)
+        path = C_NULL
+        return res
+    finally
+        if path != C_NULL
+            ccall((:gpr_neb_result_destroy, lib[]), Cvoid, (Ptr{Cvoid},), path)
+        end
+    end
 end
 
 """
@@ -524,19 +1208,21 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
                     (Ptr{Cvoid}, Ptr{Cvoid}),
                     force_c[], pointer_from_objref(callback))
         pot == C_NULL && throw_status(ccall((:gpr_last_status, lib[]), Cint, ()))
-        status = ccall((:gpr_dimer_search_report, lib[]), Cint,
-                       (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
-                        Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
-                        Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerReport}),
-                       pot, handle(atoms), initial, orient,
-                       Base.unsafe_convert(Ptr{DimerConfig}, pref),
-                       Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
-                       saddle, energy, orient_out,
-                       Base.unsafe_convert(Ptr{DimerReport}, report))
-        ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
-        status
+        try
+            ccall((:gpr_dimer_search_report, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
+                   Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerReport}),
+                  pot, handle(atoms), initial, orient,
+                  Base.unsafe_convert(Ptr{DimerConfig}, pref),
+                  Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
+                  saddle, energy, orient_out,
+                  Base.unsafe_convert(Ptr{DimerReport}, report))
+        finally
+            ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
+        end
     end
-    callback.failed && error(callback.message)
+    callback.failed && _throw_callback_error(callback, status)
     check(status)
     filled = report[]
     return (
@@ -548,9 +1234,261 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
         n_force_calls=Int(filled.n_force_calls),
         n_gp_calls=Int(filled.n_gp_calls),
         n_iterations=Int(filled.n_iterations),
+        max_oracle_calls=Int(filled.max_oracle_calls),
         energy=energy[],
         energy_zero_level=filled.energy_zero_level,
+        certificate_step=filled.certificate_step,
+        n_certificate_calls=Int(filled.n_certificate_calls),
+        certified=filled.certified != 0,
         positions=saddle,
         orientation=orient_out,
     )
+end
+
+function neb_request_index_certificate(enable::Bool, step::Real=0.0)
+    check(ccall((:gpr_neb_request_index_certificate, lib[]), Cint,
+                (Cint, Cdouble), Cint(enable ? 1 : 0), Cdouble(step)))
+    return nothing
+end
+
+function neb_search_potential(pot::Potential, atomic_numbers::AbstractVector{<:Integer},
+                              box::AbstractVector{<:Real}, reactant, product;
+                              n_images::Integer, mode=nothing, max_outer_iter=nothing,
+                              conv_tol=nothing, verbose=nothing)
+    initial, final = _endpoints(reactant, product)
+    z = Vector{Cint}(atomic_numbers)
+    cell = Vector{Float64}(box)
+    length(cell) == 9 || throw(ArgumentError("box must have 9 entries"))
+    cfg = _neb_config(; mode, max_outer_iter, conv_tol, verbose)
+    pref = Ref(cfg)
+    _reset_cb!(pot.cb)
+    path = GC.@preserve pot z cell initial final pref begin
+        p = ccall((:gpr_neb_search_potential, lib[]), Ptr{Cvoid},
+                  (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
+                   Cint, Cint, Ptr{NebConfig}),
+                  handle(pot), z, cell, initial, final, Cint(length(initial)),
+                  Cint(n_images), Base.unsafe_convert(Ptr{NebConfig}, pref))
+        _finish_neb_potential(pot, p)
+    end
+    return _consume_neb(path, length(initial))
+end
+
+function neb_search_gp(oracle, atoms::Atoms, reactant, product; n_images::Integer,
+                       model::Union{ModelConfig, Nothing}=nothing,
+                       mode=NEB_GP_OIE, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
+    initial, final = _endpoints(reactant, product)
+    cfg = _neb_config(; mode, max_outer_iter, conv_tol, verbose)
+    pref = Ref(cfg)
+    mref = model === nothing ? nothing : Ref(model)
+    mptr = mref === nothing ? Ptr{ModelConfig}(0) : Base.unsafe_convert(Ptr{ModelConfig}, mref)
+    path = _run_oracle(oracle) do user_data
+        GC.@preserve initial final pref mref begin
+            ccall((:gpr_neb_search_gp, lib[]), Ptr{Cvoid},
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{ModelConfig},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}),
+                  oracle_c[], user_data, handle(atoms), mptr, initial, final,
+                  Cint(length(initial)), Cint(n_images),
+                  Base.unsafe_convert(Ptr{NebConfig}, pref))
+        end
+    end
+    return _consume_neb(path, length(initial))
+end
+
+function neb_search_gp_potential(pot::Potential, atoms::Atoms, reactant, product;
+                                 n_images::Integer, box=nothing,
+                                 model::Union{ModelConfig, Nothing}=nothing,
+                                 mode=NEB_GP_OIE, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
+    initial, final = _endpoints(reactant, product)
+    cell = box === nothing ? nothing : Vector{Float64}(box)
+    cell === nothing || length(cell) == 9 || throw(ArgumentError("box must have 9 entries"))
+    cfg = _neb_config(; mode, max_outer_iter, conv_tol, verbose)
+    pref = Ref(cfg)
+    mref = model === nothing ? nothing : Ref(model)
+    mptr = mref === nothing ? Ptr{ModelConfig}(0) : Base.unsafe_convert(Ptr{ModelConfig}, mref)
+    bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
+    _reset_cb!(pot.cb)
+    path = GC.@preserve pot cell initial final pref mref begin
+        p = ccall((:gpr_neb_search_gp_potential, lib[]), Ptr{Cvoid},
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{ModelConfig},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}),
+                  handle(pot), handle(atoms), bptr, mptr, initial, final,
+                  Cint(length(initial)), Cint(n_images),
+                  Base.unsafe_convert(Ptr{NebConfig}, pref))
+        _finish_neb_potential(pot, p)
+    end
+    return _consume_neb(path, length(initial))
+end
+
+function neb_search_local_potential(pot::Potential, atomic_numbers, reactant, product;
+                                    n_images::Integer, box=nothing, atoms::Union{Atoms, Nothing}=nothing,
+                                    max_outer_iter=nothing, conv_tol=nothing, verbose=nothing,
+                                    initial_sweep=nothing, inner_max=nothing, refit_iters=nothing)
+    initial, final = _endpoints(reactant, product)
+    z = atomic_numbers === nothing ? nothing : Vector{Cint}(atomic_numbers)
+    cell = box === nothing ? nothing : Vector{Float64}(box)
+    cell === nothing || length(cell) == 9 || throw(ArgumentError("box must have 9 entries"))
+    cfg = _neb_config(; max_outer_iter, conv_tol, verbose)
+    local_cfg = local_band_config_defaults()
+    initial_sweep === nothing || (local_cfg = with(local_cfg; initial_sweep=Cint(initial_sweep)))
+    inner_max === nothing || (local_cfg = with(local_cfg; inner_max=Cint(inner_max)))
+    refit_iters === nothing || (local_cfg = with(local_cfg; refit_iters=Cint(refit_iters)))
+    pref = Ref(cfg); lref = Ref(local_cfg)
+    zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
+    bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
+    aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
+    _reset_cb!(pot.cb)
+    path = GC.@preserve pot z cell initial final pref lref begin
+        p = ccall((:gpr_neb_search_local_potential, lib[]), Ptr{Cvoid},
+                  (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cvoid},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}, Ptr{LocalBandConfig}),
+                  handle(pot), zptr, bptr, aptr, initial, final, Cint(length(initial)), Cint(n_images),
+                  Base.unsafe_convert(Ptr{NebConfig}, pref),
+                  Base.unsafe_convert(Ptr{LocalBandConfig}, lref))
+        _finish_neb_potential(pot, p)
+    end
+    return _consume_neb(path, length(initial))
+end
+
+function neb_search_periodic_potential(pot::Potential, atomic_numbers, box, reactant, product;
+                                       n_images::Integer, atoms::Union{Atoms, Nothing}=nothing,
+                                       fmax=nothing, steps=nothing, verbose=nothing, convergence_norm=nothing)
+    initial, final = _endpoints(reactant, product)
+    z = atomic_numbers === nothing ? nothing : Vector{Cint}(atomic_numbers)
+    cell = box === nothing ? nothing : Vector{Float64}(box)
+    cell === nothing || length(cell) == 9 || throw(ArgumentError("box must have 9 entries"))
+    band = periodic_band_config_defaults()
+    fmax === nothing || (band = with(band; fmax=Cdouble(fmax)))
+    steps === nothing || (band = with(band; steps=Cint(steps)))
+    verbose === nothing || (band = with(band; verbose=Cint(verbose)))
+    convergence_norm === nothing || (band = with(band; convergence_norm=Cint(convergence_norm)))
+    pref = Ref(band)
+    zptr = z === nothing ? Ptr{Cint}(0) : pointer(z)
+    bptr = cell === nothing ? Ptr{Cdouble}(0) : pointer(cell)
+    aptr = atoms === nothing ? Ptr{Cvoid}(0) : handle(atoms)
+    _reset_cb!(pot.cb)
+    path = GC.@preserve pot z cell initial final pref begin
+        p = ccall((:gpr_neb_search_periodic_potential, lib[]), Ptr{Cvoid},
+                  (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cvoid},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{PeriodicBandConfig}, Ptr{LocalBandConfig}),
+                  handle(pot), zptr, bptr, aptr, initial, final, Cint(length(initial)), Cint(n_images),
+                  Base.unsafe_convert(Ptr{PeriodicBandConfig}, pref), Ptr{LocalBandConfig}(0))
+        _finish_neb_potential(pot, p)
+    end
+    return _consume_neb(path, length(initial))
+end
+
+function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Integer,
+                       model::Union{ModelConfig, Nothing}=nothing,
+                       oci::Union{OciNebConfig, Nothing}=nothing,
+                       mode=NEB_GP_OIE, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
+    initial, final = _endpoints(reactant, product)
+    cfg = _neb_config(; mode, max_outer_iter, conv_tol, verbose)
+    pref = Ref(cfg)
+    mref = model === nothing ? nothing : Ref(model)
+    oref = oci === nothing ? nothing : Ref(oci)
+    mptr = mref === nothing ? Ptr{ModelConfig}(0) : Base.unsafe_convert(Ptr{ModelConfig}, mref)
+    optr = oref === nothing ? Ptr{OciNebConfig}(0) : Base.unsafe_convert(Ptr{OciNebConfig}, oref)
+    path = _run_oracle(oracle) do user_data
+        GC.@preserve initial final pref mref oref begin
+            ccall((:gpr_ocineb_search, lib[]), Ptr{Cvoid},
+                  (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{ModelConfig},
+                   Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Ptr{NebConfig}, Ptr{OciNebConfig}),
+                  oracle_c[], user_data, handle(atoms), mptr, initial, final,
+                  Cint(length(initial)), Cint(n_images),
+                  Base.unsafe_convert(Ptr{NebConfig}, pref), optr)
+        end
+    end
+    return _consume_neb(path, length(initial))
+end
+
+function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
+                  conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing, verbose=nothing)
+    r0 = Vector{Float64}(x_init)
+    n_coords = length(r0)
+    cfg = minimize_config_defaults()
+    conv_tol === nothing || (cfg = with(cfg; conv_tol=Cdouble(conv_tol)))
+    max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
+    max_oracle_calls === nothing || (cfg = with(cfg; max_oracle_calls=Cint(max_oracle_calls)))
+    verbose === nothing || (cfg = with(cfg; verbose=Cint(verbose)))
+    pref = Ref(cfg)
+    r_final = Vector{Float64}(undef, n_coords)
+    g_final = Vector{Float64}(undef, n_coords)
+    e_final = Ref{Cdouble}(0.0)
+    conv = Ref{Cint}(0)
+    ncalls = Ref{Cint}(0)
+    cb = Callback(oracle)
+    status = GC.@preserve cb r0 pref r_final g_final e_final conv ncalls begin
+        ccall((:gpr_minimize, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cvoid}, Ptr{MinimizeConfig},
+               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
+              oracle_c[], pointer_from_objref(cb), r0, Cint(n_coords), handle(atoms),
+              Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
+              r_final, e_final, g_final, conv, ncalls)
+    end
+    cb.failed && _throw_callback_error(cb, status)
+    check(status)
+    return (x_final=r_final, e_final=e_final[], g_final=g_final,
+            converged=conv[] != 0, oracle_calls=Int(ncalls[]))
+end
+
+function dimer_search_raw(force, atoms::Atoms, positions, orientation;
+                          force_tol=nothing, report_level=nothing)
+    initial = Vector{Float64}(positions)
+    orient = Vector{Float64}(orientation)
+    cfg = dimer_config_defaults()
+    force_tol === nothing || (cfg = with(cfg; T_dimer=Cdouble(force_tol)))
+    report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    pref = Ref(cfg)
+    saddle = Vector{Float64}(undef, length(initial))
+    orient_out = Vector{Float64}(undef, length(initial))
+    energy = Ref{Cdouble}(0.0)
+    curvature = Ref{Cdouble}(0.0)
+    nfc = Ref{Cint}(0)
+    ngc = Ref{Cint}(0)
+    cb = Callback(force)
+    status = GC.@preserve cb initial orient pref saddle orient_out energy curvature nfc ngc begin
+        ccall((:gpr_dimer_search, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
+               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
+               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
+              force_c[], pointer_from_objref(cb), handle(atoms), initial, orient,
+              Base.unsafe_convert(Ptr{DimerConfig}, pref),
+              Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
+              saddle, energy, orient_out, curvature, nfc, ngc)
+    end
+    cb.failed && _throw_callback_error(cb, status)
+    check(status)
+    return (positions=saddle, energy=energy[], orientation=orient_out,
+            curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
+end
+
+function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orientation;
+                                force_tol=nothing, report_level=nothing)
+    initial = Vector{Float64}(positions)
+    orient = Vector{Float64}(orientation)
+    cfg = dimer_config_defaults()
+    force_tol === nothing || (cfg = with(cfg; T_dimer=Cdouble(force_tol)))
+    report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    pref = Ref(cfg)
+    saddle = Vector{Float64}(undef, length(initial))
+    orient_out = Vector{Float64}(undef, length(initial))
+    energy = Ref{Cdouble}(0.0)
+    curvature = Ref{Cdouble}(0.0)
+    nfc = Ref{Cint}(0)
+    ngc = Ref{Cint}(0)
+    _reset_cb!(pot.cb)
+    status = GC.@preserve pot initial orient pref saddle orient_out energy curvature nfc ngc begin
+        ccall((:gpr_dimer_search_potential, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{DimerConfig},
+               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Cint,
+               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
+              handle(pot), handle(atoms), initial, orient,
+              Base.unsafe_convert(Ptr{DimerConfig}, pref),
+              Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
+              saddle, energy, orient_out, curvature, nfc, ngc)
+    end
+    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    check(status)
+    return (positions=saddle, energy=energy[], orientation=orient_out,
+            curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
 end
