@@ -4,7 +4,7 @@
 \alias{model_train}
 \title{Train on energies and gradients}
 \usage{
-model_train(model, positions, energies, gradients)
+model_train(model, positions, energies, gradients, checked = TRUE)
 }
 \arguments{
 \item{model}{An initialized `gpr_model`.}
@@ -15,6 +15,8 @@ columns.}
 \item{energies}{Numeric vector, one energy per row.}
 
 \item{gradients}{Numeric matrix with the same shape as `positions`.}
+
+\item{checked}{Use extent-checked C entry point.}
 }
 \value{
 `model`, invisibly.

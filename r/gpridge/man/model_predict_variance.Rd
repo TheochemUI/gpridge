@@ -4,12 +4,14 @@
 \alias{model_predict_variance}
 \title{Predict variance}
 \usage{
-model_predict_variance(model, query)
+model_predict_variance(model, query, checked = TRUE)
 }
 \arguments{
 \item{model}{A trained `gpr_model`.}
 
 \item{query}{Numeric coordinates.}
+
+\item{checked}{Use extent-checked C entry point.}
 }
 \value{
 A list with `variance` and `gradient` (the gradient variance).
