@@ -95,6 +95,8 @@ def main() -> int:
         # develop eb357630 descends from e75577bd and still ships
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "eb3576308e9d31df8ebfc573c206ebe3da69805d",
+        # MD session pin. UmaPot still ships aoti_execstack.hpp.
+        "cd82fec853ca201296eef92cf23832b9c0355498",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

@@ -162,6 +162,7 @@ Recipes for one task each.
    howto/engine_plugins
    howto/engine_integration
    howto/saved_model_potential
+   howto/md_session_engine
    howto/fortran_capi
    howto/rpc
 

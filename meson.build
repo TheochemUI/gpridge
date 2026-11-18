@@ -554,6 +554,7 @@ gpr_optim_sources = files(
     'gpr/potentials/PotentialWrapper.cpp',
     'gpr/potentials/ActiveGP.cpp',
     'gpr/potentials/ActiveGPPotential.cpp',
+    'gpr/potentials/ActiveGprModelPotential.cpp',
     'gpr/potentials/EnginePotential.cpp',
     'gpr/potentials/OracleBatch.cpp',
     'gpr/potentials/AotiPackageIsa.cpp',
@@ -1678,10 +1679,14 @@ libgpr_engine = shared_library(
     install_dir: gpr_wheel_libdir,
 )
 
-# rgpot discovers engine name "gpridge" as libgpridge_engine.
+# rgpot discovers engine name "gpridge" as libgpridge_engine. The same plugin
+# exposes the saved-model potential ABI and the generic MD session vtable.
 libgpridge_engine = shared_library(
     'gpridge_engine',
-    files('gpr/potentials/GprModelEngineAbi.cpp'),
+    files(
+        'gpr/potentials/GprModelEngineAbi.cpp',
+        'gpr/md/SessionEngine.cpp',
+    ),
     dependencies: gpr_engine_deps,
     cpp_args: gpr_optim_args,
     build_rpath: env_libdir,
@@ -2672,6 +2677,7 @@ if get_option('do_install')
         'gpr/potentials': [
             'ActiveGP.h',
             'ActiveGPPotential.h',
+            'ActiveGprModelPotential.h',
             'AnalyticalPotentials.h',
             'GprMeanPotential.h',
             'GprModelPotential.h',
