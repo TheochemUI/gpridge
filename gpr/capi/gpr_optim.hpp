@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.12).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.13).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -149,6 +149,8 @@ using LocalBandConfig = gpr_local_band_config_t;
 using PeriodicBandConfig = gpr_periodic_band_config_t;
 using MinimizeConfig = gpr_minimize_config_t;
 using RffSelection = gpr_rff_selection_t;
+using MarginalLikelihoodReport = gpr_marginal_likelihood_report_t;
+using CalibrationReport = gpr_calibration_report_t;
 using DimerReport = gpr_dimer_report_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
@@ -550,6 +552,103 @@ public:
                          int n_obs, int n_coords)
     {
         check(gpr_model_train(handle_, R, E, G, n_obs, n_coords));
+    }
+
+    [[nodiscard]] std::pair<MarginalLikelihoodReport, std::vector<double>>
+    train_marginal_likelihood(const double* R, std::size_t R_len,
+                              const double* E, std::size_t E_len,
+                              const double* G, std::size_t G_len, int n_obs,
+                              int n_coords)
+    {
+        const int n_scales = n_lengthscales();
+        if (n_scales < 0)
+            throw Error(gpr_last_status(), gpr_last_error_message());
+        std::vector<double> lengthscales(static_cast<std::size_t>(n_scales));
+        MarginalLikelihoodReport report{};
+        check(gpr_model_train_marginal_likelihood_checked(
+            handle_, R, R_len, E, E_len, G, G_len, n_obs, n_coords, &report,
+            lengthscales.data(), lengthscales.size()));
+        return {report, std::move(lengthscales)};
+    }
+
+    [[nodiscard]] std::pair<MarginalLikelihoodReport, std::vector<double>>
+    train_marginal_likelihood(const std::vector<double>& R,
+                              const std::vector<double>& E,
+                              const std::vector<double>& G, int n_obs,
+                              int n_coords)
+    {
+        return train_marginal_likelihood(R.data(), R.size(), E.data(), E.size(),
+                                         G.data(), G.size(), n_obs, n_coords);
+    }
+
+    void update(const double* R_new, std::size_t R_len, const double* E_new,
+                std::size_t E_len, const double* G_new, std::size_t G_len,
+                int n_new, int n_coords)
+    {
+        check(gpr_model_update_checked(handle_, R_new, R_len, E_new, E_len,
+                                       G_new, G_len, n_new, n_coords));
+    }
+
+    void update(const std::vector<double>& R_new,
+                const std::vector<double>& E_new,
+                const std::vector<double>& G_new, int n_new, int n_coords)
+    {
+        update(R_new.data(), R_new.size(), E_new.data(), E_new.size(),
+               G_new.data(), G_new.size(), n_new, n_coords);
+    }
+
+    void update_unchecked(const double* R_new, const double* E_new,
+                          const double* G_new, int n_new, int n_coords)
+    {
+        check(gpr_model_update(handle_, R_new, E_new, G_new, n_new, n_coords));
+    }
+
+    void append_fixed(const double* R_new, std::size_t R_len,
+                      const double* E_new, std::size_t E_len,
+                      const double* G_new, std::size_t G_len, int n_new,
+                      int n_coords)
+    {
+        check(gpr_model_append_fixed_checked(handle_, R_new, R_len, E_new,
+                                             E_len, G_new, G_len, n_new,
+                                             n_coords));
+    }
+
+    void append_fixed(const std::vector<double>& R_new,
+                      const std::vector<double>& E_new,
+                      const std::vector<double>& G_new, int n_new, int n_coords)
+    {
+        append_fixed(R_new.data(), R_new.size(), E_new.data(), E_new.size(),
+                     G_new.data(), G_new.size(), n_new, n_coords);
+    }
+
+    [[nodiscard]] CalibrationReport calibrate_forces(
+        const double* R_holdout, std::size_t R_len, const double* G_true,
+        std::size_t G_len, int n_holdout, int n_coords,
+        double nominal_probability) const
+    {
+        CalibrationReport report{};
+        check(gpr_model_calibrate_forces_checked(
+            handle_, R_holdout, R_len, G_true, G_len, n_holdout, n_coords,
+            nominal_probability, &report));
+        return report;
+    }
+
+    [[nodiscard]] CalibrationReport calibrate_forces(
+        const std::vector<double>& R_holdout, const std::vector<double>& G_true,
+        int n_holdout, int n_coords, double nominal_probability) const
+    {
+        return calibrate_forces(R_holdout.data(), R_holdout.size(),
+                                G_true.data(), G_true.size(), n_holdout,
+                                n_coords, nominal_probability);
+    }
+
+    [[nodiscard]] CalibrationReport calibrate_loo(
+        double nominal_probability) const
+    {
+        CalibrationReport report{};
+        check(gpr_model_calibrate_loo_checked(handle_, nominal_probability,
+                                              &report));
+        return report;
     }
 
     void update(const double* R_new, std::size_t R_len, const double* E_new,

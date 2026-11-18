@@ -188,6 +188,28 @@ struct DimerReport
     certified::Cint
 end
 
+struct MarginalLikelihoodReport
+    objective::Cdouble
+    log_determinant::Cdouble
+    quadratic::Cdouble
+    signal_variance::Cdouble
+    noise_variance::Cdouble
+    n_lengthscales::Cint
+    optimizer_iterations::Cint
+end
+
+struct CalibrationReport
+    components::Csize_t
+    nominal_probability::Cdouble
+    empirical_coverage::Cdouble
+    calibrated_coverage::Cdouble
+    posterior_variance_scale::Cdouble
+    calibration_scale::Cdouble
+    mean_standardized_residual::Cdouble
+    rms_standardized_residual::Cdouble
+    mean_log_predictive_density::Cdouble
+end
+
 struct NebReport
     struct_size::Csize_t
     converged::Cint
@@ -342,6 +364,16 @@ const _LAYOUT = (
         (:final_force_norm, 24), (:n_force_calls, 32), (:n_gp_calls, 40),
         (:n_iterations, 48), (:max_oracle_calls, 56), (:energy_zero_level, 64),
         (:certificate_step, 72), (:n_certificate_calls, 80), (:certified, 88))),
+    (MarginalLikelihoodReport, 48, (
+        (:objective, 0), (:log_determinant, 8), (:quadratic, 16),
+        (:signal_variance, 24), (:noise_variance, 32),
+        (:n_lengthscales, 40), (:optimizer_iterations, 44))),
+    (CalibrationReport, 72, (
+        (:components, 0), (:nominal_probability, 8),
+        (:empirical_coverage, 16), (:calibrated_coverage, 24),
+        (:posterior_variance_scale, 32), (:calibration_scale, 40),
+        (:mean_standardized_residual, 48), (:rms_standardized_residual, 56),
+        (:mean_log_predictive_density, 64))),
     (NebReport, 120, (
         (:struct_size, 0), (:converged, 8), (:convergence_status, 12),
         (:gp_used, 16), (:max_energy_image, 20), (:oracle_calls, 24),
