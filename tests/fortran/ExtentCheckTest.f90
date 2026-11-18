@@ -21,9 +21,11 @@ program extent_check_test
   real(c_double) :: e_ref, g_ref(n_coords), ve_ref, vg_ref(n_coords)
   real(c_double) :: e_out, g_out(n_coords), ve_out, vg_out(n_coords)
   real(c_double) :: be(2), bg(2 * n_coords), bve(2), bvg(2 * n_coords)
+  real(c_double) :: direction(n_coords), hv(n_coords)
   real(c_double) :: gradient(6), energy
   real(c_double), allocatable :: ls(:)
   integer :: ierr, i, n_ls
+  logical :: supported
 
   do i = 0, n_obs - 1
     R(i * n_coords + 1:(i + 1) * n_coords) = &
@@ -123,6 +125,31 @@ program extent_check_test
   if (be(1) /= e_ref) error stop 'batch differs from the point prediction'
   call model%predict_batch(query, be, bg, 2, n_coords, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'predict_batch without variances failed'
+
+  ! Hessian action and prediction support use the ABI 1.12 checked calls.
+  direction = [0.3d0, -0.7d0, 0.2d0, 0.5d0, 1.1d0, -0.4d0]
+  hv = sentinel
+  call model%predict_hessian_action(query(1:n_coords - 1), direction, hv, &
+      n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short HVP query accepted'
+  call model%predict_hessian_action(query(1:n_coords), &
+      direction(1:n_coords - 1), hv, n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short HVP direction accepted'
+  call model%predict_hessian_action(query(1:n_coords), direction, &
+      hv(1:n_coords - 1), n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short HVP output accepted'
+  if (any(hv /= sentinel)) error stop 'a refused HVP wrote its output'
+  call model%predict_hessian_action(query(1:n_coords), direction, hv, &
+      n_coords, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'HVP failed'
+  supported = .true.
+  call model%prediction_supported(query(1:n_coords - 1), n_coords, supported, &
+      ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short support query accepted'
+  if (.not. supported) error stop 'a refused support query wrote its output'
+  call model%prediction_supported(R(1:n_coords), n_coords, supported, ierr)
+  if (ierr /= GPR_SUCCESS .or. .not. supported) &
+    error stop 'training geometry is unsupported'
 
   ! lengthscales
   n_ls = model%n_lengthscales()

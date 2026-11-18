@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 11
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 12
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -999,6 +999,29 @@ module gpr_optim
       integer(c_int), value :: n_queries, n_coords
     end function
 
+    integer(c_int) function c_gpr_model_predict_hessian_action_checked( &
+        model, R_q, R_len, v, v_len, Hv, Hv_len, n_coords) &
+        bind(C, name='gpr_model_predict_hessian_action_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*), v(*)
+      integer(c_size_t), value :: R_len, v_len
+      real(c_double) :: Hv(*)
+      integer(c_size_t), value :: Hv_len
+      integer(c_int), value :: n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_prediction_supported_checked( &
+        model, R_q, R_len, n_coords, supported) &
+        bind(C, name='gpr_model_prediction_supported_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
+      integer(c_int), value :: n_coords
+      integer(c_int) :: supported
+    end function
+
     integer(c_int) function c_gpr_neb_result_max_energy_image(r) &
         bind(C, name='gpr_neb_result_max_energy_image')
       import :: c_ptr, c_int
@@ -1139,6 +1162,8 @@ module gpr_optim
     procedure :: predict_variance => gpmodel_predict_variance
     procedure :: predict_full => gpmodel_predict_full
     procedure :: predict_batch => gpmodel_predict_batch
+    procedure :: predict_hessian_action => gpmodel_predict_hessian_action
+    procedure :: prediction_supported => gpmodel_prediction_supported
     procedure :: model_type => gpmodel_model_type
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
@@ -1509,6 +1534,40 @@ contains
         E_out, size(E_out, kind=c_size_t), &
         G_out, size(G_out, kind=c_size_t), pvE, nvE, pvG, nvG, &
         int(n_queries, c_int), int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Apply the posterior-mean Hessian to v. All arrays hold n_coords values.
+  subroutine gpmodel_predict_hessian_action(self, R_query, v, Hv_out, &
+      n_coords, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_query(:), v(:)
+    real(c_double), contiguous :: Hv_out(:)
+    integer, intent(in) :: n_coords
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_predict_hessian_action_checked(self%handle, &
+        R_query, size(R_query, kind=c_size_t), &
+        v, size(v, kind=c_size_t), Hv_out, size(Hv_out, kind=c_size_t), &
+        int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Report whether the model's own kernel-support rule admits R_query.
+  subroutine gpmodel_prediction_supported(self, R_query, n_coords, supported, &
+      ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_query(:)
+    integer, intent(in) :: n_coords
+    logical :: supported
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, value
+
+    value = 0_c_int
+    rc = c_gpr_model_prediction_supported_checked(self%handle, &
+        R_query, size(R_query, kind=c_size_t), int(n_coords, c_int), value)
+    if (rc == GPR_SUCCESS) supported = value /= 0_c_int
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

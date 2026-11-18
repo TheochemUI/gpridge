@@ -375,6 +375,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%predict_variance~ | ~gpmodel_predict_variance~ |
 | ~%predict_full~ | ~gpmodel_predict_full~ |
 | ~%predict_batch~ | ~gpmodel_predict_batch~ |
+| ~%predict_hessian_action~ | ~gpmodel_predict_hessian_action~ |
+| ~%prediction_supported~ | ~gpmodel_prediction_supported~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
@@ -481,6 +483,32 @@ subroutine gpmodel_predict_batch(self, R_queries, E_out, G_out, n_queries, n_coo
   integer, intent(out), optional :: ierr
   real(c_double), intent(inout), optional, target, contiguous :: var_E(:)
   real(c_double), intent(inout), optional, target, contiguous :: var_G(:)
+#+end_src
+
+*** ~%predict_hessian_action~
+
+Apply the posterior-mean Hessian to v. All arrays hold n_coords values.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_predict_hessian_action(self, R_query, v, Hv_out, n_coords, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_query(:), v(:)
+  real(c_double), contiguous :: Hv_out(:)
+  integer, intent(in) :: n_coords
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%prediction_supported~
+
+Report whether the model's own kernel-support rule admits R_query.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_prediction_supported(self, R_query, n_coords, supported, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_query(:)
+  integer, intent(in) :: n_coords
+  logical :: supported
+  integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%model_type~
@@ -1323,7 +1351,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 11 |
+| ~GPR_C_ABI_MINOR~ | 12 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
