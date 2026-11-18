@@ -121,7 +121,10 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
     auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
     device_posterior_->predict(rows, indices, variance ? nullptr : &result,
                                variance ? &result : nullptr);
-    if (variance) result *= hssvd_variance_calibration_factor_;
+    if (variance) {
+        priorFromKernelDiagonal(rows, result);
+        result *= hssvd_variance_calibration_factor_;
+    }
     const Eigen::Index n = image.R.rows(), d = image.R.cols();
     image.E = Eigen::Map<const Eigen::RowVectorXd>(result.data(), n);
     image.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
