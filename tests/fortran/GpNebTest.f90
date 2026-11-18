@@ -131,6 +131,7 @@ program gp_neb_test
   logical :: frozen(n_atoms)
   character(len=256) :: message
   integer :: plain_calls, stat, major, minor, patch, i
+  integer :: expected_gp_calls, expected_oci_calls
 
   ! Version, ABI, status and introspection.
   call gpr_check_abi()
@@ -264,20 +265,23 @@ program gp_neb_test
   gp_config%conv_tol = 0.05d0
   gp_config%max_outer_iter = 150
 
+  expected_gp_calls = 21
+  expected_oci_calls = 20
+  if (gpr_backend_name() == 'eigen') then
+    expected_gp_calls = 13
+    expected_oci_calls = 14
+  end if
   oracle_calls = 0
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
   if (stat /= GPR_SUCCESS) error stop 'GP NEB failed'
-  call check_gp_band('GP-OIE NEB', 21)
+  call check_gp_band('GP-OIE NEB', expected_gp_calls)
 
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  ! 20, not the old 15. The main merge brought a one-team factor and
-  ! an HS-SVD variance that includes the jitter. This band still
-  ! finishes on the same barrier; it spends five more true calls.
-  call check_gp_band('OCINEB', 20)
+  call check_gp_band('OCINEB', expected_oci_calls)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
