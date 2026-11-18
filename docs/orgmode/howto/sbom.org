@@ -80,7 +80,7 @@ byte for byte and that the documents have the fields the library records.
 
 * Checking a prefix
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs an installed prefix that contains the SBOM
 sha256sum share/gpridge/sbom/gpridge.cdx.json \
   share/gpridge/sbom/gpridge.spdx.json \
   share/gpridge/sbom/gpridge.spdx3.json

@@ -53,10 +53,13 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         pt2 = Path(td) / "elja.pt2"
         with zipfile.ZipFile(pt2, "w") as z:
-            info = zipfile.ZipInfo("model/foo.wrapper.so")
+            # 1970 is not a DOS date. SOURCE_DATE_EPOCH=0 must not break the fixture.
+            info = zipfile.ZipInfo("model/foo.wrapper.so", (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_STORED
             z.writestr(info, raw)
-            z.writestr("model/data.pkl", b"meta")
+            meta = zipfile.ZipInfo("model/data.pkl", (1980, 1, 1, 0, 0, 0))
+            meta.compress_type = zipfile.ZIP_STORED
+            z.writestr(meta, b"meta")
         if clear_pt2_execstack(pt2) is not True:
             print("first clear_pt2_execstack returned False", file=sys.stderr)
             return 1
