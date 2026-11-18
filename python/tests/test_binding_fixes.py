@@ -303,6 +303,7 @@ def test_use_idpp_true_seeds_an_idpp_band():
         3,
         oracle=object(),
         gp=_FakeGP(),
+        use_idpp=True,
         verbose=False,
     )
     assert not np.allclose(
