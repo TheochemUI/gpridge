@@ -392,7 +392,14 @@ for candidate in \
     if [ -f "$candidate/Eigen/Dense" ]; then
         case $candidate in
         "$build" | "$build"/*) ;;
-        "$src" | "$src"/*) continue ;;
+        "$src" | \
+            "$src"/include | "$src"/include/* | \
+            "$src"/gpr | "$src"/gpr/* | \
+            "$src"/subprojects | "$src"/subprojects/* | \
+            "$src"/fortran | "$src"/fortran/* | \
+            "$src"/python | "$src"/python/*)
+            continue
+            ;;
         esac
         eigen_cflags="-I$candidate"
         break
