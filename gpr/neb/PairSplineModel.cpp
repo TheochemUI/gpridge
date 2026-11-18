@@ -181,7 +181,6 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
 {
     const auto t0 = std::chrono::steady_clock::now();
     auto& list_ = list.pairs;
-    list_.clear();
     const double reach = r_cut_ + skin_;
     const double reach2 = reach * reach;
     const Eigen::Index n_frozen = frozen_.size() / 3;
@@ -304,7 +303,49 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
         }
         return true;
     };
-    if (list_method_ == 0 && box_.periodic()) {
+    std::vector<int> changed;
+    std::vector<char> moved(static_cast<std::size_t>(n_moving_), 0);
+    if (list_method_ != 0 && list.positions.size() == x.size()) {
+        for (Eigen::Index i = 0; i < n_moving_; ++i) {
+            if (x(3 * i) != list.positions(3 * i) ||
+                x(3 * i + 1) != list.positions(3 * i + 1) ||
+                x(3 * i + 2) != list.positions(3 * i + 2)) {
+                changed.push_back(static_cast<int>(i));
+                moved[static_cast<std::size_t>(i)] = 1;
+            }
+        }
+    }
+    const bool local_update = list.positions.size() == x.size() &&
+                              list_method_ != 0 &&
+                              changed.size() <= static_cast<std::size_t>(n_moving_ / 4);
+    if (local_update) {
+        // Unchanged endpoints retain their exact lattice shift. Only pairs
+        // touching a changed atom need a fresh minimum-image calculation.
+        list_.erase(std::remove_if(list_.begin(), list_.end(), [&](const Pair& p) {
+                        return moved[static_cast<std::size_t>(p.i)] ||
+                               (!p.frozen && moved[static_cast<std::size_t>(p.j)]);
+                    }), list_.end());
+        auto append = [&](Eigen::Index i, Eigen::Index j, bool frozen) {
+            Eigen::Vector3d d, shift;
+            separation(xp + 3 * i, (frozen ? fp : xp) + 3 * j, d, shift);
+            if (d.squaredNorm() <= reach2)
+                list_.push_back({static_cast<int>(i), static_cast<int>(j), frozen, shift});
+        };
+        for (Eigen::Index i = 0; i < n_moving_; ++i) {
+            if (moved[static_cast<std::size_t>(i)]) {
+                for (Eigen::Index j = i + 1; j < n_moving_; ++j) append(i, j, false);
+                for (Eigen::Index j = 0; j < n_frozen; ++j) append(i, j, true);
+            } else {
+                for (int j: changed)
+                    if (j > i) append(i, j, false);
+            }
+        }
+        std::sort(list_.begin(), list_.end(), [](const Pair& a, const Pair& b) {
+            if (a.i != b.i) return a.i < b.i;
+            if (a.frozen != b.frozen) return a.frozen < b.frozen;
+            return a.j < b.j;
+        });
+    } else if (list_method_ == 0 && box_.periodic()) {
         std::vector<Pair> by_cell, by_direct;
         const bool cells_ok = cell_pairs(by_cell);
         direct_pairs(by_direct);
@@ -332,8 +373,10 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
             list_method_ = 2;
         }
     } else if (list_method_ == 1) {
+        list_.clear();
         if (!cell_pairs(list_)) direct_pairs(list_);
     } else {
+        list_.clear();
         direct_pairs(list_);
     }
     list.positions = x;
