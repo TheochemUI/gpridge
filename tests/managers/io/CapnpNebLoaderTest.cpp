@@ -233,7 +233,7 @@ TEST(CapnpDimerLoader, UnifiedBinaryProjectsDimerAndSharedParameters)
     EXPECT_EQ(actual.max_iter.value, 400);
     EXPECT_DOUBLE_EQ(actual.tolerance_func.value, 1e-3);
     EXPECT_DOUBLE_EQ(actual.tolerance_sol.value, 2e-3);
-    EXPECT_EQ(actual.es_dist_metric.value, gpr::DistanceMetricType::EMD);
+    EXPECT_EQ(actual.es_dist_metric.value, DistanceMetricType::EMD);
     EXPECT_DOUBLE_EQ(actual.es_threshold.value, 1.2);
     EXPECT_EQ(actual.scalapack_block_size.value, 64);
 }
