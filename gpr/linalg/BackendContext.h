@@ -69,6 +69,8 @@ public:
     {
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::forward_solve_mat(L, B, distributed());
+#elif defined(GPR_LINALG_KOKKOS)
+        return kokkos_.forward(L, B);
 #else
         return linalg::forward_solve_mat(L, B);
 #endif
@@ -79,6 +81,8 @@ public:
     {
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::back_solve_mat(L, B, distributed());
+#elif defined(GPR_LINALG_KOKKOS)
+        return kokkos_.backward(L, B);
 #else
         return linalg::back_solve_mat(L, B);
 #endif
@@ -88,13 +92,22 @@ public:
     [[nodiscard]] EigenMatrix solve_covariance_mat(const EigenMatrix& L,
                                                     const EigenMatrix& B)
     {
+#ifdef GPR_LINALG_KOKKOS
+        return kokkos_.solve(L, B);
+#else
         return back_solve_mat(L, forward_solve_mat(L, B));
+#endif
     }
 
     [[nodiscard]] Eigen::VectorXd solve_covariance(
         const EigenMatrix& L, const Eigen::VectorXd& b)
     {
+#ifdef GPR_LINALG_KOKKOS
+        const EigenMatrix rhs = b;
+        return kokkos_.solve(L, rhs).col(0);
+#else
         return back_solve(L, forward_solve(L, b));
+#endif
     }
 
     [[nodiscard]] Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
@@ -103,6 +116,8 @@ public:
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::forward_solve_mat_colwise_squared_norm(L, B,
                                                               distributed());
+#elif defined(GPR_LINALG_KOKKOS)
+        return kokkos_.squaredNorms(L, B);
 #else
         return linalg::forward_solve_mat_colwise_squared_norm(L, B);
 #endif
@@ -113,6 +128,9 @@ public:
     {
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::forward_solve(L, b, distributed());
+#elif defined(GPR_LINALG_KOKKOS)
+        const EigenMatrix rhs = b;
+        return kokkos_.forward(L, rhs).col(0);
 #else
         return linalg::forward_solve(L, b);
 #endif
@@ -123,6 +141,9 @@ public:
     {
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::back_solve(L, b, distributed());
+#elif defined(GPR_LINALG_KOKKOS)
+        const EigenMatrix rhs = b;
+        return kokkos_.backward(L, rhs).col(0);
 #else
         return linalg::back_solve(L, b);
 #endif
@@ -132,6 +153,8 @@ public:
     {
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::cholesky_inverse(L, distributed());
+#elif defined(GPR_LINALG_KOKKOS)
+        return kokkos_.inverse(L);
 #else
         return linalg::cholesky_inverse(L);
 #endif
@@ -332,6 +355,9 @@ public:
 #endif
 
 private:
+#ifdef GPR_LINALG_KOKKOS
+    KokkosWorkspace kokkos_;
+#endif
     LocalExecutor local_;
     std::shared_ptr<const EnvironmentGpuExecutor> environment_gpu_ =
         configuredEnvironmentGpu();
