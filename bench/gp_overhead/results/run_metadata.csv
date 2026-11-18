@@ -1,0 +1,8 @@
+key,value
+benchmark_sha,d715acb8d1e7de67db27cb1cce37649810400d1c
+zenodo_archive_sha256,d34a9b057e8c4eeb818b1feaae129d08f05924f8eaf439d41c1697700c52e2d4
+uma_checkpoint_sha256,07068e9c76702ca173d13155095f2117c1b327ec228557e64cd2709c777b824a
+canonical_argv_sha256,790c213d0faf04134e431832847e3e9bd45aa50c34f5c654a7551818912738b0
+cpu_model,Intel(R) Xeon(R) Processor
+compiler_cxx,g++ 13.3.0
+blas_lapack_links,none listed by ldd

@@ -1,0 +1,757 @@
+{
+  "base_sha": "d715acb8d1e7de67db27cb1cce37649810400d1c",
+  "cells": 44,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "default_total_calls": 11763,
+  "optin_total_calls": 11389,
+  "default_successes": 263,
+  "optin_successes": 264,
+  "control_gate_ok": false,
+  "control_gate_line_present": "cells 44/44 calls 1881/1881 differing 0",
+  "grignard_control_timeout": true,
+  "grignard_timeout_caused_mismatch": true,
+  "control_mismatch_explanation": "The Grignard search path is deterministic: both controls have 48 calls and the same band hash. Both IRC certifications reached the 600 s wall limit; their timeout-limited IRC records contain different reverse-call counts, which causes the record-hash mismatch.",
+  "wall_criterion": {
+    "median_base_minus_optin_search_s": 101.196841,
+    "default_range_s": 590.392767,
+    "optin_range_s": 204.117957,
+    "passes": false
+  },
+  "calls_criterion": {
+    "passes": true,
+    "increases": [
+      {
+        "seed": 0,
+        "cell": "baker/09_parentdielsalder",
+        "default": 41,
+        "optin": 48
+      },
+      {
+        "seed": 0,
+        "cell": "baker/10_tetrazine",
+        "default": 38,
+        "optin": 52
+      },
+      {
+        "seed": 0,
+        "cell": "baker/12_ethane_h2_abstraction",
+        "default": 129,
+        "optin": 193
+      },
+      {
+        "seed": 0,
+        "cell": "baker/15_hocl",
+        "default": 28,
+        "optin": 29
+      },
+      {
+        "seed": 0,
+        "cell": "baker/17_claisen",
+        "default": 36,
+        "optin": 38
+      },
+      {
+        "seed": 0,
+        "cell": "baker/19_hnccs",
+        "default": 85,
+        "optin": 154
+      },
+      {
+        "seed": 0,
+        "cell": "baker/20_hconh3_cation",
+        "default": 34,
+        "optin": 82
+      },
+      {
+        "seed": 0,
+        "cell": "baker/25_hcnh2",
+        "default": 60,
+        "optin": 75
+      },
+      {
+        "seed": 0,
+        "cell": "birkholz/02_c5ht",
+        "default": 34,
+        "optin": 35
+      },
+      {
+        "seed": 0,
+        "cell": "birkholz/04_cope",
+        "default": 39,
+        "optin": 42
+      },
+      {
+        "seed": 0,
+        "cell": "birkholz/12_h2co",
+        "default": 68,
+        "optin": 70
+      },
+      {
+        "seed": 0,
+        "cell": "birkholz/14_hydro",
+        "default": 40,
+        "optin": 46
+      },
+      {
+        "seed": 0,
+        "cell": "birkholz/18_silane",
+        "default": 39,
+        "optin": 41
+      },
+      {
+        "seed": 0,
+        "cell": "birkholz/19_sn2",
+        "default": 29,
+        "optin": 32
+      },
+      {
+        "seed": 0,
+        "cell": "birkholz/20_sulfolene",
+        "default": 33,
+        "optin": 37
+      },
+      {
+        "seed": 1,
+        "cell": "baker/02_hcch",
+        "default": 31,
+        "optin": 32
+      },
+      {
+        "seed": 1,
+        "cell": "baker/03_h2co",
+        "default": 64,
+        "optin": 74
+      },
+      {
+        "seed": 1,
+        "cell": "baker/06_bicyclobutane",
+        "default": 47,
+        "optin": 49
+      },
+      {
+        "seed": 1,
+        "cell": "baker/09_parentdielsalder",
+        "default": 41,
+        "optin": 42
+      },
+      {
+        "seed": 1,
+        "cell": "baker/13_hf_abstraction",
+        "default": 32,
+        "optin": 33
+      },
+      {
+        "seed": 1,
+        "cell": "baker/16_h2po4_anion",
+        "default": 33,
+        "optin": 34
+      },
+      {
+        "seed": 1,
+        "cell": "baker/17_claisen",
+        "default": 34,
+        "optin": 40
+      },
+      {
+        "seed": 1,
+        "cell": "baker/18_silylene_insertion",
+        "default": 43,
+        "optin": 46
+      },
+      {
+        "seed": 1,
+        "cell": "baker/19_hnccs",
+        "default": 73,
+        "optin": 96
+      },
+      {
+        "seed": 1,
+        "cell": "birkholz/01_c2no2",
+        "default": 32,
+        "optin": 37
+      },
+      {
+        "seed": 1,
+        "cell": "birkholz/02_c5ht",
+        "default": 34,
+        "optin": 35
+      },
+      {
+        "seed": 1,
+        "cell": "birkholz/06_cycbut",
+        "default": 37,
+        "optin": 40
+      },
+      {
+        "seed": 1,
+        "cell": "birkholz/07_dacp2",
+        "default": 40,
+        "optin": 55
+      },
+      {
+        "seed": 1,
+        "cell": "birkholz/15_meoh",
+        "default": 41,
+        "optin": 44
+      },
+      {
+        "seed": 1,
+        "cell": "birkholz/19_sn2",
+        "default": 27,
+        "optin": 30
+      },
+      {
+        "seed": 1,
+        "cell": "birkholz/20_sulfolene",
+        "default": 34,
+        "optin": 35
+      },
+      {
+        "seed": 2,
+        "cell": "baker/03_h2co",
+        "default": 66,
+        "optin": 106
+      },
+      {
+        "seed": 2,
+        "cell": "baker/04_ch3o",
+        "default": 27,
+        "optin": 32
+      },
+      {
+        "seed": 2,
+        "cell": "baker/05_cyclopropyl",
+        "default": 50,
+        "optin": 52
+      },
+      {
+        "seed": 2,
+        "cell": "baker/14_vinyl_alcohol",
+        "default": 42,
+        "optin": 46
+      },
+      {
+        "seed": 2,
+        "cell": "baker/18_silylene_insertion",
+        "default": 45,
+        "optin": 46
+      },
+      {
+        "seed": 2,
+        "cell": "baker/20_hconh3_cation",
+        "default": 59,
+        "optin": 89
+      },
+      {
+        "seed": 2,
+        "cell": "baker/21_acrolein_rot",
+        "default": 34,
+        "optin": 40
+      },
+      {
+        "seed": 2,
+        "cell": "baker/23_hcn_h2",
+        "default": 43,
+        "optin": 48
+      },
+      {
+        "seed": 2,
+        "cell": "baker/24_h2cnh",
+        "default": 30,
+        "optin": 34
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/02_c5ht",
+        "default": 33,
+        "optin": 36
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/03_hcn",
+        "default": 24,
+        "optin": 25
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/07_dacp2",
+        "default": 64,
+        "optin": 67
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/14_hydro",
+        "default": 44,
+        "optin": 45
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/16_oxirane",
+        "default": 44,
+        "optin": 47
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/18_silane",
+        "default": 39,
+        "optin": 42
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/20_sulfolene",
+        "default": 35,
+        "optin": 37
+      },
+      {
+        "seed": 3,
+        "cell": "baker/02_hcch",
+        "default": 28,
+        "optin": 29
+      },
+      {
+        "seed": 3,
+        "cell": "baker/03_h2co",
+        "default": 64,
+        "optin": 65
+      },
+      {
+        "seed": 3,
+        "cell": "baker/04_ch3o",
+        "default": 29,
+        "optin": 30
+      },
+      {
+        "seed": 3,
+        "cell": "baker/08_formyloxyethyl",
+        "default": 51,
+        "optin": 56
+      },
+      {
+        "seed": 3,
+        "cell": "baker/13_hf_abstraction",
+        "default": 32,
+        "optin": 33
+      },
+      {
+        "seed": 3,
+        "cell": "baker/14_vinyl_alcohol",
+        "default": 37,
+        "optin": 40
+      },
+      {
+        "seed": 3,
+        "cell": "baker/16_h2po4_anion",
+        "default": 33,
+        "optin": 34
+      },
+      {
+        "seed": 3,
+        "cell": "baker/17_claisen",
+        "default": 34,
+        "optin": 36
+      },
+      {
+        "seed": 3,
+        "cell": "baker/20_hconh3_cation",
+        "default": 33,
+        "optin": 56
+      },
+      {
+        "seed": 3,
+        "cell": "baker/21_acrolein_rot",
+        "default": 33,
+        "optin": 34
+      },
+      {
+        "seed": 3,
+        "cell": "baker/24_h2cnh",
+        "default": 31,
+        "optin": 33
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/01_c2no2",
+        "default": 36,
+        "optin": 37
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/02_c5ht",
+        "default": 34,
+        "optin": 36
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/05_cpht",
+        "default": 30,
+        "optin": 31
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/07_dacp2",
+        "default": 46,
+        "optin": 48
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/08_dacp_eth",
+        "default": 44,
+        "optin": 48
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/10_ene",
+        "default": 31,
+        "optin": 33
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/11_grignard",
+        "default": 45,
+        "optin": 47
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/14_hydro",
+        "default": 49,
+        "optin": 52
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/16_oxirane",
+        "default": 47,
+        "optin": 49
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/18_silane",
+        "default": 38,
+        "optin": 42
+      },
+      {
+        "seed": 3,
+        "cell": "birkholz/20_sulfolene",
+        "default": 32,
+        "optin": 35
+      },
+      {
+        "seed": 4,
+        "cell": "baker/03_h2co",
+        "default": 55,
+        "optin": 97
+      },
+      {
+        "seed": 4,
+        "cell": "baker/04_ch3o",
+        "default": 29,
+        "optin": 30
+      },
+      {
+        "seed": 4,
+        "cell": "baker/05_cyclopropyl",
+        "default": 46,
+        "optin": 48
+      },
+      {
+        "seed": 4,
+        "cell": "baker/06_bicyclobutane",
+        "default": 46,
+        "optin": 61
+      },
+      {
+        "seed": 4,
+        "cell": "baker/09_parentdielsalder",
+        "default": 48,
+        "optin": 50
+      },
+      {
+        "seed": 4,
+        "cell": "baker/13_hf_abstraction",
+        "default": 32,
+        "optin": 33
+      },
+      {
+        "seed": 4,
+        "cell": "baker/14_vinyl_alcohol",
+        "default": 39,
+        "optin": 41
+      },
+      {
+        "seed": 4,
+        "cell": "baker/16_h2po4_anion",
+        "default": 32,
+        "optin": 33
+      },
+      {
+        "seed": 4,
+        "cell": "baker/17_claisen",
+        "default": 35,
+        "optin": 38
+      },
+      {
+        "seed": 4,
+        "cell": "baker/18_silylene_insertion",
+        "default": 43,
+        "optin": 46
+      },
+      {
+        "seed": 4,
+        "cell": "baker/20_hconh3_cation",
+        "default": 33,
+        "optin": 88
+      },
+      {
+        "seed": 4,
+        "cell": "baker/21_acrolein_rot",
+        "default": 33,
+        "optin": 38
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/01_c2no2",
+        "default": 34,
+        "optin": 35
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/02_c5ht",
+        "default": 33,
+        "optin": 37
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/06_cycbut",
+        "default": 39,
+        "optin": 41
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/08_dacp_eth",
+        "default": 39,
+        "optin": 48
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/09_dfcp",
+        "default": 38,
+        "optin": 43
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/10_ene",
+        "default": 31,
+        "optin": 34
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/12_h2co",
+        "default": 55,
+        "optin": 65
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/14_hydro",
+        "default": 46,
+        "optin": 48
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/17_oxycope",
+        "default": 40,
+        "optin": 47
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/18_silane",
+        "default": 40,
+        "optin": 45
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/20_sulfolene",
+        "default": 34,
+        "optin": 39
+      },
+      {
+        "seed": 5,
+        "cell": "baker/04_ch3o",
+        "default": 30,
+        "optin": 33
+      },
+      {
+        "seed": 5,
+        "cell": "baker/06_bicyclobutane",
+        "default": 50,
+        "optin": 52
+      },
+      {
+        "seed": 5,
+        "cell": "baker/08_formyloxyethyl",
+        "default": 42,
+        "optin": 43
+      },
+      {
+        "seed": 5,
+        "cell": "baker/09_parentdielsalder",
+        "default": 46,
+        "optin": 47
+      },
+      {
+        "seed": 5,
+        "cell": "baker/10_tetrazine",
+        "default": 40,
+        "optin": 43
+      },
+      {
+        "seed": 5,
+        "cell": "baker/13_hf_abstraction",
+        "default": 33,
+        "optin": 34
+      },
+      {
+        "seed": 5,
+        "cell": "baker/14_vinyl_alcohol",
+        "default": 37,
+        "optin": 38
+      },
+      {
+        "seed": 5,
+        "cell": "baker/16_h2po4_anion",
+        "default": 33,
+        "optin": 34
+      },
+      {
+        "seed": 5,
+        "cell": "baker/17_claisen",
+        "default": 37,
+        "optin": 39
+      },
+      {
+        "seed": 5,
+        "cell": "baker/18_silylene_insertion",
+        "default": 43,
+        "optin": 44
+      },
+      {
+        "seed": 5,
+        "cell": "birkholz/02_c5ht",
+        "default": 34,
+        "optin": 36
+      },
+      {
+        "seed": 5,
+        "cell": "birkholz/07_dacp2",
+        "default": 46,
+        "optin": 77
+      },
+      {
+        "seed": 5,
+        "cell": "birkholz/09_dfcp",
+        "default": 40,
+        "optin": 44
+      },
+      {
+        "seed": 5,
+        "cell": "birkholz/11_grignard",
+        "default": 46,
+        "optin": 47
+      },
+      {
+        "seed": 5,
+        "cell": "birkholz/12_h2co",
+        "default": 49,
+        "optin": 62
+      },
+      {
+        "seed": 5,
+        "cell": "birkholz/18_silane",
+        "default": 41,
+        "optin": 43
+      }
+    ]
+  },
+  "saddle_criterion": {
+    "passes": true,
+    "optin_successes": 264
+  },
+  "certificate_criterion": {
+    "passes": false,
+    "regressions": [
+      {
+        "seed": 2,
+        "cell": "baker/12_ethane_h2_abstraction",
+        "default_irc": "connected",
+        "optin_irc": "not connected"
+      },
+      {
+        "seed": 2,
+        "cell": "baker/19_hnccs",
+        "default_irc": "connected",
+        "optin_irc": "unavailable"
+      },
+      {
+        "seed": 2,
+        "cell": "birkholz/07_dacp2",
+        "default_irc": "connected",
+        "optin_irc": "unavailable"
+      },
+      {
+        "seed": 4,
+        "cell": "baker/09_parentdielsalder",
+        "default_irc": "connected",
+        "optin_irc": "not connected"
+      },
+      {
+        "seed": 4,
+        "cell": "birkholz/11_grignard",
+        "default_irc": "connected",
+        "optin_irc": "unresolved"
+      }
+    ]
+  },
+  "timeout_substitution_criterion": {
+    "passes": false,
+    "failures": [
+      {
+        "arm": "default",
+        "seed": 0,
+        "cell": "birkholz/11_grignard",
+        "exit_code": 0,
+        "converged": "yes",
+        "timeout_hint": true
+      },
+      {
+        "arm": "default",
+        "seed": 1,
+        "cell": "baker/12_ethane_h2_abstraction",
+        "exit_code": 2,
+        "converged": "no",
+        "timeout_hint": true
+      },
+      {
+        "arm": "default",
+        "seed": 2,
+        "cell": "birkholz/11_grignard",
+        "exit_code": 0,
+        "converged": "yes",
+        "timeout_hint": true
+      },
+      {
+        "arm": "optin",
+        "seed": 4,
+        "cell": "birkholz/11_grignard",
+        "exit_code": 0,
+        "converged": "yes",
+        "timeout_hint": true
+      }
+    ]
+  },
+  "acceptance_pass": false
+}

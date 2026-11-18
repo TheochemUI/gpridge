@@ -1,0 +1,37 @@
+arm,seed,cell,success,calls,search_s,oracle_s,gp_phase_s,wall_s,converged,irc
+default,0,baker/01_hcn,1,25,0.437709,0.229965,0.207744,1.0,yes,connected
+default,0,birkholz/11_grignard,1,47,161.617,18.6324,142.9846,600.3,yes,unresolved
+default,0,birkholz/16_oxirane,1,47,56.3254,8.86208,47.46332,362.4,yes,not connected
+default,1,baker/01_hcn,1,25,0.460097,0.236753,0.223344,1.0,yes,connected
+default,1,birkholz/11_grignard,1,44,117.585,16.6642,100.92079999999999,593.2,yes,connected
+default,1,birkholz/16_oxirane,1,47,69.1546,8.8051,60.349500000000006,273.5,yes,connected
+default,2,baker/01_hcn,1,25,0.430341,0.2222,0.20814099999999996,1.0,yes,connected
+default,2,birkholz/11_grignard,1,48,186.754,18.1278,168.62619999999998,600.6,yes,unresolved
+default,2,birkholz/16_oxirane,1,44,47.5884,8.34169,39.24671,252.6,yes,connected
+default,3,baker/01_hcn,1,25,0.412417,0.222785,0.18963199999999997,1.0,yes,connected
+default,3,birkholz/11_grignard,1,45,126.731,16.2534,110.4776,579.6,yes,connected
+default,3,birkholz/16_oxirane,1,47,52.2131,8.35552,43.85758,315.1,yes,connected
+default,4,baker/01_hcn,1,25,0.407508,0.227193,0.18031499999999998,1.1,yes,connected
+default,4,birkholz/11_grignard,1,48,130.501,17.3709,113.1301,584.5,yes,connected
+default,4,birkholz/16_oxirane,1,41,39.1876,7.35595,31.831650000000003,223.6,yes,connected
+default,5,baker/01_hcn,1,25,0.404382,0.212799,0.19158300000000003,1.0,yes,connected
+default,5,birkholz/11_grignard,1,46,119.457,16.1409,103.31609999999999,565.3,yes,connected
+default,5,birkholz/16_oxirane,1,47,54.5214,8.45888,46.06252,209.1,yes,connected
+optin,0,baker/01_hcn,1,25,0.487535,0.272673,0.214862,1.2,yes,connected
+optin,0,birkholz/11_grignard,1,44,107.474,18.1549,89.3191,588.0,yes,connected
+optin,0,birkholz/16_oxirane,1,47,49.8006,8.90103,40.899570000000004,341.6,yes,not connected
+optin,1,baker/01_hcn,1,25,0.456415,0.238745,0.21767,1.1,yes,connected
+optin,1,birkholz/11_grignard,1,41,81.7581,15.4781,66.28,566.5,yes,connected
+optin,1,birkholz/16_oxirane,1,40,28.0955,7.29543,20.80007,245.4,yes,connected
+optin,2,baker/01_hcn,1,25,0.431742,0.226076,0.20566600000000002,1.1,yes,connected
+optin,2,birkholz/11_grignard,1,45,97.3256,17.32,80.00559999999999,587.5,yes,connected
+optin,2,birkholz/16_oxirane,1,47,48.2129,9.44955,38.763349999999996,256.7,yes,connected
+optin,3,baker/01_hcn,1,25,0.408963,0.222799,0.18616400000000002,0.9,yes,connected
+optin,3,birkholz/11_grignard,1,47,117.987,18.2379,99.7491,598.1,yes,connected
+optin,3,birkholz/16_oxirane,1,49,51.5451,9.16439,42.38071,318.4,yes,connected
+optin,4,baker/01_hcn,1,25,0.398118,0.219373,0.17874500000000001,1.0,yes,connected
+optin,4,birkholz/11_grignard,1,46,95.1714,16.3541,78.8173,600.5,yes,unresolved
+optin,4,birkholz/16_oxirane,1,41,34.4032,7.25506,27.148139999999998,277.0,yes,connected
+optin,5,baker/01_hcn,1,25,0.42713,0.221496,0.205634,1.0,yes,connected
+optin,5,birkholz/11_grignard,1,47,105.597,16.9488,88.6482,538.2,yes,connected
+optin,5,birkholz/16_oxirane,1,41,29.5701,7.34713,22.22297,214.5,yes,connected
