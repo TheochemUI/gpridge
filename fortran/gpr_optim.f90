@@ -229,6 +229,15 @@ module gpr_optim
       type(*) :: report
     end function
 
+    integer(c_int) function c_gpr_model_calibrate_loo_checked(model, &
+        nominal_probability, report) &
+        bind(C, name='gpr_model_calibrate_loo_checked')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), value :: nominal_probability
+      type(*) :: report
+    end function
+
     integer(c_int) function c_gpr_model_predict_checked(model, R_q, R_len, &
         E, G, G_len, n_coords) bind(C, name='gpr_model_predict_checked')
       import :: c_ptr, c_int, c_double, c_size_t
@@ -466,9 +475,8 @@ module gpr_optim
     integer(c_int) :: optimizer_iterations
   end type
 
-  !> Held-out positive-variance force-component calibration result (ABI 1.13).
-  !> Exactly deterministic components with zero residual are omitted.
-  type, public, bind(C) :: ForceCalibrationReport
+  !> Residual-calibration report shared by held-out force and LOO workflows.
+  type, public, bind(C) :: CalibrationReport
     integer(c_size_t) :: components
     real(c_double) :: nominal_probability
     real(c_double) :: empirical_coverage
@@ -477,6 +485,7 @@ module gpr_optim
     real(c_double) :: calibration_scale
     real(c_double) :: mean_standardized_residual
     real(c_double) :: rms_standardized_residual
+    real(c_double) :: mean_log_predictive_density
   end type
 
   !> NEB search configuration. Field order matches gpr_neb_config_t;
@@ -1221,6 +1230,7 @@ module gpr_optim
     procedure :: update => gpmodel_update
     procedure :: append_fixed => gpmodel_append_fixed
     procedure :: calibrate_forces => gpmodel_calibrate_forces
+    procedure :: calibrate_loo => gpmodel_calibrate_loo
     procedure :: predict => gpmodel_predict
     procedure :: predict_variance => gpmodel_predict_variance
     procedure :: predict_full => gpmodel_predict_full
@@ -1552,13 +1562,27 @@ contains
     real(c_double), intent(in), contiguous :: R(:), G_true(:)
     integer, intent(in) :: n_holdout, n_coords
     real(c_double), intent(in) :: nominal_probability
-    type(ForceCalibrationReport) :: report
+    type(CalibrationReport) :: report
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
     rc = c_gpr_model_calibrate_forces_checked(self%handle, &
         R, size(R, kind=c_size_t), G_true, size(G_true, kind=c_size_t), &
         int(n_holdout, c_int), int(n_coords, c_int), nominal_probability, &
+        report)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Calibrate all fitted training channels by closed-form leave-one-out
+  !> prediction without changing the model.
+  subroutine gpmodel_calibrate_loo(self, nominal_probability, report, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in) :: nominal_probability
+    type(CalibrationReport) :: report
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_calibrate_loo_checked(self%handle, nominal_probability, &
         report)
     if (present(ierr)) ierr = int(rc)
   end subroutine

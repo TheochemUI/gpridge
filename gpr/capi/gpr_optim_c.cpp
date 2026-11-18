@@ -1654,7 +1654,7 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
                                        const double* G_true, size_t G_len,
                                        int n_holdout, int n_coords,
                                        double nominal_probability,
-                                       gpr_force_calibration_report_t* report)
+                                       gpr_calibration_report_t* report)
 {
     GPR_TRY
     const long long grid = extent_product(n_holdout, n_coords);
@@ -1681,6 +1681,37 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
     report->calibration_scale = calibration.calibration_scale;
     report->mean_standardized_residual = calibration.mean_standardized_residual;
     report->rms_standardized_residual = calibration.rms_standardized_residual;
+    report->mean_log_predictive_density =
+        calibration.mean_log_predictive_density;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_calibrate_loo_checked(gpr_model_t model,
+                                    double nominal_probability,
+                                    gpr_calibration_report_t* report)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!report || !(nominal_probability > 0.0 && nominal_probability < 1.0) ||
+        !std::isfinite(nominal_probability))
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (!model->trained || model->model == nullptr)
+        return fail(GPR_ERR_NOT_TRAINED,
+                    "model not trained; call gpr_model_train first");
+
+    const auto calibration =
+        model->model->calibrateLeaveOneOut(nominal_probability);
+    report->components = calibration.components;
+    report->nominal_probability = calibration.nominal_probability;
+    report->empirical_coverage = calibration.empirical_coverage;
+    report->calibrated_coverage = calibration.calibrated_coverage;
+    report->posterior_variance_scale = 1.0;
+    report->calibration_scale = calibration.calibration_scale;
+    report->mean_standardized_residual = calibration.mean_standardized_residual;
+    report->rms_standardized_residual = calibration.rms_standardized_residual;
+    report->mean_log_predictive_density =
+        calibration.mean_log_predictive_density;
     return GPR_SUCCESS;
     GPR_CATCH
 }

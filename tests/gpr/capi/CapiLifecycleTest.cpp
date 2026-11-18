@@ -475,6 +475,76 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     EXPECT_NEAR(fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(fit.objective)));
+
+    gpr_calibration_report_t loo;
+    std::memset(&loo, 0xa5, sizeof loo);
+    const gpr_calibration_report_t untouched_loo = loo;
+    EXPECT_EQ(gpr_model_calibrate_loo_checked(model, 0.0, &loo),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(std::memcmp(&loo, &untouched_loo, sizeof loo), 0);
+    ASSERT_EQ(gpr_model_calibrate_loo_checked(model, nominal_probability, &loo),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    double loo_z_sum = 0.0;
+    double loo_z_square_sum = 0.0;
+    double loo_log_density_sum = 0.0;
+    std::size_t loo_covered = 0;
+    std::vector<double> brute_force_z;
+    brute_force_z.reserve(static_cast<std::size_t>(targets.size()));
+    for (Eigen::Index omitted = 0; omitted < targets.size(); ++omitted) {
+        Eigen::MatrixXd reduced(covariance.rows() - 1, covariance.cols() - 1);
+        Eigen::VectorXd reduced_targets(targets.size() - 1);
+        Eigen::VectorXd cross(covariance.rows() - 1);
+        Eigen::Index reduced_row = 0;
+        for (Eigen::Index row = 0; row < covariance.rows(); ++row) {
+            if (row == omitted) continue;
+            reduced_targets(reduced_row) = targets(row);
+            cross(reduced_row) = covariance(row, omitted);
+            Eigen::Index reduced_col = 0;
+            for (Eigen::Index col = 0; col < covariance.cols(); ++col) {
+                if (col == omitted) continue;
+                reduced(reduced_row, reduced_col++) = covariance(row, col);
+            }
+            ++reduced_row;
+        }
+        const Eigen::LLT<Eigen::MatrixXd> refit(reduced);
+        ASSERT_EQ(refit.info(), Eigen::Success);
+        const double mean = cross.dot(refit.solve(reduced_targets));
+        const double variance =
+            covariance(omitted, omitted) - cross.dot(refit.solve(cross));
+        ASSERT_GT(variance, 0.0);
+        const double z = (targets(omitted) - mean) / std::sqrt(variance);
+        const double physical_variance =
+            variance * native_model.outputScale() * native_model.outputScale();
+        brute_force_z.push_back(z);
+        loo_z_sum += z;
+        loo_z_square_sum += z * z;
+        loo_log_density_sum -=
+            0.5 * (std::log(2.0 * std::acos(-1.0) * physical_variance) + z * z);
+        if (std::abs(z) <= central_normal_95_quantile) ++loo_covered;
+    }
+    const double loo_count = static_cast<double>(brute_force_z.size());
+    const double brute_force_loo_rms = std::sqrt(loo_z_square_sum / loo_count);
+    std::size_t loo_calibrated_covered = 0;
+    for (const double z: brute_force_z)
+        if (std::abs(z) <= central_normal_95_quantile * brute_force_loo_rms)
+            ++loo_calibrated_covered;
+    EXPECT_EQ(loo.components, brute_force_z.size());
+    EXPECT_DOUBLE_EQ(loo.posterior_variance_scale, 1.0);
+    EXPECT_NEAR(loo.mean_standardized_residual, loo_z_sum / loo_count,
+                dense_evidence_relative_tolerance);
+    EXPECT_NEAR(loo.rms_standardized_residual, brute_force_loo_rms,
+                dense_evidence_relative_tolerance);
+    EXPECT_NEAR(loo.calibration_scale, brute_force_loo_rms,
+                dense_evidence_relative_tolerance);
+    EXPECT_NEAR(loo.mean_log_predictive_density,
+                loo_log_density_sum / loo_count,
+                dense_evidence_relative_tolerance);
+    EXPECT_DOUBLE_EQ(loo.empirical_coverage,
+                     static_cast<double>(loo_covered) / loo_count);
+    EXPECT_DOUBLE_EQ(loo.calibrated_coverage,
+                     static_cast<double>(loo_calibrated_covered) / loo_count);
     const int fit_iterations = fit.optimizer_iterations;
 
     EXPECT_EQ(gpr_model_append_fixed_checked(
@@ -492,9 +562,9 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     EXPECT_EQ(gpr_model_n_observations(model), n_train + 1);
     EXPECT_EQ(gpr_model_fit_iterations(model), fit_iterations);
 
-    gpr_force_calibration_report_t calibration;
+    gpr_calibration_report_t calibration;
     std::memset(&calibration, 0xa5, sizeof calibration);
-    const gpr_force_calibration_report_t untouched_calibration = calibration;
+    const gpr_calibration_report_t untouched_calibration = calibration;
     EXPECT_EQ(gpr_model_calibrate_forces_checked(
                   model, positions + (n_train + 1) * n_coords, n_coords - 1,
                   gradients + (n_train + 1) * n_coords, n_coords, 1, n_coords,
@@ -512,6 +582,7 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     EXPECT_DOUBLE_EQ(calibration.nominal_probability, nominal_probability);
     EXPECT_GT(calibration.posterior_variance_scale, 0.0);
     EXPECT_TRUE(std::isfinite(calibration.calibration_scale));
+    EXPECT_TRUE(std::isfinite(calibration.mean_log_predictive_density));
     EXPECT_DOUBLE_EQ(calibration.calibration_scale,
                      calibration.rms_standardized_residual);
     EXPECT_GE(calibration.empirical_coverage, 0.0);

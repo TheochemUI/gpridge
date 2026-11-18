@@ -54,9 +54,9 @@ integer(c_int) :: n_lengthscales
 integer(c_int) :: optimizer_iterations
 #+end_src
 
-** ~ForceCalibrationReport~
+** ~CalibrationReport~
 
-Held-out positive-variance force-component calibration result (ABI 1.13). Exactly deterministic components with zero residual are omitted.
+Residual-calibration report shared by held-out force and LOO workflows.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -69,6 +69,7 @@ real(c_double) :: posterior_variance_scale
 real(c_double) :: calibration_scale
 real(c_double) :: mean_standardized_residual
 real(c_double) :: rms_standardized_residual
+real(c_double) :: mean_log_predictive_density
 #+end_src
 
 ** ~NEBConfig~
@@ -407,6 +408,7 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%update~ | ~gpmodel_update~ |
 | ~%append_fixed~ | ~gpmodel_append_fixed~ |
 | ~%calibrate_forces~ | ~gpmodel_calibrate_forces~ |
+| ~%calibrate_loo~ | ~gpmodel_calibrate_loo~ |
 | ~%predict~ | ~gpmodel_predict~ |
 | ~%predict_variance~ | ~gpmodel_predict_variance~ |
 | ~%predict_full~ | ~gpmodel_predict_full~ |
@@ -500,7 +502,19 @@ subroutine gpmodel_calibrate_forces(self, R, G_true, n_holdout, n_coords, nomina
   real(c_double), intent(in), contiguous :: R(:), G_true(:)
   integer, intent(in) :: n_holdout, n_coords
   real(c_double), intent(in) :: nominal_probability
-  type(ForceCalibrationReport) :: report
+  type(CalibrationReport) :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%calibrate_loo~
+
+Calibrate all fitted training channels by closed-form leave-one-out prediction without changing the model.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_calibrate_loo(self, nominal_probability, report, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in) :: nominal_probability
+  type(CalibrationReport) :: report
   integer, intent(out), optional :: ierr
 #+end_src
 

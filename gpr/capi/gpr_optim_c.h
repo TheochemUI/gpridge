@@ -397,18 +397,14 @@ typedef struct {
     int optimizer_iterations;
 } gpr_marginal_likelihood_report_t;
 
-/** @brief Held-out componentwise true-force calibration (ABI 1.13).
+/** @brief Gaussian residual-calibration report shared by ABI 1.13 workflows.
  *
- * Standardized residuals use the uncalibrated latent posterior force
- * standard deviation. `calibration_scale = sqrt(mean(z*z))`; it is neither
- * clipped nor fitted with a prior. Coverage uses the central Gaussian
- * interval for `nominal_probability`, before and after multiplying posterior
- * standard deviations by that scale. `posterior_variance_scale` is the
- * fitted model's pre-existing training-residual variance multiplier removed
- * from the public variance before this held-out calculation. `components`
- * counts positive-variance components; exactly deterministic components with
- * exactly zero residual are omitted because they contain no calibration
- * information. No variance floor is applied.
+ * `calibration_scale = sqrt(mean(z*z))`; it is neither clipped nor fitted
+ * with a prior. Coverage uses the central Gaussian interval for
+ * `nominal_probability`, before and after multiplying standard deviations by
+ * that scale. `mean_log_predictive_density` is in physical output units.
+ * `posterior_variance_scale` records a multiplier removed by held-out force
+ * calibration and is 1 for closed-form LOO calibration.
  */
 typedef struct {
     size_t components;
@@ -419,7 +415,8 @@ typedef struct {
     double calibration_scale;
     double mean_standardized_residual;
     double rms_standardized_residual;
-} gpr_force_calibration_report_t;
+    double mean_log_predictive_density;
+} gpr_calibration_report_t;
 
 /**
  * @brief Dimer search configuration.
@@ -1050,13 +1047,31 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
  *
  * `G_true` is the true energy gradient; force residual signs are converted
  * internally. The held-out rows are never added to the fitted model.
+ * Standardized residuals use latent force variances after removing the
+ * reported training-residual multiplier. Exactly deterministic components
+ * with exactly zero residual are omitted without a variance floor.
  */
 int gpr_model_calibrate_forces_checked(gpr_model_t model,
                                        const double* R_holdout, size_t R_len,
                                        const double* G_true, size_t G_len,
                                        int n_holdout, int n_coords,
                                        double nominal_probability,
-                                       gpr_force_calibration_report_t* report);
+                                       gpr_calibration_report_t* report);
+
+/**
+ * @brief Closed-form leave-one-out calibration of all training channels
+ * (ABI 1.13).
+ *
+ * Uses Rasmussen & Williams (2006), section 5.4.2, directly from the active
+ * posterior's weights and inverse diagonal. It performs no oracle calls and
+ * does not alter the fitted model. The report uses the same residual,
+ * coverage, scale and log-density fields as held-out force calibration;
+ * `posterior_variance_scale` is 1 because this calculation uses the fitted
+ * covariance itself.
+ */
+int gpr_model_calibrate_loo_checked(gpr_model_t model,
+                                    double nominal_probability,
+                                    gpr_calibration_report_t* report);
 int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
                               size_t R_len, double* E_out, double* G_out,
                               size_t G_len, int n_coords);

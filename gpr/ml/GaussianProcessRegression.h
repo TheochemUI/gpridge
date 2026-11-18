@@ -362,6 +362,24 @@ public:
             std::numeric_limits<double>::quiet_NaN();
         double rms_standardized_residual =
             std::numeric_limits<double>::quiet_NaN();
+        double mean_log_predictive_density =
+            std::numeric_limits<double>::quiet_NaN();
+    };
+
+    /// Closed-form GP leave-one-out residual calibration (Rasmussen &
+    /// Williams 2006, sec. 5.4.2, eqs. 5.10--5.12).
+    struct LeaveOneOutCalibrationReport {
+        std::size_t components = 0;
+        double nominal_probability = std::numeric_limits<double>::quiet_NaN();
+        double empirical_coverage = std::numeric_limits<double>::quiet_NaN();
+        double calibrated_coverage = std::numeric_limits<double>::quiet_NaN();
+        double calibration_scale = std::numeric_limits<double>::quiet_NaN();
+        double mean_standardized_residual =
+            std::numeric_limits<double>::quiet_NaN();
+        double rms_standardized_residual =
+            std::numeric_limits<double>::quiet_NaN();
+        double mean_log_predictive_density =
+            std::numeric_limits<double>::quiet_NaN();
     };
 
     GaussianProcessRegression();
@@ -984,6 +1002,11 @@ public:
     /// regularized.
     [[nodiscard]] ForceCalibrationReport calibrateHeldOutForces(
         const Observation& held_out, double nominal_probability);
+
+    /// Evaluate all training channels by closed-form leave-one-out prediction
+    /// from the active posterior's inverse diagonal and weights.
+    [[nodiscard]] LeaveOneOutCalibrationReport calibrateLeaveOneOut(
+        double nominal_probability) const;
 
     enum class LikelihoodNoiseVarianceUpdate {
         Invalid,

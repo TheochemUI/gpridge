@@ -14,6 +14,7 @@
 #include "../../linalg/IterativeSolver.h"
 #endif
 
+#include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "CalibrationBounds.h"
 #include "Helpers.h"
@@ -810,9 +811,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // contractPredictionMatrix runs those dots on the OpenMP team when the
     // measured fork cost says the team is faster. Each dot keeps its own
     // ascending index order.
-    linalg::contractPredictionMatrix(
-        KK.data(), static_cast<int>(KK.rows()), static_cast<int>(KK.cols()),
-        a.data(), EG_R.data(), product_mode);
+    linalg::contractPredictionMatrix(KK.data(), static_cast<int>(KK.rows()),
+                                     static_cast<int>(KK.cols()), a.data(),
+                                     EG_R.data(), product_mode);
 #endif
 
     // E_R = EG_R(1:N_im,1);
@@ -998,6 +999,100 @@ void GaussianProcessRegression::calculateVarianceBatch(
     if (!stackSameCompositionQueries(queries, stacked, row_counts)) return;
     calculateVarianceDispatched(stacked);
     unstackEnergyGradient(stacked, queries, row_counts);
+}
+
+GaussianProcessRegression::LeaveOneOutCalibrationReport
+GaussianProcessRegression::calibrateLeaveOneOut(
+    const double nominal_probability) const
+{
+    if (!(nominal_probability > 0.0 && nominal_probability < 1.0) ||
+        !std::isfinite(nominal_probability)) {
+        throw std::invalid_argument(
+            "LOO calibration requires a nominal probability in (0, 1)");
+    }
+
+    Eigen::VectorXd weights;
+    Eigen::VectorXd inverse_diagonal;
+    if (use_hssvd_backend_ && hssvd_basis_valid_ &&
+        energy_and_gradient.size() > 0 && hssvd_basis_.rank() > 0 &&
+        hssvd_basis_.numObs() == energy_and_gradient.size()) {
+        const double total_noise_variance = totalPosteriorNoiseVariance();
+        weights =
+            hssvd_basis_.solveNoisy(energy_and_gradient, total_noise_variance);
+        inverse_diagonal =
+            hssvd_basis_.noisyInverseDiagonal(total_noise_variance);
+    } else if (a.size() > 0 && hasTrainingCholeskyFactor(a.size())) {
+        weights = a;
+        inverse_diagonal = trainingInverseDiagonalInFactorLayout();
+    } else {
+        throw std::runtime_error(
+            "closed-form LOO calibration requires a trained GP posterior");
+    }
+    if (weights.size() == 0 || weights.size() != inverse_diagonal.size()) {
+        throw std::runtime_error(
+            "closed-form LOO inverse diagonal size mismatch");
+    }
+
+    const double physical_variance_scale = outputVarianceScaleSquared();
+    if (!(physical_variance_scale > 0.0) ||
+        !std::isfinite(physical_variance_scale)) {
+        throw std::runtime_error("posterior output variance scale is invalid");
+    }
+    const double quantile = math::DistributionFunctions().normalCDFInverse(
+        0.5 * (1.0 + nominal_probability), 0.0, 1.0);
+    if (!(quantile > 0.0) || !std::isfinite(quantile))
+        throw std::runtime_error("normal quantile is invalid");
+
+    std::vector<double> standardized;
+    standardized.reserve(static_cast<std::size_t>(weights.size()));
+    double sum = 0.0;
+    double sumsq = 0.0;
+    double sum_log_predictive_density = 0.0;
+    std::size_t covered = 0;
+    for (Eigen::Index index = 0; index < weights.size(); ++index) {
+        const double inverse_variance = inverse_diagonal(index);
+        const double weight = weights(index);
+        if (!(inverse_variance > 0.0) || !std::isfinite(inverse_variance) ||
+            !std::isfinite(weight)) {
+            throw std::runtime_error(
+                "closed-form LOO calibration encountered a non-positive "
+                "inverse diagonal or non-finite weight");
+        }
+        // Rasmussen & Williams (2006), eq. 5.12:
+        // y_i - mu_{-i} = alpha_i / q_i and var_{-i} = 1 / q_i.
+        const double z = weight / std::sqrt(inverse_variance);
+        const double physical_variance =
+            physical_variance_scale / inverse_variance;
+        const double log_predictive_density =
+            -0.5 * (std::log(2.0 * M_PI * physical_variance) + z * z);
+        if (!std::isfinite(z) || !std::isfinite(log_predictive_density))
+            throw std::runtime_error(
+                "closed-form LOO residual or log predictive density is "
+                "non-finite");
+        standardized.push_back(z);
+        sum += z;
+        sumsq += z * z;
+        sum_log_predictive_density += log_predictive_density;
+        if (std::abs(z) <= quantile) ++covered;
+    }
+
+    const double count = static_cast<double>(standardized.size());
+    const double rms = std::sqrt(sumsq / count);
+    std::size_t calibrated_covered = 0;
+    for (const double z: standardized)
+        if (std::abs(z) <= quantile * rms) ++calibrated_covered;
+
+    LeaveOneOutCalibrationReport report;
+    report.components = standardized.size();
+    report.nominal_probability = nominal_probability;
+    report.empirical_coverage = static_cast<double>(covered) / count;
+    report.calibrated_coverage =
+        static_cast<double>(calibrated_covered) / count;
+    report.calibration_scale = rms;
+    report.mean_standardized_residual = sum / count;
+    report.rms_standardized_residual = rms;
+    report.mean_log_predictive_density = sum_log_predictive_density / count;
+    return report;
 }
 
 }  // namespace gpr

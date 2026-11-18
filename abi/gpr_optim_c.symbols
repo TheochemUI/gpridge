@@ -28,6 +28,7 @@ gpr_minimize
 gpr_minimize_config_defaults
 gpr_model_append_fixed_checked
 gpr_model_calibrate_forces_checked
+gpr_model_calibrate_loo_checked
 gpr_model_config_defaults
 gpr_model_create
 gpr_model_destroy

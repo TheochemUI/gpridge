@@ -17,7 +17,7 @@ program extent_check_test
   type(GPModel) :: model
   type(ModelConfig) :: config
   type(MarginalLikelihoodReport) :: fit_report
-  type(ForceCalibrationReport) :: calibration_report
+  type(CalibrationReport) :: calibration_report
   real(c_double) :: R(n_obs * n_coords), E(n_obs), G(n_obs * n_coords)
   real(c_double) :: query(2 * n_coords)
   real(c_double) :: e_ref, g_ref(n_coords), ve_ref, vg_ref(n_coords)
@@ -214,6 +214,16 @@ program extent_check_test
   if (calibration_report%components <= 0 .or. &
       calibration_report%components > n_coords) &
     error stop 'force calibration component mismatch'
+
+  calibration_report%calibration_scale = sentinel
+  call model%calibrate_loo(0.0d0, calibration_report, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'invalid LOO probability accepted'
+  if (calibration_report%calibration_scale /= sentinel) &
+    error stop 'a refused LOO calibration wrote its report'
+  call model%calibrate_loo(0.95d0, calibration_report, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'LOO calibration failed'
+  if (calibration_report%components <= 0) &
+    error stop 'LOO calibration component mismatch'
 
   ! the analytic potential
   gradient = sentinel

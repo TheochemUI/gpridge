@@ -966,6 +966,7 @@ GaussianProcessRegression::calibrateHeldOutForces(
         0.5 * (1.0 + nominal_probability), 0.0, 1.0);
     double sum = 0.0;
     double sumsq = 0.0;
+    double sum_log_predictive_density = 0.0;
     std::size_t covered = 0;
     std::vector<double> standardized;
     standardized.reserve(static_cast<std::size_t>(held_out.G.size()));
@@ -992,6 +993,8 @@ GaussianProcessRegression::calibrateHeldOutForces(
             standardized.push_back(z);
             sum += z;
             sumsq += z * z;
+            sum_log_predictive_density -=
+                0.5 * (numerics::log(2.0 * M_PI * raw_variance) + z * z);
             if (std::abs(z) <= quantile) ++covered;
         }
     }
@@ -1008,6 +1011,8 @@ GaussianProcessRegression::calibrateHeldOutForces(
     report.rms_standardized_residual =
         std::sqrt(sumsq / static_cast<double>(report.components));
     report.calibration_scale = report.rms_standardized_residual;
+    report.mean_log_predictive_density =
+        sum_log_predictive_density / static_cast<double>(report.components);
     report.empirical_coverage =
         static_cast<double>(covered) / static_cast<double>(report.components);
     std::size_t calibrated_covered = 0;
