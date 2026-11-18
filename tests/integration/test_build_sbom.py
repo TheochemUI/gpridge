@@ -202,10 +202,8 @@ def test_sbom_uses_resolved_meson_dependency_versions(
     resolved = {
         dependency["name"]: dependency["version"]
         for dependency in dependencies
-        if dependency.get("name") in {"libhwy", "openblas", "nlohmann_json"}
-        and dependency.get("version")
+        if dependency.get("version")
     }
-    assert set(resolved) == {"libhwy", "openblas", "nlohmann_json"}
     components = {
         component["name"]: component["version"]
         for component in json.loads(

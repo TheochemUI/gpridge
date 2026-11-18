@@ -19,6 +19,18 @@ def canonical(value) -> bytes:
     return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
+def scrub(value, root: Path):
+    """Keep introspection useful without publishing machine-specific paths."""
+    if isinstance(value, str):
+        home = str(Path.home())
+        return value.replace(str(root), "/source").replace(home, "/home")
+    if isinstance(value, list):
+        return [scrub(item, root) for item in value]
+    if isinstance(value, dict):
+        return {key: scrub(item, root) for key, item in value.items()}
+    return value
+
+
 def git_identity(root: Path, fallback: str) -> str:
     try:
         return subprocess.run(
@@ -49,7 +61,7 @@ def main() -> None:
     project = read_json(info, "intro-projectinfo.json", {})
     dependencies = read_json(info, "intro-dependencies.json", [])
     options = read_json(info, "intro-buildoptions.json", [])
-    compilers = read_json(info, "intro-compilers.json", {})
+    compilers = scrub(read_json(info, "intro-compilers.json", {}), args.source_root)
     components = []
     for dependency in sorted(dependencies, key=lambda item: item.get("name", "")):
         name = dependency.get("name")
@@ -91,8 +103,24 @@ def main() -> None:
     }
     cdx = canonical(document)
     digest = hashlib.sha256(cdx).hexdigest()
-    spdx = canonical({"spdxVersion": "SPDX-2.3", "name": args.name, "packages": []})
-    spdx3 = canonical({"@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld", "@graph": []})
+    spdx = canonical(
+        {
+            "SPDXID": "SPDXRef-DOCUMENT",
+            "spdxVersion": "SPDX-2.3",
+            "name": args.name,
+            "dataLicense": "CC0-1.0",
+            "documentNamespace": "https://gpridge.org/sbom/" + digest,
+            "creationInfo": {"created": "1970-01-01T00:00:00Z", "creators": ["Tool: gpridge"]},
+            "packages": [],
+            "relationships": [],
+        }
+    )
+    spdx3 = canonical(
+        {
+            "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+            "@graph": [{"@id": "urn:uuid:" + digest, "@type": "SpdxDocument", "name": args.name}],
+        }
+    )
     for path, data in ((args.cdx, cdx), (args.spdx, spdx), (args.spdx3, spdx3)):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
