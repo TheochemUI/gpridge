@@ -127,6 +127,8 @@ public:
         const EigenMatrix& L, const EigenMatrix& B,
         const Eigen::VectorXd& prior)
     {
+        if (!stablePosteriorVarianceEnabled())
+            return prior - forward_solve_mat_colwise_squared_norm(L, B);
 #ifdef GPR_LINALG_SCALAPACK
         return linalg::bordered_cholesky_diagonal(L, B, prior, distributed());
 #else
@@ -278,6 +280,10 @@ public:
         const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b,
         int m, int ncols, const Eigen::VectorXd& prior)
     {
+        if (!stablePosteriorVarianceEnabled())
+            return prior -
+                   forward_solve_mat_colwise_squared_norm_distributed(
+                       L, std::move(b_buf), desc_b, m, ncols);
         return linalg::bordered_cholesky_diagonal_distributed(
             L, std::move(b_buf), desc_b, m, ncols, prior, distributed());
     }
