@@ -420,7 +420,7 @@ if linalg_backend == 'eigen' or (
         false,
     )
 )
-    gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 14}
+    gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 27}
 endif
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',

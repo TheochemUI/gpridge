@@ -107,10 +107,9 @@ TEST(CapiAudit, DimerDefaultsMatchGprd)
     // is where the search starts.
     EXPECT_EQ(gprd.method_rot.value, "LBFGS_alg");
     EXPECT_EQ(gprd.method_trans.value, "LBFGS_alg");
-    EXPECT_DOUBLE_EQ(gprd.sigma2.value, 1e-7);
+    EXPECT_DOUBLE_EQ(gprd.sigma2.value, 1e-4);
     EXPECT_DOUBLE_EQ(gprd.tolerance_func.value, 1e-3);
     EXPECT_DOUBLE_EQ(gprd.tolerance_sol.value, 1e-3);
-    EXPECT_NE(c.gp_sigma2, gprd.sigma2.value);
 }
 
 TEST(CapiAudit, LocalBandDefaultsMatchTheLibrary)

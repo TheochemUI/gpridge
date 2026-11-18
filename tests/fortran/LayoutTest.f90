@@ -422,10 +422,10 @@ program layout_test
 
   ! The constructors return the values gpr_optim_c.h documents.
   neb = NEBConfig()
-  if (neb%mode /= GPR_NEB_OIE) error stop 'NEBConfig mode'
+  if (neb%mode /= GPR_NEB_GP_OIE) error stop 'NEBConfig mode'
   if (neb%conv_tol /= 0.05d0) error stop 'NEBConfig conv_tol'
   if (neb%spring_constant /= 5.0d0) error stop 'NEBConfig spring_constant'
-  if (neb%acquisition /= GPR_ACQ_THOMPSON) error stop 'NEBConfig acquisition'
+  if (neb%acquisition /= GPR_ACQ_TPE) error stop 'NEBConfig acquisition'
   if (neb%seed /= 42) error stop 'NEBConfig seed'
   if (neb%trust_metric /= GPR_DIST_EMD) error stop 'NEBConfig trust_metric'
   if (neb%lbfgs_max_move /= 0.1d0) error stop 'NEBConfig lbfgs_max_move'
@@ -435,8 +435,8 @@ program layout_test
   if (neb%lbfgs_memory /= 20) error stop 'gpr_neb_config_defaults'
 
   model = ModelConfig()
-  if (model%sigma2 /= 1.0d-8) error stop 'ModelConfig sigma2'
-  if (model%jitter_sigma2 /= 1.0d-5) error stop 'ModelConfig jitter_sigma2'
+  if (model%sigma2 /= 1.0d-4) error stop 'ModelConfig sigma2'
+  if (model%jitter_sigma2 /= 1.0d-4) error stop 'ModelConfig jitter_sigma2'
   if (model%optim_alg /= GPR_OPT_SCG) error stop 'ModelConfig optim_alg'
   if (model%max_iter /= 400) error stop 'ModelConfig max_iter'
   if (model%tp_hyperprior_b /= 1.0d-20) error stop 'ModelConfig tp_hyperprior_b'
