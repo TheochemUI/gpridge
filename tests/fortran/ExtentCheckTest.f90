@@ -233,5 +233,6 @@ program extent_check_test
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short LJ gradient accepted'
   if (any(gradient /= sentinel)) error stop 'a refused LJ call wrote'
 
+  if (allocated(ls)) deallocate(ls)
   call model%release()
 end program

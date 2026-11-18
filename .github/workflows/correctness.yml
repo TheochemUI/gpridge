@@ -6,7 +6,7 @@ on:
 
 jobs:
   sanitizers-and-fuzzers:
-    name: Kernel and parser checks under sanitizers
+    name: Sanitizers, C API checks and fuzzers
     runs-on: ubuntu-latest
     env:
       ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
@@ -83,3 +83,27 @@ jobs:
             -print_final_stats=1 \
             build-sanitize/fuzz-corpus/binary \
             tests/fuzz/corpus/binary
+
+  sanitizer-matrix:
+    name: Full sanitizer matrix and checked-entry fuzzers
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      CC: clang
+      CXX: clang++
+      FUZZ_SECONDS: "30"
+      OPTIONAL_SANITIZERS: "thread"
+      ASAN_DETECT_LEAKS: "0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          activate-environment: true
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Run sanitizer matrix and fuzzers
+        run: scripts/run_sanitizer_matrix.sh
