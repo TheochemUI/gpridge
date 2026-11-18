@@ -12,6 +12,9 @@
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../auxiliary/MinImage.h"
 #include "../GaussianProcessRegression.h"
+#ifdef GPR_LINALG_KOKKOS
+#include "../../linalg/KokkosMolecularPosterior.h"
+#endif
 #include "../PhaseTimers.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
@@ -2807,6 +2810,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 bool GaussianProcessRegression::trainingFactorAppendable(
     Eigen::Index observations) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior() && canUseDevicePosterior() && !principled_nugget_) {
+        const auto& lengths=sexpat_cov_func->getLengthScaleRef();
+        return device_posterior_->canAppend(observations,
+            lik_gaussian->evaluateTrainingVariance(rowsInTrainingFactorLayout(R_matrix)),
+            Eigen::Map<const Eigen::VectorXd>(lengths.data(),lengths.size()),
+            sexpat_cov_func->getMagnSigma2(),const_cov_fun->getConstSigma2(),jitter_sigma2);
+    }
+#endif
 #ifdef GPR_LINALG_SCALAPACK
     const auto& signature = distributed_factor_signature_;
     if (!signature.valid || sexpat_cov_func == nullptr ||

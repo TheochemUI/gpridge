@@ -490,6 +490,15 @@ Eigen::VectorXd GaussianProcessRegression::trainingCholeskyDiagonal() const
 const Eigen::VectorXd&
 GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        if(training_inverse_diagonal_.size()!=device_posterior_->order()) {
+            training_inverse_diagonal_=device_posterior_->downloadInverseDiagonal();
+            ++inverse_diagonal_builds_for_testing_;
+        }
+        return training_inverse_diagonal_;
+    }
+#endif
     if (training_inverse_diagonal_.size() == a.size() ||
         !hasTrainingCholeskyFactor(a.size()))
         return training_inverse_diagonal_;
@@ -1043,6 +1052,9 @@ GaussianProcessRegression::calibrateLeaveOneOut(
             "probability in (0, 1)");
     }
 
+#ifdef GPR_LINALG_KOKKOS
+    materializeDeviceAlpha();
+#endif
     Eigen::VectorXd weights;
     Eigen::VectorXd inverse_diagonal;
     if (use_hssvd_backend_ && hssvd_basis_valid_ &&
