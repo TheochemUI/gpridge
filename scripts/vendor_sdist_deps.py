@@ -265,6 +265,7 @@ KEEP_TEST_INPUTS = (
     Path("anneal/.github/workflows/ci.yml"),
     Path("anneal/.github/workflows/release.yml"),
     Path("anneal/paper/seeds.toml"),
+    Path("anneal/CHANGELOG.md"),
     Path("rgpot/CppCore/tests/test_schema_ledger.py"),
 )
 # ``tests``, ``examples`` and ``benches`` stay. Cargo refuses to load a
@@ -461,7 +462,10 @@ def prune_unneeded_trees() -> None:
         rel_dir = Path(dirpath).relative_to(sub)
         if len(rel_dir.parts) == 1:
             for name in filenames:
-                if name.endswith(".md") and not name.upper().startswith(
+                if (
+                    name.endswith(".md")
+                    and rel_dir / name not in KEEP_TEST_INPUTS
+                    and not name.upper().startswith(
                     (
                         "README",
                         "LICENSE",
@@ -472,6 +476,7 @@ def prune_unneeded_trees() -> None:
                         "ACKNOWLEDG",
                         "CITATION",
                         "THIRD_PARTY",
+                    )
                     )
                 ):
                     (Path(dirpath) / name).unlink()
