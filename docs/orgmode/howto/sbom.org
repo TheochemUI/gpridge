@@ -28,8 +28,14 @@ SPDX documents. Every component has a package URL, a license expression
 says whether the hash is the artifact, a git commit, the component set, or
 the package URL itself.
 
-gpridge does not reimplement that generator. =scripts/gen_build_sbom.py= calls
-the binary and then:
+The component list belongs to the config-provenance registry. gpridge does
+not keep a second scanner. =python/gpr_optim/component_registry.py= is the
+only reader: it calls =component_registry= on =gpr_optim.provenance= or
+=gpr_optim._core= when that function exists, and =eb-stack inventory sbom
+--registry= serializes the canonical JSON. Until the accessor lands, that
+same module is the stand-in and asks eb-stack to read the wraps, the pixi
+lock, and the wheel inputs. =scripts/gen_build_sbom.py= only installs what
+that module wrote:
 
 - installs =gpridge.cdx.json=, =gpridge.spdx.json=, =gpridge.spdx3.json=, and
   =gpridge.sbom.sha256= at =share/gpridge/sbom/=;

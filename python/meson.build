@@ -59,6 +59,7 @@ py.install_sources(
     'gpr_optim/_observers.py',
     'gpr_optim/_version.py',
     'gpr_optim/build_info.py',
+    'gpr_optim/component_registry.py',
     'gpr_optim/wheel_smoke.py',
     'gpr_optim/pyeon_bridge.py',
     'gpr_optim/session.py',

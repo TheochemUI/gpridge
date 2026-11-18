@@ -175,6 +175,54 @@ def test_spdx_documents_have_the_required_shape(sbom_dir: Path) -> None:
     assert any(node.get("type") == "SpdxDocument" or "SpdxDocument" in str(node.get("@type", "")) for node in graph)
 
 
+def test_registry_accessor_is_the_only_inventory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A registry answer is serialized, and the tree is not scanned again."""
+    if _eb_stack() is None:
+        pytest.skip("eb-stack is not on PATH")
+    import importlib.util
+    import sys
+    import types
+
+    provenance = types.ModuleType("gpr_optim.provenance")
+    provenance.component_registry = lambda: {
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "components": [
+            {
+                "name": "eigen",
+                "version": "3.4.0",
+                "purl": "pkg:generic/eigen@3.4.0",
+                "license": "MPL-2.0",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "build_options": {"use_openblas": False},
+                "inputs": ["wraps/eigen.wrap"],
+            }
+        ],
+    }
+    monkeypatch.setitem(sys.modules, "gpr_optim.provenance", provenance)
+    path = ROOT / "python" / "gpr_optim" / "component_registry.py"
+    spec = importlib.util.spec_from_file_location("gpr_component_registry_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    out = tmp_path / "docs"
+    source = module.write_documents(
+        root=ROOT,
+        name="gpr_optim",
+        version="0.7.0",
+        license_text="MIT",
+        epoch="0",
+        eb_stack=os.environ.get("EB_STACK", "eb-stack"),
+        out_dir=out,
+    )
+    assert source == "config-provenance"
+    document = json.loads((out / "inventory.cdx.json").read_text(encoding="utf-8"))
+    purls = [component["purl"] for component in document["components"]]
+    assert "pkg:generic/eigen@3.4.0" in purls
+    assert not any("pixi" in purl for purl in purls)
+    rendered = json.dumps(document)
+    assert "config-provenance sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in rendered
+
+
 def test_python_fallback_reads_the_same_digest(sbom_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(sbom_dir))
     sys.path.insert(0, str(ROOT / "python"))

@@ -3,10 +3,10 @@
 
 """Build identity: library version, SBOM digest, and dependency versions.
 
-The runtime dependency function belongs to the config-provenance work. This
-module calls it when that function is importable. Until then the dependency
-list is read from the installed CycloneDX SBOM and marked
-``gpridge-internal-fallback``.
+The component registry belongs to the config-provenance work. This module
+reads it through ``gpr_optim.component_registry``, which is the only lookup.
+Until that accessor is importable, the dependency list is the installed
+CycloneDX SBOM and ``source`` is ``gpridge-internal-fallback``.
 """
 
 from __future__ import annotations
@@ -115,11 +115,15 @@ def _dependencies_from_cyclonedx(document: dict[str, Any]) -> dict[str, Any]:
 def build_info() -> dict[str, Any]:
     """Version, SBOM digest, and the dependency list.
 
-    ``source`` is ``runtime`` when ``runtime_dependency_versions`` answered.
-    Until that function exists, ``source`` is ``gpridge-internal-fallback``
-    and the dependency list is the CycloneDX components. The digest still
-    comes from ``gpr_build_info`` when the extension is loaded.
+    ``source`` is ``config-provenance`` when ``component_registry`` answered,
+    and ``runtime`` when only ``runtime_dependency_versions`` answered.
+    Until either exists, ``source`` is ``gpridge-internal-fallback`` and the
+    dependency list is the CycloneDX components. The digest still comes from
+    ``gpr_build_info`` when the extension is loaded. The registry answer
+    replaces that list; the SBOM is not parsed into a second inventory.
     """
+    from gpr_optim.component_registry import dependencies_from_record, find_accessor
+
     embedded = _core_build_info() or {}
     documents = _load_documents()
     digest = embedded.get("sbom_sha256", "")
@@ -133,15 +137,20 @@ def build_info() -> dict[str, Any]:
             digest = file_digest
         cyclonedx = json.loads(documents["gpridge.cdx.json"])
         if isinstance(cyclonedx, dict):
-            dependencies = _dependencies_from_cyclonedx(cyclonedx)
             component = cyclonedx.get("metadata", {}).get("component", {})
             if not version and isinstance(component, dict):
                 version = str(component.get("version") or "")
-    runtime = _runtime_dependency_versions()
+            dependencies = _dependencies_from_cyclonedx(cyclonedx)
     source = "gpridge-internal-fallback"
-    if runtime is not None:
-        dependencies = runtime if isinstance(runtime, dict) else {"runtime": runtime}
-        source = "runtime"
+    accessor = find_accessor()
+    if accessor is not None:
+        dependencies = dependencies_from_record(accessor())
+        source = "config-provenance"
+    else:
+        runtime = _runtime_dependency_versions()
+        if runtime is not None:
+            dependencies = runtime if isinstance(runtime, dict) else {"runtime": runtime}
+            source = "runtime"
     return {
         "version": version,
         "sbom_sha256": digest,

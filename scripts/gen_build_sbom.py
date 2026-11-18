@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Write gpridge's build SBOM by calling eb-stack.
+"""Install the build SBOM and the digest the C library embeds.
 
-eb-stack owns the documents. This script selects the inputs eb-stack's
-``inventory sbom`` command reads, copies the three documents to the names
-meson installs, and writes the digest the C library embeds. The digest is
-the SHA-256 of the CycloneDX, SPDX 2.3, and SPDX 3.0 bytes concatenated in
-that order. It is not stored inside the documents.
+``gpr_optim.component_registry`` is the only reader of the component
+record. This script copies the three documents to the names meson
+installs and writes the digest header. The digest is the SHA-256 of the
+CycloneDX, SPDX 2.3, and SPDX 3.0 bytes concatenated in that order. It is
+not stored inside the documents.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
+import importlib.util
 import os
-import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -29,32 +27,14 @@ def epoch() -> str:
     return value
 
 
-def existing_dir(path: Path) -> Path | None:
-    return path if path.is_dir() else None
-
-
-def vendor_dirs(root: Path) -> list[Path]:
-    """Cargo vendor trees. A missing tree is skipped, not an error."""
-    found: list[Path] = []
-    cargo_home = root / "subprojects" / "cargo-home"
-    if cargo_home.is_dir():
-        found.append(cargo_home)
-    subprojects = root / "subprojects"
-    if not subprojects.is_dir():
-        return found
-    seen = {cargo_home.resolve()} if cargo_home.is_dir() else set()
-    for checksum in subprojects.rglob(".cargo-checksum.json"):
-        vendor = checksum.parent
-        if vendor.name == "vendor":
-            candidate = vendor
-        else:
-            candidate = vendor.parent if vendor.parent.name == "vendor" else vendor
-        resolved = candidate.resolve()
-        if resolved in seen or not candidate.is_dir():
-            continue
-        seen.add(resolved)
-        found.append(candidate)
-    return found
+def registry_module():
+    path = Path(__file__).resolve().parents[1] / "python" / "gpr_optim" / "component_registry.py"
+    spec = importlib.util.spec_from_file_location("gpr_component_registry", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def depfile_escape(path: Path) -> str:
@@ -77,11 +57,12 @@ def write_depfile(path: Path, target: Path, deps: list[Path]) -> None:
     path.write_text(body + "\n", encoding="utf-8")
 
 
-def collect_deps(root: Path) -> list[Path]:
+def collect_deps(root: Path, vendor_dirs) -> list[Path]:
     deps = [
         root / "meson.build",
         root / "pyproject.toml",
         root / "pixi.lock",
+        root / "python" / "gpr_optim" / "component_registry.py",
     ]
     wraps = root / "subprojects"
     if wraps.is_dir():
@@ -110,66 +91,27 @@ def main() -> None:
     parser.add_argument("--meson-info", type=Path)
     args = parser.parse_args()
 
+    registry = registry_module()
     root = args.source_root.resolve()
-    eb_stack = args.eb_stack
-    if os.path.sep not in eb_stack and not Path(eb_stack).is_file():
-        found = shutil.which(eb_stack)
-        if found is None:
-            raise SystemExit(f"eb-stack not found: {eb_stack}")
-        eb_stack = found
-
     stamp = epoch()
-    command = [
-        eb_stack,
-        "inventory",
-        "sbom",
-        "--name",
-        args.name,
-        "--version",
-        args.version,
-        "--license",
-        args.license,
-        "--source-root",
-        str(root),
-        "--source-date-epoch",
-        stamp,
-        "--out-dir",
-    ]
     with tempfile.TemporaryDirectory(prefix="gpridge-sbom-") as staging:
-        command.append(staging)
-        wraps = existing_dir(root / "subprojects")
-        if wraps is not None and any(wraps.glob("*.wrap")):
-            command.extend(["--meson-wraps", str(wraps)])
-        meson_build = root / "meson.build"
-        if meson_build.is_file():
-            command.extend(["--meson-build", str(meson_build)])
-        info = args.meson_info
-        if info is None:
-            info = root / "meson-info"
-        if (info / "intro-dependencies.json").is_file():
-            command.extend(["--meson-info", str(info)])
-        lock = root / "pixi.lock"
-        if lock.is_file():
-            command.extend(["--pixi-lock", str(lock)])
-        project = root / "pyproject.toml"
-        if project.is_file():
-            command.extend(["--pyproject", str(project)])
-        python_root = existing_dir(root / "python" / "gpr_optim")
-        if python_root is not None:
-            command.extend(["--python-root", str(python_root)])
-        for vendor in vendor_dirs(root):
-            command.extend(["--vendor-dir", str(vendor)])
-        subprocess.run(command, check=True)
         stage = Path(staging)
+        registry.write_documents(
+            root=root,
+            name=args.name,
+            version=args.version,
+            license_text=args.license,
+            epoch=stamp,
+            eb_stack=args.eb_stack,
+            out_dir=stage,
+            meson_info=args.meson_info,
+        )
         documents = [
             (stage / "inventory.cdx.json", args.cdx),
             (stage / "inventory.spdx.json", args.spdx),
             (stage / "inventory.spdx3.json", args.spdx3),
         ]
-        digest = hashlib.sha256()
-        for source, _dest in documents:
-            digest.update(source.read_bytes())
-        hexdigest = digest.hexdigest()
+        hexdigest = registry.document_digest([source for source, _dest in documents])
         for source, dest in documents:
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(source.read_bytes())
@@ -190,7 +132,7 @@ def main() -> None:
         encoding="utf-8",
     )
     if args.depfile is not None:
-        write_depfile(args.depfile, args.cdx, collect_deps(root))
+        write_depfile(args.depfile, args.cdx, collect_deps(root, registry.vendor_dirs))
 
 
 if __name__ == "__main__":

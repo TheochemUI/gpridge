@@ -103,11 +103,15 @@ fi
 build_wheel() {
   label=$1
   dest=$WORK/wheel-$label
-  tmp=$WORK/tmp-$label
-  mkdir -p "$dest" "$tmp"
-  export TMPDIR="$tmp"
-  export RUSTFLAGS="--remap-path-prefix=${ROOT}=/source --remap-path-prefix=${tmp}=/build"
-  python3 -m pip wheel --no-build-isolation --no-deps -w "$dest" "$ROOT"
+  build=$WORK/wheelbuild-$label
+  mkdir -p "$dest" "$build"
+  # meson-python's build directory has to be known so Rust can remap it to
+  # the same prefix the C and C++ file-prefix maps use. A random temp dir
+  # would leave a different suffix in each wheel.
+  export RUSTFLAGS="--remap-path-prefix=${ROOT}=/source --remap-path-prefix=${build}=/build"
+  python3 -m pip wheel --no-build-isolation --no-deps \
+    --config-settings=builddir="$build" \
+    -w "$dest" "$ROOT"
 }
 
 build_wheel a
