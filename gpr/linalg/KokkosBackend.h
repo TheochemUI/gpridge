@@ -7,40 +7,43 @@
  * @brief Kokkos + KokkosKernels backend for portable CPU/GPU execution.
  *
  * Uses @c Kokkos::DefaultExecutionSpace, so the same code runs on:
- * - **CPU** (Serial / OpenMP) — @c KokkosBlas dispatches to BLAS/LAPACK TPLs
- *   when configured; data stays in host memory (deep_copy is a no-op).
- * - **GPU** (CUDA / HIP / SYCL) — data is deep-copied to device memory,
- *   computed there, and copied back.
+ * - **CPU** (Serial / OpenMP): Cholesky uses Eigen's blocked factorization;
+ *   KokkosBlas supplies the remaining dense operations.
+ * - **GPU** (CUDA / HIP): cuSOLVER or rocSOLVER factors on the Kokkos stream;
+ *   KokkosBlas dispatches solves and GEMM to the configured vendor BLAS.
  *
- * Cholesky uses @c KokkosBatched::SerialPotrf (single-threaded on device).
- * For large-matrix GPU workloads, prefer the cuSOLVER backend instead.
+ * Inputs are copied into Kokkos views and results return in host memory.
+ * Non-positive covariance factors return false for the GP jitter retry.
  * Triangular solves and GEMM use the high-level @c KokkosBlas API, which
  * dispatches to cuBLAS / rocBLAS when the corresponding TPL is enabled.
  *
  * @par Dependencies
  * - Kokkos (core)
- * - KokkosKernels (batched + blas components)
+ * - KokkosKernels (BLAS component)
+ * - cuSOLVER or rocSOLVER for the selected GPU execution space
  *
  * @par Meson usage
  * @code
  * meson setup builddir -Dlinalg_backend=kokkos
  * @endcode
  *
- * @note The application must call @c Kokkos::initialize() before the first
- *       linalg call, or build Kokkos with @c Kokkos_ENABLE_INIT_ON_DEMAND=ON.
- *       As a convenience, these functions auto-initialise Kokkos with default
- *       settings if it has not been initialised yet.
+ * @note An initialized Kokkos runtime is borrowed. Otherwise the backend
+ *       initializes it and registers its own finalizer.
  */
 
 #ifndef GPR_LINALG_KOKKOSBACKEND_H_
 #define GPR_LINALG_KOKKOSBACKEND_H_
 
-#include <KokkosBatched_Potrf.hpp>
-#include <KokkosBlas2_trsv.hpp>
 #include <KokkosBlas3_gemm.hpp>
 #include <KokkosBlas3_trsm.hpp>
 #include <Kokkos_Core.hpp>
 #include <cmath>
+#include <cstdlib>
+#include <mutex>
+#include <stdexcept>
+
+#include "KokkosFactor.h"
+#include "TeamFactor.h"
 
 namespace gpr {
 namespace linalg {
@@ -65,12 +68,18 @@ using host_const_vector_t =
 
 inline void ensure_kokkos()
 {
-    if (!Kokkos::is_initialized()) {
-        Kokkos::initialize();
-        std::atexit([]() {
-            if (Kokkos::is_initialized()) Kokkos::finalize();
-        });
-    }
+    if (Kokkos::is_finalized())
+        throw std::logic_error("cannot use a finalized Kokkos runtime");
+    static std::once_flag initialized;
+    std::call_once(initialized, [] {
+        if (!Kokkos::is_initialized()) {
+            Kokkos::initialize();
+            std::atexit([]() {
+                if (Kokkos::is_initialized() && !Kokkos::is_finalized())
+                    Kokkos::finalize();
+            });
+        }
+    });
 }
 
 // Wrap Eigen data in unmanaged host views
@@ -91,7 +100,7 @@ inline host_vector_t wrap(Eigen::VectorXd& v)
     return host_vector_t(v.data(), v.size());
 }
 
-// Copy host view to device (no-op when execution space is host)
+// Copy input storage into an owned view in the execution memory space.
 inline device_matrix_t to_device(host_const_matrix_t h, const char* label)
 {
     device_matrix_t d(label, h.extent(0), h.extent(1));
@@ -127,73 +136,34 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
     detail::ensure_kokkos();
-    const int n = static_cast<int>(C.rows());
+    KernelWall wall(KernelWall::Kind::Factor);
+    const int n = detail::kokkosSolverExtent(static_cast<std::size_t>(C.rows()));
 
     EigenMatrix scaled = C;
     scaling.scaleLower(scaled);
     auto d_L = detail::to_device(detail::wrap(scaled), "chol_L");
 
-    // SerialPotrf modifies in-place, storing L in the lower triangle.
-    // Wrapped in parallel_for(1) so it compiles for both host and device
-    // spaces.
-    Kokkos::View<int, detail::mem_space> d_info("info");
-    Kokkos::parallel_for(
-        "potrf", Kokkos::RangePolicy<detail::exec_space>(0, 1),
-        KOKKOS_LAMBDA(int) {
-            d_info() = KokkosBatched::SerialPotrf<
-                KokkosBatched::Uplo::Lower,
-                KokkosBatched::Algo::Potrf::Unblocked>::invoke(d_L);
-        });
-    Kokkos::fence();
-
-    auto h_info =
-        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_info);
-    if (h_info() != 0) return false;
-
-    detail::to_eigen(d_L, L);
-    scaling.restoreFactor(L);
+    if (!detail::kokkosFactorLower(detail::exec_space{}, d_L)) return false;
+    EigenMatrix factor;
+    detail::to_eigen(d_L, factor);
+    scaling.restoreFactor(factor);
 
     // Zero upper triangle (potrf leaves original values there)
     for (int j = 1; j < n; ++j)
         for (int i = 0; i < j; ++i)
-            L(i, j) = 0.0;
+            factor(i, j) = 0.0;
+    if (!factor.allFinite()) return false;
+    L = std::move(factor);
     return true;
-}
-
-inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b)
-{
-    detail::ensure_kokkos();
-    auto d_L = detail::to_device(detail::wrap(L), "trsv_L");
-    auto d_x = detail::to_device(detail::wrap(b), "trsv_x");
-
-    // Solve L x = b  (Lower, NoTrans, NonUnit) — x is modified in-place
-    KokkosBlas::trsv("L", "N", "N", d_L, d_x);
-    Kokkos::fence();
-
-    Eigen::VectorXd x;
-    detail::to_eigen(d_x, x);
-    return x;
-}
-
-inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b)
-{
-    detail::ensure_kokkos();
-    auto d_L = detail::to_device(detail::wrap(L), "trsv_L");
-    auto d_x = detail::to_device(detail::wrap(b), "trsv_x");
-
-    // Solve L^T x = b  (Lower, Transpose, NonUnit)
-    KokkosBlas::trsv("L", "T", "N", d_L, d_x);
-    Kokkos::fence();
-
-    Eigen::VectorXd x;
-    detail::to_eigen(d_x, x);
-    return x;
 }
 
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
+    if (L.rows() != L.cols() || B.rows() != L.rows())
+        throw std::invalid_argument("Kokkos triangular solve has incompatible shapes");
+    if (L.rows() == 0 || B.cols() == 0)
+        return EigenMatrix(L.rows(), B.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
     detail::ensure_kokkos();
     auto d_L = detail::to_device(detail::wrap(L), "trsm_L");
     auto d_X = detail::to_device(detail::wrap(B), "trsm_X");
@@ -209,6 +179,11 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
+    if (L.rows() != L.cols() || B.rows() != L.rows())
+        throw std::invalid_argument("Kokkos triangular solve has incompatible shapes");
+    if (L.rows() == 0 || B.cols() == 0)
+        return EigenMatrix(L.rows(), B.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
     detail::ensure_kokkos();
     auto d_L = detail::to_device(detail::wrap(L), "trsm_t_L");
     auto d_X = detail::to_device(detail::wrap(B), "trsm_t_X");
@@ -220,6 +195,22 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     EigenMatrix X;
     detail::to_eigen(d_X, X);
     return X;
+}
+
+inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
+                                     const Eigen::VectorXd& b)
+{
+    const EigenMatrix rhs = b;
+    const EigenMatrix solved = forward_solve_mat(L, rhs);
+    return solved.col(0);
+}
+
+inline Eigen::VectorXd back_solve(const EigenMatrix& L,
+                                  const Eigen::VectorXd& b)
+{
+    const EigenMatrix rhs = b;
+    const EigenMatrix solved = back_solve_mat(L, rhs);
+    return solved.col(0);
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
