@@ -114,6 +114,7 @@ program gp_neb_test
   use, intrinsic :: iso_c_binding
   use gpr_optim
   use gp_neb_test_callbacks
+  use gp_neb_call_contract, only: expected_gp_calls, expected_oci_calls, expected_backend_name
   implicit none
 
   integer, parameter :: n_images = 5
@@ -131,10 +132,10 @@ program gp_neb_test
   logical :: frozen(n_atoms)
   character(len=256) :: message
   integer :: plain_calls, stat, major, minor, patch, i
-  integer :: expected_gp_calls, expected_oci_calls
 
   ! Version, ABI, status and introspection.
   call gpr_check_abi()
+  if (gpr_backend_name() /= expected_backend_name) error stop 'backend selection'
   call gpr_version_components(major, minor, patch)
   if (gpr_version_string() /= int_string(major) // '.' // int_string(minor) &
       // '.' // int_string(patch)) error stop 'version components'
@@ -265,12 +266,6 @@ program gp_neb_test
   gp_config%conv_tol = 0.05d0
   gp_config%max_outer_iter = 150
 
-  expected_gp_calls = 21
-  expected_oci_calls = 20
-  if (gpr_backend_name() == 'eigen') then
-    expected_gp_calls = 13
-    expected_oci_calls = 14
-  end if
   oracle_calls = 0
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
