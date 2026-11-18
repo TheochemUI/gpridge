@@ -18,6 +18,7 @@
 
 #include "CovarianceEquilibration.h"
 #include "KokkosDeviceOps.h"
+#include "ExactSchur.h"
 #include "KokkosFactor.h"
 #include "TeamFactor.h"
 
@@ -109,6 +110,13 @@ Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
 {
     const EigenMatrix X = forward_solve_mat(L, B);
     return X.colwise().squaredNorm().transpose();
+}
+
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                           const EigenMatrix& B,
+                                           const Eigen::VectorXd& prior)
+{
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B));
 }
 
 EigenMatrix cholesky_inverse(const EigenMatrix& L)
