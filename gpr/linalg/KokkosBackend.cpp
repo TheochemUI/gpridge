@@ -7,9 +7,14 @@
 #include <KokkosBlas3_trsm.hpp>
 #include <Kokkos_Core.hpp>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 #include "CovarianceEquilibration.h"
 #include "KokkosFactor.h"
@@ -136,6 +141,89 @@ void solve_lower(const ExecutionSpace& space, const MatrixView& factor,
     }
 }
 
+inline void fill_identity(const device_matrix_t& identity)
+{
+    const std::size_t n = identity.extent(0);
+    Kokkos::parallel_for(
+        "eye",
+        Kokkos::RangePolicy<exec_space, Kokkos::IndexType<std::size_t>>(
+            0, n * n),
+        KOKKOS_LAMBDA(std::size_t index) {
+            const std::size_t i = index % n;
+            const std::size_t j = index / n;
+            identity(i, j) = (i == j) ? 1.0 : 0.0;
+        });
+}
+
+// C^{-1} = L^{-T} L^{-1}; work receives L^{-1}.
+inline void cholesky_inverse_on_device(const device_matrix_t& factor,
+                                       device_matrix_t& work,
+                                       const device_matrix_t& inverse)
+{
+    fill_identity(work);
+    solve_lower(exec_space{}, factor, work, false);
+    KokkosBlas::gemm("T", "N", 1.0, work, work, 0.0, inverse);
+    Kokkos::fence();
+}
+
+inline void column_squared_norms(const device_matrix_t& matrix,
+                                 const device_vector_t& norms)
+{
+    using policy_t = Kokkos::TeamPolicy<exec_space>;
+    using member_t = typename policy_t::member_type;
+    const int rows = kokkosSolverExtent(matrix.extent(0));
+    const int cols = kokkosSolverExtent(matrix.extent(1));
+    Kokkos::parallel_for(
+        "gpr column squared norms", policy_t(cols, Kokkos::AUTO),
+        KOKKOS_LAMBDA(const member_t& team) {
+            const int j = team.league_rank();
+            double sum = 0.0;
+            Kokkos::parallel_reduce(
+                Kokkos::TeamThreadRange(team, rows),
+                [&](const int i, double& partial) {
+                    const double value = matrix(i, j);
+                    partial += value * value;
+                },
+                sum);
+            Kokkos::single(Kokkos::PerTeam(team), [&]() { norms(j) = sum; });
+        });
+    exec_space{}.fence("gpr column squared norms");
+}
+
+// Reallocates only on a shape change; contents are always overwritten.
+inline void reserve_view(device_matrix_t& view, std::size_t rows,
+                         std::size_t cols, const char* label)
+{
+    if (view.data() != nullptr && view.extent(0) == rows &&
+        view.extent(1) == cols)
+        return;
+    view = device_matrix_t();
+    view = device_matrix_t(Kokkos::view_alloc(Kokkos::WithoutInitializing,
+                                              std::string(label)),
+                           rows, cols);
+}
+inline void reserve_view(device_vector_t& view, std::size_t size,
+                         const char* label)
+{
+    if (view.data() != nullptr && view.extent(0) == size) return;
+    view = device_vector_t();
+    view = device_vector_t(Kokkos::view_alloc(Kokkos::WithoutInitializing,
+                                              std::string(label)),
+                           size);
+}
+
+inline std::size_t byte_count(Eigen::Index entries)
+{
+    return static_cast<std::size_t>(entries) * sizeof(double);
+}
+
+inline bool same_entries(const EigenMatrix& a, const EigenMatrix& b)
+{
+    return a.rows() == b.rows() && a.cols() == b.cols() &&
+           (a.size() == 0 ||
+            std::memcmp(a.data(), b.data(), byte_count(a.size())) == 0);
+}
+
 }  // namespace detail
 
 bool cholesky(const EigenMatrix& C, EigenMatrix& L)
@@ -237,25 +325,9 @@ EigenMatrix cholesky_inverse(const EigenMatrix& L)
 
     auto d_L = detail::to_device(detail::wrap(L), "chinv_L");
 
-    // Step 1: L_inv = L^{-1}  via  L * L_inv = I
     detail::device_matrix_t d_I("I", n, n);
-    Kokkos::parallel_for(
-        "eye",
-        Kokkos::RangePolicy<detail::exec_space, Kokkos::IndexType<std::size_t>>(
-            0, static_cast<std::size_t>(n) * n),
-        KOKKOS_LAMBDA(std::size_t index) {
-            const std::size_t i = index % n;
-            const std::size_t j = index / n;
-            d_I(i, j) = (i == j) ? 1.0 : 0.0;
-        });
-
-    detail::solve_lower(detail::exec_space{}, d_L, d_I, false);
-    // d_I now contains L_inv
-
-    // Step 2: C^{-1} = L_inv^T * L_inv
     detail::device_matrix_t d_invC("invC", n, n);
-    KokkosBlas::gemm("T", "N", 1.0, d_I, d_I, 0.0, d_invC);
-    Kokkos::fence();
+    detail::cholesky_inverse_on_device(d_L, d_I, d_invC);
 
     EigenMatrix invC;
     detail::to_eigen(d_invC, invC);
@@ -275,6 +347,209 @@ double log_det_cholesky(const EigenMatrix& L)
 {
     // The physical host factor supplies its diagonal without a matrix transfer.
     return L.diagonal().array().log().sum();
+}
+
+// Lifetime: the Impl is shared between the workspace and a Kokkos finalize
+// hook that holds only a weak reference. Kokkos runs finalize hooks before it
+// tears down its execution and memory spaces, so the hook releases every
+// retained View while deallocation is still valid and marks the Impl
+// finalized. Kokkos offers no hook removal, so each workspace that touched the
+// device leaves one small hook behind; the Impl is allocated separately from
+// its control block so that the leftover weak reference does not pin it.
+struct KokkosWorkspace::Impl {
+    std::mutex mutex;
+    std::weak_ptr<Impl> self;
+    bool hook_registered = false;
+    bool finalized = false;
+
+    EigenMatrix witness;
+    bool resident = false;
+    detail::device_matrix_t factor;
+    detail::device_matrix_t work;
+    detail::device_matrix_t product;
+    detail::device_vector_t norms;
+    KokkosTransferStats stats;
+
+    void release()
+    {
+        resident = false;
+        witness.resize(0, 0);
+        factor = detail::device_matrix_t();
+        work = detail::device_matrix_t();
+        product = detail::device_matrix_t();
+        norms = detail::device_vector_t();
+    }
+
+    void rejectFinalized() const
+    {
+        if (finalized || Kokkos::is_finalized())
+            throw std::logic_error("cannot use a finalized Kokkos runtime");
+    }
+
+    void requireRuntime()
+    {
+        detail::ensure_kokkos();
+        if (hook_registered) return;
+        // Kokkos keeps its finalize hooks in an unsynchronized container.
+        static std::mutex hook_mutex;
+        std::lock_guard<std::mutex> lock(hook_mutex);
+        Kokkos::push_finalize_hook([weak = self]() {
+            if (const std::shared_ptr<Impl> owner = weak.lock()) {
+                std::lock_guard<std::mutex> guard(owner->mutex);
+                owner->finalized = true;
+                owner->release();
+            }
+        });
+        hook_registered = true;
+    }
+
+    void bindFactor(const EigenMatrix& supplied)
+    {
+        if (resident && detail::same_entries(supplied, witness)) return;
+        resident = false;
+        witness = supplied;
+        const auto n = static_cast<std::size_t>(witness.rows());
+        detail::reserve_view(factor, n, n, "gpr workspace factor");
+        Kokkos::deep_copy(factor, detail::wrap(witness));
+        ++stats.factor_uploads;
+        stats.factor_upload_bytes += detail::byte_count(witness.size());
+        resident = true;
+    }
+
+    void uploadRhs(const EigenMatrix& rhs)
+    {
+        detail::reserve_view(work, static_cast<std::size_t>(rhs.rows()),
+                             static_cast<std::size_t>(rhs.cols()),
+                             "gpr workspace rhs");
+        Kokkos::deep_copy(work, detail::wrap(rhs));
+        stats.rhs_upload_bytes += detail::byte_count(rhs.size());
+    }
+
+    EigenMatrix download(const detail::device_matrix_t& source)
+    {
+        EigenMatrix result;
+        detail::to_eigen(source, result);
+        stats.result_download_bytes += detail::byte_count(result.size());
+        return result;
+    }
+
+    // Returns false when the request is empty and needs no device work.
+    bool checkSolve(const EigenMatrix& L, const EigenMatrix& B) const
+    {
+        if (L.rows() != L.cols() || B.rows() != L.rows())
+            throw std::invalid_argument(
+                "Kokkos triangular solve has incompatible shapes");
+        detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
+        detail::kokkosSolverExtent(static_cast<std::size_t>(B.cols()));
+        rejectFinalized();
+        return L.rows() != 0 && B.cols() != 0;
+    }
+
+    void beginSolve(const EigenMatrix& L, const EigenMatrix& B)
+    {
+        requireRuntime();
+        bindFactor(L);
+        uploadRhs(B);
+    }
+};
+
+KokkosWorkspace::KokkosWorkspace() : impl_(new Impl)
+{
+    impl_->self = impl_;
+}
+
+KokkosWorkspace::~KokkosWorkspace() = default;
+
+EigenMatrix KokkosWorkspace::forward(const EigenMatrix& L,
+                                     const EigenMatrix& B)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    impl_->beginSolve(L, B);
+    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
+                        false);
+    return impl_->download(impl_->work);
+}
+
+EigenMatrix KokkosWorkspace::backward(const EigenMatrix& L,
+                                      const EigenMatrix& B)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    impl_->beginSolve(L, B);
+    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
+                        true);
+    return impl_->download(impl_->work);
+}
+
+EigenMatrix KokkosWorkspace::solve(const EigenMatrix& L, const EigenMatrix& B)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    impl_->beginSolve(L, B);
+    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
+                        false);
+    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
+                        true);
+    return impl_->download(impl_->work);
+}
+
+Eigen::VectorXd KokkosWorkspace::squaredNorms(const EigenMatrix& L,
+                                              const EigenMatrix& B)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (!impl_->checkSolve(L, B)) return Eigen::VectorXd::Zero(B.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    impl_->beginSolve(L, B);
+    detail::solve_lower(detail::exec_space{}, impl_->factor, impl_->work,
+                        false);
+    detail::reserve_view(impl_->norms, static_cast<std::size_t>(B.cols()),
+                         "gpr workspace norms");
+    detail::column_squared_norms(impl_->work, impl_->norms);
+    Eigen::VectorXd result;
+    detail::to_eigen(impl_->norms, result);
+    impl_->stats.result_download_bytes += detail::byte_count(result.size());
+    return result;
+}
+
+EigenMatrix KokkosWorkspace::inverse(const EigenMatrix& L)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (L.rows() != L.cols())
+        throw std::invalid_argument("Kokkos inverse requires a square factor");
+    const auto n = static_cast<std::size_t>(
+        detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows())));
+    impl_->rejectFinalized();
+    if (n == 0) return EigenMatrix(0, 0);
+    KernelWall wall(KernelWall::Kind::Solve);
+    impl_->requireRuntime();
+    impl_->bindFactor(L);
+    detail::reserve_view(impl_->work, n, n, "gpr workspace inverse root");
+    detail::reserve_view(impl_->product, n, n, "gpr workspace inverse");
+    detail::cholesky_inverse_on_device(impl_->factor, impl_->work,
+                                       impl_->product);
+    return impl_->download(impl_->product);
+}
+
+KokkosTransferStats KokkosWorkspace::transferStats() const
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->stats;
+}
+
+void KokkosWorkspace::resetTransferStats()
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->stats = KokkosTransferStats{};
+}
+
+void KokkosWorkspace::clear()
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->release();
 }
 
 }  // namespace linalg

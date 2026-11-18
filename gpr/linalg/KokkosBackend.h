@@ -5,6 +5,7 @@
 #include <Eigen/Core>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 
 #include "../../backend/Macros.h"
@@ -36,4 +37,49 @@ inline int kokkosSolverExtent(std::size_t extent)
     return static_cast<int>(extent);
 }
 }  // namespace detail
+
+/// Host-to-device and device-to-host copies made by one KokkosWorkspace.
+/// Byte counts are the sizes of the copied double arrays.
+struct KokkosTransferStats {
+    std::size_t factor_uploads = 0, factor_upload_bytes = 0,
+                rhs_upload_bytes = 0, result_download_bytes = 0;
+};
+
+/// Device copy of one physical host factor plus reusable device buffers.
+/// Every call takes the factor explicitly. The resident copy is reused only
+/// when the supplied factor has the same shape and identical stored entries as
+/// the host witness of the last upload; any other factor, including the same
+/// storage after in-place mutation, is uploaded again. Inputs and results
+/// remain host matrices. Calls on one workspace are serialized. Device storage
+/// is released at the start of Kokkos::finalize, after which device
+/// operations throw std::logic_error.
+class KokkosWorkspace {
+public:
+    KokkosWorkspace();
+    ~KokkosWorkspace();
+    KokkosWorkspace(const KokkosWorkspace&) = delete;
+    KokkosWorkspace& operator=(const KokkosWorkspace&) = delete;
+
+    /// L X = B.
+    EigenMatrix forward(const EigenMatrix& factor, const EigenMatrix& rhs);
+    /// L^T X = B.
+    EigenMatrix backward(const EigenMatrix& factor, const EigenMatrix& rhs);
+    /// L L^T X = B with one right-hand-side upload and one result download.
+    EigenMatrix solve(const EigenMatrix& factor, const EigenMatrix& rhs);
+    /// Squared column norms of L^{-1} B; only the norms are downloaded.
+    Eigen::VectorXd squaredNorms(const EigenMatrix& factor,
+                                 const EigenMatrix& rhs);
+    /// (L L^T)^{-1}, formed on the device from the resident factor.
+    EigenMatrix inverse(const EigenMatrix& factor);
+
+    KokkosTransferStats transferStats() const;
+    /// Zeroes the counters; the resident factor is kept.
+    void resetTransferStats();
+    /// Releases the resident factor and all device buffers; counters are kept.
+    void clear();
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
+};
 }  // namespace gpr::linalg
