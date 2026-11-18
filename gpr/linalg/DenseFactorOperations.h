@@ -7,6 +7,7 @@
 #include <chrono>
 
 #include "../../backend/Macros.h"
+#include "ExactSchur.h"
 #include "LinalgThreads.h"
 #include "TeamFactor.h"
 
@@ -48,8 +49,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
         return x;
     }
     const auto solve_start = std::chrono::steady_clock::now();
-    Eigen::VectorXd x =
-        L.transpose().triangularView<Eigen::Upper>().solve(b);
+    Eigen::VectorXd x = L.transpose().triangularView<Eigen::Upper>().solve(b);
     teamAddSolveWall(std::chrono::duration<double>(
                          std::chrono::steady_clock::now() - solve_start)
                          .count());
@@ -105,6 +105,13 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 {
     const EigenMatrix X = forward_solve_mat(L, B);
     return X.colwise().squaredNorm().transpose();
+}
+
+inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                                  const EigenMatrix& B,
+                                                  const Eigen::VectorXd& prior)
+{
+    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B));
 }
 
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)

@@ -44,6 +44,9 @@ EigenMatrix forward_solve_mat(const EigenMatrix& factor,
 EigenMatrix back_solve_mat(const EigenMatrix& factor, const EigenMatrix& rhs);
 Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& factor, const EigenMatrix& rhs);
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& factor,
+                                           const EigenMatrix& rhs,
+                                           const Eigen::VectorXd& prior);
 EigenMatrix cholesky_inverse(const EigenMatrix& factor);
 double trace_product(const EigenMatrix& first, const EigenMatrix& second);
 double log_det_cholesky(const EigenMatrix& factor);

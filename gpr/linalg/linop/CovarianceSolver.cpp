@@ -26,6 +26,15 @@ bool sameEntries(const EigenMatrix& a, const EigenMatrix& b)
 
 }  // namespace
 
+Eigen::VectorXd CovarianceSolver::posteriorVarianceDiagonal(
+    const EigenMatrix& B, const Eigen::VectorXd& prior) const
+{
+    if (prior.size() != B.cols())
+        throw std::invalid_argument(
+            "posterior prior and cross covariance disagree");
+    return prior - quadraticDiagonal(B);
+}
+
 const EigenMatrix* DenseResultCache::inverse(const EigenMatrix& factor) const
 {
     return factor.size() != 0 && inverse_valid_ &&
@@ -182,6 +191,12 @@ Eigen::VectorXd DenseCholeskySolver::quadraticDiagonal(
     if (resident_) return resident_->squaredNorms(B);
 #endif
     return backend_.forward_solve_mat_colwise_squared_norm(factor_, B);
+}
+
+Eigen::VectorXd DenseCholeskySolver::posteriorVarianceDiagonal(
+    const EigenMatrix& B, const Eigen::VectorXd& prior) const
+{
+    return backend_.bordered_cholesky_diagonal(factor_, B, prior);
 }
 
 KrylovCovarianceSolver::KrylovCovarianceSolver(

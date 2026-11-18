@@ -15,6 +15,7 @@
 #include "../../covariance_functions/ConditionedKernel.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../covariance_functions/SpeciesEnvironmentKernel.h"
+#include "../../linalg/ExactSum.h"
 #ifdef GPR_USE_FEATOMIC
 #include "../../covariance_functions/FeatomicEnvironmentDescriptor.h"
 #endif
@@ -817,8 +818,8 @@ SpeciesEnvironmentKernel::LengthScales environmentMotionScales(
 #endif
 
 void subtractCholeskyCross(linalg::BackendContext& execution,
-                            const EigenMatrix& factor, const EigenMatrix& left,
-                            const EigenMatrix& right, EigenMatrix& covariance)
+                           const EigenMatrix& factor, const EigenMatrix& left,
+                           const EigenMatrix& right, EigenMatrix& covariance)
 {
     if (right.cols() < left.cols()) {
         EigenMatrix solved = execution.forward_solve_mat(factor, right);
@@ -2846,7 +2847,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
     const auto candidate_cross =
         makeKernelCrossCovariance(state.kernel, candidate_position);
     EigenMatrix target_candidate(target_queries.size() * dimensions, channels);
-    double target_variance = 0.0;
+    linalg::ExactSum target_variance;
     Eigen::Index first = 0;
     for (const Eigen::Index target: target_queries) {
         const Coord target_position = positions.middleRows(target, 1);
@@ -2856,9 +2857,11 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
             candidate_cross(target_position).bottomRows(dimensions);
         for (Eigen::Index channel = 1; channel < channels; ++channel) {
             const Eigen::Index source = channel * count + target;
-            target_variance += background(source, source) +
-                               residual_self(channel, channel) -
-                               whitened.col(source).squaredNorm();
+            target_variance.add(background(source, source));
+            target_variance.add(residual_self(channel, channel));
+            for (Eigen::Index row = 0; row < whitened.rows(); ++row)
+                target_variance.addProduct(-whitened(row, source),
+                                           whitened(row, source));
             target_candidate.row(first + channel - 1).noalias() -=
                 whitened.col(source).transpose() * candidate_whitened;
             for (Eigen::Index column = 0; column < channels; ++column)
@@ -2867,9 +2870,9 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         }
         first += dimensions;
     }
-    return jointObservationVarianceReduction(std::move(candidate),
-                                             target_candidate, target_variance,
-                                             noise_variance);
+    return jointObservationVarianceReduction(
+        std::move(candidate), target_candidate, target_variance.value(),
+        noise_variance);
 }
 
 double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
@@ -2957,10 +2960,10 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
     Eigen::VectorXd variance =
-        prior_diag - trainingSolver().quadraticDiagonal(training_energy);
+        backend().bordered_cholesky_diagonal(L, training_energy, prior_diag);
     if (variance.size() != n || !variance.allFinite()) return false;
     for (Eigen::Index i = 0; i < n; ++i) {
-        const double scale = std::max(1.0, std::abs(prior_diag(i)));
+        const double scale = std::abs(prior_diag(i));
         const double roundoff = std::numeric_limits<double>::epsilon() * scale;
         if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
             variance(i) = 0.0;
