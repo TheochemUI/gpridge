@@ -27,11 +27,12 @@ static void cb_reset(SEXP fn)
     cb.message[0] = '\0';
 }
 
-static NORET void gpr_r_error(int status)
+static NORET void gpr_r_error_msg(int status, const char* custom_msg)
 {
     char msg[8192];
     char name[128];
-    const char* raw = gpr_last_error_message();
+    const char* raw =
+        (custom_msg && custom_msg[0]) ? custom_msg : gpr_last_error_message();
     const char* raw_name = gpr_status_name(status);
     SEXP cond, names, klass, call;
 
@@ -59,9 +60,16 @@ static NORET void gpr_r_error(int status)
     Rf_error("%s", msg);
 }
 
+static NORET void gpr_r_error(int status)
+{
+    gpr_r_error_msg(status, NULL);
+}
+
 static NORET void cb_r_error(void)
 {
-    Rf_error("%s", cb.message[0] ? cb.message : "callback failed");
+    int status = gpr_last_status();
+    if (status == GPR_SUCCESS) status = GPR_ERR_ORACLE;
+    gpr_r_error_msg(status, cb.message[0] ? cb.message : "callback failed");
 }
 
 static SEXP list_elt(SEXP list, const char* name)
