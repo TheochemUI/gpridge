@@ -250,7 +250,7 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
 {
     if (atomic_environment_model_) return atomicEnvironmentPosteriorBuilt();
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior()) return true;
+    if (hasDevicePosterior()) return !device_targets_placeholder_;
 #endif
     // The spectral background owns its factors even when an active correction
     // contributes to prediction. Background-only curvature shortcuts still
@@ -2925,8 +2925,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
 #ifdef GPR_LINALG_KOKKOS
-    if (const auto value =
-            conditionDevicePosterior(x, x_ind, Eigen::VectorXd::Zero(x.rows())))
+    if (const auto value = conditionDevicePosterior(
+            x, x_ind, Eigen::VectorXd::Zero(x.rows()), true))
         return std::isfinite(*value);
 #endif
     prepareTrainingPermutation(x_ind);

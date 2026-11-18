@@ -4783,11 +4783,12 @@ protected:
 #ifdef GPR_LINALG_KOKKOS
     std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
     std::shared_ptr<linalg::KokkosMolecularPosterior> device_posterior_;
+    bool device_targets_placeholder_ = false;
     [[nodiscard]] bool canUseDevicePosterior() const;
     [[nodiscard]] bool hasDevicePosterior() const noexcept;
     std::optional<double> conditionDevicePosterior(
         const EigenMatrix& rows, const Eigen::VectorXd& indices,
-        const Eigen::VectorXd& targets);
+        const Eigen::VectorXd& targets, bool placeholder_targets = false);
     bool devicePosteriorGradient(Eigen::VectorXd& gradient);
     bool predictDevicePosterior(Observation& image, bool variance);
     void materializeDeviceFactor() const;
