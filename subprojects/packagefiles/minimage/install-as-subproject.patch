@@ -1,0 +1,20 @@
+Installed even as a subproject so a parent that publishes headers
+including <minimage.h> can ship this project's headers, library and
+pkg-config file. The static archive is still what a subproject parent links.
+Author: Rohit Goswami <rgoswami@ieee.org>
+
+--- a/meson.build
++++ b/meson.build
+@@ -16,7 +16,11 @@
+ cc = meson.get_compiler('c')
+ cargo_prog = find_program('cargo', required: true)
+ py = find_program('python3', 'python')
+-_install = not meson.is_subproject()
++# Installed even as a subproject. gpridge's public C++ headers include
++# <minimage.h>, and a parent prefix has to carry this project's headers,
++# library and pkg-config file. The static archive is still what a
++# subproject parent links.
++_install = true
+ _msproot = meson.project_source_root()
+ _mbproot = meson.project_build_root()
+ 
