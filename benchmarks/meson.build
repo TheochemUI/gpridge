@@ -127,3 +127,18 @@ if linalg_backend in ['scalapack', 'slate']
         install: false,
     )
 endif
+
+if linalg_backend == 'kokkos'
+    molecular_bench_source = files('bench_molecular_posterior.cpp')
+    if kokkos_cuda
+        molecular_bench_source = files('bench_molecular_posterior.cu')
+    endif
+    executable(
+        'bench_molecular_posterior', molecular_bench_source,
+        dependencies: [gpr_optim_dep, eigen_dep] + kokkos_full_deps,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: gpr_optim_args,
+        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        link_language: 'cpp', install: false,
+    )
+endif
