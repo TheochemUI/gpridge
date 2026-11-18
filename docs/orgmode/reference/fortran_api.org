@@ -311,6 +311,53 @@ type(c_ptr) :: positions = c_null_ptr
 real(c_double) :: actdist_fro = 0.0d0
 #+end_src
 
+** ~RFFSelection~
+
+Report of held-out random-feature selection (gpr_rff_selection_t).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) :: accepted = 0
+integer(c_int) :: deferred = 0
+integer(c_int) :: automatic = 0
+integer(c_int) :: features = 0
+integer(c_int) :: start_features = 0
+integer(c_int) :: limit_features = 0
+integer(c_int) :: fit_geometries = 0
+integer(c_int) :: holdout_geometries = 0
+integer(c_int) :: full_geometries = 0
+integer(c_int) :: cartesian_dimension = 0
+integer(c_int) :: joint_rows = 0
+real(c_double) :: force_tol_fraction = 0.0d0
+real(c_double) :: force_convergence_tolerance = 0.0d0
+real(c_double) :: energy_tolerance = 0.0d0
+real(c_double) :: force_tolerance = 0.0d0
+real(c_double) :: energy_noise = 0.0d0
+real(c_double) :: gradient_noise = 0.0d0
+real(c_double) :: max_energy_error = 0.0d0
+real(c_double) :: max_force_error = 0.0d0
+real(c_double) :: max_energy_oracle_error = 0.0d0
+real(c_double) :: max_force_oracle_error = 0.0d0
+real(c_double) :: exact_energy_oracle_error = 0.0d0
+real(c_double) :: exact_force_oracle_error = 0.0d0
+integer(c_long_long) :: exact_gram_bytes = 0
+integer(c_long_long) :: memory_cap_bytes = 0
+integer(c_long_long) :: full_gram_bytes = 0
+#+end_src
+
+** ~LJParams~
+
+Lennard-Jones oracle adapter parameters (gpr_lj_params_t).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+integer(c_int) :: n_atoms = 0
+real(c_double) :: epsilon = 1.0d0
+real(c_double) :: sigma = 1.0d0
+#+end_src
+
 ** ~AtomsConfig~
 
 Atomic configuration for GP kernel (wraps opaque C handle).
@@ -375,8 +422,14 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%predict_variance~ | ~gpmodel_predict_variance~ |
 | ~%predict_full~ | ~gpmodel_predict_full~ |
 | ~%predict_batch~ | ~gpmodel_predict_batch~ |
+| ~%predict_hessian~ | ~gpmodel_predict_hessian~ |
 | ~%predict_hessian_action~ | ~gpmodel_predict_hessian_action~ |
 | ~%prediction_supported~ | ~gpmodel_prediction_supported~ |
+| ~%prediction_factors~ | ~gpmodel_prediction_factors~ |
+| ~%fit_iterations~ | ~gpmodel_fit_iterations~ |
+| ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
+| ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
+| ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
@@ -485,6 +538,19 @@ subroutine gpmodel_predict_batch(self, R_queries, E_out, G_out, n_queries, n_coo
   real(c_double), intent(inout), optional, target, contiguous :: var_G(:)
 #+end_src
 
+*** ~%predict_hessian~
+
+Posterior-mean Hessian (n_coords x n_coords, symmetric) at R_query.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_predict_hessian(self, R_query, H_out, n_coords, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_query(:)
+  real(c_double), intent(out), contiguous :: H_out(:)
+  integer, intent(in) :: n_coords
+  integer, intent(out), optional :: ierr
+#+end_src
+
 *** ~%predict_hessian_action~
 
 Apply the posterior-mean Hessian to v. All arrays hold n_coords values.
@@ -508,6 +574,64 @@ subroutine gpmodel_prediction_supported(self, R_query, n_coords, supported, ierr
   real(c_double), intent(in), contiguous :: R_query(:)
   integer, intent(in) :: n_coords
   logical :: supported
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%prediction_factors~
+
+Factors of one trained energy prediction.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_prediction_factors(self, R_query, n_coords, energy, scale, mean, kstar, weights, order, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_query(:)
+  integer, intent(in) :: n_coords
+  real(c_double), intent(out) :: energy, scale, mean
+  real(c_double), intent(out), contiguous :: kstar(:), weights(:)
+  integer, intent(out) :: order
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%fit_iterations~
+
+Optimizer iterations the last train ran, or -1 if missing.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpmodel_fit_iterations(self) result(iters)
+  class(GPModel), intent(in) :: self
+  integer :: iters
+#+end_src
+
+*** ~%fit_stop_reason~
+
+Why the last train stopped ("tolerances", "gradient", "budget", ...).
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpmodel_fit_stop_reason(self) result(reason)
+  class(GPModel), intent(in) :: self
+  character(len=:), allocatable :: reason
+#+end_src
+
+*** ~%set_rff_features~
+
+Configure the random-feature count or automatic held-out selection (-1).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_rff_features(self, n_features, force_tol_fraction, ierr)
+  class(GPModel), intent(inout) :: self
+  integer, intent(in) :: n_features
+  real(c_double), intent(in), optional :: force_tol_fraction
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_rff_selection~
+
+Copy the stored held-out random-feature selection report.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_get_rff_selection(self, selection, ierr)
+  class(GPModel), intent(in) :: self
+  type(RFFSelection), intent(out) :: selection
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -795,6 +919,74 @@ subroutine neb_release(self)
   class(NEBResult), intent(inout) :: self
 #+end_src
 
+** ~PotentialHandle~
+
+Force-evaluation wrapper handle (wraps opaque gpr_potential_t).
+
+| Binding | Implementation |
+|---------+----------------|
+| ~%force~ | ~pot_force~ |
+| ~%force_with_uncertainty~ | ~pot_force_with_uncertainty~ |
+| ~%is_valid~ | ~pot_is_valid~ |
+| ~%get_handle~ | ~pot_get_handle~ |
+| ~%release~ | ~pot_release~ |
+
+*** ~%force~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine pot_force(self, n_atoms, R, atomic_nrs, F, energy, energy_noise_rms, box, stat, errmsg)
+  class(PotentialHandle), intent(in) :: self
+  integer, intent(in) :: n_atoms
+  real(c_double), intent(in) :: R(:)
+  integer, intent(in) :: atomic_nrs(:)
+  real(c_double), intent(out) :: F(:)
+  real(c_double), intent(out) :: energy
+  real(c_double), intent(out), optional, target :: energy_noise_rms
+  real(c_double), intent(in), optional, target :: box(9)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%force_with_uncertainty~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine pot_force_with_uncertainty(self, n_atoms, R, atomic_nrs, F, energy, energy_noise_rms, force_noise_rms, box, stat, errmsg)
+  class(PotentialHandle), intent(in) :: self
+  integer, intent(in) :: n_atoms
+  real(c_double), intent(in) :: R(:)
+  integer, intent(in) :: atomic_nrs(:)
+  real(c_double), intent(out) :: F(:)
+  real(c_double), intent(out) :: energy
+  real(c_double), intent(out), optional, target :: energy_noise_rms
+  real(c_double), intent(out), optional, target :: force_noise_rms
+  real(c_double), intent(in), optional, target :: box(9)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+*** ~%is_valid~
+
+#+begin_src fortran :eval no :why declaration-listing
+function pot_is_valid(self) result(valid)
+  class(PotentialHandle), intent(in) :: self
+  logical :: valid
+#+end_src
+
+*** ~%get_handle~
+
+#+begin_src fortran :eval no :why declaration-listing
+function pot_get_handle(self) result(h)
+  class(PotentialHandle), intent(in) :: self
+  type(c_ptr) :: h
+#+end_src
+
+*** ~%release~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine pot_release(self)
+  class(PotentialHandle), intent(inout) :: self
+#+end_src
+
 * Callback interfaces
 
 Abstract interfaces for the procedures a search calls back.
@@ -823,6 +1015,21 @@ subroutine gpr_force_interface(n_atoms, positions, atomic_nrs, forces, &
   real(c_double), intent(out) :: forces(3 * n_atoms)
   real(c_double), intent(out) :: energy
   type(c_ptr), value :: energy_noise_rms, box, user_data
+end subroutine
+#+end_src
+
+** ~gpr_force_with_uncertainty_interface~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_force_with_uncertainty_interface(n_atoms, positions, &
+    atomic_nrs, forces, energy, energy_noise_rms, force_noise_rms, box, &
+    user_data) bind(C)
+  integer(c_long), value :: n_atoms
+  real(c_double), intent(in) :: positions(3 * n_atoms)
+  integer(c_int), intent(in) :: atomic_nrs(n_atoms)
+  real(c_double), intent(out) :: forces(3 * n_atoms)
+  real(c_double), intent(out) :: energy
+  type(c_ptr), value :: energy_noise_rms, force_noise_rms, box, user_data
 end subroutine
 #+end_src
 
@@ -866,6 +1073,45 @@ subroutine gpr_leps_energy(r, energy, gradient, ierr)
   integer, intent(out), optional :: ierr
 #+end_src
 
+** ~gpr_oracle_lj~
+
+Oracle adapter for Lennard-Jones (user_data points to LJParams).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_oracle_lj(n_coords, positions, energy, gradient, user_data)
+  integer, intent(in) :: n_coords
+  real(c_double), intent(in) :: positions(:)
+  real(c_double), intent(out) :: energy
+  real(c_double), intent(out) :: gradient(:)
+  type(c_ptr), intent(in) :: user_data
+#+end_src
+
+** ~gpr_oracle_muller_brown~
+
+Oracle adapter for Muller-Brown.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_oracle_muller_brown(n_coords, positions, energy, gradient, user_data)
+  integer, intent(in) :: n_coords
+  real(c_double), intent(in) :: positions(:)
+  real(c_double), intent(out) :: energy
+  real(c_double), intent(out) :: gradient(:)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_oracle_leps~
+
+Oracle adapter for LEPS.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_oracle_leps(n_coords, positions, energy, gradient, user_data)
+  integer, intent(in) :: n_coords
+  real(c_double), intent(in) :: positions(:)
+  real(c_double), intent(out) :: energy
+  real(c_double), intent(out) :: gradient(:)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
 ** ~gpr_version_string~
 
 Library version string, "major.minor.patch".
@@ -890,6 +1136,15 @@ Same string as gpr_error_message. This is the C name.
 
 #+begin_src fortran :eval no :why declaration-listing
 function gpr_last_error_message() result(message)
+  character(len=:), allocatable :: message
+#+end_src
+
+** ~gpr_last_error~
+
+Alias of gpr_last_error_message matching gpr_last_error in gpr_optim_c.h.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_last_error() result(message)
   character(len=:), allocatable :: message
 #+end_src
 
@@ -1019,6 +1274,17 @@ subroutine gpr_set_linalg_threads(threads, stat, errmsg)
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+** ~gpr_set_library_serial~
+
+Select Eigen's serial factor/solve (true) or OpenMP panel kernels (false).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_set_library_serial(enabled, stat, errmsg)
+  logical, intent(in) :: enabled
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_set_training_product~
 
 "" for the native product, "scheme2:fp64[...]" / "scheme2:int8[...]" for a Scheme II engine, or the path of a product library.
@@ -1046,6 +1312,54 @@ subroutine gpr_check_model_package(path, stat, errmsg)
   character(len=*), intent(in) :: path
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
+** ~gpr_train_phase_reset~
+
+Zero the train-phase wall-time accumulators.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_train_phase_reset()
+#+end_src
+
+** ~gpr_train_phase_read~
+
+Read the five train-phase wall-time accumulators.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_train_phase_read(factor_s, solve_s, eigen_s, kernel_s, hessian_s)
+  real(c_double), intent(out), optional, target :: factor_s, solve_s, eigen_s, kernel_s, hessian_s
+#+end_src
+
+** ~gpr_train_phase_read_leaves~
+
+Read the train-phase leaf accumulators (setup, conditioning, etc.).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_train_phase_read_leaves(setup_s, descriptor_s, posterior_s, subset_s, objective_s, condition_s, cache_s, curvature_s, energy_s, schedule_s)
+  real(c_double), intent(out), optional, target :: setup_s, descriptor_s, posterior_s, subset_s, objective_s, condition_s, cache_s, curvature_s, energy_s, schedule_s
+#+end_src
+
+** ~gpr_potential_from_force~
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_potential_from_force(fn, user_data, stat, errmsg) result(self)
+  procedure(gpr_force_interface) :: fn
+  type(c_ptr), intent(in), optional :: user_data
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PotentialHandle) :: self
+#+end_src
+
+** ~gpr_potential_from_force_with_uncertainty~
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, errmsg) result(self)
+  procedure(gpr_force_with_uncertainty_interface) :: fn
+  type(c_ptr), intent(in), optional :: user_data
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PotentialHandle) :: self
 #+end_src
 
 ** ~gpr_neb_search~
@@ -1100,6 +1414,44 @@ subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, converg
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
   real(c_double), intent(inout), optional :: G_final(:)
+  type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_dimer_search_potential~
+
+GP-accelerated dimer search over a PotentialHandle.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_dimer_search_potential(pot, atoms, R_init, orient_init, config, R_saddle, E_saddle, report, stat, errmsg, orient_out)
+  type(PotentialHandle), intent(in) :: pot
+  type(AtomsConfig), intent(in) :: atoms
+  real(c_double), intent(in) :: R_init(:), orient_init(:)
+  type(DimerConfig), intent(in) :: config
+  real(c_double), intent(inout) :: R_saddle(:)
+  real(c_double), intent(inout) :: E_saddle
+  type(DimerReport), intent(inout), optional :: report
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  real(c_double), intent(inout), optional, target, contiguous :: orient_out(:)
+#+end_src
+
+** ~gpr_dimer_search_raw~
+
+GP-accelerated dimer search via gpr_dimer_search (without DimerReport).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_dimer_search_raw(force, atoms, R_init, orient_init, config, R_saddle, E_saddle, stat, errmsg, orient_out, curvature, n_force_calls, n_gp_calls, user_data)
+  procedure(gpr_force_interface) :: force
+  type(AtomsConfig), intent(in) :: atoms
+  real(c_double), intent(in) :: R_init(:), orient_init(:)
+  type(DimerConfig), intent(in) :: config
+  real(c_double), intent(inout) :: R_saddle(:)
+  real(c_double), intent(inout) :: E_saddle
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  real(c_double), intent(inout), optional, target, contiguous :: orient_out(:)
+  real(c_double), intent(out), optional, target :: curvature
+  integer, intent(out), optional :: n_force_calls, n_gp_calls
   type(c_ptr), intent(in), optional :: user_data
 #+end_src
 
@@ -1265,6 +1617,25 @@ subroutine gpr_ocineb_search(oracle, atoms, R_initial, R_final, n_images, config
   type(OCINEBConfig), intent(in), optional, target :: oci
   type(ModelConfig), intent(in), optional, target :: model
   type(c_ptr), intent(in), optional :: user_data
+#+end_src
+
+** ~gpr_atoms_config_defaults~
+
+gpr_atoms_config_defaults() of the loaded library.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_atoms_config_defaults() result(config)
+  type(AtomsDescriptor) :: config
+#+end_src
+
+** ~gpr_atoms_simple~
+
+gpr_atoms_simple() of the loaded library.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_atoms_simple(n_atoms) result(config)
+  integer, intent(in) :: n_atoms
+  type(AtomsDescriptor) :: config
 #+end_src
 
 ** ~gpr_dimer_config_defaults~
