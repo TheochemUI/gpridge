@@ -229,6 +229,18 @@ minimage_dep = dependency(
     ],
 )
 gpr_optim_deps += minimage_dep
+# The public C++ headers include <minimage.h>. A system minimage is a
+# pkg-config Requires. The wrap installs its own headers and library into
+# this prefix (subprojects/packagefiles/minimage) and Libs names that
+# library, so a relocated gpr_optim.pc does not depend on minimage.pc's
+# prefix. The header is not copied into this tree.
+minimage_pc_requires = ''
+minimage_pc_libs = ''
+if minimage_dep.type_name() == 'internal'
+    minimage_pc_libs = '-lminimage'
+else
+    minimage_pc_requires = 'minimage'
+endif
 linkcell_dep = dependency(
     'linkcell',
     version: '>=0.3.11',
@@ -2202,6 +2214,8 @@ if get_option('do_install')
             meson.project_version(),
             '--sanitize',
             get_option('b_sanitize'),
+            '--requires=' + minimage_pc_requires,
+            '--extra-libs=' + minimage_pc_libs,
             '--variable',
             'c_abi_major=1',
             '--variable',

@@ -169,6 +169,62 @@ static void test_oracle_failure(void)
     gpr_neb_result_destroy(result);
 }
 
+static void test_null_oracle_adapters(void)
+{
+    double energy = 0.0;
+    double gradient[6];
+    double xy[2] = {0.0, 0.0};
+    double r[2] = {1.0, 1.0};
+    double lj[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    gpr_lj_params_t params;
+    int i;
+
+    for (i = 0; i < 6; ++i)
+        gradient[i] = 0.0;
+    energy = 0.0;
+    gpr_oracle_lj(6, lj, &energy, gradient, NULL);
+    CHECK(isnan(energy));
+
+    energy = 0.0;
+    gpr_oracle_muller_brown(2, NULL, &energy, gradient, NULL);
+    CHECK(isnan(energy));
+    gpr_oracle_muller_brown(2, xy, NULL, gradient, NULL);
+
+    energy = 0.0;
+    gpr_oracle_leps(2, NULL, &energy, gradient, NULL);
+    CHECK(isnan(energy));
+    gpr_oracle_leps(2, r, NULL, gradient, NULL);
+
+    params.n_atoms = 2;
+    params.epsilon = 1.0;
+    params.sigma = 1.0;
+    energy = 0.0;
+    gpr_oracle_lj(6, lj, &energy, gradient, &params);
+    CHECK(isfinite(energy));
+    gpr_oracle_muller_brown(2, xy, &energy, gradient, NULL);
+    CHECK(isfinite(energy));
+    gpr_oracle_leps(2, r, &energy, gradient, NULL);
+    CHECK(isfinite(energy));
+
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR) == GPR_SUCCESS);
+    energy = 0.0;
+    gpr_oracle_lj(3, lj, &energy, gradient, &params);
+    CHECK(isnan(energy));
+    CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
+
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR) == GPR_SUCCESS);
+    energy = 0.0;
+    gpr_oracle_muller_brown(1, xy, &energy, gradient, NULL);
+    CHECK(isnan(energy));
+    CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
+
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR) == GPR_SUCCESS);
+    energy = 0.0;
+    gpr_oracle_leps(1, r, &energy, gradient, NULL);
+    CHECK(isnan(energy));
+    CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
+}
+
 static void test_minimize_oracle_failure(void)
 {
     const double start[2] = {-0.5, 1.4};
@@ -191,6 +247,7 @@ int main(void)
     test_version_and_abi();
     test_runtime_configuration();
     test_muller_brown_neb();
+    test_null_oracle_adapters();
     test_oracle_failure();
     test_minimize_oracle_failure();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);

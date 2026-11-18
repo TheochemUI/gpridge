@@ -469,6 +469,9 @@ if get_option('do_install')
     cinstall_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
     if conda_prefix != ''
         cinstall_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        # The test environment does not inherit the configure-time prefix.
+        # Eigen for the C++ consumer lives under it.
+        cinstall_env.set('CONDA_PREFIX', conda_prefix)
     endif
     # Not LD_LIBRARY_PATH. On EESSI the compiler runtime directory is the
     # compat prefix, so a host /usr/bin/env started by smoke.sh loads that
