@@ -523,6 +523,7 @@ double KokkosMolecularPosterior::condition(const EigenMatrix& rows,
 }
 Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
 {
+    if (!valid()) throw std::logic_error("gradient requires a conditioned molecular posterior");
     auto& s = *impl_;
     const auto weight = s.posterior.objective_weight();
     V::vector gradient("gpr kernel parameter contractions", s.types + 2);
@@ -551,6 +552,7 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
                                        Eigen::VectorXd* mean,
                                        Eigen::VectorXd* variance)
 {
+    if (!valid()) throw std::logic_error("prediction requires a conditioned molecular posterior");
     auto& s = *impl_;
     const bool changed = s.describe(s.query, rows, channels);
     if (changed || !s.predicted) {
@@ -586,7 +588,7 @@ void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)
 }
 bool KokkosMolecularPosterior::valid() const noexcept
 {
-    return impl_->posterior.valid();
+    return impl_->factor && impl_->posterior.valid();
 }
 Eigen::Index KokkosMolecularPosterior::order() const noexcept
 {

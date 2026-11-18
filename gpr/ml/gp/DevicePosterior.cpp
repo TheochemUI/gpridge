@@ -72,9 +72,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     hssvd_basis_valid_ = false;
     descriptor_predictor_ready_ = false;
     hssvd_variance_calibration_factor_ = 1.0;
-    return result - const_cov_fun->calculateLogPrior() -
-           sexpat_cov_func->calculateLogPrior() -
-           lik_gaussian->evaluateLogPrior();
+    return result;
 }
 
 bool GaussianProcessRegression::devicePosteriorGradient(
