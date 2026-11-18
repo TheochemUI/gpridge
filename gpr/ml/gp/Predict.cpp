@@ -492,8 +492,9 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
 {
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior()) {
-        if(training_inverse_diagonal_.size()!=device_posterior_->order()) {
-            training_inverse_diagonal_=device_posterior_->downloadInverseDiagonal();
+        if (training_inverse_diagonal_.size() != device_posterior_->order()) {
+            training_inverse_diagonal_ =
+                device_posterior_->downloadInverseDiagonal();
             ++inverse_diagonal_builds_for_testing_;
         }
         return training_inverse_diagonal_;
