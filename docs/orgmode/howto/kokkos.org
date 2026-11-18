@@ -9,18 +9,22 @@ a HIP installation uses rocSOLVER and rocBLAS. Select the backend with
 both GP dimer and GP-NEB calculations in that build.
 
 The dense GP operations accept and return host Eigen matrices. Each GP
-backend context retains its physical Cholesky factor on the device across
-solves and variance queries. Reuse requires the supplied factor to match
-its host witness exactly; replacing or modifying the factor uploads it
-again. A covariance solve uploads its right-hand side once, runs both
+model retains an immutable physical Cholesky factor on the device across
+solves and variance queries. Factorization or an incremental factor update
+creates a new owner; clearing the training factor releases it. Queries do
+not compare or upload the host factor. A covariance solve uploads its
+right-hand side once, runs both
 triangular solves on the device and downloads the final solution. A
 variance-diagonal query downloads only the column norms. Independent
 models own separate workspaces.
 
-Covariance and query assembly remain host operations. The factor witness
-comparison reads the host factor, and query operands and returned results
-still cross the device boundary. The stateless dense functions also copy
-their supplied factor for each call. Small training sets can therefore run
+Covariance assembly, query assembly and the compensated prediction-mean
+contraction remain host operations. Query operands and returned results
+still cross the device boundary. The general =BackendContext= operations
+accept mutable Eigen factors and check an exact host witness before reuse;
+replacing or modifying that supplied factor uploads it again. The stateless
+dense functions copy their supplied factor for each call. Small training
+sets can therefore run
 faster on the CPU. The measurements in
 [[file:gpu.org][Run GPRidge on a GPU]] compare complete fits and complete searches for the
 separate cuSOLVER backend.
@@ -163,6 +167,34 @@ the Kokkos Kernels 5.2.2 =potrf= wrapper aborts on a non-positive leading
 minor. HIP triangular solves also call rocBLAS directly: that release has
 no rocBLAS =trsm= specialization. Device and library errors propagate as
 errors, rather than being treated as rejected covariance matrices.
+
+* Measure factor reuse and transfers
+
+The native =bench_dense_backend= executable compares host Eigen, stateless
+backend calls, a workspace accepting mutable factors, and the immutable
+factor used by the GP. Its inputs are covariance order, right-hand-side
+column count and repetition count. Each timed operation includes the
+copies it performs. Numerical checks run outside the timer.
+
+#+begin_src bash :eval no :why needs-kokkos-toolchain-and-compute-allocation
+meson compile -C build bench_dense_backend
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    build/benchmarks/bench_dense_backend 1024 16 7 > dense-backend.csv
+#+end_src
+
+The CSV records each repetition's wall time in seconds, relative numerical
+error, factor upload count and bytes copied in each direction. The
+=kokkos_immutable= route reports its initial factor upload separately and
+keeps that owner for all queries. Repeated query rows have zero factor
+uploads. A variance-diagonal query returns one double per right-hand-side
+column. The =kokkos_workspace= route also measures the host comparison
+required for mutable factors; its first query includes a factor upload.
+The stateless and host routes do not instrument transfer counters.
+
+Record the compiler, Kokkos configuration, CPU and GPU models, thread
+counts and raw repetitions with the results. These dense-operation
+measurements do not include covariance assembly, hyperparameter fitting,
+oracle evaluations or a complete dimer or NEB search.
 
 * Prepare a LUMI build
 
