@@ -103,11 +103,21 @@ export NVCC_WRAPPER_DEFAULT_COMPILER=$(command -v g++)
 export CXX="$kokkos_prefix/bin/kokkos_launch_compiler $kokkos_prefix/bin/nvcc_wrapper $NVCC_WRAPPER_DEFAULT_COMPILER $NVCC_WRAPPER_DEFAULT_COMPILER"
 export HOST_CXX=$NVCC_WRAPPER_DEFAULT_COMPILER
 export TARGET_CXX=$NVCC_WRAPPER_DEFAULT_COMPILER
+cat > kokkos-cuda.ini <<EOF
+[cmake]
+CMAKE_CXX_COMPILER = '$NVCC_WRAPPER_DEFAULT_COMPILER'
+CMAKE_CXX_COMPILER_ARG1 = ''
+CMAKE_CXX_COMPILER_LAUNCHER = []
+EOF
 #+end_src
 
 The host compiler must be supported by the selected CUDA toolkit. The
 =HOST_CXX= and =TARGET_CXX= settings keep the Rust subprojects' host C++
 builds on that compiler. Meson adds =KOKKOS_DEPENDENCE= for the backend.
+For CUDA, add =--native-file kokkos-cuda.ini= to =meson setup=. The
+[[https://mesonbuild.com/Machine-files.html#cmake-variables][CMake section of a Meson native file]] gives dependency discovery the host
+compiler; the GPRidge compilation still uses the Kokkos launcher. A
+toolchain that needs a sysroot also sets =CMAKE_CXX_FLAGS= in this section.
 
 Configure the library and run its numerical and runtime-ownership checks:
 

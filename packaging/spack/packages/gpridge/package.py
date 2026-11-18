@@ -245,6 +245,20 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             env.set("LIBCLANG_PATH", libclang)
 
     @run_before("meson")
+    def write_kokkos_cuda_native_file(self):
+        """Use the host compiler for CMake dependency discovery."""
+        if not self.spec.satisfies("linalg=kokkos+cuda"):
+            return
+        path = join_path(self.stage.path, "kokkos-cuda-native.ini")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(
+                "[cmake]\n"
+                "CMAKE_CXX_COMPILER = {0!r}\n"
+                "CMAKE_CXX_COMPILER_ARG1 = ''\n"
+                "CMAKE_CXX_COMPILER_LAUNCHER = []\n".format(spack_cxx)
+            )
+
+    @run_before("meson")
     def publish_openblas_names(self):
         """Recreate the OpenBLAS pkg-config names just before configure."""
         self._prefer_openblas_names(None)
@@ -405,6 +419,10 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
                 "true" if spec.satisfies("+python") else "false"
             ),
         ]
+        if spec.satisfies("linalg=kokkos+cuda"):
+            args.extend(
+                ["--native-file", join_path(self.stage.path, "kokkos-cuda-native.ini")]
+            )
         if spec.satisfies("~readcon"):
             args.append("-Duse_readcon_db=disabled")
         if spec.satisfies("+drivers"):
