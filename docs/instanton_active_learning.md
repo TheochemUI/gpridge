@@ -115,7 +115,7 @@ The run passes when the sum U of the six terms is at most B and the rate agrees 
 
 From the repository root, on eight logical CPUs:
 
-```bash :eval no :why reproduces the run-10 timing study on eight logical CPUs, which BenchBot owns
+```bash :eval no :why reproduces the run-10 timing study on eight logical CPUs, using the benchmark workflow
 python3 bench/instanton_gp/run10_inputs.py
 python3 bench/instanton_gp/reference_ladder.py
 python3 bench/instanton_gp/run10_case.py main
