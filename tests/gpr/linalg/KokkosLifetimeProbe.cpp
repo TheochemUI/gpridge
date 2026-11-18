@@ -14,7 +14,8 @@ int main(int argc, char** argv)
     if (!gpr::linalg::cholesky(covariance, factor) ||
         !Kokkos::is_initialized() || Kokkos::is_finalized())
         return 1;
-    std::cout << "execution_space=" << Kokkos::DefaultExecutionSpace::name() << '\n';
+    std::cout << "execution_space=" << Kokkos::DefaultExecutionSpace::name()
+              << '\n';
     Kokkos::finalize();
     try {
         (void)gpr::linalg::cholesky(covariance, factor);

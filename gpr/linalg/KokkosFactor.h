@@ -4,7 +4,6 @@
 
 #include <Eigen/Cholesky>
 #include <Kokkos_Core.hpp>
-
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -25,7 +24,8 @@ namespace gpr::linalg::detail {
 inline int kokkosSolverExtent(std::size_t extent)
 {
     if (extent > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-        throw std::overflow_error("Kokkos factor exceeds the solver integer range");
+        throw std::overflow_error(
+            "Kokkos factor exceeds the solver integer range");
     return static_cast<int>(extent);
 }
 
@@ -57,6 +57,7 @@ public:
     }
     KokkosCudaDeviceScope(const KokkosCudaDeviceScope&) = delete;
     KokkosCudaDeviceScope& operator=(const KokkosCudaDeviceScope&) = delete;
+
 private:
     int previous_ = 0;
     bool changed_ = false;
@@ -91,6 +92,7 @@ public:
     }
     KokkosHipDeviceScope(const KokkosHipDeviceScope&) = delete;
     KokkosHipDeviceScope& operator=(const KokkosHipDeviceScope&) = delete;
+
 private:
     int previous_ = 0;
     bool changed_ = false;
@@ -112,21 +114,24 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
         cusolverDnHandle_t raw = nullptr;
         kokkosCusolverCheck(cusolverDnCreate(&raw), "cusolverDnCreate");
         const std::unique_ptr<std::remove_pointer_t<cusolverDnHandle_t>,
-                              decltype(&cusolverDnDestroy)> handle(
-            raw, &cusolverDnDestroy);
-        kokkosCusolverCheck(cusolverDnSetStream(handle.get(), space.cuda_stream()),
-                            "cusolverDnSetStream");
+                              decltype(&cusolverDnDestroy)>
+            handle(raw, &cusolverDnDestroy);
+        kokkosCusolverCheck(
+            cusolverDnSetStream(handle.get(), space.cuda_stream()),
+            "cusolverDnSetStream");
         int size = 0;
         kokkosCusolverCheck(
-            cusolverDnDpotrf_bufferSize(handle.get(), CUBLAS_FILL_MODE_LOWER,
-                                       n, matrix.data(), lda, &size),
+            cusolverDnDpotrf_bufferSize(handle.get(), CUBLAS_FILL_MODE_LOWER, n,
+                                        matrix.data(), lda, &size),
             "cusolverDnDpotrf_bufferSize");
         using MemorySpace = typename MatrixView::memory_space;
-        Kokkos::View<double*, MemorySpace> work("gpr potrf work", size > 0 ? size : 1);
+        Kokkos::View<double*, MemorySpace> work("gpr potrf work",
+                                                size > 0 ? size : 1);
         Kokkos::View<int, MemorySpace> info("gpr potrf info");
         kokkosCusolverCheck(
             cusolverDnDpotrf(handle.get(), CUBLAS_FILL_MODE_LOWER, n,
-                            matrix.data(), lda, work.data(), size, info.data()),
+                             matrix.data(), lda, work.data(), size,
+                             info.data()),
             "cusolverDnDpotrf");
         space.fence("gpr CUDA Cholesky");
         const auto status =
@@ -137,21 +142,21 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
     } else
 #endif
 #if defined(KOKKOS_ENABLE_HIP)
-    if constexpr (std::is_same_v<ExecutionSpace, Kokkos::HIP>) {
+        if constexpr (std::is_same_v<ExecutionSpace, Kokkos::HIP>) {
         KokkosHipDeviceScope device(space.hip_device());
         rocblas_handle raw = nullptr;
-        kokkosRocblasCheck(rocblas_create_handle(&raw), "rocblas_create_handle");
+        kokkosRocblasCheck(rocblas_create_handle(&raw),
+                           "rocblas_create_handle");
         const std::unique_ptr<std::remove_pointer_t<rocblas_handle>,
-                              decltype(&rocblas_destroy_handle)> handle(
-            raw, &rocblas_destroy_handle);
+                              decltype(&rocblas_destroy_handle)>
+            handle(raw, &rocblas_destroy_handle);
         kokkosRocblasCheck(rocblas_set_stream(handle.get(), space.hip_stream()),
                            "rocblas_set_stream");
         Kokkos::View<rocblas_int, typename MatrixView::memory_space> info(
             "gpr potrf info");
-        kokkosRocblasCheck(
-            rocsolver_dpotrf(handle.get(), rocblas_fill_lower, n, matrix.data(),
-                            lda, info.data()),
-            "rocsolver_dpotrf");
+        kokkosRocblasCheck(rocsolver_dpotrf(handle.get(), rocblas_fill_lower, n,
+                                            matrix.data(), lda, info.data()),
+                           "rocsolver_dpotrf");
         space.fence("gpr HIP Cholesky");
         const auto status =
             Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, info);
@@ -161,14 +166,17 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
     } else
 #endif
     {
-        static_assert(Kokkos::SpaceAccessibility<Kokkos::HostSpace,
-                                                typename MatrixView::memory_space>::accessible,
-                      "Kokkos GP Cholesky supports CPU, CUDA and HIP execution");
+        static_assert(
+            Kokkos::SpaceAccessibility<
+                Kokkos::HostSpace,
+                typename MatrixView::memory_space>::accessible,
+            "Kokkos GP Cholesky supports CPU, CUDA and HIP execution");
         (void)space;
         using Stride = Eigen::OuterStride<>;
         Eigen::Map<EigenMatrix, Eigen::Unaligned, Stride> mapped(
             matrix.data(), n, n, Stride(lda));
-        Eigen::LLT<EigenMatrix> factor(mapped.template selfadjointView<Eigen::Lower>());
+        Eigen::LLT<EigenMatrix> factor(
+            mapped.template selfadjointView<Eigen::Lower>());
         if (factor.info() != Eigen::Success) return false;
         mapped.template triangularView<Eigen::Lower>() = factor.matrixL();
         return true;
