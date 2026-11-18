@@ -378,11 +378,27 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
             gpr::io::loadInputParametersFromToml(path, message);
             ADD_FAILURE() << "the unknown key was accepted";
         } catch (const std::invalid_argument& error) {
-            EXPECT_EQ(std::string(error.what()),
-                      std::string("Unknown configuration key: ") + key);
+            EXPECT_EQ(std::string(error.what()).find(
+                          std::string("Unknown configuration key: ") + key),
+                      0u);
         }
         std::remove(path.c_str());
     }
+}
+
+TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
+{
+    const auto path = writeTempToml("[band]\nmax_iteration = 3\n");
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(path, message);
+        ADD_FAILURE() << "the unknown key was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "Unknown configuration key: band.max_iteration; "
+                     "did you mean 'max_iterations'?");
+    }
+    std::remove(path.c_str());
 }
 
 TEST(TomlConfigLoader, AcceptsTheRepresentativeFuzzSeed)
