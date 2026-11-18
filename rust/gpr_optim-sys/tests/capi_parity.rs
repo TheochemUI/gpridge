@@ -1,0 +1,210 @@
+use std::os::raw::{c_double, c_int, c_long, c_void};
+use std::ptr;
+
+use gpr_optim_sys as gpr;
+use gpr_optim_sys::safe;
+
+extern "C" fn morse_force_with_uncertainty(
+    n_atoms: c_long,
+    r: *const c_double,
+    _atomic_nrs: *const c_int,
+    f: *mut c_double,
+    energy: *mut c_double,
+    energy_noise_rms: *mut c_double,
+    force_noise_rms: *mut c_double,
+    _box: *const c_double,
+    user_data: *mut c_void,
+) {
+    unsafe {
+        if !user_data.is_null() {
+            *(user_data as *mut i32) += 1;
+        }
+        if n_atoms < 2 {
+            *energy = 0.0;
+            return;
+        }
+        let pos = std::slice::from_raw_parts(r, (3 * n_atoms) as usize);
+        let fout = std::slice::from_raw_parts_mut(f, (3 * n_atoms) as usize);
+        let dx = pos[3] - pos[0];
+        let dy = pos[4] - pos[1];
+        let dz = pos[5] - pos[2];
+        let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+        let ex = (-1.5 * (dist - 2.5)).exp();
+        let one_minus = 1.0 - ex;
+        *energy = 0.5 * one_minus * one_minus - 0.5;
+        let de_dr = 2.0 * 0.5 * 1.5 * one_minus * ex;
+        let inv_r = if dist > 0.0 { 1.0 / dist } else { 0.0 };
+        fout[0] = de_dr * dx * inv_r;
+        fout[1] = de_dr * dy * inv_r;
+        fout[2] = de_dr * dz * inv_r;
+        fout[3] = -fout[0];
+        fout[4] = -fout[1];
+        fout[5] = -fout[2];
+        if !energy_noise_rms.is_null() {
+            *energy_noise_rms = 1e-4;
+        }
+        if !force_noise_rms.is_null() {
+            *force_noise_rms = 2e-4;
+        }
+    }
+}
+
+extern "C" fn flat_morse_plateau_force(
+    n_atoms: c_long,
+    _r: *const c_double,
+    _atomic_nrs: *const c_int,
+    f: *mut c_double,
+    energy: *mut c_double,
+    energy_noise_rms: *mut c_double,
+    _box: *const c_double,
+    _user_data: *mut c_void,
+) {
+    unsafe {
+        *energy = 0.0;
+        let fout = std::slice::from_raw_parts_mut(f, (3 * n_atoms) as usize);
+        fout.fill(0.0);
+        if !energy_noise_rms.is_null() {
+            *energy_noise_rms = 0.0;
+        }
+    }
+}
+
+#[test]
+fn abi_1_12_model_hvp_support_rff_and_conditioning() {
+    safe::abi_check().expect("abi_check");
+    let (maj, min) = safe::abi_version();
+    assert_eq!(maj, gpr::GPR_C_ABI_MAJOR as i32);
+    assert!(min >= gpr::GPR_C_ABI_MINOR as i32);
+    assert!(safe::omp_max_threads() >= 1);
+
+    let atoms = safe::Atoms::simple(2).expect("atoms");
+    assert_eq!(atoms.n_moving(), 2);
+    assert_eq!(atoms.n_pairtypes(), 1);
+
+    let mut model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    let mut cfg = safe::model_config_defaults();
+    cfg.max_iter = 25;
+    cfg.report_level = 0;
+    model.init(&cfg, &atoms).expect("init");
+
+    let q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0];
+    assert!(!model.prediction_supported(&q0).expect("untrained support"));
+
+    let n_obs = 5;
+    let n_coords = 6;
+    let mut r = vec![0.0f64; n_obs * n_coords];
+    let mut e = vec![0.0f64; n_obs];
+    let mut g = vec![0.0f64; n_obs * n_coords];
+    for i in 0..n_obs {
+        let mut x = [0.0f64; 6];
+        x[3] = 1.0 + 0.12 * (i as f64);
+        x[4] = 0.04 * (i as f64);
+        let (ei, gi) = safe::potential_lj(&x, 2, 1.0, 1.0).expect("lj");
+        r[i * n_coords..(i + 1) * n_coords].copy_from_slice(&x);
+        e[i] = ei;
+        g[i * n_coords..(i + 1) * n_coords].copy_from_slice(&gi);
+    }
+
+    safe::set_library_serial(true).expect("serial on");
+    safe::train_phase_reset();
+    model.train(&r, &e, &g, n_obs as i32, n_coords as i32).expect("train");
+    safe::set_library_serial(false).expect("serial off");
+
+    assert_eq!(model.n_observations(), n_obs as i32);
+    assert!(model.fit_iterations() >= 0);
+    assert!(!model.fit_stop_reason().is_empty());
+
+    let leaves = safe::train_phase_read_leaves();
+    assert!(leaves.condition_s >= 0.0);
+
+    assert!(model.prediction_supported(&q0).expect("supported near data"));
+    let q_far = [0.0, 0.0, 0.0, 20.0, 0.0, 0.0];
+    assert!(!model.prediction_supported(&q_far).expect("unsupported far"));
+
+    let h = model.predict_hessian(&q0).expect("hessian");
+    let v = [0.1, -0.2, 0.3, 0.7, -0.4, 0.2];
+    let hv = model.predict_hessian_action(&q0, &v).expect("hvp");
+    for i in 0..n_coords {
+        let mut dot = 0.0;
+        for j in 0..n_coords {
+            dot += h[i * n_coords + j] * v[j];
+        }
+        assert!((dot - hv[i]).abs() < 1e-8);
+    }
+
+    let cap = (n_obs * (1 + n_coords)) as i32;
+    let (pf_e, _scale, _mean, kstar, weights) =
+        model.prediction_factors(&q0, cap).expect("prediction_factors");
+    assert!(pf_e.is_finite());
+    assert!(!kstar.is_empty());
+    assert_eq!(kstar.len(), weights.len());
+
+    model.set_rff_features(0, 0.0).expect("set_rff");
+    let rff = model.rff_selection().expect("rff_selection");
+    assert_eq!(rff.automatic, 0);
+
+    model.set_sigma2(1e-4).expect("set_sigma2");
+    assert!((model.sigma2().expect("sigma2") - 1e-4).abs() < 1e-12);
+}
+
+#[test]
+fn potential_with_uncertainty_uncertified_stop_and_minimize() {
+    let mut calls: i32 = 0;
+    let pot = unsafe {
+        safe::Potential::from_force_with_uncertainty_raw(
+            Some(morse_force_with_uncertainty),
+            (&mut calls as *mut i32) as *mut c_void,
+        )
+    }
+    .expect("from_force_with_uncertainty");
+    let r = [0.0, 0.0, 0.0, 2.7, 0.0, 0.0];
+    let z = [29, 29];
+    let mut f = [0.0f64; 6];
+    let (_e, en_rms, fn_rms) = pot
+        .force_with_uncertainty(2, &r, &z, &mut f, None)
+        .expect("force_with_uncertainty");
+    assert_eq!(calls, 1);
+    assert!((en_rms - 1e-4).abs() < 1e-12);
+    assert!((fn_rms - 2e-4).abs() < 1e-12);
+
+    let plateau = unsafe {
+        safe::Potential::from_force_raw(Some(flat_morse_plateau_force), ptr::null_mut())
+    }
+    .expect("plateau");
+    let atoms = safe::Atoms::simple(2).expect("atoms");
+    let mut dcfg = safe::dimer_config_defaults();
+    dcfg.report_level = 0;
+    dcfg.T_dimer = 0.1;
+    let orient = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let mut report = safe::dimer_report_default();
+    report.max_oracle_calls = 50;
+    safe::dimer_search_report(&plateau, &atoms, &r, &orient, &dcfg, &mut report)
+        .expect("dimer_search_report");
+    assert_eq!(report.converged, 0);
+    assert_eq!(report.stop, gpr::gpr_dimer_stop_t_GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP);
+    assert_eq!(report.certified, 0);
+    assert!(report.n_certificate_calls > 0);
+
+    // Minimizer on LJ via gpr_oracle_lj
+    let mut lj_params = gpr::gpr_lj_params_t {
+        n_atoms: 2,
+        epsilon: 1.0,
+        sigma: 1.0,
+    };
+    let mut mcfg = safe::minimize_config_defaults();
+    mcfg.verbose = 0;
+    mcfg.conv_tol = 1e-2;
+    mcfg.max_oracle_calls = 30;
+    let r0 = [0.0, 0.0, 0.0, 1.35, 0.0, 0.0];
+    let (_rf, _ef, _gf, _conv, n_calls) = unsafe {
+        safe::minimize_raw(
+            Some(gpr::gpr_oracle_lj),
+            (&mut lj_params as *mut gpr::gpr_lj_params_t) as *mut c_void,
+            &r0,
+            &atoms,
+            &mcfg,
+        )
+    }
+    .expect("minimize");
+    assert!(n_calls > 0 && n_calls <= 30);
+}
