@@ -451,6 +451,16 @@ struct KokkosWorkspace::Impl {
         bindFactor(L);
         uploadRhs(B);
     }
+
+    bool checkBoundSolve(const EigenMatrix& B) const
+    {
+        rejectFinalized();
+        if (B.rows() != witness.rows())
+            throw std::invalid_argument(
+                "Kokkos factor solve has incompatible shapes");
+        detail::kokkosSolverExtent(static_cast<std::size_t>(B.cols()));
+        return B.rows() != 0 && B.cols() != 0;
+    }
 };
 
 KokkosWorkspace::KokkosWorkspace() : impl_(new Impl)
@@ -547,6 +557,94 @@ void KokkosWorkspace::clear()
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->release();
+}
+
+KokkosFactor::KokkosFactor(const EigenMatrix& factor) : order_(factor.rows())
+{
+    if (factor.rows() != factor.cols())
+        throw std::invalid_argument("Kokkos factor must be square");
+    detail::kokkosSolverExtent(static_cast<std::size_t>(order_));
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.rejectFinalized();
+    if (order_ == 0) return;
+    state.requireRuntime();
+    state.bindFactor(factor);
+}
+
+EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (!state.checkBoundSolve(rhs)) return EigenMatrix(order_, rhs.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    state.uploadRhs(rhs);
+    detail::solve_lower(detail::exec_space{}, state.factor, state.work, false);
+    return state.download(state.work);
+}
+
+EigenMatrix KokkosFactor::backward(const EigenMatrix& rhs) const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (!state.checkBoundSolve(rhs)) return EigenMatrix(order_, rhs.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    state.uploadRhs(rhs);
+    detail::solve_lower(detail::exec_space{}, state.factor, state.work, true);
+    return state.download(state.work);
+}
+
+EigenMatrix KokkosFactor::solve(const EigenMatrix& rhs) const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (!state.checkBoundSolve(rhs)) return EigenMatrix(order_, rhs.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    state.uploadRhs(rhs);
+    detail::solve_lower(detail::exec_space{}, state.factor, state.work, false);
+    detail::solve_lower(detail::exec_space{}, state.factor, state.work, true);
+    return state.download(state.work);
+}
+
+Eigen::VectorXd KokkosFactor::squaredNorms(const EigenMatrix& rhs) const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    if (!state.checkBoundSolve(rhs)) return Eigen::VectorXd::Zero(rhs.cols());
+    KernelWall wall(KernelWall::Kind::Solve);
+    state.uploadRhs(rhs);
+    detail::solve_lower(detail::exec_space{}, state.factor, state.work, false);
+    detail::reserve_view(state.norms, static_cast<std::size_t>(rhs.cols()),
+                         "gpr factor norms");
+    detail::column_squared_norms(state.work, state.norms);
+    Eigen::VectorXd result;
+    detail::to_eigen(state.norms, result);
+    state.stats.result_download_bytes += detail::byte_count(result.size());
+    return result;
+}
+
+EigenMatrix KokkosFactor::inverse() const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.rejectFinalized();
+    if (order_ == 0) return EigenMatrix(0, 0);
+    KernelWall wall(KernelWall::Kind::Solve);
+    const auto n = static_cast<std::size_t>(order_);
+    detail::reserve_view(state.work, n, n, "gpr factor inverse root");
+    detail::reserve_view(state.product, n, n, "gpr factor inverse");
+    detail::cholesky_inverse_on_device(state.factor, state.work, state.product);
+    return state.download(state.product);
+}
+
+KokkosTransferStats KokkosFactor::transferStats() const
+{
+    return workspace_.transferStats();
+}
+
+void KokkosFactor::resetTransferStats()
+{
+    workspace_.resetTransferStats();
 }
 
 }  // namespace linalg
