@@ -24,6 +24,10 @@ using mem_space = typename exec_space::memory_space;
 using device_matrix_t = Kokkos::View<double**, Kokkos::LayoutLeft, mem_space>;
 using device_vector_t = Kokkos::View<double*, mem_space>;
 
+struct KokkosDeviceFactor {
+    device_matrix_t view;
+};
+
 using host_matrix_t =
     Kokkos::View<double**, Kokkos::LayoutLeft, Kokkos::HostSpace,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>;

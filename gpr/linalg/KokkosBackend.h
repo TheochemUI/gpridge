@@ -29,6 +29,7 @@ double trace_product(const EigenMatrix& first, const EigenMatrix& second);
 double log_det_cholesky(const EigenMatrix& factor);
 
 namespace detail {
+struct KokkosDeviceFactor;
 inline int kokkosSolverExtent(std::size_t extent)
 {
     if (extent > static_cast<std::size_t>(std::numeric_limits<int>::max()))
@@ -88,6 +89,8 @@ private:
 /// The source matrix may change or be destroyed without changing this factor.
 /// Queries upload their right-hand sides and return only their results; they
 /// do not inspect the host factor. Each factor owns its solve workspace.
+class KokkosMolecularPosterior;
+
 class KokkosFactor {
 public:
     explicit KokkosFactor(const EigenMatrix& factor);
@@ -105,8 +108,11 @@ public:
     EigenMatrix inverse() const;
     [[nodiscard]] KokkosTransferStats transferStats() const;
     void resetTransferStats();
+    double halfLogDeterminant() const;
 
 private:
+    friend class KokkosMolecularPosterior;
+    explicit KokkosFactor(const detail::KokkosDeviceFactor& factor);
     Eigen::Index order_;
     mutable KokkosWorkspace workspace_;
 };
