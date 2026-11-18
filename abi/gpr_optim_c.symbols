@@ -26,12 +26,13 @@ gpr_linalg_mode
 gpr_local_band_config_defaults
 gpr_minimize
 gpr_minimize_config_defaults
+gpr_model_append_fixed_checked
+gpr_model_calibrate_forces_checked
 gpr_model_config_defaults
 gpr_model_create
 gpr_model_destroy
 gpr_model_fit_iterations
 gpr_model_fit_stop_reason
-gpr_model_calibrate_forces_checked
 gpr_model_get_alpha
 gpr_model_get_jitter
 gpr_model_get_lengthscales
@@ -59,11 +60,10 @@ gpr_model_set_lengthscales
 gpr_model_set_magn_sigma2
 gpr_model_set_rff_features
 gpr_model_set_sigma2
-gpr_model_append_fixed_checked
 gpr_model_tp_prefactor
 gpr_model_train
-gpr_model_train_marginal_likelihood_checked
 gpr_model_train_checked
+gpr_model_train_marginal_likelihood_checked
 gpr_model_type
 gpr_model_update
 gpr_model_update_checked
