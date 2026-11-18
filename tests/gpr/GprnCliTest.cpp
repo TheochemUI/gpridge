@@ -373,6 +373,21 @@ TEST(GprnCliTest, BooleanOptionsRejectUnknownValues)
     }
 }
 
+TEST(GprnCliTest, StablePosteriorVarianceAcceptsBareFlag)
+{
+    std::array<char*, 6> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--stable-posterior-variance"),
+    };
+    EXPECT_FALSE(parseCli(5, argv.data()).stable_posterior_variance);
+    EXPECT_TRUE(parseCli(static_cast<int>(argv.size()), argv.data())
+                    .stable_posterior_variance);
+}
+
 TEST(GprnCliTest, UnknownModelProfileNamesTheFlag)
 {
     EXPECT_EXIT((void)parseModelProfile("typo"), ::testing::ExitedWithCode(1),
