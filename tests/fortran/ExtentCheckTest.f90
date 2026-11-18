@@ -211,7 +211,8 @@ program extent_check_test
   call model%calibrate_forces(query(n_coords + 1:2 * n_coords), gradient, 1, &
       n_coords, 0.95d0, calibration_report, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'force calibration failed'
-  if (calibration_report%components /= n_coords) &
+  if (calibration_report%components <= 0 .or. &
+      calibration_report%components > n_coords) &
     error stop 'force calibration component mismatch'
 
   ! the analytic potential

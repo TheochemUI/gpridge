@@ -136,10 +136,12 @@ compiler. =NEBResult%energies= returns an allocatable array.
 
 =MarginalLikelihoodReport= and =ForceCalibrationReport= are interoperable
 copies of the C reports. The former returns the prior-free Gaussian negative
-log marginal likelihood, physical signal and noise variances, optimizer
-iterations, and length-scale count. The latter returns componentwise
-standardized-residual moments and central-normal coverage before and after
-the held-out RMS calibration scale is applied.
+log marginal likelihood and its components in physical output coordinates,
+physical signal and noise variances, optimizer iterations, and length-scale
+count. The latter returns positive-variance component standardized-residual
+moments and central-normal coverage before and after the held-out RMS
+calibration scale is applied. Exactly deterministic zero-residual components
+are omitted without applying a variance floor.
 
 ** Callback interfaces
 

@@ -56,7 +56,7 @@ integer(c_int) :: optimizer_iterations
 
 ** ~ForceCalibrationReport~
 
-Held-out componentwise force-calibration result (ABI 1.13).
+Held-out positive-variance force-component calibration result (ABI 1.13). Exactly deterministic components with zero residual are omitted.
 
 =bind(C)=; the components follow the C struct in field order.
 

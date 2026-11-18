@@ -466,7 +466,8 @@ module gpr_optim
     integer(c_int) :: optimizer_iterations
   end type
 
-  !> Held-out componentwise force-calibration result (ABI 1.13).
+  !> Held-out positive-variance force-component calibration result (ABI 1.13).
+  !> Exactly deterministic components with zero residual are omitted.
   type, public, bind(C) :: ForceCalibrationReport
     integer(c_size_t) :: components
     real(c_double) :: nominal_probability

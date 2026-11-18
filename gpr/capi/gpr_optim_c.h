@@ -405,7 +405,10 @@ typedef struct {
  * interval for `nominal_probability`, before and after multiplying posterior
  * standard deviations by that scale. `posterior_variance_scale` is the
  * fitted model's pre-existing training-residual variance multiplier removed
- * from the public variance before this held-out calculation.
+ * from the public variance before this held-out calculation. `components`
+ * counts positive-variance components; exactly deterministic components with
+ * exactly zero residual are omitted because they contain no calibration
+ * information. No variance floor is applied.
  */
 typedef struct {
     size_t components;

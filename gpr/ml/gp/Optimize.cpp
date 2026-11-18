@@ -972,12 +972,20 @@ GaussianProcessRegression::calibrateHeldOutForces(
     for (Eigen::Index row = 0; row < held_out.G.rows(); ++row) {
         for (Eigen::Index col = 0; col < held_out.G.cols(); ++col) {
             const double raw_variance = variance.G(row, col) / reported_scale;
+            // A kernel may make symmetry-protected force components exactly
+            // deterministic. They carry no calibration information when the
+            // residual is also exactly zero, so omit them without introducing
+            // a numerical variance floor.
+            const double residual = mean.G(row, col) - held_out.G(row, col);
+            if (raw_variance == 0.0 && residual == 0.0) continue;
             if (!(raw_variance > 0.0) || !std::isfinite(raw_variance))
                 throw std::runtime_error(
-                    "held-out posterior force variance is not positive");
+                    "held-out posterior force variance is not positive at "
+                    "component " +
+                    std::to_string(row * held_out.G.cols() + col) + ": " +
+                    std::to_string(raw_variance));
             // Force residual F_true-F_mean equals G_mean-G_true.
-            const double z = (mean.G(row, col) - held_out.G(row, col)) /
-                             std::sqrt(raw_variance);
+            const double z = residual / std::sqrt(raw_variance);
             if (!std::isfinite(z))
                 throw std::runtime_error(
                     "held-out standardized force residual is not finite");
@@ -987,6 +995,9 @@ GaussianProcessRegression::calibrateHeldOutForces(
             if (std::abs(z) <= quantile) ++covered;
         }
     }
+    if (standardized.empty())
+        throw std::runtime_error(
+            "held-out force calibration has no stochastic components");
 
     ForceCalibrationReport report;
     report.components = standardized.size();

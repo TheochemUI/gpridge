@@ -509,7 +509,6 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                   nominal_probability, &calibration),
               GPR_SUCCESS)
         << gpr_last_error();
-    EXPECT_EQ(calibration.components, static_cast<size_t>(n_coords));
     EXPECT_DOUBLE_EQ(calibration.nominal_probability, nominal_probability);
     EXPECT_GT(calibration.posterior_variance_scale, 0.0);
     EXPECT_TRUE(std::isfinite(calibration.calibration_scale));
@@ -532,6 +531,7 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
         GPR_SUCCESS);
     double z_sum = 0.0;
     double z_square_sum = 0.0;
+    std::size_t stochastic_components = 0;
     std::size_t covered = 0;
     std::size_t calibrated_covered = 0;
     for (int coordinate = 0; coordinate < n_coords; ++coordinate) {
@@ -539,10 +539,13 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
             predicted_gradient_variance[coordinate] /
                 calibration.posterior_variance_scale -
             fit.noise_variance;
+        const double residual =
+            predicted_gradient[coordinate] -
+            gradients[(n_train + 1) * n_coords + coordinate];
+        if (latent_variance == 0.0 && residual == 0.0) continue;
         ASSERT_GT(latent_variance, 0.0);
-        const double z = (predicted_gradient[coordinate] -
-                          gradients[(n_train + 1) * n_coords + coordinate]) /
-                         std::sqrt(latent_variance);
+        const double z = residual / std::sqrt(latent_variance);
+        ++stochastic_components;
         z_sum += z;
         z_square_sum += z * z;
         if (std::abs(z) <= central_normal_95_quantile) ++covered;
@@ -550,17 +553,20 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
             central_normal_95_quantile * calibration.calibration_scale)
             ++calibrated_covered;
     }
-    const double independently_computed_mean = z_sum / n_coords;
+    ASSERT_GT(stochastic_components, 0);
+    EXPECT_EQ(calibration.components, stochastic_components);
+    const double independently_computed_mean = z_sum / stochastic_components;
     const double independently_computed_rms =
-        std::sqrt(z_square_sum / n_coords);
+        std::sqrt(z_square_sum / stochastic_components);
     EXPECT_NEAR(calibration.mean_standardized_residual,
                 independently_computed_mean, comparison_tolerance);
     EXPECT_NEAR(calibration.rms_standardized_residual,
                 independently_computed_rms, comparison_tolerance);
     EXPECT_DOUBLE_EQ(calibration.empirical_coverage,
-                     static_cast<double>(covered) / n_coords);
-    EXPECT_DOUBLE_EQ(calibration.calibrated_coverage,
-                     static_cast<double>(calibrated_covered) / n_coords);
+                     static_cast<double>(covered) / stochastic_components);
+    EXPECT_DOUBLE_EQ(
+        calibration.calibrated_coverage,
+        static_cast<double>(calibrated_covered) / stochastic_components);
 
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);

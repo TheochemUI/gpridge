@@ -285,7 +285,10 @@ there is no floor, cap, prior or training-residual contribution. The report
 also gives coverage after scaling posterior standard deviations by this
 value. =posterior_variance_scale= records the model's existing
 training-residual variance multiplier, which this held-out calculation
-removes from the public posterior variance before forming \(z_i\).
+removes from the public posterior variance before forming \(z_i\). Components
+with exactly zero latent variance and exactly zero residual are deterministic
+and carry no calibration information, so =components= excludes them. The call
+does not introduce a variance floor.
 
 =gpr_model_append_fixed_checked= appends complete energy-gradient rows while
 holding the selected hyperparameters fixed. It accepts the append only when
