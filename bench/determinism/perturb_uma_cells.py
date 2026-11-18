@@ -233,7 +233,7 @@ def main() -> int:
     args.out.mkdir(parents=True)
     args.csv.parent.mkdir(parents=True, exist_ok=True)
     with args.csv.open("x", newline="") as stream:
-        csv.writer(stream).writerow(COLUMNS)
+        csv.writer(stream, lineterminator="\n").writerow(COLUMNS)
     for cell in cells:
         out_dir = args.out / cell
         out_dir.mkdir(parents=True)
@@ -285,7 +285,7 @@ def main() -> int:
         }
         print(",".join(row[k] for k in COLUMNS[:11]), flush=True)
         with args.csv.open("a", newline="") as stream:
-            csv.writer(stream).writerow([row[k] for k in COLUMNS])
+            csv.writer(stream, lineterminator="\n").writerow([row[k] for k in COLUMNS])
     return 0
 
 
