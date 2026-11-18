@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+#include "KokkosMolecularPosterior.h"
+
+#include <Eigen/Eigenvalues>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <stdexcept>
+#include <vector>
+
+#include "../../structures/Structures.h"
+#include "KokkosDensePosterior.h"
+#include "KokkosDeviceOps.h"
+#include "KokkosJointKernel.h"
+
+namespace gpr::linalg {
+namespace {
+using Exec = detail::exec_space;
+using V = kokkos_joint::Views<Exec>;
+using Rows = kokkos_joint::JointRows<Exec>;
+using Posterior = detail::KokkosDensePosterior<Exec>;
+using Spatial = Kokkos::View<double***, Kokkos::LayoutLeft, V::memory_space>;
+
+struct Cell {
+    int rank = 0;
+    double basis[3][3]{}, dual[3][3]{}, dual_norm[3]{};
+
+    explicit Cell(const double* cell)
+    {
+        Eigen::Matrix<double, 3, Eigen::Dynamic> matrix(3, 0);
+        for (int row = 0; row < 3; ++row) {
+            Eigen::Vector3d vector(cell[3 * row], cell[3 * row + 1], cell[3 * row + 2]);
+            if (!vector.allFinite()) throw std::invalid_argument("cell must be finite");
+            if (vector.squaredNorm() == 0.0) continue;
+            matrix.conservativeResize(3, rank + 1);
+            matrix.col(rank++) = vector;
+        }
+        if (!rank) return;
+        const auto gram = (matrix.transpose() * matrix).eval();
+        Eigen::LDLT<Eigen::MatrixXd> factor(gram);
+        if (factor.info() != Eigen::Success || !factor.isPositive())
+            throw std::invalid_argument("periodic basis must have independent vectors");
+        const Eigen::MatrixXd inverse = factor.solve(matrix.transpose());
+        if (!inverse.allFinite() ||
+            !(inverse * matrix).isApprox(Eigen::MatrixXd::Identity(rank, rank), 1e-10))
+            throw std::invalid_argument("periodic dual is numerically singular");
+        for (int r = 0; r < rank; ++r) {
+            dual_norm[r] = inverse.row(r).norm();
+            for (int d = 0; d < 3; ++d) {
+                basis[r][d] = matrix(d, r);
+                dual[r][d] = inverse(r, d);
+            }
+        }
+    }
+
+    // The dual bounds every lattice coefficient of a shorter displacement,
+    // including cells whose closest image lies outside the adjacent 27 cells.
+    KOKKOS_INLINE_FUNCTION bool wrap(double* displacement) const
+    {
+        if (!rank) return true;
+        double fractional[3]{}, best[3]{displacement[0], displacement[1], displacement[2]};
+        for (int r = 0; r < rank; ++r) {
+            for (int d = 0; d < 3; ++d) fractional[r] += dual[r][d] * displacement[d];
+            const double shift = Kokkos::floor(fractional[r] + 0.5);
+            for (int d = 0; d < 3; ++d) best[d] -= shift * basis[r][d];
+        }
+        double best2 = best[0]*best[0]+best[1]*best[1]+best[2]*best[2];
+        const double radius = Kokkos::sqrt(best2);
+        long long lo[3]{}, hi[3]{};
+        for (int r = 0; r < rank; ++r) {
+            const double bound = radius * dual_norm[r];
+            const double pad = 32 * std::numeric_limits<double>::epsilon() *
+                               (1 + Kokkos::abs(fractional[r]) + bound);
+            const double a = Kokkos::ceil(fractional[r] - bound - pad);
+            const double b = Kokkos::floor(fractional[r] + bound + pad);
+            if (!Kokkos::isfinite(a) || !Kokkos::isfinite(b) || a < -9e18 || b > 9e18)
+                return false;
+            lo[r] = static_cast<long long>(a); hi[r] = static_cast<long long>(b);
+        }
+        for (long long i = lo[0]; i <= hi[0]; ++i)
+            for (long long j = lo[1]; j <= hi[1]; ++j)
+                for (long long k = lo[2]; k <= hi[2]; ++k) {
+                    const long long shifts[3]{i,j,k};
+                    double candidate[3]{displacement[0], displacement[1], displacement[2]};
+                    for (int r = 0; r < rank; ++r)
+                        for (int d = 0; d < 3; ++d) candidate[d] -= shifts[r] * basis[r][d];
+                    const double norm2 = candidate[0]*candidate[0]+candidate[1]*candidate[1]+candidate[2]*candidate[2];
+                    if (norm2 < best2) {
+                        best2 = norm2;
+                        for (int d = 0; d < 3; ++d) best[d] = candidate[d];
+                    }
+                }
+        for (int d = 0; d < 3; ++d) displacement[d] = best[d];
+        return true;
+    }
+};
+
+struct Pair {
+    int first = 0, second = 0, type = 0;
+    bool linear = false;
+    double centre[3]{}, slope[3]{};
+};
+struct DescriptorRows {
+    V::matrix q;
+    Spatial spatial;
+    V::ivector channel, geometry;
+    EigenMatrix witness;
+    Eigen::VectorXd indices;
+    Rows rows(const V::ivector& first, const V::ivector& second) const
+    {
+        return {q, {}, channel, geometry, first, second, spatial};
+    }
+};
+bool identical(const EigenMatrix& a, const EigenMatrix& b)
+{
+    return a.rows() == b.rows() && a.cols() == b.cols() && (a.array() == b.array()).all();
+}
+}
+
+struct KokkosMolecularPosterior::Impl {
+    Exec exec;
+    AtomsConfiguration conf;
+    Cell cell;
+    double far_radius, cutoff, width, nugget = 0.0;
+    int moving, types;
+    Kokkos::View<Pair*, V::memory_space> pairs;
+    V::ivector first, second, pair_type;
+    V::matrix frozen, covariance, cross;
+    V::vector targets, noise, lengths, prior;
+    Eigen::VectorXd target_witness, noise_witness;
+    DescriptorRows training, query;
+    kokkos_joint::PairTypeIndex<Exec> pair_index;
+    kokkos_joint::JointHyper<Exec> hyper;
+    KokkosMolecularStats stats;
+    detail::TransferCounters transfers;
+    Posterior posterior;
+    std::shared_ptr<const KokkosFactor> factor;
+    bool predicted = false;
+
+    Impl(const AtomsConfiguration& configuration, double far)
+        : conf(configuration), cell(configuration.cell), far_radius(far),
+          cutoff(conf.pair_cutoff), width(conf.pair_cutoff_width),
+          moving(conf.atoms_mov.type.size()), types(conf.n_pt),
+          posterior(exec,
+              [](const Exec& ex, const Posterior::matrix_type& view) {
+                  auto work = view; return detail::kokkosFactorLower(ex, work);
+              },
+              [](const Exec& ex, const Posterior::matrix_type& L,
+                 const Posterior::matrix_type& B, bool transpose) {
+                  auto work = B; detail::solve_lower(ex, L, work, transpose);
+              }, &transfers)
+    {
+        if (!(far >= 0.0) || !std::isfinite(far) || !(cutoff >= 0.0) ||
+            !std::isfinite(cutoff) || !(width >= 0.0) || !std::isfinite(width) ||
+            (far > 0.0 && cutoff > 0.0) || moving <= 0 || types < 0)
+            throw std::invalid_argument("invalid molecular descriptor configuration");
+        if (cutoff > 0.0) {
+            if (width == 0.0) width = std::min(1.0, .2 * cutoff);
+            if (width >= cutoff) throw std::invalid_argument("cutoff shell must be smaller than its radius");
+        }
+        const int n_frozen = conf.atoms_froz_active.type.size();
+        if (conf.atoms_froz_active.positions.size() != 3 * n_frozen ||
+            !conf.atoms_froz_active.positions.allFinite())
+            throw std::invalid_argument("frozen coordinates have incompatible dimensions");
+        EigenMatrix frozen_host(n_frozen, 3);
+        for (int i = 0; i < n_frozen; ++i)
+            for (int d = 0; d < 3; ++d) frozen_host(i,d) = conf.atoms_froz_active.positions.data()[3*i+d];
+        frozen = upload(frozen_host, "gpr frozen positions");
+        std::vector<Pair> vocabulary;
+        for (int a = 0; a < moving; ++a) {
+            std::vector<Eigen::Matrix3d> tensor(types, Eigen::Matrix3d::Zero());
+            if (far > 0.0 && (conf.atoms_mov.positions.size() != 3 * moving || !conf.atoms_mov.positions.allFinite()))
+                throw std::invalid_argument("far field requires finite reference positions");
+            for (int b = a + 1; b < moving + n_frozen; ++b) {
+                const int at = conf.atoms_mov.type(a);
+                const int bt = b < moving ? conf.atoms_mov.type(b) : conf.atoms_froz_active.type(b-moving);
+                if (at < 0 || bt < 0 || at >= conf.pairtype.rows() || bt >= conf.pairtype.cols())
+                    throw std::invalid_argument("atom type is outside the pair vocabulary");
+                const int type = conf.pairtype(at,bt);
+                if (type < 0 || type >= types) continue;
+                if (far > 0.0 && b >= moving) {
+                    double dr[3];
+                    for (int d = 0; d < 3; ++d) dr[d] = conf.atoms_mov.positions.data()[3*a+d] - frozen_host(b-moving,d);
+                    if (!cell.wrap(dr)) throw std::invalid_argument("far field periodic image overflow");
+                    const Eigen::Vector3d r(dr[0],dr[1],dr[2]);
+                    const double r2 = r.squaredNorm();
+                    if (r2 >= far*far) { tensor[type] += r*r.transpose()/(r2*r2*r2); continue; }
+                }
+                vocabulary.push_back(Pair{a,b,type});
+            }
+            for (int t = 0; t < types; ++t) {
+                if (tensor[t].isZero(0.0)) continue;
+                const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(tensor[t]);
+                if (eig.info() != Eigen::Success || eig.eigenvalues().minCoeff() < -64*std::numeric_limits<double>::epsilon()*tensor[t].norm())
+                    throw std::runtime_error("far field tensor is not positive semidefinite");
+                for (int d = 0; d < 3; ++d) {
+                    Pair p{a,moving+n_frozen+3*t+d,t,true};
+                    const auto slope = (std::sqrt(std::max(0.0,eig.eigenvalues()(d))) * eig.eigenvectors().col(d)).eval();
+                    for (int c = 0; c < 3; ++c) { p.centre[c] = conf.atoms_mov.positions.data()[3*a+c]; p.slope[c] = slope(c); }
+                    vocabulary.push_back(p);
+                }
+            }
+        }
+        pairs = decltype(pairs)("gpr pair vocabulary", vocabulary.size());
+        auto ph = Kokkos::create_mirror_view(pairs);
+        first = V::ivector("gpr pair first",vocabulary.size());
+        second = V::ivector("gpr pair second",vocabulary.size());
+        pair_type = V::ivector("gpr pair type",vocabulary.size());
+        auto f = Kokkos::create_mirror_view(first), s = Kokkos::create_mirror_view(second), t = Kokkos::create_mirror_view(pair_type);
+        for (std::size_t p = 0; p < vocabulary.size(); ++p) { ph(p)=vocabulary[p]; f(p)=ph(p).first; s(p)=ph(p).second; t(p)=ph(p).type; }
+        Kokkos::deep_copy(exec,pairs,ph); Kokkos::deep_copy(exec,first,f); Kokkos::deep_copy(exec,second,s); Kokkos::deep_copy(exec,pair_type,t);
+        exec.fence("gpr upload fixed pair vocabulary");
+        stats.input_bytes += vocabulary.size()*(sizeof(Pair)+3*sizeof(int));
+        pair_index = kokkos_joint::build_pair_type_index(exec,pair_type,types);
+    }
+
+    V::matrix upload(const EigenMatrix& host, const char* label)
+    {
+        V::matrix result(label,host.rows(),host.cols());
+        Kokkos::deep_copy(exec,result,detail::wrap(host));
+        exec.fence("gpr molecular matrix input");
+        stats.input_bytes += host.size()*sizeof(double);
+        return result;
+    }
+    V::vector upload(const Eigen::VectorXd& host, const char* label)
+    {
+        V::vector result(label,host.size());
+        Kokkos::deep_copy(exec,result,detail::wrap(host));
+        exec.fence("gpr molecular vector input");
+        stats.input_bytes += host.size()*sizeof(double);
+        return result;
+    }
+    bool describe(DescriptorRows& out, const EigenMatrix& input, const Eigen::VectorXd& channels)
+    {
+        if (identical(out.witness,input) && out.indices == channels) return false;
+        if (input.cols() < 3*moving || channels.size() != input.rows() || !input.allFinite())
+            throw std::invalid_argument("molecular observation rows have incompatible dimensions");
+        exec.fence("gpr recycle molecular descriptors");
+        std::map<std::vector<double>,int> unique;
+        std::vector<std::vector<double>> positions;
+        std::vector<int> mapping(input.rows());
+        for (Eigen::Index row=0; row<input.rows(); ++row) {
+            if (!std::isfinite(channels(row)) || channels(row)<0 || channels(row)>3*moving || std::floor(channels(row)) != channels(row))
+                throw std::invalid_argument("invalid Cartesian observation channel");
+            std::vector<double> key(3*moving);
+            for (int c=0; c<3*moving; ++c) key[c]=input(row,c);
+            auto [it,inserted]=unique.emplace(key,positions.size());
+            if (inserted) positions.push_back(std::move(key));
+            mapping[row]=it->second;
+        }
+        EigenMatrix host(positions.size(),3*moving);
+        for (std::size_t r=0; r<positions.size(); ++r)
+            for (int c=0; c<3*moving; ++c) host(r,c)=positions[r][c];
+        const auto xyz=upload(host,"gpr compact coordinates");
+        out.channel=V::ivector("gpr observation channel",input.rows());
+        out.geometry=V::ivector("gpr observation geometry",input.rows());
+        auto ch=Kokkos::create_mirror_view(out.channel), map=Kokkos::create_mirror_view(out.geometry);
+        for (Eigen::Index r=0;r<input.rows();++r) { ch(r)=channels(r); map(r)=mapping[r]; }
+        Kokkos::deep_copy(exec,out.channel,ch); Kokkos::deep_copy(exec,out.geometry,map);
+        stats.input_bytes+=2*input.rows()*sizeof(int);
+        out.q=V::matrix("gpr inverse distances",positions.size(),pairs.extent(0));
+        out.spatial=Spatial("gpr pair Cartesian slopes",positions.size(),pairs.extent(0),3);
+        const auto q=out.q; const auto spatial=out.spatial; const auto vocabulary=pairs; const auto fixed=frozen;
+        const auto periodic=cell; const int nm=moving; const double R=cutoff, shell=width;
+        Kokkos::View<int,V::memory_space> invalid("gpr descriptor status");
+        Kokkos::parallel_for("gpr molecular descriptors",Kokkos::MDRangePolicy<Exec,Kokkos::Rank<2>>(exec,{0,0},{positions.size(),pairs.extent(0)}),
+            KOKKOS_LAMBDA(const int row,const int p) {
+                const auto pair=vocabulary(p); double dr[3];
+                for (int d=0;d<3;++d) dr[d]=xyz(row,3*pair.first+d) - (pair.linear ? pair.centre[d] : pair.second<nm ? xyz(row,3*pair.second+d) : fixed(pair.second-nm,d));
+                bool ok=periodic.wrap(dr);
+                double r2=0;for(int d=0;d<3;++d) r2+=dr[d]*dr[d];
+                if ((!pair.linear && !(r2>0.0)) || !Kokkos::isfinite(r2) || !ok) { Kokkos::atomic_exchange(&invalid(),1); q(row,p)=0;for(int d=0;d<3;++d)spatial(row,p,d)=0;return; }
+                if (pair.linear) {
+                    double value=0;for(int d=0;d<3;++d){value+=pair.slope[d]*dr[d];spatial(row,p,d)=pair.slope[d];}q(row,p)=value;return;
+                }
+                const double r=Kokkos::sqrt(r2), inverse=1/r;
+                double value=inverse, slope=-inverse*inverse;
+                if (R>0 && r>=R) { value=0;slope=0; }
+                else if (R>0 && r>R-shell) {
+                    const double u=(R-r)/shell,v=1-u;
+                    const double sw=u*u*u*Kokkos::fma(v,Kokkos::fma(6.0,v,3.0),1.0);
+                    const double ds=-30*u*u*v*v/shell;
+                    value=sw*inverse;slope=(ds-sw*inverse)*inverse;
+                }
+                q(row,p)=value;for(int d=0;d<3;++d)spatial(row,p,d)=slope*dr[d]*inverse;
+            });
+        int status=0;Kokkos::deep_copy(exec,status,invalid);exec.fence("gpr molecular descriptor validation");
+        stats.output_bytes+=sizeof(int);
+        if(status)throw std::invalid_argument("molecular descriptor has a coincident pair or invalid periodic image");
+        out.witness=input;out.indices=channels;++stats.descriptor_builds;
+        stats.descriptor_entries+=4*q.size();
+        return true;
+    }
+    void release()
+    {
+        factor.reset();training=DescriptorRows{};query=DescriptorRows{};
+        pairs={};first={};second={};pair_type={};frozen={};covariance={};cross={};
+        targets={};noise={};lengths={};prior={};pair_index={};hyper={};
+    }
+};
+
+KokkosMolecularPosterior::KokkosMolecularPosterior(const AtomsConfiguration& configuration,double far)
+{
+    detail::ensure_kokkos();
+    impl_=std::make_shared<Impl>(configuration,far);
+    Kokkos::push_finalize_hook([weak=std::weak_ptr<Impl>(impl_)] {
+        if(auto owner=weak.lock()){owner->exec.fence("gpr finalize molecular posterior");owner->release();}
+    });
+}
+KokkosMolecularPosterior::~KokkosMolecularPosterior()
+{
+    if(impl_ && !Kokkos::is_finalized()){impl_->exec.fence("gpr destroy molecular posterior");impl_->release();}
+}
+bool KokkosMolecularPosterior::matchesConfiguration(const AtomsConfiguration& c,double far) const
+{
+    const auto& a=impl_->conf;
+    return far==impl_->far_radius && c.n_pt==a.n_pt && c.pair_cutoff==a.pair_cutoff && c.pair_cutoff_width==a.pair_cutoff_width &&
+        identical(c.atoms_mov.type.cast<double>(),a.atoms_mov.type.cast<double>()) &&
+        identical(c.atoms_mov.positions,a.atoms_mov.positions) &&
+        identical(c.atoms_froz_active.positions,a.atoms_froz_active.positions) &&
+        identical(c.atoms_froz_active.type.cast<double>(),a.atoms_froz_active.type.cast<double>()) &&
+        identical(c.pairtype.cast<double>(),a.pairtype.cast<double>()) && std::equal(c.cell,c.cell+9,a.cell);
+}
+
+double KokkosMolecularPosterior::condition(const EigenMatrix& rows,const Eigen::VectorXd& channels,const Eigen::VectorXd& y,const Eigen::VectorXd& noise,const Eigen::VectorXd& lengths,double magnitude,double constant,double nugget,double jitter)
+{
+    auto& s=*impl_;
+    s.factor.reset();s.predicted=false;
+    if(lengths.size()!=s.types || !(lengths.array()>0).all() || !lengths.allFinite())
+        throw std::invalid_argument("molecular kernel lengths must be finite and positive");
+    s.describe(s.training,rows,channels);
+    s.lengths=s.upload(Eigen::VectorXd(lengths.array().square().inverse()),"gpr inverse squared lengths");
+    s.hyper={s.lengths,magnitude,constant};s.nugget=nugget;
+    if(s.target_witness!=y){s.targets=s.upload(y,"gpr observation targets");s.target_witness=y;}
+    if(s.noise_witness!=noise){s.noise=s.upload(noise,"gpr observation noise");s.noise_witness=noise;}
+    const auto observations=s.training.rows(s.first,s.second);
+    s.covariance=V::matrix("gpr resident joint covariance",rows.rows(),rows.rows());
+    kokkos_joint::assemble_training(s.exec,observations,s.pair_index,s.hyper,nugget,{},s.covariance);
+    ++s.stats.factorizations;
+    const double value=s.posterior.condition(s.covariance,s.targets,s.noise,{},jitter);
+    if(std::isfinite(value))
+        s.factor=std::shared_ptr<const KokkosFactor>(new KokkosFactor(detail::KokkosDeviceFactor{s.posterior.factor()}));
+    return value;
+}
+Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
+{
+    auto& s=*impl_;
+    const auto weight=s.posterior.objective_weight();
+    V::vector gradient("gpr kernel parameter contractions",s.types+2);
+    kokkos_joint::contract_kernel_derivatives(s.exec,s.training.rows(s.first,s.second),s.pair_index,s.hyper,s.nugget,weight,gradient);
+    Eigen::VectorXd host;detail::to_eigen(gradient,host);s.stats.output_bytes+=host.size()*sizeof(double);
+    Eigen::VectorXd result(s.types+1+(differentiable_noise>0.0));
+    result(0)=host(0);result.segment(1,s.types)=host.tail(s.types);
+    if(differentiable_noise>0.0){double trace=0;Kokkos::parallel_reduce("gpr resident noise contraction",Kokkos::RangePolicy<Exec>(s.exec,0,s.posterior.rows()),KOKKOS_LAMBDA(int i,double& sum){sum+=weight(i,i);},trace);result(result.size()-1)=differentiable_noise*trace;s.stats.output_bytes+=sizeof(double);}
+    return result;
+}
+void KokkosMolecularPosterior::predict(const EigenMatrix& rows,const Eigen::VectorXd& channels,Eigen::VectorXd* mean,Eigen::VectorXd* variance)
+{
+    auto& s=*impl_;
+    const bool changed=s.describe(s.query,rows,channels);
+    if(changed || !s.predicted){
+        s.cross=V::matrix("gpr resident cross covariance",s.posterior.rows(),rows.rows());
+        s.prior=V::vector("gpr resident query diagonal",rows.rows());
+        kokkos_joint::assemble_rectangular(s.exec,s.training.rows(s.first,s.second),s.query.rows(s.first,s.second),s.pair_index,s.hyper,s.cross);
+        kokkos_joint::assemble_diagonal(s.exec,s.query.rows(s.first,s.second),s.pair_index,s.hyper,0.0,{},s.prior);
+        s.posterior.predict(s.cross,s.prior);s.predicted=true;
+    }
+    if(mean){detail::to_eigen(s.posterior.mean(),*mean);s.stats.output_bytes+=mean->size()*sizeof(double);}
+    if(variance){detail::to_eigen(s.posterior.variance(),*variance);s.stats.output_bytes+=variance->size()*sizeof(double);}
+}
+void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)
+{
+    auto& s=*impl_;
+    if(s.target_witness==targets)return;
+    throw std::logic_error("posterior targets differ from the conditioned observations");
+}
+bool KokkosMolecularPosterior::valid()const noexcept{return impl_->posterior.valid();}
+Eigen::Index KokkosMolecularPosterior::order()const noexcept{return impl_->posterior.rows();}
+std::shared_ptr<const KokkosFactor> KokkosMolecularPosterior::factorHandle()const{return impl_->factor;}
+EigenMatrix KokkosMolecularPosterior::downloadFactor()const{EigenMatrix result;detail::to_eigen(impl_->posterior.factor(),result);impl_->stats.output_bytes+=result.size()*sizeof(double);return result;}
+Eigen::VectorXd KokkosMolecularPosterior::downloadAlpha()const{Eigen::VectorXd result;detail::to_eigen(impl_->posterior.alpha(),result);impl_->stats.output_bytes+=result.size()*sizeof(double);return result;}
+KokkosMolecularStats KokkosMolecularPosterior::stats()const{auto result=impl_->stats;result.output_bytes+=impl_->transfers.scalar_device_to_host_bytes;return result;}
+}  // namespace gpr::linalg
