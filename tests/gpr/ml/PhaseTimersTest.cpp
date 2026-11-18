@@ -178,6 +178,9 @@ TEST(PhaseTimersTest, RunTotalsSurviveThePerIterationReset)
 
 TEST(PhaseTimersTest, DenseFactorAndSolvesAddToTheKernelWalls)
 {
+#ifdef GPR_LINALG_CHOLMOD
+    GTEST_SKIP() << "CHOLMOD bypasses TeamFactor kernels; team wall clocks stay zero.";
+#endif
     const Eigen::Index n = 256;
     gpr::EigenMatrix A = gpr::EigenMatrix::Random(n, n);
     const gpr::EigenMatrix C =
