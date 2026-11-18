@@ -17,21 +17,63 @@ using Libdl
 const lib = Ref("")
 const oracle_c = Ref{Ptr{Cvoid}}(C_NULL)
 const force_c = Ref{Ptr{Cvoid}}(C_NULL)
+const force_u_c = Ref{Ptr{Cvoid}}(C_NULL)
 
 include("types.jl")
 include("library.jl")
 include("capi.jl")
 
-export version, abi_check, last_error_message, status_name, backend_name, linalg_mode,
-       GPRidgeError, Atoms, Model,
+export version, version_components, abi_version, abi_check,
+       last_error, last_error_message, last_error_copy, last_status, status_name,
+       backend_name, backend_requires_mpi, mpi_initialized, mpi_world_rank, mpi_world_size,
+       omp_max_threads, linalg_mode, set_linalg_mode, set_linalg_threads, set_library_serial,
+       set_training_product, training_product_configured, check_model_package,
+       train_phase_reset, train_phase_read, train_phase_read_leaves,
+       GPRidgeError, Atoms, Model, Potential,
+       atoms_config_defaults, atoms_simple_config,
+       model_config_defaults, dimer_config_defaults, neb_config_defaults,
+       local_band_config_defaults, periodic_band_config_defaults,
+       minimize_config_defaults, ocineb_config_defaults,
        atoms_simple, atoms_create, atoms_n_moving, atoms_n_pairtypes,
-       model_create, model_init, model_train, model_predict, model_predict_variance,
-       model_n_observations, model_lengthscales, model_magn_sigma2,
-       muller_brown, lennard_jones,
-       neb_search, neb_search_local, neb_search_periodic, dimer_search,
+       model_create, model_type, model_init, model_train, model_update,
+       model_predict, model_predict_variance, model_predict_full, model_predict_batch,
+       model_predict_hessian, model_predict_hessian_action, model_prediction_supported,
+       model_prediction_factors, model_fit_iterations, model_fit_stop_reason,
+       model_set_rff_features, model_rff_selection,
+       model_n_lengthscales, model_lengthscales, model_set_lengthscales,
+       model_magn_sigma2, model_set_magn_sigma2, model_sigma2, model_set_sigma2,
+       model_jitter, model_alpha, model_tp_prefactor, model_n_observations,
+       potential_from_force, potential_from_force_with_uncertainty,
+       potential_force, potential_force_with_uncertainty,
+       muller_brown, lennard_jones, leps, oracle_lj, oracle_muller_brown, oracle_leps,
+       neb_search, neb_search_potential, neb_search_gp, neb_search_gp_potential,
+       neb_search_local, neb_search_local_potential,
+       neb_search_periodic, neb_search_periodic_potential,
+       ocineb_search, neb_request_index_certificate,
+       dimer_search, dimer_search_raw, dimer_search_potential, minimize,
+       GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR,
+       GPR_SUCCESS, GPR_ERR_NULL_HANDLE, GPR_ERR_INVALID_ARG, GPR_ERR_NOT_TRAINED,
+       GPR_ERR_ALLOC, GPR_ERR_CHOLESKY, GPR_ERR_OPTIMIZER, GPR_ERR_NOT_CONVERGED,
+       GPR_ERR_SIZE_LIMIT, GPR_ERR_ORACLE, GPR_ERR_UNSUPPORTED, GPR_ERR_ABI, GPR_ERR_INTERNAL,
        GPR_MODEL_GP, GPR_MODEL_TP,
+       GPR_OPT_SCG, GPR_OPT_FACTORIZED,
        NEB_STANDARD, NEB_AIE, NEB_OIE, NEB_GP_AIE, NEB_GP_OIE, NEB_GP_LOCAL,
-       NORM_L2, NORM_LINF, NORM_MAX_ATOM
+       GPR_NEB_STANDARD, GPR_NEB_AIE, GPR_NEB_OIE, GPR_NEB_GP_AIE, GPR_NEB_GP_OIE, GPR_NEB_GP_LOCAL,
+       GPR_ACQ_MAX_VARIANCE, GPR_ACQ_MAX_FORCE, GPR_ACQ_UCB, GPR_ACQ_THOMPSON,
+       GPR_ACQ_IMSPE, GPR_ACQ_EI, GPR_ACQ_PRIORITY_CASCADE, GPR_ACQ_TPE, GPR_ACQ_PSBAX,
+       NORM_L2, NORM_LINF, NORM_MAX_ATOM, GPR_NORM_L2, GPR_NORM_LINF, GPR_NORM_MAX_ATOM,
+       GPR_DIST_MAX_1D_LOG, GPR_DIST_RMSD, GPR_DIST_EMD,
+       GPR_UQ_MAP, GPR_UQ_BMA, GPR_UQ_LAPLACE, GPR_UQ_EB, GPR_UQ_SVGD, GPR_UQ_LAPLACE_SLICE,
+       GPR_HOPT_SCG, GPR_HOPT_INLA, GPR_HOBJ_NLML, GPR_HOBJ_LOO,
+       GPR_PERIODIC_BAND_LINEAR, GPR_PERIODIC_BAND_IDPP, GPR_PERIODIC_BAND_SIDPP,
+       GPR_DIMER_STOP_UNSPECIFIED, GPR_DIMER_STOP_FORCE_CONVERGED,
+       GPR_DIMER_STOP_MEASURED_NON_DESCENT, GPR_DIMER_STOP_DEGENERATE_PROBE,
+       GPR_DIMER_STOP_UNINFORMATIVE_ROTATION, GPR_DIMER_STOP_ALIGNMENT_LOSS,
+       GPR_DIMER_STOP_ITERATION_BUDGET, GPR_DIMER_STOP_INTERATOMIC_COLLAPSE,
+       GPR_DIMER_STOP_INVALID_ATOMS, GPR_DIMER_STOP_ORACLE_BUDGET,
+       GPR_DIMER_STOP_INVALID_PARAMETERS, GPR_DIMER_STOP_MEASURED_INDEX_ZERO,
+       GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP,
+       GPR_NEB_NOT_CONVERGED, GPR_NEB_FORCE_TOLERANCE, GPR_NEB_MODEL_NOISE_FLOOR
 
 function __init__()
     check_layout()
@@ -40,6 +82,9 @@ function __init__()
     force_c[] = @cfunction(force_trampoline, Cvoid,
                            (Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble},
                             Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
+    force_u_c[] = @cfunction(force_with_uncertainty_trampoline, Cvoid,
+                             (Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble},
+                              Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
     lib[] = open_library()
     abi_check()
     return nothing

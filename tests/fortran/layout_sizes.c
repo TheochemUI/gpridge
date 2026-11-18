@@ -20,7 +20,9 @@ enum {
     LAYOUT_NEB_REPORT = 6,
     LAYOUT_OCINEB_CONFIG = 7,
     LAYOUT_LOCAL_BAND = 8,
-    LAYOUT_PERIODIC_BAND = 9
+    LAYOUT_PERIODIC_BAND = 9,
+    LAYOUT_RFF_SELECTION = 10,
+    LAYOUT_LJ_PARAMS = 11
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -49,6 +51,10 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_local_band_config_t);
         case LAYOUT_PERIODIC_BAND:
             return sizeof(gpr_periodic_band_config_t);
+        case LAYOUT_RFF_SELECTION:
+            return sizeof(gpr_rff_selection_t);
+        case LAYOUT_LJ_PARAMS:
+            return sizeof(gpr_lj_params_t);
         default:
             return 0;
     }
@@ -77,6 +83,10 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_local_band_config_t, certificate_step);
         case LAYOUT_PERIODIC_BAND:
             return offsetof(gpr_periodic_band_config_t, convergence_norm);
+        case LAYOUT_RFF_SELECTION:
+            return offsetof(gpr_rff_selection_t, full_gram_bytes);
+        case LAYOUT_LJ_PARAMS:
+            return offsetof(gpr_lj_params_t, sigma);
         default:
             return 0;
     }

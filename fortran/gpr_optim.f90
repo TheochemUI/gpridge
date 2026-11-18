@@ -748,7 +748,47 @@ module gpr_optim
     real(c_double) :: actdist_fro = 0.0d0
   end type
 
+  !> Report of held-out random-feature selection (gpr_rff_selection_t).
+  type, public, bind(C) :: RFFSelection
+    integer(c_int) :: accepted = 0
+    integer(c_int) :: deferred = 0
+    integer(c_int) :: automatic = 0
+    integer(c_int) :: features = 0
+    integer(c_int) :: start_features = 0
+    integer(c_int) :: limit_features = 0
+    integer(c_int) :: fit_geometries = 0
+    integer(c_int) :: holdout_geometries = 0
+    integer(c_int) :: full_geometries = 0
+    integer(c_int) :: cartesian_dimension = 0
+    integer(c_int) :: joint_rows = 0
+    real(c_double) :: force_tol_fraction = 0.0d0
+    real(c_double) :: force_convergence_tolerance = 0.0d0
+    real(c_double) :: energy_tolerance = 0.0d0
+    real(c_double) :: force_tolerance = 0.0d0
+    real(c_double) :: energy_noise = 0.0d0
+    real(c_double) :: gradient_noise = 0.0d0
+    real(c_double) :: max_energy_error = 0.0d0
+    real(c_double) :: max_force_error = 0.0d0
+    real(c_double) :: max_energy_oracle_error = 0.0d0
+    real(c_double) :: max_force_oracle_error = 0.0d0
+    real(c_double) :: exact_energy_oracle_error = 0.0d0
+    real(c_double) :: exact_force_oracle_error = 0.0d0
+    integer(c_long_long) :: exact_gram_bytes = 0
+    integer(c_long_long) :: memory_cap_bytes = 0
+    integer(c_long_long) :: full_gram_bytes = 0
+  end type
+
+  !> Lennard-Jones oracle adapter parameters (gpr_lj_params_t).
+  type, public, bind(C) :: LJParams
+    integer(c_int) :: n_atoms = 0
+    real(c_double) :: epsilon = 1.0d0
+    real(c_double) :: sigma = 1.0d0
+  end type
+
   ! The configuration types also construct from the loaded library.
+  interface AtomsDescriptor
+    module procedure gpr_atoms_config_defaults
+  end interface
   interface ModelConfig
     module procedure gpr_model_config_defaults
   end interface
@@ -798,9 +838,25 @@ module gpr_optim
       real(c_double), intent(out) :: energy
       type(c_ptr), value :: energy_noise_rms, box, user_data
     end subroutine
+
+    !> gpr_force_with_uncertainty_fn: energy, forces, energy_noise_rms and
+    !> force_noise_rms of n_atoms atoms. Noise and box pointers may be
+    !> C_NULL_PTR. A failed evaluation sets a non-finite energy.
+    subroutine gpr_force_with_uncertainty_interface(n_atoms, positions, &
+        atomic_nrs, forces, energy, energy_noise_rms, force_noise_rms, box, &
+        user_data) bind(C)
+      import :: c_long, c_int, c_double, c_ptr
+      integer(c_long), value :: n_atoms
+      real(c_double), intent(in) :: positions(3 * n_atoms)
+      integer(c_int), intent(in) :: atomic_nrs(n_atoms)
+      real(c_double), intent(out) :: forces(3 * n_atoms)
+      real(c_double), intent(out) :: energy
+      type(c_ptr), value :: energy_noise_rms, force_noise_rms, box, user_data
+    end subroutine
   end interface
 
   public :: gpr_oracle_interface, gpr_force_interface
+  public :: gpr_force_with_uncertainty_interface
 
   ! =====================================================================
   ! C API bindings added in ABI 1.1 (private)
@@ -1188,6 +1244,231 @@ module gpr_optim
         bind(C, name='gpr_omp_max_threads')
       import :: c_int
     end function
+
+    type(c_ptr) function c_gpr_last_error_raw() bind(C, name='gpr_last_error')
+      import :: c_ptr
+    end function
+
+    type(AtomsDescriptor) function c_gpr_atoms_config_defaults() &
+        bind(C, name='gpr_atoms_config_defaults')
+      import :: AtomsDescriptor
+    end function
+
+    type(AtomsDescriptor) function c_gpr_atoms_simple(n_atoms) &
+        bind(C, name='gpr_atoms_simple')
+      import :: AtomsDescriptor, c_int
+      integer(c_int), value :: n_atoms
+    end function
+
+    integer(c_int) function c_gpr_model_fit_iterations(model) &
+        bind(C, name='gpr_model_fit_iterations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+    end function
+
+    type(c_ptr) function c_gpr_model_fit_stop_reason(model) &
+        bind(C, name='gpr_model_fit_stop_reason')
+      import :: c_ptr
+      type(c_ptr), value :: model
+    end function
+
+    subroutine c_gpr_train_phase_reset() bind(C, name='gpr_train_phase_reset')
+    end subroutine
+
+    subroutine c_gpr_train_phase_read(factor_s, solve_s, eigen_s, kernel_s, &
+        hessian_s) bind(C, name='gpr_train_phase_read')
+      import :: c_ptr
+      type(c_ptr), value :: factor_s, solve_s, eigen_s, kernel_s, hessian_s
+    end subroutine
+
+    subroutine c_gpr_train_phase_read_leaves(setup_s, descriptor_s, &
+        posterior_s, subset_s, objective_s, condition_s, cache_s, &
+        curvature_s, energy_s, schedule_s) &
+        bind(C, name='gpr_train_phase_read_leaves')
+      import :: c_ptr
+      type(c_ptr), value :: setup_s, descriptor_s, posterior_s, subset_s
+      type(c_ptr), value :: objective_s, condition_s, cache_s, curvature_s
+      type(c_ptr), value :: energy_s, schedule_s
+    end subroutine
+
+    integer(c_int) function c_gpr_set_library_serial(enabled) &
+        bind(C, name='gpr_set_library_serial')
+      import :: c_int
+      integer(c_int), value :: enabled
+    end function
+
+    integer(c_int) function c_gpr_model_predict_hessian(model, R_q, H_out, &
+        n_coords) bind(C, name='gpr_model_predict_hessian')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      real(c_double) :: H_out(*)
+      integer(c_int), value :: n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_prediction_factors(model, R_q, &
+        n_coords, energy, scale, mean, kstar, weights, capacity, order) &
+        bind(C, name='gpr_model_prediction_factors')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_int), value :: n_coords, capacity
+      real(c_double) :: energy, scale, mean, kstar(*), weights(*)
+      integer(c_int) :: order
+    end function
+
+    integer(c_int) function c_gpr_model_set_rff_features(model, n_features, &
+        force_tol_fraction) bind(C, name='gpr_model_set_rff_features')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      integer(c_int), value :: n_features
+      real(c_double), value :: force_tol_fraction
+    end function
+
+    integer(c_int) function c_gpr_model_get_rff_selection(model, out) &
+        bind(C, name='gpr_model_get_rff_selection')
+      import :: c_ptr, c_int, RFFSelection
+      type(c_ptr), value :: model
+      type(RFFSelection) :: out
+    end function
+
+    type(c_ptr) function c_gpr_potential_from_force_with_uncertainty(fn, &
+        user_data) bind(C, name='gpr_potential_from_force_with_uncertainty')
+      import :: c_ptr, c_funptr
+      type(c_funptr), value :: fn
+      type(c_ptr), value :: user_data
+    end function
+
+    integer(c_int) function c_gpr_potential_force(pot, n_atoms, R, &
+        atomic_nrs, F, energy, energy_noise_rms, box) &
+        bind(C, name='gpr_potential_force')
+      import :: c_ptr, c_long, c_int, c_double
+      type(c_ptr), value :: pot, energy_noise_rms, box
+      integer(c_long), value :: n_atoms
+      real(c_double), intent(in) :: R(*)
+      integer(c_int), intent(in) :: atomic_nrs(*)
+      real(c_double) :: F(*), energy
+    end function
+
+    integer(c_int) function c_gpr_potential_force_with_uncertainty(pot, &
+        n_atoms, R, atomic_nrs, F, energy, energy_noise_rms, &
+        force_noise_rms, box) &
+        bind(C, name='gpr_potential_force_with_uncertainty')
+      import :: c_ptr, c_long, c_int, c_double
+      type(c_ptr), value :: pot, energy_noise_rms, force_noise_rms, box
+      integer(c_long), value :: n_atoms
+      real(c_double), intent(in) :: R(*)
+      integer(c_int), intent(in) :: atomic_nrs(*)
+      real(c_double) :: F(*), energy
+    end function
+
+    integer(c_int) function c_gpr_dimer_search(force_fn, user_data, atoms, &
+        R_init, orient_init, config, R_obs, E_obs, G_obs, n_init_obs, &
+        R_saddle, E_saddle, orient_out, curvature, n_force_calls, &
+        n_gp_calls) bind(C, name='gpr_dimer_search')
+      import :: c_ptr, c_funptr, c_int, c_double, DimerConfig
+      type(c_funptr), value :: force_fn
+      type(c_ptr), value :: user_data, atoms, R_obs, E_obs, G_obs
+      type(c_ptr), value :: orient_out, curvature, n_force_calls, n_gp_calls
+      real(c_double), intent(in) :: R_init(*), orient_init(*)
+      type(DimerConfig), intent(in) :: config
+      integer(c_int), value :: n_init_obs
+      real(c_double) :: R_saddle(*), E_saddle
+    end function
+
+    integer(c_int) function c_gpr_dimer_search_potential(pot, atoms, R_init, &
+        orient_init, config, R_obs, E_obs, G_obs, n_init_obs, R_saddle, &
+        E_saddle, orient_out, curvature, n_force_calls, n_gp_calls) &
+        bind(C, name='gpr_dimer_search_potential')
+      import :: c_ptr, c_int, c_double, DimerConfig
+      type(c_ptr), value :: pot, atoms, R_obs, E_obs, G_obs
+      type(c_ptr), value :: orient_out, curvature, n_force_calls, n_gp_calls
+      real(c_double), intent(in) :: R_init(*), orient_init(*)
+      type(DimerConfig), intent(in) :: config
+      integer(c_int), value :: n_init_obs
+      real(c_double) :: R_saddle(*), E_saddle
+    end function
+
+    subroutine c_gpr_oracle_lj(nc, pos, E, G, ud) bind(C, name='gpr_oracle_lj')
+      import :: c_int, c_double, c_ptr
+      integer(c_int), value :: nc
+      real(c_double), intent(in) :: pos(*)
+      real(c_double), intent(out) :: E, G(*)
+      type(c_ptr), value :: ud
+    end subroutine
+
+    ! Unchecked C model entries declared for complete ABI coverage; GPModel
+    ! delegates to the *_checked variants above.
+    integer(c_int) function c_gpr_model_train(model, R, E, G, n_obs, &
+        n_coords) bind(C, name='gpr_model_train')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R(*), E(*), G(*)
+      integer(c_int), value :: n_obs, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_update(model, R, E, G, n_new, &
+        n_coords) bind(C, name='gpr_model_update')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R(*), E(*), G(*)
+      integer(c_int), value :: n_new, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_predict(model, R_q, E, G, n_coords) &
+        bind(C, name='gpr_model_predict')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      real(c_double), intent(out) :: E, G(*)
+      integer(c_int), value :: n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_predict_variance(model, R_q, vE, &
+        vG, n_coords) bind(C, name='gpr_model_predict_variance')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      real(c_double), intent(out) :: vE, vG(*)
+      integer(c_int), value :: n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_predict_full(model, R_q, E, G, vE, &
+        vG, n_coords) bind(C, name='gpr_model_predict_full')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      real(c_double) :: E, G(*), vE, vG(*)
+      integer(c_int), value :: n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_predict_batch(model, R_q, E, G, vE, &
+        vG, n_queries, n_coords) bind(C, name='gpr_model_predict_batch')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      real(c_double) :: E(*), G(*)
+      type(c_ptr), value :: vE, vG
+      integer(c_int), value :: n_queries, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_predict_hessian_action(model, R_q, &
+        v, Hv, n_coords) bind(C, name='gpr_model_predict_hessian_action')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*), v(*)
+      real(c_double) :: Hv(*)
+      integer(c_int), value :: n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_prediction_supported(model, R_q, &
+        n_coords, supported) bind(C, name='gpr_model_prediction_supported')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_int), value :: n_coords
+      integer(c_int) :: supported
+    end function
   end interface
 
   ! =====================================================================
@@ -1235,8 +1516,14 @@ module gpr_optim
     procedure :: predict_variance => gpmodel_predict_variance
     procedure :: predict_full => gpmodel_predict_full
     procedure :: predict_batch => gpmodel_predict_batch
+    procedure :: predict_hessian => gpmodel_predict_hessian
     procedure :: predict_hessian_action => gpmodel_predict_hessian_action
     procedure :: prediction_supported => gpmodel_prediction_supported
+    procedure :: prediction_factors => gpmodel_prediction_factors
+    procedure :: fit_iterations => gpmodel_fit_iterations
+    procedure :: fit_stop_reason => gpmodel_fit_stop_reason
+    procedure :: set_rff_features => gpmodel_set_rff_features
+    procedure :: get_rff_selection => gpmodel_get_rff_selection
     procedure :: model_type => gpmodel_model_type
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
@@ -1289,15 +1576,37 @@ module gpr_optim
   end type
 
   ! =====================================================================
+  ! Potential handle
+  ! =====================================================================
+
+  !> Force-evaluation wrapper handle (wraps opaque gpr_potential_t)
+  type, public :: PotentialHandle
+    private
+    type(c_ptr) :: handle = c_null_ptr
+    integer, pointer :: references => null()
+  contains
+    procedure :: force => pot_force
+    procedure :: force_with_uncertainty => pot_force_with_uncertainty
+    procedure :: is_valid => pot_is_valid
+    procedure :: get_handle => pot_get_handle
+    procedure :: release => pot_release
+    procedure, private :: assign => pot_assign
+    generic, public :: assignment(=) => assign
+    final     :: pot_finalize
+  end type
+
+  ! =====================================================================
   ! Public module procedures
   ! =====================================================================
 
   public :: gpr_lj_energy
   public :: gpr_muller_brown_energy
   public :: gpr_leps_energy
+  public :: gpr_oracle_lj, gpr_oracle_muller_brown, gpr_oracle_leps
 
   ! Version, ABI and errors
   public :: gpr_version_string, gpr_error_message, gpr_last_error_message
+  public :: gpr_last_error
   public :: gpr_check_abi
   public :: gpr_version_components, gpr_abi_version
   public :: gpr_status_name, gpr_last_status
@@ -1307,20 +1616,26 @@ module gpr_optim
   public :: gpr_mpi_initialized, gpr_mpi_world_rank, gpr_mpi_world_size
   public :: gpr_omp_max_threads
 
-  ! Runtime configuration (gprd/gprn --linalg-mode, --linalg-threads,
-  ! --training-product-library)
+  ! Runtime configuration and train-phase timers
   public :: gpr_set_linalg_mode, gpr_linalg_mode
-  public :: gpr_set_linalg_threads
+  public :: gpr_set_linalg_threads, gpr_set_library_serial
   public :: gpr_set_training_product, gpr_training_product_configured
   public :: gpr_check_model_package
+  public :: gpr_train_phase_reset, gpr_train_phase_read
+  public :: gpr_train_phase_read_leaves
+
+  ! Potential wrappers
+  public :: gpr_potential_from_force, gpr_potential_from_force_with_uncertainty
 
   ! Searches
   public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
+  public :: gpr_dimer_search_potential, gpr_dimer_search_raw
   public :: gpr_neb_search_potential
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
   public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
   public :: gpr_neb_request_index_certificate
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
+  public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
   public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
@@ -1705,7 +2020,105 @@ contains
     value = 0_c_int
     rc = c_gpr_model_prediction_supported_checked(self%handle, &
         R_query, size(R_query, kind=c_size_t), int(n_coords, c_int), value)
-    if (rc == GPR_SUCCESS) supported = value /= 0_c_int
+    if (rc == GPR_SUCCESS) then
+      supported = value /= 0_c_int
+    else if (.not. present(ierr)) then
+      supported = .false.
+    end if
+    call report_status(rc, ierr)
+  end subroutine
+
+  !> Posterior-mean Hessian (n_coords x n_coords, symmetric) at R_query.
+  subroutine gpmodel_predict_hessian(self, R_query, H_out, n_coords, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_query(:)
+    real(c_double), intent(out), contiguous :: H_out(:)
+    integer, intent(in) :: n_coords
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    if (n_coords <= 0 .or. size(R_query) < n_coords .or. &
+        size(H_out, kind=c_size_t) < &
+        int(n_coords, c_size_t) * int(n_coords, c_size_t)) then
+      rc = GPR_ERR_INVALID_ARG
+    else
+      rc = c_gpr_model_predict_hessian(self%handle, R_query, H_out, &
+          int(n_coords, c_int))
+    end if
+    if (rc /= GPR_SUCCESS) H_out = 0.0_c_double
+    call report_status(rc, ierr)
+  end subroutine
+
+  !> Factors of one trained energy prediction.
+  subroutine gpmodel_prediction_factors(self, R_query, n_coords, energy, &
+      scale, mean, kstar, weights, order, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R_query(:)
+    integer, intent(in) :: n_coords
+    real(c_double), intent(out) :: energy, scale, mean
+    real(c_double), intent(out), contiguous :: kstar(:), weights(:)
+    integer, intent(out) :: order
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, c_order, cap
+
+    energy = 0.0_c_double
+    scale = 0.0_c_double
+    mean = 0.0_c_double
+    kstar = 0.0_c_double
+    weights = 0.0_c_double
+    order = 0
+    cap = int(min(size(kstar), size(weights)), c_int)
+    if (n_coords <= 0 .or. size(R_query) < n_coords .or. cap <= 0) then
+      rc = GPR_ERR_INVALID_ARG
+    else
+      c_order = 0_c_int
+      rc = c_gpr_model_prediction_factors(self%handle, R_query, &
+          int(n_coords, c_int), energy, scale, mean, kstar, weights, cap, &
+          c_order)
+      if (rc == GPR_SUCCESS) order = int(c_order)
+    end if
+    call report_status(rc, ierr)
+  end subroutine
+
+  !> Optimizer iterations the last train ran, or -1 if missing.
+  function gpmodel_fit_iterations(self) result(iters)
+    class(GPModel), intent(in) :: self
+    integer :: iters
+    iters = int(c_gpr_model_fit_iterations(self%handle))
+  end function
+
+  !> Why the last train stopped ("tolerances", "gradient", "budget", ...).
+  function gpmodel_fit_stop_reason(self) result(reason)
+    class(GPModel), intent(in) :: self
+    character(len=:), allocatable :: reason
+    reason = from_c_string(c_gpr_model_fit_stop_reason(self%handle))
+  end function
+
+  !> Configure the random-feature count or automatic held-out selection (-1).
+  subroutine gpmodel_set_rff_features(self, n_features, force_tol_fraction, &
+      ierr)
+    class(GPModel), intent(inout) :: self
+    integer, intent(in) :: n_features
+    real(c_double), intent(in), optional :: force_tol_fraction
+    integer, intent(out), optional :: ierr
+    real(c_double) :: frac
+    integer(c_int) :: rc
+
+    frac = 0.0d0
+    if (present(force_tol_fraction)) frac = force_tol_fraction
+    rc = c_gpr_model_set_rff_features(self%handle, int(n_features, c_int), &
+        frac)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Copy the stored held-out random-feature selection report.
+  subroutine gpmodel_get_rff_selection(self, selection, ierr)
+    class(GPModel), intent(in) :: self
+    type(RFFSelection), intent(out) :: selection
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_get_rff_selection(self%handle, selection)
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -2088,6 +2501,215 @@ contains
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
+  !> Oracle adapter for Lennard-Jones (user_data points to LJParams).
+  subroutine gpr_oracle_lj(n_coords, positions, energy, gradient, user_data)
+    integer, intent(in) :: n_coords
+    real(c_double), intent(in) :: positions(:)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out) :: gradient(:)
+    type(c_ptr), intent(in) :: user_data
+    call c_gpr_oracle_lj(int(n_coords, c_int), positions, energy, gradient, &
+        user_data)
+  end subroutine
+
+  !> Oracle adapter for Muller-Brown.
+  subroutine gpr_oracle_muller_brown(n_coords, positions, energy, gradient, &
+      user_data)
+    integer, intent(in) :: n_coords
+    real(c_double), intent(in) :: positions(:)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out) :: gradient(:)
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    call c_gpr_oracle_muller_brown(int(n_coords, c_int), positions, energy, &
+        gradient, ud)
+  end subroutine
+
+  !> Oracle adapter for LEPS.
+  subroutine gpr_oracle_leps(n_coords, positions, energy, gradient, user_data)
+    integer, intent(in) :: n_coords
+    real(c_double), intent(in) :: positions(:)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out) :: gradient(:)
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    call c_gpr_oracle_leps(int(n_coords, c_int), positions, energy, &
+        gradient, ud)
+  end subroutine
+
+  ! ===================================================================
+  ! PotentialHandle implementation
+  ! ===================================================================
+
+  function gpr_potential_from_force(fn, user_data, stat, errmsg) result(self)
+    procedure(gpr_force_interface) :: fn
+    type(c_ptr), intent(in), optional :: user_data
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PotentialHandle) :: self
+    type(c_ptr) :: ud
+    integer(c_int) :: rc
+
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    self%handle = c_gpr_potential_from_force(c_funloc(fn), ud)
+    if (c_associated(self%handle)) then
+      allocate(self%references, source=1)
+      rc = GPR_SUCCESS
+    else
+      rc = failed_status()
+    end if
+    call report_status(rc, stat, errmsg)
+  end function
+
+  function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, &
+      errmsg) result(self)
+    procedure(gpr_force_with_uncertainty_interface) :: fn
+    type(c_ptr), intent(in), optional :: user_data
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PotentialHandle) :: self
+    type(c_ptr) :: ud
+    integer(c_int) :: rc
+
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    self%handle = c_gpr_potential_from_force_with_uncertainty(c_funloc(fn), ud)
+    if (c_associated(self%handle)) then
+      allocate(self%references, source=1)
+      rc = GPR_SUCCESS
+    else
+      rc = failed_status()
+    end if
+    call report_status(rc, stat, errmsg)
+  end function
+
+  subroutine pot_force(self, n_atoms, R, atomic_nrs, F, energy, &
+      energy_noise_rms, box, stat, errmsg)
+    class(PotentialHandle), intent(in) :: self
+    integer, intent(in) :: n_atoms
+    real(c_double), intent(in) :: R(:)
+    integer, intent(in) :: atomic_nrs(:)
+    real(c_double), intent(out) :: F(:)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out), optional, target :: energy_noise_rms
+    real(c_double), intent(in), optional, target :: box(9)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int), allocatable :: z(:)
+    type(c_ptr) :: p_en, p_box
+    real(c_double), target :: zero_box(9)
+    integer(c_int) :: rc
+
+    if (n_atoms <= 0 .or. size(R) < 3 * n_atoms .or. &
+        size(F) < 3 * n_atoms .or. size(atomic_nrs) < n_atoms) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'PotentialHandle%force: array sizes do not match n_atoms')
+      return
+    end if
+    z = int(atomic_nrs(1:n_atoms), c_int)
+    p_en = c_null_ptr
+    if (present(energy_noise_rms)) p_en = c_loc(energy_noise_rms)
+    zero_box = 0.0d0
+    if (present(box)) then
+      p_box = c_loc(box)
+    else
+      p_box = c_loc(zero_box)
+    end if
+    rc = c_gpr_potential_force(self%handle, int(n_atoms, c_long), R, z, F, &
+        energy, p_en, p_box)
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  subroutine pot_force_with_uncertainty(self, n_atoms, R, atomic_nrs, F, &
+      energy, energy_noise_rms, force_noise_rms, box, stat, errmsg)
+    class(PotentialHandle), intent(in) :: self
+    integer, intent(in) :: n_atoms
+    real(c_double), intent(in) :: R(:)
+    integer, intent(in) :: atomic_nrs(:)
+    real(c_double), intent(out) :: F(:)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out), optional, target :: energy_noise_rms
+    real(c_double), intent(out), optional, target :: force_noise_rms
+    real(c_double), intent(in), optional, target :: box(9)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int), allocatable :: z(:)
+    type(c_ptr) :: p_en, p_fn, p_box
+    real(c_double), target :: zero_box(9)
+    integer(c_int) :: rc
+
+    if (n_atoms <= 0 .or. size(R) < 3 * n_atoms .or. &
+        size(F) < 3 * n_atoms .or. size(atomic_nrs) < n_atoms) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'PotentialHandle%force_with_uncertainty: array sizes do not match')
+      return
+    end if
+    z = int(atomic_nrs(1:n_atoms), c_int)
+    p_en = c_null_ptr
+    if (present(energy_noise_rms)) p_en = c_loc(energy_noise_rms)
+    p_fn = c_null_ptr
+    if (present(force_noise_rms)) p_fn = c_loc(force_noise_rms)
+    zero_box = 0.0d0
+    if (present(box)) then
+      p_box = c_loc(box)
+    else
+      p_box = c_loc(zero_box)
+    end if
+    rc = c_gpr_potential_force_with_uncertainty(self%handle, &
+        int(n_atoms, c_long), R, z, F, energy, p_en, p_fn, p_box)
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  function pot_is_valid(self) result(valid)
+    class(PotentialHandle), intent(in) :: self
+    logical :: valid
+    valid = c_associated(self%handle)
+  end function
+
+  function pot_get_handle(self) result(h)
+    class(PotentialHandle), intent(in) :: self
+    type(c_ptr) :: h
+    h = self%handle
+  end function
+
+  impure elemental subroutine pot_assign(self, other)
+    class(PotentialHandle), intent(inout) :: self
+    type(PotentialHandle), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    if (associated(self%references, other%references)) return
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
+  end subroutine
+
+  subroutine pot_release(self)
+    class(PotentialHandle), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_potential_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine pot_finalize(self)
+    type(PotentialHandle), intent(inout) :: self
+    call self%release()
+  end subroutine
+
   ! ===================================================================
   ! Strings and status
   ! ===================================================================
@@ -2138,6 +2760,19 @@ contains
     if (present(errmsg)) errmsg = text
     if (.not. present(stat)) error stop text
   end subroutine
+
+  !> gpr_atoms_config_defaults() of the loaded library.
+  function gpr_atoms_config_defaults() result(config)
+    type(AtomsDescriptor) :: config
+    config = c_gpr_atoms_config_defaults()
+  end function
+
+  !> gpr_atoms_simple() of the loaded library.
+  function gpr_atoms_simple(n_atoms) result(config)
+    integer, intent(in) :: n_atoms
+    type(AtomsDescriptor) :: config
+    config = c_gpr_atoms_simple(int(n_atoms, c_int))
+  end function
 
   !> gpr_dimer_config_defaults() of the loaded library; equal to a
   !> default-initialized DimerConfig.
@@ -2264,6 +2899,12 @@ contains
     message = from_c_string(c_gpr_last_error())
   end function
 
+  !> Alias of gpr_last_error_message matching gpr_last_error in gpr_optim_c.h.
+  function gpr_last_error() result(message)
+    character(len=:), allocatable :: message
+    message = from_c_string(c_gpr_last_error_raw())
+  end function
+
   !> Check that the loaded library implements the ABI this module binds.
   subroutine gpr_check_abi(stat, errmsg)
     integer, intent(out), optional :: stat
@@ -2296,6 +2937,67 @@ contains
     character(len=*), intent(inout), optional :: errmsg
     call report_status(c_gpr_set_linalg_threads(int(threads, c_int)), &
         stat, errmsg)
+  end subroutine
+
+  !> Select Eigen's serial factor/solve (true) or OpenMP panel kernels (false).
+  subroutine gpr_set_library_serial(enabled, stat, errmsg)
+    logical, intent(in) :: enabled
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: flag
+    flag = 0_c_int
+    if (enabled) flag = 1_c_int
+    call report_status(c_gpr_set_library_serial(flag), stat, errmsg)
+  end subroutine
+
+  !> Zero the train-phase wall-time accumulators.
+  subroutine gpr_train_phase_reset()
+    call c_gpr_train_phase_reset()
+  end subroutine
+
+  !> Read the five train-phase wall-time accumulators.
+  subroutine gpr_train_phase_read(factor_s, solve_s, eigen_s, kernel_s, &
+      hessian_s)
+    real(c_double), intent(out), optional, target :: factor_s, solve_s, &
+        eigen_s, kernel_s, hessian_s
+    type(c_ptr) :: p_fac, p_sol, p_eig, p_ker, p_hes
+
+    p_fac = c_null_ptr
+    p_sol = c_null_ptr
+    p_eig = c_null_ptr
+    p_ker = c_null_ptr
+    p_hes = c_null_ptr
+    if (present(factor_s)) p_fac = c_loc(factor_s)
+    if (present(solve_s)) p_sol = c_loc(solve_s)
+    if (present(eigen_s)) p_eig = c_loc(eigen_s)
+    if (present(kernel_s)) p_ker = c_loc(kernel_s)
+    if (present(hessian_s)) p_hes = c_loc(hessian_s)
+    call c_gpr_train_phase_read(p_fac, p_sol, p_eig, p_ker, p_hes)
+  end subroutine
+
+  !> Read the train-phase leaf accumulators (setup, conditioning, etc.).
+  subroutine gpr_train_phase_read_leaves(setup_s, descriptor_s, posterior_s, &
+      subset_s, objective_s, condition_s, cache_s, curvature_s, energy_s, &
+      schedule_s)
+    real(c_double), intent(out), optional, target :: setup_s, descriptor_s, &
+        posterior_s, subset_s, objective_s, condition_s, cache_s, curvature_s, &
+        energy_s, schedule_s
+    type(c_ptr) :: p1, p2, p3, p4, p5, p6, p7, p8, p9, p10
+
+    p1 = c_null_ptr; p2 = c_null_ptr; p3 = c_null_ptr; p4 = c_null_ptr
+    p5 = c_null_ptr; p6 = c_null_ptr; p7 = c_null_ptr; p8 = c_null_ptr
+    p9 = c_null_ptr; p10 = c_null_ptr
+    if (present(setup_s)) p1 = c_loc(setup_s)
+    if (present(descriptor_s)) p2 = c_loc(descriptor_s)
+    if (present(posterior_s)) p3 = c_loc(posterior_s)
+    if (present(subset_s)) p4 = c_loc(subset_s)
+    if (present(objective_s)) p5 = c_loc(objective_s)
+    if (present(condition_s)) p6 = c_loc(condition_s)
+    if (present(cache_s)) p7 = c_loc(cache_s)
+    if (present(curvature_s)) p8 = c_loc(curvature_s)
+    if (present(energy_s)) p9 = c_loc(energy_s)
+    if (present(schedule_s)) p10 = c_loc(schedule_s)
+    call c_gpr_train_phase_read_leaves(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10)
   end subroutine
 
   !> "" for the native product, "scheme2:fp64[...]" / "scheme2:int8[...]"
@@ -2804,6 +3506,106 @@ contains
         orient_init, config, c_null_ptr, c_null_ptr, c_null_ptr, 0_c_int, &
         R_saddle, E_saddle, orient, report)
     call c_gpr_potential_destroy(pot)
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> GP-accelerated dimer search via gpr_dimer_search (without DimerReport).
+  subroutine gpr_dimer_search_raw(force, atoms, R_init, orient_init, config, &
+      R_saddle, E_saddle, stat, errmsg, orient_out, curvature, n_force_calls, &
+      n_gp_calls, user_data)
+    procedure(gpr_force_interface) :: force
+    type(AtomsConfig), intent(in) :: atoms
+    real(c_double), intent(in) :: R_init(:), orient_init(:)
+    type(DimerConfig), intent(in) :: config
+    real(c_double), intent(inout) :: R_saddle(:)
+    real(c_double), intent(inout) :: E_saddle
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), intent(inout), optional, target, contiguous :: &
+        orient_out(:)
+    real(c_double), intent(out), optional, target :: curvature
+    integer, intent(out), optional :: n_force_calls, n_gp_calls
+    type(c_ptr), intent(in), optional :: user_data
+    type(c_ptr) :: ud, porient, pcurv, pfc, pgc
+    integer(c_int), target :: fc_c, gc_c
+    integer(c_int) :: rc
+
+    if (size(orient_init) /= size(R_init) .or. &
+        size(R_saddle) /= size(R_init)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_dimer_search_raw: R_init, orient_init and R_saddle differ')
+      return
+    end if
+    porient = c_null_ptr
+    if (present(orient_out)) then
+      if (size(orient_out) /= size(R_init)) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'gpr_dimer_search_raw: orient_out differs in size from R_init')
+        return
+      end if
+      porient = c_loc(orient_out)
+    end if
+    ud = c_null_ptr
+    if (present(user_data)) ud = user_data
+    pcurv = c_null_ptr
+    if (present(curvature)) pcurv = c_loc(curvature)
+    pfc = c_null_ptr
+    if (present(n_force_calls)) pfc = c_loc(fc_c)
+    pgc = c_null_ptr
+    if (present(n_gp_calls)) pgc = c_loc(gc_c)
+    rc = c_gpr_dimer_search(c_funloc(force), ud, atoms%get_handle(), R_init, &
+        orient_init, config, c_null_ptr, c_null_ptr, c_null_ptr, 0_c_int, &
+        R_saddle, E_saddle, porient, pcurv, pfc, pgc)
+    if (present(n_force_calls) .and. rc == GPR_SUCCESS) &
+        n_force_calls = int(fc_c)
+    if (present(n_gp_calls) .and. rc == GPR_SUCCESS) &
+        n_gp_calls = int(gc_c)
+    call report_status(rc, stat, errmsg)
+  end subroutine
+
+  !> GP-accelerated dimer search over a PotentialHandle.
+  subroutine gpr_dimer_search_potential(pot, atoms, R_init, orient_init, &
+      config, R_saddle, E_saddle, report, stat, errmsg, orient_out)
+    type(PotentialHandle), intent(in) :: pot
+    type(AtomsConfig), intent(in) :: atoms
+    real(c_double), intent(in) :: R_init(:), orient_init(:)
+    type(DimerConfig), intent(in) :: config
+    real(c_double), intent(inout) :: R_saddle(:)
+    real(c_double), intent(inout) :: E_saddle
+    type(DimerReport), intent(inout), optional :: report
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    real(c_double), intent(inout), optional, target, contiguous :: &
+        orient_out(:)
+    type(c_ptr) :: porient
+    integer(c_int) :: rc
+
+    if (size(orient_init) /= size(R_init) .or. &
+        size(R_saddle) /= size(R_init)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'gpr_dimer_search_potential: R_init, orient_init and R_saddle differ')
+      return
+    end if
+    porient = c_null_ptr
+    if (present(orient_out)) then
+      if (size(orient_out) /= size(R_init)) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'gpr_dimer_search_potential: orient_out differs in size')
+        return
+      end if
+      porient = c_loc(orient_out)
+    end if
+    if (present(report)) then
+      report%struct_size = c_sizeof(report)
+      rc = c_gpr_dimer_search_report(pot%get_handle(), atoms%get_handle(), &
+          R_init, orient_init, config, c_null_ptr, c_null_ptr, c_null_ptr, &
+          0_c_int, R_saddle, E_saddle, porient, report)
+    else
+      rc = c_gpr_dimer_search_potential(pot%get_handle(), atoms%get_handle(), &
+          R_init, orient_init, config, c_null_ptr, c_null_ptr, c_null_ptr, &
+          0_c_int, R_saddle, E_saddle, porient, c_null_ptr, c_null_ptr, &
+          c_null_ptr)
+    end if
     call report_status(rc, stat, errmsg)
   end subroutine
 

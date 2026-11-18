@@ -150,6 +150,11 @@ class GPNEBSessionResult:
     oracle_calls_to_convergence: int = 0
     dimer_oracle_calls: int = 0
     mmf_bursts: int = 0
+    certified: bool = False
+    index: int = 0
+    n_certificate_calls: int = 0
+    reverse_barrier_eV: float = float("nan")
+    stop_reason: str = "unspecified"
     elapsed_s: float = float("nan")
     neb_result: Any = None
     oci_result: Any = None
@@ -688,6 +693,13 @@ class GPNEBSession(ObservableDriver):
             mmf = 0
         elapsed = time.time() - t0
 
+        _stop_names = {
+            0: "unspecified",
+            1: "converged",
+            2: "iteration_budget",
+            3: "wall_clock_limit",
+        }
+        stop_val = getattr(neb_result, "stop_reason", 0)
         summary = GPNEBSessionResult(
             converged=bool(neb_result.converged),
             barrier_eV=float(neb_result.barrier_energy),
@@ -708,6 +720,13 @@ class GPNEBSession(ObservableDriver):
             ),
             dimer_oracle_calls=dimer_calls,
             mmf_bursts=mmf,
+            certified=bool(getattr(neb_result, "certified", False)),
+            index=int(getattr(neb_result, "index", 0)),
+            n_certificate_calls=int(getattr(neb_result, "n_certificate_calls", 0)),
+            reverse_barrier_eV=float(
+                getattr(neb_result, "reverse_barrier_energy", float("nan"))
+            ),
+            stop_reason=_stop_names.get(int(stop_val), "unspecified"),
             elapsed_s=elapsed,
             neb_result=neb_result,
             oci_result=oci,
@@ -757,6 +776,11 @@ class GPNEBSession(ObservableDriver):
             neb.oracle_calls_to_convergence = r.oracle_calls_to_convergence
             neb.dimer_oracle_calls = r.dimer_oracle_calls
             neb.mmf_bursts = r.mmf_bursts
+            neb.certified = r.certified
+            neb.index = r.index
+            neb.n_certificate_calls = r.n_certificate_calls
+            neb.reverse_barrier_eV = r.reverse_barrier_eV
+            neb.stop_reason = r.stop_reason
             neb.elapsed_s = r.elapsed_s
         return neb
 
