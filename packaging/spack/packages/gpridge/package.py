@@ -784,6 +784,22 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             out = exe("--help", output=str, error=str)
             check_outputs(["--potential"], out)
 
+    def test_sbom_installed(self):
+        """The build SBOM is installed when eb-stack was on PATH."""
+        base = join_path(self.prefix.share, "gpridge", "sbom")
+        listing = os.path.join(base, "gpridge.cdx.json")
+        if not os.path.isfile(listing):
+            raise SkipTest("share/gpridge/sbom was not installed")
+        for name in (
+            "gpridge.cdx.json",
+            "gpridge.spdx.json",
+            "gpridge.spdx3.json",
+            "gpridge.sbom.sha256",
+        ):
+            path = os.path.join(base, name)
+            if not os.path.isfile(path) or os.path.getsize(path) == 0:
+                raise RuntimeError("SBOM output missing or empty: " + path)
+
     def test_lj_pentamer(self):
         """Run gprn on the built-in Lennard-Jones pentamer band."""
         if self.spec.satisfies("~drivers") or self.spec.satisfies("~readcon"):

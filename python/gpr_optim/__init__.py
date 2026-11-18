@@ -68,6 +68,7 @@ who need direct C++ access; see the ``_core`` module.
 # raising it at import, and re-raise the original on first use of a name
 # that needed it, so a genuinely broken build still says why.
 from gpr_optim._version import resolve_version as _resolve_version
+from gpr_optim.build_info import build_info
 from gpr_optim.errors import (
     ABIError,
     AllocationError,
@@ -196,6 +197,7 @@ def __getattr__(name):
 
 __all__ = [
     "__version__",
+    "build_info",
     # Exceptions (gpr_optim.errors)
     "GPRidgeError",
     "NullHandleError",

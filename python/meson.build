@@ -19,6 +19,32 @@ py.extension_module(
     # not the stable limited ABI <3.12. Build per-interpreter ABI.
 )
 
+# The same documents installed under share/gpridge/sbom, inside the package
+# so Python can read them without the prefix.
+if sbom_enabled
+    custom_target(
+        'gpr-optim-python-sbom',
+        input: gpr_sbom_gen,
+        output: [
+            'gpridge.cdx.json',
+            'gpridge.spdx.json',
+            'gpridge.spdx3.json',
+            'gpridge.sbom.sha256',
+        ],
+        command: [
+            find_program('python3'),
+            files('../scripts/copy_sbom_package.py'),
+            '@OUTPUT0@', '@INPUT0@',
+            '@OUTPUT1@', '@INPUT1@',
+            '@OUTPUT2@', '@INPUT2@',
+            '@OUTPUT3@', '@INPUT3@',
+        ],
+        install: true,
+        install_dir: py.get_install_dir() / 'gpr_optim' / 'sbom',
+        build_by_default: true,
+    )
+endif
+
 py.install_sources(
     'gpr_optim/__init__.py',
     'gpr_optim/_api.py',
@@ -32,6 +58,7 @@ py.install_sources(
     'gpr_optim/errors.py',
     'gpr_optim/_observers.py',
     'gpr_optim/_version.py',
+    'gpr_optim/build_info.py',
     'gpr_optim/wheel_smoke.py',
     'gpr_optim/pyeon_bridge.py',
     'gpr_optim/session.py',

@@ -57,6 +57,10 @@ tests:
         - lib/pkgconfig/gpr_optim.pc
         - lib/cmake/gpr_optim/gpr_optimConfig.cmake
         - lib/cmake/gpr_optim/gpr_optimConfigVersion.cmake
+        # share/gpridge/sbom/gpridge.{cdx,spdx,spdx3}.json and
+        # gpridge.sbom.sha256 are installed when eb-stack is on PATH
+        # (meson -Dsbom=auto). They are not required here, because a build
+        # without that binary still produces the library.
   - python:
       imports:
         - gpr_optim

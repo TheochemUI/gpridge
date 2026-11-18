@@ -57,11 +57,26 @@ gpr_optim_extra_sources = []
 gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
+# Two builds in different directories keep the same bytes when the compiler
+# rewrites each tree's own roots. The mapped names are stable on purpose.
+foreach _prefix_lang : ['c', 'cpp']
+    _prefix_compiler = meson.get_compiler(_prefix_lang)
+    foreach _prefix_entry : [
+        [meson.project_source_root(), '/source'],
+        [meson.project_build_root(), '/build'],
+    ]
+        _prefix_arg = '-ffile-prefix-map=' + _prefix_entry[0] + '=' + _prefix_entry[1]
+        if _prefix_compiler.has_argument(_prefix_arg)
+            add_project_arguments(_prefix_arg, language: _prefix_lang)
+        endif
+    endforeach
+endforeach
 fs = import('fs')
 
 # The wheel sdist carries subprojects/cargo-home, which is gitignored.
 # scripts/vendor_sdist_deps.py fills it; this copies it into the archive.
 meson.add_dist_script('scripts/pack_cargo_home.py')
+meson.add_dist_script('scripts/dist_sbom.py')
 
 # Every Rust subproject uses the crate cache carried by a wheel sdist.
 if fs.is_dir(meson.current_source_dir() / 'subprojects' / 'cargo-home')
@@ -1666,6 +1681,69 @@ libgpr_canonical_tiles = shared_library(
     install_rpath: gpr_wheel_rpath,
 )
 gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
+
+# Build SBOM. eb-stack reads the wraps, the pixi lock, and the Python
+# project. This file only installs the documents and embeds their digest.
+# auto keeps a configure without eb-stack on PATH working.
+sbom_mode = get_option('sbom')
+sbom_enabled = false
+if sbom_mode != 'disabled'
+    eb_stack_prog = find_program('eb-stack', required: sbom_mode == 'enabled')
+    sbom_enabled = eb_stack_prog.found()
+endif
+configure_file(
+    input: 'scripts/sbom-mode.txt.in',
+    output: 'sbom-mode.txt',
+    configuration: {'MODE': sbom_enabled ? 'enabled' : 'disabled'},
+)
+if sbom_enabled
+    gpr_sbom_gen = custom_target(
+        'gpridge-sbom',
+        output: [
+            'gpridge.cdx.json',
+            'gpridge.spdx.json',
+            'gpridge.spdx3.json',
+            'gpridge.sbom.sha256',
+            'gpr_sbom_digest.h',
+        ],
+        command: [
+            find_program('python3'),
+            files('scripts/gen_build_sbom.py'),
+            '--eb-stack', eb_stack_prog,
+            '--source-root', meson.project_source_root(),
+            '--name', 'gpr_optim',
+            '--version', meson.project_version(),
+            '--license', 'MIT',
+            '--cdx', '@OUTPUT0@',
+            '--spdx', '@OUTPUT1@',
+            '--spdx3', '@OUTPUT2@',
+            '--sha', '@OUTPUT3@',
+            '--header', '@OUTPUT4@',
+            '--depfile', '@DEPFILE@',
+        ],
+        depfile: 'gpridge-sbom.d',
+        install: true,
+        install_dir: [
+            get_option('datadir') / 'gpridge' / 'sbom',
+            get_option('datadir') / 'gpridge' / 'sbom',
+            get_option('datadir') / 'gpridge' / 'sbom',
+            get_option('datadir') / 'gpridge' / 'sbom',
+            false,
+        ],
+        build_by_default: true,
+    )
+    gpr_sbom_digest_h = gpr_sbom_gen[4]
+else
+    gpr_sbom_digest_h = configure_file(
+        input: 'scripts/gpr_sbom_digest.h.in',
+        output: 'gpr_sbom_digest.h',
+        configuration: {
+            'GPR_SBOM_SHA256': '""',
+            'GPR_SOURCE_DATE_EPOCH': '""',
+        },
+    )
+endif
+gpr_optim_sources += gpr_sbom_digest_h
 
 libgpr_optim = library(
     'gpr_optim',

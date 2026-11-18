@@ -88,6 +88,8 @@ markers = [
 ]
 
 [tool.meson-python.args]
+# sbom=auto (the default) writes the build SBOM when a patched eb-stack is
+# on PATH. crates.io eb-stack 0.8.0 does not have `inventory sbom`.
 setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
          '-Dwith_python=true', '-Dwith_tests=false', '-Dwith_drivers=disabled',
          '-Ddo_install=false',
