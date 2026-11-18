@@ -47,6 +47,7 @@
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/Session.h"
+#include "gpr/optimization/GPMinimizer.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/prior/PriorBase.h"
@@ -1624,6 +1625,156 @@ NB_MODULE(_core, m) {
       .def("rff_feature_selection",
            &gpr::GaussianProcessRegression::rffFeatureSelection,
            "The stored automatic-selection report.")
+      .def(
+          "set_sigma2",
+          [](gpr::GaussianProcessRegression &gp, double sigma2,
+             std::optional<const gpr::Observation *> observations) {
+            const auto update = gp.setLikelihoodNoiseVariance(
+                sigma2, observations.value_or(nullptr));
+            if (update == gpr::GaussianProcessRegression::
+                              LikelihoodNoiseVarianceUpdate::Invalid) {
+              raise_gpridge("InvalidArgumentError",
+                            "sigma2 must be finite and greater than zero");
+            }
+          },
+          "sigma2"_a, "observations"_a = nb::none(),
+          "Set a positive finite likelihood noise variance and refresh the "
+          "posterior when observations are provided.")
+      .def("get_sigma2", &gpr::GaussianProcessRegression::getSigma2,
+           "Fitted physical output-noise variance (sigma2).")
+      .def(
+          "n_lengthscales",
+          [](const gpr::GaussianProcessRegression &gp) {
+            return static_cast<int>(
+                gp.getSexpAtCovarianceFunction().getLengthScaleRef().size());
+          },
+          "Number of kernel lengthscale parameters.")
+      .def("fit_iterations",
+           &gpr::GaussianProcessRegression::lastFitIterations,
+           "Optimizer iterations the last fit ran.")
+      .def(
+          "fit_stop_reason",
+          [](const gpr::GaussianProcessRegression &gp) -> std::string {
+            const char *reason = gp.lastFitStopReason();
+            return reason ? std::string(reason) : std::string("unset");
+          },
+          "Why the last fit stopped (tolerances, gradient, budget, numerical, "
+          "library, or unset).")
+      .def(
+          "predict_hessian",
+          [](gpr::GaussianProcessRegression &gp,
+             const Eigen::VectorXd &positions) -> Eigen::MatrixXd {
+            if (gp.getAlpha().size() <= 0) {
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            }
+            const Eigen::Index n_coords = positions.size();
+            if (n_coords <= 0) {
+              raise_gpridge("InvalidArgumentError",
+                            "positions must be non-empty");
+            }
+            gpr::FieldMatrixd query_R = positions.transpose();
+            auto action = gp.prepareMeanHessian(query_R);
+            if (!action) {
+              raise_gpridge("UnsupportedError",
+                            "mean Hessian operator unavailable for this model");
+            }
+            Eigen::MatrixXd hessian(n_coords, n_coords);
+            Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
+            Eigen::VectorXd column;
+            for (Eigen::Index j = 0; j < n_coords; ++j) {
+              direction.setZero();
+              direction(j) = 1.0;
+              if (!action(direction, column) || column.size() != n_coords) {
+                raise_gpridge("UnsupportedError",
+                              "mean Hessian action unavailable for this model");
+              }
+              hessian.col(j) = column;
+            }
+            return 0.5 * (hessian + hessian.transpose());
+          },
+          "positions"_a,
+          "Symmetric posterior-mean Hessian (n_coords x n_coords) at "
+          "positions.")
+      .def(
+          "predict_hessian_action",
+          [](gpr::GaussianProcessRegression &gp,
+             const Eigen::VectorXd &positions,
+             const Eigen::VectorXd &direction) -> Eigen::VectorXd {
+            if (gp.getAlpha().size() <= 0) {
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            }
+            const Eigen::Index n_coords = positions.size();
+            if (n_coords <= 0 || direction.size() != n_coords) {
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "positions and direction must have matching non-zero length");
+            }
+            gpr::FieldMatrixd query_R = positions.transpose();
+            auto action = gp.prepareMeanHessian(query_R);
+            if (!action) {
+              raise_gpridge("UnsupportedError",
+                            "mean Hessian operator unavailable for this model");
+            }
+            Eigen::VectorXd product;
+            if (!action(direction, product) || product.size() != n_coords) {
+              raise_gpridge("UnsupportedError",
+                            "mean Hessian action unavailable for this model");
+            }
+            return product;
+          },
+          "positions"_a, "direction"_a,
+          "One action of the posterior-mean Hessian: H(positions) @ direction.")
+      .def(
+          "prediction_supported",
+          [](const gpr::GaussianProcessRegression &gp,
+             const Eigen::VectorXd &positions,
+             const gpr::AtomsConfiguration &atoms_config,
+             const gpr::Observation &observations) -> bool {
+            if (positions.size() <= 0) {
+              raise_gpridge("InvalidArgumentError",
+                            "positions must be non-empty");
+            }
+            if (gp.getAlpha().size() <= 0 || observations.R.rows() == 0) {
+              return false;
+            }
+            if (positions.size() != observations.R.cols()) {
+              raise_gpridge("InvalidArgumentError",
+                            "positions length mismatch with training data");
+            }
+            return gpr::neb::detail::imageWithinPredictionKernelSupport(
+                positions, atoms_config, observations,
+                gp.getSexpAtCovarianceFunction());
+          },
+          "positions"_a, "atoms_config"_a, "observations"_a,
+          "Whether the trained prediction kernel supports the query geometry.")
+      .def(
+          "prediction_factors",
+          [](gpr::GaussianProcessRegression &gp,
+             const Eigen::VectorXd &positions) {
+            if (gp.getAlpha().size() <= 0) {
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            }
+            if (positions.size() <= 0) {
+              raise_gpridge("InvalidArgumentError",
+                            "positions must be non-empty");
+            }
+            gpr::Observation query;
+            query.R = positions.transpose();
+            gp.calculatePotentialDispatched(query);
+            Eigen::VectorXd design, coeff;
+            if (!gp.hssvdEnergyDesign(query.R, design, coeff)) {
+              raise_gpridge("InternalError",
+                            "prediction factors unavailable for this model");
+            }
+            return nb::make_tuple(query.E(0, 0), gp.outputScale(),
+                                  gp.outputMean(), design, coeff);
+          },
+          "positions"_a,
+          "Return (energy, scale, mean, kstar, weights) for one energy "
+          "prediction.")
       .def("set_hyperparameter_optimization_mode",
            &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
            "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.");
@@ -2262,6 +2413,14 @@ NB_MODULE(_core, m) {
       "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
       "Step: Geodesic-SIDPP (inverse-distance targets). Full path matrix.");
 
+  nb::enum_<gpr::neb::GPNEBStopReason>(
+      m, "GPNEBStopReason", nb::is_arithmetic(),
+      "Terminal stop reason recorded on GPNEBResult.")
+      .value("Unspecified", gpr::neb::GPNEBStopReason::Unspecified)
+      .value("Converged", gpr::neb::GPNEBStopReason::Converged)
+      .value("IterationBudget", gpr::neb::GPNEBStopReason::IterationBudget)
+      .value("WallClockLimit", gpr::neb::GPNEBStopReason::WallClockLimit);
+
   // GPNEBResult holds a unique_ptr<NEBPath>; expose the relevant
   // getters and a helper that materialises the per-image energies as
   // a numpy array (the common downstream consumer).
@@ -2269,6 +2428,7 @@ NB_MODULE(_core, m) {
       m, "GPNEBResult",
       "Result of a gp_neb run. The .path holds the converged image chain.")
       .def_ro("converged", &gpr::neb::GPNEBResult::converged)
+      .def_ro("stop_reason", &gpr::neb::GPNEBResult::stop_reason)
       .def_prop_ro(
           "convergence_status",
           [](const gpr::neb::GPNEBResult &self) -> std::string {
@@ -2308,9 +2468,46 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBResult::force_stop_certificate_calls,
               "True oracle evaluations the band index certificate spent. "
               "Not part of oracle_calls_to_convergence.")
+      .def_ro("index_checked", &gpr::neb::GPNEBResult::index_checked)
+      .def_ro("index_refused", &gpr::neb::GPNEBResult::index_refused)
+      .def_ro("index_continue", &gpr::neb::GPNEBResult::index_continue)
+      .def_ro("index_unresolved", &gpr::neb::GPNEBResult::index_unresolved)
+      .def_ro("index_resolution", &gpr::neb::GPNEBResult::index_resolution)
+      .def_ro("index_gate_true_calls",
+              &gpr::neb::GPNEBResult::index_gate_true_calls)
+      .def_ro("fixed_theta_refreshes",
+              &gpr::neb::GPNEBResult::fixed_theta_refreshes)
+      .def_ro("returned_true_force",
+              &gpr::neb::GPNEBResult::returned_true_force)
+      .def_ro("force_stop_hand_off",
+              &gpr::neb::GPNEBResult::force_stop_hand_off)
+      .def_ro("force_stop_deferred",
+              &gpr::neb::GPNEBResult::force_stop_deferred)
+      .def_ro("force_stop_inconclusive",
+              &gpr::neb::GPNEBResult::force_stop_inconclusive)
+      .def_ro("force_stop_displacement",
+              &gpr::neb::GPNEBResult::force_stop_displacement)
+      .def_ro("force_stop_center_reused",
+              &gpr::neb::GPNEBResult::force_stop_center_reused)
+      .def_ro("force_stop_wall_s", &gpr::neb::GPNEBResult::force_stop_wall_s)
+      .def_ro("force_stop_negative_upper",
+              &gpr::neb::GPNEBResult::force_stop_negative_upper)
+      .def_ro("force_stop_positive_lower",
+              &gpr::neb::GPNEBResult::force_stop_positive_lower)
+      .def_ro("force_stop_negative_pair_upper",
+              &gpr::neb::GPNEBResult::force_stop_negative_pair_upper)
+      .def_ro("force_stop_refinement_recorded",
+              &gpr::neb::GPNEBResult::force_stop_refinement_recorded)
+      .def_ro("force_stop_refinement_higher_order",
+              &gpr::neb::GPNEBResult::force_stop_refinement_higher_order)
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
+      .def_ro("reverse_barrier_energy",
+              &gpr::neb::GPNEBResult::reverse_barrier_energy)
+      .def_ro("ci_barrier_energy", &gpr::neb::GPNEBResult::ci_barrier_energy)
+      .def_ro("ci_reverse_barrier_energy",
+              &gpr::neb::GPNEBResult::ci_reverse_barrier_energy)
       .def_ro("max_force_history", &gpr::neb::GPNEBResult::max_force_history)
       .def_prop_ro(
           "path",
@@ -2457,7 +2654,37 @@ NB_MODULE(_core, m) {
       .def_ro("dimer_converged", &gpr::neb::OCINEBResult::dimer_converged)
       .def_ro("dimer_oracle_calls", &gpr::neb::OCINEBResult::dimer_oracle_calls)
       .def_ro("mmf_bursts", &gpr::neb::OCINEBResult::mmf_bursts)
-      .def_ro("barrier_energy", &gpr::neb::OCINEBResult::barrier_energy);
+      .def_ro("barrier_energy", &gpr::neb::OCINEBResult::barrier_energy)
+      .def_ro("ci_index_evaluated", &gpr::neb::OCINEBResult::ci_index_evaluated)
+      .def_ro("refinements", &gpr::neb::OCINEBResult::refinements)
+      .def_ro("band_certificate_evaluated",
+              &gpr::neb::OCINEBResult::band_certificate_evaluated)
+      .def_ro("band_certificate_holds",
+              &gpr::neb::OCINEBResult::band_certificate_holds)
+      .def_ro("band_certificate_leak",
+              &gpr::neb::OCINEBResult::band_certificate_leak)
+      .def_ro("band_certificate_residual",
+              &gpr::neb::OCINEBResult::band_certificate_residual)
+      .def_ro("band_midpoint_evaluated",
+              &gpr::neb::OCINEBResult::band_midpoint_evaluated)
+      .def_ro("band_midpoint_holds",
+              &gpr::neb::OCINEBResult::band_midpoint_holds)
+      .def_ro("band_midpoint_excess",
+              &gpr::neb::OCINEBResult::band_midpoint_excess)
+      .def_ro("band_midpoint_segment",
+              &gpr::neb::OCINEBResult::band_midpoint_segment)
+      .def_ro("ci_index_certified", &gpr::neb::OCINEBResult::ci_index_certified)
+      .def_ro("ci_index_attempts", &gpr::neb::OCINEBResult::ci_index_attempts)
+      .def_ro("ci_index_oracle_calls",
+              &gpr::neb::OCINEBResult::ci_index_oracle_calls)
+      .def_ro("ci_index_curvature1",
+              &gpr::neb::OCINEBResult::ci_index_curvature1)
+      .def_ro("ci_index_curvature2",
+              &gpr::neb::OCINEBResult::ci_index_curvature2)
+      .def_ro("ci_index_verified", &gpr::neb::OCINEBResult::ci_index_verified)
+      .def_ro("ci_index_residual1", &gpr::neb::OCINEBResult::ci_index_residual1)
+      .def_ro("ci_index_residual2",
+              &gpr::neb::OCINEBResult::ci_index_residual2);
 
   m.def(
       "run_ocineb",
@@ -2593,5 +2820,195 @@ NB_MODULE(_core, m) {
       },
       "Raise ABIError (a RuntimeError) naming both stamps when a loaded\n"
       "native library does not match the header gpr_optim was built against.");
+
+  // --- Minimizer ---
+  nb::class_<gpr::optim::MinimizationConfig>(
+      m, "MinimizationConfig",
+      "Configuration for GP-accelerated geometry minimization.")
+      .def(nb::init<>())
+      .def_rw("trust_radius", &gpr::optim::MinimizationConfig::trust_radius)
+      .def_rw("conv_tol", &gpr::optim::MinimizationConfig::conv_tol)
+      .def_rw("max_iter", &gpr::optim::MinimizationConfig::max_iter)
+      .def_rw("max_oracle_calls",
+              &gpr::optim::MinimizationConfig::max_oracle_calls)
+      .def_rw("gp_train_iter", &gpr::optim::MinimizationConfig::gp_train_iter)
+      .def_rw("n_initial_perturb",
+              &gpr::optim::MinimizationConfig::n_initial_perturb)
+      .def_rw("perturb_scale", &gpr::optim::MinimizationConfig::perturb_scale)
+      .def_rw("max_move", &gpr::optim::MinimizationConfig::max_move)
+      .def_rw("max_training_points",
+              &gpr::optim::MinimizationConfig::max_training_points)
+      .def_rw("fps_history", &gpr::optim::MinimizationConfig::fps_history)
+      .def_rw("jitter_sigma2", &gpr::optim::MinimizationConfig::jitter_sigma2)
+      .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
+      .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
+
+  nb::class_<gpr::optim::MinimizationResult>(
+      m, "MinimizationResult", "Result of gp_minimize.")
+      .def_ro("x_final", &gpr::optim::MinimizationResult::x_final)
+      .def_ro("e_final", &gpr::optim::MinimizationResult::e_final)
+      .def_ro("g_final", &gpr::optim::MinimizationResult::g_final)
+      .def_ro("converged", &gpr::optim::MinimizationResult::converged)
+      .def_ro("oracle_calls", &gpr::optim::MinimizationResult::oracle_calls)
+      .def_ro("total_iterations",
+              &gpr::optim::MinimizationResult::total_iterations)
+      .def_ro("energy_trajectory",
+              &gpr::optim::MinimizationResult::energy_trajectory);
+
+  m.def(
+      "gp_minimize",
+      [](nb::callable py_oracle, const Eigen::VectorXd &x_init,
+         const gpr::AtomsConfiguration &atoms_config,
+         const gpr::optim::MinimizationConfig &config)
+          -> gpr::optim::MinimizationResult {
+        gpr::optim::OracleFn cpp_oracle = [py_oracle](const Eigen::VectorXd &x)
+            -> std::pair<double, Eigen::VectorXd> {
+          nb::gil_scoped_acquire acquire;
+          return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(x));
+        };
+        nb::gil_scoped_release release;
+        return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms_config,
+                                       config);
+      },
+      "oracle"_a, "x_init"_a, "atoms_config"_a,
+      "config"_a = gpr::optim::MinimizationConfig(),
+      "Run GP-accelerated geometry minimization.");
+
+  // --- Train-phase timing, serial mode, MPI/OpenMP/ABI introspection,
+  //     and analytical C API potentials ---
+  m.def("train_phase_reset", &gpr_train_phase_reset,
+        "Zero the train-phase wall-time accumulators.");
+  m.def(
+      "train_phase_read",
+      []() {
+        double factor_s = 0.0, solve_s = 0.0, eigen_s = 0.0, kernel_s = 0.0,
+               hessian_s = 0.0;
+        gpr_train_phase_read(&factor_s, &solve_s, &eigen_s, &kernel_s,
+                             &hessian_s);
+        nb::dict d;
+        d["factor_s"] = factor_s;
+        d["solve_s"] = solve_s;
+        d["eigen_s"] = eigen_s;
+        d["kernel_s"] = kernel_s;
+        d["hessian_s"] = hessian_s;
+        return d;
+      },
+      "Read the five train-phase wall-time accumulators.");
+  m.def(
+      "train_phase_read_leaves",
+      []() {
+        double setup_s = 0.0, descriptor_s = 0.0, posterior_s = 0.0,
+               subset_s = 0.0, objective_s = 0.0, condition_s = 0.0,
+               cache_s = 0.0, curvature_s = 0.0, energy_s = 0.0,
+               schedule_s = 0.0;
+        gpr_train_phase_read_leaves(&setup_s, &descriptor_s, &posterior_s,
+                                    &subset_s, &objective_s, &condition_s,
+                                    &cache_s, &curvature_s, &energy_s,
+                                    &schedule_s);
+        nb::dict d;
+        d["setup_s"] = setup_s;
+        d["descriptor_s"] = descriptor_s;
+        d["posterior_s"] = posterior_s;
+        d["subset_s"] = subset_s;
+        d["objective_s"] = objective_s;
+        d["condition_s"] = condition_s;
+        d["cache_s"] = cache_s;
+        d["curvature_s"] = curvature_s;
+        d["energy_s"] = energy_s;
+        d["schedule_s"] = schedule_s;
+        return d;
+      },
+      "Read the ten train-phase leaf accumulators (including condition_s).");
+  m.def(
+      "set_library_serial",
+      [](bool enabled) {
+        if (gpr_set_library_serial(enabled ? 1 : 0) != GPR_SUCCESS) {
+          raise_gpridge("InternalError", gpr_last_error_message());
+        }
+      },
+      "enabled"_a,
+      "Select Eigen serial factor/solves (True) or OpenMP panel kernels "
+      "(False).");
+  m.def(
+      "version_components",
+      []() {
+        int major = 0, minor = 0, patch = 0;
+        gpr_version_components(&major, &minor, &patch);
+        return std::make_tuple(major, minor, patch);
+      },
+      "Return (major, minor, patch) of the loaded library.");
+  m.def(
+      "abi_version",
+      []() {
+        int major = 0, minor = 0;
+        gpr_abi_version(&major, &minor);
+        return std::make_tuple(major, minor);
+      },
+      "Return (major, minor) of the loaded library's C ABI.");
+  m.def(
+      "backend_requires_mpi",
+      []() { return gpr_backend_requires_mpi() != 0; },
+      "True if the compiled linear-algebra backend requires MPI_Init.");
+  m.def(
+      "mpi_initialized", []() { return gpr_mpi_initialized() != 0; },
+      "True if MPI_Init has been called.");
+  m.def("mpi_world_rank", &gpr_mpi_world_rank,
+        "MPI rank in MPI_COMM_WORLD, or 0 without MPI.");
+  m.def("mpi_world_size", &gpr_mpi_world_size,
+        "MPI size of MPI_COMM_WORLD, or 1 without MPI.");
+  m.def("omp_max_threads", &gpr_omp_max_threads,
+        "OpenMP thread budget for this process.");
+  m.def(
+      "potential_lj",
+      [](const Eigen::VectorXd &positions, int n_atoms, double epsilon,
+         double sigma) {
+        if (n_atoms <= 0 || positions.size() != 3 * n_atoms) {
+          raise_gpridge("InvalidArgumentError",
+                        "positions must have length 3 * n_atoms");
+        }
+        double energy = 0.0;
+        Eigen::VectorXd grad(3 * n_atoms);
+        const int rc = gpr_potential_lj(positions.data(), n_atoms, epsilon,
+                                        sigma, &energy, grad.data());
+        if (rc != GPR_SUCCESS) {
+          raise_gpridge("InvalidArgumentError", gpr_last_error_message());
+        }
+        return nb::make_tuple(energy, grad);
+      },
+      "positions"_a, "n_atoms"_a, "epsilon"_a = 1.0, "sigma"_a = 1.0,
+      "Evaluate Lennard-Jones energy and gradient.");
+  m.def(
+      "potential_muller_brown",
+      [](const Eigen::VectorXd &xy) {
+        if (xy.size() != 2) {
+          raise_gpridge("InvalidArgumentError",
+                        "Muller-Brown expects 2 coordinates");
+        }
+        double energy = 0.0;
+        Eigen::VectorXd grad(2);
+        const int rc =
+            gpr_potential_muller_brown(xy.data(), &energy, grad.data());
+        if (rc != GPR_SUCCESS) {
+          raise_gpridge("InvalidArgumentError", gpr_last_error_message());
+        }
+        return nb::make_tuple(energy, grad);
+      },
+      "xy"_a, "Evaluate Muller-Brown energy and gradient.");
+  m.def(
+      "potential_leps",
+      [](const Eigen::VectorXd &r) {
+        if (r.size() != 2) {
+          raise_gpridge("InvalidArgumentError", "LEPS expects 2 coordinates");
+        }
+        double energy = 0.0;
+        Eigen::VectorXd grad(2);
+        const int rc = gpr_potential_leps(r.data(), &energy, grad.data());
+        if (rc != GPR_SUCCESS) {
+          raise_gpridge("InvalidArgumentError", gpr_last_error_message());
+        }
+        return nb::make_tuple(energy, grad);
+      },
+      "r"_a, "Evaluate LEPS collinear potential energy and gradient.");
+
   m.attr("__version__") = gpr_version();
 }
