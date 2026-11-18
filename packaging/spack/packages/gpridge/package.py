@@ -3,13 +3,16 @@
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
 
 import os
+import shlex
 
+from spack_repo.builtin.build_systems.cuda import CudaPackage
 from spack_repo.builtin.build_systems.meson import MesonPackage
+from spack_repo.builtin.build_systems.rocm import ROCmPackage
 
 from spack.package import *
 
 
-class Gpridge(MesonPackage):
+class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     """Gaussian-process band and dimer searches on potential energy surfaces.
 
     GPRidge (Git repository gpridge, C++ library libgpr_optim, Python import
@@ -123,6 +126,13 @@ class Gpridge(MesonPackage):
     )
     conflicts("~mpi", when="linalg=scalapack", msg="ScaLAPACK requires +mpi")
     conflicts("~mpi", when="linalg=slate", msg="SLATE requires +mpi")
+    conflicts("+cuda", when="+rocm", msg="Select one GPU execution space")
+    for backend in ("eigen", "cholmod", "stdpar", "scalapack", "slate"):
+        conflicts(
+            "+cuda", when="linalg=" + backend, msg="CUDA requires linalg=kokkos or cusolver"
+        )
+    for backend in ("eigen", "cholmod", "cusolver", "stdpar", "scalapack", "slate"):
+        conflicts("+rocm", when="linalg=" + backend, msg="ROCm requires linalg=kokkos")
     conflicts(
         "linalg=stdpar",
         when="blas=flexiblas",
@@ -166,8 +176,25 @@ class Gpridge(MesonPackage):
     depends_on("scalapack", when="linalg=slate")
     depends_on("slate", when="linalg=slate")
     depends_on("suite-sparse", when="linalg=cholmod")
-    depends_on("kokkos", when="linalg=kokkos")
-    depends_on("kokkos-kernels", when="linalg=kokkos")
+    depends_on("kokkos@4.7: cxxstd=20", when="linalg=kokkos")
+    depends_on("kokkos-kernels@4.7: layouts=left scalars=double", when="linalg=kokkos")
+    depends_on("kokkos~cuda~rocm", when="linalg=kokkos~cuda~rocm")
+    depends_on("kokkos-kernels~cuda~cublas~rocblas", when="linalg=kokkos~cuda~rocm")
+    depends_on("kokkos+cuda+wrapper", when="linalg=kokkos+cuda")
+    depends_on("kokkos-kernels+cuda+cublas", when="linalg=kokkos+cuda")
+    depends_on("kokkos+rocm~cuda", when="linalg=kokkos+rocm")
+    depends_on("kokkos-kernels+rocblas~cuda", when="linalg=kokkos+rocm")
+    depends_on("rocsolver", when="linalg=kokkos+rocm")
+    for arch in CudaPackage.cuda_arch_values:
+        depends_on(
+            "kokkos cuda_arch=" + arch,
+            when="linalg=kokkos+cuda cuda_arch=" + arch,
+        )
+    for arch in ROCmPackage.amdgpu_targets:
+        depends_on(
+            "kokkos amdgpu_target=" + arch,
+            when="linalg=kokkos+rocm amdgpu_target=" + arch,
+        )
     depends_on("intel-tbb", when="linalg=stdpar")
 
     depends_on("highway", when="+highway")
@@ -193,6 +220,15 @@ class Gpridge(MesonPackage):
         # cmake. Ninja is already on PATH and does not parse MAKEFLAGS.
         env.set("CMAKE_GENERATOR", "Ninja")
         env.set("CARGO_MAKEFLAGS", "-j{0}".format(make_jobs))
+        if self.spec.satisfies("linalg=kokkos+cuda"):
+            launcher = join_path(self.spec["kokkos"].prefix.bin, "kokkos_launch_compiler")
+            wrapper = self.spec["kokkos"].package.kokkos_cxx
+            env.set("NVCC_WRAPPER_DEFAULT_COMPILER", spack_cxx)
+            env.set("CXX", shlex.join([launcher, wrapper, spack_cxx, spack_cxx]))
+            env.set("HOST_CXX", spack_cxx)
+            env.set("TARGET_CXX", spack_cxx)
+        elif self.spec.satisfies("linalg=kokkos+rocm"):
+            env.set("CXX", self.spec["hip"].hipcc)
         self._prefer_openblas_names(env)
         ca = "/etc/ssl/certs/ca-certificates.crt"
         if os.path.isfile(ca):
