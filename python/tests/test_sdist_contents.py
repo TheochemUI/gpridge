@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(
+        name, ROOT / "scripts" / (name + ".py")
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -27,26 +29,47 @@ class SourceContentsTest(unittest.TestCase):
             root = Path(temporary)
             source, dist = root / "source", root / "dist"
             cache = source / "subprojects" / "cargo-home"
-            kept = ["registry/cache/package.crate", "registry/index/config.json", "git/db/object"]
-            omitted = ["credentials.toml", ".global-cache", ".package-cache", ".package-cache-mutate"]
+            kept = [
+                "registry/cache/package.crate",
+                "registry/index/config.json",
+                "git/db/object",
+            ]
+            omitted = [
+                "credentials.toml",
+                ".global-cache",
+                ".package-cache",
+                ".package-cache-mutate",
+            ]
             for name in kept + omitted:
                 path = cache / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(name)
-            with patch.dict(os.environ, MESON_SOURCE_ROOT=str(source), MESON_DIST_ROOT=str(dist)):
+            with patch.dict(
+                os.environ, MESON_SOURCE_ROOT=str(source), MESON_DIST_ROOT=str(dist)
+            ):
                 packer.main()
             output = dist / "subprojects" / "cargo-home"
             self.assertEqual(
-                sorted(str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()),
+                sorted(
+                    str(path.relative_to(output))
+                    for path in output.rglob("*")
+                    if path.is_file()
+                ),
                 sorted(kept),
             )
             for name in kept:
-                self.assertEqual((output / name).read_bytes(), (cache / name).read_bytes())
+                self.assertEqual(
+                    (output / name).read_bytes(), (cache / name).read_bytes()
+                )
 
     def test_plain_source_without_a_cache_needs_no_cache_copy(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with patch.dict(os.environ, MESON_SOURCE_ROOT=str(root / "source"), MESON_DIST_ROOT=str(root / "dist")):
+            with patch.dict(
+                os.environ,
+                MESON_SOURCE_ROOT=str(root / "source"),
+                MESON_DIST_ROOT=str(root / "dist"),
+            ):
                 packer.main()
             self.assertFalse((root / "dist").exists())
 
