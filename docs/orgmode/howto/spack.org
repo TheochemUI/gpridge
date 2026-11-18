@@ -72,8 +72,8 @@ feature variants default to the repository build unless noted.
 | =openmp=      | off       | OpenMP distance and covariance loops (conflicts with =+mpi=)                                 |
 | =stdpar=      | off       | Bounded parallel-STL kernel blocks (=tbb=)                                                   |
 | =capnp=       | off       | Cap'n Proto schemas and plugin support (=capnproto@1.3:1=)                                   |
-| =uma=         | off       | =rgpot= UMA AOTInductor plugin (requires =+capnp=, PyTorch stack, =blas=flexiblas\|netlib=)  |
-| =metatomic=   | off       | =rgpot= Metatomic TorchScript plugin (requires PyTorch stack, =blas=flexiblas\|netlib=)      |
+| =uma=         | off       | =rgpot= UMA AOTInductor plugin (requires =+capnp=, a PyTorch stack, and FlexiBLAS or Netlib) |
+| =metatomic=   | off       | =rgpot= Metatomic TorchScript plugin (requires a PyTorch stack and FlexiBLAS or Netlib)      |
 | =xtb=         | off       | =rgpot= xTB/GFN potential backend (=xtb@6.6:=)                                               |
 | =mopac=       | off       | =rgpot= MOPAC backend (runtime =dlopen= of =libmopacc=)                                      |
 | =nwchem=      | off       | =rgpot= NWChem socket backend (requires =+capnp=)                                            |
