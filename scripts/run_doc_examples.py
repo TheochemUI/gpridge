@@ -1021,11 +1021,23 @@ def coverage() -> int:
         )
         if has_code and reason is None:
             missing.append(path)
+    # A directory prefix stays valid when git tracks any file under it.
+    # docs/newsfragments/ holds only .gitkeep between releases, and that
+    # file is not an org or Markdown document.
+    tracked = subprocess.run(
+        ["git", "ls-files"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
     for prefix in EXCLUDED:
-        if not any(
+        named = any(
             p == prefix or (prefix.endswith("/") and p.startswith(prefix))
             for p in tracked_documents()
-        ):
+        )
+        kept = prefix.endswith("/") and any(p.startswith(prefix) for p in tracked)
+        if not named and not kept:
             stale.append(prefix)
     for path in missing:
         print(
