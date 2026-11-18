@@ -57,14 +57,14 @@ using device_matrix_t = Kokkos::View<double**, Kokkos::LayoutLeft, mem_space>;
 using device_vector_t = Kokkos::View<double*, mem_space>;
 
 using host_matrix_t = Kokkos::View<double**, Kokkos::LayoutLeft,
-                                   Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
+                                   Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 using host_const_matrix_t =
     Kokkos::View<const double**, Kokkos::LayoutLeft, Kokkos::HostSpace,
-                 Kokkos::MemoryUnmanaged>;
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 using host_vector_t =
-    Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
+    Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 using host_const_vector_t =
-    Kokkos::View<const double*, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
+    Kokkos::View<const double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
 inline void ensure_kokkos()
 {

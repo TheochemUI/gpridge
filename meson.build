@@ -2605,6 +2605,7 @@ if get_option('do_install')
             'TileProduct.h',
             'KernelInverse.h',
             'KokkosBackend.h',
+            'KokkosFactor.h',
             'LinalgThreads.h',
             'LocalExecutor.h',
             'Lp64Limits.h',
