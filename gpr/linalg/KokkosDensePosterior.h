@@ -52,6 +52,8 @@ private:
         matrix_type rhs;
         vector_type mean;
         vector_type variance;
+        const_matrix_type prediction_cross;
+        const_vector_type prediction_prior;
         matrix_type objective;
         Kokkos::View<scalar_type*, device_type> scalar_workspace;
         Kokkos::View<int, device_type> status_workspace;
@@ -84,6 +86,8 @@ private:
 
         void retire_prediction_storage()
         {
+            prediction_cross = const_matrix_type();
+            prediction_prior = const_vector_type();
             retire(rhs);
             retire(mean);
             retire(variance);
@@ -113,6 +117,8 @@ private:
             rhs = matrix_type();
             mean = vector_type();
             variance = vector_type();
+            prediction_cross = const_matrix_type();
+            prediction_prior = const_vector_type();
             objective = matrix_type();
             scalar_workspace = Kokkos::View<scalar_type*, device_type>();
             status_workspace = Kokkos::View<int, device_type>();
@@ -154,7 +160,8 @@ public:
         }
 
         std::weak_ptr<DeviceState> weak = state_;
-        Kokkos::push_finalize_hook([weak]() noexcept {
+        Kokkos::push_finalize_hook([weak, execution = exec_]() noexcept {
+            execution.fence("gpr finalize resident posterior");
             if (auto state = weak.lock()) state->release();
         });
     }
@@ -163,7 +170,13 @@ public:
     KokkosDensePosterior& operator=(const KokkosDensePosterior&) = delete;
     KokkosDensePosterior(KokkosDensePosterior&&) noexcept = default;
     KokkosDensePosterior& operator=(KokkosDensePosterior&&) noexcept = default;
-    ~KokkosDensePosterior() = default;
+    ~KokkosDensePosterior()
+    {
+        if (state_ && runtime_alive()) {
+            exec_.fence("gpr destroy resident posterior");
+            state_->release();
+        }
+    }
 
     scalar_type condition(
         const const_matrix_type& covariance, const const_vector_type& targets,
@@ -372,6 +385,8 @@ public:
         exec_.fence("gpr recycle resident prediction buffers");
         state_->clear_retired();
         state_->retire_prediction_storage();
+        state_->prediction_cross = cross_covariance;
+        state_->prediction_prior = prior_diagonal;
         state_->rhs = matrix_type("resident_gp_predict_rhs", n, q);
         state_->mean = vector_type("resident_gp_predict_mean", q);
         state_->variance = vector_type("resident_gp_predict_variance", q);
