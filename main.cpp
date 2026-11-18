@@ -75,6 +75,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 #include <unistd.h>
 
 #include "managers/io/CapnProtoManager.h"
+#include "managers/io/UnifiedConfigMessage.h"
 #endif
 
 #ifdef USE_READCON
@@ -247,7 +248,9 @@ void setUpProblemFromCon(
     // Load parameters
 #ifdef USE_CAPNP
     if (config_file) {
-        gpr::io::loadParametersFromCapnp(config_file, parameters);
+        gpr::io::UnifiedConfigMessage config(
+            config_file, gpr::io::UnifiedConfigMethod::Dimer);
+        gpr::io::applyDimerConfigFromCapnp(config.reader(), parameters);
     }
 #else
     if (config_file) {
