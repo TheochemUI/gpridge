@@ -3531,25 +3531,23 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     if (!linalg::stablePosteriorVarianceEnabled()) {
         const Eigen::Index m = A_E.rows();
-        const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();
-        const Eigen::ArrayXd inverse =
-            (Sr_.array().square() + sigma2).inverse();
-        Eigen::VectorXd variance(m);
-        for (Eigen::Index row = 0; row < m; ++row) {
-            const Eigen::VectorXd cross = Kstar.row(row).transpose();
-            Eigen::VectorXd projected = Psi_.transpose() * cross;
-            Eigen::VectorXd residual = cross - Psi_ * projected;
-            const Eigen::VectorXd correction = Psi_.transpose() * residual;
-            residual.noalias() -= Psi_ * correction;
-            projected += correction;
-            const double explained =
-                (projected.array().square() * inverse).sum();
+        const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();  // m x nobs
+        const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
+        Eigen::VectorXd var(m);
+        for (Eigen::Index i = 0; i < m; ++i) {
+            const Eigen::VectorXd ks = Kstar.row(i).transpose();  // nobs
+            Eigen::VectorXd p = Psi_.transpose() * ks;            // rank
+            Eigen::VectorXd kperp = ks - Psi_ * p;
+            const Eigen::VectorXd p2 = Psi_.transpose() * kperp;
+            kperp.noalias() -= Psi_ * p2;
+            p += p2;
+            const double projected = (p.array().square() * d).sum();
             const double complement =
-                sigma2 > 0.0 ? residual.squaredNorm() / sigma2 : 0.0;
-            variance(row) = std::max(
-                0.0, kself_exact(row) - explained - complement);
+                sigma2 > 0.0 ? kperp.squaredNorm() / sigma2 : 0.0;
+            const double kself = kself_exact(i);
+            var(i) = std::max(0.0, kself - projected - complement);
         }
-        return variance;
+        return var;
     }
     if (A_E.rows() != kself_exact.size() || W_.cols() != Sr_.size() ||
         W_.rows() != A_E.cols() || !(sigma2 > 0.0))
