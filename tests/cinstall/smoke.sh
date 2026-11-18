@@ -371,6 +371,15 @@ eigen_cflags=
 # Meson builds the test environment itself, so CONDA_PREFIX is not
 # necessarily set. The compiler named in CXX lives in that prefix.
 cxx_bin=${cxx%% *}
+case $cxx_bin in
+*/*) ;;
+*)
+    resolved=$(command -v "$cxx_bin" || true)
+    if [ -n "$resolved" ]; then
+        cxx_bin=$resolved
+    fi
+    ;;
+esac
 cxx_prefix=$(CDPATH= cd -- "$(dirname "$cxx_bin")/.." && pwd)
 for candidate in \
     ${EIGEN_INCLUDE:+$EIGEN_INCLUDE} \
