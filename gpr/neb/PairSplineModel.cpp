@@ -315,26 +315,33 @@ void PairSplineModel::rebuildList(const Eigen::VectorXd& x, List& list) const
             }
         }
     }
-    const bool local_update = list.positions.size() == x.size() &&
-                              list_method_ != 0 &&
-                              changed.size() <= static_cast<std::size_t>(n_moving_ / 4);
+    const bool local_update =
+        list.positions.size() == x.size() && list_method_ != 0 &&
+        changed.size() <= static_cast<std::size_t>(n_moving_ / 4);
     if (local_update) {
         // Unchanged endpoints retain their exact lattice shift. Only pairs
         // touching a changed atom need a fresh minimum-image calculation.
-        list_.erase(std::remove_if(list_.begin(), list_.end(), [&](const Pair& p) {
-                        return moved[static_cast<std::size_t>(p.i)] ||
-                               (!p.frozen && moved[static_cast<std::size_t>(p.j)]);
-                    }), list_.end());
+        list_.erase(
+            std::remove_if(list_.begin(), list_.end(),
+                           [&](const Pair& p) {
+                               return moved[static_cast<std::size_t>(p.i)] ||
+                                      (!p.frozen &&
+                                       moved[static_cast<std::size_t>(p.j)]);
+                           }),
+            list_.end());
         auto append = [&](Eigen::Index i, Eigen::Index j, bool frozen) {
             Eigen::Vector3d d, shift;
             separation(xp + 3 * i, (frozen ? fp : xp) + 3 * j, d, shift);
             if (d.squaredNorm() <= reach2)
-                list_.push_back({static_cast<int>(i), static_cast<int>(j), frozen, shift});
+                list_.push_back(
+                    {static_cast<int>(i), static_cast<int>(j), frozen, shift});
         };
         for (Eigen::Index i = 0; i < n_moving_; ++i) {
             if (moved[static_cast<std::size_t>(i)]) {
-                for (Eigen::Index j = i + 1; j < n_moving_; ++j) append(i, j, false);
-                for (Eigen::Index j = 0; j < n_frozen; ++j) append(i, j, true);
+                for (Eigen::Index j = i + 1; j < n_moving_; ++j)
+                    append(i, j, false);
+                for (Eigen::Index j = 0; j < n_frozen; ++j)
+                    append(i, j, true);
             } else {
                 for (int j: changed)
                     if (j > i) append(i, j, false);

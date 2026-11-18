@@ -221,7 +221,12 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         env.set("CMAKE_GENERATOR", "Ninja")
         env.set("CARGO_MAKEFLAGS", "-j{0}".format(make_jobs))
         if self.spec.satisfies("linalg=kokkos+cuda"):
-            env.set("NVCC", shlex.join([join_path(self.spec["cuda"].prefix.bin, "nvcc"), "-ccbin", spack_cxx]))
+            env.set(
+                "NVCC",
+                shlex.join(
+                    [join_path(self.spec["cuda"].prefix.bin, "nvcc"), "-ccbin", spack_cxx]
+                ),
+            )
         elif self.spec.satisfies("linalg=kokkos+rocm"):
             env.set("CXX", self.spec["hip"].hipcc)
         self._prefer_openblas_names(env)

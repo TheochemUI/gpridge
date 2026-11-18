@@ -179,7 +179,8 @@ TEST(PairSplineModel, LocalRebuildMatchesFreshListsAcrossPeriodicMotion)
                                     cluster.cell, 2.0, kCut, 0.2);
     std::mt19937 rng(8);
     for (int n = 0; n < 24; ++n) {
-        const Eigen::VectorXd x = cluster.sample(rng, cluster.n_moving, cluster.frozen);
+        const Eigen::VectorXd x =
+            cluster.sample(rng, cluster.n_moving, cluster.frozen);
         Eigen::VectorXd gradient;
         const double energy = cluster.energy(x, gradient);
         model.observe(x, energy, gradient);
@@ -199,7 +200,8 @@ TEST(PairSplineModel, LocalRebuildMatchesFreshListsAcrossPeriodicMotion)
         EXPECT_EQ(model.listBuilds(), builds + 1);
         EXPECT_NEAR(actual, expected, 1e-12);
         EXPECT_LT((actual_gradient - expected_gradient).norm(), 1e-12);
-        EXPECT_LT((model.hessian(x, dofs) - reference.hessian(x, dofs)).norm(), 1e-12);
+        EXPECT_LT((model.hessian(x, dofs) - reference.hessian(x, dofs)).norm(),
+                  1e-12);
     }
 }
 
@@ -264,7 +266,8 @@ TEST(PairSplineModel, LinkCellListMatchesTheDirectPairSum)
     for (int rep = 0; rep < 6; ++rep) {
         moving[0] += 0.6;  // past half the skin, so the list is rebuilt
         Eigen::VectorXd g;
-        gsum += Eigen::VectorXd::Constant(moving.size(), dilute.energy(moving, &g));
+        gsum +=
+            Eigen::VectorXd::Constant(moving.size(), dilute.energy(moving, &g));
     }
     EXPECT_TRUE(gsum.allFinite());
     EXPECT_EQ(dilute.listBuilds() - builds_before, 6);
@@ -281,9 +284,9 @@ TEST(PairSplineModel, LinkCellListMatchesTheDirectPairSum)
                 touch += box.dist2(xi, frozen.segment<3>(3 * j));
         }
     }
-    const double brute = std::chrono::duration<double>(
-                             std::chrono::steady_clock::now() - t0)
-                             .count();
+    const double brute =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
     EXPECT_TRUE(std::isfinite(touch));
     // The direct double loop is the cost this list replaces. A list that
     // still walks every pair does not clear twice that loop.
