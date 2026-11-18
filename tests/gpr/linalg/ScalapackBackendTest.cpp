@@ -596,6 +596,9 @@ TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
 #elif defined(GPR_LINALG_CUSOLVER)
     EXPECT_STREQ(gpr_backend_name(), "cusolver");
     EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#elif defined(GPR_LINALG_CHOLMOD)
+    EXPECT_STREQ(gpr_backend_name(), "cholmod");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
 #elif defined(GPR_LINALG_STDPAR)
     EXPECT_STREQ(gpr_backend_name(), "stdpar");
     EXPECT_EQ(gpr_backend_requires_mpi(), 0);
