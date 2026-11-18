@@ -9,8 +9,9 @@ R and Julia bindings
 The packages in =r/gpridge= and =julia/GPRidge.jl= call the installed
 =libgpr_optim= through its [[file:c.org][C API]]. They implement no search
 themselves: each function converts its arguments, calls the C entry point
-and converts the result. Both packages expose the same 24 functions, listed
-below. Neither is on a package registry; build the library, select its
+and converts the result. Both packages expose the ABI 1.13 binding surface
+summarized below. Neither is on a package registry; build the library,
+select its
 installation and install the package as described in
 [[file:../../howto/native_packages.org][Native packages and downstream bindings]].
 
@@ -73,12 +74,10 @@ R passes =n_images= and the other numbers as positional or named arguments
 product; n_images, ...)=). An option left at =NULL= in R or =nothing= in Julia
 keeps the library default from the matching =*_config_defaults= call.
 
-Not wrapped: =gpr_minimize=, the GP-accelerated bands (=gpr_neb_search_gp=
-and its potential variant, =gpr_ocineb_search=), the potential-handle entry
-points of the searches, the model setters and updaters, the runtime
-configuration calls (=gpr_set_linalg_mode= and the rest of that group) and
-the index-certificate request. Use the [[file:c.org][C API]] or the
-[[file:python.org][Python package]] for those.
+The packages also wrap =gpr_minimize=, the GP-accelerated bands and their
+potential variants, =gpr_ocineb_search=, model setters and updaters, runtime
+configuration, and the index-certificate request. See the package exports
+for the complete callable surface.
 
 * Modes, norms and results
 
