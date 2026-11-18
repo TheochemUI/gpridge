@@ -692,6 +692,180 @@ impl Model {
         check(unsafe { raw::gpr_model_tp_prefactor(self.ptr, &mut out) })?;
         Ok(out)
     }
+
+    pub fn train_unchecked(
+        &mut self,
+        r: &[f64],
+        e: &[f64],
+        g: &[f64],
+        n_obs: i32,
+        n_coords: i32,
+    ) -> Result<()> {
+        if r.len() < (n_obs as usize) * (n_coords as usize)
+            || e.len() < n_obs as usize
+            || g.len() < (n_obs as usize) * (n_coords as usize)
+        {
+            return Err(Error {
+                status: raw::GPR_ERR_INVALID_ARG,
+                status_name: "GPR_ERR_INVALID_ARG".to_owned(),
+                message: "buffer length smaller than n_obs * n_coords".to_owned(),
+            });
+        }
+        check(unsafe {
+            raw::gpr_model_train(self.ptr, r.as_ptr(), e.as_ptr(), g.as_ptr(), n_obs, n_coords)
+        })
+    }
+
+    pub fn update_unchecked(
+        &mut self,
+        r_new: &[f64],
+        e_new: &[f64],
+        g_new: &[f64],
+        n_new: i32,
+        n_coords: i32,
+    ) -> Result<()> {
+        if r_new.len() < (n_new as usize) * (n_coords as usize)
+            || e_new.len() < n_new as usize
+            || g_new.len() < (n_new as usize) * (n_coords as usize)
+        {
+            return Err(Error {
+                status: raw::GPR_ERR_INVALID_ARG,
+                status_name: "GPR_ERR_INVALID_ARG".to_owned(),
+                message: "buffer length smaller than n_new * n_coords".to_owned(),
+            });
+        }
+        check(unsafe {
+            raw::gpr_model_update(
+                self.ptr,
+                r_new.as_ptr(),
+                e_new.as_ptr(),
+                g_new.as_ptr(),
+                n_new,
+                n_coords,
+            )
+        })
+    }
+
+    pub fn predict_unchecked(&self, r_query: &[f64]) -> Result<(f64, Vec<f64>)> {
+        let n_coords = r_query.len() as i32;
+        let mut energy = 0.0f64;
+        let mut grad = vec![0.0f64; r_query.len()];
+        check(unsafe {
+            raw::gpr_model_predict(
+                self.ptr,
+                r_query.as_ptr(),
+                &mut energy,
+                grad.as_mut_ptr(),
+                n_coords,
+            )
+        })?;
+        Ok((energy, grad))
+    }
+
+    pub fn predict_variance_unchecked(&self, r_query: &[f64]) -> Result<(f64, Vec<f64>)> {
+        let n_coords = r_query.len() as i32;
+        let mut ve = 0.0f64;
+        let mut vg = vec![0.0f64; r_query.len()];
+        check(unsafe {
+            raw::gpr_model_predict_variance(
+                self.ptr,
+                r_query.as_ptr(),
+                &mut ve,
+                vg.as_mut_ptr(),
+                n_coords,
+            )
+        })?;
+        Ok((ve, vg))
+    }
+
+    pub fn predict_full_unchecked(
+        &self,
+        r_query: &[f64],
+    ) -> Result<(f64, Vec<f64>, f64, Vec<f64>)> {
+        let n_coords = r_query.len() as i32;
+        let mut e = 0.0f64;
+        let mut g = vec![0.0f64; r_query.len()];
+        let mut ve = 0.0f64;
+        let mut vg = vec![0.0f64; r_query.len()];
+        check(unsafe {
+            raw::gpr_model_predict_full(
+                self.ptr,
+                r_query.as_ptr(),
+                &mut e,
+                g.as_mut_ptr(),
+                &mut ve,
+                vg.as_mut_ptr(),
+                n_coords,
+            )
+        })?;
+        Ok((e, g, ve, vg))
+    }
+
+    pub fn predict_batch_unchecked(
+        &self,
+        r_queries: &[f64],
+        n_queries: i32,
+        n_coords: i32,
+    ) -> Result<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>)> {
+        let nq = n_queries.max(0) as usize;
+        let nc = n_coords.max(0) as usize;
+        let mut e_out = vec![0.0f64; nq];
+        let mut g_out = vec![0.0f64; nq * nc];
+        let mut ve_out = vec![0.0f64; nq];
+        let mut vg_out = vec![0.0f64; nq * nc];
+        check(unsafe {
+            raw::gpr_model_predict_batch(
+                self.ptr,
+                r_queries.as_ptr(),
+                e_out.as_mut_ptr(),
+                g_out.as_mut_ptr(),
+                ve_out.as_mut_ptr(),
+                vg_out.as_mut_ptr(),
+                n_queries,
+                n_coords,
+            )
+        })?;
+        Ok((e_out, g_out, ve_out, vg_out))
+    }
+
+    pub fn predict_hessian_action_unchecked(
+        &self,
+        r_query: &[f64],
+        v: &[f64],
+    ) -> Result<Vec<f64>> {
+        let n_coords = r_query.len() as i32;
+        if v.len() != r_query.len() {
+            return Err(Error {
+                status: raw::GPR_ERR_INVALID_ARG,
+                status_name: "GPR_ERR_INVALID_ARG".to_owned(),
+                message: "direction length mismatch".to_owned(),
+            });
+        }
+        let mut hv = vec![0.0f64; r_query.len()];
+        check(unsafe {
+            raw::gpr_model_predict_hessian_action(
+                self.ptr,
+                r_query.as_ptr(),
+                v.as_ptr(),
+                hv.as_mut_ptr(),
+                n_coords,
+            )
+        })?;
+        Ok(hv)
+    }
+
+    pub fn prediction_supported_unchecked(&self, r_query: &[f64]) -> Result<bool> {
+        let mut supported: c_int = 0;
+        check(unsafe {
+            raw::gpr_model_prediction_supported(
+                self.ptr,
+                r_query.as_ptr(),
+                r_query.len() as i32,
+                &mut supported,
+            )
+        })?;
+        Ok(supported != 0)
+    }
 }
 
 impl Drop for Model {
