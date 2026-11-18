@@ -82,6 +82,41 @@ Eigen::VectorXd posteriorVarianceByChannelBlock(const StableBasisND& basis,
                                                 Eigen::Index n_energy,
                                                 double total_sigma2)
 {
+    if (!linalg::stablePosteriorVarianceEnabled()) {
+        const auto old_block = [&](const Eigen::MatrixXd& block) {
+            return basis.noisyRangeSelfQuadratic(block, total_sigma2);
+        };
+        Eigen::VectorXd projected;
+        if (n_energy <= 0 || n_energy >= Kstar.cols()) {
+            projected = old_block(Kstar);
+        } else {
+            const Eigen::MatrixXd energy_block = Kstar.leftCols(n_energy);
+            const Eigen::MatrixXd gradient_block =
+                Kstar.rightCols(Kstar.cols() - n_energy);
+            const Eigen::VectorXd energy = old_block(energy_block);
+            const Eigen::VectorXd gradient = old_block(gradient_block);
+            if (energy.size() != n_energy ||
+                gradient.size() != Kstar.cols() - n_energy)
+                return {};
+            projected.resize(Kstar.cols());
+            projected.head(n_energy) = energy;
+            projected.tail(gradient.size()) = gradient;
+        }
+        if (projected.size() != prior.size()) return {};
+        Eigen::VectorXd variance = prior - projected;
+        for (Eigen::Index row = 0; row < variance.size(); ++row) {
+            const double roundoff =
+                std::numeric_limits<double>::epsilon() *
+                std::max(1.0, std::abs(prior(row)));
+            if (!std::isfinite(variance(row)))
+                variance(row) = std::numeric_limits<double>::infinity();
+            else if (variance(row) < 0.0)
+                variance(row) = std::abs(variance(row)) <= roundoff
+                                    ? 0.0
+                                    : std::numeric_limits<double>::infinity();
+        }
+        return variance;
+    }
     if (n_energy <= 0 || n_energy >= Kstar.cols())
         return basis.posteriorVarianceDiagonal(Kstar, prior, total_sigma2);
     const Eigen::MatrixXd energy_block = Kstar.leftCols(n_energy);
@@ -1803,6 +1838,36 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const Eigen::MatrixXd& psi = hssvd_basis_.leftSingularVectors();
     const Eigen::VectorXd& singular_values = hssvd_basis_.singularValues();
     if (psi.cols() != singular_values.size()) return;
+    if (!linalg::stablePosteriorVarianceEnabled()) {
+        const double complement_weight =
+            hssvd_basis_.covarianceComplementWeight(statistical_sigma2);
+        const Eigen::ArrayXd inverse_correction =
+            (singular_values.array().square() + statistical_sigma2).inverse() -
+            complement_weight;
+        for (Eigen::Index query_channel = 0;
+             query_channel < training_channels.size(); ++query_channel) {
+            const Eigen::Index train_channel =
+                training_channels(query_channel);
+            if (train_channel < 0 || train_channel >= psi.rows()) continue;
+            const double inverse_diagonal =
+                complement_weight +
+                (psi.row(train_channel).array().square().transpose() *
+                 inverse_correction)
+                    .sum();
+            if (!(inverse_diagonal > 0.0) ||
+                !std::isfinite(inverse_diagonal))
+                continue;
+            double latent =
+                statistical_sigma2 -
+                statistical_sigma2 * statistical_sigma2 * inverse_diagonal;
+            if (!std::isfinite(latent)) continue;
+            latent = std::clamp(latent, 0.0, statistical_sigma2);
+            VarEG_R(query_channel) =
+                latent +
+                (observation_noise ? (*observation_noise)(query_channel) : 0.0);
+        }
+        return;
+    }
     const double complement_eigenvalue =
         hssvd_basis_.covarianceComplementEigenvalue();
 
@@ -1984,6 +2049,19 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
              ++local_row) {
             const Eigen::Index row = matched_left[local_row];
             const Eigen::Index train_row = training_channels(row);
+            if (!linalg::stablePosteriorVarianceEnabled()) {
+                double inverse_entry =
+                    train_row == train_col ? complement_weight : 0.0;
+                inverse_entry += correction(local_row, local_col);
+                double latent =
+                    (train_row == train_col ? statistical_sigma2 : 0.0) -
+                    statistical_sigma2 * statistical_sigma2 * inverse_entry;
+                if (!std::isfinite(latent)) continue;
+                if (train_row == train_col)
+                    latent = std::clamp(latent, 0.0, statistical_sigma2);
+                covariance(row, col) = latent;
+                continue;
+            }
             if (train_row == train_col) {
                 linalg::ExactSum latent_sum;
                 linalg::ExactSum complement_projector;
