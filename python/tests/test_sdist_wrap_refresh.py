@@ -56,6 +56,9 @@ class WrapRefreshTest(unittest.TestCase):
 
     def test_current_checkout_keeps_its_redirect(self):
         (self.checkout / ".gpridge-wrap-revision").write_text("expected\n")
+        ledger = self.checkout / "CppCore/tests/test_schema_ledger.py"
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text("# required rgpot configure input\n")
         target = self.checkout / "subprojects/potentials-schema.wrap"
         target.parent.mkdir()
         target.write_text("[wrap-git]\nurl = /unused\nrevision = schema\n")
