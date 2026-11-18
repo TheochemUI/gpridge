@@ -261,3 +261,79 @@ TEST(KokkosWorkspace, InvalidShapesDoNotCorruptReusableFactor)
     EXPECT_EQ(final_stats.result_download_bytes,
               before_invalid.result_download_bytes + bytes(rhs));
 }
+
+TEST(KokkosFactor, OwnsItsFactorIndependentlyOfTheSourceMatrix)
+{
+    const gpr::EigenMatrix covariance = covarianceA();
+    gpr::EigenMatrix source = factorOf(covariance);
+    const gpr::EigenMatrix expected_factor = source;
+    const gpr::EigenMatrix rhs = fixedRhs();
+    gpr::linalg::KokkosFactor factor(source);
+    EXPECT_EQ(factor.order(), covariance.rows());
+    EXPECT_EQ(factor.transferStats().factor_uploads, 1U);
+    EXPECT_EQ(factor.transferStats().factor_upload_bytes, bytes(source));
+    source.setConstant(-7.0);
+    source.resize(0, 0);
+    factor.resetTransferStats();
+
+    const gpr::EigenMatrix first = factor.solve(rhs);
+    const gpr::EigenMatrix second = factor.solve(2.0 * rhs);
+    const gpr::EigenMatrix forward = factor.forward(rhs);
+    const gpr::EigenMatrix backward = factor.backward(rhs);
+    const Eigen::VectorXd norms = factor.squaredNorms(rhs);
+    const gpr::EigenMatrix inverse = factor.inverse();
+    EXPECT_LT((covariance * first - rhs).norm(), 1e-12);
+    EXPECT_LT((covariance * second - 2.0 * rhs).norm(), 1e-12);
+    EXPECT_LT((expected_factor * forward - rhs).norm(), 1e-12);
+    EXPECT_LT((expected_factor.transpose() * backward - rhs).norm(), 1e-12);
+    EXPECT_LT((norms - forward.colwise().squaredNorm().transpose()).norm(),
+              1e-12);
+    EXPECT_LT((covariance * inverse -
+               gpr::EigenMatrix::Identity(covariance.rows(), covariance.cols()))
+                  .norm(),
+              2e-12);
+    const auto stats = factor.transferStats();
+    EXPECT_EQ(stats.factor_uploads, 0U);
+    EXPECT_EQ(stats.factor_upload_bytes, 0U);
+    EXPECT_EQ(stats.rhs_upload_bytes, 5U * bytes(rhs));
+    EXPECT_EQ(stats.result_download_bytes,
+              4U * bytes(rhs) + bytes(inverse) +
+                  static_cast<std::size_t>(rhs.cols()) * sizeof(double));
+}
+
+TEST(KokkosFactor, IndependentFactorsRemainValidWhenInterleaved)
+{
+    const gpr::EigenMatrix first_covariance = covarianceA();
+    const gpr::EigenMatrix second_covariance = covarianceB();
+    const gpr::EigenMatrix rhs = fixedRhs();
+    gpr::linalg::KokkosFactor first(factorOf(first_covariance));
+    gpr::linalg::KokkosFactor second(factorOf(second_covariance));
+    const gpr::EigenMatrix first_result = first.solve(rhs);
+    const gpr::EigenMatrix second_result = second.solve(rhs);
+    const gpr::EigenMatrix repeated = first.solve(rhs);
+    EXPECT_LT((first_covariance * first_result - rhs).norm(), 1e-12);
+    EXPECT_LT((second_covariance * second_result - rhs).norm(), 1e-12);
+    EXPECT_LT((first_covariance * repeated - rhs).norm(), 1e-12);
+    EXPECT_EQ(first.transferStats().factor_uploads, 1U);
+    EXPECT_EQ(second.transferStats().factor_uploads, 1U);
+    const auto before = first.transferStats();
+    EXPECT_THROW(first.solve(gpr::EigenMatrix::Ones(4, 1)),
+                 std::invalid_argument);
+    expectStatsEqual(first.transferStats(), before);
+}
+
+TEST(KokkosFactor, EmptyFactorHasDefinedResultsWithoutTransfers)
+{
+    gpr::linalg::KokkosFactor factor(gpr::EigenMatrix(0, 0));
+    const gpr::EigenMatrix rhs(0, 2);
+    const gpr::EigenMatrix solved = factor.solve(rhs);
+    EXPECT_EQ(solved.rows(), 0);
+    EXPECT_EQ(solved.cols(), 2);
+    EXPECT_EQ(factor.inverse().size(), 0);
+    const Eigen::VectorXd norms = factor.squaredNorms(rhs);
+    ASSERT_EQ(norms.size(), 2);
+    EXPECT_EQ(norms.squaredNorm(), 0.0);
+    expectStatsEqual(factor.transferStats(), {});
+    EXPECT_THROW(gpr::linalg::KokkosFactor(gpr::EigenMatrix::Zero(2, 3)),
+                 std::invalid_argument);
+}
