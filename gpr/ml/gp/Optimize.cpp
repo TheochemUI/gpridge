@@ -845,7 +845,8 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
     if (failedOptimizer)
         throw std::runtime_error(
             "prior-free marginal-likelihood optimizer did not converge");
-    if (!is_decomposed_succesfully || !hasTrainingCholeskyFactor(R_matrix.rows()))
+    if (!is_decomposed_succesfully ||
+        !hasTrainingCholeskyFactor(R_matrix.rows()))
         throw std::runtime_error(
             "prior-free marginal-likelihood fit did not produce a posterior");
 
@@ -869,8 +870,9 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         static_cast<double>(report_rows) * 2.0 * numerics::log(output_scale);
     report.log_determinant = log_determinant + physical_log_scale;
     report.quadratic = quadratic;
-    report.objective = 0.5 * static_cast<double>(report_rows) * numerics::log(2.0 * M_PI) +
-                       0.5 * report.log_determinant + 0.5 * report.quadratic;
+    report.objective =
+        0.5 * static_cast<double>(report_rows) * numerics::log(2.0 * M_PI) +
+        0.5 * report.log_determinant + 0.5 * report.quadratic;
     if (!std::isfinite(report.objective))
         throw std::runtime_error(
             "prior-free marginal-likelihood objective is not finite");

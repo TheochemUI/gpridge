@@ -2811,12 +2811,16 @@ bool GaussianProcessRegression::trainingFactorAppendable(
     Eigen::Index observations) const
 {
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior() && canUseDevicePosterior() && !principled_nugget_) {
-        const auto& lengths=sexpat_cov_func->getLengthScaleRef();
-        return device_posterior_->canAppend(observations,
-            lik_gaussian->evaluateTrainingVariance(rowsInTrainingFactorLayout(R_matrix)),
-            Eigen::Map<const Eigen::VectorXd>(lengths.data(),lengths.size()),
-            sexpat_cov_func->getMagnSigma2(),const_cov_fun->getConstSigma2(),jitter_sigma2);
+    if (hasDevicePosterior() && canUseDevicePosterior() &&
+        !principled_nugget_) {
+        const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+        return device_posterior_->canAppend(
+            observations,
+            lik_gaussian->evaluateTrainingVariance(
+                rowsInTrainingFactorLayout(R_matrix)),
+            Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size()),
+            sexpat_cov_func->getMagnSigma2(), const_cov_fun->getConstSigma2(),
+            jitter_sigma2);
     }
 #endif
 #ifdef GPR_LINALG_SCALAPACK
