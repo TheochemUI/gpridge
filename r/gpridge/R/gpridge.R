@@ -242,6 +242,7 @@ model_init <- function(model, atoms, max_iter = NULL, report_level = NULL) {
 #'   columns.
 #' @param energies Numeric vector, one energy per row.
 #' @param gradients Numeric matrix with the same shape as `positions`.
+#' @param checked Use extent-checked C entry point.
 #' @return `model`, invisibly.
 #' @export
 model_train <- function(model, positions, energies, gradients, checked = TRUE) {
