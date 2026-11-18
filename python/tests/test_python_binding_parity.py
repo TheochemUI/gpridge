@@ -25,6 +25,31 @@ from gpr_optim import (
 )
 
 
+def test_gpneb_defaults_match_option_catalogue():
+    config = gpr_optim.GPNEBConfig()
+    assert config.mode == gpr_optim.NEBMode.GP_OIE
+    assert config.conv_tol == 0.05
+    assert config.max_outer_iter == 200
+    assert config.use_idpp is False
+    assert config.use_sidpp is True
+    assert config.acquisition == AcquisitionType.TPE
+    assert config.use_adaptive_trust is False
+    assert config.hssvd_dual_chop_tol == 1e-6
+    assert config.hssvd_dual_lapack_rrr is True
+
+
+def test_dimer_gp_defaults_match_option_catalogue():
+    from gpr_optim._api import default_gpr_parameters, default_parameters
+
+    for defaults in (default_parameters(), default_gpr_parameters()):
+        assert defaults["gp_sigma2"] == 1e-4
+        assert defaults["jitter_sigma2"] == 1e-4
+        assert defaults["sigma2"] == 1e-4
+        assert defaults["max_iter"] == 400
+        assert defaults["tolerance_func"] == 1e-3
+        assert defaults["tolerance_sol"] == 1e-3
+
+
 def test_hyperparameter_enums_include_c_plus_plus_values():
     assert hasattr(HyperparameterOptimizationMode, "SCG")
     assert hasattr(HyperparameterOptimizationMode, "INLA")
