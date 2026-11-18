@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -23,7 +24,11 @@ def scrub(value, root: Path):
     """Keep introspection useful without publishing machine-specific paths."""
     if isinstance(value, str):
         home = str(Path.home())
-        return value.replace(str(root), "/source").replace(home, "/home")
+        result = value.replace(str(root), "/source").replace(home, "/home")
+        for username in (os.environ.get("USER"), os.environ.get("USERNAME")):
+            if username:
+                result = result.replace(username, "<user>")
+        return result
     if isinstance(value, list):
         return [scrub(item, root) for item in value]
     if isinstance(value, dict):
