@@ -16,6 +16,11 @@ namespace gpr::io {
 
 [[nodiscard]] bool isTomlConfigPath(const std::string& path);
 
+enum class UnifiedConfigMethod {
+    AsWritten,
+    Dimer,
+};
+
 /**
  * @brief Own the backing storage for a unified binary or TOML config.
  *
@@ -25,7 +30,9 @@ namespace gpr::io {
  */
 class UnifiedConfigMessage {
 public:
-    explicit UnifiedConfigMessage(const std::string& path);
+    explicit UnifiedConfigMessage(
+        const std::string& path,
+        UnifiedConfigMethod toml_method = UnifiedConfigMethod::AsWritten);
     ~UnifiedConfigMessage();
 
     UnifiedConfigMessage(const UnifiedConfigMessage&) = delete;
