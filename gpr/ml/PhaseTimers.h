@@ -10,8 +10,11 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
+
+#include "gpr/linalg/MpiContext.h"
 
 namespace gpr {
 
@@ -66,6 +69,46 @@ public:
 inline void requireWallClock(const std::shared_ptr<const WallClockLimit>& limit)
 {
     if (limit && limit->reached()) throw WallClockLimitReached{};
+}
+
+/// Agree at a shared phase boundary before entering further collectives.
+/// Rank-local oracle callbacks use requireWallClock and agree their outcome
+/// through the oracle batch protocol instead.
+inline bool collectiveWallClockLimitReached(
+    const std::shared_ptr<const WallClockLimit>& limit,
+    const linalg::MpiContext& context)
+{
+    if (!limit || !limit->enabled()) return false;
+    const bool reached = limit->reached();
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    if (context.is_distributed()) {
+        const int local = reached ? 1 : 0;
+        int global = 0;
+        if (MPI_Allreduce(&local, &global, 1, MPI_INT, MPI_MAX,
+                          context.comm) != MPI_SUCCESS)
+            throw std::runtime_error("could not agree on wall-clock limit");
+        return global != 0;
+    }
+#else
+    (void)context;
+#endif
+    return reached;
+}
+
+/// The oracle/search process group, with a local fallback outside MPI.
+inline bool collectiveWallClockLimitReached(
+    const std::shared_ptr<const WallClockLimit>& limit)
+{
+    if (!limit || !limit->enabled()) return false;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0, finalized = 0;
+    MPI_Initialized(&initialized);
+    MPI_Finalized(&finalized);
+    if (initialized && !finalized)
+        return collectiveWallClockLimitReached(limit,
+                                                linalg::MpiContext::world());
+#endif
+    return limit->reached();
 }
 
 /// The fields the end-of-run summary prints. An outer loop that

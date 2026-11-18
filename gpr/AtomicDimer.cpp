@@ -583,6 +583,8 @@ void AtomicDimer::attachExternalGP(
         gpr_model = owned_gpr_model_.get();
         uses_external_gp_ = false;
     }
+    if (wall_clock_limit_)
+        gpr_model->setWallClockLimit(wall_clock_limit_);
 }
 
 void AtomicDimer::clear()
@@ -6043,7 +6045,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
     atomicNrs = atoms_config.atomicNrs.data();
 
     // Call for the potential calculations
-    requireWallClock();
+    gpr::requireWallClock(wall_clock_limit_);
     {
         gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
         potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);

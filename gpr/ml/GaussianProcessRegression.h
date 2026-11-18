@@ -2212,12 +2212,15 @@ public:
         scg_opt_settings.common.stop_requested =
             wall_clock_limit_
                 ? std::function<bool()>(
-                      [limit = wall_clock_limit_] { return limit->reached(); })
+                      [limit = wall_clock_limit_, execution = backend_context_] {
+                          return optimizationDeadlineReached(limit, execution);
+                      })
                 : std::function<bool()>{};
     }
+    /// Collective on the model's process group for distributed fitters.
     [[nodiscard]] bool wallClockLimitReached() const
     {
-        return wall_clock_limit_ && wall_clock_limit_->reached();
+        return optimizationDeadlineReached(wall_clock_limit_, backend_context_);
     }
     void setScgDampingLimitForTesting(double limit) noexcept
     {
@@ -3865,6 +3868,19 @@ private:
 
     bool last_scg_exhausted_iteration_budget_ = false;
     std::shared_ptr<const WallClockLimit> wall_clock_limit_;
+    static bool optimizationDeadlineReached(
+        const std::shared_ptr<const WallClockLimit>& limit,
+        const std::shared_ptr<linalg::BackendContext>& execution)
+    {
+        if (!limit || !limit->enabled()) return false;
+#ifdef GPR_LINALG_SCALAPACK
+        (void)execution->distributed();
+        return collectiveWallClockLimitReached(limit, execution->mpi());
+#else
+        (void)execution;
+        return limit->reached();
+#endif
+    }
     int last_fit_iterations_ = 0;
     const char* last_fit_stop_reason_ = "unset";
     bool last_scg_fallback_used_ = false;
