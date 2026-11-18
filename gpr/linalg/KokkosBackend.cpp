@@ -374,6 +374,36 @@ KokkosFactor::KokkosFactor(const EigenMatrix& factor) : order_(factor.rows())
     state.witness.resize(0, 0);
 }
 
+KokkosFactor::KokkosFactor(const detail::KokkosDeviceFactor& supplied)
+    : order_(supplied.view.extent(0))
+{
+    if (supplied.view.extent(1) != supplied.view.extent(0))
+        throw std::invalid_argument("Kokkos factor must be square");
+    detail::kokkosSolverExtent(static_cast<std::size_t>(order_));
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.rejectFinalized();
+    state.requireRuntime();
+    state.factor = supplied.view;
+    state.resident = true;
+}
+
+double KokkosFactor::halfLogDeterminant() const
+{
+    auto& state = *workspace_.impl_;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.rejectFinalized();
+    const auto factor = state.factor;
+    double result = 0.0;
+    Kokkos::parallel_reduce("gpr resident log determinant",
+        Kokkos::RangePolicy<detail::exec_space>(0, order_),
+        KOKKOS_LAMBDA(const int row, double& sum) {
+            sum += Kokkos::log(factor(row, row));
+        }, result);
+    state.stats.result_download_bytes += sizeof(double);
+    return result;
+}
+
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const
 {
     auto& state = *workspace_.impl_;

@@ -121,6 +121,9 @@ Eigen::VectorXd DenseCholeskySolver::unwhiten(const Eigen::VectorXd& b) const
 
 double DenseCholeskySolver::halfLogDeterminant() const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) return resident_->halfLogDeterminant();
+#endif
     return backend_.log_det_cholesky(factor_);
 }
 
@@ -141,6 +144,9 @@ EigenMatrix DenseCholeskySolver::inverse() const
 
 Eigen::Index DenseCholeskySolver::order() const
 {
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_) return resident_->order();
+#endif
 #ifdef GPR_LINALG_SCALAPACK
     if (factor_.size() == 0) return backend_.distributed().cached_n();
 #endif
