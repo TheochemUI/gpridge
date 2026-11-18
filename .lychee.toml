@@ -44,6 +44,9 @@ exclude = [
   # HaoZeke/gpridge_repro, so those trees answer 404. The four linked paths
   # are on main and are cited from the GPU and EasyBuild pages.
   "github.com/HaoZeke/gpridge_repro",
+  # Example filesystem mirror in the Spack page. The shell block is not
+  # evaluated; the reader creates the directory before spack install.
+  "file:///tmp/spack-mirror",
 ]
 
 include_mail = false
