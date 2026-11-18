@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 11
+#define GPR_C_ABI_MINOR 12
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -953,7 +953,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
  * touching memory the caller does not own. The checks are
  *
  * - R, G (train, update): n_obs * n_coords, E: n_obs;
- * - R_query, G_out, var_G_out: n_coords;
+ * - R_query, v, G_out, var_G_out, Hv_out: n_coords;
  * - R_queries, G_out, var_G_out (batch): n_queries * n_coords, E_out and
  *   var_E_out: n_queries.
  *
@@ -1022,6 +1022,37 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
 int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
                                      const double* v, double* Hv_out,
                                      int n_coords);
+
+/**
+ * @brief Extent-checked mean-Hessian action (ABI 1.12).
+ *
+ * R_query, v and Hv_out must each hold at least n_coords doubles. A short
+ * buffer returns GPR_ERR_INVALID_ARG before Hv_out is written.
+ */
+int gpr_model_predict_hessian_action_checked(
+    gpr_model_t model, const double* R_query, size_t R_len, const double* v,
+    size_t v_len, double* Hv_out, size_t Hv_len, int n_coords);
+
+/**
+ * @brief Whether the trained prediction kernel supports a query (ABI 1.12).
+ *
+ * This is the same correlation-support decision used by the GP active-learning
+ * loops; the C API adds no threshold. On success, supported is one inside the
+ * kernel support and zero outside it. An initialized but untrained model
+ * reports zero.
+ */
+int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
+                                   int n_coords, int* supported);
+
+/**
+ * @brief Extent-checked prediction-support query (ABI 1.12).
+ *
+ * R_query must hold at least n_coords doubles. A short buffer returns
+ * GPR_ERR_INVALID_ARG before supported is written.
+ */
+int gpr_model_prediction_supported_checked(
+    gpr_model_t model, const double* R_query, size_t R_len, int n_coords,
+    int* supported);
 
 /** @} */
 

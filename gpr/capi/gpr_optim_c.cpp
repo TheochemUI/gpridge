@@ -1362,7 +1362,11 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
     for (int j = 0; j < n_coords; ++j) {
         direction.setZero();
         direction(j) = 1.0;
-        if (!action(direction, column) || column.size() != n_coords) {
+        if (!action(direction, column)) {
+            return fail(GPR_ERR_UNSUPPORTED,
+                        "mean Hessian action unavailable for this model");
+        }
+        if (column.size() != n_coords) {
             return fail(GPR_ERR_INTERNAL, "mean Hessian action failed");
         }
         hessian.col(j) = column;
@@ -1401,10 +1405,40 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
     const Eigen::VectorXd direction =
         Eigen::Map<const Eigen::VectorXd>(v, n_coords);
     Eigen::VectorXd product;
-    if (!action(direction, product) || product.size() != n_coords) {
+    if (!action(direction, product)) {
+        return fail(GPR_ERR_UNSUPPORTED,
+                    "mean Hessian action unavailable for this model");
+    }
+    if (product.size() != n_coords) {
         return fail(GPR_ERR_INTERNAL, "mean Hessian action failed");
     }
     Eigen::Map<Eigen::VectorXd>(Hv_out, n_coords) = product;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
+                                   int n_coords, int* supported)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!R_query || !supported || n_coords <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (!model->trained || model->model == nullptr ||
+        model->training_data.R.rows() == 0) {
+        *supported = 0;
+        return GPR_SUCCESS;
+    }
+    if (n_coords != model->n_coords) {
+        return fail(GPR_ERR_INVALID_ARG, "n_coords mismatch with training");
+    }
+
+    const Eigen::VectorXd position =
+        Eigen::Map<const Eigen::VectorXd>(R_query, n_coords);
+    const bool inside = gpr::neb::detail::imageWithinPredictionKernelSupport(
+        position, model->atoms_config, model->training_data,
+        model->model->getSexpAtCovarianceFunction());
+    *supported = inside ? 1 : 0;
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -1581,6 +1615,27 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
     GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len, grid);
     return gpr_model_predict_batch(model, R_queries, E_out, G_out, var_E_out,
                                    var_G_out, n_queries, n_coords);
+}
+
+int gpr_model_predict_hessian_action_checked(
+    gpr_model_t model, const double* R_query, size_t R_len, const double* v,
+    size_t v_len, double* Hv_out, size_t Hv_len, int n_coords)
+{
+    const long long extent = n_coords > 0 ? n_coords : -1;
+    GPR_CHECK_EXTENT("R_query", R_query, R_len, extent);
+    GPR_CHECK_EXTENT("v", v, v_len, extent);
+    GPR_CHECK_EXTENT("Hv_out", Hv_out, Hv_len, extent);
+    return gpr_model_predict_hessian_action(model, R_query, v, Hv_out,
+                                            n_coords);
+}
+
+int gpr_model_prediction_supported_checked(
+    gpr_model_t model, const double* R_query, size_t R_len, int n_coords,
+    int* supported)
+{
+    GPR_CHECK_EXTENT("R_query", R_query, R_len,
+                     n_coords > 0 ? n_coords : -1);
+    return gpr_model_prediction_supported(model, R_query, n_coords, supported);
 }
 
 // ======================================================================

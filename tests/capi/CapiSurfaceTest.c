@@ -314,13 +314,21 @@ static void test_checked_extents(void)
 static void test_model_hessian(void)
 {
     const double query[N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    const double training_query[N_COORDS] = {0.0, 0.0, 0.0,
+                                             1.0, 0.0, 0.0};
+    const double outside_query[N_COORDS] = {0.0, 0.0, 0.0,
+                                            0.1, 0.0, 0.0};
+    const double v[N_COORDS] = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
     const double step = 1.0e-4;
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
     gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
     double h[N_COORDS * N_COORDS];
     double shifted[N_COORDS], e, g_plus[N_COORDS], g_minus[N_COORDS];
-    int i, j;
+    double hv[N_COORDS], checked_hv[N_COORDS];
+    double unsupported_query[N_COORDS];
+    double max_fd_error = 0.0;
+    int i, j, supported;
 
     CHECK(gpr_model_predict_hessian(model, query, h, N_COORDS) ==
           GPR_SUCCESS);
@@ -353,31 +361,85 @@ static void test_model_hessian(void)
     CHECK(gpr_model_predict_hessian(untrained, query, h, N_COORDS) ==
           GPR_ERR_NOT_TRAINED);
 
-    /* One action equals the assembled Hessian times the direction. */
-    {
-        const double v[N_COORDS] = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
-        double hv[N_COORDS];
-        CHECK(gpr_model_predict_hessian_action(model, query, v, hv,
-                                               N_COORDS) == GPR_SUCCESS);
-        for (i = 0; i < N_COORDS; ++i) {
-            double expected = 0.0;
-            for (j = 0; j < N_COORDS; ++j) {
-                expected += h[i * N_COORDS + j] * v[j];
-            }
-            CHECK(close_to(hv[i], expected, 1.0e-10));
-        }
-        CHECK(gpr_model_predict_hessian_action(NULL, query, v, hv,
-                                               N_COORDS) ==
-              GPR_ERR_NULL_HANDLE);
-        CHECK(gpr_model_predict_hessian_action(model, query, NULL, hv,
-                                               N_COORDS) ==
-              GPR_ERR_INVALID_ARG);
-        CHECK(gpr_model_predict_hessian_action(model, query, v, hv, 3) ==
-              GPR_ERR_INVALID_ARG);
-        CHECK(gpr_model_predict_hessian_action(untrained, query, v, hv,
-                                               N_COORDS) ==
-              GPR_ERR_NOT_TRAINED);
+    CHECK(gpr_model_predict_hessian_action(model, query, v, hv, N_COORDS) ==
+          GPR_SUCCESS);
+    for (i = 0; i < N_COORDS; ++i) {
+        double expected = 0.0;
+        for (j = 0; j < N_COORDS; ++j)
+            expected += h[i * N_COORDS + j] * v[j];
+        CHECK(close_to(hv[i], expected, 1.0e-10));
+        shifted[i] = query[i] + step * v[i];
     }
+    CHECK(gpr_model_predict(model, shifted, &e, g_plus, N_COORDS) ==
+          GPR_SUCCESS);
+    for (i = 0; i < N_COORDS; ++i)
+        shifted[i] = query[i] - step * v[i];
+    CHECK(gpr_model_predict(model, shifted, &e, g_minus, N_COORDS) ==
+          GPR_SUCCESS);
+    for (i = 0; i < N_COORDS; ++i) {
+        const double fd = (g_plus[i] - g_minus[i]) / (2.0 * step);
+        const double error = fabs(hv[i] - fd);
+        if (error > max_fd_error) max_fd_error = error;
+        CHECK(close_to(hv[i], fd, 1.0e-4));
+    }
+    printf("HVP directional FD step %.1e max_abs_error %.17g\n", step,
+           max_fd_error);
+
+    CHECK(gpr_model_predict_hessian_action_checked(
+              model, query, N_COORDS, v, N_COORDS, checked_hv, N_COORDS,
+              N_COORDS) == GPR_SUCCESS);
+    for (i = 0; i < N_COORDS; ++i) CHECK(checked_hv[i] == hv[i]);
+    for (i = 0; i < N_COORDS; ++i) checked_hv[i] = 12345.0;
+    CHECK(gpr_model_predict_hessian_action_checked(
+              model, query, N_COORDS, v, N_COORDS, checked_hv, N_COORDS - 1,
+              N_COORDS) == GPR_ERR_INVALID_ARG);
+    for (i = 0; i < N_COORDS; ++i) CHECK(checked_hv[i] == 12345.0);
+    CHECK(gpr_model_predict_hessian_action_checked(
+              model, query, N_COORDS - 1, v, N_COORDS, checked_hv, N_COORDS,
+              N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian_action_checked(
+              model, query, N_COORDS, v, N_COORDS - 1, checked_hv, N_COORDS,
+              N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian_action(NULL, query, v, hv, N_COORDS) ==
+          GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_predict_hessian_action(model, query, NULL, hv, N_COORDS) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian_action(model, query, v, hv, 3) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian_action(untrained, query, v, hv,
+                                           N_COORDS) ==
+          GPR_ERR_NOT_TRAINED);
+    memcpy(unsupported_query, query, sizeof(unsupported_query));
+    unsupported_query[0] = NAN;
+    for (i = 0; i < N_COORDS; ++i) checked_hv[i] = 12345.0;
+    CHECK(gpr_model_predict_hessian_action_checked(
+              model, unsupported_query, N_COORDS, v, N_COORDS, checked_hv,
+              N_COORDS, N_COORDS) == GPR_ERR_UNSUPPORTED);
+    for (i = 0; i < N_COORDS; ++i) CHECK(checked_hv[i] == 12345.0);
+
+    supported = -1;
+    CHECK(gpr_model_prediction_supported(model, training_query, N_COORDS,
+                                         &supported) == GPR_SUCCESS);
+    CHECK(supported == 1);
+    CHECK(gpr_model_prediction_supported(model, outside_query, N_COORDS,
+                                         &supported) == GPR_SUCCESS);
+    CHECK(supported == 0);
+    CHECK(gpr_model_prediction_supported(untrained, query, N_COORDS,
+                                         &supported) == GPR_SUCCESS);
+    CHECK(supported == 0);
+    supported = 7;
+    CHECK(gpr_model_prediction_supported_checked(
+              model, query, N_COORDS - 1, N_COORDS, &supported) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(supported == 7);
+    CHECK(gpr_model_prediction_supported(NULL, query, N_COORDS, &supported) ==
+          GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_prediction_supported(model, NULL, N_COORDS, &supported) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_prediction_supported(model, query, 3, &supported) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_prediction_supported(model, query, N_COORDS, NULL) ==
+          GPR_ERR_INVALID_ARG);
 
     gpr_model_destroy(untrained);
     gpr_model_destroy(model);
