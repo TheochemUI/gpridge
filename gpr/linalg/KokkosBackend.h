@@ -10,12 +10,12 @@
  * - **CPU** (Serial / OpenMP): Cholesky uses Eigen's blocked factorization;
  *   KokkosBlas supplies the remaining dense operations.
  * - **GPU** (CUDA / HIP): cuSOLVER or rocSOLVER factors on the Kokkos stream;
- *   KokkosBlas dispatches solves and GEMM to the configured vendor BLAS.
+ *   cuBLAS or rocBLAS supplies triangular solves and GEMM.
  *
  * Inputs are copied into Kokkos views and results return in host memory.
  * Non-positive covariance factors return false for the GP jitter retry.
- * Triangular solves and GEMM use the high-level @c KokkosBlas API, which
- * dispatches to cuBLAS / rocBLAS when the corresponding TPL is enabled.
+ * KokkosBlas supplies CUDA solves and GEMM. HIP solves call rocBLAS on the
+ * Kokkos stream because KokkosBlas has no rocBLAS TRSM specialization.
  *
  * @par Dependencies
  * - Kokkos (core)
@@ -130,6 +130,42 @@ inline void to_eigen(const device_vector_t& d, Eigen::VectorXd& v)
     Kokkos::deep_copy(h, d);
 }
 
+template <class ExecutionSpace, class MatrixView>
+void solve_lower(const ExecutionSpace& space, const MatrixView& factor,
+                 MatrixView& rhs, bool transpose)
+{
+#if defined(KOKKOS_ENABLE_HIP)
+    if constexpr (std::is_same_v<ExecutionSpace, Kokkos::HIP>) {
+        KokkosHipDeviceScope device(space.hip_device());
+        rocblas_handle raw = nullptr;
+        kokkosRocblasCheck(rocblas_create_handle(&raw),
+                           "rocblas_create_handle");
+        const std::unique_ptr<std::remove_pointer_t<rocblas_handle>,
+                              decltype(&rocblas_destroy_handle)>
+            handle(raw, &rocblas_destroy_handle);
+        kokkosRocblasCheck(rocblas_set_stream(handle.get(), space.hip_stream()),
+                           "rocblas_set_stream");
+        const double alpha = 1.0;
+        kokkosRocblasCheck(
+            rocblas_dtrsm(
+                handle.get(), rocblas_side_left, rocblas_fill_lower,
+                transpose ? rocblas_operation_transpose
+                          : rocblas_operation_none,
+                rocblas_diagonal_non_unit, kokkosSolverExtent(rhs.extent(0)),
+                kokkosSolverExtent(rhs.extent(1)), &alpha, factor.data(),
+                kokkosSolverExtent(factor.stride(1)), rhs.data(),
+                kokkosSolverExtent(rhs.stride(1))),
+            "rocblas_dtrsm");
+        space.fence("gpr HIP triangular solve");
+    } else
+#endif
+    {
+        KokkosBlas::trsm(space, "L", "L", transpose ? "T" : "N", "N", 1.0,
+                         factor, rhs);
+        space.fence("gpr triangular solve");
+    }
+}
+
 }  // namespace detail
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
@@ -172,8 +208,7 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     auto d_X = detail::to_device(detail::wrap(B), "trsm_X");
 
     // Solve L X = B  (Left, Lower, NoTrans, NonUnit)
-    KokkosBlas::trsm("L", "L", "N", "N", 1.0, d_L, d_X);
-    Kokkos::fence();
+    detail::solve_lower(detail::exec_space{}, d_L, d_X, false);
 
     EigenMatrix X;
     detail::to_eigen(d_X, X);
@@ -192,8 +227,7 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     auto d_X = detail::to_device(detail::wrap(B), "trsm_t_X");
 
     // Solve L^T X = B  (Left, Lower, Trans, NonUnit)
-    KokkosBlas::trsm("L", "L", "T", "N", 1.0, d_L, d_X);
-    Kokkos::fence();
+    detail::solve_lower(detail::exec_space{}, d_L, d_X, true);
 
     EigenMatrix X;
     detail::to_eigen(d_X, X);
@@ -247,8 +281,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
             d_I(i, j) = (i == j) ? 1.0 : 0.0;
         });
 
-    KokkosBlas::trsm("L", "L", "N", "N", 1.0, d_L, d_I);
-    Kokkos::fence();
+    detail::solve_lower(detail::exec_space{}, d_L, d_I, false);
     // d_I now contains L_inv
 
     // Step 2: C^{-1} = L_inv^T * L_inv
