@@ -2813,6 +2813,10 @@ bool GaussianProcessRegression::trainingFactorAppendable(
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior() && canUseDevicePosterior() &&
         !principled_nugget_) {
+        if (!device_posterior_->matchesConfiguration(
+                sexpat_cov_func->getConfInfo(),
+                sexpat_cov_func->farFieldRadius()))
+            return false;
         const auto& lengths = sexpat_cov_func->getLengthScaleRef();
         return device_posterior_->canAppend(
             observations,
