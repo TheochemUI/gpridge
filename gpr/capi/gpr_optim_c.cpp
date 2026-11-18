@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -3497,25 +3498,47 @@ int gpr_potential_leps(const double* r, double* E_out, double* G_out)
 
 // Oracle adapters
 
+// A callback reports failure with a non-finite energy. A null argument is
+// that failure, not a process abort.
+static void oracle_failed(double* energy)
+{
+    if (energy) *energy = std::numeric_limits<double>::quiet_NaN();
+}
+
 void gpr_oracle_lj(int /*n_coords*/, const double* positions, double* energy,
                    double* gradient, void* user_data)
 {
-    auto* p = static_cast<gpr_lj_params_t*>(user_data);
-    gpr_potential_lj(positions, p->n_atoms, p->epsilon, p->sigma, energy,
-                     gradient);
+    auto* params = static_cast<gpr_lj_params_t*>(user_data);
+    if (!params || params->n_atoms <= 0 || !positions || !energy || !gradient) {
+        oracle_failed(energy);
+        return;
+    }
+    if (gpr_potential_lj(positions, params->n_atoms, params->epsilon,
+                         params->sigma, energy, gradient) != GPR_SUCCESS)
+        oracle_failed(energy);
 }
 
 void gpr_oracle_muller_brown(int /*n_coords*/, const double* positions,
                              double* energy, double* gradient,
                              void* /*user_data*/)
 {
-    gpr_potential_muller_brown(positions, energy, gradient);
+    if (!positions || !energy || !gradient) {
+        oracle_failed(energy);
+        return;
+    }
+    if (gpr_potential_muller_brown(positions, energy, gradient) != GPR_SUCCESS)
+        oracle_failed(energy);
 }
 
 void gpr_oracle_leps(int /*n_coords*/, const double* positions, double* energy,
                      double* gradient, void* /*user_data*/)
 {
-    gpr_potential_leps(positions, energy, gradient);
+    if (!positions || !energy || !gradient) {
+        oracle_failed(energy);
+        return;
+    }
+    if (gpr_potential_leps(positions, energy, gradient) != GPR_SUCCESS)
+        oracle_failed(energy);
 }
 
 // ======================================================================
