@@ -281,9 +281,8 @@ public:
         int m, int ncols, const Eigen::VectorXd& prior)
     {
         if (!stablePosteriorVarianceEnabled())
-            return prior -
-                   forward_solve_mat_colwise_squared_norm_distributed(
-                       L, std::move(b_buf), desc_b, m, ncols);
+            return prior - forward_solve_mat_colwise_squared_norm_distributed(
+                               L, std::move(b_buf), desc_b, m, ncols);
         return linalg::bordered_cholesky_diagonal_distributed(
             L, std::move(b_buf), desc_b, m, ncols, prior, distributed());
     }
