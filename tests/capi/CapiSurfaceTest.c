@@ -98,7 +98,7 @@ static gpr_model_t trained_model(gpr_model_type_t type, gpr_atoms_t atoms)
 
 static void test_model_predictions(void)
 {
-    const double queries[2 * N_COORDS] = {0.0, 0.0,  0.0, 1.2, 0.02, 0.0,
+    const double queries[2 * N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0,
                                           0.0, 0.0, 0.0, 1.4, 0.1,  0.0};
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
@@ -160,7 +160,7 @@ static void test_model_predictions(void)
  * and refuse, without writing, one that is a double too short. */
 static void test_checked_extents(void)
 {
-    const double queries[2 * N_COORDS] = {0.0, 0.0,  0.0, 1.2, 0.02, 0.0,
+    const double queries[2 * N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0,
                                           0.0, 0.0, 0.0, 1.4, 0.1,  0.0};
     const double sentinel = -7.25;
     double R[N_OBS * N_COORDS], E[N_OBS], G[N_OBS * N_COORDS];
@@ -197,8 +197,8 @@ static void test_checked_extents(void)
                                   N_OBS * N_COORDS, N_OBS,
                                   N_COORDS) == GPR_SUCCESS);
     CHECK(gpr_model_n_observations(fresh) == N_OBS);
-    CHECK(gpr_model_update_checked(fresh, R, N_COORDS - 1, E, 1, G, N_COORDS,
-                                   1, N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_update_checked(fresh, R, N_COORDS - 1, E, 1, G, N_COORDS, 1,
+                                   N_COORDS) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_n_observations(fresh) == N_OBS);
     CHECK(gpr_model_update_checked(fresh, R, N_COORDS, E, 1, G, N_COORDS, 1,
                                    N_COORDS) == GPR_SUCCESS);
@@ -206,33 +206,38 @@ static void test_checked_extents(void)
 
     /* Point predictions agree with the unchecked calls. */
     CHECK(gpr_model_predict(model, queries, &e, g, N_COORDS) == GPR_SUCCESS);
-    CHECK(gpr_model_predict_checked(model, queries, N_COORDS, &ce, cg,
-                                    N_COORDS, N_COORDS) == GPR_SUCCESS);
+    CHECK(gpr_model_predict_checked(model, queries, N_COORDS, &ce, cg, N_COORDS,
+                                    N_COORDS) == GPR_SUCCESS);
     CHECK(ce == e);
-    for (k = 0; k < N_COORDS; ++k) CHECK(cg[k] == g[k]);
+    for (k = 0; k < N_COORDS; ++k)
+        CHECK(cg[k] == g[k]);
 
-    for (k = 0; k < N_COORDS; ++k) cg[k] = sentinel;
+    for (k = 0; k < N_COORDS; ++k)
+        cg[k] = sentinel;
     CHECK(gpr_model_predict_checked(model, queries, N_COORDS - 1, &ce, cg,
-                                    N_COORDS, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
+                                    N_COORDS, N_COORDS) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_predict_checked(model, queries, N_COORDS, &ce, cg,
-                                    N_COORDS - 1, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
+                                    N_COORDS - 1,
+                                    N_COORDS) == GPR_ERR_INVALID_ARG);
     CHECK(strstr(gpr_last_error(), "G_out holds") != NULL);
-    for (k = 0; k < N_COORDS; ++k) CHECK(cg[k] == sentinel);
+    for (k = 0; k < N_COORDS; ++k)
+        CHECK(cg[k] == sentinel);
 
     CHECK(gpr_model_predict_variance(model, queries, &fve, fvg, N_COORDS) ==
           GPR_SUCCESS);
     CHECK(gpr_model_predict_variance_checked(model, queries, N_COORDS, &cfve,
-                                             cfvg, N_COORDS, N_COORDS) ==
-          GPR_SUCCESS);
+                                             cfvg, N_COORDS,
+                                             N_COORDS) == GPR_SUCCESS);
     CHECK(cfve == fve);
-    for (k = 0; k < N_COORDS; ++k) CHECK(cfvg[k] == fvg[k]);
-    for (k = 0; k < N_COORDS; ++k) cfvg[k] = sentinel;
+    for (k = 0; k < N_COORDS; ++k)
+        CHECK(cfvg[k] == fvg[k]);
+    for (k = 0; k < N_COORDS; ++k)
+        cfvg[k] = sentinel;
     CHECK(gpr_model_predict_variance_checked(model, queries, N_COORDS, &cfve,
-                                             cfvg, N_COORDS - 1, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
-    for (k = 0; k < N_COORDS; ++k) CHECK(cfvg[k] == sentinel);
+                                             cfvg, N_COORDS - 1,
+                                             N_COORDS) == GPR_ERR_INVALID_ARG);
+    for (k = 0; k < N_COORDS; ++k)
+        CHECK(cfvg[k] == sentinel);
 
     CHECK(gpr_model_predict_full(model, queries, &fe, fg, &fve, fvg,
                                  N_COORDS) == GPR_SUCCESS);
@@ -261,10 +266,9 @@ static void test_checked_extents(void)
     /* A batch is measured per buffer, in rows and in rows of coordinates. */
     CHECK(gpr_model_predict_batch(model, queries, be, bg, bve, bvg, 2,
                                   N_COORDS) == GPR_SUCCESS);
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe,
-                                          2, cbg, 2 * N_COORDS, cbve, 2, cbvg,
-                                          2 * N_COORDS, 2,
-                                          N_COORDS) == GPR_SUCCESS);
+    CHECK(gpr_model_predict_batch_checked(
+              model, queries, 2 * N_COORDS, cbe, 2, cbg, 2 * N_COORDS, cbve, 2,
+              cbvg, 2 * N_COORDS, 2, N_COORDS) == GPR_SUCCESS);
     for (k = 0; k < 2; ++k) {
         CHECK(cbe[k] == be[k]);
         CHECK(cbve[k] == bve[k]);
@@ -273,37 +277,33 @@ static void test_checked_extents(void)
         CHECK(cbg[k] == bg[k]);
         CHECK(cbvg[k] == bvg[k]);
     }
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe,
-                                          2, cbg, 2 * N_COORDS, NULL, 0, NULL,
-                                          0, 2, N_COORDS) == GPR_SUCCESS);
-    for (k = 0; k < 2; ++k) cbe[k] = sentinel;
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS - 1,
-                                          cbe, 2, cbg, 2 * N_COORDS, NULL, 0,
-                                          NULL, 0, 2, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe,
-                                          1, cbg, 2 * N_COORDS, NULL, 0, NULL,
-                                          0, 2, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe, 2,
+                                          cbg, 2 * N_COORDS, NULL, 0, NULL, 0,
+                                          2, N_COORDS) == GPR_SUCCESS);
+    for (k = 0; k < 2; ++k)
+        cbe[k] = sentinel;
+    CHECK(gpr_model_predict_batch_checked(
+              model, queries, 2 * N_COORDS - 1, cbe, 2, cbg, 2 * N_COORDS, NULL,
+              0, NULL, 0, 2, N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe, 1,
+                                          cbg, 2 * N_COORDS, NULL, 0, NULL, 0,
+                                          2, N_COORDS) == GPR_ERR_INVALID_ARG);
     CHECK(strstr(gpr_last_error(), "E_out holds") != NULL);
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe,
-                                          2, cbg, 2 * N_COORDS - 1, NULL, 0,
-                                          NULL, 0, 2, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe,
-                                          2, cbg, 2 * N_COORDS, cbve, 1, NULL,
-                                          0, 2, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe,
-                                          2, cbg, 2 * N_COORDS, cbve, 2, cbvg,
-                                          2 * N_COORDS - 1, 2,
-                                          N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_batch_checked(
+              model, queries, 2 * N_COORDS, cbe, 2, cbg, 2 * N_COORDS - 1, NULL,
+              0, NULL, 0, 2, N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe, 2,
+                                          cbg, 2 * N_COORDS, cbve, 1, NULL, 0,
+                                          2, N_COORDS) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_batch_checked(
+              model, queries, 2 * N_COORDS, cbe, 2, cbg, 2 * N_COORDS, cbve, 2,
+              cbvg, 2 * N_COORDS - 1, 2, N_COORDS) == GPR_ERR_INVALID_ARG);
     CHECK(strstr(gpr_last_error(), "var_G_out holds") != NULL);
-    for (k = 0; k < 2; ++k) CHECK(cbe[k] == sentinel);
-    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe,
-                                          2, cbg, 2 * N_COORDS, NULL, 0, NULL,
-                                          0, 0, N_COORDS) ==
-          GPR_ERR_INVALID_ARG);
+    for (k = 0; k < 2; ++k)
+        CHECK(cbe[k] == sentinel);
+    CHECK(gpr_model_predict_batch_checked(model, queries, 2 * N_COORDS, cbe, 2,
+                                          cbg, 2 * N_COORDS, NULL, 0, NULL, 0,
+                                          0, N_COORDS) == GPR_ERR_INVALID_ARG);
 
     gpr_model_destroy(fresh);
     gpr_model_destroy(model);
@@ -314,10 +314,8 @@ static void test_checked_extents(void)
 static void test_model_hessian(void)
 {
     const double query[N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
-    const double training_query[N_COORDS] = {0.0, 0.0, 0.0,
-                                             1.0, 0.0, 0.0};
-    const double outside_query[N_COORDS] = {0.0, 0.0, 0.0,
-                                            0.1, 0.0, 0.0};
+    const double training_query[N_COORDS] = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    const double outside_query[N_COORDS] = {0.0, 0.0, 0.0, 0.1, 0.0, 0.0};
     const double v[N_COORDS] = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
     const double step = 1.0e-4;
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
@@ -330,8 +328,7 @@ static void test_model_hessian(void)
     double max_fd_error = 0.0;
     int i, j, supported;
 
-    CHECK(gpr_model_predict_hessian(model, query, h, N_COORDS) ==
-          GPR_SUCCESS);
+    CHECK(gpr_model_predict_hessian(model, query, h, N_COORDS) == GPR_SUCCESS);
     for (i = 0; i < N_COORDS; ++i) {
         for (j = 0; j < N_COORDS; ++j) {
             CHECK(h[i * N_COORDS + j] == h[j * N_COORDS + i]);
@@ -356,8 +353,7 @@ static void test_model_hessian(void)
           GPR_ERR_NULL_HANDLE);
     CHECK(gpr_model_predict_hessian(model, NULL, h, N_COORDS) ==
           GPR_ERR_INVALID_ARG);
-    CHECK(gpr_model_predict_hessian(model, query, h, 3) ==
-          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_predict_hessian(model, query, h, 3) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_predict_hessian(untrained, query, h, N_COORDS) ==
           GPR_ERR_NOT_TRAINED);
 
@@ -388,12 +384,15 @@ static void test_model_hessian(void)
     CHECK(gpr_model_predict_hessian_action_checked(
               model, query, N_COORDS, v, N_COORDS, checked_hv, N_COORDS,
               N_COORDS) == GPR_SUCCESS);
-    for (i = 0; i < N_COORDS; ++i) CHECK(checked_hv[i] == hv[i]);
-    for (i = 0; i < N_COORDS; ++i) checked_hv[i] = 12345.0;
+    for (i = 0; i < N_COORDS; ++i)
+        CHECK(checked_hv[i] == hv[i]);
+    for (i = 0; i < N_COORDS; ++i)
+        checked_hv[i] = 12345.0;
     CHECK(gpr_model_predict_hessian_action_checked(
               model, query, N_COORDS, v, N_COORDS, checked_hv, N_COORDS - 1,
               N_COORDS) == GPR_ERR_INVALID_ARG);
-    for (i = 0; i < N_COORDS; ++i) CHECK(checked_hv[i] == 12345.0);
+    for (i = 0; i < N_COORDS; ++i)
+        CHECK(checked_hv[i] == 12345.0);
     CHECK(gpr_model_predict_hessian_action_checked(
               model, query, N_COORDS - 1, v, N_COORDS, checked_hv, N_COORDS,
               N_COORDS) == GPR_ERR_INVALID_ARG);
@@ -406,16 +405,17 @@ static void test_model_hessian(void)
           GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_predict_hessian_action(model, query, v, hv, 3) ==
           GPR_ERR_INVALID_ARG);
-    CHECK(gpr_model_predict_hessian_action(untrained, query, v, hv,
-                                           N_COORDS) ==
+    CHECK(gpr_model_predict_hessian_action(untrained, query, v, hv, N_COORDS) ==
           GPR_ERR_NOT_TRAINED);
     memcpy(unsupported_query, query, sizeof(unsupported_query));
     unsupported_query[0] = NAN;
-    for (i = 0; i < N_COORDS; ++i) checked_hv[i] = 12345.0;
+    for (i = 0; i < N_COORDS; ++i)
+        checked_hv[i] = 12345.0;
     CHECK(gpr_model_predict_hessian_action_checked(
               model, unsupported_query, N_COORDS, v, N_COORDS, checked_hv,
               N_COORDS, N_COORDS) == GPR_ERR_UNSUPPORTED);
-    for (i = 0; i < N_COORDS; ++i) CHECK(checked_hv[i] == 12345.0);
+    for (i = 0; i < N_COORDS; ++i)
+        CHECK(checked_hv[i] == 12345.0);
 
     supported = -1;
     CHECK(gpr_model_prediction_supported(model, training_query, N_COORDS,
@@ -428,8 +428,8 @@ static void test_model_hessian(void)
                                          &supported) == GPR_SUCCESS);
     CHECK(supported == 0);
     supported = 7;
-    CHECK(gpr_model_prediction_supported_checked(
-              model, query, N_COORDS - 1, N_COORDS, &supported) ==
+    CHECK(gpr_model_prediction_supported_checked(model, query, N_COORDS - 1,
+                                                 N_COORDS, &supported) ==
           GPR_ERR_INVALID_ARG);
     CHECK(supported == 7);
     CHECK(gpr_model_prediction_supported(NULL, query, N_COORDS, &supported) ==
@@ -456,10 +456,12 @@ static void test_model_hyperparameters(void)
 
     CHECK(n == 1);
     CHECK(gpr_model_get_lengthscales(model, lengths) == GPR_SUCCESS);
-    for (i = 0; i < n; ++i) set[i] = 1.5 * lengths[i] + 0.25;
+    for (i = 0; i < n; ++i)
+        set[i] = 1.5 * lengths[i] + 0.25;
     CHECK(gpr_model_set_lengthscales(model, set, n) == GPR_SUCCESS);
     CHECK(gpr_model_get_lengthscales(model, lengths) == GPR_SUCCESS);
-    for (i = 0; i < n; ++i) CHECK(lengths[i] == set[i]);
+    for (i = 0; i < n; ++i)
+        CHECK(lengths[i] == set[i]);
     CHECK(gpr_model_set_lengthscales(model, set, n + 1) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_set_lengthscales(model, NULL, n) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_set_lengthscales(NULL, set, n) == GPR_ERR_NULL_HANDLE);
@@ -483,8 +485,7 @@ static void test_tp_prefactor(void)
     double prefactor = -1.0;
 
     CHECK(gpr_model_type(untrained) == GPR_MODEL_TP);
-    CHECK(gpr_model_tp_prefactor(untrained, &prefactor) ==
-          GPR_ERR_NOT_TRAINED);
+    CHECK(gpr_model_tp_prefactor(untrained, &prefactor) == GPR_ERR_NOT_TRAINED);
     gpr_model_destroy(untrained);
 
     model = trained_model(GPR_MODEL_TP, atoms);
@@ -545,14 +546,16 @@ static void test_analytic_potentials(void)
     /* The LJ pair minimum: E = -epsilon at r = 2^(1/6) sigma, no force. */
     CHECK(gpr_potential_lj(pair, 2, 1.0, 1.0, &e, g) == GPR_SUCCESS);
     CHECK(close_to(e, -1.0, 1e-12));
-    for (i = 0; i < 6; ++i) CHECK(fabs(g[i]) < 1e-9);
+    for (i = 0; i < 6; ++i)
+        CHECK(fabs(g[i]) < 1e-9);
     CHECK(gpr_potential_lj(pair, 0, 1.0, 1.0, &e, g) == GPR_ERR_INVALID_ARG);
 
     CHECK(gpr_potential_lj(trimer, 3, 0.8, 1.1, &e, g) == GPR_SUCCESS);
     check_gradient(lj_energy, trimer, g, 9, 1e-6);
     gpr_oracle_lj(9, trimer, &oe, og, &lj);
     CHECK(oe == e);
-    for (i = 0; i < 9; ++i) CHECK(og[i] == g[i]);
+    for (i = 0; i < 9; ++i)
+        CHECK(og[i] == g[i]);
 
     CHECK(gpr_potential_leps(r, &e, g) == GPR_SUCCESS);
     CHECK(isfinite(e));
@@ -570,8 +573,8 @@ static void test_analytic_potentials(void)
 
 static void test_introspection(void)
 {
-    static const char* const backends[] = {"slate",  "scalapack", "kokkos",
-                                           "cusolver", "stdpar",  "eigen"};
+    static const char* const backends[] = {"slate",    "scalapack", "kokkos",
+                                           "cusolver", "stdpar",    "eigen"};
     const char* name = gpr_backend_name();
     int known = 0;
     size_t i;
@@ -591,8 +594,8 @@ static void test_introspection(void)
     }
     CHECK(gpr_omp_max_threads() >= 1);
     printf("backend %s, MPI %d (%d of %d), %d OpenMP threads\n",
-           name ? name : "(null)", gpr_mpi_initialized(),
-           gpr_mpi_world_rank(), gpr_mpi_world_size(), gpr_omp_max_threads());
+           name ? name : "(null)", gpr_mpi_initialized(), gpr_mpi_world_rank(),
+           gpr_mpi_world_size(), gpr_omp_max_threads());
 }
 
 static void counting_mb_oracle(int n_coords, const double* x, double* e,
@@ -616,8 +619,8 @@ static void test_neb_result_accessors(void)
     config.verbose = 0;
     config.max_outer_iter = 400;
     config.conv_tol = 0.5;
-    result = gpr_neb_search(counting_mb_oracle, &calls, reactant, product, 2,
-                            7, &config);
+    result = gpr_neb_search(counting_mb_oracle, &calls, reactant, product, 2, 7,
+                            &config);
     CHECK(result != NULL);
     if (!result) return;
 
@@ -632,8 +635,7 @@ static void test_neb_result_accessors(void)
           GPR_ERR_INVALID_ARG);
     CHECK(gpr_neb_result_image_positions(result, -1, x, 2) ==
           GPR_ERR_INVALID_ARG);
-    CHECK(gpr_neb_result_image_positions(NULL, 0, x, 2) ==
-          GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_neb_result_image_positions(NULL, 0, x, 2) == GPR_ERR_NULL_HANDLE);
 
     /* The maximum image is the interior image of highest energy. */
     imax = gpr_neb_result_max_energy_image(result);
@@ -643,8 +645,7 @@ static void test_neb_result_accessors(void)
     for (i = 1; i < n; ++i)
         if (energies[i] > e_max) e_max = energies[i];
     CHECK(energies[imax] == e_max);
-    CHECK(close_to(gpr_neb_result_barrier(result), e_max - energies[0],
-                   1e-12));
+    CHECK(close_to(gpr_neb_result_barrier(result), e_max - energies[0], 1e-12));
 
     memset(&report, 0, sizeof report);
     report.struct_size = sizeof report;
@@ -704,6 +705,70 @@ static void test_gp_mode_needs_gp_entry_point(void)
     CHECK(calls == 0);
 }
 
+static void test_loo_calibration(void)
+{
+    const double sentinel = -7.25;
+    const double probability = (double)N_OBS / ((double)N_OBS + 1.0);
+    double R[N_OBS * N_COORDS], E[N_OBS], G[N_OBS * N_COORDS];
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
+    gpr_model_t tp_model = trained_model(GPR_MODEL_TP, atoms);
+    gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
+    gpr_calibration_report_t report;
+
+    lj_dimer_data(R, E, G);
+    memset(&report, 0, sizeof report);
+    report.calibration_scale = sentinel;
+    CHECK(gpr_model_calibrate_loo_checked(NULL, probability, &report) ==
+          GPR_ERR_NULL_HANDLE);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_loo_checked(untrained, probability, &report) ==
+          GPR_ERR_NOT_TRAINED);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_loo_checked(model, 0.0, &report) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_loo_checked(model, 1.0, &report) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_calibrate_loo_checked(model, NAN, &report) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_calibrate_loo_checked(model, probability, NULL) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_calibrate_loo_checked(model, nextafter(1.0, 0.0),
+                                          &report) == GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_loo_checked(tp_model, probability, &report) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_forces_checked(
+              tp_model, R, N_OBS * N_COORDS, G, N_OBS * N_COORDS, N_OBS,
+              N_COORDS, probability, &report) == GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_forces_checked(
+              model, R, N_OBS * N_COORDS, G, N_OBS * N_COORDS, N_OBS, N_COORDS,
+              nextafter(1.0, 0.0), &report) == GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+
+    CHECK(gpr_model_calibrate_loo_checked(model, probability, &report) ==
+          GPR_SUCCESS);
+    CHECK(report.components == (size_t)(N_OBS * (1 + N_COORDS)));
+    CHECK(report.nominal_probability == probability);
+    CHECK(report.posterior_variance_scale == 1.0);
+    CHECK(report.empirical_coverage >= 0.0 && report.empirical_coverage <= 1.0);
+    CHECK(report.calibrated_coverage >= 0.0 &&
+          report.calibrated_coverage <= 1.0);
+    CHECK(isfinite(report.calibration_scale) &&
+          report.calibration_scale >= 0.0);
+    CHECK(isfinite(report.mean_standardized_residual));
+    CHECK(report.rms_standardized_residual == report.calibration_scale);
+    CHECK(isfinite(report.mean_log_predictive_density));
+
+    gpr_model_destroy(untrained);
+    gpr_model_destroy(tp_model);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_atoms_descriptor();
@@ -716,6 +781,7 @@ int main(void)
     test_introspection();
     test_neb_result_accessors();
     test_gp_mode_needs_gp_entry_point();
+    test_loo_calibration();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

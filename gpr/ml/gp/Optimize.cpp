@@ -27,11 +27,12 @@
 #include <unordered_set>
 #include <utility>
 
+#include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/ForceNorm.h"
 #include "../../linalg/TeamFactor.h"
 #include "../../numerics/DecisionBand.h"
 #include "../PhaseTimers.h"
-#include "../../auxiliary/ForceNorm.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
 #include "gpr/prior/CovalentBondPrior.h"
@@ -471,8 +472,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                 (PhaseTimers::posterior_seconds - posterior0);
             PhaseTimers::schedule_seconds += std::max(0.0, wall - nested);
         }
-    } exclusive_optimize{optimize_start, solve0,     factor0,  eigen0,
-                         kernel0,        gradient0, curvature0, energy0,
+    } exclusive_optimize{optimize_start, solve0,    factor0,     eigen0,
+                         kernel0,        gradient0, curvature0,  energy0,
                          subset0,        cache0,    descriptor0, posterior0};
     detail::requireJointTrainingObservation(
         observation, "GaussianProcessRegression::optimize");
@@ -787,6 +788,244 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             }
         }
     }
+}
+
+GaussianProcessRegression::MarginalLikelihoodReport
+GaussianProcessRegression::optimizeMarginalLikelihood(
+    const Observation& observation)
+{
+    detail::requireJointTrainingObservation(
+        observation, "GaussianProcessRegression::optimizeMarginalLikelihood");
+    if (model_profile_ != GPModelProfile::EXTENDED)
+        throw std::logic_error(
+            "prior-free marginal likelihood requires the EXTENDED model "
+            "profile");
+    if (atomic_environment_model_)
+        throw std::logic_error(
+            "prior-free marginal likelihood is unavailable for the atomic "
+            "environment model");
+
+    sexpat_cov_func->clearHierarchicalPrior();
+    sexpat_cov_func->clearPcLengthScalePrior();
+    sexpat_cov_func->setUseLogNormalMagnPrior(false);
+    lik_gaussian->setOptimizeSigma2(true);
+    // The companion fixed-parameter update is a Cholesky bordering
+    // operation, so retain that exact factor as the fitted posterior.
+    setHssvdBackend(false);
+    setHyperparameterObjectiveMode(HyperparameterObjectiveMode::NLML);
+
+    struct Restore {
+        bool& flag;
+        bool saved;
+        int& history;
+        int saved_history;
+        int& latest;
+        int saved_latest;
+        ~Restore()
+        {
+            flag = saved;
+            history = saved_history;
+            latest = saved_latest;
+        }
+    } restore{unregularized_marginal_likelihood_,
+              unregularized_marginal_likelihood_,
+              fps_options.history,
+              fps_options.history,
+              fps_options.latest_points,
+              fps_options.latest_points};
+    unregularized_marginal_likelihood_ = true;
+    // This API fits the likelihood of exactly the supplied data, not the
+    // adaptive optimization subset used by long-running searches.
+    fps_options.history = static_cast<int>(observation.R.rows());
+    fps_options.latest_points = 0;
+    optimize(observation);
+    if (failedOptimizer)
+        throw std::runtime_error(
+            "prior-free marginal-likelihood optimizer did not converge");
+    if (!is_decomposed_succesfully || b.size() == 0)
+        throw std::runtime_error(
+            "prior-free marginal-likelihood fit did not produce a posterior");
+
+    MarginalLikelihoodReport report;
+    const double output_scale = outputScale();
+    if (!(output_scale > 0.0) || !std::isfinite(output_scale))
+        throw std::runtime_error(
+            "prior-free marginal-likelihood output scale is invalid");
+    const double physical_log_scale =
+        static_cast<double>(b.size()) * 2.0 * numerics::log(output_scale);
+    report.log_determinant =
+        2.0 * trainingSolver().halfLogDeterminant() + physical_log_scale;
+    report.quadratic = b.squaredNorm();
+    report.objective =
+        0.5 * static_cast<double>(b.size()) * numerics::log(2.0 * M_PI) +
+        0.5 * report.log_determinant + 0.5 * report.quadratic;
+    if (!std::isfinite(report.objective))
+        throw std::runtime_error(
+            "prior-free marginal-likelihood objective is not finite");
+    report.signal_variance =
+        trainingToPhysicalNoiseVariance(sexpat_cov_func->getMagnSigma2());
+    report.noise_variance = sigma2;
+    report.length_scales = Eigen::Map<const Eigen::VectorXd>(
+        sexpat_cov_func->getLengthScaleRef().data(),
+        sexpat_cov_func->getLengthScaleRef().size());
+    report.iterations = last_fit_iterations_;
+    return report;
+}
+
+bool GaussianProcessRegression::appendFixedHyperparameters(
+    const Observation& full_observation)
+{
+    detail::requireJointTrainingObservation(
+        full_observation,
+        "GaussianProcessRegression::appendFixedHyperparameters");
+    const Eigen::Index old_n = full_fit_observations_.R.rows();
+    if (!has_been_optimized_ || !is_decomposed_succesfully || old_n <= 0 ||
+        full_observation.R.rows() <= old_n ||
+        full_observation.R.cols() != full_fit_observations_.R.cols() ||
+        full_observation.G.cols() != full_fit_observations_.G.cols() ||
+        !(full_observation.R.topRows(old_n).array() ==
+          full_fit_observations_.R.array())
+             .all() ||
+        !(full_observation.E.topRows(old_n).array() ==
+          full_fit_observations_.E.array())
+             .all() ||
+        !(full_observation.G.topRows(old_n).array() ==
+          full_fit_observations_.G.array())
+             .all() ||
+        !trainingFactorAppendable(full_observation.R.rows())) {
+        return false;
+    }
+
+    struct RequireAppend {
+        bool& flag;
+        ~RequireAppend()
+        {
+            flag = false;
+        }
+    } require{require_factor_append_};
+    const Observation previous_observation = full_fit_observations_;
+    require_factor_append_ = true;
+    try {
+        updateModelWithFullData(full_observation);
+    } catch (...) {
+        require_factor_append_ = false;
+        try {
+            updateModelWithFullData(previous_observation);
+        } catch (...) {
+            // Preserve the original append exception for the C API boundary.
+        }
+        throw;
+    }
+    if (is_decomposed_succesfully) return true;
+
+    // A rejected border must leave the fitted posterior usable. The old
+    // factor signature is still live because the append path commits L and C
+    // only after the Schur complement factors successfully.
+    require_factor_append_ = false;
+    updateModelWithFullData(previous_observation);
+    return false;
+}
+
+GaussianProcessRegression::ForceCalibrationReport
+GaussianProcessRegression::calibrateHeldOutForces(
+    const Observation& held_out, const double nominal_probability)
+{
+    const double central_probability = 0.5 * (1.0 + nominal_probability);
+    if (!(nominal_probability > 0.0 && nominal_probability < 1.0) ||
+        !(central_probability < 1.0) || held_out.R.rows() <= 0 ||
+        held_out.R.cols() <= 0 || held_out.G.rows() != held_out.R.rows() ||
+        held_out.G.cols() != held_out.R.cols() || !held_out.R.allFinite() ||
+        !held_out.G.allFinite()) {
+        throw std::invalid_argument(
+            "held-out force calibration requires finite matching positions "
+            "and gradients and a nominal probability in (0,1)");
+    }
+
+    Observation mean;
+    mean.R = held_out.R;
+    calculatePotentialDispatched(mean);
+    struct RestoreVarianceConvention {
+        GaussianProcessRegression& model;
+        VarianceConvention saved;
+        ~RestoreVarianceConvention()
+        {
+            model.setVarianceConvention(saved);
+        }
+    } restore_variance{*this, varianceConvention()};
+    setVarianceConvention(VarianceConvention::Latent);
+    Observation variance;
+    variance.R = held_out.R;
+    calculateVarianceDispatched(variance);
+    if (mean.G.rows() != held_out.G.rows() ||
+        mean.G.cols() != held_out.G.cols() ||
+        variance.G.rows() != held_out.G.rows() ||
+        variance.G.cols() != held_out.G.cols()) {
+        throw std::runtime_error("held-out force prediction shape mismatch");
+    }
+
+    const double reported_scale = reportedVarianceCalibrationFactor();
+    if (!(reported_scale > 0.0) || !std::isfinite(reported_scale))
+        throw std::runtime_error("posterior variance scale is invalid");
+    const double quantile = math::DistributionFunctions().normalCDFInverse(
+        central_probability, 0.0, 1.0);
+    double sum = 0.0;
+    double sumsq = 0.0;
+    double sum_log_predictive_density = 0.0;
+    std::size_t covered = 0;
+    std::vector<double> standardized;
+    standardized.reserve(static_cast<std::size_t>(held_out.G.size()));
+    for (Eigen::Index row = 0; row < held_out.G.rows(); ++row) {
+        for (Eigen::Index col = 0; col < held_out.G.cols(); ++col) {
+            const double raw_variance = variance.G(row, col) / reported_scale;
+            // A kernel may make symmetry-protected force components exactly
+            // deterministic. They carry no calibration information when the
+            // residual is also exactly zero, so omit them without introducing
+            // a numerical variance floor.
+            const double residual = mean.G(row, col) - held_out.G(row, col);
+            if (raw_variance == 0.0 && residual == 0.0) continue;
+            if (!(raw_variance > 0.0) || !std::isfinite(raw_variance))
+                throw std::runtime_error(
+                    "held-out posterior force variance is not positive at "
+                    "component " +
+                    std::to_string(row * held_out.G.cols() + col) + ": " +
+                    std::to_string(raw_variance));
+            // Force residual F_true-F_mean equals G_mean-G_true.
+            const double z = residual / std::sqrt(raw_variance);
+            if (!std::isfinite(z))
+                throw std::runtime_error(
+                    "held-out standardized force residual is not finite");
+            standardized.push_back(z);
+            sum += z;
+            sumsq += z * z;
+            sum_log_predictive_density -=
+                0.5 * (numerics::log(2.0 * M_PI * raw_variance) + z * z);
+            if (std::abs(z) <= quantile) ++covered;
+        }
+    }
+    if (standardized.empty())
+        throw std::runtime_error(
+            "held-out force calibration has no stochastic components");
+
+    ForceCalibrationReport report;
+    report.components = standardized.size();
+    report.nominal_probability = nominal_probability;
+    report.posterior_variance_scale = reported_scale;
+    report.mean_standardized_residual =
+        sum / static_cast<double>(report.components);
+    report.rms_standardized_residual =
+        std::sqrt(sumsq / static_cast<double>(report.components));
+    report.calibration_scale = report.rms_standardized_residual;
+    report.mean_log_predictive_density =
+        sum_log_predictive_density / static_cast<double>(report.components);
+    report.empirical_coverage =
+        static_cast<double>(covered) / static_cast<double>(report.components);
+    std::size_t calibrated_covered = 0;
+    for (const double z: standardized)
+        if (std::abs(z) <= quantile * report.calibration_scale)
+            ++calibrated_covered;
+    report.calibrated_coverage = static_cast<double>(calibrated_covered) /
+                                 static_cast<double>(report.components);
+    return report;
 }
 
 /**
@@ -1904,6 +2143,15 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             current_barrier_strength, lengthscale_rho0, scg_opt_settings,
             hyperparameter_optimization_mode_ !=
                 HyperparameterOptimizationMode::MAP_LBFGS);
+    if (unregularized_marginal_likelihood_) {
+        map_objective_config.barrier_strength = 0.0;
+        map_objective_config.weight_mode = MapPriorWeightMode::Annealed;
+        map_objective_config.use_magn_ceiling = false;
+        map_objective_config.use_tail_lower_barrier = false;
+        map_objective_config.use_configured_magn_prior = false;
+        map_objective_config.use_lognormal_magn_prior = false;
+        map_objective_config.use_configured_lengthscale_prior = false;
+    }
     if (usesClassicJointEnergyForcePrior(model_profile_)) {
         // The model objective includes its complete log-parameter prior.
         // Optimizers preserve that density and the supplied parameter box.
@@ -2772,9 +3020,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             } else if constexpr (kIsScgLike<OptType>) {
                 last_scg_exhausted_iteration_budget_ =
                     _popt.exhaustedIterationBudget;
-                last_fit_stop_reason_ = _popt.exhaustedIterationBudget
-                                            ? "budget"
-                                            : "library";
+                last_fit_stop_reason_ =
+                    _popt.exhaustedIterationBudget ? "budget" : "library";
             }
         },
         optimizer_state_->optimizer);
