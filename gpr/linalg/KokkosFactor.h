@@ -2,6 +2,8 @@
 // Copyright (c) gpridge developers
 #pragma once
 
+#include "KokkosBackend.h"
+
 #include <Eigen/Cholesky>
 #include <Kokkos_Core.hpp>
 #include <limits>
@@ -20,14 +22,6 @@
 #endif
 
 namespace gpr::linalg::detail {
-
-inline int kokkosSolverExtent(std::size_t extent)
-{
-    if (extent > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-        throw std::overflow_error(
-            "Kokkos factor exceeds the solver integer range");
-    return static_cast<int>(extent);
-}
 
 #if defined(KOKKOS_ENABLE_CUDA)
 inline void kokkosCudaCheck(cudaError_t status, const char* operation)

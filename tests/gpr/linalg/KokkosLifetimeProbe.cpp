@@ -4,6 +4,8 @@
 #include <iostream>
 #include <stdexcept>
 
+#include <Kokkos_Core.hpp>
+
 #include "gpr/linalg/Backend.h"
 
 int main(int argc, char** argv)
