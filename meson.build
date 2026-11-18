@@ -1682,9 +1682,9 @@ libgpr_canonical_tiles = shared_library(
 )
 gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 
-# Build SBOM. eb-stack reads the wraps, the pixi lock, and the Python
-# project. This file only installs the documents and embeds their digest.
-# auto keeps a configure without eb-stack on PATH working.
+# Build SBOM. The in-tree generator records Meson's resolved dependencies and
+# is always the primary build-level document.  A compatible eb-stack also
+# supplies a companion recipe-level document when it is available.
 sbom_mode = get_option('sbom')
 sbom_enabled = sbom_mode != 'disabled'
 configure_file(
@@ -1727,6 +1727,34 @@ if sbom_enabled
         build_by_default: true,
     )
     gpr_sbom_digest_h = gpr_sbom_gen[4]
+    eb_stack = find_program('eb-stack', required: false)
+    eb_stack_package_inspect = false
+    if eb_stack.found()
+        eb_stack_package_inspect = run_command(
+            eb_stack, 'package', 'inspect', '--help', check: false
+        ).returncode() == 0
+    endif
+    if eb_stack_package_inspect
+        gpr_recipe_sbom = custom_target(
+            'gpridge-recipe-sbom',
+            output: ['gpridge.recipe.cdx.json', 'gpridge.recipe.sbom.sha256'],
+            command: [
+                find_program('python3'),
+                files('scripts/gen_recipe_sbom.py'),
+                '--eb-stack', eb_stack.full_path(),
+                '--source', meson.project_source_root() / 'packaging/spack/packages/gpridge/package.py',
+                '--format', 'spack',
+                '--output', '@OUTPUT0@',
+                '--sha', '@OUTPUT1@',
+            ],
+            install: true,
+            install_dir: [
+                get_option('datadir') / 'gpridge' / 'sbom',
+                get_option('datadir') / 'gpridge' / 'sbom',
+            ],
+            build_by_default: true,
+        )
+    endif
 else
     gpr_sbom_digest_h = configure_file(
         input: 'scripts/gpr_sbom_digest.h.in',

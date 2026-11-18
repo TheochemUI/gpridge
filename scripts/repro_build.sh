@@ -47,7 +47,7 @@ source_version=$(meson devenv -C "$WORK/build-a" -- python3 -c \
   "import sys; sys.path.insert(0, '$ROOT/scripts'); from project_version import project_version; print(project_version())")
 generate_source_sbom() {
   output=$1
-  meson devenv -C "$WORK/build-a" -- python3 "$ROOT/scripts/gen_build_sbom.py" \
+  meson devenv -C "$WORK/build-a" -- python3 "$ROOT/scripts/gen_in_tree_sbom.py" \
     --source-root "$ROOT" \
     --meson-info "$WORK/build-a/meson-info" \
     --name gpr_optim \

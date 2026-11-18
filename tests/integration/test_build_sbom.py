@@ -1,9 +1,4 @@
-"""The build SBOM eb-stack writes for this tree is stable and well shaped.
-
-CycloneDX 1.6 and SPDX schema validation lives in eb-stack's inventory
-test, next to the schemas that test vendors. This tree does not copy
-those documents.
-"""
+"""Build- and recipe-level SBOM integration tests."""
 
 from __future__ import annotations
 
@@ -19,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-GENERATOR = ROOT / "scripts" / "gen_build_sbom.py"
+GENERATOR = ROOT / "scripts" / "gen_in_tree_sbom.py"
 sys.path.insert(0, str(ROOT / "scripts"))
 try:
     from project_version import project_version
@@ -36,7 +31,7 @@ def _eb_stack() -> str | None:
     if binary is None:
         return None
     probe = subprocess.run(
-        [binary, "inventory", "sbom", "--help"],
+        [binary, "package", "inspect", "--help"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=False,
@@ -68,8 +63,6 @@ def _generate(out: Path, meson_info: Path | None = None) -> None:
         "--header",
         str(out / "gpr_sbom_digest.h"),
     ]
-    if os.environ.get("EB_STACK"):
-        command.extend(["--eb-stack", os.environ["EB_STACK"]])
     if meson_info is not None:
         command.extend(["--meson-info", str(meson_info)])
     subprocess.run(command, check=True, env={**os.environ, "SOURCE_DATE_EPOCH": "0"})
@@ -91,24 +84,14 @@ def test_generator_uses_project_version_and_forwards_meson_info(
 
 
 @pytest.fixture(scope="module")
-def sbom_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    binary = _eb_stack()
-    if binary is None:
-        pytest.skip("eb-stack is not on PATH")
-    out = tmp_path_factory.mktemp("sbom")
-    _generate(out)
-    return out
-
-
-@pytest.fixture(scope="module")
 def sbom_build(
-    tmp_path_factory: pytest.TempPathFactory, sbom_dir: Path
+    tmp_path_factory: pytest.TempPathFactory
 ) -> Path:
-    del sbom_dir
     meson = shutil.which("meson")
     if meson is None:
         pytest.skip("meson is required to inspect resolved SBOM dependencies")
     build = tmp_path_factory.mktemp("sbom-build")
+    environment = {**os.environ, "CC": "gcc", "CXX": "g++"}
     subprocess.run(
         [
             meson,
@@ -119,16 +102,25 @@ def sbom_build(
             "-Dwith_tests=false",
             "-Dwith_python=false",
             "-Dwith_drivers=disabled",
+            "-Duse_hdf5=false",
         ],
         check=True,
+        env=environment,
     )
-    subprocess.run([meson, "compile", "-C", str(build), "gpr_optim"], check=True)
+    subprocess.run([meson, "compile", "-C", str(build)], check=True, env=environment)
     return build
 
 
-def test_documents_match_a_second_run(sbom_dir: Path, tmp_path: Path) -> None:
+@pytest.fixture(scope="module")
+def sbom_dir(tmp_path_factory: pytest.TempPathFactory, sbom_build: Path) -> Path:
+    out = tmp_path_factory.mktemp("sbom")
+    _generate(out, sbom_build / "meson-info")
+    return out
+
+
+def test_documents_match_a_second_run(sbom_dir: Path, sbom_build: Path, tmp_path: Path) -> None:
     other = tmp_path / "again"
-    _generate(other)
+    _generate(other, sbom_build / "meson-info")
     for name in (
         "gpridge.cdx.json",
         "gpridge.spdx.json",
@@ -139,17 +131,12 @@ def test_documents_match_a_second_run(sbom_dir: Path, tmp_path: Path) -> None:
         assert (sbom_dir / name).read_bytes() == (other / name).read_bytes()
 
 
-def test_digest_is_the_concatenation_and_is_not_inside_the_documents(sbom_dir: Path) -> None:
-    parts = [
-        (sbom_dir / name).read_bytes()
-        for name in ("gpridge.cdx.json", "gpridge.spdx.json", "gpridge.spdx3.json")
-    ]
-    digest = hashlib.sha256(b"".join(parts)).hexdigest()
+def test_digest_is_the_cyclonedx_hash(sbom_dir: Path) -> None:
+    digest = hashlib.sha256((sbom_dir / "gpridge.cdx.json").read_bytes()).hexdigest()
     assert (sbom_dir / "gpridge.sbom.sha256").read_text(encoding="utf-8").strip() == digest
-    assert digest not in b"".join(parts).decode("utf-8")
     header = (sbom_dir / "gpr_sbom_digest.h").read_text(encoding="utf-8")
     assert f'"{digest}"' in header
-    assert '"0"' in header
+    assert '"0"' not in header
 
 
 def _write_minimal_documents(directory: Path) -> str:
@@ -189,7 +176,7 @@ def test_build_info_rejects_a_mismatched_embedded_digest(
 def test_every_component_has_a_purl_a_license_and_a_hash(sbom_dir: Path) -> None:
     document = json.loads((sbom_dir / "gpridge.cdx.json").read_text(encoding="utf-8"))
     assert document["bomFormat"] == "CycloneDX"
-    assert document["specVersion"] == "1.6"
+    assert document["specVersion"] == "1.5"
     assert "timestamp" not in document["metadata"]
     for component in document["components"]:
         assert component["purl"]
@@ -284,52 +271,14 @@ def test_spdx_documents_have_the_required_shape(sbom_dir: Path) -> None:
     assert any(node.get("type") == "SpdxDocument" or "SpdxDocument" in str(node.get("@type", "")) for node in graph)
 
 
-def test_registry_accessor_is_the_only_inventory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A registry answer is serialized, and the tree is not scanned again."""
-    if _eb_stack() is None:
-        pytest.skip("eb-stack is not on PATH")
-    import importlib.util
-    import sys
-    import types
-
-    provenance = types.ModuleType("gpr_optim.provenance")
-    provenance.component_registry = lambda: {
-        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "components": [
-            {
-                "name": "eigen",
-                "version": "3.4.0",
-                "purl": "pkg:generic/eigen@3.4.0",
-                "license": "MPL-2.0",
-                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "build_options": {"use_openblas": False},
-                "inputs": ["wraps/eigen.wrap"],
-            }
-        ],
-    }
-    monkeypatch.setitem(sys.modules, "gpr_optim.provenance", provenance)
-    path = ROOT / "python" / "gpr_optim" / "component_registry.py"
-    spec = importlib.util.spec_from_file_location("gpr_component_registry_test", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    out = tmp_path / "docs"
-    source = module.write_documents(
-        root=ROOT,
-        name="gpr_optim",
-        version=project_version(),
-        license_text="MIT",
-        epoch="0",
-        eb_stack=os.environ.get("EB_STACK", "eb-stack"),
-        out_dir=out,
-    )
-    assert source == "config-provenance"
-    document = json.loads((out / "inventory.cdx.json").read_text(encoding="utf-8"))
-    purls = [component["purl"] for component in document["components"]]
-    assert "pkg:generic/eigen@3.4.0" in purls
-    assert not any("pixi" in purl for purl in purls)
-    rendered = json.dumps(document)
-    assert "config-provenance sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in rendered
+def test_recipe_sbom_uses_package_inspect_when_available(sbom_build: Path) -> None:
+    binary = _eb_stack()
+    if binary is None:
+        pytest.skip("eb-stack package inspect is not on PATH")
+    recipe = sbom_build / "gpridge.recipe.cdx.json"
+    digest = sbom_build / "gpridge.recipe.sbom.sha256"
+    assert recipe.is_file() and digest.is_file()
+    assert hashlib.sha256(recipe.read_bytes()).hexdigest() == digest.read_text().strip()
 
 
 def test_python_fallback_reads_the_same_digest(

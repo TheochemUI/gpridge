@@ -2,9 +2,8 @@
 #+OPTIONS: toc:t num:nil
 
 The build writes three software bills of materials next to the library and
-embeds the SHA-256 of those files in =libgpr_optim=. =eb-stack= produces the
-documents. gpridge chooses the inputs, installs the files, and records the
-digest.
+embeds the SHA-256 of its primary CycloneDX document in =libgpr_optim=. The
+in-tree generator records Meson's resolved build dependencies.
 
 * What eb-stack already covers
 
@@ -19,23 +18,15 @@ easyconfig; the EasyBuild document is produced after
 
 * What the build inventory adds
 
-=eb-stack inventory sbom= reads inputs that are not a foreign recipe: Meson
-wrap files, =meson.build= dependency and subproject names, Meson
-introspection, =pixi.lock=, =pyproject.toml=, the Python package tree, wheels,
-sdists, and Cargo vendor checksums. It writes CycloneDX 1.6 and the same two
-SPDX documents. Every component has a package URL, a license expression
-(=NOASSERTION= when the input has none), and a hash. =eb-stack:hash-basis=
-says whether the hash is the artifact, a git commit, the component set, or
-the package URL itself.
+The in-tree generator reads =meson-info= dependency, project, build-option,
+and compiler records. It emits the primary CycloneDX 1.5 SBOM and records
+resolved component versions, configure options, compiler identities, and git
+describe (or the tarball version).
 
 The component list belongs to the config-provenance registry. gpridge does
-not keep a second scanner. =python/gpr_optim/component_registry.py= is the
-only reader: it calls =component_registry= on =gpr_optim.provenance= or
-=gpr_optim._core= when that function exists, and =eb-stack inventory sbom
---registry= serializes the canonical JSON. Until the accessor lands, that
-same module is the stand-in and asks eb-stack to read the wraps, the pixi
-lock, and the wheel inputs. =scripts/gen_build_sbom.py= only installs what
-that module wrote:
+not keep a second scanner. =python/gpr_optim/component_registry.py= remains
+available to direct registry consumers. The build itself uses
+=scripts/gen_in_tree_sbom.py= and Meson introspection:
 
 - installs =gpridge.cdx.json=, =gpridge.spdx.json=, =gpridge.spdx3.json=, and
   =gpridge.sbom.sha256= at =share/gpridge/sbom/=;
@@ -58,7 +49,7 @@ The Meson option =sbom= is =auto= by default: the documents are written when
 =eb-stack= is on =PATH=. =enabled= fails the configure if the binary is
 missing. =disabled= still compiles the library, with an empty digest.
 =EB_STACK= may name the binary. The binary has to be the build that
-understands =inventory sbom=; a stock crates.io 0.8.0 package does not.
+supports =package inspect=. The primary build SBOM does not require it.
 
 CycloneDX has no timestamp. SPDX =created= is =SOURCE_DATE_EPOCH=, or 0 when
 that variable is unset. Set the same value for every build that must match.
@@ -89,4 +80,4 @@ sha256sum share/gpridge/sbom/gpridge.cdx.json \
 python -c "import gpr_optim; print(gpr_optim.build_info()['sbom_sha256'])"
 #+end_src
 
-An empty =sha256= means this build was configured without =eb-stack=.
+An empty =sha256= means this build was configured with =sbom=disabled.
