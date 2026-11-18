@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -27,7 +28,7 @@ def scrub(value, root: Path):
         result = value.replace(str(root), "/source").replace(home, "/home")
         for username in (os.environ.get("USER"), os.environ.get("USERNAME")):
             if username:
-                result = result.replace(username, "<user>")
+                result = re.sub(re.escape(username), "<user>", result, flags=re.IGNORECASE)
         return result
     if isinstance(value, list):
         return [scrub(item, root) for item in value]
