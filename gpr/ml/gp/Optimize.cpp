@@ -3633,7 +3633,7 @@ void GaussianProcessRegression::updateModelWithFullData(
                     buildRFFModel(full_observation, selected_features);
                 }
                 C.resize(0, 0);
-                L.resize(0, 0);
+                clearTrainingCholeskyFactor();
                 a.resize(0);
                 b.resize(0);
                 descriptor_predictor_ready_ = false;

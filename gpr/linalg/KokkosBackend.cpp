@@ -455,7 +455,7 @@ struct KokkosWorkspace::Impl {
     bool checkBoundSolve(const EigenMatrix& B) const
     {
         rejectFinalized();
-        if (B.rows() != witness.rows())
+        if (B.rows() != static_cast<Eigen::Index>(factor.extent(0)))
             throw std::invalid_argument(
                 "Kokkos factor solve has incompatible shapes");
         detail::kokkosSolverExtent(static_cast<std::size_t>(B.cols()));
@@ -570,6 +570,8 @@ KokkosFactor::KokkosFactor(const EigenMatrix& factor) : order_(factor.rows())
     if (order_ == 0) return;
     state.requireRuntime();
     state.bindFactor(factor);
+    // An immutable owner does not need a host witness for later queries.
+    state.witness.resize(0, 0);
 }
 
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const

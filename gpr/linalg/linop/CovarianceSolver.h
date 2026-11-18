@@ -28,6 +28,7 @@
 
 namespace gpr::linalg {
 class BackendContext;
+class KokkosFactor;
 }
 
 namespace gpr::linalg::linop {
@@ -75,7 +76,8 @@ private:
 class DenseCholeskySolver final : public CovarianceSolver {
 public:
     DenseCholeskySolver(BackendContext& backend, const EigenMatrix& factor,
-                        DenseResultCache* cache = nullptr);
+                        DenseResultCache* cache = nullptr,
+                        std::shared_ptr<const KokkosFactor> resident = nullptr);
 
     /// factor factor^T = covariance + rank_one rank_one^T.
     [[nodiscard]] static bool factorize(BackendContext& backend,
@@ -104,6 +106,7 @@ private:
     BackendContext& backend_;
     const EigenMatrix& factor_;
     DenseResultCache* cache_;
+    std::shared_ptr<const KokkosFactor> resident_;
 };
 
 /// Accuracy the Krylov backend must deliver, in the objective's units.
