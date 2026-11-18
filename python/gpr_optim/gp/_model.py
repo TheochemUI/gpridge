@@ -441,13 +441,18 @@ class GaussianProcess(_CALC_BASE):
         for atoms in items:
             self._validate_geometry(atoms)
         pos_matrix = np.vstack(
-            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+            [
+                np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1)
+                for a in items
+            ]
         )
         energies, gradients, var_e, var_g = self._gp.predict_batch(
             pos_matrix, with_variance=bool(with_variance)
         )
         n_atoms = len(items[0])
-        forces = -np.asarray(gradients, dtype=np.float64).reshape(len(items), n_atoms, 3)
+        forces = -np.asarray(gradients, dtype=np.float64).reshape(
+            len(items), n_atoms, 3
+        )
         force_var = (
             np.asarray(var_g, dtype=np.float64).reshape(len(items), n_atoms, 3)
             if var_g is not None

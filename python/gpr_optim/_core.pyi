@@ -1075,7 +1075,6 @@ def neb_search_potential(
     n_images: int,
     config: GPNEBConfig = ...,
 ) -> GPNEBResult: ...
-
 def neb_search_gp_potential(
     potential: PotentialWrapper,
     atoms_config: AtomsConfiguration,
@@ -1086,7 +1085,6 @@ def neb_search_gp_potential(
     box: NDArray[np.float64] | None = None,
     gp_params: dict[str, Any] | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_local(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -1097,7 +1095,6 @@ def neb_search_local(
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_local_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -1109,7 +1106,6 @@ def neb_search_local_potential(
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_periodic(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -1120,7 +1116,6 @@ def neb_search_periodic(
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_periodic_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -1132,7 +1127,6 @@ def neb_search_periodic_potential(
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
