@@ -3505,7 +3505,19 @@ static void oracle_failed(double* energy)
     if (energy) *energy = std::numeric_limits<double>::quiet_NaN();
 }
 
-void gpr_oracle_lj(int /*n_coords*/, const double* positions, double* energy,
+static bool oracle_coords_mismatch(int n_coords, int expected,
+                                   const char* oracle_name, double* energy)
+{
+    if (n_coords == expected) return false;
+    const std::string message = std::string(oracle_name) + ": expected " +
+                                std::to_string(expected) +
+                                " coordinates, got " + std::to_string(n_coords);
+    (void)fail(GPR_ERR_INVALID_ARG, message.c_str());
+    oracle_failed(energy);
+    return true;
+}
+
+void gpr_oracle_lj(int n_coords, const double* positions, double* energy,
                    double* gradient, void* user_data)
 {
     auto* params = static_cast<gpr_lj_params_t*>(user_data);
@@ -3513,12 +3525,15 @@ void gpr_oracle_lj(int /*n_coords*/, const double* positions, double* energy,
         oracle_failed(energy);
         return;
     }
+    if (oracle_coords_mismatch(n_coords, 3 * params->n_atoms, "gpr_oracle_lj",
+                               energy))
+        return;
     if (gpr_potential_lj(positions, params->n_atoms, params->epsilon,
                          params->sigma, energy, gradient) != GPR_SUCCESS)
         oracle_failed(energy);
 }
 
-void gpr_oracle_muller_brown(int /*n_coords*/, const double* positions,
+void gpr_oracle_muller_brown(int n_coords, const double* positions,
                              double* energy, double* gradient,
                              void* /*user_data*/)
 {
@@ -3526,17 +3541,20 @@ void gpr_oracle_muller_brown(int /*n_coords*/, const double* positions,
         oracle_failed(energy);
         return;
     }
+    if (oracle_coords_mismatch(n_coords, 2, "gpr_oracle_muller_brown", energy))
+        return;
     if (gpr_potential_muller_brown(positions, energy, gradient) != GPR_SUCCESS)
         oracle_failed(energy);
 }
 
-void gpr_oracle_leps(int /*n_coords*/, const double* positions, double* energy,
+void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
                      double* gradient, void* /*user_data*/)
 {
     if (!positions || !energy || !gradient) {
         oracle_failed(energy);
         return;
     }
+    if (oracle_coords_mismatch(n_coords, 2, "gpr_oracle_leps", energy)) return;
     if (gpr_potential_leps(positions, energy, gradient) != GPR_SUCCESS)
         oracle_failed(energy);
 }
