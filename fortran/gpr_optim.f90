@@ -2020,8 +2020,12 @@ contains
     value = 0_c_int
     rc = c_gpr_model_prediction_supported_checked(self%handle, &
         R_query, size(R_query, kind=c_size_t), int(n_coords, c_int), value)
-    if (rc == GPR_SUCCESS) supported = value /= 0_c_int
-    if (present(ierr)) ierr = int(rc)
+    if (rc == GPR_SUCCESS) then
+      supported = value /= 0_c_int
+    else if (.not. present(ierr)) then
+      supported = .false.
+    end if
+    call report_status(rc, ierr)
   end subroutine
 
   !> Posterior-mean Hessian (n_coords x n_coords, symmetric) at R_query.
@@ -2034,13 +2038,15 @@ contains
     integer(c_int) :: rc
 
     if (n_coords <= 0 .or. size(R_query) < n_coords .or. &
-        size(H_out) < n_coords * n_coords) then
+        size(H_out, kind=c_size_t) < &
+        int(n_coords, c_size_t) * int(n_coords, c_size_t)) then
       rc = GPR_ERR_INVALID_ARG
     else
       rc = c_gpr_model_predict_hessian(self%handle, R_query, H_out, &
           int(n_coords, c_int))
     end if
-    if (present(ierr)) ierr = int(rc)
+    if (rc /= GPR_SUCCESS) H_out = 0.0_c_double
+    call report_status(rc, ierr)
   end subroutine
 
   !> Factors of one trained energy prediction.
@@ -2055,6 +2061,11 @@ contains
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc, c_order, cap
 
+    energy = 0.0_c_double
+    scale = 0.0_c_double
+    mean = 0.0_c_double
+    kstar = 0.0_c_double
+    weights = 0.0_c_double
     order = 0
     cap = int(min(size(kstar), size(weights)), c_int)
     if (n_coords <= 0 .or. size(R_query) < n_coords .or. cap <= 0) then
@@ -2066,7 +2077,7 @@ contains
           c_order)
       if (rc == GPR_SUCCESS) order = int(c_order)
     end if
-    if (present(ierr)) ierr = int(rc)
+    call report_status(rc, ierr)
   end subroutine
 
   !> Optimizer iterations the last train ran, or -1 if missing.
