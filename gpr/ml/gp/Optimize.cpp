@@ -927,9 +927,10 @@ GaussianProcessRegression::ForceCalibrationReport
 GaussianProcessRegression::calibrateHeldOutForces(
     const Observation& held_out, const double nominal_probability)
 {
+    const double central_probability = 0.5 * (1.0 + nominal_probability);
     if (!(nominal_probability > 0.0 && nominal_probability < 1.0) ||
-        held_out.R.rows() <= 0 || held_out.R.cols() <= 0 ||
-        held_out.G.rows() != held_out.R.rows() ||
+        !(central_probability < 1.0) || held_out.R.rows() <= 0 ||
+        held_out.R.cols() <= 0 || held_out.G.rows() != held_out.R.rows() ||
         held_out.G.cols() != held_out.R.cols() || !held_out.R.allFinite() ||
         !held_out.G.allFinite()) {
         throw std::invalid_argument(
@@ -963,7 +964,7 @@ GaussianProcessRegression::calibrateHeldOutForces(
     if (!(reported_scale > 0.0) || !std::isfinite(reported_scale))
         throw std::runtime_error("posterior variance scale is invalid");
     const double quantile = math::DistributionFunctions().normalCDFInverse(
-        0.5 * (1.0 + nominal_probability), 0.0, 1.0);
+        central_probability, 0.0, 1.0);
     double sum = 0.0;
     double sumsq = 0.0;
     double sum_log_predictive_density = 0.0;

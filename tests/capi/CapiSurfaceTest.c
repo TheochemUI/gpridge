@@ -709,11 +709,14 @@ static void test_loo_calibration(void)
 {
     const double sentinel = -7.25;
     const double probability = (double)N_OBS / ((double)N_OBS + 1.0);
+    double R[N_OBS * N_COORDS], E[N_OBS], G[N_OBS * N_COORDS];
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = trained_model(GPR_MODEL_GP, atoms);
+    gpr_model_t tp_model = trained_model(GPR_MODEL_TP, atoms);
     gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
     gpr_calibration_report_t report;
 
+    lj_dimer_data(R, E, G);
     memset(&report, 0, sizeof report);
     report.calibration_scale = sentinel;
     CHECK(gpr_model_calibrate_loo_checked(NULL, probability, &report) ==
@@ -731,6 +734,20 @@ static void test_loo_calibration(void)
           GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_calibrate_loo_checked(model, probability, NULL) ==
           GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_calibrate_loo_checked(model, nextafter(1.0, 0.0),
+                                          &report) == GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_loo_checked(tp_model, probability, &report) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_forces_checked(
+              tp_model, R, N_OBS * N_COORDS, G, N_OBS * N_COORDS, N_OBS,
+              N_COORDS, probability, &report) == GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
+    CHECK(gpr_model_calibrate_forces_checked(
+              model, R, N_OBS * N_COORDS, G, N_OBS * N_COORDS, N_OBS, N_COORDS,
+              nextafter(1.0, 0.0), &report) == GPR_ERR_INVALID_ARG);
+    CHECK(report.calibration_scale == sentinel);
 
     CHECK(gpr_model_calibrate_loo_checked(model, probability, &report) ==
           GPR_SUCCESS);
@@ -747,6 +764,7 @@ static void test_loo_calibration(void)
     CHECK(isfinite(report.mean_log_predictive_density));
 
     gpr_model_destroy(untrained);
+    gpr_model_destroy(tp_model);
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
 }

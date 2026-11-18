@@ -1661,6 +1661,9 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
     GPR_CHECK_EXTENT("R_holdout", R_holdout, R_len, grid);
     GPR_CHECK_EXTENT("G_true", G_true, G_len, grid);
     if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (model->type != GPR_MODEL_GP)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "Gaussian calibration requires a GP model");
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_holdout || !G_true || !report || n_holdout <= 0 ||
         n_coords != model->n_coords)
@@ -1693,6 +1696,9 @@ int gpr_model_calibrate_loo_checked(gpr_model_t model,
 {
     GPR_TRY
     if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (model->type != GPR_MODEL_GP)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "Gaussian calibration requires a GP model");
     if (!report || !(nominal_probability > 0.0 && nominal_probability < 1.0) ||
         !std::isfinite(nominal_probability))
         return GPR_FAIL(GPR_ERR_INVALID_ARG);

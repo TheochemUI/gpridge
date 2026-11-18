@@ -122,7 +122,8 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * gpr_model_n_observations, gpr_neb_result_converged, gpr_neb_result_n_images
  * and similar) do not return these codes; their comments say what they
  * return. GPR_ERR_CHOLESKY, GPR_ERR_OPTIMIZER and GPR_ERR_NOT_CONVERGED are
- * reserved: no function of this ABI returns them.
+ * normally reserved; gpr_model_train_marginal_likelihood_checked returns
+ * GPR_ERR_OPTIMIZER when a fit does not produce finite parameters.
  */
 enum {
     GPR_SUCCESS = 0,
@@ -1049,7 +1050,9 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
  * internally. The held-out rows are never added to the fitted model.
  * Standardized residuals use latent force variances after removing the
  * reported training-residual multiplier. Exactly deterministic components
- * with exactly zero residual are omitted without a variance floor.
+ * with exactly zero residual are omitted without a variance floor. The
+ * nominal probability must produce a finite, representable central Gaussian
+ * quantile.
  */
 int gpr_model_calibrate_forces_checked(gpr_model_t model,
                                        const double* R_holdout, size_t R_len,
@@ -1067,7 +1070,8 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
  * does not alter the fitted model. The report uses the same residual,
  * coverage, scale and log-density fields as held-out force calibration;
  * `posterior_variance_scale` is 1 because this calculation uses the fitted
- * covariance itself.
+ * covariance itself. The nominal probability must produce a finite,
+ * representable central Gaussian quantile.
  */
 int gpr_model_calibrate_loo_checked(gpr_model_t model,
                                     double nominal_probability,

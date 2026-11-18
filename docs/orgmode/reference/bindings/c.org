@@ -301,7 +301,9 @@ Both calibration calls fill =gpr_calibration_report_t=. In addition to the
 same residual moments, scale and coverage fields, it reports mean Gaussian
 log predictive density in physical output units. LOO sets
 =posterior_variance_scale= to one because it uses the fitted covariance
-directly.
+directly. Both calls require a Gaussian-process model; Student-t models are
+rejected because their predictive calibration is not Gaussian. The nominal
+probability must also have a representable central Gaussian quantile.
 
 =gpr_model_append_fixed_checked= appends complete energy-gradient rows while
 holding the selected hyperparameters fixed. It accepts the append only when

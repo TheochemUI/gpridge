@@ -1005,10 +1005,12 @@ GaussianProcessRegression::LeaveOneOutCalibrationReport
 GaussianProcessRegression::calibrateLeaveOneOut(
     const double nominal_probability) const
 {
+    const double central_probability = 0.5 * (1.0 + nominal_probability);
     if (!(nominal_probability > 0.0 && nominal_probability < 1.0) ||
-        !std::isfinite(nominal_probability)) {
+        !std::isfinite(nominal_probability) || !(central_probability < 1.0)) {
         throw std::invalid_argument(
-            "LOO calibration requires a nominal probability in (0, 1)");
+            "LOO calibration requires a representable central Gaussian "
+            "probability in (0, 1)");
     }
 
     Eigen::VectorXd weights;
@@ -1039,7 +1041,7 @@ GaussianProcessRegression::calibrateLeaveOneOut(
         throw std::runtime_error("posterior output variance scale is invalid");
     }
     const double quantile = math::DistributionFunctions().normalCDFInverse(
-        0.5 * (1.0 + nominal_probability), 0.0, 1.0);
+        central_probability, 0.0, 1.0);
     if (!(quantile > 0.0) || !std::isfinite(quantile))
         throw std::runtime_error("normal quantile is invalid");
 
