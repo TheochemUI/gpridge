@@ -390,13 +390,16 @@ print("zero-filled config rejected:", err.value.decode())
 #+begin_example
 empty config accepted
 gate config accepted
-zero-filled config rejected: gpr engine: config is neither an RgpotEngineGprGate nor a size this build understands
+zero-filled config rejected: gpr engine: config is not a GprParams message: capnp/message.c++:99: failed: expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.
 #+end_example
 
-The text after the =gpr engine:= prefix can depend on the build. In a build
-with Cap'n Proto the source sends any blob whose length is a multiple of 8
-bytes, other than the 40-byte gate struct, down a =GprParams= path first,
-so its message for this blob can differ. That build was not tried.
+The text after the =gpr engine:= prefix depends on the build. This tree is
+built with Cap'n Proto. A blob whose length is a multiple of 8 bytes, other
+than the 40-byte gate struct, is read as a =GprParams= message first.
+Sixteen zero bytes have no root pointer, and the listing is that
+rejection's first line. The =stack:= line after it is the exception's own
+trace. A build without that schema reports that the blob is neither an
+=RgpotEngineGprGate= nor a size it understands.
 
 Three limits matter when eOn loads the engine.
 
