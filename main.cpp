@@ -3738,35 +3738,44 @@ static int runGprd(int argc, char** argv)
         // band driver's format: the hyperparameter objective, the
         // factorizations of the conditioned model, the predictions, the
         // residual model, and the oracle, so a campaign's breakdown closes.
+        const auto phase_totals = gpr::PhaseTimers::runTotals();
         std::cout << "communication_seconds="
-                  << gpr::PhaseTimers::communication_seconds << "\n";
+                  << phase_totals.communication_seconds << "\n";
         std::cout << "GP phase times: objective "
-                  << gpr::PhaseTimers::objective_seconds << "s across "
-                  << gpr::PhaseTimers::objective_count
+                  << phase_totals.objective_seconds << "s across "
+                  << phase_totals.objective_count
                   << " evaluations (assembly "
-                  << gpr::PhaseTimers::assembly_seconds << "s, gradient "
-                  << gpr::PhaseTimers::gradient_seconds << "s); factorization "
-                  << gpr::PhaseTimers::factorization_seconds << "s across "
-                  << gpr::PhaseTimers::factorization_count << " (cholesky "
-                  << gpr::PhaseTimers::cholesky_seconds << "s); predict "
-                  << gpr::PhaseTimers::predict_seconds << "s across "
-                  << gpr::PhaseTimers::predict_count << " (variance "
-                  << gpr::PhaseTimers::variance_seconds << "s across "
-                  << gpr::PhaseTimers::variance_count << "); residual "
-                  << gpr::PhaseTimers::residual_seconds << "s, correction "
-                  << gpr::PhaseTimers::correction_seconds << "s, conditioning "
-                  << gpr::PhaseTimers::condition_seconds << "s, subset "
-                  << gpr::PhaseTimers::subset_seconds << "s, support "
-                  << gpr::PhaseTimers::support_seconds << "s (refit "
-                  << gpr::PhaseTimers::support_refit_seconds
+                  << phase_totals.assembly_seconds << "s, gradient "
+                  << phase_totals.gradient_seconds << "s); factorization "
+                  << phase_totals.factorization_seconds << "s across "
+                  << phase_totals.factorization_count << " (cholesky "
+                  << phase_totals.cholesky_seconds << "s); predict "
+                  << phase_totals.predict_seconds << "s across "
+                  << phase_totals.predict_count << " (variance "
+                  << phase_totals.variance_seconds << "s across "
+                  << phase_totals.variance_count << "); residual "
+                  << phase_totals.residual_seconds << "s, correction "
+                  << phase_totals.correction_seconds << "s, conditioning "
+                  << phase_totals.condition_seconds << "s, subset "
+                  << phase_totals.subset_seconds << "s, support "
+                  << phase_totals.support_seconds << "s (refit "
+                  << phase_totals.support_refit_seconds
                   << "s), projection "
-                  << (gpr::PhaseTimers::projection_assembly_seconds +
-                      gpr::PhaseTimers::projection_factor_seconds +
-                      gpr::PhaseTimers::projection_cross_seconds +
-                      gpr::PhaseTimers::projection_solve_seconds +
-                      gpr::PhaseTimers::projection_schur_seconds)
-                  << "s across " << gpr::PhaseTimers::projection_count
-                  << ", oracle " << gpr::PhaseTimers::oracle_seconds << "s\n";
+                  << (phase_totals.projection_assembly_seconds +
+                      phase_totals.projection_factor_seconds +
+                      phase_totals.projection_cross_seconds +
+                      phase_totals.projection_solve_seconds +
+                      phase_totals.projection_schur_seconds)
+                  << "s across " << phase_totals.projection_count << ", oracle "
+                  << phase_totals.oracle_seconds << "s\n";
+        std::cout << "GP fit partition: setup " << phase_totals.setup_seconds
+                  << "s, cache " << phase_totals.cache_seconds
+                  << "s, descriptor " << phase_totals.descriptor_seconds
+                  << "s, posterior " << phase_totals.posterior_seconds
+                  << "s, curvature " << phase_totals.curvature_seconds
+                  << "s, energy " << phase_totals.energy_seconds
+                  << "s, optimizer schedule " << phase_totals.schedule_seconds
+                  << "s\n";
     }
     mpi_lifetime.finalize();
     return exit_code;

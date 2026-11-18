@@ -5489,9 +5489,9 @@ static int runGprn(int argc, char** argv)
         // hyperparameter objective (one covariance assembly and factor
         // per evaluation), the factorizations of the conditioned model,
         // the mean and variance predictions, and the residual model.
-        std::cout << "communication_seconds="
-                  << gpr::PhaseTimers::communication_seconds << "\n";
         const auto phase_totals = gpr::PhaseTimers::runTotals();
+        std::cout << "communication_seconds="
+                  << phase_totals.communication_seconds << "\n";
         std::cout << "GP kernel times: factor "
                   << gpr::linalg::teamFactorWallSeconds() << "s, solve "
                   << gpr::linalg::teamSolveWallSeconds() << "s, eigenpairs "
@@ -5513,6 +5513,30 @@ static int runGprn(int argc, char** argv)
                   << phase_totals.correction_seconds << "s, conditioning "
                   << phase_totals.condition_seconds << "s, subset "
                   << phase_totals.subset_seconds << "s\n";
+        std::cout << "GP fit partition: setup " << phase_totals.setup_seconds
+                  << "s, cache " << phase_totals.cache_seconds
+                  << "s, descriptor " << phase_totals.descriptor_seconds
+                  << "s, posterior " << phase_totals.posterior_seconds
+                  << "s, curvature " << phase_totals.curvature_seconds
+                  << "s, energy " << phase_totals.energy_seconds
+                  << "s, optimizer schedule " << phase_totals.schedule_seconds
+                  << "s\n";
+        std::cout << "GP work sizes: objective rows "
+                  << phase_totals.objective_rows << " across "
+                  << phase_totals.objective_channels
+                  << " target channels; factor rows "
+                  << phase_totals.factorization_rows << "; gradients "
+                  << phase_totals.gradient_count << "; geometry builds "
+                  << phase_totals.geometry_builds << "\n";
+        std::cout << "Band phase times: inner "
+                  << phase_totals.band_inner_seconds << "s, refit "
+                  << phase_totals.band_refit_seconds << "s, path "
+                  << phase_totals.band_path_seconds << "s, predict "
+                  << phase_totals.band_predict_seconds << "s across "
+                  << phase_totals.band_predict_count << " image predictions"
+                  << ", certificate "
+                  << phase_totals.band_certificate_seconds << "s, drift "
+                  << phase_totals.band_drift_seconds << "s\n";
         std::cout << "Hyperparameter fits: " << gpr::PhaseTimers::fit_count
                   << " (" << gpr::PhaseTimers::fit_evaluations
                   << " objective evaluations); ending within the step "
@@ -5520,6 +5544,8 @@ static int runGprn(int argc, char** argv)
                   << gpr::PhaseTimers::unmoved_fit_count << " ("
                   << gpr::PhaseTimers::unmoved_fit_evaluations
                   << " evaluations)\n";
+        std::cout << "Hyperparameter fit retries: "
+                  << gpr::PhaseTimers::fit_restarts << "\n";
         std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
                   << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iterations: "
