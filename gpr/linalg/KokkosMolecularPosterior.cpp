@@ -131,6 +131,10 @@ struct DescriptorRows {
         return {q, {}, channel, geometry, first, second, spatial};
     }
 };
+bool sameVector(const Eigen::VectorXd& left, const Eigen::VectorXd& right)
+{
+    return left.size() == right.size() && (left.array() == right.array()).all();
+}
 bool identical(const EigenMatrix& a, const EigenMatrix& b)
 {
     return a.rows() == b.rows() && a.cols() == b.cols() &&
@@ -306,7 +310,7 @@ struct KokkosMolecularPosterior::Impl {
     bool describe(DescriptorRows& out, const EigenMatrix& input,
                   const Eigen::VectorXd& channels)
     {
-        if (identical(out.witness, input) && out.indices == channels)
+        if (identical(out.witness, input) && sameVector(out.indices, channels))
             return false;
         if (input.cols() < 3 * moving || channels.size() != input.rows() ||
             !input.allFinite())
@@ -500,11 +504,11 @@ double KokkosMolecularPosterior::condition(const EigenMatrix& rows,
                          "gpr inverse squared lengths");
     s.hyper = {s.lengths, magnitude, constant};
     s.nugget = nugget;
-    if (s.target_witness != y) {
+    if (!sameVector(s.target_witness, y)) {
         s.targets = s.upload(y, "gpr observation targets");
         s.target_witness = y;
     }
-    if (s.noise_witness != noise) {
+    if (!sameVector(s.noise_witness, noise)) {
         s.noise = s.upload(noise, "gpr observation noise");
         s.noise_witness = noise;
     }
@@ -584,7 +588,7 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
 void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)
 {
     auto& s = *impl_;
-    if (s.target_witness == targets) return;
+    if (sameVector(s.target_witness, targets)) return;
     s.targets = s.upload(targets, "gpr observation targets");
     s.posterior.set_targets(s.targets);
     s.target_witness = targets;
