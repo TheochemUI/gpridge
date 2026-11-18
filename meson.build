@@ -393,7 +393,11 @@ elif linalg_backend == 'cholmod'
     endif
     gpr_optim_deps += cholmod_dep
 elif linalg_backend == 'kokkos'
-    gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
+    gpr_optim_args += [
+        '-DGPR_LINALG_KOKKOS',
+        '-DEIGEN_NO_CUDA',
+        '-DEIGEN_NO_HIP',
+    ]
     kokkos_dep = dependency(
         'Kokkos',
         version: '>=4.7',
@@ -438,6 +442,8 @@ elif linalg_backend == 'kokkos'
                 endif
                 gpr_optim_cuda_args += [
                     '-std=c++20',
+                    '-DEIGEN_NO_CUDA',
+                    '-DEIGEN_NO_HIP',
                     '--extended-lambda',
                     '--expt-relaxed-constexpr',
                     '-arch=sm_' + kokkos_cuda_arch,
