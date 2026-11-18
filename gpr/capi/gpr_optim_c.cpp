@@ -227,6 +227,10 @@ struct BandLayout {
     Eigen::VectorXd pack(const Eigen::VectorXd& full) const
     {
         if (!packed()) return full;
+        if (full.size() != full_template.size()) {
+            throw std::invalid_argument(
+                "GP NEB layout pack expects a full-size coordinate vector");
+        }
         Eigen::VectorXd out(3 * static_cast<Eigen::Index>(moving_index.size()));
         for (std::size_t k = 0; k < moving_index.size(); ++k)
             out.segment<3>(3 * static_cast<Eigen::Index>(k)) =
@@ -237,6 +241,11 @@ struct BandLayout {
     Eigen::VectorXd unpack(const Eigen::VectorXd& moving) const
     {
         if (!packed()) return moving;
+        if (moving.size() !=
+            3 * static_cast<Eigen::Index>(moving_index.size())) {
+            throw std::invalid_argument(
+                "GP NEB layout unpack expects moving-atom coordinates only");
+        }
         Eigen::VectorXd out = full_template;
         for (std::size_t k = 0; k < moving_index.size(); ++k)
             out.segment<3>(3 * moving_index[k]) =
