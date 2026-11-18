@@ -588,19 +588,6 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
         if (projected.size() != n || !projected.allFinite()) return false;
         Eigen::VectorXd var_e = prior_diag - projected;
-        for (Eigen::Index i = 0; i < var_e.size(); ++i) {
-            const double prior = prior_diag(i);
-            const double roundoff = std::numeric_limits<double>::epsilon() *
-                                    std::max(1.0, std::abs(prior));
-            if (!std::isfinite(var_e(i))) {
-                var_e(i) = std::numeric_limits<double>::infinity();
-            } else if (var_e(i) < 0.0) {
-                var_e(i) = (std::abs(var_e(i)) <= roundoff)
-                               ? 0.0
-                               : std::numeric_limits<double>::infinity();
-            }
-        }
-        if (!var_e.allFinite()) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
         var_full.head(n) = var_e;
         Eigen::VectorXd energy_noise = Eigen::VectorXd::Zero(n);
@@ -611,6 +598,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         applyHssvdTrainingRowLatentVariance(query.R, var_full, total_sigma2,
                                             &observation_noise);
         var_e = var_full.head(n);
+        for (Eigen::Index i = 0; i < var_e.size(); ++i) {
+            if (!std::isfinite(var_e(i)) || !(var_e(i) >= 0.0)) return false;
+        }
         const double s2 = y_scale_ * y_scale_;
         var_e *= s2 * hssvd_variance_calibration_factor_;
         energy_variance = var_e.transpose();
@@ -680,6 +670,77 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     energy_variance =
         (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
         var_e.transpose();
+    return true;
+}
+
+bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
+    const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
+    Eigen::RowVectorXd& energy_variance_upper)
+{
+    ScopedVarianceTimer variance_timer;
+    energy_variance_lower.resize(0);
+    energy_variance_upper.resize(0);
+    const Index_t n = query.R.rows();
+    const Index_t D = query.R.cols();
+    if (n <= 0 || D <= 0) return false;
+    if (atomic_environment_model_ || active_posterior_ ||
+        (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+        uncertainty_mode_ != UncertaintyMode::MAP || R_matrix.rows() <= 0 ||
+        R_indices.size() != R_matrix.rows() || !canUseHssvdVariance()) {
+        return false;
+    }
+
+    EigenMatrix R_e = query.R;
+    Eigen::VectorXd R_e_ind = Eigen::VectorXd::Zero(n);
+    EigenMatrix Kstar;
+    Eigen::VectorXd prior_diag;
+    if (assembleHssvdDualCrossCovariance(R_e, Kstar, &prior_diag,
+                                         /*energy_only=*/true)) {
+        priorFromKernelDiagonal(R_e, prior_diag);
+    } else {
+        evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, Kstar,
+                                 /*serial_per_rank=*/true);
+        EigenMatrix cov_matrix;
+        evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                         /*serial_per_rank=*/true);
+        if (cov_matrix.rows() != n || cov_matrix.cols() != n) return false;
+        prior_diag = cov_matrix.diagonal();
+        priorFromTrainingDiagonal(R_e, prior_diag);
+    }
+    if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n ||
+        prior_diag.size() != n)
+        return false;
+
+    const double total_sigma2 = totalPosteriorNoiseVariance();
+    const auto intervals = hssvd_basis_.noisyBorderedVarianceIntervals(
+        Kstar, prior_diag, total_sigma2);
+    if (static_cast<Index_t>(intervals.size()) != n) return false;
+
+    const long double scale_ld =
+        static_cast<long double>(y_scale_) *
+        static_cast<long double>(y_scale_) *
+        static_cast<long double>(hssvd_variance_calibration_factor_);
+    if (!(scale_ld > 0.0L) || !std::isfinite(scale_ld)) return false;
+
+    energy_variance_lower.resize(n);
+    energy_variance_upper.resize(n);
+    for (Index_t i = 0; i < n; ++i) {
+        const auto& iv = intervals[static_cast<std::size_t>(i)];
+        if (!std::isfinite(iv.lower) || !std::isfinite(iv.upper)) return false;
+        const long double lo_ld = static_cast<long double>(iv.lower) * scale_ld;
+        const long double hi_ld = static_cast<long double>(iv.upper) * scale_ld;
+        double lo = static_cast<double>(lo_ld);
+        if (static_cast<long double>(lo) > lo_ld)
+            lo = std::nextafter(lo, -std::numeric_limits<double>::infinity());
+        if (lo < 0.0) lo = 0.0;
+        double hi = static_cast<double>(hi_ld);
+        if (static_cast<long double>(hi) < hi_ld)
+            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
+        if (hi < lo) hi = lo;
+        energy_variance_lower(i) = lo;
+        energy_variance_upper(i) = hi;
+    }
     return true;
 }
 

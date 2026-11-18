@@ -66,23 +66,6 @@ void fillConservativeVariance(Observation& image)
     image.G.setConstant(inf);
 }
 
-void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
-                                    const Eigen::VectorXd& prior_diag)
-{
-    for (Eigen::Index i = 0; i < variance.size(); ++i) {
-        const double prior = (i < prior_diag.size()) ? prior_diag(i) : 1.0;
-        const double roundoff = std::numeric_limits<double>::epsilon() *
-                                std::max(1.0, std::abs(prior));
-        if (!std::isfinite(variance(i))) {
-            variance(i) = std::numeric_limits<double>::infinity();
-        } else if (variance(i) < 0.0) {
-            variance(i) = (std::abs(variance(i)) <= roundoff)
-                              ? 0.0
-                              : std::numeric_limits<double>::infinity();
-        }
-    }
-}
-
 // Projected self-quadratic diag(K*^T (K_r + eta2 I)^+ K*) of a joint query
 // block whose first n_energy columns are the energy channels. The energy
 // block is projected by a call of exactly the shape the energy-only gate
@@ -2025,15 +2008,12 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 hssvd_basis_, Kstar, N_im, total_sigma2);
             if (projected.size() == Kstar.cols() && projected.allFinite()) {
                 Eigen::VectorXd VarEG_R = prior_diag - projected;
-                clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
-                if (!VarEG_R.allFinite()) {
-                    for (Eigen::Index i = 0; i < VarEG_R.size(); ++i)
-                        if (!std::isfinite(VarEG_R(i)))
-                            VarEG_R(i) =
-                                std::numeric_limits<double>::infinity();
-                }
                 applyHssvdTrainingRowLatentVariance(
                     image1.R, VarEG_R, total_sigma2, &observation_noise);
+                for (Eigen::Index i = 0; i < VarEG_R.size(); ++i) {
+                    if (!std::isfinite(VarEG_R(i)) || !(VarEG_R(i) >= 0.0))
+                        VarEG_R(i) = std::numeric_limits<double>::infinity();
+                }
 
                 const double s2 = y_scale_ * y_scale_;
                 // LOO calibration factor rescales the REPORTED variance only
@@ -2089,14 +2069,12 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     priorFromKernelDiagonal(R_mod, observation_noise);
     prior_diag += observation_noise;
     Eigen::VectorXd VarEG_R = prior_diag - projected;
-    clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
-    if (!VarEG_R.allFinite()) {
-        for (Eigen::Index i = 0; i < VarEG_R.size(); ++i)
-            if (!std::isfinite(VarEG_R(i)))
-                VarEG_R(i) = std::numeric_limits<double>::infinity();
-    }
     applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
                                         &observation_noise);
+    for (Eigen::Index i = 0; i < VarEG_R.size(); ++i) {
+        if (!std::isfinite(VarEG_R(i)) || !(VarEG_R(i) >= 0.0))
+            VarEG_R(i) = std::numeric_limits<double>::infinity();
+    }
 
     const double s2 = y_scale_ * y_scale_;
     // LOO calibration factor rescales the REPORTED variance only (see

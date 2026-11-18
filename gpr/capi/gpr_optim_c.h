@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 12
+#define GPR_C_ABI_MINOR 13
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -1053,6 +1053,29 @@ int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
 int gpr_model_prediction_supported_checked(
     gpr_model_t model, const double* R_query, size_t R_len, int n_coords,
     int* supported);
+
+/**
+ * @brief Certified energy-variance enclosure [lower, upper] for each query (ABI 1.13).
+ *
+ * Evaluates the HS-SVD MAP bordered Schur variance enclosure
+ *   0 <= var_E_lower_out[j] <= var_E(x_j) <= var_E_upper_out[j]
+ * for n_queries points in R_queries (n_queries * n_coords). Both output
+ * arrays have length n_queries. Endpoints are rounded outward to binary64 and
+ * scaled by y_scale^2 * calibration_factor.
+ *
+ * Preconditions and failure modes:
+ * - Requires a trained HS-SVD MAP model (non-HS-SVD or non-MAP models return
+ *   GPR_ERR_UNSUPPORTED without writing output buffers).
+ * - Requires K + sigma2 I to be certified positive definite above the factor's
+ *   eigen/QR backward-error bound (throws BorderedVarianceError -> returns
+ *   GPR_ERR_INVALID_ARG when total noise is below factor resolution or K is
+ *   not PSD; the lower bound holds only under this PD precondition).
+ */
+int gpr_model_predict_energy_variance_interval(gpr_model_t model,
+                                               const double* R_queries,
+                                               int n_queries, int n_coords,
+                                               double* var_E_lower_out,
+                                               double* var_E_upper_out);
 
 /** @} */
 
