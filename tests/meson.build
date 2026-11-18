@@ -678,6 +678,16 @@ test(
     ],
 )
 
+# The declarative catalogue is the cross-surface contract for every TOML
+# option.  Keep it in sync with the canonical Cap'n Proto schema and CLI
+# reference before a binding adds another projection.
+test(
+    'test_option_schema',
+    find_program('python3'),
+    args: [meson.project_source_root() / 'scripts' / 'check_option_schema.py'],
+    workdir: meson.project_source_root(),
+)
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
