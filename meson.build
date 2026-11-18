@@ -432,7 +432,9 @@ elif linalg_backend == 'kokkos'
                     default_value: '',
                 )
                 if kokkos_cuda_arch == '' or kokkos_cuda_arch.contains(';')
-                    error('The Kokkos CUDA installation must export one CUDA architecture')
+                    error(
+                        'The Kokkos CUDA installation must export one CUDA architecture',
+                    )
                 endif
                 gpr_optim_cuda_args += [
                     '-std=c++20',
