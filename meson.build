@@ -59,6 +59,13 @@ gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
 
+if get_option('enzyme') == 'auto'
+    enzyme_dep = dependency('enzyme', required: false)
+    if enzyme_dep.found()
+        gpr_optim_args += ['-DGPR_ENZYME_TOOLCHAIN_DETECTED']
+    endif
+endif
+
 # The wheel sdist carries subprojects/cargo-home, which is gitignored.
 # scripts/vendor_sdist_deps.py fills it; this copies it into the archive.
 meson.add_dist_script('scripts/pack_cargo_home.py')
@@ -2619,6 +2626,9 @@ if get_option('do_install')
             'AtomicDimer.h',
             'AtomicDimer.inl',
             'Enums.h',
+        ],
+        'gpr/derivatives': [
+            'DerivativeProvider.h',
         ],
         'gpr/auxiliary': [
             'AdditionalFunctionality.h',
