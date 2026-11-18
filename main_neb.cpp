@@ -1007,6 +1007,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "
      "predictive (classic get_variance.m, nugget included). Default latent."},
+    {"GP model", "--stable-posterior-variance",
+     "Use cancellation-free posterior variances and the local spectral floor. "
+     "Default off."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
      "bma. Default map when unset. Unknown non-null values exit with an "
