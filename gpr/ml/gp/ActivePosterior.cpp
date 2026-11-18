@@ -2853,7 +2853,8 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
     const auto candidate_cross =
         makeKernelCrossCovariance(state.kernel, candidate_position);
     EigenMatrix target_candidate(target_queries.size() * dimensions, channels);
-    linalg::ExactSum target_variance;
+    double target_variance = 0.0;
+    linalg::ExactSum stable_target_variance;
     Eigen::Index first = 0;
     for (const Eigen::Index target: target_queries) {
         const Coord target_position = positions.middleRows(target, 1);
@@ -2863,11 +2864,17 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
             candidate_cross(target_position).bottomRows(dimensions);
         for (Eigen::Index channel = 1; channel < channels; ++channel) {
             const Eigen::Index source = channel * count + target;
-            target_variance.add(background(source, source));
-            target_variance.add(residual_self(channel, channel));
-            for (Eigen::Index row = 0; row < whitened.rows(); ++row)
-                target_variance.addProduct(-whitened(row, source),
-                                           whitened(row, source));
+            if (linalg::stablePosteriorVarianceEnabled()) {
+                stable_target_variance.add(background(source, source));
+                stable_target_variance.add(residual_self(channel, channel));
+                for (Eigen::Index row = 0; row < whitened.rows(); ++row)
+                    stable_target_variance.addProduct(-whitened(row, source),
+                                                      whitened(row, source));
+            } else {
+                target_variance += background(source, source) +
+                                   residual_self(channel, channel) -
+                                   whitened.col(source).squaredNorm();
+            }
             target_candidate.row(first + channel - 1).noalias() -=
                 whitened.col(source).transpose() * candidate_whitened;
             for (Eigen::Index column = 0; column < channels; ++column)
@@ -2876,9 +2883,11 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         }
         first += dimensions;
     }
-    return jointObservationVarianceReduction(
-        std::move(candidate), target_candidate, target_variance.value(),
-        noise_variance);
+    if (linalg::stablePosteriorVarianceEnabled())
+        target_variance = stable_target_variance.value();
+    return jointObservationVarianceReduction(std::move(candidate),
+                                             target_candidate, target_variance,
+                                             noise_variance);
 }
 
 double GaussianProcessRegression::calculateActivePosteriorFunctionalVariance(
@@ -2965,11 +2974,20 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         training_energy.cols() != n || !training_energy.allFinite() ||
         !hasTrainingCholeskyFactor(training_energy.rows()))
         return false;
-    Eigen::VectorXd variance =
-        backend().bordered_cholesky_diagonal(L, training_energy, prior_diag);
+    Eigen::VectorXd variance;
+    if (linalg::stablePosteriorVarianceEnabled())
+        variance =
+            backend().bordered_cholesky_diagonal(L, training_energy, prior_diag);
+    else
+        variance =
+            prior_diag - backend().forward_solve_mat_colwise_squared_norm(
+                             L, training_energy);
     if (variance.size() != n || !variance.allFinite()) return false;
     for (Eigen::Index i = 0; i < n; ++i) {
-        const double scale = std::abs(prior_diag(i));
+        const double scale =
+            linalg::stablePosteriorVarianceEnabled()
+                ? std::abs(prior_diag(i))
+                : std::max(1.0, std::abs(prior_diag(i)));
         const double roundoff = std::numeric_limits<double>::epsilon() * scale;
         if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
             variance(i) = 0.0;
