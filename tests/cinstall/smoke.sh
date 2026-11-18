@@ -173,6 +173,27 @@ libs=$(pkgc --libs)
 libdir=$(pkgc --variable=libdir)
 includedir=$(pkgc --variable=includedir)
 
+# pkg-config must not point a consumer at the uninstalled source tree.
+# The staged prefix lives under the build tree, which may itself sit
+# inside the source tree; that path is the install, not the sources.
+reject_source_include() {
+    for flag in $1; do
+        case $flag in
+        -I*)
+            dir=${flag#-I}
+            case $dir in
+            "$build" | "$build"/*) ;;
+            "$src" | "$src"/*)
+                echo "include path is the source tree: $flag" >&2
+                exit 1
+                ;;
+            esac
+            ;;
+        esac
+    done
+}
+reject_source_include "$cflags"
+
 header=$includedir/gpr/capi/gpr_optim_c.h
 if [ ! -f "$header" ]; then
     echo "pkg-config includedir has no gpr/capi/gpr_optim_c.h: $header" >&2
@@ -331,6 +352,137 @@ $cxx -std=c++17 -Wall -Wextra -Werror $cflags "$out/consumer.cpp" $libs $rpath_l
     -Wl,-rpath,"$libdir" -o "$out/consumer_cxx"
 if [ "$(run_built "$out/consumer_cxx")" != "$version 1" ]; then
     echo "C++ consumer: unexpected output" >&2
+    exit 1
+fi
+
+# The installed C++ headers include <minimage.h>. Eigen is the other
+# public header dependency and is not part of this prefix; it has to come
+# from outside the source tree. minimage itself comes only from
+# gpr_optim.pc (Requires, or -I${includedir} plus -lminimage).
+eigen_cflags=
+for candidate in \
+    ${EIGEN_INCLUDE:+$EIGEN_INCLUDE} \
+    ${CONDA_PREFIX:+$CONDA_PREFIX/include/eigen3} \
+    ${CONDA_PREFIX:+$CONDA_PREFIX/include} \
+    /usr/include/eigen3 \
+    /usr/include; do
+    if [ -f "$candidate/Eigen/Dense" ]; then
+        case $candidate in
+        "$build" | "$build"/*) ;;
+        "$src" | "$src"/*) continue ;;
+        esac
+        eigen_cflags="-I$candidate"
+        break
+    fi
+done
+if [ -z "$eigen_cflags" ]; then
+    echo "no Eigen headers outside the source tree" >&2
+    exit 1
+fi
+reject_source_include "$eigen_cflags"
+cat >"$out/minimage_consumer.cpp" <<'EOF'
+#include <gpr/auxiliary/MinImage.h>
+#include <minimage.h>
+
+#include <cstdio>
+
+int main()
+{
+    const char* version = mi_version();
+    if (version == nullptr || version[0] == '\0') return 1;
+    const double cell[9] = {};
+    gpr::geometry::PairBox box(cell);
+    const Eigen::Vector3d p(0.0, 0.0, 0.0);
+    const Eigen::Vector3d q(1.0, 0.0, 0.0);
+    const double d2 = box.dist2(p, q);
+    if (!(d2 > 0.999 && d2 < 1.001)) return 2;
+    std::printf("%s %g\n", version, d2);
+    return 0;
+}
+EOF
+# shellcheck disable=SC2086
+$cxx -std=c++17 -Wall -Wextra -Werror $cflags $eigen_cflags \
+    "$out/minimage_consumer.cpp" $libs $rpath_link \
+    -Wl,-rpath,"$libdir" -o "$out/minimage_consumer"
+minimage_out=$(run_built "$out/minimage_consumer")
+printf '%s\n' "$minimage_out"
+case $minimage_out in
+*" 1") ;;
+*)
+    echo "C++ minimage consumer: unexpected output: $minimage_out" >&2
+    exit 1
+    ;;
+esac
+
+# Fortran against the installed library, with no module source and no
+# source-tree include path. The binding module is exercised separately.
+cat >"$out/fortran_consumer.f90" <<'EOF'
+program fortran_consumer
+  use, intrinsic :: iso_c_binding
+  implicit none
+  interface
+    function gpr_version() bind(C, name='gpr_version')
+      import :: c_ptr
+      type(c_ptr) :: gpr_version
+    end function
+    function gpr_abi_check(major, minor) bind(C, name='gpr_abi_check')
+      import :: c_int
+      integer(c_int), value :: major, minor
+      integer(c_int) :: gpr_abi_check
+    end function
+  end interface
+  type(c_ptr) :: text
+  character(kind=c_char), pointer :: bytes(:)
+  integer(c_int) :: status
+  status = gpr_abi_check(1_c_int, 0_c_int)
+  if (status /= 0) error stop 'gpr_abi_check'
+  text = gpr_version()
+  call c_f_pointer(text, bytes, [1])
+  if (.not. associated(bytes)) error stop 'gpr_version'
+  if (bytes(1) == c_null_char) error stop 'empty version'
+end program
+EOF
+(
+    cd "$out"
+    # shellcheck disable=SC2086
+    $fc -std=f2018 fortran_consumer.f90 $libs -lstdc++ $rpath_link \
+        -Wl,-rpath,"$libdir" -o fortran_consumer
+)
+run_built "$out/fortran_consumer"
+
+# Rust against the same pkg-config link line. The declarations are the C
+# API; bindgen is not required to prove the library links.
+cat >"$out/consumer.rs" <<'EOF'
+use std::ffi::{CStr, c_char, c_int};
+use std::process::exit;
+
+extern "C" {
+    fn gpr_version() -> *const c_char;
+    fn gpr_abi_check(major: c_int, minor: c_int) -> c_int;
+}
+
+fn main() {
+    let status = unsafe { gpr_abi_check(1, 0) };
+    if status != 0 {
+        eprintln!("gpr_abi_check returned {status}");
+        exit(1);
+    }
+    let version = unsafe { CStr::from_ptr(gpr_version()) };
+    println!("{}", version.to_str().expect("version is utf-8"));
+}
+EOF
+if ! command -v rustc >/dev/null 2>&1; then
+    echo "rustc is not on PATH" >&2
+    exit 1
+fi
+rust_link=
+for flag in $libs -Wl,-rpath,"$libdir" $rpath_link; do
+    rust_link="$rust_link -C link-arg=$flag"
+done
+# shellcheck disable=SC2086
+rustc --edition 2021 $rust_link -o "$out/rust_consumer" "$out/consumer.rs"
+if [ "$(run_built "$out/rust_consumer")" != "$version" ]; then
+    echo "Rust consumer: expected gpr_optim $version" >&2
     exit 1
 fi
 

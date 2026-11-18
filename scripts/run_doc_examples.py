@@ -600,12 +600,9 @@ class Session:
         else:
             cc = [compiler("gfortran", "gfortran")]
         flags: list[str] = []
-        # The C++ headers include subproject headers (minimage.h) that the
-        # install does not carry, so C++ blocks keep the build tree when
-        # there is one. C and Fortran blocks link the installed library.
-        installed = self.pc_dir is not None and (
-            b.kind != "cpp" or self.build is None
-        )
+        # An installed prefix carries minimage (headers and -lminimage, or
+        # Requires: minimage). C++ blocks use that prefix when one was given.
+        installed = self.pc_dir is not None
         if installed:
             libdir = self.pc_dir.parent
             link = shlex.split(self.pkg_config("--libs")) + [

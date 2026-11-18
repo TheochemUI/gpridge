@@ -49,6 +49,8 @@ def render(
     version: str,
     variables: list[str],
     sanitize: str = "none",
+    requires: str = "",
+    extra_libs: str = "",
 ) -> str:
     # The file is installed in libdir/pkgconfig, so libdir is its parent.
     if PurePosixPath(libdir).is_absolute():
@@ -66,6 +68,8 @@ def render(
             include = top
         include += "/" + tail
     libs = "-L${libdir} -lgpr_optim"
+    if extra_libs:
+        libs += " " + extra_libs.strip()
     if sanitize not in ("", "none"):
         libs += f" -fsanitize={sanitize}"
     lines = [f"prefix={top}", f"includedir={include}", "libdir=${pcfiledir}/..", ""]
@@ -76,6 +80,10 @@ def render(
         "Description: Gaussian process accelerated saddle searches (C API)",
         "URL: https://theochemui.github.io/gpridge/",
         f"Version: {version}",
+    ]
+    if requires:
+        lines.append(f"Requires: {requires}")
+    lines += [
         f"Libs: {libs}",
         "Cflags: -I${includedir}",
     ]
@@ -143,6 +151,16 @@ def main() -> int:
         help="an extra pkg-config variable; repeat for more",
     )
     parser.add_argument("--sanitize", default="none", metavar="B_SANITIZE")
+    parser.add_argument(
+        "--requires",
+        default="",
+        help="pkg-config Requires field, for a public dependency such as minimage",
+    )
+    parser.add_argument(
+        "--extra-libs",
+        default="",
+        help="extra libraries appended to Libs, for a dependency installed into this prefix",
+    )
     parser.add_argument("--output")
     parser.add_argument("--check-layouts", action="store_true")
     args = parser.parse_args()
@@ -165,6 +183,8 @@ def main() -> int:
             args.version,
             args.variable,
             args.sanitize,
+            args.requires,
+            args.extra_libs,
         )
     )
     return 0
