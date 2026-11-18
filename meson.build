@@ -367,6 +367,7 @@ else
 endif
 
 linalg_backend = get_option('linalg_backend')
+gpr_optim_cuda_args = []
 distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
 if distributed_linalg_backend
     # MPI is found for C, so the deprecated C++ bindings mpi.h declares
@@ -392,7 +393,7 @@ elif linalg_backend == 'cholmod'
     endif
     gpr_optim_deps += cholmod_dep
 elif linalg_backend == 'kokkos'
-    gpr_optim_args += ['-DGPR_LINALG_KOKKOS', '-DKOKKOS_DEPENDENCE']
+    gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
     kokkos_dep = dependency(
         'Kokkos',
         version: '>=4.7',
@@ -407,15 +408,42 @@ elif linalg_backend == 'kokkos'
         modules: ['Kokkos::kokkoskernels'],
         required: true,
     )
-    kokkos_deps = [kokkos_dep, kokkos_kernels_dep]
+    kokkos_full_deps = [kokkos_dep, kokkos_kernels_dep]
+    kokkos_deps = []
+    foreach dep : kokkos_full_deps
+        kokkos_deps += dep.partial_dependency(
+            includes: true,
+            link_args: true,
+            links: true,
+        )
+    endforeach
+    kokkos_cuda = false
     foreach device : ['CUDA', 'HIP', 'SYCL']
         if cpp_compiler.compiles(
-            '#include <Kokkos_Core.hpp>\n#ifndef KOKKOS_ENABLE_' + device + '\n#error inactive execution space\n#endif\nint main() {}',
+            '#include <KokkosCore_config.h>\n#ifndef KOKKOS_ENABLE_' + device + '\n#error inactive execution space\n#endif\nint main() {}',
             dependencies: kokkos_deps,
-            args: ['-DKOKKOS_DEPENDENCE'],
             name: 'Kokkos ' + device + ' execution',
         )
             if device == 'CUDA'
+                kokkos_cuda = true
+                add_languages('cuda', native: false, required: true)
+                kokkos_cuda_arch = kokkos_dep.get_variable(
+                    cmake: 'Kokkos_CUDA_ARCHITECTURES',
+                    default_value: '',
+                )
+                if kokkos_cuda_arch == '' or kokkos_cuda_arch.contains(';')
+                    error('The Kokkos CUDA installation must export one CUDA architecture')
+                endif
+                gpr_optim_cuda_args += [
+                    '-std=c++20',
+                    '--extended-lambda',
+                    '--expt-relaxed-constexpr',
+                    '-arch=sm_' + kokkos_cuda_arch,
+                    '-Xcompiler=-ffp-contract=off',
+                ]
+                if simd_baseline != '' and simd_arg in gpr_optim_args
+                    gpr_optim_cuda_args += ['-Xcompiler=' + simd_arg]
+                endif
                 kokkos_deps += dependency(
                     'CUDAToolkit',
                     method: 'cmake',
@@ -425,7 +453,6 @@ elif linalg_backend == 'kokkos'
                 if not cpp_compiler.compiles(
                     '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_CUBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
                     dependencies: kokkos_deps,
-                    args: ['-DKOKKOS_DEPENDENCE'],
                     name: 'Kokkos Kernels cuBLAS dispatch',
                 )
                     error(
@@ -442,7 +469,6 @@ elif linalg_backend == 'kokkos'
                 if not cpp_compiler.compiles(
                     '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_ROCBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
                     dependencies: kokkos_deps,
-                    args: ['-DKOKKOS_DEPENDENCE'],
                     name: 'Kokkos Kernels rocBLAS dispatch',
                 )
                     error(
@@ -456,6 +482,12 @@ elif linalg_backend == 'kokkos'
             endif
         endif
     endforeach
+    if kokkos_cuda
+        gpr_optim_extra_sources += files('gpr/linalg/KokkosBackend.cu')
+    else
+        gpr_optim_extra_sources += files('gpr/linalg/KokkosBackend.cpp')
+        kokkos_deps = kokkos_full_deps + kokkos_deps
+    endif
     gpr_optim_deps += kokkos_deps
 elif linalg_backend == 'stdpar'
     gpr_optim_args += ['-DGPR_LINALG_STDPAR']
@@ -1620,6 +1652,7 @@ libgpr_optim = library(
     gpr_optim_sources,
     dependencies: gpr_optim_deps,
     cpp_args: gpr_optim_args,
+    cuda_args: gpr_optim_cuda_args,
     link_with: gpr_optim_link_with,
     link_whole: core_math_project.get_variable('core_math_lib'),
     link_language: 'cpp',
