@@ -37,7 +37,7 @@ The page lists @@FLAG_COUNT@@ flags.
 
 Any top-level meson build produces `gprn` and needs the default `use_readcon=true`:
 
-```sh
+```sh :eval no :why configures and builds the tree that the suite has already built; README.org runs this gprn command
 meson setup builddir
 meson compile -C builddir
 ./builddir/gprn --reactant r.con --product p.con --potential lj
@@ -185,7 +185,7 @@ The page lists @@FLAG_COUNT@@ options.
 
 Any top-level meson build produces `gprd`:
 
-```sh
+```sh :eval no :why configures and builds the tree that the suite has already built; the gprd tutorial runs this driver
 meson setup builddir
 meson compile -C builddir
 ./builddir/gprd --pos pos.con --potential lj

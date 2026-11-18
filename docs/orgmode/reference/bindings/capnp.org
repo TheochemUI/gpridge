@@ -52,7 +52,7 @@ The file sets the endpoints, a band of 8 intermediate images in the default
 GP mode, and the three =[linalg]= keys. Each key mirrors a =gprn= flag, given
 in the comments.
 
-#+begin_src toml
+#+begin_src toml :file run.toml
 [run]
 reactant = "reactant.con"
 product = "product.con"
@@ -70,10 +70,11 @@ training_product = "scheme2:fp64"    # --training-product-library
 Check what the run will use before you start it. =--dump-cli-args= prints
 every parsed option and exits with status 0:
 
-#+begin_src bash :eval no :why needs-capnp-build
+#+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "linalg_mode=library"
 gprn --config run.toml --potential lj --dump-cli-args | grep -E '^(linalg_|training_product)|^\[startup\] linalg'
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 linalg_mode=library
 linalg_threads=4

@@ -317,7 +317,7 @@ For the current kernels:
 
 The GP model should expose something structurally like
 
-#+BEGIN_SRC cpp
+#+BEGIN_SRC cpp :eval no :why proposed hook signature in a design note, not a compilable unit
 struct DirectionalCurvatureData {
     double first_directional;
     double second_directional;

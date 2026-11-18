@@ -25,6 +25,7 @@ gprn --dump-cli-args | grep '^\[startup\] abi '
 A build with rgmin, readcon-core and readcon-db and without the Rust core of
 rgpot prints:
 
+#+DOC_OUTPUT:
 #+begin_example
 [startup] abi library=rgmin header=1.43/5 loaded=1.43/5 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified

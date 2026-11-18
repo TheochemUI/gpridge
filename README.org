@@ -69,7 +69,7 @@ No release is on PyPI, conda-forge or another package registry, so every
 route builds from a clone of this repository. On Linux x86-64 with pixi, and
 with Rust 1.88 or newer and libclang on the host, the drivers build with:
 
-#+begin_src bash
+#+begin_src bash :eval no :why clones the repository and builds the whole tree, which the suite has already built
 git clone --branch develop https://github.com/TheochemUI/gpridge.git
 cd gpridge
 pixi run -e python install-cbindgen

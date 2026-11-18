@@ -30,6 +30,7 @@ into the binary. =gprn --list-potentials= prints what the binary has:
 gprn --list-potentials
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 Potential  Direct backend  Aliases / requirements
 ...

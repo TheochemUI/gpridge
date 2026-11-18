@@ -16,7 +16,7 @@ The page lists 135 options.
 
 Any top-level meson build produces `gprd`:
 
-```sh
+```sh :eval no :why configures and builds the tree that the suite has already built; the gprd tutorial runs this driver
 meson setup builddir
 meson compile -C builddir
 ./builddir/gprd --pos pos.con --potential lj

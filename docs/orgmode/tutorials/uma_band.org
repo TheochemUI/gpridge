@@ -149,6 +149,7 @@ EOF
 sha256sum -c endpoints.sha256
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 reactant.con: OK
 product.con: OK
@@ -181,6 +182,7 @@ EOF
 python3 bonds.py reactant.con product.con
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 reactant.con: C-N 1.144, C-H 1.067, N-H 2.211 Angstrom
 product.con: C-N 1.163, C-H 2.160, N-H 0.997 Angstrom
@@ -259,6 +261,7 @@ highest image above the product.
 The published HCN band run is on record. Its log, in the Zenodo archive
 as =results/gpridge-0.5.0-baker-r1/baker/01_hcn/band/gprn.log=, reads
 
+#+DOC_OUTPUT:
 #+begin_example
 Oracle calls (to convergence): 25  (endpoints=2, initial=18, outer=5, dimer=0, certificate=0, transition=0)
 Oracle calls (with validation): 44  (validation=19)
@@ -294,6 +297,7 @@ EOF
 python3 barrier.py "$GPRIDGE_ROOT/paper/jcim/records/band/hcn/band.con"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 20 frames, highest frame 7
 forward barrier 2.03374 eV
