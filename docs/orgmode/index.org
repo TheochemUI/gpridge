@@ -251,6 +251,7 @@ that fix the internal contracts.
    development/design/oie_tpe_acquisition
    development/design/cutlass_rff_kernelinverse
    development/design/params_capnp
+   development/design/slate_backend
 #+end_export
 
 * License
