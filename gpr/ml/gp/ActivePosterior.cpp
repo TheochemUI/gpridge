@@ -2974,8 +2974,7 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
             backend().bordered_cholesky_diagonal(L, training_energy, prior_diag);
     else
         variance =
-            prior_diag - backend().forward_solve_mat_colwise_squared_norm(
-                             L, training_energy);
+            prior_diag - trainingSolver().quadraticDiagonal(training_energy);
     if (variance.size() != n || !variance.allFinite()) return false;
     for (Eigen::Index i = 0; i < n; ++i) {
         const double scale =
