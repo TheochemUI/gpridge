@@ -2272,7 +2272,7 @@ if get_option('do_install')
             '--abi-major',
             '1',
             '--abi-minor',
-            '13',
+            '14',
             '--sanitize',
             get_option('b_sanitize'),
             '--cxx-runtime',

@@ -164,13 +164,6 @@ bool subtractStableBasisProjectedCrossCovariance(
         Z.transpose() * inv_projected.matrix().asDiagonal() * Z_other;
     const double w_c = basis.covarianceComplementWeight(sigma2_eff);
     if (w_c > 0.0) posterior.noalias() -= w_c * (R.transpose() * R_other);
-    for (Eigen::Index i = 0; i < posterior.rows() && i < posterior.cols();
-         ++i) {
-        const double roundoff = std::numeric_limits<double>::epsilon() *
-                                std::abs(prior(i, i));
-        if (posterior(i, i) < 0.0 && std::abs(posterior(i, i)) <= roundoff)
-            posterior(i, i) = 0.0;
-    }
     K_post = std::move(posterior);
     return K_post.allFinite();
 }
@@ -189,12 +182,6 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
             query_count))
         return false;
     K_post = 0.5 * (K_post + K_post.transpose()).eval();
-    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-        const double roundoff = std::numeric_limits<double>::epsilon() *
-                                std::max(1.0, std::abs(K_qq(i, i)));
-        if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff)
-            K_post(i, i) = 0.0;
-    }
     return true;
 }
 
@@ -591,19 +578,6 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
         if (projected.size() != n || !projected.allFinite()) return false;
         Eigen::VectorXd var_e = prior_diag - projected;
-        for (Eigen::Index i = 0; i < var_e.size(); ++i) {
-            const double prior = prior_diag(i);
-            const double roundoff = std::numeric_limits<double>::epsilon() *
-                                    std::max(1.0, std::abs(prior));
-            if (!std::isfinite(var_e(i))) {
-                var_e(i) = std::numeric_limits<double>::infinity();
-            } else if (var_e(i) < 0.0) {
-                var_e(i) = (std::abs(var_e(i)) <= roundoff)
-                               ? 0.0
-                               : std::numeric_limits<double>::infinity();
-            }
-        }
-        if (!var_e.allFinite()) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
         var_full.head(n) = var_e;
         Eigen::VectorXd energy_noise = Eigen::VectorXd::Zero(n);
@@ -614,6 +588,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         applyHssvdTrainingRowLatentVariance(query.R, var_full, total_sigma2,
                                             &observation_noise);
         var_e = var_full.head(n);
+        for (Eigen::Index i = 0; i < var_e.size(); ++i) {
+            if (!std::isfinite(var_e(i)) || !(var_e(i) >= 0.0)) return false;
+        }
         const double s2 = y_scale_ * y_scale_;
         var_e *= s2 * hssvd_variance_calibration_factor_;
         energy_variance = var_e.transpose();
@@ -683,6 +660,91 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     energy_variance =
         (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
         var_e.transpose();
+    return true;
+}
+
+bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
+    const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
+    Eigen::RowVectorXd& energy_variance_upper)
+{
+    ScopedVarianceTimer variance_timer;
+    energy_variance_lower.resize(0);
+    energy_variance_upper.resize(0);
+    const Index_t n = query.R.rows();
+    const Index_t D = query.R.cols();
+    if (n <= 0 || D <= 0) return false;
+    if (atomic_environment_model_ || active_posterior_ ||
+        (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+        uncertainty_mode_ != UncertaintyMode::MAP || R_matrix.rows() <= 0 ||
+        R_indices.size() != R_matrix.rows() || !canUseHssvdVariance() ||
+        !hssvd_basis_.supportsBorderedVarianceInterval()) {
+        return false;
+    }
+
+    EigenMatrix R_e = query.R;
+    Eigen::VectorXd R_e_ind = Eigen::VectorXd::Zero(n);
+    EigenMatrix Kstar;
+    Eigen::VectorXd prior_diag;
+    if (assembleHssvdDualCrossCovariance(R_e, Kstar, &prior_diag,
+                                         /*energy_only=*/true)) {
+        priorFromKernelDiagonal(R_e, prior_diag);
+    } else {
+        evaluateCovarianceMatrix(R_matrix, R_e, R_indices, R_e_ind, Kstar,
+                                 /*serial_per_rank=*/true);
+        EigenMatrix cov_matrix;
+        evaluateTrainingCovarianceMatrix(R_e, R_e_ind, cov_matrix,
+                                         /*serial_per_rank=*/true);
+        if (cov_matrix.rows() != n || cov_matrix.cols() != n)
+            throw std::logic_error(
+                "energy variance interval prior assembly failed");
+        prior_diag = cov_matrix.diagonal();
+        priorFromTrainingDiagonal(R_e, prior_diag);
+    }
+    if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != n ||
+        prior_diag.size() != n)
+        throw std::logic_error(
+            "energy variance interval covariance assembly failed");
+
+    const double total_sigma2 = totalPosteriorNoiseVariance();
+    if (hssvd_basis_.conditionFlooredNoise(total_sigma2) != total_sigma2)
+        return false;
+    std::vector<BorderedVarianceInterval> intervals;
+    try {
+        intervals = hssvd_basis_.noisyBorderedVarianceIntervals(
+            Kstar, prior_diag, total_sigma2);
+    } catch (const std::runtime_error& err) {
+        throw std::domain_error(err.what());
+    }
+    if (static_cast<Index_t>(intervals.size()) != n)
+        throw std::logic_error(
+            "energy variance interval result extent mismatch");
+
+    const long double scale_ld =
+        static_cast<long double>(y_scale_) *
+        static_cast<long double>(y_scale_) *
+        static_cast<long double>(hssvd_variance_calibration_factor_);
+    if (!(scale_ld > 0.0L) || !std::isfinite(scale_ld)) return false;
+
+    energy_variance_lower.resize(n);
+    energy_variance_upper.resize(n);
+    for (Index_t i = 0; i < n; ++i) {
+        const auto& iv = intervals[static_cast<std::size_t>(i)];
+        if (!std::isfinite(iv.lower) || !std::isfinite(iv.upper)) return false;
+        const long double lo_ld = static_cast<long double>(iv.lower) * scale_ld;
+        const long double hi_ld = static_cast<long double>(iv.upper) * scale_ld;
+        double lo = static_cast<double>(lo_ld);
+        if (static_cast<long double>(lo) > lo_ld)
+            lo = std::nextafter(lo, -std::numeric_limits<double>::infinity());
+        double hi = static_cast<double>(hi_ld);
+        if (static_cast<long double>(hi) < hi_ld)
+            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
+        if (hi < lo)
+            throw std::logic_error(
+                "energy variance interval endpoints are inconsistent");
+        energy_variance_lower(i) = lo;
+        energy_variance_upper(i) = hi;
+    }
     return true;
 }
 
@@ -841,12 +903,6 @@ void GaussianProcessRegression::
     cross.noalias() -= action.transpose() * right_cross;
     variance_subset_queries_ += 2;
 
-    for (Eigen::Index row = 0; row < diagonal.rows(); ++row) {
-        const double roundoff = std::numeric_limits<double>::epsilon() *
-                                std::max(1.0, std::abs(prior(row)));
-        if (diagonal(row, 0) < 0.0 && std::abs(diagonal(row, 0)) <= roundoff)
-            diagonal(row, 0) = 0.0;
-    }
     diagonal *= outputVarianceScaleSquared();
     cross *= outputVarianceScaleSquared();
 }
@@ -1110,15 +1166,6 @@ void GaussianProcessRegression::
         }
     }
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
-    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-        const Eigen::Index column = diagonal_only ? 0 : i;
-        const double scale = std::max(1.0, std::abs(prior(i, column)));
-        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
-        if (K_post(i, column) < 0.0 &&
-            std::abs(K_post(i, column)) <= roundoff) {
-            K_post(i, column) = 0.0;
-        }
-    }
     K_post *= outputVarianceScaleSquared();
 }
 

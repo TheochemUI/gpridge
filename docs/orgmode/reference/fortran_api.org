@@ -468,6 +468,7 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
+| ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
@@ -722,6 +723,19 @@ Copy the stored held-out random-feature selection report.
 subroutine gpmodel_get_rff_selection(self, selection, ierr)
   class(GPModel), intent(in) :: self
   type(RFFSelection), intent(out) :: selection
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%predict_energy_variance_interval~
+
+Certified energy-variance intervals for n_queries contiguous points (ABI 1.14).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_predict_energy_variance_interval(self, R_queries, n_queries, n_coords, lower, upper, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R_queries(:)
+  integer, intent(in) :: n_queries, n_coords
+  real(c_double), contiguous :: lower(:), upper(:)
   integer, intent(out), optional :: ierr
 #+end_src
 

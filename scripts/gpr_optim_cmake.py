@@ -89,8 +89,10 @@ endif()
 
 if(gpr_optim_LIBRARY MATCHES "\\\\.(a|lib)$")
   set(_GPR_OPTIM_KIND STATIC)
+  set(_GPR_OPTIM_CXX_RUNTIME "{cxx_runtime}")
 else()
   set(_GPR_OPTIM_KIND SHARED)
+  set(_GPR_OPTIM_CXX_RUNTIME "")
 endif()
 
 if(NOT TARGET gpr_optim::gpr_optim)
@@ -98,7 +100,7 @@ if(NOT TARGET gpr_optim::gpr_optim)
   set_target_properties(gpr_optim::gpr_optim PROPERTIES
     IMPORTED_LOCATION "${{gpr_optim_LIBRARY}}"
     INTERFACE_INCLUDE_DIRECTORIES "${{gpr_optim_INCLUDE_DIR}}"
-    INTERFACE_LINK_LIBRARIES "{cxx_runtime}"
+    INTERFACE_LINK_LIBRARIES "${{_GPR_OPTIM_CXX_RUNTIME}}"
   )
 {sanitize_block}endif()
 
@@ -129,7 +131,7 @@ find_package(gpr_optim REQUIRED CONFIG)
 if(NOT TARGET gpr_optim::gpr_optim)
   message(FATAL_ERROR "find_package did not define gpr_optim::gpr_optim")
 endif()
-if(NOT gpr_optim_C_ABI_MAJOR STREQUAL "1" OR NOT gpr_optim_C_ABI_MINOR STREQUAL "13")
+if(NOT gpr_optim_C_ABI_MAJOR STREQUAL "1" OR NOT gpr_optim_C_ABI_MINOR STREQUAL "14")
   message(FATAL_ERROR
     "ABI ${gpr_optim_C_ABI_MAJOR}.${gpr_optim_C_ABI_MINOR}, expected 1.13")
 endif()
@@ -163,7 +165,7 @@ def _check_layout(cmake: str, libdir: str, includedir: str) -> None:
                 includedir,
                 "0.0.0",
                 "1",
-                "13",
+                "14",
                 "none",
                 "stdc++",
             )
@@ -208,7 +210,7 @@ def main() -> int:
     parser.add_argument("--includedir")
     parser.add_argument("--version")
     parser.add_argument("--abi-major", default="1")
-    parser.add_argument("--abi-minor", default="13")
+    parser.add_argument("--abi-minor", default="14")
     parser.add_argument("--sanitize", default="none")
     parser.add_argument("--cxx-runtime", default="stdc++")
     parser.add_argument("--config", help="path of gpr_optimConfig.cmake")

@@ -3480,6 +3480,14 @@ public:
     [[nodiscard]] bool tryGateEnergyVariance(
         const Observation& query, Eigen::RowVectorXd& energy_variance);
 
+    /// Two-sided certified Schur energy-variance intervals [lower, upper] from
+    /// the exact-kernel HS-SVD MAP bordered factor. Returns false when that
+    /// path would alter the requested noise or lacks the exact kernel; throws
+    /// std::runtime_error when M cannot be certified positive definite.
+    [[nodiscard]] bool tryGateEnergyVarianceInterval(
+        const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
+        Eigen::RowVectorXd& energy_variance_upper);
+
     /**
      * @brief Hook called inside calculateVarianceLaplace at each CCD grid
      *        point, right after calculateMeanPrediction (so b := L^{-1} y is
