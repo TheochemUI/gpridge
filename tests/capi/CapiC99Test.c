@@ -179,7 +179,8 @@ static void test_null_oracle_adapters(void)
     gpr_lj_params_t params;
     int i;
 
-    for (i = 0; i < 6; ++i) gradient[i] = 0.0;
+    for (i = 0; i < 6; ++i)
+        gradient[i] = 0.0;
     energy = 0.0;
     gpr_oracle_lj(6, lj, &energy, gradient, NULL);
     CHECK(isnan(energy));
@@ -204,6 +205,24 @@ static void test_null_oracle_adapters(void)
     CHECK(isfinite(energy));
     gpr_oracle_leps(2, r, &energy, gradient, NULL);
     CHECK(isfinite(energy));
+
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR) == GPR_SUCCESS);
+    energy = 0.0;
+    gpr_oracle_lj(3, lj, &energy, gradient, &params);
+    CHECK(isnan(energy));
+    CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
+
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR) == GPR_SUCCESS);
+    energy = 0.0;
+    gpr_oracle_muller_brown(1, xy, &energy, gradient, NULL);
+    CHECK(isnan(energy));
+    CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
+
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR) == GPR_SUCCESS);
+    energy = 0.0;
+    gpr_oracle_leps(1, r, &energy, gradient, NULL);
+    CHECK(isnan(energy));
+    CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
 }
 
 static void test_minimize_oracle_failure(void)

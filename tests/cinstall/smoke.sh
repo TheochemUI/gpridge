@@ -501,19 +501,19 @@ fn main() {
     println!("{}", version.to_str().expect("version is utf-8"));
 }
 EOF
-if ! command -v rustc >/dev/null 2>&1; then
-    echo "rustc is not on PATH" >&2
-    exit 1
-fi
-rust_link=
-for flag in $libs -Wl,-rpath,"$libdir" $rpath_link; do
-    rust_link="$rust_link -C link-arg=$flag"
-done
-# shellcheck disable=SC2086
-rustc --edition 2021 $rust_link -o "$out/rust_consumer" "$out/consumer.rs"
-if [ "$(run_built "$out/rust_consumer")" != "$version" ]; then
-    echo "Rust consumer: expected gpr_optim $version" >&2
-    exit 1
+if command -v rustc >/dev/null 2>&1; then
+    rust_link=
+    for flag in $libs -Wl,-rpath,"$libdir" $rpath_link; do
+        rust_link="$rust_link -C link-arg=$flag"
+    done
+    # shellcheck disable=SC2086
+    rustc --edition 2021 $rust_link -o "$out/rust_consumer" "$out/consumer.rs"
+    if [ "$(run_built "$out/rust_consumer")" != "$version" ]; then
+        echo "Rust consumer: expected gpr_optim $version" >&2
+        exit 1
+    fi
+else
+    echo "rustc not found; skipping Rust install-consumer smoke check"
 fi
 
 # The Fortran module from the source tree against the installed library.
