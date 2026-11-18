@@ -377,22 +377,30 @@ public:
         require_valid("set_targets");
         const std::size_t n = state_->rows;
         if (targets.extent(0) != n)
-            throw std::invalid_argument("target extent does not match posterior");
+            throw std::invalid_argument(
+                "target extent does not match posterior");
         exec_.fence("gpr refresh resident targets");
         state_->objective_valid = false;
         state_->rhs = matrix_type("resident_gp_target_rhs", n, 1);
         const auto rhs = state_->rhs;
         const auto whitened = state_->whitened_targets;
         const auto alpha = state_->alpha;
-        Kokkos::parallel_for("resident_gp_copy_targets",
+        Kokkos::parallel_for(
+            "resident_gp_copy_targets",
             Kokkos::RangePolicy<execution_space>(exec_, 0, n),
-            KOKKOS_LAMBDA(const std::size_t row) { rhs(row, 0) = targets(row); });
+            KOKKOS_LAMBDA(const std::size_t row) {
+                rhs(row, 0) = targets(row);
+            });
         solve_lower_(exec_, state_->factor, rhs, false);
-        Kokkos::parallel_for("resident_gp_save_whitened_targets",
+        Kokkos::parallel_for(
+            "resident_gp_save_whitened_targets",
             Kokkos::RangePolicy<execution_space>(exec_, 0, n),
-            KOKKOS_LAMBDA(const std::size_t row) { whitened(row) = rhs(row, 0); });
+            KOKKOS_LAMBDA(const std::size_t row) {
+                whitened(row) = rhs(row, 0);
+            });
         solve_lower_(exec_, state_->factor, rhs, true);
-        Kokkos::parallel_for("resident_gp_save_coefficients",
+        Kokkos::parallel_for(
+            "resident_gp_save_coefficients",
             Kokkos::RangePolicy<execution_space>(exec_, 0, n),
             KOKKOS_LAMBDA(const std::size_t row) { alpha(row) = rhs(row, 0); });
     }
@@ -433,13 +441,15 @@ public:
                     const scalar_type value = cross_covariance(i, j) * alpha(i);
                     const scalar_type sum = m + value;
                     correction += Kokkos::abs(m) >= Kokkos::abs(value)
-                                      ? (m - sum) + value : (value - sum) + m;
+                                      ? (m - sum) + value
+                                      : (value - sum) + m;
                     m = sum;
                     const scalar_type square = rhs(i, j) * rhs(i, j);
                     const scalar_type norm_sum = reduction + square;
-                    norm_correction += Kokkos::abs(reduction) >= Kokkos::abs(square)
-                                           ? (reduction - norm_sum) + square
-                                           : (square - norm_sum) + reduction;
+                    norm_correction +=
+                        Kokkos::abs(reduction) >= Kokkos::abs(square)
+                            ? (reduction - norm_sum) + square
+                            : (square - norm_sum) + reduction;
                     reduction = norm_sum;
                 }
                 mean(j) = m + correction;
