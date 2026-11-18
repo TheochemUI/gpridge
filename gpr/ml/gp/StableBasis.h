@@ -177,6 +177,10 @@ double looVarianceCalibrationFactor(const Eigen::VectorXd& alpha,
 bool looCalibrationIsUnityFromCholeskyDiagonal(const Eigen::VectorXd& alpha,
                                                const Eigen::VectorXd& diagonal);
 
+/// Project a rounded covariance onto the positive-semidefinite cone while
+/// preserving its nonnegative diagonal exactly.
+[[nodiscard]] bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance);
+
 class StableBasisND {
 public:
     StableBasisND();
@@ -564,6 +568,14 @@ public:
     Eigen::VectorXd posteriorVarianceDiagonal(const Eigen::MatrixXd& cross,
                                               const Eigen::VectorXd& prior,
                                               double sigma2) const;
+    /// @brief Joint posterior covariance from the same exact eigenmode sums.
+    ///
+    /// Off-diagonal entries share the diagonal's unresolved-tail and
+    /// noise-damped mode decomposition, so linear actions and covariance
+    /// blocks describe one posterior.
+    Eigen::MatrixXd posteriorCovariance(const Eigen::MatrixXd& cross,
+                                        const Eigen::MatrixXd& prior,
+                                        double sigma2) const;
     /// @brief Variance of a linear action on a joint query covariance,
     /// evaluated by the same nonnegative eigenmode decomposition.
     double posteriorVarianceAction(const Eigen::MatrixXd& cross,
