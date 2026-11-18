@@ -3,6 +3,7 @@
 import ast
 from pathlib import Path
 import re
+from runpy import run_path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,7 +58,12 @@ class DocumentationDeploymentTest(unittest.TestCase):
                 )
 
     def test_other_refs_keep_deployment_off(self):
-        for ref in ("refs/heads/develop", "refs/tags/v0.7.0", "refs/pull/1/merge"):
+        version = run_path(str(ROOT / "scripts/project_version.py"))["project_version"]()
+        for ref in (
+            "refs/heads/develop",
+            f"refs/tags/v{version}",
+            "refs/pull/1/merge",
+        ):
             with self.subTest(ref=ref):
                 self.assertFalse(
                     deployment_condition(event="workflow_dispatch", ref=ref)
