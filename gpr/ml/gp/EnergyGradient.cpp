@@ -617,6 +617,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
     serial_factor_signature_.valid = false;
     setParameters(w);
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior() && canUseDevicePosterior()) {
+        const double energy = evaluateEnergy(x, x_ind, y);
+        if (std::isfinite(energy)) last_objective_theta_ = w;
+        return energy;
+    }
+#endif
     hssvd_objective_basis_valid_ = false;
     clearHssvdPendingCovariance();
     hssvd_objective_alpha_.resize(0);
