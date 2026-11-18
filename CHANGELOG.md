@@ -124,7 +124,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Fixed
 
-- Source archives carry only Cargo's registry and Git caches and omit dependency instruction files, cache locks and local cache databases.
+- Source archives carry only Cargo's registry and Git caches and omit dependency instruction files, unused dependency binding tests, cache locks and local cache databases.
 - Shared Pixi native-build tasks take library and pkg-config paths from the selected environment, so GPU environments retain their own numerical libraries.
 - Source distributions select their packaged Rust crate cache for every Meson subproject, so plain pip builds work with Cargo offline and an empty external cache.
 - Source-distribution preparation removes generated Meson redirects into dependency checkouts it refreshes, allowing vendoring from a configured tree. Project-tracked redirects and redirects to other checkouts remain intact.
