@@ -584,28 +584,6 @@ static void test_introspection(void)
     for (i = 0; name && i < sizeof backends / sizeof backends[0]; ++i)
         if (strcmp(name, backends[i]) == 0) known = 1;
     CHECK(known);
-#if defined(GPR_LINALG_SLATE)
-    CHECK(strcmp(name, "slate") == 0);
-    CHECK(gpr_backend_requires_mpi() == 1);
-#elif defined(GPR_LINALG_SCALAPACK)
-    CHECK(strcmp(name, "scalapack") == 0);
-    CHECK(gpr_backend_requires_mpi() == 1);
-#elif defined(GPR_LINALG_KOKKOS)
-    CHECK(strcmp(name, "kokkos") == 0);
-    CHECK(gpr_backend_requires_mpi() == 0);
-#elif defined(GPR_LINALG_CUSOLVER)
-    CHECK(strcmp(name, "cusolver") == 0);
-    CHECK(gpr_backend_requires_mpi() == 0);
-#elif defined(GPR_LINALG_CHOLMOD)
-    CHECK(strcmp(name, "cholmod") == 0);
-    CHECK(gpr_backend_requires_mpi() == 0);
-#elif defined(GPR_LINALG_STDPAR)
-    CHECK(strcmp(name, "stdpar") == 0);
-    CHECK(gpr_backend_requires_mpi() == 0);
-#else
-    CHECK(strcmp(name, "eigen") == 0);
-    CHECK(gpr_backend_requires_mpi() == 0);
-#endif
     CHECK(gpr_backend_requires_mpi() == 0 || gpr_backend_requires_mpi() == 1);
     CHECK(gpr_mpi_initialized() == 0 || gpr_mpi_initialized() == 1);
     if (!gpr_mpi_initialized()) {

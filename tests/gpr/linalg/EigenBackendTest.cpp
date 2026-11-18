@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+#include "../../../gpr/capi/gpr_optim_c.h"
 #include "../../../gpr/linalg/Backend.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../../gpr/linalg/DistributedState.h"
@@ -65,6 +66,32 @@ TEST(EigenBackendTest, CholeskyPD)
             EXPECT_NEAR(reconstructed(i, j), C(i, j), 1e-12);
         }
     }
+}
+
+TEST(EigenBackendTest, BackendNameMatchesCompileBackend)
+{
+#ifdef GPR_LINALG_SLATE
+    EXPECT_STREQ(gpr_backend_name(), "slate");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#elif defined(GPR_LINALG_SCALAPACK)
+    EXPECT_STREQ(gpr_backend_name(), "scalapack");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#elif defined(GPR_LINALG_KOKKOS)
+    EXPECT_STREQ(gpr_backend_name(), "kokkos");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#elif defined(GPR_LINALG_CUSOLVER)
+    EXPECT_STREQ(gpr_backend_name(), "cusolver");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#elif defined(GPR_LINALG_CHOLMOD)
+    EXPECT_STREQ(gpr_backend_name(), "cholmod");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#elif defined(GPR_LINALG_STDPAR)
+    EXPECT_STREQ(gpr_backend_name(), "stdpar");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#else
+    EXPECT_STREQ(gpr_backend_name(), "eigen");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#endif
 }
 
 TEST(EigenBackendTest, CholeskyReadsTheSelectedLowerTriangle)
