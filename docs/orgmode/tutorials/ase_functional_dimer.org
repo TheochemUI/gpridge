@@ -149,6 +149,7 @@ assert abs(dimer.get_final_curvature() + 8.0) < 0.5
 The numbers below are from one run. The oracle-call count can differ by a
 few with another build.
 
+#+DOC_OUTPUT:
 #+begin_example
 converged: True force_converged
 oracle calls: 16
@@ -195,6 +196,7 @@ final_gradient = np.asarray(dimer.get_final_gradient_at_mid_point()).reshape(2, 
 assert np.allclose(final_gradient, -saddle.get_forces(), atol=1e-6)
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 zero level 0.2070 eV, relative 0.0430 eV, absolute 0.2500 eV
 #+end_example

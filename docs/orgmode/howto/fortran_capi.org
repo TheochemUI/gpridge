@@ -121,6 +121,7 @@ program minimize_pair
 end program minimize_pair
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 converged T after 9 oracle calls
 E =  -1.00000  separation =   1.12246
@@ -223,6 +224,7 @@ program dimer_on_a_bond
 end program dimer_on_a_bond
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 converged 1, stop reason 1
 force calls 6, curvature  -2.0049
@@ -323,6 +325,7 @@ program errors
 end program errors
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 GPR_ERR_INVALID_ARG: linalg mode must be reproducible or library, got fastest
 GPR_ERR_ORACLE: oracle callback failed: non-finite energy or gradient

@@ -76,6 +76,7 @@ origins = Counter(row["origin"].split()[0] for row in rows)
 print(len(rows), "records match PROVENANCE.tsv;", origins["deposit"], "are archive members")
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 244 records match PROVENANCE.tsv; 164 are archive members
 #+end_example
@@ -260,6 +261,7 @@ cells = (root / "bench/determinism/cells.txt").read_text().split()
 print(len(cells), "cells in bench/determinism/cells.txt")
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 44 cells in bench/determinism/cells.txt
 #+end_example

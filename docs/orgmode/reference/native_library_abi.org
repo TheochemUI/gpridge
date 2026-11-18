@@ -104,6 +104,7 @@ A default build of this tree printed the lines below on 2026-11-17. The
 numbers follow the revisions pinned in =subprojects/*.wrap= and
 =gpr/OptimAbi.h=, so a later tree prints different ones.
 
+#+DOC_OUTPUT:
 #+begin_example
 [startup] abi library=rgmin header=1.43/5 loaded=1.43/5 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified

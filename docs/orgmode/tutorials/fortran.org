@@ -87,8 +87,9 @@ program potentials
 end program potentials
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
-libgpr_optim X.Y.Z, C ABI 1.N
+libgpr_optim X.Y.Z, C ABI 1.<n>
 Muller-Brown energy =  -146.700
 gradient            =  -1.11E-03  1.02E-03
 LJ pair energy      =  -1.00000
@@ -196,6 +197,7 @@ program train_and_predict
 end program train_and_predict
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 trained on 6 observations
 energy   exact -0.89097  predicted -0.89223
@@ -313,6 +315,7 @@ program hyperparameters_and_update
 end program hyperparameters_and_update
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 lengthscales   3.538E-01
 magn_sigma2    5.870E+02

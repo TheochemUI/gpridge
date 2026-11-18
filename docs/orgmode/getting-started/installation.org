@@ -302,6 +302,7 @@ results from a short native dimer run. Its summary reports the stop reason;
 a force stop can remain uncertified. =<version>= is the installed package
 version.
 
+#+DOC_OUTPUT:
 #+begin_example
 gpr_optim <version>: Muller-Brown GP-dimer calls=<positive integer> energy=-72.2489 stop=<reason>
 #+end_example
@@ -321,6 +322,7 @@ carries ANSI color codes, and the usage line shows the name the program was
 started under. =gprd --help= lists every option on one usage line, followed by
 one entry per option.
 
+#+DOC_OUTPUT: since-last
 #+begin_example
 gprn -- GP-accelerated NEB chain driver
 

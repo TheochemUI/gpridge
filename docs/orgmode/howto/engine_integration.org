@@ -36,6 +36,7 @@ python -m gpr_optim.integrations.examples.harmonic_oracle
 It prints these values and exits successfully when they agree with the
 analytic spring:
 
+#+DOC_OUTPUT:
 #+begin_example
 energy_eV=0.0625
 gradient_atom0_eV_per_Angstrom=0.0 0.0 0.0

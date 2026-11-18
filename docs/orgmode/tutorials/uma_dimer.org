@@ -111,6 +111,7 @@ test -s pos.con -a -s direction.dat
 cat direction.dat
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 20 frames; highest frame 7; dimer starts at frame 6
 energy of frame 6: -2540.622785 eV, highest -2540.400241 eV
@@ -235,6 +236,7 @@ python3 saddle_bonds.py "$GPRIDGE_ROOT/paper/jcim/records/band/hcn/saddle.con" \
     "$GPRIDGE_ROOT/bench_data/baker/endpoints-irc/01_hcn/product.con"
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 saddle.con: C-N 1.178, C-H 1.187, N-H 1.409 Angstrom
 reactant.con: C-N 1.144, C-H 1.067, N-H 2.211 Angstrom

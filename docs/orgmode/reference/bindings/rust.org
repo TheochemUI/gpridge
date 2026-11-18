@@ -74,7 +74,7 @@ runs =cargo test --locked= against an installed prefix.
 
 A program that depends on the crate by path. =Cargo.toml=:
 
-#+begin_src toml
+#+begin_src toml :file Cargo.toml
 [dependencies]
 gpr_optim-sys = { path = "/path/to/gpridge/rust/gpr_optim-sys" }
 #+end_src
@@ -111,6 +111,7 @@ fn main() {
 }
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 gpr_optim X.Y.Z
 E = -146.700, |g| = 0.002

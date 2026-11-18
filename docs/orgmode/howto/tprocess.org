@@ -161,6 +161,7 @@ for seed in range(3):
             assert abs(e_gp - e_true) < 2e-3 and abs(e_tp - e_true) < 2e-3
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 seed  spike  GP error  TP error  TP prefactor
    0    0.0     0.3 meV    0.3 meV       0.194
@@ -195,7 +196,7 @@ prefactor is not positive.
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "gpr_optim_c.h"
+#include <gpr/capi/gpr_optim_c.h>
 
 enum { N_OBS = 10, N_COORDS = 6 };
 
@@ -251,6 +252,7 @@ int main(void)
 }
 #+end_src
 
+#+DOC_OUTPUT:
 #+begin_example
 GP error 0.207 meV, TP error 0.195 meV, TP prefactor 0.441
 #+end_example

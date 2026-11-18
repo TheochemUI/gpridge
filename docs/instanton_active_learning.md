@@ -62,7 +62,7 @@ The installed package exposes `gpr_optim.instanton.solve.TruePotential`,
 and the spectral solvers under `gpr_optim.instanton.spectral`.
 For example:
 
-```python
+```python :requires gpr_optim
 from gpr_optim.instanton.manifold_ef import ManifoldEnergyForce
 from gpr_optim.instanton.solve import TruePotential
 from gpr_optim.instanton.spectral.cc_galerkin import newton_cc
@@ -71,7 +71,7 @@ from gpr_optim.instanton.spectral.cc_galerkin import newton_cc
 The `test` extra supplies the dependencies for the package tests.
 Against a wheel built from the checkout, the import and analytic-Hessian checks run with:
 
-```
+```bash :eval no :why runs the package test suite, which the pytest target already runs
 python -m pytest python/tests/test_wheel.py python/tests/test_instanton_gp.py -v
 ```
 
@@ -115,7 +115,7 @@ The run passes when the sum U of the six terms is at most B and the rate agrees 
 
 From the repository root, on eight logical CPUs:
 
-```
+```bash :eval no :why reproduces the run-10 timing study on eight logical CPUs, which BenchBot owns
 python3 bench/instanton_gp/run10_inputs.py
 python3 bench/instanton_gp/reference_ladder.py
 python3 bench/instanton_gp/run10_case.py main

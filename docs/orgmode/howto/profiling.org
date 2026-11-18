@@ -55,13 +55,13 @@ gprn --reactant reactant.con --product product.con --potential lj \
      --nimages 7 --gp-model-profile gprd_zbl --gp-observation-archive off \
      --profile-energy-split true --profile-gradient-split true \
      > gprn.log 2>&1
-grep -E '^(Elapsed time|Oracle time|GP kernel times|GP phase times|Hyperparameter fits)' gprn.log \
-  | cut -c1-110
+grep -E '^(Elapsed time|Oracle time|GP kernel times|GP phase times|Hyperparameter fits)' gprn.log
 #+end_src
 
 The lines have this form. Each =<s>= is a time in seconds and each =<n>= a
 count.
 
+#+DOC_OUTPUT:
 #+begin_example
 Elapsed time: <s>s
 Oracle time: <s>s (<p>% of wall, <n> calls); GP/host time: <s>s
@@ -88,6 +88,7 @@ only.
 parts of each hyperparameter objective evaluation. Both flags exist in =gprn=
 and =gprd=, and both default to false. =gprn= prints the result as
 
+#+DOC_OUTPUT:
 #+begin_example
 GP profile split summary:
  Energy objective: covariance=<s>s factor=<s>s posterior=<s>s energy_calls=<n>

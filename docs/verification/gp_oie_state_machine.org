@@ -36,14 +36,14 @@ transition-system obligations.
 
 Repository task:
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs the Apalache model checker and the JDK that the formal CI job provides
 pixi run apalache-gp-oie-state-machine
 #+end_src
 
 Equivalent direct invocation. =JAVA_HOME= must name the selected JDK; the
 Apalache package path below is the system-wide default:
 
-#+begin_src bash
+#+begin_src bash :eval no :why needs the Apalache model checker and the JDK that the formal CI job provides
 "${JAVA_HOME}/bin/java" -Xmx4096m -XX:+UseG1GC \
   -jar /usr/share/java/apalache/apalache.jar \
   check --no-deadlock \

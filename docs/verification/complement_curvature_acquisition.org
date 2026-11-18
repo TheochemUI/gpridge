@@ -86,7 +86,7 @@ which disables assertions.
 On a build host with SymPy, Sollya and the pinned Lean dependencies available,
 run the checks from the repository root:
 
-#+begin_src sh
+#+begin_src sh :eval no :why needs SymPy, Sollya and a pinned Lean toolchain; the script has its own pytest check
 python scripts/check_dimer_plane_covariance.py
 cd proofs/lean
 lake build GprOptim

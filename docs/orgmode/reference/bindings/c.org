@@ -242,6 +242,7 @@ within 0.01 of the exact value (the assertion), the variance grows far
 from the data, and the extra observation lowers the variance at its own
 point. The values come from this program on the Eigen build.
 
+#+DOC_OUTPUT:
 #+begin_example
 observations 6, lengthscales 1, fit stop: library
 E exact -0.89097 predicted -0.89223 variance 2.52e-06

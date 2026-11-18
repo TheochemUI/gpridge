@@ -47,7 +47,7 @@ toolkit directories before submitting that script.
 
 For a native search, add the library to the usual input arguments:
 
-```sh
+```sh :eval no :why needs the GPU training-product library that the reproducer builds
 gprn --reactant reactant.con --product product.con \
   --training-product-library build-training-product/libgpr_training_product.so
 ```
