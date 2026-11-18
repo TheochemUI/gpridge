@@ -2485,6 +2485,14 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_bindings_parity',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_bindings_parity.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif
 
 if featomic_dep.found()
