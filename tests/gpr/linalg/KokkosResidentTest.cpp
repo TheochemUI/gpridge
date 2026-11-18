@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Cholesky>
+
+#include <cstddef>
+#include <stdexcept>
+
+#include "gpr/linalg/KokkosBackend.h"
+
+namespace {
+
+gpr::EigenMatrix covarianceA()
+{
+    gpr::EigenMatrix matrix(3, 3);
+    matrix << 4.0, 1.0, 0.5, 1.0, 3.0, 0.25, 0.5, 0.25, 2.5;
+    return matrix;
+}
+
+gpr::EigenMatrix covarianceB()
+{
+    gpr::EigenMatrix matrix(3, 3);
+    matrix << 3.5, -0.4, 0.3, -0.4, 2.75, 0.6, 0.3, 0.6, 4.25;
+    return matrix;
+}
+
+gpr::EigenMatrix factorOf(const gpr::EigenMatrix& covariance)
+{
+    Eigen::LLT<gpr::EigenMatrix> decomposition(covariance);
+    EXPECT_EQ(decomposition.info(), Eigen::Success);
+    return gpr::EigenMatrix(decomposition.matrixL());
+}
+
+gpr::EigenMatrix fixedRhs()
+{
+    gpr::EigenMatrix rhs(3, 2);
+    rhs << 1.0, -0.5, 2.0, 1.0, 3.0, 0.25;
+    return rhs;
+}
+
+std::size_t bytes(const gpr::EigenMatrix& matrix)
+{
+    return static_cast<std::size_t>(matrix.size()) * sizeof(double);
+}
+
+void expectStatsEqual(const gpr::linalg::KokkosTransferStats& actual,
+                      const gpr::linalg::KokkosTransferStats& expected)
+{
+    EXPECT_EQ(actual.factor_uploads, expected.factor_uploads);
+    EXPECT_EQ(actual.factor_upload_bytes, expected.factor_upload_bytes);
+    EXPECT_EQ(actual.rhs_upload_bytes, expected.rhs_upload_bytes);
+    EXPECT_EQ(actual.result_download_bytes, expected.result_download_bytes);
+}
+
+}  // namespace
+
+TEST(KokkosWorkspace, StrictForwardBackwardAndFusedSolves)
+{
+    const gpr::EigenMatrix covariance = covarianceA();
+    const gpr::EigenMatrix factor = factorOf(covariance);
+    const gpr::EigenMatrix rhs = fixedRhs();
+    gpr::linalg::KokkosWorkspace workspace;
+
+    const gpr::EigenMatrix forward = workspace.forward(factor, rhs);
+    const gpr::EigenMatrix backward = workspace.backward(factor, rhs);
+
+    const gpr::EigenMatrix forward_reference =
+        factor.triangularView<Eigen::Lower>().solve(rhs);
+    const gpr::EigenMatrix backward_reference =
+        factor.transpose().triangularView<Eigen::Upper>().solve(rhs);
+
+    EXPECT_LT((forward - forward_reference).norm(), 1e-12);
+    EXPECT_LT((backward - backward_reference).norm(), 1e-12);
+    EXPECT_LT((factor * forward - rhs).norm(), 1e-12);
+    EXPECT_LT((factor.transpose() * backward - rhs).norm(), 1e-12);
+
+    const auto separate_stats = workspace.transferStats();
+    EXPECT_EQ(separate_stats.factor_uploads, 1U);
+    EXPECT_EQ(separate_stats.factor_upload_bytes, bytes(factor));
+    EXPECT_EQ(separate_stats.rhs_upload_bytes, 2U * bytes(rhs));
+    EXPECT_EQ(separate_stats.result_download_bytes, 2U * bytes(rhs));
+
+    workspace.resetTransferStats();
+    const gpr::EigenMatrix solution = workspace.solve(factor, rhs);
+    const gpr::EigenMatrix reference = covariance.llt().solve(rhs);
+
+    EXPECT_LT((solution - reference).norm(), 1e-12);
+    EXPECT_LT((covariance * solution - rhs).norm(), 1e-12);
+
+    const auto fused_stats = workspace.transferStats();
+    EXPECT_EQ(fused_stats.factor_uploads, 0U);
+    EXPECT_EQ(fused_stats.factor_upload_bytes, 0U);
+    EXPECT_EQ(fused_stats.rhs_upload_bytes, bytes(rhs));
+    EXPECT_EQ(fused_stats.result_download_bytes, bytes(rhs));
+}
+
+TEST(KokkosWorkspace, ReusesFactorAcrossDifferentRightHandSides)
+{
+    const gpr::EigenMatrix covariance = covarianceA();
+    const gpr::EigenMatrix factor = factorOf(covariance);
+    const gpr::EigenMatrix first_rhs = fixedRhs();
+    gpr::EigenMatrix second_rhs(3, 2);
+    second_rhs << -0.25, 2.0, 0.75, -1.0, 1.5, 0.125;
+
+    gpr::linalg::KokkosWorkspace workspace;
+    const gpr::EigenMatrix first = workspace.solve(factor, first_rhs);
+    const gpr::EigenMatrix second = workspace.solve(factor, second_rhs);
+
+    EXPECT_LT((covariance * first - first_rhs).norm(), 1e-12);
+    EXPECT_LT((covariance * second - second_rhs).norm(), 1e-12);
+
+    const auto stats = workspace.transferStats();
+    EXPECT_EQ(stats.factor_uploads, 1U);
+    EXPECT_EQ(stats.factor_upload_bytes, bytes(factor));
+    EXPECT_EQ(stats.rhs_upload_bytes, bytes(first_rhs) + bytes(second_rhs));
+    EXPECT_EQ(stats.result_download_bytes,
+              bytes(first_rhs) + bytes(second_rhs));
+}
+
+TEST(KokkosWorkspace, SquaredNormsDownloadOnlyTheResultVector)
+{
+    const gpr::EigenMatrix factor = factorOf(covarianceA());
+    const gpr::EigenMatrix rhs = fixedRhs();
+    const gpr::EigenMatrix solved =
+        factor.triangularView<Eigen::Lower>().solve(rhs);
+    const Eigen::VectorXd reference =
+        solved.colwise().squaredNorm().transpose();
+
+    gpr::linalg::KokkosWorkspace workspace;
+    const Eigen::VectorXd result = workspace.squaredNorms(factor, rhs);
+
+    EXPECT_LT((result - reference).norm(), 1e-12);
+
+    const auto stats = workspace.transferStats();
+    EXPECT_EQ(stats.factor_uploads, 1U);
+    EXPECT_EQ(stats.factor_upload_bytes, bytes(factor));
+    EXPECT_EQ(stats.rhs_upload_bytes, bytes(rhs));
+    EXPECT_EQ(stats.result_download_bytes,
+              static_cast<std::size_t>(rhs.cols()) * sizeof(double));
+}
+
+TEST(KokkosWorkspace, ExactWitnessRejectsInterleavedAndMutatedFactors)
+{
+    const gpr::EigenMatrix covariance_a = covarianceA();
+    const gpr::EigenMatrix covariance_b = covarianceB();
+    gpr::EigenMatrix factor_a = factorOf(covariance_a);
+    const gpr::EigenMatrix factor_b = factorOf(covariance_b);
+    const gpr::EigenMatrix rhs = fixedRhs();
+
+    gpr::linalg::KokkosWorkspace workspace;
+
+    const gpr::EigenMatrix first_a = workspace.solve(factor_a, rhs);
+    const gpr::EigenMatrix result_b = workspace.solve(factor_b, rhs);
+    const gpr::EigenMatrix second_a = workspace.solve(factor_a, rhs);
+
+    EXPECT_LT((covariance_a * first_a - rhs).norm(), 1e-12);
+    EXPECT_LT((covariance_b * result_b - rhs).norm(), 1e-12);
+    EXPECT_LT((covariance_a * second_a - rhs).norm(), 1e-12);
+
+    factor_a(0, 0) += 0.25;
+    const gpr::EigenMatrix mutated_covariance =
+        factor_a * factor_a.transpose();
+    const gpr::EigenMatrix mutated = workspace.solve(factor_a, rhs);
+    EXPECT_LT((mutated_covariance * mutated - rhs).norm(), 1e-12);
+
+    const auto stats = workspace.transferStats();
+    EXPECT_EQ(stats.factor_uploads, 4U);
+    EXPECT_EQ(stats.factor_upload_bytes, 4U * bytes(factor_a));
+    EXPECT_EQ(stats.rhs_upload_bytes, 4U * bytes(rhs));
+    EXPECT_EQ(stats.result_download_bytes, 4U * bytes(rhs));
+}
+
+TEST(KokkosWorkspace, IndependentWorkspacesDoNotShareResidentFactor)
+{
+    const gpr::EigenMatrix factor = factorOf(covarianceA());
+    const gpr::EigenMatrix rhs = fixedRhs();
+
+    gpr::linalg::KokkosWorkspace first;
+    gpr::linalg::KokkosWorkspace second;
+
+    const gpr::EigenMatrix first_result = first.solve(factor, rhs);
+    const gpr::EigenMatrix second_result = second.solve(factor, rhs);
+
+    EXPECT_LT((first_result - second_result).norm(), 1e-12);
+    EXPECT_EQ(first.transferStats().factor_uploads, 1U);
+    EXPECT_EQ(second.transferStats().factor_uploads, 1U);
+    EXPECT_EQ(first.transferStats().factor_upload_bytes, bytes(factor));
+    EXPECT_EQ(second.transferStats().factor_upload_bytes, bytes(factor));
+}
+
+TEST(KokkosWorkspace, InverseResetAndClearPreserveDefinedSemantics)
+{
+    const gpr::EigenMatrix covariance = covarianceA();
+    const gpr::EigenMatrix factor = factorOf(covariance);
+    const gpr::EigenMatrix identity =
+        gpr::EigenMatrix::Identity(covariance.rows(), covariance.cols());
+    gpr::linalg::KokkosWorkspace workspace;
+
+    const gpr::EigenMatrix inverse = workspace.inverse(factor);
+    EXPECT_LT((covariance * inverse - identity).norm(), 2e-12);
+
+    auto stats = workspace.transferStats();
+    EXPECT_EQ(stats.factor_uploads, 1U);
+    EXPECT_EQ(stats.factor_upload_bytes, bytes(factor));
+    EXPECT_EQ(stats.rhs_upload_bytes, 0U);
+    EXPECT_EQ(stats.result_download_bytes, bytes(inverse));
+
+    workspace.resetTransferStats();
+    const gpr::EigenMatrix reused_inverse = workspace.inverse(factor);
+    EXPECT_LT((covariance * reused_inverse - identity).norm(), 2e-12);
+
+    stats = workspace.transferStats();
+    EXPECT_EQ(stats.factor_uploads, 0U);
+    EXPECT_EQ(stats.factor_upload_bytes, 0U);
+    EXPECT_EQ(stats.rhs_upload_bytes, 0U);
+    EXPECT_EQ(stats.result_download_bytes, bytes(reused_inverse));
+
+    workspace.clear();
+    const auto before_reload = workspace.transferStats();
+    const gpr::EigenMatrix reloaded_inverse = workspace.inverse(factor);
+    const auto after_reload = workspace.transferStats();
+
+    EXPECT_LT((covariance * reloaded_inverse - identity).norm(), 2e-12);
+    EXPECT_EQ(after_reload.factor_uploads, before_reload.factor_uploads + 1U);
+    EXPECT_EQ(after_reload.factor_upload_bytes,
+              before_reload.factor_upload_bytes + bytes(factor));
+    EXPECT_EQ(after_reload.rhs_upload_bytes, before_reload.rhs_upload_bytes);
+    EXPECT_EQ(after_reload.result_download_bytes,
+              before_reload.result_download_bytes + bytes(reloaded_inverse));
+}
+
+TEST(KokkosWorkspace, InvalidShapesDoNotCorruptReusableFactor)
+{
+    const gpr::EigenMatrix covariance = covarianceA();
+    const gpr::EigenMatrix factor = factorOf(covariance);
+    const gpr::EigenMatrix rhs = fixedRhs();
+    gpr::linalg::KokkosWorkspace workspace;
+
+    const gpr::EigenMatrix initial = workspace.solve(factor, rhs);
+    EXPECT_LT((covariance * initial - rhs).norm(), 1e-12);
+    const auto before_invalid = workspace.transferStats();
+
+    const gpr::EigenMatrix wrong_rhs =
+        gpr::EigenMatrix::Ones(factor.rows() + 1, 1);
+    const gpr::EigenMatrix rectangular =
+        gpr::EigenMatrix::Ones(factor.rows(), factor.cols() - 1);
+
+    EXPECT_THROW(workspace.solve(factor, wrong_rhs), std::invalid_argument);
+    EXPECT_THROW(workspace.solve(rectangular, rhs), std::invalid_argument);
+    expectStatsEqual(workspace.transferStats(), before_invalid);
+
+    const gpr::EigenMatrix reused = workspace.solve(factor, rhs);
+    EXPECT_LT((covariance * reused - rhs).norm(), 1e-12);
+
+    const auto final_stats = workspace.transferStats();
+    EXPECT_EQ(final_stats.factor_uploads, before_invalid.factor_uploads);
+    EXPECT_EQ(final_stats.factor_upload_bytes,
+              before_invalid.factor_upload_bytes);
+    EXPECT_EQ(final_stats.rhs_upload_bytes,
+              before_invalid.rhs_upload_bytes + bytes(rhs));
+    EXPECT_EQ(final_stats.result_download_bytes,
+              before_invalid.result_download_bytes + bytes(rhs));
+}
