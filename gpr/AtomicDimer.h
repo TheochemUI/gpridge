@@ -2706,7 +2706,8 @@ private:
     bool requireOracleBudget(Eigen::Index rows);
     void requireWallClock() const
     {
-        gpr::requireWallClock(wall_clock_limit_);
+        if (gpr::collectiveWallClockLimitReached(wall_clock_limit_))
+            throw gpr::WallClockLimitReached{};
     }
     /// Measures the index certificate at a force stop of execute(). A stop
     /// it does not certify ends unconverged with UncertifiedForceStop.
