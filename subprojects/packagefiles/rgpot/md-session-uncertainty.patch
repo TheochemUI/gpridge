@@ -1,0 +1,50 @@
+diff --git a/CppCore/rgpot/ExternalPot/external_potentials.h b/CppCore/rgpot/ExternalPot/external_potentials.h
+index 10971c34..2415cb5c 100644
+--- a/CppCore/rgpot/ExternalPot/external_potentials.h
++++ b/CppCore/rgpot/ExternalPot/external_potentials.h
+@@ -95,6 +95,11 @@ typedef struct rgpot_md_session_ops {
+   int (*get_masses)(void *ctx, double *masses, size_t n_atoms, char *err,
+                     size_t err_len);
+   void (*destroy)(void *ctx);
++  /* Optional tail (test struct_size before calling): posterior variances and
++   * cumulative oracle calls for surrogate-backed sessions. */
++  int (*get_uncertainty)(void *ctx, double *force_variances, size_t n3,
++                         double *energy_variance,
++                         uint64_t *oracle_calls, char *err, size_t err_len);
+ } rgpot_md_session_ops;
+ 
+ typedef int (*rgpot_md_session_engine_create_fn)(
+diff --git a/CppCore/rgpot/ExternalPot/ExternalPot.cc b/CppCore/rgpot/ExternalPot/ExternalPot.cc
+index 65eadd72..b593309a 100644
+--- a/CppCore/rgpot/ExternalPot/ExternalPot.cc
++++ b/CppCore/rgpot/ExternalPot/ExternalPot.cc
+@@ -429,7 +429,8 @@ std::vector<std::string> md_engine_paths(const char *engine,
+ }
+ 
+ bool valid_md_ops(const rgpot_md_session_ops *ops) {
+-  return ops != nullptr && ops->struct_size >= sizeof(rgpot_md_session_ops) &&
++  return ops != nullptr &&
++         ops->struct_size >= offsetof(rgpot_md_session_ops, get_uncertainty) &&
+          ops->set_positions != nullptr && ops->set_velocities != nullptr &&
+          ops->step_langevin != nullptr && ops->step_nve != nullptr &&
+          ops->get_state != nullptr && ops->get_masses != nullptr &&
+@@ -568,7 +569,8 @@ rgpot_md_session *rgpot_md_session_from_ops(void *ctx,
+     }
+     auto out = std::make_unique<rgpot_md_session>();
+     out->ctx = ctx;
+-    out->ops = *ops;
++    std::memcpy(&out->ops, ops,
++                std::min(ops->struct_size, sizeof(out->ops)));
+     out->n_atoms = n_atoms;
+     return out.release();
+   } catch (const std::exception &ex) {
+@@ -629,7 +631,8 @@ rgpot_md_session *rgpot_md_session_create(const char *engine,
+       auto out = std::make_unique<rgpot_md_session>();
+       out->library = handle;
+       out->ctx = ctx;
+-      out->ops = ops;
++      std::memcpy(&out->ops, &ops,
++                  std::min(ops.struct_size, sizeof(out->ops)));
+       out->n_atoms = n_atoms;
+       return out.release();
+     }

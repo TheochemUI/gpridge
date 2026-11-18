@@ -9,12 +9,19 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
 
+#include "gpr/potentials/ActiveGprModelPotential.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "gpr/potentials/GprModelPotential.h"
 #include "gpr/potentials/RgpotFactory.h"
+#ifdef USE_RGMIN
+#include "gpr/optimization/RgminStep.h"
+#endif
 #ifdef RGPOT_HAS_UMA
 #include "rgpot/UmaPot/UmaPot.hpp"
 #endif
@@ -31,6 +38,24 @@
 namespace {
 const double cell[9] = {20, 0, 0, 0, 20, 0, 0, 0, 20};
 const int species[2] = {78, 78};
+
+class CountingOracle final : public rgpot::PotentialBase {
+public:
+    CountingOracle() : rgpot::PotentialBase(rgpot::PotType::UNKNOWN) {}
+
+    std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) override
+    {
+        ++calls;
+        auto forces = rgpot::types::AtomMatrix::Zero(positions.rows(), 3);
+        for (std::size_t i = 0; i < forces.size(); ++i)
+            forces.data()[i] = 0.25;
+        return {3.0, std::move(forces), 0.0};
+    }
+
+    int calls = 0;
+};
 
 TEST(RgpotFactory, SharedCatalogIncludesNativeAliases)
 {
@@ -50,6 +75,169 @@ TEST(RgpotFactory, SharedCatalogIncludesNativeAliases)
         }
     }
 }
+
+TEST(RgpotFactory, SavedCapiModelMatchesCheckedPrediction)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    auto config = gpr_model_config_defaults();
+    config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    const double training_positions[12] = {0, 0, 0, 1, 0, 0,
+                                           0, 0, 0, 2, 0, 0};
+    const double energies[2] = {0, 1};
+    const double gradients[12] = {0, 0, 0, 0, 0, 0,
+                                  0, 0, 0, 1, 0, 0};
+    ASSERT_EQ(gpr_model_train_checked(model, training_positions, 12, energies,
+                                      2, gradients, 12, 2, 6),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    const auto path =
+        std::filesystem::temp_directory_path() / "gpridge-model-parity.gpr";
+    ASSERT_EQ(gpr_model_save(model, path.c_str()), GPR_SUCCESS)
+        << gpr_last_error();
+    pot::RgpotRequest request;
+    request.potential = "gpr_model";
+    request.model_path = path.string();
+    auto plain = pot::makeRgpotPotential(request);
+    pot::GprModelPotential potential(path.string());
+    rgpot::types::AtomMatrix query{{0, 0, 0}, {1.5, 0, 0}};
+    double energy = 0;
+    double energy_variance = 0;
+    double gradient[6]{};
+    double gradient_variance[6]{};
+    ASSERT_EQ(gpr_model_predict_full_checked(
+                  model, query.data(), query.size(), &energy, gradient, 6,
+                  &energy_variance, gradient_variance, 6, 6),
+              GPR_SUCCESS);
+    const auto actual = potential.predict(query);
+    const std::vector<int> atomic_numbers = {1, 1};
+    std::array<std::array<double, 3>, 3> query_cell{};
+    const auto [plain_energy, plain_forces, plain_variance] =
+        (*plain)(query, atomic_numbers, query_cell);
+    const double tolerance =
+        std::numeric_limits<double>::epsilon() * static_cast<double>(4096);
+    EXPECT_NEAR(actual.energy, energy, tolerance);
+    EXPECT_NEAR(actual.energy_variance, energy_variance, tolerance);
+    EXPECT_NEAR(plain_energy, energy, tolerance);
+    EXPECT_NEAR(plain_variance, energy_variance, tolerance);
+    for (std::size_t i = 0; i < query.size(); ++i) {
+        EXPECT_NEAR(actual.forces.data()[i], -gradient[i], tolerance);
+        EXPECT_NEAR(actual.force_variances.data()[i], gradient_variance[i],
+                    tolerance);
+        EXPECT_NEAR(plain_forces.data()[i], -gradient[i], tolerance);
+    }
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(RgpotFactory, ActiveSavedModelQueriesOnForceVariance)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    auto model_config = gpr_model_config_defaults();
+    model_config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &model_config, atoms), GPR_SUCCESS);
+    const double positions[12] = {0, 0, 0, 1, 0, 0,
+                                  0, 0, 0, 2, 0, 0};
+    const double energies[2] = {0, 1};
+    const double gradients[12] = {};
+    ASSERT_EQ(gpr_model_train_checked(model, positions, 12, energies, 2,
+                                      gradients, 12, 2, 6),
+              GPR_SUCCESS);
+    const auto path =
+        std::filesystem::temp_directory_path() / "gpridge-active-model.gpr";
+    ASSERT_EQ(gpr_model_save(model, path.c_str()), GPR_SUCCESS);
+    auto oracle = std::make_shared<CountingOracle>();
+    pot::ActiveGprModelPotential::Config active_config;
+    active_config.force_variance_threshold =
+        std::numeric_limits<double>::min();
+    pot::ActiveGprModelPotential active(path.string(), oracle, active_config);
+    rgpot::types::AtomMatrix query{{0, 0, 0}, {1.5, 0, 0}};
+    const std::vector<int> atomic_numbers = {1, 1};
+    std::array<std::array<double, 3>, 3> query_cell{};
+    const auto [energy, forces, variance] =
+        active(query, atomic_numbers, query_cell);
+    EXPECT_EQ(oracle->calls, 1);
+    EXPECT_EQ(active.oracleCalls(), 1u);
+    EXPECT_DOUBLE_EQ(energy, 3.0);
+    EXPECT_DOUBLE_EQ(variance, 0.0);
+    for (std::size_t i = 0; i < forces.size(); ++i)
+        EXPECT_DOUBLE_EQ(forces.data()[i], 0.25);
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+#ifdef USE_RGMIN
+TEST(RgpotFactory, RgminMinimizesThroughPlainRgpotPotential)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    auto model_config = gpr_model_config_defaults();
+    model_config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &model_config, atoms), GPR_SUCCESS);
+    const double positions[12] = {
+        0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 0,
+    };
+    const double energies[2] = {0, 0.5};
+    const double gradients[12] = {
+        0, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0,
+    };
+    ASSERT_EQ(gpr_model_train_checked(model, positions, 12, energies, 2,
+                                      gradients, 12, 2, 6),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    const char* requested_path = std::getenv("GPRIDGE_TEST_MODEL_OUT");
+    const auto path = requested_path != nullptr
+                          ? std::filesystem::path(requested_path)
+                          : std::filesystem::temp_directory_path() /
+                                "gpridge-rgmin-model.gpr";
+    ASSERT_EQ(gpr_model_save(model, path.c_str()), GPR_SUCCESS);
+    pot::GprModelPotential potential(path.string());
+    const std::vector<int> atomic_numbers = {1, 1};
+    std::array<std::array<double, 3>, 3> query_cell{};
+    Eigen::VectorXd coordinates(6);
+    coordinates << 0, 0, 0, 1.5, 0, 0;
+    rgpot::types::AtomMatrix initial(2, 3);
+    std::copy_n(coordinates.data(), 6, initial.data());
+    const double initial_energy =
+        std::get<0>(potential(initial, atomic_numbers, query_cell));
+    gpr::optim::RgminStep optimizer;
+    int accepted_steps = 0;
+    for (int iteration = 0; iteration < 24; ++iteration) {
+        rgpot::types::AtomMatrix geometry(2, 3);
+        std::copy_n(coordinates.data(), 6, geometry.data());
+        auto result = potential(geometry, atomic_numbers, query_cell);
+        Eigen::Map<const Eigen::VectorXd> force(
+            std::get<1>(result).data(), 6);
+        if (!optimizer.step(coordinates, -force, 0.2, 0.05)) break;
+        ++accepted_steps;
+    }
+    rgpot::types::AtomMatrix final_geometry(2, 3);
+    std::copy_n(coordinates.data(), 6, final_geometry.data());
+    const double final_energy =
+        std::get<0>(potential(final_geometry, atomic_numbers, query_cell));
+    EXPECT_GT(accepted_steps, 0);
+    EXPECT_LT(final_energy, initial_energy);
+    if (requested_path == nullptr) {
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+#endif
 
 #ifdef RGPOT_HAS_UMA
 TEST(RgpotFactory, UmaAdvertisesItsNativeBatchEntryPoint)

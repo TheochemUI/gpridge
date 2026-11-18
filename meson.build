@@ -543,9 +543,12 @@ gpr_optim_sources = files(
     'gpr/OptimAbi.cpp',
     'gpr/AtomicDimerInit.cpp',
     'gpr/ParameterDefaults.cpp',
+    'gpr/md/LongStrideGP.cpp',
+    'gpr/md/LongStrideMode.cpp',
     'gpr/potentials/PotentialWrapper.cpp',
     'gpr/potentials/ActiveGP.cpp',
     'gpr/potentials/ActiveGPPotential.cpp',
+    'gpr/potentials/ActiveGprModelPotential.cpp',
     'gpr/potentials/EnginePotential.cpp',
     'gpr/potentials/OracleBatch.cpp',
     'gpr/potentials/AotiPackageIsa.cpp',
@@ -553,6 +556,7 @@ gpr_optim_sources = files(
     'gpr/potentials/RgpotFactory.cpp',
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
+    'gpr/potentials/GprModelPotential.cpp',
     'gpr/auxiliary/Distance.cpp',
     'gpr/auxiliary/KabschAlign.cpp',
     'gpr/auxiliary/Sha256.cpp',
@@ -1669,6 +1673,27 @@ libgpr_engine = shared_library(
     install_dir: gpr_wheel_libdir,
 )
 
+# rgpot discovers engine name "gpridge" as libgpridge_engine. The same plugin
+# exposes the ordinary frozen-model rgpot engine ABI and the generic MD
+# session vtable, avoiding two independently loaded model runtimes.
+libgpridge_engine = shared_library(
+    'gpridge_engine',
+    files(
+        'gpr/potentials/GprModelEngineAbi.cpp',
+        'gpr/md/SessionEngine.cpp',
+    ),
+    dependencies: gpr_engine_deps,
+    cpp_args: gpr_optim_args,
+    build_rpath: env_libdir,
+    install_rpath: gpr_wheel_libs ? gpr_wheel_rpath : env_libdir,
+    link_with: [libgpr_optim] + gpr_optim_link_with,
+    link_language: 'cpp',
+    link_depends: openblas_uma_link_depends,
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install') or gpr_wheel_libs,
+    install_dir: gpr_wheel_libdir,
+)
+
 if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
     test(
         'openblas_cblas_hidden',
@@ -2085,7 +2110,7 @@ if get_option('do_install')
             '--variable',
             'c_abi_major=1',
             '--variable',
-            'c_abi_minor=11',
+            'c_abi_minor=12',
             '--variable',
             'homepage_url=https://theochemui.github.io/gpridge/',
             '--variable',
@@ -2616,6 +2641,10 @@ if get_option('do_install')
             'SliceSampler.h',
             'SteinVariational.h',
         ],
+        'gpr/md': [
+            'LongStrideGP.h',
+            'LongStrideMode.h',
+        ],
         'gpr/neb': [
             'AcquisitionStrategy.h',
             'BandTrace.h',
@@ -2647,8 +2676,10 @@ if get_option('do_install')
         'gpr/potentials': [
             'ActiveGP.h',
             'ActiveGPPotential.h',
+            'ActiveGprModelPotential.h',
             'AnalyticalPotentials.h',
             'GprMeanPotential.h',
+            'GprModelPotential.h',
             'OracleBatch.h',
             'PotentialWrapper.h',
             'TersoffPotential.h',

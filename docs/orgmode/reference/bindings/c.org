@@ -309,7 +309,7 @@ Each constructor has a matching destroy call that accepts =NULL=.
 | Created by                                   | Destroyed by             |
 |----------------------------------------------+--------------------------|
 | =gpr_atoms_create=, =gpr_atoms_create_simple= | =gpr_atoms_destroy=      |
-| =gpr_model_create=                           | =gpr_model_destroy=      |
+| =gpr_model_create=, =gpr_model_load=         | =gpr_model_destroy=      |
 | =gpr_potential_from_force=, =gpr_potential_from_force_with_uncertainty= | =gpr_potential_destroy= |
 | any NEB search entry point                   | =gpr_neb_result_destroy= |
 
@@ -584,7 +584,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 
 | Group            | Functions                                                                 |
 |------------------+---------------------------------------------------------------------------|
-| Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_destroy=, =gpr_model_type= |
+| Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_save=, =gpr_model_load=, =gpr_model_destroy=, =gpr_model_type= |
 | Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
 | Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch= |
 | Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11) |
@@ -599,6 +599,16 @@ Rules that the functions share:
 - =gpr_model_config_defaults()= is the starting point of a
   =gpr_model_config_t=. =gpr_model_init= rejects =GPR_OPT_FACTORIZED=, which
   names no optimiser the library implements, with =GPR_ERR_INVALID_ARG=.
+- =gpr_model_save= writes a versioned gpridge model archive containing the
+  atom descriptor, initialization settings, training observations and fitted
+  kernel parameters. =gpr_model_load= reconstructs a trained C-API handle from
+  that archive; the returned handle is released with =gpr_model_destroy=.
+  C++ rgpot consumers can construct =pot::GprModelPotential= from the path or
+  select =gpr_model= (alias =gpridge=) through =makeRgpotPotential=. Generic
+  engine loaders use =libgpridge_engine= and pass the UTF-8 archive path as
+  its configuration blob. The rgpot variance slot is energy variance; the
+  concrete potential's =predict= result additionally carries each force
+  component's variance.
 - =GPR_MODEL_GP= and =GPR_MODEL_TP= (Student-t process) share the
   functions. =gpr_model_tp_prefactor= is specific to the Student-t
   model and valid after training.
@@ -743,6 +753,7 @@ repository:
 | 1.9   | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= and =gpr_rff_selection_t=. A feature count of -1 selects the count by the held-out rule; the NEB config struct is unchanged. |
 | 1.10  | =GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP=. A dimer force stop is converged only when its index stencil certifies it. |
 | 1.11  | The six extent-checked model calls =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked= and =gpr_model_predict_batch_checked=. No existing declaration or struct layout changed. |
+| 1.12  | =gpr_model_save= and =gpr_model_load= for versioned, generic trained-model archives. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.

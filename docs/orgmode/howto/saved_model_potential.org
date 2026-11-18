@@ -1,0 +1,59 @@
+#+TITLE: Use a saved GPRidge model as an rgpot potential
+#+OPTIONS: toc:2 num:nil
+
+* Purpose
+
+A trained GPRidge GP or TP can be frozen into a model archive and loaded as an
+ordinary =rgpot::PotentialBase=.  This path performs no active learning and
+owns no molecular-dynamics loop.  It is therefore the common potential layer
+for rgmin minimisation, rgsaddle minimum-mode and band sessions, and the
+optional learning MD engines.
+
+The Gaussian-process energy-gradient model is the one described by Goswami et
+al., [[https://doi.org/10.48550/arXiv.2611.20591][GPRidge (2026)]], and Goswami et al.,
+[[https://doi.org/10.1021/acs.jctc.5c00866][JCTC 21, 7935 (2025)]].  Those are the
+primary method citations; loading the model through rgpot does not define a
+new regression method.
+
+* Save and load
+
+After =gpr_model_train_checked= succeeds, write the trained descriptor,
+observations, model settings and fitted posterior parameters:
+
+#+begin_src c :eval no :why requires-a-trained-model
+if (gpr_model_save(model, "surface.gpr") != GPR_SUCCESS)
+    fputs(gpr_last_error(), stderr);
+#+end_src
+
+The C++ constructor owns the loaded model:
+
+#+begin_src cpp :eval no :why requires-rgpot-and-a-saved-model
+#include <gpr_optim/gpr/potentials/GprModelPotential.h>
+
+pot::GprModelPotential potential("surface.gpr");
+auto [energy, forces, energy_variance] =
+    potential(positions, atomic_numbers, cell);
+#+end_src
+
+=predict= additionally returns every force-component variance.  Mean and
+variance evaluation crosses the extent-checked C ABI
+=gpr_model_predict_full_checked=; the rgpot adapter does not reach into the
+C++ GP implementation.
+
+The factory names are =gpr_model= and =gpridge=.  Set
+=RgpotRequest::model_path= to the archive.  A process that uses rgpot's generic
+engine loader can instead load =libgpridge_engine= and pass the archive path
+as the engine configuration bytes.
+
+* Contract
+
+- The archive fixes atom count, moving-coordinate layout, species descriptor
+  and training units.  Positions are Angstrom, energies eV and forces
+  eV/Angstrom when used through rgpot.
+- GPRidge predicts gradients; the adapter negates them exactly once to produce
+  rgpot forces.  Force variance is unchanged by that sign.
+- The cell is not an extra model input.  Periodic image and neighbour semantics
+  remain those of the descriptor used when the model was trained.
+- Loading rebuilds the posterior from the saved fitted parameters and
+  observations.  It does not rerun hyperparameter optimisation and does not
+  use finite differences.

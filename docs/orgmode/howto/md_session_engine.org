@@ -1,0 +1,77 @@
+#+TITLE: Run the gpridge rgpot MD session engine
+
+rgpot engine name =gpridge= discovers =libgpridge_engine=.  The library
+exports both the ordinary =rgpot_engine_*= saved-model potential ABI and
+=rgpot_md_session_engine_create= from rgpot's generic MD-session ABI.
+The GP energy-gradient model is GPRidge; cite Goswami et al.,
+[[https://doi.org/10.48550/arXiv.2611.20591][GPRidge (2026)]], and Goswami et al.,
+[[https://doi.org/10.1021/acs.jctc.5c00866][JCTC 21, 7935 (2025)]] before citing
+the surrounding MD method.
+
+The constructor accepts the =rgpot-md-session-v1= newline-delimited
+specification below.  Blank lines and lines beginning with =#= are ignored;
+values are not shell-expanded.  The =options= argument is reserved and must
+currently be null or empty.
+
+#+begin_example
+rgpot-md-session-v1
+mode=standard
+n_atoms=2
+masses_amu=15.999,1.008
+atomic_numbers=8,1
+box_angstrom=20,0,0,0,20,0,0,0,20
+model=/data/water.gpr
+oracle_engine=/opt/rgpot/lib/libuma_engine.so
+oracle_config_hex=0000000000000000
+energy_variance_threshold_ev2=0
+force_variance_threshold_ev2_per_a2=0.01
+#+end_example
+
+=n_atoms=, =masses_amu=, =atomic_numbers=, =box_angstrom=, =model= and
+=oracle_engine= are required.  =mode= defaults to =standard=, the oracle
+configuration defaults to an empty byte string, and zero variance thresholds
+disable their respective acquisition gates.  Positions and velocities are
+not part of the specification: set them with the vtable's =set_positions=
+and =set_velocities= operations.
+
+Standard mode owns one =pot::ActiveGprModelPotential=.  Its =evaluate=
+operation performs exactly one saved-model prediction, applies both variance
+gates, and calls the generic =rgpot_engine_*= oracle only when needed.
+The optional =get_uncertainty= vtable tail returns the exact energy variance,
+all 3N force-component variances, and cumulative oracle calls.
+
+=step_nve= uses deterministic velocity Verlet.  =step_langevin= uses the
+=kT=, friction, time step and seed supplied on each call.  It implements the
+same mass-metric hyperplane projection and tangent hard-wall reflection as
+rgpot's OpenMM session: B, A, projected O, A, B, with position restoration
+and wall reflection after both A substeps.  Units are Angstrom, eV, ps and
+amu throughout.
+
+* Long-stride flow map
+
+Set =mode=long_stride= to make each requested =step_nve(time_step, steps)=
+step one learned macro-stride.  The following optional settings apply:
+
+#+begin_example
+stride_microsteps=10
+flow_variance_threshold=1
+flow_length_scale=1
+flow_signal_variance=1
+energy_rescale=false
+#+end_example
+
+On a cold flow map, or when its shared latent variance exceeds
+=flow_variance_threshold=, the session runs =stride_microsteps= velocity
+Verlet microsteps of the call's =time_step=.  Every force in that reference
+trajectory comes from =ActiveGprModelPotential::evaluateOracle=, so it is
+ground truth and also updates the saved-model surrogate.  The resulting
+mass-scaled displacement and momentum transition, plus its exact
+time-reversed partner, are appended to =LongStrideMode= and the flow GP is
+refitted.
+
+Below the threshold the flow GP directly predicts the endpoint without
+potential or oracle microsteps.  Centre-of-mass displacement and momentum
+are removed.  With =energy_rescale=true=, the endpoint velocities are
+rescaled against the saved-model surrogate PES to preserve the total energy
+at the start of the macro-stride.  =step_langevin= is rejected in this mode;
+projected BAOAB remains the =standard= mode behavior.

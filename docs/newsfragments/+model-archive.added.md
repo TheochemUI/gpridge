@@ -1,0 +1,1 @@
+Trained C-API GP and TP models can be saved in a versioned generic archive and loaded as plain rgpot potentials. Predictions use the ABI 1.11 extent-checked call and expose energy, forces, energy variance, and componentwise force variance.

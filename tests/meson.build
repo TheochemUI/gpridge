@@ -952,6 +952,7 @@ test_array = [  #
     ['test_eon_relax_client', files('gpr/neb/EonRelaxClientTest.cpp')],
     ['test_rg_eon_neb_engine', files('gpr/neb/RgEonNebEngineTest.cpp')],
     ['test_active_gp', files('gpr/potentials/ActiveGPTest.cpp')],
+    ['test_long_stride_mode', files('gpr/md/LongStrideModeTest.cpp')],
     [
         'test_active_gp_potential',
         files('gpr/potentials/ActiveGPPotentialTest.cpp'),
@@ -1499,6 +1500,22 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+test_env.set('RGPOT_GPRIDGE_ENGINE', libgpridge_engine.full_path())
+md_session_test = executable(
+    'test_md_session_engine',
+    'gpr/md/SessionEngineTest.cpp',
+    dependencies: [test_deps, gpr_optim_dep],
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpridge_engine,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_md_session_engine',
+    md_session_test,
+    env: test_env,
+    depends: [fake_engine, libgpridge_engine],
+)
 rgsaddle_abi_fixtures = []
 foreach abi_minor : [13, 14]
     abi_fixture = shared_library(

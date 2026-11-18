@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 11
+#define GPR_C_ABI_MINOR 12
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -828,6 +828,17 @@ void gpr_model_destroy(gpr_model_t model);
 
 /** @brief Query model type. */
 gpr_model_type_t gpr_model_type(gpr_model_t model);
+
+/**
+ * @brief Persist/reconstruct a trained model in the versioned, backend-neutral
+ * gpridge model archive (ABI 1.12).
+ *
+ * The archive contains the atom descriptor, model configuration, training
+ * observations, and fitted kernel parameters. Loading rebuilds the posterior;
+ * it does not approximate derivatives or require a C++ model type.
+ */
+int gpr_model_save(gpr_model_t model, const char* path);
+gpr_model_t gpr_model_load(const char* path);
 
 /**
  * @brief Initialize model with configuration and atom setup.
