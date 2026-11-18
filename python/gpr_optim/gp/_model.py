@@ -472,6 +472,103 @@ class GaussianProcess(_CALC_BASE):
         self._gp._predict_variance_observation(obs)
         return float(obs.E[0, 0]), np.asarray(obs.G).reshape(len(atoms), 3)
 
+    def predict_hessian(self, atoms) -> np.ndarray:
+        """Return the symmetric (3N, 3N) posterior-mean Hessian at ``atoms``."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._validate_geometry(atoms)
+        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
+        return np.asarray(self._gp.predict_hessian(pos), dtype=np.float64)
+
+    def predict_hessian_action(self, atoms, direction) -> np.ndarray:
+        """Return H(atoms) @ direction for the posterior mean."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._validate_geometry(atoms)
+        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
+        dir_arr = np.asarray(direction, dtype=np.float64)
+        out = np.asarray(
+            self._gp.predict_hessian_action(pos, dir_arr.reshape(-1)),
+            dtype=np.float64,
+        )
+        return out.reshape(dir_arr.shape)
+
+    def prediction_supported(self, atoms) -> bool:
+        """Return True when the trained kernel supports ``atoms``."""
+        if not self._is_fit:
+            return False
+        self._validate_geometry(atoms)
+        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
+        return bool(
+            self._gp.prediction_supported(
+                pos, self._atoms_config, self.to_observation()
+            )
+        )
+
+    def prediction_factors(self, atoms) -> dict:
+        """Return the prediction factors (energy, scale, mean, kstar, weights)."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._validate_geometry(atoms)
+        pos = np.asarray(atoms.get_positions(), dtype=np.float64).reshape(-1)
+        energy, scale, mean, kstar, weights = self._gp.prediction_factors(pos)
+        return {
+            "energy": float(energy),
+            "scale": float(scale),
+            "mean": float(mean),
+            "kstar": np.asarray(kstar, dtype=np.float64),
+            "weights": np.asarray(weights, dtype=np.float64),
+        }
+
+    @property
+    def fit_iterations(self) -> int:
+        """Optimizer iterations of the last fit, or -1 if unfitted."""
+        if not self._is_fit:
+            return -1
+        return int(self._gp.fit_iterations())
+
+    @property
+    def fit_stop_reason(self) -> str:
+        """Stop reason of the last fit, or ``'unset'`` if unfitted."""
+        if not self._is_fit:
+            return "unset"
+        return str(self._gp.fit_stop_reason())
+
+    @property
+    def rff_selection(self) -> dict:
+        """Stored automatic random-feature selection report."""
+        if not self._is_fit:
+            return {"automatic": self.chain.rff_features == -1, "accepted": False}
+        sel = self._gp.rff_feature_selection()
+        return {
+            "accepted": bool(sel.accepted),
+            "deferred": bool(sel.deferred),
+            "automatic": bool(self._gp.rff_feature_selection_auto()),
+            "features": int(sel.features),
+            "start_features": int(sel.start_features),
+            "limit_features": int(sel.limit_features),
+            "fit_geometries": int(sel.fit_geometries),
+            "holdout_geometries": int(sel.holdout_geometries),
+            "full_geometries": int(sel.full_geometries),
+            "cartesian_dimension": int(sel.cartesian_dimension),
+            "joint_rows": int(sel.joint_rows),
+            "force_tol_fraction": float(sel.force_tol_fraction),
+            "force_convergence_tolerance": float(sel.force_convergence_tolerance),
+            "energy_tolerance": float(sel.energy_tolerance),
+            "force_tolerance": float(sel.force_tolerance),
+            "energy_noise": float(sel.energy_noise),
+            "gradient_noise": float(sel.gradient_noise),
+            "max_energy_error": float(sel.max_energy_error),
+            "max_force_error": float(sel.max_force_error),
+            "max_energy_oracle_error": float(sel.max_energy_oracle_error),
+            "max_force_oracle_error": float(sel.max_force_oracle_error),
+            "exact_energy_oracle_error": float(sel.exact_energy_oracle_error),
+            "exact_force_oracle_error": float(sel.exact_force_oracle_error),
+            "exact_gram_bytes": int(sel.exact_gram_bytes),
+            "memory_cap_bytes": int(sel.memory_cap_bytes),
+            "full_gram_bytes": int(sel.full_gram_bytes),
+        }
+
     # ---- ASE Calculator protocol -----------------------------------
 
     def calculate(self, atoms=None, properties=None, system_changes=None):

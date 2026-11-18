@@ -183,6 +183,11 @@ class GPDimer(ObservableDriver):
         the index stencil measured there found exactly one negative mode. A
         force stop the stencil does not certify reports False with
         :attr:`termination_reason` ``"uncertified_force_stop"``."""
+        self.certified = False
+        """True when the index stencil at the force stop certified one
+        negative mode."""
+        self.n_certificate_calls = 0
+        """True potential evaluations spent by the force-stop index stencil."""
         self.oracle_calls = 0
         """Evaluations of the true potential made by :meth:`run`. The
         surrogate is not counted."""
@@ -222,6 +227,7 @@ class GPDimer(ObservableDriver):
         fmax: float = 0.05,
         steps: int = 200,
         max_oracle_calls: Optional[int] = None,
+        max_wall_seconds: Optional[float] = None,
     ) -> bool:
         """Run the dimer search until it converges or a limit is reached.
 
@@ -321,6 +327,8 @@ class GPDimer(ObservableDriver):
 
         if max_oracle_calls is not None:
             dimer.set_max_oracle_calls(int(max_oracle_calls))
+        if max_wall_seconds is not None:
+            dimer.set_max_wall_seconds(float(max_wall_seconds))
 
         potential = PotentialWrapper(self._make_force_callback())
 
@@ -350,6 +358,10 @@ class GPDimer(ObservableDriver):
         ):
             setattr(self, attr, type(getattr(self, attr))(getattr(dimer, target)()))
         self.converged = bool(dimer.get_converged())
+        cert = getattr(dimer, "get_force_stop_certified", None)
+        self.certified = bool(cert()) if callable(cert) else False
+        cert_calls = getattr(dimer, "get_force_stop_certificate_calls", None)
+        self.n_certificate_calls = int(cert_calls()) if callable(cert_calls) else 0
         reason = getattr(dimer, "get_termination_reason", None)
         self.termination_reason = (
             str(reason())
