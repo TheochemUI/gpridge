@@ -40,7 +40,7 @@ struct EnvironmentPairJets {
     EnvironmentPairBatch batch;
     double* jets;
 
-    void operator()(std::size_t index) const noexcept
+    GPR_ENVIRONMENT_FUNCTION void operator()(std::size_t index) const noexcept
     {
         const auto left = batch.left, right = batch.right;
         const std::size_t b = index % right.atoms;
@@ -88,7 +88,7 @@ struct EnvironmentWeightedJacobians {
     const double* jets;
     double* weighted;
 
-    void operator()(std::size_t index) const noexcept
+    GPR_ENVIRONMENT_FUNCTION void operator()(std::size_t index) const noexcept
     {
         const auto left = batch.left, right = batch.right;
         const std::size_t stride = right.dimensions * right.features;
@@ -128,7 +128,7 @@ struct EnvironmentBlockEntries {
     const double* grams;
     double* blocks;
 
-    void operator()(std::size_t index) const noexcept
+    GPR_ENVIRONMENT_FUNCTION void operator()(std::size_t index) const noexcept
     {
         const auto left = batch.left, right = batch.right;
         const std::size_t block_size =

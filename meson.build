@@ -496,7 +496,11 @@ elif linalg_backend == 'kokkos'
         # The GP callers use host Eigen buffers and ordinary C++ compilation.
         kokkos_backend = static_library(
             'gpr_kokkos_backend',
-            ['gpr/linalg/KokkosBackend.cu', 'gpr/linalg/KokkosMolecularPosterior.cu'],
+            [
+                'gpr/linalg/KokkosBackend.cu',
+                'gpr/linalg/KokkosMolecularPosterior.cu',
+                'gpr/covariance_functions/EnvironmentKokkosAssembly.cu',
+            ],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
             include_directories: gpr_optim_incdirs,
             cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
@@ -505,7 +509,11 @@ elif linalg_backend == 'kokkos'
         )
         gpr_optim_link_with += kokkos_backend
     else
-        gpr_optim_extra_sources += files('gpr/linalg/KokkosBackend.cpp', 'gpr/linalg/KokkosMolecularPosterior.cpp')
+        gpr_optim_extra_sources += files(
+            'gpr/linalg/KokkosBackend.cpp',
+            'gpr/linalg/KokkosMolecularPosterior.cpp',
+            'gpr/covariance_functions/EnvironmentKokkosAssembly.cpp',
+        )
         kokkos_deps = kokkos_full_deps + kokkos_deps
     endif
     gpr_optim_deps += kokkos_deps
@@ -2640,6 +2648,7 @@ if get_option('do_install')
             'ConstrainedChartCovariance.h',
             'EnvironmentGpuApi.h',
             'EnvironmentKernelWork.h',
+            'EnvironmentKokkosAssembly.h',
             'FeatomicEnvironmentDescriptor.h',
             'GaussianEnvironmentWeights.h',
             'GeodesicHeatEnergyForceKernel.h',
