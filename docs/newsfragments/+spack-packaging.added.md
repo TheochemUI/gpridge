@@ -1,0 +1,1 @@
+Added Spack packaging updates for gpridge (`0.7.0-rc.18` and `develop`, Fortran/Python/rgpot/UMA variants, and seven install tests), updated companion recipes including `ira@2.2.0`, and Spack installation documentation (`docs/orgmode/howto/spack.org`).
