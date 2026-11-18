@@ -58,7 +58,9 @@ class DocumentationDeploymentTest(unittest.TestCase):
                 )
 
     def test_other_refs_keep_deployment_off(self):
-        version = run_path(str(ROOT / "scripts/project_version.py"))["project_version"]()
+        version = run_path(str(ROOT / "scripts/project_version.py"))[
+            "project_version"
+        ]()
         for ref in (
             "refs/heads/develop",
             f"refs/tags/v{version}",
