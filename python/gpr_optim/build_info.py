@@ -132,8 +132,7 @@ def build_info() -> dict[str, Any]:
     version = embedded.get("version", "")
     dependencies: dict[str, Any] = {}
     if documents is not None:
-        raw = b"".join(documents[name] for name in _SBOM_NAMES)
-        file_digest = hashlib.sha256(raw).hexdigest()
+        file_digest = hashlib.sha256(documents["gpridge.cdx.json"]).hexdigest()
         if not digest:
             digest = file_digest
         elif digest != file_digest:

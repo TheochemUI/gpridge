@@ -153,9 +153,7 @@ def _write_minimal_documents(directory: Path) -> str:
         (directory / name).write_text(
             json.dumps(document, sort_keys=True), encoding="utf-8"
         )
-    return hashlib.sha256(
-        b"".join((directory / name).read_bytes() for name in documents)
-    ).hexdigest()
+    return hashlib.sha256((directory / "gpridge.cdx.json").read_bytes()).hexdigest()
 
 
 def test_build_info_rejects_a_mismatched_embedded_digest(
@@ -164,6 +162,8 @@ def test_build_info_rejects_a_mismatched_embedded_digest(
     _write_minimal_documents(tmp_path)
     sys.path.insert(0, str(ROOT / "python"))
     try:
+        sys.modules.pop("gpr_optim", None)
+        sys.modules.pop("gpr_optim.build_info", None)
         module = importlib.import_module("gpr_optim.build_info")
         monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(tmp_path))
         monkeypatch.setattr(module, "_core_build_info", lambda: {"sbom_sha256": "0" * 64})
@@ -286,6 +286,8 @@ def test_python_fallback_reads_the_same_digest(
     monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(tmp_path))
     sys.path.insert(0, str(ROOT / "python"))
     try:
+        sys.modules.pop("gpr_optim", None)
+        sys.modules.pop("gpr_optim.build_info", None)
         from gpr_optim.build_info import build_info
 
         info = build_info()
