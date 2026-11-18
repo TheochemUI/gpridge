@@ -38,6 +38,7 @@
 #include <memory>
 #include <vector>
 
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/linalg/MpiContext.h"
 
 namespace gpr {
@@ -201,6 +202,19 @@ public:
     [[nodiscard]] double covarianceComplementWeight(
         double sigma2) const noexcept
     {
+        if (!linalg::stablePosteriorVarianceEnabled()) {
+            if (Psi_.cols() == Psi_.rows()) return 0.0;
+            const double s_max =
+                Sr_.size() > 0 ? Sr_.cwiseAbs().maxCoeff() : 0.0;
+            const double s2_max =
+                std::isfinite(s_max) ? s_max * s_max : 0.0;
+            const double resolution =
+                static_cast<double>(std::max<Eigen::Index>(1, Psi_.rows())) *
+                std::numeric_limits<double>::epsilon() * s2_max;
+            const double d =
+                std::max(dropped_s2_max_, resolution) + sigma2;
+            return (d > 0.0 && std::isfinite(d)) ? 1.0 / d : 0.0;
+        }
         return complementWeight(sigma2);
     }
     void recordDroppedSpectrum(const Eigen::VectorXd& S);

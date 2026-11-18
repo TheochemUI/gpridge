@@ -2663,9 +2663,12 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
                                      Eigen::Index nobs)
 {
     if (Sr.size() == 0) return sigma2;
-    const double eps = std::numeric_limits<double>::epsilon();
-    if (!(eps > 0.0 && eps < 1.0)) return sigma2;
-    const double kappa_target = 1.0 / eps;
+    double resolution_factor = std::numeric_limits<double>::epsilon();
+    if (!linalg::stablePosteriorVarianceEnabled())
+        resolution_factor *=
+            static_cast<double>(std::max<Eigen::Index>(1, nobs));
+    if (!(resolution_factor > 0.0 && resolution_factor < 1.0)) return sigma2;
+    const double kappa_target = 1.0 / resolution_factor;
     const double s2_max = Sr(0) * Sr(0);  // Sr is descending
     // The discarded observation-space complement has zero signal in the
     // retained model. Its minimum eigenvalue controls inverse conditioning.
@@ -3374,6 +3377,27 @@ Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
         Psi_.cols() != Sr_.size() || !(sigma2 > 0.0) || !std::isfinite(sigma2))
         return {};
 
+    if (!linalg::stablePosteriorVarianceEnabled()) {
+        const Eigen::ArrayXd inverse =
+            (Sr_.array().square() + sigma2).inverse();
+        const Eigen::MatrixXd projected = Psi_.transpose() * cross;
+        const Eigen::MatrixXd residual = cross - Psi_ * projected;
+        const double complement = covarianceComplementWeight(sigma2);
+        Eigen::VectorXd variance(prior.size());
+        for (Eigen::Index column = 0; column < prior.size(); ++column) {
+            long double value =
+                static_cast<long double>(prior(column)) -
+                (projected.col(column).cast<long double>().array().square() *
+                 inverse.cast<long double>())
+                    .sum();
+            if (complement > 0.0)
+                value -= static_cast<long double>(complement) *
+                         residual.col(column).cast<long double>().squaredNorm();
+            variance(column) = static_cast<double>(value);
+        }
+        return variance;
+    }
+
     Eigen::MatrixXd projected = Psi_.transpose() * cross;
     Eigen::MatrixXd residual = cross - Psi_ * projected;
     // A second projection makes a retained-range query enter the unresolved
@@ -3505,6 +3529,28 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     double sigma2) const
 {
     sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    if (!linalg::stablePosteriorVarianceEnabled()) {
+        const Eigen::Index m = A_E.rows();
+        const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();
+        const Eigen::ArrayXd inverse =
+            (Sr_.array().square() + sigma2).inverse();
+        Eigen::VectorXd variance(m);
+        for (Eigen::Index row = 0; row < m; ++row) {
+            const Eigen::VectorXd cross = Kstar.row(row).transpose();
+            Eigen::VectorXd projected = Psi_.transpose() * cross;
+            Eigen::VectorXd residual = cross - Psi_ * projected;
+            const Eigen::VectorXd correction = Psi_.transpose() * residual;
+            residual.noalias() -= Psi_ * correction;
+            projected += correction;
+            const double explained =
+                (projected.array().square() * inverse).sum();
+            const double complement =
+                sigma2 > 0.0 ? residual.squaredNorm() / sigma2 : 0.0;
+            variance(row) = std::max(
+                0.0, kself_exact(row) - explained - complement);
+        }
+        return variance;
+    }
     if (A_E.rows() != kself_exact.size() || W_.cols() != Sr_.size() ||
         W_.rows() != A_E.cols() || !(sigma2 > 0.0))
         return {};
