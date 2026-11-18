@@ -19,9 +19,118 @@
 #include <string>
 #include <string_view>
 
+#include "gpr/ParameterDefaults.h"
 #include "TomlConfigLoader.h"
 
 namespace gpr::io {
+namespace {
+
+void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
+{
+    gpr::InputParameters defaults;
+    gpr::applyGprdDimerDefaults(defaults);
+    bool explicit_gp_sigma2 = false;
+    bool explicit_jitter = false;
+    bool explicit_sigma2 = false;
+    bool explicit_max_iter = false;
+    bool explicit_tol_func = false;
+    bool explicit_tol_sol = false;
+    for (const auto field: params.asReader().getGpInitializationFields()) {
+        using Field = gpr::schema::GpInitializationField;
+        switch (field) {
+            case Field::COVARIANCE_NOISE: explicit_gp_sigma2 = true; break;
+            case Field::JITTER: explicit_jitter = true; break;
+            case Field::LIKELIHOOD_NOISE: explicit_sigma2 = true; break;
+            case Field::MAX_ITERATIONS: explicit_max_iter = true; break;
+            case Field::FUNCTION_TOLERANCE: explicit_tol_func = true; break;
+            case Field::SOLUTION_TOLERANCE: explicit_tol_sol = true; break;
+            default: break;
+        }
+    }
+    auto gp = params.getGpr();
+    if (!explicit_gp_sigma2) gp.setGpSigma2(defaults.gp_sigma2.value);
+    if (!explicit_jitter) gp.setJitterSigma2(defaults.jitter_sigma2.value);
+    if (!explicit_sigma2) gp.setNoiseSigma2(defaults.sigma2.value);
+    auto prior = gp.getPrior();
+    prior.setMu(defaults.prior_mu.value);
+    prior.setNu(defaults.prior_nu.value);
+    prior.setS2(defaults.prior_s2.value);
+    auto optimizer = params.getOptimizer();
+    if (!explicit_max_iter) optimizer.setMaxIter(defaults.max_iter.value);
+    if (!explicit_tol_func)
+        optimizer.setTolFunc(defaults.tolerance_func.value);
+    if (!explicit_tol_sol) optimizer.setTolSol(defaults.tolerance_sol.value);
+    optimizer.setCheckDerivative(defaults.check_derivative.value == "true");
+    auto scg = optimizer.initScg();
+    scg.setLambdaLimit(defaults.lambda_limit.value);
+    scg.setLambda(defaults.lambda.value);
+    scg.setCurvatureMode(
+        defaults.curvature_mode.value == "finite_difference"
+            ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
+            : gpr::schema::ScgCurvatureMode::EXACT);
+    auto early = params.getEarlyStopping();
+    early.setDistMetric(gpr::schema::DistanceMetric::EMD);
+    early.setThreshold(defaults.es_threshold.value);
+    early.setUseAdaptiveThreshold(
+        defaults.es_use_adaptive_threshold.value);
+    early.setAdaptiveA(defaults.es_adaptive_A.value);
+    early.setAdaptiveFloor(defaults.es_adaptive_floor.value);
+    early.setTMin(defaults.es_t_min.value);
+    early.setDeltaExplore(defaults.es_delta_explore.value);
+    early.setHalfLife(defaults.es_half_life.value);
+    auto debug = params.getDebug();
+    debug.setReportLevel(defaults.report_level.value);
+    debug.setDebugLevel(defaults.debug_level.value);
+    debug.setDebugOutDir(defaults.debug_output_dir.value.c_str());
+    debug.setDebugPosFile(defaults.debug_output_file_R.value.c_str());
+    debug.setDebugEnergyFile(defaults.debug_output_file_E.value.c_str());
+    debug.setDebugGradFile(defaults.debug_output_file_G.value.c_str());
+    debug.setDebugOutExt(
+        defaults.debug_output_file_extension.value.c_str());
+    auto dimer = params.getMethod().initDimer();
+    dimer.setActdistFro(defaults.actdist_fro.value);
+    dimer.setDimerSep(defaults.dimer_sep.value);
+    dimer.setMethodRot(gpr::schema::DimerOptimizer::LBFGS);
+    dimer.setMethodTrans(gpr::schema::DimerOptimizer::LBFGS);
+    auto translation = dimer.initParamTrans();
+    translation.setStepLength(defaults.param_trans.value[0]);
+    translation.setMaxStepLength(defaults.param_trans.value[1]);
+    translation.setRotremThresh(
+        defaults.rotation_removal_projection_threshold.value);
+    dimer.setFinalConvergenceForce(defaults.T_dimer.value);
+    auto initial = dimer.initInitialRotations();
+    initial.setMaxIterations(defaults.num_iter_initrot.value);
+    initial.setUseGpr(defaults.initrot_nogp.value == 0);
+    initial.setConvergenceAngle(defaults.T_anglerot_init.value);
+    auto relaxation = dimer.initRelaxation();
+    relaxation.setMaxOuterIterations(defaults.num_bigiter.value);
+    relaxation.setMaxInnerIterations(defaults.num_iter.value);
+    relaxation.setMaxRotationIterations(defaults.num_iter_rot_gp.value);
+    relaxation.initConvergence().setAngle(defaults.T_anglerot_gp.value);
+    relaxation.setAssumeManyIterations(defaults.islarge_num_iter.value != 0);
+    relaxation.setWarmupFromInitialLocation(
+        defaults.num_bigiter_initloc.value);
+    relaxation.setWarmupFromInitHyperparameters(
+        defaults.num_bigiter_initparam.value);
+    dimer.setDivisorTdimerGP(defaults.divisor_T_dimer_gp.value);
+    dimer.setMidpointMaxDisp(defaults.disp_max.value);
+    dimer.setRatioAtLimit(defaults.ratio_at_limit.value);
+    switch (defaults.convergence_force_norm.value) {
+        case 1:
+            dimer.setConvergenceForceNorm(
+                gpr::schema::ConvergenceForceNorm::LINF_NORM);
+            break;
+        case 2:
+            dimer.setConvergenceForceNorm(
+                gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
+            break;
+        default:
+            dimer.setConvergenceForceNorm(
+                gpr::schema::ConvergenceForceNorm::L2_NORM);
+    }
+}
+
+}  // namespace
 
 bool isTomlConfigPath(const std::string& path)
 {
@@ -47,11 +156,15 @@ struct UnifiedConfigMessage::BinaryStorage {
     }
 };
 
-UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path)
+UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
+                                           UnifiedConfigMethod toml_method)
 {
     if (isTomlConfigPath(path)) {
         toml_message_ = std::make_unique<capnp::MallocMessageBuilder>();
         loadInputParametersFromToml(path, *toml_message_);
+        if (toml_method == UnifiedConfigMethod::Dimer)
+            initializeDimerDefaults(
+                toml_message_->getRoot<gpr::schema::InputParameters>());
         return;
     }
 
