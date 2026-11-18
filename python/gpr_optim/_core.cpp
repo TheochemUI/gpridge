@@ -76,8 +76,8 @@ struct OracleFailure : std::runtime_error {
   throw nb::python_error();
 }
 
-[[noreturn]] static void raise_for_c_status(int status,
-                                              const std::string &override_msg = {}) {
+[[noreturn]] static void
+raise_for_c_status(int status, const std::string &override_msg = {}) {
   const std::string msg =
       !override_msg.empty()
           ? override_msg
@@ -609,7 +609,8 @@ call_wrapper_force(pot::PotentialWrapper &pot,
                   "atomic_numbers must have shape (N,)");
   if (box.size() != 9)
     raise_gpridge("InvalidArgumentError", "box must have 9 elements");
-  OwnedForcesMatrix forces = OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
+  OwnedForcesMatrix forces =
+      OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
   double energy = 0.0;
   pot.force(static_cast<long>(n), positions.data(), atomic_numbers.data(),
             forces.data(), &energy, nullptr, box.data());
@@ -633,7 +634,8 @@ call_wrapper_force_with_uncertainty(
                   "atomic_numbers must have shape (N,)");
   if (box.size() != 9)
     raise_gpridge("InvalidArgumentError", "box must have 9 elements");
-  OwnedForcesMatrix forces = OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
+  OwnedForcesMatrix forces =
+      OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
   double energy = 0.0;
   double energy_noise_rms = 0.0;
   double force_noise_rms = 0.0;
@@ -775,8 +777,8 @@ static gpr_neb_config_t to_c_neb_config(const gpr::neb::GPNEBConfig &cfg) {
 static CAtomsPtr make_c_atoms_from_config(const gpr::AtomsConfiguration &cfg) {
   const Eigen::Index n_pos = cfg.positions.size();
   const Eigen::Index n_froz = cfg.is_frozen.size();
-  const int n_total = static_cast<int>(
-      n_froz > 0 ? n_froz : (n_pos > 0 ? n_pos / 3 : 0));
+  const int n_total =
+      static_cast<int>(n_froz > 0 ? n_froz : (n_pos > 0 ? n_pos / 3 : 0));
   if (n_total <= 0)
     raise_gpridge("InvalidArgumentError",
                   "atoms_config must describe at least one atom");
@@ -936,8 +938,8 @@ static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
     gpr::EigenMatrix M(n_images, n_coords);
     std::vector<double> pos(static_cast<size_t>(n_coords), 0.0);
     for (int i = 0; i < n_images; ++i) {
-      const int p_rc = gpr_neb_result_image_positions(holder.get(), i,
-                                                      pos.data(), n_coords);
+      const int p_rc =
+          gpr_neb_result_image_positions(holder.get(), i, pos.data(), n_coords);
       if (p_rc != GPR_SUCCESS)
         raise_for_c_status(p_rc);
       for (int j = 0; j < n_coords; ++j)
@@ -1123,22 +1125,22 @@ NB_MODULE(_core, m) {
       },
       "atoms_config"_a, "atom_types"_a, "R_init"_a, "actdist_fro"_a,
       "n_atom_types"_a,
-        "Fully initialize an AtomsConfiguration's internal structures.\n\n"
-        "This populates atoms_mov, atoms_froz_inactive, pairtype, etc.\n"
-        "Must be called after setting positions, is_frozen, id, and\n"
-        "atomic_nrs on the AtomsConfiguration object.\n\n"
-        "Parameters\n"
-        "----------\n"
-        "atoms_config : AtomsConfiguration\n"
-        "    Configuration with positions, is_frozen, id, atomic_nrs set.\n"
-        "atom_types : ndarray[N], dtype uint32\n"
-        "    Per-atom type index (0, 1, ..., n_atom_types-1).\n"
-        "R_init : ndarray (1, 3*N_moving)\n"
-        "    Initial coordinates of moving atoms (for frozen activation).\n"
-        "actdist_fro : float\n"
-        "    Activation distance for frozen atoms. Negative activates all.\n"
-        "n_atom_types : int\n"
-        "    Number of unique atom types.\n");
+      "Fully initialize an AtomsConfiguration's internal structures.\n\n"
+      "This populates atoms_mov, atoms_froz_inactive, pairtype, etc.\n"
+      "Must be called after setting positions, is_frozen, id, and\n"
+      "atomic_nrs on the AtomsConfiguration object.\n\n"
+      "Parameters\n"
+      "----------\n"
+      "atoms_config : AtomsConfiguration\n"
+      "    Configuration with positions, is_frozen, id, atomic_nrs set.\n"
+      "atom_types : ndarray[N], dtype uint32\n"
+      "    Per-atom type index (0, 1, ..., n_atom_types-1).\n"
+      "R_init : ndarray (1, 3*N_moving)\n"
+      "    Initial coordinates of moving atoms (for frozen activation).\n"
+      "actdist_fro : float\n"
+      "    Activation distance for frozen atoms. Negative activates all.\n"
+      "n_atom_types : int\n"
+      "    Number of unique atom types.\n");
 
   // --- rgpot::PotentialBase (C++ type holder, not a second PES API) ---
   // No holder template argument: that is a pybind11 spelling. nanobind takes
@@ -1836,8 +1838,9 @@ NB_MODULE(_core, m) {
                 new_observations.E.rows() != new_observations.R.rows() ||
                 new_observations.G.rows() != new_observations.R.rows() ||
                 new_observations.G.cols() != new_observations.R.cols()) {
-              raise_gpridge("InvalidArgumentError",
-                            "new_observations shape mismatch with training data");
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "new_observations shape mismatch with training data");
             }
             gpr::Observation combined = observations;
             combined.append(new_observations);
@@ -1927,14 +1930,14 @@ NB_MODULE(_core, m) {
             const Eigen::Index n_queries = positions.rows();
             const Eigen::Index n_coords = positions.cols();
             if (n_queries <= 0 || n_coords <= 0)
-              raise_gpridge("InvalidArgumentError",
-                            "positions must have positive shape (n_queries, n_coords)");
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "positions must have positive shape (n_queries, n_coords)");
             gpr::Observation stacked;
             stacked.R = positions;
             self.calculatePotentialDispatched(stacked);
             if (stacked.E.cols() != n_queries ||
-                stacked.G.rows() != n_queries ||
-                stacked.G.cols() != n_coords) {
+                stacked.G.rows() != n_queries || stacked.G.cols() != n_coords) {
               raise_gpridge("InvalidArgumentError",
                             "batch predict shape mismatch");
             }
@@ -2239,8 +2242,7 @@ NB_MODULE(_core, m) {
                 gp.getSexpAtCovarianceFunction().getLengthScaleRef().size());
           },
           "Number of kernel lengthscale parameters.")
-      .def("fit_iterations",
-           &gpr::GaussianProcessRegression::lastFitIterations,
+      .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
            "Optimizer iterations the last fit ran.")
       .def(
           "fit_stop_reason",
@@ -3144,11 +3146,11 @@ NB_MODULE(_core, m) {
   nb::class_<gpr_local_band_config_t>(
       m, "LocalBandConfig",
       "Local-band configuration mirroring gpr_local_band_config_t.")
-      .def(
-          "__init__",
-          [](gpr_local_band_config_t *self) {
-            new (self) gpr_local_band_config_t(gpr_local_band_config_defaults());
-          })
+      .def("__init__",
+           [](gpr_local_band_config_t *self) {
+             new (self)
+                 gpr_local_band_config_t(gpr_local_band_config_defaults());
+           })
       .def_rw("fraction", &gpr_local_band_config_t::fraction)
       .def_rw("radius", &gpr_local_band_config_t::radius)
       .def_rw("window", &gpr_local_band_config_t::window)
@@ -3184,12 +3186,11 @@ NB_MODULE(_core, m) {
   nb::class_<gpr_periodic_band_config_t>(
       m, "PeriodicBandConfig",
       "Periodic local-band configuration mirroring gpr_periodic_band_config_t.")
-      .def(
-          "__init__",
-          [](gpr_periodic_band_config_t *self) {
-            new (self)
-                gpr_periodic_band_config_t(gpr_periodic_band_config_defaults());
-          })
+      .def("__init__",
+           [](gpr_periodic_band_config_t *self) {
+             new (self) gpr_periodic_band_config_t(
+                 gpr_periodic_band_config_defaults());
+           })
       .def_rw("fmax", &gpr_periodic_band_config_t::fmax)
       .def_rw("spring_constant", &gpr_periodic_band_config_t::spring_constant)
       .def_rw("max_move", &gpr_periodic_band_config_t::max_move)
@@ -3207,8 +3208,7 @@ NB_MODULE(_core, m) {
         if (!std::isfinite(step) || step < 0.0)
           raise_gpridge("InvalidArgumentError",
                         "certificate step must be finite and non-negative");
-        const int rc =
-            gpr_neb_request_index_certificate(enable ? 1 : 0, step);
+        const int rc = gpr_neb_request_index_certificate(enable ? 1 : 0, step);
         if (rc != GPR_SUCCESS)
           raise_for_c_status(rc);
       },
@@ -3222,8 +3222,8 @@ NB_MODULE(_core, m) {
          nb::ndarray<const int, nb::numpy> atomic_numbers,
          nb::ndarray<const double, nb::numpy> box,
          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-         int n_images, const gpr::neb::GPNEBConfig &config)
-          -> gpr::neb::GPNEBResult {
+         int n_images,
+         const gpr::neb::GPNEBConfig &config) -> gpr::neb::GPNEBResult {
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -3235,10 +3235,9 @@ NB_MODULE(_core, m) {
         if (box.size() != 9)
           raise_gpridge("InvalidArgumentError", "box must have 9 elements");
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
-        CPotentialPtr cpot(
-            gpr_potential_from_force_with_uncertainty(py_c_pot_trampoline,
-                                                      &pot_ctx),
-            &gpr_potential_destroy);
+        CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(
+                               py_c_pot_trampoline, &pot_ctx),
+                           &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
@@ -3296,10 +3295,9 @@ NB_MODULE(_core, m) {
           mptr = &mcfg;
         }
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
-        CPotentialPtr cpot(
-            gpr_potential_from_force_with_uncertainty(py_c_pot_trampoline,
-                                                      &pot_ctx),
-            &gpr_potential_destroy);
+        CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(
+                               py_c_pot_trampoline, &pot_ctx),
+                           &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
@@ -3345,7 +3343,8 @@ NB_MODULE(_core, m) {
         gpr_neb_config_t c_cfg = gpr_neb_config_defaults();
         const gpr_neb_config_t *cfg_ptr = nullptr;
         if (!config.is_none()) {
-          c_cfg = to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
+          c_cfg =
+              to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
           cfg_ptr = &c_cfg;
         }
         gpr_local_band_config_t c_loc = gpr_local_band_config_defaults();
@@ -3358,10 +3357,10 @@ NB_MODULE(_core, m) {
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
-          raw = gpr_neb_search_local(
-              py_c_oracle_trampoline, &ctx, catoms.get(), box_ptr,
-              initial.data(), final_state.data(), n_coords, n_images, cfg_ptr,
-              loc_ptr);
+          raw =
+              gpr_neb_search_local(py_c_oracle_trampoline, &ctx, catoms.get(),
+                                   box_ptr, initial.data(), final_state.data(),
+                                   n_coords, n_images, cfg_ptr, loc_ptr);
         }
         if (!raw) {
           if (!ctx.message.empty())
@@ -3393,7 +3392,8 @@ NB_MODULE(_core, m) {
         std::vector<int> z;
         const int *z_ptr = nullptr;
         if (!atomic_numbers.is_none()) {
-          auto z_nd = nb::cast<nb::ndarray<const int, nb::numpy>>(atomic_numbers);
+          auto z_nd =
+              nb::cast<nb::ndarray<const int, nb::numpy>>(atomic_numbers);
           z.assign(z_nd.data(), z_nd.data() + z_nd.size());
           z_ptr = z.data();
         }
@@ -3406,7 +3406,8 @@ NB_MODULE(_core, m) {
         gpr_neb_config_t c_cfg = gpr_neb_config_defaults();
         const gpr_neb_config_t *cfg_ptr = nullptr;
         if (!config.is_none()) {
-          c_cfg = to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
+          c_cfg =
+              to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
           cfg_ptr = &c_cfg;
         }
         gpr_local_band_config_t c_loc = gpr_local_band_config_defaults();
@@ -3416,10 +3417,9 @@ NB_MODULE(_core, m) {
           loc_ptr = &c_loc;
         }
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
-        CPotentialPtr cpot(
-            gpr_potential_from_force_with_uncertainty(py_c_pot_trampoline,
-                                                      &pot_ctx),
-            &gpr_potential_destroy);
+        CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(
+                               py_c_pot_trampoline, &pot_ctx),
+                           &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
         gpr_neb_t raw = nullptr;
@@ -3478,10 +3478,10 @@ NB_MODULE(_core, m) {
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
-          raw = gpr_neb_search_periodic(
-              py_c_oracle_trampoline, &ctx, catoms.get(), box_ptr,
-              initial.data(), final_state.data(), n_coords, n_images, per_ptr,
-              loc_ptr);
+          raw = gpr_neb_search_periodic(py_c_oracle_trampoline, &ctx,
+                                        catoms.get(), box_ptr, initial.data(),
+                                        final_state.data(), n_coords, n_images,
+                                        per_ptr, loc_ptr);
         }
         if (!raw) {
           if (!ctx.message.empty())
@@ -3501,8 +3501,8 @@ NB_MODULE(_core, m) {
       [](pot::PotentialWrapper &potential, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
          nb::object atomic_numbers, nb::object box, nb::object atoms_config,
-         nb::object periodic_config, nb::object local_config)
-          -> gpr::neb::GPNEBResult {
+         nb::object periodic_config,
+         nb::object local_config) -> gpr::neb::GPNEBResult {
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
                         "initial and final_state must be non-empty and match");
@@ -3514,7 +3514,8 @@ NB_MODULE(_core, m) {
         std::vector<int> z;
         const int *z_ptr = nullptr;
         if (!atomic_numbers.is_none()) {
-          auto z_nd = nb::cast<nb::ndarray<const int, nb::numpy>>(atomic_numbers);
+          auto z_nd =
+              nb::cast<nb::ndarray<const int, nb::numpy>>(atomic_numbers);
           z.assign(z_nd.data(), z_nd.data() + z_nd.size());
           z_ptr = z.data();
         }
@@ -3537,10 +3538,9 @@ NB_MODULE(_core, m) {
           loc_ptr = &c_loc;
         }
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
-        CPotentialPtr cpot(
-            gpr_potential_from_force_with_uncertainty(py_c_pot_trampoline,
-                                                      &pot_ctx),
-            &gpr_potential_destroy);
+        CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(
+                               py_c_pot_trampoline, &pot_ctx),
+                           &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
         gpr_neb_t raw = nullptr;
@@ -3867,8 +3867,8 @@ NB_MODULE(_core, m) {
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
       .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
 
-  nb::class_<gpr::optim::MinimizationResult>(
-      m, "MinimizationResult", "Result of gp_minimize.")
+  nb::class_<gpr::optim::MinimizationResult>(m, "MinimizationResult",
+                                             "Result of gp_minimize.")
       .def_ro("x_final", &gpr::optim::MinimizationResult::x_final)
       .def_ro("e_final", &gpr::optim::MinimizationResult::e_final)
       .def_ro("g_final", &gpr::optim::MinimizationResult::g_final)
@@ -3925,10 +3925,9 @@ NB_MODULE(_core, m) {
                subset_s = 0.0, objective_s = 0.0, condition_s = 0.0,
                cache_s = 0.0, curvature_s = 0.0, energy_s = 0.0,
                schedule_s = 0.0;
-        gpr_train_phase_read_leaves(&setup_s, &descriptor_s, &posterior_s,
-                                    &subset_s, &objective_s, &condition_s,
-                                    &cache_s, &curvature_s, &energy_s,
-                                    &schedule_s);
+        gpr_train_phase_read_leaves(
+            &setup_s, &descriptor_s, &posterior_s, &subset_s, &objective_s,
+            &condition_s, &cache_s, &curvature_s, &energy_s, &schedule_s);
         nb::dict d;
         d["setup_s"] = setup_s;
         d["descriptor_s"] = descriptor_s;
@@ -3970,8 +3969,7 @@ NB_MODULE(_core, m) {
       },
       "Return (major, minor) of the loaded library's C ABI.");
   m.def(
-      "backend_requires_mpi",
-      []() { return gpr_backend_requires_mpi() != 0; },
+      "backend_requires_mpi", []() { return gpr_backend_requires_mpi() != 0; },
       "True if the compiled linear-algebra backend requires MPI_Init.");
   m.def(
       "mpi_initialized", []() { return gpr_mpi_initialized() != 0; },
