@@ -54,6 +54,7 @@ __all__ = [
     "ABIError",
     "InternalError",
     "EngineError",
+    "status_name",
     "error_for_status",
 ]
 
@@ -196,3 +197,14 @@ def error_for_status(status: int) -> type[GPRidgeError]:
     them.
     """
     return _BY_STATUS.get(int(status), InternalError)
+
+
+def status_name(status: int) -> str:
+    """Short static name of a ``GPR_*`` status code (``gpr_status_name``)."""
+    code = int(status)
+    if code == 0:
+        return "GPR_SUCCESS"
+    cls = _BY_STATUS.get(code)
+    if cls is not None:
+        return cls.status_name
+    return "GPR_ERR_UNKNOWN"

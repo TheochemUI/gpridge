@@ -324,36 +324,13 @@ def search_local(
     *,
     fmax: float = 0.05,
     steps: int = 50,
+    atoms_config=None,
+    box=None,
     config=None,
+    local_config=None,
 ):
-    """Run the local band, the Python binding of ``gpr_neb_search_local``.
-
-    Parameters
-    ----------
-    oracle:
-        ``callable(positions) -> (energy, gradient)``. ``positions`` and
-        the gradient are 1-D arrays of the moving coordinates, in Angstrom
-        and eV/Angstrom.
-    initial, final:
-        Endpoint coordinates, the same length.
-    n_images:
-        Images between the endpoints.
-    fmax:
-        Force tolerance in eV/Angstrom. Ignored when ``config`` is given.
-    steps:
-        Outer-iteration budget. Ignored when ``config`` is given.
-    config:
-        A ``GPNEBConfig``. The mode is set to ``NEBMode.GP_LOCAL``.
-
-    Returns
-    -------
-    GPNEBResult
-        ``certified`` is the band certificate flag, ``index`` its
-        negative-mode count, and ``n_certificate_calls`` the oracle
-        evaluations that certificate spent. That count is not part of
-        ``oracle_calls_to_convergence``.
-    """
-    from gpr_optim._core import GPNEBConfig, NEBMode, gp_neb
+    """Run the local band, the Python binding of ``gpr_neb_search_local``."""
+    from gpr_optim._core import GPNEBConfig, NEBMode, neb_search_local
 
     coordinates = np.asarray(initial, dtype=np.float64).reshape(-1)
     product = np.asarray(final, dtype=np.float64).reshape(-1)
@@ -367,5 +344,52 @@ def search_local(
         config.max_outer_iter = int(steps)
         config.n_atoms = int(coordinates.size // 3)
         config.verbose = False
-    config.mode = NEBMode.GP_LOCAL
-    return gp_neb(oracle, coordinates, product, int(n_images), config)
+        config.mode = NEBMode.GP_LOCAL
+    box_arr = (
+        np.asarray(box, dtype=np.float64).reshape(-1) if box is not None else None
+    )
+    return neb_search_local(
+        oracle,
+        coordinates,
+        product,
+        int(n_images),
+        atoms_config=atoms_config,
+        box=box_arr,
+        config=config,
+        local_config=local_config,
+    )
+
+
+def search_periodic(
+    oracle,
+    initial,
+    final,
+    n_images: int = 8,
+    *,
+    atoms_config=None,
+    box=None,
+    periodic_config=None,
+    local_config=None,
+):
+    """Run the periodic local band, the Python binding of ``gpr_neb_search_periodic``."""
+    from gpr_optim._core import neb_search_periodic
+
+    coordinates = np.asarray(initial, dtype=np.float64).reshape(-1)
+    product = np.asarray(final, dtype=np.float64).reshape(-1)
+    if coordinates.size != product.size or coordinates.size == 0:
+        raise ValueError("initial and final must be non-empty and the same length")
+    if n_images < 1:
+        raise ValueError("n_images must be at least 1")
+    box_arr = (
+        np.asarray(box, dtype=np.float64).reshape(-1) if box is not None else None
+    )
+    return neb_search_periodic(
+        oracle,
+        coordinates,
+        product,
+        int(n_images),
+        atoms_config=atoms_config,
+        box=box_arr,
+        periodic_config=periodic_config,
+        local_config=local_config,
+    )
