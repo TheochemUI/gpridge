@@ -42,6 +42,9 @@
 #include "../AnnealStage.h"
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
+#ifdef GPR_LINALG_KOKKOS
+#include "../../linalg/KokkosMolecularPosterior.h"
+#endif
 #include "../JointObservation.h"
 #include "../NoiseGridSearch.h"
 #include "LaplacePosteriorTypes.h"
@@ -842,7 +845,7 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
     if (failedOptimizer)
         throw std::runtime_error(
             "prior-free marginal-likelihood optimizer did not converge");
-    if (!is_decomposed_succesfully || b.size() == 0)
+    if (!is_decomposed_succesfully || !hasTrainingCholeskyFactor(R_matrix.rows()))
         throw std::runtime_error(
             "prior-free marginal-likelihood fit did not produce a posterior");
 
@@ -851,14 +854,23 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
     if (!(output_scale > 0.0) || !std::isfinite(output_scale))
         throw std::runtime_error(
             "prior-free marginal-likelihood output scale is invalid");
+    Eigen::Index report_rows = b.size();
+    double log_determinant = 2.0 * trainingSolver().halfLogDeterminant();
+    double quadratic = b.squaredNorm();
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        const auto parts = device_posterior_->objectiveParts();
+        report_rows = device_posterior_->order();
+        log_determinant = 2.0 * parts[0];
+        quadratic = parts[1];
+    }
+#endif
     const double physical_log_scale =
-        static_cast<double>(b.size()) * 2.0 * numerics::log(output_scale);
-    report.log_determinant =
-        2.0 * trainingSolver().halfLogDeterminant() + physical_log_scale;
-    report.quadratic = b.squaredNorm();
-    report.objective =
-        0.5 * static_cast<double>(b.size()) * numerics::log(2.0 * M_PI) +
-        0.5 * report.log_determinant + 0.5 * report.quadratic;
+        static_cast<double>(report_rows) * 2.0 * numerics::log(output_scale);
+    report.log_determinant = log_determinant + physical_log_scale;
+    report.quadratic = quadratic;
+    report.objective = 0.5 * static_cast<double>(report_rows) * numerics::log(2.0 * M_PI) +
+                       0.5 * report.log_determinant + 0.5 * report.quadratic;
     if (!std::isfinite(report.objective))
         throw std::runtime_error(
             "prior-free marginal-likelihood objective is not finite");

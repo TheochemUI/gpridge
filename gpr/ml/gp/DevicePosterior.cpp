@@ -46,9 +46,9 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         length_matrix.data(), length_matrix.size());
     double result = std::numeric_limits<double>::infinity();
     const auto condition = [&](double jitter) {
-        ++full_cholesky_factorizations_for_testing_;
         ScopedPhaseTimer factor_timer(PhaseTimers::cholesky_seconds);
-        return device_posterior_->condition(
+        const auto before = device_posterior_->stats();
+        const double value = device_posterior_->condition(
             ordered, ordered_indices, permuteTrainingVector(targets), noise,
             lengths, sexpat_cov_func->getMagnSigma2(),
             const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(x.rows()),
@@ -68,6 +68,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     a.resize(0);
     b.resize(0);
     dense_results_.clear();
+    training_inverse_diagonal_.resize(0);
     serial_factor_signature_.valid = false;
     hssvd_basis_valid_ = false;
     descriptor_predictor_ready_ = false;
@@ -84,7 +85,7 @@ bool GaussianProcessRegression::devicePosteriorGradient(
     const FieldMatrixd prior = sexpat_cov_func->calculateLogPriorGradient();
     if (prior.size() > gradient.size())
         throw std::logic_error("kernel prior exceeds device parameter count");
-    if (prior.size())
+    if (!unregularized_marginal_likelihood_ && prior.size())
         gradient.head(prior.size()) -=
             Eigen::Map<const Eigen::VectorXd>(prior.data(), prior.size());
     return true;

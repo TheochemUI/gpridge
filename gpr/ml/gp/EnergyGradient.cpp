@@ -422,9 +422,9 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
 {
 #ifdef GPR_LINALG_KOKKOS
     if (const auto value = conditionDevicePosterior(x, x_ind, y))
-        return *value - const_cov_fun->calculateLogPrior() -
-               sexpat_cov_func->calculateLogPrior() -
-               lik_gaussian->evaluateLogPrior();
+        return unregularized_marginal_likelihood_ ? *value :
+               *value - const_cov_fun->calculateLogPrior() -
+               sexpat_cov_func->calculateLogPrior() - lik_gaussian->evaluateLogPrior();
 #endif
     // Precomputed-geometry objective fast path, kept behind this virtual so a
     // subclass that overrides evaluateEnergy intercepts it.
