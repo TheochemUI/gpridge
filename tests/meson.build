@@ -1144,6 +1144,20 @@ if linalg_backend == 'kokkos'
         env: test_env,
         timeout: 60,
     )
+    kokkos_posterior_source = files('gpr/linalg/KokkosPosteriorTest.cpp')
+    if kokkos_cuda
+        kokkos_posterior_source = files('gpr/linalg/KokkosPosteriorTest.cu')
+    endif
+    kokkos_posterior_test = executable(
+        'test_kokkos_posterior',
+        kokkos_posterior_source,
+        dependencies: kokkos_lifetime_deps + [tile_gtest],
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        link_language: 'cpp',
+    )
+    test('test_kokkos_posterior', kokkos_posterior_test, env: test_env, timeout: 120)
 endif
 
 if rgpot_rpc_enabled
