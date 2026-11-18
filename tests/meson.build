@@ -428,7 +428,7 @@ gp_neb_expected_calls = {
 if (linalg_backend == 'eigen' and get_option('use_openblas')) or (
     linalg_backend == 'kokkos' and get_variable('kokkos_cuda', false)
 )
-    gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 14}
+    gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 27}
 endif
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',

@@ -589,8 +589,8 @@ gpr_atoms_config_t gpr_atoms_simple(int n_atoms)
 gpr_model_config_t gpr_model_config_defaults(void)
 {
     gpr_model_config_t c;
-    c.sigma2 = 1e-8;
-    c.jitter_sigma2 = 1e-5;
+    c.sigma2 = 1e-4;
+    c.jitter_sigma2 = 1e-4;
     c.magn_sigma2 = 0.0;
     c.const_sigma2 = 0.0;
     c.prior_mu = 0.0;
@@ -598,8 +598,8 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.prior_s2 = 1.0;
     c.optim_alg = GPR_OPT_SCG;
     c.max_iter = 400;
-    c.tol_func = 1e-4;
-    c.tol_sol = 1e-4;
+    c.tol_func = 1e-3;
+    c.tol_sol = 1e-3;
     c.report_level = 0;
     c.tp_hyperprior_a = 1e-20;
     c.tp_hyperprior_b = 1e-20;
@@ -793,17 +793,17 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
 {
     const gpr::neb::GPNEBConfig native;
     gpr_neb_config_t c;
-    c.mode = GPR_NEB_OIE; /* high-level C API has no GP setup hook */
+    c.mode = GPR_NEB_GP_OIE;
     c.conv_tol = 0.05;    /* eV/A; standard NEB tolerance */
-    c.max_outer_iter = 50;
+    c.max_outer_iter = 200;
     c.max_inner_iter = 100;
     c.inner_step_size = 0.01;
     c.spring_constant = native.spring_constant;
     c.climbing_image = 1;
     c.ci_activation_tol = native.ci_activation_tol;
     c.n_atoms = 0;
-    c.use_idpp = 1;
-    c.acquisition = GPR_ACQ_THOMPSON;
+    c.use_idpp = 0;
+    c.acquisition = GPR_ACQ_TPE;
     c.ucb_kappa = 1.0;
     c.evals_per_iter = 1;
     c.use_triplet = 0;
@@ -825,7 +825,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.max_inner_iter_gp = 0;
     c.inner_conv_tol = 1e-3;
     c.trust_metric = GPR_DIST_EMD;
-    c.use_adaptive_trust = 1;
+    c.use_adaptive_trust = 0;
     c.trust_radius = 0.5;
     c.trust_adaptive_A = 1.3;
     c.trust_adaptive_floor = 0.25;
