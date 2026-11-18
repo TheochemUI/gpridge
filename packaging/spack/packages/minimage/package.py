@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: (Apache-2.0 OR MIT)
 
+import os
+
 from spack_repo.builtin.build_systems.meson import MesonPackage
 
 from spack.package import *
@@ -22,12 +24,29 @@ class Minimage(MesonPackage):
     maintainers("HaoZeke")
     license("MIT", checked_by="HaoZeke")
 
-    version("0.2.0", commit="78246fa3e9bdd1c392560674125189de790eaa1a")
+    version(
+        "0.2.0",
+        sha256="df80fb9b02d51dc8b7b60b6095ae6432aaa3dbdf7fc9ebfc1354fed30246a584",
+        url=(
+            "https://github.com/lode-org/minimage/archive/"
+            "78246fa3e9bdd1c392560674125189de790eaa1a.tar.gz"
+        ),
+    )
 
     depends_on("c", type="build")
     depends_on("cxx", type="build")
+    depends_on("meson@1.2:", type="build")
+    depends_on("gmake@4.4:", type="build")
     depends_on("rust@1.70:", type="build")
     depends_on("python@3.9:", type="build")
+
+    def setup_build_environment(self, env):
+        env.set("CARGO_HOME", join_path(self.stage.path, "cargo-home"))
+        env.set("CARGO_BUILD_JOBS", str(make_jobs))
+        env.set("CMAKE_GENERATOR", "Ninja")
+        ca = "/etc/ssl/certs/ca-certificates.crt"
+        if os.path.isfile(ca):
+            env.set("CARGO_HTTP_CAINFO", ca)
 
     def meson_args(self):
         return [

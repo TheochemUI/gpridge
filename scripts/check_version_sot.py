@@ -40,7 +40,7 @@ CITATION_VERSION = re.compile(
 ZENODO = ROOT / ".zenodo.json"
 CODEMETA = ROOT / "codemeta.json"
 THIRD_PARTY = ("subprojects/", "thirdparty/")
-UPSTREAM_NOTES = ("UPSTREAM.md",)
+UPSTREAM_NOTES = ("UPSTREAM.md", "packaging/spack/UPSTREAM_PR.md")
 NATIVE_VERSION_FIELDS = {
     "fpm.toml": re.compile(r'^version = "(?P<version>[^"\n]+)"$', re.MULTILINE),
     "rust/gpr_optim-sys/Cargo.toml": re.compile(
@@ -168,6 +168,11 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
     if name in NATIVE_VERSION_FIELDS:
         match = NATIVE_VERSION_FIELDS[name].fullmatch(line)
         return match is not None and match["version"] == version
+    if name == "packaging/spack/packages/gpridge/package.py":
+        stripped = line.strip()
+        return stripped == f'"{version}",' or stripped.startswith(
+            f'version("{version}",'
+        )
     return False
 
 
