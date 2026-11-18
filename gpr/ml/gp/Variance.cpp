@@ -35,27 +35,23 @@
 namespace gpr {
 namespace {
 
-void subtractCholeskyCrossCovariance(linalg::BackendContext& execution,
-                                     const EigenMatrix& factor,
-                                     const EigenMatrix& left,
-                                     const EigenMatrix& right,
-                                     EigenMatrix& covariance)
+void subtractCholeskyCrossCovariance(
+    const linalg::linop::DenseCholeskySolver& solver, const EigenMatrix& left,
+    const EigenMatrix& right, EigenMatrix& covariance)
 {
     // C(A,B) uses K(X,A)^T C(X,X)^-1 K(X,B). Solving the
     // smaller side twice avoids whitening every retained row.
     if (right.cols() < left.cols()) {
-        EigenMatrix solved = execution.forward_solve_mat(factor, right);
-        solved = execution.back_solve_mat(factor, solved);
+        const EigenMatrix solved = solver.solveColumns(right);
         covariance.noalias() -= left.transpose() * solved;
     } else if (left.cols() < right.cols()) {
-        EigenMatrix solved = execution.forward_solve_mat(factor, left);
-        solved = execution.back_solve_mat(factor, solved);
+        const EigenMatrix solved = solver.solveColumns(left);
         covariance.noalias() -= solved.transpose() * right;
     } else {
         EigenMatrix joined(left.rows(), left.cols() + right.cols());
         joined.leftCols(left.cols()) = left;
         joined.rightCols(right.cols()) = right;
-        const EigenMatrix solved = execution.forward_solve_mat(factor, joined);
+        const EigenMatrix solved = solver.whitenColumns(joined);
         covariance.noalias() -= solved.leftCols(left.cols()).transpose() *
                                 solved.rightCols(right.cols());
     }
@@ -773,9 +769,9 @@ void GaussianProcessRegression::
             throw std::runtime_error("variance subset cross covariance failed");
         ++variance_subset_queries_;
         if (contract) right_cross = (right_cross * *mean_weights).eval();
-        subtractCholeskyCrossCovariance(*variance_subset_backend_,
-                                        variance_subset_factor_, left_cross,
-                                        right_cross, covariance);
+        subtractCholeskyCrossCovariance(
+            {*variance_subset_backend_, variance_subset_factor_}, left_cross,
+            right_cross, covariance);
     } else if (hasTrainingCholeskyFactor(R_matrix.rows())) {
         EigenMatrix left_cross, right_cross;
         training_cross(left, left_rows, left_indices, left_cross, false);
@@ -792,8 +788,8 @@ void GaussianProcessRegression::
         }
         left_cross = permuteTrainingRows(left_cross);
         right_cross = permuteTrainingRows(right_cross);
-        subtractCholeskyCrossCovariance(backend(), L, left_cross, right_cross,
-                                        covariance);
+        subtractCholeskyCrossCovariance(trainingSolver(), left_cross,
+                                        right_cross, covariance);
     }
     covariance *= outputVarianceScaleSquared();
     if (mean_weights && !contract)
