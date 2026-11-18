@@ -392,7 +392,7 @@ elif linalg_backend == 'cholmod'
     endif
     gpr_optim_deps += cholmod_dep
 elif linalg_backend == 'kokkos'
-    gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
+    gpr_optim_args += ['-DGPR_LINALG_KOKKOS', '-DKOKKOS_DEPENDENCE']
     kokkos_dep = dependency(
         'Kokkos',
         version: '>=4.7',
@@ -412,6 +412,7 @@ elif linalg_backend == 'kokkos'
         if cpp_compiler.compiles(
             '#include <Kokkos_Core.hpp>\n#ifndef KOKKOS_ENABLE_' + device + '\n#error inactive execution space\n#endif\nint main() {}',
             dependencies: kokkos_deps,
+            args: ['-DKOKKOS_DEPENDENCE'],
             name: 'Kokkos ' + device + ' execution',
         )
             if device == 'CUDA'
@@ -424,6 +425,7 @@ elif linalg_backend == 'kokkos'
                 if not cpp_compiler.compiles(
                     '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_CUBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
                     dependencies: kokkos_deps,
+            args: ['-DKOKKOS_DEPENDENCE'],
                     name: 'Kokkos Kernels cuBLAS dispatch',
                 )
                     error('The CUDA Kokkos backend requires KokkosKernels_ENABLE_TPL_CUBLAS=ON')
@@ -438,6 +440,7 @@ elif linalg_backend == 'kokkos'
                 if not cpp_compiler.compiles(
                     '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_ROCBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
                     dependencies: kokkos_deps,
+            args: ['-DKOKKOS_DEPENDENCE'],
                     name: 'Kokkos Kernels rocBLAS dispatch',
                 )
                     error('The HIP Kokkos backend requires KokkosKernels_ENABLE_TPL_ROCBLAS=ON')
