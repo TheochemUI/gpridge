@@ -147,14 +147,14 @@ void solve_lower(const ExecutionSpace& space, const MatrixView& factor,
                            "rocblas_set_stream");
         const double alpha = 1.0;
         kokkosRocblasCheck(
-            rocblas_dtrsm(
-                handle.get(), rocblas_side_left, rocblas_fill_lower,
-                transpose ? rocblas_operation_transpose
-                          : rocblas_operation_none,
-                rocblas_diagonal_non_unit, kokkosSolverExtent(rhs.extent(0)),
-                kokkosSolverExtent(rhs.extent(1)), &alpha, factor.data(),
-                kokkosSolverExtent(factor.stride(1)), rhs.data(),
-                kokkosSolverExtent(rhs.stride(1))),
+            rocblas_dtrsm(handle.get(), rocblas_side_left, rocblas_fill_lower,
+                          transpose ? rocblas_operation_transpose
+                                    : rocblas_operation_none,
+                          rocblas_diagonal_non_unit,
+                          kokkosSolverExtent(rhs.extent(0)),
+                          kokkosSolverExtent(rhs.extent(1)), &alpha,
+                          factor.data(), kokkosSolverExtent(factor.stride(1)),
+                          rhs.data(), kokkosSolverExtent(rhs.stride(1))),
             "rocblas_dtrsm");
         space.fence("gpr HIP triangular solve");
     } else
