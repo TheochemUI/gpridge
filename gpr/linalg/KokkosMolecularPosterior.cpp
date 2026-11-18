@@ -15,6 +15,7 @@
 #include "KokkosDensePosterior.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosJointKernel.h"
+#include "TeamFactor.h"
 
 namespace gpr::linalg {
 namespace {
@@ -174,11 +175,13 @@ struct KokkosMolecularPosterior::Impl {
           posterior(
               exec,
               [](const Exec& ex, const Posterior::matrix_type& view) {
+                  KernelWall wall(KernelWall::Kind::Factor);
                   auto work = view;
                   return detail::kokkosFactorLower(ex, work);
               },
               [](const Exec& ex, const Posterior::matrix_type& L,
                  const Posterior::matrix_type& B, bool transpose) {
+                  KernelWall wall(KernelWall::Kind::Solve);
                   auto work = B;
                   detail::solve_lower(ex, L, work, transpose);
               },

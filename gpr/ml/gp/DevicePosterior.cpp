@@ -5,6 +5,7 @@
 #ifdef GPR_LINALG_KOKKOS
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../linalg/KokkosMolecularPosterior.h"
+#include "../../linalg/TeamFactor.h"
 
 namespace gpr {
 
@@ -46,13 +47,21 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         length_matrix.data(), length_matrix.size());
     double result = std::numeric_limits<double>::infinity();
     const auto condition = [&](double jitter) {
-        ScopedPhaseTimer factor_timer(PhaseTimers::cholesky_seconds);
+        const auto started = std::chrono::steady_clock::now();
+        const double factor_before=linalg::teamFactorWallSeconds();
+        const double solve_before=linalg::teamSolveWallSeconds();
         const auto before = device_posterior_->stats();
         const double value = device_posterior_->condition(
             ordered, ordered_indices, permuteTrainingVector(targets), noise,
             lengths, sexpat_cov_func->getMagnSigma2(),
             const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(x.rows()),
             jitter, require_factor_append_);
+        const double factor=linalg::teamFactorWallSeconds()-factor_before;
+        const double solve=linalg::teamSolveWallSeconds()-solve_before;
+        const double wall=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+        PhaseTimers::assembly_seconds+=std::max(0.0,wall-factor-solve);
+        PhaseTimers::cholesky_seconds+=factor;
+        PhaseTimers::posterior_seconds+=solve;
         const auto after = device_posterior_->stats();
         full_cholesky_factorizations_for_testing_ +=
             after.factorizations - before.factorizations;
