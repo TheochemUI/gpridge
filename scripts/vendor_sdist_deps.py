@@ -260,6 +260,12 @@ WHEEL_PLATFORMS = (
 # requires docs/check_c_symbols.py at configure time. The directory is
 # a handful of notes, not the xckernel fixtures under CppCore/tests.
 KEEP_PREFIXES = (Path("rgpot/docs"),)
+# Dependency self-tests consume these inputs even in a parent build.
+KEEP_TEST_INPUTS = (
+    Path("anneal/.github/workflows/ci.yml"),
+    Path("anneal/.github/workflows/release.yml"),
+    Path("rgpot/CppCore/tests/test_schema_ledger.py"),
+)
 # ``tests``, ``examples`` and ``benches`` stay. Cargo refuses to load a
 # manifest whose ``[[test]]`` / ``[[example]]`` / ``[[bench]]`` path is
 # missing, even for ``cargo rustc --lib``.
@@ -417,14 +423,22 @@ def prune_core_math() -> None:
     print("pruned core-math to exp, log and lgamma", flush=True)
 
 
-def prune_unneeded_trees() -> None:
-    """Drop docs, benchmarks and tests from the wraps the sdist will carry.
+def remove_vendor_tree(path: Path) -> None:
+    """Remove an unused tree while retaining dependency self-test inputs."""
+    retained = []
+    for relative in KEEP_TEST_INPUTS:
+        source = ROOT / "subprojects" / relative
+        if source.is_relative_to(path) and source.is_file():
+            retained.append((source, source.read_bytes(), source.stat().st_mode & 0o777))
+    shutil.rmtree(path)
+    for source, data, mode in retained:
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(data)
+        source.chmod(mode)
 
-    Junk sits under nested trees too (``rgpot/CppCore/tests`` holds the
-    xckernel fixtures). A name match anywhere under ``subprojects/`` is
-    enough: the wheel configure turns tests and examples off, and cargo
-    does not compile a crate's tests or benches.
-    """
+
+def prune_unneeded_trees() -> None:
+    """Remove unused vendor material and retain registered test inputs."""
     sub = ROOT / "subprojects"
     if not sub.is_dir():
         return
@@ -466,7 +480,7 @@ def prune_unneeded_trees() -> None:
                 continue
             path = Path(dirpath) / name
             print(f"removing {path.relative_to(ROOT)}", flush=True)
-            shutil.rmtree(path)
+            remove_vendor_tree(path)
             dirnames.remove(name)
 
 
@@ -753,7 +767,7 @@ def stub_windows_import_libs() -> None:
 
 
 def drop_cpp_test_trees() -> None:
-    """Dependency test trees unused by the wheel's configure and build."""
+    """Retain the schema self-test while removing unused C++ fixtures."""
     for rel in (
         "rgpot/CppCore/tests",
         "rgpot/CppCore/examples",
@@ -762,7 +776,7 @@ def drop_cpp_test_trees() -> None:
         path = ROOT / "subprojects" / rel
         if path.is_dir():
             print(f"removing {path.relative_to(ROOT)}", flush=True)
-            shutil.rmtree(path)
+            remove_vendor_tree(path)
 
 
 def prune_unused_crates() -> None:
