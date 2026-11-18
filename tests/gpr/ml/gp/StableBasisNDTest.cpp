@@ -664,6 +664,7 @@ TEST_CASE("StableBasisND: production-regime kernel match (eps = 1/l)",
 TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
           "[hssvd][randomized]")
 {
+    const StablePosteriorVarianceScope stable_variance;
     // HMT randomized range finder must reproduce the dense BDCSVD factor: same
     // training kernel K = Psi diag(Sr^2) Psi^T and same noisy-GP alpha, to the
     // truncation tolerance, WITHOUT forming A A^T (cond(Psi) stays O(1)).
@@ -702,6 +703,25 @@ TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
     CHECK(kerr < 1e-8);
     CHECK(aerr < 1e-7);
     CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
+
+    // The randomized model assigns the discarded feature complement its
+    // largest dropped eigenvalue. Its variance must use the same attenuation
+    // as solveNoisy rather than treating every discarded coordinate as an
+    // unresolved-prior direction.
+    REQUIRE(rnd.droppedEigenvalueMax() > 0.0);
+    const Eigen::MatrixXd full_kernel = rnd.reconstructKernel(false);
+    const Eigen::VectorXd energy_variance =
+        rnd.posteriorVarianceEnergy(X, sigma2);
+    REQUIRE(energy_variance.size() == n);
+    for (Eigen::Index row = 0; row < n; ++row) {
+        const Eigen::VectorXd cross = full_kernel.col(row);
+        const long double reference =
+            static_cast<long double>(full_kernel(row, row)) -
+            cross.cast<long double>().dot(
+                rnd.solveNoisy(cross, sigma2).cast<long double>());
+        CHECK(energy_variance(row) ==
+              Catch::Approx(static_cast<double>(reference)).margin(1e-10));
+    }
 }
 
 TEST_CASE("StableBasisND: standardChop matches the Aurentz-Trefethen reference",
@@ -2950,6 +2970,39 @@ TEST_CASE("StableBasis variance floor and error do not grow with observations",
                     static_cast<long long>(order), old_floor, floors[sample]);
     }
     CHECK(floors.front() == floors.back());
+
+    // The variance floor is local, but inverse/mean/objective paths still
+    // apply the n*eps eigenspace-projector bound. In a rank-one fit, a target
+    // in the exact complement exposes that conditioning floor directly.
+    constexpr Eigen::Index conditioning_order = 256;
+    Eigen::MatrixXd rank_one =
+        Eigen::MatrixXd::Zero(conditioning_order, conditioning_order);
+    rank_one(0, 0) = 1.0;
+    gpr::StableBasisND conditioned;
+    conditioned.factorizeKernel(rank_one, /*sv_rtol=*/0.0,
+                                /*sv_abs_tol=*/0.0, /*sv_chop_tol=*/0.0);
+    Eigen::VectorXd complement =
+        Eigen::VectorXd::Zero(conditioning_order);
+    complement(1) = 1.0;
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double conditioning_floor =
+        static_cast<double>(conditioning_order) * eps /
+        (1.0 - static_cast<double>(conditioning_order) * eps);
+    const Eigen::VectorXd solved = conditioned.solveNoisy(complement, 0.0);
+    REQUIRE(solved.size() == conditioning_order);
+    CHECK(solved(1) == Catch::Approx(1.0 / conditioning_floor));
+
+    // A well-conditioned full-rank spectrum needs no artificial floor. The
+    // diagonal API reports the invalid zero-noise request as an empty result;
+    // callers must validate the size before assigning it into a query block.
+    gpr::StableBasisND full_rank;
+    full_rank.factorizeKernel(Eigen::MatrixXd::Identity(4, 4),
+                              /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                              /*sv_chop_tol=*/0.0);
+    CHECK(full_rank
+              .posteriorVarianceDiagonal(Eigen::MatrixXd::Identity(4, 4),
+                                         Eigen::VectorXd::Ones(4), 0.0)
+              .size() == 0);
 
     // A full-rank diagonal fit gives a closed high-precision eigenbasis
     // reference. Two columns exercise energy/derivative marginals; their

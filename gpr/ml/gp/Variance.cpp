@@ -630,7 +630,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
                                      : std::numeric_limits<double>::infinity();
             }
         }
-        if (!var_e.allFinite()) return false;
+        if (var_e.size() != n || !var_e.allFinite()) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
         var_full.head(n) = var_e;
         Eigen::VectorXd energy_noise = Eigen::VectorXd::Zero(n);
@@ -972,7 +972,15 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
                                      /*serial_per_rank=*/true);
         const double variance = hssvd_basis_.posteriorVarianceAction(
             cross, prior, weights, totalPosteriorNoiseVariance());
-        return variance * outputVarianceScaleSquared();
+        if (std::isfinite(variance))
+            return variance * outputVarianceScaleSquared();
+        // An over-resolved rounded projector can make the nonnegative tail
+        // indeterminate. Match the matrix path's conservative fallback: the
+        // unconditioned local prior is finite and cannot understate risk.
+        const long double prior_variance = weights.cast<long double>().dot(
+            prior.cast<long double>() * weights.cast<long double>());
+        return static_cast<double>(prior_variance) *
+               outputVarianceScaleSquared();
     }
 
     if (!linalg::stablePosteriorVarianceEnabled()) {
