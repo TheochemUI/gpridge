@@ -107,7 +107,9 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
 
     safe::set_library_serial(true).expect("serial on");
     safe::train_phase_reset();
-    model.train(&r, &e, &g, n_obs as i32, n_coords as i32).expect("train");
+    model
+        .train(&r, &e, &g, n_obs as i32, n_coords as i32)
+        .expect("train");
     safe::set_library_serial(false).expect("serial off");
 
     assert_eq!(model.n_observations(), n_obs as i32);
@@ -117,7 +119,9 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     let leaves = safe::train_phase_read_leaves();
     assert!(leaves.condition_s >= 0.0);
 
-    assert!(model.prediction_supported(&q0).expect("supported near data"));
+    assert!(model
+        .prediction_supported(&q0)
+        .expect("supported near data"));
     let q_far = [0.0, 0.0, 0.0, 20.0, 0.0, 0.0];
     assert!(!model.prediction_supported(&q_far).expect("unsupported far"));
 
@@ -133,8 +137,9 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     }
 
     let cap = (n_obs * (1 + n_coords)) as i32;
-    let (pf_e, _scale, _mean, kstar, weights) =
-        model.prediction_factors(&q0, cap).expect("prediction_factors");
+    let (pf_e, _scale, _mean, kstar, weights) = model
+        .prediction_factors(&q0, cap)
+        .expect("prediction_factors");
     assert!(pf_e.is_finite());
     assert!(!kstar.is_empty());
     assert_eq!(kstar.len(), weights.len());
@@ -167,10 +172,9 @@ fn potential_with_uncertainty_uncertified_stop_and_minimize() {
     assert!((en_rms - 1e-4).abs() < 1e-12);
     assert!((fn_rms - 2e-4).abs() < 1e-12);
 
-    let plateau = unsafe {
-        safe::Potential::from_force_raw(Some(flat_morse_plateau_force), ptr::null_mut())
-    }
-    .expect("plateau");
+    let plateau =
+        unsafe { safe::Potential::from_force_raw(Some(flat_morse_plateau_force), ptr::null_mut()) }
+            .expect("plateau");
     let atoms = safe::Atoms::simple(2).expect("atoms");
     let mut dcfg = safe::dimer_config_defaults();
     dcfg.report_level = 0;
@@ -181,7 +185,10 @@ fn potential_with_uncertainty_uncertified_stop_and_minimize() {
     safe::dimer_search_report(&plateau, &atoms, &r, &orient, &dcfg, &mut report)
         .expect("dimer_search_report");
     assert_eq!(report.converged, 0);
-    assert_eq!(report.stop, gpr::gpr_dimer_stop_t_GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP);
+    assert_eq!(
+        report.stop,
+        gpr::gpr_dimer_stop_t_GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP
+    );
     assert_eq!(report.certified, 0);
     assert!(report.n_certificate_calls > 0);
 
@@ -207,4 +214,78 @@ fn potential_with_uncertainty_uncertified_stop_and_minimize() {
     }
     .expect("minimize");
     assert!(n_calls > 0 && n_calls <= 30);
+}
+
+#[test]
+fn safe_wrappers_reject_undersized_and_negative_dims() {
+    let atoms = safe::Atoms::simple(2).expect("atoms");
+    let mut model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    let mut cfg = safe::model_config_defaults();
+    cfg.max_iter = 10;
+    cfg.report_level = 0;
+    model.init(&cfg, &atoms).expect("init");
+
+    let n_obs = 3;
+    let n_coords = 6;
+    let mut r = vec![0.0f64; n_obs * n_coords];
+    let mut e = vec![0.0f64; n_obs];
+    let mut g = vec![0.0f64; n_obs * n_coords];
+    for i in 0..n_obs {
+        let mut x = [0.0f64; 6];
+        x[3] = 1.0 + 0.15 * (i as f64);
+        let (ei, gi) = safe::potential_lj(&x, 2, 1.0, 1.0).expect("lj");
+        r[i * n_coords..(i + 1) * n_coords].copy_from_slice(&x);
+        e[i] = ei;
+        g[i * n_coords..(i + 1) * n_coords].copy_from_slice(&gi);
+    }
+    model
+        .train(&r, &e, &g, n_obs as i32, n_coords as i32)
+        .expect("train");
+
+    // Undersized batch query must fail before calling unchecked C.
+    let short_queries = vec![0.0f64; 5];
+    let err = model
+        .predict_batch_unchecked(&short_queries, 2, 6)
+        .expect_err("undersized predict_batch_unchecked must error");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+
+    // Negative / overflowing dimensions must return GPR_ERR_INVALID_ARG without panic/wrap.
+    let err = model
+        .train_unchecked(&r, &e, &g, -1, 6)
+        .expect_err("negative n_obs must error");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+    let err = model
+        .train_unchecked(&r, &e, &g, i32::MAX, i32::MAX)
+        .expect_err("overflowing train dims must error");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+    let err = model
+        .update_unchecked(&r, &e, &g, -1, 6)
+        .expect_err("negative n_new must error");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+    let err = model
+        .predict_batch_unchecked(&r, -1, 6)
+        .expect_err("negative n_queries must error");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+
+    let pot =
+        unsafe { safe::Potential::from_force_raw(Some(flat_morse_plateau_force), ptr::null_mut()) }
+            .expect("plateau");
+    let mut f = [0.0f64; 6];
+    let z = [29, 29];
+    let err = pot
+        .force(-1, &r[..6], &z, &mut f, None)
+        .expect_err("negative n_atoms in force must error");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+
+    let pot_u = unsafe {
+        safe::Potential::from_force_with_uncertainty_raw(
+            Some(morse_force_with_uncertainty),
+            ptr::null_mut(),
+        )
+    }
+    .expect("morse_u");
+    let err = pot_u
+        .force_with_uncertainty(-1, &r[..6], &z, &mut f, None)
+        .expect_err("negative n_atoms in force_with_uncertainty must error");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
 }
