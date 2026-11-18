@@ -8,11 +8,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
@@ -336,6 +339,335 @@ TEST(CapiModelStateValidation, InvalidHandlesAndUninitializedJitterDoNotWrite)
 }
 
 }  // namespace
+
+TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
+{
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    constexpr double nominal_probability = 0.95;
+    constexpr double central_normal_95_quantile = 1.959963984540054;
+    constexpr double comparison_tolerance = 1.0e-12;
+    // Independent Eigen LLT accumulation differs from the production
+    // compensated factorization by a few parts per billion on this matrix.
+    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
+    const double distances[n_train + 2] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3, 3.0};
+    double positions[(n_train + 2) * n_coords] = {};
+    double energies[n_train + 2] = {};
+    double gradients[(n_train + 2) * n_coords] = {};
+    for (int row = 0; row < n_train + 2; ++row) {
+        positions[row * n_coords + 3] = distances[row];
+        gpr_potential_lj(positions + row * n_coords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * n_coords);
+    }
+
+    {
+        gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+        gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+        ASSERT_NE(atoms, nullptr);
+        ASSERT_NE(model, nullptr);
+        gpr_model_config_t config = gpr_model_config_defaults();
+        config.max_iter = 1;
+        ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+        gpr_marginal_likelihood_report_t report;
+        std::memset(&report, 0xa5, sizeof report);
+        const gpr_marginal_likelihood_report_t untouched_report = report;
+        double lengthscale = -1.0;
+        EXPECT_EQ(
+            gpr_model_train_marginal_likelihood_checked(
+                model, positions, n_train * n_coords, energies, n_train,
+                gradients, n_train * n_coords, n_train, n_coords, &report,
+                &lengthscale, 1),
+            GPR_ERR_OPTIMIZER);
+        EXPECT_EQ(std::memcmp(&report, &untouched_report, sizeof report), 0);
+        EXPECT_DOUBLE_EQ(lengthscale, -1.0);
+
+        gpr_model_destroy(model);
+        gpr_atoms_destroy(atoms);
+    }
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    gpr_marginal_likelihood_report_t fit;
+    std::memset(&fit, 0xa5, sizeof fit);
+    const gpr_marginal_likelihood_report_t untouched_fit = fit;
+    double lengthscale = -1.0;
+    EXPECT_EQ(
+        gpr_model_train_marginal_likelihood_checked(
+            model, positions, n_train * n_coords, energies, n_train, gradients,
+            n_train * n_coords, n_train, n_coords, &fit, &lengthscale, 0),
+        GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(std::memcmp(&fit, &untouched_fit, sizeof fit), 0);
+    EXPECT_DOUBLE_EQ(lengthscale, -1.0);
+    EXPECT_EQ(gpr_model_n_observations(model), 0);
+    EXPECT_EQ(gpr_model_train_marginal_likelihood_checked(
+                  model, positions, n_train * n_coords - 1, energies, n_train,
+                  gradients, n_train * n_coords, n_train, n_coords, &fit,
+                  &lengthscale, 1),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(std::memcmp(&fit, &untouched_fit, sizeof fit), 0);
+    EXPECT_DOUBLE_EQ(lengthscale, -1.0);
+    ASSERT_EQ(
+        gpr_model_train_marginal_likelihood_checked(
+            model, positions, n_train * n_coords, energies, n_train, gradients,
+            n_train * n_coords, n_train, n_coords, &fit, &lengthscale, 1),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_TRUE(std::isfinite(fit.objective));
+    EXPECT_TRUE(std::isfinite(fit.signal_variance));
+    EXPECT_TRUE(std::isfinite(fit.noise_variance));
+    EXPECT_TRUE(std::isfinite(fit.log_determinant));
+    EXPECT_GE(fit.quadratic, 0.0);
+    EXPECT_GT(lengthscale, 0.0);
+    EXPECT_EQ(fit.n_lengthscales, 1);
+    const double independently_assembled_evidence =
+        0.5 * (static_cast<double>(n_train * (n_coords + 1)) *
+                   std::log(2.0 * std::acos(-1.0)) +
+               fit.log_determinant + fit.quadratic);
+    EXPECT_NEAR(fit.objective, independently_assembled_evidence,
+                comparison_tolerance * std::max(1.0, std::abs(fit.objective)));
+
+    // Independently rebuild the dense fitted covariance and evaluate
+    // 0.5*(log |K| + y^T K^-1 y + n log(2*pi)). This deliberately does not
+    // use the report's decomposition fields.
+    gpr::AtomsConfiguration native_atoms;
+    native_atoms.n_pt = 1;
+    native_atoms.pairtype.resize(1, 1);
+    native_atoms.pairtype.setZero();
+    native_atoms.atoms_mov.type.resize(1, 2);
+    native_atoms.atoms_mov.type.setZero();
+    native_atoms.is_frozen.resize(1, 2);
+    native_atoms.is_frozen.setConstant(MOVING_ATOM);
+    native_atoms.atomicNrs.resize(1, 2);
+    native_atoms.atomicNrs.setOnes();
+    native_atoms.id.resize(1, 2);
+    native_atoms.id << 0, 1;
+    gpr::InputParameters native_params;
+    native_params.gp_sigma2.value = config.sigma2;
+    native_params.sigma2.value = config.sigma2;
+    native_params.jitter_sigma2.value = config.jitter_sigma2;
+    native_params.magnSigma2.value = config.magn_sigma2;
+    native_params.constSigma2.value = config.const_sigma2;
+    native_params.prior_mu.value = config.prior_mu;
+    native_params.prior_nu.value = config.prior_nu;
+    native_params.prior_s2.value = config.prior_s2;
+    native_params.max_iter.value = config.max_iter;
+    native_params.tolerance_func.value = config.tol_func;
+    native_params.tolerance_sol.value = config.tol_sol;
+    native_params.report_level.value = 0;
+    native_params.optimization_alg.value = "SCG_opt";
+    gpr::Observation native_observation;
+    native_observation.R =
+        Eigen::Map<const gpr::FieldMatrixd>(positions, n_train, n_coords);
+    native_observation.E =
+        Eigen::Map<const gpr::FieldMatrixd>(energies, n_train, 1);
+    native_observation.G =
+        Eigen::Map<const gpr::FieldMatrixd>(gradients, n_train, n_coords);
+    gpr::GaussianProcessRegression native_model;
+    native_model.initialize(native_params, native_atoms);
+    native_model.setHyperparameters(native_observation, native_atoms);
+    const auto native_fit =
+        native_model.optimizeMarginalLikelihood(native_observation);
+    Eigen::MatrixXd covariance;
+    native_model.evaluateTrainingCovarianceMatrix(
+        native_model.getRMatrix(), native_model.getRIndices(), covariance,
+        /*serial_per_rank=*/true);
+    covariance.diagonal().array() += native_model.getJitterSigma2();
+    aux::AuxiliaryFunctionality auxiliary;
+    Eigen::VectorXd targets;
+    auxiliary.assembleVectorFromEnergyAndGradient(native_observation, targets);
+    targets.head(n_train).array() -= native_model.outputMean();
+    targets /= native_model.outputScale();
+    const Eigen::LLT<Eigen::MatrixXd> dense_factor(covariance);
+    ASSERT_EQ(dense_factor.info(), Eigen::Success);
+    const double dense_log_determinant =
+        2.0 *
+        dense_factor.matrixL().toDenseMatrix().diagonal().array().log().sum();
+    const double dense_quadratic = targets.dot(dense_factor.solve(targets));
+    const double dense_evidence =
+        0.5 * (static_cast<double>(targets.size()) *
+                   std::log(2.0 * std::acos(-1.0)) +
+               dense_log_determinant + dense_quadratic) +
+        static_cast<double>(targets.size()) *
+            std::log(native_model.outputScale());
+    EXPECT_NEAR(native_fit.objective, dense_evidence,
+                dense_evidence_relative_tolerance *
+                    std::max(1.0, std::abs(native_fit.objective)));
+    EXPECT_NEAR(fit.objective, dense_evidence,
+                dense_evidence_relative_tolerance *
+                    std::max(1.0, std::abs(fit.objective)));
+
+    gpr_calibration_report_t loo;
+    std::memset(&loo, 0xa5, sizeof loo);
+    const gpr_calibration_report_t untouched_loo = loo;
+    EXPECT_EQ(gpr_model_calibrate_loo_checked(model, 0.0, &loo),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(std::memcmp(&loo, &untouched_loo, sizeof loo), 0);
+    ASSERT_EQ(gpr_model_calibrate_loo_checked(model, nominal_probability, &loo),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    double loo_z_sum = 0.0;
+    double loo_z_square_sum = 0.0;
+    double loo_log_density_sum = 0.0;
+    std::size_t loo_covered = 0;
+    std::vector<double> brute_force_z;
+    brute_force_z.reserve(static_cast<std::size_t>(targets.size()));
+    for (Eigen::Index omitted = 0; omitted < targets.size(); ++omitted) {
+        Eigen::MatrixXd reduced(covariance.rows() - 1, covariance.cols() - 1);
+        Eigen::VectorXd reduced_targets(targets.size() - 1);
+        Eigen::VectorXd cross(covariance.rows() - 1);
+        Eigen::Index reduced_row = 0;
+        for (Eigen::Index row = 0; row < covariance.rows(); ++row) {
+            if (row == omitted) continue;
+            reduced_targets(reduced_row) = targets(row);
+            cross(reduced_row) = covariance(row, omitted);
+            Eigen::Index reduced_col = 0;
+            for (Eigen::Index col = 0; col < covariance.cols(); ++col) {
+                if (col == omitted) continue;
+                reduced(reduced_row, reduced_col++) = covariance(row, col);
+            }
+            ++reduced_row;
+        }
+        const Eigen::LLT<Eigen::MatrixXd> refit(reduced);
+        ASSERT_EQ(refit.info(), Eigen::Success);
+        const double mean = cross.dot(refit.solve(reduced_targets));
+        const double variance =
+            covariance(omitted, omitted) - cross.dot(refit.solve(cross));
+        ASSERT_GT(variance, 0.0);
+        const double z = (targets(omitted) - mean) / std::sqrt(variance);
+        const double physical_variance =
+            variance * native_model.outputScale() * native_model.outputScale();
+        brute_force_z.push_back(z);
+        loo_z_sum += z;
+        loo_z_square_sum += z * z;
+        loo_log_density_sum -=
+            0.5 * (std::log(2.0 * std::acos(-1.0) * physical_variance) + z * z);
+        if (std::abs(z) <= central_normal_95_quantile) ++loo_covered;
+    }
+    const double loo_count = static_cast<double>(brute_force_z.size());
+    const double brute_force_loo_rms = std::sqrt(loo_z_square_sum / loo_count);
+    std::size_t loo_calibrated_covered = 0;
+    for (const double z: brute_force_z)
+        if (std::abs(z) <= central_normal_95_quantile * brute_force_loo_rms)
+            ++loo_calibrated_covered;
+    EXPECT_EQ(loo.components, brute_force_z.size());
+    EXPECT_DOUBLE_EQ(loo.posterior_variance_scale, 1.0);
+    EXPECT_NEAR(loo.mean_standardized_residual, loo_z_sum / loo_count,
+                dense_evidence_relative_tolerance);
+    EXPECT_NEAR(loo.rms_standardized_residual, brute_force_loo_rms,
+                dense_evidence_relative_tolerance);
+    EXPECT_NEAR(loo.calibration_scale, brute_force_loo_rms,
+                dense_evidence_relative_tolerance);
+    EXPECT_NEAR(loo.mean_log_predictive_density,
+                loo_log_density_sum / loo_count,
+                dense_evidence_relative_tolerance);
+    EXPECT_DOUBLE_EQ(loo.empirical_coverage,
+                     static_cast<double>(loo_covered) / loo_count);
+    EXPECT_DOUBLE_EQ(loo.calibrated_coverage,
+                     static_cast<double>(loo_calibrated_covered) / loo_count);
+    const int fit_iterations = fit.optimizer_iterations;
+
+    EXPECT_EQ(gpr_model_append_fixed_checked(
+                  model, positions + n_train * n_coords, n_coords - 1,
+                  energies + n_train, 1, gradients + n_train * n_coords,
+                  n_coords, 1, n_coords),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_n_observations(model), n_train);
+    ASSERT_EQ(
+        gpr_model_append_fixed_checked(
+            model, positions + n_train * n_coords, n_coords, energies + n_train,
+            1, gradients + n_train * n_coords, n_coords, 1, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(gpr_model_n_observations(model), n_train + 1);
+    EXPECT_EQ(gpr_model_fit_iterations(model), fit_iterations);
+
+    gpr_calibration_report_t calibration;
+    std::memset(&calibration, 0xa5, sizeof calibration);
+    const gpr_calibration_report_t untouched_calibration = calibration;
+    EXPECT_EQ(gpr_model_calibrate_forces_checked(
+                  model, positions + (n_train + 1) * n_coords, n_coords - 1,
+                  gradients + (n_train + 1) * n_coords, n_coords, 1, n_coords,
+                  nominal_probability, &calibration),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(
+        std::memcmp(&calibration, &untouched_calibration, sizeof calibration),
+        0);
+    ASSERT_EQ(gpr_model_calibrate_forces_checked(
+                  model, positions + (n_train + 1) * n_coords, n_coords,
+                  gradients + (n_train + 1) * n_coords, n_coords, 1, n_coords,
+                  nominal_probability, &calibration),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_DOUBLE_EQ(calibration.nominal_probability, nominal_probability);
+    EXPECT_GT(calibration.posterior_variance_scale, 0.0);
+    EXPECT_TRUE(std::isfinite(calibration.calibration_scale));
+    EXPECT_TRUE(std::isfinite(calibration.mean_log_predictive_density));
+    EXPECT_DOUBLE_EQ(calibration.calibration_scale,
+                     calibration.rms_standardized_residual);
+    EXPECT_GE(calibration.empirical_coverage, 0.0);
+    EXPECT_LE(calibration.empirical_coverage, 1.0);
+    EXPECT_GE(calibration.calibrated_coverage, 0.0);
+    EXPECT_LE(calibration.calibrated_coverage, 1.0);
+
+    double predicted_energy = 0.0;
+    double predicted_gradient[n_coords] = {};
+    double predicted_energy_variance = 0.0;
+    double predicted_gradient_variance[n_coords] = {};
+    ASSERT_EQ(
+        gpr_model_predict_full(model, positions + (n_train + 1) * n_coords,
+                               &predicted_energy, predicted_gradient,
+                               &predicted_energy_variance,
+                               predicted_gradient_variance, n_coords),
+        GPR_SUCCESS);
+    double z_sum = 0.0;
+    double z_square_sum = 0.0;
+    std::size_t stochastic_components = 0;
+    std::size_t covered = 0;
+    std::size_t calibrated_covered = 0;
+    for (int coordinate = 0; coordinate < n_coords; ++coordinate) {
+        const double latent_variance =
+            predicted_gradient_variance[coordinate] /
+                calibration.posterior_variance_scale -
+            fit.noise_variance;
+        const double residual =
+            predicted_gradient[coordinate] -
+            gradients[(n_train + 1) * n_coords + coordinate];
+        if (latent_variance == 0.0 && residual == 0.0) continue;
+        ASSERT_GT(latent_variance, 0.0);
+        const double z = residual / std::sqrt(latent_variance);
+        ++stochastic_components;
+        z_sum += z;
+        z_square_sum += z * z;
+        if (std::abs(z) <= central_normal_95_quantile) ++covered;
+        if (std::abs(z) <=
+            central_normal_95_quantile * calibration.calibration_scale)
+            ++calibrated_covered;
+    }
+    ASSERT_GT(stochastic_components, 0);
+    EXPECT_EQ(calibration.components, stochastic_components);
+    const double independently_computed_mean = z_sum / stochastic_components;
+    const double independently_computed_rms =
+        std::sqrt(z_square_sum / stochastic_components);
+    EXPECT_NEAR(calibration.mean_standardized_residual,
+                independently_computed_mean, comparison_tolerance);
+    EXPECT_NEAR(calibration.rms_standardized_residual,
+                independently_computed_rms, comparison_tolerance);
+    EXPECT_DOUBLE_EQ(calibration.empirical_coverage,
+                     static_cast<double>(covered) / stochastic_components);
+    EXPECT_DOUBLE_EQ(
+        calibration.calibrated_coverage,
+        static_cast<double>(calibrated_covered) / stochastic_components);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
 
 // A dimer config that skipped gpr_dimer_config_defaults() has a zero
 // separation: the two images coincide and no search is defined. The search
