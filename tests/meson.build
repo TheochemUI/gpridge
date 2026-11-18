@@ -408,17 +408,16 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
+# Exact-count reference configuration: pixi python environment (GCC 15.2),
+# Eigen 3.4, -Duse_highway=disabled, no OpenBLAS, x86-64-v3, and rgmin
+# 4ee5151f437380ae0f47ea18d289e9e9d0117157.
 gp_neb_expected_calls = {
     'GP_CALLS': 21,
     'OCI_CALLS': 20,
     'BACKEND_NAME': linalg_backend,
 }
-if linalg_backend == 'eigen' or (
-    linalg_backend == 'kokkos'
-    and get_variable(
-    'kokkos_cuda',
-        false,
-    )
+if (linalg_backend == 'eigen' and get_option('use_openblas')) or (
+    linalg_backend == 'kokkos' and get_variable('kokkos_cuda', false)
 )
     gp_neb_expected_calls += {'GP_CALLS': 13, 'OCI_CALLS': 14}
 endif
