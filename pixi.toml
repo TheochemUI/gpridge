@@ -363,7 +363,7 @@ cmd = "python scripts/build_slate_prefix.py"
 depends-on = ["build-slate-prefix"]
 cmd = '''bash -c '
   set -eu
-  export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:${LD_LIBRARY_PATH:-}"
   export CARGO_HOME="$PIXI_PROJECT_ROOT/.pixi/cargo-isolated"
   mkdir -p "$CARGO_HOME"
   # Cargo merges user-level target rustflags unless a higher-precedence
@@ -392,7 +392,7 @@ cmd = '''bash -c '
 # the campaign on build-slate-real.
 cmd = '''bash -c '
   set -euo pipefail
-  export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:${LD_LIBRARY_PATH:-}"
   export PATH="${HOME}/.cargo/bin:${PATH}"
   export CARGO_HOME="$PIXI_PROJECT_ROOT/.pixi/cargo-isolated"
   mkdir -p "$CARGO_HOME"
@@ -401,7 +401,7 @@ cmd = '''bash -c '
   python scripts/write_torch_native_file.py --require-metatomic .scalapack-native.ini
   TORCH_CMAKE=$(python -c "import torch; print(torch.utils.cmake_prefix_path)")
   export CMAKE_PREFIX_PATH="$TORCH_CMAKE:${CMAKE_PREFIX_PATH:-}"
-  export PKG_CONFIG_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+  export PKG_CONFIG_PATH="$CONDA_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
   VESIN_LIB=$(python -c "import vesin, pathlib; print(pathlib.Path(vesin.__file__).resolve().parent.joinpath(bytes([108,105,98]).decode()))")
   export LIBRARY_PATH="${VESIN_LIB}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
   export LD_LIBRARY_PATH="${VESIN_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
@@ -439,7 +439,7 @@ cmd = '''bash -c '
 # predates the env's numpy/torch.
 cmd = '''bash -c '
   set -eu
-  export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:${LD_LIBRARY_PATH:-}"
   bash scripts/bench_scalapack_real_scaling.sh --self
 ' '''
 
