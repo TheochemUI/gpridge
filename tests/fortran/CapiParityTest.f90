@@ -202,5 +202,15 @@ program capi_parity_test
   if (any(abs(kstar) > 0.0d0) .or. any(abs(weights) > 0.0d0)) &
       error stop 'prediction_factors left vector outputs undefined on failure'
 
+  rff_sel%accepted = -99
+  rff_sel%automatic = -99
+  rff_sel%energy_tolerance = -99.0d0
+  call model%release()
+  call model%get_rff_selection(rff_sel, ierr)
+  if (ierr /= GPR_ERR_NULL_HANDLE) error stop 'expected null handle for get_rff_selection'
+  if (rff_sel%accepted /= 0 .or. rff_sel%automatic /= 0 .or. &
+      abs(rff_sel%energy_tolerance) > 0.0d0) &
+      error stop 'get_rff_selection left outputs undefined on failure'
+
   print '(a)', 'fortran capi parity test passed'
 end program capi_parity_test
