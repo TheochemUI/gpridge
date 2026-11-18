@@ -1717,7 +1717,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/40/b1/c385f2de5f4f04fbbb3a83f8d4a049abb0ff03375d3c512630088347e261/snakemake-9.15.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/49/82/2755c7c982086f00d4dab85bc120ec35045a9fc2191893a6ce79afe94443/fastjsonschema-2.22.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/4d/63/6a44729fdc60eb255a7b156a84e7552290174a9bf151e3b6c18e83d6fbfa/yte-1.9.4-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/50/2f/4a2bdc8245247aaa51d13021e3fd4054c7f1d3f5427b86b8f33932f361a4/readcon-0.23.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/5c/2c/4422eb14884bb4955ce65819799ff6452dcd3aa5f8e158540a287877bbcf/snakemake_interface_executor_plugins-9.4.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/66/11/e295e07d4ae500144177f875a8de11daa4d86b8246ab41c76a98ce9280ca/reretry-0.11.8-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/66/70/42d8796acc57c8bcd9ae395b1a6a0bbc833f738492a8ed192a44ccd58035/throttler-1.2.3-py3-none-any.whl
@@ -1726,6 +1725,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/76/d3/ebdff0d35f81d350a95cc4193147dc8a117b5e7811c0a109dfd074d105c6/pydseamslib-2.11.1-cp312-abi3-manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/87/4c/fc30b69fb4062aee57e3ab7ff493647c4220144908f0839c619f912045bf/conda_inject-1.3.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8a/c5/14732c140fa0af0e59345949eaf9016c75ad3f076586f2413e3d3566a8da/smart_open-7.7.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/8d/72/0cc04c510559bb23fd4274aab04977d45d7151ad2f9c9d503ab32a20ef34/readcon_chemfiles-0.23.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/9d/b8/0719443f8b63536ba4dcb315864082f89a5e789089db941897232ad6b14e/ctypes_dlpack-0.1.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/a0/61/5c78b91c3143ed5c14207f463aecfc8f9dbb5092fb2869baf37c273b2705/gitdb-4.0.12-py3-none-any.whl
@@ -11592,13 +11592,6 @@ packages:
   - dpath>=2.1,<3.0
   - pyyaml>=6.0,<7.0
   requires_python: '>=3.8,<4.0'
-- pypi: https://files.pythonhosted.org/packages/50/2f/4a2bdc8245247aaa51d13021e3fd4054c7f1d3f5427b86b8f33932f361a4/readcon-0.23.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
-  name: readcon
-  version: 0.23.2
-  sha256: 84ece1b8b11cb3a6427a2483add6a8772c24c2fb7a5dfe6a0579f3578b1f112b
-  requires_dist:
-  - readcon-chemfiles==0.23.2 ; extra == 'chemfiles'
-  requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/54/9a/6872af94fc8e8072723946651e65f66e16a0ca0efec7806bce8c2e2483d1/asv_runner-0.2.1-py3-none-any.whl
   name: asv-runner
   version: 0.2.1
@@ -12006,6 +11999,11 @@ packages:
   version: 6.0.3
   sha256: ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc
   requires_python: '>=3.8'
+- pypi: https://files.pythonhosted.org/packages/8d/72/0cc04c510559bb23fd4274aab04977d45d7151ad2f9c9d503ab32a20ef34/readcon_chemfiles-0.23.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+  name: readcon-chemfiles
+  version: 0.23.2
+  sha256: ea7ac5b38e9b547f8719b3feed0152394c440334f5b3965dcc93e505f5caf406
+  requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/90/cc/bb6395c3f2b6bb739b1d3fc0e71f94e6a1c2e256df496237cbfd13cd74a6/python_hostlist-2.3.0.tar.gz
   name: python-hostlist
   version: 2.3.0
