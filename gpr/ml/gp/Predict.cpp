@@ -203,10 +203,12 @@ void GaussianProcessRegression::prepareDescriptorPredictor()
 {
     descriptor_predictor_ready_ = false;
     if (!descriptor_predictor_enabled_ || use_hssvd_backend_ ||
-        full_cartesian_training_dimension_ < 0 || sexpat_cov_func == nullptr ||
-        a.size() == 0 || R_matrix.rows() != a.size()) {
+        full_cartesian_training_dimension_ < 0 || sexpat_cov_func == nullptr)
         return;
-    }
+#ifdef GPR_LINALG_KOKKOS
+    materializeDeviceAlpha();
+#endif
+    if (a.size() == 0 || R_matrix.rows() != a.size()) return;
     Eigen::VectorXd l_feat;
     Eigen::RowVectorXd mean_feat;
     Eigen::MatrixXd Q;
