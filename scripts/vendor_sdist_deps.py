@@ -432,13 +432,20 @@ def prune_unneeded_trees() -> None:
     if cache.is_dir():
         print(f"removing {cache.relative_to(ROOT)}", flush=True)
         shutil.rmtree(cache)
-    for dirpath, dirnames, _filenames in os.walk(sub, topdown=True):
+    for dirpath, dirnames, filenames in os.walk(sub, topdown=True):
         if Path(dirpath) == CARGO_HOME_DIR or CARGO_HOME_DIR in Path(dirpath).parents:
             dirnames.clear()
             continue
         # ``src/tests`` and ``src/doc`` are crate modules. cargo still
         # parses them, so only top-level junk directories go.
         rel_dir = Path(dirpath).relative_to(sub)
+        if len(rel_dir.parts) == 1:
+            for name in filenames:
+                if name.endswith('.md') and not name.upper().startswith(
+                    ('README', 'LICENSE', 'COPYING', 'NOTICE', 'AUTHORS',
+                     'COPYRIGHT', 'ACKNOWLEDG', 'CITATION', 'THIRD_PARTY')
+                ):
+                    (Path(dirpath) / name).unlink()
         inside_src = "src" in rel_dir.parts
         for name in list(dirnames):
             rel = rel_dir / name

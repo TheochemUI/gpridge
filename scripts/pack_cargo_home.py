@@ -24,7 +24,11 @@ def main() -> None:
     dest = dist_root / "subprojects" / "cargo-home"
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(src, dest)
+    dest.mkdir(parents=True)
+    for name in ('registry', 'git'):
+        cache = src / name
+        if cache.is_dir():
+            shutil.copytree(cache, dest / name)
     print(f"pack_cargo_home: copied {src} -> {dest}")
 
 
