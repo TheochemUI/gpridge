@@ -3359,10 +3359,14 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     // cached training geometry, the same route as the optimizer's own
     // evaluations; the live block walk it replaced cost 11_grignard a
     // sixth of its band wall at one evaluation per outer.
+    bool device_objective = false;
+#ifdef GPR_LINALG_KOKKOS
+    device_objective = canUseDevicePosterior();
+#endif
     const TrainingKernelGeometry* reference_geometry =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML &&
                 canUseTrainingGeometryObjective() &&
-                use_training_geometry_handle_
+                use_training_geometry_handle_ && !device_objective
             ? fitGeometryFor(opt_R_matrix, opt_R_indices)
             : nullptr;
     if (reference_geometry != nullptr) {
