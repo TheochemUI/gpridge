@@ -55,18 +55,21 @@ TEST(KokkosBackend, SolvesAndInverseUseTheSuppliedPhysicalFactor)
     EXPECT_LT((factor * forward - rhs).norm(), 1e-12);
     EXPECT_LT((factor.transpose() * back - rhs).norm(), 1e-12);
     const Eigen::VectorXd vector = rhs.col(0);
-    EXPECT_LT((factor * gpr::linalg::forward_solve(factor, vector) - vector).norm(),
-              1e-12);
-    EXPECT_LT((factor.transpose() * gpr::linalg::back_solve(factor, vector) - vector)
-                  .norm(),
-              1e-12);
+    EXPECT_LT(
+        (factor * gpr::linalg::forward_solve(factor, vector) - vector).norm(),
+        1e-12);
+    EXPECT_LT(
+        (factor.transpose() * gpr::linalg::back_solve(factor, vector) - vector)
+            .norm(),
+        1e-12);
     EXPECT_LT((covariance * gpr::linalg::cholesky_inverse(factor) -
                gpr::EigenMatrix::Identity(3, 3))
                   .norm(),
               1e-12);
     factor *= 2.0;
-    EXPECT_LT((factor * gpr::linalg::forward_solve_mat(factor, rhs) - rhs).norm(),
-              1e-12);
+    EXPECT_LT(
+        (factor * gpr::linalg::forward_solve_mat(factor, rhs) - rhs).norm(),
+        1e-12);
 }
 
 TEST(KokkosBackend, IncompatibleSolveShapesThrowWithoutDeviceAbort)
@@ -78,8 +81,10 @@ TEST(KokkosBackend, IncompatibleSolveShapesThrowWithoutDeviceAbort)
     EXPECT_THROW(gpr::linalg::back_solve_mat(rectangular, rhs),
                  std::invalid_argument);
     const gpr::EigenMatrix factor = gpr::EigenMatrix::Identity(2, 2);
-    EXPECT_THROW(gpr::linalg::forward_solve_mat(factor, rhs), std::invalid_argument);
-    EXPECT_THROW(gpr::linalg::back_solve_mat(factor, rhs), std::invalid_argument);
+    EXPECT_THROW(gpr::linalg::forward_solve_mat(factor, rhs),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::linalg::back_solve_mat(factor, rhs),
+                 std::invalid_argument);
 }
 
 TEST(KokkosBackend, SolverIntegerOverflowIsRejected)

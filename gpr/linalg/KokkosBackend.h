@@ -56,15 +56,17 @@ using mem_space = typename exec_space::memory_space;
 using device_matrix_t = Kokkos::View<double**, Kokkos::LayoutLeft, mem_space>;
 using device_vector_t = Kokkos::View<double*, mem_space>;
 
-using host_matrix_t = Kokkos::View<double**, Kokkos::LayoutLeft,
-                                   Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+using host_matrix_t =
+    Kokkos::View<double**, Kokkos::LayoutLeft, Kokkos::HostSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 using host_const_matrix_t =
     Kokkos::View<const double**, Kokkos::LayoutLeft, Kokkos::HostSpace,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
-using host_vector_t =
-    Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+using host_vector_t = Kokkos::View<double*, Kokkos::HostSpace,
+                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 using host_const_vector_t =
-    Kokkos::View<const double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+    Kokkos::View<const double*, Kokkos::HostSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
 inline void ensure_kokkos()
 {
@@ -137,7 +139,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (!scaling.compute(C.diagonal())) return false;
     detail::ensure_kokkos();
     KernelWall wall(KernelWall::Kind::Factor);
-    const int n = detail::kokkosSolverExtent(static_cast<std::size_t>(C.rows()));
+    const int n =
+        detail::kokkosSolverExtent(static_cast<std::size_t>(C.rows()));
 
     EigenMatrix scaled = C;
     scaling.scaleLower(scaled);
@@ -160,9 +163,9 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
     if (L.rows() != L.cols() || B.rows() != L.rows())
-        throw std::invalid_argument("Kokkos triangular solve has incompatible shapes");
-    if (L.rows() == 0 || B.cols() == 0)
-        return EigenMatrix(L.rows(), B.cols());
+        throw std::invalid_argument(
+            "Kokkos triangular solve has incompatible shapes");
+    if (L.rows() == 0 || B.cols() == 0) return EigenMatrix(L.rows(), B.cols());
     KernelWall wall(KernelWall::Kind::Solve);
     detail::ensure_kokkos();
     auto d_L = detail::to_device(detail::wrap(L), "trsm_L");
@@ -180,9 +183,9 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
     if (L.rows() != L.cols() || B.rows() != L.rows())
-        throw std::invalid_argument("Kokkos triangular solve has incompatible shapes");
-    if (L.rows() == 0 || B.cols() == 0)
-        return EigenMatrix(L.rows(), B.cols());
+        throw std::invalid_argument(
+            "Kokkos triangular solve has incompatible shapes");
+    if (L.rows() == 0 || B.cols() == 0) return EigenMatrix(L.rows(), B.cols());
     KernelWall wall(KernelWall::Kind::Solve);
     detail::ensure_kokkos();
     auto d_L = detail::to_device(detail::wrap(L), "trsm_t_L");
@@ -227,7 +230,8 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     if (L.rows() == 0) return EigenMatrix(0, 0);
     KernelWall wall(KernelWall::Kind::Solve);
     detail::ensure_kokkos();
-    const int n = detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
+    const int n =
+        detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
 
     auto d_L = detail::to_device(detail::wrap(L), "chinv_L");
 
@@ -260,7 +264,8 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
     if (A.rows() != B.rows() || A.cols() != B.cols())
-        throw std::invalid_argument("Kokkos trace product has incompatible shapes");
+        throw std::invalid_argument(
+            "Kokkos trace product has incompatible shapes");
     // Both operands are host results; a linear reduction needs no device copy.
     return (A.cwiseProduct(B)).sum();
 }
