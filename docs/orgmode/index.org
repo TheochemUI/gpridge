@@ -131,6 +131,7 @@ Recipes for one task each.
    howto/easybuild
    howto/eessi_overlay
    howto/kokkos
+   howto/spack
 
 .. toctree::
    :maxdepth: 1
