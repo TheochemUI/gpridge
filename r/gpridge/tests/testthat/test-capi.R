@@ -285,6 +285,42 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_true(is.finite(min_res$e_final))
 })
 
+test_that("ABI 1.13 checked training and calibration entry points work", {
+  n_obs <- 5L
+  n_coords <- 6L
+  positions <- matrix(0, n_obs, n_coords)
+  energies <- numeric(n_obs)
+  gradients <- matrix(0, n_obs, n_coords)
+  for (i in seq_len(n_obs)) {
+    positions[i, 4] <- 1 + 0.12 * (i - 1)
+    positions[i, 5] <- 0.04 * (i - 1)
+    pot <- lennard_jones(positions[i, ], 2L)
+    energies[i] <- pot$energy
+    gradients[i, ] <- pot$gradient
+  }
+
+  model <- model_create("gp")
+  model_init(model, atoms_simple(2L), max_iter = 25L, report_level = 0L)
+  report <- model_train_marginal_likelihood(
+    model, positions, energies, gradients
+  )
+  expect_gt(report$n_lengthscales, 0L)
+
+  held_out <- model_calibrate_forces(
+    model, positions[1, , drop = FALSE],
+    gradients[1, , drop = FALSE], 0.8
+  )
+  expect_gt(held_out$components, 0L)
+  loo <- model_calibrate_loo(model, 0.8)
+  expect_gt(loo$components, 0L)
+
+  model_append_fixed(
+    model, positions[1, , drop = FALSE], energies[1],
+    gradients[1, , drop = FALSE]
+  )
+  expect_identical(model_n_observations(model), n_obs + 1L)
+})
+
 test_that("callback failures propagate GPR_ERR_ORACLE", {
   consts <- gpr_constants()
   atoms <- atoms_simple(2L)

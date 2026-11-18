@@ -86,6 +86,8 @@ program layout_test
   type(PeriodicBandConfig) :: library_periodic
   type(RFFSelection), target :: rff_sel
   type(LJParams), target :: lj_params
+  type(MarginalLikelihoodReport), target :: marginal_report
+  type(CalibrationReport), target :: calibration_report
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -111,6 +113,12 @@ program layout_test
       offset_of(c_loc(rff_sel), c_loc(rff_sel%full_gram_bytes)))
   call compare('gpr_lj_params_t', 11_c_int, c_sizeof(lj_params), &
       offset_of(c_loc(lj_params), c_loc(lj_params%sigma)))
+  call compare('gpr_marginal_likelihood_report_t', 12_c_int, &
+      c_sizeof(marginal_report), offset_of(c_loc(marginal_report), &
+      c_loc(marginal_report%optimizer_iterations)))
+  call compare('gpr_calibration_report_t', 13_c_int, &
+      c_sizeof(calibration_report), offset_of(c_loc(calibration_report), &
+      c_loc(calibration_report%mean_log_predictive_density)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.
