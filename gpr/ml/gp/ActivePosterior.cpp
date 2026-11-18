@@ -2418,6 +2418,9 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     const Eigen::Index added_count = state.observations.R.rows();
     const Eigen::Index count = old_count + added_count;
     const Eigen::Index dof = state.observations.R.cols();
+#ifdef GPR_LINALG_KOKKOS
+    materializeDeviceAlpha();
+#endif
     const Eigen::VectorXd alpha =
         (use_hssvd_backend_ || descriptor_predictor_ready_)
             ? hssvd_dual_predict_weights_
@@ -2503,6 +2506,9 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                (!use_hssvd_backend_ ||
                 (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {
         const auto& positions = full_fit_observations_.R;
+#ifdef GPR_LINALG_KOKKOS
+        materializeDeviceAlpha();
+#endif
         const Eigen::VectorXd weights =
             y_scale_ * ((use_hssvd_backend_ || descriptor_predictor_ready_)
                             ? hssvd_dual_predict_weights_
