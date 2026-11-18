@@ -38,13 +38,19 @@ public:
     virtual ~CovarianceSolver() = default;
 
     [[nodiscard]] virtual Eigen::Index order() const = 0;
-    [[nodiscard]] virtual Eigen::VectorXd solve(const Eigen::VectorXd& y) const = 0;
+    [[nodiscard]] virtual Eigen::VectorXd solve(
+        const Eigen::VectorXd& y) const = 0;
     [[nodiscard]] virtual double logDeterminant() const = 0;
     [[nodiscard]] virtual double inverseQuadratic(
         const Eigen::VectorXd& y) const = 0;
     /// diag(B^T K^{-1} B), the explained part of a posterior variance.
     [[nodiscard]] virtual Eigen::VectorXd quadraticDiagonal(
         const EigenMatrix& B) const = 0;
+    /// Posterior diagonal. Dense Cholesky solvers evaluate the bordered
+    /// pivots directly; approximate solvers may subtract their certified
+    /// quadratic estimate from the prior.
+    [[nodiscard]] virtual Eigen::VectorXd posteriorVarianceDiagonal(
+        const EigenMatrix& B, const Eigen::VectorXd& prior) const;
 };
 
 /// Results of the dense backend for the factor they were computed from.
@@ -95,12 +101,15 @@ public:
     [[nodiscard]] EigenMatrix inverse() const;
 
     [[nodiscard]] Eigen::Index order() const override;
-    [[nodiscard]] Eigen::VectorXd solve(const Eigen::VectorXd& y) const override;
+    [[nodiscard]] Eigen::VectorXd solve(
+        const Eigen::VectorXd& y) const override;
     [[nodiscard]] double logDeterminant() const override;
     [[nodiscard]] double inverseQuadratic(
         const Eigen::VectorXd& y) const override;
     [[nodiscard]] Eigen::VectorXd quadraticDiagonal(
         const EigenMatrix& B) const override;
+    [[nodiscard]] Eigen::VectorXd posteriorVarianceDiagonal(
+        const EigenMatrix& B, const Eigen::VectorXd& prior) const override;
 
 private:
     BackendContext& backend_;
@@ -136,7 +145,8 @@ public:
                                double flop_budget, std::uint64_t seed);
 
     [[nodiscard]] Eigen::Index order() const override;
-    [[nodiscard]] Eigen::VectorXd solve(const Eigen::VectorXd& y) const override;
+    [[nodiscard]] Eigen::VectorXd solve(
+        const Eigen::VectorXd& y) const override;
     [[nodiscard]] double logDeterminant() const override;
     [[nodiscard]] double inverseQuadratic(
         const Eigen::VectorXd& y) const override;
@@ -165,7 +175,10 @@ public:
         return probe_preconditioned_;
     }
     [[nodiscard]] double traceInverse() const;
-    [[nodiscard]] double flops() const noexcept { return flops_; }
+    [[nodiscard]] double flops() const noexcept
+    {
+        return flops_;
+    }
     [[nodiscard]] Eigen::Index probes() const noexcept
     {
         return probe_solutions_.cols();
@@ -174,7 +187,10 @@ public:
     {
         return preconditioner_.rank();
     }
-    [[nodiscard]] double noiseFloor() const noexcept { return noise_floor_; }
+    [[nodiscard]] double noiseFloor() const noexcept
+    {
+        return noise_floor_;
+    }
     /// Absolute residual each column is solved to: y^T K^{-1} y then errs by
     /// at most r^T K^{-1} r <= (r^T r) / min(s) = objective tolerance.
     [[nodiscard]] static double residualTolerance(double objective_tolerance,

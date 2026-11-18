@@ -7,7 +7,6 @@
 // interpolant). See StableBasis.h for the references / DOIs.
 
 #include "StableBasis.h"
-#include "ArrowheadSpectrum.h"
 
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
@@ -25,9 +24,11 @@
 #include "../../linalg/BackendContext.h"
 #include "../../linalg/CanonicalEigen.h"
 #include "../../linalg/CusolverEigh.h"
+#include "../../linalg/ExactSum.h"
 #include "../../linalg/TeamEigen.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
+#include "ArrowheadSpectrum.h"
 
 // Eigen 3.4's lapacke.h does not declare the Fortran dsyevr_ entry. Keep
 // the declaration when EIGEN_USE_LAPACKE selects that header.
@@ -238,10 +239,10 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 
 class LapackRrrLib {
 public:
-    using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              int*, int*, int*);
+    using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*, double*,
+                              double*, int*, int*, double*, int*, double*,
+                              double*, int*, int*, double*, int*, int*, int*,
+                              int*);
 
     static LapackRrrLib& instance()
     {
@@ -359,7 +360,8 @@ private:
                    iwork.data(), &liwork, &info);
         if (info != 0 || m < 0 || m > n) return false;
         if (m > 0)
-            gpr::linalg::canonicalizeEigenpairs(evals.head(m), evecs.leftCols(m));
+            gpr::linalg::canonicalizeEigenpairs(evals.head(m),
+                                                evecs.leftCols(m));
         return true;
     }
 
@@ -912,7 +914,7 @@ void StableBasisND::recordDroppedSpectrum(const Eigen::VectorXd& S)
     // is rounding, not spectrum: its size and sign change with the solver,
     // and a weight 1/(s2 + sigma2) built on it moves every posterior
     // quantity by s2/sigma2 relative from one evaluation to the next. Such a
-    // direction is null, and its weight is 1/sigma2.
+    // direction is null, and its mean-path weight is 1/sigma2.
     dropped_s2_max_ = 0.0;
     if (rank_ >= 0 && rank_ < S.size()) {
         const double s = S(rank_);
@@ -1047,7 +1049,7 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                     : 0;
             if (eigensystem_ok == 0) {
                 Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
-        timedSymmetricEigen(sym);
+                    timedSymmetricEigen(sym);
                 if (es.info() == Eigen::Success &&
                     es.eigenvalues().size() > 0) {
                     evals_asc = es.eigenvalues();
@@ -1405,7 +1407,7 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
         T = 0.5 * (T + T.transpose()).eval();
 
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
-        timedSymmetricEigen(T);
+            timedSymmetricEigen(T);
         if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
             rank_ = 0;
             Psi_.resize(n, 0);
@@ -1564,7 +1566,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
         fast_kernel_eigensolver_used_ = true;
     } else {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
-        timedSymmetricEigen(projected);
+            timedSymmetricEigen(projected);
         if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
             rank_ = 0;
             Psi_.resize(n_old + n_new, 0);
@@ -2643,37 +2645,32 @@ Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
 }
 
 namespace {
-// Resolution floor for the likelihood variance in the stable basis.
+// Resolution floor for one noise-damped eigenmode.
 //
-// The retained eigenvalues s^2 of the kernel Gram matrix carry the backward
-// error of a symmetric eigensolver, |delta s^2| <= c n eps ||K||_2, so a
-// noisy eigenvalue s^2 + sigma2 is resolvable only when sigma2 (or s^2)
-// exceeds n eps s2_max. Below that, every dropped or near-null component
-// would be weighted 1/sigma2 against a spectrum that cannot represent it;
-// the floor is the smallest noise the double-precision spectrum resolves.
-// Written as a condition bound on the SQUARED spectrum,
-//   (s2_max + f)/(s2_min + f) <= kappa,   kappa = 1/(n eps),
+// Posterior variance is now a sum of a nonnegative feature tail and terms
+//   sigma2/(s_i^2 + sigma2) * c_i^2.
+// Each term has a fixed number of rounded scalar operations, and ExactSum
+// rounds their sum once. Its backward error is therefore eps times the local
+// variance, with no n-term dot-product followed by signal-scale subtraction.
+// The smallest distinguishable shift of one squared eigenvalue is one ulp,
+// eps*s2_max. Written as a condition bound on the SQUARED spectrum,
+//   (s2_max + f)/(s2_min + f) <= kappa,   kappa = 1/eps,
 // so f >= (s2_max - kappa s2_min)/(kappa - 1). The earlier version applied
-// the singular-value bound 1/sqrt(eps) to the eigenvalues, i.e. it raised
-// sigma2 to sqrt(eps) s2_max whenever the kernel had any near-null
-// direction: on the two-geometry CuH2 fixture (s2_max ~ 1, sigma2 = 1e-8)
-// that put the dual training-row latent variance at 1.66x the exact
-// posterior and the LOO calibration at 2.15 against 1.0 on the dense
-// factor. The test LatentEnergyVarianceMatchesExplicitDenseReference pins
-// both backends to the explicit posterior.
+// the global n*eps reduction bound to this local attenuation and made the
+// effective noise, hence every energy, derivative, and action variance, grow
+// with the training-set size.
 inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
                                      Eigen::Index nobs)
 {
     if (Sr.size() == 0) return sigma2;
-    const double neps = static_cast<double>(std::max<Eigen::Index>(1, nobs)) *
-                        std::numeric_limits<double>::epsilon();
-    if (!(neps > 0.0 && neps < 1.0)) return sigma2;
-    const double kappa_target = 1.0 / neps;
+    const double eps = std::numeric_limits<double>::epsilon();
+    if (!(eps > 0.0 && eps < 1.0)) return sigma2;
+    const double kappa_target = 1.0 / eps;
     const double s2_max = Sr(0) * Sr(0);  // Sr is descending
     // The discarded observation-space complement has zero signal in the
     // retained model. Its minimum eigenvalue controls inverse conditioning.
-    const double s2_min = Sr.size() < nobs
-        ? 0.0 : Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
+    const double s2_min =
+        Sr.size() < nobs ? 0.0 : Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
     const double floor =
         (s2_max - kappa_target * s2_min) / (kappa_target - 1.0);
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
@@ -3229,55 +3226,213 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
     return G;
 }
 
+namespace {
+
+double nonnegativeEigenmodeVariance(const Eigen::VectorXd& projected,
+                                    const Eigen::VectorXd& residual,
+                                    const Eigen::VectorXd& singular_values,
+                                    double sigma2, double complement_eigenvalue,
+                                    bool use_complement, linalg::ExactSum prior)
+{
+    const double prior_value = prior.value();
+    const linalg::ExactSum original_prior = prior;
+    Eigen::VectorXd retained_coordinates(singular_values.size());
+    for (Eigen::Index mode = 0; mode < singular_values.size(); ++mode) {
+        const double singular = singular_values(mode);
+        if (!(singular > 0.0) || !std::isfinite(singular))
+            return std::numeric_limits<double>::quiet_NaN();
+        const double coordinate = projected(mode) / singular;
+        retained_coordinates(mode) = coordinate;
+        prior.addProduct(-coordinate, coordinate);
+    }
+
+    Eigen::VectorXd complement_coordinates;
+    if (use_complement) {
+        if (!(complement_eigenvalue > 0.0) ||
+            !std::isfinite(complement_eigenvalue))
+            return std::numeric_limits<double>::quiet_NaN();
+        complement_coordinates = residual / std::sqrt(complement_eigenvalue);
+        for (Eigen::Index row = 0; row < complement_coordinates.size(); ++row)
+            prior.addProduct(-complement_coordinates(row),
+                             complement_coordinates(row));
+    }
+
+    double unresolved_tail = prior.value();
+    // ExactSum itself cannot change the sign: it rounds the exact reduction
+    // once. A one-ulp negative tail can only come from the rounded basis
+    // projection. Its backward-error allowance is eps times this query's
+    // local prior, not the number of training observations times a global
+    // spectral scale.
+    const double tail_roundoff =
+        std::numeric_limits<double>::epsilon() * std::abs(prior_value);
+    if (unresolved_tail < 0.0) {
+        if (std::abs(unresolved_tail) <= tail_roundoff)
+            unresolved_tail = 0.0;
+        else {
+            // A few low-level callers provide a noisy self-covariance that is
+            // positive semidefinite only after conditioning, rather than a
+            // latent joint covariance. Such an input has no nonnegative
+            // unresolved latent tail. Preserve that algebraic API with one
+            // exact Schur reduction; production kernel queries take the
+            // nonnegative branch below.
+            linalg::ExactSum direct = original_prior;
+            for (Eigen::Index mode = 0; mode < singular_values.size(); ++mode) {
+                const double s2 = singular_values(mode) * singular_values(mode);
+                direct.addTripleProduct(-retained_coordinates(mode),
+                                        retained_coordinates(mode),
+                                        s2 / (s2 + sigma2));
+            }
+            if (use_complement) {
+                const double explained =
+                    complement_eigenvalue / (complement_eigenvalue + sigma2);
+                for (Eigen::Index row = 0; row < complement_coordinates.size();
+                     ++row)
+                    direct.addTripleProduct(-complement_coordinates(row),
+                                            complement_coordinates(row),
+                                            explained);
+            }
+            double value = direct.value();
+            if (value < 0.0 && std::abs(value) <= tail_roundoff) value = 0.0;
+            return value >= 0.0 ? value
+                                : std::numeric_limits<double>::quiet_NaN();
+        }
+    }
+
+    linalg::ExactSum variance;
+    variance.add(unresolved_tail);
+    for (Eigen::Index mode = 0; mode < singular_values.size(); ++mode) {
+        const double s2 = singular_values(mode) * singular_values(mode);
+        const double attenuation = sigma2 / (s2 + sigma2);
+        variance.addTripleProduct(retained_coordinates(mode),
+                                  retained_coordinates(mode), attenuation);
+    }
+    if (use_complement) {
+        const double attenuation = sigma2 / (complement_eigenvalue + sigma2);
+        for (Eigen::Index row = 0; row < complement_coordinates.size(); ++row)
+            variance.addTripleProduct(complement_coordinates(row),
+                                      complement_coordinates(row), attenuation);
+    }
+    return variance.value();
+}
+
+}  // namespace
+
+Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
+    const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior,
+    double sigma2) const
+{
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    if (cross.rows() != Psi_.rows() || prior.size() != cross.cols() ||
+        Psi_.cols() != Sr_.size() || !(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return {};
+
+    Eigen::MatrixXd projected = Psi_.transpose() * cross;
+    Eigen::MatrixXd residual = cross - Psi_ * projected;
+    // A second projection makes a retained-range query enter the unresolved
+    // tail quadratically in the orthogonality error.
+    const Eigen::MatrixXd correction = Psi_.transpose() * residual;
+    residual.noalias() -= Psi_ * correction;
+    projected += correction;
+
+    // A complement whose spectrum is below the eigensolver's backward-error
+    // threshold is the null space of the retained model. Its cross residual
+    // is projection roundoff and belongs in the unresolved prior tail; do not
+    // divide it by an invented signal eigenvalue.
+    const bool use_complement = dropped_s2_max_ > 0.0;
+    const double complement_eigenvalue = covarianceComplementEigenvalue();
+    Eigen::VectorXd variance(prior.size());
+    for (Eigen::Index column = 0; column < cross.cols(); ++column) {
+        linalg::ExactSum local_prior;
+        local_prior.add(prior(column));
+        variance(column) = nonnegativeEigenmodeVariance(
+            projected.col(column), residual.col(column), Sr_, sigma2,
+            complement_eigenvalue, use_complement, local_prior);
+    }
+    return variance;
+}
+
+double StableBasisND::posteriorVarianceAction(const Eigen::MatrixXd& cross,
+                                              const Eigen::MatrixXd& prior,
+                                              const Eigen::VectorXd& weights,
+                                              double sigma2) const
+{
+    if (prior.rows() != prior.cols() || prior.rows() != cross.cols() ||
+        weights.size() != prior.rows() || cross.rows() != Psi_.rows())
+        return std::numeric_limits<double>::quiet_NaN();
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    if (!(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return std::numeric_limits<double>::quiet_NaN();
+
+    const Eigen::VectorXd action =
+        (cross.cast<long double>() * weights.cast<long double>())
+            .cast<double>();
+    Eigen::VectorXd projected = Psi_.transpose() * action;
+    Eigen::VectorXd residual = action - Psi_ * projected;
+    const Eigen::VectorXd correction = Psi_.transpose() * residual;
+    residual.noalias() -= Psi_ * correction;
+    projected += correction;
+
+    linalg::ExactSum local_prior;
+    for (Eigen::Index column = 0; column < prior.cols(); ++column)
+        for (Eigen::Index row = 0; row < prior.rows(); ++row)
+            local_prior.addTripleProduct(weights(row), prior(row, column),
+                                         weights(column));
+    return nonnegativeEigenmodeVariance(projected, residual, Sr_, sigma2,
+                                        covarianceComplementEigenvalue(),
+                                        dropped_s2_max_ > 0.0, local_prior);
+}
+
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
     double sigma2) const
 {
-    // Same regularized operator as the mean path: every mean, logdet,
-    // and LOO route floors sigma2 through conditionFlooredSigma2; a raw
-    // sigma2 here yields moments of a DIFFERENT posterior (systematic
-    // overconfidence exactly when the floor is active).
     sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
-    // Exact noisy-GP posterior variance in the eigenbasis:
-    //   var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k*
-    //           = kself - sum_r p_r^2/(S_r^2+sigma2) - ||kperp||^2/sigma2,
-    // with p = Psi^T k*, kperp = (I - Psi Psi^T) k*, and
-    //   kself = A_E.row(i).squaredNorm() (non-stationary for the affine /
-    //   no-output-norm design; a constant scale would understate it),
-    //   k*    = A_E A_train^T.
-    // The complement term is unconditional posterior algebra: the noise
-    // covariance sigma2*I spans every direction, so k*'s component outside
-    // range(Psi) reduces variance by ||kperp||^2/sigma2 exactly (verified
-    // against the dense LDLT reference; dropping it overstated variance by
-    // O(0.1) on rank-deficient affine designs and mis-calibrated every
-    // variance consumer). The historical hazard was NUMERICAL: a single
-    // projection leaves cancellation residue O(u*cond)||k*|| in kperp, and
-    // dividing by a 1e-8 nugget amplifies it into false (even negative)
-    // confidence at extrapolation. One reorthogonalization pass (classical
-    // Gram-Schmidt twice) drops the residue to O(u^2) amplitudes, making the
-    // term stable in both regimes; the final clamp keeps roundoff from
-    // producing a negative variance.
-    const Eigen::Index m = A_E.rows();
-    const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();  // m x nobs
-    const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
-    Eigen::VectorXd var(m);
-    for (Eigen::Index i = 0; i < m; ++i) {
-        const Eigen::VectorXd ks = Kstar.row(i).transpose();  // nobs
-        Eigen::VectorXd p = Psi_.transpose() * ks;            // rank
-        Eigen::VectorXd kperp = ks - Psi_ * p;
-        const Eigen::VectorXd p2 = Psi_.transpose() * kperp;
-        kperp.noalias() -= Psi_ * p2;
-        p += p2;
-        const double projected = (p.array().square() * d).sum();
-        const double complement =
-            sigma2 > 0.0 ? kperp.squaredNorm() / sigma2 : 0.0;
-        // Exact prior diagonal from the caller's map (a truncated design's
-        // row norm is a Parseval LOWER bound and understates prior mass
-        // off-span/out-of-domain -- overconfidence at extrapolation).
-        const double kself = kself_exact(i);
-        var(i) = std::max(0.0, kself - projected - complement);
+    if (A_E.rows() != kself_exact.size() || W_.cols() != Sr_.size() ||
+        W_.rows() != A_E.cols() || !(sigma2 > 0.0))
+        return {};
+
+    // A_train=U S V^T and B=A_E give the cancellation-free identity
+    //   Var(B) = ||B(I-VV^T)||^2
+    //          + sum_i sigma2/(s_i^2+sigma2) (B v_i)^2.
+    // The affine Mercer map can carry exact prior mass beyond B's finite
+    // feature row; that nonnegative tail is included separately.
+    const Eigen::MatrixXd right_basis = W_ * Sr_.asDiagonal();
+    Eigen::MatrixXd projected = A_E * right_basis;
+    Eigen::MatrixXd residual = A_E - projected * right_basis.transpose();
+    const Eigen::MatrixXd correction = residual * right_basis;
+    residual.noalias() -= correction * right_basis.transpose();
+    projected += correction;
+
+    Eigen::VectorXd variance(A_E.rows());
+    for (Eigen::Index row = 0; row < A_E.rows(); ++row) {
+        linalg::ExactSum local;
+        local.add(kself_exact(row));
+        for (Eigen::Index column = 0; column < A_E.cols(); ++column)
+            local.addProduct(-A_E(row, column), A_E(row, column));
+        double external_tail = local.value();
+        const double tail_roundoff =
+            std::numeric_limits<double>::epsilon() * std::abs(kself_exact(row));
+        if (external_tail < 0.0) {
+            if (std::abs(external_tail) <= tail_roundoff)
+                external_tail = 0.0;
+            else {
+                variance(row) = std::numeric_limits<double>::quiet_NaN();
+                continue;
+            }
+        }
+
+        linalg::ExactSum sum;
+        sum.add(external_tail);
+        for (Eigen::Index column = 0; column < residual.cols(); ++column)
+            sum.addProduct(residual(row, column), residual(row, column));
+        for (Eigen::Index mode = 0; mode < Sr_.size(); ++mode) {
+            const double s2 = Sr_(mode) * Sr_(mode);
+            sum.addTripleProduct(projected(row, mode), projected(row, mode),
+                                 sigma2 / (s2 + sigma2));
+        }
+        variance(row) = sum.value();
     }
-    return var;
+    return variance;
 }
 
 Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(

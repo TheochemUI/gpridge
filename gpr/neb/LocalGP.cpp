@@ -11,6 +11,7 @@
 #ifdef USE_RGMIN
 #include "../ml/RgminLbfgs.h"
 #endif
+#include "../linalg/ExactSum.h"
 #include "../ml/PhaseTimers.h"
 
 namespace gpr {
@@ -253,12 +254,11 @@ double LocalCartesianGP::negativeLogMarginalLikelihood() const
     return objective(Eigen::Vector2d(std::log(sf2_), std::log(ell_)), g);
 }
 
-double LocalCartesianGP::fit(
-    int max_iterations, const std::function<bool()>& stop_requested)
+double LocalCartesianGP::fit(int max_iterations,
+                             const std::function<bool()>& stop_requested)
 {
     const auto require_budget = [&] {
-        if (stop_requested && stop_requested())
-            throw WallClockLimitReached{};
+        if (stop_requested && stop_requested()) throw WallClockLimitReached{};
     };
     require_budget();
     if (obs_.size() < 2) {
@@ -466,7 +466,11 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
     crossBlock(x, Kx);
     const Eigen::VectorXd kstar = Kx.row(0).transpose();
     const Eigen::VectorXd v = L_.triangularView<Eigen::Lower>().solve(kstar);
-    return std::max(sf2_ - v.squaredNorm(), 0.0);
+    linalg::ExactSum pivot;
+    pivot.add(sf2_);
+    for (Eigen::Index row = 0; row < v.size(); ++row)
+        pivot.addProduct(-v(row), v(row));
+    return std::max(pivot.value(), 0.0);
 }
 
 }  // namespace neb

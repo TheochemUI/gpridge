@@ -116,6 +116,23 @@ Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
                                                        const EigenMatrix& B);
 
 /**
+ * @brief Posterior diagonal from bordered Cholesky pivots.
+ *
+ * Solves @f$L X=B@f$ and returns the correctly rounded Schur-complement
+ * diagonal @f$D-\operatorname{diag}(X^T X)@f$. The prior and negative
+ * squares are accumulated together, so a small posterior pivot is not formed
+ * by subtracting two independently rounded signal-scale values.
+ *
+ * @param[in] L Lower-triangular training factor.
+ * @param[in] B Training-query cross covariance.
+ * @param[in] prior Query prior diagonal.
+ * @return Squared final pivots of the bordered Cholesky factorizations.
+ */
+Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
+                                           const EigenMatrix& B,
+                                           const Eigen::VectorXd& prior);
+
+/**
  * @brief Symmetric inverse from Cholesky factor (LAPACK equivalent: dpotri).
  *
  * Computes @f$ C^{-1} = L^{-T} L^{-1} @f$ given the lower-triangular

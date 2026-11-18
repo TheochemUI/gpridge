@@ -69,53 +69,34 @@ void fillConservativeVariance(Observation& image)
     image.G.setConstant(inf);
 }
 
-void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
-                                    const Eigen::VectorXd& prior_diag)
-{
-    for (Eigen::Index i = 0; i < variance.size(); ++i) {
-        const double prior = (i < prior_diag.size()) ? prior_diag(i) : 1.0;
-        const double roundoff = std::numeric_limits<double>::epsilon() *
-                                std::max(1.0, std::abs(prior));
-        if (!std::isfinite(variance(i))) {
-            variance(i) = std::numeric_limits<double>::infinity();
-        } else if (variance(i) < 0.0) {
-            variance(i) = (std::abs(variance(i)) <= roundoff)
-                              ? 0.0
-                              : std::numeric_limits<double>::infinity();
-        }
-    }
-}
-
-// Projected self-quadratic diag(K*^T (K_r + eta2 I)^+ K*) of a joint query
-// block whose first n_energy columns are the energy channels. The energy
-// block is projected by a call of exactly the shape the energy-only gate
-// (tryGateEnergyVariance) issues, and the gradient block by a second call.
+// Nonnegative posterior diagonal of a joint query block whose first n_energy
+// columns are the energy channels. The energy block is projected by a call of
+// exactly the shape the energy-only gate (tryGateEnergyVariance) issues, and
+// the gradient block by a second call.
 // A GEMM's per-column rounding depends on the total column count (BLAS tail
-// kernels and panel widths differ), and the posterior variance
-// prior - projected cancels the prior down to O(1e-8) relative near the
-// data, which amplifies a one-ulp difference in projected to 1e-8 relative.
-// Equal operand shapes give both routes the same kernel sequence, so the
-// gate and the joint energy channel agree bitwise on every BLAS.
-Eigen::VectorXd rangeSelfQuadraticByChannelBlock(const StableBasisND& basis,
-                                                 const Eigen::MatrixXd& Kstar,
-                                                 Eigen::Index n_energy,
-                                                 double total_sigma2)
+// kernels and panel widths differ). Equal operand shapes give the gate and the
+// joint energy channel the same eigenbasis projection bits on every BLAS.
+Eigen::VectorXd posteriorVarianceByChannelBlock(const StableBasisND& basis,
+                                                const Eigen::MatrixXd& Kstar,
+                                                const Eigen::VectorXd& prior,
+                                                Eigen::Index n_energy,
+                                                double total_sigma2)
 {
     if (n_energy <= 0 || n_energy >= Kstar.cols())
-        return basis.noisyRangeSelfQuadratic(Kstar, total_sigma2);
+        return basis.posteriorVarianceDiagonal(Kstar, prior, total_sigma2);
     const Eigen::MatrixXd energy_block = Kstar.leftCols(n_energy);
     const Eigen::MatrixXd gradient_block =
         Kstar.rightCols(Kstar.cols() - n_energy);
-    const Eigen::VectorXd energy =
-        basis.noisyRangeSelfQuadratic(energy_block, total_sigma2);
-    const Eigen::VectorXd gradient =
-        basis.noisyRangeSelfQuadratic(gradient_block, total_sigma2);
+    const Eigen::VectorXd energy = basis.posteriorVarianceDiagonal(
+        energy_block, prior.head(n_energy), total_sigma2);
+    const Eigen::VectorXd gradient = basis.posteriorVarianceDiagonal(
+        gradient_block, prior.tail(gradient_block.cols()), total_sigma2);
     if (energy.size() != n_energy || gradient.size() != Kstar.cols() - n_energy)
         return Eigen::VectorXd();
-    Eigen::VectorXd projected(Kstar.cols());
-    projected.head(n_energy) = energy;
-    projected.tail(gradient.size()) = gradient;
-    return projected;
+    Eigen::VectorXd variance(Kstar.cols());
+    variance.head(n_energy) = energy;
+    variance.tail(gradient.size()) = gradient;
+    return variance;
 }
 
 template <typename Emit>
@@ -1812,30 +1793,46 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     if (!(statistical_sigma2 > 0.0) || !std::isfinite(statistical_sigma2)) {
         return;
     }
-    // Only the channels this query actually matched are read, so the
-    // diagonal is formed for those rows rather than for every observation.
-    // It carries the covariance complement weight, so the marginal equals
-    // the diagonal of the joint training-row covariance.
+    // Only matched channels are read. In the eigenbasis the training-row
+    // latent diagonal is the nonnegative sum
+    //   sum_i psi_ji^2 f s_i^2/(s_i^2+f)
+    // + (1-sum_i psi_ji^2) f delta/(delta+f),
+    // where f is the effective statistical noise and delta is the signal
+    // eigenvalue assigned to the unresolved complement. This is exactly
+    // f I - f^2 (K+f I)^-1 without subtracting two f-scale quantities.
     const Eigen::MatrixXd& psi = hssvd_basis_.leftSingularVectors();
     const Eigen::VectorXd& singular_values = hssvd_basis_.singularValues();
     if (psi.cols() != singular_values.size()) return;
-    const double complement_weight =
-        hssvd_basis_.covarianceComplementWeight(statistical_sigma2);
-    const Eigen::ArrayXd inverse_correction =
-        (singular_values.array().square() + statistical_sigma2).inverse() -
-        complement_weight;
+    const double complement_eigenvalue =
+        hssvd_basis_.covarianceComplementEigenvalue();
 
     for (Eigen::Index query_channel = 0;
          query_channel < training_channels.size(); ++query_channel) {
         const Eigen::Index train_channel = training_channels(query_channel);
         if (train_channel < 0 || train_channel >= psi.rows()) continue;
-        const double q = complement_weight +
-                         (psi.row(train_channel).array().square().transpose() *
-                          inverse_correction)
-                             .sum();
-        if (!(q > 0.0) || !std::isfinite(q)) continue;
-        double latent =
-            statistical_sigma2 - statistical_sigma2 * statistical_sigma2 * q;
+        linalg::ExactSum latent_sum;
+        linalg::ExactSum complement_projector;
+        complement_projector.add(1.0);
+        for (Eigen::Index mode = 0; mode < psi.cols(); ++mode) {
+            const double component = psi(train_channel, mode);
+            const double s2 = singular_values(mode) * singular_values(mode);
+            latent_sum.addTripleProduct(
+                component, component,
+                statistical_sigma2 * s2 / (s2 + statistical_sigma2));
+            complement_projector.addProduct(-component, component);
+        }
+        if (complement_eigenvalue > 0.0) {
+            double projector = complement_projector.value();
+            const double projector_roundoff =
+                std::numeric_limits<double>::epsilon();
+            if (projector < 0.0 && std::abs(projector) <= projector_roundoff)
+                projector = 0.0;
+            if (projector < 0.0) continue;
+            latent_sum.addProduct(
+                projector, statistical_sigma2 * complement_eigenvalue /
+                               (complement_eigenvalue + statistical_sigma2));
+        }
+        double latent = latent_sum.value();
         if (!std::isfinite(latent)) continue;
         latent = std::clamp(latent, 0.0, statistical_sigma2);
         VarEG_R(query_channel) =
@@ -1987,15 +1984,39 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
              ++local_row) {
             const Eigen::Index row = matched_left[local_row];
             const Eigen::Index train_row = training_channels(row);
-            double inverse_entry =
-                train_row == train_col ? complement_weight : 0.0;
+            if (train_row == train_col) {
+                linalg::ExactSum latent_sum;
+                linalg::ExactSum complement_projector;
+                complement_projector.add(1.0);
+                for (Eigen::Index mode = 0; mode < psi.cols(); ++mode) {
+                    const double component = psi(train_row, mode);
+                    const double s2 =
+                        singular_values(mode) * singular_values(mode);
+                    latent_sum.addTripleProduct(
+                        component, component,
+                        statistical_sigma2 * s2 / (s2 + statistical_sigma2));
+                    complement_projector.addProduct(-component, component);
+                }
+                const double delta =
+                    hssvd_basis_.covarianceComplementEigenvalue();
+                double projector = complement_projector.value();
+                if (projector < 0.0 &&
+                    std::abs(projector) <=
+                        std::numeric_limits<double>::epsilon())
+                    projector = 0.0;
+                if (projector >= 0.0 && delta > 0.0)
+                    latent_sum.addProduct(projector,
+                                          statistical_sigma2 * delta /
+                                              (delta + statistical_sigma2));
+                covariance(row, col) =
+                    std::clamp(latent_sum.value(), 0.0, statistical_sigma2);
+                continue;
+            }
+            double inverse_entry = 0.0;
             inverse_entry += correction(local_row, local_col);
             double latent =
-                (train_row == train_col ? statistical_sigma2 : 0.0) -
-                statistical_sigma2 * statistical_sigma2 * inverse_entry;
+                -statistical_sigma2 * statistical_sigma2 * inverse_entry;
             if (!std::isfinite(latent)) continue;
-            if (train_row == train_col)
-                latent = std::clamp(latent, 0.0, statistical_sigma2);
             covariance(row, col) = latent;
         }
     }
@@ -2033,17 +2054,9 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 }
             }
             const double total_sigma2 = totalPosteriorNoiseVariance();
-            Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
-                hssvd_basis_, Kstar, N_im, total_sigma2);
-            if (projected.size() == Kstar.cols() && projected.allFinite()) {
-                Eigen::VectorXd VarEG_R = prior_diag - projected;
-                clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
-                if (!VarEG_R.allFinite()) {
-                    for (Eigen::Index i = 0; i < VarEG_R.size(); ++i)
-                        if (!std::isfinite(VarEG_R(i)))
-                            VarEG_R(i) =
-                                std::numeric_limits<double>::infinity();
-                }
+            Eigen::VectorXd VarEG_R = posteriorVarianceByChannelBlock(
+                hssvd_basis_, Kstar, prior_diag, N_im, total_sigma2);
+            if (VarEG_R.size() == Kstar.cols() && VarEG_R.allFinite()) {
                 applyHssvdTrainingRowLatentVariance(
                     image1.R, VarEG_R, total_sigma2, &observation_noise);
 
@@ -2089,19 +2102,16 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
 
     const double total_sigma2 = totalPosteriorNoiseVariance();
     // R_mod is dim-major, so its first N_im rows are the energy channels.
-    Eigen::VectorXd projected = rangeSelfQuadraticByChannelBlock(
-        hssvd_basis_, Kstar, N_im, total_sigma2);
-    if (projected.size() != R_mod.rows()) {
-        fillConservativeVariance(image1);
-        return;
-    }
-
     Eigen::VectorXd observation_noise =
         Eigen::VectorXd::Zero(prior_diag.size());
     priorFromKernelDiagonal(R_mod, observation_noise);
     prior_diag += observation_noise;
-    Eigen::VectorXd VarEG_R = prior_diag - projected;
-    clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
+    Eigen::VectorXd VarEG_R = posteriorVarianceByChannelBlock(
+        hssvd_basis_, Kstar, prior_diag, N_im, total_sigma2);
+    if (VarEG_R.size() != R_mod.rows()) {
+        fillConservativeVariance(image1);
+        return;
+    }
     if (!VarEG_R.allFinite()) {
         for (Eigen::Index i = 0; i < VarEG_R.size(); ++i)
             if (!std::isfinite(VarEG_R(i)))
