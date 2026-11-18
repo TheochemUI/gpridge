@@ -18,6 +18,8 @@
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <cstdlib>
 #include <string>
@@ -36,27 +38,41 @@ std::string enginePath()
 
 class GprEngineLoaderContract : public ::testing::Test {
 protected:
-    void SetUp() override
+    static void SetUpTestSuite()
     {
         const std::string path = enginePath();
         if (path.empty()) {
-            GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built "
-                            "libgpr_engine.so";
+            return;
         }
         // RTLD_NOW | RTLD_GLOBAL is what GenericEngineLoader passes, and
         // RTLD_NOW is the part that matters: an unresolved symbol shows
         // up here rather than at the first call.
-        handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
-        ASSERT_NE(handle_, nullptr) << dlerror();
+        suite_handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        ASSERT_NE(suite_handle_, nullptr) << dlerror();
     }
 
-    void TearDown() override
+    static void TearDownTestSuite()
     {
-        if (handle_ != nullptr) dlclose(handle_);
+        // Keep the engine handle until process exit. The production
+        // integration keeps the backend loaded for the process lifetime,
+        // and unloading sanitizer-instrumented dependencies here leaves
+        // loader-side bookkeeping that LeakSanitizer reports.
+        suite_handle_ = nullptr;
     }
 
-    void* handle_ = nullptr;
+    void SetUp() override
+    {
+        if (enginePath().empty()) {
+            GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built "
+                            "libgpr_engine.so";
+        }
+        ASSERT_NE(suite_handle_, nullptr) << "engine handle was not opened";
+    }
+
+    static void* suite_handle_;
 };
+
+void* GprEngineLoaderContract::suite_handle_ = nullptr;
 
 // A process that does not already map libreadcon_core.so loads it as a
 // dependency of libgpr_engine.so. initial-exec TLS survives one dlopen
@@ -69,14 +85,23 @@ TEST(GprEngineLoaderDlopen, SucceedsTwiceWithReadcon)
     if (path.empty()) {
         GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
     }
-    dlerror();
-    void* first = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
-    ASSERT_NE(first, nullptr) << dlerror();
-    dlclose(first);
-    dlerror();
-    void* second = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
-    ASSERT_NE(second, nullptr) << dlerror();
-    dlclose(second);
+    const pid_t child = fork();
+    ASSERT_NE(child, -1) << "fork failed";
+    if (child == 0) {
+        dlerror();
+        void* first = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (first == nullptr) _exit(11);
+        dlclose(first);
+        dlerror();
+        void* second = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (second == nullptr) _exit(12);
+        dlclose(second);
+        _exit(0);
+    }
+    int status = 0;
+    ASSERT_EQ(waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status)) << "child did not exit normally";
+    EXPECT_EQ(WEXITSTATUS(status), 0) << "second dlopen failed";
 }
 
 TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
@@ -85,7 +110,7 @@ TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
     for (const char* name: {"rgpot_engine_abi_version", "rgpot_engine_create",
                             "rgpot_engine_destroy", "rgpot_engine_force"}) {
         dlerror();
-        void* sym = dlsym(handle_, name);
+        void* sym = dlsym(suite_handle_, name);
         EXPECT_NE(sym, nullptr) << name
                                 << " is missing; eOn throws \"engine C ABI "
                                    "missing/mismatch\" on this: "
@@ -95,8 +120,8 @@ TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
 
 TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
 {
-    auto abi =
-        reinterpret_cast<int (*)()>(dlsym(handle_, "rgpot_engine_abi_version"));
+    auto abi = reinterpret_cast<int (*)()>(
+        dlsym(suite_handle_, "rgpot_engine_abi_version"));
     ASSERT_NE(abi, nullptr);
     EXPECT_EQ(abi(), RGPOT_ENGINE_ABI_VERSION)
         << "eOn compares this against its own copy of the header and "
@@ -108,10 +133,10 @@ TEST_F(GprEngineLoaderContract, CreatesWithTheEmptyConfigEonPassesByDefault)
     using create_fn =
         RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
     using destroy_fn = void (*)(RgpotEnginePot*);
-    auto create =
-        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
-    auto destroy =
-        reinterpret_cast<destroy_fn>(dlsym(handle_, "rgpot_engine_destroy"));
+    auto create = reinterpret_cast<create_fn>(
+        dlsym(suite_handle_, "rgpot_engine_create"));
+    auto destroy = reinterpret_cast<destroy_fn>(
+        dlsym(suite_handle_, "rgpot_engine_destroy"));
     ASSERT_NE(create, nullptr);
     ASSERT_NE(destroy, nullptr);
 
@@ -130,10 +155,10 @@ TEST_F(GprEngineLoaderContract, AcceptsTheInterimGateConfig)
     using create_fn =
         RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
     using destroy_fn = void (*)(RgpotEnginePot*);
-    auto create =
-        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
-    auto destroy =
-        reinterpret_cast<destroy_fn>(dlsym(handle_, "rgpot_engine_destroy"));
+    auto create = reinterpret_cast<create_fn>(
+        dlsym(suite_handle_, "rgpot_engine_create"));
+    auto destroy = reinterpret_cast<destroy_fn>(
+        dlsym(suite_handle_, "rgpot_engine_destroy"));
     ASSERT_NE(create, nullptr);
 
     RgpotEngineGprGate gate{};
@@ -154,8 +179,8 @@ TEST_F(GprEngineLoaderContract, RejectsAConfigItCannotRead)
 {
     using create_fn =
         RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
-    auto create =
-        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
+    auto create = reinterpret_cast<create_fn>(
+        dlsym(suite_handle_, "rgpot_engine_create"));
     ASSERT_NE(create, nullptr);
 
     // Silently ignoring an unreadable config is the failure mode that
