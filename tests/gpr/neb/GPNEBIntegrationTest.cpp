@@ -574,6 +574,42 @@ TEST(GprnOracleTest, WallClockIsCheckedBeforeEveryPotentialCall)
     EXPECT_LE(calls, 3);
 }
 
+TEST(GPNEBTest, DeadlineBeforeEndpointsReturnsUnmeasuredBand)
+{
+    using namespace gpr::neb;
+    int ticks = 0;
+    int calls = 0;
+    const auto epoch = gpr::WallClockLimit::Clock::time_point{};
+    auto limit = std::make_shared<gpr::WallClockLimit>(
+        0.005, [&] { return epoch + std::chrono::milliseconds(10 * ticks); });
+    ticks = 1;
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(6);
+    initial(5) = 1.0;
+    Eigen::VectorXd final_state = initial;
+    final_state(5) = 1.3;
+    GPNEBConfig config;
+    config.mode = NEBMode::Standard;
+    config.n_atoms = 2;
+    config.moving_atoms = {1, 1};
+    config.use_idpp = false;
+    config.verbose = false;
+    config.wall_clock_limit = limit;
+    const auto oracle = [&](const Eigen::VectorXd& position)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        return {position.squaredNorm(), 2.0 * position};
+    };
+    GPNEBResult result;
+    ASSERT_NO_THROW(result = gpNEB(oracle, initial, final_state, 3, config));
+    EXPECT_EQ(result.stop_reason, GPNEBStopReason::WallClockLimit);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(calls, 0);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_FALSE(result.path->image(0).evaluated);
+    EXPECT_FALSE(result.path->image(2).evaluated);
+    EXPECT_TRUE(std::isnan(result.barrier_energy));
+}
+
 // A band that relaxes on the surrogate is certified on measured rows at the
 // geometry the relaxation left, so its springs must not switch to the
 // energy-weighted taper once every image is measured; a band relaxed on the
