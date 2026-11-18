@@ -6,8 +6,41 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace gpr::md {
+
+namespace {
+
+void require_positive(double value, const char* name)
+{
+    if (!(value > 0.0) || !std::isfinite(value))
+        throw DynamicsError(std::string(name) + " must be finite and positive");
+}
+
+}  // namespace
+
+LongStrideGP::Config& LongStrideGP::Config::with_length_scale(double value)
+{
+    require_positive(value, "length_scale");
+    length_scale = value;
+    return *this;
+}
+
+LongStrideGP::Config& LongStrideGP::Config::with_signal_variance(double value)
+{
+    require_positive(value, "signal_variance");
+    signal_variance = value;
+    return *this;
+}
+
+LongStrideGP::Config& LongStrideGP::Config::with_noise_variance(double value)
+{
+    if (!(value >= 0.0) || !std::isfinite(value))
+        throw DynamicsError("noise_variance must be finite and non-negative");
+    noise_variance = value;
+    return *this;
+}
 
 LongStrideGP::LongStrideGP(std::size_t input_dimension,
                            std::size_t output_dimension)
@@ -24,11 +57,11 @@ LongStrideGP::LongStrideGP(std::size_t input_dimension,
       outputs_(0, static_cast<Eigen::Index>(output_dimension))
 {
     if (input_dimension_ == 0 || output_dimension_ == 0)
-        throw std::invalid_argument("LongStrideGP dimensions must be positive");
-    if (!(config_.length_scale > 0.0) ||
-        !(config_.signal_variance > 0.0) ||
-        !(config_.noise_variance >= 0.0))
-        throw std::invalid_argument("LongStrideGP kernel parameters are invalid");
+        throw DynamicsError("LongStrideGP dimensions must be positive");
+    require_positive(config_.length_scale, "length_scale");
+    require_positive(config_.signal_variance, "signal_variance");
+    if (!(config_.noise_variance >= 0.0) || !std::isfinite(config_.noise_variance))
+        throw DynamicsError("noise_variance must be finite and non-negative");
 }
 
 double LongStrideGP::kernel(const Eigen::VectorXd& left,
@@ -44,9 +77,9 @@ void LongStrideGP::append(const Eigen::Ref<const Eigen::VectorXd>& input,
 {
     if (input.size() != static_cast<Eigen::Index>(input_dimension_) ||
         output.size() != static_cast<Eigen::Index>(output_dimension_))
-        throw std::invalid_argument("LongStrideGP observation shape mismatch");
+        throw DynamicsError("LongStrideGP observation shape mismatch");
     if (!input.allFinite() || !output.allFinite())
-        throw std::invalid_argument("LongStrideGP observation is non-finite");
+        throw DynamicsError("LongStrideGP observation is non-finite");
     const Eigen::Index row = inputs_.rows();
     inputs_.conservativeResize(row + 1, Eigen::NoChange);
     outputs_.conservativeResize(row + 1, Eigen::NoChange);
@@ -59,7 +92,7 @@ void LongStrideGP::fit()
 {
     const Eigen::Index count = inputs_.rows();
     if (count == 0)
-        throw std::logic_error("LongStrideGP needs observations before fit");
+        throw DynamicsError("LongStrideGP needs observations before fit");
     Eigen::MatrixXd covariance(count, count);
     for (Eigen::Index row = 0; row < count; ++row) {
         for (Eigen::Index column = 0; column <= row; ++column) {
@@ -73,7 +106,7 @@ void LongStrideGP::fit()
     }
     factor_.compute(covariance);
     if (factor_.info() != Eigen::Success)
-        throw std::runtime_error("LongStrideGP covariance factorization failed");
+        throw DynamicsError("LongStrideGP covariance factorization failed");
     output_mean_ = outputs_.colwise().mean();
     Eigen::MatrixXd standardized = outputs_.rowwise() - output_mean_;
     output_scale_.resize(outputs_.cols());
@@ -81,12 +114,17 @@ void LongStrideGP::fit()
         const double rms =
             std::sqrt(standardized.col(column).squaredNorm() /
                       static_cast<double>(count));
-        output_scale_(column) = rms > 0.0 ? rms : 1.0;
-        standardized.col(column) /= output_scale_(column);
+        if (!(rms >= 0.0) || !std::isfinite(rms))
+            throw DynamicsError("LongStrideGP output scale is not finite");
+        // A constant component is already the column mean. Leave its
+        // standardized column at zero and its scale at zero so it cannot
+        // inflate the shared posterior variance.
+        output_scale_(column) = rms;
+        if (rms > 0.0) standardized.col(column) /= rms;
     }
     weights_ = factor_.solve(standardized);
     if (factor_.info() != Eigen::Success || !weights_.allFinite())
-        throw std::runtime_error("LongStrideGP posterior solve failed");
+        throw DynamicsError("LongStrideGP posterior solve failed");
     fitted_ = true;
 }
 
@@ -103,10 +141,10 @@ std::size_t LongStrideGP::trainingSize() const noexcept
 void LongStrideGP::predict(const Eigen::Ref<const Eigen::VectorXd>& input,
                            Eigen::VectorXd& mean, double& variance) const
 {
-    if (!fitted_) throw std::logic_error("LongStrideGP is not fitted");
+    if (!fitted_) throw DynamicsError("LongStrideGP is not fitted");
     if (input.size() != static_cast<Eigen::Index>(input_dimension_) ||
         !input.allFinite())
-        throw std::invalid_argument("LongStrideGP query shape is invalid");
+        throw DynamicsError("LongStrideGP query shape is invalid");
     Eigen::VectorXd cross(inputs_.rows());
     for (Eigen::Index row = 0; row < inputs_.rows(); ++row)
         cross(row) = kernel(inputs_.row(row).transpose(), input);
@@ -115,12 +153,18 @@ void LongStrideGP::predict(const Eigen::Ref<const Eigen::VectorXd>& input,
     mean.array() += output_mean_.transpose().array();
     const Eigen::VectorXd solved = factor_.solve(cross);
     if (factor_.info() != Eigen::Success)
-        throw std::runtime_error("LongStrideGP variance solve failed");
-    const double latent =
-        config_.signal_variance - cross.dot(solved);
-    const double output_scale2 =
-        output_scale_.array().square().maxCoeff();
-    variance = (latent > 0.0 ? latent : 0.0) * output_scale2;
+        throw DynamicsError("LongStrideGP variance solve failed");
+    const double latent = config_.signal_variance - cross.dot(solved);
+    if (!(latent >= 0.0) || !std::isfinite(latent))
+        throw PosteriorVarianceError(
+            "LongStrideGP posterior variance is not finite and non-negative");
+    const double output_scale2 = output_scale_.size() == 0
+                                     ? 0.0
+                                     : output_scale_.array().square().maxCoeff();
+    variance = latent * output_scale2;
+    if (!std::isfinite(variance))
+        throw PosteriorVarianceError(
+            "LongStrideGP posterior variance is not finite");
 }
 
 }  // namespace gpr::md

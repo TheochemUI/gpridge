@@ -4,10 +4,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iomanip>
+#include <iostream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -69,7 +71,8 @@ std::string specification(const std::filesystem::path& model,
 }
 
 std::string longStrideSpecification(const std::filesystem::path& model,
-                                    double flow_threshold)
+                                    double flow_threshold,
+                                    bool rescale_energy = false)
 {
     std::string spec = specification(model, 0.0);
     const std::size_t mode = spec.find("mode=standard");
@@ -85,7 +88,8 @@ std::string longStrideSpecification(const std::filesystem::path& model,
             "flow_signal_variance=1\n"
             "flow_noise_variance=" +
             std::to_string(std::numeric_limits<double>::epsilon()) +
-            "\nenergy_rescale=true\n";
+            "\nenergy_rescale=" +
+            (rescale_energy ? "true\n" : "false\n");
     return spec;
 }
 
@@ -273,6 +277,97 @@ TEST(MdSessionEngine, EngineNameAndFixedSeedProjectedBaoabAreDeterministic)
                     (first_positions[3] - plane_point[3]),
                 0.0, tolerance);
     EXPECT_LE(first_positions[2] - wall_point[2], tolerance);
+    std::error_code ignored;
+    std::filesystem::remove(model, ignored);
+}
+
+struct EnergyDrift {
+    double initial = 0.0;
+    double first_half_mean = 0.0;
+    double second_half_mean = 0.0;
+    double first_half_range = 0.0;
+    double endpoint = 0.0;
+    double range = 0.0;
+    std::uint64_t oracle_calls = 0;
+};
+
+EnergyDrift harmonicDrift(const std::filesystem::path& model, double time_step,
+                          std::size_t steps)
+{
+    DirectSession session = createDirect(
+        specification(model, std::numeric_limits<double>::min()));
+    const double positions[6] = {0.2, 0.0, 0.0, 0.0, 0.0, 0.15};
+    const double velocities[6] = {0.0, 0.05, 0.0, -0.01, 0.0, 0.0};
+    char error[512]{};
+    if (session.operations.set_positions(session.context, positions, 6, error,
+                                         sizeof error) != 0 ||
+        session.operations.set_velocities(session.context, velocities, 6,
+                                          error, sizeof error) != 0)
+        throw std::runtime_error(error);
+    auto total = [&] {
+        double potential = 0.0;
+        double kinetic = 0.0;
+        if (session.operations.get_state(session.context, nullptr, nullptr,
+                                         nullptr, 0, &potential, &kinetic,
+                                         error, sizeof error) != 0)
+            throw std::runtime_error(error);
+        return potential + kinetic;
+    };
+    const double initial = total();
+    double lowest = initial;
+    double highest = initial;
+    double first_sum = 0.0;
+    double second_sum = 0.0;
+    double first_low = initial;
+    double first_high = initial;
+    const std::size_t half = steps / 2;
+    for (std::size_t step = 0; step < steps; ++step) {
+        if (session.operations.step_nve(session.context, time_step, 1, error,
+                                        sizeof error) != 0)
+            throw std::runtime_error(error);
+        const double energy = total();
+        lowest = std::min(lowest, energy);
+        highest = std::max(highest, energy);
+        if (step < half) {
+            first_sum += energy;
+            first_low = std::min(first_low, energy);
+            first_high = std::max(first_high, energy);
+        } else {
+            second_sum += energy;
+        }
+    }
+    EnergyDrift drift;
+    drift.initial = initial;
+    drift.endpoint = total() - initial;
+    drift.range = highest - lowest;
+    drift.first_half_mean = first_sum / static_cast<double>(half);
+    drift.second_half_mean =
+        second_sum / static_cast<double>(steps - half);
+    drift.first_half_range = first_high - first_low;
+    drift.oracle_calls = oracleCalls(session);
+    return drift;
+}
+
+TEST(MdSessionEngine, PlainHarmonicOracleConservesEnergy)
+{
+    const auto model = saveModel();
+    const EnergyDrift coarse = harmonicDrift(model, 0.001, 40);
+    const EnergyDrift fine = harmonicDrift(model, 0.0005, 80);
+    // The initial evaluation plus one oracle force per velocity-Verlet step.
+    EXPECT_EQ(coarse.oracle_calls, 41u);
+    EXPECT_EQ(fine.oracle_calls, 81u);
+    EXPECT_GT(coarse.range, 0.0);
+    EXPECT_LT(fine.range, coarse.range);
+    EXPECT_LE(std::abs(coarse.second_half_mean - coarse.first_half_mean),
+              coarse.first_half_range);
+    EXPECT_LE(std::abs(fine.second_half_mean - fine.first_half_mean),
+              fine.first_half_range);
+    std::cerr << "NVE harmonic oracle dt=0.001 endpoint_drift="
+              << coarse.endpoint << " range=" << coarse.range
+              << " initial=" << coarse.initial
+              << " dt=0.0005 endpoint_drift=" << fine.endpoint
+              << " range=" << fine.range << " initial=" << fine.initial
+              << '\n';
     std::error_code ignored;
     std::filesystem::remove(model, ignored);
 }

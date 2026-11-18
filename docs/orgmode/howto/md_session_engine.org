@@ -70,8 +70,14 @@ time-reversed partner, are appended to =LongStrideMode= and the flow GP is
 refitted.
 
 Below the threshold the flow GP directly predicts the endpoint without
-potential or oracle microsteps.  Centre-of-mass displacement and momentum
-are removed.  With =energy_rescale=true=, the endpoint velocities are
-rescaled against the saved-model surrogate PES to preserve the total energy
-at the start of the macro-stride.  =step_langevin= is rejected in this mode;
-projected BAOAB remains the =standard= mode behavior.
+potential or oracle microsteps.  The prediction is the internal motion in
+the centre-of-mass frame.  The incoming total momentum is then restored and
+the centre of mass advances at that velocity for
+=stride_microsteps * time_step=, which is the FlashMD Appendix A.3 pair of
+constraints.  With =energy_rescale=true=, the centre-of-mass-frame velocities
+are rescaled against the saved-model surrogate PES so the total energy
+matches the start of the macro-stride.  If that rescaling would require a
+negative kinetic energy, or the latent variance is not finite and
+non-negative, the macro-stride is discarded and the reference microsteps run
+instead.  =step_langevin= is rejected in this mode; projected BAOAB remains
+the =standard= mode behavior.

@@ -4,10 +4,13 @@
 
 #include "rgpot/ExternalPot/external_potentials.h"
 
+#include <Eigen/Core>
+
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <memory>
@@ -18,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "gpr/md/DynamicsError.h"
 #include "gpr/md/LongStrideMode.h"
 #include "gpr/potentials/ActiveGprModelPotential.h"
 #include "gpr/potentials/EnginePotential.h"
@@ -419,6 +423,8 @@ struct GpridgeMdSession {
 
     void longStrideStep(double time_step)
     {
+        const double stride =
+            static_cast<double>(config.stride_microsteps) * time_step;
         const Eigen::Map<const Eigen::VectorXd> initial_positions(
             positions.data(), static_cast<Eigen::Index>(positions.size()));
         const Eigen::Map<const Eigen::VectorXd> initial_velocities(
@@ -429,30 +435,40 @@ struct GpridgeMdSession {
             (dirty ? potential->predict(coordinateMatrix()).energy : energy) +
             kineticEnergy();
 
+        bool accepted = false;
         if (long_stride->fitted()) {
-            Eigen::VectorXd predicted_positions;
-            Eigen::VectorXd predicted_velocities;
-            double variance = 0.0;
-            long_stride->predictFlow(
-                before_positions, before_velocities, predicted_positions,
-                predicted_velocities, variance);
-            if (variance <= config.flow_variance_threshold) {
-                positions.assign(predicted_positions.data(),
-                                 predicted_positions.data() +
-                                     predicted_positions.size());
-                velocities.assign(predicted_velocities.data(),
-                                  predicted_velocities.data() +
-                                      predicted_velocities.size());
-                dirty = true;
-                evaluateSurrogate();
-                long_stride->rescaleVelocities(predicted_velocities,
-                                               target_energy, energy);
-                velocities.assign(predicted_velocities.data(),
-                                  predicted_velocities.data() +
-                                      predicted_velocities.size());
-                return;
+            try {
+                Eigen::VectorXd predicted_positions;
+                Eigen::VectorXd predicted_velocities;
+                double variance = 0.0;
+                long_stride->predictFlow(
+                    before_positions, before_velocities, stride,
+                    predicted_positions, predicted_velocities, variance);
+                if (variance <= config.flow_variance_threshold) {
+                    rgpot::types::AtomMatrix coordinates(config.atoms, 3);
+                    std::copy(predicted_positions.data(),
+                              predicted_positions.data() +
+                                  predicted_positions.size(),
+                              coordinates.data());
+                    const auto prediction = potential->predict(coordinates);
+                    long_stride->rescaleVelocities(
+                        predicted_velocities, target_energy, prediction.energy);
+                    positions.assign(predicted_positions.data(),
+                                     predicted_positions.data() +
+                                         predicted_positions.size());
+                    velocities.assign(predicted_velocities.data(),
+                                      predicted_velocities.data() +
+                                          predicted_velocities.size());
+                    storePrediction(prediction);
+                    accepted = true;
+                }
+            } catch (const gpr::md::PosteriorVarianceError&) {
+                accepted = false;
+            } catch (const gpr::md::FlowConstraintError&) {
+                accepted = false;
             }
         }
+        if (accepted) return;
 
         oracleStride(time_step);
         const Eigen::Map<const Eigen::VectorXd> after_positions(
@@ -460,7 +476,7 @@ struct GpridgeMdSession {
         const Eigen::Map<const Eigen::VectorXd> after_velocities(
             velocities.data(), static_cast<Eigen::Index>(velocities.size()));
         long_stride->observe(before_positions, before_velocities,
-                             after_positions, after_velocities);
+                             after_positions, after_velocities, stride);
         long_stride->fit();
     }
 
@@ -588,7 +604,16 @@ struct GpridgeMdSession {
                 reflected = true;
                 ++hits;
             }
-            if (!reflected) break;
+            if (!reflected) return hits;
+        }
+        for (const auto& wall: walls) {
+            if (!(wall.scale > 0.0)) continue;
+            double raw = 0.0;
+            for (std::size_t i = 0; i < positions.size(); ++i)
+                raw += wall.normal[i] * (positions[i] - wall.point[i]);
+            if (raw / wall.scale > 0.0)
+                throw gpr::md::FlowConstraintError(
+                    "wall reflection did not restore the tangent constraint");
         }
         return hits;
     }

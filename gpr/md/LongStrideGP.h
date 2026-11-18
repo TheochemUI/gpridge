@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <limits>
 
+#include "DynamicsError.h"
+
 namespace gpr::md {
 
 /// Shared-kernel, multi-output Gaussian process for a phase-space flow map.
@@ -26,6 +28,14 @@ public:
         double signal_variance = 1.0;
         double noise_variance =
             64.0 * std::numeric_limits<double>::epsilon();
+
+        [[nodiscard]] static Config defaults()
+        {
+            return {};
+        }
+        Config& with_length_scale(double value);
+        Config& with_signal_variance(double value);
+        Config& with_noise_variance(double value);
     };
 
     LongStrideGP(std::size_t input_dimension, std::size_t output_dimension);

@@ -1,0 +1,1 @@
+The long-stride flow map keeps the incoming total momentum and advances the centre of mass with it, and it rejects a stride whose energy rescaling is undefined instead of clipping a negative posterior variance to zero.

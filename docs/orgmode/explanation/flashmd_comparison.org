@@ -22,9 +22,17 @@ two mean-square losses are standardized by the corresponding data-set
 standard deviations.
 
 Training applies time-reversed trajectory augmentation and can apply random
-rotations.  The model removes centre-of-mass momentum and centre-of-mass
-motion.  At inference it can enforce the initial total energy by rescaling the
-predicted momentum by
+rotations.  Appendix A.3 enforces conservation of total momentum and uniform
+centre-of-mass motion,
+
+#+begin_example
+sum_i p'_i - sum_i p_i = 0
+sum_i m_i q'_i - sum_i m_i q_i = Delta t * sum_i p_i.
+#+end_example
+
+The paper states that removing the centre-of-mass motion entirely is not
+correct in general.  At inference, Appendix C can enforce the initial total
+energy by rescaling the predicted momentum by
 
 #+begin_example
 alpha = sqrt(1 - (E' - E) / K').
@@ -36,13 +44,28 @@ symplectic.  The paper explicitly cautions that energy conservation alone
 does not establish equipartition and recommends comparison with conventional
 MD.
 
+* Liquid argon
+
+Appendix H of the FlashMD paper describes a 256-atom Lennard-Jones liquid-Ar
+comparison (1 fs reference step, 128 fs stride).  This repository does not
+run that benchmark.  No position or velocity error, and no speedup relative
+to velocity Verlet, is stated here.  Those figures belong to a campaign that
+uses the paper's trajectories and reports its own measurements.
+
 * What this engine implements
 
-The optional GP flow map follows the transferable parts of that method:
+The optional GP flow map follows the transferable constraints of that method:
 mass-scaled displacement and momentum targets, time-reversal augmentation,
-centre-of-mass removal, a fixed long stride, and optional energy rescaling.
-Posterior variance supplies the active-query gate.
+the Appendix A.3 centre-of-mass constraints, a fixed long stride, and
+optional energy rescaling.  The rescaling multiplies centre-of-mass-frame
+momenta only.  When the total momentum vanishes this is Appendix C; when it
+does not, the same factor would change the total momentum, so the
+centre-of-mass momentum is left untouched and the internal kinetic energy
+is the one brought to =E - V'=.  A predicted stride whose kinetic energy
+would have to be negative is rejected and the reference velocity-Verlet
+microsteps are taken instead.  Posterior variance supplies the active-query
+gate.  A non-finite or negative latent variance is an error, not a confident
+prediction.
 
-This page states no position error, velocity error, or speedup.  The
-liquid-Ar comparison in the FlashMD paper has not been run here.  The unit
-tests check the flow map on synthetic data only.
+The unit tests check those constraints on synthetic trajectories.  They are
+not a liquid-Ar result.

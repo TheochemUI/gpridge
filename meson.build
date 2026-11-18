@@ -2649,6 +2649,7 @@ if get_option('do_install')
             'SteinVariational.h',
         ],
         'gpr/md': [
+            'DynamicsError.h',
             'LongStrideGP.h',
             'LongStrideMode.h',
         ],
