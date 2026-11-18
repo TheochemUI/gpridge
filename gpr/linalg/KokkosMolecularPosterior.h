@@ -29,7 +29,8 @@ public:
                              double far_radius = 0.0);
     ~KokkosMolecularPosterior();
     KokkosMolecularPosterior(const KokkosMolecularPosterior&) = delete;
-    KokkosMolecularPosterior& operator=(const KokkosMolecularPosterior&) = delete;
+    KokkosMolecularPosterior& operator=(const KokkosMolecularPosterior&) =
+        delete;
 
     bool matchesConfiguration(const AtomsConfiguration& configuration,
                               double far_radius) const;
