@@ -68,6 +68,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Developer
 
+- The example runner `scripts/run_doc_examples.py` now covers `README.org`, `python/README.org`, `CONTRIBUTING.org`, `schema/readme.org`, the verification notes and the Markdown pages as well as `docs/orgmode`, and runs Rust blocks. A `#+DOC_OUTPUT:` listing before an output block is asserted against what the block before it prints, with numbers compared to the precision they show and placeholders (`<s>`, `<n>`, `<version>`) for machine-dependent values. `--prefix` links the C and Fortran blocks against an installed `gpr_optim.pc`, `--inventory` and `--coverage` report every block and every uncovered file, and `scripts/ci_docs_tests.sh` (`pixi run -e python docs-tests`) runs the lint, the meson `docs` suite, the installed-library run and the pytest suites. The docstring `Example::` blocks of `gpr_optim` run under pytest with EMT standing in for the exported model. Stale listings were corrected: the CuH2 example, the dimer observer counts, the `gpr_optim` parameter error text, the C++ reference ABI number and the missing `wall_clock_limit` and `uncertified_force_stop` rows of the Python termination table.
 - The internally threaded Rust test suite runs alone with optimization level 3, debug assertions and overflow checks enabled. Its complete case set and 900-second allowance are retained.
 - A C program that links a library built with clang and `-fsanitize=undefined` needs the C++ driver, which links the C++ part of the UBSan runtime.
   The install smoke test now links its C example with the C++ driver.
@@ -125,6 +126,7 @@ The C++ library dates from June 2020. The oldest entry below is 0.2.0
 
 ### Fixed
 
+- Kokkos device selection reads the installed CMake device and vendor BLAS metadata. CUDA dependencies stay on the device translation units, while GP callers compile with the host C++ compiler.
 - The Kokkos backend uses status-returning cuSOLVER and rocSOLVER Cholesky on CUDA and HIP, retaining the GP jitter retry for non-positive covariance matrices. Vector solves use the portable matrix triangular-solve interface.
 - Pair-spline neighbor lists reuse pairs with unchanged endpoints and recompute pairs touching changed atoms. Periodic-motion checks compare their energies, gradients and Hessians with fresh lists.
 - Search drivers check `--max-wall-seconds` between surrogate, hyperparameter, dimer and IRC steps and before oracle calls. Expiry reports the `wall-clock limit` stop reason, prints `wall-clock limit reached`, and retains measured search results. MPI participants agree the stop decision at shared phase boundaries; an expired band with unmeasured endpoints reports undefined barriers.
