@@ -393,12 +393,61 @@ elif linalg_backend == 'cholmod'
     gpr_optim_deps += cholmod_dep
 elif linalg_backend == 'kokkos'
     gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
-    gpr_optim_deps += dependency('Kokkos', method: 'cmake', required: true)
-    gpr_optim_deps += dependency(
-        'KokkosKernels',
+    kokkos_dep = dependency(
+        'Kokkos',
+        version: '>=4.7',
         method: 'cmake',
+        modules: ['Kokkos::kokkos'],
         required: true,
     )
+    kokkos_kernels_dep = dependency(
+        'KokkosKernels',
+        version: '>=4.7',
+        method: 'cmake',
+        modules: ['Kokkos::kokkoskernels'],
+        required: true,
+    )
+    kokkos_deps = [kokkos_dep, kokkos_kernels_dep]
+    foreach device : ['CUDA', 'HIP', 'SYCL']
+        if cpp_compiler.compiles(
+            '#include <Kokkos_Core.hpp>\n#ifndef KOKKOS_ENABLE_' + device + '\n#error inactive execution space\n#endif\nint main() {}',
+            dependencies: kokkos_deps,
+            name: 'Kokkos ' + device + ' execution',
+        )
+            if device == 'CUDA'
+                kokkos_deps += dependency(
+                    'CUDAToolkit',
+                    method: 'cmake',
+                    modules: ['CUDA::cusolver'],
+                    required: true,
+                )
+                if not cpp_compiler.compiles(
+                    '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_CUBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
+                    dependencies: kokkos_deps,
+                    name: 'Kokkos Kernels cuBLAS dispatch',
+                )
+                    error('The CUDA Kokkos backend requires KokkosKernels_ENABLE_TPL_CUBLAS=ON')
+                endif
+            elif device == 'HIP'
+                kokkos_deps += dependency(
+                    'rocsolver',
+                    method: 'cmake',
+                    modules: ['roc::rocsolver'],
+                    required: true,
+                )
+                if not cpp_compiler.compiles(
+                    '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_ROCBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
+                    dependencies: kokkos_deps,
+                    name: 'Kokkos Kernels rocBLAS dispatch',
+                )
+                    error('The HIP Kokkos backend requires KokkosKernels_ENABLE_TPL_ROCBLAS=ON')
+                endif
+            else
+                error('The Kokkos GP factor supports CPU, CUDA and HIP execution; SYCL dense factorization is unavailable')
+            endif
+        endif
+    endforeach
+    gpr_optim_deps += kokkos_deps
 elif linalg_backend == 'stdpar'
     gpr_optim_args += ['-DGPR_LINALG_STDPAR']
     # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
