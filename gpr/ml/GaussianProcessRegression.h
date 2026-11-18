@@ -76,7 +76,9 @@ namespace detail {
 template <class Inner>
 struct TiedLengthScaleObjective;
 }
-namespace linalg { class KokkosMolecularPosterior; }
+namespace linalg {
+class KokkosMolecularPosterior;
+}
 class AtomicInducingPosterior;
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
@@ -4750,7 +4752,8 @@ protected:
     /// evaluated at, to tie a gradient call to it.
     [[nodiscard]] Eigen::VectorXd objectiveParameterStamp() const;
     EigenMatrix C;      // Auxiliary matrix
-    mutable EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
+    mutable EigenMatrix
+        L;              // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector
     mutable Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
