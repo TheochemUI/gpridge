@@ -221,12 +221,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
         env.set("CMAKE_GENERATOR", "Ninja")
         env.set("CARGO_MAKEFLAGS", "-j{0}".format(make_jobs))
         if self.spec.satisfies("linalg=kokkos+cuda"):
-            launcher = join_path(self.spec["kokkos"].prefix.bin, "kokkos_launch_compiler")
-            wrapper = self.spec["kokkos"].package.kokkos_cxx
-            env.set("NVCC_WRAPPER_DEFAULT_COMPILER", spack_cxx)
-            env.set("CXX", shlex.join([launcher, wrapper, spack_cxx, spack_cxx]))
-            env.set("HOST_CXX", spack_cxx)
-            env.set("TARGET_CXX", spack_cxx)
+            env.set("NVCC", shlex.join([join_path(self.spec["cuda"].prefix.bin, "nvcc"), "-ccbin", spack_cxx]))
         elif self.spec.satisfies("linalg=kokkos+rocm"):
             env.set("CXX", self.spec["hip"].hipcc)
         self._prefer_openblas_names(env)
@@ -243,20 +238,6 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
                     "directory that contains libclang.so."
                 )
             env.set("LIBCLANG_PATH", libclang)
-
-    @run_before("meson")
-    def write_kokkos_cuda_native_file(self):
-        """Use the host compiler for CMake dependency discovery."""
-        if not self.spec.satisfies("linalg=kokkos+cuda"):
-            return
-        path = join_path(self.stage.path, "kokkos-cuda-native.ini")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(
-                "[cmake]\n"
-                "CMAKE_CXX_COMPILER = {0!r}\n"
-                "CMAKE_CXX_COMPILER_ARG1 = ''\n"
-                "CMAKE_CXX_COMPILER_LAUNCHER = []\n".format(spack_cxx)
-            )
 
     @run_before("meson")
     def publish_openblas_names(self):
@@ -419,10 +400,6 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
                 "true" if spec.satisfies("+python") else "false"
             ),
         ]
-        if spec.satisfies("linalg=kokkos+cuda"):
-            args.extend(
-                ["--native-file", join_path(self.stage.path, "kokkos-cuda-native.ini")]
-            )
         if spec.satisfies("~readcon"):
             args.append("-Duse_readcon_db=disabled")
         if spec.satisfies("+drivers"):
