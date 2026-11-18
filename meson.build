@@ -425,10 +425,12 @@ elif linalg_backend == 'kokkos'
                 if not cpp_compiler.compiles(
                     '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_CUBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
                     dependencies: kokkos_deps,
-            args: ['-DKOKKOS_DEPENDENCE'],
+                    args: ['-DKOKKOS_DEPENDENCE'],
                     name: 'Kokkos Kernels cuBLAS dispatch',
                 )
-                    error('The CUDA Kokkos backend requires KokkosKernels_ENABLE_TPL_CUBLAS=ON')
+                    error(
+                        'The CUDA Kokkos backend requires KokkosKernels_ENABLE_TPL_CUBLAS=ON',
+                    )
                 endif
             elif device == 'HIP'
                 kokkos_deps += dependency(
@@ -440,13 +442,17 @@ elif linalg_backend == 'kokkos'
                 if not cpp_compiler.compiles(
                     '#include <KokkosKernels_config.h>\n#ifndef KOKKOSKERNELS_ENABLE_TPL_ROCBLAS\n#error vendor BLAS is required\n#endif\nint main() {}',
                     dependencies: kokkos_deps,
-            args: ['-DKOKKOS_DEPENDENCE'],
+                    args: ['-DKOKKOS_DEPENDENCE'],
                     name: 'Kokkos Kernels rocBLAS dispatch',
                 )
-                    error('The HIP Kokkos backend requires KokkosKernels_ENABLE_TPL_ROCBLAS=ON')
+                    error(
+                        'The HIP Kokkos backend requires KokkosKernels_ENABLE_TPL_ROCBLAS=ON',
+                    )
                 endif
             else
-                error('The Kokkos GP factor supports CPU, CUDA and HIP execution; SYCL dense factorization is unavailable')
+                error(
+                    'The Kokkos GP factor supports CPU, CUDA and HIP execution; SYCL dense factorization is unavailable',
+                )
             endif
         endif
     endforeach

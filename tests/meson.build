@@ -178,7 +178,10 @@ quantum_standalone = [
     ],
     ['gp_line_integral_neb', 'GPLineIntegralNEBTest.cpp'],
     ['gp_line_integral_learning', 'GPLineIntegralLearningTest.cpp'],
-    ['gp_line_integral_variance_lifecycle', 'GPLineIntegralVarianceLifecycleTest.cpp'],
+    [
+        'gp_line_integral_variance_lifecycle',
+        'GPLineIntegralVarianceLifecycleTest.cpp',
+    ],
     ['gp_band_functional_variance', 'GPBandFunctionalVarianceTest.cpp'],
     ['gp_band_information', 'GPBandInformationTest.cpp'],
     ['gp_sequential_band', 'GPSequentialBandTest.cpp'],
@@ -237,7 +240,10 @@ quantum_standalone = [
     ['fixed_time_arc_trust_region', 'FixedTimeArcTrustRegionTest.cpp'],
     ['gp_fixed_time_trust_region', 'GPFixedTimeTrustRegionTest.cpp'],
     ['fixed_time_arc_bounce', 'FixedTimeArcBounceTest.cpp'],
-    ['fixed_time_arc_force_gradient_bounce', 'FixedTimeArcForceGradientBounceTest.cpp'],
+    [
+        'fixed_time_arc_force_gradient_bounce',
+        'FixedTimeArcForceGradientBounceTest.cpp',
+    ],
     ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
     ['gp_arc_tail_optimizer', 'GPArcTailOptimizerTest.cpp'],
     ['gp_arc_tail_curvature_ownership', 'GPArcTailCurvatureOwnershipTest.cpp'],
@@ -418,7 +424,11 @@ fortran_invalid_band_inputs_test = executable(
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
-test('test_fortran_invalid_band_inputs', fortran_invalid_band_inputs_test, env: test_env)
+test(
+    'test_fortran_invalid_band_inputs',
+    fortran_invalid_band_inputs_test,
+    env: test_env,
+)
 
 # Consumers of the installed library: the C examples, a C++ translation
 # unit and the Fortran example built against the staged gpr_optim.pc, plus
@@ -544,7 +554,12 @@ example_capi_periodic = executable(
     link_language: 'cpp',
     build_rpath: env_libdir,
 )
-test('example_capi_periodic_band', example_capi_periodic, env: test_env, timeout: 180)
+test(
+    'example_capi_periodic_band',
+    example_capi_periodic,
+    env: test_env,
+    timeout: 180,
+)
 example_fortran_periodic = executable(
     'example_fortran_periodic_band',
     files('../fortran/gpr_optim.f90', '../examples/fortran_periodic_band.f90'),
@@ -624,8 +639,7 @@ test(
     find_program('sh'),
     args: [
         '-c',
-        'sh ' + meson.project_source_root() / 'scripts' / 'abidiff_capi.sh' +
-        '; test $? -eq 2',
+        'sh ' + meson.project_source_root() / 'scripts' / 'abidiff_capi.sh' + '; test $? -eq 2',
     ],
 )
 
@@ -663,7 +677,10 @@ foreach quantum_case : [
     ['constrained_quantum_profile', 'ConstrainedQuantumProfileTest.cpp'],
     ['gaussian_influence_functional', 'GaussianInfluenceFunctionalTest.cpp'],
     ['quantum_bridge_residual', 'QuantumBridgeResidualTest.cpp'],
-    ['quantum_bridge_connected_moments', 'QuantumBridgeConnectedMomentsTest.cpp'],
+    [
+        'quantum_bridge_connected_moments',
+        'QuantumBridgeConnectedMomentsTest.cpp',
+    ],
     ['gaussian_functional_design', 'GaussianFunctionalDesignTest.cpp'],
     ['gaussian_functional_noiseless', 'GaussianFunctionalNoiselessTest.cpp'],
     ['phase_plane_amplitude', 'PhasePlaneAmplitudeTest.cpp'],
@@ -1061,7 +1078,12 @@ if linalg_backend == 'kokkos'
         include_directories: gpr_optim_incdirs,
         cpp_args: test_args,
     )
-    test('test_kokkos_lifetime', kokkos_lifetime_probe, env: test_env, timeout: 60)
+    test(
+        'test_kokkos_lifetime',
+        kokkos_lifetime_probe,
+        env: test_env,
+        timeout: 60,
+    )
 endif
 
 if rgpot_rpc_enabled
