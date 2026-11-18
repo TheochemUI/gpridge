@@ -913,6 +913,7 @@ test_array = [  #
         files('gpr/covariance_functions/GeodesicHeatEnergyForceKernelTest.cpp'),
     ],
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
+    ['test_runtime_manifest', files('gpr/RuntimeManifestTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
     ['test_local_gp', files('gpr/neb/LocalGPTest.cpp')],
