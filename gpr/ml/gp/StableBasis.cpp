@@ -3317,6 +3317,54 @@ double nonnegativeEigenmodeVariance(const Eigen::VectorXd& projected,
 
 }  // namespace
 
+bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
+{
+    if (covariance.rows() != covariance.cols() || !covariance.allFinite())
+        return false;
+    const Eigen::VectorXd diagonal = covariance.diagonal();
+    if ((diagonal.array() < 0.0).any()) return false;
+    if (covariance.rows() <= 1) return true;
+
+    // Correctly rounded pair reductions can still leave a tiny negative
+    // eigenvalue when the exact posterior is singular. Project the associated
+    // correlation matrix onto the PSD cone and renormalize it to unit
+    // diagonal. The congruence by sqrt(diagonal) then preserves both PSD and
+    // the cancellation-free marginal variances.
+    Eigen::MatrixXd correlation =
+        Eigen::MatrixXd::Identity(covariance.rows(), covariance.cols());
+    for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
+        for (Eigen::Index row = 0; row < column; ++row) {
+            const double scale = std::sqrt(diagonal(row) * diagonal(column));
+            const double value =
+                scale > 0.0
+                    ? std::clamp(covariance(row, column) / scale, -1.0, 1.0)
+                    : 0.0;
+            correlation(row, column) = value;
+            correlation(column, row) = value;
+        }
+    }
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(correlation);
+    if (solver.info() != Eigen::Success) return false;
+    const Eigen::VectorXd eigenvalues = solver.eigenvalues().cwiseMax(0.0);
+    correlation = solver.eigenvectors() * eigenvalues.asDiagonal() *
+                  solver.eigenvectors().transpose();
+    const Eigen::VectorXd norm =
+        correlation.diagonal().cwiseMax(0.0).cwiseSqrt();
+    if ((norm.array() <= 0.0).any()) return false;
+    for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
+        for (Eigen::Index row = 0; row < column; ++row) {
+            const double rho = std::clamp(
+                correlation(row, column) / (norm(row) * norm(column)), -1.0,
+                1.0);
+            const double scale = std::sqrt(diagonal(row) * diagonal(column));
+            covariance(row, column) = rho * scale;
+            covariance(column, row) = covariance(row, column);
+        }
+    }
+    covariance.diagonal() = diagonal;
+    return true;
+}
+
 Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
     const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior,
     double sigma2) const
@@ -3349,6 +3397,76 @@ Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
             complement_eigenvalue, use_complement, local_prior);
     }
     return variance;
+}
+
+Eigen::MatrixXd StableBasisND::posteriorCovariance(const Eigen::MatrixXd& cross,
+                                                   const Eigen::MatrixXd& prior,
+                                                   double sigma2) const
+{
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    if (cross.rows() != Psi_.rows() || prior.rows() != prior.cols() ||
+        prior.rows() != cross.cols() || Psi_.cols() != Sr_.size() ||
+        !(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return {};
+
+    Eigen::MatrixXd projected = Psi_.transpose() * cross;
+    Eigen::MatrixXd residual = cross - Psi_ * projected;
+    const Eigen::MatrixXd correction = Psi_.transpose() * residual;
+    residual.noalias() -= Psi_ * correction;
+    projected += correction;
+
+    Eigen::MatrixXd retained = projected;
+    for (Eigen::Index mode = 0; mode < Sr_.size(); ++mode) {
+        if (!(Sr_(mode) > 0.0) || !std::isfinite(Sr_(mode))) return {};
+        retained.row(mode) /= Sr_(mode);
+    }
+    const bool use_complement = dropped_s2_max_ > 0.0;
+    Eigen::MatrixXd complement;
+    if (use_complement) {
+        if (!std::isfinite(dropped_s2_max_)) return {};
+        complement = residual / std::sqrt(dropped_s2_max_);
+    }
+
+    // For each pair, combine the unresolved-tail subtraction and the
+    // noise-damped retained terms in one exact accumulator:
+    //   T_ij = K_ij - sum_m c_mi c_mj,
+    //   C_ij = T_ij + sum_m sigma2/(s_m^2+sigma2) c_mi c_mj.
+    // The diagonal is replaced below by the explicitly nonnegative form;
+    // sharing these exact pair reductions keeps the surrounding covariance
+    // and every linear action consistent with that diagonal.
+    Eigen::MatrixXd covariance(prior.rows(), prior.cols());
+    for (Eigen::Index column = 0; column < prior.cols(); ++column) {
+        for (Eigen::Index row = 0; row <= column; ++row) {
+            linalg::ExactSum value;
+            value.add(prior(row, column));
+            for (Eigen::Index mode = 0; mode < Sr_.size(); ++mode) {
+                value.addProduct(-retained(mode, row), retained(mode, column));
+                const double s2 = Sr_(mode) * Sr_(mode);
+                value.addTripleProduct(retained(mode, row),
+                                       retained(mode, column),
+                                       sigma2 / (s2 + sigma2));
+            }
+            if (use_complement) {
+                const double attenuation = sigma2 / (dropped_s2_max_ + sigma2);
+                for (Eigen::Index mode = 0; mode < complement.rows(); ++mode) {
+                    value.addProduct(-complement(mode, row),
+                                     complement(mode, column));
+                    value.addTripleProduct(complement(mode, row),
+                                           complement(mode, column),
+                                           attenuation);
+                }
+            }
+            covariance(row, column) = value.value();
+            covariance(column, row) = covariance(row, column);
+        }
+    }
+    const Eigen::VectorXd diagonal =
+        posteriorVarianceDiagonal(cross, prior.diagonal(), sigma2);
+    if (diagonal.size() != covariance.rows() || !diagonal.allFinite())
+        return {};
+    covariance.diagonal() = diagonal;
+    if (!stabilizePosteriorCovariance(covariance)) return {};
+    return covariance;
 }
 
 double StableBasisND::posteriorVarianceAction(const Eigen::MatrixXd& cross,

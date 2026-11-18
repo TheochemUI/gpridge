@@ -2673,6 +2673,7 @@ if get_option('do_install')
             'DistributedState.h',
             'EigenBackend.h',
             'EnvironmentGpuExecutor.h',
+            'ExactSchur.h',
             'ExactSum.h',
             'FixedOrderKernels.h',
             'TileProduct.h',

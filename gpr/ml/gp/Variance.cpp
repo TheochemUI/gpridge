@@ -125,6 +125,12 @@ bool subtractStableBasisProjectedCrossCovariance(
         K_post.col(0).noalias() -= Kstar.transpose() * action;
         return K_post.allFinite();
     }
+    const bool same_operand = &Kstar == &Kright;
+    if (same_operand && prior.rows() == prior.cols()) {
+        K_post = basis.posteriorCovariance(Kstar, prior, total_sigma2);
+        return K_post.rows() == prior.rows() && K_post.cols() == prior.cols() &&
+               K_post.allFinite();
+    }
     // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R.
     // The products are double GEMMs. A second projection puts an in-range
     // query in the complement, so w_c does not turn one product rounding
@@ -152,7 +158,6 @@ bool subtractStableBasisProjectedCrossCovariance(
     };
     const auto [Z, R] = project(Kstar, left_queries);
     EigenMatrix right_Z, right_R;
-    const bool same_operand = &Kstar == &Kright;
     if (!same_operand) {
         auto projected = project(Kright, right_queries);
         right_Z = std::move(projected.first);
@@ -1108,6 +1113,10 @@ void GaussianProcessRegression::
             std::abs(K_post(i, column)) <= roundoff) {
             K_post(i, column) = 0.0;
         }
+    }
+    if (used_global_hssvd && !diagonal_only &&
+        !stabilizePosteriorCovariance(K_post)) {
+        throw std::runtime_error("failed to stabilize posterior covariance");
     }
     K_post *= outputVarianceScaleSquared();
 }
