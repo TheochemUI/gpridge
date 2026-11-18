@@ -47,6 +47,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
         length_matrix.data(), length_matrix.size());
     double result = std::numeric_limits<double>::infinity();
+    bool factor_changed = false;
     const auto condition = [&](double jitter) {
         const auto started = std::chrono::steady_clock::now();
         const double factor_before = linalg::teamFactorWallSeconds();
@@ -71,6 +72,9 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         incremental_cholesky_updates_for_testing_ +=
             after.appends - before.appends;
         serial_factor_reuses_for_testing_ += after.reuses - before.reuses;
+        factor_changed = factor_changed ||
+                         after.factorizations != before.factorizations ||
+                         after.appends != before.appends;
         return value;
     };
     result = condition(jitter_sigma2);
@@ -90,7 +94,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     a.resize(0);
     b.resize(0);
     dense_results_.clear();
-    training_inverse_diagonal_.resize(0);
+    if (factor_changed) training_inverse_diagonal_.resize(0);
     serial_factor_signature_.valid = false;
     hssvd_basis_valid_ = false;
     descriptor_predictor_ready_ = false;
