@@ -4791,6 +4791,7 @@ protected:
         const Eigen::VectorXd& targets, bool placeholder_targets = false);
     bool devicePosteriorGradient(Eigen::VectorXd& gradient);
     bool predictDevicePosterior(Observation& image, bool variance);
+    void refreshDeviceVarianceCalibration();
     void materializeDeviceFactor() const;
     void materializeDeviceAlpha() const;
 #endif

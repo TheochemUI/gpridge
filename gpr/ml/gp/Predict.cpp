@@ -231,6 +231,7 @@ void GaussianProcessRegression::refreshPosteriorWeightsImpl(
         device_posterior_->setTargets(permuteTrainingVector(y));
         device_targets_placeholder_ = false;
         a.resize(0);
+        refreshDeviceVarianceCalibration();
         return;
     }
 #endif

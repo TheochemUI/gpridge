@@ -57,6 +57,7 @@ public:
     std::shared_ptr<const KokkosFactor> factorHandle() const;
     EigenMatrix downloadFactor() const;
     Eigen::VectorXd downloadAlpha() const;
+    Eigen::VectorXd downloadFactorDiagonal() const;
     KokkosMolecularStats stats() const;
 
 private:

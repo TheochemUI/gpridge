@@ -11,6 +11,7 @@ namespace gpr {
 
 bool GaussianProcessRegression::canUseDevicePosterior() const
 {
+    if (std::getenv("GPR_NO_DEVICE")) return false;
     return sexpat_cov_func && const_cov_fun && lik_gaussian &&
            !atomic_environment_model_ && !use_hssvd_backend_ &&
            !use_correction_ && !sexpat_cov_func->usesManifoldChart() &&
@@ -138,6 +139,21 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
         result.data() + n, n, d);
     if (!variance) ++num_of_potential_calls;
     return true;
+}
+
+void GaussianProcessRegression::refreshDeviceVarianceCalibration()
+{
+    hssvd_variance_calibration_factor_ = 1.0;
+    const Eigen::VectorXd alpha = device_posterior_->downloadAlpha();
+    if (alpha.size() < 2) return;
+    if (looCalibrationIsUnityFromCholeskyDiagonal(
+            alpha, device_posterior_->downloadFactorDiagonal()))
+        return;
+    const Eigen::VectorXd& inverse_diagonal =
+        trainingInverseDiagonalInFactorLayout();
+    if (inverse_diagonal.size() == alpha.size())
+        hssvd_variance_calibration_factor_ =
+            looVarianceCalibrationFactor(alpha, inverse_diagonal);
 }
 
 void GaussianProcessRegression::materializeDeviceFactor() const
