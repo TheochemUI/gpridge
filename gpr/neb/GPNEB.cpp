@@ -10281,8 +10281,61 @@ GPNEBResult runGpOieNeb(
         std::numeric_limits<double>::quiet_NaN();
     double logged_prev_actual_energy =
         std::numeric_limits<double>::quiet_NaN();
+    struct AccumulateWallTime {
+        double& total;
+        std::chrono::steady_clock::time_point start =
+            std::chrono::steady_clock::now();
+        bool running = true;
+
+        explicit AccumulateWallTime(double& target) : total(target) {}
+        AccumulateWallTime(const AccumulateWallTime&) = delete;
+        AccumulateWallTime& operator=(const AccumulateWallTime&) = delete;
+        void stop() noexcept
+        {
+            if (!running) return;
+            total += std::chrono::duration<double>(
+                         std::chrono::steady_clock::now() - start)
+                         .count();
+            running = false;
+        }
+        ~AccumulateWallTime() { stop(); }
+    };
+    struct AccumulateBandPhases {
+        double& inner;
+        double& refit;
+        double& path;
+        double& predict;
+        long& predict_count;
+        double& certificate;
+        double& drift;
+
+        ~AccumulateBandPhases()
+        {
+            gpr::PhaseTimers::band_inner_seconds += inner;
+            gpr::PhaseTimers::band_refit_seconds += refit;
+            gpr::PhaseTimers::band_path_seconds += path;
+            gpr::PhaseTimers::band_predict_seconds += predict;
+            gpr::PhaseTimers::band_predict_count += predict_count;
+            gpr::PhaseTimers::band_certificate_seconds += certificate;
+            gpr::PhaseTimers::band_drift_seconds += drift;
+        }
+    };
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (wallClockReached()) break;
+        // Per-outer phase attribution, reported next to dt= so a slow
+        // outer names its owner (inner relaxation, hyperparameter
+        // refit, band posterior refresh) instead of one opaque total.
+        double phase_inner_seconds = 0.0;
+        double phase_refit_seconds = 0.0;
+        double phase_path_seconds = 0.0;
+        double phase_predict_seconds = 0.0;
+        double phase_cert_seconds = 0.0;
+        double phase_drift_seconds = 0.0;
+        long phase_predict_count = 0;
+        const AccumulateBandPhases accumulate_band_phases{
+            phase_inner_seconds, phase_refit_seconds, phase_path_seconds,
+            phase_predict_seconds, phase_predict_count, phase_cert_seconds,
+            phase_drift_seconds};
         // Set when this outer kept a certified drift and the oracle
         // gradient at that geometry has a squared error outside the
         // posterior that proposed the step. A drift the certifier already
@@ -10291,6 +10344,7 @@ GPNEBResult runGpOieNeb(
         bool drift_left_posterior = false;
         bool kept_certified_drift = false;
         if (update_frozen_environment()) {
+            AccumulateWallTime refit_wall(phase_refit_seconds);
             if (session) {
                 session->refitGP(true);
             } else {
@@ -10391,16 +10445,6 @@ GPNEBResult runGpOieNeb(
                              .count());
         }
         previous_outer_wall_t0 = outer_wall_t0;
-        // Per-outer phase attribution, reported next to dt= so a slow
-        // outer names its owner (inner relaxation, hyperparameter
-        // refit, band posterior refresh) instead of one opaque total.
-        double phase_inner_seconds = 0.0;
-        double phase_refit_seconds = 0.0;
-        double phase_path_seconds = 0.0;
-        double phase_predict_seconds = 0.0;
-        double phase_cert_seconds = 0.0;
-        double phase_drift_seconds = 0.0;
-        long phase_predict_count = 0;
         const double elapsed_seconds =
             std::chrono::duration<double>(outer_wall_t0 - gpneb_wall_t0)
                 .count();
@@ -10836,7 +10880,7 @@ GPNEBResult runGpOieNeb(
             }
         }
         auto refreshGpPath = [&](bool preserve_evaluated) {
-            const auto predict_t0 = std::chrono::steady_clock::now();
+            AccumulateWallTime predict_wall(phase_predict_seconds);
             const int n_im = path.numImages();
             std::vector<char> local_required(n_im, 0);
             std::vector<char> global_required(n_im, 0);
@@ -10854,6 +10898,9 @@ GPNEBResult runGpOieNeb(
             }
             std::vector<gpr::Observation> global_potential;
             computeGlobalPotentials(global_required, global_potential);
+            for (int i = 1; i < n_im - 1; ++i) {
+                if (global_required[i]) ++phase_predict_count;
+            }
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 const bool valid = detail::refreshOieImage(
                     path.image(i), training_obs, preserve_evaluated,
@@ -10865,6 +10912,7 @@ GPNEBResult runGpOieNeb(
                                     local.calculatePotentialDispatched(
                                         local_potential);
                                 });
+                            ++phase_predict_count;
                             image.energy = observationEnergy(local_potential);
                             image.gradient =
                                 observationGradient(local_potential);
@@ -10882,14 +10930,7 @@ GPNEBResult runGpOieNeb(
                     return false;
                 }
             }
-            phase_predict_seconds +=
-                std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                              predict_t0)
-                    .count();
-            for (int i = 1; i < n_im - 1; ++i) {
-                if (local_required[i] || global_required[i])
-                    ++phase_predict_count;
-            }
+            predict_wall.stop();
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                 ci_active, path, band_stepper, protected_oie_ci_idx);
             path.computeNEBForces();
@@ -11803,7 +11844,7 @@ GPNEBResult runGpOieNeb(
         std::vector<char> unsupported_images;
         window_best_force = std::numeric_limits<double>::infinity();
         window_best_force_before = std::numeric_limits<double>::infinity();
-        const auto inner_phase_t0 = std::chrono::steady_clock::now();
+        AccumulateWallTime inner_wall(phase_inner_seconds);
         for (; detail::gpInnerIterationAllowed(inner, effective_max_inner_iter);
              ++inner) {
             if (wallClockReached()) {
@@ -11939,13 +11980,8 @@ GPNEBResult runGpOieNeb(
             };
             auto imageStepTravel = [&](const Eigen::VectorXd& from,
                                        const Eigen::VectorXd& to) {
-                const auto drift_t0 = std::chrono::steady_clock::now();
-                auto travel = imageStepTravelRaw(from, to);
-                phase_drift_seconds +=
-                    std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - drift_t0)
-                        .count();
-                return travel;
+                AccumulateWallTime drift_wall(phase_drift_seconds);
+                return imageStepTravelRaw(from, to);
             };
             const std::vector<double> proposed_step_travel =
                 imageStepTravel(accepted_positions, proposal_positions);
@@ -11955,7 +11991,7 @@ GPNEBResult runGpOieNeb(
                                                       trust_threshold);
             double max_cumulative_drift = 0.0;
             int max_drift_image = -1;
-            const auto drift_loop_t0 = std::chrono::steady_clock::now();
+            AccumulateWallTime drift_wall(phase_drift_seconds);
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 EigenMatrix R_anchor(1, outer_start_image_positions[i].size());
                 R_anchor.row(0) = outer_start_image_positions[i].transpose();
@@ -11967,10 +12003,7 @@ GPNEBResult runGpOieNeb(
                     max_drift_image = i;
                 }
             }
-            phase_drift_seconds +=
-                std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                              drift_loop_t0)
-                    .count();
+            drift_wall.stop();
             if (cumulative_travel_break) {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const double travel =
@@ -12150,7 +12183,7 @@ GPNEBResult runGpOieNeb(
             // advance before either signal ends the relaxation burst, so a
             // cycle cannot consume unbounded inner work and a drift stop
             // cannot roll the band back to its outer-start geometry.
-            const auto cert_t0 = std::chrono::steady_clock::now();
+            AccumulateWallTime certificate_wall(phase_cert_seconds);
             const bool certified =
                 config.eon_inner_mode ||
                 detail::acceptTrustCertifiedProposal(
@@ -12160,10 +12193,7 @@ GPNEBResult runGpOieNeb(
                         return certifiedOuterTrustStep(accepted_positions,
                                                        proposal_positions);
                     });
-            phase_cert_seconds +=
-                std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                              cert_t0)
-                    .count();
+            certificate_wall.stop();
             // Restricted-variance acquisition (qog0): probe the proposed
             // (geometrically certified) positions. An uncertified
             // unobserved image becomes an oracle target. This is not
@@ -12686,10 +12716,7 @@ GPNEBResult runGpOieNeb(
                 }
             }
         }
-        phase_inner_seconds =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          inner_phase_t0)
-                .count();
+        inner_wall.stop();
         if (wall_clock_stopped) break;
         if (config.verbose && log_rank == 0) {
             // Inner-phase exit trace: what the surrogate relaxation saw
@@ -15002,7 +15029,7 @@ GPNEBResult runGpOieNeb(
                 frozen_sweep, oracle_uses_rejected_proposal,
                 oracle_updates_current_path, model_boundary_evidence,
                 oracle_uses_recovery_growth_proposal);
-        const auto refit_phase_t0 = std::chrono::steady_clock::now();
+        AccumulateWallTime refit_wall(phase_refit_seconds);
         bool conditioned_consistent_rows = false;
         if (config.active_posterior_refits) {
             gp.clearModeRefitHint();
@@ -15109,21 +15136,15 @@ GPNEBResult runGpOieNeb(
                 ++result.hyperparameter_refits;
             }
         }
+        refit_wall.stop();
         if (wallClockReached()) break;
-        phase_refit_seconds =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          refit_phase_t0)
-                .count();
         // Force gates use the refit posterior for unevaluated images
         // while retaining oracle data installed on the accepted band.
         const int ci_marker_before_refit =
             detail::activeClimbingMarkerIndex(path);
-        const auto path_phase_t0 = std::chrono::steady_clock::now();
+        AccumulateWallTime path_wall(phase_path_seconds);
         (void)refreshGpPath(/*preserve_evaluated=*/true);
-        phase_path_seconds =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          path_phase_t0)
-                .count();
+        path_wall.stop();
         detail::refreshOieClimbingImageAfterRefit(
             config, path, ci_active, ci_candidate_idx, ci_marker_before_refit,
             protected_oie_ci_idx, per_image_var, uncertainty_threshold,
