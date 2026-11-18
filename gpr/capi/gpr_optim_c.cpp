@@ -219,7 +219,10 @@ struct BandLayout {
     std::vector<int> moving_index;
     Eigen::VectorXd full_template;
 
-    bool packed() const { return !moving_index.empty(); }
+    bool packed() const
+    {
+        return !moving_index.empty();
+    }
 
     Eigen::VectorXd pack(const Eigen::VectorXd& full) const
     {
@@ -1371,8 +1374,7 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
         }
         hessian.col(j) = column;
     }
-    const Eigen::MatrixXd symmetric =
-        0.5 * (hessian + hessian.transpose());
+    const Eigen::MatrixXd symmetric = 0.5 * (hessian + hessian.transpose());
     for (int i = 0; i < n_coords; ++i) {
         for (int j = 0; j < n_coords; ++j) {
             H_out[static_cast<std::size_t>(i) * n_coords + j] = symmetric(i, j);
@@ -1463,8 +1465,8 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
     // Variance stays one query at a time.
     if (var_E_out == nullptr && var_G_out == nullptr) {
         gpr::Observation stacked;
-        stacked.R = Eigen::Map<const gpr::FieldMatrixd>(R_queries, n_queries,
-                                                        n_coords);
+        stacked.R =
+            Eigen::Map<const gpr::FieldMatrixd>(R_queries, n_queries, n_coords);
         model->model->calculatePotentialDispatched(stacked);
         if (stacked.E.cols() != n_queries || stacked.G.rows() != n_queries ||
             stacked.G.cols() != n_coords) {
@@ -1472,9 +1474,9 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
         }
         for (int q = 0; q < n_queries; ++q)
             E_out[q] = stacked.E(0, q);
-        std::memcpy(G_out, stacked.G.data(),
-                    static_cast<std::size_t>(n_queries) * n_coords *
-                        sizeof(double));
+        std::memcpy(
+            G_out, stacked.G.data(),
+            static_cast<std::size_t>(n_queries) * n_coords * sizeof(double));
         return GPR_SUCCESS;
     }
 
@@ -1523,9 +1525,8 @@ static int check_extent(const char* function, const char* name,
         return GPR_SUCCESS;
     }
     const std::string message =
-        std::string(function) + ": " + name + " holds " +
-        std::to_string(have) + " doubles but the call touches " +
-        std::to_string(need);
+        std::string(function) + ": " + name + " holds " + std::to_string(have) +
+        " doubles but the call touches " + std::to_string(need);
     return fail(GPR_ERR_INVALID_ARG, message.c_str());
 }
 
@@ -1534,11 +1535,11 @@ static long long extent_product(int rows, int cols)
     return (rows > 0 && cols > 0) ? static_cast<long long>(rows) * cols : -1;
 }
 
-#define GPR_CHECK_EXTENT(name, buffer, have, need)                         \
-    do {                                                                    \
-        const int extent_status_ =                                          \
-            check_extent(__func__, name, buffer, have, need);               \
-        if (extent_status_ != GPR_SUCCESS) return extent_status_;           \
+#define GPR_CHECK_EXTENT(name, buffer, have, need)                \
+    do {                                                          \
+        const int extent_status_ =                                \
+            check_extent(__func__, name, buffer, have, need);     \
+        if (extent_status_ != GPR_SUCCESS) return extent_status_; \
     } while (0)
 
 int gpr_model_train_checked(gpr_model_t model, const double* R, size_t R_len,
@@ -1550,6 +1551,64 @@ int gpr_model_train_checked(gpr_model_t model, const double* R, size_t R_len,
     GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
     GPR_CHECK_EXTENT("G", G, G_len, grid);
     return gpr_model_train(model, R, E, G, n_obs, n_coords);
+}
+
+int gpr_model_train_marginal_likelihood_checked(
+    gpr_model_t model, const double* R, size_t R_len, const double* E,
+    size_t E_len, const double* G, size_t G_len, int n_obs, int n_coords,
+    gpr_marginal_likelihood_report_t* report, double* lengthscales,
+    size_t lengthscales_len)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, n_coords);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
+    GPR_CHECK_EXTENT("G", G, G_len, grid);
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized || model->type != GPR_MODEL_GP || !report ||
+        !lengthscales || n_obs <= 0 || n_coords <= 0)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_coords != 3 * model->atoms_config.atoms_mov.type.size())
+        return fail(GPR_ERR_INVALID_ARG,
+                    "n_coords must equal three times the moving atom count");
+    const int n_lengthscales = gpr_model_n_lengthscales(model);
+    GPR_CHECK_EXTENT("lengthscales", lengthscales, lengthscales_len,
+                     n_lengthscales);
+
+    gpr::Observation observation;
+    observation.R = Eigen::Map<const gpr::FieldMatrixd>(R, n_obs, n_coords);
+    observation.E.resize(n_obs, 1);
+    for (int i = 0; i < n_obs; ++i)
+        observation.E(i, 0) = E[i];
+    observation.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
+
+    gpr_train_phase_reset();
+    gpr::GaussianProcessRegression::MarginalLikelihoodReport fitted;
+    try {
+        model->model->setHyperparameters(observation, model->atoms_config);
+        fitted = model->model->optimizeMarginalLikelihood(observation);
+    } catch (const std::runtime_error& error) {
+        return fail(GPR_ERR_OPTIMIZER, error.what());
+    }
+    if (!std::isfinite(fitted.objective) ||
+        fitted.length_scales.size() != n_lengthscales)
+        return fail(GPR_ERR_OPTIMIZER,
+                    "marginal-likelihood fit did not return finite parameters");
+
+    report->objective = fitted.objective;
+    report->log_determinant = fitted.log_determinant;
+    report->quadratic = fitted.quadratic;
+    report->signal_variance = fitted.signal_variance;
+    report->noise_variance = fitted.noise_variance;
+    report->n_lengthscales = n_lengthscales;
+    report->optimizer_iterations = fitted.iterations;
+    for (int i = 0; i < n_lengthscales; ++i)
+        lengthscales[i] = fitted.length_scales(i);
+    model->training_data = std::move(observation);
+    model->n_coords = n_coords;
+    model->trained = true;
+    return GPR_SUCCESS;
+    GPR_CATCH
 }
 
 int gpr_model_update_checked(gpr_model_t model, const double* R_new,
@@ -1564,6 +1623,110 @@ int gpr_model_update_checked(gpr_model_t model, const double* R_new,
     return gpr_model_update(model, R_new, E_new, G_new, n_new, n_coords);
 }
 
+int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
+                                   size_t R_len, const double* E_new,
+                                   size_t E_len, const double* G_new,
+                                   size_t G_len, int n_new, int n_coords)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_new, n_coords);
+    GPR_CHECK_EXTENT("R_new", R_new, R_len, grid);
+    GPR_CHECK_EXTENT("E_new", E_new, E_len, n_new > 0 ? n_new : -1);
+    GPR_CHECK_EXTENT("G_new", G_new, G_len, grid);
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_new || !E_new || !G_new || n_new <= 0 || n_coords != model->n_coords)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+
+    gpr::Observation appended;
+    appended.R = Eigen::Map<const gpr::FieldMatrixd>(R_new, n_new, n_coords);
+    appended.E.resize(n_new, 1);
+    for (int i = 0; i < n_new; ++i)
+        appended.E(i, 0) = E_new[i];
+    appended.G = Eigen::Map<const gpr::FieldMatrixd>(G_new, n_new, n_coords);
+    gpr::Observation combined = model->training_data;
+    combined.append(appended);
+    if (!model->model->appendFixedHyperparameters(combined))
+        return fail(GPR_ERR_UNSUPPORTED,
+                    "posterior cannot append to its existing Cholesky factor");
+    model->training_data = std::move(combined);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_calibrate_forces_checked(gpr_model_t model,
+                                       const double* R_holdout, size_t R_len,
+                                       const double* G_true, size_t G_len,
+                                       int n_holdout, int n_coords,
+                                       double nominal_probability,
+                                       gpr_calibration_report_t* report)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_holdout, n_coords);
+    GPR_CHECK_EXTENT("R_holdout", R_holdout, R_len, grid);
+    GPR_CHECK_EXTENT("G_true", G_true, G_len, grid);
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (model->type != GPR_MODEL_GP)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "Gaussian calibration requires a GP model");
+    if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R_holdout || !G_true || !report || n_holdout <= 0 ||
+        n_coords != model->n_coords)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+
+    gpr::Observation held_out;
+    held_out.R =
+        Eigen::Map<const gpr::FieldMatrixd>(R_holdout, n_holdout, n_coords);
+    held_out.G =
+        Eigen::Map<const gpr::FieldMatrixd>(G_true, n_holdout, n_coords);
+    const auto calibration =
+        model->model->calibrateHeldOutForces(held_out, nominal_probability);
+    report->components = calibration.components;
+    report->nominal_probability = calibration.nominal_probability;
+    report->empirical_coverage = calibration.empirical_coverage;
+    report->calibrated_coverage = calibration.calibrated_coverage;
+    report->posterior_variance_scale = calibration.posterior_variance_scale;
+    report->calibration_scale = calibration.calibration_scale;
+    report->mean_standardized_residual = calibration.mean_standardized_residual;
+    report->rms_standardized_residual = calibration.rms_standardized_residual;
+    report->mean_log_predictive_density =
+        calibration.mean_log_predictive_density;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_calibrate_loo_checked(gpr_model_t model,
+                                    double nominal_probability,
+                                    gpr_calibration_report_t* report)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (model->type != GPR_MODEL_GP)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "Gaussian calibration requires a GP model");
+    if (!report || !(nominal_probability > 0.0 && nominal_probability < 1.0) ||
+        !std::isfinite(nominal_probability))
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (!model->trained || model->model == nullptr)
+        return fail(GPR_ERR_NOT_TRAINED,
+                    "model not trained; call gpr_model_train first");
+
+    const auto calibration =
+        model->model->calibrateLeaveOneOut(nominal_probability);
+    report->components = calibration.components;
+    report->nominal_probability = calibration.nominal_probability;
+    report->empirical_coverage = calibration.empirical_coverage;
+    report->calibrated_coverage = calibration.calibrated_coverage;
+    report->posterior_variance_scale = 1.0;
+    report->calibration_scale = calibration.calibration_scale;
+    report->mean_standardized_residual = calibration.mean_standardized_residual;
+    report->rms_standardized_residual = calibration.rms_standardized_residual;
+    report->mean_log_predictive_density =
+        calibration.mean_log_predictive_density;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
                               size_t R_len, double* E_out, double* G_out,
                               size_t G_len, int n_coords)
@@ -1573,10 +1736,10 @@ int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
     return gpr_model_predict(model, R_query, E_out, G_out, n_coords);
 }
 
-int gpr_model_predict_variance_checked(gpr_model_t model,
-                                       const double* R_query, size_t R_len,
-                                       double* var_E_out, double* var_G_out,
-                                       size_t var_G_len, int n_coords)
+int gpr_model_predict_variance_checked(gpr_model_t model, const double* R_query,
+                                       size_t R_len, double* var_E_out,
+                                       double* var_G_out, size_t var_G_len,
+                                       int n_coords)
 {
     GPR_CHECK_EXTENT("R_query", R_query, R_len, n_coords > 0 ? n_coords : -1);
     GPR_CHECK_EXTENT("var_G_out", var_G_out, var_G_len,
@@ -1617,9 +1780,11 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
                                    var_G_out, n_queries, n_coords);
 }
 
-int gpr_model_predict_hessian_action_checked(
-    gpr_model_t model, const double* R_query, size_t R_len, const double* v,
-    size_t v_len, double* Hv_out, size_t Hv_len, int n_coords)
+int gpr_model_predict_hessian_action_checked(gpr_model_t model,
+                                             const double* R_query,
+                                             size_t R_len, const double* v,
+                                             size_t v_len, double* Hv_out,
+                                             size_t Hv_len, int n_coords)
 {
     const long long extent = n_coords > 0 ? n_coords : -1;
     GPR_CHECK_EXTENT("R_query", R_query, R_len, extent);
@@ -1629,12 +1794,11 @@ int gpr_model_predict_hessian_action_checked(
                                             n_coords);
 }
 
-int gpr_model_prediction_supported_checked(
-    gpr_model_t model, const double* R_query, size_t R_len, int n_coords,
-    int* supported)
+int gpr_model_prediction_supported_checked(gpr_model_t model,
+                                           const double* R_query, size_t R_len,
+                                           int n_coords, int* supported)
 {
-    GPR_CHECK_EXTENT("R_query", R_query, R_len,
-                     n_coords > 0 ? n_coords : -1);
+    GPR_CHECK_EXTENT("R_query", R_query, R_len, n_coords > 0 ? n_coords : -1);
     return gpr_model_prediction_supported(model, R_query, n_coords, supported);
 }
 
@@ -1771,8 +1935,7 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out)
     GPR_TRY
     if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
-    const gpr::RFFFeatureSelection report =
-        model->model->rffFeatureSelection();
+    const gpr::RFFFeatureSelection report = model->model->rffFeatureSelection();
     out->accepted = report.accepted ? 1 : 0;
     out->deferred = report.deferred ? 1 : 0;
     out->automatic = model->model->rffFeatureSelectionAuto() ? 1 : 0;
@@ -2134,13 +2297,11 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     // A force stop is a saddle only when its index stencil measures one
     // negative mode. A positive certificate_step sets the stencil's
     // displacement; 0 keeps the library step.
-    if(
-        std::isfinite(report.certificate_step) && report.certificate_step > 0.0)
+    if (std::isfinite(report.certificate_step) && report.certificate_step > 0.0)
         dimer.setForceStopCertificateStep(report.certificate_step);
 
     dimer.execute(wrapper);
-    const
-    int certificate_calls = dimer.getForceStopCertificateCalls();
+    const int certificate_calls = dimer.getForceStopCertificateCalls();
 
     const auto reason = dimer.getRelaxationTerminationReason();
     if (reason ==
@@ -2187,13 +2348,12 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         }
     }
 
-    report.converged = dimer.getConverged()
-                           ? 1
-                           : 0;
+    report.converged = dimer.getConverged() ? 1 : 0;
     report.stop = dimer_stop(reason);
     report.curvature = dimer.getFinalCurvature();
     report.final_force_norm = dimer.getFinalForceNormForConvergence();
-    report.n_force_calls = static_cast<long>(dimer.getTotalForceCalls()) - certificate_calls;
+    report.n_force_calls =
+        static_cast<long>(dimer.getTotalForceCalls()) - certificate_calls;
     report.n_certificate_calls = certificate_calls;
     report.certified = dimer.getForceStopCertified() ? 1 : 0;
     report.n_gp_calls = static_cast<long>(dimer.getTotalGPRForceCalls());
@@ -2414,21 +2574,22 @@ static constexpr const char* kGpModeWithoutGp =
 
 // A C oracle as a NEBOracle whose non-finite results throw. calls counts
 // every evaluation.
-static gpr::neb::NEBOracle make_c_neb_oracle(
-    gpr_oracle_fn oracle, void* user_data, int n_coords,
-    const OracleFlag& failed, const std::shared_ptr<long>& calls)
+static gpr::neb::NEBOracle make_c_neb_oracle(gpr_oracle_fn oracle,
+                                             void* user_data, int n_coords,
+                                             const OracleFlag& failed,
+                                             const std::shared_ptr<long>& calls)
 {
-    return [oracle, user_data, n_coords, failed, calls](
-               const Eigen::VectorXd& pos)
-               -> std::pair<double, Eigen::VectorXd> {
-        double e = 0.0;
-        Eigen::VectorXd g(n_coords);
-        ++*calls;
-        oracle(n_coords, pos.data(), &e, g.data(), user_data);
-        if (!std::isfinite(e) || !g.allFinite())
-            throw_oracle_failure(failed, "non-finite energy or gradient");
-        return {e, g};
-    };
+    return
+        [oracle, user_data, n_coords, failed, calls](
+            const Eigen::VectorXd& pos) -> std::pair<double, Eigen::VectorXd> {
+            double e = 0.0;
+            Eigen::VectorXd g(n_coords);
+            ++*calls;
+            oracle(n_coords, pos.data(), &e, g.data(), user_data);
+            if (!std::isfinite(e) || !g.allFinite())
+                throw_oracle_failure(failed, "non-finite energy or gradient");
+            return {e, g};
+        };
 }
 
 static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
@@ -2522,11 +2683,11 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     auto lazy = gpr::neb::makeLazyPotentialOracle(
         std::move(factory), std::move(z), box_arr, oracle_calls);
     auto calls = std::make_shared<long>(0);
-    gpr::neb::NEBOracle cpp_oracle =
-        [lazy, calls](const Eigen::VectorXd& positions) {
-            ++*calls;
-            return lazy(positions);
-        };
+    gpr::neb::NEBOracle cpp_oracle = [lazy,
+                                      calls](const Eigen::VectorXd& positions) {
+        ++*calls;
+        return lazy(positions);
+    };
     return run_search(pot->failed, [&] {
         return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
                                 n_coords, n_images, config, calls);
@@ -2534,10 +2695,12 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     GPR_CATCH_NULL
 }
 
-static const char* resolve_local_configs(
-    const gpr_neb_config_t* config, const gpr_local_band_config_t* local,
-    gpr_neb_config_t& neb_store, gpr_local_band_config_t& local_store,
-    const gpr_neb_config_t*& neb, const gpr_local_band_config_t*& loc)
+static const char* resolve_local_configs(const gpr_neb_config_t* config,
+                                         const gpr_local_band_config_t* local,
+                                         gpr_neb_config_t& neb_store,
+                                         gpr_local_band_config_t& local_store,
+                                         const gpr_neb_config_t*& neb,
+                                         const gpr_local_band_config_t*& loc)
 {
     if (!config) {
         neb_store = gpr_neb_config_defaults();
@@ -2617,8 +2780,8 @@ static gpr_neb_t run_configured_local_band(
     if (layout.packed()) {
         const Eigen::Index full_size =
             3 * static_cast<Eigen::Index>(atoms->n_total);
-        band_oracle = [full_oracle, layout, full_size](
-                          const Eigen::VectorXd& positions)
+        band_oracle = [full_oracle, layout,
+                       full_size](const Eigen::VectorXd& positions)
             -> std::pair<double, Eigen::VectorXd> {
             if (positions.size() == full_size) return full_oracle(positions);
             if (positions.size() !=
@@ -2642,9 +2805,9 @@ static gpr_neb_t run_configured_local_band(
 
 static gpr_neb_t run_c_local_band(gpr::neb::NEBOracle full_oracle,
                                   const gpr_atoms_s* atoms, const double* box,
-                                  const double* R_initial, const double* R_final,
-                                  int n_coords, int n_images,
-                                  const gpr_neb_config_t* config,
+                                  const double* R_initial,
+                                  const double* R_final, int n_coords,
+                                  int n_images, const gpr_neb_config_t* config,
                                   const gpr_local_band_config_t* local,
                                   const std::shared_ptr<long>& calls)
 {
@@ -2766,11 +2929,11 @@ gpr_neb_t gpr_neb_search_local_potential(
     auto lazy = gpr::neb::makeLazyPotentialOracle(
         std::move(factory), std::move(z), box_arr, oracle_calls);
     auto calls = std::make_shared<long>(0);
-    gpr::neb::NEBOracle cpp_oracle =
-        [lazy, calls](const Eigen::VectorXd& positions) {
-            ++*calls;
-            return lazy(positions);
-        };
+    gpr::neb::NEBOracle cpp_oracle = [lazy,
+                                      calls](const Eigen::VectorXd& positions) {
+        ++*calls;
+        return lazy(positions);
+    };
     return run_search(pot->failed, [&] {
         return run_c_local_band(std::move(cpp_oracle), atoms, box, R_initial,
                                 R_final, n_coords, n_images, neb, loc, calls);
@@ -2832,14 +2995,11 @@ static const char* check_local_geometry(gpr_atoms_t atoms,
     return nullptr;
 }
 
-static gpr_neb_t run_periodic_band(gpr::neb::NEBOracle full_oracle,
-                                   const gpr_atoms_s* atoms, const double* box,
-                                   const double* R_initial,
-                                   const double* R_final, int n_coords,
-                                   int n_images,
-                                   const gpr_periodic_band_config_t* periodic,
-                                   const gpr_local_band_config_t* local,
-                                   const std::shared_ptr<long>& calls)
+static gpr_neb_t run_periodic_band(
+    gpr::neb::NEBOracle full_oracle, const gpr_atoms_s* atoms,
+    const double* box, const double* R_initial, const double* R_final,
+    int n_coords, int n_images, const gpr_periodic_band_config_t* periodic,
+    const gpr_local_band_config_t* local, const std::shared_ptr<long>& calls)
 {
     const gpr_periodic_band_config_t band =
         periodic ? *periodic : gpr_periodic_band_config_defaults();
@@ -2861,8 +3021,9 @@ static gpr_neb_t run_periodic_band(gpr::neb::NEBOracle full_oracle,
 
 gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
                                   gpr_atoms_t atoms, const double* box,
-                                  const double* R_initial, const double* R_final,
-                                  int n_coords, int n_images,
+                                  const double* R_initial,
+                                  const double* R_final, int n_coords,
+                                  int n_images,
                                   const gpr_periodic_band_config_t* periodic,
                                   const gpr_local_band_config_t* local)
 {
@@ -2931,11 +3092,11 @@ gpr_neb_t gpr_neb_search_periodic_potential(
     auto lazy = gpr::neb::makeLazyPotentialOracle(
         std::move(factory), std::move(z), box_arr, oracle_calls);
     auto calls = std::make_shared<long>(0);
-    gpr::neb::NEBOracle cpp_oracle =
-        [lazy, calls](const Eigen::VectorXd& positions) {
-            ++*calls;
-            return lazy(positions);
-        };
+    gpr::neb::NEBOracle cpp_oracle = [lazy,
+                                      calls](const Eigen::VectorXd& positions) {
+        ++*calls;
+        return lazy(positions);
+    };
     return run_search(pot->failed, [&] {
         return run_periodic_band(std::move(cpp_oracle), atoms, box, R_initial,
                                  R_final, n_coords, n_images, periodic, local,
@@ -3088,8 +3249,8 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
     gpr::neb::NEBOracle band_oracle = full_oracle;
     if (layout.packed()) {
         const Eigen::Index full_size = 3 * static_cast<Eigen::Index>(n_total);
-        band_oracle = [full_oracle, layout, full_size](
-                          const Eigen::VectorXd& positions)
+        band_oracle = [full_oracle, layout,
+                       full_size](const Eigen::VectorXd& positions)
             -> std::pair<double, Eigen::VectorXd> {
             if (positions.size() == full_size) return full_oracle(positions);
             if (positions.size() !=
@@ -3150,14 +3311,11 @@ static const char* check_gp_neb_args(gpr_atoms_t atoms,
     return nullptr;
 }
 
-static gpr_neb_t gp_neb_from_oracle(gpr_oracle_fn oracle, void* user_data,
-                                    gpr_atoms_t atoms,
-                                    const gpr_model_config_t* model,
-                                    const double* R_initial,
-                                    const double* R_final, int n_coords,
-                                    int n_images,
-                                    const gpr_neb_config_t* config,
-                                    const gpr_ocineb_config_t* oci)
+static gpr_neb_t gp_neb_from_oracle(
+    gpr_oracle_fn oracle, void* user_data, gpr_atoms_t atoms,
+    const gpr_model_config_t* model, const double* R_initial,
+    const double* R_final, int n_coords, int n_images,
+    const gpr_neb_config_t* config, const gpr_ocineb_config_t* oci)
 {
     if (!oracle) {
         (void)fail(GPR_ERR_INVALID_ARG, "GP NEB needs a non-null oracle");
@@ -3235,11 +3393,11 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
     auto lazy = gpr::neb::makeLazyPotentialOracle(
         std::move(factory), std::move(z), box_arr, *lazy_calls);
     auto calls = std::make_shared<long>(0);
-    gpr::neb::NEBOracle cpp_oracle =
-        [lazy, lazy_calls, calls](const Eigen::VectorXd& positions) {
-            ++*calls;
-            return lazy(positions);
-        };
+    gpr::neb::NEBOracle cpp_oracle = [lazy, lazy_calls,
+                                      calls](const Eigen::VectorXd& positions) {
+        ++*calls;
+        return lazy(positions);
+    };
     return run_search(pot->failed, [&] {
         return run_c_gp_neb(std::move(cpp_oracle), *atoms, model, R_initial,
                             R_final, n_images, config, box_arr, nullptr, calls);
