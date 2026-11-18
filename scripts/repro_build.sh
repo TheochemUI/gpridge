@@ -42,6 +42,34 @@ build_one() {
 }
 
 build_one a
+
+source_version=$(meson devenv -C "$WORK/build-a" -- python3 -c \
+  "import sys; sys.path.insert(0, '$ROOT/scripts'); from project_version import project_version; print(project_version())")
+generate_source_sbom() {
+  output=$1
+  meson devenv -C "$WORK/build-a" -- python3 "$ROOT/scripts/gen_build_sbom.py" \
+    --source-root "$ROOT" \
+    --meson-info "$WORK/build-a/meson-info" \
+    --name gpr_optim \
+    --version "$source_version" \
+    --license MIT \
+    --cdx "$output/gpridge.cdx.json" \
+    --spdx "$output/gpridge.spdx.json" \
+    --spdx3 "$output/gpridge.spdx3.json" \
+    --sha "$output/gpridge.sbom.sha256" \
+    --header "$output/gpr_sbom_digest.h"
+}
+mkdir -p "$WORK/source-a" "$WORK/source-b"
+generate_source_sbom "$WORK/source-a"
+generate_source_sbom "$WORK/source-b"
+for name in gpridge.cdx.json gpridge.spdx.json gpridge.spdx3.json gpridge.sbom.sha256 gpr_sbom_digest.h; do
+  if ! cmp -s "$WORK/source-a/$name" "$WORK/source-b/$name"; then
+    echo "source SBOM bytes differ: $name" >&2
+    exit 1
+  fi
+done
+echo "source SBOM bytes match at SOURCE_DATE_EPOCH=$EPOCH"
+
 build_one b
 
 status=0

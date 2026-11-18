@@ -30,8 +30,18 @@ finally:
 def _eb_stack() -> str | None:
     chosen = os.environ.get("EB_STACK", "eb-stack")
     if Path(chosen).is_file():
-        return chosen
-    return shutil.which(chosen)
+        binary = chosen
+    else:
+        binary = shutil.which(chosen)
+    if binary is None:
+        return None
+    probe = subprocess.run(
+        [binary, "inventory", "sbom", "--help"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    return binary if probe.returncode == 0 else None
 
 
 def _generate(out: Path, meson_info: Path | None = None) -> None:
@@ -63,6 +73,21 @@ def _generate(out: Path, meson_info: Path | None = None) -> None:
     if meson_info is not None:
         command.extend(["--meson-info", str(meson_info)])
     subprocess.run(command, check=True, env={**os.environ, "SOURCE_DATE_EPOCH": "0"})
+
+
+def test_generator_uses_project_version_and_forwards_meson_info(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: list[str] = []
+
+    def record(command: list[str], **_kwargs: object) -> None:
+        captured.extend(command)
+
+    monkeypatch.setattr(subprocess, "run", record)
+    meson_info = tmp_path / "meson-info"
+    _generate(tmp_path / "out", meson_info)
+    assert captured[captured.index("--version") + 1] == project_version()
+    assert captured[captured.index("--meson-info") + 1] == str(meson_info)
 
 
 @pytest.fixture(scope="module")

@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "gpr_optim_c.h"
+#include "gpr_sbom_digest.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -51,6 +52,14 @@
 
 static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
+
+// The version entry point reads this volatile pointer, so the generated
+// digest survives section GC and LTO without adding a C ABI symbol.
+#if defined(__GNUC__) || defined(__clang__)
+[[gnu::used]]
+#endif
+static const char gpr_sbom_sha256[] = GPR_SBOM_SHA256;
+static const char* volatile gpr_sbom_sha256_reference = gpr_sbom_sha256;
 
 // Consumed by the next NEB search on this thread.
 struct IndexCertificateRequest {
@@ -466,6 +475,7 @@ extern "C" {
 
 const char* gpr_version(void)
 {
+    (void)gpr_sbom_sha256_reference;
     return GPR_OPTIM_VERSION;
 }
 

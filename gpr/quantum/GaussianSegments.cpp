@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "GaussianSegments.h"
-#include "gpr_sbom_digest.h"
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -11,13 +10,6 @@
 
 namespace gpr::quantum::gaussian {
 namespace {
-// Keep the generated build-SBOM digest in the shared library without adding
-// an ABI symbol.
-#if defined(__GNUC__) || defined(__clang__)
-[[gnu::used]]
-#endif
-const char gprSbomSha256[] = GPR_SBOM_SHA256;
-
 constexpr double eps = std::numeric_limits<double>::epsilon();
 double magnitude(const Matrix &matrix)
 {
