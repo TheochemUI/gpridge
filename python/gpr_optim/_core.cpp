@@ -4180,6 +4180,14 @@ NB_MODULE(_core, m) {
       .value("MAP", GPR_BQ_HYPER_MAP)
       .value("TPMarginal", GPR_BQ_HYPER_TP_MARGINAL)
       .value("Marginalized", GPR_BQ_HYPER_MARGINALIZED);
+  nb::enum_<gpr_bq_measure_kind_t>(m, "BQMeasure")
+      .value("LebesgueBox", GPR_BQ_MEASURE_LEBESGUE_BOX)
+      .value("UniformBox", GPR_BQ_MEASURE_UNIFORM_BOX)
+      .value("Gaussian", GPR_BQ_MEASURE_GAUSSIAN);
+  nb::enum_<gpr_bq_basis_t>(m, "BQBasis")
+      .value("None_", GPR_BQ_BASIS_NONE)
+      .value("Constant", GPR_BQ_BASIS_CONSTANT)
+      .value("Affine", GPR_BQ_BASIS_AFFINE);
 
   nb::class_<gpr_bq_config_t>(m, "BQConfig")
       .def("__init__",
@@ -4234,6 +4242,21 @@ NB_MODULE(_core, m) {
       .def_ro("effective_nugget", &gpr_bq_integral_report_t::effective_nugget)
       .def_ro("quadrature_models",
               &gpr_bq_integral_report_t::quadrature_models);
+  nb::class_<gpr_bq_uncertainty_t>(m, "BQUncertainty")
+      .def_ro("mean", &gpr_bq_uncertainty_t::mean)
+      .def_ro("variance", &gpr_bq_uncertainty_t::variance)
+      .def_ro("gp_variance", &gpr_bq_uncertainty_t::gp_variance)
+      .def_ro("observation_noise_variance",
+              &gpr_bq_uncertainty_t::observation_noise_variance)
+      .def_ro("hyperparameter_variance",
+              &gpr_bq_uncertainty_t::hyperparameter_variance)
+      .def_ro("numerical_abs_tolerance",
+              &gpr_bq_uncertainty_t::numerical_abs_tolerance)
+      .def_ro("loo_predictive_scale",
+              &gpr_bq_uncertainty_t::loo_predictive_scale)
+      .def_ro("variance_model", &gpr_bq_uncertainty_t::variance_model)
+      .def_ro("measure_mass", &gpr_bq_uncertainty_t::measure_mass)
+      .def_ro("quadrature_models", &gpr_bq_uncertainty_t::quadrature_models);
 
   nb::class_<PyBayesianQuadrature>(m, "BayesianQuadrature")
       .def(nb::init<const gpr_bq_config_t &>(),
@@ -4397,6 +4420,57 @@ NB_MODULE(_core, m) {
             return nb::make_tuple(mean, var);
           },
           "lower"_a, "upper"_a)
+      .def(
+          "integrate_measure",
+          [](PyBayesianQuadrature &self, gpr_bq_measure_kind_t kind,
+             const Eigen::VectorXd &lower, const Eigen::VectorXd &upper,
+             const Eigen::VectorXd &mean,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &covariance) {
+            double integral = 0, var = 0, mass = 0;
+            const int dims = kind == GPR_BQ_MEASURE_GAUSSIAN
+                                 ? static_cast<int>(mean.size())
+                                 : static_cast<int>(lower.size());
+            raise_for_c_status(gpr_bq_integrate_measure_checked(
+                self.ptr, static_cast<int>(kind), lower.data(), lower.size(),
+                upper.data(), upper.size(), mean.data(), mean.size(),
+                covariance.data(), static_cast<size_t>(covariance.size()), dims,
+                &integral, &var, &mass));
+            return nb::make_tuple(integral, var, mass);
+          },
+          "kind"_a, "lower"_a, "upper"_a, "mean"_a, "covariance"_a)
+      .def(
+          "integrate_uncertainty",
+          [](PyBayesianQuadrature &self, gpr_bq_measure_kind_t kind,
+             const Eigen::VectorXd &lower, const Eigen::VectorXd &upper,
+             const Eigen::VectorXd &mean,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &covariance) {
+            gpr_bq_uncertainty_t report{};
+            const int dims = kind == GPR_BQ_MEASURE_GAUSSIAN
+                                 ? static_cast<int>(mean.size())
+                                 : static_cast<int>(lower.size());
+            raise_for_c_status(gpr_bq_integrate_uncertainty_checked(
+                self.ptr, static_cast<int>(kind), lower.data(), lower.size(),
+                upper.data(), upper.size(), mean.data(), mean.size(),
+                covariance.data(), static_cast<size_t>(covariance.size()), dims,
+                &report));
+            return report;
+          },
+          "kind"_a, "lower"_a, "upper"_a, "mean"_a, "covariance"_a)
+      .def(
+          "set_basis",
+          [](PyBayesianQuadrature &self, gpr_bq_basis_t basis) {
+            raise_for_c_status(
+                gpr_bq_set_basis(self.ptr, static_cast<int>(basis)));
+          },
+          "basis"_a)
+      .def_prop_ro("basis",
+                   [](PyBayesianQuadrature &self) {
+                     int basis = 0;
+                     raise_for_c_status(gpr_bq_get_basis(self.ptr, &basis));
+                     return basis;
+                   })
       .def(
           "integrate_report",
           [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,

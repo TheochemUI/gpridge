@@ -88,6 +88,16 @@ class AcquisitionType(IntEnum):
     TPE = 7
     PSBAX = 8
 
+class BQMeasure(IntEnum):
+    LebesgueBox: int
+    UniformBox: int
+    Gaussian: int
+
+class BQBasis(IntEnum):
+    None_: int
+    Constant: int
+    Affine: int
+
 class BQKernel(IntEnum):
     SE = 0
     Matern32Product = 1
@@ -144,6 +154,18 @@ class BQIntegralReport:
     effective_nugget: float
     quadrature_models: int
 
+class BQUncertainty:
+    mean: float
+    variance: float
+    gp_variance: float
+    observation_noise_variance: float
+    hyperparameter_variance: float
+    numerical_abs_tolerance: float
+    loo_predictive_scale: float
+    variance_model: float
+    measure_mass: float
+    quadrature_models: int
+
 class BayesianQuadrature:
     def __init__(self, config: BQConfig = ...) -> None: ...
     def reset(self, config: BQConfig) -> None: ...
@@ -166,6 +188,11 @@ class BayesianQuadrature:
                     x: NDArray[np.float64]) -> NDArray[np.float64]: ...
     def kernel_double_integral(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> float: ...
     def integrate(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> tuple[float, float]: ...
+    def integrate_measure(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> tuple[float, float, float]: ...
+    def integrate_uncertainty(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> BQUncertainty: ...
+    def set_basis(self, basis: BQBasis) -> None: ...
+    @property
+    def basis(self) -> int: ...
     def integrate_report(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> BQIntegralReport: ...
     def integrate_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
     def sample_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64],

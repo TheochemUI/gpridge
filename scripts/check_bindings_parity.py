@@ -237,6 +237,7 @@ def check_fortran(spec: dict) -> dict:
         "gpr_lj_params_t": "LJParams",
         "gpr_bq_config_t": "BQConfig",
         "gpr_bq_integral_report_t": "BQIntegralReport",
+        "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
     }
     matched_fields = 0
@@ -400,6 +401,7 @@ def check_julia(spec: dict) -> dict:
         "gpr_lj_params_t": "LjParams",
         "gpr_bq_config_t": "BQConfig",
         "gpr_bq_integral_report_t": "BQIntegralReport",
+        "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
     }
     matched_fields = 0
@@ -749,6 +751,10 @@ def check_python(spec: dict) -> dict:
         "gpr_bq_kernel_mean_checked": ("core_cls", "_core", "BayesianQuadrature.kernel_mean", ("lower", "upper", "x"), "NDArray", ()),
         "gpr_bq_kernel_double_integral_checked": ("core_cls", "_core", "BayesianQuadrature.kernel_double_integral", ("lower", "upper"), "float", ()),
         "gpr_bq_integrate_checked": ("core_cls", "_core", "BayesianQuadrature.integrate", ("lower", "upper"), "tuple[", ()),
+        "gpr_bq_integrate_measure_checked": ("core_cls", "_core", "BayesianQuadrature.integrate_measure", ("kind", "lower", "upper", "mean", "covariance"), "tuple[", ()),
+        "gpr_bq_integrate_uncertainty_checked": ("core_cls", "_core", "BayesianQuadrature.integrate_uncertainty", ("kind", "lower", "upper", "mean", "covariance"), "BQUncertainty", ()),
+        "gpr_bq_set_basis": ("core_cls", "_core", "BayesianQuadrature.set_basis", ("basis",), "None", ()),
+        "gpr_bq_get_basis": ("core_cls", "_core", "BayesianQuadrature.basis", (), "int", ()),
         "gpr_bq_integrate_report_checked": ("core_cls", "_core", "BayesianQuadrature.integrate_report", ("lower", "upper"), "BQIntegralReport", ()),
         "gpr_bq_integrate_cumulative_checked": ("core_cls", "_core", "BayesianQuadrature.integrate_cumulative", ("lower", "upper_limits"), "tuple[", ()),
         "gpr_bq_sample_cumulative_checked": ("core_cls", "_core", "BayesianQuadrature.sample_cumulative", ("lower", "upper_limits", "n_draws", "seed"), "NDArray", ()),
@@ -934,6 +940,12 @@ def check_python(spec: dict) -> dict:
         "GPR_BQ_HYPER_MAP": ("core_enum", "BQHyperMode.MAP"),
         "GPR_BQ_HYPER_TP_MARGINAL": ("core_enum", "BQHyperMode.TPMarginal"),
         "GPR_BQ_HYPER_MARGINALIZED": ("core_enum", "BQHyperMode.Marginalized"),
+        "GPR_BQ_MEASURE_LEBESGUE_BOX": ("core_enum", "BQMeasure.LebesgueBox"),
+        "GPR_BQ_MEASURE_UNIFORM_BOX": ("core_enum", "BQMeasure.UniformBox"),
+        "GPR_BQ_MEASURE_GAUSSIAN": ("core_enum", "BQMeasure.Gaussian"),
+        "GPR_BQ_BASIS_NONE": ("core_enum", "BQBasis.None_"),
+        "GPR_BQ_BASIS_CONSTANT": ("core_enum", "BQBasis.Constant"),
+        "GPR_BQ_BASIS_AFFINE": ("core_enum", "BQBasis.Affine"),
         "GPR_UQ_MAP": ("core_enum", "UncertaintyMode.MAP"),
         "GPR_UQ_BMA": ("core_enum", "UncertaintyMode.BMA"),
         "GPR_UQ_LAPLACE": ("core_enum", "UncertaintyMode.LAPLACE"),
@@ -1010,6 +1022,7 @@ def check_python(spec: dict) -> dict:
         ("gpr_ocineb_config_t", "OCINEBConfig", {f for f in spec["structs"].get("gpr_ocineb_config_t", [])}),
         ("gpr_bq_config_t", "BQConfig", set(spec["structs"].get("gpr_bq_config_t", []))),
         ("gpr_bq_integral_report_t", "BQIntegralReport", set(spec["structs"].get("gpr_bq_integral_report_t", []))),
+        ("gpr_bq_uncertainty_t", "BQUncertainty", set(spec["structs"].get("gpr_bq_uncertainty_t", []))),
     ]
     checked_structs = 0
     for c_struct, py_cls, fields in struct_field_checks:

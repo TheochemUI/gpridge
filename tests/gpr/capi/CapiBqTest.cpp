@@ -158,9 +158,28 @@ TEST(CapiBq, ReportsBoundaryErrorsWithoutChangingOutputs)
     EXPECT_EQ(gpr_bq_n_observations(bq), 0);
     gpr_bq_destroy(bq);
 
-    gpr_bq_config_t unsupported = gpr_bq_config_defaults();
-    unsupported.dimension = 4;
-    unsupported.kernel = GPR_BQ_KERNEL_MATERN52_ISOTROPIC;
-    EXPECT_EQ(gpr_bq_create(&unsupported), nullptr);
-    EXPECT_EQ(gpr_last_status(), GPR_ERR_UNSUPPORTED);
+    gpr_bq_config_t isotropic = gpr_bq_config_defaults();
+    isotropic.dimension = 4;
+    isotropic.kernel = GPR_BQ_KERNEL_MATERN52_ISOTROPIC;
+    isotropic.hyper_mode = GPR_BQ_HYPER_FIXED;
+    isotropic.magn_sigma2 = 1.0;
+    isotropic.lengthscale = 0.8;
+    gpr_bq_t high = gpr_bq_create(&isotropic);
+    ASSERT_NE(high, nullptr);
+    const double design[] = {0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.2, 0.4};
+    const double observations[] = {1.0, 1.0};
+    const double quiet[] = {1e-8, 1e-8};
+    ASSERT_EQ(
+        gpr_bq_train_checked(high, design, 8, observations, 2, quiet, 2, 2, 4),
+        GPR_SUCCESS);
+    const double box_lower[] = {0, 0, 0, 0};
+    const double box_upper[] = {1, 1, 1, 1};
+    double high_mean = 0.0;
+    double high_variance = 0.0;
+    ASSERT_EQ(gpr_bq_integrate_checked(high, box_lower, 4, box_upper, 4, 4,
+                                       &high_mean, &high_variance),
+              GPR_SUCCESS);
+    EXPECT_TRUE(std::isfinite(high_mean));
+    EXPECT_GE(high_variance, 0.0);
+    gpr_bq_destroy(high);
 }

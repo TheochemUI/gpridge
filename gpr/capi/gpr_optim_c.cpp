@@ -2500,6 +2500,141 @@ int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
     GPR_CATCH
 }
 
+static int bq_measure_report(gpr_bq_t bq, int kind, const double* lower,
+                             size_t lower_len, const double* upper,
+                             size_t upper_len, const double* mean,
+                             size_t mean_len, const double* covariance,
+                             size_t covariance_len, int n_dims,
+                             gpr::bo::BayesianQuadratureIntegralReport* out)
+{
+    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!out || n_dims != bq->model->dimension() ||
+        (kind != GPR_BQ_MEASURE_LEBESGUE_BOX &&
+         kind != GPR_BQ_MEASURE_UNIFORM_BOX &&
+         kind != GPR_BQ_MEASURE_GAUSSIAN)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    gpr::bo::BayesianQuadratureMeasure measure;
+    if (kind == GPR_BQ_MEASURE_GAUSSIAN) {
+        const long long square = extent_product(n_dims, n_dims);
+        GPR_CHECK_EXTENT("mean", mean, mean_len, n_dims);
+        GPR_CHECK_EXTENT("covariance", covariance, covariance_len, square);
+        if (!mean || !covariance || !all_finite(mean, n_dims) ||
+            !all_finite(covariance, square)) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+        measure.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+        measure.mean = Eigen::Map<const Eigen::VectorXd>(mean, n_dims);
+        measure.covariance = bq_matrix(covariance, n_dims, n_dims);
+    } else {
+        GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims);
+        GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims);
+        if (!lower || !upper || !all_finite(lower, n_dims) ||
+            !all_finite(upper, n_dims)) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+        measure.kind =
+            kind == GPR_BQ_MEASURE_UNIFORM_BOX
+                ? gpr::bo::BayesianQuadratureMeasureKind::UniformBox
+                : gpr::bo::BayesianQuadratureMeasureKind::LebesgueBox;
+        measure.lower = Eigen::Map<const Eigen::VectorXd>(lower, n_dims);
+        measure.upper = Eigen::Map<const Eigen::VectorXd>(upper, n_dims);
+    }
+    *out = bq->model->integrateReport(measure);
+    return GPR_SUCCESS;
+}
+
+static void bq_fill_uncertainty(
+    const gpr::bo::BayesianQuadratureIntegralReport& source,
+    gpr_bq_uncertainty_t* report)
+{
+    report->mean = source.mean;
+    report->variance = source.variance;
+    report->gp_variance = source.gp_variance;
+    report->observation_noise_variance = source.observation_noise_variance;
+    report->hyperparameter_variance = source.hyperparameter_variance;
+    report->numerical_abs_tolerance = source.numerical_abs_tolerance;
+    report->loo_predictive_scale = source.loo_predictive_scale;
+    report->variance_model = source.variance_model;
+    report->measure_mass = source.measure_mass;
+    report->quadrature_models = source.quadrature_models;
+}
+
+int gpr_bq_integrate_measure_checked(gpr_bq_t bq, int kind, const double* lower,
+                                     size_t lower_len, const double* upper,
+                                     size_t upper_len, const double* mean,
+                                     size_t mean_len, const double* covariance,
+                                     size_t covariance_len, int n_dims,
+                                     double* mean_out, double* var_out,
+                                     double* mass_out)
+{
+    GPR_TRY
+    if (!mean_out || !var_out || !mass_out)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    gpr::bo::BayesianQuadratureIntegralReport report;
+    const int status = bq_measure_report(bq, kind, lower, lower_len, upper,
+                                         upper_len, mean, mean_len, covariance,
+                                         covariance_len, n_dims, &report);
+    if (status != GPR_SUCCESS) return status;
+    *mean_out = report.mean;
+    *var_out = report.variance;
+    *mass_out = report.measure_mass;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
+                                         const double* lower, size_t lower_len,
+                                         const double* upper, size_t upper_len,
+                                         const double* mean, size_t mean_len,
+                                         const double* covariance,
+                                         size_t covariance_len, int n_dims,
+                                         gpr_bq_uncertainty_t* report)
+{
+    GPR_TRY
+    if (!report) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    gpr::bo::BayesianQuadratureIntegralReport source;
+    const int status = bq_measure_report(bq, kind, lower, lower_len, upper,
+                                         upper_len, mean, mean_len, covariance,
+                                         covariance_len, n_dims, &source);
+    if (status != GPR_SUCCESS) return status;
+    bq_fill_uncertainty(source, report);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_set_basis(gpr_bq_t bq, int basis)
+{
+    GPR_TRY
+    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    gpr::bo::BayesianQuadratureBasis value;
+    if (basis == -1) {
+        value = gpr::bo::BayesianQuadratureBasis::FollowConfig;
+    } else if (basis == GPR_BQ_BASIS_NONE) {
+        value = gpr::bo::BayesianQuadratureBasis::None;
+    } else if (basis == GPR_BQ_BASIS_CONSTANT) {
+        value = gpr::bo::BayesianQuadratureBasis::Constant;
+    } else if (basis == GPR_BQ_BASIS_AFFINE) {
+        value = gpr::bo::BayesianQuadratureBasis::Affine;
+    } else {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    bq->model->setBasis(value);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_get_basis(gpr_bq_t bq, int* basis_out)
+{
+    GPR_TRY
+    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!basis_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *basis_out = static_cast<int>(bq->model->basis());
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_bq_integrate_checked(gpr_bq_t bq, const double* lower, size_t lower_len,
                              const double* upper, size_t upper_len, int n_dims,
                              double* mean_out, double* var_out)

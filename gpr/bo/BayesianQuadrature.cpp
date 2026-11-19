@@ -13,9 +13,12 @@
 #include <stdexcept>
 #include <utility>
 
+#include "gpr/bo/BayesianQuadratureMoments.h"
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/ml/LaplaceINLA.h"
 #include "gpr/ml/MapLBFGS.h"
+#include "gpr/ml/laplace/PsisLaplace.h"
 
 namespace gpr::bo {
 namespace {
@@ -24,8 +27,6 @@ using Kernel = BayesianQuadratureKernel;
 using HyperMode = BayesianQuadratureHyperMode;
 
 constexpr int kDefaultQuadratureNodes = 15;
-constexpr int kDefaultGaussLegendrePanels = 64;
-constexpr int kGaussLegendreOrder = 8;
 constexpr double kFillAnchor = 1.25;
 constexpr double kMinimumLengthFraction = 1e-3;
 constexpr double kMinimumSeparationFraction = 0.35;
@@ -52,9 +53,14 @@ struct Posterior {
     double condition_number = 0.0;
     double nugget = 0.0;
     double loo_scale = 1.0;
+    double loo_rms = 1.0;
     double tp_scale = 1.0;
     double log_weight = 0.0;
     double weight = 1.0;
+    double evidence_offset = 0.0;
+    Eigen::MatrixXd locations;
+    Eigen::VectorXd targets;
+    Eigen::VectorXd noises;
     double log_determinant = 0.0;
     double quadratic = 0.0;
 };
@@ -217,57 +223,6 @@ double unitCovariance(Kernel kernel, const Eigen::VectorXd& lengthscales,
                                                : unitMatern52(squared_distance);
 }
 
-template <class Function>
-double integrateTensorPanels(const Eigen::VectorXd& lower,
-                             const Eigen::VectorXd& upper,
-                             const Eigen::VectorXi& panels, Function&& function)
-{
-    const auto [nodes, weights] = gaussLegendre(kGaussLegendreOrder);
-    Eigen::VectorXd point(lower.size());
-    long double sum = 0.0L;
-    const auto visit = [&](auto&& self, Eigen::Index dimension,
-                           long double accumulated_weight) -> void {
-        if (dimension == lower.size()) {
-            sum +=
-                accumulated_weight * static_cast<long double>(function(point));
-            return;
-        }
-        const double panel_width =
-            (upper[dimension] - lower[dimension]) / panels[dimension];
-        for (int panel = 0; panel < panels[dimension]; ++panel) {
-            const double panel_lower = lower[dimension] + panel * panel_width;
-            const double midpoint = panel_lower + 0.5 * panel_width;
-            for (int node = 0; node < nodes.size(); ++node) {
-                point[dimension] = midpoint + 0.5 * panel_width * nodes[node];
-                self(self, dimension + 1,
-                     accumulated_weight *
-                         static_cast<long double>(0.5 * panel_width *
-                                                  weights[node]));
-            }
-        }
-    };
-    visit(visit, 0, 1.0L);
-    return static_cast<double>(sum);
-}
-
-Eigen::VectorXi integrationPanels(const Eigen::VectorXd& lower,
-                                  const Eigen::VectorXd& upper,
-                                  const Eigen::VectorXd& lengthscales,
-                                  int maximum)
-{
-    Eigen::VectorXi panels(lower.size());
-    for (Eigen::Index dim = 0; dim < lower.size(); ++dim) {
-        panels[dim] =
-            std::max(1, static_cast<int>(std::ceil((upper[dim] - lower[dim]) /
-                                                   lengthscales[dim])));
-        if (panels[dim] > maximum) {
-            throw std::domain_error(
-                "isotropic Matern integration exceeds gl_max_panels");
-        }
-    }
-    return panels;
-}
-
 double oneDimensionalMean(Kernel kernel, double signal, double point,
                           double lower, double upper, double lengthscale)
 {
@@ -419,12 +374,6 @@ public:
     {
         if (config.dimension <= 0) {
             throw std::invalid_argument("BQ dimension must be positive");
-        }
-        if ((config.kernel == Kernel::Matern32Isotropic ||
-             config.kernel == Kernel::Matern52Isotropic) &&
-            config.dimension > 3) {
-            throw std::domain_error(
-                "isotropic Matern integration supports at most 3 dimensions");
         }
         const auto nonnegative = [](double value) {
             return value >= 0.0 && std::isfinite(value);
@@ -727,6 +676,108 @@ public:
         return result;
     }
 
+    struct MergedObservations {
+        bool merged = false;
+        Eigen::MatrixXd points;
+        Eigen::VectorXd values;
+        Eigen::VectorXd noise;
+        double evidence = 0.0;
+    };
+
+    [[nodiscard]] MergedObservations mergeCoincident(
+        const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
+        const Eigen::VectorXd& noise, const Eigen::VectorXd& lengthscales) const
+    {
+        const Eigen::Index count = points.rows();
+        const double threshold = 2.0 * std::numeric_limits<double>::epsilon();
+        std::vector<Eigen::Index> parent(static_cast<std::size_t>(count));
+        std::iota(parent.begin(), parent.end(), Eigen::Index{0});
+        const auto find = [&](auto&& self, Eigen::Index index) -> Eigen::Index {
+            Eigen::Index& slot = parent[static_cast<std::size_t>(index)];
+            if (slot != index) slot = self(self, slot);
+            return slot;
+        };
+        bool linked = false;
+        for (Eigen::Index left = 0; left < count; ++left) {
+            if (!(noise[left] > 0.0)) continue;
+            for (Eigen::Index right = left + 1; right < count; ++right) {
+                if (!(noise[right] > 0.0)) continue;
+                double squared = 0.0;
+                for (int dim = 0; dim < config_.dimension; ++dim) {
+                    const double delta =
+                        (points(left, dim) - points(right, dim)) /
+                        lengthscales[dim];
+                    squared += delta * delta;
+                }
+                if (squared <= threshold) {
+                    const Eigen::Index left_root = find(find, left);
+                    const Eigen::Index right_root = find(find, right);
+                    if (left_root != right_root) {
+                        parent[static_cast<std::size_t>(right_root)] =
+                            left_root;
+                        linked = true;
+                    }
+                }
+            }
+        }
+        MergedObservations result;
+        if (!linked) return result;
+        std::vector<std::vector<Eigen::Index>> clusters(
+            static_cast<std::size_t>(count));
+        for (Eigen::Index index = 0; index < count; ++index) {
+            clusters[static_cast<std::size_t>(find(find, index))].push_back(
+                index);
+        }
+        std::vector<Eigen::Index> roots;
+        for (Eigen::Index index = 0; index < count; ++index) {
+            if (!clusters[static_cast<std::size_t>(index)].empty()) {
+                roots.push_back(index);
+            }
+        }
+        result.merged = true;
+        result.points.resize(static_cast<Eigen::Index>(roots.size()),
+                             config_.dimension);
+        result.values.resize(static_cast<Eigen::Index>(roots.size()));
+        result.noise.resize(static_cast<Eigen::Index>(roots.size()));
+        const double two_pi = 2.0 * std::acos(-1.0);
+        for (std::size_t cluster_index = 0; cluster_index < roots.size();
+             ++cluster_index) {
+            const std::vector<Eigen::Index>& cluster =
+                clusters[static_cast<std::size_t>(roots[cluster_index])];
+            result.points.row(static_cast<Eigen::Index>(cluster_index)) =
+                points.row(cluster.front());
+            if (cluster.size() == 1) {
+                result.values[static_cast<Eigen::Index>(cluster_index)] =
+                    values[cluster.front()];
+                result.noise[static_cast<Eigen::Index>(cluster_index)] =
+                    noise[cluster.front()];
+                continue;
+            }
+            double precision = 0.0;
+            double weighted_value = 0.0;
+            double weighted_square = 0.0;
+            double log_normalizers = 0.0;
+            for (const Eigen::Index index: cluster) {
+                const double prec = 1.0 / noise[index];
+                precision += prec;
+                weighted_value += prec * values[index];
+                weighted_square += prec * values[index] * values[index];
+                log_normalizers += std::log(two_pi * noise[index]);
+            }
+            const double merged_noise = 1.0 / precision;
+            const double merged_value = merged_noise * weighted_value;
+            result.noise[static_cast<Eigen::Index>(cluster_index)] =
+                merged_noise;
+            result.values[static_cast<Eigen::Index>(cluster_index)] =
+                merged_value;
+            result.evidence +=
+                -0.5 * log_normalizers + 0.5 * std::log(two_pi * merged_noise) -
+                0.5 *
+                    (weighted_square - merged_value * merged_value * precision);
+        }
+        return result;
+    }
+
     [[nodiscard]] Posterior buildPosterior(const Eigen::MatrixXd& points,
                                            const Eigen::VectorXd& values,
                                            const Eigen::VectorXd& noise,
@@ -735,18 +786,27 @@ public:
                                            HyperMode mode, double extra_noise,
                                            double signal_override = 0.0) const
     {
-        const Eigen::Index count = points.rows();
-        const double average = values.mean();
-        const double centered_sum = (values.array() - average).square().sum();
+        const MergedObservations merged =
+            mergeCoincident(points, values, noise, lengthscales);
+        const Eigen::MatrixXd& train_points =
+            merged.merged ? merged.points : points;
+        const Eigen::VectorXd& train_values =
+            merged.merged ? merged.values : values;
+        const Eigen::VectorXd& train_noise =
+            merged.merged ? merged.noise : noise;
+        const Eigen::Index count = train_points.rows();
+        const double average = train_values.mean();
+        const double centered_sum =
+            (train_values.array() - average).square().sum();
         const double sample_variance =
             std::max(centered_sum / std::max<Eigen::Index>(1, count - 1),
                      std::numeric_limits<double>::epsilon());
         EigenMatrix correlation(count, count);
         for (Eigen::Index column = 0; column < count; ++column) {
             for (Eigen::Index row = column; row < count; ++row) {
-                const double value =
-                    unitCovariance(config_.kernel, lengthscales,
-                                   points.row(row), points.row(column));
+                const double value = unitCovariance(
+                    config_.kernel, lengthscales, train_points.row(row),
+                    train_points.row(column));
                 correlation(row, column) = value;
                 correlation(column, row) = value;
             }
@@ -766,7 +826,7 @@ public:
         if (marginalize_amplitude) {
             EigenMatrix unit_covariance = correlation;
             unit_covariance.diagonal().array() +=
-                (noise.array() + extra_noise) / sample_variance +
+                (train_noise.array() + extra_noise) / sample_variance +
                 config_.jitter_sigma2;
             const Factorization unit_factorization =
                 factorCovariance(std::move(unit_covariance), config_.kappa_max);
@@ -780,12 +840,12 @@ public:
                     gpr::linalg::back_solve(
                         unit_factorization.factor,
                         gpr::linalg::forward_solve(unit_factorization.factor,
-                                                   values));
-                profiled_mean =
-                    unit_precision_ones.dot(values) / evidence_mean_precision;
+                                                   train_values));
+                profiled_mean = unit_precision_ones.dot(train_values) /
+                                evidence_mean_precision;
             }
             const Eigen::VectorXd unit_residual =
-                values.array() - profiled_mean;
+                train_values.array() - profiled_mean;
             const Eigen::VectorXd unit_alpha = gpr::linalg::back_solve(
                 unit_factorization.factor,
                 gpr::linalg::forward_solve(unit_factorization.factor,
@@ -806,9 +866,9 @@ public:
         }
 
         EigenMatrix covariance_matrix = signal * correlation;
-        covariance_matrix.diagonal().array() += noise.array() + extra_noise +
-                                                signal * config_.jitter_sigma2 +
-                                                profiled_nugget;
+        covariance_matrix.diagonal().array() +=
+            train_noise.array() + extra_noise + signal * config_.jitter_sigma2 +
+            profiled_nugget;
         const Factorization factorization =
             factorCovariance(std::move(covariance_matrix), config_.kappa_max);
         Posterior posterior;
@@ -824,16 +884,18 @@ public:
             gpr::linalg::forward_solve(posterior.factor, ones));
         posterior.mean_precision = ones.dot(posterior.precision_ones);
         if (config_.use_prior_mean) {
-            posterior.prior_mean = marginalize_amplitude
-                                       ? profiled_mean
-                                       : posterior.precision_ones.dot(values) /
-                                             posterior.mean_precision;
+            posterior.prior_mean =
+                marginalize_amplitude
+                    ? profiled_mean
+                    : posterior.precision_ones.dot(train_values) /
+                          posterior.mean_precision;
         } else {
             posterior.precision_ones = Eigen::VectorXd::Zero(count);
             posterior.mean_precision = 0.0;
             posterior.prior_mean = 0.0;
         }
-        const Eigen::VectorXd residual = values.array() - posterior.prior_mean;
+        const Eigen::VectorXd residual =
+            train_values.array() - posterior.prior_mean;
         posterior.alpha = gpr::linalg::back_solve(
             posterior.factor,
             gpr::linalg::forward_solve(posterior.factor, residual));
@@ -848,8 +910,10 @@ public:
             standardized += static_cast<long double>(posterior.alpha[i]) *
                             posterior.alpha[i] / posterior.inverse_diagonal[i];
         }
-        posterior.loo_scale =
-            std::sqrt(std::max(1.0, static_cast<double>(standardized / count)));
+        const double mean_square =
+            static_cast<double>(standardized / static_cast<long double>(count));
+        posterior.loo_rms = std::sqrt(std::max(0.0, mean_square));
+        posterior.loo_scale = std::sqrt(std::max(1.0, mean_square));
         const double degrees =
             2.0 * config_.tp_hyperprior_a +
             static_cast<double>(std::max<Eigen::Index>(
@@ -860,13 +924,13 @@ public:
                 : 1.0;
         double prior = 0.0;
         if (mode != HyperMode::MarginalLikelihood) {
-            Eigen::VectorXd spans =
-                points.colwise().maxCoeff() - points.colwise().minCoeff();
+            Eigen::VectorXd spans = train_points.colwise().maxCoeff() -
+                                    train_points.colwise().minCoeff();
             Eigen::VectorXd fill_distances(config_.dimension);
             for (int dim = 0; dim < config_.dimension; ++dim) {
                 std::vector<double> sorted(
-                    points.col(dim).data(),
-                    points.col(dim).data() + points.rows());
+                    train_points.col(dim).data(),
+                    train_points.col(dim).data() + train_points.rows());
                 std::sort(sorted.begin(), sorted.end());
                 double maximum = 0.0;
                 for (std::size_t index = 1; index < sorted.size(); ++index) {
@@ -877,7 +941,7 @@ public:
             }
             if (has_bounds_) {
                 Eigen::VectorXd unused_separations(config_.dimension);
-                useExplicitDomain(points, spans, unused_separations,
+                useExplicitDomain(train_points, spans, unused_separations,
                                   fill_distances);
             }
             const int prior_count = config_.ard ? config_.dimension : 1;
@@ -922,6 +986,13 @@ public:
             posterior.log_weight =
                 -0.5 * (posterior.log_determinant + posterior.quadratic) +
                 prior + std::log(quadrature_weight);
+        }
+        if (merged.merged) {
+            posterior.locations = train_points;
+            posterior.targets = train_values;
+            posterior.noises = train_noise;
+            posterior.evidence_offset = merged.evidence;
+            posterior.log_weight += merged.evidence;
         }
         return posterior;
     }
@@ -1083,6 +1154,160 @@ public:
         return result;
     }
 
+    [[nodiscard]] std::vector<Posterior> lengthscaleCentralComposite(
+        const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
+        const Eigen::VectorXd& noise)
+    {
+        const OptimizedHyperparameters map = optimizeHyperparameters(
+            points, values, noise, HyperMode::Marginalized);
+        const int parameter_count = config_.dimension;
+        const Eigen::VectorXd theta = map.lengthscales.array().log();
+        const auto objective = [&](const Eigen::VectorXd& theta_value) {
+            const Eigen::VectorXd lengthscales = theta_value.array().exp();
+            if (!lengthscales.allFinite() ||
+                (lengthscales.array() <= 0.0).any()) {
+                return std::numeric_limits<double>::infinity();
+            }
+            return -buildPosterior(points, values, noise, lengthscales, 1.0,
+                                   HyperMode::Marginalized,
+                                   config_.extra_sigma2)
+                        .log_weight;
+        };
+        const double map_objective = objective(theta);
+        if (!std::isfinite(map_objective)) {
+            throw std::runtime_error("lengthscale mode has no finite density");
+        }
+        const double difference_step =
+            std::sqrt(std::numeric_limits<double>::epsilon());
+        Eigen::MatrixXd hessian(parameter_count, parameter_count);
+        for (int row = 0; row < parameter_count; ++row) {
+            const double row_step =
+                difference_step * std::max(1.0, std::abs(theta[row]));
+            Eigen::VectorXd forward = theta;
+            Eigen::VectorXd backward = theta;
+            forward[row] += row_step;
+            backward[row] -= row_step;
+            const double forward_value = objective(forward);
+            const double backward_value = objective(backward);
+            if (!std::isfinite(forward_value) ||
+                !std::isfinite(backward_value)) {
+                throw std::runtime_error("lengthscale curvature is not finite");
+            }
+            hessian(row, row) =
+                (forward_value - 2.0 * map_objective + backward_value) /
+                (row_step * row_step);
+            for (int column = row + 1; column < parameter_count; ++column) {
+                const double column_step =
+                    difference_step * std::max(1.0, std::abs(theta[column]));
+                Eigen::VectorXd plus_plus = theta;
+                Eigen::VectorXd plus_minus = theta;
+                Eigen::VectorXd minus_plus = theta;
+                Eigen::VectorXd minus_minus = theta;
+                plus_plus[row] += row_step;
+                plus_plus[column] += column_step;
+                plus_minus[row] += row_step;
+                plus_minus[column] -= column_step;
+                minus_plus[row] -= row_step;
+                minus_plus[column] += column_step;
+                minus_minus[row] -= row_step;
+                minus_minus[column] -= column_step;
+                const double mixed =
+                    objective(plus_plus) - objective(plus_minus) -
+                    objective(minus_plus) + objective(minus_minus);
+                if (!std::isfinite(mixed)) {
+                    throw std::runtime_error(
+                        "lengthscale curvature is not finite");
+                }
+                hessian(row, column) = mixed / (4.0 * row_step * column_step);
+                hessian(column, row) = hessian(row, column);
+            }
+        }
+        gpr::LaplaceINLA approximation;
+        approximation.setTheta0(theta);
+        approximation.setHessian(hessian);
+        approximation.buildGrid(-1.0, false);
+        const std::vector<Eigen::VectorXd>& grid = approximation.gridPoints();
+        const Eigen::VectorXd& grid_weights = approximation.gridWeights();
+        if (grid.empty() ||
+            grid_weights.size() != static_cast<Eigen::Index>(grid.size())) {
+            throw std::runtime_error("central composite grid is empty");
+        }
+        const Eigen::MatrixXd precision = approximation.precisionMatrix();
+        std::vector<Posterior> candidates;
+        candidates.reserve(grid.size());
+        std::vector<double> log_weights;
+        log_weights.reserve(grid.size());
+        for (std::size_t index = 0; index < grid.size(); ++index) {
+            const Eigen::VectorXd lengthscales = grid[index].array().exp();
+            if (!lengthscales.allFinite() ||
+                (lengthscales.array() <= 0.0).any() ||
+                !(grid_weights[static_cast<Eigen::Index>(index)] > 0.0)) {
+                continue;
+            }
+            Posterior posterior =
+                buildPosterior(points, values, noise, lengthscales, 1.0,
+                               HyperMode::Marginalized, config_.extra_sigma2);
+            const Eigen::VectorXd delta = grid[index] - theta;
+            const double quadratic = 0.5 * delta.dot(precision * delta);
+            posterior.log_weight =
+                std::log(grid_weights[static_cast<Eigen::Index>(index)]) +
+                (posterior.log_weight + map_objective) + quadratic;
+            log_weights.push_back(posterior.log_weight);
+            candidates.push_back(std::move(posterior));
+        }
+        if (candidates.empty()) {
+            throw std::runtime_error("central composite grid has no density");
+        }
+        const std::vector<double> weights =
+            gpr::laplace::selfNormalisedWeights(log_weights);
+        std::vector<double> descending = weights;
+        std::sort(descending.begin(), descending.end(), std::greater<double>());
+        const int sample_count = static_cast<int>(descending.size());
+        const int tail_count =
+            std::min(sample_count - 1, std::max(sample_count / 5, 8));
+        const double pareto_shape =
+            gpr::laplace::estimateParetoKHat(descending, tail_count);
+        const double pareto_limit =
+            gpr::laplace::PsisLaplaceOptions{}.k_hat_threshold;
+        if (pareto_shape > pareto_limit) {
+            const Eigen::MatrixXd& scale = approximation.lScale();
+            int axis = 0;
+            double largest = -1.0;
+            for (int column = 0; column < scale.cols(); ++column) {
+                const double norm = scale.col(column).norm();
+                if (norm > largest) {
+                    largest = norm;
+                    axis = column;
+                }
+            }
+            const Eigen::VectorXd direction = scale.col(axis);
+            const double radius =
+                std::sqrt(static_cast<double>(parameter_count) + 2.0);
+            const auto [line_nodes, line_weights] =
+                gaussLegendre(kDefaultQuadratureNodes);
+            std::vector<Posterior> line;
+            for (Eigen::Index node = 0; node < line_nodes.size(); ++node) {
+                const Eigen::VectorXd line_theta =
+                    theta + (radius * line_nodes[node]) * direction;
+                const Eigen::VectorXd lengthscales = line_theta.array().exp();
+                if (!lengthscales.allFinite() ||
+                    (lengthscales.array() <= 0.0).any()) {
+                    continue;
+                }
+                Posterior posterior = buildPosterior(
+                    points, values, noise, lengthscales, 1.0,
+                    HyperMode::Marginalized, config_.extra_sigma2);
+                posterior.log_weight += std::log(line_weights[node]);
+                line.push_back(std::move(posterior));
+            }
+            if (line.empty()) {
+                throw std::runtime_error("lengthscale line has no density");
+            }
+            return line;
+        }
+        return candidates;
+    }
+
     [[nodiscard]] std::vector<Posterior> buildPosteriors(
         const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
         const Eigen::VectorXd& noise, HyperMode mode)
@@ -1097,6 +1322,34 @@ public:
             config_.extra_sigma2 = optimized.extra_noise;
             last_optimizer_evaluations_ = optimized.evaluations;
             return {std::move(posterior)};
+        }
+        if (mode == HyperMode::Marginalized && config_.ard &&
+            config_.dimension > 1) {
+            try {
+                std::vector<Posterior> composite =
+                    lengthscaleCentralComposite(points, values, noise);
+                if (!composite.empty()) {
+                    const double maximum =
+                        std::max_element(
+                            composite.begin(), composite.end(),
+                            [](const Posterior& left, const Posterior& right) {
+                                return left.log_weight < right.log_weight;
+                            })
+                            ->log_weight;
+                    long double total = 0.0L;
+                    for (Posterior& posterior: composite) {
+                        posterior.weight =
+                            std::exp(posterior.log_weight - maximum);
+                        total += posterior.weight;
+                    }
+                    for (Posterior& posterior: composite) {
+                        posterior.weight =
+                            static_cast<double>(posterior.weight / total);
+                    }
+                    return composite;
+                }
+            } catch (const std::exception&) {
+            }
         }
         Eigen::VectorXd quadrature_weights;
         const auto nodes = lengthscaleNodes(points, mode, quadrature_weights);
@@ -1164,21 +1417,13 @@ public:
             }
             return result;
         }
-        const int maximum = config_.gl_max_panels > 0
-                                ? config_.gl_max_panels
-                                : kDefaultGaussLegendrePanels;
-        Eigen::VectorXi panels =
-            integrationPanels(lower, upper, posterior.lengthscales, maximum);
+        const MaternMixture& rule = config_.kernel == Kernel::Matern32Isotropic
+                                        ? matern32Mixture()
+                                        : matern52Mixture();
         for (Eigen::Index row = 0; row < points.rows(); ++row) {
-            const Eigen::VectorXd center = points.row(row);
-            result[row] =
-                posterior.signal_variance *
-                integrateTensorPanels(
-                    lower, upper, panels, [&](const Eigen::VectorXd& point) {
-                        return unitCovariance(config_.kernel,
-                                              posterior.lengthscales, point,
-                                              center);
-                    });
+            result[row] = posterior.signal_variance *
+                          maternMixtureBoxMean(rule, points.row(row), lower,
+                                               upper, posterior.lengthscales);
         }
         return result;
     }
@@ -1200,23 +1445,12 @@ public:
             }
             return static_cast<double>(value);
         }
-        const Eigen::VectorXd widths = upper - lower;
-        const Eigen::VectorXd zero = Eigen::VectorXd::Zero(config_.dimension);
-        const int maximum = config_.gl_max_panels > 0
-                                ? config_.gl_max_panels
-                                : kDefaultGaussLegendrePanels;
-        const Eigen::VectorXi panels =
-            integrationPanels(zero, widths, posterior.lengthscales, maximum);
-        const double orthant = std::ldexp(1.0, config_.dimension);
-        return orthant * posterior.signal_variance *
-               integrateTensorPanels(
-                   zero, widths, panels, [&](const Eigen::VectorXd& delta) {
-                       return product(widths - delta) *
-                              unitCovariance(
-                                  config_.kernel, posterior.lengthscales,
-                                  Eigen::VectorXd::Zero(config_.dimension),
-                                  delta);
-                   });
+        const MaternMixture& rule = config_.kernel == Kernel::Matern32Isotropic
+                                        ? matern32Mixture()
+                                        : matern52Mixture();
+        return posterior.signal_variance *
+               maternMixtureBoxDouble(rule, lower, upper,
+                                      posterior.lengthscales);
     }
 
     [[nodiscard]] double nodeCrossDouble(
@@ -1236,8 +1470,12 @@ public:
             }
             return static_cast<double>(value);
         }
-        throw std::domain_error(
-            "cumulative isotropic Matern integrals require one dimension");
+        const MaternMixture& rule = config_.kernel == Kernel::Matern32Isotropic
+                                        ? matern32Mixture()
+                                        : matern52Mixture();
+        return posterior.signal_variance *
+               maternMixtureBoxCross(rule, lower, first_upper, second_upper,
+                                     posterior.lengthscales);
     }
 
     [[nodiscard]] NodeIntegral nodeIntegral(const Posterior& posterior,
@@ -1245,7 +1483,11 @@ public:
                                             const Eigen::VectorXd& upper) const
     {
         NodeIntegral result;
-        result.kernel_mean = nodeKernelMean(posterior, lower, upper, points_);
+        const bool merged = posterior.locations.rows() > 0;
+        const Eigen::MatrixXd& design = merged ? posterior.locations : points_;
+        const Eigen::VectorXd& targets = merged ? posterior.targets : values_;
+        const Eigen::VectorXd& noises = merged ? posterior.noises : noise_;
+        result.kernel_mean = nodeKernelMean(posterior, lower, upper, design);
         const Eigen::VectorXd whitened_kernel_mean =
             gpr::linalg::forward_solve(posterior.factor, result.kernel_mean);
         result.precision_kernel_mean =
@@ -1275,7 +1517,7 @@ public:
         long double integral_mean = 0.0L;
         for (Eigen::Index index = 0; index < result.weights.size(); ++index) {
             integral_mean += static_cast<long double>(result.weights[index]) *
-                             static_cast<long double>(values_[index]);
+                             static_cast<long double>(targets[index]);
         }
         result.mean = static_cast<double>(integral_mean);
         result.raw_variance = result.prior_variance -
@@ -1291,7 +1533,73 @@ public:
         result.raw_variance = std::max(0.0, result.raw_variance);
         result.aleatoric_variance =
             (result.weights.array().square() *
-             (noise_.array() + posterior.extra_noise_variance))
+             (noises.array() + posterior.extra_noise_variance))
+                .sum();
+        result.epistemic_variance =
+            posterior.loo_scale * posterior.loo_scale * posterior.tp_scale *
+            std::max(0.0, result.raw_variance - result.aleatoric_variance);
+        result.variance = result.aleatoric_variance + result.epistemic_variance;
+        if (config_.basis == BayesianQuadratureBasis::FollowConfig) {
+            return result;
+        }
+        const Eigen::Index count = design.rows();
+        if (config_.basis == BayesianQuadratureBasis::None) {
+            result.mean_residual = 0.0;
+            result.mean_shift_variance = 0.0;
+            result.weights = result.precision_kernel_mean;
+        } else {
+            const int basis_count =
+                config_.basis == BayesianQuadratureBasis::Affine
+                    ? 1 + config_.dimension
+                    : 1;
+            Eigen::MatrixXd basis(count, basis_count);
+            basis.col(0).setOnes();
+            if (basis_count > 1) basis.rightCols(config_.dimension) = design;
+            Eigen::MatrixXd solved(count, basis_count);
+            for (int column = 0; column < basis_count; ++column) {
+                solved.col(column) = gpr::linalg::back_solve(
+                    posterior.factor, gpr::linalg::forward_solve(
+                                          posterior.factor, basis.col(column)));
+            }
+            const Eigen::MatrixXd gram = basis.transpose() * solved;
+            Eigen::VectorXd moment(basis_count);
+            moment[0] = volume;
+            if (basis_count > 1) {
+                for (int dim = 0; dim < config_.dimension; ++dim) {
+                    moment[dim + 1] = volume * 0.5 * (lower[dim] + upper[dim]);
+                }
+            }
+            const Eigen::VectorXd projected =
+                basis.transpose() * result.precision_kernel_mean;
+            Eigen::LDLT<Eigen::MatrixXd> gram_factor(gram);
+            if (gram_factor.info() != Eigen::Success ||
+                !gram_factor.isPositive()) {
+                throw std::runtime_error("Bayes-Sard basis is rank deficient");
+            }
+            const Eigen::VectorXd coefficient =
+                gram_factor.solve(moment - projected);
+            result.weights =
+                result.precision_kernel_mean + solved * coefficient;
+            const Eigen::VectorXd moment_residual = moment - projected;
+            result.mean_shift_variance = moment_residual.dot(coefficient);
+        }
+        long double affine_mean = 0.0L;
+        for (Eigen::Index index = 0; index < count; ++index) {
+            affine_mean += static_cast<long double>(result.weights[index]) *
+                           static_cast<long double>(targets[index]);
+        }
+        result.mean = static_cast<double>(affine_mean);
+        result.raw_variance = result.prior_variance -
+                              result.explained_variance +
+                              result.mean_shift_variance;
+        if (result.raw_variance < -roundoff) {
+            throw std::runtime_error(
+                "posterior integral variance is materially negative");
+        }
+        result.raw_variance = std::max(0.0, result.raw_variance);
+        result.aleatoric_variance =
+            (result.weights.array().square() *
+             (noises.array() + posterior.extra_noise_variance))
                 .sum();
         result.epistemic_variance =
             posterior.loo_scale * posterior.loo_scale * posterior.tp_scale *
@@ -1308,6 +1616,7 @@ public:
         std::vector<NodeIntegral> nodes;
         nodes.reserve(posteriors_.size());
         BayesianQuadratureIntegralReport report;
+        report.loo_predictive_scale = 0.0;
         for (const Posterior& posterior: posteriors_) {
             nodes.push_back(nodeIntegral(posterior, lower, upper));
             const NodeIntegral& node = nodes.back();
@@ -1320,10 +1629,20 @@ public:
                 posterior.weight * node.mean_shift_variance;
             report.aleatoric_variance +=
                 posterior.weight * node.aleatoric_variance;
+            report.gp_variance +=
+                posterior.weight *
+                std::max(0.0, node.raw_variance - node.aleatoric_variance);
             report.epistemic_variance +=
                 posterior.weight * node.epistemic_variance;
             report.loo_calibration_scale +=
                 posterior.weight * (posterior.loo_scale - 1.0);
+            report.loo_predictive_scale += posterior.weight * posterior.loo_rms;
+            const double roundoff =
+                kVarianceRoundoffFactor *
+                std::numeric_limits<double>::epsilon() *
+                (node.prior_variance + node.explained_variance);
+            report.numerical_abs_tolerance =
+                std::max(report.numerical_abs_tolerance, roundoff);
             report.tp_variance_scale +=
                 posterior.weight * (posterior.tp_scale - 1.0);
             report.condition_number +=
@@ -1339,6 +1658,283 @@ public:
                           report.epistemic_variance +
                           report.hyperparameter_variance;
         report.std_dev = std::sqrt(report.variance);
+        report.observation_noise_variance = report.aleatoric_variance;
+        report.variance_model = report.observation_noise_variance +
+                                report.gp_variance +
+                                report.hyperparameter_variance;
+        report.measure_mass = product(upper - lower);
+        report.quadrature_models = static_cast<int>(posteriors_.size());
+        if ((config_.kernel == Kernel::Matern32Isotropic ||
+             config_.kernel == Kernel::Matern52Isotropic) &&
+            config_.dimension > 1) {
+            const MaternMixture& rule =
+                config_.kernel == Kernel::Matern32Isotropic ? matern32Mixture()
+                                                            : matern52Mixture();
+            const double moment_bound =
+                rule.kernel_abs_error * report.measure_mass *
+                report.measure_mass * std::max(1.0, signal_variance_);
+            report.numerical_abs_tolerance =
+                std::max(report.numerical_abs_tolerance, moment_bound);
+        }
+        return report;
+    }
+
+    [[nodiscard]] BayesianQuadratureIntegralReport integrateReport(
+        const BayesianQuadratureMeasure& measure) const
+    {
+        if (measure.kind == BayesianQuadratureMeasureKind::LebesgueBox) {
+            return integrateReport(measure.lower, measure.upper);
+        }
+        if (measure.kind == BayesianQuadratureMeasureKind::UniformBox) {
+            BayesianQuadratureIntegralReport report =
+                integrateReport(measure.lower, measure.upper);
+            const double volume = report.measure_mass;
+            if (!(volume > 0.0) || !std::isfinite(volume)) {
+                throw std::invalid_argument("uniform box has no volume");
+            }
+            const double scale = 1.0 / volume;
+            const double variance_scale = scale * scale;
+            report.mean *= scale;
+            report.variance *= variance_scale;
+            report.prior_integral_variance *= variance_scale;
+            report.explained_variance *= variance_scale;
+            report.mean_shift_variance *= variance_scale;
+            report.aleatoric_variance *= variance_scale;
+            report.epistemic_variance *= variance_scale;
+            report.hyperparameter_variance *= variance_scale;
+            report.gp_variance *= variance_scale;
+            report.observation_noise_variance *= variance_scale;
+            report.numerical_abs_tolerance *= variance_scale;
+            report.variance_model *= variance_scale;
+            report.std_dev = std::sqrt(std::max(0.0, report.variance));
+            report.measure_mass = 1.0;
+            return report;
+        }
+        requireTrained();
+        if (measure.mean.size() != config_.dimension ||
+            measure.covariance.rows() != config_.dimension ||
+            measure.covariance.cols() != config_.dimension ||
+            !measure.mean.allFinite() || !measure.covariance.allFinite()) {
+            throw std::invalid_argument("Gaussian measure is invalid");
+        }
+        Eigen::LLT<Eigen::MatrixXd> covariance_factor(measure.covariance);
+        if (covariance_factor.info() != Eigen::Success) {
+            throw std::invalid_argument(
+                "Gaussian measure covariance is not SPD");
+        }
+        const bool diagonal = covarianceIsDiagonal(measure.covariance);
+        const bool product = config_.kernel == Kernel::Matern32Product ||
+                             config_.kernel == Kernel::Matern52Product;
+        if (product && !diagonal && config_.dimension > 1) {
+            const int nodes = static_cast<int>(matern32Mixture().nodes.size());
+            long double evaluations = 1.0L;
+            for (int dim = 0; dim < config_.dimension; ++dim) {
+                evaluations *= nodes;
+            }
+            throw std::domain_error(
+                "product Matern under a non-diagonal Gaussian needs " +
+                std::to_string(nodes) + "^" +
+                std::to_string(config_.dimension) + " joint mixture nodes (" +
+                std::to_string(static_cast<double>(evaluations)) +
+                "); the accurate one-dimensional rule has " +
+                std::to_string(nodes) + " nodes");
+        }
+        const bool matern32 = config_.kernel == Kernel::Matern32Isotropic ||
+                              config_.kernel == Kernel::Matern32Product;
+        const bool matern = matern32 ||
+                            config_.kernel == Kernel::Matern52Isotropic ||
+                            config_.kernel == Kernel::Matern52Product;
+        const MaternMixture* rule =
+            !matern ? nullptr
+                    : (matern32 ? &matern32Mixture() : &matern52Mixture());
+        std::vector<NodeIntegral> nodes;
+        nodes.reserve(posteriors_.size());
+        BayesianQuadratureIntegralReport report;
+        report.loo_predictive_scale = 0.0;
+        report.measure_mass = 1.0;
+        for (const Posterior& posterior: posteriors_) {
+            NodeIntegral node;
+            node.kernel_mean.resize(points_.rows());
+            if (diagonal) {
+                long double prior = posterior.signal_variance;
+                for (int dim = 0; dim < config_.dimension; ++dim) {
+                    const double variance = measure.covariance(dim, dim);
+                    if (rule == nullptr) {
+                        prior *= squaredExponentialGaussianDouble1D(
+                            variance, posterior.lengthscales[dim]);
+                    } else {
+                        long double axis = 0.0L;
+                        for (Eigen::Index sample = 0;
+                             sample < rule->nodes.size(); ++sample) {
+                            if (rule->weights[sample] == 0.0) continue;
+                            axis += rule->weights[sample] *
+                                    squaredExponentialGaussianDouble1D(
+                                        variance,
+                                        posterior.lengthscales[dim] *
+                                            mixtureScale(rule->nodes[sample],
+                                                         rule->nu));
+                        }
+                        prior *= static_cast<double>(axis);
+                    }
+                }
+                node.prior_variance = static_cast<double>(prior);
+                for (Eigen::Index row = 0; row < points_.rows(); ++row) {
+                    long double value = posterior.signal_variance;
+                    for (int dim = 0; dim < config_.dimension; ++dim) {
+                        const double variance = measure.covariance(dim, dim);
+                        if (rule == nullptr) {
+                            value *= squaredExponentialGaussian1D(
+                                points_(row, dim), measure.mean[dim], variance,
+                                posterior.lengthscales[dim]);
+                        } else {
+                            long double axis = 0.0L;
+                            for (Eigen::Index sample = 0;
+                                 sample < rule->nodes.size(); ++sample) {
+                                if (rule->weights[sample] == 0.0) continue;
+                                axis +=
+                                    rule->weights[sample] *
+                                    squaredExponentialGaussian1D(
+                                        points_(row, dim), measure.mean[dim],
+                                        variance,
+                                        posterior.lengthscales[dim] *
+                                            mixtureScale(rule->nodes[sample],
+                                                         rule->nu));
+                            }
+                            value *= static_cast<double>(axis);
+                        }
+                    }
+                    node.kernel_mean[row] = static_cast<double>(value);
+                }
+            } else if (rule == nullptr) {
+                node.prior_variance =
+                    posterior.signal_variance *
+                    squaredExponentialGaussianDouble(measure.covariance,
+                                                     posterior.lengthscales);
+                for (Eigen::Index row = 0; row < points_.rows(); ++row) {
+                    node.kernel_mean[row] =
+                        posterior.signal_variance *
+                        squaredExponentialGaussianMean(
+                            points_.row(row), measure.mean, measure.covariance,
+                            posterior.lengthscales);
+                }
+            } else {
+                long double prior = 0.0L;
+                for (Eigen::Index sample = 0; sample < rule->nodes.size();
+                     ++sample) {
+                    if (rule->weights[sample] == 0.0) continue;
+                    const Eigen::VectorXd scaled =
+                        posterior.lengthscales *
+                        mixtureScale(rule->nodes[sample], rule->nu);
+                    prior += rule->weights[sample] *
+                             squaredExponentialGaussianDouble(
+                                 measure.covariance, scaled);
+                }
+                node.prior_variance =
+                    posterior.signal_variance * static_cast<double>(prior);
+                for (Eigen::Index row = 0; row < points_.rows(); ++row) {
+                    long double value = 0.0L;
+                    for (Eigen::Index sample = 0; sample < rule->nodes.size();
+                         ++sample) {
+                        if (rule->weights[sample] == 0.0) continue;
+                        const Eigen::VectorXd scaled =
+                            posterior.lengthscales *
+                            mixtureScale(rule->nodes[sample], rule->nu);
+                        value += rule->weights[sample] *
+                                 squaredExponentialGaussianMean(
+                                     points_.row(row), measure.mean,
+                                     measure.covariance, scaled);
+                    }
+                    node.kernel_mean[row] =
+                        posterior.signal_variance * static_cast<double>(value);
+                }
+            }
+            const Eigen::VectorXd whitened =
+                gpr::linalg::forward_solve(posterior.factor, node.kernel_mean);
+            node.precision_kernel_mean =
+                gpr::linalg::back_solve(posterior.factor, whitened);
+            long double explained = 0.0L;
+            for (const double value: whitened) {
+                explained += static_cast<long double>(value) * value;
+            }
+            node.explained_variance = static_cast<double>(explained);
+            node.mean_residual =
+                config_.use_prior_mean
+                    ? 1.0 - posterior.precision_ones.dot(node.kernel_mean)
+                    : 0.0;
+            node.mean_shift_variance = config_.use_prior_mean
+                                           ? node.mean_residual *
+                                                 node.mean_residual /
+                                                 posterior.mean_precision
+                                           : 0.0;
+            node.weights = node.precision_kernel_mean;
+            if (config_.use_prior_mean) {
+                node.weights += node.mean_residual / posterior.mean_precision *
+                                posterior.precision_ones;
+            }
+            long double mean = 0.0L;
+            for (Eigen::Index index = 0; index < node.weights.size(); ++index) {
+                mean += static_cast<long double>(node.weights[index]) *
+                        static_cast<long double>(values_[index]);
+            }
+            node.mean = static_cast<double>(mean);
+            node.raw_variance = node.prior_variance - node.explained_variance +
+                                node.mean_shift_variance;
+            const double roundoff =
+                kVarianceRoundoffFactor *
+                std::numeric_limits<double>::epsilon() *
+                (node.prior_variance + node.explained_variance);
+            if (node.raw_variance < -roundoff) {
+                throw std::runtime_error(
+                    "posterior integral variance is materially negative");
+            }
+            node.raw_variance = std::max(0.0, node.raw_variance);
+            node.aleatoric_variance =
+                (node.weights.array().square() *
+                 (noise_.array() + posterior.extra_noise_variance))
+                    .sum();
+            node.epistemic_variance =
+                posterior.loo_scale * posterior.loo_scale * posterior.tp_scale *
+                std::max(0.0, node.raw_variance - node.aleatoric_variance);
+            node.variance = node.aleatoric_variance + node.epistemic_variance;
+            nodes.push_back(node);
+            report.mean += posterior.weight * node.mean;
+            report.prior_integral_variance +=
+                posterior.weight * node.prior_variance;
+            report.explained_variance +=
+                posterior.weight * node.explained_variance;
+            report.mean_shift_variance +=
+                posterior.weight * node.mean_shift_variance;
+            report.aleatoric_variance +=
+                posterior.weight * node.aleatoric_variance;
+            report.gp_variance +=
+                posterior.weight *
+                std::max(0.0, node.raw_variance - node.aleatoric_variance);
+            report.epistemic_variance +=
+                posterior.weight * node.epistemic_variance;
+            report.loo_calibration_scale +=
+                posterior.weight * (posterior.loo_scale - 1.0);
+            report.loo_predictive_scale += posterior.weight * posterior.loo_rms;
+            report.numerical_abs_tolerance =
+                std::max(report.numerical_abs_tolerance, roundoff);
+            report.tp_variance_scale +=
+                posterior.weight * (posterior.tp_scale - 1.0);
+            report.condition_number +=
+                posterior.weight * posterior.condition_number;
+            report.effective_nugget += posterior.weight * posterior.nugget;
+        }
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            const double delta = nodes[index].mean - report.mean;
+            report.hyperparameter_variance +=
+                posteriors_[index].weight * delta * delta;
+        }
+        report.variance = report.aleatoric_variance +
+                          report.epistemic_variance +
+                          report.hyperparameter_variance;
+        report.std_dev = std::sqrt(std::max(0.0, report.variance));
+        report.observation_noise_variance = report.aleatoric_variance;
+        report.variance_model = report.observation_noise_variance +
+                                report.gp_variance +
+                                report.hyperparameter_variance;
         report.quadrature_models = static_cast<int>(posteriors_.size());
         return report;
     }
@@ -2024,6 +2620,22 @@ double BayesianQuadratureModel::signalVariance() const
     return impl_->signal_variance_;
 }
 
+BayesianQuadratureBasis BayesianQuadratureModel::basis() const
+{
+    return impl_->config_.basis;
+}
+
+void BayesianQuadratureModel::setBasis(BayesianQuadratureBasis basis)
+{
+    if (basis != BayesianQuadratureBasis::FollowConfig &&
+        basis != BayesianQuadratureBasis::None &&
+        basis != BayesianQuadratureBasis::Constant &&
+        basis != BayesianQuadratureBasis::Affine) {
+        throw std::invalid_argument("BQ basis is not recognised");
+    }
+    impl_->config_.basis = basis;
+}
+
 void BayesianQuadratureModel::setSignalVariance(double value)
 {
     if (!(value > 0.0) || !std::isfinite(value)) {
@@ -2175,6 +2787,12 @@ BayesianQuadratureIntegralReport BayesianQuadratureModel::integrateReport(
     const Eigen::Ref<const Eigen::VectorXd>& upper) const
 {
     return impl_->integrateReport(lower, upper);
+}
+
+BayesianQuadratureIntegralReport BayesianQuadratureModel::integrateReport(
+    const BayesianQuadratureMeasure& measure) const
+{
+    return impl_->integrateReport(measure);
 }
 
 BayesianQuadratureCumulative BayesianQuadratureModel::integrateCumulative(
