@@ -5,9 +5,11 @@
 #include "GprMeanPotential.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
+#include "gpr/auxiliary/MinImage.h"
 #include "gpr/neb/Session.h"
 #include "structures/Structures.h"
 
@@ -119,10 +121,16 @@ void GprMeanPotential::validateSystem(long N, const int* atomicNrs,
             throw std::invalid_argument(
                 "GprMeanPotential::force: atomic numbers do not match GP");
     }
-    for (int entry = 0; entry < 9; ++entry) {
-        if (box[entry] != config.cell[entry])
-            throw std::invalid_argument(
-                "GprMeanPotential::force: cell does not match GP");
+    constexpr double kCellAtol = 1.0e-12;
+    const auto periodic = gpr::geometry::cellPeriodicAxes(config.cell);
+    for (int row = 0; row < 3; ++row) {
+        if (!periodic[static_cast<std::size_t>(row)]) continue;
+        for (int col = 0; col < 3; ++col) {
+            const int entry = 3 * row + col;
+            if (!(std::abs(box[entry] - config.cell[entry]) <= kCellAtol))
+                throw std::invalid_argument(
+                    "GprMeanPotential::force: cell does not match GP");
+        }
     }
 }
 

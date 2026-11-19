@@ -177,13 +177,26 @@ TEST(GprMeanPotentialTest, WrapperExposesBatchSurface)
 
 TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
 {
-    gpr::GaussianProcessRegression model;
     const gpr::Observation train = twoPoint();
-    fitCholesky(model, train);
+    gpr::InputParameters params;
+    gpr::AtomsConfiguration cfg = gpr::tests::cuH2Config(train);
+    const std::array<double, 9> box{12.0, 0.0, 0.0, 0.0, 12.0,
+                                    0.0,  0.0, 0.0, 12.0};
+    std::copy(box.begin(), box.end(), cfg.cell);
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, cfg);
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 0.0;
+    model.setParameters(setup);
+    gpr::tests::configureCuH2Kernel(model, model.getAtomsConfig());
+    model.updateModelWithFullData(train);
+
     pot::GprMeanPotential surface(model);
     std::vector<double> forces(6);
     double energy = 0.0;
-    const std::array<double, 9> box{};
     const std::array<int, 2> wrong_species{1, 29};
 
     EXPECT_THROW(surface.force(2, train.R.row(0).data(), wrong_species.data(),
@@ -192,11 +205,79 @@ TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
 
     const std::array<int, 2> species{29, 1};
     auto wrong_box = box;
-    wrong_box[0] = 1.0;
+    wrong_box[0] += 2.0e-12;
     EXPECT_THROW(
         surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
                       &energy, nullptr, wrong_box.data()),
         std::invalid_argument);
+}
+
+TEST(GprMeanPotentialTest, AcceptsNonperiodicAndMixedPeriodicSlabBoxes)
+{
+    const gpr::Observation train = twoPoint();
+    const std::array<int, 2> species{29, 1};
+    const std::array<double, 9> slab_box{12.0, 0.0, 0.0, 0.0, 12.0,
+                                         0.0,  0.0, 0.0, 20.0};
+
+    {
+        gpr::InputParameters params;
+        params.gp_nonperiodic.value = 1;
+        gpr::AtomsConfiguration cfg = gpr::tests::cuH2Config(train);
+        std::copy(slab_box.begin(), slab_box.end(), cfg.cell);
+
+        gpr::GaussianProcessRegression model;
+        model.initialize(params, cfg);
+        model.setHssvdBackend(false);
+        model.setDisableOutputNormalization(true);
+        gpr::GPRSetup setup;
+        setup.jitter_sigma2 = 0.0;
+        model.setParameters(setup);
+        gpr::tests::configureCuH2Kernel(model, model.getAtomsConfig());
+        model.updateModelWithFullData(train);
+
+        pot::GprMeanPotential surface(model);
+        std::vector<double> forces(6);
+        double energy = 0.0;
+        surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
+                      &energy, nullptr, slab_box.data());
+        EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
+    }
+
+    {
+        gpr::InputParameters params;
+        params.cell_periodic.value[0] = 1;
+        params.cell_periodic.value[1] = 1;
+        params.cell_periodic.value[2] = 0;
+        gpr::AtomsConfiguration cfg = gpr::tests::cuH2Config(train);
+        std::copy(slab_box.begin(), slab_box.end(), cfg.cell);
+
+        gpr::GaussianProcessRegression model;
+        model.initialize(params, cfg);
+        model.setHssvdBackend(false);
+        model.setDisableOutputNormalization(true);
+        gpr::GPRSetup setup;
+        setup.jitter_sigma2 = 0.0;
+        model.setParameters(setup);
+        gpr::tests::configureCuH2Kernel(model, model.getAtomsConfig());
+        model.updateModelWithFullData(train);
+
+        pot::GprMeanPotential surface(model);
+        std::vector<double> forces(6);
+        double energy = 0.0;
+        std::array<double, 9> query_box{12.0 + 5.0e-13, 0.0, 0.0,
+                                        0.0,            12.0 - 5.0e-13, 0.0,
+                                        0.0,            0.0, 35.0};
+        surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
+                      &energy, nullptr, query_box.data());
+        EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
+
+        auto wrong_periodic_box = slab_box;
+        wrong_periodic_box[0] += 2.0e-12;
+        EXPECT_THROW(surface.force(2, train.R.row(0).data(), species.data(),
+                                   forces.data(), &energy, nullptr,
+                                   wrong_periodic_box.data()),
+                     std::invalid_argument);
+    }
 }
 
 TEST(GprMeanPotentialTest, ResetModelRejectsNullAndChangesEpoch)
