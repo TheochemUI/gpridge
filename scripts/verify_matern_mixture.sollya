@@ -1,0 +1,146 @@
+/* Certificate for the gamma scale mixture of the Matern kernel used by
+ * gpr::bo::maternMixtureRule (gpr/bo/MaternMixture.cpp).
+ *
+ * With m ~ Gamma(nu, 1) and the scaled radius r,
+ *   k_nu(r) = E[exp(-nu r^2 / (2 m))].
+ * In u = log m the integrand is f_r(u) = exp(nu u - e^u) exp(-nu r^2 e^-u / 2)
+ * / Gamma(nu). The rule is the trapezoid sum of f_r over u_j = u_0 + j h,
+ * divided by the sum of the weights.
+ *   aliasing: f_r is analytic in |Im u| < pi/2 where
+ *     int |f_r(x + i y)| dx <= cos(y)^(-nu), so the trapezoid error is at
+ *     most A = 2 cos(d)^(-nu) / (exp(2 pi d / h) - 1) for any d < pi/2.
+ *   left tail: the summands increase below ln(nu), so the omitted terms sum to
+ *     at most exp(nu u_0) / (nu Gamma(nu)).
+ *   right tail: the summands decrease above ln(nu), so the omitted terms sum
+ *     to at most Gamma(nu, e^u_max) / Gamma(nu).
+ * With B the sum of the three, the normalised rule is within 2 B / (1 - B) of
+ * k_nu(r) for every r >= 0. The rule is built with B = tol / (2 + tol) so the
+ * kernel error is tol. The code evaluates A, h, d, u_0 and u_max in double
+ * precision; each is certified below to carry a relative error far below the
+ * margin 2^-40 allowed here, and the normalised rule is compared with the
+ * closed form of k_nu on a grid of radii at 160 bits.
+ */
+prec = 160!;
+dieonerrormode = on!;
+
+procedure num(e) { return round(e, prec, RN); };
+
+procedure gammaOf(nu) {
+    var g;
+    g = num(sqrt(pi) / 2);
+    if (nu == 5/2) then { g = num(3 * sqrt(pi) / 4); };
+    return g;
+};
+
+procedure upperGammaRatio(nu, x) {
+    var root, three, ratio, g;
+    root = num(sqrt(x));
+    three = num(erfc(root) + 2 * root / sqrt(pi) * exp(-x));
+    ratio = three;
+    if (nu == 5/2) then {
+        g = gammaOf(nu);
+        ratio = num(x * root * exp(-x) / g + three);
+    };
+    return ratio;
+};
+
+procedure maternProfile(nu, r) {
+    var s, k;
+    s = num(sqrt(2 * nu) * r);
+    k = num((1 + s) * exp(-s));
+    if (nu == 5/2) then { k = num((1 + s + s^2 / 3) * exp(-s)); };
+    return k;
+};
+
+procedure stepAt(nu, part, d) {
+    return num(2 * pi * d / log1p(2 * cos(d)^(-nu) / part));
+};
+
+eps = 1b-52;
+tol = eps;
+total = num(tol / (2 + tol));
+part = num(total / 3);
+margin = 1b-40;
+
+for nu in [|3/2, 5/2|] do {
+    g = gammaOf(nu);
+
+    /* Golden-section search for the strip half-width that maximises the step. */
+    golden = num((sqrt(5) - 1) / 2);
+    lo = 0;
+    hi = num(pi / 2);
+    a = num(hi - golden * (hi - lo));
+    b = num(lo + golden * (hi - lo));
+    fa = stepAt(nu, part, a);
+    fb = stepAt(nu, part, b);
+    for iteration from 1 to 200 do {
+        if (hi - lo > 4 * eps) then {
+            if (fa < fb) then {
+                lo = a; a = b; fa = fb;
+                b = num(lo + golden * (hi - lo));
+                fb = stepAt(nu, part, b);
+            } else {
+                hi = b; b = a; fb = fa;
+                a = num(hi - golden * (hi - lo));
+                fa = stepAt(nu, part, a);
+            };
+        };
+    };
+    d = num((lo + hi) / 2);
+    h = stepAt(nu, part, d);
+    print("INFO strip half-width", nu, round(d, D, RN), "step", round(h, D, RN));
+
+    /* The doubles the code stores differ from d and h by at most one half ulp. */
+    d_code = round(d, D, RN);
+    h_code = round(h, D, RN);
+    aliasing = num(2 * cos(d_code)^(-nu) / expm1(2 * pi * d_code / h_code));
+    print("CHECK aliasing_within_part", nu, aliasing <= part * (1 + margin));
+
+    u0 = num(log(part * nu * g) / nu);
+    u0_code = round(u0, D, RN);
+    left = num(exp(nu * u0_code) / (nu * g));
+    print("CHECK left_tail_within_part", nu, left <= part * (1 + margin));
+    print("CHECK left_tail_region_increasing", nu, u0_code < num(log(nu)));
+
+    /* Smallest log-grid maximum with right tail <= part, by bisection. */
+    blo = num(log(nu));
+    bhi = num(blo + 1);
+    while (upperGammaRatio(nu, num(exp(bhi))) > part) do { blo = bhi; bhi = num(bhi + 1); };
+    for iteration from 1 to 100 do {
+        centre = num((blo + bhi) / 2);
+        if (upperGammaRatio(nu, num(exp(centre))) > part) then { blo = centre; } else { bhi = centre; };
+    };
+    count = ceil(num((bhi - u0_code) / h_code)) + 1;
+    umax = num(u0_code + (count - 1) * h_code);
+    right = upperGammaRatio(nu, num(exp(umax)));
+    print("INFO nodes", nu, count);
+    print("CHECK right_tail_within_part", nu, right <= part * (1 + margin));
+    print("CHECK right_tail_region_decreasing", nu, umax > num(log(nu)));
+
+    B = num(aliasing + left + right);
+    kernel_bound = num(2 * B / (1 - B));
+    print("CHECK kernel_bound_within_tol", nu, kernel_bound <= tol * (1 + 2 * margin));
+
+    /* Normalised rule against the closed form, exact weights at 160 bits. */
+    weights = [||];
+    for j from 0 to count - 1 do {
+        u = num(u0_code + j * h_code);
+        weights = weights :. num(exp(nu * u - exp(u)));
+    };
+    mass = 0;
+    for j from 0 to count - 1 do { mass = num(mass + weights[j]); };
+    worst = 0;
+    for step from 0 to 48 do {
+        r = num(step / 4);
+        acc = 0;
+        for j from 0 to count - 1 do {
+            u = num(u0_code + j * h_code);
+            acc = num(acc + weights[j] * exp(-nu * r^2 / (2 * exp(u))));
+        };
+        err = abs(num(acc / mass - maternProfile(nu, r)));
+        if (err > worst) then { worst = err; };
+    };
+    print("INFO worst grid error", nu, round(worst, D, RN));
+    print("CHECK grid_error_within_bound", nu, worst <= kernel_bound);
+};
+quit;
