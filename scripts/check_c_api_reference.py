@@ -77,9 +77,7 @@ def table_problems(names: list[str], text: str) -> list[str]:
         else:
             cells = found[0]
             if len(cells) != len(COLUMNS):
-                problems.append(
-                    f"{name}: {len(cells)} cells, expected {len(COLUMNS)}"
-                )
+                problems.append(f"{name}: {len(cells)} cells, expected {len(COLUMNS)}")
             else:
                 for title, cell in zip(COLUMNS, cells):
                     if not cell:
