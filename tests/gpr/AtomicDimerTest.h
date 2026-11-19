@@ -80,7 +80,7 @@ public:
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
     void verifyDisabledIndexRecoveryMakesNoOracleProbes();
-    void verifyCurvatureUncertaintyUsesJointCovariance();
+    void verifyCurvatureUncertaintyUsesJointCovariance(bool stable);
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
     void verifyLocalRestartUsesCurrentCurvature();
