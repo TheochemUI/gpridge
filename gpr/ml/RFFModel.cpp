@@ -16,6 +16,8 @@
 #include "../auxiliary/InverseDistanceDescriptor.h"
 #include "../linalg/CutlassGemm.h"
 #include "../linalg/DenseLLTInverse.h"
+#include "../linalg/ExactSum.h"
+#include "../linalg/MpiCollectives.h"
 #include "../linalg/MpiCommunicator.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
@@ -177,15 +179,6 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     // Contig slab partition: rank r owns points [N*r/np, N*(r+1)/np).
     // Falls back to the full range when np == 1, so the serial path is
     // covered by the same code below (no separate uniprocessor branch).
-    const Eigen::Index my_lo = (N * mpi_rank) / mpi_nprocs;
-    const Eigen::Index my_hi = (N * (mpi_rank + 1)) / mpi_nprocs;
-    const Eigen::Index n_loc = my_hi - my_lo;
-
-    // Per-rank A_loc, rhs_loc accumulators. Both stay D_eff^2 / D_eff
-    // sized so the collective volume below is independent of N.
-    EigenMatrix A_loc = EigenMatrix::Zero(D_eff, D_eff);
-    Eigen::VectorXd rhs_loc = Eigen::VectorXd::Zero(D_eff);
-
     // --- Energy reference (MPI-uniform training_data.E(0,0) read) ---
     const auto energy_at = [&](Eigen::Index row) -> double {
         return training_data.E.rows() == 1 ? training_data.E(0, row)
@@ -193,41 +186,38 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     };
     e_ref_ = training_data.E.size() > 0 ? energy_at(0) : 0.0;
 
-    // Local Z block: (n_loc * (1 + D)) rows x D_eff cols. Allocated
-    // even when n_loc == 0 (rank may have an empty slab if np > N) so
-    // the sizes downstream stay consistent; the GEMMs against an
-    // empty matrix are no-ops and still contribute zero to the
-    // collective.
-    if (n_loc > 0) {
+    // Fixed canonical observation tiles so local GEMM blocking and exact
+    // cross-rank accumulation are independent of mpi_nprocs.
+    constexpr Eigen::Index kObsTile = 8;
+    const Eigen::Index n_obs_tiles = (N + kObsTile - 1) / kObsTile;
+    std::vector<EigenMatrix> owned_A_tiles;
+    std::vector<linalg::ExactSum> rhs_exact(static_cast<std::size_t>(D_eff));
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+
+    for (Eigen::Index tile = mpi_rank; tile < n_obs_tiles; tile += mpi_nprocs) {
+        const Eigen::Index tile_lo = tile * kObsTile;
+        const Eigen::Index n_loc = std::min(kObsTile, N - tile_lo);
         const Eigen::Index n_loc_rows = n_loc * (1 + D);
-        EigenMatrix Z_loc(n_loc_rows, D_eff);
-        Z_loc.setZero();
+        EigenMatrix Z_loc = EigenMatrix::Zero(n_loc_rows, D_eff);
         Eigen::VectorXd y_loc(n_loc_rows);
         Eigen::VectorXd prec_loc(n_loc_rows);
 
-        Eigen::VectorXd phi;
-        EigenMatrix J_phi;
-
         for (Eigen::Index i_loc = 0; i_loc < n_loc; ++i_loc) {
-            const Eigen::Index i = my_lo + i_loc;
-
+            const Eigen::Index i = tile_lo + i_loc;
             Coord xi(1, D);
             xi.row(0) = training_data.R.row(i);
-
             InverseDistanceDescriptor::computeWithJacobian(
                 xi, conf_info_, phi, J_phi, far_field_radius_);
 
             Eigen::VectorXd u = W_ * phi + b_;
             Eigen::VectorXd z = c_ * u.array().cos().matrix();
 
-            // Energy row: i_loc within the local energy block.
             Z_loc.row(i_loc).head(D_rff) = z.transpose();
             Z_loc(i_loc, D_rff) = 1.0;
             y_loc(i_loc) = energy_at(i) - e_ref_;
             prec_loc(i_loc) = 1.0 / noise_var;
 
-            // Gradient rows: n_loc + i_loc*D + d. Constant column stays
-            // zero from the Z_loc initialisation.
             Eigen::VectorXd sin_u = u.array().sin().matrix();
             EigenMatrix WJ = W_ * J_phi;
             for (Eigen::Index d = 0; d < D; ++d) {
@@ -241,63 +231,87 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
             }
         }
 
-        // Fold the precision into Z^T once (same trick as the serial
-        // code, just on the local slab). ZtP_loc is D_eff x n_loc_rows.
         EigenMatrix ZtP_loc = Z_loc.transpose();
         for (Eigen::Index j = 0; j < n_loc_rows; ++j) {
             ZtP_loc.col(j) *= prec_loc(j);
         }
 
-        // GEMM the local contributions.  CUTLASS builds route the dense
-        // rank-local products through CUDA when the node has enough visible
-        // devices for its local MPI ranks; CPU builds and GPU-less or
-        // oversubscribed runs keep the existing Eigen/BLAS path.
+        EigenMatrix A_tile(D_eff, D_eff);
+        Eigen::VectorXd rhs_tile(D_eff);
         bool used_cutlass = false;
 #ifdef GPR_HAVE_CUTLASS
         if (linalg::cutlass::availableForLocalRank(mpi_local_rank,
                                                    mpi_local_nprocs)) {
-            A_loc = linalg::cutlass::gemm_nn(ZtP_loc, Z_loc);
+            A_tile = linalg::cutlass::gemm_nn(ZtP_loc, Z_loc);
             EigenMatrix y_mat(y_loc.rows(), 1);
             y_mat.col(0) = y_loc;
             const EigenMatrix rhs_mat =
                 linalg::cutlass::gemm_nn(ZtP_loc, y_mat);
-            rhs_loc = rhs_mat.col(0);
+            rhs_tile = rhs_mat.col(0);
             used_cutlass = true;
             normal_equation_backend_ = NormalEquationBackend::Cutlass;
         }
 #endif
         if (!used_cutlass) {
-            A_loc.noalias() = ZtP_loc * Z_loc;
-            rhs_loc.noalias() = ZtP_loc * y_loc;
+            A_tile.noalias() = ZtP_loc * Z_loc;
+            rhs_tile.noalias() = ZtP_loc * y_loc;
+        }
+        owned_A_tiles.push_back(std::move(A_tile));
+        for (Eigen::Index r = 0; r < D_eff; ++r) {
+            rhs_exact[static_cast<std::size_t>(r)].add(rhs_tile(r));
         }
     }
 
-    // --- Reduce A and rhs across ranks (no-op when np == 1) ---------
-    EigenMatrix A = A_loc;
-    Eigen::VectorXd rhs = rhs_loc;
 #ifdef GPR_HAVE_MPI
     if (mpi_nprocs > 1) {
-#ifdef GPR_LINALG_SCALAPACK
-        if (mpi_rank == 0) {
-            A = EigenMatrix::Zero(D_eff, D_eff);
-            rhs = Eigen::VectorXd::Zero(D_eff);
-        } else {
-            A.resize(0, 0);
-            rhs.resize(0);
-        }
-        MPI_Reduce(A_loc.data(), mpi_rank == 0 ? A.data() : nullptr,
-                   static_cast<int>(D_eff * D_eff), MPI_DOUBLE, MPI_SUM, 0,
-                   communication_->view().comm);
-        MPI_Reduce(rhs_loc.data(), mpi_rank == 0 ? rhs.data() : nullptr,
-                   static_cast<int>(D_eff), MPI_DOUBLE, MPI_SUM, 0,
-                   communication_->view().comm);
-#else
+#ifndef GPR_LINALG_SCALAPACK
         throw std::runtime_error(
             "RFFModel::build: multi-rank MPI RFF requires "
             "linalg_backend=scalapack");
 #endif
     }
 #endif
+
+    if (mpi_nprocs > 1) {
+        linalg::exact_sum_bcast(rhs_exact.data(), static_cast<int>(D_eff),
+                                communication_->view());
+    }
+    Eigen::VectorXd rhs(D_eff);
+    for (Eigen::Index r = 0; r < D_eff; ++r)
+        rhs(r) = rhs_exact[static_cast<std::size_t>(r)].value();
+
+    EigenMatrix A(D_eff, D_eff);
+    constexpr Eigen::Index kRowBatch = 32;
+    std::vector<linalg::ExactSum> row_exact;
+    for (Eigen::Index r0 = 0; r0 < D_eff; r0 += kRowBatch) {
+        const Eigen::Index rlen = std::min(kRowBatch, D_eff - r0);
+        row_exact.assign(static_cast<std::size_t>(rlen * D_eff),
+                         linalg::ExactSum{});
+        for (const auto& tile_mat: owned_A_tiles) {
+            for (Eigen::Index col = 0; col < D_eff; ++col) {
+                for (Eigen::Index dr = 0; dr < rlen; ++dr) {
+                    row_exact[static_cast<std::size_t>(dr + col * rlen)].add(
+                        tile_mat(r0 + dr, col));
+                }
+            }
+        }
+        if (mpi_nprocs > 1) {
+            linalg::exact_sum_bcast(row_exact.data(),
+                                    static_cast<int>(rlen * D_eff),
+                                    communication_->view());
+        }
+        for (Eigen::Index col = 0; col < D_eff; ++col) {
+            for (Eigen::Index dr = 0; dr < rlen; ++dr) {
+                A(r0 + dr, col) =
+                    row_exact[static_cast<std::size_t>(dr + col * rlen)]
+                        .value();
+            }
+        }
+    }
+    if (mpi_nprocs > 1 && mpi_rank != 0) {
+        A.resize(0, 0);
+        rhs.resize(0);
+    }
 
     // BLR ridge: A <- A + I (regularises the small-D_rff overdetermined
     // system; same coefficient as the serial BLR path). The energy rows
