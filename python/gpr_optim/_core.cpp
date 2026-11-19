@@ -1464,11 +1464,17 @@ NB_MODULE(_core, m) {
       "energy_noise_rms=0.125) so from_rgpot can wrap a real C++ pot\n"
       "without a heavy PES.");
 
+  m.def(
+      "_make_rgpot_gp_surface",
+      [](std::shared_ptr<gpr::GaussianProcessRegression> model) {
+        return std::make_shared<pot::GprMeanPotential>(std::move(model));
+      },
+      "model"_a);
+
   nb::class_<pot::GprMeanPotential, rgpot::PotentialBase>(
       m, "RgpotGPSurface",
-      "A trained GPRidge posterior mean implementing rgpot::PotentialBase.")
-      .def(nb::init<std::shared_ptr<gpr::GaussianProcessRegression>>(),
-           "model"_a)
+      "A trained GPRidge posterior mean implementing rgpot::PotentialBase.\n"
+      "Create it with GaussianProcess.as_rgpot().")
       .def("_reset_model", &pot::GprMeanPotential::resetModel, "model"_a)
       .def(
           "__call__",
