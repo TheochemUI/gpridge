@@ -465,6 +465,19 @@ elif linalg_backend == 'kokkos'
         '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
         '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
     ]
+    # Installed next to KokkosBackend.h so an out-of-tree consumer can
+    # include that header without repeating the -D flags.
+    kokkos_build_config = configure_file(
+        input: 'gpr/linalg/KokkosBuildConfig.h.in',
+        output: 'KokkosBuildConfig.h',
+        configuration: {
+            'GPR_KOKKOS_EXECUTION_KIND': kokkos_execution,
+            'GPR_KOKKOS_MEMORY_KIND': kokkos_memory,
+        },
+    )
+    if get_option('do_install')
+        install_headers(kokkos_build_config, subdir: 'gpr/linalg')
+    endif
     kokkos_tpls = kokkos_kernels_dep.get_variable(
         cmake: 'KokkosKernels_TPLS',
         default_value: '',

@@ -12,6 +12,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "KokkosBackend.h"
 #include "KokkosFactor.h"
@@ -39,6 +40,61 @@ using host_vector_t = Kokkos::View<double*, Kokkos::HostSpace,
 using host_const_vector_t =
     Kokkos::View<const double*, Kokkos::HostSpace,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+
+template <class MemorySpace>
+inline constexpr bool is_host_space_v =
+    std::is_same_v<std::remove_cv_t<MemorySpace>, Kokkos::HostSpace>;
+
+enum class CopyRole { Internal, ToExecution, ToHost };
+
+template <class DestinationView, class SourceView>
+inline void audited_deep_copy(const DestinationView& destination,
+                              const SourceView& source, std::size_t bytes,
+                              CopyRole role)
+{
+    constexpr bool source_host =
+        is_host_space_v<typename SourceView::memory_space>;
+    constexpr bool destination_host =
+        is_host_space_v<typename DestinationView::memory_space>;
+    if (role == CopyRole::ToExecution) {
+        recordKokkosBoundaryToExecution(bytes);
+        if (source_host && destination_host) recordKokkosMirrorCreate(bytes);
+    } else if (role == CopyRole::ToHost) {
+        recordKokkosBoundaryToHost(bytes);
+        if (source_host && destination_host) recordKokkosMirrorCreate(bytes);
+    }
+    recordKokkosDeepCopy(source_host, destination_host, bytes);
+    Kokkos::deep_copy(destination, source);
+}
+
+template <class ExecutionSpace, class DestinationView, class SourceView>
+inline void audited_deep_copy(const ExecutionSpace& execution,
+                              const DestinationView& destination,
+                              const SourceView& source, std::size_t bytes,
+                              CopyRole role)
+{
+    constexpr bool source_host =
+        is_host_space_v<typename SourceView::memory_space>;
+    constexpr bool destination_host =
+        is_host_space_v<typename DestinationView::memory_space>;
+    if (role == CopyRole::ToExecution) {
+        recordKokkosBoundaryToExecution(bytes);
+        if (source_host && destination_host) recordKokkosMirrorCreate(bytes);
+    } else if (role == CopyRole::ToHost) {
+        recordKokkosBoundaryToHost(bytes);
+        if (source_host && destination_host) recordKokkosMirrorCreate(bytes);
+    }
+    recordKokkosDeepCopy(source_host, destination_host, bytes);
+    Kokkos::deep_copy(execution, destination, source);
+}
+
+template <class ViewType>
+inline auto audited_create_mirror_view(const ViewType& view)
+{
+    recordKokkosMirrorCreate(view.size() *
+                             sizeof(typename ViewType::value_type));
+    return Kokkos::create_mirror_view(view);
+}
 
 inline void ensure_kokkos()
 {
@@ -79,14 +135,14 @@ inline device_matrix_t to_device(host_const_matrix_t h,
                                  const std::string& label)
 {
     device_matrix_t d(std::string(label), h.extent(0), h.extent(1));
-    Kokkos::deep_copy(d, h);
+    audited_deep_copy(d, h, h.size() * sizeof(double), CopyRole::ToExecution);
     return d;
 }
 inline device_vector_t to_device(host_const_vector_t h,
                                  const std::string& label)
 {
     device_vector_t d(std::string(label), h.extent(0));
-    Kokkos::deep_copy(d, h);
+    audited_deep_copy(d, h, h.size() * sizeof(double), CopyRole::ToExecution);
     return d;
 }
 
@@ -95,18 +151,18 @@ inline void to_eigen(const device_matrix_t& d, EigenMatrix& M)
 {
     M.resize(d.extent(0), d.extent(1));
     auto h = wrap(M);
-    Kokkos::deep_copy(h, d);
+    audited_deep_copy(h, d, d.size() * sizeof(double), CopyRole::ToHost);
 }
 inline void to_eigen(const device_vector_t& d, Eigen::VectorXd& v)
 {
     v.resize(d.extent(0));
     auto h = wrap(v);
-    Kokkos::deep_copy(h, d);
+    audited_deep_copy(h, d, d.size() * sizeof(double), CopyRole::ToHost);
 }
 
-template <class ExecutionSpace, class MatrixView>
-void solve_lower(const ExecutionSpace& space, const MatrixView& factor,
-                 MatrixView& rhs, bool transpose)
+template <class ExecutionSpace, class FactorView, class RhsView>
+void solve_lower(const ExecutionSpace& space, const FactorView& factor,
+                 RhsView& rhs, bool transpose)
 {
 #if defined(KOKKOS_ENABLE_HIP)
     if constexpr (std::is_same_v<ExecutionSpace, Kokkos::HIP>) {
@@ -134,6 +190,9 @@ void solve_lower(const ExecutionSpace& space, const MatrixView& factor,
     } else
 #endif
     {
+        // Solve on the views' own execution space. Kokkos::Serial on an
+        // OpenMP build partitions through the default space and does not
+        // match a column-wise substitution.
         KokkosBlas::trsm(space, "L", "L", transpose ? "T" : "N", "N", 1.0,
                          factor, rhs);
         space.fence("gpr triangular solve");
@@ -168,23 +227,19 @@ inline void cholesky_inverse_on_device(const device_matrix_t& factor,
 inline void column_squared_norms(const device_matrix_t& matrix,
                                  const device_vector_t& norms)
 {
-    using policy_t = Kokkos::TeamPolicy<exec_space>;
-    using member_t = typename policy_t::member_type;
     const int rows = kokkosSolverExtent(matrix.extent(0));
     const int cols = kokkosSolverExtent(matrix.extent(1));
+    // Each column is summed from row 0 upward. A team reduction changes
+    // the bits when the thread count changes.
     Kokkos::parallel_for(
-        "gpr column squared norms", policy_t(cols, Kokkos::AUTO),
-        KOKKOS_LAMBDA(const member_t& team) {
-            const int j = team.league_rank();
+        "gpr column squared norms", Kokkos::RangePolicy<exec_space>(0, cols),
+        KOKKOS_LAMBDA(const int j) {
             double sum = 0.0;
-            Kokkos::parallel_reduce(
-                Kokkos::TeamThreadRange(team, rows),
-                [&](const int i, double& partial) {
-                    const double value = matrix(i, j);
-                    partial += value * value;
-                },
-                sum);
-            Kokkos::single(Kokkos::PerTeam(team), [&]() { norms(j) = sum; });
+            for (int i = 0; i < rows; ++i) {
+                const double value = matrix(i, j);
+                sum += value * value;
+            }
+            norms(j) = sum;
         });
     exec_space{}.fence("gpr column squared norms");
 }

@@ -2384,7 +2384,8 @@ NB_MODULE(_core, m) {
             query.R = positions.transpose();
             gp.calculatePotentialDispatched(query);
             Eigen::VectorXd design, coeff;
-            if (!gp.hssvdEnergyDesign(query.R, design, coeff)) {
+            if (!gp.hssvdEnergyDesign(query.R, design, coeff) &&
+                !gp.denseEnergyDesign(query.R, design, coeff)) {
               raise_gpridge("InternalError",
                             "prediction factors unavailable for this model");
             }

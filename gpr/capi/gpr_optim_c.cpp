@@ -1277,7 +1277,8 @@ int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
     *energy = query.E(0, 0);
     Eigen::VectorXd design;
     Eigen::VectorXd coeff;
-    if (!model->model->hssvdEnergyDesign(query.R, design, coeff))
+    if (!model->model->hssvdEnergyDesign(query.R, design, coeff) &&
+        !model->model->denseEnergyDesign(query.R, design, coeff))
         return GPR_FAIL(GPR_ERR_INTERNAL);
     if (design.size() > capacity) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     const int n = static_cast<int>(design.size());

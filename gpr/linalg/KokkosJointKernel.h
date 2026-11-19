@@ -8,6 +8,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 namespace gpr::linalg::kokkos_joint {
 
@@ -496,7 +498,7 @@ struct ValidateFunctor {
 
 inline bool scalars_ok(double m, double c, double eta)
 {
-    return Kokkos::isfinite(m) && m > 0.0 && Kokkos::isfinite(c) && c >= 0.0 &&
+    return Kokkos::isfinite(m) && m >= 0.0 && Kokkos::isfinite(c) && c >= 0.0 &&
            Kokkos::isfinite(eta) && eta >= 0.0;
 }
 
@@ -507,12 +509,21 @@ ValidationReport run_validation(const ExecSpace& exec,
     const index_type total = f.e_feat + f.e_chan + f.e_type + f.e_len + f.e_w +
                              f.e_noise + f.e_dnoise;
     Counts c{};
-    Kokkos::parallel_reduce(
-        "gpr::linalg::kokkos_joint::validate",
-        Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
-                                                                      total),
-        f, Kokkos::Sum<Counts, Kokkos::HostSpace>(c));
-    exec.fence("gpr::linalg::kokkos_joint::validate");
+    if constexpr (std::is_same_v<typename ExecSpace::memory_space,
+                                 Kokkos::HostSpace>) {
+        // Kokkos::Sum of this aggregate drops the result under OpenMP on
+        // Kokkos 4.7. One pass keeps every count.
+        exec.fence("gpr::linalg::kokkos_joint::validate");
+        for (index_type idx = 0; idx < total; ++idx)
+            f(idx, c);
+    } else {
+        Kokkos::parallel_reduce(
+            "gpr::linalg::kokkos_joint::validate",
+            Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(
+                exec, 0, total),
+            f, Kokkos::Sum<Counts, Kokkos::HostSpace>(c));
+        exec.fence("gpr::linalg::kokkos_joint::validate");
+    }
     ValidationReport r;
     r.nonfinite_features = c.v[0];
     r.nonfinite_jacobian = c.v[1];
@@ -746,7 +757,6 @@ void contract_kernel_derivatives(
                     "W must be n x n");
     const std::size_t count = 2 + static_cast<std::size_t>(hyper.types());
     detail::require(out.extent(0) == count, "out must have 2 + G entries");
-    const index_type total = detail::checked_product(rows.rows(), rows.rows());
     detail::ContractFunctor<ExecSpace> f{count,
                                          rows,
                                          W,
@@ -758,11 +768,46 @@ void contract_kernel_derivatives(
                                          eta,
                                          rows.rows(),
                                          hyper.types()};
-    Kokkos::parallel_reduce(
-        "gpr::linalg::kokkos_joint::contract_kernel_derivatives",
-        Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
-                                                                      total),
-        f, out);
+    exec.fence("gpr joint derivative contraction");
+    // Fixed addition order: an OpenMP reduction changes bits with the thread
+    // count, and the hyperparameter gradient is compared across 1, 2, 4, 8.
+    // Each row is summed on its own, in column order, and the rows are then
+    // added from 0 to n-1. That order does not depend on how many threads
+    // evaluate the rows.
+    if constexpr (std::is_same_v<typename ExecSpace::memory_space,
+                                 Kokkos::HostSpace>) {
+        const index_type n = rows.rows();
+        (void)detail::checked_product(n, n);
+        std::vector<double> row_acc(static_cast<std::size_t>(n) * count, 0.0);
+        double* const base = row_acc.data();
+        const auto width = count;
+        Kokkos::parallel_for(
+            "gpr joint derivative contraction rows",
+            Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec,
+                                                                          0, n),
+            KOKKOS_LAMBDA(const index_type i) {
+                double* slot = base + static_cast<std::size_t>(i) * width;
+                for (index_type j = 0; j < n; ++j)
+                    f(j * n + i, slot);
+            });
+        exec.fence("gpr joint derivative contraction");
+        std::vector<double> acc(count, 0.0);
+        for (index_type i = 0; i < n; ++i) {
+            const double* slot = base + static_cast<std::size_t>(i) * count;
+            for (std::size_t r = 0; r < count; ++r)
+                acc[r] += slot[r];
+        }
+        for (std::size_t r = 0; r < count; ++r)
+            out(static_cast<int>(r)) = acc[r];
+    } else {
+        const index_type total =
+            detail::checked_product(rows.rows(), rows.rows());
+        Kokkos::parallel_reduce(
+            "gpr::linalg::kokkos_joint::contract_kernel_derivatives",
+            Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(
+                exec, 0, total),
+            f, out);
+    }
 }
 
 // out(r) = sum_i W(i,i) dnoise(i,r): the independent diagonal noise gradient.
@@ -778,11 +823,128 @@ void contract_noise_derivatives(
                     "out must have R entries");
     if (out.extent(0) == 0) return;
     detail::NoiseContractFunctor<ExecSpace> f{out.extent(0), W, dnoise};
-    Kokkos::parallel_reduce(
-        "gpr::linalg::kokkos_joint::contract_noise_derivatives",
-        Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(
-            exec, 0, static_cast<index_type>(W.extent(0))),
-        f, out);
+    exec.fence("gpr joint noise contraction");
+    if constexpr (std::is_same_v<typename ExecSpace::memory_space,
+                                 Kokkos::HostSpace>) {
+        std::vector<double> acc(out.extent(0), 0.0);
+        const auto rows = static_cast<index_type>(W.extent(0));
+        for (index_type i = 0; i < rows; ++i)
+            f(i, acc.data());
+        for (std::size_t r = 0; r < acc.size(); ++r)
+            out(static_cast<int>(r)) = acc[r];
+    } else {
+        Kokkos::parallel_reduce(
+            "gpr::linalg::kokkos_joint::contract_noise_derivatives",
+            Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(
+                exec, 0, static_cast<index_type>(W.extent(0))),
+            f, out);
+    }
+}
+
+// Directional first and second derivatives of the training kernel.
+// `direction` is (d log m, d log l_0, ..., d log l_{G-1}) and, when one
+// entry longer, d log sigma^2 of the already-uploaded observation noise.
+// The constant kernel does not depend on that direction. Diagonal entries
+// include the relative nugget (1 + eta).
+template <class ExecSpace>
+void assemble_directional(
+    const ExecSpace& exec, const JointRows<ExecSpace>& rows,
+    const PairTypeIndex<ExecSpace>& index, const JointHyper<ExecSpace>& hyper,
+    double eta, const typename Views<ExecSpace>::const_vector& noise,
+    const typename Views<ExecSpace>::const_vector& direction,
+    const typename Views<ExecSpace>::matrix& first,
+    const typename Views<ExecSpace>::matrix& second)
+{
+    detail::check_rows(rows);
+    detail::check_index(index, rows.features(), hyper.types());
+    const index_type n = rows.rows();
+    detail::require(first.extent(0) == static_cast<std::size_t>(n) &&
+                        first.extent(1) == static_cast<std::size_t>(n) &&
+                        second.extent(0) == first.extent(0) &&
+                        second.extent(1) == first.extent(1),
+                    "directional derivatives must be n x n");
+    detail::require(
+        direction.extent(0) == static_cast<std::size_t>(hyper.types()) + 1 ||
+            direction.extent(0) == static_cast<std::size_t>(hyper.types()) + 2,
+        "directional derivative has the wrong parameter count");
+    const index_type total = detail::checked_product(n, n);
+    const auto offsets = index.offsets;
+    const auto perm = index.perm;
+    const auto s = hyper.inverse_squared_lengths;
+    const double m = hyper.magnitude;
+    const int n_types = hyper.types();
+    const bool have_noise =
+        direction.extent(0) == static_cast<std::size_t>(n_types) + 2 &&
+        noise.extent(0) == static_cast<std::size_t>(n);
+    Kokkos::parallel_for(
+        "gpr::linalg::kokkos_joint::assemble_directional",
+        Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
+                                                                      total),
+        KOKKOS_LAMBDA(const index_type idx) {
+            const index_type i = idx % n;
+            const index_type j = idx / n;
+            const detail::Sums u =
+                detail::total_sums(rows, i, rows, j, offsets, perm, s, n_types);
+            const double k = m * Kokkos::exp(-u.t);
+            const bool di = rows.channel(i) > 0;
+            const bool dj = rows.channel(j) > 0;
+            const double dm = direction(0);
+            double dk = k * dm;
+            detail::Sums du{0.0, 0.0, 0.0, 0.0};
+            for (int g = 0; g < n_types; ++g) {
+                const double dg = direction(1 + g);
+                const detail::Sums ug =
+                    detail::type_sums(rows, i, rows, j, offsets, perm, s, g);
+                dk += 2.0 * k * ug.t * dg;
+                du.t += -2.0 * ug.t * dg;
+                du.A += -2.0 * ug.A * dg;
+                du.B += -2.0 * ug.B * dg;
+                du.C += -2.0 * ug.C * dg;
+            }
+            double d2k = dk * dm;
+            detail::Sums d2u{0.0, 0.0, 0.0, 0.0};
+            for (int g = 0; g < n_types; ++g) {
+                const double dg = direction(1 + g);
+                const detail::Sums ug =
+                    detail::type_sums(rows, i, rows, j, offsets, perm, s, g);
+                d2k += 2.0 * dg * (dk * ug.t - 2.0 * k * ug.t * dg);
+                const double dg2 = 4.0 * dg * dg;
+                d2u.t += ug.t * dg2;
+                d2u.A += ug.A * dg2;
+                d2u.B += ug.B * dg2;
+                d2u.C += ug.C * dg2;
+            }
+            double d1 = 0.0, d2 = 0.0;
+            if (!di && !dj) {
+                d1 = dk;
+                d2 = d2k;
+            } else if (di && !dj) {
+                d1 = -2.0 * (dk * u.A + k * du.A);
+                d2 = -2.0 * (d2k * u.A + 2.0 * dk * du.A + k * d2u.A);
+            } else if (!di && dj) {
+                d1 = 2.0 * (dk * u.B + k * du.B);
+                d2 = 2.0 * (d2k * u.B + 2.0 * dk * du.B + k * d2u.B);
+            } else {
+                const double q = 2.0 * u.C - 4.0 * u.A * u.B;
+                const double dq = 2.0 * du.C - 4.0 * (du.A * u.B + u.A * du.B);
+                const double d2q =
+                    2.0 * d2u.C -
+                    4.0 * (d2u.A * u.B + 2.0 * du.A * du.B + u.A * d2u.B);
+                d1 = dk * q + k * dq;
+                d2 = d2k * q + 2.0 * dk * dq + k * d2q;
+            }
+            if (i == j) {
+                d1 *= 1.0 + eta;
+                d2 *= 1.0 + eta;
+                if (have_noise) {
+                    const double dn = direction(n_types + 1);
+                    d1 += noise(i) * dn;
+                    d2 += noise(i) * dn * dn;
+                }
+            }
+            first(i, j) = d1;
+            second(i, j) = d2;
+        });
 }
 
 }  // namespace gpr::linalg::kokkos_joint

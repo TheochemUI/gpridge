@@ -6,6 +6,7 @@
 #include <KokkosBlas3_gemm.hpp>
 #include <KokkosBlas3_trsm.hpp>
 #include <Kokkos_Core.hpp>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -23,6 +24,125 @@
 
 namespace gpr {
 namespace linalg {
+namespace {
+struct GlobalKokkosTransferAudit {
+    std::atomic<std::size_t> h2d_calls{0}, h2d_bytes{0}, d2h_calls{0},
+        d2h_bytes{0}, d2d_calls{0}, d2d_bytes{0}, h2h_calls{0}, h2h_bytes{0},
+        to_exec_calls{0}, to_exec_bytes{0}, to_host_calls{0}, to_host_bytes{0},
+        mirror_calls{0}, mirror_bytes{0}, max_to_exec{0}, max_to_host{0};
+};
+GlobalKokkosTransferAudit& transfer_audit()
+{
+    static GlobalKokkosTransferAudit counters;
+    return counters;
+}
+void add_pair(std::atomic<std::size_t>& calls, std::atomic<std::size_t>& bytes,
+              std::size_t amount) noexcept
+{
+    calls.fetch_add(1, std::memory_order_relaxed);
+    bytes.fetch_add(amount, std::memory_order_relaxed);
+}
+}  // namespace
+
+void resetKokkosTransferAuditStats() noexcept
+{
+    auto& audit = transfer_audit();
+    audit.h2d_calls.store(0, std::memory_order_relaxed);
+    audit.h2d_bytes.store(0, std::memory_order_relaxed);
+    audit.d2h_calls.store(0, std::memory_order_relaxed);
+    audit.d2h_bytes.store(0, std::memory_order_relaxed);
+    audit.d2d_calls.store(0, std::memory_order_relaxed);
+    audit.d2d_bytes.store(0, std::memory_order_relaxed);
+    audit.h2h_calls.store(0, std::memory_order_relaxed);
+    audit.h2h_bytes.store(0, std::memory_order_relaxed);
+    audit.to_exec_calls.store(0, std::memory_order_relaxed);
+    audit.to_exec_bytes.store(0, std::memory_order_relaxed);
+    audit.to_host_calls.store(0, std::memory_order_relaxed);
+    audit.to_host_bytes.store(0, std::memory_order_relaxed);
+    audit.mirror_calls.store(0, std::memory_order_relaxed);
+    audit.mirror_bytes.store(0, std::memory_order_relaxed);
+    audit.max_to_exec.store(0, std::memory_order_relaxed);
+    audit.max_to_host.store(0, std::memory_order_relaxed);
+}
+
+void raise_max(std::atomic<std::size_t>& slot, std::size_t bytes) noexcept
+{
+    std::size_t seen = slot.load(std::memory_order_relaxed);
+    while (bytes > seen &&
+           !slot.compare_exchange_weak(seen, bytes, std::memory_order_relaxed))
+        ;
+}
+
+KokkosTransferAuditStats kokkosTransferAuditStats() noexcept
+{
+    auto& audit = transfer_audit();
+    KokkosTransferAuditStats result;
+    result.host_to_device.calls =
+        audit.h2d_calls.load(std::memory_order_relaxed);
+    result.host_to_device.bytes =
+        audit.h2d_bytes.load(std::memory_order_relaxed);
+    result.device_to_host.calls =
+        audit.d2h_calls.load(std::memory_order_relaxed);
+    result.device_to_host.bytes =
+        audit.d2h_bytes.load(std::memory_order_relaxed);
+    result.device_to_device.calls =
+        audit.d2d_calls.load(std::memory_order_relaxed);
+    result.device_to_device.bytes =
+        audit.d2d_bytes.load(std::memory_order_relaxed);
+    result.host_to_host.calls = audit.h2h_calls.load(std::memory_order_relaxed);
+    result.host_to_host.bytes = audit.h2h_bytes.load(std::memory_order_relaxed);
+    result.boundary_to_execution.calls =
+        audit.to_exec_calls.load(std::memory_order_relaxed);
+    result.boundary_to_execution.bytes =
+        audit.to_exec_bytes.load(std::memory_order_relaxed);
+    result.boundary_to_host.calls =
+        audit.to_host_calls.load(std::memory_order_relaxed);
+    result.boundary_to_host.bytes =
+        audit.to_host_bytes.load(std::memory_order_relaxed);
+    result.mirror_create_calls =
+        audit.mirror_calls.load(std::memory_order_relaxed);
+    result.mirror_create_bytes =
+        audit.mirror_bytes.load(std::memory_order_relaxed);
+    result.max_boundary_to_execution =
+        audit.max_to_exec.load(std::memory_order_relaxed);
+    result.max_boundary_to_host =
+        audit.max_to_host.load(std::memory_order_relaxed);
+    return result;
+}
+
+void detail::recordKokkosDeepCopy(bool source_host, bool destination_host,
+                                  std::size_t bytes) noexcept
+{
+    auto& audit = transfer_audit();
+    if (source_host && !destination_host)
+        add_pair(audit.h2d_calls, audit.h2d_bytes, bytes);
+    else if (!source_host && destination_host)
+        add_pair(audit.d2h_calls, audit.d2h_bytes, bytes);
+    else if (!source_host && !destination_host)
+        add_pair(audit.d2d_calls, audit.d2d_bytes, bytes);
+    else
+        add_pair(audit.h2h_calls, audit.h2h_bytes, bytes);
+}
+
+void detail::recordKokkosMirrorCreate(std::size_t bytes) noexcept
+{
+    add_pair(transfer_audit().mirror_calls, transfer_audit().mirror_bytes,
+             bytes);
+}
+
+void detail::recordKokkosBoundaryToExecution(std::size_t bytes) noexcept
+{
+    auto& audit = transfer_audit();
+    add_pair(audit.to_exec_calls, audit.to_exec_bytes, bytes);
+    raise_max(audit.max_to_exec, bytes);
+}
+
+void detail::recordKokkosBoundaryToHost(std::size_t bytes) noexcept
+{
+    auto& audit = transfer_audit();
+    add_pair(audit.to_host_calls, audit.to_host_bytes, bytes);
+    raise_max(audit.max_to_host, bytes);
+}
 
 bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
@@ -208,7 +328,10 @@ struct KokkosWorkspace::Impl {
         witness = supplied;
         const auto n = static_cast<std::size_t>(witness.rows());
         detail::reserve_view(factor, n, n, "gpr workspace factor");
-        Kokkos::deep_copy(factor, detail::wrap(witness));
+        detail::audited_deep_copy(
+            factor, detail::wrap(witness),
+            static_cast<std::size_t>(witness.size()) * sizeof(double),
+            detail::CopyRole::ToExecution);
         ++stats.factor_uploads;
         stats.factor_upload_bytes += detail::byte_count(witness.size());
         resident = true;
@@ -219,7 +342,10 @@ struct KokkosWorkspace::Impl {
         detail::reserve_view(work, static_cast<std::size_t>(rhs.rows()),
                              static_cast<std::size_t>(rhs.cols()),
                              "gpr workspace rhs");
-        Kokkos::deep_copy(work, detail::wrap(rhs));
+        detail::audited_deep_copy(
+            work, detail::wrap(rhs),
+            static_cast<std::size_t>(rhs.size()) * sizeof(double),
+            detail::CopyRole::ToExecution);
         stats.rhs_upload_bytes += detail::byte_count(rhs.size());
     }
 
@@ -393,13 +519,25 @@ double KokkosFactor::halfLogDeterminant() const
     state.rejectFinalized();
     const auto factor = state.factor;
     double result = 0.0;
-    Kokkos::parallel_reduce(
-        "gpr resident log determinant",
-        Kokkos::RangePolicy<detail::exec_space>(0, order_),
-        KOKKOS_LAMBDA(const int row, double& sum) {
-            sum += Kokkos::log(factor(row, row));
-        },
-        result);
+    if constexpr (detail::is_host_space_v<detail::mem_space>) {
+        // Kokkos::Serial still reduces through the default execution
+        // space, so the sum would move with the OpenMP thread count.
+        for (Eigen::Index row = 0; row < order_; ++row)
+            result += std::log(factor(row, row));
+    } else {
+        Kokkos::parallel_reduce(
+            "gpr resident log determinant",
+            Kokkos::RangePolicy<detail::exec_space>(0, order_),
+            KOKKOS_LAMBDA(const int row, double& sum) {
+                sum += Kokkos::log(factor(row, row));
+            },
+            result);
+    }
+    detail::recordKokkosBoundaryToHost(sizeof(double));
+    if constexpr (detail::is_host_space_v<detail::mem_space>)
+        detail::recordKokkosMirrorCreate(sizeof(double));
+    detail::recordKokkosDeepCopy(!detail::is_host_space_v<detail::mem_space>,
+                                 true, sizeof(double));
     state.stats.result_download_bytes += sizeof(double);
     return result;
 }

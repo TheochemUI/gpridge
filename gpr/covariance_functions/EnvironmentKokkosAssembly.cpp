@@ -6,6 +6,7 @@
 #include <Kokkos_Core.hpp>
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -42,7 +43,8 @@ DeviceArray<T> copy(const T* source, std::size_t count,
     Kokkos::View<const T*, Kokkos::HostSpace,
                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>
         host(source, count);
-    Kokkos::deep_copy(device, host);
+    kd::audited_deep_copy(device, host, count * sizeof(T),
+                          kd::CopyRole::ToExecution);
     return device;
 }
 
@@ -114,23 +116,47 @@ DeviceEnvironments upload(const gpr::detail::EnvironmentBatchView& source)
     return DeviceEnvironments(std::move(result));
 }
 
+struct PairScratch {
+    std::size_t jet = 0, weighted = 0, gram = 0, block = 0, bytes = 0;
+};
+
+PairScratch pairScratch(const gpr::detail::EnvironmentBatchView& left,
+                        const gpr::detail::EnvironmentBatchView& right,
+                        int channel_count)
+{
+    if (channel_count <= 0)
+        throw std::invalid_argument("invalid environment chunk shape");
+    const std::size_t al = left.atoms, ar = right.atoms;
+    const std::size_t dl = left.dimensions, dr = right.dimensions;
+    const std::size_t features = left.features;
+    const std::size_t nc = static_cast<std::size_t>(channel_count);
+    PairScratch scratch;
+    scratch.jet = al * ar * (2 + dl + dr);
+    scratch.weighted = nc * al * dr * features;
+    scratch.gram = nc * al * dl * dr;
+    scratch.block = nc * (1 + dl) * (1 + dr);
+    const std::size_t doubles =
+        scratch.jet + scratch.weighted + scratch.gram + scratch.block;
+    if (doubles == 0 ||
+        doubles > std::numeric_limits<std::size_t>::max() / sizeof(double))
+        throw std::overflow_error("environment pair scratch overflows");
+    scratch.bytes = doubles * sizeof(double);
+    return scratch;
+}
+
 std::size_t pairsPerChunk(const DeviceEnvironments& left_environments,
                           const DeviceEnvironments& right_environments,
                           int channel_count, std::size_t scratch_bytes)
 {
-    if (left_environments.empty() || right_environments.empty() ||
-        channel_count <= 0)
+    if (left_environments.empty() || right_environments.empty())
         throw std::invalid_argument("invalid environment chunk shape");
-    const auto& left = left_environments.storage()->view;
-    const auto& right = right_environments.storage()->view;
-    const std::size_t al = left.atoms, ar = right.atoms;
-    const std::size_t dl = left.dimensions, dr = right.dimensions;
-    const std::size_t features = left.features;
-    const std::size_t nc = channel_count;
-    const std::size_t doubles = al * ar * (2 + dl + dr) +
-                                nc * al * dr * features + nc * al * dl * dr +
-                                nc * (1 + dl) * (1 + dr);
-    return std::max<std::size_t>(1, scratch_bytes / (doubles * sizeof(double)));
+    const PairScratch scratch =
+        pairScratch(left_environments.storage()->view,
+                    right_environments.storage()->view, channel_count);
+    if (scratch.bytes > scratch_bytes)
+        throw std::invalid_argument(
+            "one environment pair exceeds the scratch budget");
+    return scratch_bytes / scratch.bytes;
 }
 
 Eigen::VectorXd assemble(const DeviceEnvironments& left_environments,
@@ -154,17 +180,20 @@ Eigen::VectorXd assemble(const DeviceEnvironments& left_environments,
             throw std::invalid_argument("environment pair index is invalid");
 
     const std::size_t al = left.view.atoms, ar = right.view.atoms;
-    const std::size_t dl = left.view.dimensions, dr = right.view.dimensions;
-    const std::size_t features = left.view.features;
-    const std::size_t nc = batch.channel_count, count = batch.pair_count;
-    const std::size_t jet_size = al * ar * (2 + dl + dr);
-    const std::size_t weighted_size = nc * al * dr * features;
-    const std::size_t gram_size = nc * al * dl * dr;
-    const std::size_t block_size = nc * (1 + dl) * (1 + dr);
+    const std::size_t nc = static_cast<std::size_t>(batch.channel_count);
+    const std::size_t count = batch.pair_count;
+    const PairScratch one =
+        pairScratch(left.view, right.view, batch.channel_count);
+    const std::size_t jet_size = one.jet;
+    const std::size_t weighted_size = one.weighted;
+    const std::size_t gram_size = one.gram;
+    const std::size_t block_size = one.block;
 
     // Every work item reads one pair and writes one entry, so a chunk of
     // pairs gives the bits the whole batch would. The scratch holds one
     // chunk and is reused; only the finished blocks cross to the host.
+    // A single pair that does not fit is an error, not a silent allocation
+    // past the budget.
     const std::size_t chunk =
         std::min(count, pairsPerChunk(left_environments, right_environments,
                                       batch.channel_count, scratch_bytes));
@@ -205,9 +234,10 @@ Eigen::VectorXd assemble(const DeviceEnvironments& left_environments,
         Kokkos::View<double*, Kokkos::HostSpace,
                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>
             host(result.data() + first * block_size, length);
-        Kokkos::deep_copy(
-            host,
-            Kokkos::subview(blocks, std::make_pair(std::size_t(0), length)));
+        const auto block =
+            Kokkos::subview(blocks, std::make_pair(std::size_t(0), length));
+        kd::audited_deep_copy(host, block, length * sizeof(double),
+                              kd::CopyRole::ToHost);
     }
     return result;
 }

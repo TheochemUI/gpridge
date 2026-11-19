@@ -942,6 +942,39 @@ bool GaussianProcessRegression::hssvdEnergyDesign(const FieldMatrixd& query,
     return design.size() == coeff.size() && design.size() > 0;
 }
 
+bool GaussianProcessRegression::denseEnergyDesign(const FieldMatrixd& query,
+                                                  Eigen::VectorXd& design,
+                                                  Eigen::VectorXd& coeff) const
+{
+    if (use_hssvd_backend_ || query.rows() != 1 || !is_decomposed_succesfully ||
+        R_matrix.rows() == 0)
+        return false;
+    Eigen::VectorXd weights;
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        materializeDeviceAlpha();
+        weights = a;
+    } else
+#endif
+        weights = a;
+    if (weights.size() == 0 || weights.size() != R_matrix.rows()) return false;
+    aux::AuxiliaryFunctionality auxiliary;
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    auxiliary.assembleMatrixOfRepetitiveCoordinates(query, query_rows,
+                                                    query_indices);
+    EigenMatrix cross;
+    evaluateCovarianceMatrix(rowsInTrainingFactorLayout(R_matrix), query_rows,
+                             permuteTrainingVector(R_indices), query_indices,
+                             cross, /*serial_per_rank=*/true);
+    if (cross.rows() != weights.size() || cross.cols() < 1 ||
+        !cross.col(0).allFinite() || !weights.allFinite())
+        return false;
+    design = cross.col(0);
+    coeff = std::move(weights);
+    return true;
+}
+
 void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 {
     if (hssvd_dual_kernel_) {
@@ -2817,14 +2850,24 @@ bool GaussianProcessRegression::trainingFactorAppendable(
                 sexpat_cov_func->getConfInfo(),
                 sexpat_cov_func->farFieldRadius()))
             return false;
-        const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+        const auto& length_matrix = sexpat_cov_func->getLengthScaleRef();
+        Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
+            length_matrix.data(), length_matrix.size());
+        const Eigen::Index pair_types = sexpat_cov_func->getConfInfo().n_pt;
+        if (lengths.size() == 1 && pair_types > 1)
+            lengths = Eigen::VectorXd::Constant(pair_types, lengths(0));
+        const Eigen::Index channels = detail::storedObservationChannelCount(
+            device_posterior_->trainingChannels());
+        const Eigen::Index old_rows = device_posterior_->trainingRows().rows();
+        if (channels <= 0 || old_rows % channels != 0) return false;
+        // `observations` counts geometries, as the host signature does.
+        const Eigen::Index new_rows = observations * channels;
         return device_posterior_->canAppend(
-            observations,
+            new_rows,
             lik_gaussian->evaluateTrainingVariance(
                 device_posterior_->trainingRows()),
-            Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size()),
-            sexpat_cov_func->getMagnSigma2(), const_cov_fun->getConstSigma2(),
-            jitter_sigma2);
+            lengths, sexpat_cov_func->getMagnSigma2(),
+            const_cov_fun->getConstSigma2(), jitter_sigma2);
     }
 #endif
 #ifdef GPR_LINALG_SCALAPACK

@@ -142,7 +142,12 @@ public:
                     it->second = std::min(it->second, r);
             }
         }
-        for (const auto& [key, contact]: shortest) {
+        // Named members rather than a structured binding: the lambda
+        // below captures the key, and Clang's OpenMP mode cannot
+        // capture a structured binding.
+        for (const auto& contact_entry: shortest) {
+            const auto& key = contact_entry.first;
+            const double contact = contact_entry.second;
             const double covalent_sum =
                 priors::ZBLPriorMean::covalentRadius(key.first) +
                 priors::ZBLPriorMean::covalentRadius(key.second);

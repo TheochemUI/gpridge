@@ -21,6 +21,9 @@
 #include "../AtomicInducingPosterior.h"
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
+#ifdef GPR_LINALG_KOKKOS
+#include "../../linalg/KokkosMolecularPosterior.h"
+#endif
 #include "../JointObservation.h"
 #include "../PhaseTimers.h"
 #include "../RgminOpt.h"
@@ -2419,7 +2422,7 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     const Eigen::Index count = old_count + added_count;
     const Eigen::Index dof = state.observations.R.cols();
 #ifdef GPR_LINALG_KOKKOS
-    materializeDeviceAlpha();
+    if (hasDevicePosterior()) return;
 #endif
     const Eigen::VectorXd alpha =
         (use_hssvd_backend_ || descriptor_predictor_ready_)
@@ -2507,7 +2510,17 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {
         const auto& positions = full_fit_observations_.R;
 #ifdef GPR_LINALG_KOKKOS
-        materializeDeviceAlpha();
+        if (hasDevicePosterior()) {
+            const Eigen::VectorXd position = R.row(0).transpose();
+            prepared = [this, position](const Eigen::VectorXd& direction,
+                                        Eigen::VectorXd& action) {
+                return device_posterior_->meanHessianAction(position, direction,
+                                                            y_scale_, action);
+            };
+            add_physical_prior = true;
+        } else
+            materializeDeviceAlpha();
+        if (!hasDevicePosterior()) {
 #endif
         const Eigen::VectorXd weights =
             y_scale_ * ((use_hssvd_backend_ || descriptor_predictor_ready_)
@@ -2524,6 +2537,9 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                                              weights)(R.row(0).transpose());
             add_physical_prior = static_cast<bool>(prepared);
         }
+#ifdef GPR_LINALG_KOKKOS
+        }
+#endif
     }
     if (prepared && add_physical_prior) {
         const auto prior_pairs =

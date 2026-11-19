@@ -11,6 +11,9 @@
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
+#ifdef GPR_LINALG_KOKKOS
+#include "../../linalg/KokkosMolecularPosterior.h"
+#endif
 #include "../../linalg/TeamFactor.h"
 #include "../PhaseTimers.h"
 #include "Helpers.h"
@@ -135,6 +138,17 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
         return std::isfinite(curvature);
     }
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        // Derivative matrices stay in execution memory. Building them on the
+        // host would cross an n by n kernel for every curvature probe.
+        const double prior_curvature =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+        curvature = device_posterior_->directionalCurvature(direction);
+        if (!unregularized_marginal_likelihood_) curvature += prior_curvature;
+        return std::isfinite(curvature);
+    }
+#endif
     EigenMatrix first, second;
     bool derivatives_ready = false;
     // Prefer the precomputed-geometry derivative assembly even when the caller
@@ -484,22 +498,26 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             }
             calculateMeanPrediction(y);
         }
-        // A device-resident posterior leaves b empty and keeps the weights on
-        // the device.
+        // A device-resident posterior contracts each probe in execution
+        // memory. The inverse is not formed and the coefficients stay there.
 #ifdef GPR_LINALG_KOKKOS
-        if (hasDevicePosterior()) {
-            materializeDeviceAlpha();
-            alpha = a;
-        } else
+        if (!hasDevicePosterior())
 #endif
             alpha = trainingSolver().unwhiten(b);
-        // The trace tr(C^-1 C_dd) is linear in the second derivative.
-        // One inverse of the common training factor serves every direction;
-        // solving against each C_dd repeats cubic work for the same operator.
-        invC = trainingSolver().inverse();
-        if (invC.rows() != y.size() || invC.cols() != y.size() ||
-            !invC.allFinite())
-            return false;
+#ifdef GPR_LINALG_KOKKOS
+        if (!hasDevicePosterior()) {
+#endif
+            // The trace tr(C^-1 C_dd) is linear in the second derivative.
+            // One inverse of the common training factor serves every direction;
+            // solving against each C_dd repeats cubic work for the same
+            // operator.
+            invC = trainingSolver().inverse();
+            if (invC.rows() != y.size() || invC.cols() != y.size() ||
+                !invC.allFinite())
+                return false;
+#ifdef GPR_LINALG_KOKKOS
+        }
+#endif
     }
     Eigen::VectorXd uDdim;
     if (!use_hssvd_curvature) extractUniqueIndices(x_ind, uDdim);
@@ -509,7 +527,11 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
         PhaseTimers::notePeak("curvature_probe");
-        if (use_hssvd_curvature) {
+        if (use_hssvd_curvature
+#ifdef GPR_LINALG_KOKKOS
+            || hasDevicePosterior()
+#endif
+        ) {
             double curvature = std::numeric_limits<double>::quiet_NaN();
             return evaluateDirectionalCurvature(
                        x_ind, x, y, direction, curvature,

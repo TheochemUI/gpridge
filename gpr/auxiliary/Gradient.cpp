@@ -64,6 +64,11 @@ void calculateCutoffDerivativeFields(
             second >= coordinates)
             throw std::invalid_argument(
                 "cutoff derivative coordinate is outside the geometry");
+        // Copies rather than the structured binding: the cutoff
+        // lambda captures these coordinates, and Clang's OpenMP mode
+        // cannot capture a structured binding.
+        const int left_coordinate = first;
+        const int right_coordinate = second;
         for (Eigen::Index i = 0; i < x1.rows(); ++i) {
             for (Eigen::Index j = 0; j < x2.rows(); ++j) {
                 gpr::forEachCutoffPair(
@@ -78,8 +83,10 @@ void calculateCutoffDerivativeFields(
                         const double inverse = 1.0 / (length * length);
                         const double delta =
                             (a ? a->value : 0.0) - (b ? b->value : 0.0);
-                        const double da = a ? a->derivative(first) : 0.0;
-                        const double db = b ? b->derivative(second) : 0.0;
+                        const double da =
+                            a ? a->derivative(left_coordinate) : 0.0;
+                        const double db =
+                            b ? b->derivative(right_coordinate) : 0.0;
                         const std::array<double, 3> values{
                             4.0 * inverse * delta * da,
                             -4.0 * inverse * delta * db,

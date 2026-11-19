@@ -726,7 +726,11 @@ struct GPNEBConfig {
     // (0 = exact dense-inverse trace). Routed to the GP via applyConfigToGP.
     int hutch_num_probes = 0;
     // HS-SVD eigen-form solver backend (#87).
+#ifdef GPR_LINALG_KOKKOS
+    bool use_hssvd_solver = false;
+#else
     bool use_hssvd_solver = true;
+#endif
     bool use_hssvd_objective_contractions = true;
     // chop_tol and dual_lapack_rrr struct defaults are conservative;
     // gprn CLI sets chop_tol=1e-6 and dual_lapack_rrr=true by default

@@ -12,6 +12,9 @@
 #include "BackendInterface.h"
 
 #if !defined(GPR_KOKKOS_EXECUTION_KIND) || !defined(GPR_KOKKOS_MEMORY_KIND)
+#include "KokkosBuildConfig.h"
+#endif
+#if !defined(GPR_KOKKOS_EXECUTION_KIND) || !defined(GPR_KOKKOS_MEMORY_KIND)
 #error \
     "KokkosBackend.h needs GPR_KOKKOS_EXECUTION_KIND and GPR_KOKKOS_MEMORY_KIND from the build"
 #endif
@@ -72,6 +75,41 @@ struct KokkosTransferStats {
     std::size_t factor_uploads = 0, factor_upload_bytes = 0,
                 rhs_upload_bytes = 0, result_download_bytes = 0;
 };
+
+struct KokkosTransferDirectionStats {
+    std::size_t calls = 0;
+    std::size_t bytes = 0;
+};
+
+/// Every wrapped deep_copy and create_mirror. `boundary_to_execution` and
+/// `boundary_to_host` are the logical host/execution crossings. On a
+/// host-memory backend those crossings are also recorded as mirror copies,
+/// with the same call and byte totals the device backend records as H2D/D2H.
+struct KokkosTransferAuditStats {
+    KokkosTransferDirectionStats host_to_device;
+    KokkosTransferDirectionStats device_to_host;
+    KokkosTransferDirectionStats device_to_device;
+    KokkosTransferDirectionStats host_to_host;
+    KokkosTransferDirectionStats boundary_to_execution;
+    KokkosTransferDirectionStats boundary_to_host;
+    std::size_t mirror_create_calls = 0;
+    std::size_t mirror_create_bytes = 0;
+    /// Largest single logical crossing. A resident operation's largest
+    /// crossing is a packed input or a requested output, never a factor.
+    std::size_t max_boundary_to_execution = 0;
+    std::size_t max_boundary_to_host = 0;
+};
+
+void resetKokkosTransferAuditStats() noexcept;
+[[nodiscard]] KokkosTransferAuditStats kokkosTransferAuditStats() noexcept;
+
+namespace detail {
+void recordKokkosDeepCopy(bool source_host, bool destination_host,
+                          std::size_t bytes) noexcept;
+void recordKokkosMirrorCreate(std::size_t bytes) noexcept;
+void recordKokkosBoundaryToExecution(std::size_t bytes) noexcept;
+void recordKokkosBoundaryToHost(std::size_t bytes) noexcept;
+}  // namespace detail
 
 /// Device copy of one physical host factor plus reusable device buffers.
 /// Every call takes the factor explicitly. The resident copy is reused only

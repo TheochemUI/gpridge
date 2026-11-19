@@ -70,8 +70,9 @@ private:
 inline constexpr std::size_t default_scratch_bytes = std::size_t(256) << 20;
 
 /// Pairs assemble() processes at once so that their scratch fits in
-/// @p scratch_bytes; at least one. A pair's scratch grows with the number of
-/// central atoms squared, so the batch is never allocated whole.
+/// @p scratch_bytes. One pair that does not fit is an error: the chunk
+/// count is never raised above the budget. A pair's scratch grows with the
+/// number of central atoms squared, so the batch is never allocated whole.
 [[nodiscard]] std::size_t pairsPerChunk(const DeviceEnvironments& left,
                                         const DeviceEnvironments& right,
                                         int channel_count,

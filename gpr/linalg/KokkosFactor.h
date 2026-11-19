@@ -128,6 +128,9 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
                              info.data()),
             "cusolverDnDpotrf");
         space.fence("gpr CUDA Cholesky");
+        recordKokkosMirrorCreate(sizeof(int));
+        recordKokkosDeepCopy(false, true, sizeof(int));
+        recordKokkosBoundaryToHost(sizeof(int));
         const auto status =
             Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, info);
         if (status() < 0)
@@ -152,6 +155,9 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
                                             matrix.data(), lda, info.data()),
                            "rocsolver_dpotrf");
         space.fence("gpr HIP Cholesky");
+        recordKokkosMirrorCreate(sizeof(int));
+        recordKokkosDeepCopy(false, true, sizeof(int));
+        recordKokkosBoundaryToHost(sizeof(int));
         const auto status =
             Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, info);
         if (status() < 0)

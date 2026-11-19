@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+#pragma once
+
+// Generated from the Kokkos device list. Out-of-tree code that includes
+// KokkosBackend.h gets these identifiers from this header; the library
+// build also passes them as -D flags, which take precedence.
+
+#define GPR_KOKKOS_EXECUTION_KIND @GPR_KOKKOS_EXECUTION_KIND@
+#define GPR_KOKKOS_MEMORY_KIND @GPR_KOKKOS_MEMORY_KIND@

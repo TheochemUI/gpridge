@@ -17,8 +17,9 @@ bool GaussianProcessRegression::canUseDevicePosterior() const
            !sexpat_cov_func->usesGeodesicHeatKernel() &&
            hyperparameter_objective_mode_ ==
                HyperparameterObjectiveMode::NLML &&
-           sexpat_cov_func->getLengthScaleRef().size() ==
-               sexpat_cov_func->getConfInfo().n_pt;
+           (sexpat_cov_func->getLengthScaleRef().size() == 1 ||
+            sexpat_cov_func->getLengthScaleRef().size() ==
+                sexpat_cov_func->getConfInfo().n_pt);
 }
 
 bool GaussianProcessRegression::hasDevicePosterior() const noexcept
@@ -46,8 +47,10 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const Eigen::VectorXd noise =
         lik_gaussian->evaluateTrainingVariance(ordered);
     const auto& length_matrix = sexpat_cov_func->getLengthScaleRef();
-    const Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
+    Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
         length_matrix.data(), length_matrix.size());
+    if (lengths.size() == 1 && configuration.n_pt > 1)
+        lengths = Eigen::VectorXd::Constant(configuration.n_pt, lengths(0));
     double result = std::numeric_limits<double>::infinity();
     bool factor_changed = false;
     const auto condition = [&](double jitter) {
@@ -149,17 +152,12 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
 
 void GaussianProcessRegression::refreshDeviceVarianceCalibration()
 {
-    hssvd_variance_calibration_factor_ = 1.0;
-    const Eigen::VectorXd alpha = device_posterior_->downloadAlpha();
-    if (alpha.size() < 2) return;
-    if (looCalibrationIsUnityFromCholeskyDiagonal(
-            alpha, device_posterior_->downloadFactorDiagonal()))
-        return;
-    const Eigen::VectorXd& inverse_diagonal =
-        trainingInverseDiagonalInFactorLayout();
-    if (inverse_diagonal.size() == alpha.size())
-        hssvd_variance_calibration_factor_ =
-            looVarianceCalibrationFactor(alpha, inverse_diagonal);
+    if (!hasDevicePosterior()) return;
+    // Same order as the host mean: the Cholesky-diagonal bound, then the
+    // block precision bounds, and only then the median of the squared
+    // scores. The cached scale belongs to the previous targets.
+    hssvd_variance_calibration_factor_ =
+        device_posterior_->refreshCalibration();
 }
 
 void GaussianProcessRegression::materializeDeviceFactor() const

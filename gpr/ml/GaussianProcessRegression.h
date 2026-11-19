@@ -2532,6 +2532,12 @@ public:
     [[nodiscard]] bool hssvdEnergyDesign(const FieldMatrixd& query,
                                          Eigen::VectorXd& design,
                                          Eigen::VectorXd& coeff) const;
+    /// Kernel row and posterior weights of one dense energy prediction.
+    /// The standardized energy is their dot product. Used when the
+    /// resident Cholesky posterior is the fitted model.
+    [[nodiscard]] bool denseEnergyDesign(const FieldMatrixd& query,
+                                         Eigen::VectorXd& design,
+                                         Eigen::VectorXd& coeff) const;
     [[nodiscard]] double hssvdBasisConditionNumberForTesting() const noexcept
     {
         return hssvd_basis_valid_ ? hssvd_basis_.conditionNumber() : 0.0;
@@ -4170,7 +4176,11 @@ private:
     // K = Psi diag(S^2) Psi^T instead of the Cholesky-of-C + jitter ladder,
     // making the regularized GP linear algebra O(1)-conditioned regardless of
     // the nugget. Cholesky baselines opt out through setHssvdBackend(false).
+#ifdef GPR_LINALG_KOKKOS
+    bool use_hssvd_backend_ = false;
+#else
     bool use_hssvd_backend_ = true;
+#endif
     bool use_hssvd_objective_contractions_ = true;
     double hssvd_dual_chop_tol_ = 0.0;
     int hssvd_dual_randomized_sketch_ = 0;

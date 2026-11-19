@@ -206,7 +206,7 @@ void GaussianProcessRegression::prepareDescriptorPredictor()
         full_cartesian_training_dimension_ < 0 || sexpat_cov_func == nullptr)
         return;
 #ifdef GPR_LINALG_KOKKOS
-    materializeDeviceAlpha();
+    if (hasDevicePosterior()) return;
 #endif
     if (a.size() == 0 || R_matrix.rows() != a.size()) return;
     Eigen::VectorXd l_feat;
@@ -598,6 +598,10 @@ void GaussianProcessRegression::calculateMeanPrediction(
     if (hasDevicePosterior()) {
         device_posterior_->setTargets(permuteTrainingVector(y));
         device_targets_placeholder_ = false;
+        // b = L^{-1} y is the contract of calculateMeanPrediction. The
+        // weights stay on the device; this copy is the vector the caller
+        // asked for (the Student-t prefactor is b·b).
+        b = device_posterior_->downloadWhitenedTargets();
         a.resize(0);
         return;
     }
@@ -1060,7 +1064,20 @@ GaussianProcessRegression::calibrateLeaveOneOut(
     }
 
 #ifdef GPR_LINALG_KOKKOS
-    materializeDeviceAlpha();
+    if (hasDevicePosterior()) {
+        const auto report = device_posterior_->leaveOneOut(
+            nominal_probability, outputVarianceScaleSquared());
+        LeaveOneOutCalibrationReport result;
+        result.components = static_cast<std::size_t>(report.components);
+        result.nominal_probability = report.nominal_probability;
+        result.empirical_coverage = report.empirical_coverage;
+        result.calibrated_coverage = report.calibrated_coverage;
+        result.calibration_scale = report.calibration_scale;
+        result.mean_standardized_residual = report.mean_standardized_residual;
+        result.rms_standardized_residual = report.rms_standardized_residual;
+        result.mean_log_predictive_density = report.mean_log_predictive_density;
+        return result;
+    }
 #endif
     Eigen::VectorXd weights;
     Eigen::VectorXd inverse_diagonal;
