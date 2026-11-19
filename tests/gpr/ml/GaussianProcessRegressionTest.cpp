@@ -79,6 +79,34 @@ bool hostFactorAssembly(const GaussianProcessRegression& model)
     return serialFactorPlacement && !model.devicePosteriorLiveForTesting();
 }
 
+// kappa(K) eps of the training covariance the model holds after its last
+// objective evaluation, measured by SVD. The device assembles the kernel with
+// its own libm and factors in a different order, so a resident posterior's
+// energy and gradient differ from the host's by a multiple of this on an
+// ill-conditioned K. Zero on a host path, where the comparisons keep their
+// tolerances.
+double deviceConditioningLimit(const GaussianProcessRegression& model,
+                               Eigen::Index* order = nullptr)
+{
+    if (!model.devicePosteriorCapableForTesting()) return 0.0;
+    const Eigen::MatrixXd covariance = model.trainingCovarianceForTesting();
+    if (covariance.rows() == 0) return 0.0;
+    if (order != nullptr) *order = covariance.rows();
+    const Eigen::VectorXd values =
+        Eigen::JacobiSVD<Eigen::MatrixXd>(covariance).singularValues();
+    return values(0) / values(values.size() - 1) *
+           std::numeric_limits<double>::epsilon();
+}
+
+// The relative tolerance of a dense solve, n kappa(K) eps, for a gradient
+// compared across the host and the device.
+double deviceConditioningSlack(const GaussianProcessRegression& model)
+{
+    Eigen::Index order = 0;
+    const double limit = deviceConditioningLimit(model, &order);
+    return static_cast<double>(order) * limit;
+}
+
 double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
 {
     if (factor.rows() == 0 || factor.rows() != factor.cols())
@@ -7042,6 +7070,7 @@ TEST_F(GaussianProcessRegressionTest,
     this->setHssvdBackend(false);
     this->evaluateEnergyAndGradientFromGeometry(
         inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+    const double reference_slack = deviceConditioningSlack(*this);
 
     double hssvd_energy = 0.0;
     Eigen::VectorXd hssvd_gradient;
@@ -7067,7 +7096,7 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LE(std::fabs(hssvd.energy - reference.energy),
               1.0e-10 * energy_scale);
     EXPECT_LE((hssvd.gradient - reference.gradient).cwiseAbs().maxCoeff(),
-              1.0e-8 * gradient_scale);
+              (1.0e-8 + reference_slack) * gradient_scale);
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -16991,6 +17020,20 @@ double objectiveMixedDifference(
            (4.0 * step * step);
 }
 
+// Absolute noise in one evaluation of the fit objective at theta that a
+// resident device posterior adds to a finite difference of it: the
+// conditioning slack of the covariance times the objective's magnitude. Zero
+// on a host path.
+double fitObjectiveNoise(gpr::GaussianProcessRegression& model,
+                         const Eigen::VectorXd& theta,
+                         const gpr::EigenMatrix& x,
+                         const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+                         const funcmin::MapObjectiveConfig& penalty)
+{
+    const double energy = fitObjective(model, theta, x, x_ind, y, penalty);
+    return deviceConditioningLimit(model) * std::max(1.0, std::abs(energy));
+}
+
 }  // namespace
 
 TEST_F(GaussianProcessRegressionTest,
@@ -17021,6 +17064,8 @@ TEST_F(GaussianProcessRegressionTest,
     Eigen::MatrixXd information;
     Eigen::MatrixXd directions;
     ASSERT_TRUE(this->fittedHyperparameterInformation(information, directions));
+    const double energy_noise =
+        fitObjectiveNoise(*this, theta, x1, x1_ind, inputs.y, penalty);
     ASSERT_EQ(directions.rows(), theta.size());
     ASSERT_EQ(directions.cols(), theta.size());
     EXPECT_EQ(
@@ -17043,10 +17088,13 @@ TEST_F(GaussianProcessRegressionTest,
             const double fine = objectiveMixedDifference(
                 *this, theta, x1, x1_ind, inputs.y, penalty, u, v, 2.0e-3);
             const double entry = information(i, j);
+            // A second difference divides the objective noise by step^2.
+            const double fine_noise = energy_noise / (2.0e-3 * 2.0e-3);
             SCOPED_TRACE(::testing::Message() << "entry " << i << "," << j);
             EXPECT_LE(std::abs(fine - entry),
-                      std::abs(coarse - entry) + 1.0e-9);
-            EXPECT_NEAR(fine, entry, 1.0e-4 * std::max(1.0, std::abs(entry)));
+                      std::abs(coarse - entry) + 1.0e-9 + fine_noise);
+            EXPECT_NEAR(fine, entry,
+                        1.0e-4 * std::max(1.0, std::abs(entry)) + fine_noise);
         }
     }
     // The snapshot describes the committed parameters only.
@@ -17086,8 +17134,11 @@ TEST_F(GaussianProcessRegressionTest,
         objectiveMixedDifference(*this, theta, x1, x1_ind, inputs.y, penalty,
                                  Eigen::VectorXd(directions.col(0)),
                                  Eigen::VectorXd(directions.col(1)), 2.0e-3);
+    const double noise =
+        fitObjectiveNoise(*this, theta, x1, x1_ind, inputs.y, penalty) /
+        (2.0e-3 * 2.0e-3);
     EXPECT_NEAR(information(0, 1), reference,
-                1.0e-4 * std::max(1.0, std::abs(reference)));
+                1.0e-4 * std::max(1.0, std::abs(reference)) + noise);
 }
 
 TEST_F(GaussianProcessRegressionTest,
