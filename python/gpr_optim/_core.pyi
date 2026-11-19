@@ -1671,6 +1671,17 @@ def apply_search_preset(config: GPNEBConfig, name: str) -> None:
     Raises ``InvalidArgumentError`` for an unknown name.
     """
 
+HAS_CONFIG_LOADER: bool
+"""True when the build has the TOML and Cap'n Proto configuration loader."""
+
+def load_config(path: str, method: str = "neb") -> dict[str, Any]:
+    """Load a TOML or Cap'n Proto configuration with the loader of gprn
+    and gprd. ``method="neb"`` returns ``gpneb`` (a ``GPNEBConfig``),
+    ``ocineb`` (an ``OCINEBConfig``), ``driver``, ``gp_init`` and
+    ``model_profile``. ``method="dimer"`` returns ``parameters`` and
+    ``model_profile``. A build without Cap'n Proto support, where
+    ``HAS_CONFIG_LOADER`` is False, raises ``UnsupportedError``."""
+
 def _validate_parameters(d: dict[str, Any]) -> None:
     """Validate a parameter dict. Raises ValueError on unknown keys."""
 

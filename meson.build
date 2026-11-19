@@ -2023,10 +2023,6 @@ if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
     )
 endif
 
-if get_option('with_python')
-    subdir('python')
-endif
-
 if get_option('use_chemfiles')
     # Use partial_dependency to get only compile args/includes from chemfiles,
     # avoiding cmake OBJECT library objects leaking into this static library.
@@ -2071,6 +2067,12 @@ if get_option('use_capnp')
         link_language: 'cpp',
         install: get_option('do_install'),
     )
+endif
+
+# After the Cap'n Proto loaders: with use_capnp the extension module links
+# capnp_fileloader to read TOML and binary configurations.
+if get_option('with_python')
+    subdir('python')
 endif
 
 # Command-line drivers. gprd (dimer) and gprn (NEB) are installed

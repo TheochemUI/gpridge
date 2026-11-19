@@ -63,6 +63,9 @@
 #include "gpr/prior/PriorSqrtt.h"
 #include "gpr/prior/PriorT.h"
 #include "gpr/prior/PriorUnif.h"
+#ifdef USE_CAPNP
+#include "config_loader.h"
+#endif
 #include "rgpot/Potential.hpp"
 #include "structures/Structures.h"
 
@@ -799,6 +802,85 @@ static nb::dict canonical_dimer_parameters(int report_level) {
   return d;
 }
 
+#ifdef USE_CAPNP
+// The configuration of a TOML or Cap'n Proto file, through the loaders that
+// gprn and gprd use. "neb" returns the engine configurations and the driver
+// settings of a band search. "dimer" returns the dimer parameters.
+static nb::dict load_config(const std::string &path,
+                            const std::string &method) {
+  const bool dimer = method == "dimer";
+  if (!dimer && method != "neb")
+    raise_gpridge("InvalidArgumentError",
+                  "load_config method must be 'neb' or 'dimer'; got '" +
+                      method + "'");
+  try {
+    nb::dict out;
+    if (dimer) {
+      auto loaded = gpr::pyconfig::loadDimerFileConfig(path);
+      const gpr::InputParameters &p = loaded.parameters;
+      nb::dict d;
+      d["dimer_sep"] = p.dimer_sep.value;
+      d["method_rot"] = p.method_rot.value;
+      d["method_trans"] = p.method_trans.value;
+      d["T_dimer"] = p.T_dimer.value;
+      d["T_anglerot_init"] = p.T_anglerot_init.value;
+      d["num_iter_initrot"] = p.num_iter_initrot.value;
+      d["T_anglerot_gp"] = p.T_anglerot_gp.value;
+      d["divisor_T_dimer_gp"] = p.divisor_T_dimer_gp.value;
+      d["disp_max"] = p.disp_max.value;
+      d["ratio_at_limit"] = p.ratio_at_limit.value;
+      d["num_bigiter"] = p.num_bigiter.value;
+      d["num_iter"] = p.num_iter.value;
+      d["islarge_num_iter"] = p.islarge_num_iter.value;
+      d["actdist_fro"] = p.actdist_fro.value;
+      d["convergence_force_norm"] = p.convergence_force_norm.value;
+      d["gp_sigma2"] = p.gp_sigma2.value;
+      d["jitter_sigma2"] = p.jitter_sigma2.value;
+      d["sigma2"] = p.sigma2.value;
+      d["profile_predict_mean"] = p.profile_predict_mean.value;
+      d["profile_energy_split"] = p.profile_energy_split.value;
+      d["profile_gradient_split"] = p.profile_gradient_split.value;
+      d["max_iter"] = p.max_iter.value;
+      d["tolerance_func"] = p.tolerance_func.value;
+      d["tolerance_sol"] = p.tolerance_sol.value;
+      d["scalapack_block_size"] = p.scalapack_block_size.value;
+      d["scalapack_nprow"] = p.scalapack_nprow.value;
+      out["parameters"] = d;
+      out["model_profile"] = loaded.model_profile;
+      return out;
+    }
+    auto loaded = gpr::pyconfig::loadNebFileConfig(path);
+    nb::dict d;
+    d["reactant"] = loaded.driver.reactant;
+    d["product"] = loaded.driver.product;
+    d["potential"] = loaded.driver.potential;
+    d["output"] = loaded.driver.output;
+    d["con_output"] = loaded.driver.con_output;
+    d["n_images"] = loaded.driver.n_images;
+    d["seed"] = loaded.driver.seed;
+    d["endpoint_assign"] = loaded.driver.endpoint_assign;
+    nb::dict gp_init;
+    for (const auto &[key, value] : loaded.gp_init) {
+      if (key == "max_iter")
+        gp_init[key.c_str()] = static_cast<int>(value);
+      else
+        gp_init[key.c_str()] = value;
+    }
+    out["gpneb"] = nb::cast(std::move(loaded.gpneb));
+    out["ocineb"] = nb::cast(std::move(loaded.ocineb));
+    out["driver"] = d;
+    out["gp_init"] = gp_init;
+    out["model_profile"] = loaded.model_profile;
+    return out;
+  } catch (const nb::python_error &) {
+    throw;
+  } catch (const std::exception &error) {
+    raise_gpridge("InvalidArgumentError",
+                  std::string("configuration '") + path + "': " + error.what());
+  }
+}
+#endif
+
 // rgpot-style Python callable: (positions, atmtypes, cell) ->
 // (energy, forces[, energy_noise_rms[, force_noise_rms]]).
 struct PyRgPotAdapter {
@@ -1436,6 +1518,29 @@ NB_MODULE(_core, m) {
   // --- Parameter validation ---
   m.def("_validate_parameters", &validate_parameters, "d"_a,
         "Validate a parameter dict. Raises ValueError on unknown keys.");
+
+  constexpr const char *load_config_doc =
+      "Load a TOML or Cap'n Proto configuration with the loaders of gprn\n"
+      "and gprd. method='neb' returns a dict with the GPNEBConfig, the\n"
+      "OCINEBConfig, the driver settings, the GP initialisation overrides\n"
+      "and the model profile name; method='dimer' returns the dimer\n"
+      "parameters. A build without Cap'n Proto support, where\n"
+      "HAS_CONFIG_LOADER is False, raises UnsupportedError.";
+#ifdef USE_CAPNP
+  m.attr("HAS_CONFIG_LOADER") = true;
+  m.def("load_config", &load_config, "path"_a, "method"_a = "neb",
+        load_config_doc);
+#else
+  m.attr("HAS_CONFIG_LOADER") = false;
+  m.def(
+      "load_config",
+      [](const std::string &, const std::string &) -> nb::dict {
+        raise_gpridge("UnsupportedError",
+                      "load_config needs Cap'n Proto support; rebuild "
+                      "gpr_optim with -Duse_capnp=true");
+      },
+      "path"_a, "method"_a = "neb", load_config_doc);
+#endif
 
   m.def("canonical_dimer_parameters", &canonical_dimer_parameters,
         "report_level"_a = 1,

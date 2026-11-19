@@ -64,10 +64,20 @@ nanobind_dep = declare_dependency(
     dependencies: py.dependency(),
 )
 
+python_core_sources = ['gpr_optim/_core.cpp']
+python_capnp_deps = []
+python_capnp_link = []
+if get_option('use_capnp')
+    python_core_sources += ['gpr_optim/config_loader.cpp']
+    python_capnp_deps += [capnp_rpc_dep]
+    python_capnp_link += [capnp_fileloader]
+endif
+
 py.extension_module(
     '_core',
-    'gpr_optim/_core.cpp',
-    dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps],
+    python_core_sources,
+    dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps] + python_capnp_deps,
+    link_with: python_capnp_link,
     cpp_args: gpr_optim_args,
     install: true,
     subdir: 'gpr_optim',
