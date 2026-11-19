@@ -191,11 +191,55 @@ inline DerivativeProvider makeAnalyticDerivativeProvider(
 }
 
 struct FiniteDifferenceOptions {
-    /** The central first-derivative optimum for O(h^2 + epsilon/h). */
+    /** Optimal dimensionless central-difference step h_0 = cbrt(epsilon).
+     *
+     * On characteristic coordinate scale s_i = max(|x_i|, scale_i), the
+     * centered stencil (F(x + h_i e_i) - F(x - h_i e_i)) / (2 h_i) has Taylor
+     * truncation remainder (h_i^2 / 6) d^3F/dx_i^3 ~ O((h_i / s_i)^2) and
+     * IEEE-754 force evaluation/subtraction roundoff O(epsilon ||F|| / h_i).
+     * Minimizing (h_i / s_i)^2 + epsilon (s_i / h_i) over h_0 = h_i / s_i
+     * balances the two errors at h_0 = cbrt(epsilon).
+     */
     double relativeStep{std::cbrt(std::numeric_limits<double>::epsilon())};
-    /** Coordinate magnitude below which relative stepping uses this scale. */
+    /** Uniform characteristic coordinate length floor in chart units. */
     double coordinateScale{1.0};
+    /** Optional per-coordinate characteristic length floors scale_i > 0.
+     * When empty, every coordinate uses coordinateScale (default 1.0).
+     */
+    Vector coordinateScales{};
 };
+
+/** Characteristic coordinate length floor scale_i for column. */
+inline double coordinateCharacteristicScale(
+    Eigen::Index column, const FiniteDifferenceOptions& options = {})
+{
+    if (column >= 0 && column < options.coordinateScales.size()) {
+        return options.coordinateScales(column);
+    }
+    return options.coordinateScale;
+}
+
+/** Per-coordinate central-difference step h_i = h_0 * max(|x_i|, scale_i). */
+inline double finiteDifferenceCoordinateStep(
+    const Vector& position, Eigen::Index column,
+    const FiniteDifferenceOptions& options = {})
+{
+    const double scale_i = coordinateCharacteristicScale(column, options);
+    return options.relativeStep * std::max(std::abs(position(column)), scale_i);
+}
+
+/** Directional central-difference step h = h_0 * max_i max(|x_i|, scale_i). */
+inline double finiteDifferenceDirectionStep(
+    const Vector& position, const FiniteDifferenceOptions& options = {})
+{
+    double max_scale = position.size() > 0 ? 0.0 : options.coordinateScale;
+    for (Eigen::Index i = 0; i < position.size(); ++i) {
+        const double scale_i = coordinateCharacteristicScale(i, options);
+        max_scale =
+            std::max(max_scale, std::max(std::abs(position(i)), scale_i));
+    }
+    return options.relativeStep * max_scale;
+}
 
 namespace detail {
 
@@ -209,9 +253,24 @@ inline bool evaluateForce(const ForceFunction& force, const Vector& position,
 
 inline bool validOptions(const FiniteDifferenceOptions& options)
 {
-    return options.relativeStep > 0.0 && std::isfinite(options.relativeStep) &&
-           options.coordinateScale > 0.0 &&
-           std::isfinite(options.coordinateScale);
+    if (!(options.relativeStep > 0.0) || !std::isfinite(options.relativeStep) ||
+        !(options.coordinateScale > 0.0) ||
+        !std::isfinite(options.coordinateScale)) {
+        return false;
+    }
+    if (options.coordinateScales.size() > 0 &&
+        (!options.coordinateScales.allFinite() ||
+         !(options.coordinateScales.array() > 0.0).all())) {
+        return false;
+    }
+    return true;
+}
+
+inline bool matchingCoordinateScales(const FiniteDifferenceOptions& options,
+                                     Eigen::Index dimension)
+{
+    return options.coordinateScales.size() == 0 ||
+           options.coordinateScales.size() == dimension;
 }
 
 inline bool scaledDirectionUnit(const Vector& direction, Vector& unit,
@@ -242,11 +301,11 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
     if (!force || !detail::validOptions(options)) return {};
     auto hessian = [force, options](const Vector& position, Matrix& result) {
         const Eigen::Index dimension = position.size();
+        if (!detail::matchingCoordinateScales(options, dimension)) return false;
         result.resize(dimension, dimension);
         for (Eigen::Index column = 0; column < dimension; ++column) {
             const double step =
-                options.relativeStep *
-                std::max(options.coordinateScale, std::abs(position(column)));
+                finiteDifferenceCoordinateStep(position, column, options);
             Vector positive = position;
             Vector negative = position;
             positive(column) += step;
@@ -265,13 +324,13 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
     auto hessian_vector = [force, options](const Vector& position,
                                            const Vector& direction,
                                            Vector& result) {
+        if (!detail::matchingCoordinateScales(options, position.size()))
+            return false;
         Vector unit;
         double direction_norm = 0.0;
         if (!detail::scaledDirectionUnit(direction, unit, direction_norm))
             return false;
-        const double position_scale =
-            std::max(options.coordinateScale, position.cwiseAbs().maxCoeff());
-        const double step = options.relativeStep * position_scale;
+        const double step = finiteDifferenceDirectionStep(position, options);
         const Vector positive = position + step * unit;
         const Vector negative = position - step * unit;
         const double separation = (positive - negative).dot(unit);

@@ -227,6 +227,165 @@ TEST(DerivativeProvider, CatchesCallbackExceptionsAtBoundary)
     EXPECT_TRUE(reason.empty());
 }
 
+double affineCentralDifferenceHessianBound(
+    const Matrix& expected, const Vector& offset, const Vector& point,
+    const gpr::derivatives::FiniteDifferenceOptions& options)
+{
+    const double u = 0.5 * std::numeric_limits<double>::epsilon();
+    const double d = static_cast<double>(expected.rows());
+    const double gamma_d = (d * u) / (1.0 - d * u);
+    const Matrix abs_expected = expected.cwiseAbs();
+    double squared_bound = 0.0;
+    for (Eigen::Index col = 0; col < point.size(); ++col) {
+        const double step = gpr::derivatives::finiteDifferenceCoordinateStep(
+            point, col, options);
+        Vector plus = point;
+        Vector minus = point;
+        plus(col) += step;
+        minus(col) -= step;
+        const double separation = plus(col) - minus(col);
+        const Vector r_plus =
+            u * (expected * plus + offset).cwiseAbs() +
+            (1.0 + u) * gamma_d * (abs_expected * plus.cwiseAbs());
+        const Vector r_minus =
+            u * (expected * minus + offset).cwiseAbs() +
+            (1.0 + u) * gamma_d * (abs_expected * minus.cwiseAbs());
+        const Vector col_bound =
+            ((1.0 + u) * (1.0 + u) / separation) * (r_plus + r_minus) +
+            ((1.0 + u) * (1.0 + u) * (1.0 + u) - 1.0) * abs_expected.col(col);
+        squared_bound += col_bound.squaredNorm();
+    }
+    return (1.0 + 4.0 * u) * std::sqrt(squared_bound);
+}
+
+double affineCentralDifferenceActionBound(
+    const Matrix& expected, const Vector& offset, const Vector& point,
+    const Vector& direction,
+    const gpr::derivatives::FiniteDifferenceOptions& options)
+{
+    const double u = 0.5 * std::numeric_limits<double>::epsilon();
+    const double d = static_cast<double>(expected.rows());
+    const double gamma_d = (d * u) / (1.0 - d * u);
+    const Matrix abs_expected = expected.cwiseAbs();
+    const double direction_norm = direction.stableNorm();
+    const Vector unit = direction / direction_norm;
+    const double step =
+        gpr::derivatives::finiteDifferenceDirectionStep(point, options);
+    const Vector plus = point + step * unit;
+    const Vector minus = point - step * unit;
+    const double separation = (plus - minus).dot(unit);
+    const Vector r_plus =
+        u * (expected * plus + offset).cwiseAbs() +
+        (1.0 + u) * gamma_d * (abs_expected * plus.cwiseAbs());
+    const Vector r_minus =
+        u * (expected * minus + offset).cwiseAbs() +
+        (1.0 + u) * gamma_d * (abs_expected * minus.cwiseAbs());
+    const Vector pos_round =
+        u * (abs_expected * (point.cwiseAbs() + step * unit.cwiseAbs()));
+    const Vector bound =
+        direction_norm * (((1.0 + u) * (1.0 + u) / separation) *
+                              (r_plus + r_minus + 2.0 * pos_round) +
+                          ((d + 3.0) * u) * (abs_expected * unit.cwiseAbs()));
+    return (1.0 + 4.0 * u) * bound.stableNorm();
+}
+
+TEST(DerivativeProvider, AffineForceStepsStayBoundedAcrossCoordinateMagnitudes)
+{
+    Matrix expected(2, 2);
+    expected << 3.0, -0.5, -0.5, 2.0;
+    const Vector offset = (Vector(2) << 0.7, -0.4).finished();
+    const auto force = [expected, offset](const Vector& position,
+                                          Vector& value) {
+        value = -(expected * position + offset);
+        return value.allFinite();
+    };
+
+    const gpr::derivatives::FiniteDifferenceOptions options;
+    EXPECT_DOUBLE_EQ(options.coordinateScale, 1.0);
+    EXPECT_EQ(options.coordinateScales.size(), 0);
+    const auto provider =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(force, options);
+    ASSERT_TRUE(provider);
+
+    const Vector shape = (Vector(2) << 1.0, -0.6).finished();
+    const Vector direction = (Vector(2) << 0.75, -1.25).finished();
+
+    for (const double magnitude: {0.0, 1e-16, 1e-12, 1e-8, 1.0, 1e3}) {
+        SCOPED_TRACE(magnitude);
+        const Vector point = magnitude * shape;
+        for (Eigen::Index col = 0; col < point.size(); ++col) {
+            EXPECT_DOUBLE_EQ(
+                gpr::derivatives::finiteDifferenceCoordinateStep(point, col,
+                                                                 options),
+                options.relativeStep * std::max(1.0, std::abs(point(col))));
+        }
+
+        Matrix hessian;
+        ASSERT_TRUE(provider.hessian(point, hessian));
+        const double hessian_bound = affineCentralDifferenceHessianBound(
+            expected, offset, point, options);
+        EXPECT_LE((hessian - expected).stableNorm(), hessian_bound);
+
+        Vector action;
+        ASSERT_TRUE(provider.hessianVector(point, direction, action));
+        const double action_bound = affineCentralDifferenceActionBound(
+            expected, offset, point, direction, options);
+        EXPECT_LE((action - expected * direction).stableNorm(), action_bound);
+    }
+}
+
+TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
+{
+    Matrix expected(2, 2);
+    expected << 3.0, -0.5, -0.5, 2.0;
+    const Vector scales = (Vector(2) << 1e-8, 2.5e-8).finished();
+    const Vector offset = (Vector(2) << 0.7e-8, -0.4e-8).finished();
+    const auto force = [expected, offset](const Vector& position,
+                                          Vector& value) {
+        value = -(expected * position + offset);
+        return value.allFinite();
+    };
+
+    gpr::derivatives::FiniteDifferenceOptions options;
+    options.coordinateScales = scales;
+    const auto provider =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(force, options);
+    ASSERT_TRUE(provider);
+
+    const Vector point = (Vector(2) << 1e-12, -5e-8).finished();
+    EXPECT_DOUBLE_EQ(
+        gpr::derivatives::finiteDifferenceCoordinateStep(point, 0, options),
+        options.relativeStep * scales(0));
+    EXPECT_DOUBLE_EQ(
+        gpr::derivatives::finiteDifferenceCoordinateStep(point, 1, options),
+        options.relativeStep * std::abs(point(1)));
+    EXPECT_DOUBLE_EQ(
+        gpr::derivatives::finiteDifferenceDirectionStep(point, options),
+        options.relativeStep * std::abs(point(1)));
+
+    Matrix hessian;
+    ASSERT_TRUE(provider.hessian(point, hessian));
+    EXPECT_LE(
+        (hessian - expected).stableNorm(),
+        affineCentralDifferenceHessianBound(expected, offset, point, options));
+
+    const Vector direction = (Vector(2) << 0.75, -1.25).finished();
+    Vector action;
+    ASSERT_TRUE(provider.hessianVector(point, direction, action));
+    EXPECT_LE((action - expected * direction).stableNorm(),
+              affineCentralDifferenceActionBound(expected, offset, point,
+                                                 direction, options));
+
+    Matrix bad_hessian = Matrix::Ones(3, 3);
+    EXPECT_FALSE(provider.hessian(Vector::Ones(3), bad_hessian));
+    EXPECT_EQ(bad_hessian.size(), 0);
+
+    gpr::derivatives::FiniteDifferenceOptions invalid_scales;
+    invalid_scales.coordinateScales = (Vector(2) << 1.0, 0.0).finished();
+    EXPECT_FALSE(gpr::derivatives::makeFiniteDifferenceForceProvider(
+        force, invalid_scales));
+}
+
 TEST(DerivativeProvider, EnzymeBridgeReportsItsStubState)
 {
     EXPECT_FALSE(gpr::derivatives::kEnzymeDerivativeProviderAvailable);
