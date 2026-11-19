@@ -13,8 +13,11 @@ allocate. `DefaultTrainingPolicy` answers with the flags the engine already
 computed, so a search that is handed one matches a search that is handed
 nothing.
 
-The C API is unchanged. ABI 1.16 is the HS-SVD backend knob. A later C
-callback struct for this interface would be ABI 1.17.
+The C API is unchanged, so `GPR_C_ABI_MINOR` stays 13. ABI 1.14, 1.15 and
+1.16 are already taken. A later C callback struct for this interface would
+be ABI 1.17, with no reserved rows. The four-argument
+`gpr::optim::gp_minimize` symbol is unchanged. The policy is a separate
+overload.
 
 ## Where the engine decides
 
@@ -26,9 +29,9 @@ callback struct for this interface would be ABI 1.17.
 | Oracle, convergence check | Consulted when the surrogate gradient norm is below `conv_tol` and the point is not already stored. | Not a separate hook. | The final certificate is not vetoed. |
 | Oracle, variance | No built-in gate. A threshold applies where a posterior exists. | The acquisition batch, after the planner has chosen targets. Energy variance is filled only when a policy is set. | `maybeSkipAccurateViaVariance`. When the built-in gate is off, variance is computed only for a non-null policy. |
 | Training admission | The initial point always. A perturbation when its energy is finite. A convergence row when it is finite. A trust-exit row always. The policy then selects. | Every measured acquisition row, after the session's exact-position merge. The policy is an extra filter. | `appendObservationIfInformative`, after the policy selects. The engine's EMD rule still runs on the rows that remain. |
-| Prune | `retain_training_rows` after admission, and only when the index list is not the identity. | The same, on the global training set. The training revision advances only then. Per-image models are not rewritten. | At the start of `refitGPRModel`. |
-| Hyperparameter refit | Every outer iteration, on a new model. | The cold start, a frozen-environment update, and the post-acquisition refit. A refusal conditions at the current hyperparameters and sets the fitted revision, so the cadence does not undo it. | `optimizeGPRModel` when the existing condition says to optimise. The stationarity refresh still runs on the null path. |
-| Factor rebuild or append | A new model each outer iteration. A refusal still factors that model at the frozen hyperparameters. | Between refits the session appends a suffix. A refusal uses that append when it is legal, and otherwise conditions the whole set. | `refreshGPRModelFixedTheta` appends when the factor can take the new rows. |
+| Prune | `retain_training_rows` after admission, and only when the index list is not the identity. The next outer iteration builds a new model on the kept rows. | The same, on the global training set. Image indices, local observations, multiplicity and the factor are rebuilt at the current hyperparameters. The fitted revision does not advance. | At the start of `refitGPRModel`. `N_obs_init` becomes the kept initial prefix, or zero when that prefix is broken. The factor is rebuilt at the current hyperparameters before the fitted-kernel early return. |
+| Hyperparameter refit | Every outer iteration, on a new model. | The cold start, a frozen-environment update, and the post-acquisition refit. A refusal conditions at the current hyperparameters and sets the fitted revision, so the cadence does not undo it. | `optimizeGPRModel` when the existing condition says to optimise. The stationarity refresh still runs on the null path. A freeze restores the hyperparameters from before `setHyperparameters` and factors the retained rows. |
+| Factor rebuild or append | A new model each outer iteration. A refusal still factors that model at the frozen hyperparameters. | Between refits the session appends a suffix. A refusal uses that append when it is legal, and otherwise conditions the whole set. A prune is not a suffix, so it rebuilds. | `refreshGPRModelFixedTheta` appends when the factor can take the new rows. A prune or a freeze rebuilds the factor at the kept hyperparameters. |
 | Candidates | The gradient step, and the initial perturbations. | The acquisition batch. One GP-OIE outer is about one image, plus stencil and rejected-proposal targets the planner added. | The midpoint, and a structural image-1 probe. |
 
 A policy can suppress a call or a refit the engine was about to make. It
@@ -54,6 +57,9 @@ retain_training_rows(rows) -> indices
 refit. A refit rebuilds the factor because the hyperparameters changed.
 `retain_training_rows` is read after admission. An identity index list does
 not rewrite the training set and does not advance the training revision.
+Any other list leaves the training set, the factor, the hyperparameter
+vector, the counters and the index maps describing the same rows. A freeze
+does not leave a factor that was built at a reseeded theta.
 
 `SearchState` carries the search kind, the oracle role, the iteration, the
 oracle count, the training size, the refit count, the image index, the
@@ -64,8 +70,10 @@ hyperparameters. It does not receive the live model.
 
 Python callbacks run with the GIL acquired for the call and released again
 before the search continues. The binding holds the policy and the oracle
-callable by reference. It does not copy either into an object that is
-destroyed while the GIL is released. A callback that raises, or that
+callable by reference. The dimer's Python policy owner is a shared pointer
+whose deleter acquires the GIL before destroying the policy. It does not
+copy either object into a raw pointer that is released while the GIL is
+released. A callback that raises, or that
 returns a value of the wrong type, becomes `InvalidArgumentError`. An
 object with none of the five methods is rejected before the search starts.
 A missing method uses the C++ default for that decision.

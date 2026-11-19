@@ -313,6 +313,21 @@ private:
   nb::object policy_;
 };
 
+// The dimer can drop this owner from execute(), which releases the GIL.
+// Destroying the nb::object there needs the GIL back first.
+struct ReleasePythonPolicy {
+  void operator()(const gpr::policy::TrainingPolicy *policy) const noexcept {
+    if (policy == nullptr)
+      return;
+    if (Py_IsInitialized()) {
+      nb::gil_scoped_acquire gil;
+      delete policy;
+    } else {
+      delete policy;
+    }
+  }
+};
+
 std::optional<PythonTrainingPolicy> hold_policy(nb::object policy) {
   if (policy.is_none())
     return std::nullopt;
@@ -1615,6 +1630,15 @@ NB_MODULE(_core, m) {
         "atomic_numbers"_a, "box"_a,
         "Test helper: call forceWithUncertainty and return\n"
         "(energy, forces, energy_noise_rms, force_noise_rms).");
+  m.def(
+      "_drop_training_policy_without_gil",
+      [](atmd::AtomicDimer &self) {
+        nb::gil_scoped_release release;
+        self.setTrainingPolicy(nullptr);
+      },
+      "dimer"_a,
+      "Test helper: drop the dimer's training policy while the GIL is "
+      "released.");
 
   // --- AtomicDimer ---
   nb::class_<atmd::AtomicDimer>(
@@ -1667,7 +1691,8 @@ NB_MODULE(_core, m) {
               self.setTrainingPolicy(nullptr);
               return;
             }
-            auto owned = std::make_shared<PythonTrainingPolicy>(policy);
+            auto owned = std::shared_ptr<PythonTrainingPolicy>(
+                new PythonTrainingPolicy(policy), ReleasePythonPolicy{});
             self.setTrainingPolicy(
                 std::shared_ptr<const gpr::policy::TrainingPolicy>(
                     std::move(owned)));

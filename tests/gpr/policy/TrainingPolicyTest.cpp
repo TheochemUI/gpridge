@@ -11,6 +11,7 @@
 
 #include "gpr/optimization/GPMinimizer.h"
 #include "gpr/policy/TrainingPolicy.h"
+#include "gpr/potentials/AnalyticalPotentials.h"
 
 namespace {
 
@@ -38,6 +39,37 @@ gpr::optim::MinimizationConfig short_run()
     config.verbose = false;
     config.seed = 42;
     return config;
+}
+
+gpr::optim::MinimizationConfig lj_run()
+{
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 3;
+    config.max_oracle_calls = 12;
+    config.gp_train_iter = 8;
+    config.n_initial_perturb = 2;
+    config.trust_radius = 0.25;
+    config.max_move = 0.2;
+    config.conv_tol = 1e-6;
+    config.verbose = false;
+    config.seed = 7;
+    return config;
+}
+
+std::pair<double, Eigen::VectorXd> lj_oracle(const Eigen::VectorXd& x)
+{
+    const std::vector<double> coords(x.data(), x.data() + x.size());
+    const auto [energy, gradient] =
+        gpr::potentials::lj_energy_gradient(coords, 1.0, 1.0);
+    return {energy, Eigen::Map<const Eigen::VectorXd>(gradient.data(),
+                                                      gradient.size())};
+}
+
+Eigen::VectorXd lj_start()
+{
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    return x;
 }
 
 auto separated_oracle =
@@ -169,11 +201,14 @@ TEST(TrainingPolicyTest, DefaultPolicyMatchesTheNullPointer)
     const auto x = start_at();
     const auto bare =
         gpr::optim::gp_minimize(separated_oracle, x, atoms, config, nullptr);
+    const auto four_argument =
+        gpr::optim::gp_minimize(separated_oracle, x, atoms, config);
     gpr::policy::DefaultTrainingPolicy defaults;
     const auto explicit_default =
         gpr::optim::gp_minimize(separated_oracle, x, atoms, config, &defaults);
     const auto repeated =
         gpr::optim::gp_minimize(separated_oracle, x, atoms, config, nullptr);
+    expect_same_bits(bare, four_argument);
     expect_same_bits(bare, explicit_default);
     expect_same_bits(bare, repeated);
     EXPECT_GT(bare.oracle_calls, 0);
@@ -182,27 +217,30 @@ TEST(TrainingPolicyTest, DefaultPolicyMatchesTheNullPointer)
 
 TEST(TrainingPolicyTest, RecipesChangeTheSearch)
 {
+    // A quadratic well in absolute coordinates has no pair-distance
+    // feature, so freezing theta leaves the search bitwise identical.
+    // The Lennard-Jones pair is the feature the kernel uses.
     const auto atoms = two_atoms();
-    const auto config = short_run();
-    const auto x = start_at();
+    const auto config = lj_run();
+    const auto x = lj_start();
     const auto bare =
-        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, nullptr);
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, nullptr);
 
     gpr::policy::SizeCapPolicy cap(1);
     const auto capped =
-        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, &cap);
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &cap);
     EXPECT_TRUE(std::isfinite(capped.e_final));
     EXPECT_FALSE(same_bits(bare, capped));
 
     gpr::policy::DistanceDedupPolicy dedup(10.0);
     const auto deduped =
-        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, &dedup);
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &dedup);
     EXPECT_TRUE(std::isfinite(deduped.e_final));
     EXPECT_FALSE(same_bits(bare, deduped));
 
     gpr::policy::VarianceThresholdPolicy gate(1.0e6);
     const auto gated =
-        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, &gate);
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &gate);
     EXPECT_LT(gated.oracle_calls, bare.oracle_calls);
 
     struct CountingFreeze : gpr::policy::FreezeHyperparametersPolicy {
@@ -221,10 +259,11 @@ TEST(TrainingPolicyTest, RecipesChangeTheSearch)
         }
     } frozen;
     const auto held =
-        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, &frozen);
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &frozen);
     EXPECT_GT(frozen.asked, 0);
     EXPECT_EQ(frozen.allowed, 0);
     EXPECT_TRUE(std::isfinite(held.e_final));
+    EXPECT_FALSE(same_bits(bare, held));
 }
 
 }  // namespace

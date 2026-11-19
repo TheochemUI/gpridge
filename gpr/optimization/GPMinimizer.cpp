@@ -377,5 +377,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     return result;
 }
 
+MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
+                               const AtomsConfiguration& atoms_config,
+                               const MinimizationConfig& config)
+{
+    return gp_minimize(std::move(oracle), x_init, atoms_config, config,
+                       nullptr);
+}
+
 }  // namespace optim
 }  // namespace gpr
