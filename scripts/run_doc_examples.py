@@ -647,6 +647,7 @@ class Session:
                 "-lgpr_optim",
                 f"-Wl,-rpath,{libdir}",
                 "-Wl,--allow-shlib-undefined",
+                "-ltbb",
                 "-lm",
             ]
             if b.kind == "c":
