@@ -24,6 +24,21 @@ A leak in gpridge code is fixed instead of listed.
 CC=clang CXX=clang++ FUZZ_SECONDS=60 scripts/run_sanitizer_matrix.sh
 #+end_src
 
+The Python tests run under the same sanitizers with =scripts/run_sanitized_pytest.sh=, which takes a sanitized build tree configured with =-Dwith_python=true=:
+
+#+begin_src bash :eval no :why builds the Python extension with Clang sanitizers and runs pytest against it
+CC=clang CXX=clang++ FC=gfortran meson setup build-sanitize-python \
+    --buildtype=debugoptimized -Db_lundef=false -Db_sanitize=address,undefined \
+    -Dwith_python=true -Dwith_tests=true -Duse_hdf5=false -Ddo_install=false
+meson compile -C build-sanitize-python python/_core.cpython-3*.so gprn gprd
+scripts/run_sanitized_pytest.sh build-sanitize-python
+#+end_src
+
+The interpreter is not instrumented, so the script preloads the two runtimes into it, writes the reports to files in the build tree and runs =python/tests= without the tests marked =sanitizer_incompatible=.
+Those are =test_core_tls.py=, which removes =LD_PRELOAD= on purpose, and =test_docs_examples.py=, whose blocks start compilers and =cargo= that would inherit the preload; the Meson =docs= suite runs the same blocks.
+Leak detection is off for this run because the interpreter and NumPy keep allocations until exit.
+=tests/sanitizers/ubsan.supp= lists the one nanobind report that UndefinedBehaviorSanitizer raises, with its justification.
+
 AddressSanitizer + UndefinedBehaviorSanitizer can still be run directly:
 
 #+begin_src bash :eval no :why builds the whole test suite with Clang sanitizers
