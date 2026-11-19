@@ -2913,6 +2913,74 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         if (status) gpr_r_error(status);
         return scalar_real(value);
     }
+    if (!strcmp(op, "set_basis")) {
+        status = gpr_bq_set_basis(q, INTEGER(list_elt(payload, "basis"))[0]);
+        if (status) gpr_r_error(status);
+        return scalar_real(0);
+    }
+    if (!strcmp(op, "get_basis")) {
+        int basis = 0;
+        status = gpr_bq_get_basis(q, &basis);
+        if (status) gpr_r_error(status);
+        return scalar_real(basis);
+    }
+    if (!strcmp(op, "integrate_measure") || !strcmp(op, "integrate_uncertainty")) {
+        SEXP kind_sexp = list_elt(payload, "kind");
+        SEXP mean_sexp = list_elt(payload, "mean");
+        SEXP cov_sexp = list_elt(payload, "covariance");
+        const int kind = INTEGER(kind_sexp)[0];
+        const int dims = kind == GPR_BQ_MEASURE_GAUSSIAN ? Rf_length(mean_sexp) : d;
+        if (!strcmp(op, "integrate_measure")) {
+            double integral = 0, variance = 0, mass = 0;
+            const char* names[] = {"mean", "variance", "measure_mass"};
+            status = gpr_bq_integrate_measure_checked(
+                q, kind, REAL(lower), Rf_length(lower), REAL(upper),
+                Rf_length(upper), REAL(mean_sexp), Rf_length(mean_sexp),
+                REAL(cov_sexp), Rf_length(cov_sexp), dims, &integral, &variance,
+                &mass);
+            if (status) gpr_r_error(status);
+            PROTECT(elts[0] = scalar_real(integral));
+            PROTECT(elts[1] = scalar_real(variance));
+            PROTECT(elts[2] = scalar_real(mass));
+            PROTECT(out = named_list(names, elts, 3));
+            UNPROTECT(4);
+            return out;
+        }
+        gpr_bq_uncertainty_t report;
+        status = gpr_bq_integrate_uncertainty_checked(
+            q, kind, REAL(lower), Rf_length(lower), REAL(upper),
+            Rf_length(upper), REAL(mean_sexp), Rf_length(mean_sexp),
+            REAL(cov_sexp), Rf_length(cov_sexp), dims, &report);
+        if (status) gpr_r_error(status);
+        {
+            const char* names[] = {"mean",
+                                   "variance",
+                                   "gp_variance",
+                                   "observation_noise_variance",
+                                   "hyperparameter_variance",
+                                   "numerical_abs_tolerance",
+                                   "loo_predictive_scale",
+                                   "variance_model",
+                                   "measure_mass",
+                                   "quadrature_models"};
+            double numbers[] = {report.mean,
+                                report.variance,
+                                report.gp_variance,
+                                report.observation_noise_variance,
+                                report.hyperparameter_variance,
+                                report.numerical_abs_tolerance,
+                                report.loo_predictive_scale,
+                                report.variance_model,
+                                report.measure_mass,
+                                (double)report.quadrature_models};
+            SEXP values[10];
+            for (int i = 0; i < 10; ++i)
+                PROTECT(values[i] = scalar_real(numbers[i]));
+            PROTECT(out = named_list(names, values, 10));
+            UNPROTECT(11);
+            return out;
+        }
+    }
     if (!strcmp(op, "integrate")) {
         double mean, variance;
         const char* names[] = {"mean", "variance"};

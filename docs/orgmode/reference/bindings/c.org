@@ -41,7 +41,18 @@ instead: each bound is finite, the lower value is strictly below the upper
 value, and every training coordinate lies in the closed interval. Length-scale
 fitting then uses that width and treats the endpoints as part of the design.
 Both calls stay on provisional ABI 1.18. =gpr_bq_append_checked= appends rows
-and optionally refits; a stored box rejects a new row that falls outside it. =gpr_bq_fit_hyperparameters_checked= returns the standard
+and optionally refits; a stored box rejects a new row that falls outside it.
+=gpr_bq_integrate_checked= integrates Lebesgue measure on a box.
+=gpr_bq_integrate_measure_checked= also accepts the uniform probability on
+that box, which divides the integral by the volume, and a Gaussian measure.
+=gpr_bq_integrate_uncertainty_checked= reports the raw GP variance, the
+observation-noise variance, the hyperparameter variance, and a numerical
+tolerance separately. The historical =variance= field still includes the
+leave-one-out factor; that factor is a diagnostic and is not a coverage
+correction. =gpr_bq_set_basis= selects no Bayes-Sard basis, the constant
+basis, or an affine basis. The default leaves the historical
+=use_prior_mean= switch in place, and that switch already integrates a
+constant exactly. =gpr_bq_fit_hyperparameters_checked= returns the standard
 marginal-likelihood report and fitted length scales. Length scales are read
 and changed with =gpr_bq_get_lengthscales_checked= and
 =gpr_bq_set_lengthscales_checked=. The signal variance accessors are
@@ -857,7 +868,7 @@ repository:
 | 1.11  | The six extent-checked model calls =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked= and =gpr_model_predict_batch_checked=. No existing declaration or struct layout changed. |
 | 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
 | 1.13  | Prior-free marginal-likelihood fitting, held-out true-force and closed-form LOO calibration through a shared report, and fixed-hyperparameter Cholesky append. Buffer-taking calls are extent-checked, the Fortran =GPModel= exposes all four calls, and no existing declaration or struct layout changed. |
-| 1.18  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. =gpr_bq_train_bounded_checked= stores an explicit integration box. No existing declaration changed, and minors 1.14--1.17 remain reserved. |
+| 1.18  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. =gpr_bq_train_bounded_checked= stores an explicit integration box. =gpr_bq_integrate_measure_checked=, =gpr_bq_integrate_uncertainty_checked=, and =gpr_bq_set_basis= add measures, a split uncertainty report, and a Bayes-Sard basis. No existing declaration changed, and minors 1.14--1.17 remain reserved. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.

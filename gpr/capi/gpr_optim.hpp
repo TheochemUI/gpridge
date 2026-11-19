@@ -111,6 +111,18 @@ enum class BqHyperMode : int {
     Marginalized = GPR_BQ_HYPER_MARGINALIZED,
 };
 
+enum class BqMeasure : int {
+    LebesgueBox = GPR_BQ_MEASURE_LEBESGUE_BOX,
+    UniformBox = GPR_BQ_MEASURE_UNIFORM_BOX,
+    Gaussian = GPR_BQ_MEASURE_GAUSSIAN,
+};
+
+enum class BqBasis : int {
+    None = GPR_BQ_BASIS_NONE,
+    Constant = GPR_BQ_BASIS_CONSTANT,
+    Affine = GPR_BQ_BASIS_AFFINE,
+};
+
 enum class UncertaintyMode : int {
     Map = GPR_UQ_MAP,
     Bma = GPR_UQ_BMA,
@@ -522,6 +534,47 @@ public:
         check(gpr_bq_integrate_report_checked(handle_, lower.data(),
                                               lower.size(), upper.data(),
                                               upper.size(), n_dims, &report));
+        return report;
+    }
+
+    void set_basis(BqBasis basis)
+    {
+        check(gpr_bq_set_basis(handle_, static_cast<int>(basis)));
+    }
+
+    [[nodiscard]] int basis() const
+    {
+        int value = 0;
+        check(gpr_bq_get_basis(handle_, &value));
+        return value;
+    }
+
+    [[nodiscard]] std::tuple<double, double, double> integrate_measure(
+        BqMeasure kind, const std::vector<double>& lower,
+        const std::vector<double>& upper, const std::vector<double>& mean,
+        const std::vector<double>& covariance, int n_dims) const
+    {
+        double integral = 0.0;
+        double variance = 0.0;
+        double mass = 0.0;
+        check(gpr_bq_integrate_measure_checked(
+            handle_, static_cast<int>(kind), lower.data(), lower.size(),
+            upper.data(), upper.size(), mean.data(), mean.size(),
+            covariance.data(), covariance.size(), n_dims, &integral, &variance,
+            &mass));
+        return {integral, variance, mass};
+    }
+
+    [[nodiscard]] gpr_bq_uncertainty_t integrate_uncertainty(
+        BqMeasure kind, const std::vector<double>& lower,
+        const std::vector<double>& upper, const std::vector<double>& mean,
+        const std::vector<double>& covariance, int n_dims) const
+    {
+        gpr_bq_uncertainty_t report{};
+        check(gpr_bq_integrate_uncertainty_checked(
+            handle_, static_cast<int>(kind), lower.data(), lower.size(),
+            upper.data(), upper.size(), mean.data(), mean.size(),
+            covariance.data(), covariance.size(), n_dims, &report));
         return report;
     }
 
