@@ -270,3 +270,53 @@ TEST(BayesianQuadratureCalibration,
     EXPECT_LE(empirical_coverage, 1.0);
     EXPECT_LE(rms_error, 1.5 * rms_reported);
 }
+
+TEST(BayesianQuadratureCalibration,
+     StudentTLeaveOneOutInflatesOnlyLatentUncertainty)
+{
+    Eigen::MatrixXd points(2, 1);
+    points << 0.0, 1.0;
+    Eigen::VectorXd values(2);
+    values << 1.0, -0.25;
+    Eigen::VectorXd noise(2);
+    noise << 0.2, 0.05;
+
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::TpMarginal;
+    config.lengthscale = 0.4;
+    config.use_prior_mean = false;
+    config.jitter_sigma2 = 0.0;
+
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+
+    const double signal = model.signalVariance();
+    const double lengthscale = model.lengthscales()[0];
+    const double correlation = std::exp(-0.5 / (lengthscale * lengthscale));
+    Eigen::Matrix2d covariance;
+    covariance << signal + noise[0], signal * correlation, signal * correlation,
+        signal + noise[1];
+    const Eigen::Matrix2d precision = covariance.inverse();
+    const Eigen::Vector2d alpha = precision * values;
+    constexpr double tp_scale = 1.5;
+
+    const auto report = model.calibrateLoo(0.9);
+    ASSERT_EQ(report.z_scores.size(), 2U);
+    for (int observation = 0; observation < 2; ++observation) {
+        const double loo_mean =
+            values[observation] -
+            alpha[observation] / precision(observation, observation);
+        const double observed_variance =
+            1.0 / precision(observation, observation);
+        const double predictive_variance =
+            noise[observation] +
+            tp_scale * std::max(0.0, observed_variance - noise[observation]);
+        const double expected =
+            (values[observation] - loo_mean) / std::sqrt(predictive_variance);
+        EXPECT_NEAR(report.z_scores[static_cast<std::size_t>(observation)],
+                    expected,
+                    64.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(expected)));
+    }
+}
