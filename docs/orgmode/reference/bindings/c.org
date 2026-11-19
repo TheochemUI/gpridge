@@ -324,6 +324,32 @@ factorization. An ineligible model returns =GPR_ERR_UNSUPPORTED=. Every
 buffer-taking ABI 1.13 entry point takes the extent of each caller-owned
 array.
 
+=gpr_model_rows_agree_checked= judges measured rows (positions, energies
+and gradients) against the trained posterior before they are appended. It
+extends the one-nat evidence criterion of the dimer to the energy: a force
+error, in the chosen norm, or an energy error that exceeds the posterior
+standard deviation adds half the squared ratio minus one half nats against
+the posterior. Forces alone are never judged: a call without energies is
+refused. The evidence is a budget kept in the model: it accumulates over
+every judged row since the last fit, so rows judged one call at a time cost
+what the same rows cost in one call, and the rows contradict the posterior
+when the running total reaches one nat. Every later call stays contradicted
+until =gpr_model_train*=, =gpr_model_update= or
+=gpr_model_train_warm_checked= resets the total; =gpr_model_append_fixed_checked=
+keeps it. A row is charged whether or not the caller appends it. Within the
+budget every judged force and energy error is below sqrt(3) posterior
+standard deviations. The verdict is =GPR_ROWS_CONSISTENT=,
+=GPR_ROWS_CONTRADICTED= or =GPR_ROWS_UNMEASURABLE=, and the running total
+is returned when requested. The evidence is a refit heuristic: it treats
+each component as an independent Gaussian surprise, ignores the covariances
+between energy, forces and rows, is not a Bayes factor, and bounds neither
+an action nor a rate computed from the posterior. Rows the posterior
+explains can be appended with =gpr_model_append_fixed_checked=, which keeps
+the fitted hyperparameters; contradicted rows call for a refit.
+=gpr_model_train_warm_checked= is that refit: it starts the optimizer at the
+hyperparameters of the last fit, as the dimer's own refit does, instead of
+the data-derived defaults.
+
 * Example: a local band and a periodic band
 
 =gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=. The result is the same
@@ -665,7 +691,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Group            | Functions                                                                 |
 |------------------+---------------------------------------------------------------------------|
 | Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_destroy=, =gpr_model_type= |
-| Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_train_marginal_likelihood_checked=, =gpr_model_append_fixed_checked=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
+| Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_train_marginal_likelihood_checked=, =gpr_model_append_fixed_checked=, =gpr_model_train_warm_checked=, =gpr_model_rows_agree_checked=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
 | Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch=, =gpr_model_predict_energy_variance_interval= (ABI 1.14) |
 | Noise floor      | =gpr_model_get_noise_floor_report= and =gpr_noise_floor_report_t= (ABI 1.14): the condition-floored noise a trained model inverts, the certificate gap and the noise the variance interval certifies |
 | Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11), =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported_checked= (ABI 1.12), the four ABI 1.13 study calls described above, and =gpr_model_predict_energy_variance_interval_checked= (ABI 1.14) |
@@ -833,6 +859,7 @@ repository:
 | 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
 | 1.13  | Prior-free marginal-likelihood fitting, held-out true-force and closed-form LOO calibration through a shared report, and fixed-hyperparameter Cholesky append. Buffer-taking calls are extent-checked, the Fortran =GPModel= exposes all four calls, and no existing declaration or struct layout changed. |
 | 1.14  | =gpr_model_predict_energy_variance_interval=, its extent-checked variant, =gpr_model_get_noise_floor_report=, =gpr_noise_floor_report_t= and the Fortran binding. Unsupported factor paths return =GPR_ERR_UNSUPPORTED=. The noise is floored as in training; failure to certify $K + \sigma^2 I$ at it returns =GPR_ERR_CHOLESKY=. |
+| next  | =gpr_model_rows_agree_checked= judges measured rows (energy and forces) against the fitted posterior by an evidence budget that accumulates across calls until the next fit, with the verdicts =GPR_ROWS_UNMEASURABLE=, =GPR_ROWS_CONSISTENT= and =GPR_ROWS_CONTRADICTED= of =gpr_rows_verdict_t=. =gpr_model_train_warm_checked= refits from the hyperparameters of the last fit. Both are extent-checked, and every binding exposes them. No existing declaration or struct layout changed. The minor number is provisional: it is assigned in merge order and set by the single version commit of the series. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.

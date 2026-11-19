@@ -1057,6 +1057,73 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
                                    size_t G_len, int n_new, int n_coords);
 
 /**
+ * @brief Refit on all rows from the fitted hyperparameters.
+ *
+ * Like gpr_model_train_checked, except that the optimizer starts at the
+ * hyperparameters of the last fit instead of the data-derived defaults, as
+ * the dimer's own refit does. Rows that moved the posterior only a little
+ * leave the optimum near its start, so the fit takes few objective
+ * evaluations; the posterior is rebuilt on every row. GPR_ERR_NOT_TRAINED
+ * before a first gpr_model_train.
+ */
+int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
+                                 size_t R_len, const double* E, size_t E_len,
+                                 const double* G, size_t G_len, int n_obs,
+                                 int n_coords);
+
+/** @brief Verdicts of gpr_model_rows_agree_checked. */
+typedef enum {
+    GPR_ROWS_UNMEASURABLE = 0, /**< No fitted posterior, or no usable forces */
+    GPR_ROWS_CONSISTENT = 1,   /**< The posterior explains the rows */
+    GPR_ROWS_CONTRADICTED = 2  /**< At least one nat of evidence against it */
+} gpr_rows_verdict_t;
+
+/**
+ * @brief Whether the fitted posterior explains measured rows.
+ *
+ * Each of the n_rows configurations R, its true energy E and its true energy
+ * gradient G is compared with the posterior it would be appended to. A force
+ * error, in the gpr_conv_norm_t given by force_norm, or an energy error that
+ * exceeds the posterior standard deviation at the row contributes
+ * (e/sd)^2/2 - 1/2 nats of evidence against the posterior. A call never
+ * accepts rows by their forces alone: the energy of every row is judged too,
+ * and the rows are refused with GPR_ERR_INVALID_ARG when E is NULL or holds a
+ * non-finite value.
+ *
+ * The evidence is a budget that accumulates across calls. The model keeps the
+ * evidence of every judged row since the last hyperparameter fit, so rows
+ * judged one call at a time cost the same as the rows judged in one call; the
+ * rows contradict the posterior when the running total reaches one nat, and
+ * every later call reports GPR_ROWS_CONTRADICTED until a fit resets the
+ * total. gpr_model_train*, gpr_model_update and gpr_model_train_warm_checked
+ * reset it; gpr_model_append_fixed_checked does not. A judged row is charged
+ * whether or not the caller appends it. Within the budget each row has a force
+ * and an energy error below sqrt(3) posterior standard deviations.
+ *
+ * This is a refit heuristic. The evidence treats every component as an
+ * independent Gaussian surprise: it ignores the covariance between the
+ * energy, the forces and the rows, it is not a Bayes factor against an
+ * alternative model, and it bounds neither the error of a quantity derived
+ * from the posterior (an action or a rate) nor that of the posterior away
+ * from the judged rows.
+ *
+ * `verdict` receives a gpr_rows_verdict_t. GPR_ROWS_UNMEASURABLE leaves the
+ * total unchanged. `evidence_nats` may be NULL; otherwise it receives the
+ * running total after this call. Appending rows that the posterior explains
+ * by gpr_model_append_fixed_checked keeps the fitted hyperparameters;
+ * contradicted rows call for gpr_model_train_warm_checked. Buffers are
+ * measured as in the checked calls: R and G hold n_rows * n_coords doubles
+ * and E holds n_rows. In a build with rgmin a call whose own rows contradict
+ * the posterior discards the optimizer's curvature record, so the next fit
+ * does not reuse it.
+ */
+int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
+                                 size_t R_len, const double* E, size_t E_len,
+                                 const double* G, size_t G_len, int n_rows,
+                                 int n_coords, int force_norm, int* verdict,
+                                 double* evidence_nats);
+
+/**
  * @brief Evaluate true-force calibration on held-out rows (ABI 1.13).
  *
  * `G_true` is the true energy gradient; force residual signs are converted
