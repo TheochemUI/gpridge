@@ -37,6 +37,9 @@ SKIP_DIRS = {
     ".git",
     ".pixi",
     ".venv",
+    # Lean package downloads and compiled proof artifacts are dependencies,
+    # not repository source. Their upstream notices must not affect this gate.
+    ".lake",
     "__pycache__",
     "build",
     "builddir",
