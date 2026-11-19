@@ -231,6 +231,7 @@ def check_fortran(spec: dict) -> dict:
         "gpr_periodic_band_config_t": "PeriodicBandConfig",
         "gpr_minimize_config_t": "MinimizeConfig",
         "gpr_rff_selection_t": "RFFSelection",
+        "gpr_noise_floor_report_t": "NoiseFloorReport",
         "gpr_dimer_report_t": "DimerReport",
         "gpr_neb_report_t": "NEBReport",
         "gpr_ocineb_config_t": "OCINEBConfig",
@@ -391,6 +392,7 @@ def check_julia(spec: dict) -> dict:
         "gpr_periodic_band_config_t": "PeriodicBandConfig",
         "gpr_minimize_config_t": "MinimizeConfig",
         "gpr_rff_selection_t": "RffSelection",
+        "gpr_noise_floor_report_t": "NoiseFloorReport",
         "gpr_dimer_report_t": "DimerReport",
         "gpr_neb_report_t": "NebReport",
         "gpr_ocineb_config_t": "OciNebConfig",
@@ -672,6 +674,9 @@ def check_python(spec: dict) -> dict:
         "gpr_model_get_sigma2": ("core_cls", "_core", "GaussianProcessRegression.get_sigma2", (), "float", ()),
         "gpr_model_set_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_sigma2", ("sigma2", "observations"), "None", ("InvalidArgumentError",)),
         "gpr_model_set_rff_features": ("core_cls", "_core", "GaussianProcessRegression.set_rff_features_requested", ("n_features",), "None", ()),
+        "gpr_model_predict_energy_variance_interval": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
+        "gpr_model_predict_energy_variance_interval_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
+        "gpr_model_get_noise_floor_report": ("core_cls", "_core", "GaussianProcessRegression.noise_floor_report", (), "NoiseFloorReport", ("NotTrainedError", "UnsupportedError", "CholeskyError")),
         "gpr_model_get_rff_selection": ("core_cls", "_core", "GaussianProcessRegression.rff_feature_selection", (), "RFFFeatureSelection", ()),
         "gpr_model_get_jitter": ("core_cls", "_core", "GaussianProcessRegression.get_jitter", (), "float", ()),
         "gpr_model_n_observations": ("pkg_cls", "gp", "GaussianProcess.n_observations", (), "int", ()),
@@ -958,6 +963,7 @@ def check_python(spec: dict) -> dict:
     # 5. Verify all 12 C structs & their fields against AST / _core.cpp bindings
     struct_field_checks: list[tuple[str, str, set[str]]] = [
         ("gpr_rff_selection_t", "RFFFeatureSelection", {f for f in spec["structs"].get("gpr_rff_selection_t", []) if f != "automatic"}),
+        ("gpr_noise_floor_report_t", "NoiseFloorReport", set(spec["structs"].get("gpr_noise_floor_report_t", []))),
         ("gpr_minimize_config_t", "MinimizationConfig", set(spec["structs"].get("gpr_minimize_config_t", []))),
         ("gpr_local_band_config_t", "LocalBandConfig", set(spec["structs"].get("gpr_local_band_config_t", []))),
         ("gpr_periodic_band_config_t", "PeriodicBandConfig", set(spec["structs"].get("gpr_periodic_band_config_t", []))),
