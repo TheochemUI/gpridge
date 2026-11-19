@@ -106,7 +106,16 @@ bool workingIsFinite(T value)
 // number of arithmetic operations in that nonnegative expression; the scale
 // itself adds kDirectedScaleOps inside directedGamma.
 constexpr int kAssemblyPairOps = 1;
-constexpr int kEpsKSumOps = 4;
+constexpr int kFrobeniusNormOps = 4;
+// eps_k sums five nonnegative contributions. The sum is four additions. The
+// two contributions formed inline add their own rounded operations: eps_pos
+// is max_d * max_d, 1 + orth, a product with neg_eval, a sum with es_residual
+// and the product by max_d2; eps_qr is a sum with qr_residual and a product.
+// The doubling of the Frobenius norm is exact and is not counted.
+constexpr int kEpsKSumAdditions = 4;
+constexpr int kEpsPosOps = 5;
+constexpr int kEpsQrOps = 2;
+constexpr int kEpsKSumOps = kEpsKSumAdditions + kEpsPosOps + kEpsQrOps;
 constexpr int kLambdaCertMulOps = 4;
 constexpr int kMuMinOps = 3;
 constexpr int kESplitQOps = 10;
@@ -170,13 +179,13 @@ Extended directedLower(Extended value, long long expression_ops)
 
 long long frobeniusResidualOps(Eigen::Index rank)
 {
-    if (rank <= 0) return kEpsKSumOps;
+    if (rank <= 0) return kFrobeniusNormOps;
     const long long width = static_cast<long long>(rank);
     if (width > (1LL << 26))
         throw BorderedVarianceError(
             "the bordered factor order exceeds the residual operation count");
     // Two multiply-adds per Gram entry, plus the four operations of the norm.
-    return 2 * width * width + kEpsKSumOps;
+    return 2 * width * width + kFrobeniusNormOps;
 }
 
 double kernelAssemblyErrorBound(const Eigen::MatrixXd& kernel,
@@ -200,11 +209,7 @@ double kernelAssemblyErrorBound(const Eigen::MatrixXd& kernel,
         const Extended row_bound = inflation * row_sum;
         if (row_bound > bound) bound = row_bound;
     }
-    double rounded = static_cast<double>(bound);
-    if (static_cast<Extended>(rounded) < bound)
-        rounded =
-            std::nextafter(rounded, std::numeric_limits<double>::infinity());
-    return rounded;
+    return gpr::extended::roundUpToDouble(bound);
 }
 
 void validateJointJacobians(const Eigen::MatrixXd& points,
@@ -3004,6 +3009,7 @@ struct StableBasisND::BorderedFactorCache {
     ExtendedMatrix Q;
     ExtendedMatrix R;
     Extended eps_k = 0.0L;
+    int eps_k_ops = 0;
     Extended lambda_min_cert = 0.0L;
     Extended q_orth_res = 0.0L;
     Extended q_norm_f = 0.0L;
@@ -3128,6 +3134,7 @@ void StableBasisND::buildBorderedFactorLocked() const
                             static_cast<Extended>(bordered_assembly_error_) +
                                 sym_residual,
                             kAssemblyPairOps);
+                        factor->eps_k_ops = kAssemblyPairOps;
                     } else {
                         ExtendedMatrix equilibrated = sym;
                         for (Eigen::Index i = 0; i < n; ++i) {
@@ -3241,13 +3248,16 @@ void StableBasisND::buildBorderedFactorLocked() const
                         const Extended eps_qr =
                             qr_residual * (2.0L * B.norm() + qr_residual);
                         // Four additions combine the five nonnegative
-                        // contributions. lambda_min_cert is four multiplies
-                        // of nonnegative terms, then rounded down.
+                        // contributions, and eps_pos and eps_qr carry their
+                        // own rounded operations; kEpsKSumOps counts all of
+                        // them. lambda_min_cert is four multiplies of
+                        // nonnegative terms, then rounded down.
                         factor->eps_k = directedUpper(
                             static_cast<Extended>(bordered_assembly_error_) +
                                 sym_residual + scale_residual + eps_pos +
                                 eps_qr,
                             kEpsKSumOps);
+                        factor->eps_k_ops = kEpsKSumOps;
                         factor->lambda_min_cert = directedLower(
                             (rk == n && min_pos_d > Extended(0) &&
                              lambda_min > Extended(0))
@@ -4051,6 +4061,12 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
     return G;
 }
 
+namespace {
+// The type the design variance accumulates in. It must carry more than
+// binary64, so it follows the working type, not the native long double.
+using DesignVarianceReal = gpr::extended::WorkingReal;
+}  // namespace
+
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
     bool has_exact_kself, double sigma2) const
@@ -4065,12 +4081,12 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         throw BorderedVarianceError(
             "exact prior diagonal size mismatch in design variance");
     }
-    using Extended = long double;
+    using Extended = DesignVarianceReal;
     using ExtendedMatrix =
         Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
     using ExtendedVector = Eigen::Matrix<Extended, Eigen::Dynamic, 1>;
     const Extended sigma2_ext = static_cast<Extended>(sigma2);
-    const Extended s_sig = std::sqrt(sigma2_ext);
+    const Extended s_sig = workingSqrt(sigma2_ext);
     const ExtendedMatrix A_train_ext = A_train_.cast<Extended>();
     const Eigen::Index nobs = A_train_ext.rows();
     const Eigen::Index N = A_train_ext.cols();
@@ -4104,10 +4120,7 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
             }
             value += kself - a_norm2;
         }
-        double hi = static_cast<double>(value);
-        if (static_cast<Extended>(hi) < value)
-            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
-        var(i) = hi;
+        var(i) = gpr::extended::roundUpToDouble(value);
     }
     return var;
 }
@@ -4148,6 +4161,23 @@ Eigen::MatrixXd StableBasisND::reconstructKernel(bool truncated) const
     // K_exact = A_full A_full^T (the full Mercer Gram at this max_degree).
     if (A_train_.size() == 0) return Eigen::MatrixXd();
     return A_train_ * A_train_.transpose();
+}
+
+int StableBasisND::designVarianceWorkingDigitsForTesting() noexcept
+{
+    return std::numeric_limits<DesignVarianceReal>::digits;
+}
+
+void StableBasisND::borderedEpsKForTesting(double& hi, double& lo,
+                                           int& operations) const
+{
+    using Extended = gpr::extended::WorkingReal;
+    std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
+    buildBorderedFactorLocked();
+    const auto factor = bordered_cache_.factor;
+    hi = static_cast<double>(factor->eps_k);
+    lo = static_cast<double>(factor->eps_k - static_cast<Extended>(hi));
+    operations = factor->eps_k_ops;
 }
 
 }  // namespace gpr

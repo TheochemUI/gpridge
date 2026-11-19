@@ -3009,3 +3009,49 @@ TEST_CASE("Bordered noise report decides certification after scaling",
                         floored, std::numeric_limits<double>::infinity()),
                     std::runtime_error);
 }
+
+TEST_CASE("Bordered eps_K counts the operations inside its sum",
+          "[hssvd][variance][enclosure]")
+{
+    using Work = gpr::extended::WorkingReal;
+    using Prec = gpr::extended::WorkingPrecision<Work>;
+    const double eta = std::ldexp(1.0, -20);
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(rankOneAsymmetricKernel(eta), 0.0, 0.0);
+
+    double hi = 0.0, lo = 0.0;
+    int operations = 0;
+    basis.borderedEpsKForTesting(hi, lo, operations);
+    INFO(std::setprecision(17)
+         << "eps_K hi " << hi << " lo " << lo << " eta " << eta);
+    // Four additions combine the contributions. eps_pos is max_d^2, 1 + o,
+    // a product, a sum and a product (5). eps_qr is a sum and a product (2).
+    CHECK(operations == 4 + 5 + 2);
+
+    // The factor keeps the symmetric part, so the symmetrization residual
+    // is zero. eps_K is the assembly bound 2 eta (1 + 4u), rounded up to the
+    // next binary64, and the other four contributions are exactly zero.
+    const Work exact_sum = Work(
+        std::nextafter(2.0 * eta, std::numeric_limits<double>::infinity()));
+    const Work eps_k = Work(hi) + Work(lo);
+    const Work u = Prec::unitRoundoff();
+    // directedUpper is the next working number above value * (1 + gamma_k),
+    // with k the counted operations plus the four of the scale. Rebuilding it
+    // here with the same working-type arithmetic makes the pin exact for the
+    // x87 long double and for double-double alike. The old count of 4 + 4
+    // gives a smaller margin, which the second check rejects.
+    const auto directedUpper = [&](int counted) {
+        const Work k = Work(counted + gpr::extended::kDirectedScaleOps);
+        const Work gamma = (k * u) / (Work(1) - k * u);
+        return Prec::nextUp(exact_sum * (Work(1) + gamma));
+    };
+    CHECK(eps_k == directedUpper(11));
+    CHECK(eps_k > directedUpper(4 + 4));
+}
+
+TEST_CASE("Design variance accumulates in the working type",
+          "[hssvd][variance][enclosure]")
+{
+    CHECK(gpr::StableBasisND::designVarianceWorkingDigitsForTesting() ==
+          std::numeric_limits<gpr::extended::WorkingReal>::digits);
+}
