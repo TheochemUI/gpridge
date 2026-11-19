@@ -1,0 +1,463 @@
+{
+  "$id": "https://theochemui.github.io/gpridge/schema/toml-config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "acquisition": {
+      "additionalProperties": false,
+      "properties": {
+        "imspe_refit_skip_relative_tol": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "oie_evals": {
+          "type": "integer"
+        },
+        "per_image_knn": {
+          "type": "integer"
+        },
+        "per_image_min_train": {
+          "type": "integer"
+        },
+        "seed_full_chain": {
+          "type": "boolean"
+        },
+        "theta_shift_skip_auto": {
+          "type": "boolean"
+        },
+        "theta_shift_skip_tol": {
+          "type": "number"
+        },
+        "three_phase_picker": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "band": {
+      "additionalProperties": false,
+      "properties": {
+        "ci_activation_factor": {
+          "type": "number"
+        },
+        "ci_activation_tol": {
+          "type": "number"
+        },
+        "climbing_image": {
+          "type": "boolean"
+        },
+        "climbing_image_converged_only": {
+          "type": "boolean"
+        },
+        "converged_force": {
+          "type": "number"
+        },
+        "convergence_force_norm": {
+          "type": "string"
+        },
+        "endpoint_assign": {
+          "type": "boolean"
+        },
+        "endpoint_assign_kmax": {
+          "type": "number"
+        },
+        "eon_inner_mode": {
+          "type": "boolean"
+        },
+        "geodesic_image_prior": {
+          "type": "boolean"
+        },
+        "geometric_spring": {
+          "type": "boolean"
+        },
+        "idpp": {
+          "type": "boolean"
+        },
+        "irc_saddle_hessian": {
+          "enum": [
+            "measured",
+            "model"
+          ],
+          "type": "string"
+        },
+        "max_inner_iter": {
+          "type": "integer"
+        },
+        "max_iterations": {
+          "type": "integer"
+        },
+        "midrun_realign": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "nimages": {
+          "type": "integer"
+        },
+        "reparam_period": {
+          "type": "integer"
+        },
+        "reparam_tol": {
+          "type": "number"
+        },
+        "sidpp": {
+          "type": "boolean"
+        },
+        "sidpp_alpha": {
+          "type": "number"
+        },
+        "sidpp_geodesic": {
+          "type": "boolean"
+        },
+        "spring_constant": {
+          "type": "number"
+        },
+        "spring_constant_min": {
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "band.lbfgs": {
+      "additionalProperties": false,
+      "properties": {
+        "angle_reset": {
+          "type": "boolean"
+        },
+        "auto_scale": {
+          "type": "boolean"
+        },
+        "distance_reset": {
+          "type": "boolean"
+        },
+        "finite_difference": {
+          "type": "number"
+        },
+        "inverse_curvature": {
+          "type": "number"
+        },
+        "max_move": {
+          "type": "number"
+        },
+        "memory": {
+          "type": "integer"
+        },
+        "sketch_h0_eps": {
+          "type": "number"
+        },
+        "sketch_h0_rank": {
+          "type": "integer"
+        },
+        "sketch_history": {
+          "type": "integer"
+        },
+        "sketch_seed": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "band.mmf": {
+      "additionalProperties": false,
+      "properties": {
+        "angle_tol": {
+          "type": "number"
+        },
+        "ci_stability_count": {
+          "type": "integer"
+        },
+        "eval_image1": {
+          "type": "boolean"
+        },
+        "imspe_soft_threshold": {
+          "type": "number"
+        },
+        "keep_improving": {
+          "type": "boolean"
+        },
+        "max_inner_iter": {
+          "type": "integer"
+        },
+        "max_phases": {
+          "type": "integer"
+        },
+        "max_rot_iter": {
+          "type": "integer"
+        },
+        "max_steps": {
+          "type": "integer"
+        },
+        "perturb": {
+          "type": "number"
+        },
+        "rg_minmode_dimer": {
+          "type": "boolean"
+        },
+        "trigger_factor": {
+          "type": "number"
+        },
+        "trigger_force": {
+          "type": "number"
+        },
+        "use_mmf": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "gp": {
+      "additionalProperties": false,
+      "properties": {
+        "gp_sigma2": {
+          "type": "number"
+        },
+        "hyperparameter_mode": {
+          "type": "string"
+        },
+        "hyperparameter_objective": {
+          "type": "string"
+        },
+        "jitter_sigma2": {
+          "type": "number"
+        },
+        "kappa_max": {
+          "type": "number"
+        },
+        "ls_prior": {
+          "type": "boolean"
+        },
+        "max_iter": {
+          "type": "integer"
+        },
+        "no_output_norm": {
+          "type": "boolean"
+        },
+        "noise_sigma2": {
+          "type": "number"
+        },
+        "principled_nugget": {
+          "type": "boolean"
+        },
+        "profile_energy_split": {
+          "type": "boolean"
+        },
+        "profile_gradient_split": {
+          "type": "boolean"
+        },
+        "profile_predict_mean": {
+          "type": "boolean"
+        },
+        "scalapack_block_size": {
+          "type": "integer"
+        },
+        "scalapack_nprow": {
+          "type": "integer"
+        },
+        "tol_func": {
+          "type": "number"
+        },
+        "tol_sol": {
+          "type": "number"
+        },
+        "zbl_prior_mean": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "gp.hssvd": {
+      "additionalProperties": false,
+      "properties": {
+        "dual_chop_tol": {
+          "type": "number"
+        },
+        "dual_lapack_rrr": {
+          "type": "boolean"
+        },
+        "dual_randomized_sketch": {
+          "type": "integer"
+        },
+        "local_active_set_size": {
+          "type": "integer"
+        },
+        "local_posterior_active_set_size": {
+          "type": "integer"
+        },
+        "use_objective_contractions": {
+          "type": "boolean"
+        },
+        "use_solver": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "linalg": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "reproducible",
+            "library"
+          ],
+          "type": "string"
+        },
+        "threads": {
+          "type": "integer"
+        },
+        "training_product": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "oracle": {
+      "additionalProperties": false,
+      "properties": {
+        "parameters": {
+          "additionalProperties": true,
+          "description": "Dynamic rgpot PotentialConfig arm in snake_case; unknown fields are rejected by the Cap'n Proto schema at load time.",
+          "type": "object"
+        },
+        "potential": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "oracle.metatomic": {
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "rotations": {
+          "type": "integer"
+        },
+        "so3_policy": {
+          "type": "string"
+        },
+        "so3_probe": {
+          "type": "boolean"
+        },
+        "uncertainty_threshold": {
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "run": {
+      "additionalProperties": false,
+      "properties": {
+        "con_output": {
+          "type": "string"
+        },
+        "converged_force": {
+          "type": "number"
+        },
+        "max_iterations": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "string"
+        },
+        "product": {
+          "type": "string"
+        },
+        "reactant": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "trace_band_history": {
+          "type": "boolean"
+        },
+        "trace_con_output": {
+          "type": "string"
+        },
+        "use_prune": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "trust": {
+      "additionalProperties": false,
+      "properties": {
+        "adaptive_A": {
+          "type": "number"
+        },
+        "adaptive_floor": {
+          "type": "number"
+        },
+        "delta_explore": {
+          "type": "number"
+        },
+        "half_life": {
+          "type": "integer"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "radius": {
+          "type": "number"
+        },
+        "ratio_at_limit": {
+          "type": "number"
+        },
+        "scalefree_tau": {
+          "type": "number"
+        },
+        "scalefree_trust": {
+          "type": "boolean"
+        },
+        "t_min": {
+          "type": "number"
+        },
+        "use_adaptive": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "uncertainty": {
+      "additionalProperties": false,
+      "properties": {
+        "accept_tau": {
+          "type": "number"
+        },
+        "accept_tau_relative": {
+          "type": "number"
+        },
+        "inner_unc_relative": {
+          "type": "number"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "rff_features": {
+          "enum": [
+            "auto"
+          ],
+          "type": "string"
+        },
+        "rff_force_tol_fraction": {
+          "type": "number"
+        },
+        "variance_arm": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "title": "gprn TOML configuration",
+  "type": "object"
+}
