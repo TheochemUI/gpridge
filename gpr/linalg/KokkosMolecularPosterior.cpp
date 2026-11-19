@@ -649,11 +649,58 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
     result(0) = host(0);
     result.segment(1, s.types) = host.tail(s.types);
     if (differentiable_noise > 0.0) {
-        double trace = 0;
-        Kokkos::parallel_reduce(
-            "gpr resident noise contraction",
-            Kokkos::RangePolicy<Exec>(s.exec, 0, s.posterior.rows()),
-            KOKKOS_LAMBDA(int i, double& sum) { sum += weight(i, i); }, trace);
+        const int n = static_cast<int>(s.posterior.rows());
+        double trace = 0.0;
+        if (n > 0) {
+            constexpr int kTile = 256;
+            const int n_tiles = (n + kTile - 1) / kTile;
+            V::vector tiles(
+                Kokkos::view_alloc(s.exec, Kokkos::WithoutInitializing,
+                                   "gpr resident noise tiles"),
+                static_cast<std::size_t>(n_tiles));
+            V::vector scalar_out(
+                Kokkos::view_alloc(s.exec, Kokkos::WithoutInitializing,
+                                   "gpr resident noise scalar"),
+                1);
+            Kokkos::parallel_for(
+                "gpr resident noise contraction tiles",
+                Kokkos::RangePolicy<Exec>(s.exec, 0, n_tiles),
+                KOKKOS_LAMBDA(const int t) {
+                    const int begin = t * kTile;
+                    const int end = (begin + kTile < n) ? (begin + kTile) : n;
+                    double sum = 0.0, corr = 0.0;
+                    for (int i = begin; i < end; ++i) {
+                        const double term = weight(i, i);
+                        const double next = sum + term;
+                        corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                                    ? (sum - next) + term
+                                    : (term - next) + sum;
+                        sum = next;
+                    }
+                    tiles(t) = sum + corr;
+                });
+            Kokkos::parallel_for(
+                "gpr resident noise contraction fold",
+                Kokkos::RangePolicy<Exec>(s.exec, 0, 1),
+                KOKKOS_LAMBDA(const int) {
+                    double sum = 0.0, corr = 0.0;
+                    for (int t = 0; t < n_tiles; ++t) {
+                        const double term = tiles(t);
+                        const double next = sum + term;
+                        corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                                    ? (sum - next) + term
+                                    : (term - next) + sum;
+                        sum = next;
+                    }
+                    scalar_out(0) = sum + corr;
+                });
+            Kokkos::View<double, Kokkos::HostSpace,
+                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+                host_trace(&trace);
+            Kokkos::deep_copy(s.exec, host_trace,
+                              Kokkos::subview(scalar_out, 0));
+            s.exec.fence("gpr resident noise contraction");
+        }
         result(result.size() - 1) = differentiable_noise * trace;
         s.stats.output_bytes += sizeof(double);
     }

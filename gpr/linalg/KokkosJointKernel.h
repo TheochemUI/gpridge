@@ -321,85 +321,115 @@ struct DiagonalFunctor {
     }
 };
 
-// Array reduction: value r is sum_ij W(i,j) dK_train(i,j)/dtheta_r.
-template <class ExecSpace>
-struct ContractFunctor {
-    using V = Views<ExecSpace>;
-    using value_type = double[];
-    using size_type = std::size_t;
+inline constexpr index_type kContractTile = 256;
 
-    size_type value_count;
+KOKKOS_INLINE_FUNCTION void compensated_add(double& sum, double& corr,
+                                            double term)
+{
+    const double next = sum + term;
+    corr += Kokkos::abs(sum) >= Kokkos::abs(term) ? (sum - next) + term
+                                                  : (term - next) + sum;
+    sum = next;
+}
+
+template <class ExecSpace>
+struct ContractTileFunctor {
+    using V = Views<ExecSpace>;
+
+    std::size_t value_count;
     JointRows<ExecSpace> rows;
     typename V::const_matrix W;
     typename V::const_ivector offsets, perm;
     typename V::const_vector s;
+    typename V::matrix tile_work;
     double m, c, eta;
-    index_type n;
+    index_type n, total;
     int n_types;
 
-    KOKKOS_INLINE_FUNCTION void init(value_type acc) const
+    KOKKOS_INLINE_FUNCTION void operator()(const index_type tile) const
     {
-        for (size_type r = 0; r < value_count; ++r)
-            acc[r] = 0.0;
-    }
+        for (std::size_t r = 0; r < 2 * value_count; ++r)
+            tile_work(tile, r) = 0.0;
+        const index_type begin = tile * kContractTile;
+        const index_type end =
+            (begin + kContractTile < total) ? (begin + kContractTile) : total;
+        for (index_type idx = begin; idx < end; ++idx) {
+            const index_type i = idx % n;
+            const index_type j = idx / n;
+            double w = W(i, j);
+            if (i == j) w *= 1.0 + eta;
 
-    KOKKOS_INLINE_FUNCTION void join(value_type dst, const value_type src) const
-    {
-        for (size_type r = 0; r < value_count; ++r)
-            dst[r] += src[r];
-    }
+            const Sums u =
+                total_sums(rows, i, rows, j, offsets, perm, s, n_types);
+            const double k = m * Kokkos::exp(-u.t);
+            const bool di = rows.channel(i) > 0;
+            const bool dj = rows.channel(j) > 0;
 
-    KOKKOS_INLINE_FUNCTION void operator()(const index_type idx,
-                                           value_type acc) const
-    {
-        const index_type i = idx % n;
-        const index_type j = idx / n;
-        double w = W(i, j);
-        if (i == j) w *= 1.0 + eta;
-
-        const Sums u = total_sums(rows, i, rows, j, offsets, perm, s, n_types);
-        const double k = m * Kokkos::exp(-u.t);
-        const bool di = rows.channel(i) > 0;
-        const bool dj = rows.channel(j) > 0;
-
-        acc[0] += w * block(di, dj, k, u);  // d/dlog m of the kernel part
-        if (!di && !dj) acc[1] += w * c;    // d/dlog c
-        for (int g = 0; g < n_types; ++g) {
-            const Sums ug = type_sums(rows, i, rows, j, offsets, perm, s, g);
-            const Sums du{-2.0 * ug.t, -2.0 * ug.A, -2.0 * ug.B, -2.0 * ug.C};
-            const double dk = 2.0 * ug.t * k;
-            acc[2 + g] += w * block_derivative(di, dj, k, u, dk, du);
+            compensated_add(tile_work(tile, 0), tile_work(tile, value_count),
+                            w * block(di, dj, k, u));
+            if (!di && !dj) {
+                compensated_add(tile_work(tile, 1),
+                                tile_work(tile, value_count + 1), w * c);
+            }
+            for (int g = 0; g < n_types; ++g) {
+                const Sums ug =
+                    type_sums(rows, i, rows, j, offsets, perm, s, g);
+                const Sums du{-2.0 * ug.t, -2.0 * ug.A, -2.0 * ug.B,
+                              -2.0 * ug.C};
+                const double dk = 2.0 * ug.t * k;
+                const std::size_t slot = static_cast<std::size_t>(2 + g);
+                compensated_add(tile_work(tile, slot),
+                                tile_work(tile, value_count + slot),
+                                w * block_derivative(di, dj, k, u, dk, du));
+            }
         }
+        for (std::size_t r = 0; r < value_count; ++r)
+            tile_work(tile, r) += tile_work(tile, value_count + r);
     }
 };
 
 template <class ExecSpace>
-struct NoiseContractFunctor {
+struct NoiseContractTileFunctor {
     using V = Views<ExecSpace>;
-    using value_type = double[];
-    using size_type = std::size_t;
 
-    size_type value_count;
+    std::size_t value_count;
     typename V::const_matrix W, dnoise;
+    typename V::matrix tile_work;
+    index_type total;
 
-    KOKKOS_INLINE_FUNCTION void init(value_type acc) const
+    KOKKOS_INLINE_FUNCTION void operator()(const index_type tile) const
     {
-        for (size_type r = 0; r < value_count; ++r)
-            acc[r] = 0.0;
+        for (std::size_t r = 0; r < 2 * value_count; ++r)
+            tile_work(tile, r) = 0.0;
+        const index_type begin = tile * kContractTile;
+        const index_type end =
+            (begin + kContractTile < total) ? (begin + kContractTile) : total;
+        for (index_type i = begin; i < end; ++i) {
+            const double w = W(i, i);
+            for (std::size_t r = 0; r < value_count; ++r) {
+                compensated_add(tile_work(tile, r),
+                                tile_work(tile, value_count + r),
+                                w * dnoise(i, r));
+            }
+        }
+        for (std::size_t r = 0; r < value_count; ++r)
+            tile_work(tile, r) += tile_work(tile, value_count + r);
     }
+};
 
-    KOKKOS_INLINE_FUNCTION void join(value_type dst, const value_type src) const
-    {
-        for (size_type r = 0; r < value_count; ++r)
-            dst[r] += src[r];
-    }
+template <class ExecSpace>
+struct FoldTileColumnsFunctor {
+    using V = Views<ExecSpace>;
+    typename V::matrix tile_work;
+    typename V::vector out;
+    index_type n_tiles;
 
-    KOKKOS_INLINE_FUNCTION void operator()(const index_type i,
-                                           value_type acc) const
+    KOKKOS_INLINE_FUNCTION void operator()(const std::size_t r) const
     {
-        const double w = W(i, i);
-        for (size_type r = 0; r < value_count; ++r)
-            acc[r] += w * dnoise(i, r);
+        double sum = 0.0, corr = 0.0;
+        for (index_type t = 0; t < n_tiles; ++t)
+            compensated_add(sum, corr, tile_work(t, r));
+        out(r) = sum + corr;
     }
 };
 
@@ -747,22 +777,38 @@ void contract_kernel_derivatives(
     const std::size_t count = 2 + static_cast<std::size_t>(hyper.types());
     detail::require(out.extent(0) == count, "out must have 2 + G entries");
     const index_type total = detail::checked_product(rows.rows(), rows.rows());
-    detail::ContractFunctor<ExecSpace> f{count,
-                                         rows,
-                                         W,
-                                         index.offsets,
-                                         index.perm,
-                                         hyper.inverse_squared_lengths,
-                                         hyper.magnitude,
-                                         hyper.energy_constant,
-                                         eta,
-                                         rows.rows(),
-                                         hyper.types()};
-    Kokkos::parallel_reduce(
-        "gpr::linalg::kokkos_joint::contract_kernel_derivatives",
+    if (total == 0) {
+        Kokkos::deep_copy(exec, out, 0.0);
+        return;
+    }
+    const index_type n_tiles =
+        (total + detail::kContractTile - 1) / detail::kContractTile;
+    typename Views<ExecSpace>::matrix tile_work(
+        Kokkos::view_alloc(exec, Kokkos::WithoutInitializing,
+                           "gpr::linalg::kokkos_joint::contract_tiles"),
+        static_cast<std::size_t>(n_tiles), 2 * count);
+    detail::ContractTileFunctor<ExecSpace> f{count,
+                                             rows,
+                                             W,
+                                             index.offsets,
+                                             index.perm,
+                                             hyper.inverse_squared_lengths,
+                                             tile_work,
+                                             hyper.magnitude,
+                                             hyper.energy_constant,
+                                             eta,
+                                             rows.rows(),
+                                             total,
+                                             hyper.types()};
+    Kokkos::parallel_for(
+        "gpr::linalg::kokkos_joint::contract_kernel_derivatives_tiles",
         Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
-                                                                      total),
-        f, out);
+                                                                      n_tiles),
+        f);
+    Kokkos::parallel_for(
+        "gpr::linalg::kokkos_joint::contract_kernel_derivatives_fold",
+        Kokkos::RangePolicy<ExecSpace>(exec, 0, count),
+        detail::FoldTileColumnsFunctor<ExecSpace>{tile_work, out, n_tiles});
 }
 
 // out(r) = sum_i W(i,i) dnoise(i,r): the independent diagonal noise gradient.
@@ -776,13 +822,30 @@ void contract_noise_derivatives(
     detail::require(dnoise.extent(0) == W.extent(0), "dnoise must have n rows");
     detail::require(out.extent(0) == dnoise.extent(1),
                     "out must have R entries");
-    if (out.extent(0) == 0) return;
-    detail::NoiseContractFunctor<ExecSpace> f{out.extent(0), W, dnoise};
-    Kokkos::parallel_reduce(
-        "gpr::linalg::kokkos_joint::contract_noise_derivatives",
-        Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(
-            exec, 0, static_cast<index_type>(W.extent(0))),
-        f, out);
+    const std::size_t count = out.extent(0);
+    if (count == 0) return;
+    const index_type total = static_cast<index_type>(W.extent(0));
+    if (total == 0) {
+        Kokkos::deep_copy(exec, out, 0.0);
+        return;
+    }
+    const index_type n_tiles =
+        (total + detail::kContractTile - 1) / detail::kContractTile;
+    typename Views<ExecSpace>::matrix tile_work(
+        Kokkos::view_alloc(exec, Kokkos::WithoutInitializing,
+                           "gpr::linalg::kokkos_joint::noise_tiles"),
+        static_cast<std::size_t>(n_tiles), 2 * count);
+    detail::NoiseContractTileFunctor<ExecSpace> f{count, W, dnoise, tile_work,
+                                                  total};
+    Kokkos::parallel_for(
+        "gpr::linalg::kokkos_joint::contract_noise_derivatives_tiles",
+        Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
+                                                                      n_tiles),
+        f);
+    Kokkos::parallel_for(
+        "gpr::linalg::kokkos_joint::contract_noise_derivatives_fold",
+        Kokkos::RangePolicy<ExecSpace>(exec, 0, count),
+        detail::FoldTileColumnsFunctor<ExecSpace>{tile_work, out, n_tiles});
 }
 
 }  // namespace gpr::linalg::kokkos_joint
