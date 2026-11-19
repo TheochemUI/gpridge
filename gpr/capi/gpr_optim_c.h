@@ -846,7 +846,9 @@ gpr_minimize_config_t gpr_minimize_config_defaults(void);
  */
 gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config);
 
-/** @brief Destroy atoms configuration. Safe to call with NULL. */
+/** @brief Destroy atoms configuration. NULL is a no-op. A second call
+ *  reports GPR_ERR_INVALID_ARG through gpr_last_status() and does not
+ *  free the handle again. */
 void gpr_atoms_destroy(gpr_atoms_t atoms);
 
 /** @brief Number of moving (non-frozen) atoms. */
@@ -870,7 +872,9 @@ int gpr_atoms_n_pairtypes(gpr_atoms_t atoms);
 /** @brief Create a GP or TP model. Returns NULL on failure. */
 gpr_model_t gpr_model_create(gpr_model_type_t type);
 
-/** @brief Destroy model. Safe to call with NULL. */
+/** @brief Destroy model. NULL is a no-op. A second call reports
+ *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
+ *  handle again. */
 void gpr_model_destroy(gpr_model_t model);
 
 /** @brief Query model type. */
@@ -1291,7 +1295,9 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
-/** @brief Destroy a potential handle. Safe to call with NULL. */
+/** @brief Destroy a potential handle. NULL is a no-op. A second call
+ *  reports GPR_ERR_INVALID_ARG through gpr_last_status() and does not
+ *  free the handle again. */
 void gpr_potential_destroy(gpr_potential_t pot);
 
 /**
@@ -1587,7 +1593,9 @@ int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out);
 /** @brief Get all image energies into array of size n_images_total. */
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
-/** @brief Destroy NEB result. Safe to call with NULL. */
+/** @brief Destroy NEB result. NULL is a no-op. A second call reports
+ *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
+ *  handle again. */
 void gpr_neb_result_destroy(gpr_neb_t result);
 
 /** @} */
