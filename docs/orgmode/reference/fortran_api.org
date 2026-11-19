@@ -1287,7 +1287,7 @@ function gpr_last_status() result(status)
 
 ** ~gpr_backend_name~
 
-"slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen".
+"slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar" or "eigen".
 
 #+begin_src fortran :eval no :why declaration-listing
 function gpr_backend_name() result(name)
