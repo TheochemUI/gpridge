@@ -60,10 +60,23 @@ Eigen::MatrixXd conditioningFactor(const GaussianProcessRegression& model,
 #ifdef GPR_LINALG_SCALAPACK
     (void)dense;
     return model.wholeRankCachedCholeskyFactor();
+#elif defined(GPR_LINALG_KOKKOS)
+    // The resident device posterior keeps the factor on the device; getL()
+    // downloads it, and returns the host factor when none is resident.
+    (void)dense;
+    return model.getL();
 #else
     (void)model;
     return dense;
 #endif
+}
+
+// Whether the training covariance and factor are assembled on the host. The
+// resident device posterior assembles and factors on the device, so the host
+// placement counters stay put and the host C is not kept.
+bool hostFactorAssembly(const GaussianProcessRegression& model)
+{
+    return serialFactorPlacement && !model.devicePosteriorLiveForTesting();
 }
 
 double conditioningTolerance(const Eigen::MatrixXd& factor, double scale)
@@ -103,6 +116,12 @@ EigenMatrix diagnosticTrainingCovariance(GaussianProcessRegression& model,
     covariance = model.symmetricMatrixInTrainingFactorLayout(covariance);
     covariance.diagonal().array() += model.getJitterSigma2();
     return covariance;
+#elif defined(GPR_LINALG_KOKKOS)
+    (void)rows;
+    (void)indices;
+    return model.devicePosteriorLiveForTesting()
+               ? model.trainingCovarianceForTesting()
+               : dense;
 #else
     (void)model;
     (void)rows;
@@ -1798,14 +1817,15 @@ TEST_F(GaussianProcessRegressionTest,
         this->resetIncrementalCholeskyCountersForTesting();
         const auto factor_builds = fullFactorBuilds(*this);
         ASSERT_TRUE(this->decomposeCovarianceMatrix(set.x, set.x_ind));
+        const bool host_assembly = hostFactorAssembly(*this);
         EXPECT_EQ(this->factorOrderAssembliesForTesting(),
-                  placements + (serialFactorPlacement ? 1U : 0U));
+                  placements + (host_assembly ? 1U : 0U));
         EXPECT_EQ(fullFactorBuilds(*this), factor_builds + 1);
         const Eigen::VectorXd constant =
             this->permuteTrainingVector(gpr::detail::constantCovarianceUpdate(
                 &this->getConstantCovarianceFunction(), set.x_ind));
         reference.noalias() += constant * constant.transpose();
-        if (serialFactorPlacement) {
+        if (host_assembly) {
             ASSERT_EQ(this->C.rows(), reference.rows());
             EXPECT_EQ(std::memcmp(this->C.data(), reference.data(),
                                   reference.size() * sizeof(double)),
@@ -1829,7 +1849,7 @@ TEST_F(GaussianProcessRegressionTest,
             this->getSexpAtCovarianceFunction().combineParameters(), geometry,
             set.x, set.x_ind, set.y)));
         EXPECT_EQ(this->factorOrderAssembliesForTesting(),
-                  objective_placements + (serialFactorPlacement ? 1U : 0U));
+                  objective_placements + (host_assembly ? 1U : 0U));
     }
     this->setPrincipledNugget(false);
 }
@@ -2100,6 +2120,15 @@ gpr::AtomsConfiguration makeTiedPairLocalConfiguration()
 }  // namespace
 
 namespace {
+// The grouped pair-local derivative workspace is a host evaluator. A model
+// that takes the resident device posterior evaluates the objective and its
+// gradient on the device and never enters the workspace, so the entry counter
+// has no device counterpart. The values and gradients are still compared.
+bool groupedWorkspaceRuns(const gpr::GaussianProcessRegression& model)
+{
+    return !model.devicePosteriorCapableForTesting();
+}
+
 struct PairLocalGeometryObjective {
     gpr::GaussianProcessRegression& gp;
     gpr::TrainingKernelGeometry& geometry;
@@ -2178,7 +2207,8 @@ TEST_F(GaussianProcessRegressionTest,
         gpr::EnergyAndGradient grouped(grouped_energy, grouped_gradient);
         tied.evaluateEnergyAndGradient(raw_point, set.x, set.x_ind, set.y,
                                        grouped);
-        EXPECT_GT(this->pair_local_grouped_gradients_for_testing_, before);
+        if (groupedWorkspaceRuns(*this))
+            EXPECT_GT(this->pair_local_grouped_gradients_for_testing_, before);
         EXPECT_DOUBLE_EQ(grouped_energy, fine_energy);
         ASSERT_EQ(grouped_gradient.size(), expected.size());
         EXPECT_LE((grouped_gradient - expected).cwiseAbs().maxCoeff(),
@@ -2281,7 +2311,8 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_DOUBLE_EQ(
         energy_fallback.evaluateEnergy(theta, set.x, set.x_ind, set.y),
         fine_energy);
-    EXPECT_GT(this->pair_local_grouped_gradients_for_testing_, before);
+    if (groupedWorkspaceRuns(*this))
+        EXPECT_GT(this->pair_local_grouped_gradients_for_testing_, before);
     expect_fine_screening();
 }
 
@@ -2339,8 +2370,9 @@ TEST_F(GaussianProcessRegressionTest,
                                                grouped_gradient);
                 tied.evaluateEnergyAndGradient(point, set.x, set.x_ind, set.y,
                                                grouped);
-                EXPECT_GT(this->pair_local_grouped_gradients_for_testing_,
-                          before);
+                if (groupedWorkspaceRuns(*this))
+                    EXPECT_GT(this->pair_local_grouped_gradients_for_testing_,
+                              before);
                 EXPECT_DOUBLE_EQ(grouped_energy, fine_energy);
                 ASSERT_EQ(grouped_gradient.size(), expected.size());
                 EXPECT_LE((grouped_gradient - expected).cwiseAbs().maxCoeff(),
@@ -3285,9 +3317,17 @@ TEST_F(GaussianProcessRegressionTest,
         fresh.updateModelWithFullData(observations);
         ASSERT_TRUE(fresh.isDecomposedSuccessfully());
         EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), 0U);
-        EXPECT_LT((this->C - fresh.C).norm(), 1e-12 * fresh.C.norm());
-        EXPECT_LT((this->L * this->L.transpose() - fresh.C).norm(),
-                  1e-12 * fresh.C.norm());
+        const EigenMatrix appended_covariance =
+            this->trainingCovarianceForTesting();
+        const EigenMatrix fresh_covariance =
+            fresh.trainingCovarianceForTesting();
+        const EigenMatrix appended_factor = this->getL();
+        EXPECT_LT((appended_covariance - fresh_covariance).norm(),
+                  1e-12 * fresh_covariance.norm());
+        EXPECT_LT(
+            (appended_factor * appended_factor.transpose() - fresh_covariance)
+                .norm(),
+            1e-12 * fresh_covariance.norm());
         for (Eigen::Index i = 0; i < probes.n_conf; ++i) {
             gpr::Observation query, reference;
             query.R = probes.x.block(i, 0, 1, 9);
@@ -3348,7 +3388,10 @@ TEST_F(GaussianProcessRegressionTest,
     query.R = probes.x.topRows(probes.n_conf).leftCols(9);
     const auto placements = this->factorOrderCrossAssembliesForTesting();
     this->calculateVariance(query);
-    EXPECT_EQ(this->factorOrderCrossAssembliesForTesting(), placements + 1);
+    // The resident device posterior assembles the cross covariance on the
+    // device, so the host factor-order placement is not entered.
+    EXPECT_EQ(this->factorOrderCrossAssembliesForTesting(),
+              placements + (hostFactorAssembly(*this) ? 1U : 0U));
     EXPECT_TRUE(query.E.allFinite());
     EXPECT_TRUE(query.G.allFinite());
 }
@@ -3747,10 +3790,19 @@ TEST_F(GaussianProcessRegressionTest,
     check();
     for (int rows: {7, 9, 12}) {
         const auto updates = this->inverseDiagonalAppendsForTesting();
+        const auto builds = this->inverseDiagonalBuildsForTesting();
         this->updateModelWithFullData(headObservation(all, rows));
         ASSERT_TRUE(this->isDecomposedSuccessfully());
-        EXPECT_EQ(this->inverseDiagonalAppendsForTesting(), updates + 1);
+        if (this->devicePosteriorLiveForTesting()) {
+            // The device recomputes the inverse diagonal from its appended
+            // factor; it does not border the previous diagonal.
+            EXPECT_EQ(this->inverseDiagonalAppendsForTesting(), updates);
+        } else {
+            EXPECT_EQ(this->inverseDiagonalAppendsForTesting(), updates + 1);
+        }
         check();
+        if (this->devicePosteriorLiveForTesting())
+            EXPECT_GT(this->inverseDiagonalBuildsForTesting(), builds);
     }
     const auto updates = this->inverseDiagonalAppendsForTesting();
     for (int change = 0; change < 4; ++change) {
@@ -17109,7 +17161,9 @@ TEST_F(GaussianProcessRegressionTest,
     this->evaluateCovarianceMatrix(query_rows, query_rows, query_index,
                                    query_index, gram);
     const Eigen::VectorXd prior = gram.diagonal();
-    const Eigen::MatrixXd precision = this->backend().cholesky_inverse(this->L);
+    // getL() downloads the factor a resident device posterior keeps.
+    const Eigen::MatrixXd precision =
+        this->backend().cholesky_inverse(this->getL());
     const Eigen::MatrixXd applied = precision * cross;
     const Eigen::VectorXd inverse_form =
         prior - cross.cwiseProduct(applied).colwise().sum().transpose();
@@ -17285,7 +17339,10 @@ TEST_F(GaussianProcessRegressionTest,
     const auto builds_before = PhaseTimers::geometry_builds;
     this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, reference);
     const auto builds_after_reference = PhaseTimers::geometry_builds;
-    EXPECT_EQ(builds_after_reference - builds_before, 1u);
+    // A model on the resident device posterior assembles the kernel from the
+    // device-side geometry, so no host training geometry is built.
+    EXPECT_EQ(builds_after_reference - builds_before,
+              this->devicePosteriorCapableForTesting() ? 0u : 1u);
     const auto factorizations = fullFactorBuilds(*this);
     ASSERT_GE(factorizations, 1U);
     ASSERT_TRUE(std::isfinite(reference.energy));
