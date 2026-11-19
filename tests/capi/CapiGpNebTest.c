@@ -34,16 +34,14 @@ static int failures = 0;
 #define N_COORDS (3 * N_ATOMS)
 #define N_IMAGES 5
 
-/* Most true evaluations a GP-OIE band may spend: evals_per_iter images on
- * each outer iteration, plus the images on each side for a triplet request,
- * up to max_outer_iter. The count is a bound, not an equality: compilers
- * follow different minimizer trajectories to the same saddle. */
-static int oracle_call_budget(const gpr_neb_config_t* config)
-{
-    int per_iter = config->evals_per_iter < 1 ? 1 : config->evals_per_iter;
-    int neighbours = config->use_triplet ? 2 : 0;
-    return config->max_outer_iter * (per_iter + neighbours);
-}
+/* True evaluations of each GP-OIE search of this system, from the defaults of
+ * gpr_neb_config_defaults(): the paper settings (gprd_zbl surrogate, force
+ * tolerance 0.0514221 eV/Angstrom). The counts are exact. Under the earlier
+ * defaults (extended surrogate, tolerance 0.05) the band took 32 calls and the
+ * OCINEB search 51, or 53 with a GCC older than 15. The OCINEB search now
+ * takes no MMF burst, which was the part that depended on the compiler. */
+#define EXPECTED_GP_CALLS 12
+#define EXPECTED_OCI_CALLS 14
 
 /* Nearest-neighbour spacing of the layer: the LJ pair minimum. */
 static const double kSpacing = 1.122462048309373;
@@ -268,7 +266,7 @@ int main(void)
         CHECK(report.callback_calls == state.calls);
         CHECK(state.nonfinite == 0);
         CHECK(state.calls < plain_calls);
-        CHECK(state.calls <= oracle_call_budget(&gp_config));
+        CHECK(state.calls == EXPECTED_GP_CALLS);
         CHECK(fabs(report.barrier - plain_barrier) < 0.02);
         check_saddle(gp, initial, plain_saddle[2]);
         gpr_neb_result_destroy(gp);
@@ -292,7 +290,7 @@ int main(void)
             CHECK(report.callback_calls == state.calls);
             CHECK(state.nonfinite == 0);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls <= oracle_call_budget(&gp_config));
+            CHECK(state.calls == EXPECTED_GP_CALLS);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
@@ -322,7 +320,7 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls <= oracle_call_budget(&gp_config));
+            CHECK(state.calls == EXPECTED_OCI_CALLS);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
