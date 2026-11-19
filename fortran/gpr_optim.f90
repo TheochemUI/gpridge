@@ -62,6 +62,11 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_OPT_SCG        = 0
   integer(c_int), parameter, public :: GPR_OPT_FACTORIZED = 2
 
+  ! Posterior solver on ModelConfig%use_hssvd_backend. Zero keeps HS-SVD.
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_DEFAULT = 0
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_ON      = 1
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_OFF     = 2
+
   ! NEB modes (gpr_neb_mode_t)
   integer(c_int), parameter, public :: GPR_NEB_STANDARD = 0
   integer(c_int), parameter, public :: GPR_NEB_AIE      = 1
@@ -476,7 +481,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
-    integer(c_int) :: use_hssvd_backend = 1
+    integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_ON
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).

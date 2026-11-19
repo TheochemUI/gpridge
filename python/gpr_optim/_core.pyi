@@ -815,6 +815,14 @@ class GPNEBResult:
         """``"force_tolerance"``, ``"model_noise_floor"`` or ``"not_converged"``."""
         ...
     @property
+    def hssvd_factorizations(self) -> int:
+        """Stable-basis factorizations performed by the band GP."""
+        ...
+    @property
+    def cholesky_factorizations(self) -> int:
+        """Dense Cholesky factorizations of that GP's training covariance."""
+        ...
+    @property
     def oracle_calls(self) -> int:
         """All oracle evaluations. They cover the endpoints, the initial design, the
         outer iterations and the validation, which includes the index
@@ -1007,6 +1015,13 @@ class PeriodicBandDefaults:
 def periodic_band_defaults() -> PeriodicBandDefaults:
     """The periodic local band defaults."""
     ...
+
+class HssvdBackend(IntEnum):
+    """Posterior solver on a model config. Default keeps library HS-SVD."""
+
+    Default = 0
+    On = 1
+    Off = 2
 
 class PeriodicBandInitial(IntEnum):
     Linear = 0

@@ -103,21 +103,39 @@ static void test_hssvd_backend(void)
     gpr_model_config_t config = gpr_model_config_defaults();
     int enabled = -1;
 
-    CHECK(config.use_hssvd_backend == 1);
+    CHECK(config.use_hssvd_backend == GPR_HSSVD_BACKEND_ON);
     CHECK(gpr_model_get_hssvd_backend(NULL, &enabled) == GPR_ERR_NULL_HANDLE);
     CHECK(gpr_model_set_hssvd_backend(NULL, 0) == GPR_ERR_NULL_HANDLE);
     CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_set_hssvd_backend(model, 0) == GPR_ERR_INVALID_ARG);
     CHECK(atoms != NULL);
     CHECK(model != NULL);
-    config.use_hssvd_backend = 0;
+
+    /* {0} is DEFAULT, which keeps the library HS-SVD selection. */
+    {
+        gpr_model_config_t zero = {0};
+        CHECK(zero.use_hssvd_backend == GPR_HSSVD_BACKEND_DEFAULT);
+        CHECK(zero.optim_alg == GPR_OPT_SCG);
+        CHECK(gpr_model_init(model, &zero, atoms) == GPR_SUCCESS);
+        CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+        CHECK(enabled == 1);
+    }
+
+    config.use_hssvd_backend = 7;
+    CHECK(gpr_model_init(model, &config, atoms) == GPR_ERR_INVALID_ARG);
+    config.use_hssvd_backend = GPR_HSSVD_BACKEND_OFF;
     CHECK(gpr_model_init(model, &config, atoms) == GPR_SUCCESS);
     CHECK(gpr_model_get_hssvd_backend(model, NULL) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
     CHECK(enabled == 0);
-    CHECK(gpr_model_set_hssvd_backend(model, 1) == GPR_SUCCESS);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_ON) ==
+          GPR_SUCCESS);
     CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
     CHECK(enabled == 1);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_OFF) ==
+          GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == 0);
 
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);

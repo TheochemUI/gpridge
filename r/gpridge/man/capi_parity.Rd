@@ -71,9 +71,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.13 wrappers}
+\title{Additional C API ABI 1.16 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.13) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.16) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.

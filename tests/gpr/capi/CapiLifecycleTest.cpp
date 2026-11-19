@@ -286,10 +286,38 @@ TEST_P(CapiModelState, HssvdBackendDefaultsAndCholeskyOptInTrains)
     ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
     EXPECT_EQ(enabled, 0);
 
-    config.use_hssvd_backend = 1;
+    config.use_hssvd_backend = GPR_HSSVD_BACKEND_ON;
     ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
     ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
     EXPECT_EQ(enabled, 1);
+}
+
+TEST(CapiModelStateValidation, ZeroInitKeepsTheHssvdDefault)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+
+    gpr_model_config_t zero{};
+    EXPECT_EQ(zero.use_hssvd_backend, GPR_HSSVD_BACKEND_DEFAULT);
+    ASSERT_EQ(gpr_model_init(model, &zero, atoms), GPR_SUCCESS);
+    int enabled = 0;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 1);
+
+    zero.use_hssvd_backend = GPR_HSSVD_BACKEND_OFF;
+    ASSERT_EQ(gpr_model_init(model, &zero, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 0);
+
+    zero.use_hssvd_backend = 7;
+    EXPECT_EQ(gpr_model_init(model, &zero, atoms), GPR_ERR_INVALID_ARG);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 0);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
 }
 
 TEST_P(CapiModelState, AlphaMatchesNativePosteriorAndChecksCapacity)

@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.13).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.16).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -54,6 +54,12 @@ enum class Status : int {
 enum class OptimAlg : int {
     Scg = GPR_OPT_SCG,
     Factorized = GPR_OPT_FACTORIZED,
+};
+
+enum class HssvdBackend : int {
+    Default = GPR_HSSVD_BACKEND_DEFAULT,
+    On = GPR_HSSVD_BACKEND_ON,
+    Off = GPR_HSSVD_BACKEND_OFF,
 };
 
 enum class NebMode : int {
@@ -959,6 +965,16 @@ private:
     bool owns_ = false;
 };
 
+struct NebPosteriorFactorizations {
+    long hssvd = 0;
+    long cholesky = 0;
+};
+
+/// Factorizations performed by the band GP of a C-API NEB result.
+/// Both are zero when result is null or the run did not train a GP.
+[[nodiscard]] NebPosteriorFactorizations neb_posterior_factorizations(
+    gpr_neb_t result);
+
 class NebResult {
 public:
     NebResult() = default;
@@ -1084,6 +1100,11 @@ public:
         NebReport rep = make_neb_report();
         check(gpr_neb_result_report(handle_, &rep));
         return rep;
+    }
+
+    [[nodiscard]] NebPosteriorFactorizations posterior_factorizations() const
+    {
+        return neb_posterior_factorizations(handle_);
     }
 
 private:

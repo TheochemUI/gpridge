@@ -981,6 +981,7 @@ test_array = [  #
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    ['test_capi_hssvd_neb', files('gpr/capi/CapiHssvdNebTest.cpp')],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
@@ -1769,6 +1770,7 @@ foreach test : test_array
         depends: runtime_dependencies,
         timeout: test.get(0) in [
             'test_gpneb',
+            'test_capi_hssvd_neb',
             'test_atomic_dimer',
             'test_team_kernel_threads',
             'test_rff_feature_selection',
