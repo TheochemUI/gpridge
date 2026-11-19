@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 18
+const GPR_C_ABI_MINOR = 14
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -20,7 +20,7 @@ const GPR_ERR_INTERNAL = Cint(-99)
 const GPR_MODEL_GP = Cint(0)
 const GPR_MODEL_TP = Cint(1)
 
-# Bayesian quadrature kernels and hyperparameter treatments (ABI 1.18)
+# Bayesian quadrature kernels and hyperparameter treatments (ABI 1.14)
 const GPR_BQ_KERNEL_SE = Cint(0)
 const GPR_BQ_KERNEL_MATERN32_PRODUCT = Cint(1)
 const GPR_BQ_KERNEL_MATERN52_PRODUCT = Cint(2)

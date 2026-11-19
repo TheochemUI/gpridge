@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 18
+#define GPR_C_ABI_MINOR 14
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -221,7 +221,7 @@ typedef enum {
     GPR_MODEL_TP = 1  /**< Student-t Process */
 } gpr_model_type_t;
 
-/** @brief Kernel family for scalar GP Bayesian quadrature (ABI 1.18). */
+/** @brief Kernel family for scalar GP Bayesian quadrature (ABI 1.14). */
 typedef enum {
     GPR_BQ_KERNEL_SE = 0,
     GPR_BQ_KERNEL_MATERN32_PRODUCT = 1,
@@ -230,7 +230,7 @@ typedef enum {
     GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4
 } gpr_bq_kernel_t;
 
-/** @brief Hyperparameter treatment for Bayesian quadrature (ABI 1.18). */
+/** @brief Hyperparameter treatment for Bayesian quadrature (ABI 1.14). */
 typedef enum {
     GPR_BQ_HYPER_FIXED = 0,
     GPR_BQ_HYPER_ML = 1,
@@ -439,7 +439,7 @@ typedef struct {
     double mean_log_predictive_density;
 } gpr_calibration_report_t;
 
-/** @brief Scalar GP and Bayesian quadrature configuration (ABI 1.18). */
+/** @brief Scalar GP and Bayesian quadrature configuration (ABI 1.14). */
 typedef struct {
     int dimension;
     gpr_bq_kernel_t kernel;
@@ -1238,7 +1238,7 @@ int gpr_model_prediction_supported_checked(gpr_model_t model,
 /** @} */
 
 /* ======================================================================
- * Section 6b: Scalar GP and Bayesian Quadrature (ABI 1.18)
+ * Section 6b: Scalar GP and Bayesian Quadrature (ABI 1.14)
  * ====================================================================== */
 
 gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config);

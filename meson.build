@@ -2236,7 +2236,7 @@ if get_option('do_install')
             '--variable',
             'c_abi_major=1',
             '--variable',
-            'c_abi_minor=18',
+            'c_abi_minor=14',
             '--variable',
             'homepage_url=https://theochemui.github.io/gpridge/',
             '--variable',
