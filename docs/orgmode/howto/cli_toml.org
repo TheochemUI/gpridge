@@ -54,11 +54,14 @@ near the saddle. The block below writes such a start, 60 percent of the way
 from the reactant to the product, and runs the search. It uses Python only
 to write the file:
 
-#+begin_src python :requires readcon
+#+begin_src python :requires readcon :needs-bin gprd
+import os
+
 import readcon
 
-reactant = readcon.read_all_frames("reactant.con")[0].to_ase()
-product = readcon.read_all_frames("product.con")[0].to_ase()
+examples = os.environ["GPRIDGE_ROOT"] + "/examples/lj-pentamer"
+reactant = readcon.read_all_frames(f"{examples}/reactant.con")[0].to_ase()
+product = readcon.read_all_frames(f"{examples}/product.con")[0].to_ase()
 start = reactant.copy()
 start.positions = 0.6 * reactant.positions + 0.4 * product.positions
 readcon.write_con("start.con", [readcon.ConFrame.from_ase(start)])
