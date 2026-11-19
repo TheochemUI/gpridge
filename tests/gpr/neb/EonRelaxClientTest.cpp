@@ -88,7 +88,8 @@ TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
     const std::int32_t atomic_nrs[2] = {29, 1};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
-        boxes[i * 9 + 0] = boxes[i * 9 + 4] = boxes[i * 9 + 8] = 25.0;
+        for (int entry = 0; entry < 9; ++entry)
+            boxes[i * 9 + entry] = model.getAtomsConfig().cell[entry];
     }
     std::vector<double> energies(n_images, 0.0);
     std::vector<double> forces(3 * n_atoms * n_images, 0.0);
