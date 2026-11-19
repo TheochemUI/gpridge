@@ -163,7 +163,8 @@ void EonRelaxClient::destroy()
     engine_ = nullptr;
 }
 
-int gprMeanSurfaceCallback(void* user, eon_relax_surface_request_t* req)
+int gprMeanSurfaceCallback(void* user,
+                           eon_relax_surface_request_t* req) noexcept
 {
     if (user == nullptr || req == nullptr || req->positions == nullptr ||
         req->atomic_nrs == nullptr || req->boxes == nullptr ||
@@ -174,21 +175,26 @@ int gprMeanSurfaceCallback(void* user, eon_relax_surface_request_t* req)
     if (req->version.major != EON_RELAX_ABI_MAJOR) {
         return -1;
     }
-    auto* surface = static_cast<pot::GprMeanPotential*>(user);
-    const long n_images = static_cast<long>(req->n_images);
-    const long n_atoms = static_cast<long>(req->n_atoms);
-    const long dof = 3 * n_atoms;
-    std::vector<int> atomic_nrs(req->atomic_nrs, req->atomic_nrs + n_atoms);
-    for (long i = 0; i < n_images; ++i) {
-        double variance = 0.0;
-        surface->force(n_atoms, req->positions + i * dof, atomic_nrs.data(),
-                       req->forces + i * dof, req->energies + i,
-                       req->variances != nullptr ? &variance : nullptr,
-                       req->boxes + i * 9);
-        if (req->variances != nullptr) req->variances[i] = variance;
+    try {
+        auto* surface = static_cast<pot::GprMeanPotential*>(user);
+        const long n_images = static_cast<long>(req->n_images);
+        const long n_atoms = static_cast<long>(req->n_atoms);
+        const long dof = 3 * n_atoms;
+        std::vector<int> atomic_nrs(req->atomic_nrs, req->atomic_nrs + n_atoms);
+        for (long i = 0; i < n_images; ++i) {
+            double variance = 0.0;
+            surface->force(n_atoms, req->positions + i * dof, atomic_nrs.data(),
+                           req->forces + i * dof, req->energies + i,
+                           req->variances != nullptr ? &variance : nullptr,
+                           req->boxes + i * 9);
+            if (req->variances != nullptr) req->variances[i] = variance;
+        }
+        if (req->epoch_out != nullptr)
+            *req->epoch_out = surface->surfaceEpoch();
+        return 0;
+    } catch (...) {
+        return -1;
     }
-    if (req->epoch_out != nullptr) *req->epoch_out = surface->surfaceEpoch();
-    return 0;
 }
 
 }  // namespace neb
