@@ -475,6 +475,7 @@ if get_option('do_install')
     if compiler_runtime_dir != ''
         cinstall_env.set('GPR_COMPILER_RUNTIME_DIR', compiler_runtime_dir)
     endif
+    cinstall_env.set('CC', ' '.join(meson.get_compiler('c').cmd_array()))
     cinstall_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     cinstall_env.set('FC', ' '.join(meson.get_compiler('fortran').cmd_array()))
     test(
@@ -979,6 +980,7 @@ test_array = [  #
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_capi_bq', files('gpr/capi/CapiBqTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     [
