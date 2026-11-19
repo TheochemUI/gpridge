@@ -2294,8 +2294,7 @@ TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",
         // Synthetic diagonal Cholesky fit with cond(K) near 1/eps. Powers of
         // two make k_i/L_ii exact, so the ill-conditioned triangular solve
         // isolates the rounding error of the bordered-pivot update.
-        constexpr int factor_exponent =
-            std::numeric_limits<double>::digits / 2;
+        constexpr int factor_exponent = std::numeric_limits<double>::digits / 2;
         for (Eigen::Index row = 0; row < order; ++row) {
             const int exponent = static_cast<int>(
                 factor_exponent * row / std::max<Eigen::Index>(1, order - 1));
@@ -2382,8 +2381,7 @@ TEST_CASE("StableBasis variance floor and error do not grow with observations",
     gpr::StableBasisND conditioned;
     conditioned.factorizeKernel(rank_one, /*sv_rtol=*/0.0,
                                 /*sv_abs_tol=*/0.0, /*sv_chop_tol=*/0.0);
-    Eigen::VectorXd complement =
-        Eigen::VectorXd::Zero(conditioning_order);
+    Eigen::VectorXd complement = Eigen::VectorXd::Zero(conditioning_order);
     complement(1) = 1.0;
     const double eps = std::numeric_limits<double>::epsilon();
     const double conditioning_floor =

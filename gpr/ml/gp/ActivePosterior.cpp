@@ -2970,17 +2970,16 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         return false;
     Eigen::VectorXd variance;
     if (linalg::stablePosteriorVarianceEnabled())
-        variance =
-            backend().bordered_cholesky_diagonal(L, training_energy, prior_diag);
+        variance = backend().bordered_cholesky_diagonal(L, training_energy,
+                                                        prior_diag);
     else
         variance =
             prior_diag - trainingSolver().quadraticDiagonal(training_energy);
     if (variance.size() != n || !variance.allFinite()) return false;
     for (Eigen::Index i = 0; i < n; ++i) {
-        const double scale =
-            linalg::stablePosteriorVarianceEnabled()
-                ? std::abs(prior_diag(i))
-                : std::max(1.0, std::abs(prior_diag(i)));
+        const double scale = linalg::stablePosteriorVarianceEnabled()
+                                 ? std::abs(prior_diag(i))
+                                 : std::max(1.0, std::abs(prior_diag(i)));
         const double roundoff = std::numeric_limits<double>::epsilon() * scale;
         if (variance(i) < 0.0 && std::abs(variance(i)) <= roundoff)
             variance(i) = 0.0;
