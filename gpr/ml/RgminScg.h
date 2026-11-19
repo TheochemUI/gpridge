@@ -32,6 +32,7 @@ class RgminScg {
 public:
     bool failedOptim = false;
     bool exhaustedIterationBudget = false;
+    int completedIterations = 0;
 
     void setAlgorithmSettings(const gpr::ScgOptimizationSettings& s)
     {

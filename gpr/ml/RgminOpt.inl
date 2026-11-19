@@ -27,6 +27,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 {
     failedOptim = false;
     exhaustedIterationBudget = false;
+    completedIterations = 0;
     logical_objective_work = 0;
     physical_objective_work = 0;
 
@@ -418,6 +419,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 "rgmin cannot restore final objective state");
     } catch (const std::exception& error) {
         record_work();
+        completedIterations = static_cast<int>(report.steps);
         if (settings.common.report_level >= 1) {
             if (ctx.failure.failed())
                 ctx.failure.report();
@@ -430,6 +432,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
     record_work();
+    completedIterations = static_cast<int>(report.steps);
     if (wall_clock_stopped) {
         session.reset();
         failedOptim = true;
