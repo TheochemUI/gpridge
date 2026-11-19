@@ -88,7 +88,7 @@ write("reactant.con", reactant)
 write("product.con", product)
 #+end_src
 
-#+begin_src bash
+#+begin_src bash :needs-build
 gprn --reactant reactant.con --product product.con \
      --potential lj --nimages 7 --gp-model-profile gprd_zbl \
      --gp-nonperiodic true --gp-observation-archive off \
@@ -112,7 +112,7 @@ so read the band with readcon, either directly or through the
 =band.con.rcidx= and, from =gprn=, =band.con.corpus= beside it. This page
 did not look up what they hold.
 
-#+begin_src python :requires readcon
+#+begin_src python :requires readcon :needs-build
 import os
 import sys
 
@@ -159,7 +159,7 @@ counts the evaluations. The call sets the model profile =gprd_zbl=, as
 the CLI call did, and the endpoints are made an isolated cluster with
 =pbc = False=.
 
-#+begin_src python :requires readcon
+#+begin_src python :requires readcon :needs-build
 import readcon
 from ase.calculators.lj import LennardJones
 from gpr_optim import GPNEB, GaussianProcess
@@ -268,7 +268,7 @@ that the force at the final geometry, evaluated with =EMT=, is below
 =fmax=. The library is found through =GPR_ENGINE_LIBRARY=, then the copy a
 wheel installs in the package, then the loader's search path.
 
-#+begin_src python
+#+begin_src python :needs-build
 import numpy as np
 from ase import Atoms
 from ase.calculators.emt import EMT
@@ -356,7 +356,7 @@ engine:=. The C++ test records why such a check exists: the contract lives
 in another repository, so a change here that dropped a symbol would
 break eOn only at load time.
 
-#+begin_src python
+#+begin_src python :needs-build
 import ctypes
 import os
 
@@ -555,7 +555,7 @@ mentions eOn. This page did not compare =gprn= with eOn's NEB on any
 system, so read the table as a map of names and defaults and not as a
 claim that the two programs follow the same path.
 
-#+begin_src bash
+#+begin_src bash :needs-build
 gprn --help > gprn_help.txt
 for flag in --spring-constant --ci-activation-tol --ci-activation-factor --sidpp --neb-eon-inner-mode; do
   grep -E -e "^ +$flag " gprn_help.txt | grep -q eOn
