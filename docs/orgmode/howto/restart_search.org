@@ -72,6 +72,26 @@ the observations of both runs. The continued search starts with a new dimer
 direction. Pass =mode=, for example =mode=part.mode=, to start along the
 direction where the first search stopped.
 
+* Continue a minimisation
+
+A =MinimizeResult= is a valid start for =minimize=. The search continues from
+the final geometry, with the calculator and the surrogate of the result. A
+minimisation that stopped on a step limit continues towards the tolerance:
+
+#+begin_src python :requires ase,readcon
+part = gpr_optim.minimize(start, lj(), steps=2)
+print(part.converged, part.stop_reason)
+
+full = gpr_optim.minimize(part)
+print(full.converged, full.gp is part.gp)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+False not_converged
+True True
+#+end_example
+
 * Continue a band
 
 A NEB result is a valid starting band. The search continues from the last
