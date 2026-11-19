@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/linalg/CholeskyUpdate.h"
 #include "gpr/linalg/KokkosBackend.h"
 #include "gpr/linalg/KokkosCalibration.h"
 #include "gpr/linalg/KokkosMolecularPosterior.h"
@@ -107,6 +108,47 @@ EigenMatrix kernel(const Observations& left, const Observations& right,
     return result;
 }
 
+// Host factorization: Cholesky of the sexpat kernel plus the separated
+// constant nugget, then the rank-one constant update.
+EigenMatrix hostFactor(const Observations& data, double magnitude,
+                       double constant, double length, double nugget,
+                       const Eigen::VectorXd& noise, double jitter)
+{
+    EigenMatrix base = kernel(data, data, magnitude, 0.0, length);
+    base.diagonal().array() *= 1.0 + nugget;
+    if (nugget != 0.0 && constant != 0.0) {
+        for (Eigen::Index row = 0; row < base.rows(); ++row)
+            if (data.channels(row) == 0.0) base(row, row) += nugget * constant;
+    }
+    if (noise.size() != 0) base.diagonal() += noise;
+    base.diagonal().array() += jitter;
+    Eigen::LLT<EigenMatrix> factor(base);
+    EXPECT_EQ(factor.info(), Eigen::Success);
+    EigenMatrix lower = factor.matrixL();
+    Eigen::VectorXd update = Eigen::VectorXd::Zero(base.rows());
+    const double amplitude = std::sqrt(constant);
+    for (Eigen::Index row = 0; row < update.size(); ++row)
+        if (data.channels(row) == 0.0) update(row) = amplitude;
+    EXPECT_TRUE(gpr::linalg::rank_one_update_lower(lower, update));
+    return lower;
+}
+template <class Rhs>
+Rhs solveFactor(const EigenMatrix& lower, const Rhs& rhs)
+{
+    Rhs solved = rhs;
+    lower.triangularView<Eigen::Lower>().solveInPlace(solved);
+    lower.transpose().triangularView<Eigen::Upper>().solveInPlace(solved);
+    return solved;
+}
+double nllOf(const EigenMatrix& lower, const Eigen::VectorXd& y)
+{
+    const Eigen::VectorXd whitened =
+        lower.triangularView<Eigen::Lower>().solve(y);
+    return lower.diagonal().array().log().sum() + 0.5 * whitened.squaredNorm() +
+           0.5 * static_cast<double>(y.size()) *
+               std::log(2.0 * std::acos(-1.0));
+}
+
 // Higham, Accuracy and Stability of Numerical Algorithms, theorem 10.3
 // and the SPD solve bound in docs/design/linalg-backend.md section 7.
 // gamma_k = k u / (1 - k u), u = eps/2.
@@ -192,31 +234,28 @@ TEST(KokkosResidentOperation, FitPredictVarianceGradientLooAndSolve)
     expectCrossing("fit", 1, static_cast<std::size_t>(pack.nbytes), 1,
                    kokkosFitScalarBytes());
 
-    auto covariance =
+    const EigenMatrix lower =
+        hostFactor(fit.data, fit.magnitude, fit.constant, fit.lengths(0),
+                   fit.nugget, fit.noise, fit.jitter);
+    const double reference_nll = nllOf(lower, fit.y);
+    const Eigen::VectorXd alpha = solveFactor(lower, fit.y);
+    EigenMatrix covariance =
         kernel(fit.data, fit.data, fit.magnitude, fit.constant, fit.lengths(0));
     covariance.diagonal().array() *= 1.0 + fit.nugget;
     covariance.diagonal() += fit.noise;
     covariance.diagonal().array() += fit.jitter;
-    const Eigen::LLT<EigenMatrix> reference(covariance);
-    ASSERT_EQ(reference.info(), Eigen::Success);
-    const EigenMatrix lower = reference.matrixL();
-    const double reference_nll =
-        lower.diagonal().array().log().sum() +
-        0.5 * fit.y.dot(reference.solve(fit.y)) +
-        0.5 * fit.y.size() * std::log(2.0 * std::acos(-1.0));
-    const Eigen::VectorXd alpha = reference.solve(fit.y);
     const Eigen::SelfAdjointEigenSolver<EigenMatrix> eig(covariance);
     const double kappa =
         eig.eigenvalues().maxCoeff() / eig.eigenvalues().minCoeff();
     const int n = 14;
     // n * eps * ||x|| is the noise of n rounded terms in the solution.
     // gamma_n * kappa * ||x|| is about 120 times that noise here, and the
-    // generic product 2 gamma_{3n+1} kappa ||x|| is wider still. Ten times
-    // the noise covers the Eigen disagreement.
+    // generic product 2 gamma_{3n+1} kappa ||x|| is wider still. Twice the
+    // noise covers the rank-one factor's disagreement with Eigen.
     const double higham = 2.0 * gammaFactor(3 * n + 1) * kappa * alpha.norm();
     const double noise = static_cast<double>(n) *
                          std::numeric_limits<double>::epsilon() * alpha.norm();
-    const double solve_tol = 10.0 * noise;
+    const double solve_tol = 2.0 * noise;
     EXPECT_LT(solve_tol, higham);
     const double solve_error = (fit.model.downloadAlpha() - alpha).norm();
     EXPECT_LE(solve_error, solve_tol);
@@ -250,7 +289,7 @@ TEST(KokkosResidentOperation, FitPredictVarianceGradientLooAndSolve)
     fit.model.predict(fit.data.rows, fit.data.channels, nullptr, &variance);
     expectCrossing("variance", 0, 0, 1, 14 * sizeof(double));
     const Eigen::VectorXd expected_variance =
-        cross.diagonal() - (cross.array() * reference.solve(cross).array())
+        cross.diagonal() - (cross.array() * solveFactor(lower, cross).array())
                                .colwise()
                                .sum()
                                .transpose()
@@ -283,7 +322,7 @@ TEST(KokkosResidentOperation, FitPredictVarianceGradientLooAndSolve)
     const EigenMatrix solved = fit.model.factorHandle()->solve(rhs);
     expectCrossing("operator solve", 1, 14 * sizeof(double), 1,
                    14 * sizeof(double));
-    EXPECT_LE((solved - reference.solve(rhs)).norm(), solve_tol);
+    EXPECT_LE((solved - solveFactor(lower, rhs)).norm(), solve_tol);
     EXPECT_EQ(fit.model.factorHandle()->transferStats().factor_uploads, 0u);
 }
 
@@ -390,19 +429,10 @@ TEST(KokkosResidentOperation, HyperparameterStepAppendCurvatureAndHessian)
         const double magnitude = probe.magnitude * std::exp(log_magnitude);
         Eigen::VectorXd lengths = probe.lengths;
         lengths(0) *= std::exp(log_length);
-        auto covariance = kernel(probe.data, probe.data, magnitude,
-                                 probe.constant, lengths(0));
-        covariance.diagonal() += probe.noise * std::exp(log_noise);
-        covariance.diagonal().array() += probe.jitter;
-        const Eigen::LLT<EigenMatrix> factor(covariance);
-        EXPECT_EQ(factor.info(), Eigen::Success);
-        const double solved = probe.y.dot(factor.solve(probe.y));
-        double log_diagonal = 0.0;
-        const auto lower = factor.matrixL();
-        for (Eigen::Index index = 0; index < lower.rows(); ++index)
-            log_diagonal += std::log(lower.coeff(index, index));
-        return log_diagonal + 0.5 * solved +
-               0.5 * probe.y.size() * std::log(2.0 * std::acos(-1.0));
+        const Eigen::VectorXd noise = probe.noise * std::exp(log_noise);
+        return nllOf(hostFactor(probe.data, magnitude, probe.constant,
+                                lengths(0), 0.0, noise, probe.jitter),
+                     probe.y);
     };
     const auto hessian_entry = [&](int row, int column, double delta) {
         auto at = [&](double row_sign, double column_sign) {
@@ -442,7 +472,9 @@ TEST(KokkosResidentOperation, HyperparameterStepAppendCurvatureAndHessian)
             information(row, column) = information(column, row) = fine;
             difference = std::max(difference, std::abs(fine - wide));
         }
-    const double allowance = 10.0 * difference;
+    // Twice the gap between the 1e-4 and 2e-4 Eigen steps. The factor has
+    // to stay under the (0,1), (1,1) and (1,2) information entries.
+    const double allowance = 2.0 * difference;
     ASSERT_TRUE(std::isfinite(probe.condition()));
     for (const int row: {0, 1})
         for (const int column: {1, 2}) {

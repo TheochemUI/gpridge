@@ -270,6 +270,9 @@ struct AssembleFunctor {
     index_type n1;
     int n_types;
     bool training;
+    // Training factor: sexpat plus the separated constant nugget, without
+    // the constant block. The constant is a rank-one update of the factor.
+    bool fold_constant;
 
     KOKKOS_INLINE_FUNCTION void operator()(const index_type idx) const
     {
@@ -279,9 +282,10 @@ struct AssembleFunctor {
         const bool di = left.channel(i) > 0;
         const bool dj = right.channel(j) > 0;
         double v = block(di, dj, m * Kokkos::exp(-u.t), u);
-        if (!di && !dj) v += c;
+        if ((!training || fold_constant) && !di && !dj) v += c;
         if (training && i == j) {
             v *= 1.0 + eta;
+            if (!fold_constant && !di) v += eta * c;
             if (noise.extent(0) != 0) v += noise(i);
         }
         K(i, j) = v;
@@ -665,7 +669,8 @@ void assemble_rectangular(const ExecSpace& exec,
                                          0.0,
                                          rows1.rows(),
                                          hyper.types(),
-                                         false};
+                                         false,
+                                         true};
     Kokkos::parallel_for(
         "gpr::linalg::kokkos_joint::assemble_rectangular",
         Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
@@ -674,12 +679,16 @@ void assemble_rectangular(const ExecSpace& exec,
 }
 
 // K_train = K(X,X) + diag(eta K_ii + noise_i); noise may be empty.
+// fold_constant adds c to every energy-energy entry. The factor path passes
+// false: the diagonal then gains only the separated nugget eta*c, and the
+// constant block is applied later as a rank-one update of L.
 template <class ExecSpace>
 void assemble_training(const ExecSpace& exec, const JointRows<ExecSpace>& rows,
                        const PairTypeIndex<ExecSpace>& index,
                        const JointHyper<ExecSpace>& hyper, double eta,
                        const typename Views<ExecSpace>::const_vector& noise,
-                       const typename Views<ExecSpace>::matrix& K)
+                       const typename Views<ExecSpace>::matrix& K,
+                       bool fold_constant = true)
 {
     detail::check_rows(rows);
     detail::check_index(index, rows.features(), hyper.types());
@@ -701,7 +710,8 @@ void assemble_training(const ExecSpace& exec, const JointRows<ExecSpace>& rows,
                                          eta,
                                          rows.rows(),
                                          hyper.types(),
-                                         true};
+                                         true,
+                                         fold_constant};
     Kokkos::parallel_for(
         "gpr::linalg::kokkos_joint::assemble_training",
         Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,

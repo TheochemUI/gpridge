@@ -15,6 +15,39 @@
 namespace gpr::linalg {
 
 /// Factor L L^T + u u^T through orthogonal rotations of [L^T; u^T].
+/// `lower` is column-major with the given leading dimension. The base
+/// covariance and the update retain their separate rounding scales.
+inline bool rank_one_update_lower(double* lower, Eigen::Index leading,
+                                  double* update, Eigen::Index n)
+{
+    if (lower == nullptr || update == nullptr || n <= 0 || leading < n)
+        return false;
+    bool any = false;
+    for (Eigen::Index row = 0; row < n; ++row) {
+        if (!std::isfinite(update[row])) return false;
+        if (update[row] != 0.0) any = true;
+    }
+    if (!any) return true;
+    for (Eigen::Index j = 0; j < n; ++j) {
+        double* column = lower + static_cast<std::ptrdiff_t>(j) *
+                                     static_cast<std::ptrdiff_t>(leading);
+        const double diagonal = column[j];
+        const double radius = std::hypot(diagonal, update[j]);
+        if (!(diagonal > 0.0) || !std::isfinite(radius)) return false;
+        const double cosine = diagonal / radius;
+        const double sine = update[j] / radius;
+        column[j] = radius;
+        for (Eigen::Index i = j + 1; i < n; ++i) {
+            const double value = column[i];
+            const double tail = update[i];
+            column[i] = std::fma(sine, tail, cosine * value);
+            update[i] = std::fma(-sine, value, cosine * tail);
+        }
+    }
+    return true;
+}
+
+/// Factor L L^T + u u^T through orthogonal rotations of [L^T; u^T].
 /// The base covariance and the update retain their separate rounding scales.
 inline bool rank_one_update_lower(EigenMatrix& lower,
                                   const Eigen::VectorXd& vector)
@@ -25,21 +58,8 @@ inline bool rank_one_update_lower(EigenMatrix& lower,
         return false;
     if (vector.isZero(0.0)) return true;
     Eigen::VectorXd update = vector;
-    for (Eigen::Index j = 0; j < n; ++j) {
-        const double diagonal = lower(j, j);
-        const double radius = std::hypot(diagonal, update(j));
-        if (!(diagonal > 0.0) || !std::isfinite(radius)) return false;
-        const double cosine = diagonal / radius;
-        const double sine = update(j) / radius;
-        lower(j, j) = radius;
-        for (Eigen::Index i = j + 1; i < n; ++i) {
-            const double value = lower(i, j);
-            const double tail = update(i);
-            lower(i, j) = std::fma(sine, tail, cosine * value);
-            update(i) = std::fma(-sine, value, cosine * tail);
-        }
-    }
-    return true;
+    return rank_one_update_lower(lower.data(), lower.outerStride(),
+                                 update.data(), n);
 }
 
 /// Update the selected backend's live Cholesky factor in its existing layout.

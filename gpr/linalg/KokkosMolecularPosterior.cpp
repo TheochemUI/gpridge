@@ -1149,11 +1149,28 @@ double KokkosMolecularPosterior::condition(
     const auto observations = s.training.rows(s.first, s.second);
     s.covariance =
         V::matrix("gpr resident joint covariance", rows.rows(), rows.rows());
+    // The stored covariance keeps the constant block. Leave-one-out
+    // refactorizes that matrix. The factor sees the sexpat kernel plus
+    // the separated constant nugget, then the same post-factor rank-one
+    // update the host applies to L.
     kokkos_joint::assemble_training(s.exec, observations, s.pair_index, s.hyper,
-                                    nugget, {}, s.covariance);
+                                    nugget, {}, s.covariance, true);
+    V::matrix factor_kernel("gpr resident factor covariance", rows.rows(),
+                            rows.rows());
+    kokkos_joint::assemble_training(s.exec, observations, s.pair_index, s.hyper,
+                                    nugget, {}, factor_kernel, false);
+    V::vector constant_update("gpr constant rank update", rows.rows());
+    const double amplitude = std::sqrt(constant);
+    const auto energy = observations.channel;
+    Kokkos::parallel_for(
+        "gpr constant rank update",
+        Kokkos::RangePolicy<Exec>(s.exec, 0, rows.rows()),
+        KOKKOS_LAMBDA(const int row) {
+            constant_update(row) = energy(row) == 0 ? amplitude : 0.0;
+        });
     ++s.stats.factorizations;
-    const double marker = s.posterior.condition(s.covariance, s.targets,
-                                                s.noise, {}, jitter, false);
+    const double marker = s.posterior.condition(
+        factor_kernel, s.targets, s.noise, constant_update, jitter, false);
     if (!s.posterior.valid() || !std::isfinite(marker))
         return std::numeric_limits<double>::infinity();
     s.factor = std::shared_ptr<const KokkosFactor>(

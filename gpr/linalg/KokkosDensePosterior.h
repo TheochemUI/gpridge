@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "CholeskyUpdate.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosPow2Scale.h"
 
@@ -223,8 +224,6 @@ public:
                     exec_, {0, 0}, {n, n}),
                 KOKKOS_LAMBDA(const std::size_t i, const std::size_t j) {
                     scalar_type value = covariance(i, j);
-                    if (have_u)
-                        value += constant_vector(i) * constant_vector(j);
                     if (i == j) value += noise_variance(i) + jitter;
                     factor(i, j) = value;
                 });
@@ -313,6 +312,14 @@ public:
                     factor(i, j) =
                         (j <= i) ? scale(i) * factor(i, j) : scalar_type(0);
                 });
+
+            // Host factorization applies the constant kernel after potrf,
+            // as L L^T + u u^T. Folding u u^T into the matrix first is a
+            // different rounding of that product.
+            if (have_u && !rank_one_update_factor(factor, constant_vector, n)) {
+                state_->release();
+                return infinity();
+            }
 
             auto rhs = state_->rhs;
             Kokkos::parallel_for(
@@ -788,6 +795,82 @@ private:
         if (!state_->valid) {
             throw std::logic_error(std::string(operation) +
                                    " requires a conditioned posterior");
+        }
+    }
+
+    // L := chol(K) then L L^T += u u^T, on the factor's own memory.
+    // A host-memory backend runs the host rotation in place. A device
+    // backend runs that rotation as one serial kernel and reports the
+    // pivot status with the conditioning download.
+    bool rank_one_update_factor(const matrix_type& factor,
+                                const const_vector_type& update, std::size_t n)
+    {
+        if constexpr (is_host_space_v<memory_space>) {
+            exec_.fence("gpr resident rank-one update");
+            if (factor.stride(0) != 1) return false;
+            Eigen::VectorXd host(static_cast<Eigen::Index>(n));
+            for (std::size_t row = 0; row < n; ++row)
+                host(static_cast<Eigen::Index>(row)) = update(row);
+            return gpr::linalg::rank_one_update_lower(
+                factor.data(), static_cast<Eigen::Index>(factor.stride(1)),
+                host.data(), static_cast<Eigen::Index>(n));
+        } else {
+            vector_type scratch("resident_gp_rank_one", n);
+            Kokkos::parallel_for(
+                "resident_gp_copy_rank_one",
+                Kokkos::RangePolicy<execution_space>(exec_, 0, n),
+                KOKKOS_LAMBDA(const std::size_t row) {
+                    scratch(row) = update(row);
+                });
+            Kokkos::View<int, device_type> flag("resident_gp_rank_one_flag");
+            const auto lower = factor;
+            Kokkos::parallel_for(
+                "resident_gp_rank_one_update",
+                Kokkos::RangePolicy<execution_space>(exec_, 0, 1),
+                KOKKOS_LAMBDA(const int) {
+                    bool any = false;
+                    for (std::size_t row = 0; row < n; ++row) {
+                        const scalar_type value = scratch(row);
+                        if (!Kokkos::isfinite(value)) {
+                            flag() = 1;
+                            return;
+                        }
+                        if (value != scalar_type(0)) any = true;
+                    }
+                    if (!any) {
+                        flag() = 0;
+                        return;
+                    }
+                    for (std::size_t column = 0; column < n; ++column) {
+                        const scalar_type diagonal = lower(column, column);
+                        const scalar_type radius =
+                            Kokkos::hypot(diagonal, scratch(column));
+                        if (!(diagonal > scalar_type(0)) ||
+                            !Kokkos::isfinite(radius)) {
+                            flag() = 1;
+                            return;
+                        }
+                        const scalar_type cosine = diagonal / radius;
+                        const scalar_type sine = scratch(column) / radius;
+                        lower(column, column) = radius;
+                        for (std::size_t row = column + 1; row < n; ++row) {
+                            const scalar_type value = lower(row, column);
+                            const scalar_type tail = scratch(row);
+                            lower(row, column) =
+                                Kokkos::fma(sine, tail, cosine * value);
+                            scratch(row) =
+                                Kokkos::fma(-sine, value, cosine * tail);
+                        }
+                    }
+                    flag() = 0;
+                });
+            int host_flag = 1;
+            Kokkos::View<int, Kokkos::HostSpace,
+                         Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+                host(&host_flag);
+            audited_deep_copy(exec_, host, flag, sizeof(int), CopyRole::ToHost);
+            exec_.fence("gpr resident rank-one status");
+            return host_flag == 0;
         }
     }
 

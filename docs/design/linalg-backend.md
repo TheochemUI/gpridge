@@ -370,11 +370,13 @@ arithmetic to rounding-error bounds, not constants. The bounds, with
 The tests in tree (`KokkosBackendTest.cpp`, `KokkosResidentTest.cpp`, the two
 lifetime probes, `KokkosPosteriorTest`, `KokkosJointKernelTest`,
 `KokkosMolecularPosteriorTest` and `KokkosResidentOperationTest`) pin the
-workspace and posterior contracts. The operation test compares the posterior coefficients with Eigen. On the
-14-row fixture `gamma_n kappa ||x||` is about 120 times the rounding noise
-`n eps ||x||`, and `2 gamma_{3n+1} kappa ||x||` is wider. The assertion
-uses `10 n eps ||x||`. Directional curvature is compared with Eigen's
-objective; the allowance is ten times the gap between two finite-difference
+workspace and posterior contracts. The constant kernel is a rank-one update
+of the factored sexpat block, the same rotation the host applies after
+Cholesky. The operation test compares the posterior coefficients with that
+Eigen factor. On the 14-row fixture `gamma_n kappa ||x||` is about 120 times
+the rounding noise `n eps ||x||`, and `2 gamma_{3n+1} kappa ||x||` is wider.
+The assertion uses `2 n eps ||x||`. Directional curvature is compared with
+Eigen's objective; the allowance is twice the gap between two finite-difference
 steps and is required to be smaller than the `(0,1)`, `(1,1)` and `(1,2)`
 information entries. The same test pins every boundary crossing of fit,
 predict, variance, leave-one-out, a hyperparameter step, append, curvature,

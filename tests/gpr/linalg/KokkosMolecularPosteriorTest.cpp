@@ -6,8 +6,10 @@
 #include <cmath>
 #include <cstdint>
 #include <impl/Kokkos_Profiling.hpp>
+#include <limits>
 #include <string_view>
 
+#include "gpr/linalg/CholeskyUpdate.h"
 #include "gpr/linalg/KokkosMolecularPosterior.h"
 #include "structures/Structures.h"
 
@@ -76,12 +78,54 @@ EigenMatrix kernel(const Observations& left, const Observations& right,
         }
     return result;
 }
-double nll(const EigenMatrix& c, const Eigen::VectorXd& y)
+// Host formulation: Cholesky of the sexpat kernel plus the separated
+// constant nugget, then the rank-one constant update. gamma_n from
+// Higham's theorem 10.3 bounds the extra rotation.
+EigenMatrix hostFactor(const Observations& data, double magnitude,
+                       double constant, double length, double nugget,
+                       const Eigen::VectorXd& noise, double jitter)
 {
-    const Eigen::LLT<EigenMatrix> factor(c);
-    const EigenMatrix L = factor.matrixL();
-    return L.diagonal().array().log().sum() + .5 * y.dot(factor.solve(y)) +
-           .5 * y.size() * std::log(2 * std::acos(-1.));
+    EigenMatrix base = kernel(data, data, magnitude, 0.0, length);
+    base.diagonal().array() *= 1.0 + nugget;
+    if (nugget != 0.0 && constant != 0.0) {
+        for (Eigen::Index row = 0; row < base.rows(); ++row)
+            if (data.channels(row) == 0.0) base(row, row) += nugget * constant;
+    }
+    if (noise.size() != 0) base.diagonal() += noise;
+    base.diagonal().array() += jitter;
+    Eigen::LLT<EigenMatrix> factor(base);
+    EXPECT_EQ(factor.info(), Eigen::Success);
+    EigenMatrix lower = factor.matrixL();
+    Eigen::VectorXd update = Eigen::VectorXd::Zero(base.rows());
+    const double amplitude = std::sqrt(constant);
+    for (Eigen::Index row = 0; row < update.size(); ++row)
+        if (data.channels(row) == 0.0) update(row) = amplitude;
+    EXPECT_TRUE(gpr::linalg::rank_one_update_lower(lower, update));
+    return lower;
+}
+template <class Rhs>
+Rhs solveFactor(const EigenMatrix& lower, const Rhs& rhs)
+{
+    Rhs solved = rhs;
+    lower.triangularView<Eigen::Lower>().solveInPlace(solved);
+    lower.transpose().triangularView<Eigen::Upper>().solveInPlace(solved);
+    return solved;
+}
+double nllOf(const EigenMatrix& lower, const Eigen::VectorXd& y)
+{
+    const Eigen::VectorXd whitened =
+        lower.triangularView<Eigen::Lower>().solve(y);
+    return lower.diagonal().array().log().sum() + 0.5 * whitened.squaredNorm() +
+           0.5 * static_cast<double>(y.size()) *
+               std::log(2.0 * std::acos(-1.0));
+}
+// n u / (1 - n u), u = eps/2. One dense factorization plus one rank-one
+// rotation is a few multiples of this on a 14-row factor.
+double gammaFactor(int terms)
+{
+    const double unit = std::numeric_limits<double>::epsilon() / 2.0;
+    return static_cast<double>(terms) * unit /
+           (1.0 - static_cast<double>(terms) * unit);
 }
 }  // namespace
 
@@ -92,36 +136,46 @@ TEST(KokkosMolecularPosterior, FitsAndPredictsFromCompactDeviceDescriptors)
     const Eigen::VectorXd y = Eigen::VectorXd::LinSpaced(14, -.2, .3);
     const Eigen::VectorXd noise = Eigen::VectorXd::LinSpaced(14, .02, .04);
     const double m = 1.7, c = .3, l = .9, eta = 1e-7, jitter = 1e-8;
-    auto covariance = kernel(data, data, m, c, l);
-    covariance.diagonal().array() *= 1 + eta;
-    covariance.diagonal() += noise;
-    covariance.diagonal().array() += jitter;
     const double actual =
         model.condition(data.rows, data.channels, y, noise,
                         Eigen::VectorXd::Constant(1, l), m, c, eta, jitter);
     ASSERT_TRUE(model.valid());
-    EXPECT_NEAR(actual, nll(covariance, y), 1e-11);
+    const EigenMatrix reference = hostFactor(data, m, c, l, eta, noise, jitter);
+    const double objective_scale = std::max(1.0, std::abs(nllOf(reference, y)));
+    const double factor_bound =
+        gammaFactor(14) * reference.cwiseAbs().maxCoeff() *
+        std::sqrt(static_cast<double>(reference.size()));
+    const double solve_bound =
+        gammaFactor(2 * 14) * solveFactor(reference, y).norm();
+    EXPECT_NEAR(actual, nllOf(reference, y),
+                gammaFactor(2 * 14) * objective_scale);
     EXPECT_EQ(model.stats().descriptor_entries, 8u);
     const auto factor = model.factorHandle();
     ASSERT_TRUE(factor);
     EXPECT_EQ(factor->transferStats().factor_uploads, 0u);
-    const Eigen::LLT<EigenMatrix> ll(covariance);
-    const EigenMatrix dense_factor = ll.matrixL();
-    EXPECT_LT((model.downloadFactor() - dense_factor).norm(), 1e-11);
-    EXPECT_LT((model.downloadAlpha() - ll.solve(y)).norm(), 1e-10);
+    EXPECT_LT((model.downloadFactor() - reference).norm(), factor_bound);
+    EXPECT_LT((model.downloadAlpha() - solveFactor(reference, y)).norm(),
+              solve_bound);
     const EigenMatrix rhs = EigenMatrix::Identity(14, 3);
-    EXPECT_LT((factor->solve(rhs) - ll.solve(rhs)).norm(), 1e-10);
+    const EigenMatrix solved_rhs = solveFactor(reference, rhs);
+    // gamma_{2n} ||x|| bounds one column. The norm of three columns is at
+    // most sqrt(3) times the largest, and twice the one-column bound
+    // covers that block.
+    EXPECT_LT((factor->solve(rhs) - solved_rhs).norm(),
+              2.0 * gammaFactor(2 * 14) * solved_rhs.norm());
     Eigen::VectorXd mean, variance;
     model.predict(data.rows, data.channels, &mean, &variance);
     const EigenMatrix cross = kernel(data, data, m, c, l);
-    EXPECT_LT((mean - cross.transpose() * ll.solve(y)).norm(), 1e-10);
+    const Eigen::VectorXd alpha = solveFactor(reference, y);
+    EXPECT_LT((mean - cross.transpose() * alpha).norm(), solve_bound);
     const Eigen::VectorXd expected_variance =
-        cross.diagonal() - (cross.array() * ll.solve(cross).array())
-                               .colwise()
-                               .sum()
-                               .transpose()
-                               .matrix();
-    EXPECT_LT((variance - expected_variance).norm(), 1e-10);
+        cross.diagonal() -
+        (cross.array() * solveFactor(reference, cross).array())
+            .colwise()
+            .sum()
+            .transpose()
+            .matrix();
+    EXPECT_LT((variance - expected_variance).norm(), solve_bound);
     const auto before = model.stats();
     model.predict(data.rows, data.channels, nullptr, &variance);
     EXPECT_EQ(model.stats().input_bytes, before.input_bytes);
@@ -135,11 +189,8 @@ TEST(KokkosMolecularPosterior, FitsAndPredictsFromCompactDeviceDescriptors)
             const double magnitude =
                 m * std::exp(parameter == 0 ? sign * h : 0.0);
             const double length = l * std::exp(parameter == 1 ? sign * h : 0.0);
-            auto matrix = kernel(data, data, magnitude, c, length);
-            matrix.diagonal().array() *= 1 + eta;
-            matrix.diagonal() += noise;
-            matrix.diagonal().array() += jitter;
-            return nll(matrix, y);
+            return nllOf(
+                hostFactor(data, magnitude, c, length, eta, noise, jitter), y);
         };
         EXPECT_NEAR(gradient(parameter), (evaluate(1) - evaluate(-1)) / (2 * h),
                     2e-7);
@@ -148,7 +199,9 @@ TEST(KokkosMolecularPosterior, FitsAndPredictsFromCompactDeviceDescriptors)
     const Eigen::VectorXd shifted = y.array() + .2;
     model.setTargets(shifted);
     model.predict(data.rows, data.channels, &mean, nullptr);
-    EXPECT_LT((mean - cross.transpose() * ll.solve(shifted)).norm(), 1e-10);
+    EXPECT_LT(
+        (mean - cross.transpose() * solveFactor(reference, shifted)).norm(),
+        solve_bound);
     EXPECT_EQ(model.stats().factorizations, factor_count);
 }
 
@@ -265,13 +318,18 @@ TEST(KokkosMolecularPosterior,
     ASSERT_TRUE(std::isfinite(result));
     EXPECT_EQ(model.stats().factorizations, before.factorizations);
     EXPECT_EQ(model.stats().appends, before.appends + 1);
-    auto covariance = kernel(extended, extended, 1.7, .3, .9);
-    covariance.diagonal().array() += .02 + 1e-8;
-    const Eigen::LLT<EigenMatrix> reference(covariance);
-    const EigenMatrix expected_factor = reference.matrixL();
-    EXPECT_NEAR(result, nll(covariance, targets), 1e-10);
-    EXPECT_LT((model.downloadFactor() - expected_factor).norm(), 1e-10);
-    EXPECT_LT((model.downloadAlpha() - reference.solve(targets)).norm(), 1e-9);
+    const EigenMatrix expected_factor =
+        hostFactor(extended, 1.7, .3, .9, 0.0, extended_noise, 1e-8);
+    const double objective_scale =
+        std::max(1.0, std::abs(nllOf(expected_factor, targets)));
+    EXPECT_NEAR(result, nllOf(expected_factor, targets),
+                gammaFactor(2 * 21) * objective_scale);
+    EXPECT_LT((model.downloadFactor() - expected_factor).norm(),
+              gammaFactor(21) * expected_factor.cwiseAbs().maxCoeff() *
+                  std::sqrt(static_cast<double>(expected_factor.size())));
+    EXPECT_LT(
+        (model.downloadAlpha() - solveFactor(expected_factor, targets)).norm(),
+        gammaFactor(2 * 21) * solveFactor(expected_factor, targets).norm());
     Eigen::VectorXd mean, variance;
     model.predict(extended.rows, extended.channels, &mean, &variance);
     const auto saved = mean;
