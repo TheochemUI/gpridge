@@ -100,9 +100,16 @@ CLI flag, TOML key, C function or Python name.
   number is recorded.
 
 *Why it is not the default.* No benefit is recorded. The objective carries
-stochastic error. The Krylov path needs a dense covariance and does not run
-with ScaLAPACK or SLATE, with HS-SVD, with a manifold chart or with a
-nonzero kernel nugget (=gpr/ml/gp/KrylovObjective.cpp=).
+stochastic error. The Krylov path needs a dense covariance. It does not run
+in a ScaLAPACK or SLATE build: the Krylov objective, the planner and the
+Krylov gradient are each inside =#ifndef GPR_LINALG_SCALAPACK=
+(=gpr/ml/gp/EnergyGradient.cpp:934=, =gpr/ml/gp/EnergyGradient.cpp:993=
+and =gpr/ml/gp/EnergyGradient.cpp:1810=), and the SLATE build defines
+that macro too (=meson.build:590=). It also does not run with HS-SVD, with a
+manifold chart or geodesic heat kernel, with a nonzero kernel nugget or
+the principled nugget, with a correction term, with Hutchinson probes, or
+without a Gaussian likelihood: =krylovAddedDiagonal= returns no diagonal
+for each of them (=gpr/ml/gp/KrylovObjective.cpp:52-57=).
 
 ** The pivoted-Cholesky preconditioner
 
