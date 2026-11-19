@@ -7,6 +7,7 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "gpr/bo/BayesianQuadrature.h"
@@ -434,6 +435,30 @@ TEST(BayesianQuadratureBasis, LeaveOneOutMatchesRefittingWithoutEachPoint)
             EXPECT_NEAR(calibration.z_scores[static_cast<std::size_t>(held)],
                         expected, 1e-7 * std::max(1.0, std::abs(expected)))
                 << "basis " << static_cast<int>(basis) << " held " << held;
+        }
+    }
+}
+
+TEST(BayesianQuadratureBasis, OneObservationIsUsableAndLeaveOneOutIsRefused)
+{
+    for (const BayesianQuadratureBasis basis:
+         {BayesianQuadratureBasis::None, BayesianQuadratureBasis::Constant}) {
+        BayesianQuadratureConfig config = fixedConfig(1, 0.5, 2.0);
+        config.basis = basis;
+        BayesianQuadratureModel model(config);
+        const Eigen::MatrixXd points = gridPoints1D({0.3});
+        model.train(points, Eigen::VectorXd::Constant(1, 1.5),
+                    Eigen::VectorXd::Zero(1));
+        EXPECT_DOUBLE_EQ(model.signalVariance(), 2.0);
+        EXPECT_DOUBLE_EQ(model.lengthscales()[0], 0.5);
+        const auto report = model.integrateReport(
+            Eigen::VectorXd::Zero(1), Eigen::VectorXd::Constant(1, 1.0));
+        EXPECT_TRUE(std::isfinite(report.mean));
+        EXPECT_TRUE(std::isfinite(report.variance));
+        if (basis == BayesianQuadratureBasis::Constant) {
+            EXPECT_NEAR(report.mean, 1.5, kExact);
+            EXPECT_THROW(static_cast<void>(model.calibrateLoo(0.9)),
+                         std::invalid_argument);
         }
     }
 }
