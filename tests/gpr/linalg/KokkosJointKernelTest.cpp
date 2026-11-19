@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/linalg/KokkosDeviceOps.h"
@@ -29,7 +30,7 @@ V::matrix upload_matrix(const Exec& exec, const char* label,
                         const std::vector<double>& col_major, int rows,
                         int cols)
 {
-    V::matrix d(label, rows, cols);
+    V::matrix d(std::string(label), rows, cols);
     auto h = Kokkos::create_mirror_view(Kokkos::HostSpace{}, d);
     for (int j = 0; j < cols; ++j)
         for (int i = 0; i < rows; ++i)
@@ -44,7 +45,7 @@ Kokkos::View<T*, V::memory_space> upload_vector(const Exec& exec,
                                                 const char* label,
                                                 const std::vector<T>& v)
 {
-    Kokkos::View<T*, V::memory_space> d(label, v.size());
+    Kokkos::View<T*, V::memory_space> d(std::string(label), v.size());
     auto h = Kokkos::create_mirror_view(Kokkos::HostSpace{}, d);
     for (std::size_t i = 0; i < v.size(); ++i)
         h(i) = v[i];

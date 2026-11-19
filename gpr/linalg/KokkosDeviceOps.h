@@ -75,13 +75,15 @@ inline host_vector_t wrap(Eigen::VectorXd& v)
 }
 
 // Copy input storage into an owned view in the execution memory space.
-inline device_matrix_t to_device(host_const_matrix_t h, const char* label)
+inline device_matrix_t to_device(host_const_matrix_t h,
+                                 const std::string& label)
 {
     device_matrix_t d(label, h.extent(0), h.extent(1));
     Kokkos::deep_copy(d, h);
     return d;
 }
-inline device_vector_t to_device(host_const_vector_t h, const char* label)
+inline device_vector_t to_device(host_const_vector_t h,
+                                 const std::string& label)
 {
     device_vector_t d(label, h.extent(0));
     Kokkos::deep_copy(d, h);
