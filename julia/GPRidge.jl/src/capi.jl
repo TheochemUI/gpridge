@@ -24,6 +24,11 @@ const GPR_MODEL_TP = Cint(1)
 const GPR_OPT_SCG = Cint(0)
 const GPR_OPT_FACTORIZED = Cint(2)
 
+# Posterior solver on ModelConfig.use_hssvd_backend. Zero keeps HS-SVD.
+const GPR_HSSVD_BACKEND_DEFAULT = Cint(0)
+const GPR_HSSVD_BACKEND_ON = Cint(1)
+const GPR_HSSVD_BACKEND_OFF = Cint(2)
+
 # NEB modes (gpr_neb_mode_t)
 const NEB_STANDARD = Cint(0)
 const NEB_AIE = Cint(1)

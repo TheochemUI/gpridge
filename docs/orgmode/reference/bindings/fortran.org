@@ -130,7 +130,8 @@ library. That includes the =GPModel= procedures =train=, =update=, =predict=,
 =gpr_lj_energy=: a buffer shorter than the call needs returns the status and
 is left unwritten, where an assumed-size dummy argument used to let the C
 layer read or write past it. The =GPModel= calls go through the extent-checked
-C functions of ABI 1.11 through 1.13, so the check lives in the C layer. A section such as
+C functions of ABI 1.11 through 1.13, and =set_hssvd_backend= /
+=get_hssvd_backend= are the ABI 1.16 solver selector, so the check lives in the C layer. A section such as
 =query(7:12)= is accepted, and a non-contiguous section is copied by the
 compiler. =NEBResult%energies= returns an allocatable array.
 

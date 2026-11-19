@@ -34,6 +34,7 @@
 #include "gpr/RuntimeManifest.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/capi/gpr_optim.hpp"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
@@ -928,6 +929,10 @@ static gpr::neb::GPNEBResult neb_result_from_c(gpr_neb_t raw_handle,
   out.force_stop_certified = rep.certified != 0;
   out.index_negative = rep.index;
   out.force_stop_certificate_calls = static_cast<int>(rep.n_certificate_calls);
+  const gpr::capi::NebPosteriorFactorizations solvers =
+      gpr::capi::neb_posterior_factorizations(holder.get());
+  out.hssvd_factorizations = solvers.hssvd;
+  out.cholesky_factorizations = solvers.cholesky;
 
   if (n_images > 0 && n_coords > 0) {
     std::vector<double> energies(static_cast<size_t>(n_images), 0.0);
@@ -3094,6 +3099,12 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBResult::force_stop_refinement_recorded)
       .def_ro("force_stop_refinement_higher_order",
               &gpr::neb::GPNEBResult::force_stop_refinement_higher_order)
+      .def_ro("hssvd_factorizations",
+              &gpr::neb::GPNEBResult::hssvd_factorizations,
+              "Stable-basis factorizations performed by the band GP.")
+      .def_ro("cholesky_factorizations",
+              &gpr::neb::GPNEBResult::cholesky_factorizations,
+              "Dense Cholesky factorizations of that GP's training covariance.")
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
@@ -3137,6 +3148,14 @@ NB_MODULE(_core, m) {
       "status_name",
       [](int status) -> std::string { return gpr_status_name(status); },
       "status"_a, "Short static name of a GPR_* status code.");
+
+  nb::enum_<gpr_hssvd_backend_t>(
+      m, "HssvdBackend", nb::is_arithmetic(),
+      "Posterior solver on gpr_model_config_t.use_hssvd_backend. "
+      "Default keeps the library HS-SVD selection.")
+      .value("Default", GPR_HSSVD_BACKEND_DEFAULT)
+      .value("On", GPR_HSSVD_BACKEND_ON)
+      .value("Off", GPR_HSSVD_BACKEND_OFF);
 
   nb::enum_<gpr::neb::PeriodicBandInitial>(
       m, "PeriodicBandInitial", nb::is_arithmetic(),
@@ -3280,8 +3299,15 @@ NB_MODULE(_core, m) {
           box_ptr = box_arr.data();
         }
         gpr_model_config_t mcfg = gpr_model_config_defaults();
-        const gpr_model_config_t *mptr = nullptr;
-        if (!gp_params.is_none()) {
+        if (gp_params.is_none()) {
+          // gpr_neb_search_gp's NULL model uses these, not the dimer
+          // defaults stored by gpr_model_config_defaults(). Matching them
+          // keeps the solver flag as the only change.
+          mcfg.sigma2 = 1e-4;
+          mcfg.jitter_sigma2 = 1e-4;
+          mcfg.tol_func = 1e-3;
+          mcfg.tol_sol = 1e-3;
+        } else {
           auto p = make_input_parameters(nb::cast<nb::dict>(gp_params));
           mcfg.sigma2 = p.sigma2.value;
           mcfg.jitter_sigma2 = p.jitter_sigma2.value;
@@ -3294,8 +3320,11 @@ NB_MODULE(_core, m) {
           mcfg.tol_func = p.tolerance_func.value;
           mcfg.tol_sol = p.tolerance_sol.value;
           mcfg.report_level = p.report_level.value;
-          mptr = &mcfg;
         }
+        mcfg.use_hssvd_backend = config.use_hssvd_solver
+                                     ? GPR_HSSVD_BACKEND_ON
+                                     : GPR_HSSVD_BACKEND_OFF;
+        const gpr_model_config_t *mptr = &mcfg;
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
         CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(
                                py_c_pot_trampoline, &pot_ctx),

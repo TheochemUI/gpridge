@@ -173,6 +173,18 @@ typedef enum {
                                 with GPR_ERR_INVALID_ARG. */
 } gpr_optim_alg_t;
 
+/**
+ * @brief Posterior solver selected by gpr_model_config_t::use_hssvd_backend.
+ *
+ * Zero is unset, not Cholesky. A zero-initialized config keeps the library
+ * default, which is the HS-SVD stable basis. Cholesky is an explicit choice.
+ */
+typedef enum {
+    GPR_HSSVD_BACKEND_DEFAULT = 0, /**< Unset. gpr_model_init keeps HS-SVD. */
+    GPR_HSSVD_BACKEND_ON = 1,      /**< HS-SVD stable-basis posterior. */
+    GPR_HSSVD_BACKEND_OFF = 2      /**< Cholesky posterior. */
+} gpr_hssvd_backend_t;
+
 /** @brief NEB evaluation mode. */
 typedef enum {
     GPR_NEB_STANDARD = 0, /**< All images, no GP acceleration */
@@ -374,11 +386,12 @@ typedef struct {
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
     /**
-     * HS-SVD eigen-form solver backend. Default: 1 (on), matching
-     * GaussianProcessRegression. Gradient-enhanced covariance is
-     * ill-conditioned, so the posterior solve uses the stable basis
-     * K = Psi diag(S^2) Psi^T with cond(Psi)=1 instead of the
-     * Cholesky-plus-jitter ladder. Set 0 to select Cholesky for comparison.
+     * Posterior solver, a gpr_hssvd_backend_t value.
+     * GPR_HSSVD_BACKEND_DEFAULT (0) leaves the library default, HS-SVD,
+     * so a zero-initialized config ({0}) does not select Cholesky.
+     * GPR_HSSVD_BACKEND_ON (1) selects the stable basis
+     * K = Psi diag(S^2) Psi^T. GPR_HSSVD_BACKEND_OFF (2) selects Cholesky.
+     * gpr_model_config_defaults() stores ON. Any other value is rejected.
      *
      * This trailing field grows this non-size-versioned struct. Callers
      * compiled with an older header must recompile before passing it to
@@ -1259,12 +1272,14 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 int gpr_model_get_jitter(gpr_model_t model, double* out);
 
 /**
- * @brief Enable (nonzero) or disable (zero) the HS-SVD solver backend.
- * Takes effect on the next train.
+ * @brief Select the posterior solver for the next train.
+ * 0 and GPR_HSSVD_BACKEND_OFF select Cholesky. GPR_HSSVD_BACKEND_ON and
+ * any other nonzero value select HS-SVD. Unlike the config field, zero
+ * here is an explicit request: the caller named a choice.
  */
 int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled);
 
-/** @brief Get the selected solver backend: 1 = HS-SVD, 0 = Cholesky. */
+/** @brief Get the selected solver: 1 = HS-SVD, 0 = Cholesky. */
 int gpr_model_get_hssvd_backend(gpr_model_t model, int* out);
 
 /** @brief Number of training observations currently stored. */
