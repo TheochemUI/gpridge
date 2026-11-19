@@ -311,6 +311,29 @@ TEST(BayesianQuadratureMeasures, ProductMaternRejectsADenseGaussian)
                  std::domain_error);
 }
 
+TEST(BayesianQuadratureMeasures,
+     DiagonalIsotropicMaternUsesOneJointScaleMixture)
+{
+    auto model = fixedModel(
+        2, gpr::bo::BayesianQuadratureKernel::Matern32Isotropic, false);
+    Eigen::MatrixXd points(4, 2);
+    points << 0.15, 0.2, 0.25, 0.85, 0.75, 0.25, 0.9, 0.8;
+    Eigen::VectorXd values(4);
+    values << 0.2, 1.1, -0.3, 0.7;
+    model.train(points, values, Eigen::VectorXd::Constant(4, 1e-5));
+    gpr::bo::BayesianQuadratureMeasure diagonal;
+    diagonal.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+    diagonal.mean = Eigen::VectorXd::Constant(2, 0.5);
+    diagonal.covariance = Eigen::MatrixXd::Zero(2, 2);
+    diagonal.covariance.diagonal() << 0.03, 0.08;
+    gpr::bo::BayesianQuadratureMeasure dense = diagonal;
+    dense.covariance(0, 1) = dense.covariance(1, 0) = 1e-12;
+    const auto exact_diagonal = model.integrateReport(diagonal);
+    const auto dense_limit = model.integrateReport(dense);
+    EXPECT_NEAR(exact_diagonal.mean, dense_limit.mean, 1e-10);
+    EXPECT_NEAR(exact_diagonal.variance, dense_limit.variance, 1e-10);
+}
+
 TEST(BayesianQuadratureMeasures, HighDimensionalIsotropicIntegralIsFinite)
 {
     auto model = fixedModel(
@@ -361,6 +384,30 @@ TEST(BayesianQuadratureMeasures, CoincidentNoisyObservationsMatchTheMergedPoint)
         Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0));
     EXPECT_NEAR(left.mean, right.mean, 1e-10);
     EXPECT_NEAR(left.variance, right.variance, 1e-10);
+    Eigen::MatrixXd queries(2, 1);
+    queries << 0.3, 0.7;
+    Eigen::VectorXd merged_mean;
+    Eigen::VectorXd merged_variance;
+    Eigen::VectorXd reference_mean;
+    Eigen::VectorXd reference_variance;
+    merged.predict(queries, merged_mean, &merged_variance);
+    reference.predict(queries, reference_mean, &reference_variance);
+    EXPECT_TRUE(merged_mean.isApprox(reference_mean, 1e-10));
+    EXPECT_TRUE(merged_variance.isApprox(reference_variance, 1e-10));
+    const auto cumulative =
+        merged.integrateCumulative(Eigen::VectorXd::Constant(1, 0.0), queries);
+    EXPECT_EQ(cumulative.mean.size(), 2);
+    EXPECT_TRUE(cumulative.covariance.allFinite());
+    const Eigen::VectorXd candidate_noise =
+        Eigen::VectorXd::Constant(queries.rows(), 0.01);
+    const Eigen::VectorXd reductions = merged.candidateVarianceReduction(
+        Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0),
+        queries, &candidate_noise);
+    EXPECT_TRUE(reductions.allFinite());
+    const auto calibration = merged.calibrateLoo(0.9);
+    ASSERT_EQ(calibration.z_scores.size(), 3U);
+    for (const double score: calibration.z_scores)
+        EXPECT_TRUE(std::isfinite(score));
 
     Eigen::MatrixXd separated(2, 1);
     separated << 0.0, 1e-8;
@@ -409,6 +456,41 @@ TEST(BayesianQuadratureMeasures, ArdMarginalUsesTheCentralCompositeOrItsLine)
     gpr::bo::BayesianQuadratureModel mode(config);
     mode.train(points, values, noise, lower, upper);
     EXPECT_EQ(mode.integrateReport(lower, upper).quadrature_models, 1);
+}
+
+TEST(BayesianQuadratureMeasures, FixedAppendPreservesEveryHyperparameter)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 2;
+    config.ard = true;
+    config.kernel = gpr::bo::BayesianQuadratureKernel::SquaredExponential;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Map;
+    config.extra_sigma2 = 2e-5;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(6, 2);
+    points << 0.05, 0.1, 0.2, 0.8, 0.35, 0.3, 0.55, 0.95, 0.75, 0.45, 0.95, 0.7;
+    Eigen::VectorXd values(6);
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        values[row] = std::sin(3.0 * points(row, 0)) + 0.2 * points(row, 1);
+    }
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(6, 1e-5);
+    model.train(points, values, noise);
+    const Eigen::VectorXd lengthscales = model.lengthscales();
+    ASSERT_EQ(lengthscales.size(), 2);
+    ASSERT_NE(lengthscales[0], lengthscales[1]);
+    const double signal = model.signalVariance();
+    const double extra = model.extraNoiseVariance();
+
+    Eigen::MatrixXd appended(1, 2);
+    appended << 0.62, 0.18;
+    Eigen::VectorXd appended_value(1);
+    appended_value[0] = std::sin(3.0 * appended(0, 0)) + 0.2 * appended(0, 1);
+    model.append(appended, appended_value, Eigen::VectorXd::Constant(1, 1e-5),
+                 false);
+
+    EXPECT_EQ(model.lengthscales(), lengthscales);
+    EXPECT_EQ(model.signalVariance(), signal);
+    EXPECT_EQ(model.extraNoiseVariance(), extra);
 }
 
 TEST(BayesianQuadratureMeasures, BatchReductionUsesTheConditionalCovariance)
