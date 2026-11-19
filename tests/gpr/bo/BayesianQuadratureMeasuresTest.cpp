@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <random>
+#include <stdexcept>
+#include <vector>
+
+#include "gpr/bo/BayesianQuadrature.h"
+#include "gpr/bo/BayesianQuadratureMoments.h"
+#include "gpr/bo/StationaryKernel.h"
+
+namespace {
+
+constexpr int kCoverageReplicates = 64;
+constexpr double kMinimumCoverage = 0.88;
+constexpr double kRmsFactor = 1.5;
+constexpr double kBumpCenter = 0.4;
+constexpr double kBumpWidth = 0.35;
+
+double twoPi()
+{
+    return 2.0 * std::acos(-1.0);
+}
+
+double centralQuantile(double probability)
+{
+    const double outside = 1.0 - probability;
+    double lower = 0.0;
+    double upper = 8.0;
+    for (int step = 0; step < 60; ++step) {
+        const double middle = 0.5 * (lower + upper);
+        if (std::erfc(middle / std::sqrt(2.0)) > outside) {
+            lower = middle;
+        } else {
+            upper = middle;
+        }
+    }
+    return 0.5 * (lower + upper);
+}
+
+double gaussianAxisIntegral(double lower, double upper)
+{
+    const double scale = kBumpWidth * std::sqrt(2.0);
+    const double right = 0.5 * std::erfc(-(upper - kBumpCenter) / scale);
+    const double left = 0.5 * std::erfc(-(lower - kBumpCenter) / scale);
+    return kBumpWidth * std::sqrt(twoPi()) * (right - left);
+}
+
+double separableGaussianIntegral(int dimension)
+{
+    return std::pow(gaussianAxisIntegral(0.0, 1.0), dimension);
+}
+
+double separableGaussian(const Eigen::VectorXd& point)
+{
+    double value = 1.0;
+    for (int dim = 0; dim < point.size(); ++dim) {
+        const double delta = (point[dim] - kBumpCenter) / kBumpWidth;
+        value *= std::exp(-0.5 * delta * delta);
+    }
+    return value;
+}
+
+gpr::bo::BayesianQuadratureModel fixedModel(
+    int dimension, gpr::bo::BayesianQuadratureKernel kernel, bool ard)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = dimension;
+    config.kernel = kernel;
+    config.ard = ard;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.45;
+    return gpr::bo::BayesianQuadratureModel(config);
+}
+
+void coverBox(int dimension, gpr::bo::BayesianQuadratureKernel kernel, bool ard)
+{
+    const double truth = separableGaussianIntegral(dimension);
+    const double quantile = centralQuantile(0.95);
+    const int side = dimension == 2 ? 5 : (dimension == 3 ? 3 : 2);
+    std::vector<Eigen::VectorXd> design;
+    std::vector<int> index(static_cast<std::size_t>(dimension), 0);
+    const auto emit = [&](auto&& self, int axis) -> void {
+        if (axis == dimension) {
+            Eigen::VectorXd point(dimension);
+            for (int dim = 0; dim < dimension; ++dim) {
+                point[dim] =
+                    dimension == 2
+                        ? 0.1 + 0.8 * index[static_cast<std::size_t>(dim)] /
+                                    static_cast<double>(side - 1)
+                        : (index[static_cast<std::size_t>(dim)] + 0.5) /
+                              static_cast<double>(side);
+            }
+            design.push_back(point);
+            return;
+        }
+        for (int slot = 0; slot < side; ++slot) {
+            index[static_cast<std::size_t>(axis)] = slot;
+            self(self, axis + 1);
+        }
+    };
+    emit(emit, 0);
+    const Eigen::Index count = static_cast<Eigen::Index>(design.size());
+    Eigen::MatrixXd points(count, dimension);
+    for (Eigen::Index row = 0; row < count; ++row)
+        points.row(row) = design[static_cast<std::size_t>(row)];
+    Eigen::VectorXd lower = Eigen::VectorXd::Zero(dimension);
+    Eigen::VectorXd upper = Eigen::VectorXd::Ones(dimension);
+    int covered = 0;
+    long double squared_error = 0.0L;
+    long double squared_scale = 0.0L;
+    for (int replicate = 0; replicate < kCoverageReplicates; ++replicate) {
+        std::mt19937_64 generator(0xB0C0A11u +
+                                  static_cast<unsigned>(dimension) * 1000u +
+                                  static_cast<unsigned>(replicate));
+        std::normal_distribution<double> normal(0.0, 1.0);
+        Eigen::VectorXd values(count);
+        Eigen::VectorXd noise(count);
+        for (Eigen::Index row = 0; row < count; ++row) {
+            const double scale = 1e-3 * (1.0 + 0.05 * static_cast<double>(row));
+            noise[row] = scale * scale;
+            values[row] =
+                separableGaussian(points.row(row)) + scale * normal(generator);
+        }
+        auto model = fixedModel(dimension, kernel, ard);
+        model.train(points, values, noise, lower, upper);
+        if (ard) {
+            Eigen::VectorXd scales(dimension);
+            for (int dim = 0; dim < dimension; ++dim) {
+                scales[dim] = 0.3 + 0.1 * static_cast<double>(dim);
+            }
+            model.setLengthscales(scales);
+        }
+        const auto report = model.integrateReport(lower, upper);
+        const double width = quantile * std::sqrt(report.variance);
+        if (std::abs(report.mean - truth) <= width) ++covered;
+        const double error = report.mean - truth;
+        squared_error += static_cast<long double>(error) * error;
+        squared_scale += static_cast<long double>(report.variance);
+    }
+    EXPECT_GE(static_cast<double>(covered) / kCoverageReplicates,
+              kMinimumCoverage);
+    EXPECT_LE(
+        std::sqrt(static_cast<double>(squared_error / kCoverageReplicates)),
+        kRmsFactor * std::sqrt(static_cast<double>(squared_scale /
+                                                   kCoverageReplicates)));
+}
+
+}  // namespace
+
+TEST(BayesianQuadratureMeasures, DefaultBasisIntegratesAConstantExactly)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.4;
+    gpr::bo::BayesianQuadratureModel model(config);
+    EXPECT_EQ(model.basis(), gpr::bo::BayesianQuadratureBasis::FollowConfig);
+    Eigen::MatrixXd points(3, 1);
+    points << 0.2, 0.5, 0.8;
+    Eigen::VectorXd values = Eigen::VectorXd::Constant(3, 3.0);
+    Eigen::VectorXd noise = Eigen::VectorXd::Constant(3, 1e-8);
+    model.train(points, values, noise);
+    const auto exact = model.integrate(Eigen::VectorXd::Constant(1, 0.0),
+                                       Eigen::VectorXd::Constant(1, 1.0));
+    EXPECT_NEAR(exact.mean, 3.0,
+                128.0 * std::numeric_limits<double>::epsilon());
+
+    config.use_prior_mean = false;
+    gpr::bo::BayesianQuadratureModel zero_mean(config);
+    zero_mean.train(points, values, noise);
+    const auto sag = zero_mean.integrate(Eigen::VectorXd::Constant(1, 0.0),
+                                         Eigen::VectorXd::Constant(1, 1.0));
+    EXPECT_GT(std::abs(sag.mean - exact.mean),
+              128.0 * std::numeric_limits<double>::epsilon());
+}
+
+TEST(BayesianQuadratureMeasures, AffineBasisIntegratesAnAffineFunction)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.35;
+    config.basis = gpr::bo::BayesianQuadratureBasis::Affine;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(4, 1);
+    points << 0.1, 0.35, 0.6, 0.9;
+    Eigen::VectorXd values(4);
+    for (int row = 0; row < 4; ++row)
+        values[row] = 1.0 + 2.0 * points(row, 0);
+    Eigen::VectorXd noise = Eigen::VectorXd::Constant(4, 1e-10);
+    model.train(points, values, noise);
+    const auto integral = model.integrate(Eigen::VectorXd::Constant(1, 0.0),
+                                          Eigen::VectorXd::Constant(1, 1.0));
+    EXPECT_NEAR(integral.mean, 2.0, 1e-8);
+}
+
+TEST(BayesianQuadratureMeasures, UniformAndGaussianMeasuresCarryTheirMass)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 2;
+    config.kernel = gpr::bo::BayesianQuadratureKernel::SquaredExponential;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.5;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(4, 2);
+    points << 0.2, 0.2, 0.2, 0.8, 0.8, 0.2, 0.8, 0.8;
+    Eigen::VectorXd values = Eigen::VectorXd::Constant(4, 4.0);
+    Eigen::VectorXd noise = Eigen::VectorXd::Constant(4, 1e-8);
+    model.train(points, values, noise);
+    gpr::bo::BayesianQuadratureMeasure box;
+    box.kind = gpr::bo::BayesianQuadratureMeasureKind::LebesgueBox;
+    box.lower = Eigen::VectorXd::Zero(2);
+    box.upper = Eigen::VectorXd::Ones(2);
+    const auto lebesgue = model.integrateReport(box);
+    EXPECT_NEAR(lebesgue.measure_mass, 1.0, 1e-15);
+    EXPECT_NEAR(lebesgue.mean, 4.0, 1e-8);
+
+    box.kind = gpr::bo::BayesianQuadratureMeasureKind::UniformBox;
+    const auto uniform = model.integrateReport(box);
+    EXPECT_NEAR(uniform.measure_mass, 1.0, 1e-15);
+    EXPECT_NEAR(uniform.mean, lebesgue.mean / lebesgue.measure_mass, 1e-12);
+    EXPECT_NEAR(
+        uniform.variance,
+        lebesgue.variance / (lebesgue.measure_mass * lebesgue.measure_mass),
+        1e-12);
+
+    gpr::bo::BayesianQuadratureMeasure gaussian;
+    gaussian.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+    gaussian.mean = Eigen::VectorXd::Constant(2, 0.5);
+    gaussian.covariance = Eigen::MatrixXd::Identity(2, 2) * 0.04;
+    const auto expectation = model.integrateReport(gaussian);
+    EXPECT_NEAR(expectation.measure_mass, 1.0, 1e-15);
+    EXPECT_NEAR(expectation.mean, 4.0, 1e-8);
+}
+
+TEST(BayesianQuadratureMeasures, UncertaintyComponentsStaySeparateFromLoo)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.4;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(4, 1);
+    points << 0.15, 0.4, 0.62, 0.88;
+    Eigen::VectorXd values = Eigen::VectorXd::Constant(4, 2.0);
+    Eigen::VectorXd noise = Eigen::VectorXd::Constant(4, 1e-6);
+    model.train(points, values, noise);
+    const auto report = model.integrateReport(
+        Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0));
+    EXPECT_NEAR(report.observation_noise_variance, report.aleatoric_variance,
+                1e-15);
+    EXPECT_NEAR(report.variance_model,
+                report.observation_noise_variance + report.gp_variance +
+                    report.hyperparameter_variance,
+                1e-12);
+    EXPECT_NEAR(report.variance,
+                report.aleatoric_variance + report.epistemic_variance +
+                    report.hyperparameter_variance,
+                1e-12);
+    EXPECT_LT(report.loo_predictive_scale, 1.0);
+    EXPECT_GE(report.numerical_abs_tolerance, 0.0);
+    EXPECT_NEAR(report.variance - report.variance_model, 0.0,
+                std::abs(report.variance) + report.numerical_abs_tolerance);
+}
+
+TEST(BayesianQuadratureMeasures, IsotropicMaternMixtureMatchesTheClosedForm)
+{
+    const auto& rule = gpr::bo::matern32Mixture();
+    const Eigen::VectorXd point = Eigen::VectorXd::Constant(1, 0.3);
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Constant(1, 1.0);
+    const Eigen::VectorXd lengthscale = Eigen::VectorXd::Constant(1, 0.4);
+    const double analytic =
+        gpr::bo::kernelMean1D(gpr::bo::Matern32(1.0), 0.3, 0.0, 1.0, 0.4);
+    const double mixed =
+        gpr::bo::maternMixtureBoxMean(rule, point, lower, upper, lengthscale);
+    EXPECT_NEAR(mixed, analytic,
+                1024.0 * std::numeric_limits<double>::epsilon());
+    EXPECT_GT(rule.kernel_abs_error, 0.0);
+    EXPECT_LT(rule.kernel_abs_error, 1e-12);
+}
+
+TEST(BayesianQuadratureMeasures, ProductMaternRejectsADenseGaussian)
+{
+    auto model =
+        fixedModel(2, gpr::bo::BayesianQuadratureKernel::Matern32Product, true);
+    Eigen::MatrixXd points(3, 2);
+    points << 0.2, 0.3, 0.5, 0.5, 0.8, 0.7;
+    Eigen::VectorXd values(3);
+    values << 1.0, 0.5, 0.2;
+    Eigen::VectorXd noise = Eigen::VectorXd::Constant(3, 1e-6);
+    model.train(points, values, noise);
+    gpr::bo::BayesianQuadratureMeasure gaussian;
+    gaussian.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+    gaussian.mean = Eigen::VectorXd::Constant(2, 0.5);
+    gaussian.covariance = Eigen::MatrixXd::Identity(2, 2) * 0.05;
+    gaussian.covariance(0, 1) = gaussian.covariance(1, 0) = 0.01;
+    EXPECT_THROW(static_cast<void>(model.integrateReport(gaussian)),
+                 std::domain_error);
+}
+
+TEST(BayesianQuadratureMeasures, HighDimensionalIsotropicIntegralIsFinite)
+{
+    auto model = fixedModel(
+        5, gpr::bo::BayesianQuadratureKernel::Matern52Isotropic, false);
+    Eigen::MatrixXd points(2, 5);
+    points.row(0).setConstant(0.3);
+    points.row(1).setConstant(0.7);
+    Eigen::VectorXd values = Eigen::VectorXd::Constant(2, 1.0);
+    Eigen::VectorXd noise = Eigen::VectorXd::Constant(2, 1e-8);
+    model.train(points, values, noise);
+    const auto report = model.integrateReport(Eigen::VectorXd::Zero(5),
+                                              Eigen::VectorXd::Ones(5));
+    EXPECT_TRUE(std::isfinite(report.mean));
+    EXPECT_NEAR(report.mean, 1.0, 1e-8);
+    EXPECT_GE(report.variance, 0.0);
+    EXPECT_GT(report.numerical_abs_tolerance, 0.0);
+}
+
+TEST(BayesianQuadratureMeasures, CoincidentNoisyObservationsMatchTheMergedPoint)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.5;
+    Eigen::MatrixXd duplicated(3, 1);
+    duplicated << 0.2, 0.2, 0.8;
+    Eigen::VectorXd duplicated_values(3);
+    duplicated_values << 1.0, 2.0, 0.5;
+    Eigen::VectorXd duplicated_noise(3);
+    duplicated_noise << 0.04, 0.01, 0.02;
+    gpr::bo::BayesianQuadratureModel merged(config);
+    merged.train(duplicated, duplicated_values, duplicated_noise);
+    EXPECT_EQ(merged.observationCount(), 3);
+
+    const double precision = 1.0 / 0.04 + 1.0 / 0.01;
+    Eigen::MatrixXd reduced(2, 1);
+    reduced << 0.2, 0.8;
+    Eigen::VectorXd reduced_values(2);
+    reduced_values << (1.0 / 0.04 + 2.0 / 0.01) / precision, 0.5;
+    Eigen::VectorXd reduced_noise(2);
+    reduced_noise << 1.0 / precision, 0.02;
+    gpr::bo::BayesianQuadratureModel reference(config);
+    reference.train(reduced, reduced_values, reduced_noise);
+    const auto left = merged.integrateReport(Eigen::VectorXd::Constant(1, 0.0),
+                                             Eigen::VectorXd::Constant(1, 1.0));
+    const auto right = reference.integrateReport(
+        Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0));
+    EXPECT_NEAR(left.mean, right.mean, 1e-10);
+    EXPECT_NEAR(left.variance, right.variance, 1e-10);
+
+    Eigen::MatrixXd separated(2, 1);
+    separated << 0.0, 1e-8;
+    Eigen::VectorXd quiet = Eigen::VectorXd::Zero(2);
+    Eigen::VectorXd readings(2);
+    readings << 0.0, 1.0;
+    gpr::bo::BayesianQuadratureModel untouched(config);
+    untouched.train(separated, readings, quiet);
+    EXPECT_EQ(untouched.observationCount(), 2);
+    const auto integral = untouched.integrate(
+        Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0));
+    EXPECT_TRUE(std::isfinite(integral.mean));
+    EXPECT_GE(integral.variance, 0.0);
+}
+
+TEST(BayesianQuadratureMeasures, ArdMarginalUsesTheCentralCompositeOrItsLine)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 2;
+    config.ard = true;
+    config.kernel = gpr::bo::BayesianQuadratureKernel::SquaredExponential;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Marginalized;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(9, 2);
+    Eigen::VectorXd values(9);
+    Eigen::VectorXd noise(9);
+    int row = 0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j, ++row) {
+            points(row, 0) = 0.2 + 0.3 * i;
+            points(row, 1) = 0.2 + 0.3 * j;
+            values[row] = separableGaussian(points.row(row));
+            noise[row] = 1e-4;
+        }
+    }
+    const Eigen::VectorXd lower = Eigen::VectorXd::Zero(2);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Ones(2);
+    model.train(points, values, noise, lower, upper);
+    const auto report = model.integrateReport(lower, upper);
+    EXPECT_TRUE(report.quadrature_models == 5 ||
+                report.quadrature_models == 15);
+    const double width = centralQuantile(0.95) * std::sqrt(report.variance);
+    EXPECT_LE(std::abs(report.mean - separableGaussianIntegral(2)), width);
+
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Map;
+    gpr::bo::BayesianQuadratureModel mode(config);
+    mode.train(points, values, noise, lower, upper);
+    EXPECT_EQ(mode.integrateReport(lower, upper).quadrature_models, 1);
+}
+
+TEST(BayesianQuadratureMeasures, BatchReductionUsesTheConditionalCovariance)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.18;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(3, 1);
+    points << 0.0, 0.5, 1.0;
+    model.train(points, Eigen::VectorXd::Zero(3),
+                Eigen::VectorXd::Constant(3, 1e-4));
+    Eigen::MatrixXd candidates(3, 1);
+    candidates << 0.25, 0.251, 0.252;
+    const Eigen::VectorXd candidate_noise =
+        Eigen::VectorXd::Constant(candidates.rows(), 1e-4);
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Constant(1, 1.0);
+    const Eigen::VectorXd independent = model.candidateVarianceReduction(
+        lower, upper, candidates, &candidate_noise);
+    const auto batch = model.selectBatchCandidates(lower, upper, candidates,
+                                                   &candidate_noise, 2);
+    ASSERT_EQ(batch.indices.size(), 2u);
+    const double scale = std::max(1.0, independent[batch.indices[0]]);
+    EXPECT_NEAR(batch.reductions[0], independent[batch.indices[0]],
+                128.0 * std::numeric_limits<double>::epsilon() * scale);
+    EXPECT_LT(batch.reductions[1], 0.99 * independent[batch.indices[1]]);
+}
+
+TEST(BayesianQuadratureMeasures, SeparableGaussianCoverageInTwoDimensions)
+{
+    coverBox(2, gpr::bo::BayesianQuadratureKernel::SquaredExponential, false);
+}
+
+TEST(BayesianQuadratureMeasures, SeparableGaussianCoverageInThreeDimensions)
+{
+    coverBox(3, gpr::bo::BayesianQuadratureKernel::Matern52Product, true);
+}
+
+TEST(BayesianQuadratureMeasures, SeparableGaussianCoverageInFiveDimensions)
+{
+    coverBox(5, gpr::bo::BayesianQuadratureKernel::SquaredExponential, false);
+}
