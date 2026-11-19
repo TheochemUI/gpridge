@@ -28,6 +28,7 @@ def expected_options():
     keys = config.parse_loader(loader, structs)
     overrides = config.cli.load_overrides()
     problems = config.Problems()
+    config.check_allow_lists(keys, config.parse_allow_lists(loader), problems)
     rows = config.build_rows(keys, structs, loader, overrides, problems)
     if problems:
         return {}, [f"canonical reference is invalid: {problem}" for problem in problems]

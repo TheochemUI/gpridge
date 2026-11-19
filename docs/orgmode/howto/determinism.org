@@ -164,7 +164,7 @@ seed on those paths gives a different run by design.
 =neb.h5= is compared by dataset. The container bytes of the two files
 differ even when every array is equal.
 
-#+begin_src python :requires h5py
+#+begin_src python :requires h5py :needs-hdf5
 import h5py
 import numpy as np
 

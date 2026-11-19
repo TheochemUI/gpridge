@@ -52,9 +52,10 @@ class GPNEB(ObservableDriver):
         where the session builds the interior images: :meth:`interpolate`
         and ``from_endpoints`` or ``from_matters`` without an explicit
         ``method`` or ``path_method`` use ``"idpp"`` when it is ``True`` and
-        ``"linear"`` when it is ``False``. An explicit ``path_method`` or
-        ``method`` is used as given, and does not require ``use_idpp=True``.
-        Passing the flag as well raises ``ValueError`` when the two
+        ``"linear"`` when it is ``False``. :meth:`interpolate` with an
+        explicit method uses that method even when it disagrees with this
+        flag. ``from_endpoints`` still raises ``ValueError`` when an
+        explicit ``path_method`` and this flag were both passed and they
         disagree: an IDPP-family name (``"idpp"``, ``"idpp_collective"``,
         ``"sidpp"`` or ``"sidpp_geodesic"``) with ``use_idpp=False``, or
         any other name with ``use_idpp=True``. The constructor takes
@@ -344,10 +345,9 @@ class GPNEB(ObservableDriver):
         """C++ path-init step (nanobind free functions).
 
         ``method=None`` uses ``"idpp"``, or ``"linear"`` when ``use_idpp`` is
-        ``False``. An explicit method is used as given. It raises
-        ``ValueError`` when it disagrees with this object's ``use_idpp``:
-        an IDPP-family method with ``use_idpp=False``, or any other method
-        with ``use_idpp=True``.
+        ``False``. An explicit method is the seed even when it disagrees
+        with ``use_idpp``. The constructor still rejects that pair when
+        both ``path_method`` and ``use_idpp`` were passed.
         """
         self._session.images = self.images
         self._session.use_idpp = bool(self.use_idpp)
