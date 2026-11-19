@@ -144,6 +144,7 @@ Recipes for one task each.
    :caption: How-to: run searches
 
    howto/own_start
+   howto/full_config
    howto/restart_search
    howto/cli_toml
    howto/gpneb
