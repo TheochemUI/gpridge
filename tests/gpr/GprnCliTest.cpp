@@ -1030,6 +1030,38 @@ TEST(GprnCliTest, RepeatedTomlParsesKeepConfigurationStrings)
     EXPECT_STREQ(first.product_file, "output-a.con");
 }
 
+TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
+{
+    NebConfigFixture fixture;
+    const auto source_path =
+        fixture.write("run.toml",
+                      "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
+                      "[band]\nnimages = 17\nspring_constant = 7.25\n");
+    const auto dump_path = fixture.write("resolved.bin", "");
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--config"),
+        const_cast<char*>(source_path.c_str()),
+        const_cast<char*>("--print-resolved-config"),
+        nullptr,
+    };
+    {
+        testing::internal::CaptureStdout();
+        EXPECT_EQ(gprn_main_for_test(4, argv.data()), 0);
+        const std::string binary = testing::internal::GetCapturedStdout();
+        std::ofstream output(dump_path, std::ios::binary);
+        output.write(binary.data(),
+                     static_cast<std::streamsize>(binary.size()));
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage resolved(dump_path);
+    const auto reader = resolved.reader();
+    EXPECT_EQ(reader.getMethod().getNeb().getNImages(), 17);
+    EXPECT_DOUBLE_EQ(reader.getMethod().getNeb().getSpringConstant(), 7.25);
+    EXPECT_EQ(std::string(reader.getReactant().cStr()), "file-r.con");
+    EXPECT_EQ(std::string(reader.getProduct().cStr()), "file-p.con");
+}
+
 #ifdef USE_READCON
 TEST(GprnCliTest, FrozenSelectionControlsReachLoadedEnvironmentAndFitParameters)
 {

@@ -85,6 +85,9 @@
 #include "managers/MpiLifetime.h"
 #include "managers/io/H5Dump.h"
 #ifdef USE_CAPNP
+#include <capnp/message.h>
+#include <capnp/serialize.h>
+
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #endif
@@ -632,6 +635,7 @@ struct CliArgs {
     // listing, then exit 0. Parity harness for the argum CLI port: the
     // listing must be byte-identical before and after the parser rewrite.
     bool dump_cli_args = false;  // --dump-cli-args
+    bool print_resolved_config = false;  // --print-resolved-config
     bool quiet = false;          // --quiet (GPNEBConfig::verbose = false)
     bool verbose = true;         // --verbose (default; cancels --quiet)
     // ---- Tracking (MLflow) ----
@@ -994,7 +998,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -1631,6 +1636,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Diagnostics", "--dump-cli-args",
      "Print every CliArgs field as a sorted key=value line, then exit "
      "0."},
+    {"Diagnostics", "--print-resolved-config",
+     "Print the resolved unified binary configuration to stdout and exit. "
+     "Requires --config and use_capnp=true."},
 };
 
 void printGroupedHelp(const char* progname)
@@ -2038,6 +2046,9 @@ CliArgs parseCli(int argc, char** argv)
     }));
     parser.add(
         Option("--dump-cli-args").handler([&] { a.dump_cli_args = true; }));
+    parser.add(Option("--print-resolved-config").handler([&] {
+        a.print_resolved_config = true;
+    }));
 
     // -- NEB core --
     cstrOpt("--gp-environment-types", a.gp_environment_types);
@@ -2517,7 +2528,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
-    if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
+    if (!a.dump_cli_args && !a.print_resolved_config &&
+        (!a.reactant_file || !a.product_file)) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
@@ -2803,6 +2815,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("nwchem_charge", std::to_string(a.nwchem_charge));
     add("nwchem_multiplicity", std::to_string(a.nwchem_multiplicity));
     add("dump_cli_args", bstr(a.dump_cli_args));
+    add("print_resolved_config", bstr(a.print_resolved_config));
     add("quiet", bstr(a.quiet));
     add("verbose", bstr(a.verbose));
     add("mlflow_store", a.mlflow_store);
@@ -4209,6 +4222,36 @@ static int runGprn(int argc, char** argv)
         mpi_lifetime.finalize();
         return 0;
     }
+#ifdef USE_CAPNP
+    if (cli.print_resolved_config) {
+        if (cli.config_file == nullptr) {
+            std::cerr << "--print-resolved-config requires --config\n";
+            mpi_lifetime.finalize();
+            return 1;
+        }
+        gpr::io::UnifiedConfigMessage input(cli.config_file);
+        capnp::MallocMessageBuilder copy;
+        copy.setRoot(input.reader());
+        const auto words = capnp::messageToFlatArray(copy);
+        const auto bytes = words.asBytes();
+        std::cout.write(reinterpret_cast<const char*>(bytes.begin()),
+                        static_cast<std::streamsize>(bytes.size()));
+        if (!std::cout) {
+            std::cerr << "failed to write resolved config to stdout\n";
+            mpi_lifetime.finalize();
+            return 1;
+        }
+        mpi_lifetime.finalize();
+        return 0;
+    }
+#else
+    if (cli.print_resolved_config) {
+        std::cerr
+            << "--print-resolved-config requires a build with use_capnp=true\n";
+        mpi_lifetime.finalize();
+        return 1;
+    }
+#endif
 
     gpr::abi::requireAllOrExit();
     {
