@@ -1574,3 +1574,53 @@ def test_gpdimer_run_rejects_wrong_final_coordinate_width(monkeypatch):
 
     with pytest.raises(RuntimeError, match="final coordinate vector"):
         dimer.run(fmax=0.1, steps=1)
+
+
+class _FinishedCoreDimer:
+    """A core dimer that finished one step of a single Cu atom."""
+
+    def initialize(self, params, init_obs, init_middle, orient, cfg):
+        return None
+
+    def get_gpr_model(self):
+        return None
+
+    def execute(self, potential):
+        return None
+
+    def get_final_coord_of_mid_point(self):
+        return np.array([0.1, 0.2, 0.3])
+
+    def get_total_force_calls(self):
+        return 1
+
+    def get_iterations(self):
+        return 1
+
+    def get_final_energy(self):
+        return 0.0
+
+    def get_final_gradient_at_mid_point(self):
+        return np.array([0.0, 0.0, 0.0])
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_run_rejects_wrong_final_gradient_width(monkeypatch):
+    import gpr_optim._core as core
+    from ase import Atoms
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    class _BadGradientCoreDimer(_FinishedCoreDimer):
+        def get_final_gradient_at_mid_point(self):
+            return np.array([1.0, 2.0])
+
+    monkeypatch.setattr(core, "AtomicDimer", _BadGradientCoreDimer)
+
+    atoms = Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10])
+    dimer = GPDimer(atoms, oracle=object(), gp=GaussianProcess())
+
+    with pytest.raises(
+        RuntimeError, match="final gradient with 2 entries for 1 moving atoms"
+    ):
+        dimer.run(fmax=0.1, steps=1)
