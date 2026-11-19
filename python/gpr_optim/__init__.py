@@ -4,6 +4,12 @@
 
 """Python API for gpr_optim.
 
+One-call searches (:mod:`gpr_optim.search`)::
+
+    result = gpr_optim.neb("reactant.con", "product.con", EMT())
+    saddle = gpr_optim.dimer(result)         # warm-started from the band
+    minimum = gpr_optim.minimize(atoms, EMT())
+
 ASE / pyeonclient overlay entrypoints:
 
   - ``gpr_optim.gp.GaussianProcess`` -- GP surrogate (ASE Calculator-shaped).
@@ -203,6 +209,15 @@ try:
     from gpr_optim.gp import GaussianProcess, Prediction
     from gpr_optim.neb import GPNEB, GPLocalBand, search_local, search_periodic
     from gpr_optim.dimer import GPDimer
+    from gpr_optim.search import (
+        DEFAULT_FMAX,
+        DEFAULT_N_IMAGES,
+        DimerResult,
+        MinimizeResult,
+        NEBResult,
+        SearchResult,
+        minimize,
+    )
 
     # Legacy GPRCalculator stays for now (some code paths still reference
     # it). New code should construct GaussianProcess directly.
@@ -252,6 +267,17 @@ __all__ = [
     "GPNEBSession",
     "Surrogate",
     "map_acquisition",
+    # One-call searches (gpr_optim.search); gpr_optim.neb(...) and
+    # gpr_optim.dimer(...) are the callable subpackages
+    "neb",
+    "dimer",
+    "minimize",
+    "SearchResult",
+    "NEBResult",
+    "DimerResult",
+    "MinimizeResult",
+    "DEFAULT_FMAX",
+    "DEFAULT_N_IMAGES",
     # Legacy
     "GPRCalculator",
     # Low-level nanobind bindings
