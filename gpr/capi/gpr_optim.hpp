@@ -4,13 +4,14 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.13).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.18).
  */
 
 #ifndef GPR_OPTIM_HPP
 #define GPR_OPTIM_HPP
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -94,6 +95,22 @@ enum class ModelType : int {
     Tp = GPR_MODEL_TP,
 };
 
+enum class BqKernel : int {
+    SquaredExponential = GPR_BQ_KERNEL_SE,
+    Matern32Product = GPR_BQ_KERNEL_MATERN32_PRODUCT,
+    Matern52Product = GPR_BQ_KERNEL_MATERN52_PRODUCT,
+    Matern32Isotropic = GPR_BQ_KERNEL_MATERN32_ISOTROPIC,
+    Matern52Isotropic = GPR_BQ_KERNEL_MATERN52_ISOTROPIC,
+};
+
+enum class BqHyperMode : int {
+    Fixed = GPR_BQ_HYPER_FIXED,
+    Ml = GPR_BQ_HYPER_ML,
+    Map = GPR_BQ_HYPER_MAP,
+    TpMarginal = GPR_BQ_HYPER_TP_MARGINAL,
+    Marginalized = GPR_BQ_HYPER_MARGINALIZED,
+};
+
 enum class UncertaintyMode : int {
     Map = GPR_UQ_MAP,
     Bma = GPR_UQ_BMA,
@@ -151,6 +168,9 @@ using MinimizeConfig = gpr_minimize_config_t;
 using RffSelection = gpr_rff_selection_t;
 using MarginalLikelihoodReport = gpr_marginal_likelihood_report_t;
 using CalibrationReport = gpr_calibration_report_t;
+using BqConfig = gpr_bq_config_t;
+using BqIntegralReport = gpr_bq_integral_report_t;
+using BqLooReport = gpr_bq_loo_report_t;
 using DimerReport = gpr_dimer_report_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
@@ -256,6 +276,11 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
     return gpr_model_config_defaults();
 }
 
+[[nodiscard]] inline BqConfig bq_config_defaults()
+{
+    return gpr_bq_config_defaults();
+}
+
 [[nodiscard]] inline DimerConfig dimer_config_defaults()
 {
     return gpr_dimer_config_defaults();
@@ -302,6 +327,286 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
     report.struct_size = sizeof(NebReport);
     return report;
 }
+
+class BayesianQuadrature {
+public:
+    BayesianQuadrature() = default;
+    BayesianQuadrature(gpr_bq_t h, adopt_t) noexcept : handle_(h), owns_(true)
+    {
+    }
+    BayesianQuadrature(gpr_bq_t h, borrow_t) noexcept : handle_(h), owns_(false)
+    {
+    }
+    ~BayesianQuadrature()
+    {
+        reset();
+    }
+
+    BayesianQuadrature(const BayesianQuadrature&) = delete;
+    BayesianQuadrature& operator=(const BayesianQuadrature&) = delete;
+    BayesianQuadrature(BayesianQuadrature&& other) noexcept
+        : handle_(other.handle_), owns_(other.owns_)
+    {
+        other.handle_ = nullptr;
+        other.owns_ = false;
+    }
+    BayesianQuadrature& operator=(BayesianQuadrature&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            handle_ = other.handle_;
+            owns_ = other.owns_;
+            other.handle_ = nullptr;
+            other.owns_ = false;
+        }
+        return *this;
+    }
+
+    [[nodiscard]] static BayesianQuadrature create(const BqConfig& config)
+    {
+        gpr_bq_t h = gpr_bq_create(&config);
+        if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
+        return BayesianQuadrature(h, adopt);
+    }
+
+    void reset() noexcept
+    {
+        if (handle_ && owns_) gpr_bq_destroy(handle_);
+        handle_ = nullptr;
+        owns_ = false;
+    }
+
+    void reset(const BqConfig& config)
+    {
+        check(gpr_bq_reset(handle_, &config));
+    }
+
+    [[nodiscard]] gpr_bq_t handle() const noexcept
+    {
+        return handle_;
+    }
+    [[nodiscard]] int dimension() const
+    {
+        return checked_count(gpr_bq_dimension(handle_));
+    }
+    [[nodiscard]] int n_observations() const
+    {
+        return checked_count(gpr_bq_n_observations(handle_));
+    }
+    [[nodiscard]] int n_lengthscales() const
+    {
+        return checked_count(gpr_bq_n_lengthscales(handle_));
+    }
+
+    void train(const std::vector<double>& x, const std::vector<double>& y,
+               const std::vector<double>& noise_var, int n_obs, int n_dims)
+    {
+        check(gpr_bq_train_checked(handle_, x.data(), x.size(), y.data(),
+                                   y.size(), noise_var.data(), noise_var.size(),
+                                   n_obs, n_dims));
+    }
+
+    void append(const std::vector<double>& x, const std::vector<double>& y,
+                const std::vector<double>& noise_var, int n_new, int n_dims,
+                bool refit)
+    {
+        check(gpr_bq_append_checked(
+            handle_, x.data(), x.size(), y.data(), y.size(), noise_var.data(),
+            noise_var.size(), n_new, n_dims, refit ? 1 : 0));
+    }
+
+    [[nodiscard]] std::pair<MarginalLikelihoodReport, std::vector<double>>
+    fit_hyperparameters(BqHyperMode mode)
+    {
+        std::vector<double> scales(static_cast<std::size_t>(n_lengthscales()));
+        MarginalLikelihoodReport report{};
+        check(gpr_bq_fit_hyperparameters_checked(
+            handle_, static_cast<gpr_bq_hyper_mode_t>(mode), &report,
+            scales.data(), scales.size()));
+        return {report, std::move(scales)};
+    }
+
+    [[nodiscard]] std::vector<double> lengthscales() const
+    {
+        std::vector<double> out(static_cast<std::size_t>(n_lengthscales()));
+        check(gpr_bq_get_lengthscales_checked(handle_, out.data(), out.size()));
+        return out;
+    }
+    void set_lengthscales(const std::vector<double>& values)
+    {
+        check(gpr_bq_set_lengthscales_checked(handle_, values.data(),
+                                              values.size()));
+    }
+    [[nodiscard]] double magn_sigma2() const
+    {
+        double out = 0.0;
+        check(gpr_bq_get_magn_sigma2(handle_, &out));
+        return out;
+    }
+    void set_magn_sigma2(double value)
+    {
+        check(gpr_bq_set_magn_sigma2(handle_, value));
+    }
+    [[nodiscard]] double extra_sigma2() const
+    {
+        double out = 0.0;
+        check(gpr_bq_get_extra_sigma2(handle_, &out));
+        return out;
+    }
+    void set_extra_sigma2(double value)
+    {
+        check(gpr_bq_set_extra_sigma2(handle_, value));
+    }
+
+    [[nodiscard]] std::pair<std::vector<double>, std::vector<double>> predict(
+        const std::vector<double>& x, int n_queries, int n_dims) const
+    {
+        std::vector<double> mean(static_cast<std::size_t>(n_queries));
+        std::vector<double> var(static_cast<std::size_t>(n_queries));
+        check(gpr_bq_predict_batch_checked(handle_, x.data(), x.size(),
+                                           mean.data(), mean.size(), var.data(),
+                                           var.size(), n_queries, n_dims));
+        return {std::move(mean), std::move(var)};
+    }
+
+    [[nodiscard]] std::vector<double> kernel_mean(
+        const std::vector<double>& lower, const std::vector<double>& upper,
+        const std::vector<double>& x, int n_points, int n_dims) const
+    {
+        std::vector<double> out(static_cast<std::size_t>(n_points));
+        check(gpr_bq_kernel_mean_checked(
+            handle_, lower.data(), lower.size(), upper.data(), upper.size(),
+            x.data(), x.size(), n_points, n_dims, out.data(), out.size()));
+        return out;
+    }
+
+    [[nodiscard]] double kernel_double_integral(
+        const std::vector<double>& lower, const std::vector<double>& upper,
+        int n_dims) const
+    {
+        double out = 0.0;
+        check(gpr_bq_kernel_double_integral_checked(
+            handle_, lower.data(), lower.size(), upper.data(), upper.size(),
+            n_dims, &out));
+        return out;
+    }
+
+    [[nodiscard]] std::pair<double, double> integrate(
+        const std::vector<double>& lower, const std::vector<double>& upper,
+        int n_dims) const
+    {
+        double mean = 0.0, variance = 0.0;
+        check(gpr_bq_integrate_checked(handle_, lower.data(), lower.size(),
+                                       upper.data(), upper.size(), n_dims,
+                                       &mean, &variance));
+        return {mean, variance};
+    }
+
+    [[nodiscard]] BqIntegralReport integrate_report(
+        const std::vector<double>& lower, const std::vector<double>& upper,
+        int n_dims) const
+    {
+        BqIntegralReport report{};
+        check(gpr_bq_integrate_report_checked(handle_, lower.data(),
+                                              lower.size(), upper.data(),
+                                              upper.size(), n_dims, &report));
+        return report;
+    }
+
+    [[nodiscard]] std::pair<std::vector<double>, std::vector<double>>
+    integrate_cumulative(const std::vector<double>& lower,
+                         const std::vector<double>& upper_limits, int n_limits,
+                         int n_dims) const
+    {
+        std::vector<double> mean(static_cast<std::size_t>(n_limits));
+        std::vector<double> covariance(static_cast<std::size_t>(n_limits) *
+                                       static_cast<std::size_t>(n_limits));
+        check(gpr_bq_integrate_cumulative_checked(
+            handle_, lower.data(), lower.size(), upper_limits.data(),
+            upper_limits.size(), n_limits, n_dims, mean.data(), mean.size(),
+            covariance.data(), covariance.size()));
+        return {std::move(mean), std::move(covariance)};
+    }
+
+    [[nodiscard]] std::vector<double> sample_cumulative(
+        const std::vector<double>& lower,
+        const std::vector<double>& upper_limits, int n_limits, int n_dims,
+        int n_draws, std::uint64_t seed) const
+    {
+        std::vector<double> draws(static_cast<std::size_t>(n_limits) *
+                                  static_cast<std::size_t>(n_draws));
+        check(gpr_bq_sample_cumulative_checked(
+            handle_, lower.data(), lower.size(), upper_limits.data(),
+            upper_limits.size(), n_limits, n_dims, n_draws, seed, draws.data(),
+            draws.size()));
+        return draws;
+    }
+
+    [[nodiscard]] std::vector<double> candidate_variance_reduction(
+        const std::vector<double>& lower, const std::vector<double>& upper,
+        const std::vector<double>& candidates,
+        const std::vector<double>& candidate_noise_var, int n_candidates,
+        int n_dims) const
+    {
+        std::vector<double> out(static_cast<std::size_t>(n_candidates));
+        const double* noise =
+            candidate_noise_var.empty() ? nullptr : candidate_noise_var.data();
+        check(gpr_bq_candidate_variance_reduction_checked(
+            handle_, lower.data(), lower.size(), upper.data(), upper.size(),
+            candidates.data(), candidates.size(), noise,
+            candidate_noise_var.size(), n_candidates, n_dims, out.data(),
+            out.size()));
+        return out;
+    }
+
+    [[nodiscard]] std::pair<std::vector<int>, std::vector<double>>
+    select_batch_candidates(const std::vector<double>& lower,
+                            const std::vector<double>& upper,
+                            const std::vector<double>& candidates,
+                            const std::vector<double>& candidate_noise_var,
+                            int n_candidates, int n_dims, int batch_size) const
+    {
+        std::vector<int> indices(static_cast<std::size_t>(batch_size));
+        std::vector<double> reductions(static_cast<std::size_t>(batch_size));
+        const double* noise =
+            candidate_noise_var.empty() ? nullptr : candidate_noise_var.data();
+        check(gpr_bq_select_batch_candidates_checked(
+            handle_, lower.data(), lower.size(), upper.data(), upper.size(),
+            candidates.data(), candidates.size(), noise,
+            candidate_noise_var.size(), n_candidates, n_dims, batch_size,
+            indices.data(), indices.size(), reductions.data(),
+            reductions.size()));
+        return {std::move(indices), std::move(reductions)};
+    }
+
+    [[nodiscard]] CalibrationReport calibrate_loo(double nominal) const
+    {
+        CalibrationReport report{};
+        check(gpr_bq_calibrate_loo_checked(handle_, nominal, &report));
+        return report;
+    }
+
+    [[nodiscard]] std::pair<BqLooReport, std::vector<double>>
+    calibrate_loo_scores(double nominal) const
+    {
+        BqLooReport report{};
+        std::vector<double> z(static_cast<std::size_t>(n_observations()));
+        check(gpr_bq_calibrate_loo_scores_checked(handle_, nominal, &report,
+                                                  z.data(), z.size()));
+        z.resize(report.z_score_count);
+        return {report, std::move(z)};
+    }
+
+private:
+    static int checked_count(int value)
+    {
+        if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
+        return value;
+    }
+
+    gpr_bq_t handle_ = nullptr;
+    bool owns_ = false;
+};
 
 class Atoms {
 public:

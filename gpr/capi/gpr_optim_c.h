@@ -58,6 +58,7 @@
 #define GPR_OPTIM_C_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -220,6 +221,24 @@ typedef enum {
     GPR_MODEL_TP = 1  /**< Student-t Process */
 } gpr_model_type_t;
 
+/** @brief Kernel family for scalar GP Bayesian quadrature (ABI 1.18). */
+typedef enum {
+    GPR_BQ_KERNEL_SE = 0,
+    GPR_BQ_KERNEL_MATERN32_PRODUCT = 1,
+    GPR_BQ_KERNEL_MATERN52_PRODUCT = 2,
+    GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3,
+    GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4
+} gpr_bq_kernel_t;
+
+/** @brief Hyperparameter treatment for Bayesian quadrature (ABI 1.18). */
+typedef enum {
+    GPR_BQ_HYPER_FIXED = 0,
+    GPR_BQ_HYPER_ML = 1,
+    GPR_BQ_HYPER_MAP = 2,
+    GPR_BQ_HYPER_TP_MARGINAL = 3,
+    GPR_BQ_HYPER_MARGINALIZED = 4
+} gpr_bq_hyper_mode_t;
+
 /** @} */
 
 /* ======================================================================
@@ -237,6 +256,7 @@ typedef enum {
  * The compiler catches type mismatches (unlike void*).
  */
 typedef struct gpr_model_s* gpr_model_t;
+typedef struct gpr_bq_s* gpr_bq_t;
 typedef struct gpr_atoms_s* gpr_atoms_t;
 typedef struct gpr_neb_s* gpr_neb_t;
 typedef struct gpr_potential_s* gpr_potential_t;
@@ -419,6 +439,59 @@ typedef struct {
     double rms_standardized_residual;
     double mean_log_predictive_density;
 } gpr_calibration_report_t;
+
+/** @brief Scalar GP and Bayesian quadrature configuration (ABI 1.18). */
+typedef struct {
+    int dimension;
+    gpr_bq_kernel_t kernel;
+    int ard;
+    gpr_bq_hyper_mode_t hyper_mode;
+    double magn_sigma2;
+    double lengthscale;
+    double extra_sigma2;
+    int optimize_extra_sigma2;
+    double jitter_sigma2;
+    double kappa_max;
+    int use_prior_mean;
+    double ls_prior_mu;
+    double ls_prior_s2;
+    double ls_prior_nu;
+    double tp_hyperprior_a;
+    double tp_hyperprior_b;
+    int quad_nodes;
+    int gl_max_panels;
+    int max_iter;
+    double tol_func;
+    double tol_sol;
+    int report_level;
+    int interpolate_candidate_noise;
+} gpr_bq_config_t;
+
+gpr_bq_config_t gpr_bq_config_defaults(void);
+
+/** @brief Posterior decomposition for a Bayesian quadrature integral. */
+typedef struct {
+    double mean;
+    double variance;
+    double std_dev;
+    double prior_integral_variance;
+    double explained_variance;
+    double mean_shift_variance;
+    double aleatoric_variance;
+    double epistemic_variance;
+    double hyperparameter_variance;
+    double loo_calibration_scale;
+    double tp_variance_scale;
+    double condition_number;
+    double effective_nugget;
+    int quadrature_models;
+} gpr_bq_integral_report_t;
+
+/** @brief LOO summary plus the number of z-scores written separately. */
+typedef struct {
+    gpr_calibration_report_t summary;
+    size_t z_score_count;
+} gpr_bq_loo_report_t;
 
 /**
  * @brief Dimer search configuration.
@@ -1179,6 +1252,88 @@ int gpr_model_prediction_supported_checked(gpr_model_t model,
                                            int n_coords, int* supported);
 
 /** @} */
+
+/* ======================================================================
+ * Section 6b: Scalar GP and Bayesian Quadrature (ABI 1.18)
+ * ====================================================================== */
+
+gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config);
+void gpr_bq_destroy(gpr_bq_t bq);
+int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config);
+int gpr_bq_dimension(gpr_bq_t bq);
+int gpr_bq_n_observations(gpr_bq_t bq);
+int gpr_bq_n_lengthscales(gpr_bq_t bq);
+
+int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
+                         const double* y, size_t y_len, const double* noise_var,
+                         size_t noise_var_len, int n_obs, int n_dims);
+int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
+                          const double* y_new, size_t y_len,
+                          const double* noise_var_new, size_t noise_var_len,
+                          int n_new, int n_dims, int refit);
+int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
+                                       gpr_marginal_likelihood_report_t* report,
+                                       double* lengthscales_out,
+                                       size_t lengthscales_len);
+int gpr_bq_get_lengthscales_checked(gpr_bq_t bq, double* out, size_t out_len);
+int gpr_bq_set_lengthscales_checked(gpr_bq_t bq, const double* values,
+                                    size_t values_len);
+int gpr_bq_get_magn_sigma2(gpr_bq_t bq, double* out);
+int gpr_bq_set_magn_sigma2(gpr_bq_t bq, double value);
+int gpr_bq_get_extra_sigma2(gpr_bq_t bq, double* out);
+int gpr_bq_set_extra_sigma2(gpr_bq_t bq, double value);
+
+int gpr_bq_predict_batch_checked(gpr_bq_t bq, const double* X_queries,
+                                 size_t X_len, double* mean_out,
+                                 size_t mean_len, double* var_out,
+                                 size_t var_len, int n_queries, int n_dims);
+int gpr_bq_kernel_mean_checked(gpr_bq_t bq, const double* lower,
+                               size_t lower_len, const double* upper,
+                               size_t upper_len, const double* X, size_t X_len,
+                               int n_points, int n_dims, double* z_out,
+                               size_t z_len);
+int gpr_bq_kernel_double_integral_checked(gpr_bq_t bq, const double* lower,
+                                          size_t lower_len, const double* upper,
+                                          size_t upper_len, int n_dims,
+                                          double* omega_out);
+int gpr_bq_integrate_checked(gpr_bq_t bq, const double* lower, size_t lower_len,
+                             const double* upper, size_t upper_len, int n_dims,
+                             double* mean_out, double* var_out);
+int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
+                                    size_t lower_len, const double* upper,
+                                    size_t upper_len, int n_dims,
+                                    gpr_bq_integral_report_t* report);
+int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
+                                        size_t lower_len,
+                                        const double* upper_limits,
+                                        size_t upper_limits_len, int n_limits,
+                                        int n_dims, double* mean_out,
+                                        size_t mean_len, double* covariance_out,
+                                        size_t covariance_len);
+int gpr_bq_sample_cumulative_checked(gpr_bq_t bq, const double* lower,
+                                     size_t lower_len,
+                                     const double* upper_limits,
+                                     size_t upper_limits_len, int n_limits,
+                                     int n_dims, int n_draws, uint64_t seed,
+                                     double* draws_out, size_t draws_len);
+int gpr_bq_candidate_variance_reduction_checked(
+    gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
+    size_t upper_len, const double* X_candidates, size_t X_cand_len,
+    const double* cand_noise_var, size_t cand_noise_len, int n_candidates,
+    int n_dims, double* delta_var_out, size_t delta_var_len);
+int gpr_bq_select_batch_candidates_checked(
+    gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
+    size_t upper_len, const double* X_candidates, size_t X_cand_len,
+    const double* cand_noise_var, size_t cand_noise_len, int n_candidates,
+    int n_dims, int batch_size, int* selected_indices_out,
+    size_t selected_indices_len, double* step_reductions_out,
+    size_t step_reductions_len);
+int gpr_bq_calibrate_loo_checked(gpr_bq_t bq, double nominal_probability,
+                                 gpr_calibration_report_t* report);
+int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
+                                        gpr_bq_loo_report_t* report,
+                                        double* z_scores_out,
+                                        size_t z_scores_len);
 
 /* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
