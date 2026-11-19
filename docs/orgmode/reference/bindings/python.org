@@ -19,7 +19,7 @@ The :doc:`Python API reference </autoapi/index>` is generated from the source
 and has the signature and docstring of every class, method and function.
 #+end_export
 
-Seven pages show the package in use:
+Eight pages show the package in use:
 
 - [[file:../../getting-started/quickstart_python.org][Quickstart: Python]] runs =neb= and =dimer= in a few lines each.
 - [[file:../../howto/own_start.org][Start from your own band, geometry or mode]] lists the starting points that
