@@ -54,6 +54,16 @@ if [[ ! -f "$build_dir/build.ninja" ]]; then
 fi
 build_dir="$(cd "$build_dir" && pwd)"
 
+# The scripts under test import these. A missing one is a failure of the run,
+# not a reason to skip tests; the "test" extra of pyproject.toml provides them.
+for module in click; do
+  if ! python3 -c "import $module" 2>/dev/null; then
+    echo "run_sanitized_pytest.sh: python module '$module' is not installed;" \
+      "install the test extra (pip install 'gpr_optim[test]') or pip install $module" >&2
+    exit 1
+  fi
+done
+
 option_value() {
   meson introspect "$build_dir" --buildoptions |
     python3 -c 'import json, sys
