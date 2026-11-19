@@ -67,7 +67,8 @@ void flat_morse_plateau_force(long n_atoms, const double* /*R*/,
                               const double* /*box*/, void* /*user_data*/)
 {
     *energy = 0.0;
-    for (long i = 0; i < 3 * n_atoms; ++i) F[i] = 0.0;
+    for (long i = 0; i < 3 * n_atoms; ++i)
+        F[i] = 0.0;
     if (energy_noise_rms) *energy_noise_rms = 0.0;
 }
 
@@ -155,9 +156,9 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     double pf_e = 0.0, pf_scale = 0.0, pf_mean = 0.0;
     const int cap = n_obs * (1 + n_coords);
     std::vector<double> kstar(cap, 0.0), weights(cap, 0.0);
-    const int order = model.prediction_factors(
-        q0.data(), n_coords, &pf_e, &pf_scale, &pf_mean, kstar.data(),
-        weights.data(), cap);
+    const int order =
+        model.prediction_factors(q0.data(), n_coords, &pf_e, &pf_scale,
+                                 &pf_mean, kstar.data(), weights.data(), cap);
     EXPECT_GT(order, 0);
     EXPECT_TRUE(std::isfinite(pf_e));
 
@@ -188,7 +189,8 @@ TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)
     EXPECT_NEAR(f_rms, 2e-4, 1e-12);
 
     // Uncertified force stop on flat Morse plateau.
-    auto plateau = capi::Potential::from_force(flat_morse_plateau_force, nullptr);
+    auto plateau =
+        capi::Potential::from_force(flat_morse_plateau_force, nullptr);
     auto atoms = capi::Atoms::simple(2);
     auto dcfg = capi::dimer_config_defaults();
     dcfg.report_level = 0;

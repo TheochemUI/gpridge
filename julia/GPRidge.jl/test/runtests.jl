@@ -165,7 +165,7 @@ end
     @test !isempty(version())
 end
 
-@testset "ABI 1.12 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
+@testset "ABI 1.13 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
     maj, min = abi_version()
     @test maj == GPR_C_ABI_MAJOR
     @test min >= GPR_C_ABI_MINOR
@@ -224,6 +224,19 @@ end
     @test isapprox(model_sigma2(model), 1e-4; atol=1e-12)
     @test model_jitter(model) > 0.0
     @test length(model_alpha(model, n_obs * (1 + n_coords))) == n_obs * (1 + n_coords)
+
+    ml = model_train_marginal_likelihood(model, positions, energies, gradients)
+    @test ml.n_lengthscales > 0
+    held_out = model_calibrate_forces(
+        model, positions[1:1, :], gradients[1:1, :], 0.8
+    )
+    @test held_out.components > 0
+    loo = model_calibrate_loo(model, 0.8)
+    @test loo.components > 0
+    model_append_fixed(
+        model, positions[1:1, :], energies[1:1], gradients[1:1, :]
+    )
+    @test model_n_observations(model) == n_obs + 1
 
     # Morse potential with uncertainty channels (rgpot surface contract)
     morse_u = function (pos, _z)

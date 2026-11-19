@@ -447,6 +447,16 @@ class GaussianProcessRegression:
         update_prior: bool = True,
     ) -> None: ...
     def optimize(self, observations: Observation) -> None: ...
+    def train_marginal_likelihood(
+        self, observations: Observation
+    ) -> dict[str, Any]: ...
+    def append_fixed(
+        self, observations: Observation, new_observations: Observation
+    ) -> Observation: ...
+    def calibrate_forces(
+        self, held_out: Observation, nominal_probability: float
+    ) -> dict[str, Any]: ...
+    def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]: ...
     def update(
         self,
         observations: Observation,
@@ -1065,7 +1075,6 @@ def neb_search_potential(
     n_images: int,
     config: GPNEBConfig = ...,
 ) -> GPNEBResult: ...
-
 def neb_search_gp_potential(
     potential: PotentialWrapper,
     atoms_config: AtomsConfiguration,
@@ -1076,7 +1085,6 @@ def neb_search_gp_potential(
     box: NDArray[np.float64] | None = None,
     gp_params: dict[str, Any] | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_local(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -1087,7 +1095,6 @@ def neb_search_local(
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_local_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -1099,7 +1106,6 @@ def neb_search_local_potential(
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_periodic(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],
@@ -1110,7 +1116,6 @@ def neb_search_periodic(
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def neb_search_periodic_potential(
     potential: PotentialWrapper,
     initial: NDArray[np.float64],
@@ -1122,7 +1127,6 @@ def neb_search_periodic_potential(
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
 ) -> GPNEBResult: ...
-
 def gp_neb(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     initial: NDArray[np.float64],

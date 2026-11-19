@@ -17,6 +17,9 @@
 \alias{minimize}
 \alias{minimize_config_defaults}
 \alias{model_alpha}
+\alias{model_append_fixed}
+\alias{model_calibrate_forces}
+\alias{model_calibrate_loo}
 \alias{model_config_defaults}
 \alias{model_fit_iterations}
 \alias{model_fit_stop_reason}
@@ -35,6 +38,7 @@
 \alias{model_set_sigma2}
 \alias{model_sigma2}
 \alias{model_tp_prefactor}
+\alias{model_train_marginal_likelihood}
 \alias{model_type}
 \alias{model_update}
 \alias{mpi_initialized}
@@ -67,9 +71,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.12 wrappers}
+\title{Additional C API ABI 1.13 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.12) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.13) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -107,6 +111,10 @@ minimize_config_defaults()
 ocineb_config_defaults()
 model_type(model)
 model_update(model, positions, energies, gradients, checked = TRUE)
+model_train_marginal_likelihood(model, positions, energies, gradients)
+model_append_fixed(model, positions, energies, gradients)
+model_calibrate_forces(model, positions, gradients, nominal_probability)
+model_calibrate_loo(model, nominal_probability)
 model_predict_full(model, query, checked = TRUE)
 model_predict_batch(model, queries, with_variance = TRUE, checked = TRUE)
 model_predict_hessian(model, query)
@@ -151,6 +159,7 @@ minimize(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL, max_oracle_cal
 \item{n_atoms, epsilon, sigma, x, xy, r}{Analytical potential parameters.}
 \item{model, atoms, pot}{Library opaque handles.}
 \item{positions, energies, gradients, query, queries, direction, values, value, with_variance, checked, n_features, force_tol_fraction}{Model arguments.}
+\item{nominal_probability}{Target force-interval coverage probability.}
 \item{force, oracle, atomic_numbers, box, reactant, product, n_images, max_outer_iter, conv_tol, verbose, initial_sweep, inner_max, refit_iters, fmax, steps, convergence_norm, use_mmf, orientation, force_tol, report_level, x_init, max_iter, max_oracle_calls, enable, step}{Search and potential arguments.}
 }
 \value{

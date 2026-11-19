@@ -417,6 +417,92 @@ class GaussianProcess(_CALC_BASE):
         obs.G = np.array(self._gradients, dtype=np.float64)
         return obs
 
+    def train_marginal_likelihood(self) -> dict:
+        """Refit the current observations with the marginal-likelihood path."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        return dict(self._gp.train_marginal_likelihood(self.to_observation()))
+
+    def append_fixed(self, atoms_list: Sequence):
+        """Append evaluated geometries without changing fitted hyperparameters.
+
+        Returns the combined core ``Observation`` used to refresh the posterior.
+        """
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+
+        from gpr_optim._core import Observation
+
+        positions = []
+        energies = []
+        gradients = []
+        atoms_values = []
+        for atoms in atoms_list:
+            self._validate_geometry(atoms)
+            energy = float(atoms.get_potential_energy())
+            forces = np.asarray(atoms.get_forces(), dtype=np.float64)
+            position = atoms.get_positions().reshape(-1).astype(np.float64)
+            gradient = (-forces).reshape(-1)
+            positions.append(position)
+            energies.append(energy)
+            gradients.append(gradient)
+            atoms_values.append((position, energy, gradient))
+        if not positions:
+            raise ValueError("atoms_list must contain at least one geometry")
+
+        new_observations = Observation()
+        new_observations.R = np.asarray(positions, dtype=np.float64)
+        new_observations.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
+        new_observations.G = np.asarray(gradients, dtype=np.float64)
+        combined = self._gp.append_fixed(
+            self.to_observation(), new_observations
+        )
+        for position, energy, gradient in atoms_values:
+            self._positions.append(position)
+            self._energies.append(energy)
+            self._gradients.append(gradient)
+        return combined
+
+    def calibrate_forces(
+        self, atoms_list: Sequence, nominal_probability: float = 0.95
+    ) -> dict:
+        """Calibrate force uncertainty against evaluated held-out geometries."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+
+        from gpr_optim._core import Observation
+
+        positions = []
+        energies = []
+        gradients = []
+        for atoms in atoms_list:
+            self._validate_geometry(atoms)
+            positions.append(
+                atoms.get_positions().reshape(-1).astype(np.float64)
+            )
+            energies.append(float(atoms.get_potential_energy()))
+            gradients.append(
+                (-np.asarray(atoms.get_forces(), dtype=np.float64)).reshape(-1)
+            )
+        if not positions:
+            raise ValueError("atoms_list must contain at least one geometry")
+
+        held_out = Observation()
+        held_out.R = np.asarray(positions, dtype=np.float64)
+        held_out.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
+        held_out.G = np.asarray(gradients, dtype=np.float64)
+        return dict(
+            self._gp.calibrate_forces(held_out, float(nominal_probability))
+        )
+
+    def calibrate_loo(self, nominal_probability: float = 0.95) -> dict:
+        """Calibrate uncertainty by leave-one-out residuals."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        return dict(
+            self._gp.calibrate_loo(float(nominal_probability))
+        )
+
     # ---- Prediction API --------------------------------------------
 
     def predict(self, atoms) -> Tuple[float, np.ndarray]:
@@ -441,13 +527,18 @@ class GaussianProcess(_CALC_BASE):
         for atoms in items:
             self._validate_geometry(atoms)
         pos_matrix = np.vstack(
-            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+            [
+                np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1)
+                for a in items
+            ]
         )
         energies, gradients, var_e, var_g = self._gp.predict_batch(
             pos_matrix, with_variance=bool(with_variance)
         )
         n_atoms = len(items[0])
-        forces = -np.asarray(gradients, dtype=np.float64).reshape(len(items), n_atoms, 3)
+        forces = -np.asarray(gradients, dtype=np.float64).reshape(
+            len(items), n_atoms, 3
+        )
         force_var = (
             np.asarray(var_g, dtype=np.float64).reshape(len(items), n_atoms, 3)
             if var_g is not None

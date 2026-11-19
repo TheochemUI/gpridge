@@ -345,9 +345,7 @@ def search_local(
         config.n_atoms = int(coordinates.size // 3)
         config.verbose = False
         config.mode = NEBMode.GP_LOCAL
-    box_arr = (
-        np.asarray(box, dtype=np.float64).reshape(-1) if box is not None else None
-    )
+    box_arr = np.asarray(box, dtype=np.float64).reshape(-1) if box is not None else None
     return neb_search_local(
         oracle,
         coordinates,
@@ -380,9 +378,7 @@ def search_periodic(
         raise ValueError("initial and final must be non-empty and the same length")
     if n_images < 1:
         raise ValueError("n_images must be at least 1")
-    box_arr = (
-        np.asarray(box, dtype=np.float64).reshape(-1) if box is not None else None
-    )
+    box_arr = np.asarray(box, dtype=np.float64).reshape(-1) if box is not None else None
     return neb_search_periodic(
         oracle,
         coordinates,
