@@ -487,6 +487,68 @@ impl BayesianQuadrature {
         self.train(x, y, noise_var, len_to_i32(x.len(), "observations")?)
     }
 
+    /// Train on an explicit integration box. `lower[d] < upper[d]`, and every
+    /// training coordinate lies in the closed interval.
+    pub fn train_bounded(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        noise_var: &[f64],
+        lower: &[f64],
+        upper: &[f64],
+        n_obs: i32,
+    ) -> Result<()> {
+        let (rows, dims) = self.matrix_shape(x, n_obs, "n_obs")?;
+        if y.len() != rows || noise_var.len() != rows {
+            return Err(invalid_arg(
+                "y and noise_var must each contain one value per observation",
+            ));
+        }
+        if self.bounds_dimension(lower, upper)? != dims {
+            return Err(invalid_arg("bounds dimension does not match the design"));
+        }
+        check(unsafe {
+            raw::gpr_bq_train_bounded_checked(
+                self.ptr,
+                x.as_ptr(),
+                x.len(),
+                y.as_ptr(),
+                y.len(),
+                noise_var.as_ptr(),
+                noise_var.len(),
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                n_obs,
+                dims,
+            )
+        })
+    }
+
+    pub fn train_bounded_1d(
+        &mut self,
+        x: &[f64],
+        y: &[f64],
+        noise_var: &[f64],
+        lower: f64,
+        upper: f64,
+    ) -> Result<()> {
+        if self.dimension() != 1 {
+            return Err(invalid_arg(
+                "train_bounded_1d requires a one-dimensional model",
+            ));
+        }
+        self.train_bounded(
+            x,
+            y,
+            noise_var,
+            &[lower],
+            &[upper],
+            len_to_i32(x.len(), "observations")?,
+        )
+    }
+
     pub fn append(
         &mut self,
         x: &[f64],
