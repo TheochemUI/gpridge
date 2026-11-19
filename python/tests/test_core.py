@@ -253,6 +253,15 @@ class TestFromRgpot:
         assert e_rms == pytest.approx(np.sqrt(0.125))
         assert f_rms == pytest.approx(0.0)
 
+    def test_from_rgpot_docstrings_describe_energy_variance(self):
+        for doc in (
+            gpr_optim.PotentialWrapper.from_rgpot.__doc__,
+            gpr_optim.from_rgpot.__doc__,
+        ):
+            assert doc is not None
+            assert "energy_variance" in doc
+            assert "energy_noise_rms" not in doc
+
 
 class TestDefaultParameters:
     def test_returns_dict(self):

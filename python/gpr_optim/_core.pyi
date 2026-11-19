@@ -292,7 +292,8 @@ ForceFn = Callable[
 returns the total energy."""
 
 # rgpot-style callable: (positions [N,3], atomic_numbers [N], cell [3,3])
-# -> (energy, forces) or 3-tuple or 4-tuple with noise RMS channels.
+# -> (energy, forces) or (energy, forces, energy_variance) or
+# (energy, forces, energy_variance, force_noise_rms).
 RgPotFn = Callable[
     [NDArray[np.float64], NDArray[np.int32], NDArray[np.float64]],
     tuple[float, NDArray[np.float64]]
@@ -300,7 +301,7 @@ RgPotFn = Callable[
     | tuple[float, NDArray[np.float64], float, float],
 ]
 """rgpot-style callable returning (energy, forces), optionally followed by
-one or two noise RMS channels."""
+energy_variance and force_noise_rms."""
 
 class PotentialWrapper:
     """Plug-in oracle wrapper.
