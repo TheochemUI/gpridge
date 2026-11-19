@@ -230,7 +230,7 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   model_train(model, positions, energies, gradients)
   set_library_serial(FALSE)
   map_iters <- model_fit_iterations(model)
-  expect_true(map_iters %in% c(3L, 14L))
+  expect_true(map_iters %in% c(18L, 14L))
   expect_true(nzchar(model_fit_stop_reason(model)))
   leaves <- train_phase_read_leaves()
   expect_gte(leaves$condition_s, 0)
@@ -267,7 +267,9 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
-  expected_ml_iters <- if (map_iters == 3L) 9L else 18L
+  # Rgmin counts SCG steps plus the L-BFGS fallback (MAP 18 -> 28).
+  # Builtin SCG reports its own steps (MAP 14 -> 18).
+  expected_ml_iters <- if (map_iters == 18L) 28L else 18L
   expect_identical(ml_after_train$optimizer_iterations, expected_ml_iters)
   expect_identical(model_fit_iterations(model), expected_ml_iters)
 
@@ -328,13 +330,23 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     gradients[i, ] <- pot$gradient
   }
 
+  # A throwaway MAP fit names the optimizer. The fresh model below
+  # never trains MAP, and its marginal likelihood is the re-init start:
+  # 32 with rgmin (SCG plus the L-BFGS fallback), 22 with builtin SCG.
+  probe <- model_create("gp")
+  model_init(probe, atoms_simple(2L), max_iter = 25L, report_level = 0L)
+  model_train(probe, positions, energies, gradients)
+  map_iters <- model_fit_iterations(probe)
+  expect_true(map_iters %in% c(18L, 14L))
+  expected_fresh_ml <- if (map_iters == 18L) 32L else 22L
+
   model <- model_create("gp")
   model_init(model, atoms_simple(2L), max_iter = 25L, report_level = 0L)
   report <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
-  expect_true(report$optimizer_iterations %in% c(9L, 18L))
+  expect_identical(report$optimizer_iterations, expected_fresh_ml)
   expect_identical(model_fit_iterations(model), report$optimizer_iterations)
 
   held_out <- model_calibrate_forces(

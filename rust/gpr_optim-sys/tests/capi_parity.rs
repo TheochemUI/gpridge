@@ -115,7 +115,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     assert_eq!(model.n_observations(), n_obs as i32);
     let map_iters = model.fit_iterations();
     assert!(
-        map_iters == 3 || map_iters == 14,
+        map_iters == 18 || map_iters == 14,
         "unexpected MAP fit_iterations {map_iters}"
     );
     assert!(!model.fit_stop_reason().is_empty());
@@ -168,7 +168,9 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
         .expect("train_marginal_likelihood");
     assert!(ml.n_lengthscales > 0);
-    let expected_ml_iters = if map_iters == 3 { 9 } else { 18 };
+    // Rgmin counts SCG steps plus the L-BFGS fallback. Builtin SCG
+    // reports its own steps. MAP 18 selects the rgmin pair.
+    let expected_ml_iters = if map_iters == 18 { 28 } else { 18 };
     assert_eq!(ml.optimizer_iterations, expected_ml_iters);
     assert_eq!(model.fit_iterations(), expected_ml_iters);
     assert_eq!(lengthscales.len(), ml.n_lengthscales as usize);
