@@ -2996,12 +2996,14 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         if (status) gpr_r_error(status);
         return scalar_real(basis);
     }
-    if (!strcmp(op, "integrate_measure") || !strcmp(op, "integrate_uncertainty")) {
+    if (!strcmp(op, "integrate_measure") ||
+        !strcmp(op, "integrate_uncertainty")) {
         SEXP kind_sexp = list_elt(payload, "kind");
         SEXP mean_sexp = list_elt(payload, "mean");
         SEXP cov_sexp = list_elt(payload, "covariance");
         const int kind = INTEGER(kind_sexp)[0];
-        const int dims = kind == GPR_BQ_MEASURE_GAUSSIAN ? Rf_length(mean_sexp) : d;
+        const int dims =
+            kind == GPR_BQ_MEASURE_GAUSSIAN ? Rf_length(mean_sexp) : d;
         if (!strcmp(op, "integrate_measure")) {
             double integral = 0, variance = 0, mass = 0;
             const char* names[] = {"mean", "variance", "measure_mass"};
