@@ -314,13 +314,15 @@ program gp_neb_test
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
   if (stat /= GPR_SUCCESS) error stop 'GP NEB failed'
-  call check_gp_band('GP-OIE NEB')
+  ! clang 18 and GCC 13.3.0 both take 13 calls here.
+  call check_gp_band('GP-OIE NEB', 13)
 
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  call check_gp_band('OCINEB')
+  ! The same two compilers both take 27 calls on the OCINEB band.
+  call check_gp_band('OCINEB', 27)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
@@ -335,25 +337,6 @@ program gp_neb_test
 
 contains
 
-  ! Most true evaluations this configuration may spend. GP-OIE measures
-  ! evals_per_iter images on each outer iteration and stops at
-  ! max_outer_iter; a triplet request adds the image on each side. The
-    ! count is not an equality. GCC 13 and GCC 15, with or without
-    ! OpenBLAS, follow different minimizer trajectories whose final
-    ! energies agree to about 1e-7 eV. The iteration product below is
-    ! larger than the plain band, so the caller tightens it to half
-    ! that band: the saving the surrogate is there to buy.
-  function oracle_call_budget(config) result(budget)
-    type(NEBConfig), intent(in) :: config
-    integer :: budget, per_iter, neighbours
-
-    per_iter = config%evals_per_iter
-    if (per_iter < 1) per_iter = 1
-    neighbours = 0
-    if (config%use_triplet /= 0) neighbours = 2
-    budget = config%max_outer_iter * (per_iter + neighbours)
-  end function
-
   ! Oracle force norm of the one moving atom. The band stops on
   ! MAX_FORCE_ON_ATOM, and fixed atoms are masked out of that norm.
   subroutine moving_atom_force(adatom, force)
@@ -367,26 +350,25 @@ contains
     force = norm2(g(3 * n_frozen + 1:))
   end subroutine
 
-  subroutine check_gp_band(label)
+  subroutine check_gp_band(label, measured_calls)
     character(len=*), intent(in) :: label
+    integer, intent(in) :: measured_calls
     real(c_double) :: x(3 * n_atoms), adatom(3), force, energy_tol
     real(c_double) :: e_saddle, identity_tol
     real(c_double), allocatable :: energies(:)
-    integer :: budget
     ! The barrier is a difference of two stored energies. Two units in
     ! the last place of each operand cover that rounding.
     integer, parameter :: barrier_difference_ulps = 4
+    ! clang 18 and GCC 13.3.0 agree on this band, so the floor is the
+    ! measured count. Three calls is the slack. A floor below the
+    ! measured count is only for a configuration that actually moves.
+    integer, parameter :: call_slack = 3
 
     call path%report(report, stat)
     if (stat /= GPR_SUCCESS) error stop 'report failed'
-    ! max_outer_iter * images-per-iteration is 150 here, above the plain
-    ! band (about 137 calls), so that product never rejects a GP run
-    ! that is merely cheaper than plain. Half the plain band is the
-    ! saving this one-atom hop should show.
-    budget = min(oracle_call_budget(gp_config), plain_calls / 2)
     print '(2a, f8.4, a, i0, a, i0, a, i0, a)', label, ': barrier ', &
-        report%barrier, ' after ', oracle_calls, ' oracle calls (budget ', &
-        budget, ', plain ', plain_calls, ')'
+        report%barrier, ' after ', oracle_calls, ' oracle calls (measured ', &
+        measured_calls, ', plain ', plain_calls, ')'
     print '(a, i0, a, i0, a, i0, a)', '  ', report%hyperparameter_refits, &
         ' refits, ', report%mmf_bursts, ' bursts, ', &
         report%dimer_oracle_calls, ' dimer calls'
@@ -399,8 +381,8 @@ contains
     if (report%hyperparameter_refits <= 0) error stop 'GP never fitted'
     if (report%callback_calls /= oracle_calls) error stop 'GP call count'
     if (nonfinite_calls /= 0) error stop 'the oracle saw a broken geometry'
-    if (oracle_calls < 1) error stop 'GP band made no oracle call'
-    if (oracle_calls > budget) error stop 'oracle call budget'
+    if (oracle_calls < measured_calls) error stop 'oracle calls below the measured count'
+    if (oracle_calls > measured_calls + call_slack) error stop 'oracle call budget'
     if (oracle_calls >= plain_calls) error stop 'GP band no cheaper'
 
     ! Both saddles meet conv_tol. A displacement of one reactant-product
