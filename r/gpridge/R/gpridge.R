@@ -456,6 +456,92 @@ dimer_search <- function(force, atoms, positions, orientation,
     .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
 }
 
+#' Bayesian quadrature model (ABI 1.14)
+#'
+#' `config` is a named list using fields of `gpr_bq_config_t`.
+#' @param config Named configuration overrides.
+#' @return A managed `gpr_bq` handle.
+#' @export
+bq_create <- function(config = list()) {
+  .Call("gpridge_bq_create", config, PACKAGE = "gpridge")
+}
+
+#' Invoke a Bayesian quadrature operation
+#'
+#' This complete low-level surface accepts the operation names `reset`,
+#' `dimension`, `n_observations`, `n_lengthscales`, `train`, `append`,
+#' `fit_hyperparameters`, `lengthscales`, `set_lengthscales`, and
+#' `train_bounded`. Signal and noise variance getters and setters, `predict`,
+#' kernel integrals, cumulative
+#' integrals and samples, candidate selection, and LOO calibration.
+#' @param bq A `gpr_bq` handle.
+#' @param operation Operation name.
+#' @param ... Named payload values.
+#' @return The operation result.
+#' @export
+bq_call <- function(bq, operation, ...) {
+  .Call("gpridge_bq_call", bq, as.character(operation), list(...),
+        PACKAGE = "gpridge")
+}
+
+#' Train a Bayesian quadrature model
+#' @export
+bq_train <- function(bq, x, y, noise_var) {
+  bq_call(bq, "train", x = as.matrix(x), y = as.numeric(y),
+          noise_var = as.numeric(noise_var))
+  invisible(bq)
+}
+
+#' Train a Bayesian quadrature model on an explicit box
+#'
+#' `lower` and `upper` are finite, `lower < upper` in every coordinate, and
+#' every training row lies in the closed box. The stored box is used when
+#' length scales are fitted.
+#' @export
+bq_train_bounded <- function(bq, x, y, noise_var, lower, upper) {
+  bq_call(bq, "train_bounded", x = as.matrix(x), y = as.numeric(y),
+          noise_var = as.numeric(noise_var), lower = as.numeric(lower),
+          upper = as.numeric(upper))
+  invisible(bq)
+}
+
+#' Predict scalar GP means and variances
+#' @export
+bq_predict <- function(bq, x) bq_call(bq, "predict", x = as.matrix(x))
+
+#' Integrate the scalar GP over a box
+#' @export
+bq_integrate <- function(bq, lower, upper, report = FALSE) {
+  bq_call(bq, if (isTRUE(report)) "integrate_report" else "integrate",
+          lower = as.numeric(lower), upper = as.numeric(upper))
+}
+
+#' Integrate under a Lebesgue box, a uniform box, or a Gaussian measure
+#' @export
+bq_integrate_measure <- function(bq, kind, lower = numeric(), upper = numeric(),
+                                 mean = numeric(), covariance = numeric()) {
+  bq_call(bq, "integrate_measure", kind = as.integer(kind),
+          lower = as.numeric(lower), upper = as.numeric(upper),
+          mean = as.numeric(mean), covariance = as.numeric(covariance))
+}
+
+#' Split integral uncertainty by source
+#' @export
+bq_integrate_uncertainty <- function(bq, kind, lower = numeric(),
+                                     upper = numeric(), mean = numeric(),
+                                     covariance = numeric()) {
+  bq_call(bq, "integrate_uncertainty", kind = as.integer(kind),
+          lower = as.numeric(lower), upper = as.numeric(upper),
+          mean = as.numeric(mean), covariance = as.numeric(covariance))
+}
+
+#' Select a Bayes-Sard basis
+#' @export
+bq_set_basis <- function(bq, basis) {
+  bq_call(bq, "set_basis", basis = as.integer(basis))
+  invisible(bq)
+}
+
 #' Enum constants of the gpr_optim C API
 #'
 #' @export
@@ -501,6 +587,22 @@ gpr_constants <- function() {
     GPR_DIST_EMD = 2L,
     GPR_MODEL_GP = 0L,
     GPR_MODEL_TP = 1L,
+    GPR_BQ_KERNEL_SE = 0L,
+    GPR_BQ_KERNEL_MATERN32_PRODUCT = 1L,
+    GPR_BQ_KERNEL_MATERN52_PRODUCT = 2L,
+    GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3L,
+    GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4L,
+    GPR_BQ_HYPER_FIXED = 0L,
+    GPR_BQ_HYPER_ML = 1L,
+    GPR_BQ_HYPER_MAP = 2L,
+    GPR_BQ_HYPER_TP_MARGINAL = 3L,
+    GPR_BQ_HYPER_MARGINALIZED = 4L,
+    GPR_BQ_MEASURE_LEBESGUE_BOX = 0L,
+    GPR_BQ_MEASURE_UNIFORM_BOX = 1L,
+    GPR_BQ_MEASURE_GAUSSIAN = 2L,
+    GPR_BQ_BASIS_NONE = 0L,
+    GPR_BQ_BASIS_CONSTANT = 1L,
+    GPR_BQ_BASIS_AFFINE = 2L,
     GPR_UQ_MAP = 0L,
     GPR_UQ_BMA = 1L,
     GPR_UQ_LAPLACE = 2L,

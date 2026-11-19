@@ -236,6 +236,9 @@ def check_fortran(spec: dict) -> dict:
         "gpr_neb_report_t": "NEBReport",
         "gpr_ocineb_config_t": "OCINEBConfig",
         "gpr_lj_params_t": "LJParams",
+        "gpr_bq_config_t": "BQConfig",
+        "gpr_bq_integral_report_t": "BQIntegralReport",
+        "gpr_bq_loo_report_t": "BQLooReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -397,6 +400,9 @@ def check_julia(spec: dict) -> dict:
         "gpr_neb_report_t": "NebReport",
         "gpr_ocineb_config_t": "OciNebConfig",
         "gpr_lj_params_t": "LjParams",
+        "gpr_bq_config_t": "BQConfig",
+        "gpr_bq_integral_report_t": "BQIntegralReport",
+        "gpr_bq_loo_report_t": "BQLooReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -726,6 +732,35 @@ def check_python(spec: dict) -> dict:
         "gpr_oracle_muller_brown": ("core_fn", "_core", "potential_muller_brown", ("xy",), "tuple[float, NDArray[np.float64]]", ()),
         "gpr_oracle_leps": ("core_fn", "_core", "potential_leps", ("r",), "tuple[float, NDArray[np.float64]]", ()),
     }
+    contracts.update({
+        "gpr_bq_config_defaults": ("core_cls", "_core", "BQConfig.__init__", (), "None", ()),
+        "gpr_bq_create": ("core_cls", "_core", "BayesianQuadrature.__init__", ("config",), "None", ()),
+        "gpr_bq_destroy": ("core_cls", "_core", "BayesianQuadrature.__init__", (), "None", ()),
+        "gpr_bq_reset": ("core_cls", "_core", "BayesianQuadrature.reset", ("config",), "None", ()),
+        "gpr_bq_dimension": ("core_cls", "_core", "BayesianQuadrature.dimension", (), "int", ()),
+        "gpr_bq_n_observations": ("core_cls", "_core", "BayesianQuadrature.n_observations", (), "int", ()),
+        "gpr_bq_n_lengthscales": ("core_cls", "_core", "BayesianQuadrature.n_lengthscales", (), "int", ()),
+        "gpr_bq_train_checked": ("core_cls", "_core", "BayesianQuadrature.train", ("x", "y", "noise_var"), "None", ()),
+        "gpr_bq_append_checked": ("core_cls", "_core", "BayesianQuadrature.append", ("x", "y", "noise_var", "refit"), "None", ()),
+        "gpr_bq_fit_hyperparameters_checked": ("core_cls", "_core", "BayesianQuadrature.fit_hyperparameters", ("mode",), "dict[", ()),
+        "gpr_bq_get_lengthscales_checked": ("core_cls", "_core", "BayesianQuadrature.lengthscales", (), "list[float]", ()),
+        "gpr_bq_set_lengthscales_checked": ("core_cls", "_core", "BayesianQuadrature.lengthscales", (), "list[float]", ()),
+        "gpr_bq_get_magn_sigma2": ("core_cls", "_core", "BayesianQuadrature.magn_sigma2", (), "float", ()),
+        "gpr_bq_set_magn_sigma2": ("core_cls", "_core", "BayesianQuadrature.magn_sigma2", (), "float", ()),
+        "gpr_bq_get_extra_sigma2": ("core_cls", "_core", "BayesianQuadrature.extra_sigma2", (), "float", ()),
+        "gpr_bq_set_extra_sigma2": ("core_cls", "_core", "BayesianQuadrature.extra_sigma2", (), "float", ()),
+        "gpr_bq_predict_batch_checked": ("core_cls", "_core", "BayesianQuadrature.predict", ("x",), "tuple[", ()),
+        "gpr_bq_kernel_mean_checked": ("core_cls", "_core", "BayesianQuadrature.kernel_mean", ("lower", "upper", "x"), "NDArray", ()),
+        "gpr_bq_kernel_double_integral_checked": ("core_cls", "_core", "BayesianQuadrature.kernel_double_integral", ("lower", "upper"), "float", ()),
+        "gpr_bq_integrate_checked": ("core_cls", "_core", "BayesianQuadrature.integrate", ("lower", "upper"), "tuple[", ()),
+        "gpr_bq_integrate_report_checked": ("core_cls", "_core", "BayesianQuadrature.integrate_report", ("lower", "upper"), "BQIntegralReport", ()),
+        "gpr_bq_integrate_cumulative_checked": ("core_cls", "_core", "BayesianQuadrature.integrate_cumulative", ("lower", "upper_limits"), "tuple[", ()),
+        "gpr_bq_sample_cumulative_checked": ("core_cls", "_core", "BayesianQuadrature.sample_cumulative", ("lower", "upper_limits", "n_draws", "seed"), "NDArray", ()),
+        "gpr_bq_candidate_variance_reduction_checked": ("core_cls", "_core", "BayesianQuadrature.candidate_variance_reduction", ("lower", "upper", "candidates", "noise_var"), "NDArray", ()),
+        "gpr_bq_select_batch_candidates_checked": ("core_cls", "_core", "BayesianQuadrature.select_batch_candidates", ("lower", "upper", "candidates", "noise_var", "batch_size"), "tuple[", ()),
+        "gpr_bq_calibrate_loo_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo", ("nominal_probability",), "tuple[", ()),
+        "gpr_bq_calibrate_loo_scores_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo_scores", ("nominal_probability",), "tuple[", ()),
+    })
 
     missing_funcs: list[str] = []
     for fn in spec["functions"]:
@@ -893,6 +928,16 @@ def check_python(spec: dict) -> dict:
         "GPR_DIST_EMD": ("core_enum", "DistanceMetricType.EMD"),
         "GPR_MODEL_GP": ("core_cls_name", "GaussianProcessRegression"),
         "GPR_MODEL_TP": ("core_cls_name", "StudentTProcessRegression"),
+        "GPR_BQ_KERNEL_SE": ("core_enum", "BQKernel.SE"),
+        "GPR_BQ_KERNEL_MATERN32_PRODUCT": ("core_enum", "BQKernel.Matern32Product"),
+        "GPR_BQ_KERNEL_MATERN52_PRODUCT": ("core_enum", "BQKernel.Matern52Product"),
+        "GPR_BQ_KERNEL_MATERN32_ISOTROPIC": ("core_enum", "BQKernel.Matern32Isotropic"),
+        "GPR_BQ_KERNEL_MATERN52_ISOTROPIC": ("core_enum", "BQKernel.Matern52Isotropic"),
+        "GPR_BQ_HYPER_FIXED": ("core_enum", "BQHyperMode.Fixed"),
+        "GPR_BQ_HYPER_ML": ("core_enum", "BQHyperMode.ML"),
+        "GPR_BQ_HYPER_MAP": ("core_enum", "BQHyperMode.MAP"),
+        "GPR_BQ_HYPER_TP_MARGINAL": ("core_enum", "BQHyperMode.TPMarginal"),
+        "GPR_BQ_HYPER_MARGINALIZED": ("core_enum", "BQHyperMode.Marginalized"),
         "GPR_UQ_MAP": ("core_enum", "UncertaintyMode.MAP"),
         "GPR_UQ_BMA": ("core_enum", "UncertaintyMode.BMA"),
         "GPR_UQ_LAPLACE": ("core_enum", "UncertaintyMode.LAPLACE"),
@@ -968,6 +1013,8 @@ def check_python(spec: dict) -> dict:
         ("gpr_local_band_config_t", "LocalBandConfig", set(spec["structs"].get("gpr_local_band_config_t", []))),
         ("gpr_periodic_band_config_t", "PeriodicBandConfig", set(spec["structs"].get("gpr_periodic_band_config_t", []))),
         ("gpr_ocineb_config_t", "OCINEBConfig", {f for f in spec["structs"].get("gpr_ocineb_config_t", [])}),
+        ("gpr_bq_config_t", "BQConfig", set(spec["structs"].get("gpr_bq_config_t", []))),
+        ("gpr_bq_integral_report_t", "BQIntegralReport", set(spec["structs"].get("gpr_bq_integral_report_t", []))),
     ]
     checked_structs = 0
     for c_struct, py_cls, fields in struct_field_checks:
@@ -1124,6 +1171,10 @@ def check_python(spec: dict) -> dict:
             "n_atoms": "n_atoms",
             "epsilon": "epsilon",
             "sigma": "sigma",
+        },
+        "gpr_bq_loo_report_t": {
+            "summary": "calibrate_loo_scores",
+            "z_score_count": "calibrate_loo_scores",
         },
     }
     py_all_symbols = (
