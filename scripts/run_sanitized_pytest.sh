@@ -23,7 +23,9 @@
 # The interpreter is not instrumented, so the sanitizer runtimes are preloaded
 # into it. Tests marked sanitizer_incompatible cannot run that way and are
 # left out; scripts/run_sanitizer_matrix.sh and the ordinary pytest run cover
-# them. Leak detection is off: the interpreter and NumPy keep allocations until
+# them. Tests marked installed_distribution start an isolated interpreter that
+# needs gpr_optim installed, which this uninstalled build is not, and are left
+# out too. Leak detection is off: the interpreter and NumPy keep allocations until
 # exit, and LeakSanitizer cannot tell them from a gpridge leak. The meson
 # tests, which are instrumented end to end, run it on.
 set -euo pipefail
@@ -166,7 +168,7 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 
 rm -f "$log_dir"/asan.* "$log_dir"/ubsan.*
 status=0
-python3 -m pytest python/tests -m "not sanitizer_incompatible" -p no:cacheprovider "$@" || status=$?
+python3 -m pytest python/tests -m "not sanitizer_incompatible and not installed_distribution" -p no:cacheprovider "$@" || status=$?
 reports=("$log_dir"/asan.* "$log_dir"/ubsan.*)
 if ((${#reports[@]} > 0)); then
   echo "==> sanitizer reports in $log_dir" >&2

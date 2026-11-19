@@ -85,6 +85,7 @@ Paper = "https://arxiv.org/abs/2611.20591"
 testpaths = ["python/tests", "tests/integration"]
 markers = [
     "laplace_inner: Inner-Laplace (non-Gaussian observation likelihood) tests; opt-in, skipped by default",
+    "installed_distribution: Tests that start an isolated interpreter (-I) and need gpr_optim installed in its site-packages; scripts/run_sanitized_pytest.sh runs an uninstalled build and leaves them out",
     "sanitizer_incompatible: Tests that cannot run with the sanitizer runtimes preloaded into the interpreter; scripts/run_sanitized_pytest.sh leaves them out",
 ]
 
