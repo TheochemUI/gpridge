@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -104,6 +105,56 @@ private:
     double variance_;
 };
 
+/// Matern 3/2 of the Euclidean radius, k(0) = variance.
+class Matern32 {
+public:
+    explicit Matern32(double variance = 1.0) : variance_(variance)
+    {
+        if (!(variance_ > 0.0) || !std::isfinite(variance_)) {
+            throw std::invalid_argument("signal variance must be positive");
+        }
+    }
+
+    double operator()(double squared_distance) const
+    {
+        const double radius = std::sqrt(std::max(0.0, squared_distance));
+        const double scaled = std::sqrt(3.0) * radius;
+        return variance_ * (1.0 + scaled) * std::exp(-scaled);
+    }
+
+    [[nodiscard]] double derivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        return -1.5 * variance_ * std::exp(-std::sqrt(3.0 * squared_distance));
+    }
+
+    [[nodiscard]] double secondDerivative(double squared_distance) const
+    {
+        requireNonnegative(squared_distance);
+        if (squared_distance == 0.0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        return 0.75 * std::sqrt(3.0 / squared_distance) * variance_ *
+               std::exp(-std::sqrt(3.0 * squared_distance));
+    }
+
+    [[nodiscard]] double variance() const noexcept
+    {
+        return variance_;
+    }
+
+private:
+    void requireNonnegative(double squared_distance) const
+    {
+        if (!(squared_distance >= 0.0) || !std::isfinite(squared_distance)) {
+            throw std::invalid_argument(
+                "matern derivative needs a nonnegative squared distance");
+        }
+    }
+
+    double variance_;
+};
+
 /// Matern 5/2 of the Euclidean radius, k(0) = variance.
 class Matern52 {
 public:
@@ -157,6 +208,246 @@ private:
 
     double variance_;
 };
+
+namespace detail {
+
+inline void requireIntegralBounds(double lower, double upper,
+                                  double lengthscale)
+{
+    if (!std::isfinite(lower) || !std::isfinite(upper) || lower > upper) {
+        throw std::invalid_argument("kernel integral bounds are invalid");
+    }
+    if (!(lengthscale > 0.0) || !std::isfinite(lengthscale)) {
+        throw std::invalid_argument(
+            "kernel integral length scale must be positive");
+    }
+}
+
+inline double stableErfDifference(double lower, double upper,
+                                  double interval_width)
+{
+    if (lower <= 0.0 && upper >= 0.0) {
+        return std::erf(upper) + std::erf(-lower);
+    }
+    const double near = lower > 0.0 ? lower : -upper;
+    const double width = interval_width;
+    const double far = near + width;
+    if (near > 0.5 && width * (2.0 * near + width) < std::log(2.0)) {
+        const double midpoint = near + 0.5 * width;
+        const double half_width = 0.5 * width;
+        constexpr double inner_node = 0.3399810435848562648026658;
+        constexpr double outer_node = 0.8611363115940525752239465;
+        constexpr double inner_weight = 0.6521451548625461426269361;
+        constexpr double outer_weight = 0.3478548451374538573730639;
+        const auto scaled = [=](double node) {
+            const double offset = half_width * node;
+            return std::exp(-2.0 * midpoint * offset - offset * offset);
+        };
+        const double integral =
+            half_width *
+            (inner_weight * (scaled(inner_node) + scaled(-inner_node)) +
+             outer_weight * (scaled(outer_node) + scaled(-outer_node)));
+        return 2.0 / std::sqrt(std::acos(-1.0)) *
+               std::exp(-midpoint * midpoint) * integral;
+    }
+    return std::erfc(near) - std::erfc(far);
+}
+
+inline double matern32Primitive(double value)
+{
+    const double scaled = std::sqrt(3.0) * std::abs(value);
+    const double threshold =
+        std::pow(51840.0 * std::numeric_limits<double>::epsilon(), 1.0 / 8.0);
+    double primitive = 0.0;
+    if (scaled < threshold) {
+        const double polynomial =
+            1.0 +
+            scaled * scaled *
+                (-1.0 / 6.0 +
+                 scaled *
+                     (1.0 / 12.0 +
+                      scaled *
+                          (-1.0 / 40.0 +
+                           scaled * (1.0 / 180.0 +
+                                     scaled * (-1.0 / 1008.0 +
+                                               scaled * (1.0 / 6720.0))))));
+        primitive = scaled * polynomial;
+    } else {
+        primitive = -scaled - (2.0 + scaled) * std::expm1(-scaled);
+    }
+    return std::copysign(primitive / std::sqrt(3.0), value);
+}
+
+inline double matern52Primitive(double value)
+{
+    const double scaled = std::sqrt(5.0) * std::abs(value);
+    const double threshold =
+        std::pow(31104.0 * std::numeric_limits<double>::epsilon(), 1.0 / 8.0);
+    double primitive = 0.0;
+    if (scaled < threshold) {
+        const double scaled2 = scaled * scaled;
+        const double polynomial =
+            3.0 +
+            scaled2 *
+                (-1.0 / 6.0 +
+                 scaled2 *
+                     (1.0 / 40.0 +
+                      scaled *
+                          (-1.0 / 90.0 +
+                           scaled * (1.0 / 336.0 +
+                                     scaled * (-1.0 / 1680.0 +
+                                               scaled * (1.0 / 10368.0))))));
+        primitive = scaled * polynomial;
+    } else {
+        primitive =
+            -(5.0 * scaled + scaled * scaled) -
+            (8.0 + 5.0 * scaled + scaled * scaled) * std::expm1(-scaled);
+    }
+    return std::copysign(primitive / (3.0 * std::sqrt(5.0)), value);
+}
+
+}  // namespace detail
+
+inline double kernelMean1D(const SquaredExponential& radial, double point,
+                           double lower, double upper, double lengthscale)
+{
+    detail::requireIntegralBounds(lower, upper, lengthscale);
+    if (!std::isfinite(point)) {
+        throw std::invalid_argument("kernel integral point must be finite");
+    }
+    const double root_two_length = std::sqrt(2.0) * lengthscale;
+    const double alpha = (lower - point) / root_two_length;
+    const double beta = (upper - point) / root_two_length;
+    return radial.variance() * lengthscale * std::sqrt(std::acos(-1.0) / 2.0) *
+           detail::stableErfDifference(alpha, beta,
+                                       (upper - lower) / root_two_length);
+}
+
+inline double kernelMean1D(const Matern32& radial, double point, double lower,
+                           double upper, double lengthscale)
+{
+    detail::requireIntegralBounds(lower, upper, lengthscale);
+    if (!std::isfinite(point)) {
+        throw std::invalid_argument("kernel integral point must be finite");
+    }
+    return radial.variance() * lengthscale *
+           (detail::matern32Primitive((point - lower) / lengthscale) +
+            detail::matern32Primitive((upper - point) / lengthscale));
+}
+
+inline double kernelMean1D(const Matern52& radial, double point, double lower,
+                           double upper, double lengthscale)
+{
+    detail::requireIntegralBounds(lower, upper, lengthscale);
+    if (!std::isfinite(point)) {
+        throw std::invalid_argument("kernel integral point must be finite");
+    }
+    return radial.variance() * lengthscale *
+           (detail::matern52Primitive((point - lower) / lengthscale) +
+            detail::matern52Primitive((upper - point) / lengthscale));
+}
+
+inline double kernelDoubleIntegral1D(const SquaredExponential& radial,
+                                     double lower, double upper,
+                                     double lengthscale)
+{
+    detail::requireIntegralBounds(lower, upper, lengthscale);
+    const double scaled_width = (upper - lower) / lengthscale;
+    const double threshold =
+        std::pow(253440.0 * std::numeric_limits<double>::epsilon(), 1.0 / 10.0);
+    double unit = 0.0;
+    if (scaled_width < threshold) {
+        const double squared = scaled_width * scaled_width;
+        unit = squared *
+               (1.0 + squared * (-1.0 / 12.0 +
+                                 squared * (1.0 / 120.0 +
+                                            squared * (-1.0 / 1344.0 +
+                                                       squared / 17280.0))));
+    } else {
+        unit = 2.0 * (scaled_width * std::sqrt(std::acos(-1.0) / 2.0) *
+                          std::erf(scaled_width / std::sqrt(2.0)) +
+                      std::expm1(-0.5 * scaled_width * scaled_width));
+    }
+    return radial.variance() * lengthscale * lengthscale * unit;
+}
+
+inline double kernelDoubleIntegral1D(const Matern32& radial, double lower,
+                                     double upper, double lengthscale)
+{
+    detail::requireIntegralBounds(lower, upper, lengthscale);
+    const double scaled = std::sqrt(3.0) * (upper - lower) / lengthscale;
+    const double threshold =
+        std::pow(30240.0 * std::numeric_limits<double>::epsilon(), 1.0 / 7.0);
+    double unit = 0.0;
+    if (scaled < threshold) {
+        const double squared = scaled * scaled;
+        unit = squared *
+               (1.0 / 3.0 +
+                squared * (-1.0 / 36.0 +
+                           scaled * (1.0 / 90.0 +
+                                     scaled * (-1.0 / 360.0 +
+                                               scaled * (1.0 / 1890.0 -
+                                                         scaled / 12096.0)))));
+    } else {
+        unit =
+            (2.0 / 3.0) * (3.0 * scaled + (scaled + 3.0) * std::expm1(-scaled));
+    }
+    return radial.variance() * lengthscale * lengthscale * unit;
+}
+
+inline double kernelDoubleIntegral1D(const Matern52& radial, double lower,
+                                     double upper, double lengthscale)
+{
+    detail::requireIntegralBounds(lower, upper, lengthscale);
+    const double scaled = std::sqrt(5.0) * (upper - lower) / lengthscale;
+    const double threshold =
+        std::pow(22680.0 * std::numeric_limits<double>::epsilon(), 1.0 / 7.0);
+    double unit = 0.0;
+    if (scaled < threshold) {
+        const double squared = scaled * scaled;
+        unit =
+            squared *
+            (1.0 / 5.0 +
+             squared * (-1.0 / 180.0 +
+                        squared * (1.0 / 1800.0 +
+                                   scaled * (-1.0 / 4725.0 +
+                                             scaled * (1.0 / 20160.0 -
+                                                       scaled / 113400.0)))));
+    } else {
+        unit = (2.0 / 15.0) *
+               (scaled * scaled + 15.0 * scaled +
+                (scaled * scaled + 7.0 * scaled + 15.0) * std::expm1(-scaled));
+    }
+    return radial.variance() * lengthscale * lengthscale * unit;
+}
+
+template <class Radial>
+double kernelMean1DLogLengthDerivative(const Radial& radial, double point,
+                                       double lower, double upper,
+                                       double lengthscale)
+{
+    const double left = (point - lower) / lengthscale;
+    const double right = (upper - point) / lengthscale;
+    return kernelMean1D(radial, point, lower, upper, lengthscale) -
+           radial.variance() * lengthscale *
+               (left * (radial(left * left) / radial.variance()) +
+                right * (radial(right * right) / radial.variance()));
+}
+
+template <class Radial>
+double kernelDoubleIntegral1DLogLengthDerivative(const Radial& radial,
+                                                 double lower, double upper,
+                                                 double lengthscale)
+{
+    detail::requireIntegralBounds(lower, upper, lengthscale);
+    const double scaled_width = (upper - lower) / lengthscale;
+    const double primitive =
+        kernelMean1D(radial, lower, lower, upper, lengthscale) /
+        (radial.variance() * lengthscale);
+    return 2.0 * (kernelDoubleIntegral1D(radial, lower, upper, lengthscale) -
+                  radial.variance() * lengthscale * lengthscale * scaled_width *
+                      primitive);
+}
 
 /// c * f. The scale is finite and may be negative. The leaf keeps its variance.
 template <typename Radial>
