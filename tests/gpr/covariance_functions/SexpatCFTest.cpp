@@ -177,6 +177,10 @@ TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
 
         const double first = candidate.calculateLogPrior();
         ASSERT_TRUE(std::isfinite(first));
+        const double expected_first =
+            std::log(lambda(0)) - std::log(1.0e-8) - lambda(0) / 1.0e-8;
+        EXPECT_NEAR(first, expected_first,
+                    1.0e-12 * std::max(1.0, std::abs(expected_first)));
         lambda(0) = 2.3;
         candidate.setPcLengthScalePrior(lambda);
         const double second = candidate.calculateLogPrior();

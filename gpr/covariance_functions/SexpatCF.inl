@@ -120,9 +120,9 @@ inline void SexpatCF::setModelProfile(GPModelProfile profile)
     model_profile_ = profile;
     if (usesClassicJointEnergyForcePrior(profile)) {
         clearHierarchicalPrior();
-        clearPcLengthScalePrior();
         // Chart and heat components have independent configuration; choosing
-        // a hyperparameter prior preserves the assembled covariance.
+        // a profile preserves independently configured PC and covariance
+        // components.
     }
 }
 
