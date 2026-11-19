@@ -15,7 +15,7 @@ authors = [
 description = "GPRidge: Gaussian-process accelerated NEB and dimer saddle searches (Python interface)"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["numpy"]
+dependencies = ["numpy", "scipy>=1.10"]
 license = {text = "MIT"}
 classifiers = [
   "Development Status :: 4 - Beta",
