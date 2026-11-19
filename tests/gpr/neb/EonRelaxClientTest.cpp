@@ -85,7 +85,7 @@ TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
                 (1.0 - t) * train.R(0, c) + t * train.R(1, c);
         }
     }
-    const std::int32_t atomic_nrs[2] = {1, 1};
+    const std::int32_t atomic_nrs[2] = {29, 1};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
         boxes[i * 9 + 0] = boxes[i * 9 + 4] = boxes[i * 9 + 8] = 25.0;
