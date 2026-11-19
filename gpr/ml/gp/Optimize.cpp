@@ -2653,7 +2653,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             hyperparameter_objective_mode_,
             model_profile_,
             unregularized_marginal_likelihood_,
-            lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2()};
+            lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2(),
+            disable_output_normalization_,
+            zblPriorMeanActive(),
+            ties_active,
+            ties_active ? length_scale_ties_.released : std::vector<bool>{}};
         if constexpr (kUsesScg<Optimizer>) {
             if (scg_stalled_ && scg_stall_scope_ != current_scg_scope) {
                 scg_stalled_ = false;
