@@ -149,7 +149,7 @@ test_env_for_sanitizer() {
       printf '%s\n' \
         "ASAN_OPTIONS=halt_on_error=1:detect_leaks=${ASAN_DETECT_LEAKS}" \
         "LSAN_OPTIONS=suppressions=${ROOT_DIR}/tests/sanitizers/lsan.supp:print_suppressions=0" \
-        "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"
+        "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:suppressions=${ROOT_DIR}/tests/sanitizers/ubsan.supp"
       ;;
     thread)
       printf '%s\n' "TSAN_OPTIONS=halt_on_error=1"

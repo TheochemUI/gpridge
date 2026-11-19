@@ -1,0 +1,16 @@
+# UndefinedBehaviorSanitizer suppressions for the ASan and UBSan runs.
+#
+# Every entry names a report proven to be in third-party code, with the reason.
+# A report in gpridge code is fixed, never listed here. Use it with
+#   UBSAN_OPTIONS=suppressions=tests/sanitizers/ubsan.supp
+
+# nanobind v2.10.2 (subprojects/nanobind-2.10.2, wrap nanobind.wrap):
+# include/nanobind/eigen/dense.h:146 copies a converted NumPy array into an
+# Eigen vector or matrix with memcpy(value.data(), array.data(), n * size).
+# For an empty array both pointers are null and n is 0, and memcpy declares its
+# pointer arguments nonnull, so -fsanitize=nonnull-attribute reports "null
+# pointer passed as argument 1". The report comes from the header's own
+# memcpy; the argument is the null data() of a zero-size Eigen object that
+# nanobind just resized. The copy is of zero bytes, so there is no
+# out-of-bounds access, and no gpridge frame contributes the null pointer.
+nonnull-attribute:nanobind/eigen/dense.h
