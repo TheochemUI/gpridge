@@ -193,9 +193,34 @@ inline DerivativeProvider makeAnalyticDerivativeProvider(
 struct FiniteDifferenceOptions {
     /** The central first-derivative optimum for O(h^2 + epsilon/h). */
     double relativeStep{std::cbrt(std::numeric_limits<double>::epsilon())};
-    /** Coordinate magnitude below which relative stepping uses this scale. */
-    double coordinateScale{1.0};
+    /** Minimum coordinate scale used when every coordinate vanishes. */
+    double coordinateScale{std::numeric_limits<double>::epsilon()};
 };
+
+/** Directional finite-difference step derived from the point scale. */
+inline double finiteDifferenceDirectionStep(
+    const Vector& position, const FiniteDifferenceOptions& options = {})
+{
+    const double point_scale =
+        std::max(options.coordinateScale, position.cwiseAbs().maxCoeff());
+    return options.relativeStep * point_scale;
+}
+
+/** Per-coordinate finite-difference step derived from the coordinate scale. */
+inline double finiteDifferenceCoordinateStep(
+    const Vector& position, Eigen::Index column,
+    const FiniteDifferenceOptions& options = {})
+{
+    const double point_scale =
+        std::max(options.coordinateScale, position.cwiseAbs().maxCoeff());
+    const double coordinate_magnitude = std::abs(position(column));
+    const double scale =
+        coordinate_magnitude >
+                std::numeric_limits<double>::epsilon() * point_scale
+            ? std::max(options.coordinateScale, coordinate_magnitude)
+            : point_scale;
+    return options.relativeStep * scale;
+}
 
 namespace detail {
 
@@ -245,8 +270,7 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
         result.resize(dimension, dimension);
         for (Eigen::Index column = 0; column < dimension; ++column) {
             const double step =
-                options.relativeStep *
-                std::max(options.coordinateScale, std::abs(position(column)));
+                finiteDifferenceCoordinateStep(position, column, options);
             Vector positive = position;
             Vector negative = position;
             positive(column) += step;
@@ -269,9 +293,7 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
         double direction_norm = 0.0;
         if (!detail::scaledDirectionUnit(direction, unit, direction_norm))
             return false;
-        const double position_scale =
-            std::max(options.coordinateScale, position.cwiseAbs().maxCoeff());
-        const double step = options.relativeStep * position_scale;
+        const double step = finiteDifferenceDirectionStep(position, options);
         const Vector positive = position + step * unit;
         const Vector negative = position - step * unit;
         const double separation = (positive - negative).dot(unit);

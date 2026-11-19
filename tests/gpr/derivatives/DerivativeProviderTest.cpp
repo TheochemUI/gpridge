@@ -227,6 +227,78 @@ TEST(DerivativeProvider, CatchesCallbackExceptionsAtBoundary)
     EXPECT_TRUE(reason.empty());
 }
 
+TEST(DerivativeProvider, SmallUnitCoordinatesUseOwnScaleWithEpsFloor)
+{
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double unit_scale = std::pow(eps, 2.0 / 3.0);
+    const Vector wave = (Vector(2) << 1.0, -0.5).finished();
+    const auto force = [unit_scale, wave](const Vector& position,
+                                          Vector& value) {
+        const double phase = wave.dot(position) / unit_scale;
+        value = unit_scale * std::sin(phase) * wave;
+        return value.allFinite();
+    };
+    const auto exact_hessian = [unit_scale, wave](const Vector& position) {
+        const double phase = wave.dot(position) / unit_scale;
+        return Matrix(-std::cos(phase) * (wave * wave.transpose()));
+    };
+
+    gpr::derivatives::FiniteDifferenceOptions fine_options;
+    EXPECT_LE(fine_options.coordinateScale, eps);
+    gpr::derivatives::FiniteDifferenceOptions coarse_options = fine_options;
+    coarse_options.relativeStep *= 2.0;
+
+    const auto fine_provider =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(force,
+                                                            fine_options);
+    const auto coarse_provider =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(force,
+                                                            coarse_options);
+    ASSERT_TRUE(fine_provider);
+    ASSERT_TRUE(coarse_provider);
+
+    const Vector direction = (Vector(2) << 0.75, 1.25).finished();
+    for (const Vector& point:
+         {Vector(unit_scale * (Vector(2) << 0.4, -0.7).finished()),
+          Vector(unit_scale * (Vector(2) << 0.0, -0.7).finished())}) {
+        Matrix fine_hessian, coarse_hessian;
+        ASSERT_TRUE(fine_provider.hessian(point, fine_hessian));
+        ASSERT_TRUE(coarse_provider.hessian(point, coarse_hessian));
+
+        Vector force_at_point;
+        ASSERT_TRUE(force(point, force_at_point));
+        const double point_scale = point.cwiseAbs().maxCoeff();
+        double min_step = fine_options.relativeStep * point_scale;
+        for (Eigen::Index col = 0; col < point.size(); ++col) {
+            const double coord = std::abs(point(col));
+            if (coord > eps * point_scale) {
+                min_step =
+                    std::min(min_step, fine_options.relativeStep * coord);
+            }
+        }
+        const double richardson =
+            (fine_hessian - coarse_hessian).stableNorm() / 3.0;
+        const double roundoff = eps * force_at_point.stableNorm() / min_step;
+        const double tolerance = kRoundoffSafety * (richardson + roundoff);
+        const Matrix expected = exact_hessian(point);
+        EXPECT_LE((fine_hessian - expected).stableNorm(), tolerance);
+
+        Vector fine_action, coarse_action;
+        ASSERT_TRUE(fine_provider.hessianVector(point, direction, fine_action));
+        ASSERT_TRUE(
+            coarse_provider.hessianVector(point, direction, coarse_action));
+        const double action_richardson =
+            (fine_action - coarse_action).stableNorm() / 3.0;
+        const double action_roundoff =
+            eps * force_at_point.stableNorm() * direction.stableNorm() /
+            (fine_options.relativeStep * point_scale);
+        const double action_tolerance =
+            kRoundoffSafety * (action_richardson + action_roundoff);
+        EXPECT_LE((fine_action - expected * direction).stableNorm(),
+                  action_tolerance);
+    }
+}
+
 TEST(DerivativeProvider, EnzymeBridgeReportsItsStubState)
 {
     EXPECT_FALSE(gpr::derivatives::kEnzymeDerivativeProviderAvailable);

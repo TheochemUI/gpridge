@@ -72,7 +72,12 @@ For Hessian column `j`,
 
 where
 
-`h_j = cbrt(epsilon) max(coordinateScale, |x_j|)`.
+`h_j = cbrt(epsilon) scale_j`,
+
+with `scale_j = max(coordinateScale, |x_j|)` whenever
+`|x_j| > epsilon * max(coordinateScale, ||x||_infinity)` and
+`scale_j = max(coordinateScale, ||x||_infinity)` when coordinate `j` is zero up
+to point roundoff.
 
 For an HVP, the same stencil is taken along `u = v / ||v||` and multiplied by
 `||v||`, where `||v||` is computed after scaling `v` by `||v||_infinity` so
@@ -83,7 +88,9 @@ before squaring. Its position scale is
 
 The default `cbrt(epsilon)` follows by balancing the centered first-derivative
 truncation error `O(h²)` with roundoff `O(epsilon/h)`. The coordinate scale
-defaults to one and can be changed when coordinates have another natural unit.
+floor defaults to `epsilon` rather than one so small-unit coordinates step at
+their own scale, and can be overridden when evaluating at the exact origin with
+a known external length unit.
 
 Tests estimate their comparison tolerance rather than selecting a decimal
 threshold. They compare stencils at `h` and `2h`; because the leading
