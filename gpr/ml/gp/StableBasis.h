@@ -683,6 +683,16 @@ public:
     /// The bordered factor's eps_K as hi + lo binary64 limbs, and the number
     /// of rounded operations the directed margin on it counts.
     void borderedEpsKForTesting(double& hi, double& lo, int& operations) const;
+    /// The exact stored kernel and its binary64 assembly error bound, the two
+    /// inputs eps_K is derived from.
+    [[nodiscard]] const Eigen::MatrixXd& borderedKernelForTesting() const
+    {
+        return bordered_kernel_;
+    }
+    [[nodiscard]] double borderedAssemblyErrorForTesting() const
+    {
+        return bordered_assembly_error_;
+    }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
