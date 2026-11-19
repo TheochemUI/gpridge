@@ -16,6 +16,19 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+// The sanitizer runtimes do not follow a dlmopen namespace. Under
+// AddressSanitizer the first allocation after a call into a library loaded
+// with dlmopen(LM_ID_NEWLM) faults in __sanitizer::BufferedStackTrace::
+// UnwindImpl with a null current-thread object. dlopen of the same library
+// runs the whole test cleanly, so a sanitized build loads it with dlopen.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define GPR_READCON_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || \
+    __has_feature(memory_sanitizer)
+#define GPR_READCON_SANITIZED 1
+#endif
+#endif
 namespace gpr::quantum::bench {
 namespace detail {
 struct ReadconLibrary {
@@ -27,7 +40,8 @@ struct ReadconLibrary {
     void* handle;
     std::recursive_mutex transactionMutex;
 };
-// Each canonical library owns one namespace for the process lifetime.
+// Each canonical library owns one namespace for the process lifetime, except
+// in a sanitized build, which loads it into the main namespace.
 // Every operation retains its handle until all native objects are released.
 inline std::shared_ptr<ReadconLibrary> readconLibrary(const char* library)
 {
@@ -41,7 +55,7 @@ inline std::shared_ptr<ReadconLibrary> readconLibrary(const char* library)
     if (const auto found = libraries.find(canonical); found != libraries.end())
         return found->second;
     dlerror();
-#if defined(__GLIBC__)
+#if defined(__GLIBC__) && !defined(GPR_READCON_SANITIZED)
     void* handle =
         dlmopen(LM_ID_NEWLM, canonical.c_str(), RTLD_NOW | RTLD_LOCAL);
 #else
