@@ -204,6 +204,31 @@ TEST(BayesianQuadratureMeasures, AffineBasisIntegratesAnAffineFunction)
     EXPECT_NEAR(integral.mean, 2.0, 1e-8);
 }
 
+TEST(BayesianQuadratureMeasures, AffineBasisIntegratesAGaussianAffineFunction)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.35;
+    config.use_prior_mean = false;
+    config.basis = gpr::bo::BayesianQuadratureBasis::Affine;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(4, 1);
+    points << 0.1, 0.35, 0.6, 0.9;
+    Eigen::VectorXd values(4);
+    for (int row = 0; row < 4; ++row)
+        values[row] = 1.0 + 2.0 * points(row, 0);
+    model.train(points, values, Eigen::VectorXd::Constant(4, 1e-10));
+
+    gpr::bo::BayesianQuadratureMeasure measure;
+    measure.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+    measure.mean = Eigen::VectorXd::Constant(1, 0.3);
+    measure.covariance = Eigen::MatrixXd::Constant(1, 1, 0.2);
+    const auto integral = model.integrateReport(measure);
+    EXPECT_NEAR(integral.mean, 1.6, 1e-8);
+}
+
 TEST(BayesianQuadratureMeasures, UniformAndGaussianMeasuresCarryTheirMass)
 {
     gpr::bo::BayesianQuadratureConfig config;

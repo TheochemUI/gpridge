@@ -1967,6 +1967,79 @@ public:
             node.aleatoric_variance =
                 std::min(node.aleatoric_variance, node.variance);
             node.epistemic_variance = node.variance - node.aleatoric_variance;
+            if (config_.basis != BayesianQuadratureBasis::FollowConfig) {
+                if (config_.basis == BayesianQuadratureBasis::None) {
+                    node.mean_shift_variance = 0.0;
+                    node.weights = node.precision_kernel_mean;
+                } else {
+                    const int basis_count =
+                        config_.basis == BayesianQuadratureBasis::Affine
+                            ? 1 + config_.dimension
+                            : 1;
+                    Eigen::MatrixXd basis(design.rows(), basis_count);
+                    basis.col(0).setOnes();
+                    if (basis_count > 1) {
+                        basis.rightCols(config_.dimension) = design;
+                    }
+                    Eigen::MatrixXd solved(design.rows(), basis_count);
+                    for (int column = 0; column < basis_count; ++column) {
+                        solved.col(column) = gpr::linalg::back_solve(
+                            posterior.factor,
+                            gpr::linalg::forward_solve(posterior.factor,
+                                                       basis.col(column)));
+                    }
+                    const Eigen::MatrixXd gram = basis.transpose() * solved;
+                    Eigen::VectorXd moment(basis_count);
+                    moment[0] = 1.0;
+                    if (basis_count > 1) {
+                        moment.tail(config_.dimension) = measure.mean;
+                    }
+                    const Eigen::VectorXd projected =
+                        basis.transpose() * node.precision_kernel_mean;
+                    Eigen::LDLT<Eigen::MatrixXd> gram_factor(gram);
+                    if (gram_factor.info() != Eigen::Success ||
+                        !gram_factor.isPositive()) {
+                        throw std::runtime_error(
+                            "Bayes-Sard basis is rank deficient");
+                    }
+                    const Eigen::VectorXd coefficient =
+                        gram_factor.solve(moment - projected);
+                    node.weights =
+                        node.precision_kernel_mean + solved * coefficient;
+                    const Eigen::VectorXd moment_residual = moment - projected;
+                    node.mean_shift_variance = moment_residual.dot(coefficient);
+                }
+                long double basis_mean = 0.0L;
+                for (Eigen::Index index = 0; index < node.weights.size();
+                     ++index) {
+                    basis_mean +=
+                        static_cast<long double>(node.weights[index]) *
+                        static_cast<long double>(targets[index]);
+                }
+                node.mean = static_cast<double>(basis_mean);
+                node.raw_variance = node.prior_variance -
+                                    node.explained_variance +
+                                    node.mean_shift_variance;
+                const double basis_roundoff =
+                    kVarianceRoundoffFactor *
+                    std::numeric_limits<double>::epsilon() *
+                    (node.prior_variance + node.explained_variance +
+                     std::abs(node.mean_shift_variance));
+                if (node.raw_variance < -basis_roundoff) {
+                    throw std::runtime_error(
+                        "posterior integral variance is materially negative");
+                }
+                node.raw_variance = std::max(0.0, node.raw_variance);
+                node.aleatoric_variance =
+                    (node.weights.array().square() * posterior.noise_scale *
+                     (noises.array() + posterior.extra_noise_variance))
+                        .sum();
+                node.variance = posterior_variance_scale * node.raw_variance;
+                node.aleatoric_variance =
+                    std::min(node.aleatoric_variance, node.variance);
+                node.epistemic_variance =
+                    node.variance - node.aleatoric_variance;
+            }
             nodes.push_back(node);
             report.mean += posterior.weight * node.mean;
             report.prior_integral_variance +=
