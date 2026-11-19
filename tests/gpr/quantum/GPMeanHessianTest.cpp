@@ -136,12 +136,45 @@ int main()
                 (richardson_error + optimal_step_error);
             const double largestError = (matrix - finite_matrix).norm();
             check(largestError <= derivative_tolerance);
-            check(matrix.norm() >
-                  std::sqrt(std::numeric_limits<double>::epsilon()));
-            check((matrix - matrix.transpose()).norm() <= derivative_tolerance);
+            const double eps = std::numeric_limits<double>::epsilon();
+            double secant_curvature = 0.0;
+            for (std::size_t j = 1; j < points.size(); ++j) {
+                const double span = (points[j] - points[0]).stableNorm();
+                if (span > 0.0) {
+                    secant_curvature =
+                        std::max(secant_curvature,
+                                 (measured[j].gradient - measured[0].gradient)
+                                         .stableNorm() /
+                                     span);
+                }
+            }
+            const auto has_curvature_scale = [&](const M& candidate) {
+                return candidate.stableNorm() >
+                       std::sqrt(std::sqrt(eps)) * secant_curvature;
+            };
+            const auto is_analytic_symmetric = [&](const M& candidate) {
+                return (candidate - candidate.transpose()).stableNorm() <=
+                       kAlgebraSafety * eps * candidate.stableNorm();
+            };
+            check(has_curvature_scale(matrix));
+            const double collapsed_norm =
+                std::sqrt(std::sqrt(eps) * std::cbrt(eps)) * secant_curvature;
+            check(!has_curvature_scale((collapsed_norm / matrix.stableNorm()) *
+                                       matrix));
+            check(is_analytic_symmetric(matrix));
+            M skew_perturbed = matrix;
+            skew_perturbed(0, 1) += 0.25 * derivative_tolerance;
+            skew_perturbed(1, 0) -= 0.25 * derivative_tolerance;
+            check(!is_analytic_symmetric(skew_perturbed));
+            check((finite_matrix - finite_matrix.transpose()).stableNorm() <=
+                  std::min(2.0 * derivative_tolerance,
+                           std::cbrt(eps) * matrix.stableNorm()));
             const V direction = V::LinSpaced(6, .2, 1.3);
             V first, finite_action, doubled, zero;
             check(analytic.hessianVector(q, direction, first));
+            check((matrix * direction - first).stableNorm() <=
+                  kAlgebraSafety * eps * matrix.stableNorm() *
+                      direction.stableNorm());
             check(finite_difference.hessianVector(q, direction, finite_action));
             check((first - finite_action).norm() <=
                   derivative_tolerance * direction.norm());
