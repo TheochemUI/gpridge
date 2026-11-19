@@ -802,7 +802,7 @@ impl BayesianQuadrature {
         mean: &[f64],
         covariance: &[f64],
     ) -> Result<(f64, f64, f64)> {
-        let dims = if kind == raw::GPR_BQ_MEASURE_GAUSSIAN as i32 {
+        let dims = if kind == raw::gpr_bq_measure_kind_t_GPR_BQ_MEASURE_GAUSSIAN as i32 {
             mean.len() as i32
         } else {
             lower.len() as i32
@@ -837,7 +837,7 @@ impl BayesianQuadrature {
         mean: &[f64],
         covariance: &[f64],
     ) -> Result<raw::gpr_bq_uncertainty_t> {
-        let dims = if kind == raw::GPR_BQ_MEASURE_GAUSSIAN as i32 {
+        let dims = if kind == raw::gpr_bq_measure_kind_t_GPR_BQ_MEASURE_GAUSSIAN as i32 {
             mean.len() as i32
         } else {
             lower.len() as i32
