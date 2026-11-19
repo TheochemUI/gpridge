@@ -410,6 +410,10 @@ public:
      */
     void initialize(const InputParameters& parameters,
                     const AtomsConfiguration& conf_info);
+    [[nodiscard]] bool initialized() const noexcept
+    {
+        return initialized_;
+    }
 
     /// Select a coherent GP model family.
     ///
@@ -998,6 +1002,14 @@ public:
     /// without rebuilding or optimizing.
     [[nodiscard]] bool appendFixedHyperparameters(
         const Observation& full_observation);
+    [[nodiscard]] Eigen::Index fullFitObservationCount() const noexcept
+    {
+        return full_fit_observations_.R.rows();
+    }
+    [[nodiscard]] Eigen::Index fullFitCoordinateCount() const noexcept
+    {
+        return full_fit_observations_.R.cols();
+    }
 
     /// Compare held-out true Cartesian gradients with the posterior force
     /// marginal. The scale is sqrt(mean(z^2)) for
@@ -3627,6 +3639,7 @@ public:
     void calculateVarianceBMA(Observation& image1);
 
 private:
+    bool initialized_ = false;
     bool atomic_environment_model_ = false;
     std::unique_ptr<AtomicInducingPosterior> atomic_environment_posterior_;
     Eigen::VectorXd atomic_environment_parameters_;
