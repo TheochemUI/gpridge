@@ -153,44 +153,52 @@ TEST_F(SexpAtTest, pcLengthScalePriorMatchesLogCoordinateReference)
 
 TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
 {
-    sexpat.setModelProfile(gpr::GPModelProfile::CHEMGP);
-    sexpat.getLengthScaleRef().resize(1, 1);
-    sexpat.setLengthScale(1.7);
+    for (const bool profile_first: {false, true}) {
+        SCOPED_TRACE(profile_first ? "profile before PC" : "profile after PC");
+        gpr::SexpatCF candidate;
+        candidate.getLengthScaleRef().resize(1, 1);
+        candidate.setLengthScale(1.0e-8);
+        if (profile_first)
+            candidate.setModelProfile(gpr::GPModelProfile::CHEMGP);
 
-    // An unconfigured classic prior is flat, including at the default and
-    // zero amplitudes; it must not feed zero scales into the prior formulas.
-    EXPECT_FALSE(std::isnan(sexpat.calculateLogPrior()));
-    EXPECT_TRUE(sexpat.calculateLogPriorGradient().allFinite());
-    sexpat.setMagnSigma2(0.0);
-    EXPECT_FALSE(std::isnan(sexpat.calculateLogPrior()));
-    EXPECT_TRUE(sexpat.calculateLogPriorGradient().allFinite());
+        Eigen::VectorXd lambda = Eigen::VectorXd::Constant(1, 0.8);
+        candidate.setPcLengthScalePrior(lambda);
+        if (!profile_first)
+            candidate.setModelProfile(gpr::GPModelProfile::CHEMGP);
 
-    Eigen::VectorXd lambda = Eigen::VectorXd::Constant(1, 0.8);
-    sexpat.setPcLengthScalePrior(lambda);
-    const double first = sexpat.calculateLogPrior();
-    ASSERT_TRUE(std::isfinite(first));
-    lambda(0) = 2.3;
-    sexpat.setPcLengthScalePrior(lambda);
-    const double second = sexpat.calculateLogPrior();
-    EXPECT_TRUE(std::isfinite(second));
-    EXPECT_NE(first, second);
+        // Reproduce the gate paths with unconfigured classic priors, first at
+        // the constructor amplitude and then at explicit amplitudes.
+        for (const double amplitude: {candidate.getMagnSigma2(), 0.0, 1.25}) {
+            candidate.setMagnSigma2(amplitude);
+            EXPECT_FALSE(std::isnan(candidate.calculateLogPrior()));
+            EXPECT_TRUE(candidate.calculateLogPriorGradient().allFinite());
+        }
 
-    const double theta = std::log(1.7);
-    const double h = 1.0e-6;
-    sexpat.setLengthScale(std::exp(theta + h));
-    const double plus = sexpat.calculateLogPrior();
-    sexpat.setLengthScale(std::exp(theta - h));
-    const double minus = sexpat.calculateLogPrior();
-    sexpat.setLengthScale(std::exp(theta));
-    const double finite_difference = (plus - minus) / (2.0 * h);
-    const auto gradient = sexpat.calculateLogPriorGradient();
-    EXPECT_NEAR(gradient(0, 1), finite_difference,
-                1.0e-8 * std::max(1.0, std::abs(finite_difference)));
+        const double first = candidate.calculateLogPrior();
+        ASSERT_TRUE(std::isfinite(first));
+        lambda(0) = 2.3;
+        candidate.setPcLengthScalePrior(lambda);
+        const double second = candidate.calculateLogPrior();
+        EXPECT_TRUE(std::isfinite(second));
+        EXPECT_NE(first, second);
 
-    sexpat.setLengthScale(-1.0);
-    EXPECT_EQ(sexpat.calculateLogPrior(),
-              -std::numeric_limits<double>::infinity());
-    EXPECT_TRUE(sexpat.calculateLogPriorGradient().allFinite());
+        const double theta = std::log(1.0e-8);
+        const double h = 1.0e-6;
+        candidate.setLengthScale(std::exp(theta + h));
+        const double plus = candidate.calculateLogPrior();
+        candidate.setLengthScale(std::exp(theta - h));
+        const double minus = candidate.calculateLogPrior();
+        candidate.setLengthScale(std::exp(theta));
+        const double finite_difference = (plus - minus) / (2.0 * h);
+        const auto gradient = candidate.calculateLogPriorGradient();
+        EXPECT_NEAR(gradient(0, 1), finite_difference,
+                    1.0e-8 * std::max(1.0, std::abs(finite_difference)));
+
+        candidate.setLengthScale(-1.0);
+        EXPECT_EQ(candidate.calculateLogPrior(),
+                  -std::numeric_limits<double>::infinity());
+        EXPECT_TRUE(candidate.calculateLogPriorGradient().allFinite());
+    }
 }
 
 TEST_F(SexpAtTest, pcLengthScalePriorRejectsInvalidRates)
@@ -203,8 +211,7 @@ TEST_F(SexpAtTest, pcLengthScalePriorRejectsInvalidRates)
                  std::invalid_argument);
     Eigen::VectorXd invalid(1);
     invalid(0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(sexpat.setPcLengthScalePrior(invalid),
-                 std::invalid_argument);
+    EXPECT_THROW(sexpat.setPcLengthScalePrior(invalid), std::invalid_argument);
 }
 
 TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)

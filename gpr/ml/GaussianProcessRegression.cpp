@@ -132,9 +132,24 @@ void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
 {
     rgmin_method_ = method;
     rgmin_method_set_ = true;
+    rgmin_exact_newton_ = method == RGMIN_RFO;
     if (auto* optimizer =
             std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
         optimizer->setMethod(method);
+}
+
+void GaussianProcessRegression::setRgminExactNewton(bool enabled) noexcept
+{
+    rgmin_exact_newton_ = enabled;
+    if (enabled) {
+        rgmin_method_ = RGMIN_RFO;
+        rgmin_method_set_ = true;
+    } else if (rgmin_method_ == RGMIN_RFO) {
+        rgmin_method_ = RGMIN_LBFGS;
+    }
+    if (auto* optimizer =
+            std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer))
+        optimizer->setExactNewton(enabled);
 }
 #endif
 
@@ -165,11 +180,15 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
     if (mode == HyperparameterOptimizationMode::MAP_LBFGS ||
         mode == HyperparameterOptimizationMode::RGMIN_OPT) {
         optimizer_state_->optimizer.emplace<funcmin::RgminOpt>();
-        std::get<funcmin::RgminOpt>(optimizer_state_->optimizer)
-            .setMethod(mode == HyperparameterOptimizationMode::RGMIN_OPT &&
-                               rgmin_method_set_
-                           ? rgmin_method_
-                           : RGMIN_LBFGS);
+        auto& optimizer =
+            std::get<funcmin::RgminOpt>(optimizer_state_->optimizer);
+        optimizer.setMethod(mode == HyperparameterOptimizationMode::RGMIN_OPT &&
+                                    rgmin_method_set_
+                                ? rgmin_method_
+                                : RGMIN_LBFGS);
+        optimizer.setExactNewton(
+            mode == HyperparameterOptimizationMode::RGMIN_OPT &&
+            rgmin_exact_newton_);
     } else {
         optimizer_state_->optimizer.emplace<funcmin::RgminScg>();
     }

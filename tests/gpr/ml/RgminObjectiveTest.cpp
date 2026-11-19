@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -19,6 +20,7 @@ struct TrackedObjective {
     int calls = 0;
     int work = 1;
     int other_work = -1;
+    int hessian_calls = 0;
     int throw_on_call = 0;
     bool nonstandard_exception = false;
     bool invalid_energy = false;
@@ -49,6 +51,18 @@ struct TrackedObjective {
             result.energy = std::numeric_limits<double>::infinity();
         if (calls == 1 && invalid_gradient)
             result.gradient(0) = std::numeric_limits<double>::quiet_NaN();
+    }
+
+    bool assembleExactHessian(const Eigen::VectorXd&, const gpr::EigenMatrix&,
+                              const Eigen::VectorXd&, int parameters,
+                              Eigen::MatrixXd& hessian)
+    {
+        ++hessian_calls;
+        if (parameters != 2) return false;
+        hessian = Eigen::Matrix2d::Zero();
+        hessian(0, 0) = 2.0;
+        hessian(1, 1) = 6.0;
+        return true;
     }
 };
 
@@ -497,6 +511,85 @@ TEST(RgminOptTest, PersistentRefitAtTheSamePointObservesTheChangedObjective)
     EXPECT_EQ(objective.visits[visits], start);
     EXPECT_EQ(optimizer.warmStarts(), 1u);
     EXPECT_LT((theta - objective.center).norm(), 1e-9);
+}
+
+TEST(RgminOptTest, ExactNewtonUsesAnalyticHessianAndMatchesDefaultOptimum)
+{
+    // These cover ordinary energy rows, a highly scaled objective, and an
+    // observation-index vector representing a derivative row.  They pin the
+    // objective/Hessian accounting without using a wall-clock measurement.
+    const std::array<Eigen::Vector2d, 3> starts{Eigen::Vector2d(2.0, -3.0),
+                                                Eigen::Vector2d(20.0, -30.0),
+                                                Eigen::Vector2d(-1.5, 4.0)};
+    for (const auto& start: starts) {
+        SCOPED_TRACE(start.transpose());
+        ObjectiveInputs inputs;
+        if (&start == &starts[2]) inputs.empty = Eigen::VectorXd::Zero(1);
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 40;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1e-10;
+        settings.common.tolerance_sol = 1e-10;
+
+        TrackedObjective exact_objective;
+        funcmin::RgminOpt exact;
+        exact.setExactNewton(true);
+        exact.setAlgorithmSettings(settings);
+        Eigen::VectorXd theta_exact = start;
+        const int exact_before = gpr::PhaseTimers::objective_count;
+        exact.optimize(inputs.x, inputs.empty, inputs.empty, theta_exact,
+                       &TrackedObjective::evaluate, exact_objective, 0.0,
+                       inputs.empty, &inputs.config);
+        EXPECT_FALSE(exact.failedOptim);
+        EXPECT_EQ(exact.newtonRoute(),
+                  funcmin::RgminOpt::NewtonRoute::Completed);
+        EXPECT_GT(exact_objective.hessian_calls, 0);
+        EXPECT_EQ(exact.physicalObjectiveWork(),
+                  static_cast<std::size_t>(gpr::PhaseTimers::objective_count -
+                                           exact_before));
+
+        TrackedObjective default_objective;
+        funcmin::RgminOpt standard;
+        standard.setAlgorithmSettings(settings);
+        Eigen::VectorXd theta_default = start;
+        standard.optimize(inputs.x, inputs.empty, inputs.empty, theta_default,
+                          &TrackedObjective::evaluate, default_objective, 0.0,
+                          inputs.empty, &inputs.config);
+        EXPECT_FALSE(standard.failedOptim);
+        EXPECT_EQ(default_objective.hessian_calls, 0);
+        EXPECT_NEAR((theta_exact - theta_default).norm(), 0.0, 1.0e-8);
+        EXPECT_GT(exact.physicalObjectiveWork(), 0u);
+        EXPECT_GT(standard.logicalObjectiveWork(), 0u);
+        EXPECT_EQ(exact_objective.calls, 2);
+        EXPECT_EQ(default_objective.calls, &start == &starts[0]   ? 8
+                                           : &start == &starts[1] ? 9
+                                                                  : 7);
+        EXPECT_EQ(exact_objective.hessian_calls, 1);
+    }
+}
+
+TEST(RgminOptTest, MethodAndExactNewtonStateCannotBecomeStale)
+{
+    funcmin::RgminOpt optimizer;
+    optimizer.setExactNewton(true);
+    EXPECT_TRUE(optimizer.usesExactNewton());
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Rfo);
+
+    optimizer.setMethod(RGMIN_LBFGS);
+    EXPECT_FALSE(optimizer.usesExactNewton());
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
+
+    optimizer.setMethod(RGMIN_RFO);
+    EXPECT_TRUE(optimizer.usesExactNewton());
+    optimizer.setExactNewton(false);
+    EXPECT_FALSE(optimizer.usesExactNewton());
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
+
+    for (const char* name: {"newton", "rfo"}) {
+        rgmin_method_t method = RGMIN_LBFGS;
+        EXPECT_TRUE(funcmin::RgminOpt::methodFromName(name, method));
+        EXPECT_EQ(method, RGMIN_RFO);
+    }
 }
 
 TEST(RgminOptTest, ColdSessionFirstTrialMovesAtMostTheInitialLogDistance)

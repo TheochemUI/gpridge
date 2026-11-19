@@ -2666,6 +2666,29 @@ TEST_F(SCGTest, RgminLbfgsActiveLengthscalesRemainFixedUntilFullRefit)
     checkFixedLengthscaleSubspace(optimizer);
 }
 
+TEST_F(SCGTest, RgminExactNewtonRunsTheRealGpObjective)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.settings.common.max_iter = 20;
+    data.settings.common.report_level = 0;
+    data.settings.common.tolerance_func = 1.0e-8;
+    data.settings.common.tolerance_sol = 1.0e-8;
+    funcmin::RgminOpt optimizer;
+    optimizer.setExactNewton(true);
+    optimizer.setAlgorithmSettings(data.settings);
+    optimizer.optimize(
+        data.x, data.x_ind, data.y, data.w,
+        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient, data.model,
+        0.0);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.newtonRoute(),
+              funcmin::RgminOpt::NewtonRoute::Completed);
+    EXPECT_GT(optimizer.acceptedSteps(), 0u);
+    EXPECT_GT(optimizer.logicalObjectiveWork(), 0u);
+    EXPECT_GT(optimizer.physicalObjectiveWork(), 0u);
+}
+
 TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)
 {
     struct ScaledBowl {

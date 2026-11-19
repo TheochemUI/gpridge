@@ -955,8 +955,7 @@ TEST_F(DistributedObjectiveTest,
         minus(column) -= step;
         const Eigen::VectorXd numeric =
             (gradient_at(plus) - gradient_at(minus)) / (2.0 * step);
-        const double scale =
-            std::max(1.0, numeric.cwiseAbs().maxCoeff());
+        const double scale = std::max(1.0, numeric.cwiseAbs().maxCoeff());
         EXPECT_LE((hessian.col(column) - numeric).cwiseAbs().maxCoeff(),
                   2.0e-3 * scale)
             << column;

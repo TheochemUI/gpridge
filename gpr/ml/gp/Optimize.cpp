@@ -297,8 +297,8 @@ struct CanonicalDistributedMapObjective {
         // zero's row-major value. Its operation order is independent of the
         // BLACS grid and probe ownership, so rank and thread counts cannot
         // alter the Hessian consumed by the optimizer.
-        bool ok = gp.assembleExactHessianLocalDense(x_ind, x, y, parameters,
-                                                    hessian);
+        bool ok =
+            gp.assembleExactHessianLocalDense(x_ind, x, y, parameters, hessian);
         int ok_int = ok ? 1 : 0;
         MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
         if (hessian.rows() != parameters || hessian.cols() != parameters)

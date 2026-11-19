@@ -1171,6 +1171,31 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
 #endif
 }
 
+#ifdef USE_RGMIN
+TEST(GprnCliTest, ExactRgminModesReachTheNebConfiguration)
+{
+    for (const char* mode: {"rgmin:rfo", "rgmin:newton"}) {
+        std::array<char*, 7> argv = {
+            const_cast<char*>("gprn"),
+            const_cast<char*>("--reactant"),
+            const_cast<char*>("r.con"),
+            const_cast<char*>("--product"),
+            const_cast<char*>("p.con"),
+            const_cast<char*>("--hyperparameter-mode"),
+            const_cast<char*>(mode),
+        };
+        const auto cli = parseCli(argv.size(), argv.data());
+        LoadedFrame frame;
+        gpr::neb::GPNEBConfig config;
+        EXPECT_NO_THROW(applyCliToNebConfig(cli, frame, frame, config));
+        EXPECT_EQ(config.hyperparameter_mode,
+                  gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        EXPECT_TRUE(config.rgmin_method_set);
+        EXPECT_EQ(config.rgmin_method, RGMIN_RFO);
+    }
+}
+#endif
+
 // An exception that escapes the driver (here the refusal of parallel kernel
 // blocks next to threaded dense algebra) ends the process with its message
 // and exit status 1. Without the handler std::terminate aborts with SIGABRT.

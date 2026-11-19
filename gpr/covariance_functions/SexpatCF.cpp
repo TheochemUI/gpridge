@@ -283,9 +283,8 @@ double SexpatCF::calculateLogPrior()
         prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
         double lp = 0.0;
-        const bool lognormal_magn =
-            use_lognormal_magn_prior_ &&
-            prior_parameters_lognormal.getS2() > 0.0;
+        const bool lognormal_magn = use_lognormal_magn_prior_ &&
+                                    prior_parameters_lognormal.getS2() > 0.0;
         const bool sqrtt_magn = prior_parameters_sqrtt.getS2() > 0.0 &&
                                 prior_parameters_sqrtt.getNu() > 0.0;
         if (lognormal_magn || sqrtt_magn) {
@@ -405,8 +404,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
             const double rho = *(active_lengths.data() + n);
             const double lam = pc_lambda_(n);
             if (lam > 0.0 && rho > 0.0 && std::isfinite(rho))
-                gradient(0, 1 + n) +=
-                    lengthPriorWeight(n) * (-1.0 + lam / rho);
+                gradient(0, 1 + n) += lengthPriorWeight(n) * (-1.0 + lam / rho);
         }
     };
 
@@ -419,9 +417,8 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
         lpg.resize(1, 1 + num_length_scales);
-        const bool lognormal_magn =
-            use_lognormal_magn_prior_ &&
-            prior_parameters_lognormal.getS2() > 0.0;
+        const bool lognormal_magn = use_lognormal_magn_prior_ &&
+                                    prior_parameters_lognormal.getS2() > 0.0;
         const bool sqrtt_magn = prior_parameters_sqrtt.getS2() > 0.0 &&
                                 prior_parameters_sqrtt.getNu() > 0.0;
         if (lognormal_magn) {
@@ -456,8 +453,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
                 if (length > 0.0 && std::isfinite(length))
                     lpg(0, 1 + n) =
                         -lengthPriorWeight(n) *
-                        (numerics::log(length) -
-                         hierarchical_mu_log_(n + 1)) /
+                        (numerics::log(length) - hierarchical_mu_log_(n + 1)) /
                         s2;
                 else
                     lpg(0, 1 + n) = 0.0;
@@ -485,8 +481,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         lpg.setZero();
         if (hierarchical_mu_log_.size() != expected) return lpg;
         const double s2_m = hierarchicalPriorVariance(0);
-        if (s2_m > 0.0 && magnSigma2 > 0.0 &&
-            std::isfinite(magnSigma2))
+        if (s2_m > 0.0 && magnSigma2 > 0.0 && std::isfinite(magnSigma2))
             lpg(0, 0) =
                 -(numerics::log(magnSigma2) - hierarchical_mu_log_(0)) / s2_m;
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {

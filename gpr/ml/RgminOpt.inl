@@ -28,8 +28,11 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     failedOptim = false;
     exhaustedIterationBudget = false;
     completedIterations = 0;
+    newton_route =
+        exact_newton ? NewtonRoute::Selected : NewtonRoute::NotSelected;
     logical_objective_work = 0;
     physical_objective_work = 0;
+    last_steps = 0;
 
     const MapObjectiveConfig map_cfg =
         objective_config != nullptr
@@ -72,7 +75,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         lower.array().isFinite().any() || upper.array().isFinite().any();
 
     using Ctx = RgminNlmlCtx<ClassName, FuncName>;
-    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, false, true,
+    Ctx ctx(x, x_ind, y, holder, func_to_min, map_cfg, exact_newton, true,
             settings.common.stop_requested);
     const auto record_work = [&] {
         logical_objective_work = ctx.logicalObjectiveWork();
@@ -295,10 +298,15 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             const std::vector<double> previous = wbuf;
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             report =
-                session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx, xt.get());
+                exact_newton
+                    ? session->step_hess_fg(&rgminEvalGrad<Ctx>, &rgminHess<Ctx>,
+                                            &ctx, xt.get())
+                    : session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx,
+                                    xt.get());
+            last_steps = report.steps;
             if (bound_first_step && iteration == 0)
                 session->set_maxmove(maxmove > 0.0 ? maxmove : 0.0);
-            if (ctx.failure.failed()) break;
+            if (ctx.failure.failed() || ctx.hessian_failed) break;
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             if (settings.common.report_level >= 2) {
                 std::fprintf(stderr,
@@ -428,6 +436,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                              error.what());
         }
         session.reset();
+        newton_route = exact_newton ? NewtonRoute::SolverFailure : newton_route;
         failedOptim = true;
         return;
     }
@@ -441,6 +450,13 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
+        session.reset();
+        newton_route = exact_newton ? NewtonRoute::SolverFailure : newton_route;
+        failedOptim = true;
+        return;
+    }
+    if (ctx.hessian_failed) {
+        newton_route = NewtonRoute::UnavailableHessian;
         session.reset();
         failedOptim = true;
         return;
@@ -486,6 +502,9 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         std::isfinite(report.value) && std::isfinite(report.grad_norm) &&
         (report.grad_norm <= ctrl.gtol || step_converged || box_stationary);
     failedOptim = !converged;
+    if (exact_newton)
+        newton_route = converged ? NewtonRoute::Completed
+                                 : NewtonRoute::IndefiniteAfterTrustShift;
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
     // A fit that did not converge leaves no memory the next fit trusts.

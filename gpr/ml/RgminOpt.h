@@ -35,10 +35,17 @@ namespace funcmin {
 /// RgminScg stays separate: rgmin_minimize_scg takes SCG parameters
 /// and a curvature callback the generic entry does not carry.
 ///
-/// Newton and RFO need an analytic Hessian of the marginal
-/// likelihood, which this objective does not supply.
 class RgminOpt {
 public:
+    enum class NewtonRoute {
+        NotSelected,
+        Selected,
+        Completed,
+        UnavailableHessian,
+        IndefiniteAfterTrustShift,
+        SolverFailure,
+    };
+
     bool failedOptim = false;
     bool exhaustedIterationBudget = false;
     int completedIterations = 0;
@@ -51,22 +58,37 @@ public:
     void setMethod(rgmin::Method m) noexcept
     {
         method = m;
+        exact_newton = method == rgmin::Method::Rfo;
     }
     void setMethod(rgmin_method_t m) noexcept
     {
-        method = static_cast<rgmin::Method>(m);
+        setMethod(static_cast<rgmin::Method>(m));
     }
     [[nodiscard]] rgmin::Method getMethod() const noexcept
     {
         return method;
     }
+    /// Opt into exact-Hessian RFO. This is intentionally separate from the C
+    /// ABI method enum: the callback is a C++ GP integration detail.
+    void setExactNewton(bool enabled) noexcept
+    {
+        exact_newton = enabled;
+        if (enabled) method = rgmin::Method::Rfo;
+        else if (method == rgmin::Method::Rfo)
+            method = rgmin::Method::Lbfgs;
+    }
+    [[nodiscard]] bool usesExactNewton() const noexcept
+    {
+        return exact_newton;
+    }
+    [[nodiscard]] NewtonRoute newtonRoute() const noexcept
+    {
+        return newton_route;
+    }
 
     /// Map a `rgmin:<method>` spelling onto the solver enum.
     ///
-    /// Newton and RFO are absent on purpose: both need an analytic
-    /// Hessian of the marginal likelihood, which the MAP objective
-    /// does not supply. Accepting their names here would build a
-    /// session that cannot take a step.
+    /// Newton and RFO both select the analytic-Hessian RFO integration.
     [[nodiscard]] static bool methodFromName(const char* name,
                                              rgmin_method_t& out) noexcept
     {
@@ -86,6 +108,8 @@ public:
             {"bb", RGMIN_BB},
             {"fire", RGMIN_FIRE},
             {"fire2", RGMIN_FIRE2},
+            {"newton", RGMIN_RFO},
+            {"rfo", RGMIN_RFO},
             {"dogleg", RGMIN_DOGLEG},
             {"pso", RGMIN_PSO},
             // Nonlinear conjugate gradient rules.
@@ -212,6 +236,11 @@ public:
     {
         return physical_objective_work;
     }
+    /// Accepted solver steps reported by the most recent fit.
+    [[nodiscard]] std::size_t acceptedSteps() const noexcept
+    {
+        return last_steps;
+    }
 
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
@@ -223,6 +252,8 @@ public:
 private:
     gpr::ScgOptimizationSettings settings;
     rgmin::Method method = rgmin::Method::Lbfgs;
+    bool exact_newton = false;
+    NewtonRoute newton_route = NewtonRoute::NotSelected;
     std::size_t memory = 0;
     double maxmove = 0.0;
     double gtol = 0.0;
@@ -247,6 +278,7 @@ private:
     std::vector<std::vector<double>> retained_y;
     std::size_t warm_starts = 0;
     std::size_t last_warm_pairs = 0;
+    std::size_t last_steps = 0;
     std::size_t logical_objective_work = 0;
     std::size_t physical_objective_work = 0;
 };
