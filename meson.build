@@ -664,6 +664,7 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/bo/BayesianQuadrature.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
     'gpr/quantum/ArcTailOptimizer.cpp',

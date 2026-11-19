@@ -1032,6 +1032,14 @@ test_array = [  #
         'test_bayesian_quadrature_kernel',
         files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
     ],
+    [
+        'test_bayesian_quadrature_convergence',
+        files('gpr/bo/BayesianQuadratureConvergenceTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_calibration',
+        files('gpr/bo/BayesianQuadratureCalibrationTest.cpp'),
+    ],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
