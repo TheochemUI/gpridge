@@ -4,9 +4,11 @@
 #include "EnvironmentKokkosAssembly.h"
 
 #include <Kokkos_Core.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "../linalg/KokkosDeviceOps.h"
 
@@ -112,9 +114,29 @@ DeviceEnvironments upload(const gpr::detail::EnvironmentBatchView& source)
     return DeviceEnvironments(std::move(result));
 }
 
+std::size_t pairsPerChunk(const DeviceEnvironments& left_environments,
+                          const DeviceEnvironments& right_environments,
+                          int channel_count, std::size_t scratch_bytes)
+{
+    if (left_environments.empty() || right_environments.empty() ||
+        channel_count <= 0)
+        throw std::invalid_argument("invalid environment chunk shape");
+    const auto& left = left_environments.storage()->view;
+    const auto& right = right_environments.storage()->view;
+    const std::size_t al = left.atoms, ar = right.atoms;
+    const std::size_t dl = left.dimensions, dr = right.dimensions;
+    const std::size_t features = left.features;
+    const std::size_t nc = channel_count;
+    const std::size_t doubles = al * ar * (2 + dl + dr) +
+                                nc * al * dr * features + nc * al * dl * dr +
+                                nc * (1 + dl) * (1 + dr);
+    return std::max<std::size_t>(1, scratch_bytes / (doubles * sizeof(double)));
+}
+
 Eigen::VectorXd assemble(const DeviceEnvironments& left_environments,
                          const DeviceEnvironments& right_environments,
-                         const gpr::detail::EnvironmentPairBatch& batch)
+                         const gpr::detail::EnvironmentPairBatch& batch,
+                         std::size_t scratch_bytes)
 {
     if (left_environments.empty() || right_environments.empty())
         throw std::invalid_argument("empty device environments");
@@ -140,38 +162,53 @@ Eigen::VectorXd assemble(const DeviceEnvironments& left_environments,
     const std::size_t gram_size = nc * al * dl * dr;
     const std::size_t block_size = nc * (1 + dl) * (1 + dr);
 
-    const auto left_indices =
-        detail::copy(batch.left_indices, count, "gpr left indices");
-    const auto right_indices =
-        detail::copy(batch.right_indices, count, "gpr right indices");
+    // Every work item reads one pair and writes one entry, so a chunk of
+    // pairs gives the bits the whole batch would. The scratch holds one
+    // chunk and is reused; only the finished blocks cross to the host.
+    const std::size_t chunk =
+        std::min(count, pairsPerChunk(left_environments, right_environments,
+                                      batch.channel_count, scratch_bytes));
     const auto channels = detail::copy(batch.channels, nc, "gpr channels");
-    const gpr::detail::EnvironmentPairBatch device{left.view,
-                                                   right.view,
-                                                   left_indices.data(),
-                                                   right_indices.data(),
-                                                   channels.data(),
-                                                   batch.channel_count,
-                                                   count,
-                                                   batch.magnitude};
-
-    DeviceArray<double> jets(std::string("gpr jets"), count * jet_size);
+    DeviceArray<double> jets(std::string("gpr jets"), chunk * jet_size);
     DeviceArray<double> weighted(std::string("gpr weighted"),
-                                 count * weighted_size);
-    DeviceArray<double> grams(std::string("gpr grams"), count * gram_size);
-    DeviceArray<double> blocks(std::string("gpr blocks"), count * block_size);
+                                 chunk * weighted_size);
+    DeviceArray<double> grams(std::string("gpr grams"), chunk * gram_size);
+    DeviceArray<double> blocks(std::string("gpr blocks"), chunk * block_size);
 
-    detail::execute(count * al * ar,
-                    gpr::detail::EnvironmentPairJets{device, jets.data()});
-    detail::execute(count * weighted_size,
-                    gpr::detail::EnvironmentWeightedJacobians{
-                        device, jets.data(), weighted.data()});
-    detail::execute(count * gram_size,
-                    detail::GramEntries{device, weighted.data(), grams.data()});
-    detail::execute(count * block_size,
-                    gpr::detail::EnvironmentBlockEntries{
-                        device, jets.data(), grams.data(), blocks.data()});
-    Eigen::VectorXd result;
-    kd::to_eigen(blocks, result);
+    Eigen::VectorXd result(static_cast<Eigen::Index>(count * block_size));
+    for (std::size_t first = 0; first < count; first += chunk) {
+        const std::size_t pairs = std::min(chunk, count - first);
+        const auto left_indices =
+            detail::copy(batch.left_indices + first, pairs, "gpr left indices");
+        const auto right_indices = detail::copy(batch.right_indices + first,
+                                                pairs, "gpr right indices");
+        const gpr::detail::EnvironmentPairBatch device{left.view,
+                                                       right.view,
+                                                       left_indices.data(),
+                                                       right_indices.data(),
+                                                       channels.data(),
+                                                       batch.channel_count,
+                                                       pairs,
+                                                       batch.magnitude};
+        detail::execute(pairs * al * ar,
+                        gpr::detail::EnvironmentPairJets{device, jets.data()});
+        detail::execute(pairs * weighted_size,
+                        gpr::detail::EnvironmentWeightedJacobians{
+                            device, jets.data(), weighted.data()});
+        detail::execute(
+            pairs * gram_size,
+            detail::GramEntries{device, weighted.data(), grams.data()});
+        detail::execute(pairs * block_size,
+                        gpr::detail::EnvironmentBlockEntries{
+                            device, jets.data(), grams.data(), blocks.data()});
+        const std::size_t length = pairs * block_size;
+        Kokkos::View<double*, Kokkos::HostSpace,
+                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+            host(result.data() + first * block_size, length);
+        Kokkos::deep_copy(
+            host,
+            Kokkos::subview(blocks, std::make_pair(std::size_t(0), length)));
+    }
     return result;
 }
 
