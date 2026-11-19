@@ -323,3 +323,124 @@ fn safe_wrappers_reject_undersized_and_negative_dims() {
         .expect_err("negative n_atoms in force_with_uncertainty must error");
     assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
 }
+
+struct DimerRows {
+    r: Vec<f64>,
+    e: Vec<f64>,
+    g: Vec<f64>,
+    oracle_calls: usize,
+}
+
+impl DimerRows {
+    const N_COORDS: usize = 6;
+
+    fn new() -> Self {
+        DimerRows {
+            r: Vec::new(),
+            e: Vec::new(),
+            g: Vec::new(),
+            oracle_calls: 0,
+        }
+    }
+
+    fn evaluate(&mut self, distance: f64) {
+        let x = [0.0, 0.0, 0.0, distance, 0.0, 0.0];
+        let (energy, gradient) = safe::potential_lj(&x, 2, 1.0, 1.0).expect("lj");
+        self.oracle_calls += 1;
+        self.r.extend_from_slice(&x);
+        self.e.push(energy);
+        self.g.extend_from_slice(&gradient);
+    }
+
+    fn row(&self, i: usize) -> (&[f64], &[f64], &[f64]) {
+        let n = Self::N_COORDS;
+        (&self.r[i * n..(i + 1) * n], &self.e[i..i + 1], &self.g[i * n..(i + 1) * n])
+    }
+}
+
+fn fitted_dimer_model(rows: &mut DimerRows) -> safe::Model {
+    for distance in [0.95, 1.05, 1.2, 1.4, 1.7] {
+        rows.evaluate(distance);
+    }
+    let atoms = safe::Atoms::simple(2).expect("atoms");
+    let mut model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    let mut cfg = safe::model_config_defaults();
+    cfg.max_iter = 100;
+    cfg.report_level = 0;
+    model.init(&cfg, &atoms).expect("init");
+    let (_, lengthscales) = model
+        .train_marginal_likelihood(&rows.r, &rows.e, &rows.g, 5, DimerRows::N_COORDS as i32)
+        .expect("train_marginal_likelihood");
+    assert!((lengthscales[0] - 0.351355913282079).abs() < 1e-9);
+    model
+}
+
+// The evidence gate: rows the posterior explains are appended at fixed
+// hyperparameters, a contradicted row is answered by one warm refit. The
+// verdicts, running totals and oracle calls are exact for this fixture.
+#[test]
+fn rows_agree_gate_appends_and_refits_exactly() {
+    let n_coords = DimerRows::N_COORDS;
+    let mut rows = DimerRows::new();
+    let mut model = fitted_dimer_model(&mut rows);
+    let norm = gpr::gpr_conv_norm_t_GPR_NORM_L2;
+    let expected = [
+        (safe::RowsVerdict::Consistent, 0.127893779389375),
+        (safe::RowsVerdict::Consistent, 0.127893779389375),
+        (safe::RowsVerdict::Contradicted, 61.7892568597237),
+    ];
+    let mut appends = 0;
+    let mut warm_refits = 0;
+    for (k, distance) in [1.3, 1.5, 0.8].into_iter().enumerate() {
+        rows.evaluate(distance);
+        let n_rows = 5 + k + 1;
+        let (r, e, g) = rows.row(n_rows - 1);
+        let agreement = model
+            .rows_agree(r, e, g, 1, n_coords as i32, norm)
+            .expect("rows_agree");
+        assert_eq!(agreement.verdict, expected[k].0);
+        assert!((agreement.evidence_nats - expected[k].1).abs() < 1e-8);
+        assert_eq!(model.n_observations(), (n_rows - 1) as i32);
+        if agreement.verdict == safe::RowsVerdict::Consistent {
+            model
+                .append_fixed(r, e, g, 1, n_coords as i32)
+                .expect("append_fixed");
+            appends += 1;
+        } else {
+            model
+                .train_warm(&rows.r, &rows.e, &rows.g, n_rows as i32, n_coords as i32)
+                .expect("train_warm");
+            warm_refits += 1;
+        }
+        assert_eq!(model.n_observations(), n_rows as i32);
+    }
+    assert_eq!(appends, 2);
+    assert_eq!(warm_refits, 1);
+    assert_eq!(rows.oracle_calls, 8);
+    let lengthscales = model.lengthscales().expect("lengthscales");
+    assert!((lengthscales[0] - 0.0854198191157956).abs() < 1e-9);
+}
+
+// Forces alone are never judged: a row whose forces are exact but whose
+// energy is wrong contradicts the posterior, and a row without its energy is
+// refused.
+#[test]
+fn rows_agree_judges_the_energy_and_refuses_a_missing_one() {
+    let n_coords = DimerRows::N_COORDS;
+    let mut rows = DimerRows::new();
+    let mut model = fitted_dimer_model(&mut rows);
+    let norm = gpr::gpr_conv_norm_t_GPR_NORM_L2;
+    rows.evaluate(1.3);
+    let (r, e, g) = rows.row(5);
+    let shifted = [e[0] + 5.0];
+    let agreement = model
+        .rows_agree(r, &shifted, g, 1, n_coords as i32, norm)
+        .expect("rows_agree");
+    assert_eq!(agreement.verdict, safe::RowsVerdict::Contradicted);
+    assert!((agreement.evidence_nats - 346921.693777999).abs() < 1e-9 * 346921.693777999);
+    let refused = model.rows_agree(r, &e[..0], g, 1, n_coords as i32, norm);
+    assert_eq!(
+        refused.expect_err("an absent energy is refused").status,
+        gpr::GPR_ERR_INVALID_ARG
+    );
+}
