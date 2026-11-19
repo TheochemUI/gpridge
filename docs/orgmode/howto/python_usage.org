@@ -7,7 +7,8 @@ oracle, hand a surrogate from a band to a saddle search, and use the low-level
 objects. Every block runs in the documentation test, in order, in one Python
 session, so a block can use the names that earlier blocks define.
 
-For a first search from start to finish, read
+For a first search in a few lines, read
+[[file:../getting-started/quickstart_python.org][Quickstart: Python]]. For a first search with the class interface, read
 [[file:../tutorials/first_gp_dimer.org][Python API: a first dimer search]]. The classes, errors and termination reasons
 are listed in [[file:../reference/bindings/python.org][Python bindings]]. Install the package as described in
 [[file:../getting-started/installation.org][Installation]].

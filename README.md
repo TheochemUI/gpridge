@@ -37,7 +37,8 @@ GPRidge has three interfaces:
     structures, and `gprd` refines a saddle from one structure and one dimer
     orientation. Every flag is in the
     [CLI reference](https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/reference/cli_reference.org).
--   **Python**: the `gpr_optim` module provides `GPNEB`, `GPDimer` and
+-   **Python**: the `gpr_optim` module provides the one-call searches `neb`,
+    `dimer` and `minimize`, and the classes `GPNEB`, `GPDimer` and
     `GaussianProcess`, with ASE calculators. See
     [Python usage](https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/howto/python_usage.org).
 -   **C library**: `libgpr_optim` with the header `gpr/capi/gpr_optim_c.h`. The
@@ -80,9 +81,38 @@ the result.
 
 # A first search
 
-From the repository root, with `builddir/gprn` built, this runs a GP-NEB band
-between two relaxed Lennard-Jones pentamer structures. The built-in
-Lennard-Jones potential needs no model file:
+With the Python module installed and ASE available, this finds the
+barrier for a gold adatom that hops between two hollow sites of an
+Al(100) slab. Everything below the slab is frozen, and the oracle is
+ASE's EMT calculator:
+
+    import gpr_optim
+    from ase.build import add_adsorbate, fcc100
+    from ase.calculators.emt import EMT
+    from ase.constraints import FixAtoms
+    
+    slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
+    add_adsorbate(slab, "Au", 1.9, "hollow")
+    slab.pbc = [True, True, False]
+    slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+    product = slab.copy()
+    product.positions[-1, 0] += slab.cell[0, 0] / 2
+    band = gpr_optim.neb(slab, product, EMT())
+    print(band)
+
+The last line prints the barrier (about 0.344 eV), the number of oracle
+calls and the stop reason. `gpr_optim.dimer(start, calculator)` refines a
+saddle from a geometry near it, and `gpr_optim.dimer(band)` starts from a
+band. The
+[Python quickstart](https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/getting-started/quickstart_python.org)
+explains the result and shows the dimer. The
+[start-point how-to](https://github.com/TheochemUI/gpridge/blob/develop/docs/orgmode/howto/own_start.org)
+covers files, bands, arrays and the initial dimer mode.
+
+From the repository root, with `builddir/gprn` built, the same kind of
+search runs from the command line. This one is a GP-NEB band between two
+relaxed Lennard-Jones pentamer structures. The built-in Lennard-Jones
+potential needs no model file:
 
     mkdir pentamer-band && cd pentamer-band
     cp ../examples/lj-pentamer/reactant.con \
