@@ -7,8 +7,8 @@
  * @brief Kernel moments for box and Gaussian measures.
  *
  * Isotropic Matérn moments in any dimension are a one-dimensional
- * generalized Gauss–Laguerre mixture of analytic squared-exponential
- * moments. The mixture is the identity
+ * gamma scale mixture of analytic squared-exponential moments, evaluated by
+ * Gauss–Legendre panels in log t. The mixture is the identity
  * k_ν(r) = 1/Γ(ν) ∫ t^{ν-1} e^{-t} exp(-ν r^2 / (2t)) dt,
  * so each node is a squared exponential with lengthscales ell * sqrt(t/ν).
  */
@@ -22,6 +22,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "gpr/bo/StationaryKernel.h"
@@ -75,33 +76,6 @@ inline double squaredExponentialBoxCross(const Eigen::VectorXd& lower,
                  primitive(c - b);
     }
     return static_cast<double>(value);
-}
-
-/// Generalized Gauss–Laguerre rule for ∫_0^∞ t^α e^{-t} f(t) dt.
-/// Weights sum to Γ(α+1).
-inline std::pair<Eigen::VectorXd, Eigen::VectorXd> generalizedGaussLaguerre(
-    double alpha, int order)
-{
-    if (!(alpha > -1.0) || !std::isfinite(alpha) || order <= 0) {
-        throw std::invalid_argument("Gauss-Laguerre parameters are invalid");
-    }
-    Eigen::MatrixXd jacobi = Eigen::MatrixXd::Zero(order, order);
-    for (int index = 0; index < order; ++index) {
-        jacobi(index, index) = 2.0 * index + alpha + 1.0;
-        if (index + 1 < order) {
-            const double coupling =
-                std::sqrt((index + 1.0) * (index + 1.0 + alpha));
-            jacobi(index, index + 1) = coupling;
-            jacobi(index + 1, index) = coupling;
-        }
-    }
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(jacobi);
-    if (solver.info() != Eigen::Success) {
-        throw std::runtime_error("Gauss-Laguerre eigenproblem failed");
-    }
-    const double mass = std::tgamma(alpha + 1.0);
-    return {solver.eigenvalues(),
-            mass * solver.eigenvectors().row(0).array().square().matrix()};
 }
 
 struct MaternMixture {
@@ -369,6 +343,119 @@ inline double squaredExponentialGaussianDouble1D(double variance,
 {
     const double length_squared = lengthscale * lengthscale;
     return lengthscale / std::sqrt(length_squared + 2.0 * variance);
+}
+
+/// Largest number of joint mixture nodes the product-Matérn moments under a
+/// non-diagonal Gaussian will evaluate. With the nodes of the accurate
+/// one-dimensional rule this admits two dimensions and no more.
+inline constexpr double kMaxProductMixtureNodes = 2.0e5;
+
+/// Indices of the mixture nodes whose weight is above the cut that keeps the
+/// pruned mass below the kernel error budget.
+inline std::vector<Eigen::Index> activeMixtureNodes(const MaternMixture& rule)
+{
+    std::vector<Eigen::Index> active;
+    for (Eigen::Index index = 0; index < rule.nodes.size(); ++index) {
+        if (rule.weights[index] > 1e-18) active.push_back(index);
+    }
+    return active;
+}
+
+inline void requireProductMixtureBudget(const MaternMixture& rule,
+                                        Eigen::Index dimension)
+{
+    const double per_axis =
+        static_cast<double>(activeMixtureNodes(rule).size());
+    const double joint = std::pow(per_axis, static_cast<double>(dimension));
+    if (joint > kMaxProductMixtureNodes) {
+        throw std::domain_error(
+            "product Matern under a non-diagonal Gaussian needs " +
+            std::to_string(static_cast<long long>(per_axis)) + "^" +
+            std::to_string(static_cast<long long>(dimension)) +
+            " joint mixture nodes, above the limit of " +
+            std::to_string(static_cast<long long>(kMaxProductMixtureNodes)) +
+            "; use a diagonal covariance, an isotropic Matern kernel, or a "
+            "squared-exponential kernel");
+    }
+}
+
+/// Visits every joint node of a product mixture. `visit(weight, scales)`
+/// receives the product weight and the per-axis scale factors.
+template <class Visitor>
+inline void forEachProductMixtureNode(const MaternMixture& rule,
+                                      const std::vector<Eigen::Index>& active,
+                                      Eigen::Index dimension, Visitor&& visit)
+{
+    std::vector<std::size_t> counter(static_cast<std::size_t>(dimension), 0);
+    Eigen::VectorXd scales(dimension);
+    while (true) {
+        long double weight = 1.0L;
+        for (Eigen::Index dim = 0; dim < dimension; ++dim) {
+            const Eigen::Index node =
+                active[counter[static_cast<std::size_t>(dim)]];
+            weight *= rule.weights[node];
+            scales[dim] = mixtureScale(rule.nodes[node], rule.nu);
+        }
+        visit(static_cast<double>(weight), scales);
+        Eigen::Index axis = 0;
+        while (axis < dimension) {
+            auto& slot = counter[static_cast<std::size_t>(axis)];
+            if (++slot < active.size()) break;
+            slot = 0;
+            ++axis;
+        }
+        if (axis == dimension) return;
+    }
+}
+
+/// Product Matérn kernel mean under a Gaussian with any covariance. Each axis
+/// is a gamma scale mixture of squared exponentials, so the product is a
+/// joint mixture of squared exponentials with diagonal scales, and each term
+/// has the closed full-covariance Gaussian moment.
+inline Eigen::VectorXd maternProductGaussianMeans(
+    const MaternMixture& rule, const Eigen::MatrixXd& points,
+    const Eigen::VectorXd& mean, const Eigen::MatrixXd& covariance,
+    const Eigen::VectorXd& lengthscales)
+{
+    const Eigen::Index dimension = lengthscales.size();
+    requireProductMixtureBudget(rule, dimension);
+    const std::vector<Eigen::Index> active = activeMixtureNodes(rule);
+    std::vector<long double> sums(static_cast<std::size_t>(points.rows()),
+                                  0.0L);
+    forEachProductMixtureNode(
+        rule, active, dimension,
+        [&](double weight, const Eigen::VectorXd& scales) {
+            const Eigen::VectorXd scaled = lengthscales.cwiseProduct(scales);
+            for (Eigen::Index row = 0; row < points.rows(); ++row) {
+                sums[static_cast<std::size_t>(row)] +=
+                    static_cast<long double>(weight) *
+                    squaredExponentialGaussianMean(points.row(row).transpose(),
+                                                   mean, covariance, scaled);
+            }
+        });
+    Eigen::VectorXd result(points.rows());
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        result[row] = static_cast<double>(sums[static_cast<std::size_t>(row)]);
+    }
+    return result;
+}
+
+inline double maternProductGaussianDouble(const MaternMixture& rule,
+                                          const Eigen::MatrixXd& covariance,
+                                          const Eigen::VectorXd& lengthscales)
+{
+    const Eigen::Index dimension = lengthscales.size();
+    requireProductMixtureBudget(rule, dimension);
+    const std::vector<Eigen::Index> active = activeMixtureNodes(rule);
+    long double sum = 0.0L;
+    forEachProductMixtureNode(
+        rule, active, dimension,
+        [&](double weight, const Eigen::VectorXd& scales) {
+            sum += static_cast<long double>(weight) *
+                   squaredExponentialGaussianDouble(
+                       covariance, lengthscales.cwiseProduct(scales));
+        });
+    return static_cast<double>(sum);
 }
 
 inline bool covarianceIsDiagonal(const Eigen::MatrixXd& covariance)
