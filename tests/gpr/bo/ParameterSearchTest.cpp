@@ -6,6 +6,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "gpr/bo/ExpectedImprovement.h"
@@ -137,6 +138,76 @@ TEST(ScalarGaussianProcess, UsesTheDistanceTheKernelSupplies)
     query << 1.0, 40.0;
     process.predict(query, mean, deviation);
     EXPECT_NEAR(mean, 1.0, 1e-6);
+}
+
+TEST(ScalarGaussianProcess, ProfilesAConstantMeanByDefault)
+{
+    Eigen::MatrixXd inputs(3, 1);
+    inputs << 0.0, 0.5, 1.0;
+    Eigen::VectorXd outputs = Eigen::VectorXd::Constant(3, 4.25);
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.2)),
+        gpr::bo::SquaredExponential(1.0)));
+    process.setObservationNoiseVariances(Eigen::VectorXd::Zero(3));
+    process.setObservations(inputs, outputs);
+    ASSERT_TRUE(process.fit());
+
+    Eigen::MatrixXd queries(2, 1);
+    queries << 0.25, 0.75;
+    Eigen::VectorXd means;
+    Eigen::VectorXd deviations;
+    process.predict(queries, means, deviations);
+    EXPECT_DOUBLE_EQ(process.priorMean(), 4.25);
+    EXPECT_NEAR(means[0], 4.25, 32.0 * std::numeric_limits<double>::epsilon());
+    EXPECT_NEAR(means[1], 4.25, 32.0 * std::numeric_limits<double>::epsilon());
+}
+
+TEST(ScalarGaussianProcess, ConditionsExactEndpointsBesideNoisyInteriorPoints)
+{
+    Eigen::MatrixXd inputs(6, 1);
+    inputs << 0.0, 1e-8, 0.25, 0.5, 0.75, 1.0;
+    Eigen::VectorXd outputs(6);
+    for (Eigen::Index i = 0; i < inputs.rows(); ++i) {
+        outputs[i] = std::sin(inputs(i, 0));
+    }
+    Eigen::VectorXd noise(6);
+    noise << 0.0, 0.0, 2e-4, 5e-4, 3e-4, 0.0;
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.35)),
+        gpr::bo::Matern52(1.0)));
+    process.setObservationNoiseVariances(noise);
+    process.setObservations(inputs, outputs);
+    ASSERT_TRUE(process.fit());
+    EXPECT_TRUE(std::isfinite(process.conditionNumber()));
+    EXPECT_GE(process.effectiveNugget(), 0.0);
+
+    double mean = 0.0;
+    double deviation = 0.0;
+    Eigen::VectorXd query(1);
+    query << 0.0;
+    process.predict(query, mean, deviation);
+    EXPECT_NEAR(mean, outputs[0], 2e-7);
+    query << 1e-8;
+    process.predict(query, mean, deviation);
+    EXPECT_NEAR(mean, outputs[1], 2e-7);
+    query << 1.0;
+    process.predict(query, mean, deviation);
+    EXPECT_NEAR(mean, outputs[5], 2e-7);
+}
+
+TEST(ScalarGaussianProcess, AddsNoNuggetWhenConditioningDoesNotRequireIt)
+{
+    Eigen::MatrixXd inputs(3, 1);
+    inputs << 0.0, 0.5, 1.0;
+    Eigen::VectorXd outputs(3);
+    outputs << -1.0, 0.5, 2.0;
+    gpr::bo::ScalarGaussianProcess process(gpr::bo::stationaryKernel(
+        gpr::bo::ScaledEuclideanDistance(Eigen::VectorXd::Constant(1, 0.1)),
+        gpr::bo::SquaredExponential(1.0)));
+    process.setObservationNoiseVariances(Eigen::VectorXd::Zero(3));
+    process.setObservations(inputs, outputs);
+    ASSERT_TRUE(process.fit());
+    EXPECT_DOUBLE_EQ(process.effectiveNugget(), 0.0);
 }
 
 struct DoubledSquareDistance {
