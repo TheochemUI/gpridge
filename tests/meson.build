@@ -357,6 +357,15 @@ fortran_capi_parity_test = executable(
     link_with: libgpr_optim,
 )
 test('test_fortran_capi_parity', fortran_capi_parity_test, env: test_env, timeout: 300)
+fortran_analytic_bq_test = executable(
+    'test_fortran_analytic_bq',
+    files('../fortran/gpr_optim.f90', 'fortran/AnalyticBqTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test('test_fortran_analytic_bq', fortran_analytic_bq_test, env: test_env, timeout: 300)
 
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.

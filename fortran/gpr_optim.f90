@@ -111,14 +111,14 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_PRODUCT   = 2
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_LEBESGUE_BOX = 0
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_UNIFORM_BOX  = 1
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_GAUSSIAN     = 2
   integer(c_int), parameter, public :: GPR_BQ_HYPER_FIXED        = 0
   integer(c_int), parameter, public :: GPR_BQ_HYPER_ML           = 1
   integer(c_int), parameter, public :: GPR_BQ_HYPER_MAP          = 2
   integer(c_int), parameter, public :: GPR_BQ_HYPER_TP_MARGINAL  = 3
   integer(c_int), parameter, public :: GPR_BQ_HYPER_MARGINALIZED = 4
-  integer(c_int), parameter, public :: GPR_BQ_MEASURE_LEBESGUE_BOX = 0
-  integer(c_int), parameter, public :: GPR_BQ_MEASURE_UNIFORM_BOX = 1
-  integer(c_int), parameter, public :: GPR_BQ_MEASURE_GAUSSIAN = 2
   integer(c_int), parameter, public :: GPR_BQ_BASIS_NONE = 0
   integer(c_int), parameter, public :: GPR_BQ_BASIS_CONSTANT = 1
   integer(c_int), parameter, public :: GPR_BQ_BASIS_AFFINE = 2
@@ -197,6 +197,12 @@ module gpr_optim
   public :: c_gpr_bq_candidate_variance_reduction_checked
   public :: c_gpr_bq_select_batch_candidates_checked
   public :: c_gpr_bq_calibrate_loo_checked, c_gpr_bq_calibrate_loo_scores_checked
+  public :: c_gpr_bq_derivative_integrate_checked
+  public :: c_gpr_bq_free_energy_profile_checked
+  public :: c_gpr_bq_symmetric_nodes_checked, c_gpr_bq_symmetric_integrate_checked
+  public :: c_gpr_bq_lattice_generating_vector_checked
+  public :: c_gpr_bq_lattice_integrate_checked
+  public :: c_gpr_bq_matern_mixture_rule_checked
   interface
     ! Version
     type(c_ptr) function c_gpr_version() bind(C, name='gpr_version')
@@ -786,6 +792,95 @@ module gpr_optim
       type(*) :: report
       real(c_double) :: scores(*)
       integer(c_size_t), value :: n
+    end function
+
+    ! Optional (NULL-able) buffers below are type(c_ptr), value: pass
+    ! c_loc(array) or c_null_ptr.
+    integer(c_int) function c_gpr_bq_derivative_integrate_checked( &
+        kernel, measure, d, lengthscales, nls, magn, a, na, b, nb, basis, fit, &
+        X, nx, directions, ndir, y, ny, noise, nn, n, mean, var, weights, nw) &
+        bind(C, name='gpr_bq_derivative_integrate_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      integer(c_int), value :: kernel, measure, d, basis, fit, n
+      real(c_double) :: lengthscales(*), magn
+      real(c_double), intent(in) :: a(*), b(*), X(*), y(*)
+      type(c_ptr), value :: directions, noise, weights
+      integer(c_size_t), value :: nls, na, nb, nx, ndir, ny, nn, nw
+      real(c_double) :: mean, var
+    end function
+
+    integer(c_int) function c_gpr_bq_free_energy_profile_checked( &
+        kernel, d, lengthscales, nls, magn, force_sign, positions, np, &
+        tangents, nt, forces, nf, errors, ne, n, path, npath, n_path, &
+        mean, nm, covariance, nc) &
+        bind(C, name='gpr_bq_free_energy_profile_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      integer(c_int), value :: kernel, d, n, n_path
+      real(c_double), intent(in) :: lengthscales(*), positions(*), tangents(*)
+      real(c_double), intent(in) :: forces(*), path(*)
+      real(c_double), value :: magn, force_sign
+      type(c_ptr), value :: errors, covariance
+      integer(c_size_t), value :: nls, np, nt, nf, ne, npath, nm, nc
+      real(c_double) :: mean(*)
+    end function
+
+    integer(c_int) function c_gpr_bq_symmetric_nodes_checked( &
+        d, sign_only, generators, ng, n_gen, n_nodes, nodes, nn, sizes, ns) &
+        bind(C, name='gpr_bq_symmetric_nodes_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      integer(c_int), value :: d, sign_only, n_gen
+      real(c_double), intent(in) :: generators(*)
+      integer(c_int) :: n_nodes
+      type(c_ptr), value :: nodes, sizes
+      integer(c_size_t), value :: ng, nn, ns
+    end function
+
+    integer(c_int) function c_gpr_bq_symmetric_integrate_checked( &
+        kernel, measure, d, lengthscales, nls, magn, a, na, b, nb, sign_only, &
+        constant_basis, generators, ng, n_gen, values, nv, mean, var) &
+        bind(C, name='gpr_bq_symmetric_integrate_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      integer(c_int), value :: kernel, measure, d, sign_only, constant_basis, n_gen
+      real(c_double), intent(in) :: lengthscales(*), a(*), b(*), generators(*)
+      real(c_double), intent(in) :: values(*)
+      real(c_double), value :: magn
+      integer(c_size_t), value :: nls, na, nb, ng, nv
+      real(c_double) :: mean, var
+    end function
+
+    integer(c_int) function c_gpr_bq_lattice_generating_vector_checked( &
+        n_points, d, order, shape, ns, z, nz) &
+        bind(C, name='gpr_bq_lattice_generating_vector_checked')
+      import :: c_int, c_double, c_size_t
+      integer(c_int), value :: n_points, d, order
+      real(c_double), intent(in) :: shape(*)
+      integer(c_int) :: z(*)
+      integer(c_size_t), value :: ns, nz
+    end function
+
+    integer(c_int) function c_gpr_bq_lattice_integrate_checked( &
+        n_points, d, z, nz, shift, nsh, order, shape, ns, scale, noise, &
+        constant_mean, fit, values, nv, mean, var, log_ml) &
+        bind(C, name='gpr_bq_lattice_integrate_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      integer(c_int), value :: n_points, d, order, constant_mean, fit
+      integer(c_int), intent(in) :: z(*)
+      type(c_ptr), value :: shift, log_ml
+      real(c_double) :: shape(*), scale
+      real(c_double), value :: noise
+      real(c_double), intent(in) :: values(*)
+      integer(c_size_t), value :: nz, nsh, ns, nv
+      real(c_double) :: mean, var
+    end function
+
+    integer(c_int) function c_gpr_bq_matern_mixture_rule_checked( &
+        nu, abs_tol, n_nodes, multipliers, nm, weights, nw, bound) &
+        bind(C, name='gpr_bq_matern_mixture_rule_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      real(c_double), value :: nu, abs_tol
+      integer(c_int) :: n_nodes
+      type(c_ptr), value :: multipliers, weights, bound
+      integer(c_size_t), value :: nm, nw
     end function
   end interface
 
