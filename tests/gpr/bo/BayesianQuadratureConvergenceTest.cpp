@@ -126,3 +126,56 @@ TEST(BayesianQuadrature, ExplicitCandidateNoiseOverridesInterpolation)
         lower, upper, candidates, &explicit_noise);
     EXPECT_LT(overridden[0], automatic[0]);
 }
+
+TEST(BayesianQuadrature, BatchSelectionUsesSuccessiveSchurUpdates)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.18;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(3, 1);
+    points << 0.0, 0.5, 1.0;
+    model.train(points, Eigen::VectorXd::Zero(3),
+                Eigen::VectorXd::Constant(3, 1e-4));
+
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Constant(1, 1.0);
+    Eigen::MatrixXd candidates(3, 1);
+    candidates << 0.200, 0.201, 0.202;
+    const Eigen::VectorXd candidate_noise =
+        Eigen::VectorXd::Constant(candidates.rows(), 1e-4);
+    const Eigen::VectorXd singleton = model.candidateVarianceReduction(
+        lower, upper, candidates, &candidate_noise);
+    const auto batch = model.selectBatchCandidates(lower, upper, candidates,
+                                                   &candidate_noise, 2);
+
+    ASSERT_EQ(batch.indices.size(), 2U);
+    EXPECT_NE(batch.indices[0], batch.indices[1]);
+    EXPECT_NEAR(batch.reductions[0], singleton[batch.indices[0]], 1e-14);
+    EXPECT_LT(batch.reductions[1], 0.99 * singleton[batch.indices[1]]);
+}
+
+TEST(BayesianQuadrature, MarginalLikelihoodDoesNotUseLengthscalePrior)
+{
+    Eigen::MatrixXd points(7, 1);
+    points << 0.0, 0.08, 0.19, 0.37, 0.61, 0.82, 1.0;
+    const Eigen::VectorXd values = (6.0 * points.array()).sin().matrix();
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(7, 1e-5);
+
+    gpr::bo::BayesianQuadratureConfig left_config;
+    left_config.dimension = 1;
+    left_config.hyper_mode =
+        gpr::bo::BayesianQuadratureHyperMode::MarginalLikelihood;
+    left_config.ls_prior_mu = -4.0;
+    gpr::bo::BayesianQuadratureModel left(left_config);
+    left.train(points, values, noise);
+
+    gpr::bo::BayesianQuadratureConfig right_config = left_config;
+    right_config.ls_prior_mu = 4.0;
+    gpr::bo::BayesianQuadratureModel right(right_config);
+    right.train(points, values, noise);
+
+    EXPECT_DOUBLE_EQ(left.lengthscales()[0], right.lengthscales()[0]);
+}
