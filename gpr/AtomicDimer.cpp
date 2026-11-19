@@ -874,38 +874,58 @@ bool AtomicDimer::policySuppressesAccurateCall(const gpr::Observation& obs,
     return !training_policy_->should_call_oracle(state);
 }
 
-void AtomicDimer::policyRetainObservations()
+bool AtomicDimer::policyRetainObservations()
 {
-    if (training_policy_ == nullptr || all_obs.R.rows() == 0) return;
+    if (training_policy_ == nullptr || all_obs.R.rows() == 0) return false;
     const int n = static_cast<int>(all_obs.R.rows());
     std::vector<Eigen::VectorXd> rows;
     rows.reserve(static_cast<std::size_t>(n));
     for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
         rows.emplace_back(all_obs.R.row(row).transpose());
     const std::vector<int> keep = training_policy_->retain_training_rows(rows);
-    if (gpr::policy::indexListIsIdentity(keep, n)) return;
-    gpr::Observation next;
-    const Eigen::Index kept = static_cast<Eigen::Index>(keep.size());
-    next.R.resize(kept, all_obs.R.cols());
-    next.E.resize(kept, all_obs.E.cols() > 0 ? all_obs.E.cols() : 1);
-    next.G.resize(kept,
-                  all_obs.G.cols() > 0 ? all_obs.G.cols() : all_obs.R.cols());
-    Eigen::Index out = 0;
+    if (gpr::policy::indexListIsIdentity(keep, n)) return false;
+    std::vector<int> accepted;
+    accepted.reserve(keep.size());
+    std::vector<char> seen(static_cast<std::size_t>(n), 0);
     for (const int index: keep) {
         if (index < 0 || index >= n) continue;
-        const Eigen::Index row = index;
+        if (seen[static_cast<std::size_t>(index)] != 0) continue;
+        seen[static_cast<std::size_t>(index)] = 1;
+        accepted.push_back(index);
+    }
+    if (gpr::policy::indexListIsIdentity(accepted, n)) return false;
+    gpr::Observation next;
+    const Eigen::Index kept = static_cast<Eigen::Index>(accepted.size());
+    const Eigen::Index dof = all_obs.R.cols();
+    next.R.resize(kept, dof);
+    next.E.resize(kept, all_obs.E.cols() > 0 ? all_obs.E.cols() : 1);
+    next.G.resize(kept, all_obs.G.cols() > 0 ? all_obs.G.cols() : dof);
+    for (Eigen::Index out = 0; out < kept; ++out) {
+        const Eigen::Index row = accepted[static_cast<std::size_t>(out)];
         next.R.row(out) = all_obs.R.row(row);
         if (all_obs.E.rows() > row) next.E.row(out) = all_obs.E.row(row);
         if (all_obs.G.rows() > row) next.G.row(out) = all_obs.G.row(row);
-        ++out;
     }
-    if (out != kept) {
-        next.R.conservativeResize(out, next.R.cols());
-        next.E.conservativeResize(out, next.E.cols());
-        next.G.conservativeResize(out, next.G.cols());
+    // Harvest reads a prefix of length N_obs_init. That prefix is the
+    // kept initial rows only when they still lead the new order.
+    gpr::Index_t new_init = 0;
+    bool seen_later = false;
+    bool contiguous = true;
+    for (const int index: accepted) {
+        const bool initial = index < static_cast<int>(N_obs_init);
+        if (initial && seen_later) {
+            contiguous = false;
+            break;
+        }
+        if (initial)
+            ++new_init;
+        else
+            seen_later = true;
     }
+    N_obs_init = contiguous ? new_init : 0;
     all_obs = std::move(next);
     markObservedDataChanged();
+    return true;
 }
 
 void AtomicDimer::refitGPRModel(bool reinitialize,
@@ -913,7 +933,18 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
                                 const gpr::Coord& mode,
                                 bool measured_trial_rejected)
 {
-    if (training_policy_ != nullptr) policyRetainObservations();
+    const bool pruned =
+        training_policy_ != nullptr && policyRetainObservations();
+    // A prune drops rows the current factor still describes. Rebuild at
+    // the current theta before any early return, and keep the pending
+    // measurement batch: it is not an index into all_obs.
+    if (pruned && gpr_model != nullptr && all_obs.R.rows() > 0 &&
+        gpr_model->hasBeenOptimized()) {
+        const Eigen::VectorXd theta = gpr_model->packInlaHyperparameters();
+        if (theta.size() > 0) gpr_model->setParameters(theta);
+        gpr_model->updateModelWithFullData(all_obs);
+        optimized_all_obs_revision_ = all_obs_revision_;
+    }
     gpr_model->clearModeRefitHint();
     if (witness.R.rows() == 1 && witness.R.allFinite())
         hyperparameter_pool_reference_ = witness.R;
@@ -923,7 +954,9 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     // Measured curvature contradictions still require a full refit.
     const bool fitted_on_full_evidence =
         preserve_seed_kernel_ || uses_external_gp_;
-    if (!reinitialize && !curvature_requires_full_refit_ &&
+    // A changed row set must not keep the pre-prune posterior and skip
+    // the retrain decision the engine still wants.
+    if (!pruned && !reinitialize && !curvature_requires_full_refit_ &&
         !measured_trial_rejected && fitted_on_full_evidence &&
         retainFittedKernelForConsistentRows()) {
         applyLikelihoodNoiseFloorAfterRefit();
@@ -950,35 +983,51 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             << measured_trial_rejected << "\n";
     const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
     const double noise_before = gpr_model->likelihoodNoiseVariance();
-    Eigen::VectorXd policy_theta;
-    if (training_policy_ != nullptr)
-        policy_theta = gpr_model->packInlaHyperparameters();
-    gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
-                                  reinitialize, reinitialize);
-    const bool engine_optimizes =
-        measured_trial_rejected ||
-        gpr_model->hasPendingActivePosteriorRefit() ||
-        gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
-        !refreshGPRModelFixedThetaIfObjectiveStationary();
-    if (engine_optimizes && training_policy_ == nullptr) {
-        optimizeGPRModel();
-    } else if (engine_optimizes) {
-        gpr::policy::SearchState state;
-        state.kind = gpr::policy::SearchKind::Dimer;
-        state.oracle_calls = static_cast<int>(getNumEvaluations());
-        state.training_size = static_cast<int>(all_obs.R.rows());
-        state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
-        state.engine_would_retrain = true;
-        state.engine_would_rebuild_factor = true;
-        state.gp = gpr_model;
-        if (training_policy_->should_retrain_hyperparameters(state)) {
-            optimizeGPRModel();
-        } else {
-            if (policy_theta.size() > 0) gpr_model->setParameters(policy_theta);
-            if (training_policy_->should_rebuild_factor(state))
-                gpr_model->updateModelWithFullData(all_obs);
-            else
-                refreshGPRModelFixedTheta();
+    // Null path: reseed, then the stationarity refresh, then optimize.
+    // A policy snapshots theta first so a freeze can put that theta back
+    // onto a factor of the rows that remain.
+    if (training_policy_ == nullptr) {
+        gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                      reinitialize, reinitialize);
+        const bool engine_optimizes =
+            measured_trial_rejected ||
+            gpr_model->hasPendingActivePosteriorRefit() ||
+            gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
+            !refreshGPRModelFixedThetaIfObjectiveStationary();
+        if (engine_optimizes) optimizeGPRModel();
+    } else {
+        const Eigen::VectorXd policy_theta =
+            gpr_model->packInlaHyperparameters();
+        const double policy_noise = gpr_model->likelihoodNoiseVariance();
+        gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                      reinitialize, reinitialize);
+        const bool engine_optimizes =
+            measured_trial_rejected ||
+            gpr_model->hasPendingActivePosteriorRefit() ||
+            gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
+            !refreshGPRModelFixedThetaIfObjectiveStationary();
+        if (engine_optimizes) {
+            gpr::policy::SearchState state;
+            state.kind = gpr::policy::SearchKind::Dimer;
+            state.oracle_calls = static_cast<int>(getNumEvaluations());
+            state.training_size = static_cast<int>(all_obs.R.rows());
+            state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
+            state.engine_would_retrain = true;
+            state.engine_would_rebuild_factor = true;
+            state.gp = gpr_model;
+            if (training_policy_->should_retrain_hyperparameters(state)) {
+                optimizeGPRModel();
+            } else if (all_obs.R.rows() > 0) {
+                if (policy_theta.size() > 0)
+                    gpr_model->setParameters(policy_theta);
+                if (policy_noise > 0.0) {
+                    (void)gpr_model->setLikelihoodNoiseVariance(policy_noise,
+                                                                &all_obs);
+                } else {
+                    gpr_model->updateModelWithFullData(all_obs);
+                }
+                markGPRModelOptimizedForObservedData();
+            }
         }
     }
     gpr_model->clearModeRefitHint();

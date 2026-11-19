@@ -2044,7 +2044,10 @@ endif
 
 training_policy_test = executable(
     'test_training_policy',
-    'gpr/policy/TrainingPolicyTest.cpp',
+    files(
+        'gpr/policy/TrainingPolicyTest.cpp',
+        'gpr/policy/PolicyCacheTest.cpp',
+    ),
     dependencies: test_deps,
     include_directories: gpr_optim_incdirs,
     link_with: libgpr_optim,

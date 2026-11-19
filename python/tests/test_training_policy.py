@@ -139,6 +139,38 @@ def test_recipes_change_the_minimizer():
     assert np.isfinite(frozen.e_final)
 
 
+def test_policy_owner_is_dropped_without_the_gil():
+    import threading
+
+    errors = []
+
+    def worker():
+        released = []
+
+        class Probe:
+            def retain_training_rows(self, rows):
+                return list(range(len(rows)))
+
+            def __del__(self):
+                released.append(object())
+
+        try:
+            dimer = gpr_optim.AtomicDimer()
+            dimer.set_training_policy(Probe())
+            gpr_optim._core._drop_training_policy_without_gil(dimer)
+            if not released:
+                errors.append("owner was not destroyed")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(repr(exc))
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+
+
 def test_callbacks_that_allocate_do_not_crash():
     released = []
 

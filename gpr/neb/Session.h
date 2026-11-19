@@ -579,6 +579,59 @@ struct ActiveLearningSession {
             }
         }
 
+        /// Rewrite global-row indices after a policy prune. ~old_to_new~
+        /// maps a previous training row to its row in ~global~, or -1 when
+        /// that row was dropped. The local observations and, when this
+        /// image already has a posterior, its factor follow the new order.
+        void remapGlobalRows(const std::vector<int>& old_to_new,
+                             const gpr::Observation& global)
+        {
+            const std::vector<int> previous_selected = selected_indices_;
+            const std::size_t direct_before = direct_indices_.size();
+            auto rewrite = [&old_to_new](std::vector<int>& indices) {
+                std::vector<int> next;
+                next.reserve(indices.size());
+                for (const int old_index: indices) {
+                    if (old_index < 0 || static_cast<std::size_t>(old_index) >=
+                                             old_to_new.size())
+                        continue;
+                    const int mapped =
+                        old_to_new[static_cast<std::size_t>(old_index)];
+                    if (mapped >= 0) next.push_back(mapped);
+                }
+                indices.swap(next);
+            };
+            rewrite(selected_indices_);
+            rewrite(direct_indices_);
+            if (direct_indices_.size() < direct_before) {
+                const int removed =
+                    static_cast<int>(direct_before - direct_indices_.size());
+                direct_observation_count_ =
+                    std::max(0, direct_observation_count_ - removed);
+            }
+            if (selected_indices_ == previous_selected) return;
+            gpr::Observation local;
+            for (const int row: selected_indices_) {
+                if (row < 0 || row >= global.R.rows()) continue;
+                const double energy =
+                    row < global.E.rows() ? global.E(row, 0) : 0.0;
+                Eigen::VectorXd gradient(global.R.cols());
+                if (row < global.G.rows())
+                    gradient = global.G.row(row).transpose();
+                else
+                    gradient.setZero();
+                detail::appendObservationRow(
+                    local, global.R.row(row).transpose(), energy, gradient);
+            }
+            observations_ = std::move(local);
+            recordObservationMutation();
+            if (gp_ && observations_.R.rows() > 0 && gp_->hasBeenOptimized()) {
+                const Eigen::VectorXd theta = gp_->packInlaHyperparameters();
+                if (theta.size() > 0) gp_->setParameters(theta);
+                gp_->updateModelWithFullData(observations_);
+            }
+        }
+
         /// Per-image adaptive pruning at this image's own band point.
         /// After the global-to-single handover each image GP conditions
         /// on its own selected rows, so the influence question is
@@ -1342,6 +1395,66 @@ struct ActiveLearningSession {
     void noteExternalTrainingEdit() noexcept
     {
         recordTrainingMutation();
+    }
+
+    /// Apply ~policy.retain_training_rows~. An identity list does nothing.
+    /// Any other list rebuilds the training set, the multiplicity, every
+    /// image index map, and the factor at the current hyperparameters.
+    /// The fitted revision is left alone: theta was not re-optimised.
+    bool retainTrainingRowsForPolicy(const policy::TrainingPolicy& policy)
+    {
+        const int n = static_cast<int>(training_obs.R.rows());
+        if (n == 0) return false;
+        std::vector<Eigen::VectorXd> rows;
+        rows.reserve(static_cast<std::size_t>(n));
+        for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row)
+            rows.emplace_back(training_obs.R.row(row).transpose());
+        const std::vector<int> keep = policy.retain_training_rows(rows);
+        if (policy::indexListIsIdentity(keep, n)) return false;
+
+        std::vector<int> old_to_new(static_cast<std::size_t>(n), -1);
+        std::vector<int> accepted;
+        accepted.reserve(keep.size());
+        gpr::Observation next;
+        std::vector<int> next_multiplicity;
+        next_multiplicity.reserve(keep.size());
+        for (const int index: keep) {
+            if (index < 0 || index >= n) continue;
+            if (old_to_new[static_cast<std::size_t>(index)] >= 0) continue;
+            const int neu = static_cast<int>(accepted.size());
+            old_to_new[static_cast<std::size_t>(index)] = neu;
+            accepted.push_back(index);
+            const Eigen::Index row = index;
+            const double energy =
+                row < training_obs.E.rows() ? training_obs.E(row, 0) : 0.0;
+            Eigen::VectorXd gradient(training_obs.R.cols());
+            if (row < training_obs.G.rows())
+                gradient = training_obs.G.row(row).transpose();
+            else
+                gradient.setZero();
+            detail::appendObservationRow(
+                next, training_obs.R.row(row).transpose(), energy, gradient);
+            const int count =
+                static_cast<std::size_t>(index) < training_multiplicity.size()
+                    ? training_multiplicity[static_cast<std::size_t>(index)]
+                    : 1;
+            next_multiplicity.push_back(count);
+        }
+        if (policy::indexListIsIdentity(accepted, n)) return false;
+
+        training_obs = std::move(next);
+        training_multiplicity = std::move(next_multiplicity);
+        for (auto& model: image_models)
+            model.remapGlobalRows(old_to_new, training_obs);
+        recordTrainingMutation();
+        acquired_evidence_nats_ = 0.0;
+        if (training_obs.R.rows() == 0) {
+            gp_model_ready_ = false;
+            kernel_requires_refit_ = true;
+            return true;
+        }
+        if (initialised && gp_model_ready_) conditionGPOnTrainingData();
+        return true;
     }
 
     /// Repeated-observation count per training row (>= 1), aligned
@@ -2590,6 +2703,8 @@ struct ActiveLearningSession {
     /// and only the factor is updated.
     bool refitGP(bool reinit_seeds)
     {
+        if (policy_context != nullptr && policy_context->policy != nullptr)
+            retainTrainingRowsForPolicy(*policy_context->policy);
         if (policy_context != nullptr && policy_context->policy != nullptr) {
             policy::SearchState state;
             state.kind = policy_context->kind;

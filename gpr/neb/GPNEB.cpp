@@ -8334,6 +8334,10 @@ void retainTrainingObservation(const policy::TrainingPolicy& policy,
                                gpr::Observation& training,
                                ActiveLearningSession* session)
 {
+    if (session != nullptr) {
+        session->retainTrainingRowsForPolicy(policy);
+        return;
+    }
     const int n = static_cast<int>(training.R.rows());
     if (n == 0) return;
     std::vector<Eigen::VectorXd> rows;
@@ -8363,11 +8367,6 @@ void retainTrainingObservation(const policy::TrainingPolicy& policy,
         next.G.conservativeResize(out, next.G.cols());
     }
     training = std::move(next);
-    if (session != nullptr) {
-        session->training_multiplicity.clear();
-        session->syncTrainingMultiplicity();
-        session->noteExternalTrainingEdit();
-    }
 }
 
 bool optimizeUnlessPolicy(GaussianProcessRegression& gp,
@@ -8387,12 +8386,15 @@ bool optimizeUnlessPolicy(GaussianProcessRegression& gp,
         state.engine_would_rebuild_factor = true;
         state.gp = &gp;
         if (!config.training_policy->should_retrain_hyperparameters(state)) {
-            const bool rebuild =
-                config.training_policy->should_rebuild_factor(state);
-            if (!rebuild && gp.trainingFactorAppendable(training.R.rows())) {
-                gp.updateModelWithFullData(training);
-            } else {
-                gp.setHyperparameters(training, atoms, false, false, false);
+            // setHyperparameters would reseed. Keep the theta the policy
+            // just read and factor the rows that remain. A prune is not
+            // a suffix, so the append path is not used here.
+            const Eigen::VectorXd theta = gp.packInlaHyperparameters();
+            const double noise = gp.likelihoodNoiseVariance();
+            if (theta.size() > 0) gp.setParameters(theta);
+            if (training.R.rows() > 0 && noise > 0.0) {
+                (void)gp.setLikelihoodNoiseVariance(noise, training);
+            } else if (training.R.rows() > 0) {
                 gp.updateModelWithFullData(training);
             }
             return false;

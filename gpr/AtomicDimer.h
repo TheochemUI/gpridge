@@ -54,6 +54,7 @@ namespace gpr {
 namespace tests {
 class AtomicDimerTest;
 class MeasuredRefinementTerminalTest;
+class PolicyCacheTest;
 }  // namespace tests
 }  // namespace gpr
 
@@ -656,6 +657,7 @@ public:
 
     friend class gpr::tests::AtomicDimerTest;
     friend class gpr::tests::MeasuredRefinementTerminalTest;
+    friend class gpr::tests::PolicyCacheTest;
 
     /* *********************************** */
     /* *** Initializers and executers **** */
@@ -2687,7 +2689,7 @@ private:
     bool appendObservationIfInformative(const gpr::Observation& obs);
     bool policySuppressesAccurateCall(const gpr::Observation& obs,
                                       DimerOracleProbeRole role);
-    void policyRetainObservations();
+    bool policyRetainObservations();
     bool coalesceObservationIntoNearestEmdRepresentative(
         const gpr::Observation& obs);
     // Append an accurate midpoint witness only when its true force is
