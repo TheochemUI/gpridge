@@ -72,6 +72,15 @@ TEST(BayesianQuadrature, CumulativeIntegralsReturnAJointPosterior)
     EXPECT_GE(eigenvalues.eigenvalues().minCoeff(),
               -256.0 * std::numeric_limits<double>::epsilon());
     EXPECT_NEAR(cumulative.mean[3], 0.25, 6e-3);
+    for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
+        const auto marginal =
+            model.integrate(lower, Eigen::VectorXd(uppers.row(row)));
+        EXPECT_NEAR(cumulative.mean[row], marginal.mean,
+                    64.0 * std::numeric_limits<double>::epsilon());
+        EXPECT_NEAR(cumulative.covariance(row, row), marginal.variance,
+                    64.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, marginal.variance));
+    }
 }
 
 TEST(BayesianQuadrature, SeededCumulativeSamplesAreBitwiseDeterministic)
@@ -90,6 +99,37 @@ TEST(BayesianQuadrature, SeededCumulativeSamplesAreBitwiseDeterministic)
         std::memcmp(first.data(), second.data(),
                     static_cast<std::size_t>(first.size()) * sizeof(double)),
         0);
+}
+
+TEST(BayesianQuadrature, NoisyCumulativeMarginalsMatchScalarIntegrals)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.3;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(5, 1);
+    points << 0.0, 0.25, 0.5, 0.75, 1.0;
+    Eigen::VectorXd values(5);
+    values << 0.0, 2.0, -1.0, 3.0, 0.0;
+    Eigen::VectorXd noise(5);
+    noise << 0.0, 2e-3, 5e-3, 3e-3, 0.0;
+    model.train(points, values, noise);
+
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    Eigen::MatrixXd uppers(3, 1);
+    uppers << 0.25, 0.75, 1.0;
+    const auto cumulative = model.integrateCumulative(lower, uppers);
+    for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
+        const auto marginal =
+            model.integrate(lower, Eigen::VectorXd(uppers.row(row)));
+        EXPECT_NEAR(cumulative.mean[row], marginal.mean,
+                    64.0 * std::numeric_limits<double>::epsilon());
+        EXPECT_NEAR(cumulative.covariance(row, row), marginal.variance,
+                    64.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, marginal.variance));
+    }
 }
 
 TEST(BayesianQuadrature, ExplicitCandidateNoiseOverridesInterpolation)
@@ -178,4 +218,47 @@ TEST(BayesianQuadrature, MarginalLikelihoodDoesNotUseLengthscalePrior)
     right.train(points, values, noise);
 
     EXPECT_DOUBLE_EQ(left.lengthscales()[0], right.lengthscales()[0]);
+}
+
+TEST(BayesianQuadrature, PlugInModesUseConfiguredFuncminOptimization)
+{
+    Eigen::MatrixXd points(7, 1);
+    points << 0.0, 0.08, 0.19, 0.37, 0.61, 0.82, 1.0;
+    const Eigen::VectorXd values = (6.0 * points.array()).sin().matrix();
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(7, 1e-5);
+
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode =
+        gpr::bo::BayesianQuadratureHyperMode::MarginalLikelihood;
+    config.max_iter = 80;
+    config.tol_func = 1e-8;
+    config.tol_sol = 1e-8;
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+    const auto report = model.fitHyperparameters(config.hyper_mode);
+    EXPECT_GT(report.optimizer_iterations, 0);
+    ASSERT_EQ(model.lengthscales().size(), 1);
+    EXPECT_GT(model.lengthscales()[0], 0.0);
+    EXPECT_TRUE(std::isfinite(report.objective));
+}
+
+TEST(BayesianQuadrature, MarginalLikelihoodCanOptimizeExtraNoise)
+{
+    Eigen::MatrixXd points(9, 1);
+    Eigen::VectorXd values(9);
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        const double x = static_cast<double>(row) / (points.rows() - 1);
+        points(row, 0) = x;
+        values[row] = std::sin(4.0 * x) + (row % 2 == 0 ? 0.08 : -0.08);
+    }
+
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode =
+        gpr::bo::BayesianQuadratureHyperMode::MarginalLikelihood;
+    config.optimize_extra_sigma2 = true;
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, Eigen::VectorXd::Zero(points.rows()));
+    EXPECT_GT(model.extraNoiseVariance(), 0.0);
 }
