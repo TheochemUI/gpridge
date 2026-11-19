@@ -3,8 +3,8 @@
 The cancellation-free implementation is opt-in with
 `--stable-posterior-variance`. The default retains the historical reductions
 because the stable variance changes search decisions in the 44-cell
-determinism gate. BenchBot owns promotion of the option after the acceptance
-study in `bench/variance-floor-spec.md`.
+determinism gate. BenchBot owns promotion of the option after its acceptance
+study. No study document is kept in this repository.
 
 Posterior variances must not be evaluated as a binary64 subtraction of two
 independently rounded quantities at the prior scale. Near an observed point,
