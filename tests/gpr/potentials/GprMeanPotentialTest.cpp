@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <memory>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
@@ -34,11 +36,13 @@ TEST(GprMeanPotentialTest, ForceReproducesTrainingEnergies)
     pot::GprMeanPotential surface(model);
     const long N = 2;
     std::vector<double> R(6), F(6), U(1);
+    const std::array<int, 2> atomic_numbers{29, 1};
+    const std::array<double, 9> box{};
     for (int row = 0; row < 2; ++row) {
         for (int i = 0; i < 6; ++i)
             R[static_cast<std::size_t>(i)] = train.R(row, i);
-        surface.force(N, R.data(), nullptr, F.data(), U.data(), nullptr,
-                      nullptr);
+        surface.force(N, R.data(), atomic_numbers.data(), F.data(), U.data(),
+                      nullptr, box.data());
         EXPECT_NEAR(U[0], train.E(0, row), 1e-6) << "training row " << row;
     }
 }
@@ -59,10 +63,12 @@ TEST(GprMeanPotentialTest, ForceMatchesDispatchedPotential)
 
     const long N = 2;
     std::vector<double> R(6), F(6), U(1), var(1);
+    const std::array<int, 2> atomic_numbers{29, 1};
+    const std::array<double, 9> box{};
     for (int i = 0; i < 6; ++i)
         R[i] = train.R(0, i);
-    surface.force(N, R.data(), nullptr, F.data(), U.data(), var.data(),
-                  nullptr);
+    surface.force(N, R.data(), atomic_numbers.data(), F.data(), U.data(),
+                  var.data(), box.data());
     ASSERT_EQ(probe.E.cols(), 1);
     EXPECT_NEAR(U[0], probe.E(0, 0), 1e-9);
     ASSERT_EQ(probe.G.cols(), 6);
@@ -142,12 +148,16 @@ TEST(GprMeanPotentialTest, ForceBatchMatchesTwoSequentialForces)
         R[i] = train.R(0, i);
         R[6 + i] = train.R(1, i);
     }
-    surface.forceBatch(N, 2, R.data(), nullptr, F.data(), U.data(), nullptr);
+    const std::array<int, 2> atomic_numbers{29, 1};
+    const std::array<double, 9> box{};
+    surface.forceBatch(N, 2, R.data(), atomic_numbers.data(), F.data(),
+                       U.data(), box.data());
 
     std::vector<double> F0(6), F1(6), U0(1), U1(1);
-    surface.force(N, R.data(), nullptr, F0.data(), U0.data(), nullptr, nullptr);
-    surface.force(N, R.data() + 6, nullptr, F1.data(), U1.data(), nullptr,
-                  nullptr);
+    surface.force(N, R.data(), atomic_numbers.data(), F0.data(), U0.data(),
+                  nullptr, box.data());
+    surface.force(N, R.data() + 6, atomic_numbers.data(), F1.data(), U1.data(),
+                  nullptr, box.data());
     EXPECT_NEAR(U[0], U0[0], 1e-9);
     EXPECT_NEAR(U[1], U1[0], 1e-9);
     for (int i = 0; i < 6; ++i) {
@@ -163,6 +173,47 @@ TEST(GprMeanPotentialTest, WrapperExposesBatchSurface)
     pot::GprMeanPotential surface(model);
     pot::PotentialWrapper wrapper = surface.asWrapper();
     EXPECT_TRUE(wrapper.hasForceBatch());
+}
+
+TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    pot::GprMeanPotential surface(model);
+    std::vector<double> forces(6);
+    double energy = 0.0;
+    const std::array<double, 9> box{};
+    const std::array<int, 2> wrong_species{1, 29};
+
+    EXPECT_THROW(surface.force(2, train.R.row(0).data(), wrong_species.data(),
+                               forces.data(), &energy, nullptr, box.data()),
+                 std::invalid_argument);
+
+    const std::array<int, 2> species{29, 1};
+    auto wrong_box = box;
+    wrong_box[0] = 1.0;
+    EXPECT_THROW(
+        surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
+                      &energy, nullptr, wrong_box.data()),
+        std::invalid_argument);
+}
+
+TEST(GprMeanPotentialTest, ResetModelRejectsNullAndChangesEpoch)
+{
+    const gpr::Observation train = twoPoint();
+    auto first = std::make_shared<gpr::GaussianProcessRegression>();
+    auto second = std::make_shared<gpr::GaussianProcessRegression>();
+    fitCholesky(*first, train);
+    fitCholesky(*second, train);
+    pot::GprMeanPotential surface(first);
+    const std::uint64_t before = surface.surfaceEpoch();
+
+    EXPECT_THROW(surface.resetModel(nullptr), std::invalid_argument);
+    surface.resetModel(second);
+    EXPECT_NE(surface.surfaceEpoch(), before);
+    EXPECT_EQ(surface.paramsKey(), surface.surfaceEpoch());
+    EXPECT_EQ(surface.surfaceEpoch(), 2 + second->factorEpoch());
 }
 
 TEST(GprMeanPotentialTest, SessionEpochFollowsFactorEpoch)
