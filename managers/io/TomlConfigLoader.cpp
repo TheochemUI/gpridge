@@ -8,13 +8,16 @@
 #include <capnp/dynamic.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -41,13 +44,88 @@ ConfigValueRangeError::ConfigValueRangeError(std::string key, Reason reason)
 
 namespace {
 
+std::vector<std::string> g_key_context;
+
+struct ScopedKeyContext {
+    explicit ScopedKeyContext(std::string context)
+    {
+        g_key_context.push_back(std::move(context));
+    }
+    ~ScopedKeyContext()
+    {
+        g_key_context.pop_back();
+    }
+};
+
+std::size_t editDistance(std::string_view left, std::string_view right)
+{
+    std::vector<std::size_t> previous(right.size() + 1);
+    std::vector<std::size_t> current(right.size() + 1);
+    for (std::size_t j = 0; j <= right.size(); ++j)
+        previous[j] = j;
+    for (std::size_t i = 1; i <= left.size(); ++i) {
+        current[0] = i;
+        for (std::size_t j = 1; j <= right.size(); ++j) {
+            const std::size_t substitution =
+                previous[j - 1] + (left[i - 1] == right[j - 1] ? 0 : 1);
+            current[j] =
+                std::min({previous[j] + 1, current[j - 1] + 1, substitution});
+        }
+        std::swap(previous, current);
+    }
+    return previous.back();
+}
+
+std::string keyPath(std::string_view key)
+{
+    if (g_key_context.empty()) return std::string(key);
+    return g_key_context.back() + "." + std::string(key);
+}
+
+bool allowUnknownTomlKeys()
+{
+    const char* raw = std::getenv("GPR_TOML_ALLOW_UNKNOWN_KEYS");
+    if (!raw) return false;
+    std::string value(raw);
+    std::transform(
+        value.begin(), value.end(), value.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return value == "1" || value == "true" || value == "yes" || value == "on";
+}
+
+std::string joinQuoted(
+    const std::vector<std::pair<std::size_t, std::string_view>>& names)
+{
+    std::ostringstream out;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        if (i) out << ", ";
+        out << '\'' << names[i].second << '\'';
+    }
+    return out.str();
+}
+
+template <class T>
+constexpr const char* expectedTomlType()
+{
+    if constexpr (std::is_same_v<T, bool>)
+        return "bool";
+    else if constexpr (std::is_same_v<T, std::string>)
+        return "string";
+    else if constexpr (std::is_floating_point_v<T>)
+        return "float";
+    else if constexpr (std::is_integral_v<T>)
+        return "integer";
+    else
+        return "value";
+}
+
 const toml::table* tableAt(const toml::table& parent, std::string_view key)
 {
     const auto node = parent[key];
     if (!node) return nullptr;
     if (const auto* table = node.as_table()) return table;
     throw std::invalid_argument("Expected a table for configuration key: " +
-                                std::string(key));
+                                keyPath(key));
 }
 
 // The allow-list of each table must name exactly the keys that the populate
@@ -60,10 +138,34 @@ void rejectUnknownKeys(const toml::table& table,
         const std::string_view key = entry.first.str();
         if (std::find(allowed.begin(), allowed.end(), key) != allowed.end())
             continue;
-        throw std::invalid_argument(
-            "Unknown configuration key: " +
-            (context.empty() ? std::string() : std::string(context) + ".") +
-            std::string(key));
+        std::vector<std::pair<std::size_t, std::string_view>> candidates;
+        candidates.reserve(allowed.size());
+        for (const auto name: allowed)
+            candidates.emplace_back(editDistance(key, name), name);
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const auto& left, const auto& right) {
+                      return left.first < right.first;
+                  });
+        const std::string full_key =
+            (context.empty() ? std::string(key)
+                             : std::string(context) + "." + std::string(key));
+        const std::string suggestion =
+            (!candidates.empty() && candidates.front().first <= 3)
+                ? std::string("; did you mean '") +
+                      std::string(candidates.front().second) + "'?"
+                : "";
+        const std::string valid =
+            " Valid keys: " + joinQuoted(candidates) + ".";
+        if (allowUnknownTomlKeys()) {
+            std::cerr
+                << "warning: ignoring unknown configuration key: " << full_key
+                << "." << valid
+                << " Set GPR_TOML_ALLOW_UNKNOWN_KEYS=false (or unset it) to "
+                   "restore strict rejection.\n";
+            continue;
+        }
+        throw std::invalid_argument("Unknown configuration key: " + full_key +
+                                    "." + valid + suggestion);
     }
 }
 
@@ -109,49 +211,82 @@ void setIfPresent(const toml::table& table, std::string_view key, Setter setter)
 {
     const auto node = table[key];
     if (!node) return;
-    const auto value = checkedValue<T>(*node.node(), key);
+    const auto path = keyPath(key);
+    const auto value = checkedValue<T>(*node.node(), path);
     if (!value) {
         throw std::invalid_argument(
-            "Invalid type or range for configuration key: " + std::string(key));
+            "Invalid type for configuration key: " + path + " (expected " +
+            expectedTomlType<T>() + ")");
     }
     setter(*value);
 }
 
+template <class Enum>
+Enum parseEnumValue(
+    std::string_view key_path, const std::string& value,
+    std::initializer_list<std::pair<std::string_view, Enum>> options)
+{
+    for (const auto& [token, parsed]: options)
+        if (value == token) return parsed;
+    std::vector<std::pair<std::size_t, std::string_view>> candidates;
+    candidates.reserve(options.size());
+    for (const auto& [token, parsed]: options) {
+        (void)parsed;
+        candidates.emplace_back(editDistance(value, token), token);
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const auto& left, const auto& right) {
+                  return left.first < right.first;
+              });
+    const std::string suggestion =
+        (!candidates.empty() && candidates.front().first <= 3)
+            ? std::string("; did you mean '") +
+                  std::string(candidates.front().second) + "'?"
+            : "";
+    throw std::invalid_argument(
+        "Invalid value for configuration key: " + std::string(key_path) +
+        " = '" + value + "'. Valid values: " + joinQuoted(candidates) + "." +
+        suggestion);
+}
+
 gpr::schema::NebMode parseNebModeToml(const std::string& s)
 {
-    if (s == "standard") return gpr::schema::NebMode::STANDARD;
-    if (s == "aie") return gpr::schema::NebMode::AIE;
-    if (s == "oie") return gpr::schema::NebMode::OIE;
-    if (s == "gp_aie") return gpr::schema::NebMode::GP_AIE;
-    if (s == "gp_oie") return gpr::schema::NebMode::GP_OIE;
-    throw std::invalid_argument("Unknown band.mode: " + s);
+    return parseEnumValue<gpr::schema::NebMode>(
+        "band.mode", s,
+        {{"standard", gpr::schema::NebMode::STANDARD},
+         {"aie", gpr::schema::NebMode::AIE},
+         {"oie", gpr::schema::NebMode::OIE},
+         {"gp_aie", gpr::schema::NebMode::GP_AIE},
+         {"gp_oie", gpr::schema::NebMode::GP_OIE}});
 }
 
 gpr::schema::AcquisitionType parseAcquisitionToml(const std::string& s)
 {
-    if (s == "ucb") return gpr::schema::AcquisitionType::UCB;
-    if (s == "imspe") return gpr::schema::AcquisitionType::IMSPE;
-    if (s == "ei") return gpr::schema::AcquisitionType::EXPECTED_IMPROVEMENT;
-    if (s == "max_variance") return gpr::schema::AcquisitionType::MAX_VARIANCE;
-    if (s == "max_force") return gpr::schema::AcquisitionType::MAX_FORCE;
-    if (s == "thompson") return gpr::schema::AcquisitionType::THOMPSON_SAMPLING;
-    if (s == "priorityCascade" || s == "priority_cascade")
-        return gpr::schema::AcquisitionType::PRIORITY_CASCADE;
-    if (s == "tpe") return gpr::schema::AcquisitionType::TPE;
-    if (s == "psbax") return gpr::schema::AcquisitionType::PSBAX;
-    throw std::invalid_argument("Unknown acquisition.kind: " + s);
+    return parseEnumValue<gpr::schema::AcquisitionType>(
+        "acquisition.kind", s,
+        {{"ucb", gpr::schema::AcquisitionType::UCB},
+         {"imspe", gpr::schema::AcquisitionType::IMSPE},
+         {"ei", gpr::schema::AcquisitionType::EXPECTED_IMPROVEMENT},
+         {"max_variance", gpr::schema::AcquisitionType::MAX_VARIANCE},
+         {"max_force", gpr::schema::AcquisitionType::MAX_FORCE},
+         {"thompson", gpr::schema::AcquisitionType::THOMPSON_SAMPLING},
+         {"priorityCascade", gpr::schema::AcquisitionType::PRIORITY_CASCADE},
+         {"priority_cascade", gpr::schema::AcquisitionType::PRIORITY_CASCADE},
+         {"tpe", gpr::schema::AcquisitionType::TPE},
+         {"psbax", gpr::schema::AcquisitionType::PSBAX}});
 }
 
 gpr::schema::UncertaintyMode parseUncertaintyModeToml(const std::string& s)
 {
-    if (s == "laplace") return gpr::schema::UncertaintyMode::LAPLACE;
-    if (s == "laplace-slice" || s == "laplace_slice")
-        return gpr::schema::UncertaintyMode::LAPLACE_SLICE;
-    if (s == "eb") return gpr::schema::UncertaintyMode::EB;
-    if (s == "svgd") return gpr::schema::UncertaintyMode::SVGD;
-    if (s == "bma") return gpr::schema::UncertaintyMode::BMA;
-    if (s == "map") return gpr::schema::UncertaintyMode::MAP;
-    throw std::invalid_argument("Unknown uncertainty.mode: " + s);
+    return parseEnumValue<gpr::schema::UncertaintyMode>(
+        "uncertainty.mode", s,
+        {{"laplace", gpr::schema::UncertaintyMode::LAPLACE},
+         {"laplace-slice", gpr::schema::UncertaintyMode::LAPLACE_SLICE},
+         {"laplace_slice", gpr::schema::UncertaintyMode::LAPLACE_SLICE},
+         {"eb", gpr::schema::UncertaintyMode::EB},
+         {"svgd", gpr::schema::UncertaintyMode::SVGD},
+         {"bma", gpr::schema::UncertaintyMode::BMA},
+         {"map", gpr::schema::UncertaintyMode::MAP}});
 }
 
 // Collapses the --use-psis-laplace / --use-psis-deterministic /
@@ -160,61 +295,72 @@ gpr::schema::UncertaintyMode parseUncertaintyModeToml(const std::string& s)
 // (default) / "delta" / "none".
 gpr::schema::VarianceArm parseVarianceArmToml(const std::string& s)
 {
-    if (s == "psis" || s == "psis-random" || s == "psis_random")
-        return gpr::schema::VarianceArm::PSIS_RANDOM;
-    if (s == "delta" || s == "delta-method" || s == "delta_method")
-        return gpr::schema::VarianceArm::DELTA_METHOD;
-    if (s == "none") return gpr::schema::VarianceArm::NONE;
-    if (s == "psis-deterministic" || s == "psis_deterministic")
-        return gpr::schema::VarianceArm::PSIS_DETERMINISTIC;
-    throw std::invalid_argument("Unknown uncertainty.variance_arm: " + s);
+    return parseEnumValue<gpr::schema::VarianceArm>(
+        "uncertainty.variance_arm", s,
+        {{"psis", gpr::schema::VarianceArm::PSIS_RANDOM},
+         {"psis-random", gpr::schema::VarianceArm::PSIS_RANDOM},
+         {"psis_random", gpr::schema::VarianceArm::PSIS_RANDOM},
+         {"delta", gpr::schema::VarianceArm::DELTA_METHOD},
+         {"delta-method", gpr::schema::VarianceArm::DELTA_METHOD},
+         {"delta_method", gpr::schema::VarianceArm::DELTA_METHOD},
+         {"none", gpr::schema::VarianceArm::NONE},
+         {"psis-deterministic", gpr::schema::VarianceArm::PSIS_DETERMINISTIC},
+         {"psis_deterministic", gpr::schema::VarianceArm::PSIS_DETERMINISTIC}});
 }
 
 gpr::schema::HyperparameterWorkflowMode parseHyperparameterModeToml(
     const std::string& s)
 {
-    if (s == "map_lbfgs" || s == "lbfgs" || s == "bb")
-        return gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS;
-    if (s == "scg") return gpr::schema::HyperparameterWorkflowMode::SCG;
-    if (s == "inla") return gpr::schema::HyperparameterWorkflowMode::INLA;
-    throw std::invalid_argument("Unknown gp.hyperparameter_mode: " + s);
+    return parseEnumValue<gpr::schema::HyperparameterWorkflowMode>(
+        "gp.hyperparameter_mode", s,
+        {{"map_lbfgs", gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS},
+         {"lbfgs", gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS},
+         {"bb", gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS},
+         {"scg", gpr::schema::HyperparameterWorkflowMode::SCG},
+         {"inla", gpr::schema::HyperparameterWorkflowMode::INLA}});
 }
 
 gpr::schema::HyperparameterObjective parseHyperparameterObjectiveToml(
     const std::string& s)
 {
-    if (s == "loo" || s == "loocv" || s == "loo_cv")
-        return gpr::schema::HyperparameterObjective::LOO;
-    if (s == "blockLoo" || s == "block_loo" || s == "local-loo" ||
-        s == "local_loo")
-        return gpr::schema::HyperparameterObjective::BLOCK_LOO;
-    if (s == "nlml") return gpr::schema::HyperparameterObjective::NLML;
-    throw std::invalid_argument("Unknown gp.hyperparameter_objective: " + s);
+    return parseEnumValue<gpr::schema::HyperparameterObjective>(
+        "gp.hyperparameter_objective", s,
+        {{"loo", gpr::schema::HyperparameterObjective::LOO},
+         {"loocv", gpr::schema::HyperparameterObjective::LOO},
+         {"loo_cv", gpr::schema::HyperparameterObjective::LOO},
+         {"blockLoo", gpr::schema::HyperparameterObjective::BLOCK_LOO},
+         {"block_loo", gpr::schema::HyperparameterObjective::BLOCK_LOO},
+         {"local-loo", gpr::schema::HyperparameterObjective::BLOCK_LOO},
+         {"local_loo", gpr::schema::HyperparameterObjective::BLOCK_LOO},
+         {"nlml", gpr::schema::HyperparameterObjective::NLML}});
 }
 
 gpr::schema::DistanceMetric parseDistanceMetricToml(const std::string& s)
 {
-    if (s == "max1dlog" || s == "max_1d_log")
-        return gpr::schema::DistanceMetric::MAX1_D_LOG;
-    if (s == "rmsd") return gpr::schema::DistanceMetric::RMSD;
-    if (s == "emd") return gpr::schema::DistanceMetric::EMD;
-    throw std::invalid_argument("Unknown trust.metric: " + s);
+    return parseEnumValue<gpr::schema::DistanceMetric>(
+        "trust.metric", s,
+        {{"max1dlog", gpr::schema::DistanceMetric::MAX1_D_LOG},
+         {"max_1d_log", gpr::schema::DistanceMetric::MAX1_D_LOG},
+         {"rmsd", gpr::schema::DistanceMetric::RMSD},
+         {"emd", gpr::schema::DistanceMetric::EMD}});
 }
 
 gpr::schema::MetatomicSo3Policy parseSo3PolicyToml(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return std::tolower(c); });
-    if (s == "raw") return gpr::schema::MetatomicSo3Policy::RAW;
-    if (s == "always") return gpr::schema::MetatomicSo3Policy::ALWAYS;
-    if (s == "adaptive") return gpr::schema::MetatomicSo3Policy::ADAPTIVE;
-    throw std::invalid_argument("Unknown oracle.metatomic.so3_policy: " + s);
+    return parseEnumValue<gpr::schema::MetatomicSo3Policy>(
+        "oracle.metatomic.so3_policy", s,
+        {{"raw", gpr::schema::MetatomicSo3Policy::RAW},
+         {"always", gpr::schema::MetatomicSo3Policy::ALWAYS},
+         {"adaptive", gpr::schema::MetatomicSo3Policy::ADAPTIVE}});
 }
 
 void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
 {
     const auto* band = tableAt(root, "band");
     if (!band) return;
+    const ScopedKeyContext band_context("band");
     rejectUnknownKeys(*band,
                       {"nimages",
                        "mode",
@@ -338,6 +484,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     setIfPresent<bool>(*band, "eon_inner_mode",
                        [&](const auto& value) { neb.setEonInnerMode(value); });
     if (const auto* table = tableAt(*band, "lbfgs")) {
+        const ScopedKeyContext lbfgs_context("band.lbfgs");
         rejectUnknownKeys(
             *table,
             {"max_move", "memory", "inverse_curvature", "finite_difference",
@@ -380,6 +527,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
         });
     }
     if (const auto* table = tableAt(*band, "mmf")) {
+        const ScopedKeyContext mmf_context("band.mmf");
         rejectUnknownKeys(
             *table,
             {"use_mmf", "rg_minmode_dimer", "trigger_force", "trigger_factor",
@@ -438,6 +586,7 @@ void populateGp(const toml::table& root,
 {
     const auto* table = tableAt(root, "gp");
     if (!table) return;
+    const ScopedKeyContext gp_context("gp");
     rejectUnknownKeys(
         *table,
         {"gp_sigma2", "jitter_sigma2", "noise_sigma2", "no_output_norm",
@@ -502,6 +651,7 @@ void populateGp(const toml::table& root,
     setIfPresent<double>(*table, "kappa_max",
                          [&](const auto& value) { hssvd.setKappaMax(value); });
     if (const auto* options = tableAt(*table, "hssvd")) {
+        const ScopedKeyContext hssvd_context("gp.hssvd");
         rejectUnknownKeys(
             *options,
             {"use_solver", "use_objective_contractions", "dual_chop_tol",
@@ -560,6 +710,7 @@ void populateUncertainty(const toml::table& root,
 {
     const auto* table = tableAt(root, "uncertainty");
     if (!table) return;
+    const ScopedKeyContext uncertainty_context("uncertainty");
     rejectUnknownKeys(*table,
                       {"mode", "variance_arm", "rff_features",
                        "rff_force_tol_fraction", "accept_tau",
@@ -616,6 +767,7 @@ void populateAcquisition(const toml::table& root,
 {
     const auto* table = tableAt(root, "acquisition");
     if (!table) return;
+    const ScopedKeyContext acquisition_context("acquisition");
     rejectUnknownKeys(*table,
                       {"kind", "three_phase_picker", "seed_full_chain",
                        "oie_evals", "per_image_min_train", "per_image_knn",
@@ -653,6 +805,7 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
 {
     const auto* table = tableAt(root, "trust");
     if (!table) return;
+    const ScopedKeyContext trust_context("trust");
     rejectUnknownKeys(*table,
                       {"metric", "use_adaptive", "radius", "adaptive_A",
                        "adaptive_floor", "t_min", "delta_explore", "half_life",
@@ -695,7 +848,8 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
 // TOML is an input notation for the schema. Unknown fields and mismatched
 // value types are rejected by the schema rather than silently discarded.
 void populatePotentialStruct(const toml::table& table,
-                             capnp::DynamicStruct::Builder output);
+                             capnp::DynamicStruct::Builder output,
+                             std::string path_prefix = {});
 
 // Cap'n Proto 1.4.0 compares a double with the maximum of a 64-bit integer
 // field after rounding that maximum to binary64, so 2^63 or 2^64 reaches an
@@ -703,28 +857,28 @@ void populatePotentialStruct(const toml::table& table,
 // goes through checkedValue first.
 capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
                                             capnp::Type type,
-                                            std::string_view key)
+                                            std::string_view key_path)
 {
     if (const auto* value = node.as_boolean()) return value->get();
     if (const auto* value = node.as_integer()) return value->get();
     if (const auto* value = node.as_floating_point()) {
         switch (type.which()) {
             case capnp::schema::Type::INT8:
-                return *checkedValue<int8_t>(node, key);
+                return *checkedValue<int8_t>(node, key_path);
             case capnp::schema::Type::INT16:
-                return *checkedValue<int16_t>(node, key);
+                return *checkedValue<int16_t>(node, key_path);
             case capnp::schema::Type::INT32:
-                return *checkedValue<int32_t>(node, key);
+                return *checkedValue<int32_t>(node, key_path);
             case capnp::schema::Type::INT64:
-                return *checkedValue<int64_t>(node, key);
+                return *checkedValue<int64_t>(node, key_path);
             case capnp::schema::Type::UINT8:
-                return *checkedValue<uint8_t>(node, key);
+                return *checkedValue<uint8_t>(node, key_path);
             case capnp::schema::Type::UINT16:
-                return *checkedValue<uint16_t>(node, key);
+                return *checkedValue<uint16_t>(node, key_path);
             case capnp::schema::Type::UINT32:
-                return *checkedValue<uint32_t>(node, key);
+                return *checkedValue<uint32_t>(node, key_path);
             case capnp::schema::Type::UINT64:
-                return *checkedValue<uint64_t>(node, key);
+                return *checkedValue<uint64_t>(node, key_path);
             default:
                 return value->get();
         }
@@ -735,29 +889,36 @@ capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
         "Potential settings require scalar values, tables or arrays");
 }
 
-void populatePotentialList(const toml::array& values, std::string_view key,
+void populatePotentialList(const toml::array& values,
+                           std::string_view path_prefix,
                            capnp::DynamicList::Builder output)
 {
     for (std::size_t i = 0; i < values.size(); ++i) {
         const auto& value = values[i];
         if (const auto* table = value.as_table())
             populatePotentialStruct(*table,
-                                    output[i].as<capnp::DynamicStruct>());
+                                    output[i].as<capnp::DynamicStruct>(),
+                                    std::string(path_prefix));
         else if (const auto* list = value.as_array())
             populatePotentialList(
-                *list, key,
+                *list, path_prefix,
                 output.init(i, list->size()).as<capnp::DynamicList>());
         else
-            output.set(i, potentialScalar(
-                              value, output.getSchema().getElementType(), key));
+            output.set(
+                i, potentialScalar(value, output.getSchema().getElementType(),
+                                   path_prefix));
     }
 }
 
 void populatePotentialStruct(const toml::table& table,
-                             capnp::DynamicStruct::Builder output)
+                             capnp::DynamicStruct::Builder output,
+                             std::string path_prefix)
 {
     bool union_selected = false;
     for (const auto& [key, value]: table) {
+        const std::string key_text = std::string(key.str());
+        const std::string path =
+            path_prefix.empty() ? key_text : path_prefix + "." + key_text;
         std::string field_name;
         bool upper = false;
         for (char c: key.str()) {
@@ -780,14 +941,13 @@ void populatePotentialStruct(const toml::table& table,
         }
         if (const auto* nested = value.as_table()) {
             populatePotentialStruct(
-                *nested, output.init(field).as<capnp::DynamicStruct>());
+                *nested, output.init(field).as<capnp::DynamicStruct>(), path);
         } else if (const auto* list = value.as_array()) {
             populatePotentialList(
-                *list, key.str(),
+                *list, path,
                 output.init(field, list->size()).as<capnp::DynamicList>());
         } else {
-            output.set(field,
-                       potentialScalar(value, field.getType(), key.str()));
+            output.set(field, potentialScalar(value, field.getType(), path));
         }
     }
 }
@@ -797,16 +957,21 @@ void populateOracle(const toml::table& root,
 {
     const auto* oracle = tableAt(root, "oracle");
     if (!oracle) return;
+    const ScopedKeyContext oracle_context("oracle");
     rejectUnknownKeys(*oracle, {"potential", "parameters", "metatomic"},
                       "oracle");
     setIfPresent<std::string>(*oracle, "potential", [&](const auto& value) {
         params.setPotential(value.c_str());
     });
-    if (const auto* parameters = tableAt(*oracle, "parameters"))
+    if (const auto* parameters = tableAt(*oracle, "parameters")) {
+        const ScopedKeyContext parameters_context("oracle.parameters");
         populatePotentialStruct(*parameters,
-                                capnp::toDynamic(params.initPotentialConfig()));
+                                capnp::toDynamic(params.initPotentialConfig()),
+                                "oracle.parameters");
+    }
     const auto* table = tableAt(*oracle, "metatomic");
     if (!table) return;
+    const ScopedKeyContext metatomic_context("oracle.metatomic");
     rejectUnknownKeys(*table,
                       {"model", "device", "rotations", "so3_probe",
                        "so3_policy", "uncertainty_threshold"},
@@ -837,6 +1002,7 @@ void populateRun(const toml::table& root,
 {
     const auto* table = tableAt(root, "run");
     if (!table) return;
+    const ScopedKeyContext run_context("run");
     rejectUnknownKeys(*table,
                       {"reactant", "product", "output", "con_output", "seed",
                        "max_iterations", "converged_force",
@@ -885,6 +1051,7 @@ void populateLinalg(const toml::table& root,
 {
     const auto* table = tableAt(root, "linalg");
     if (!table) return;
+    const ScopedKeyContext linalg_context("linalg");
     rejectUnknownKeys(*table, {"mode", "threads", "training_product"},
                       "linalg");
     auto linalg = params.getLinearAlgebra();
