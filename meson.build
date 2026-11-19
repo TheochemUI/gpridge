@@ -216,9 +216,17 @@ eigen = dependency(
 )
 if eigen.found()
     eigen_dep = eigen
+    # A system Eigen3 is already on the consumer's include path.
+    eigen_consumer_cflags = ''
+    eigen_consumer_include = ''
 else
     eigen_proj = subproject('eigen')
     eigen_dep = eigen_proj.get_variable('eigen_dep')
+    # The wrap installs headers under includedir/eigen3. Consumers of the
+    # public C++ headers include <Eigen/Dense>, so the .pc file and the
+    # CMake package have to name that directory. A system Eigen3 does not.
+    eigen_consumer_cflags = '-I${includedir}/eigen3'
+    eigen_consumer_include = 'eigen3'
 endif
 
 gpr_optim_deps += eigen_dep
@@ -2335,6 +2343,7 @@ if get_option('do_install')
             get_option('b_sanitize'),
             '--requires=' + minimage_pc_requires,
             '--extra-libs=' + minimage_pc_libs,
+            '--extra-cflags=' + eigen_consumer_cflags,
             '--variable',
             'c_abi_major=' + c_abi_major,
             '--variable',
@@ -2380,6 +2389,7 @@ if get_option('do_install')
             get_option('b_sanitize'),
             '--cxx-runtime',
             host_machine.system() == 'darwin' ? 'c++' : 'stdc++',
+            '--eigen-include=' + eigen_consumer_include,
             '--config',
             '@OUTPUT0@',
             '--version-file',
