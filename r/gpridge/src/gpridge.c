@@ -1336,6 +1336,74 @@ static SEXP gpridge_model_append_fixed(SEXP model, SEXP positions,
     return R_NilValue;
 }
 
+static SEXP gpridge_model_train_warm(SEXP model, SEXP positions, SEXP energies,
+                                     SEXP gradients)
+{
+    int n_obs, n_coords, status;
+    double *r_flat, *g_flat;
+    if (!Rf_isMatrix(positions) || TYPEOF(positions) != REALSXP)
+        Rf_error("positions must be a numeric matrix");
+    if (!Rf_isMatrix(gradients) || TYPEOF(gradients) != REALSXP)
+        Rf_error("gradients must be a numeric matrix");
+    if (TYPEOF(energies) != REALSXP)
+        Rf_error("energies must be a numeric vector");
+    n_obs = Rf_nrows(positions);
+    n_coords = Rf_ncols(positions);
+    if (n_obs <= 0 || n_coords <= 0) Rf_error("positions must be non-empty");
+    if (Rf_nrows(gradients) != n_obs || Rf_ncols(gradients) != n_coords)
+        Rf_error("gradients must have the same dimensions as positions");
+    if (Rf_length(energies) != n_obs)
+        Rf_error("energies must have one value per observation");
+    r_flat = (double*)R_alloc((size_t)n_obs * (size_t)n_coords, sizeof(double));
+    g_flat = (double*)R_alloc((size_t)n_obs * (size_t)n_coords, sizeof(double));
+    copy_rows(REAL(positions), n_obs, n_coords, r_flat);
+    copy_rows(REAL(gradients), n_obs, n_coords, g_flat);
+    status = gpr_model_train_warm_checked(
+        as_model(model), r_flat, (size_t)n_obs * (size_t)n_coords,
+        REAL(energies), (size_t)n_obs, g_flat, (size_t)n_obs * (size_t)n_coords,
+        n_obs, n_coords);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_rows_agree(SEXP model, SEXP positions, SEXP energies,
+                                     SEXP gradients, SEXP force_norm)
+{
+    int n_rows, n_coords, status, verdict = GPR_ROWS_UNMEASURABLE;
+    double *r_flat, *g_flat, evidence_nats = 0.0;
+    const char* names[2] = {"verdict", "evidence_nats"};
+    SEXP elts[2], out;
+    if (!Rf_isMatrix(positions) || TYPEOF(positions) != REALSXP)
+        Rf_error("positions must be a numeric matrix");
+    if (TYPEOF(energies) != REALSXP) Rf_error("energies must be numeric");
+    if (!Rf_isMatrix(gradients) || TYPEOF(gradients) != REALSXP)
+        Rf_error("gradients must be a numeric matrix");
+    n_rows = Rf_nrows(positions);
+    n_coords = Rf_ncols(positions);
+    if (n_rows <= 0 || n_coords <= 0) Rf_error("positions must be non-empty");
+    if (Rf_length(energies) != n_rows)
+        Rf_error("energies must have one value per row of positions");
+    if (Rf_nrows(gradients) != n_rows || Rf_ncols(gradients) != n_coords)
+        Rf_error("gradients must have the same dimensions as positions");
+    r_flat =
+        (double*)R_alloc((size_t)n_rows * (size_t)n_coords, sizeof(double));
+    g_flat =
+        (double*)R_alloc((size_t)n_rows * (size_t)n_coords, sizeof(double));
+    copy_rows(REAL(positions), n_rows, n_coords, r_flat);
+    copy_rows(REAL(gradients), n_rows, n_coords, g_flat);
+    status = gpr_model_rows_agree_checked(
+        as_model(model), r_flat, (size_t)n_rows * (size_t)n_coords,
+        REAL(energies), (size_t)n_rows, g_flat,
+        (size_t)n_rows * (size_t)n_coords, n_rows, n_coords,
+        require_int(force_norm), &verdict, &evidence_nats);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    PROTECT(elts[0] = scalar_int(verdict));
+    PROTECT(elts[1] = scalar_real(evidence_nats));
+    PROTECT(out = named_list(names, elts, 2));
+    UNPROTECT(3);
+    return out;
+}
+
 static SEXP calibration_report_to_r(const gpr_calibration_report_t* report)
 {
     const char* names[9] = {"components",
@@ -2783,6 +2851,8 @@ static const R_CallMethodDef CallEntries[] = {
      (DL_FUNC)&gpridge_model_train_marginal_likelihood, 4},
     {"gpridge_model_update", (DL_FUNC)&gpridge_model_update, 5},
     {"gpridge_model_append_fixed", (DL_FUNC)&gpridge_model_append_fixed, 4},
+    {"gpridge_model_train_warm", (DL_FUNC)&gpridge_model_train_warm, 4},
+    {"gpridge_model_rows_agree", (DL_FUNC)&gpridge_model_rows_agree, 5},
     {"gpridge_model_calibrate_forces", (DL_FUNC)&gpridge_model_calibrate_forces,
      4},
     {"gpridge_model_calibrate_loo", (DL_FUNC)&gpridge_model_calibrate_loo, 2},

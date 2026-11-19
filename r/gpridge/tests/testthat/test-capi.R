@@ -342,6 +342,91 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
   expect_identical(model_n_observations(model), n_obs + 1L)
 })
 
+dimer_row <- function(distance) {
+  x <- c(0, 0, 0, distance, 0, 0)
+  pot <- lennard_jones(x, 2L)
+  list(position = x, energy = pot$energy, gradient = pot$gradient)
+}
+
+fitted_dimer_model <- function() {
+  rows <- lapply(c(0.95, 1.05, 1.2, 1.4, 1.7), dimer_row)
+  model <- model_create("gp")
+  model_init(model, atoms_simple(2L), max_iter = 100L, report_level = 0L)
+  model_train_marginal_likelihood(
+    model,
+    do.call(rbind, lapply(rows, `[[`, "position")),
+    vapply(rows, `[[`, numeric(1), "energy"),
+    do.call(rbind, lapply(rows, `[[`, "gradient"))
+  )
+  list(model = model, rows = rows)
+}
+
+test_that("the evidence gate appends and refits with exact counts", {
+  consts <- gpr_constants()
+  fit <- fitted_dimer_model()
+  model <- fit$model
+  rows <- fit$rows
+  oracle_calls <- length(rows)
+  expected_verdict <- c(
+    consts$GPR_ROWS_CONSISTENT, consts$GPR_ROWS_CONSISTENT,
+    consts$GPR_ROWS_CONTRADICTED
+  )
+  expected_evidence <- c(0.127893779389375, 0.127893779389375, 61.7892568597237)
+  appends <- 0L
+  warm_refits <- 0L
+  for (k in 1:3) {
+    row <- dimer_row(c(1.3, 1.5, 0.8)[k])
+    oracle_calls <- oracle_calls + 1L
+    rows[[length(rows) + 1L]] <- row
+    judged <- model_rows_agree(
+      model, matrix(row$position, nrow = 1L), row$energy,
+      matrix(row$gradient, nrow = 1L)
+    )
+    expect_identical(judged$verdict, expected_verdict[k])
+    expect_equal(judged$evidence_nats, expected_evidence[k], tolerance = 1e-9)
+    expect_identical(model_n_observations(model), length(rows) - 1L)
+    if (judged$verdict == consts$GPR_ROWS_CONSISTENT) {
+      model_append_fixed(
+        model, matrix(row$position, nrow = 1L), row$energy,
+        matrix(row$gradient, nrow = 1L)
+      )
+      appends <- appends + 1L
+    } else {
+      model_train_warm(
+        model,
+        do.call(rbind, lapply(rows, `[[`, "position")),
+        vapply(rows, `[[`, numeric(1), "energy"),
+        do.call(rbind, lapply(rows, `[[`, "gradient"))
+      )
+      warm_refits <- warm_refits + 1L
+    }
+    expect_identical(model_n_observations(model), length(rows))
+  }
+  expect_identical(appends, 2L)
+  expect_identical(warm_refits, 1L)
+  expect_identical(oracle_calls, 8L)
+  expect_equal(model_lengthscales(model), 0.0854198191157956, tolerance = 1e-9)
+})
+
+test_that("the evidence gate judges the energy and refuses a missing one", {
+  consts <- gpr_constants()
+  fit <- fitted_dimer_model()
+  row <- dimer_row(1.3)
+  judged <- model_rows_agree(
+    fit$model, matrix(row$position, nrow = 1L), row$energy + 5,
+    matrix(row$gradient, nrow = 1L)
+  )
+  expect_identical(judged$verdict, consts$GPR_ROWS_CONTRADICTED)
+  expect_equal(judged$evidence_nats, 346921.693777999, tolerance = 1e-9)
+  expect_error(
+    model_rows_agree(
+      fit$model, matrix(row$position, nrow = 1L), numeric(0),
+      matrix(row$gradient, nrow = 1L)
+    ),
+    "energies"
+  )
+})
+
 test_that("callback failures propagate GPR_ERR_ORACLE", {
   consts <- gpr_constants()
   atoms <- atoms_simple(2L)

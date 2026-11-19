@@ -34,6 +34,7 @@
 \alias{model_prediction_factors}
 \alias{model_prediction_supported}
 \alias{model_rff_selection}
+\alias{model_rows_agree}
 \alias{model_set_lengthscales}
 \alias{model_set_magn_sigma2}
 \alias{model_set_rff_features}
@@ -41,6 +42,7 @@
 \alias{model_sigma2}
 \alias{model_tp_prefactor}
 \alias{model_train_marginal_likelihood}
+\alias{model_train_warm}
 \alias{model_type}
 \alias{model_update}
 \alias{mpi_initialized}
@@ -73,9 +75,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.14 wrappers}
+\title{Additional C API wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.14) of libgpr_optim, including
+Wrappers exposing the full C API of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -115,6 +117,8 @@ model_type(model)
 model_update(model, positions, energies, gradients, checked = TRUE)
 model_train_marginal_likelihood(model, positions, energies, gradients)
 model_append_fixed(model, positions, energies, gradients)
+model_train_warm(model, positions, energies, gradients)
+model_rows_agree(model, positions, energies, gradients, force_norm = "l2")
 model_calibrate_forces(model, positions, gradients, nominal_probability)
 model_calibrate_loo(model, nominal_probability)
 model_predict_full(model, query, checked = TRUE)
@@ -164,6 +168,7 @@ minimize(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL, max_oracle_cal
 \item{model, atoms, pot}{Library opaque handles.}
 \item{positions, energies, gradients, query, queries, direction, values, value, with_variance, checked, n_features, force_tol_fraction}{Model arguments.}
 \item{nominal_probability}{Target force-interval coverage probability.}
+\item{force_norm}{Norm of the force error: \code{"l2"}, \code{"linf"} or \code{"max_atom"}.}
 \item{force, oracle, atomic_numbers, box, reactant, product, n_images, max_outer_iter, conv_tol, verbose, initial_sweep, inner_max, refit_iters, fmax, steps, convergence_norm, use_mmf, orientation, force_tol, report_level, x_init, max_iter, max_oracle_calls, enable, step}{Search and potential arguments.}
 }
 \value{
