@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "gpr/derivatives/DerivativeProvider.h"
+#include "gpr_optim/DerivativeProvider.h"
 
 namespace {
 

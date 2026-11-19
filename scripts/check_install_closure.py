@@ -66,6 +66,30 @@ def closure() -> set[str]:
     return {p for p in seen if not p.startswith("include/gpr_optim/")}
 
 
+def broken_shims() -> list[str]:
+    """Forwarding headers under include/gpr_optim whose quoted includes fail to resolve."""
+    broken: list[str] = []
+    for path in sorted(glob.glob("include/gpr_optim/*.h")):
+        directory = os.path.dirname(path)
+        with open(path, errors="ignore") as handle:
+            text = handle.read()
+        includes = INCLUDE_RE.findall(text)
+        if not includes:
+            broken.append(f"{path} (no quoted #include target)")
+            continue
+        for inc in includes:
+            if resolve(inc, directory) is None:
+                broken.append(f"{path} -> {inc}")
+    return broken
+
+
+def shims_installed() -> bool:
+    """Whether meson.build installs the include/gpr_optim forwarding directory."""
+    with open("meson.build") as handle:
+        text = handle.read()
+    return "install_subdir('include/gpr_optim'" in text
+
+
 def installed() -> set[str]:
     """The header paths meson.build currently installs."""
     with open("meson.build") as handle:
@@ -112,6 +136,23 @@ def main() -> int:
     if args.emit:
         print(render(required | {p for p in shipped if os.path.isfile(p)}))
         return 0
+
+    if not shims_installed():
+        print(
+            "meson.build does not install_subdir('include/gpr_optim', ...).",
+            file=sys.stderr,
+        )
+        return 1
+
+    bad_shims = broken_shims()
+    if bad_shims:
+        print(
+            "Forwarding headers under include/gpr_optim have unresolved targets:",
+            file=sys.stderr,
+        )
+        for item in bad_shims:
+            print(f"  {item}", file=sys.stderr)
+        return 1
 
     missing = sorted(required - shipped)
     if missing:
