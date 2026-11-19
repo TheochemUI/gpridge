@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/dimer/Dimer.h"
 #include "gpr/linalg/ExactSchur.h"
@@ -320,6 +321,25 @@ void appendTriatomicQuadraticObservation(gpr::Observation& observed_data,
     obs.G.row(0) = gradient.transpose();
     observed_data.append(obs);
 }
+
+class StablePosteriorVarianceScope {
+public:
+    explicit StablePosteriorVarianceScope(const bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+    StablePosteriorVarianceScope(const StablePosteriorVarianceScope&) = delete;
+    StablePosteriorVarianceScope& operator=(
+        const StablePosteriorVarianceScope&) = delete;
+
+private:
+    bool previous_;
+};
 
 void initializeTriatomicDimerForHssvdTest(
     atmd::AtomicDimer& dimer, const gpr::Coord& positions,
@@ -8256,8 +8276,10 @@ TEST_F(AtomicDimerTest, StaleHessianDoesNotFillTheComplement)
     verifyProgressiveMeasuredSpectrum(true, false, 0.0, 2);
 }
 
-void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
+void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance(
+    const bool stable)
 {
+    const StablePosteriorVarianceScope variance_route(stable);
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -8265,7 +8287,8 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
     auto* model = dimer.getGPRModel();
     model->setHssvdBackend(true);
     model->setDisableOutputNormalization(true);
-    setObservedDataAndFitGPR(surface.stencilTraining(reference));
+    const gpr::Observation training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
     Eigen::VectorXd direction = Eigen::VectorXd::Zero(reference.cols());
     direction(3) = std::sqrt(0.5);
     direction(6) = -std::sqrt(0.5);
@@ -8283,21 +8306,57 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
         std::max(0.0, weights.dot(covariance * weights) *
                           model->reportedVarianceCalibrationFactor()));
     ASSERT_GT(expected, 0.0);
+    // Error model for the stable route. The dense reference and the
+    // contraction each reduce n = rows * (1 + dof) training channels, so each
+    // has an absolute variance error of at most gamma_n times the prior scale
+    // of the functional (see docs/maintainer/posterior_variance.md). The
+    // uncertainty is the square root of that variance, so the difference of
+    // two roots is at most min(sqrt(d), d / root_of_reference) for a variance
+    // difference d.
+    gpr::EigenMatrix stencil_rows, prior;
+    Eigen::VectorXd stencil_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        stencil, stencil_rows, stencil_indices);
+    model->evaluateCovarianceMatrix(stencil_rows, stencil_rows, stencil_indices,
+                                    stencil_indices, prior);
+    const double prior_scale =
+        weights.cwiseAbs().dot(prior.cwiseAbs() * weights.cwiseAbs());
+    const double reduced_channels =
+        static_cast<double>(training.R.rows() * (1 + training.R.cols()));
+    const double unit_roundoff = std::numeric_limits<double>::epsilon();
+    const double gamma = reduced_channels * unit_roundoff /
+                         (1.0 - reduced_channels * unit_roundoff);
+    const double variance_bound =
+        2.0 * gamma * prior_scale * model->reportedVarianceCalibrationFactor();
+    const double stable_tolerance =
+        std::min(std::sqrt(variance_bound), variance_bound / expected);
+    // A curvature decision is lambda < -sigma. A shift of sigma by 0.1
+    // micro-eV/A^2 is far below the meV/A^2 scale that changes a mode
+    // classification, and the tolerance must still reject it.
+    constexpr double curvature_resolution = 1.0e-7;
+    // Dropping the correlation between the two stencil points is the error
+    // this test guards against. Even channels are point 0, odd are point 1.
+    gpr::EigenMatrix independent = covariance;
+    for (Eigen::Index i = 0; i < independent.rows(); ++i)
+        for (Eigen::Index j = 0; j < independent.cols(); ++j)
+            if ((i % 2) != (j % 2)) independent(i, j) = 0.0;
+    const double expected_independent = std::sqrt(
+        std::max(0.0, weights.dot(independent * weights) *
+                          model->reportedVarianceCalibrationFactor()));
     for (const auto convention:
          {gpr::GaussianProcessRegression::VarianceConvention::Latent,
           gpr::GaussianProcessRegression::VarianceConvention::Predictive}) {
         model->setVarianceConvention(convention);
         const double measured =
             dimer.directionalCurvatureUncertainty(reference, direction);
-        if (gpr::linalg::stablePosteriorVarianceEnabled()) {
-            // The stable route compares two equivalent nonnegative reductions;
-            // at nearly singular posteriors, rebuilding PSD correlations from
-            // independently rounded covariance blocks resolves null modes only
-            // to O(sqrt(eps)).
-            const double covariance_roundoff =
-                std::sqrt(std::numeric_limits<double>::epsilon());
-            EXPECT_NEAR(measured, expected,
-                        covariance_roundoff * std::max(1.0, expected));
+        if (stable) {
+            EXPECT_NEAR(measured, expected, stable_tolerance);
+            EXPECT_GT(std::abs(measured - (expected + curvature_resolution)),
+                      stable_tolerance);
+            EXPECT_GT(std::abs(measured - (expected - curvature_resolution)),
+                      stable_tolerance);
+            EXPECT_GT(std::abs(measured - expected_independent),
+                      stable_tolerance);
         } else {
             EXPECT_NEAR(measured, expected, 2e-11 * std::max(1.0, expected));
         }
@@ -8306,7 +8365,12 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
 
 TEST_F(AtomicDimerTest, CurvatureUncertaintyUsesJointCovariance)
 {
-    verifyCurvatureUncertaintyUsesJointCovariance();
+    verifyCurvatureUncertaintyUsesJointCovariance(false);
+}
+
+TEST_F(AtomicDimerTest, StableCurvatureUncertaintyUsesJointCovariance)
+{
+    verifyCurvatureUncertaintyUsesJointCovariance(true);
 }
 
 TEST_F(AtomicDimerTest, CenteredIndexSpectrumResolvesCubicAxisCoupling)
