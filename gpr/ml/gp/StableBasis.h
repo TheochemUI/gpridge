@@ -677,6 +677,12 @@ public:
     /// succeed where the platform has neither an extended long double nor
     /// IEEE binary64 for the double-double fallback. Clears the factor cache.
     void assumeExtendedCertificationForTesting(bool available);
+    /// Significand digits of the working type the design-variance
+    /// accumulation runs in.
+    [[nodiscard]] static int designVarianceWorkingDigitsForTesting() noexcept;
+    /// The bordered factor's eps_K as hi + lo binary64 limbs, and the number
+    /// of rounded operations the directed margin on it counts.
+    void borderedEpsKForTesting(double& hi, double& lo, int& operations) const;
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
