@@ -34,6 +34,7 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
+#include "gp/MpmathSpectrumFloor.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/ml/PhaseTimers.h"
@@ -17429,27 +17430,31 @@ TEST_F(GaussianProcessRegressionTest,
     query.R.row(1) = R2.row(1);
     query.R(1, 0) += 0.05;
     Eigen::RowVectorXd lo, hi;
-    // The interval is the condition-floored likelihood noise. Training can
-    // leave that noise below the certificate gap, and the call then refuses
-    // it. A noise above both the floor and the gap is the certified posterior.
+    // Two noises, two pinned outcomes. The trained likelihood noise sits
+    // above the certificate gap, so the interval is certified. A noise of
+    // zero floors below that gap and the interval is refused.
+    EigenMatrix signal;
+    this->evaluateTrainingCovarianceMatrix(R_matrix, R_indices, signal,
+                                           /*serial_per_rank=*/true);
+    signal.diagonal().array() -= this->getLikGaussian().getSigma2();
+    signal = 0.5 * (signal + signal.transpose()).eval();
+    const MpmathSpectrumFloor spectrum = mpmathSpectrumFloor(signal);
+    const double floor_tol = spectrumFloorTolerance(spectrum);
+    const double neps = static_cast<double>(spectrum.n) *
+                        std::numeric_limits<double>::epsilon();
+    ASSERT_LE(spectrum.s2_min, neps * spectrum.norm2);
+    // Outward rounding of eps_K. lambda_min_cert is 0 on this rank-deficient
+    // kernel, so the certificate gap is that rounding. The band is the
+    // mpmath floor tolerance.
+    const double eps_k = 0x1.628473a1f41d1p-46;
+
     gpr::BorderedNoiseReport trained;
     ASSERT_TRUE(this->tryBorderedNoiseReport(trained));
+    EXPECT_EQ(trained.certified, true);
     EXPECT_EQ(trained.interval, trained.floored);
     EXPECT_DOUBLE_EQ(trained.requested, this->getLikGaussian().getSigma2() +
                                             this->getJitterSigma2());
-    if (!trained.certified) {
-        ASSERT_TRUE(std::isfinite(trained.certificate_gap));
-        this->setJitterSigma2(0.0);
-        const double above =
-            std::max(trained.floored,
-                     std::nextafter(trained.certificate_gap,
-                                    std::numeric_limits<double>::infinity()));
-        this->getLikGaussian().setSigma2(above);
-        gpr::BorderedNoiseReport certified_noise;
-        ASSERT_TRUE(this->tryBorderedNoiseReport(certified_noise));
-        ASSERT_TRUE(certified_noise.certified);
-        EXPECT_EQ(certified_noise.interval, certified_noise.floored);
-    }
+    EXPECT_NEAR(trained.certificate_gap, eps_k, floor_tol);
     ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
     ASSERT_EQ(lo.size(), 2);
     ASSERT_EQ(hi.size(), 2);
@@ -17485,43 +17490,29 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_FALSE(this->tryGateEnergyVarianceInterval(query, lo, hi));
 
     // Noise below the condition floor is the floored noise the trained
-    // factor inverts, so every sub-floor request names one posterior. The
-    // interval exists only when that noise exceeds the certificate gap.
+    // factor inverts. That floor is below the certificate gap, so the
+    // interval is refused for every sub-floor request.
     this->setUncertaintyMode(gpr::UncertaintyMode::MAP);
     this->setJitterSigma2(0.0);
     this->getLikGaussian().setSigma2(0.0);
     gpr::BorderedNoiseReport exact_noise;
     ASSERT_TRUE(this->tryBorderedNoiseReport(exact_noise));
+    EXPECT_EQ(exact_noise.certified, false);
     EXPECT_EQ(exact_noise.interval, exact_noise.floored);
-    EXPECT_GT(exact_noise.floored, 0.0);
-    Eigen::RowVectorXd lo_exact, hi_exact;
-    if (exact_noise.certified) {
-        ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
-        lo_exact = lo;
-        hi_exact = hi;
-    } else {
-        EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
-                     std::domain_error);
-    }
+    EXPECT_NEAR(exact_noise.floored, spectrum.floor, floor_tol);
+    EXPECT_NEAR(exact_noise.certificate_gap, eps_k, floor_tol);
+    EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
+                 std::domain_error);
     for (const double sub_floor: {1.0e-32, 1.0e-28, 1.0e-24}) {
         this->getLikGaussian().setSigma2(sub_floor);
         gpr::BorderedNoiseReport sub_noise;
         ASSERT_TRUE(this->tryBorderedNoiseReport(sub_noise));
+        EXPECT_EQ(sub_noise.certified, false);
         EXPECT_EQ(sub_noise.floored, exact_noise.floored);
-        EXPECT_EQ(sub_noise.certified, exact_noise.certified);
+        EXPECT_EQ(sub_noise.certificate_gap, exact_noise.certificate_gap);
         EXPECT_EQ(sub_noise.interval, sub_noise.floored);
-        if (sub_noise.certified) {
-            ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
-            for (Eigen::Index i = 0; i < 2; ++i) {
-                EXPECT_TRUE(std::isfinite(lo(i)) && std::isfinite(hi(i)));
-                EXPECT_GE(hi(i), lo(i));
-                EXPECT_EQ(lo(i), lo_exact(i));
-                EXPECT_EQ(hi(i), hi_exact(i));
-            }
-        } else {
-            EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
-                         std::domain_error);
-        }
+        EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
+                     std::domain_error);
     }
 }
 
