@@ -664,12 +664,16 @@ call_rgpot_gp(pot::GprMeanPotential &pot,
                   "atomic_numbers must have shape (N,)");
   if (box.size() != 9)
     raise_gpridge("InvalidArgumentError", "box must have 9 elements");
-  OwnedForcesMatrix forces =
-      OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
-  double energy = 0.0;
-  double variance = 0.0;
-  pot.force(static_cast<long>(n), positions.data(), atomic_numbers.data(),
-            forces.data(), &energy, &variance, box.data());
+  rgpot::types::AtomMatrix rg_positions(n, 3);
+  std::vector<int> rg_atomic_numbers(n);
+  std::array<std::array<double, 3>, 3> rg_box{};
+  std::copy_n(positions.data(), 3 * n, rg_positions.data());
+  std::copy_n(atomic_numbers.data(), n, rg_atomic_numbers.data());
+  std::copy_n(box.data(), 9, rg_box.front().data());
+  auto [energy, rg_forces, variance] = static_cast<rgpot::PotentialBase &>(pot)(
+      rg_positions, rg_atomic_numbers, rg_box);
+  OwnedForcesMatrix forces(static_cast<Eigen::Index>(n), 3);
+  std::copy_n(rg_forces.data(), 3 * n, forces.data());
   if (!std::isfinite(energy) || !std::isfinite(variance) || !forces.allFinite())
     throw OracleFailure("GP surface returned a non-finite result");
   return {energy, std::move(forces), variance};
@@ -1191,8 +1195,9 @@ NB_MODULE(_core, m) {
   nb::class_<pot::GprMeanPotential, rgpot::PotentialBase>(
       m, "RgpotGPSurface",
       "A trained GPRidge posterior mean implementing rgpot::PotentialBase.")
-      .def(nb::init<gpr::GaussianProcessRegression &>(), "model"_a,
-           nb::keep_alive<1, 2>())
+      .def(nb::init<std::shared_ptr<gpr::GaussianProcessRegression>>(),
+           "model"_a)
+      .def("_reset_model", &pot::GprMeanPotential::resetModel, "model"_a)
       .def(
           "__call__",
           [](pot::GprMeanPotential &self,
@@ -1281,6 +1286,13 @@ NB_MODULE(_core, m) {
             if (pot.is_none())
               raise_gpridge("NullHandleError",
                             "from_rgpot: pot must not be None");
+            if (nb::isinstance<pot::GprMeanPotential>(pot)) {
+              auto surface =
+                  nb::cast<std::shared_ptr<pot::GprMeanPotential>>(pot);
+              return pot::PotentialWrapper::from_rgpot(
+                  std::static_pointer_cast<rgpot::PotentialBase>(
+                      std::move(surface)));
+            }
             std::shared_ptr<rgpot::PotentialBase> base;
             if (nb::try_cast(pot, base, /*convert=*/false) && base)
               return pot::PotentialWrapper::from_rgpot(std::move(base));

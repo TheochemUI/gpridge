@@ -143,3 +143,34 @@ def test_rgpot_adapter_round_trip_matches_direct_prediction():
     )
     assert wrapped_energy == direct_energy
     np.testing.assert_array_equal(wrapped_forces, direct_forces)
+
+
+def test_rgpot_adapter_tracks_refits_and_remains_native():
+    model = fitted_surface()
+    surface = model.as_rgpot()
+    old_epoch = surface.surface_epoch()
+
+    added = query(model, 1.42)
+    added.calc = LennardJones()
+    model.observe(added).fit()
+
+    assert model.as_rgpot() is surface
+    assert surface.surface_epoch() != old_epoch
+    atoms = query(model)
+    direct_energy, direct_forces = model.predict(atoms)
+    energy, forces, _ = surface(
+        np.ascontiguousarray(atoms.positions, dtype=np.float64),
+        np.ascontiguousarray(atoms.numbers, dtype=np.int32),
+        np.ascontiguousarray(atoms.cell.array, dtype=np.float64),
+    )
+    assert energy == direct_energy
+    np.testing.assert_array_equal(forces, direct_forces)
+
+    wrapped = PotentialWrapper.from_rgpot(surface)
+    wrapped_energy, wrapped_forces = wrapped.force(
+        np.ascontiguousarray(atoms.positions, dtype=np.float64),
+        np.ascontiguousarray(atoms.numbers, dtype=np.int32),
+        np.ascontiguousarray(atoms.cell.array, dtype=np.float64),
+    )
+    assert wrapped_energy == direct_energy
+    np.testing.assert_array_equal(wrapped_forces, direct_forces)

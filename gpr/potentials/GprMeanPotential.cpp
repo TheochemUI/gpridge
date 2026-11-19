@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 #include "gpr/neb/Session.h"
 #include "structures/Structures.h"
@@ -18,11 +19,29 @@ GprMeanPotential::GprMeanPotential(gpr::GaussianProcessRegression& model)
 {
 }
 
+GprMeanPotential::GprMeanPotential(
+    std::shared_ptr<gpr::GaussianProcessRegression> model)
+    : rgpot::Potential<GprMeanPotential>(rgpot::PotType::UNKNOWN)
+{
+    resetModel(std::move(model));
+}
+
 GprMeanPotential::GprMeanPotential(gpr::neb::ActiveLearningSession& session)
     : rgpot::Potential<GprMeanPotential>(rgpot::PotType::UNKNOWN),
       model_(&session.gp),
       session_(&session)
 {
+}
+
+void GprMeanPotential::resetModel(
+    std::shared_ptr<gpr::GaussianProcessRegression> model)
+{
+    if (!model)
+        throw std::invalid_argument("GprMeanPotential::resetModel: null model");
+    owned_model_ = std::move(model);
+    model_ = owned_model_.get();
+    session_ = nullptr;
+    ++model_generation_;
 }
 
 gpr::GaussianProcessRegression& GprMeanPotential::model()
@@ -34,6 +53,7 @@ gpr::GaussianProcessRegression& GprMeanPotential::model()
 std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
 {
     if (session_ != nullptr) return session_->surfaceEpoch();
+    if (owned_model_ != nullptr) return model_generation_;
     if (model_ != nullptr) return model_->factorEpoch();
     return 0;
 }
@@ -46,8 +66,10 @@ rgpot::PotCaps GprMeanPotential::caps() const noexcept
 void GprMeanPotential::forceImpl(const rgpot::ForceInput& in,
                                  rgpot::ForceOut* out) const
 {
-    if (out == nullptr)
-        throw std::invalid_argument("GprMeanPotential::forceImpl: null output");
+    if (in.nAtoms == 0 || in.pos == nullptr || out == nullptr ||
+        out->F == nullptr)
+        throw std::invalid_argument(
+            "GprMeanPotential::forceImpl: null input or output");
     const_cast<GprMeanPotential*>(this)->force(
         static_cast<long>(in.nAtoms), in.pos, in.atmnrs, out->F, &out->energy,
         &out->variance, in.box);

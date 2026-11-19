@@ -217,6 +217,7 @@ class GaussianProcess(_CALC_BASE):
 
         # Underlying nanobind C++ object; rebuilt on each fit()
         self._gp = None
+        self._rgpot_surface = None
         self._atoms_config = None
         self._is_fit = False
 
@@ -421,6 +422,8 @@ class GaussianProcess(_CALC_BASE):
         gp.optimize(obs)
 
         self._gp = gp
+        if self._rgpot_surface is not None:
+            self._rgpot_surface._reset_model(gp)
         self._is_fit = True
         return self
 
@@ -795,7 +798,9 @@ class GaussianProcess(_CALC_BASE):
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
         from gpr_optim._core import RgpotGPSurface
 
-        return RgpotGPSurface(self._gp)
+        if self._rgpot_surface is None:
+            self._rgpot_surface = RgpotGPSurface(self._gp)
+        return self._rgpot_surface
 
     @property
     def rff_selection(self) -> dict:

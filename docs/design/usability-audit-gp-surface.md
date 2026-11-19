@@ -96,6 +96,10 @@ The integration path is in-process:
 3. pass that object to the existing rgpot, rgmin, rgsaddle, or eOn-facing
    consumer that accepts an rgpot potential.
 
+The Python model caches its rgpot adapter. Refitting the model retargets that
+adapter to the replacement C++ posterior and advances its surface epoch, so a
+consumer that retained the adapter does not evaluate an earlier fit.
+
 No dynamic loader name is added. rgpot's factory contains constructors for
 known persisted backends, while GPRidge has no trained-model serialization
 to give a new process. A cross-process plugin would first need a stable GP

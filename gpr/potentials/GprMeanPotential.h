@@ -6,6 +6,7 @@
 #define GPR_POTENTIALS_GPRMEANPOTENTIAL_H_
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "PotentialWrapper.h"
@@ -31,7 +32,10 @@ public:
     using rgpot::Potential<GprMeanPotential>::forceBatch;
 
     explicit GprMeanPotential(gpr::GaussianProcessRegression& model);
+    explicit GprMeanPotential(
+        std::shared_ptr<gpr::GaussianProcessRegression> model);
     explicit GprMeanPotential(gpr::neb::ActiveLearningSession& session);
+    void resetModel(std::shared_ptr<gpr::GaussianProcessRegression> model);
 
     [[nodiscard]] std::uint64_t surfaceEpoch() const noexcept;
     [[nodiscard]] rgpot::PotCaps caps() const noexcept override;
@@ -50,6 +54,8 @@ public:
     [[nodiscard]] PotentialWrapper asWrapper();
 
 private:
+    std::shared_ptr<gpr::GaussianProcessRegression> owned_model_;
+    std::uint64_t model_generation_ = 0;
     gpr::GaussianProcessRegression* model_ = nullptr;
     gpr::neb::ActiveLearningSession* session_ = nullptr;
 
