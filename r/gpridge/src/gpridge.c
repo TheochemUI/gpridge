@@ -2742,6 +2742,393 @@ static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
     return out;
 }
 
+static gpr_bq_t as_bq(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_bq") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a live gpr_bq handle");
+    return (gpr_bq_t)R_ExternalPtrAddr(ext);
+}
+
+static void bq_finalizer(SEXP ext)
+{
+    gpr_bq_t p =
+        TYPEOF(ext) == EXTPTRSXP ? (gpr_bq_t)R_ExternalPtrAddr(ext) : NULL;
+    if (p) {
+        gpr_bq_destroy(p);
+        R_ClearExternalPtr(ext);
+    }
+}
+
+static void bq_config_update(gpr_bq_config_t* c, SEXP x)
+{
+#define BQ_INT(target, name)                          \
+    do {                                              \
+        SEXP v = list_elt(x, name);                   \
+        if (v != R_NilValue) target = require_int(v); \
+    } while (0)
+#define BQ_DBL(target, name)                             \
+    do {                                                 \
+        SEXP v = list_elt(x, name);                      \
+        if (v != R_NilValue) target = require_double(v); \
+    } while (0)
+    BQ_INT(c->dimension, "dimension");
+    BQ_INT(c->kernel, "kernel");
+    BQ_INT(c->ard, "ard");
+    BQ_INT(c->hyper_mode, "hyper_mode");
+    BQ_DBL(c->magn_sigma2, "magn_sigma2");
+    BQ_DBL(c->lengthscale, "lengthscale");
+    BQ_DBL(c->extra_sigma2, "extra_sigma2");
+    BQ_INT(c->optimize_extra_sigma2, "optimize_extra_sigma2");
+    BQ_DBL(c->jitter_sigma2, "jitter_sigma2");
+    BQ_DBL(c->kappa_max, "kappa_max");
+    BQ_INT(c->use_prior_mean, "use_prior_mean");
+    BQ_DBL(c->ls_prior_mu, "ls_prior_mu");
+    BQ_DBL(c->ls_prior_s2, "ls_prior_s2");
+    BQ_DBL(c->ls_prior_nu, "ls_prior_nu");
+    BQ_DBL(c->tp_hyperprior_a, "tp_hyperprior_a");
+    BQ_DBL(c->tp_hyperprior_b, "tp_hyperprior_b");
+    BQ_INT(c->quad_nodes, "quad_nodes");
+    BQ_INT(c->gl_max_panels, "gl_max_panels");
+    BQ_INT(c->max_iter, "max_iter");
+    BQ_DBL(c->tol_func, "tol_func");
+    BQ_DBL(c->tol_sol, "tol_sol");
+    BQ_INT(c->report_level, "report_level");
+    BQ_INT(c->interpolate_candidate_noise, "interpolate_candidate_noise");
+#undef BQ_INT
+#undef BQ_DBL
+}
+
+static SEXP gpridge_bq_create(SEXP config)
+{
+    gpr_bq_config_t c = gpr_bq_config_defaults();
+    gpr_bq_t p;
+    SEXP ext, klass;
+    bq_config_update(&c, config);
+    p = gpr_bq_create(&c);
+    if (!p) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_bq"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, bq_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_bq"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static SEXP bq_calibration(const gpr_calibration_report_t* r)
+{
+    const char* names[] = {"components",
+                           "nominal_probability",
+                           "empirical_coverage",
+                           "calibrated_coverage",
+                           "posterior_variance_scale",
+                           "calibration_scale",
+                           "mean_standardized_residual",
+                           "rms_standardized_residual",
+                           "mean_log_predictive_density"};
+    SEXP e[9], out;
+    PROTECT(e[0] = scalar_real((double)r->components));
+    PROTECT(e[1] = scalar_real(r->nominal_probability));
+    PROTECT(e[2] = scalar_real(r->empirical_coverage));
+    PROTECT(e[3] = scalar_real(r->calibrated_coverage));
+    PROTECT(e[4] = scalar_real(r->posterior_variance_scale));
+    PROTECT(e[5] = scalar_real(r->calibration_scale));
+    PROTECT(e[6] = scalar_real(r->mean_standardized_residual));
+    PROTECT(e[7] = scalar_real(r->rms_standardized_residual));
+    PROTECT(e[8] = scalar_real(r->mean_log_predictive_density));
+    PROTECT(out = named_list(names, e, 9));
+    UNPROTECT(10);
+    return out;
+}
+
+/* Low-level but complete BQ operation surface. payload is a named list. */
+static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
+{
+    gpr_bq_t q = as_bq(ext);
+    const char* op = CHAR(Rf_asChar(operation));
+    int status = GPR_SUCCESS, n, d;
+    SEXP x, y, noise, lower, upper, out, elts[3];
+    if (!strcmp(op, "reset")) {
+        gpr_bq_config_t c = gpr_bq_config_defaults();
+        bq_config_update(&c, payload);
+        status = gpr_bq_reset(q, &c);
+        if (status) gpr_r_error(status);
+        return ext;
+    }
+    if (!strcmp(op, "dimension")) return scalar_int(gpr_bq_dimension(q));
+    if (!strcmp(op, "n_observations"))
+        return scalar_int(gpr_bq_n_observations(q));
+    if (!strcmp(op, "n_lengthscales"))
+        return scalar_int(gpr_bq_n_lengthscales(q));
+    if (!strcmp(op, "train") || !strcmp(op, "append")) {
+        x = list_elt(payload, "x");
+        y = list_elt(payload, "y");
+        noise = list_elt(payload, "noise_var");
+        if (!Rf_isMatrix(x) || TYPEOF(x) != REALSXP)
+            Rf_error("x must be numeric matrix");
+        n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
+        d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
+        {
+            double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
+            copy_rows(REAL(x), n, d, rows);
+            if (!strcmp(op, "train"))
+                status = gpr_bq_train_checked(q, rows, (size_t)n * d, REAL(y),
+                                              Rf_xlength(y), REAL(noise),
+                                              Rf_xlength(noise), n, d);
+            else
+                status = gpr_bq_append_checked(
+                    q, rows, (size_t)n * d, REAL(y), Rf_xlength(y), REAL(noise),
+                    Rf_xlength(noise), n, d,
+                    Rf_asLogical(list_elt(payload, "refit")) == 1);
+        }
+        if (status) gpr_r_error(status);
+        return ext;
+    }
+    if (!strcmp(op, "lengthscales")) {
+        n = gpr_bq_n_lengthscales(q);
+        PROTECT(out = Rf_allocVector(REALSXP, n));
+        status = gpr_bq_get_lengthscales_checked(q, REAL(out), n);
+        if (status) gpr_r_error(status);
+        UNPROTECT(1);
+        return out;
+    }
+    if (!strcmp(op, "set_lengthscales")) {
+        x = list_elt(payload, "values");
+        status = gpr_bq_set_lengthscales_checked(q, REAL(x), Rf_xlength(x));
+        if (status) gpr_r_error(status);
+        return ext;
+    }
+    if (!strcmp(op, "magn_sigma2") || !strcmp(op, "extra_sigma2")) {
+        double value = 0;
+        status = !strcmp(op, "magn_sigma2")
+                     ? gpr_bq_get_magn_sigma2(q, &value)
+                     : gpr_bq_get_extra_sigma2(q, &value);
+        if (status) gpr_r_error(status);
+        return scalar_real(value);
+    }
+    if (!strcmp(op, "set_magn_sigma2") || !strcmp(op, "set_extra_sigma2")) {
+        double value = require_double(list_elt(payload, "value"));
+        status = !strcmp(op, "set_magn_sigma2")
+                     ? gpr_bq_set_magn_sigma2(q, value)
+                     : gpr_bq_set_extra_sigma2(q, value);
+        if (status) gpr_r_error(status);
+        return ext;
+    }
+    if (!strcmp(op, "fit_hyperparameters")) {
+        gpr_marginal_likelihood_report_t r;
+        n = gpr_bq_n_lengthscales(q);
+        PROTECT(out = Rf_allocVector(REALSXP, n));
+        status = gpr_bq_fit_hyperparameters_checked(
+            q, require_int(list_elt(payload, "mode")), &r, REAL(out), n);
+        if (status) gpr_r_error(status);
+        /* The report fields remain directly represented in the C record. */
+        (void)r.objective;
+        (void)r.log_determinant;
+        (void)r.quadratic;
+        (void)r.signal_variance;
+        (void)r.noise_variance;
+        (void)r.n_lengthscales;
+        (void)r.optimizer_iterations;
+        UNPROTECT(1);
+        return out;
+    }
+    if (!strcmp(op, "predict")) {
+        x = list_elt(payload, "x");
+        n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
+        d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
+        {
+            double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
+            const char* names[] = {"mean", "variance"};
+            copy_rows(REAL(x), n, d, rows);
+            PROTECT(elts[0] = Rf_allocVector(REALSXP, n));
+            PROTECT(elts[1] = Rf_allocVector(REALSXP, n));
+            status = gpr_bq_predict_batch_checked(q, rows, (size_t)n * d,
+                                                  REAL(elts[0]), n,
+                                                  REAL(elts[1]), n, n, d);
+            if (status) gpr_r_error(status);
+            PROTECT(out = named_list(names, elts, 2));
+            UNPROTECT(3);
+            return out;
+        }
+    }
+    lower = list_elt(payload, "lower");
+    upper = list_elt(payload, "upper");
+    d = Rf_length(lower);
+    if (!strcmp(op, "kernel_double_integral")) {
+        double value;
+        status = gpr_bq_kernel_double_integral_checked(
+            q, REAL(lower), d, REAL(upper), Rf_length(upper), d, &value);
+        if (status) gpr_r_error(status);
+        return scalar_real(value);
+    }
+    if (!strcmp(op, "integrate")) {
+        double mean, variance;
+        const char* names[] = {"mean", "variance"};
+        status =
+            gpr_bq_integrate_checked(q, REAL(lower), d, REAL(upper),
+                                     Rf_length(upper), d, &mean, &variance);
+        if (status) gpr_r_error(status);
+        PROTECT(elts[0] = scalar_real(mean));
+        PROTECT(elts[1] = scalar_real(variance));
+        PROTECT(out = named_list(names, elts, 2));
+        UNPROTECT(3);
+        return out;
+    }
+    if (!strcmp(op, "integrate_report")) {
+        gpr_bq_integral_report_t r;
+        status = gpr_bq_integrate_report_checked(q, REAL(lower), d, REAL(upper),
+                                                 Rf_length(upper), d, &r);
+        if (status) gpr_r_error(status);
+        /* Named fields guarantee the complete decomposition is visible. */
+        {
+            const char* names[] = {"mean",
+                                   "variance",
+                                   "std_dev",
+                                   "prior_integral_variance",
+                                   "explained_variance",
+                                   "mean_shift_variance",
+                                   "aleatoric_variance",
+                                   "epistemic_variance",
+                                   "hyperparameter_variance",
+                                   "loo_calibration_scale",
+                                   "tp_variance_scale",
+                                   "condition_number",
+                                   "effective_nugget",
+                                   "quadrature_models"};
+            double v[] = {r.mean,
+                          r.variance,
+                          r.std_dev,
+                          r.prior_integral_variance,
+                          r.explained_variance,
+                          r.mean_shift_variance,
+                          r.aleatoric_variance,
+                          r.epistemic_variance,
+                          r.hyperparameter_variance,
+                          r.loo_calibration_scale,
+                          r.tp_variance_scale,
+                          r.condition_number,
+                          r.effective_nugget,
+                          (double)r.quadrature_models};
+            SEXP values[14];
+            int i;
+            for (i = 0; i < 14; i++)
+                PROTECT(values[i] = scalar_real(v[i]));
+            PROTECT(out = named_list(names, values, 14));
+            UNPROTECT(15);
+            return out;
+        }
+    }
+    if (!strcmp(op, "kernel_mean")) {
+        x = list_elt(payload, "x");
+        n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
+        {
+            double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
+            copy_rows(REAL(x), n, d, rows);
+            PROTECT(out = Rf_allocVector(REALSXP, n));
+            status = gpr_bq_kernel_mean_checked(
+                q, REAL(lower), d, REAL(upper), Rf_length(upper), rows,
+                (size_t)n * d, n, d, REAL(out), n);
+            if (status) gpr_r_error(status);
+            UNPROTECT(1);
+            return out;
+        }
+    }
+    if (!strcmp(op, "calibrate_loo")) {
+        gpr_calibration_report_t r;
+        status = gpr_bq_calibrate_loo_checked(
+            q, require_double(list_elt(payload, "nominal_probability")), &r);
+        if (status) gpr_r_error(status);
+        return bq_calibration(&r);
+    }
+    if (!strcmp(op, "calibrate_loo_scores")) {
+        gpr_bq_loo_report_t r;
+        n = gpr_bq_n_observations(q);
+        PROTECT(out = Rf_allocVector(REALSXP, n));
+        status = gpr_bq_calibrate_loo_scores_checked(
+            q, require_double(list_elt(payload, "nominal_probability")), &r,
+            REAL(out), n);
+        if (status) gpr_r_error(status);
+        (void)r.summary;
+        (void)r.z_score_count;
+        if ((size_t)n > r.z_score_count)
+            out = Rf_lengthgets(out, (R_xlen_t)r.z_score_count);
+        UNPROTECT(1);
+        return out;
+    }
+    /* Cumulative and acquisition operations share matrix-shaped payloads. */
+    if (!strcmp(op, "integrate_cumulative") ||
+        !strcmp(op, "sample_cumulative")) {
+        x = list_elt(payload, "upper_limits");
+        n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
+        d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
+        {
+            double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
+            copy_rows(REAL(x), n, d, rows);
+            if (!strcmp(op, "integrate_cumulative")) {
+                const char* names[] = {"mean", "covariance"};
+                PROTECT(elts[0] = Rf_allocVector(REALSXP, n));
+                PROTECT(elts[1] = Rf_allocMatrix(REALSXP, n, n));
+                status = gpr_bq_integrate_cumulative_checked(
+                    q, REAL(lower), Rf_length(lower), rows, (size_t)n * d, n, d,
+                    REAL(elts[0]), n, REAL(elts[1]), (size_t)n * n);
+                if (status) gpr_r_error(status);
+                PROTECT(out = named_list(names, elts, 2));
+                UNPROTECT(3);
+                return out;
+            } else {
+                int draws = require_int(list_elt(payload, "n_draws"));
+                double* buf;
+                PROTECT(out = Rf_allocMatrix(REALSXP, draws, n));
+                buf = REAL(out);
+                status = gpr_bq_sample_cumulative_checked(
+                    q, REAL(lower), Rf_length(lower), rows, (size_t)n * d, n, d,
+                    draws, (uint64_t)Rf_asReal(list_elt(payload, "seed")), buf,
+                    (size_t)n * draws);
+                if (status) gpr_r_error(status);
+                UNPROTECT(1);
+                return out;
+            }
+        }
+    }
+    if (!strcmp(op, "candidate_variance_reduction") ||
+        !strcmp(op, "select_batch_candidates")) {
+        x = list_elt(payload, "candidates");
+        noise = list_elt(payload, "noise_var");
+        n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
+        d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
+        {
+            double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
+            copy_rows(REAL(x), n, d, rows);
+            if (!strcmp(op, "candidate_variance_reduction")) {
+                PROTECT(out = Rf_allocVector(REALSXP, n));
+                status = gpr_bq_candidate_variance_reduction_checked(
+                    q, REAL(lower), Rf_length(lower), REAL(upper),
+                    Rf_length(upper), rows, (size_t)n * d, REAL(noise),
+                    Rf_xlength(noise), n, d, REAL(out), n);
+                if (status) gpr_r_error(status);
+                UNPROTECT(1);
+                return out;
+            } else {
+                int batch = require_int(list_elt(payload, "batch_size"));
+                const char* names[] = {"indices", "reductions"};
+                PROTECT(elts[0] = Rf_allocVector(INTSXP, batch));
+                PROTECT(elts[1] = Rf_allocVector(REALSXP, batch));
+                status = gpr_bq_select_batch_candidates_checked(
+                    q, REAL(lower), Rf_length(lower), REAL(upper),
+                    Rf_length(upper), rows, (size_t)n * d, REAL(noise),
+                    Rf_xlength(noise), n, d, batch, INTEGER(elts[0]), batch,
+                    REAL(elts[1]), batch);
+                if (status) gpr_r_error(status);
+                PROTECT(out = named_list(names, elts, 2));
+                UNPROTECT(3);
+                return out;
+            }
+        }
+    }
+    Rf_error("unknown Bayesian quadrature operation '%s'", op);
+}
+
 static const R_CallMethodDef CallEntries[] = {
     {"gpridge_version", (DL_FUNC)&gpridge_version, 0},
     {"gpridge_version_components", (DL_FUNC)&gpridge_version_components, 0},
@@ -2787,6 +3174,8 @@ static const R_CallMethodDef CallEntries[] = {
      (DL_FUNC)&gpridge_minimize_config_defaults, 0},
     {"gpridge_ocineb_config_defaults", (DL_FUNC)&gpridge_ocineb_config_defaults,
      0},
+    {"gpridge_bq_create", (DL_FUNC)&gpridge_bq_create, 1},
+    {"gpridge_bq_call", (DL_FUNC)&gpridge_bq_call, 3},
     {"gpridge_atoms_simple", (DL_FUNC)&gpridge_atoms_simple, 1},
     {"gpridge_atoms_create", (DL_FUNC)&gpridge_atoms_create, 6},
     {"gpridge_atoms_n_moving", (DL_FUNC)&gpridge_atoms_n_moving, 1},
