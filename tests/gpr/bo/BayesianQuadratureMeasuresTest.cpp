@@ -9,6 +9,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "gpr/bo/BayesianQuadrature.h"
@@ -317,23 +318,134 @@ TEST(BayesianQuadratureMeasures, IsotropicMaternMixtureMatchesTheClosedForm)
     EXPECT_LT(rule.kernel_abs_error, 1e-12);
 }
 
-TEST(BayesianQuadratureMeasures, ProductMaternRejectsADenseGaussian)
+namespace {
+
+double unitMatern(gpr::bo::BayesianQuadratureKernel kernel, double distance,
+                  double lengthscale)
+{
+    const bool smooth32 =
+        kernel == gpr::bo::BayesianQuadratureKernel::Matern32Product;
+    const double scaled = std::abs(distance) / lengthscale;
+    return smooth32
+               ? (1.0 + std::sqrt(3.0) * scaled) *
+                     std::exp(-std::sqrt(3.0) * scaled)
+               : (1.0 + std::sqrt(5.0) * scaled + 5.0 * scaled * scaled / 3.0) *
+                     std::exp(-std::sqrt(5.0) * scaled);
+}
+
+double gaussianDensity2D(double x, double y, const Eigen::Vector2d& mean,
+                         const Eigen::Matrix2d& covariance)
+{
+    const Eigen::Vector2d delta(x - mean[0], y - mean[1]);
+    const double quadratic = delta.dot(covariance.inverse() * delta);
+    return std::exp(-0.5 * quadratic) /
+           (twoPi() * std::sqrt(covariance.determinant()));
+}
+
+template <class Integrand>
+double trapezoid2D(const Eigen::Vector2d& centre, const Eigen::Matrix2d& cov,
+                   double step, Integrand&& integrand)
+{
+    const double span_x = 9.0 * std::sqrt(cov(0, 0));
+    const double span_y = 9.0 * std::sqrt(cov(1, 1));
+    const int nx = static_cast<int>(std::ceil(2.0 * span_x / step));
+    const int ny = static_cast<int>(std::ceil(2.0 * span_y / step));
+    long double sum = 0.0L;
+    for (int i = 0; i <= nx; ++i) {
+        const double x = centre[0] - span_x + 2.0 * span_x * i / nx;
+        const double wx = (i == 0 || i == nx) ? 0.5 : 1.0;
+        for (int j = 0; j <= ny; ++j) {
+            const double y = centre[1] - span_y + 2.0 * span_y * j / ny;
+            const double wy = (j == 0 || j == ny) ? 0.5 : 1.0;
+            sum += static_cast<long double>(wx * wy) * integrand(x, y);
+        }
+    }
+    return static_cast<double>(sum * (2.0 * span_x / nx) * (2.0 * span_y / ny));
+}
+
+}  // namespace
+
+TEST(BayesianQuadratureMeasures,
+     ProductMaternMatchesBruteForceUnderADenseGaussian)
+{
+    for (const auto kernel:
+         {gpr::bo::BayesianQuadratureKernel::Matern32Product,
+          gpr::bo::BayesianQuadratureKernel::Matern52Product}) {
+        gpr::bo::BayesianQuadratureConfig config;
+        config.dimension = 2;
+        config.kernel = kernel;
+        config.ard = false;
+        config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+        config.basis = gpr::bo::BayesianQuadratureBasis::None;
+        config.magn_sigma2 = 1.0;
+        config.lengthscale = 0.4;
+        gpr::bo::BayesianQuadratureModel model(config);
+        Eigen::MatrixXd points(1, 2);
+        points << 0.3, 0.7;
+        model.train(points, Eigen::VectorXd::Ones(1), Eigen::VectorXd::Zero(1));
+
+        Eigen::Matrix2d covariance;
+        covariance << 0.05, 0.03, 0.03, 0.04;
+        const Eigen::Vector2d centre(0.45, 0.55);
+        gpr::bo::BayesianQuadratureMeasure gaussian;
+        gaussian.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+        gaussian.mean = centre;
+        gaussian.covariance = covariance;
+        const auto report = model.integrateReport(gaussian);
+
+        const double step = 0.01;
+        const double kernel_mean =
+            trapezoid2D(centre, covariance, step, [&](double x, double y) {
+                return unitMatern(kernel, x - 0.3, 0.4) *
+                       unitMatern(kernel, y - 0.7, 0.4) *
+                       gaussianDensity2D(x, y, centre, covariance);
+            });
+        const double double_integral = trapezoid2D(
+            Eigen::Vector2d::Zero(), 2.0 * covariance, step,
+            [&](double x, double y) {
+                return unitMatern(kernel, x, 0.4) * unitMatern(kernel, y, 0.4) *
+                       gaussianDensity2D(x, y, Eigen::Vector2d::Zero(),
+                                         2.0 * covariance);
+            });
+        EXPECT_NEAR(report.mean, kernel_mean / (1.0 + config.jitter_sigma2),
+                    2e-6);
+        EXPECT_NEAR(report.prior_integral_variance, double_integral, 2e-6);
+        const auto& rule =
+            kernel == gpr::bo::BayesianQuadratureKernel::Matern32Product
+                ? gpr::bo::matern32Mixture()
+                : gpr::bo::matern52Mixture();
+        EXPECT_GE(report.numerical_abs_tolerance,
+                  2.0 * rule.kernel_abs_error * config.magn_sigma2);
+        EXPECT_LT(report.numerical_abs_tolerance, 1e-12);
+    }
+}
+
+TEST(BayesianQuadratureMeasures,
+     DenseProductMaternGaussianNeedsTheAxisAlignedLimit)
 {
     auto model =
-        fixedModel(2, gpr::bo::BayesianQuadratureKernel::Matern32Product, true);
-    Eigen::MatrixXd points(3, 2);
-    points << 0.2, 0.3, 0.5, 0.5, 0.8, 0.7;
+        fixedModel(3, gpr::bo::BayesianQuadratureKernel::Matern32Product, true);
+    Eigen::MatrixXd points(3, 3);
+    points << 0.2, 0.3, 0.4, 0.5, 0.5, 0.5, 0.8, 0.7, 0.6;
     Eigen::VectorXd values(3);
     values << 1.0, 0.5, 0.2;
-    Eigen::VectorXd noise = Eigen::VectorXd::Constant(3, 1e-6);
-    model.train(points, values, noise);
+    model.train(points, values, Eigen::VectorXd::Constant(3, 1e-6));
     gpr::bo::BayesianQuadratureMeasure gaussian;
     gaussian.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
-    gaussian.mean = Eigen::VectorXd::Constant(2, 0.5);
-    gaussian.covariance = Eigen::MatrixXd::Identity(2, 2) * 0.05;
+    gaussian.mean = Eigen::VectorXd::Constant(3, 0.5);
+    gaussian.covariance = Eigen::MatrixXd::Identity(3, 3) * 0.05;
     gaussian.covariance(0, 1) = gaussian.covariance(1, 0) = 0.01;
-    EXPECT_THROW(static_cast<void>(model.integrateReport(gaussian)),
-                 std::domain_error);
+    try {
+        static_cast<void>(model.integrateReport(gaussian));
+        FAIL()
+            << "a dense product-Matern Gaussian in three dimensions must not "
+               "silently fall back";
+    } catch (const std::domain_error& error) {
+        EXPECT_NE(std::string(error.what()).find("joint mixture nodes"),
+                  std::string::npos);
+    }
+    gaussian.covariance = Eigen::MatrixXd::Identity(3, 3) * 0.05;
+    EXPECT_NO_THROW(static_cast<void>(model.integrateReport(gaussian)));
 }
 
 TEST(BayesianQuadratureMeasures,
@@ -357,6 +469,8 @@ TEST(BayesianQuadratureMeasures,
     const auto dense_limit = model.integrateReport(dense);
     EXPECT_NEAR(exact_diagonal.mean, dense_limit.mean, 1e-10);
     EXPECT_NEAR(exact_diagonal.variance, dense_limit.variance, 1e-10);
+    EXPECT_GE(exact_diagonal.numerical_abs_tolerance,
+              gpr::bo::matern32Mixture().kernel_abs_error);
 }
 
 TEST(BayesianQuadratureMeasures, HighDimensionalIsotropicIntegralIsFinite)
