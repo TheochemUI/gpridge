@@ -83,6 +83,19 @@ if (stat == GPR_ERR_INVALID_ARG) print *, trim(message)
 
 =gpr_error_message()= returns the message of the last failing call.
 
+** Analytic quadrature
+
+The raw interfaces =c_gpr_bq_derivative_integrate_checked=,
+=c_gpr_bq_free_energy_profile_checked=, =c_gpr_bq_symmetric_nodes_checked=,
+=c_gpr_bq_symmetric_integrate_checked=,
+=c_gpr_bq_lattice_generating_vector_checked=,
+=c_gpr_bq_lattice_integrate_checked= and
+=c_gpr_bq_matern_mixture_rule_checked= bind the stateless entry points of the
+C API. Arrays are row-major, so pass the transpose of a Fortran matrix.
+Optional buffers are =type(c_ptr)= arguments: pass =c_loc(array)= or
+=c_null_ptr=. The measure constants are =GPR_BQ_MEASURE_LEBESGUE_BOX=,
+=GPR_BQ_MEASURE_UNIFORM_BOX= and =GPR_BQ_MEASURE_GAUSSIAN=.
+
 ** Oracle failures
 
 An oracle reports a failed evaluation by setting a non-finite energy, for

@@ -75,6 +75,54 @@ returns the leave-one-out calibration summary;
 =gpr_bq_calibrate_loo_scores_checked= additionally writes every standardized
 LOO score and reports how many were written.
 
+* Analytic quadrature extensions (ABI 1.18)
+
+Seven stateless entry points run the kernel-embedding library in
+=gpr/bo= without a handle. Matrices are row-major; every buffer carries its
+element count, and a call that would touch more returns
+=GPR_ERR_INVALID_ARG= with the buffer named in =gpr_last_error()=. A Gram
+matrix that is not positive definite after the conditioning nugget returns
+=GPR_ERR_CHOLESKY=. The kernels are the =gpr_bq_kernel_t= families and the
+measures are =gpr_bq_measure_kind_t=: Lebesgue or normalised measure on a box
+(=measure_a= and =measure_b= are the corners) or a Gaussian (the mean and the
+row-major covariance).
+
+=gpr_bq_derivative_integrate_checked= integrates a GP conditioned on values and
+directional derivatives. Row $i$ of =directions= is the direction of datum $i$;
+a zero row (or a =NULL= =directions=) is a value datum. =basis_degree= selects
+a flat-prior polynomial mean (-1 none, 0 constant, 1 affine). A nonzero =fit=
+treats =lengthscales= and =magn_sigma2= as the start of a marginal-likelihood
+fit and overwrites them with the fitted values. The kernel means of the
+derivative kernels are closed-form for the SE and product-Matern kernels on
+boxes, and for SE and product-Matern kernels on Gaussians, so the call costs
+one Gram factorisation.
+
+=gpr_bq_free_energy_profile_checked= is the conservative free-energy GP for
+PAFI and thermodynamic integration. The prior is on the free energy $A$ and
+datum $i$ is $t_i \cdot \nabla A(x_i) = s F_i$, with $s$ the =force_sign= ($-1$
+for mean forces) and standard error =standard_errors[i]=. Because every
+posterior sample is a gradient field, line integrals do not depend on the
+path. The call returns the posterior mean and covariance of
+$A(p_k) - A(p_0)$ along =path=; the free-energy difference of the end points
+and its variance are the last entries.
+
+=gpr_bq_symmetric_nodes_checked= enumerates the orbit nodes of a set of
+generators under the hyperoctahedral group (or, with =sign_only=, under sign
+changes alone), and =gpr_bq_symmetric_integrate_checked= integrates a function
+sampled at those nodes with the Karvonen-Sarkka construction: the weights are
+constant on orbits, so the system solved has one row per generator.
+
+=gpr_bq_lattice_generating_vector_checked= builds a component-by-component
+generating vector for the Bernoulli shift-invariant kernel of order 1, 2 or 3,
+and =gpr_bq_lattice_integrate_checked= integrates values at the lattice points
+$x_i = \mathrm{frac}(i z / n + \text{shift})$ with a circulant Gram matrix
+solved by FFT. =fit= refits =shape= and =scale= by marginal likelihood.
+
+=gpr_bq_matern_mixture_rule_checked= returns the certified gamma scale mixture
+of the Matern kernel for $\nu = 3/2$ and $5/2$ that the isotropic kernels use
+in $N$ dimensions. The kernel error bound is proved by
+=scripts/verify_matern_mixture.sollya=.
+
 * Example: a Muller-Brown band in C
 
 The program below runs a nudged elastic band between two minima of the
