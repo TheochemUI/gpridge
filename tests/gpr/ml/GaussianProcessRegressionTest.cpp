@@ -17020,20 +17020,6 @@ double objectiveMixedDifference(
            (4.0 * step * step);
 }
 
-// Absolute noise in one evaluation of the fit objective at theta that a
-// resident device posterior adds to a finite difference of it: the
-// conditioning slack of the covariance times the objective's magnitude. Zero
-// on a host path.
-double fitObjectiveNoise(gpr::GaussianProcessRegression& model,
-                         const Eigen::VectorXd& theta,
-                         const gpr::EigenMatrix& x,
-                         const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
-                         const funcmin::MapObjectiveConfig& penalty)
-{
-    const double energy = fitObjective(model, theta, x, x_ind, y, penalty);
-    return deviceConditioningLimit(model) * std::max(1.0, std::abs(energy));
-}
-
 }  // namespace
 
 TEST_F(GaussianProcessRegressionTest,
@@ -17064,8 +17050,6 @@ TEST_F(GaussianProcessRegressionTest,
     Eigen::MatrixXd information;
     Eigen::MatrixXd directions;
     ASSERT_TRUE(this->fittedHyperparameterInformation(information, directions));
-    const double energy_noise =
-        fitObjectiveNoise(*this, theta, x1, x1_ind, inputs.y, penalty);
     ASSERT_EQ(directions.rows(), theta.size());
     ASSERT_EQ(directions.cols(), theta.size());
     EXPECT_EQ(
@@ -17076,6 +17060,7 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_LE((information - information.transpose()).cwiseAbs().maxCoeff(),
               1.0e-12 * std::max(1.0, information.cwiseAbs().maxCoeff()));
 
+    bool rejected_perturbed_derivative = false;
     for (Eigen::Index i = 0; i < theta.size(); ++i) {
         for (Eigen::Index j = i; j < theta.size(); ++j) {
             const Eigen::VectorXd u = directions.col(i);
@@ -17088,15 +17073,27 @@ TEST_F(GaussianProcessRegressionTest,
             const double fine = objectiveMixedDifference(
                 *this, theta, x1, x1_ind, inputs.y, penalty, u, v, 2.0e-3);
             const double entry = information(i, j);
-            // A second difference divides the objective noise by step^2.
-            const double fine_noise = energy_noise / (2.0e-3 * 2.0e-3);
+            // The objective is a deterministic function of theta. Dividing
+            // its conditioning slack by step^2 is larger than these entries,
+            // and the comparison then cannot fail. The finer step has to be
+            // at least as close as the coarser one.
+            const auto refinement = [](double claimed, double coarse_value,
+                                       double fine_value) {
+                return std::abs(fine_value - claimed) <=
+                       std::abs(coarse_value - claimed) + 1.0e-9;
+            };
             SCOPED_TRACE(::testing::Message() << "entry " << i << "," << j);
-            EXPECT_LE(std::abs(fine - entry),
-                      std::abs(coarse - entry) + 1.0e-9 + fine_noise);
-            EXPECT_NEAR(fine, entry,
-                        1.0e-4 * std::max(1.0, std::abs(entry)) + fine_noise);
+            EXPECT_TRUE(refinement(entry, coarse, fine));
+            EXPECT_NEAR(fine, entry, 1.0e-4 * std::max(1.0, std::abs(entry)));
+            // A derivative parked on the coarse difference is closer to that
+            // step than to the fine one, so the same predicate rejects it.
+            if (std::abs(fine - coarse) > 1.0e-9) {
+                EXPECT_FALSE(refinement(coarse, coarse, fine));
+                rejected_perturbed_derivative = true;
+            }
         }
     }
+    EXPECT_TRUE(rejected_perturbed_derivative);
     // The snapshot describes the committed parameters only.
     this->setParameters(Eigen::VectorXd(theta.array() + 1.0e-3));
     EXPECT_FALSE(
@@ -17134,11 +17131,8 @@ TEST_F(GaussianProcessRegressionTest,
         objectiveMixedDifference(*this, theta, x1, x1_ind, inputs.y, penalty,
                                  Eigen::VectorXd(directions.col(0)),
                                  Eigen::VectorXd(directions.col(1)), 2.0e-3);
-    const double noise =
-        fitObjectiveNoise(*this, theta, x1, x1_ind, inputs.y, penalty) /
-        (2.0e-3 * 2.0e-3);
     EXPECT_NEAR(information(0, 1), reference,
-                1.0e-4 * std::max(1.0, std::abs(reference)) + noise);
+                1.0e-4 * std::max(1.0, std::abs(reference)));
 }
 
 TEST_F(GaussianProcessRegressionTest,
