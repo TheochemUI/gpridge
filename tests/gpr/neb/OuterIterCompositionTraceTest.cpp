@@ -291,6 +291,7 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
 
     gpr::neb::GPNEBConfig cfg;
     cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.model_profile = gpr::GPModelProfile::EXTENDED;
     cfg.has_initial_path = true;
     cfg.initial_path = initial_path;
     cfg.use_idpp = false;
@@ -377,6 +378,7 @@ gpr::neb::GPNEBConfig makeHarmonicOieConfig(
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.model_profile = gpr::GPModelProfile::EXTENDED;
     cfg.has_initial_path = true;
     cfg.initial_path = initial_path;
     cfg.use_idpp = false;

@@ -250,7 +250,7 @@ struct GPNEBConfig {
     /// whose batched forward depends on the batch composition gives the
     /// same values at every rank count.
     Eigen::Index oracle_batch_chunk = 0;
-    double conv_tol = 0.05;  // max force convergence
+    double conv_tol = 0.0514221;  // max force convergence
     /// Explicit norm shared by measured forces, surrogate forces and refits.
     /// Omission preserves the physical-atom and whole-band defaults.
     std::optional<ConvergenceNormType> convergence_force_norm;
@@ -658,7 +658,7 @@ struct GPNEBConfig {
     // independent objective/normalization knobs in applyConfigToGP.
     // The hyperparameter solver remains an independent choice.
     // EXTENDED leaves those knobs under their own controls.
-    GPModelProfile model_profile = GPModelProfile::EXTENDED;
+    GPModelProfile model_profile = GPModelProfile::GPRD_ZBL;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
     // One compact atomic posterior serves every image and retains all rows.

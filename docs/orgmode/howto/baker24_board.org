@@ -124,7 +124,7 @@ The options do the following. Defaults are those of =gprn --help=.
 
 - =--nimages 8= is the default, and it gives a band of ten images.
 - =--gp-model-profile gprd_zbl= selects the classic joint energy-force model;
-  the default profile is =extended=.
+  it is the default profile.
 - =--acquisition max_variance= selects the image with the highest posterior
   force variance; the default rule is =tpe=.
 - =--gp-nonperiodic true= treats the molecule as isolated, independently of
@@ -168,11 +168,11 @@ The manifest records the configuration of its baseline run under
 tolerance of 0.05 eV/Angstrom, =climbing_image_converged_only= true, the
 =sidpp= initializer, a spring constant of 9.72 eV/Angstrom^2 at the maximum and
 0.972 eV/Angstrom^2 at the minimum, and PET-MAD v1.1.0. In =gprn= the
-force tolerance, the converged-only rule and the SIDPP seeding are the defaults
-(=--converged-force 0.05=, =--climbing-image-converged-only true=,
-=--sidpp true=). The spring constants are not the defaults (5.0 and the
-derived 0.5), so add =--spring-constant 9.72 --spring-constant-min 0.972= to
-match the baseline.
+converged-only rule and the SIDPP seeding are the defaults
+(=--climbing-image-converged-only true=, =--sidpp true=). The default force
+tolerance is 0.0514221 eV/Angstrom, so add =--converged-force 0.05= to match the
+baseline. The spring constants are not the defaults (5.0 and the derived 0.5),
+so add =--spring-constant 9.72 --spring-constant-min 0.972= as well.
 
 To run another cell, replace =01_hcn= with another label from
 =bench_data/baker/endpoints/=.

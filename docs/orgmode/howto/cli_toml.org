@@ -18,7 +18,6 @@ a clone.
 cp "$GPRIDGE_ROOT/examples/lj-pentamer/reactant.con" \
    "$GPRIDGE_ROOT/examples/lj-pentamer/product.con" .
 gprn --reactant reactant.con --product product.con --potential lj \
-     --nimages 8 --gp-model-profile gprd_zbl --converged-force 0.0514221 \
      --write-con band.con > gprn.log 2>&1
 grep -E '^(Converged|Certified|Oracle calls|Barrier energy)' gprn.log
 #+end_src
@@ -31,22 +30,22 @@ Converged: yes
 Certified: yes
 #+end_example
 
-The flags that the Python call =gpr_optim.neb(reactant, product, calc)= sets
-for you are the last three. The command-line defaults differ from the
-Python defaults:
+The command sets no search option, so it runs with the =gprn= defaults.
+These are the settings that =gpr_optim.neb(reactant, product, calc)= uses:
 
-| Setting                 | Python default            | =gprn= default |
-|-------------------------+---------------------------+----------------|
-| images between endpoints | =n_images=8=             | =--nimages 8=  |
-| force tolerance          | =fmax=0.0514221= (paper) | =--converged-force 0.05= |
-| model profile            | =model_profile="gprd_zbl"= | =--gp-model-profile extended= |
-| seed                     | =seed=42=                | =--seed 42=    |
+| Setting                  | Python default             | =gprn= default                  |
+|--------------------------+----------------------------+---------------------------------|
+| images between endpoints | =n_images=8=               | =--nimages 8=                   |
+| force tolerance          | =fmax=0.0514221= (paper)   | =--converged-force 0.0514221=   |
+| model profile            | =model_profile="gprd_zbl"= | =--gp-model-profile gprd_zbl=   |
+| seed                     | =seed=42=                  | =--seed 42=                     |
 
-Pass the three flags above to get the Python settings. The =gprd_zbl=
-profile is the one of the published runs. The =extended= profile is the
-library default. On this pentamer, =gprn --nimages 8= with the default
-profile and tolerance took 71 oracle calls and did not certify the saddle,
-and the command above took 21.
+The =gprd_zbl= profile and the 0.0514221 eV/Angstrom tolerance are the
+settings of the published runs. The library keeps the =extended= profile for
+code that builds a configuration itself. To get it from =gprn=, pass
+=--gp-model-profile extended=. On this pentamer, =gprn --nimages 8= with the
+=extended= profile and a 0.05 tolerance took 37 oracle calls and did not
+certify the saddle. The default settings take 21.
 
 * Run a dimer search
 
@@ -100,16 +99,19 @@ seed = 42
 nimages = 8
 converged_force = 0.0514221
 
+[gp]
+model_profile = "gprd_zbl"
+
 [oracle]
 potential = "lj"
 #+end_src
 
-The model profile has no key in the file. Pass =--gp-model-profile gprd_zbl=
-on the command line. Check what the run will use before you start it.
-=--dump-cli-args= prints the parsed options and exits:
+The file sets the tolerance and the model profile. A key that you leave out
+takes the default shown above. Check what the run will use before you start
+it. =--dump-cli-args= prints the parsed options and exits:
 
 #+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "converged_force=0.0514"
-gprn --config run.toml --gp-model-profile gprd_zbl --dump-cli-args | grep -E '^(converged_force|model_profile|potential)='
+gprn --config run.toml --dump-cli-args | grep -E '^(converged_force|model_profile|potential)='
 #+end_src
 
 #+DOC_OUTPUT:
@@ -122,7 +124,7 @@ potential=lj
 Without =--dump-cli-args= the same command runs the search:
 
 #+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "Converged: yes"
-gprn --config run.toml --gp-model-profile gprd_zbl > gprn_toml.log 2>&1
+gprn --config run.toml > gprn_toml.log 2>&1
 grep -E '^(Converged|Certified):' gprn_toml.log
 #+end_src
 

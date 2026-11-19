@@ -493,7 +493,7 @@ module gpr_optim
   !> returns.
   type, public, bind(C) :: NEBConfig
     integer(c_int) :: mode = 4  ! GPR_NEB_GP_OIE
-    real(c_double) :: conv_tol = 0.05d0
+    real(c_double) :: conv_tol = 0.0514221d0
     integer(c_int) :: max_outer_iter = 200
     integer(c_int) :: max_inner_iter = 100
     real(c_double) :: inner_step_size = 0.01d0
@@ -563,7 +563,7 @@ module gpr_optim
   !> the initializers are gpr_dimer_config_defaults().
   type, public, bind(C) :: DimerConfig
     real(c_double) :: dimer_sep = 0.01d0
-    real(c_double) :: T_dimer = 0.1d0
+    real(c_double) :: T_dimer = 0.0514221d0
     integer(c_int) :: conv_norm = 0  ! GPR_NORM_L2
     real(c_double) :: T_anglerot_init = 0.0873d0  ! radians
     integer(c_int) :: num_iter_initrot = 6

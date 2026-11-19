@@ -1,9 +1,32 @@
 """Shared fixtures for gpr_optim tests."""
 
+import tomllib
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 import gpr_optim
+
+CATALOGUE = Path(__file__).resolve().parents[2] / "schema" / "option_surfaces.toml"
+
+
+@pytest.fixture(scope="session")
+def catalogue_default():
+    """Default of a gprn TOML key in the option catalogue, as a TOML scalar."""
+    entries = {
+        entry["key"]: entry
+        for entry in tomllib.loads(CATALOGUE.read_text())["option"]
+    }
+
+    def lookup(key):
+        text = entries[key]["default"].strip("`")
+        try:
+            return tomllib.loads(f"value = {text}")["value"]
+        except tomllib.TOMLDecodeError:
+            return text
+
+    return lookup
 
 
 @pytest.fixture

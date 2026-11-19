@@ -50,7 +50,7 @@ $Cxx.namespace("gpr::schema");
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 3;
+const currentSchemaVersion :UInt16 = 4;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -249,6 +249,7 @@ struct GprModel {
   logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
+  modelProfile @15 :Text = "gprd_zbl";  # --gp-model-profile (the paper profile)
 
   # Student-t hyperprior on the magnitude (params.prior_mu/nu/s2;
   # gprn defaults mu=0, nu=20, s2=1).
@@ -534,7 +535,7 @@ struct NebParams {
   acquisition @2 :AcquisitionType = tpe; # --acquisition
 
   # Convergence / iteration budget.
-  convergedForce @3 :Float64 = 0.05;     # --converged-force (eV/A)
+  convergedForce @3 :Float64 = 0.0514221; # --converged-force (eV/A; the paper tolerance, 1e-3 Hartree/Bohr)
   maxIterations @4 :Int32 = 200;         # --max-iterations (outer)
   maxInnerIter @5 :Int32 = 0;            # Nonpositive uses condition-driven GP relaxation.
 

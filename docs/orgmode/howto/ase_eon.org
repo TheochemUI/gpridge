@@ -213,7 +213,7 @@ assert max(checked) - min(checked) < 1e-4
 #+begin_example
 True 0.623 eV
 ASE minus gprn, reactant/climbing/product: 0.0548 0.0548 0.0548 eV
-ASE minus gprn, the other 6 frames: 0.0611 to 0.3118 eV
+ASE minus gprn, the other 6 frames: 0.0612 to 0.3112 eV
 #+end_example
 
 The barrier is printed to 0.001 eV, the window the block asserts against

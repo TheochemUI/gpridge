@@ -218,6 +218,41 @@ converged_force = 0.0514221
     EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.0514221);
 }
 
+// An absent key takes the schema default. The force tolerance and the model
+// profile defaults are the paper settings, and the library defaults that the
+// bindings expose are the same values.
+TEST(TomlConfigLoader, AbsentKeysTakeThePaperDefaults)
+{
+    const auto path = writeTempToml("[band]\nnimages = 8\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+
+    auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
+    gpr::neb::GPNEBConfig neb_cfg;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(params, neb_cfg));
+
+    const gpr::neb::GPNEBConfig library;
+    EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.0514221);
+    EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, library.conv_tol);
+    EXPECT_EQ(gpr::io::readGpModelProfile(params), "gprd_zbl");
+    EXPECT_EQ(library.model_profile, gpr::GPModelProfile::GPRD_ZBL);
+    gpr::InputParameters dimer;
+    gpr::applyGprdDimerDefaults(dimer);
+    EXPECT_DOUBLE_EQ(dimer.T_dimer.value, library.conv_tol);
+}
+
+TEST(TomlConfigLoader, ModelProfileKeyIsRead)
+{
+    const auto path = writeTempToml("[gp]\nmodel_profile = \"extended\"\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    EXPECT_EQ(gpr::io::readGpModelProfile(
+                  message.getRoot<gpr::schema::InputParameters>().asReader()),
+              "extended");
+}
+
 TEST(TomlConfigLoader, MissingFileThrows)
 {
     capnp::MallocMessageBuilder message;

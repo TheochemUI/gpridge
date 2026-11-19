@@ -364,7 +364,7 @@ at one tenth of the final criterion.
 ** The band
 
 =gprn= stops when the oracle force at the geometry it would return is below
-=--converged-force= (default 0.05 eV/Å). The check uses the oracle row measured
+=--converged-force= (default 0.0514221 eV/Å). The check uses the oracle row measured
 at that geometry's current positions, and a stored gradient from another
 geometry does not count (=measuredForceBelowFinalTolerance=). The test runs
 before the refit and before any further oracle call. When the potential

@@ -241,7 +241,7 @@ struct CliArgs {
     double ci_activation_factor =
         0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
     std::string convergence_force_norm = "auto";
-    double converged_force = 0.05;  // --converged-force eV/A
+    double converged_force = 0.0514221;  // --converged-force eV/A
     int max_iterations = 200;       // --max-iterations
     int linalg_threads = 1;         // --linalg-threads
     gpr::linalg::DistributedFactorization linalg_mode =
@@ -545,7 +545,7 @@ struct CliArgs {
     bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
     double gp_variance_spread_factor = 0.0;  // --gp-variance-spread-factor
     // --gp-model-profile chemgp|gprd_zbl|extended
-    std::string model_profile = "extended";
+    std::string model_profile = "gprd_zbl";
     int scalapack_block_size = 0;         // --scalapack-block-size
     int scalapack_nprow = 0;              // --scalapack-nprow
     bool profile_predict_mean = false;    // --profile-predict-mean
@@ -762,7 +762,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Relative force factor that arms CI activation (eOn ci_after_rel). "
      "Default 0.8."},
     {"NEB core", "--converged-force <eV/A>",
-     "Force convergence criterion for the whole band. Default 0.05."},
+     "Force convergence criterion for the whole band. Default 0.0514221."},
     {"NEB core", "--convergence-force-norm <norm>",
      "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps "
      "the atomic saddle and Euclidean whole-band criteria."},
@@ -1046,7 +1046,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-model-profile <profile>",
      "One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, "
      "GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit "
-     "with an error. Default extended."},
+     "with an error. Default gprd_zbl."},
     {"GP model", "--gp-zbl-prior-mean <bool>",
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",
@@ -1820,6 +1820,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.per_image_knn = neb_cfg.per_image_knn;
     a.disable_output_norm = neb_cfg.disable_output_normalization;
     a.output_scale_floor = neb_cfg.output_scale_floor;
+    a.model_profile = gpr::io::readGpModelProfile(params);
     a.profile_predict_mean = params.getGpr().getProfilePredictMean();
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();

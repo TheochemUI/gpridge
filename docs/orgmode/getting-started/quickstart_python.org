@@ -54,7 +54,7 @@ print(band)
 
 #+DOC_OUTPUT:
 #+begin_example
-NEBResult(converged=True, barrier=0.3437 eV, oracle_calls=<n>, images=10, stop_reason='converged')
+NEBResult(converged=True, barrier=0.3432 eV, oracle_calls=<n>, images=10, stop_reason='converged')
 #+end_example
 
 The first nine lines build the system. Everything below the slab is
@@ -123,7 +123,7 @@ print(saddle)
 
 #+DOC_OUTPUT:
 #+begin_example
-DimerResult(converged=True, energy=3.7282 eV, oracle_calls=<n>, curvature=-0.4787, stop_reason='force_converged')
+DimerResult(converged=True, energy=3.7282 eV, oracle_calls=<n>, curvature=-0.3844, stop_reason='force_converged')
 #+end_example
 
 The initial dimer direction is a random direction over the moving atoms. It
@@ -144,7 +144,7 @@ assert saddle.curvature < 0
 #+DOC_OUTPUT:
 #+begin_example
 adatom 1.43 A from the hollow; the bridge is 1.43 A
-energy 3.728 eV, curvature -0.48 eV/A^2
+energy 3.728 eV, curvature -0.38 eV/A^2
 #+end_example
 
 - =saddle.atoms= is the saddle geometry with its energy and forces attached.
@@ -173,7 +173,7 @@ assert abs(refined.energy - saddle.energy) < 0.01
 
 #+DOC_OUTPUT:
 #+begin_example
-DimerResult(converged=True, energy=3.7277 eV, oracle_calls=<n>, curvature=nan, stop_reason='force_converged')
+DimerResult(converged=True, energy=3.7272 eV, oracle_calls=<n>, curvature=nan, stop_reason='force_converged')
 #+end_example
 
 The energies of the two dimer runs agree to within 0.01 eV. The curvature

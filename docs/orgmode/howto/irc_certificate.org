@@ -123,7 +123,7 @@ for line in Path("obs-archive/irc_certificate.txt").read_text().splitlines():
     key, *values = line.split()
     record[key] = values
 
-tolerance = 0.05  # eV/Angstrom, the default --converged-force
+tolerance = 0.0514221  # eV/Angstrom, the default --converged-force
 n_atoms = int(record["n_atoms"][0])
 assert record["irc-certificate"] == ["1"]
 for key in ("saddle", "mode", "forward", "reverse"):
@@ -140,8 +140,8 @@ print(f"reverse end: {int(record['reverse_steps'][0])} steps, "
 
 #+DOC_OUTPUT:
 #+begin_example
-forward end: 32 steps, 66 oracle calls
-reverse end: 20 steps, 46 oracle calls
+forward end: 20 steps, 49 oracle calls
+reverse end: 30 steps, 64 oracle calls
 #+end_example
 
 The counts are from one run of the commands above, and the assertions in

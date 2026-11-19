@@ -232,7 +232,7 @@ TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
     EXPECT_EQ(params.method_trans.value, "LBFGS_alg");
     EXPECT_DOUBLE_EQ(params.param_trans.value[0], 0.1);
     EXPECT_DOUBLE_EQ(params.param_trans.value[1], 0.05);
-    EXPECT_DOUBLE_EQ(params.T_dimer.value, 0.1);
+    EXPECT_DOUBLE_EQ(params.T_dimer.value, 0.0514221);
     EXPECT_DOUBLE_EQ(params.T_anglerot_init.value, 0.0873);
     EXPECT_EQ(params.num_iter_initrot.value, 6);
     EXPECT_DOUBLE_EQ(params.T_anglerot_gp.value, 0.01);

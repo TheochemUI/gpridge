@@ -48,7 +48,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--climbing-image-converged-only <bool>` | bool | `true` | Once the climbing image is active, test convergence on its NEB force alone, as eOn does. False requires the maximum NEB force over the whole band to meet the tolerance. |
 | `--ci-activation-tol <eV/A>` | float | `0.5` | Absolute force tolerance that arms CI activation (eOn ci_after). |
 | `--ci-activation-factor <f>` | float | `0.8` | Relative force factor that arms CI activation (eOn ci_after_rel). |
-| `--converged-force <eV/A>` | float | `0.05` | Force convergence criterion for the whole band. |
+| `--converged-force <eV/A>` | float | `0.0514221` | Force convergence criterion for the whole band. |
 | `--convergence-force-norm <norm>` | string | `auto` | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
 | `--max-iterations <N>` | int | `200` | Maximum outer NEB iterations. |
 | `--spring-constant <k_max>` | float | `5.0` | NEB spring constant ceiling. Default 5.0 (eOn). |
@@ -202,7 +202,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--trust-metric <metric>` | string | `emd` | One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate). |
 | `--seed-full-chain <bool>` | bool | `false` | Seed GP training data from the full initial chain rather than only the endpoints. |
 | `--no-seed-full-chain` | flag | off | Force `--seed-full-chain` off without taking a value. |
-| `--gp-model-profile <profile>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
+| `--gp-model-profile <profile>` | string | `gprd_zbl` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-zbl-prior-mean <bool>` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-ff-prior-mean <bool>` | bool | `false` | Use a Morse force-field prior mean for the GP. |
 | `--gp-population-prior <file>` | path | unset | Population prior table of log length scales per element pair. |

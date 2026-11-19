@@ -53,7 +53,7 @@ limit with =Certified: no=. The GP modes are the ones meant for an expensive ora
 The endpoints are two =.con= files with the atoms in the same order.
 =--nimages= counts the images between them and defaults to 8, so the band
 has ten. =--climbing-image= (default =true=) and =--converged-force=
-(default 0.05 eV/Angstrom) are the other settings most runs touch.
+(default 0.0514221 eV/Angstrom) are the other settings most runs touch.
 
 #+begin_src bash :eval no :why needs-the-endpoint-files-of-the-tutorial
 gprn --reactant reactant.con --product product.con \
@@ -150,7 +150,7 @@ adaptive one, whose half-life =es_half_life= counts observations.
 
 =--gp-model-profile= selects a bundle of prior, fitting and target settings.
 =chemgp= and =gprd_zbl= (also written =zbl=) are two names for the same
-classic model. Any other value selects =extended=, the default.
+classic model, and =gprd_zbl= is the default. The other value is =extended=.
 
 | Value        | Model                                                                           |
 |--------------+---------------------------------------------------------------------------------|
@@ -266,7 +266,7 @@ done <<'EOF'
 --acquisition|Default tpe.
 --nimages|Default 8
 --climbing-image|Default true.
---converged-force|Default 0.05.
+--converged-force|Default 0.0514221.
 --trust-metric|Default emd
 --trust-radius|Default 0.5.
 --use-adaptive-trust|Default false.
@@ -276,7 +276,7 @@ done <<'EOF'
 --trust-adaptive-A|Default 1.3.
 --trust-adaptive-floor|Default 0.25.
 --trust-ratio-at-limit|Default 0.4.
---gp-model-profile|Default extended.
+--gp-model-profile|Default gprd_zbl.
 --gp-zbl-prior-mean|Default false.
 --gp-lognormal-magn-prior|Default false.
 --gp-opt-tol|Default 1e-3.

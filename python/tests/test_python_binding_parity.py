@@ -25,10 +25,13 @@ from gpr_optim import (
 )
 
 
-def test_gpneb_defaults_match_option_catalogue():
+def test_gpneb_defaults_match_option_catalogue(catalogue_default):
     config = gpr_optim.GPNEBConfig()
     assert config.mode == gpr_optim.NEBMode.GP_OIE
-    assert config.conv_tol == 0.05
+    assert config.conv_tol == catalogue_default("band.converged_force")
+    assert config.conv_tol == catalogue_default("run.converged_force")
+    assert config.model_profile == GPModelProfile.GPRD_ZBL
+    assert str(catalogue_default("gp.model_profile")) == "gprd_zbl"
     assert config.max_outer_iter == 200
     assert config.use_idpp is False
     assert config.use_sidpp is True
@@ -36,6 +39,17 @@ def test_gpneb_defaults_match_option_catalogue():
     assert config.use_adaptive_trust is False
     assert config.hssvd_dual_chop_tol == 1e-6
     assert config.hssvd_dual_lapack_rrr is True
+
+
+def test_dimer_force_default_matches_option_catalogue(catalogue_default):
+    from gpr_optim._core import canonical_dimer_parameters
+
+    expected = catalogue_default("band.converged_force")
+    assert canonical_dimer_parameters()["T_dimer"] == expected
+    assert gpr_optim.DEFAULT_FMAX == expected
+    from gpr_optim.search import DEFAULT_MODEL_PROFILE
+
+    assert DEFAULT_MODEL_PROFILE == gpr_optim.GPNEBConfig().model_profile
 
 
 def test_dimer_gp_defaults_match_option_catalogue():

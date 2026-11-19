@@ -49,13 +49,15 @@ from gpr_optim._inputs import (
     is_geometry,
     positions_of,
 )
-from gpr_optim.baker_board import PUBLICATION_MODEL_PROFILE
+from gpr_optim._core import GPNEBConfig
 from gpr_optim.errors import InvalidArgumentError
 
-DEFAULT_FMAX = 0.0514221
-"""Force tolerance in eV/Angstrom, the value of the paper runs. It is
-1e-3 Hartree/Bohr (27.211386 eV/Hartree divided by 0.52917721 Angstrom/Bohr)
-to seven digits."""
+DEFAULT_FMAX = float(GPNEBConfig().conv_tol)
+"""Force tolerance in eV/Angstrom, the value of the paper runs. It is read
+from the library default (``GPNEBConfig.conv_tol``), which the option
+catalogue ``schema/option_surfaces.toml`` pins together with ``gprn``, the
+TOML loader and the dimer default. The value is 1e-3 Hartree/Bohr (27.211386
+eV/Hartree divided by 0.52917721 Angstrom/Bohr) to seven digits."""
 
 DEFAULT_N_IMAGES = 8
 """Images between the endpoints of a band: the ``gprn --nimages`` default and
@@ -74,9 +76,11 @@ DEFAULT_MODE_NORM = 0.01
 ``gprd --magnitude`` default, and the norm :class:`GPDimer` gives its random
 orientation. A mode passed by the caller is rescaled to it."""
 
-DEFAULT_MODEL_PROFILE = PUBLICATION_MODEL_PROFILE
-"""GP model profile of :func:`neb`, the one of the published band runs
-(``--gp-model-profile gprd_zbl``). :func:`dimer` keeps the library profile:
+DEFAULT_MODEL_PROFILE = GPNEBConfig().model_profile
+"""GP model profile of :func:`neb`: the library default
+(``GPNEBConfig.model_profile``), the profile of the published band runs and
+the ``gprn --gp-model-profile`` default (``gprd_zbl``). :func:`dimer` keeps
+the dimer library profile (``extended``, the ``gprd`` default):
 ``gprd_zbl`` did not converge a dimer on the Lennard-Jones pentamer."""
 
 _MISSING = object()

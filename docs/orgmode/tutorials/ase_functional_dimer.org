@@ -80,7 +80,7 @@ Its dimer keys (separation, rotation and translation methods, step settings)
 carry the values that =gprd= runs with, and the remaining keys are neutral
 placeholders. The three assignments set:
 
-- =T_dimer=, the force convergence criterion in eV/Å. The default is 0.1 and
+- =T_dimer=, the force convergence criterion in eV/Å. The default is 0.0514221 and
   =GPDimer.run= uses 0.05.
 - =sigma2= and =jitter_sigma2=, the two GP noise settings (fields of
   =GPRSetup= in =structures/Structures.h=). Both default to 1e-4 in

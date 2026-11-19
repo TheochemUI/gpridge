@@ -1150,12 +1150,11 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
     // An omitted --hyperparameter-mode on the extended profile must not
     // select INLA. That Newton Hessian is the stall on the larger cells.
     // The publication command is rgmin:lbfgs, and that is the unset default.
-    std::array<char*, 5> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),     const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),    const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),    const_cast<char*>("--gp-model-profile"),
+        const_cast<char*>("extended"),
     };
     const auto cli = parseCli(argv.size(), argv.data());
     EXPECT_EQ(cli.hyperparameter_mode, nullptr);
@@ -1169,6 +1168,48 @@ TEST(GprnCliTest, UnsetHyperparameterModeIsRgminLbfgs)
     EXPECT_TRUE(config.rgmin_method_set);
     EXPECT_EQ(config.rgmin_method, RGMIN_LBFGS);
 #endif
+}
+
+namespace {
+
+std::string optionCatalogueDefault(const std::string& key)
+{
+    std::ifstream input("schema/option_surfaces.toml");
+    std::stringstream text;
+    text << input.rdbuf();
+    const std::string catalogue = text.str();
+    const std::string marker = "key = \"" + key + "\"";
+    const auto begin = catalogue.find(marker);
+    if (begin == std::string::npos) return {};
+    const std::string field = "default = \"`";
+    const auto value = catalogue.find(field, begin);
+    if (value == std::string::npos) return {};
+    const auto first = value + field.size();
+    return catalogue.substr(first, catalogue.find('`', first) - first);
+}
+
+}  // namespace
+
+// The unflagged force tolerance and model profile are the paper settings,
+// and the option catalogue records the same values for the TOML keys.
+TEST(GprnCliTest, DefaultsAreThePaperSettingsOfTheOptionCatalogue)
+{
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    ASSERT_FALSE(optionCatalogueDefault("band.converged_force").empty());
+    EXPECT_DOUBLE_EQ(cli.converged_force,
+                     std::stod(optionCatalogueDefault("band.converged_force")));
+    EXPECT_DOUBLE_EQ(cli.converged_force,
+                     std::stod(optionCatalogueDefault("run.converged_force")));
+    EXPECT_EQ(cli.model_profile, optionCatalogueDefault("gp.model_profile"));
+    EXPECT_EQ(cli.model_profile, "gprd_zbl");
+    EXPECT_EQ(parseModelProfile(cli.model_profile),
+              gpr::neb::GPNEBConfig{}.model_profile);
+    EXPECT_DOUBLE_EQ(cli.converged_force, gpr::neb::GPNEBConfig{}.conv_tol);
 }
 
 // An exception that escapes the driver (here the refusal of parallel kernel
