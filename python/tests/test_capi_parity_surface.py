@@ -316,6 +316,167 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
     assert combined.R.shape[0] == 6
 
 
+def _dimer_core_gp():
+    """A core GP fitted by marginal likelihood on five Lennard-Jones dimers."""
+    params = gpr_optim.default_gpr_parameters()
+    params["max_iter"] = 100
+    params["report_level"] = 0
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 6))
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+    obs = gpr_optim.Observation()
+    rows = [_dimer_row(d) for d in (0.95, 1.05, 1.2, 1.4, 1.7)]
+    obs.R = np.vstack([r.R for r in rows])
+    obs.E = np.vstack([r.E for r in rows])
+    obs.G = np.vstack([r.G for r in rows])
+    gp = gpr_optim.GaussianProcessRegression()
+    gp.initialize(params, cfg)
+    gp.set_hyperparameters(obs, cfg)
+    gp.optimize(obs)
+    report = gp.train_marginal_likelihood(obs)
+    assert report["lengthscales"][0] == pytest.approx(0.3513225151141971, rel=1e-5)
+    return gp, obs, cfg
+
+
+def _dimer_row(distance: float):
+    x = np.array([0.0, 0.0, 0.0, distance, 0.0, 0.0])
+    energy, gradient = potential_lj(x, 2)
+    row = gpr_optim.Observation()
+    row.R = x.reshape(1, -1)
+    row.E = np.array([[energy]])
+    row.G = np.asarray(gradient).reshape(1, -1)
+    return row
+
+
+def _stack(first, second):
+    out = gpr_optim.Observation()
+    out.R = np.vstack([first.R, second.R])
+    out.E = np.vstack([first.E, second.E])
+    out.G = np.vstack([first.G, second.G])
+    return out
+
+
+def test_core_evidence_gate_appends_and_refits_with_exact_counts():
+    gp, obs, cfg = _dimer_core_gp()
+    oracle_calls = obs.R.shape[0]
+    expected = [
+        (gpr_optim.RowsVerdict.Consistent, 0.12804211112156394),
+        (gpr_optim.RowsVerdict.Consistent, 0.12804211112156394),
+        (gpr_optim.RowsVerdict.Contradicted, 61.801435390690486),
+    ]
+    appends = 0
+    warm_refits = 0
+    spent = 0.0
+    for (verdict, total), distance in zip(expected, (1.3, 1.5, 0.8)):
+        row = _dimer_row(distance)
+        oracle_calls += 1
+        judged = gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, spent)
+        assert judged["verdict"] == verdict
+        assert judged["evidence_nats"] == pytest.approx(total, rel=1e-5)
+        spent = judged["evidence_nats"]
+        if verdict == gpr_optim.RowsVerdict.Consistent:
+            obs = gp.append_fixed(obs, row)
+            appends += 1
+        else:
+            obs = _stack(obs, row)
+            gp.train_warm(obs, cfg)
+            warm_refits += 1
+            spent = 0.0
+        assert obs.R.shape[0] == 5 + appends + warm_refits
+    assert (appends, warm_refits, oracle_calls) == (2, 1, 8)
+
+
+def test_core_rows_agree_judges_energy_and_budget_arguments():
+    gp, _, _ = _dimer_core_gp()
+    row = _dimer_row(1.3)
+
+    # Exact forces with a wrong energy contradict the posterior.
+    shifted = _dimer_row(1.3)
+    shifted.E = row.E + 5.0
+    judged = gp.rows_agree(shifted)
+    assert judged["verdict"] == gpr_optim.RowsVerdict.Contradicted
+    assert judged["evidence_nats"] == pytest.approx(346989.4586536116, rel=1e-5)
+
+    # The caller's running total is added to the evidence of the rows.
+    first = gp.rows_agree(row)
+    assert first["evidence_nats"] == pytest.approx(0.12804211112156394, rel=1e-5)
+    second = gp.rows_agree(
+        row, gpr_optim.ConvergenceNorm.L2, first["evidence_nats"]
+    )
+    assert second["evidence_nats"] == pytest.approx(
+        2 * first["evidence_nats"], rel=1e-12
+    )
+    spent_budget = gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, 1.0)
+    assert spent_budget["verdict"] == gpr_optim.RowsVerdict.Contradicted
+
+    missing_energy = gpr_optim.Observation()
+    missing_energy.R = row.R
+    missing_energy.G = row.G
+    with pytest.raises(InvalidArgumentError):
+        gp.rows_agree(missing_energy)
+    not_finite = _dimer_row(1.3)
+    not_finite.E = np.array([[np.nan]])
+    with pytest.raises(InvalidArgumentError):
+        gp.rows_agree(not_finite)
+    with pytest.raises(InvalidArgumentError):
+        gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, -0.5)
+    with pytest.raises(NotTrainedError):
+        gpr_optim.GaussianProcessRegression().rows_agree(row)
+
+
+def test_high_level_rows_agree_budget_accumulates_until_the_next_fit():
+    pytest.importorskip("ase")
+    from ase import Atoms
+    from ase.calculators.singlepoint import SinglePointCalculator
+
+    from gpr_optim import Surrogate
+
+    gp = GaussianProcess(
+        chain=Surrogate.map().hssvd(),
+        gpr_params={
+            **gpr_optim.default_gpr_parameters(),
+            "max_iter": 100,
+            "report_level": 0,
+        },
+    )
+    for bond in (0.95, 1.05, 1.2, 1.4, 1.7):
+        gp.observe(_lj_atoms(bond))
+    gp.fit()
+
+    def surprise(spreads: float):
+        base = _lj_atoms(1.3)
+        prediction = gp.predict_with_uncertainty(base)
+        row = Atoms("Ar2", positions=base.get_positions(), cell=base.get_cell(), pbc=False)
+        row.calc = SinglePointCalculator(
+            row,
+            energy=prediction.energy + spreads * prediction.energy_std,
+            forces=prediction.forces,
+        )
+        return row
+
+    # sqrt(2.5) spreads of energy error with exact forces is 0.75 nat: alone
+    # consistent, together contradicted.
+    spreads = float(np.sqrt(2.5))
+    first = gp.rows_agree([surprise(spreads)])
+    assert first["verdict"] == gpr_optim.RowsVerdict.Consistent
+    assert first["evidence_nats"] == pytest.approx(0.75, abs=1e-9)
+    second = gp.rows_agree([surprise(spreads)])
+    assert second["verdict"] == gpr_optim.RowsVerdict.Contradicted
+    assert second["evidence_nats"] == pytest.approx(1.5, abs=1e-9)
+
+    gp.train_warm()
+    reset = gp.rows_agree([surprise(0.0)])
+    assert reset["verdict"] == gpr_optim.RowsVerdict.Consistent
+    assert reset["evidence_nats"] == 0.0
+    again = gp.rows_agree([surprise(spreads)])
+    assert again["evidence_nats"] == pytest.approx(0.75, abs=1e-9)
+
+
 def test_gp_minimize_dimer_and_neb_certificate_fields():
     pytest.importorskip("ase")
     from ase import Atoms
