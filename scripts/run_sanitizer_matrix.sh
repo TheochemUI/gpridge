@@ -14,12 +14,12 @@ cd "$ROOT_DIR"
 : "${SANITIZER_BUILD_PREFIX:=build-sanitize}"
 : "${OPTIONAL_SANITIZERS:=thread,memory}"
 : "${SANITIZER_TIMEOUT_MULTIPLIER:=3}"
-# Default off in the matrix: dependency leaks are tracked separately and should
-# not hide UB/OOB regressions in project code.
-: "${ASAN_DETECT_LEAKS:=0}"
+# Leak detection is on. A leak proven to be in third-party code is listed with
+# its justification in tests/sanitizers/lsan.supp; a gpridge leak is fixed.
+: "${ASAN_DETECT_LEAKS:=1}"
 # Known dependency failures that are tracked upstream. Keep these explicit so
 # the matrix still fails on every unexpected regression.
-: "${EXPECTED_ASAN_FAILURES:=test_readcon_repeated_round_trip}"
+: "${EXPECTED_ASAN_FAILURES:=}"
 : "${EXPECTED_TSAN_FAILURES:=test_capi_periodic_band}"
 
 COMMON_MESON_ARGS=(
@@ -103,10 +103,6 @@ print_expected_failure_note() {
   local sanitizer="$1"
   local test_name="$2"
   case "$sanitizer:$test_name" in
-    address,undefined:test_readcon_repeated_round_trip)
-      printf '  - %s (dependency: readcon-core @ 524d878f93539f19e442490c934b53e2d96758db; owner: readcon-core maintainers)\n' \
-        "$test_name"
-      ;;
     thread:test_capi_periodic_band)
       printf '  - %s (dependency: linkcell @ f930eca29981b5c59f41e29b453b548587dad17a; owner: linkcell maintainers)\n' \
         "$test_name"
@@ -152,6 +148,7 @@ test_env_for_sanitizer() {
     address,undefined)
       printf '%s\n' \
         "ASAN_OPTIONS=halt_on_error=1:detect_leaks=${ASAN_DETECT_LEAKS}" \
+        "LSAN_OPTIONS=suppressions=${ROOT_DIR}/tests/sanitizers/lsan.supp:print_suppressions=0" \
         "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"
       ;;
     thread)

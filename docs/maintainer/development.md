@@ -35,9 +35,10 @@ and then the C API executables (`test_capi_c99`, `test_capi_surface`,
 checked C API harness, and the `.con` structure parser for `FUZZ_SECONDS` per
 target.
 
-`ASAN_DETECT_LEAKS` defaults to `0` in this matrix so dependency/runtime leaks
-do not hide actionable UB/OOB findings in the project code. For focused leak
-triage runs, set `ASAN_DETECT_LEAKS=1`.
+`ASAN_DETECT_LEAKS` defaults to `1`. A leak proven to be in third-party code
+is suppressed in `tests/sanitizers/lsan.supp`, one entry per leak with its
+justification; a leak in gpridge code is fixed. Set `ASAN_DETECT_LEAKS=0` only
+to look past leaks while triaging another report.
 
 ### Python bindings and pytest
 

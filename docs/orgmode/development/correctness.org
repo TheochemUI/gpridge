@@ -16,8 +16,9 @@ For every configured sanitizer build, the script runs the full meson suite and
 then reruns the C API executables (=test_capi_c99=, =test_capi_surface=,
 =test_capi_gp_neb= and =test_capi_periodic_band=) explicitly.
 Each libFuzzer target is then run for =FUZZ_SECONDS= seconds.
-The ASan matrix run defaults to =ASAN_DETECT_LEAKS=0= so dependency leaks do
-not mask project UB/OOB faults in CI; leak triage can enable it per run.
+The ASan matrix run defaults to =ASAN_DETECT_LEAKS=1=.
+=tests/sanitizers/lsan.supp= lists each leak proven to be in third-party code with its justification, and the script passes the file to LeakSanitizer.
+A leak in gpridge code is fixed instead of listed.
 
 #+begin_src bash :eval no :why full sanitizer matrix + bounded fuzzing
 CC=clang CXX=clang++ FUZZ_SECONDS=60 scripts/run_sanitizer_matrix.sh

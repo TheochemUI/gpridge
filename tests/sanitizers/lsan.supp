@@ -1,0 +1,18 @@
+# LeakSanitizer suppressions for the ASan and UBSan runs of the test suite.
+#
+# Every entry names a leak proven to be in third-party code, with the reason
+# and the report it hides. A leak in gpridge code is fixed, never listed here.
+# Use it with
+#   LSAN_OPTIONS=suppressions=tests/sanitizers/lsan.supp
+# scripts/run_sanitizer_matrix.sh sets that.
+
+# rgpot (subprojects/rgpot, OmniPotentRPC/rgpot @ eb35763): adopt() in
+# CppCore/rgpot/ExternalPot/ExternalPot.cc allocates the
+# rgpot_external_potential with `new` (line 383) and only then calls the
+# factory. A factory that throws, as rgpot_lammps_potential does for a missing
+# engine library, returns nullptr from the catch block and never deletes the
+# 8-byte object. rgpot's own test_external_potentials trips it at
+# engines/test_external_potentials.cpp:199 through ExternalPot.cc:404. No
+# gpridge frame is on the stack. The upstream fix is to hold the object in a
+# std::unique_ptr until the factory returns.
+leak:adopt<rgpot_

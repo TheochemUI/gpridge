@@ -93,7 +93,7 @@ jobs:
       CXX: clang++
       FUZZ_SECONDS: "30"
       OPTIONAL_SANITIZERS: "thread"
-      ASAN_DETECT_LEAKS: "0"
+      ASAN_DETECT_LEAKS: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
