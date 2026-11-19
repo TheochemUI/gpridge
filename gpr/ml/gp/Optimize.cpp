@@ -4167,6 +4167,19 @@ bool GaussianProcessRegression::observationBandInfluence(
                         hasTrainingCholeskyFactor(order);
     if (reuse_factor) {
         const EigenMatrix ordered_rows = permuteTrainingRows(x);
+#ifdef GPR_LINALG_KOKKOS
+        if (hasDevicePosterior()) {
+            const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+            reuse_factor = device_posterior_->matchesTraining(
+                ordered_rows, permuteTrainingVector(x_ind),
+                lik_gaussian->evaluateTrainingVariance(ordered_rows),
+                Eigen::Map<const Eigen::VectorXd>(lengths.data(),
+                                                  lengths.size()),
+                sexpat_cov_func->getMagnSigma2(),
+                const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(order),
+                jitter_sigma2);
+        } else {
+#endif
 #ifdef GPR_LINALG_SCALAPACK
         const auto& signature = distributed_factor_signature_;
         reuse_factor =
@@ -4201,6 +4214,9 @@ bool GaussianProcessRegression::observationBandInfluence(
             reuse_factor =
                 noise == signature.noise && constant == signature.constant;
         }
+#ifdef GPR_LINALG_KOKKOS
+        }
+#endif
     }
 #ifdef GPR_LINALG_SCALAPACK
     if (collective) {
