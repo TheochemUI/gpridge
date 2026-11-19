@@ -27,6 +27,7 @@
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
+#include "gpr/policy/TrainingPolicy.h"
 
 namespace gpr {
 namespace optim {
@@ -80,11 +81,13 @@ using OracleFn = std::function<std::pair<double, Eigen::VectorXd>(
  * @param x_init Initial positions (flat 3*N_atoms vector)
  * @param atoms_config Atomic configuration for GP kernel
  * @param config Minimization parameters
+ * @param policy Optional training policy. Null keeps the engine's decisions.
  * @return MinimizationResult
  */
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
-                               const MinimizationConfig& config = {});
+                               const MinimizationConfig& config = {},
+                               const policy::TrainingPolicy* policy = nullptr);
 
 }  // namespace optim
 }  // namespace gpr

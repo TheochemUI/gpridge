@@ -2042,6 +2042,23 @@ if get_option('use_cp2k').enabled()
     )
 endif
 
+training_policy_test = executable(
+    'test_training_policy',
+    'gpr/policy/TrainingPolicyTest.cpp',
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_training_policy',
+    training_policy_test,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 180,
+)
+
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
 foreach slow_test : [
     [

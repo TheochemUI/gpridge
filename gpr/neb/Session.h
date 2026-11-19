@@ -48,6 +48,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/policy/TrainingPolicy.h"
 #include "structures/Structures.h"
 
 namespace gpr {
@@ -1336,6 +1337,13 @@ struct ActiveLearningSession {
                                      1);
     }
 
+    /// Rows of ~training_obs~ were replaced outside append and prune.
+    /// The fitted factor no longer matches, so the next refit rebuilds it.
+    void noteExternalTrainingEdit() noexcept
+    {
+        recordTrainingMutation();
+    }
+
     /// Repeated-observation count per training row (>= 1), aligned
     /// with ~training_obs~ rows.
     std::vector<int> training_multiplicity;
@@ -2578,8 +2586,40 @@ struct ActiveLearningSession {
     /// ~reinit_seeds~ controls whether ~setHyperparameters~ re-derives
     /// seeds from data statistics (cold) or warm-starts from the
     /// previous fit. See ~GPNEB.cpp~ for the cold/warm rationale.
-    void refitGP(bool reinit_seeds)
+    /// Returns false when a training policy keeps the hyperparameters
+    /// and only the factor is updated.
+    bool refitGP(bool reinit_seeds)
     {
+        if (policy_context != nullptr && policy_context->policy != nullptr) {
+            policy::SearchState state;
+            state.kind = policy_context->kind;
+            state.iteration = policy_context->iteration;
+            state.oracle_calls = policy_context->oracle_calls;
+            state.training_size = static_cast<int>(training_obs.R.rows());
+            state.hyperparameter_refits = policy_context->hyperparameter_refits;
+            state.engine_would_retrain = true;
+            state.engine_would_rebuild_factor = true;
+            state.gp = &gp;
+            const policy::TrainingPolicy* policy = policy_context->policy;
+            if (!policy->should_retrain_hyperparameters(state)) {
+                const bool rebuild = policy->should_rebuild_factor(state);
+                if (!initialised) initialise();
+                if (!rebuild && gp_model_ready_ &&
+                    gp.trainingFactorAppendable(training_obs.R.rows())) {
+                    parkActiveModelBeforeSwitch(-1);
+                    gp.updateModelWithFullData(virtual_obs.R.rows() > 0
+                                                   ? composedTrainingObs()
+                                                   : training_obs);
+                } else {
+                    conditionGPOnTrainingData();
+                }
+                fitted_training_revision_ = training_revision_;
+                conditioned_training_revision_ = training_revision_;
+                kernel_requires_refit_ = false;
+                gp_model_ready_ = true;
+                return false;
+            }
+        }
         if (!initialised) initialise();
         parkActiveModelBeforeSwitch(-1);
         // Coordinate updates retain the other component in the likelihood.
@@ -2639,7 +2679,12 @@ struct ActiveLearningSession {
         kernel_requires_refit_ = false;
         acquired_evidence_nats_ = 0.0;
         markActiveModel(-1);
+        return true;
     }
+
+    /// Set by gpNEB for the duration of the call. Null leaves refitGP
+    /// on the engine's own hyperparameter decision.
+    policy::PolicyContext* policy_context = nullptr;
 
     /// A covariance refresh can condition the current theta on new rows, but
     /// only ~refitGP~ calibrates theta against those rows. This predicate keeps
