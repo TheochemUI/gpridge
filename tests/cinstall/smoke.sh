@@ -363,10 +363,11 @@ if [ "$(run_built "$out/consumer_cxx")" != "$version 1" ]; then
     exit 1
 fi
 
-# The installed C++ headers include <minimage.h>. Eigen is the other
-# public header dependency and is not part of this prefix; it has to come
-# from outside the source tree. minimage itself comes only from
-# gpr_optim.pc (Requires, or -I${includedir} plus -lminimage).
+# The installed C++ headers include <minimage.h> and <Eigen/Dense>. The
+# Eigen wrap ships its headers at ${includedir}/eigen3, and gpr_optim.pc
+# names that directory. A system Eigen is the fallback when this prefix
+# did not ship one. minimage itself comes only from gpr_optim.pc
+# (Requires, or -I${includedir} plus -lminimage).
 eigen_cflags=
 # Meson builds the test environment itself, so CONDA_PREFIX is not
 # necessarily set. The compiler named in CXX lives in that prefix.
@@ -382,6 +383,7 @@ case $cxx_bin in
 esac
 cxx_prefix=$(CDPATH= cd -- "$(dirname "$cxx_bin")/.." && pwd)
 for candidate in \
+    "$includedir/eigen3" \
     ${EIGEN_INCLUDE:+$EIGEN_INCLUDE} \
     ${CONDA_PREFIX:+$CONDA_PREFIX/include/eigen3} \
     ${CONDA_PREFIX:+$CONDA_PREFIX/include} \
@@ -406,7 +408,7 @@ for candidate in \
     fi
 done
 if [ -z "$eigen_cflags" ]; then
-    echo "no Eigen headers outside the source tree" >&2
+    echo "installed prefix and system search have no Eigen/Dense" >&2
     exit 1
 fi
 reject_source_include "$eigen_cflags"
