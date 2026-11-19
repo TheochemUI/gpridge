@@ -10,7 +10,7 @@ used in gpridge, rgsaddle, and rgpot.
 The interface deliberately does not expose a C ABI. The reserved gpridge C ABI
 minor versions 1.14 and 1.15 are therefore unaffected.
 
-```cpp
+```cpp :eval no :why interface signature fragment
 bool hessian(const Vector& x, Matrix& H) const;
 bool hessianVector(const Vector& x, const Vector& v, Vector& Hv) const;
 ```
@@ -36,7 +36,7 @@ derivative.
 
 `makeAnalyticDerivativeProvider` takes a preparation callback:
 
-```cpp
+```cpp :eval no :why interface type alias fragment
 using HessianPreparation =
     std::function<HessianAction(const Eigen::VectorXd& position)>;
 ```
@@ -46,7 +46,7 @@ prepares once and applies the action to the ordered coordinate basis; the HVP
 method prepares once and applies it to the supplied direction. gpridge adapts
 its existing posterior without introducing a second Hessian implementation:
 
-```cpp
+```cpp :eval no :why adapter fragment requires a fitted model
 auto provider = makeAnalyticDerivativeProvider(
     [&gp](const Eigen::VectorXd& x) {
         return gp.prepareMeanHessian(x.transpose());
