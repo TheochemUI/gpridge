@@ -2021,6 +2021,23 @@ NB_MODULE(_core, m) {
       .def("weights", &gpr::BayesianModelAveraging::getWeights,
            nb::rv_policy::copy);
 
+  nb::enum_<ConvergenceNormType>(
+      m, "ConvergenceNorm", nb::is_arithmetic(),
+      "Norm of the band force that the convergence test reads.")
+      .value("L2", ConvergenceNormType::L2_NORM)
+      .value("LINF", ConvergenceNormType::LINF_NORM)
+      .value("MAX_FORCE_ON_ATOM", ConvergenceNormType::MAX_FORCE_ON_ATOM);
+
+  nb::enum_<gpr::GaussianProcessRegression::MeasuredRowVerdict>(
+      m, "RowsVerdict", nb::is_arithmetic(),
+      "Whether a fitted posterior explains measured rows.")
+      .value("Unmeasurable",
+             gpr::GaussianProcessRegression::MeasuredRowVerdict::Unmeasurable)
+      .value("Consistent",
+             gpr::GaussianProcessRegression::MeasuredRowVerdict::Consistent)
+      .value("Contradicted",
+             gpr::GaussianProcessRegression::MeasuredRowVerdict::Contradicted);
+
   // --- GaussianProcessRegression ---
   nb::class_<gpr::GaussianProcessRegression>(
       m, "GaussianProcessRegression",
@@ -2147,6 +2164,71 @@ NB_MODULE(_core, m) {
           "observations"_a, "new_observations"_a,
           "Append new rows at fixed hyperparameters via a Cholesky block "
           "update and return the combined observation set.")
+      .def(
+          "train_warm",
+          [](gpr::GaussianProcessRegression &self,
+             const gpr::Observation &observations,
+             const gpr::AtomsConfiguration &atoms_config) {
+            if (self.getAlpha().size() <= 0)
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            if (observations.R.rows() <= 0 ||
+                observations.R.cols() != self.fullFitCoordinateCount() ||
+                observations.E.rows() != observations.R.rows() ||
+                observations.E.cols() != 1 ||
+                observations.G.rows() != observations.R.rows() ||
+                observations.G.cols() != observations.R.cols()) {
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "observations must be non-empty with the fitted coordinate "
+                  "count and matched E/G rows");
+            }
+            {
+              nb::gil_scoped_release release;
+              self.setHyperparameters(observations, atoms_config, false, false,
+                                      false);
+              self.optimize(observations);
+            }
+          },
+          "observations"_a, "atoms_config"_a,
+          "Refit on every row from the fitted hyperparameters of the last "
+          "fit instead of the data-derived defaults.")
+      .def(
+          "rows_agree",
+          [](gpr::GaussianProcessRegression &self, const gpr::Observation &rows,
+             ConvergenceNormType force_norm, double evidence_spent) {
+            if (self.getAlpha().size() <= 0)
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            if (rows.R.rows() <= 0 ||
+                rows.R.cols() != self.fullFitCoordinateCount() ||
+                rows.E.rows() != rows.R.rows() || rows.E.cols() != 1 ||
+                !rows.E.allFinite() || rows.G.rows() != rows.R.rows() ||
+                rows.G.cols() != rows.R.cols() ||
+                !std::isfinite(evidence_spent) || evidence_spent < 0.0) {
+              raise_gpridge("InvalidArgumentError",
+                            "rows must be non-empty with the fitted "
+                            "coordinate count, matched finite R/E/G rows and "
+                            "a finite non-negative evidence_spent");
+            }
+            double evidence_nats = 0.0;
+            gpr::GaussianProcessRegression::MeasuredRowVerdict verdict;
+            {
+              nb::gil_scoped_release release;
+              verdict = self.measuredRowsWithinEvidenceBudget(
+                  rows, force_norm, evidence_spent, evidence_nats);
+            }
+            nb::dict out;
+            out["verdict"] = verdict;
+            out["evidence_nats"] = evidence_nats;
+            return out;
+          },
+          "rows"_a, "force_norm"_a = ConvergenceNormType::L2_NORM,
+          "evidence_spent"_a = 0.0,
+          "Judge measured rows (R, E and G) against the fitted posterior. "
+          "The evidence of the rows is added to evidence_spent, the "
+          "evidence the caller has already charged since the last fit; "
+          "returns the verdict and the running total in nats.")
       .def(
           "calibrate_forces",
           [](gpr::GaussianProcessRegression &self,
@@ -2920,13 +3002,6 @@ NB_MODULE(_core, m) {
       .value("GP_AIE", gpr::neb::NEBMode::GP_AIE)
       .value("GP_OIE", gpr::neb::NEBMode::GP_OIE)
       .value("GP_LOCAL", gpr::neb::NEBMode::GP_LOCAL);
-
-  nb::enum_<ConvergenceNormType>(
-      m, "ConvergenceNorm", nb::is_arithmetic(),
-      "Norm of the band force that the convergence test reads.")
-      .value("L2", ConvergenceNormType::L2_NORM)
-      .value("LINF", ConvergenceNormType::LINF_NORM)
-      .value("MAX_FORCE_ON_ATOM", ConvergenceNormType::MAX_FORCE_ON_ATOM);
 
   nb::enum_<gpr::neb::GPNEBConfig::BandEngineKind>(
       m, "BandEngineKind", nb::is_arithmetic(),
