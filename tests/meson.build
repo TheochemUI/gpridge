@@ -2416,6 +2416,26 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    test(
+        'test_gen_capnp_params',
+        find_program('python3'),
+        args: [
+            '-m', 'pytest',
+            meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+    test(
+        'test_write_capnp_params_from_toml',
+        find_program('python3'),
+        args: [
+            '-m', 'pytest',
+            meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
 endif
 
 if get_option('with_fuzzers')
