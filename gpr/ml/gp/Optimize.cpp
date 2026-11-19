@@ -808,6 +808,14 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
             "prior-free marginal likelihood is unavailable for the atomic "
             "environment model");
 
+    // Switching to the prior-free marginal-likelihood objective or enabling
+    // the trailing noise parameter changes the objective landscape and
+    // parameter dimension: any warm quasi-Newton session or SCG-stall state
+    // from an earlier MAP fit no longer describes this problem.
+    scg_stalled_ = false;
+#ifdef USE_RGMIN
+    forgetRgminSessions();
+#endif
     sexpat_cov_func->clearHierarchicalPrior();
     sexpat_cov_func->clearPcLengthScalePrior();
     sexpat_cov_func->setUseLogNormalMagnPrior(false);
