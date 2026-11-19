@@ -822,17 +822,19 @@ impl Model {
 
     pub fn set_hssvd_backend(&mut self, enabled: bool) -> Result<()> {
         let selection = if enabled {
-            raw::GPR_HSSVD_BACKEND_HSSVD
+            raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_HSSVD
         } else {
-            raw::GPR_HSSVD_BACKEND_CHOLESKY
+            raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_CHOLESKY
         };
-        check(unsafe { raw::gpr_model_set_hssvd_backend(self.ptr, selection) })
+        check(unsafe {
+            raw::gpr_model_set_hssvd_backend(self.ptr, selection as i32)
+        })
     }
 
     pub fn hssvd_backend(&self) -> Result<bool> {
         let mut out = 0i32;
         check(unsafe { raw::gpr_model_get_hssvd_backend(self.ptr, &mut out) })?;
-        Ok(out != raw::GPR_HSSVD_BACKEND_CHOLESKY)
+        Ok(out != raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_CHOLESKY as i32)
     }
 
     pub fn n_observations(&self) -> i32 {
