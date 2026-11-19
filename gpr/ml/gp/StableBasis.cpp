@@ -3354,14 +3354,30 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
 
 BorderedNoiseReport StableBasisND::borderedNoiseReport(double sigma2) const
 {
-    if (!(sigma2 >= 0.0) || !std::isfinite(sigma2)) {
+    return borderedNoiseReport(sigma2, 1.0);
+}
+
+BorderedNoiseReport StableBasisND::borderedNoiseReport(
+    double sigma2, double output_variance_scale) const
+{
+    if (!(sigma2 >= 0.0) || !std::isfinite(sigma2) ||
+        !(output_variance_scale > 0.0) ||
+        !std::isfinite(output_variance_scale)) {
         throw BorderedVarianceError(
             "bordered variance inputs do not match the stable basis");
     }
+    const double floored_training =
+        conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     BorderedNoiseReport report;
-    report.requested = sigma2;
-    report.floored = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
-    report.floor_active = report.floored > report.requested;
+    // requested and floored round the same way, so the floor never lowers the
+    // reported noise.
+    double requested_up = 0.0;
+    gpr::extended::outwardProduct(sigma2, output_variance_scale,
+                                  report.requested, requested_up);
+    double floored_up = 0.0;
+    gpr::extended::outwardProduct(floored_training, output_variance_scale,
+                                  report.floored, floored_up);
+    report.floor_active = floored_training > sigma2;
     // The enclosure is computed at the floored noise, not at a larger one.
     report.interval = report.floored;
 
@@ -3377,10 +3393,13 @@ BorderedNoiseReport StableBasisND::borderedNoiseReport(double sigma2) const
     const Extended gap_raw = factor->eps_k - factor->lambda_min_cert;
     const Extended gap_hi =
         gpr::extended::WorkingPrecision<Extended>::nextUp(gap_raw);
-    double gap = static_cast<double>(gap_hi);
-    if (static_cast<Extended>(gap) < gap_hi)
-        gap = std::nextafter(gap, std::numeric_limits<double>::infinity());
-    report.certificate_gap = gap;
+    const double gap_training = gpr::extended::roundUpToDouble(gap_hi);
+    // The certificate is decided from the scaled endpoints: floored rounded
+    // down and the gap rounded up, so a one-unit gap in training units that
+    // collapses under the multiply is not certified.
+    double gap_down = 0.0;
+    gpr::extended::outwardProduct(gap_training, output_variance_scale, gap_down,
+                                  report.certificate_gap);
     report.certified = report.floored > report.certificate_gap;
     return report;
 }

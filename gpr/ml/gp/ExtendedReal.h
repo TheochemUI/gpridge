@@ -319,6 +319,114 @@ struct WorkingPrecision<DoubleDouble> {
 // the expression being bounded.
 inline constexpr int kDirectedScaleOps = 4;
 
+template <typename Work>
+bool workingFinite(Work value)
+{
+    using std::isfinite;
+    return isfinite(value);
+}
+
+// The nearest binary64 not above / not below a working value.
+template <typename Work>
+double roundDownToDouble(Work value)
+{
+    double result = static_cast<double>(value);
+    if (static_cast<Work>(result) > value)
+        result =
+            std::nextafter(result, -std::numeric_limits<double>::infinity());
+    return result;
+}
+
+template <typename Work>
+double roundUpToDouble(Work value)
+{
+    double result = static_cast<double>(value);
+    if (static_cast<Work>(result) < value)
+        result =
+            std::nextafter(result, std::numeric_limits<double>::infinity());
+    return result;
+}
+
+// Enclosure [lower, upper] of y_scale^2 * calibration in the working type.
+// Each rounded product is pushed one working step outward, which covers the
+// product's rounding error in both working types. `valid` is false unless
+// the enclosure is positive and finite.
+template <typename Work>
+struct VarianceScaleEnclosure {
+    Work lower = Work(0);
+    Work upper = Work(0);
+    bool valid = false;
+};
+
+template <typename Work>
+VarianceScaleEnclosure<Work> varianceScaleEnclosure(double y_scale,
+                                                    double calibration)
+{
+    using Prec = WorkingPrecision<Work>;
+    VarianceScaleEnclosure<Work> out;
+    if (!std::isfinite(y_scale) || !std::isfinite(calibration) ||
+        !(calibration > 0.0))
+        return out;
+    const Work y(y_scale);
+    const Work square = y * y;
+    const Work c(calibration);
+    out.lower = Prec::nextDown(Prec::nextDown(square) * c);
+    out.upper = Prec::nextUp(Prec::nextUp(square) * c);
+    out.valid = out.lower > Work(0) && workingFinite(out.upper);
+    return out;
+}
+
+// value * scale, rounded outward to binary64. An exact zero stays zero.
+template <typename Work>
+double scaledLowerBound(double value, const VarianceScaleEnclosure<Work>& scale)
+{
+    if (value == 0.0) return 0.0;
+    using Prec = WorkingPrecision<Work>;
+    const Work factor = value > 0.0 ? scale.lower : scale.upper;
+    return roundDownToDouble<Work>(Prec::nextDown(Work(value) * factor));
+}
+
+template <typename Work>
+double scaledUpperBound(double value, const VarianceScaleEnclosure<Work>& scale)
+{
+    if (value == 0.0) return 0.0;
+    using Prec = WorkingPrecision<Work>;
+    const Work factor = value > 0.0 ? scale.upper : scale.lower;
+    return roundUpToDouble<Work>(Prec::nextUp(Work(value) * factor));
+}
+
+// The exact product a * b of two binary64 values, as the nearest binary64
+// not above and not below it. The product error is formed with fma, so the
+// bounds are exact where the error is representable. Where the product is
+// near the subnormal range the error is not, and both bounds step outward.
+inline void outwardProduct(double a, double b, double& down, double& up)
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    if (a == 0.0 || b == 0.0) {
+        down = 0.0;
+        up = 0.0;
+        return;
+    }
+    const double product = a * b;
+    if (!std::isfinite(product)) {
+        // Overflow of finite operands has the largest finite value below it.
+        const bool overflow = std::isfinite(a) && std::isfinite(b);
+        down = (overflow && product > 0.0) ? std::numeric_limits<double>::max()
+                                           : product;
+        up = (overflow && product < 0.0) ? std::numeric_limits<double>::lowest()
+                                         : product;
+        return;
+    }
+    if (std::abs(product) < std::ldexp(1.0, -960)) {
+        down = std::nextafter(product, -inf);
+        up = std::nextafter(product, inf);
+        return;
+    }
+    const double error = std::fma(a, b, -product);
+    down = error < 0.0 ? std::nextafter(product, -inf) : product;
+    up = error > 0.0 ? std::nextafter(product, inf) : product;
+}
+
 }  // namespace extended
 }  // namespace gpr
 

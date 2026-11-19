@@ -11,6 +11,7 @@
 #include "../AtomicInducingPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
+#include "ExtendedReal.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #include "PairLocalKernel.h"
@@ -681,12 +682,8 @@ bool GaussianProcessRegression::tryBorderedNoiseReport(
     BorderedNoiseReport& report) const
 {
     if (!canCertifyEnergyVarianceInterval()) return false;
-    report = hssvd_basis_.borderedNoiseReport(totalPosteriorNoiseVariance());
-    report.requested = trainingToPhysicalNoiseVariance(report.requested);
-    report.floored = trainingToPhysicalNoiseVariance(report.floored);
-    report.certificate_gap =
-        trainingToPhysicalNoiseVariance(report.certificate_gap);
-    report.interval = trainingToPhysicalNoiseVariance(report.interval);
+    report = hssvd_basis_.borderedNoiseReport(totalPosteriorNoiseVariance(),
+                                              outputVarianceScaleSquared());
     return true;
 }
 
@@ -737,25 +734,18 @@ bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
         throw std::logic_error(
             "energy variance interval result extent mismatch");
 
-    const long double scale_ld =
-        static_cast<long double>(y_scale_) *
-        static_cast<long double>(y_scale_) *
-        static_cast<long double>(hssvd_variance_calibration_factor_);
-    if (!(scale_ld > 0.0L) || !std::isfinite(scale_ld)) return false;
+    using Work = gpr::extended::WorkingReal;
+    const auto scale = gpr::extended::varianceScaleEnclosure<Work>(
+        y_scale_, hssvd_variance_calibration_factor_);
+    if (!scale.valid) return false;
 
     energy_variance_lower.resize(n);
     energy_variance_upper.resize(n);
     for (Index_t i = 0; i < n; ++i) {
         const auto& iv = intervals[static_cast<std::size_t>(i)];
         if (!std::isfinite(iv.lower) || !std::isfinite(iv.upper)) return false;
-        const long double lo_ld = static_cast<long double>(iv.lower) * scale_ld;
-        const long double hi_ld = static_cast<long double>(iv.upper) * scale_ld;
-        double lo = static_cast<double>(lo_ld);
-        if (static_cast<long double>(lo) > lo_ld)
-            lo = std::nextafter(lo, -std::numeric_limits<double>::infinity());
-        double hi = static_cast<double>(hi_ld);
-        if (static_cast<long double>(hi) < hi_ld)
-            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
+        const double lo = gpr::extended::scaledLowerBound(iv.lower, scale);
+        const double hi = gpr::extended::scaledUpperBound(iv.upper, scale);
         if (hi < lo)
             throw std::logic_error(
                 "energy variance interval endpoints are inconsistent");

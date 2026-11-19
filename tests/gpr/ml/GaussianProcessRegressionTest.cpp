@@ -17624,4 +17624,132 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+namespace {
+
+struct CancellationVariance {
+    Eigen::MatrixXd energy;
+    Eigen::MatrixXd gradient;
+    bool built = false;
+};
+
+}  // namespace
+
+class HssvdVarianceCancellationTest : public GaussianProcessRegressionTest {
+protected:
+    // Three training configurations, the third a near-duplicate of the first
+    // at `duplicate_offset`, trained on HS-SVD with the given likelihood
+    // noise and jitter. Variance is predicted at the training geometries and
+    // at points that sit between the near-duplicates.
+    CancellationVariance predict(double likelihood_sigma2, double jitter,
+                                 double duplicate_offset, double l1 = 0.05,
+                                 double magn = 1.0e-3, double constk = 1.0,
+                                 bool normalize_output = false)
+    {
+        CancellationVariance out;
+        gpr::InputParameters params;
+        gpr::EigenMatrix R2 = x1.topRows(2);
+        gpr::AtomsConfiguration hssvd_conf = conf_info;
+        hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+        this->initialize(params, hssvd_conf);
+        this->setHssvdBackend(true);
+        this->setHssvdDualLapackRrr(true);
+        this->setDisableOutputNormalization(!normalize_output);
+        gpr::Observation observation;
+        observation.R.resize(3, R2.cols());
+        observation.R.row(0) = R2.row(0);
+        observation.R.row(1) = R2.row(1);
+        observation.R.row(2) = R2.row(0);
+        observation.R(2, 0) += duplicate_offset;
+        observation.E.resize(1, 3);
+        observation.E << 0.0, 3.7e-4, 2.2e-11;
+        observation.G = gpr::EigenMatrix::Zero(3, R2.cols());
+        observation.G(0, 0) = 2.2e-2;
+        observation.G(1, 0) = 2.1e-2;
+        observation.G(2, 0) = 2.2e-2;
+        if (normalize_output)
+            this->setHyperparameters(observation, hssvd_conf, false, false,
+                                     false);
+        gpr::GPRSetup gpr_parameters;
+        gpr_parameters.jitter_sigma2 = jitter;
+        this->setParameters(gpr_parameters);
+        this->getLikGaussian().setSigma2(likelihood_sigma2);
+        this->getConstantCovarianceFunction().setConstSigma2(constk);
+        this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+        this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+        this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = l1;
+        this->getSexpAtCovarianceFunction().setMagnSigma2(magn);
+        this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+        this->updateModelWithFullData(observation);
+        if (!this->is_decomposed_succesfully ||
+            !this->hssvdDualKernelActiveForTesting())
+            return out;
+
+        gpr::Observation query;
+        query.R.resize(5, R2.cols());
+        query.R.row(0) = R2.row(0);
+        query.R.row(1) = R2.row(1);
+        query.R.row(2) = observation.R.row(2);
+        query.R.row(3) = R2.row(0);
+        query.R(3, 0) += 0.5 * duplicate_offset;
+        query.R.row(4) = R2.row(1);
+        query.R(4, 0) += 1.0e-3;
+        this->calculateVariance(query);
+        out.energy = query.E;
+        out.gradient = query.G;
+        out.built = true;
+        return out;
+    }
+};
+
+TEST_F(HssvdVarianceCancellationTest,
+       BorderedNoiseReportCertifiesAfterTheOutputScaleMultiply)
+{
+    const double scale_sq = [&] {
+        const CancellationVariance trained =
+            this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0, true);
+        EXPECT_TRUE(trained.built);
+        return this->outputScale() * this->outputScale();
+    }();
+    ASSERT_GT(scale_sq, 0.0);
+    ASSERT_NE(scale_sq, 1.0);
+    ASSERT_TRUE(std::isfinite(scale_sq));
+
+    // The floor is the largest binary64 not above the exact product of the
+    // training floor and the scale, and the gap the smallest not below the
+    // exact product. fma forms the exact residual, so each endpoint is pinned
+    // to the adjacent binary64 pair that brackets the product. The certificate
+    // is the strict comparison of the two reported endpoints.
+    const gpr::StableBasisND& basis = this->hssvdBasisForTesting();
+    int rounded_apart = 0;
+    for (const double noise:
+         {2.0e-5, 1.0e-4, 3.3e-4, 7.1e-4, 1.3e-3, 4.9e-3, 1.1e-2, 3.7e-2}) {
+        SCOPED_TRACE(testing::Message() << "likelihood noise " << noise);
+        this->getLikGaussian().setSigma2(noise);
+        gpr::BorderedNoiseReport report;
+        ASSERT_TRUE(this->tryBorderedNoiseReport(report));
+        const gpr::BorderedNoiseReport training =
+            basis.borderedNoiseReport(noise);
+        const double inf = std::numeric_limits<double>::infinity();
+        EXPECT_GE(std::fma(training.floored, scale_sq, -report.floored), 0.0);
+        EXPECT_LT(std::fma(training.floored, scale_sq,
+                           -std::nextafter(report.floored, inf)),
+                  0.0);
+        ASSERT_TRUE(std::isfinite(report.certificate_gap));
+        EXPECT_LE(std::fma(training.certificate_gap, scale_sq,
+                           -report.certificate_gap),
+                  0.0);
+        EXPECT_GT(std::fma(training.certificate_gap, scale_sq,
+                           -std::nextafter(report.certificate_gap, -inf)),
+                  0.0);
+        EXPECT_EQ(report.certified, report.floored > report.certificate_gap);
+        EXPECT_EQ(report.interval, report.floored);
+        if (report.floored != training.floored * scale_sq) ++rounded_apart;
+    }
+    // The number of floors that differ from the nearest product, so the test
+    // distinguishes rounding down from rounding to nearest.
+    EXPECT_EQ(rounded_apart, 5);
+}
+
 }  // namespace gpr::tests

@@ -473,6 +473,18 @@ public:
     /// Builds (and caches) the factor, and throws BorderedVarianceError when
     /// it cannot be built.
     BorderedNoiseReport borderedNoiseReport(double sigma2) const;
+    /// The same report in the units of an output frame scaled by
+    /// `output_variance_scale` (a positive finite factor, y_scale^2). The
+    /// certificate is decided after scaling, from the scaled endpoints:
+    /// `floored` is rounded down and `certificate_gap` up to binary64, so
+    /// `certified` holds exactly when the reported floored exceeds the
+    /// reported gap. A unit gap that survives in training units can collapse
+    /// under the multiply and is then not certified. `requested` is rounded
+    /// down like `floored`, so `floored >= requested` still holds, and
+    /// `interval` equals `floored`.
+    BorderedNoiseReport borderedNoiseReport(double sigma2,
+                                            double output_variance_scale) const;
+
     /// Whether this factorization retained the exact assembled kernel needed
     /// by noisyBorderedVarianceIntervals. Design-only factorizations are not
     /// eligible for certification.

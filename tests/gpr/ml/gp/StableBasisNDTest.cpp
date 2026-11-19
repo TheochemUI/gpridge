@@ -2837,3 +2837,175 @@ TEST_CASE(
         CHECK(restored.interval == restored.floored);
     }
 }
+
+namespace {
+
+template <typename Work>
+void checkVarianceScaleRoundsOutward()
+{
+    using namespace gpr::extended;
+    const double eps = std::ldexp(1.0, -52);
+
+    // scale = 1 - 2^-52. The exact product (1 + 2^-52)(1 - 2^-52) is
+    // 1 - 2^-104, below 1 by less than any rounding to nearest sees. The
+    // endpoints take one working step outward on the scale and one on the
+    // product, so the upper endpoint is the binary64 above 1, 1 + 2^-52, and
+    // the lower the binary64 below 1.
+    const auto below = varianceScaleEnclosure<Work>(1.0, 1.0 - eps);
+    REQUIRE(below.valid);
+    CHECK(scaledLowerBound<Work>(1.0 + eps, below) == 1.0 - 0.5 * eps);
+    CHECK(scaledUpperBound<Work>(1.0 + eps, below) == 1.0 + eps);
+
+    // scale = 1 + 2^-52. The exact product is 1 + 2 eps + 2^-104, above the
+    // binary64 number 1 + 2 eps by less than a rounding to nearest keeps. The
+    // outward steps give the exact interval [1 + eps, 1 + 3 eps].
+    const auto above = varianceScaleEnclosure<Work>(1.0, 1.0 + eps);
+    REQUIRE(above.valid);
+    CHECK(scaledUpperBound<Work>(1.0 + eps, above) == 1.0 + 3.0 * eps);
+    CHECK(scaledLowerBound<Work>(1.0 + eps, above) == 1.0 + eps);
+
+    CHECK(scaledLowerBound<Work>(0.0, above) == 0.0);
+    CHECK(scaledUpperBound<Work>(0.0, above) == 0.0);
+    // A negative endpoint is bounded with the opposite end of the scale.
+    CHECK(scaledLowerBound<Work>(-(1.0 + eps), above) == -(1.0 + 3.0 * eps));
+    CHECK(scaledUpperBound<Work>(-(1.0 + eps), above) == -(1.0 + eps));
+
+    CHECK_FALSE(varianceScaleEnclosure<Work>(1.0, 0.0).valid);
+    CHECK_FALSE(varianceScaleEnclosure<Work>(
+                    1.0, std::numeric_limits<double>::infinity())
+                    .valid);
+    CHECK_FALSE(varianceScaleEnclosure<Work>(
+                    std::numeric_limits<double>::quiet_NaN(), 1.0)
+                    .valid);
+}
+
+}  // namespace
+
+TEST_CASE("Variance scale enclosure rounds outward in every working type",
+          "[hssvd][variance][enclosure][extended]")
+{
+    using gpr::extended::DoubleDouble;
+    // The double-double instance is the path a platform whose long double is
+    // binary64 takes. The product it forms is exact, so the endpoint depends
+    // only on the outward step and not on a native extended type.
+    checkVarianceScaleRoundsOutward<DoubleDouble>();
+    checkVarianceScaleRoundsOutward<long double>();
+    checkVarianceScaleRoundsOutward<gpr::extended::WorkingReal>();
+}
+
+TEST_CASE("Outward product brackets a binary64 product exactly",
+          "[hssvd][variance][enclosure]")
+{
+    const double eps = std::ldexp(1.0, -52);
+    double down = 0.0, up = 0.0;
+    gpr::extended::outwardProduct(1.0 + eps, 1.0 - eps, down, up);
+    CHECK(down == 1.0 - 0.5 * eps);
+    CHECK(up == 1.0);
+    gpr::extended::outwardProduct(1.0 + eps, 1.0 + eps, down, up);
+    CHECK(down == 1.0 + 2.0 * eps);
+    CHECK(up == 1.0 + 3.0 * eps);
+    // Representable products are exact in both bounds.
+    gpr::extended::outwardProduct(0.75, 4.0, down, up);
+    CHECK(down == 3.0);
+    CHECK(up == 3.0);
+    gpr::extended::outwardProduct(0.0, 5.0, down, up);
+    CHECK(down == 0.0);
+    CHECK(up == 0.0);
+    const double huge = std::numeric_limits<double>::max();
+    gpr::extended::outwardProduct(huge, 2.0, down, up);
+    CHECK(down == huge);
+    CHECK(std::isinf(up));
+}
+
+namespace {
+
+// A rank-one kernel whose symmetric part is diag(4, 0, 0, 0) and whose
+// assembly asymmetry is an exact antisymmetric block. Every residual of the
+// bordered factor other than the assembly bound is exactly zero, so eps_K is
+// known in closed form.
+Eigen::MatrixXd rankOneAsymmetricKernel(double eta)
+{
+    Eigen::MatrixXd kernel = Eigen::MatrixXd::Zero(4, 4);
+    kernel(0, 0) = 4.0;
+    kernel(1, 2) = eta;
+    kernel(1, 3) = eta;
+    kernel(2, 1) = -eta;
+    kernel(3, 1) = -eta;
+    return kernel;
+}
+
+}  // namespace
+
+TEST_CASE("Bordered noise report decides certification after scaling",
+          "[hssvd][variance][enclosure]")
+{
+    const double eta = std::ldexp(1.0, -20);
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(rankOneAsymmetricKernel(eta), 0.0, 0.0);
+    REQUIRE(gpr::extended::certificationAvailable());
+
+    const auto zero = basis.borderedNoiseReport(0.0);
+    const double gap = zero.certificate_gap;
+    REQUIRE(gap > 0.0);
+    // The gap is eps_K, the assembly bound 2 eta, plus the outward steps: two
+    // binary64 steps above 2 eta, the second from the step above the gap.
+    REQUIRE(gap == std::nextafter(std::nextafter(2.0 * eta, 1.0), 1.0));
+    const double floored = std::nextafter(gap, 2.0 * gap);
+    const auto trained = basis.borderedNoiseReport(floored);
+    REQUIRE(trained.floored == floored);
+    REQUIRE(trained.certificate_gap == gap);
+    // One binary64 step above the gap certifies in training units.
+    CHECK(trained.certified);
+
+    const auto unit = basis.borderedNoiseReport(floored, 1.0);
+    CHECK(unit.floored == floored);
+    CHECK(unit.certificate_gap == gap);
+    CHECK(unit.requested == floored);
+    CHECK(unit.interval == unit.floored);
+    CHECK(unit.certified);
+
+    const auto doubled = basis.borderedNoiseReport(floored, 2.0);
+    CHECK(doubled.floored == 2.0 * floored);
+    CHECK(doubled.certificate_gap == 2.0 * gap);
+    CHECK(doubled.certified);
+
+    // Under 1 + 2^-52 the exact scaled floored is f + r ulp(f) and the exact
+    // scaled gap is g + r' ulp(g), with r, r' in (1, 2). Rounded outward the
+    // floored is f + ulp and the gap g + 2 ulp. f = g + ulp(g), so the two
+    // meet and the unit gap is gone.
+    const double eps = std::ldexp(1.0, -52);
+    const double after_ulp = std::nextafter(floored, 2.0 * floored);
+    const double gap_ulp = std::nextafter(gap, 2.0 * gap);
+    REQUIRE(gap_ulp == floored);
+    REQUIRE(std::ilogb(after_ulp) == std::ilogb(gap));
+    const double collapse_scale = 1.0 + eps;
+    const auto collapsed = basis.borderedNoiseReport(floored, collapse_scale);
+    CHECK(collapsed.floored == after_ulp);
+    CHECK(collapsed.certificate_gap == std::nextafter(gap_ulp, 2.0 * gap));
+    CHECK(collapsed.floored == collapsed.certificate_gap);
+    CHECK(collapsed.interval == collapsed.floored);
+    CHECK_FALSE(collapsed.certified);
+    // The decision is exactly floored > gap on the reported endpoints.
+    for (const double scale: {1.0, 0.5, 1.0 + eps, 1.0 + 2.0 * eps, 3.0,
+                              1.0 - 0.5 * eps, 1.0e-3, 7.0e5}) {
+        const auto report = basis.borderedNoiseReport(floored, scale);
+        INFO("scale = " << scale);
+        CHECK(report.certified == (report.floored > report.certificate_gap));
+        CHECK(report.floored >= report.requested);
+    }
+    // The floor never lowers the reported noise: requested and floored round
+    // the same way, whatever the scale.
+    double scale = 0.37;
+    for (int step = 0; step < 64; ++step) {
+        scale = std::fmod(scale * 7.3 + 0.11, 9.9) + 0.1;
+        const auto report = basis.borderedNoiseReport(floored, scale);
+        INFO("scale = " << std::setprecision(17) << scale);
+        CHECK(report.floored >= report.requested);
+        CHECK(report.requested > 0.0);
+    }
+    CHECK_THROWS_AS(basis.borderedNoiseReport(floored, 0.0),
+                    std::runtime_error);
+    CHECK_THROWS_AS(basis.borderedNoiseReport(
+                        floored, std::numeric_limits<double>::infinity()),
+                    std::runtime_error);
+}
