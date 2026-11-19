@@ -196,7 +196,7 @@ The codes this program met are the ones to handle first.
 | =GPR_ERR_NOT_TRAINED=   | A prediction, update or calibration before =gpr_model_train=.       |
 | =GPR_ERR_INVALID_ARG=   | A bad pointer, a short buffer, a non-positive noise or a wrong =n_coords=. |
 | =GPR_ERR_UNSUPPORTED=   | =gpr_model_append_fixed_checked= could not extend the factor.       |
-| =GPR_ERR_CHOLESKY=      | Reserved. The library does not return it today.                     |
+| =GPR_ERR_CHOLESKY=      | =gpr_model_predict_energy_variance_interval= returns it for a =std::domain_error= from the enclosure (=gpr/capi/gpr_optim_c.cpp:1484-1487=), and =gpr_model_get_noise_floor_report= returns it for a =std::runtime_error= from the factor (=gpr/capi/gpr_optim_c.cpp:2024-2025=). The checked interval calls the first. |
 
 =gpr_status_name= returns a static string for each code and never returns
 =NULL=. =gpr_last_error_message()= returns the text of the last failure on
