@@ -2700,7 +2700,6 @@ if get_option('do_install')
             'ConstrainedChartCovariance.h',
             'EnvironmentGpuApi.h',
             'EnvironmentKernelWork.h',
-            'EnvironmentKokkosAssembly.h',
             'FeatomicEnvironmentDescriptor.h',
             'GaussianEnvironmentWeights.h',
             'GeodesicHeatEnergyForceKernel.h',
@@ -2880,5 +2879,14 @@ if get_option('do_install')
         endforeach
         install_headers(_paths, subdir: subdir)
     endforeach
+    # EnvironmentKokkosAssembly.h errors without GPR_LINALG_KOKKOS, so only a
+    # Kokkos build installs it. It sits outside _impl_headers because
+    # scripts/check_install_closure.py reads that dict as a literal.
+    if linalg_backend == 'kokkos'
+        install_headers(
+            'gpr/covariance_functions/EnvironmentKokkosAssembly.h',
+            subdir: 'gpr/covariance_functions',
+        )
+    endif
 
 endif
