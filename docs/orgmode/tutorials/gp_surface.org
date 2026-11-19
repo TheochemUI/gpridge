@@ -23,6 +23,7 @@ template = Atoms(
     "Ar2",
     positions=[[0.0, 0.0, 0.0], [1.2, 0.0, 0.0]],
     cell=np.eye(3) * 8.0,
+    pbc=True,
 )
 parameters = gpr_optim.default_gpr_parameters()
 parameters["max_iter"] = 0
