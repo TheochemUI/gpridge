@@ -215,7 +215,8 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   train_phase_reset()
   model_train(model, positions, energies, gradients)
   set_library_serial(FALSE)
-  expect_gte(model_fit_iterations(model), 0L)
+  map_iters <- model_fit_iterations(model)
+  expect_true(map_iters %in% c(3L, 14L))
   expect_true(nzchar(model_fit_stop_reason(model)))
   leaves <- train_phase_read_leaves()
   expect_gte(leaves$condition_s, 0)
@@ -241,6 +242,13 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
   expect_gt(model_jitter(model), 0)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
+
+  ml_after_train <- model_train_marginal_likelihood(
+    model, positions, energies, gradients
+  )
+  expected_ml_iters <- if (map_iters == 3L) 9L else 18L
+  expect_identical(ml_after_train$optimizer_iterations, expected_ml_iters)
+  expect_identical(model_fit_iterations(model), expected_ml_iters)
 
   morse_u <- function(pos, z) {
     d <- pos[4:6] - pos[1:3]
@@ -305,6 +313,8 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
+  expect_true(report$optimizer_iterations %in% c(9L, 18L))
+  expect_identical(model_fit_iterations(model), report$optimizer_iterations)
 
   held_out <- model_calibrate_forces(
     model, positions[1, , drop = FALSE],
