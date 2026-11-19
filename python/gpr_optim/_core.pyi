@@ -1135,9 +1135,11 @@ def gp_neb(
     config: GPNEBConfig = ...,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
+    policy: object | None = None,
 ) -> GPNEBResult:
     """Run the gpr::neb::gpNEB driver. Config uses GPNEBConfig field
-    initializers, not the gprn CLI defaults."""
+    initializers, not the gprn CLI defaults. ``policy`` is a training
+    policy, or None for the engine's own decisions."""
     ...
 
 def run_ocineb(
@@ -1149,8 +1151,10 @@ def run_ocineb(
     oci_config: OCINEBConfig = ...,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
+    policy: object | None = None,
 ) -> OCINEBResult:
-    """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst."""
+    """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst.
+    ``policy`` is a training policy, or None for the engine's own decisions."""
     ...
 
 # ---------- Drivers --------------------------------------------------
@@ -1175,6 +1179,9 @@ class AtomicDimer:
 
         Raises ``InvalidArgumentError`` when the atoms configuration has no
         moving-atom set or the dimer separation is not positive."""
+        ...
+    def set_training_policy(self, policy: object | None) -> None:
+        """Install a training policy for ``execute``. None restores the engine."""
         ...
     def get_final_gradient_at_mid_point(self) -> NDArray[np.float64]:
         """Flat gradient dE/dR at the final mid-point, in eV/Angstrom.
@@ -1364,13 +1371,47 @@ class MinimizationResult:
     @property
     def energy_trajectory(self) -> list[float]: ...
 
+class PolicyState:
+    """Read-only search state passed to a training policy."""
+
+    kind: str
+    role: str
+    iteration: int
+    oracle_calls: int
+    training_size: int
+    hyperparameter_refits: int
+    image_index: int
+    posterior_variance: float
+    force_variance: float
+    trust_radius: float
+    distance_to_training: float
+    engine_would_call_oracle: bool
+    engine_would_retrain: bool
+    engine_would_rebuild_factor: bool
+    within_trust: bool
+    surrogate_proposes_stop: bool
+    @property
+    def positions(self) -> NDArray[np.float64]: ...
+    @property
+    def hyperparameters(self) -> NDArray[np.float64]: ...
+
+class PolicyCandidate:
+    """One measured row offered to ``select_training_points``."""
+
+    positions: NDArray[np.float64]
+    energy: float
+    gradient: NDArray[np.float64]
+    posterior_variance: float
+
 def gp_minimize(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     x_init: NDArray[np.float64],
     atoms_config: AtomsConfiguration,
     config: MinimizationConfig = ...,
+    policy: object | None = None,
 ) -> MinimizationResult:
-    """Run GP-accelerated geometry minimization."""
+    """Run GP-accelerated geometry minimization. ``policy`` is a training
+    policy, or None for the engine's own decisions."""
     ...
 
 def train_phase_reset() -> None:

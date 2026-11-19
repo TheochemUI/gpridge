@@ -48,6 +48,7 @@
 #include "gpr/neb/PeriodicBand.h"
 #include "gpr/neb/Session.h"
 #include "gpr/optimization/GPMinimizer.h"
+#include "gpr/policy/TrainingPolicy.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/prior/PriorBase.h"
@@ -62,6 +63,260 @@
 
 namespace nb = nanobind;
 using namespace nb::literals;
+
+struct PolicyState {
+  std::string kind;
+  std::string role;
+  int iteration = 0;
+  int oracle_calls = 0;
+  int training_size = 0;
+  int hyperparameter_refits = 0;
+  int image_index = -1;
+  double posterior_variance = std::numeric_limits<double>::quiet_NaN();
+  double force_variance = std::numeric_limits<double>::quiet_NaN();
+  double trust_radius = std::numeric_limits<double>::quiet_NaN();
+  double distance_to_training = std::numeric_limits<double>::quiet_NaN();
+  bool engine_would_call_oracle = true;
+  bool engine_would_retrain = true;
+  bool engine_would_rebuild_factor = true;
+  bool within_trust = false;
+  bool surrogate_proposes_stop = false;
+  Eigen::VectorXd positions;
+  Eigen::VectorXd hyperparameters;
+};
+
+struct PolicyCandidate {
+  Eigen::VectorXd positions;
+  double energy = 0.0;
+  Eigen::VectorXd gradient;
+  double posterior_variance = std::numeric_limits<double>::quiet_NaN();
+};
+
+namespace {
+
+const char *search_kind_name(gpr::policy::SearchKind kind) {
+  switch (kind) {
+  case gpr::policy::SearchKind::Minimize:
+    return "minimize";
+  case gpr::policy::SearchKind::Neb:
+    return "neb";
+  case gpr::policy::SearchKind::OciNeb:
+    return "oci_neb";
+  case gpr::policy::SearchKind::Dimer:
+    return "dimer";
+  }
+  return "minimize";
+}
+
+const char *oracle_role_name(gpr::policy::OracleRole role) {
+  switch (role) {
+  case gpr::policy::OracleRole::Unspecified:
+    return "unspecified";
+  case gpr::policy::OracleRole::InitialDesign:
+    return "initial_design";
+  case gpr::policy::OracleRole::Acquisition:
+    return "acquisition";
+  case gpr::policy::OracleRole::TrustExit:
+    return "trust_exit";
+  case gpr::policy::OracleRole::ConvergenceCheck:
+    return "convergence_check";
+  case gpr::policy::OracleRole::DimerMidpoint:
+    return "dimer_midpoint";
+  }
+  return "unspecified";
+}
+
+PolicyState view_state(const gpr::policy::SearchState &state) {
+  PolicyState view;
+  view.kind = search_kind_name(state.kind);
+  view.role = oracle_role_name(state.role);
+  view.iteration = state.iteration;
+  view.oracle_calls = state.oracle_calls;
+  view.training_size = state.training_size;
+  view.hyperparameter_refits = state.hyperparameter_refits;
+  view.image_index = state.image_index;
+  view.posterior_variance = state.posterior_variance;
+  view.force_variance = state.force_variance;
+  view.trust_radius = state.trust_radius;
+  view.distance_to_training = state.distance_to_training;
+  view.engine_would_call_oracle = state.engine_would_call_oracle;
+  view.engine_would_retrain = state.engine_would_retrain;
+  view.engine_would_rebuild_factor = state.engine_would_rebuild_factor;
+  view.within_trust = state.within_trust;
+  view.surrogate_proposes_stop = state.surrogate_proposes_stop;
+  if (state.positions != nullptr && state.n_coords > 0) {
+    view.positions =
+        Eigen::Map<const Eigen::VectorXd>(state.positions, state.n_coords);
+  }
+  if (state.gp != nullptr)
+    view.hyperparameters = state.gp->packInlaHyperparameters();
+  return view;
+}
+
+std::string take_python_error(nb::python_error &error) {
+  const std::string message(error.what());
+  error.restore();
+  PyErr_Clear();
+  return message;
+}
+
+std::vector<int> indices_from_python(nb::object value, const char *name) {
+  if (!PySequence_Check(value.ptr()) || PyUnicode_Check(value.ptr())) {
+    throw std::invalid_argument(std::string(name) +
+                                " must return a sequence of indices");
+  }
+  const Py_ssize_t n = PySequence_Size(value.ptr());
+  if (n < 0) {
+    PyErr_Clear();
+    throw std::invalid_argument(std::string(name) +
+                                " must return a sequence of indices");
+  }
+  std::vector<int> indices;
+  indices.reserve(static_cast<std::size_t>(n));
+  for (Py_ssize_t i = 0; i < n; ++i) {
+    nb::object item = nb::steal(PySequence_GetItem(value.ptr(), i));
+    if (!item.is_valid() || PyBool_Check(item.ptr()) ||
+        !PyLong_Check(item.ptr())) {
+      throw std::invalid_argument(std::string(name) +
+                                  " must return a sequence of indices");
+    }
+    indices.push_back(nb::cast<int>(item));
+  }
+  return indices;
+}
+
+class PythonTrainingPolicy : public gpr::policy::TrainingPolicy {
+public:
+  explicit PythonTrainingPolicy(nb::object policy)
+      : policy_(std::move(policy)) {
+    const bool any = nb::hasattr(policy_, "should_call_oracle") ||
+                     nb::hasattr(policy_, "select_training_points") ||
+                     nb::hasattr(policy_, "should_retrain_hyperparameters") ||
+                     nb::hasattr(policy_, "should_rebuild_factor") ||
+                     nb::hasattr(policy_, "retain_training_rows");
+    if (!any) {
+      throw std::invalid_argument(
+          "training policy must define should_call_oracle, "
+          "select_training_points, should_retrain_hyperparameters, "
+          "should_rebuild_factor, or retain_training_rows");
+    }
+  }
+
+  bool
+  should_call_oracle(const gpr::policy::SearchState &state) const override {
+    nb::gil_scoped_acquire gil;
+    if (!nb::hasattr(policy_, "should_call_oracle"))
+      return state.engine_would_call_oracle;
+    try {
+      nb::object value = policy_.attr("should_call_oracle")(view_state(state));
+      if (!PyBool_Check(value.ptr())) {
+        throw std::invalid_argument("should_call_oracle must return a bool");
+      }
+      return nb::cast<bool>(value);
+    } catch (nb::python_error &error) {
+      throw std::invalid_argument("should_call_oracle: " +
+                                  take_python_error(error));
+    }
+  }
+
+  std::vector<int> select_training_points(
+      const std::vector<gpr::policy::CandidatePoint> &candidates,
+      const std::vector<Eigen::VectorXd> &current_set) const override {
+    nb::gil_scoped_acquire gil;
+    if (!nb::hasattr(policy_, "select_training_points"))
+      return gpr::policy::TrainingPolicy::select_training_points(candidates,
+                                                                 current_set);
+    nb::list py_candidates;
+    for (const gpr::policy::CandidatePoint &candidate : candidates) {
+      PolicyCandidate item;
+      item.positions = candidate.positions;
+      item.energy = candidate.energy;
+      item.gradient = candidate.gradient;
+      item.posterior_variance = candidate.posterior_variance;
+      py_candidates.append(item);
+    }
+    nb::list py_current;
+    for (const Eigen::VectorXd &row : current_set)
+      py_current.append(row);
+    try {
+      nb::object value =
+          policy_.attr("select_training_points")(py_candidates, py_current);
+      return indices_from_python(value, "select_training_points");
+    } catch (nb::python_error &error) {
+      throw std::invalid_argument("select_training_points: " +
+                                  take_python_error(error));
+    } catch (const std::invalid_argument &) {
+      throw;
+    }
+  }
+
+  bool should_retrain_hyperparameters(
+      const gpr::policy::SearchState &state) const override {
+    nb::gil_scoped_acquire gil;
+    if (!nb::hasattr(policy_, "should_retrain_hyperparameters"))
+      return state.engine_would_retrain;
+    try {
+      nb::object value =
+          policy_.attr("should_retrain_hyperparameters")(view_state(state));
+      if (!PyBool_Check(value.ptr())) {
+        throw std::invalid_argument(
+            "should_retrain_hyperparameters must return a bool");
+      }
+      return nb::cast<bool>(value);
+    } catch (nb::python_error &error) {
+      throw std::invalid_argument("should_retrain_hyperparameters: " +
+                                  take_python_error(error));
+    }
+  }
+
+  bool
+  should_rebuild_factor(const gpr::policy::SearchState &state) const override {
+    nb::gil_scoped_acquire gil;
+    if (!nb::hasattr(policy_, "should_rebuild_factor"))
+      return state.engine_would_rebuild_factor;
+    try {
+      nb::object value =
+          policy_.attr("should_rebuild_factor")(view_state(state));
+      if (!PyBool_Check(value.ptr())) {
+        throw std::invalid_argument("should_rebuild_factor must return a bool");
+      }
+      return nb::cast<bool>(value);
+    } catch (nb::python_error &error) {
+      throw std::invalid_argument("should_rebuild_factor: " +
+                                  take_python_error(error));
+    }
+  }
+
+  std::vector<int> retain_training_rows(
+      const std::vector<Eigen::VectorXd> &rows) const override {
+    nb::gil_scoped_acquire gil;
+    if (!nb::hasattr(policy_, "retain_training_rows"))
+      return gpr::policy::TrainingPolicy::retain_training_rows(rows);
+    nb::list py_rows;
+    for (const Eigen::VectorXd &row : rows)
+      py_rows.append(row);
+    try {
+      nb::object value = policy_.attr("retain_training_rows")(py_rows);
+      return indices_from_python(value, "retain_training_rows");
+    } catch (nb::python_error &error) {
+      throw std::invalid_argument("retain_training_rows: " +
+                                  take_python_error(error));
+    } catch (const std::invalid_argument &) {
+      throw;
+    }
+  }
+
+private:
+  nb::object policy_;
+};
+
+std::optional<PythonTrainingPolicy> hold_policy(nb::object policy) {
+  if (policy.is_none())
+    return std::nullopt;
+  return std::optional<PythonTrainingPolicy>(std::move(policy));
+}
+
+} // namespace
 
 struct OracleFailure : std::runtime_error {
   using std::runtime_error::runtime_error;
@@ -1330,6 +1585,21 @@ NB_MODULE(_core, m) {
           },
           "potential"_a,
           "Run the dimer optimization. Releases the GIL during computation.")
+      .def(
+          "set_training_policy",
+          [](atmd::AtomicDimer &self, nb::object policy) {
+            if (policy.is_none()) {
+              self.setTrainingPolicy(nullptr);
+              return;
+            }
+            auto owned = std::make_shared<PythonTrainingPolicy>(policy);
+            self.setTrainingPolicy(
+                std::shared_ptr<const gpr::policy::TrainingPolicy>(
+                    std::move(owned)));
+          },
+          "policy"_a,
+          "Training policy for execute(). None restores the engine's "
+          "decisions. The dimer keeps the policy alive until the next call.")
       .def("get_final_gradient_at_mid_point",
            &atmd::AtomicDimer::getFinalGradientAtMidPoint,
            "Final gradient dE/dR at the converged mid-point, in eV/Angstrom.\n"
@@ -3564,6 +3834,45 @@ NB_MODULE(_core, m) {
       "local_config"_a = nb::none(),
       "Run gpr_neb_search_periodic_potential through a PotentialWrapper.");
 
+  nb::class_<PolicyState>(
+      m, "PolicyState",
+      "Read-only search state passed to a training policy. positions and "
+      "hyperparameters are copies. hyperparameters is empty when the search "
+      "has no posterior yet.")
+      .def_ro("kind", &PolicyState::kind)
+      .def_ro("role", &PolicyState::role)
+      .def_ro("iteration", &PolicyState::iteration)
+      .def_ro("oracle_calls", &PolicyState::oracle_calls)
+      .def_ro("training_size", &PolicyState::training_size)
+      .def_ro("hyperparameter_refits", &PolicyState::hyperparameter_refits)
+      .def_ro("image_index", &PolicyState::image_index)
+      .def_ro("posterior_variance", &PolicyState::posterior_variance)
+      .def_ro("force_variance", &PolicyState::force_variance)
+      .def_ro("trust_radius", &PolicyState::trust_radius)
+      .def_ro("distance_to_training", &PolicyState::distance_to_training)
+      .def_ro("engine_would_call_oracle",
+              &PolicyState::engine_would_call_oracle)
+      .def_ro("engine_would_retrain", &PolicyState::engine_would_retrain)
+      .def_ro("engine_would_rebuild_factor",
+              &PolicyState::engine_would_rebuild_factor)
+      .def_ro("within_trust", &PolicyState::within_trust)
+      .def_ro("surrogate_proposes_stop", &PolicyState::surrogate_proposes_stop)
+      .def_prop_ro(
+          "positions", [](const PolicyState &state) { return state.positions; },
+          "Copy of the candidate coordinates, or an empty vector.")
+      .def_prop_ro(
+          "hyperparameters",
+          [](const PolicyState &state) { return state.hyperparameters; },
+          "Copy of the packed hyperparameters, or an empty vector.");
+
+  nb::class_<PolicyCandidate>(
+      m, "PolicyCandidate",
+      "One measured row offered to select_training_points.")
+      .def_ro("positions", &PolicyCandidate::positions)
+      .def_ro("energy", &PolicyCandidate::energy)
+      .def_ro("gradient", &PolicyCandidate::gradient)
+      .def_ro("posterior_variance", &PolicyCandidate::posterior_variance);
+
   // The actual entry point. Wraps the C++ NEBOracle in a Python
   // callable that takes a 1D positions array and returns a
   // (float energy, 1D gradient array) pair. Releases the GIL during
@@ -3574,7 +3883,7 @@ NB_MODULE(_core, m) {
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
          gpr::neb::GPNEBConfig config, nb::object gp_params,
-         nb::object atoms_config) -> gpr::neb::GPNEBResult {
+         nb::object atoms_config, nb::object policy) -> gpr::neb::GPNEBResult {
         // Synthesize gp_setup callback when params + atoms_config
         // are supplied; required for the GP-OIE branch to build its
         // internal surrogate.
@@ -3596,18 +3905,24 @@ NB_MODULE(_core, m) {
                 out_cfg = a_cfg;
               };
         }
-        gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
+        auto policy_holder = hold_policy(std::move(policy));
+        if (policy_holder)
+          config.training_policy = &(*policy_holder);
+        gpr::neb::NEBOracle cpp_oracle =
+            [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
         };
-        nb::gil_scoped_release release;
-        return gpr::neb::gpNEB(cpp_oracle, initial, final_state, n_images,
-                               config);
+        {
+          nb::gil_scoped_release release;
+          return gpr::neb::gpNEB(cpp_oracle, initial, final_state, n_images,
+                                 config);
+        }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
       "config"_a = gpr::neb::GPNEBConfig(), "gp_params"_a = nb::none(),
-      "atoms_config"_a = nb::none(),
+      "atoms_config"_a = nb::none(), "policy"_a = nb::none(),
       "Run the gpr::neb::gpNEB driver.\n\n"
       "Parameters\n"
       "----------\n"
@@ -3716,8 +4031,8 @@ NB_MODULE(_core, m) {
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
          gpr::neb::GPNEBConfig config, gpr::neb::OCINEBConfig oci_config,
-         nb::object gp_params,
-         nb::object atoms_config) -> gpr::neb::OCINEBResult {
+         nb::object gp_params, nb::object atoms_config,
+         nb::object policy) -> gpr::neb::OCINEBResult {
         // gp_setup callback: required for the GP-OIE branch and
         // for the OCINEB dimer to build the per-image surrogate.
         if (!gp_params.is_none() && !atoms_config.is_none()) {
@@ -3738,7 +4053,11 @@ NB_MODULE(_core, m) {
                 out_cfg = a_cfg;
               };
         }
-        gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
+        auto policy_holder = hold_policy(std::move(policy));
+        if (policy_holder)
+          config.training_policy = &(*policy_holder);
+        gpr::neb::NEBOracle cpp_oracle =
+            [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
@@ -3746,18 +4065,20 @@ NB_MODULE(_core, m) {
         // Session shared across the NEB + dimer phases.
         gpr::neb::ActiveLearningSession session;
         session.gp_setup = config.gp_setup;
-        nb::gil_scoped_release release;
-        // Refined variant so the bindings share the CLI's certificate-driven
-        // band refinement; with config.band_refinement_max == 0 (default) it
-        // is exactly runOCINEB.
-        return gpr::neb::runOCINEBRefined(cpp_oracle, initial, final_state,
-                                          n_images, config, oci_config,
-                                          session);
+        {
+          nb::gil_scoped_release release;
+          // Refined variant so the bindings share the CLI's certificate-driven
+          // band refinement; with config.band_refinement_max == 0 (default)
+          // it is exactly runOCINEB.
+          return gpr::neb::runOCINEBRefined(cpp_oracle, initial, final_state,
+                                            n_images, config, oci_config,
+                                            session);
+        }
       },
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
       "config"_a = gpr::neb::GPNEBConfig(),
       "oci_config"_a = gpr::neb::OCINEBConfig(), "gp_params"_a = nb::none(),
-      "atoms_config"_a = nb::none(),
+      "atoms_config"_a = nb::none(), "policy"_a = nb::none(),
       "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
       "dimer-burst phase. Returns OCINEBResult.");
 
@@ -3884,19 +4205,24 @@ NB_MODULE(_core, m) {
       "gp_minimize",
       [](nb::callable py_oracle, const Eigen::VectorXd &x_init,
          const gpr::AtomsConfiguration &atoms_config,
-         const gpr::optim::MinimizationConfig &config)
-          -> gpr::optim::MinimizationResult {
-        gpr::optim::OracleFn cpp_oracle = [py_oracle](const Eigen::VectorXd &x)
+         const gpr::optim::MinimizationConfig &config,
+         nb::object policy) -> gpr::optim::MinimizationResult {
+        auto policy_holder = hold_policy(std::move(policy));
+        gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(x));
         };
-        nb::gil_scoped_release release;
-        return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms_config,
-                                       config);
+        const gpr::policy::TrainingPolicy *policy_ptr =
+            policy_holder ? &(*policy_holder) : nullptr;
+        {
+          nb::gil_scoped_release release;
+          return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms_config,
+                                         config, policy_ptr);
+        }
       },
       "oracle"_a, "x_init"_a, "atoms_config"_a,
-      "config"_a = gpr::optim::MinimizationConfig(),
+      "config"_a = gpr::optim::MinimizationConfig(), "policy"_a = nb::none(),
       "Run GP-accelerated geometry minimization.");
 
   // --- Train-phase timing, serial mode, MPI/OpenMP/ABI introspection,

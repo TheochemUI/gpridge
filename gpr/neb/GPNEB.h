@@ -1218,6 +1218,12 @@ struct GPNEBConfig {
     using OieFixedImageLeaseProvider = std::function<OieFixedImageLease(
         const NEBPath& path, int ci_image_idx, int outer_iter)>;
     OieFixedImageLeaseProvider oie_fixed_image_lease;
+
+    /// Null keeps every training decision the engine already makes.
+    /// The pointer is not owned. It must outlive the search.
+    const policy::TrainingPolicy* training_policy = nullptr;
+    /// Label published to the policy. runOCINEB sets OciNeb.
+    policy::SearchKind training_search_kind = policy::SearchKind::Neb;
 };
 
 namespace detail {
