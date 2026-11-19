@@ -2646,8 +2646,7 @@ Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
 
 namespace {
 inline double spectralFloorSigma2(const Eigen::VectorXd& Sr, double sigma2,
-                                  Eigen::Index nobs,
-                                  double resolution_factor)
+                                  Eigen::Index nobs, double resolution_factor)
 {
     if (Sr.size() == 0) return sigma2;
     if (!(resolution_factor > 0.0 && resolution_factor < 1.0)) return sigma2;
