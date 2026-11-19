@@ -705,6 +705,44 @@ static void test_gp_mode_needs_gp_entry_point(void)
     CHECK(calls == 0);
 }
 
+/* gpr_neb_config_defaults() is GPR_NEB_GP_OIE. A one-molecule length
+ * must run that mode instead of returning the refusal above. */
+static void harmonic_oracle(int n_coords, const double* x, double* e, double* g,
+                            void* user_data)
+{
+    int k;
+    (void)user_data;
+    *e = 0.0;
+    for (k = 0; k < n_coords; ++k) {
+        g[k] = x[k];
+        *e += 0.5 * x[k] * x[k];
+    }
+}
+
+static void test_defaults_plus_search_runs_gp(void)
+{
+    const double reactant[6] = {0.0, 0.0, 0.0, 0.4, 0.0, 0.0};
+    const double product[6] = {0.0, 0.0, 0.0, 0.6, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    gpr_neb_report_t report;
+    gpr_neb_t result;
+
+    config.verbose = 0;
+    config.max_outer_iter = 3;
+    config.conv_tol = 1.0;
+    CHECK(config.mode == GPR_NEB_GP_OIE);
+    result =
+        gpr_neb_search(harmonic_oracle, NULL, reactant, product, 6, 2, &config);
+    CHECK(result != NULL);
+    if (!result) return;
+    memset(&report, 0, sizeof report);
+    report.struct_size = sizeof report;
+    CHECK(gpr_neb_result_report(result, &report) == GPR_SUCCESS);
+    CHECK(report.gp_used == 1);
+    CHECK(report.callback_calls > 0);
+    gpr_neb_result_destroy(result);
+}
+
 static void test_loo_calibration(void)
 {
     const double sentinel = -7.25;
@@ -781,6 +819,7 @@ int main(void)
     test_introspection();
     test_neb_result_accessors();
     test_gp_mode_needs_gp_entry_point();
+    test_defaults_plus_search_runs_gp();
     test_loo_calibration();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;

@@ -632,9 +632,11 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * through gpr_neb_search_gp, gpr_neb_search_gp_potential and
  * gpr_ocineb_search (ABI 1.2): those entry points carry the atoms and the
  * GP settings the surrogate is built from. gpr_neb_search and
- * gpr_neb_search_potential have neither, and refuse a GP mode with
- * GPR_ERR_INVALID_ARG. n_atoms is ignored by the GP entry points, which
- * take the atom count from the atoms handle.
+ * gpr_neb_search_potential run a GP mode when n_coords is 3 times an atom
+ * count, with every atom moving and the gprn GP settings. A length that
+ * does not name atoms is refused with GPR_ERR_INVALID_ARG. n_atoms is
+ * ignored by the GP entry points, which take the atom count from the
+ * atoms handle or from n_coords.
  */
 typedef struct {
     gpr_neb_mode_t mode;      /**< Evaluation mode. Default: GPR_NEB_GP_OIE */
@@ -1453,9 +1455,13 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
  */
 
 /**
- * @brief NEB path optimization without a GP surrogate: GPR_NEB_STANDARD,
- * GPR_NEB_AIE and GPR_NEB_OIE. A GP mode (GPR_NEB_GP_OIE, GPR_NEB_GP_AIE)
- * returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp runs it.
+ * @brief NEB path optimization. GPR_NEB_STANDARD, GPR_NEB_AIE and
+ * GPR_NEB_OIE run without a surrogate. GPR_NEB_GP_OIE and GPR_NEB_GP_AIE,
+ * including the value from gpr_neb_config_defaults, run the GP band when
+ * n_coords is 3 times an atom count: every atom moves and the model is
+ * the gprn NEB default. Any other length returns NULL with
+ * GPR_ERR_INVALID_ARG. gpr_neb_search_gp is the entry that takes an atoms
+ * handle and a model config.
  *
  * Returns a result handle (NULL on failure). Caller must destroy
  * with gpr_neb_result_destroy().
