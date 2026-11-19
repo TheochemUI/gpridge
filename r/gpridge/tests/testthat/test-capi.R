@@ -423,3 +423,71 @@ test_that("callback failures propagate GPR_ERR_ORACLE", {
   expect_identical(err_pot$status_name, "GPR_ERR_ORACLE")
   expect_match(conditionMessage(err_pot), "boom in pot")
 })
+
+test_that("Bayesian quadrature runs numerically through the R binding", {
+  bq <- bq_create()
+  x <- matrix(c(0, 0.2, 0.5, 0.75, 1), ncol = 1)
+  y <- x[, 1]^2
+  noise <- c(1e-6, 2e-6, 4e-6, 8e-6, 16e-6)
+  bq_train(bq, x, y, noise)
+  integral <- bq_integrate(bq, 0, 1)
+  tolerance <- 1e-13
+  expect_lt(abs(integral$mean - 0.3357620041489735), tolerance)
+  expect_lt(abs(integral$variance - 6.6371206824763728e-5), tolerance)
+
+  limits <- matrix(c(0.2, 0.5, 0.8, 1), ncol = 1)
+  draws <- bq_call(
+    bq, "sample_cumulative", lower = 0, upper_limits = limits,
+    n_draws = 3L, seed = 0x5eed
+  )
+  expect_identical(dim(draws), c(3L, 4L))
+  reference_draws <- matrix(
+    c(
+      0.011793567179706619, 0.036262910797157495,
+      0.17268116861455199, 0.3310728403982518,
+      0.0078152066273298182, 0.031999028950954633,
+      0.16181680108748939, 0.33719084904935015,
+      0.0051005013667755729, 0.036773124703290513,
+      0.16950853357570939, 0.3263596714852342
+    ),
+    nrow = 3L, byrow = TRUE
+  )
+  expect_lt(max(abs(draws - reference_draws)), tolerance)
+
+  candidates <- matrix(c(0.1, 0.4, 0.9), ncol = 1)
+  reductions <- bq_call(
+    bq, "candidate_variance_reduction", lower = 0, upper = 1,
+    candidates = candidates, noise_var = NULL
+  )
+  expect_length(reductions, 3L)
+  selected <- bq_call(
+    bq, "select_batch_candidates", lower = 0, upper = 1,
+    candidates = candidates, noise_var = NULL, batch_size = 2L
+  )
+  expect_length(selected$indices, 2L)
+
+  fit <- bq_call(bq, "fit_hyperparameters", mode = 0L)
+  expect_named(
+    fit,
+    c(
+      "objective", "log_determinant", "quadratic", "signal_variance",
+      "noise_variance", "n_lengthscales", "optimizer_iterations",
+      "lengthscales"
+    )
+  )
+  calibration <- bq_call(
+    bq, "calibrate_loo_scores", lower = 0, upper = 1,
+    nominal_probability = 0.9
+  )
+  expect_named(calibration, c("report", "z_scores"))
+  expect_named(
+    calibration$report,
+    c(
+      "components", "nominal_probability", "empirical_coverage",
+      "calibrated_coverage", "posterior_variance_scale",
+      "calibration_scale", "mean_standardized_residual",
+      "rms_standardized_residual", "mean_log_predictive_density"
+    )
+  )
+  expect_length(calibration$z_scores, 5L)
+})

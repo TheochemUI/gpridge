@@ -13,14 +13,15 @@ module GPRidge
 
 using Libdl
 
-# Full path of libgpr_optim. ccall looks the library up by this path.
-const lib = Ref("")
 const oracle_c = Ref{Ptr{Cvoid}}(C_NULL)
 const force_c = Ref{Ptr{Cvoid}}(C_NULL)
 const force_u_c = Ref{Ptr{Cvoid}}(C_NULL)
 
 include("types.jl")
 include("library.jl")
+# A ccall library operand must be a load-time constant. Resolve the full path
+# before capi.jl is lowered, then open the same library globally in __init__.
+const lib = library_path()
 include("capi.jl")
 
 export version, version_components, abi_version, abi_check,
@@ -103,7 +104,7 @@ function __init__()
     force_u_c[] = @cfunction(force_with_uncertainty_trampoline, Cvoid,
                              (Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble},
                               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
-    lib[] = open_library()
+    open_library()
     abi_check()
     return nothing
 end
