@@ -28,6 +28,30 @@ enum class BayesianQuadratureHyperMode {
     Marginalized,
 };
 
+/// Basis for the flat-prior Bayes–Sard correction. `FollowConfig` keeps the
+/// v1 switch `use_prior_mean`: true is the constant basis.
+enum class BayesianQuadratureBasis {
+    FollowConfig = -1,
+    None = 0,
+    Constant = 1,
+    Affine = 2,
+};
+
+enum class BayesianQuadratureMeasureKind {
+    LebesgueBox,
+    UniformBox,
+    Gaussian,
+};
+
+struct BayesianQuadratureMeasure {
+    BayesianQuadratureMeasureKind kind =
+        BayesianQuadratureMeasureKind::LebesgueBox;
+    Eigen::VectorXd lower;
+    Eigen::VectorXd upper;
+    Eigen::VectorXd mean;
+    Eigen::MatrixXd covariance;
+};
+
 struct BayesianQuadratureConfig {
     int dimension = 1;
     BayesianQuadratureKernel kernel =
@@ -54,6 +78,7 @@ struct BayesianQuadratureConfig {
     double tol_sol = 1e-6;
     int report_level = 0;
     bool interpolate_candidate_noise = false;
+    BayesianQuadratureBasis basis = BayesianQuadratureBasis::FollowConfig;
 };
 
 struct BayesianQuadratureIntegral {
@@ -81,6 +106,21 @@ struct BayesianQuadratureIntegralReport {
     double condition_number = 0.0;
     double effective_nugget = 0.0;
     int quadrature_models = 0;
+    /// Conditional integral variance with observation noise removed and
+    /// without the leave-one-out factor. LOO is not a coverage guarantee.
+    double gp_variance = 0.0;
+    /// Observation-noise contribution already inside `variance`.
+    double observation_noise_variance = 0.0;
+    /// Bound on the kernel-moment and roundoff error. It is not added into
+    /// `variance`.
+    double numerical_abs_tolerance = 0.0;
+    /// Root-mean-square leave-one-out residual. This may be below one.
+    /// `loo_calibration_scale` is the v1 factor, which is at least one, and
+    /// it is a diagnostic rather than a coverage correction.
+    double loo_predictive_scale = 1.0;
+    /// Total variance without the leave-one-out factor.
+    double variance_model = 0.0;
+    double measure_mass = 0.0;
 };
 
 struct BayesianQuadratureCalibration {
@@ -161,6 +201,8 @@ public:
     void setSignalVariance(double value);
     [[nodiscard]] double extraNoiseVariance() const;
     void setExtraNoiseVariance(double value);
+    [[nodiscard]] BayesianQuadratureBasis basis() const;
+    void setBasis(BayesianQuadratureBasis basis);
 
     void predict(const Eigen::Ref<const Eigen::MatrixXd>& queries,
                  Eigen::VectorXd& mean, Eigen::VectorXd* variance) const;
@@ -178,6 +220,18 @@ public:
     [[nodiscard]] BayesianQuadratureIntegralReport integrateReport(
         const Eigen::Ref<const Eigen::VectorXd>& lower,
         const Eigen::Ref<const Eigen::VectorXd>& upper) const;
+    /**
+     * @brief Integrate under an explicit measure.
+     *
+     * A Lebesgue box is the historical `integrate(lower, upper)` call.
+     * A uniform box divides that integral by the volume, so the result is an
+     * expectation and a constant function integrates to itself. A Gaussian
+     * measure uses the closed squared-exponential formula, or the same
+     * gamma mixture for an isotropic Matérn. A product Matérn needs a
+     * diagonal covariance because each axis has its own mixture.
+     */
+    [[nodiscard]] BayesianQuadratureIntegralReport integrateReport(
+        const BayesianQuadratureMeasure& measure) const;
     [[nodiscard]] BayesianQuadratureCumulative integrateCumulative(
         const Eigen::Ref<const Eigen::VectorXd>& lower,
         const Eigen::Ref<const Eigen::MatrixXd>& uppers) const;
