@@ -3,6 +3,8 @@
 
 #include <cmath>
 #include <limits>
+#include <stdexcept>
+#include <string>
 
 #include "gpr/derivatives/DerivativeProvider.h"
 
@@ -150,6 +152,79 @@ TEST(DerivativeProvider, ScaledDirectionNormAndZeroDirectionContract)
     EXPECT_FALSE(finite_difference.hessianVector(position, infinite_direction,
                                                  rejected));
     EXPECT_EQ(rejected.size(), 0);
+}
+
+TEST(DerivativeProvider, CatchesCallbackExceptionsAtBoundary)
+{
+    const Vector position = Vector::Ones(2);
+    const Vector direction = (Vector(2) << 1.0, -0.5).finished();
+
+    const auto throwing_force =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(
+            [](const Vector&, Vector&) -> bool {
+                throw std::runtime_error("scf did not converge");
+            });
+    ASSERT_TRUE(throwing_force);
+
+    Matrix hessian = Matrix::Ones(2, 2);
+    std::string reason;
+    bool hessian_ok = true;
+    EXPECT_NO_THROW(hessian_ok =
+                        throwing_force.hessian(position, hessian, &reason));
+    EXPECT_FALSE(hessian_ok);
+    EXPECT_EQ(hessian.size(), 0);
+    EXPECT_NE(reason.find("scf did not converge"), std::string::npos);
+
+    Vector action = Vector::Ones(2);
+    reason.clear();
+    bool action_ok = true;
+    EXPECT_NO_THROW(action_ok = throwing_force.hessianVector(
+                        position, direction, action, &reason));
+    EXPECT_FALSE(action_ok);
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_NE(reason.find("scf did not converge"), std::string::npos);
+
+    const auto throwing_prepare =
+        gpr::derivatives::makeAnalyticDerivativeProvider(
+            [](const Vector&) -> gpr::derivatives::HessianAction {
+                throw std::domain_error("outside chart");
+            });
+    hessian = Matrix::Ones(2, 2);
+    reason.clear();
+    hessian_ok = true;
+    EXPECT_NO_THROW(hessian_ok =
+                        throwing_prepare.hessian(position, hessian, &reason));
+    EXPECT_FALSE(hessian_ok);
+    EXPECT_EQ(hessian.size(), 0);
+    EXPECT_NE(reason.find("outside chart"), std::string::npos);
+
+    const auto throwing_non_std =
+        gpr::derivatives::makeAnalyticDerivativeProvider([](const Vector&) {
+            return [](const Vector&, Vector&) -> bool { throw 7; };
+        });
+    action = Vector::Ones(2);
+    reason.clear();
+    action_ok = true;
+    EXPECT_NO_THROW(action_ok = throwing_non_std.hessianVector(
+                        position, direction, action, &reason));
+    EXPECT_FALSE(action_ok);
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_FALSE(reason.empty());
+
+    gpr::derivatives::DerivativeProvider empty_provider;
+    EXPECT_FALSE(empty_provider.hessian(position, hessian, &reason));
+    EXPECT_FALSE(reason.empty());
+
+    const auto valid_provider =
+        gpr::derivatives::makeAnalyticDerivativeProvider([](const Vector&) {
+            return [](const Vector& input, Vector& output) {
+                output = input;
+                return true;
+            };
+        });
+    ASSERT_TRUE(
+        valid_provider.hessianVector(position, direction, action, &reason));
+    EXPECT_TRUE(reason.empty());
 }
 
 TEST(DerivativeProvider, EnzymeBridgeReportsItsStubState)
