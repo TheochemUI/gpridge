@@ -51,10 +51,27 @@ picks the cheaper route.
 *Status.* On develop. The dense solver is the default and every covariance
 consumer goes through it (=5718851c8=, =16c7f0295=, 2026-11-16). The Krylov
 objective is opt-in and C++ only. =88d1c7064= changed the default from
-=Auto= to =Dense=. The Lanczos variance cache (LOVE) is built but unused:
-nothing outside the tests calls =quadraticDiagonal=. =CallbackOperator= has
-no caller outside its own file. The layer has no CLI flag, TOML key, C
-function or Python name.
+=Auto= to =Dense=. =quadraticDiagonal= has two implementations and only
+the dense one is used. =DenseCholeskySolver::quadraticDiagonal= is the
+variance diagonal of the model: =trainingSolver()=
+(=gpr/ml/GaussianProcessRegression.h:4699=) always returns a
+=DenseCholeskySolver=, and it is called from =calculateVariance=
+(=gpr/ml/gp/Variance.cpp:393=), =tryGateEnergyVariance=
+(=gpr/ml/gp/Variance.cpp:684=), =trainingInverseDiagonalInFactorLayout=
+(=gpr/ml/gp/Predict.cpp:524=) and =tryActivePosteriorEnergyVariance=
+(=gpr/ml/gp/ActivePosterior.cpp:2966=). With =GPR_LINALG_SCALAPACK=
+(ScaLAPACK and SLATE builds) the calls at =Variance.cpp:393= and
+=Predict.cpp:524= are compiled out, because they sit in the =#else=
+branches (=Variance.cpp:392=, =Predict.cpp:523=) and distributed or
+explicit triangular solves replace them. The calls at =Variance.cpp:684=
+and =ActivePosterior.cpp:2966= run there only for a factor that is not
+distributed (=Variance.cpp:628-672=, =ActivePosterior.cpp:2936-2938=).
+The Krylov variant, =KrylovCovarianceSolver::quadraticDiagonal=, and the
+Lanczos variance cache (LOVE) behind it,
+=LanczosVarianceCache::quadraticDiagonal=, are built but unused: only
+=tests/gpr/linalg/linop/KrylovTest.cpp= calls them.
+=CallbackOperator= has no caller outside its own file. The layer has no
+CLI flag, TOML key, C function or Python name.
 
 *Use.* See [[file:../../howto/operator_layer.org][The covariance operator layer and Krylov solvers]].
 
