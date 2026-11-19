@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "../../data_types/Coord.h"
@@ -790,9 +791,15 @@ public:
     /// Restores the global-GP zero-prior branch.
     inline void clearHierarchicalPrior();
 
-    /// Penalized-Complexity length-scale prior for the global GP. @p lambda is
-    /// the per-pairtype PC rate (lambda_k = -rho0_k * ln(alpha)); element k
-    /// applies to lengthScale[k]. magnSigma2 is left unpenalised.
+    /// Penalized-Complexity length-scale prior. @p lambda is the per-pairtype
+    /// PC rate (lambda_k = -rho0_k * ln(alpha)); element k applies to
+    /// lengthScale[k]. The PC term composes additively with the profile's
+    /// classic or hierarchical prior, while magnSigma2 remains unpenalised.
+    /// A non-empty vector must match the active length-scale count, contain
+    /// finite non-negative rates, and contain at least one positive rate;
+    /// invalid configurations throw std::invalid_argument instead of being
+    /// silently ignored. An empty vector is equivalent to
+    /// clearPcLengthScalePrior().
     inline void setPcLengthScalePrior(const Eigen::VectorXd& lambda);
     inline void clearPcLengthScalePrior();
 

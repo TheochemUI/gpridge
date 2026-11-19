@@ -127,6 +127,86 @@ TEST_F(SexpAtTest, sexpat_lp)
         << "Value of `lp` is not equal to the expected one.";
 }
 
+TEST_F(SexpAtTest, pcLengthScalePriorMatchesLogCoordinateReference)
+{
+    // PC priors are a global-GP (`EXTENDED`) feature. CHEMGP uses the
+    // classic joint energy/force prior and intentionally takes a different
+    // branch in calculateLogPrior.
+    ASSERT_FALSE(
+        gpr::usesClassicJointEnergyForcePrior(gpr::GPModelProfile::EXTENDED));
+    sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    const Eigen::VectorXd lambda = Eigen::VectorXd::Constant(1, 2.5);
+    sexpat.setPcLengthScalePrior(lambda);
+    for (const double rho: {1.0e-8, 0.1, 7.5}) {
+        sexpat.setLengthScale(rho);
+        const double expected =
+            std::log(lambda(0)) - std::log(rho) - lambda(0) / rho;
+        const auto gradient = sexpat.calculateLogPriorGradient();
+        const double scale = std::max(1.0, std::abs(expected));
+        EXPECT_NEAR(sexpat.calculateLogPrior(), expected,
+                    64.0 * std::numeric_limits<double>::epsilon() * scale);
+        EXPECT_NEAR(gradient(0, 1), -1.0 + lambda(0) / rho,
+                    64.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(-1.0 + lambda(0) / rho)));
+    }
+}
+
+TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
+{
+    sexpat.setModelProfile(gpr::GPModelProfile::CHEMGP);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setLengthScale(1.7);
+
+    // An unconfigured classic prior is flat, including at the default and
+    // zero amplitudes; it must not feed zero scales into the prior formulas.
+    EXPECT_FALSE(std::isnan(sexpat.calculateLogPrior()));
+    EXPECT_TRUE(sexpat.calculateLogPriorGradient().allFinite());
+    sexpat.setMagnSigma2(0.0);
+    EXPECT_FALSE(std::isnan(sexpat.calculateLogPrior()));
+    EXPECT_TRUE(sexpat.calculateLogPriorGradient().allFinite());
+
+    Eigen::VectorXd lambda = Eigen::VectorXd::Constant(1, 0.8);
+    sexpat.setPcLengthScalePrior(lambda);
+    const double first = sexpat.calculateLogPrior();
+    ASSERT_TRUE(std::isfinite(first));
+    lambda(0) = 2.3;
+    sexpat.setPcLengthScalePrior(lambda);
+    const double second = sexpat.calculateLogPrior();
+    EXPECT_TRUE(std::isfinite(second));
+    EXPECT_NE(first, second);
+
+    const double theta = std::log(1.7);
+    const double h = 1.0e-6;
+    sexpat.setLengthScale(std::exp(theta + h));
+    const double plus = sexpat.calculateLogPrior();
+    sexpat.setLengthScale(std::exp(theta - h));
+    const double minus = sexpat.calculateLogPrior();
+    sexpat.setLengthScale(std::exp(theta));
+    const double finite_difference = (plus - minus) / (2.0 * h);
+    const auto gradient = sexpat.calculateLogPriorGradient();
+    EXPECT_NEAR(gradient(0, 1), finite_difference,
+                1.0e-8 * std::max(1.0, std::abs(finite_difference)));
+
+    sexpat.setLengthScale(-1.0);
+    EXPECT_EQ(sexpat.calculateLogPrior(),
+              -std::numeric_limits<double>::infinity());
+    EXPECT_TRUE(sexpat.calculateLogPriorGradient().allFinite());
+}
+
+TEST_F(SexpAtTest, pcLengthScalePriorRejectsInvalidRates)
+{
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setLengthScale(1.0);
+    EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::Vector2d::Ones()),
+                 std::invalid_argument);
+    EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::VectorXd::Zero(1)),
+                 std::invalid_argument);
+    Eigen::VectorXd invalid(1);
+    invalid(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(sexpat.setPcLengthScalePrior(invalid),
+                 std::invalid_argument);
+}
+
 TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)
 {
     EXPECT_FALSE(sexpat.useLogNormalMagnPrior());
@@ -184,7 +264,8 @@ TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)
     sexpat.setMagnSigma2(-1.0);
     EXPECT_FALSE(std::isfinite(sexpat.calculateLogPrior()));
     const gpr::FieldMatrixd rejected = sexpat.calculateLogPriorGradient();
-    EXPECT_FALSE(std::isfinite(rejected(0, 0)));
+    EXPECT_TRUE(rejected.allFinite());
+    EXPECT_DOUBLE_EQ(rejected(0, 0), 0.0);
 }
 
 TEST_F(SexpAtTest, sexpat_lpg)

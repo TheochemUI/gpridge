@@ -160,8 +160,27 @@ inline void SexpatCF::clearHierarchicalPrior()
 
 inline void SexpatCF::setPcLengthScalePrior(const Eigen::VectorXd& lambda)
 {
+    if (lambda.size() == 0) {
+        clearPcLengthScalePrior();
+        return;
+    }
+    if (lambda.size() != getLengthScaleRef().size())
+        throw std::invalid_argument(
+            "PC length-scale prior rate count must match the active length "
+            "scales");
+    bool any_positive = false;
+    for (Eigen::Index i = 0; i < lambda.size(); ++i) {
+        if (!std::isfinite(lambda(i)) || lambda(i) < 0.0)
+            throw std::invalid_argument(
+                "PC length-scale prior rates must be finite and "
+                "non-negative");
+        any_positive = any_positive || lambda(i) > 0.0;
+    }
+    if (!any_positive)
+        throw std::invalid_argument(
+            "PC length-scale prior requires at least one positive rate");
     pc_lambda_ = lambda;
-    use_pc_lengthscale_prior_ = (lambda.size() > 0);
+    use_pc_lengthscale_prior_ = true;
 }
 
 inline void SexpatCF::clearPcLengthScalePrior()
