@@ -600,7 +600,7 @@ struct CliArgs {
     std::string variance_convention = "latent";  // --gp-variance-convention
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
-                                      // scg|inla|map_lbfgs|rgmin_scg
+                                      // scg|inla|map_lbfgs|rgmin_scg|rgmin:rfo
     std::string
         hyperparameter_objective;   // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
@@ -1245,7 +1245,8 @@ CliArgs parseCli(int argc, char** argv)
         Option("--hyperparameter-mode")
             .argName("MODE")
             .help("hyperparameter-mode "
-                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (rgmin needs a "
+                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:rfo|rgmin:<method> "
+                  "(rgmin needs a "
                   "build that links it; methods: lbfgs bfgs sr1 sr2 steepest "
                   "adam bb fire fire2 dogleg and the NLCG family)")
             .handler([&](std::string_view value) {
@@ -1841,8 +1842,14 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::RGMIN_SCG);
     } else if (cli.hyperparameter_mode.rfind("rgmin:", 0) == 0) {
-        rgmin_method_t m{};
         const std::string name = cli.hyperparameter_mode.substr(6);
+        if (name == "newton" || name == "rfo") {
+            dimer.getGPRModel()->setRgminExactNewton(true);
+            dimer.getGPRModel()->setHyperparameterOptimizationMode(
+                gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+            return;
+        }
+        rgmin_method_t m{};
         if (!rgminMethodFromArg(name, m)) {
             throw std::runtime_error(
                 "unknown rgmin method in --hyperparameter-mode: " + name);

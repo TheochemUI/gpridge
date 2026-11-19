@@ -35,10 +35,17 @@ namespace funcmin {
 /// RgminScg stays separate: rgmin_minimize_scg takes SCG parameters
 /// and a curvature callback the generic entry does not carry.
 ///
-/// Newton and RFO need an analytic Hessian of the marginal
-/// likelihood, which this objective does not supply.
 class RgminOpt {
 public:
+    enum class NewtonRoute {
+        NotSelected,
+        Selected,
+        Completed,
+        UnavailableHessian,
+        IndefiniteAfterTrustShift,
+        SolverFailure,
+    };
+
     bool failedOptim = false;
     bool exhaustedIterationBudget = false;
 
@@ -58,6 +65,21 @@ public:
     [[nodiscard]] rgmin::Method getMethod() const noexcept
     {
         return method;
+    }
+    /// Opt into exact-Hessian RFO. This is intentionally separate from the C
+    /// ABI method enum: the callback is a C++ GP integration detail.
+    void setExactNewton(bool enabled) noexcept
+    {
+        exact_newton = enabled;
+        if (enabled) method = rgmin::Method::Rfo;
+    }
+    [[nodiscard]] bool usesExactNewton() const noexcept
+    {
+        return exact_newton;
+    }
+    [[nodiscard]] NewtonRoute newtonRoute() const noexcept
+    {
+        return newton_route;
     }
 
     /// Map a `rgmin:<method>` spelling onto the solver enum.
@@ -222,6 +244,8 @@ public:
 private:
     gpr::ScgOptimizationSettings settings;
     rgmin::Method method = rgmin::Method::Lbfgs;
+    bool exact_newton = false;
+    NewtonRoute newton_route = NewtonRoute::NotSelected;
     std::size_t memory = 0;
     double maxmove = 0.0;
     double gtol = 0.0;

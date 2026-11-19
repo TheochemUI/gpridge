@@ -156,6 +156,13 @@ struct TrainingGeometryObjective {
         return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                curvature, &geometry);
     }
+
+    bool assembleExactHessian(const Eigen::VectorXd& x_ind,
+                              const EigenMatrix& x, const Eigen::VectorXd& y,
+                              int parameters, Eigen::MatrixXd& hessian)
+    {
+        return gp.assembleExactHessian(x_ind, x, y, parameters, hessian);
+    }
 };
 
 #ifdef GPR_LINALG_SCALAPACK

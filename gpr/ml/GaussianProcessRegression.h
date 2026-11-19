@@ -2045,6 +2045,8 @@ public:
     /// the next mode selection as well as the live optimizer, so order
     /// of configuration does not matter.
     void setRgminMethod(rgmin_method_t m) noexcept;
+    /// Select exact-Hessian RFO for the RGMIN_OPT route.
+    void setRgminExactNewton(bool enabled) noexcept;
 #endif
     /// Posterior covariance conditioned on the training configurations
     /// nearest the query only (all channels of the `m` nearest in the
@@ -4628,6 +4630,7 @@ private:
 #ifdef USE_RGMIN
     rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;
+    bool rgmin_exact_newton_ = false;
 #endif
     int variance_subset_configurations_ = 0;
     std::uint64_t variance_subset_epoch_ = 0;
