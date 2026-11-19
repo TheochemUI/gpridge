@@ -191,6 +191,80 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     EXPECT_EQ(static_cast<int>(model.alpha(cap).size()), cap);
 }
 
+// The evidence gate through the wrapper: the verdict and evidence of each
+// incoming row, one append and one warm refit, and the oracle calls paid.
+TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
+{
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    constexpr int n_incoming = 3;
+    constexpr double value_tolerance = 1.0e-9;
+    const double distances[n_train + n_incoming] = {0.95, 1.05, 1.2, 1.4,
+                                                    1.7,  1.3,  1.5, 0.8};
+    const capi::RowsVerdict expected_verdict[n_incoming] = {
+        capi::RowsVerdict::Consistent, capi::RowsVerdict::Consistent,
+        capi::RowsVerdict::Contradicted};
+    // The running total since the last fit: the append of row 1 keeps it.
+    const double expected_evidence[n_incoming] = {
+        0.127893779389375, 0.127893779389375, 61.7892568597237};
+
+    int oracle_calls = 0;
+    std::vector<double> R, E, G;
+    const auto evaluate = [&](double distance) {
+        const std::vector<double> x = {0.0, 0.0, 0.0, distance, 0.0, 0.0};
+        auto [e, g] = capi::potential_lj(x, 2);
+        ++oracle_calls;
+        R.insert(R.end(), x.begin(), x.end());
+        E.push_back(e);
+        G.insert(G.end(), g.begin(), g.end());
+    };
+    for (int i = 0; i < n_train; ++i)
+        evaluate(distances[i]);
+    ASSERT_EQ(oracle_calls, n_train);
+
+    auto atoms = capi::Atoms::simple(2);
+    auto model = capi::Model::create(capi::ModelType::Gp);
+    auto cfg = capi::model_config_defaults();
+    cfg.max_iter = 100;
+    model.init(cfg, atoms);
+    const auto [report, lengthscales] =
+        model.train_marginal_likelihood(R, E, G, n_train, n_coords);
+    EXPECT_NEAR(report.objective, -63.8862339101424, value_tolerance);
+    ASSERT_EQ(lengthscales.size(), 1u);
+    EXPECT_NEAR(lengthscales[0], 0.351355913282079, value_tolerance);
+
+    int n_rows = n_train;
+    int appends = 0;
+    int warm_refits = 0;
+    for (int incoming = 0; incoming < n_incoming; ++incoming) {
+        evaluate(distances[n_train + incoming]);
+        const std::size_t first = static_cast<std::size_t>(n_rows) * n_coords;
+        const std::vector<double> row_R(R.begin() + first, R.end());
+        const std::vector<double> row_G(G.begin() + first, G.end());
+        const capi::RowsAgreement agreement = model.rows_agree(
+            row_R, {E.back()}, row_G, 1, n_coords, capi::ConvNorm::L2);
+        EXPECT_EQ(agreement.verdict, expected_verdict[incoming]);
+        EXPECT_NEAR(agreement.evidence_nats, expected_evidence[incoming],
+                    value_tolerance);
+        EXPECT_EQ(model.n_observations(), n_rows);
+        ++n_rows;
+        if (agreement.verdict == capi::RowsVerdict::Consistent) {
+            model.append_fixed(row_R, {E.back()}, row_G, 1, n_coords);
+            ++appends;
+        } else {
+            model.train_warm(R, E, G, n_rows, n_coords);
+            ++warm_refits;
+        }
+        EXPECT_EQ(model.n_observations(), n_rows);
+    }
+    EXPECT_EQ(appends, 2);
+    EXPECT_EQ(warm_refits, 1);
+    EXPECT_EQ(oracle_calls, n_train + n_incoming);
+    EXPECT_NEAR(model.lengthscales()[0], 0.0854198191157956, value_tolerance);
+    EXPECT_NEAR(model.magn_sigma2(), 0.502969546394589, value_tolerance);
+    EXPECT_NEAR(model.sigma2(), 6.27179456178055e-09, value_tolerance);
+}
+
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)
 {
     int calls = 0;

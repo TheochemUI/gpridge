@@ -84,6 +84,12 @@ enum class ConvNorm : int {
     MaxAtom = GPR_NORM_MAX_ATOM,
 };
 
+enum class RowsVerdict : int {
+    Unmeasurable = GPR_ROWS_UNMEASURABLE,
+    Consistent = GPR_ROWS_CONSISTENT,
+    Contradicted = GPR_ROWS_CONTRADICTED,
+};
+
 enum class DistanceMetric : int {
     Max1dLog = GPR_DIST_MAX_1D_LOG,
     Rmsd = GPR_DIST_RMSD,
@@ -190,6 +196,11 @@ using DimerReport = gpr_dimer_report_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
 using LjParams = gpr_lj_params_t;
+
+struct RowsAgreement {
+    RowsVerdict verdict;
+    double evidence_nats;
+};
 
 class Error : public std::runtime_error {
 public:
@@ -1071,6 +1082,45 @@ public:
     {
         append_fixed(R_new.data(), R_new.size(), E_new.data(), E_new.size(),
                      G_new.data(), G_new.size(), n_new, n_coords);
+    }
+
+    void train_warm(const double* R, std::size_t R_len, const double* E,
+                    std::size_t E_len, const double* G, std::size_t G_len,
+                    int n_obs, int n_coords)
+    {
+        check(gpr_model_train_warm_checked(handle_, R, R_len, E, E_len, G,
+                                           G_len, n_obs, n_coords));
+    }
+
+    void train_warm(const std::vector<double>& R, const std::vector<double>& E,
+                    const std::vector<double>& G, int n_obs, int n_coords)
+    {
+        train_warm(R.data(), R.size(), E.data(), E.size(), G.data(), G.size(),
+                   n_obs, n_coords);
+    }
+
+    [[nodiscard]] RowsAgreement rows_agree(const double* R, std::size_t R_len,
+                                           const double* E, std::size_t E_len,
+                                           const double* G, std::size_t G_len,
+                                           int n_rows, int n_coords,
+                                           ConvNorm force_norm)
+    {
+        int verdict = GPR_ROWS_UNMEASURABLE;
+        double evidence_nats = 0.0;
+        check(gpr_model_rows_agree_checked(
+            handle_, R, R_len, E, E_len, G, G_len, n_rows, n_coords,
+            static_cast<int>(force_norm), &verdict, &evidence_nats));
+        return {static_cast<RowsVerdict>(verdict), evidence_nats};
+    }
+
+    [[nodiscard]] RowsAgreement rows_agree(const std::vector<double>& R,
+                                           const std::vector<double>& E,
+                                           const std::vector<double>& G,
+                                           int n_rows, int n_coords,
+                                           ConvNorm force_norm)
+    {
+        return rows_agree(R.data(), R.size(), E.data(), E.size(), G.data(),
+                          G.size(), n_rows, n_coords, force_norm);
     }
 
     [[nodiscard]] CalibrationReport calibrate_forces(
