@@ -149,6 +149,39 @@ public:
             return false;
         }
     }
+
+    bool assembleExactHessian(const Eigen::VectorXd& x_ind,
+                              const EigenMatrix& x, const Eigen::VectorXd& y,
+                              int parameters, Eigen::MatrixXd& hessian)
+    {
+        if constexpr (requires(Inner& o, Eigen::MatrixXd& candidate) {
+                          o.assembleExactHessian(x_ind, x, y, parameters,
+                                                 candidate);
+                      }) {
+            Eigen::MatrixXd fine;
+            if (!inner.assembleExactHessian(x_ind, x, y, parameters, fine) ||
+                fine.rows() != parameters || fine.cols() != parameters)
+                return false;
+
+            // theta_fine = J theta_tied. Every member row selects its
+            // leader column, while unrelated parameters retain identity.
+            Eigen::MatrixXd jacobian =
+                Eigen::MatrixXd::Identity(parameters, parameters);
+            const auto& ties = gp.lengthScaleTies();
+            if (gp.lengthScaleTiesActive(ties.count())) {
+                for (Index_t t = 0; t < ties.count(); ++t) {
+                    const Eigen::Index row = 1 + t;
+                    if (row >= parameters) return false;
+                    jacobian.row(row).setZero();
+                    jacobian(row, 1 + ties.leader[t]) = 1.0;
+                }
+            }
+            hessian = jacobian.transpose() * fine * jacobian;
+            return hessian.allFinite();
+        } else {
+            return false;
+        }
+    }
 };
 
 }  // namespace detail

@@ -287,6 +287,26 @@ struct CanonicalDistributedMapObjective {
         MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && std::isfinite(curvature);
     }
+
+    bool assembleExactHessian(const Eigen::VectorXd& x_ind,
+                              const EigenMatrix& x, const Eigen::VectorXd& y,
+                              int parameters, Eigen::MatrixXd& hessian)
+    {
+        const auto process_group = gp.mpiContext();
+        // Use the rank-local dense oracle on every rank, then publish rank
+        // zero's row-major value. Its operation order is independent of the
+        // BLACS grid and probe ownership, so rank and thread counts cannot
+        // alter the Hessian consumed by the optimizer.
+        bool ok = gp.assembleExactHessianLocalDense(x_ind, x, y, parameters,
+                                                    hessian);
+        int ok_int = ok ? 1 : 0;
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
+        if (hessian.rows() != parameters || hessian.cols() != parameters)
+            hessian = Eigen::MatrixXd::Zero(parameters, parameters);
+        MPI_Bcast(hessian.data(), parameters * parameters, MPI_DOUBLE, 0,
+                  process_group.comm);
+        return ok_int != 0 && hessian.allFinite();
+    }
 };
 #endif
 

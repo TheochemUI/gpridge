@@ -908,6 +908,61 @@ TEST_F(DistributedObjectiveTest, ObjectiveGradientMatchesDenseDifferences)
     }
 }
 
+TEST_F(DistributedObjectiveTest,
+       ExactHessianIsRankConsistentAndMatchesGradientDifferences)
+{
+    model.setHssvdBackend(false);
+    model.backend().distributed().configure(4, 0);
+    double objective = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient result(objective, gradient);
+    model.evaluateEnergyAndGradientFromGeometry(theta, geometry, x, indices,
+                                                targets, result);
+    ASSERT_TRUE(std::isfinite(objective));
+
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(model.assembleExactHessianLocalDense(
+        indices, x, targets, static_cast<int>(theta.size()), hessian));
+    ASSERT_TRUE(hessian.allFinite());
+    for (const int threads: {1, 2, 4}) {
+        Eigen::setNbThreads(threads);
+        Eigen::MatrixXd repeated;
+        ASSERT_TRUE(model.assembleExactHessianLocalDense(
+            indices, x, targets, static_cast<int>(theta.size()), repeated));
+        EXPECT_EQ(0, std::memcmp(hessian.data(), repeated.data(),
+                                 sizeof(double) * hessian.size()))
+            << "threads=" << threads;
+    }
+    Eigen::setNbThreads(1);
+    Eigen::MatrixXd rank_zero = hessian;
+    MPI_Bcast(rank_zero.data(), static_cast<int>(rank_zero.size()), MPI_DOUBLE,
+              0, MPI_COMM_WORLD);
+    EXPECT_EQ(0, std::memcmp(rank_zero.data(), hessian.data(),
+                             sizeof(double) * hessian.size()));
+
+    constexpr double step = 1.0e-5;
+    for (Eigen::Index column = 0; column < theta.size(); ++column) {
+        auto gradient_at = [&](Eigen::VectorXd point) {
+            double energy = 0.0;
+            Eigen::VectorXd value;
+            gpr::EnergyAndGradient evaluated(energy, value);
+            model.evaluateEnergyAndGradientFromGeometry(
+                point, geometry, x, indices, targets, evaluated);
+            return value;
+        };
+        Eigen::VectorXd plus = theta, minus = theta;
+        plus(column) += step;
+        minus(column) -= step;
+        const Eigen::VectorXd numeric =
+            (gradient_at(plus) - gradient_at(minus)) / (2.0 * step);
+        const double scale =
+            std::max(1.0, numeric.cwiseAbs().maxCoeff());
+        EXPECT_LE((hessian.col(column) - numeric).cwiseAbs().maxCoeff(),
+                  2.0e-3 * scale)
+            << column;
+    }
+}
+
 TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
 {
     for (bool hssvd: {true, false}) {

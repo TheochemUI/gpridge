@@ -3220,6 +3220,27 @@ TEST_F(GaussianProcessRegressionTest,
                     1e-3 * std::max(1.0, std::abs(numeric)))
             << "parameter " << k;
     }
+
+    (void)energy_at(theta);
+    Eigen::MatrixXd tied_hessian;
+    ASSERT_TRUE(tied.assembleExactHessian(
+        set.x_ind, set.x, set.y, static_cast<int>(theta.size()),
+        tied_hessian));
+    ASSERT_EQ(tied_hessian.rows(), theta.size());
+    ASSERT_EQ(tied_hessian.cols(), theta.size());
+    for (Eigen::Index k = 0; k < theta.size(); ++k) {
+        Eigen::VectorXd plus = theta, minus = theta;
+        plus(k) += step;
+        minus(k) -= step;
+        const Eigen::VectorXd numeric =
+            (energy_at(plus).second - energy_at(minus).second) / (2.0 * step);
+        const double scale =
+            std::max(1.0, numeric.cwiseAbs().maxCoeff());
+        EXPECT_LE((tied_hessian.col(k) - numeric).cwiseAbs().maxCoeff(),
+                  3.0e-3 * scale)
+            << "tied Hessian column " << k;
+    }
+
     // The same through the fit's geometry objective.
     struct GeometryInner {
         gpr::GaussianProcessRegression& gp;
