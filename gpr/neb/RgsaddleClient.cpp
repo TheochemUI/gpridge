@@ -140,8 +140,8 @@ bool RgsaddleClient::load(const std::string& path)
     sidpp_alternating_path_ = reinterpret_cast<sidpp_alternating_path_fn>(
         dlsym(lib_, "rgsaddle_sidpp_alternating_path"));
     sidpp_alternating_inverse_path_ =
-        reinterpret_cast<sidpp_alternating_path_fn>(dlsym(
-            lib_, "rgsaddle_sidpp_alternating_inverse_distance_path"));
+        reinterpret_cast<sidpp_alternating_path_fn>(
+            dlsym(lib_, "rgsaddle_sidpp_alternating_inverse_distance_path"));
     if (band_create_ == nullptr || band_step_ == nullptr ||
         band_pos_ == nullptr || band_set_ == nullptr ||
         band_reset_ == nullptr || band_free_ == nullptr ||

@@ -669,8 +669,8 @@ bool NEBPath::seedFromRuntime(RuntimeSeed kind, int n_atoms,
     } else {
         status = seed_runtime_->sidppAlternatingPath(
             kind == RuntimeSeed::SidppInverseDistance, n_images, n_atoms,
-            reactant, product, cell, mask_ptr, alpha, 100, 500, 0.01, 0.05,
-            1.0, out.data());
+            reactant, product, cell, mask_ptr, alpha, 100, 500, 0.01, 0.05, 1.0,
+            out.data());
     }
     if (status != 0) {
         throw std::runtime_error("rgsaddle path seed failed with status " +

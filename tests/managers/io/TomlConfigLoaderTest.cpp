@@ -1208,9 +1208,9 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
-TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
+TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
 
     const auto path = writeTempToml(
         "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
@@ -1219,7 +1219,7 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
     std::remove(path.c_str());
     const auto reader =
         message.getRoot<gpr::schema::InputParameters>().asReader();
-    EXPECT_EQ(reader.getSchemaVersion(), 6u);
+    EXPECT_EQ(reader.getSchemaVersion(), 7u);
     EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
     EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
 
@@ -1245,24 +1245,24 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSixAndBackwardCompatibleThroughV4)
         EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
     }
 
-    // A v7 message (newer than currentSchemaVersion 6) must be rejected.
+    // A v8 message (newer than currentSchemaVersion 7) must be rejected.
     {
-        capnp::MallocMessageBuilder v6_msg;
-        auto v7_root = v6_msg.initRoot<gpr::schema::InputParameters>();
-        v7_root.setSchemaVersion(7u);
-        v7_root.getMethod().initNeb();
-        const auto words = capnp::messageToFlatArray(v6_msg);
+        capnp::MallocMessageBuilder v8_msg;
+        auto v8_root = v8_msg.initRoot<gpr::schema::InputParameters>();
+        v8_root.setSchemaVersion(8u);
+        v8_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(v8_msg);
         const auto bytes = words.asBytes();
-        const auto v6_path = writeTempToml("");
+        const auto v8_path = writeTempToml("");
         {
-            std::ofstream out(v6_path, std::ios::binary);
+            std::ofstream out(v8_path, std::ios::binary);
             out.write(reinterpret_cast<const char*>(bytes.begin()),
                       bytes.size());
             ASSERT_TRUE(out);
         }
-        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v6_path},
+        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v8_path},
                      std::runtime_error);
-        std::remove(v6_path.c_str());
+        std::remove(v8_path.c_str());
     }
 }
 
