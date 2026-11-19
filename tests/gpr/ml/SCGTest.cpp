@@ -2670,6 +2670,7 @@ TEST_F(SCGTest, RgminExactNewtonRunsTheRealGpObjective)
 {
     ScgFixtureData data;
     setupScgFixture(data);
+    data.w = data.w_ref + Eigen::VectorXd::Constant(data.w_ref.size(), 1.0e-3);
     data.settings.common.max_iter = 20;
     data.settings.common.report_level = 0;
     data.settings.common.tolerance_func = 1.0e-8;
@@ -2684,9 +2685,9 @@ TEST_F(SCGTest, RgminExactNewtonRunsTheRealGpObjective)
     EXPECT_FALSE(optimizer.failedOptim);
     EXPECT_EQ(optimizer.newtonRoute(),
               funcmin::RgminOpt::NewtonRoute::Completed);
-    EXPECT_GT(optimizer.acceptedSteps(), 0u);
-    EXPECT_GT(optimizer.logicalObjectiveWork(), 0u);
-    EXPECT_GT(optimizer.physicalObjectiveWork(), 0u);
+    EXPECT_EQ(optimizer.acceptedSteps(), 2u);
+    EXPECT_EQ(optimizer.logicalObjectiveWork(), 6u);
+    EXPECT_EQ(optimizer.physicalObjectiveWork(), 6u);
 }
 
 TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)

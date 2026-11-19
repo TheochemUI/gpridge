@@ -135,6 +135,7 @@ TEST_F(SexpAtTest, pcLengthScalePriorMatchesLogCoordinateReference)
     ASSERT_FALSE(
         gpr::usesClassicJointEnergyForcePrior(gpr::GPModelProfile::EXTENDED));
     sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    sexpat.getLengthScaleRef().resize(1, 1);
     const Eigen::VectorXd lambda = Eigen::VectorXd::Constant(1, 2.5);
     sexpat.setPcLengthScalePrior(lambda);
     for (const double rho: {1.0e-8, 0.1, 7.5}) {

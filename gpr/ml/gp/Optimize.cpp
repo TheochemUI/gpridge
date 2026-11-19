@@ -294,7 +294,7 @@ struct CanonicalDistributedMapObjective {
     {
         const auto process_group = gp.mpiContext();
         // Use the rank-local dense oracle on every rank, then publish rank
-        // zero's row-major value. Its operation order is independent of the
+        // zero's matrix value. Its operation order is independent of the
         // BLACS grid and probe ownership, so rank and thread counts cannot
         // alter the Hessian consumed by the optimizer.
         bool ok =
