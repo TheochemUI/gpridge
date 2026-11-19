@@ -625,6 +625,10 @@ class Session:
                 "-Wl,--allow-shlib-undefined",
                 "-lm",
             ]
+            if b.kind == "cpp" and "-DGPR_USE_STDPAR" in build_cxx_flags(libdir):
+                # The public headers include <execution>, whose parallel
+                # algorithms reference oneTBB when the library uses them.
+                link.append("-ltbb")
             if b.kind == "c":
                 flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
             elif b.kind == "cpp":
