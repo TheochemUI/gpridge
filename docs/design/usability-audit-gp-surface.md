@@ -114,17 +114,12 @@ as a Python package.
 variance, which is what this adapter does. There is no standard channel for
 the per-component force variance already available from GPRidge.
 
-A generic rgpot extension should add an optional uncertainty result rather
-than a GPRidge-specific method:
-
-```cpp
-struct UncertaintyOut {
-  double energy_variance;
-  double* force_variance;  // 3 * nAtoms, or null when not requested
-};
-
-virtual bool uncertainty(const ForceInput&, UncertaintyOut*) const;
-```
+A generic rgpot extension should add an optional `UncertaintyOut` result
+rather than a GPRidge-specific method. It would contain
+`double energy_variance` and an optional `double* force_variance` with
+`3 * nAtoms` entries. A virtual
+`bool uncertainty(const ForceInput&, UncertaintyOut*) const` method would
+fill it.
 
 The default should return `false`. Capability metadata should state whether
 energy and force variance are available. Batch uncertainty should use the
