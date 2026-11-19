@@ -1068,6 +1068,10 @@ test_array = [  #
         'test_fully_symmetric_quadrature',
         files('gpr/bo/FullySymmetricQuadratureTest.cpp'),
     ],
+    [
+        'test_lattice_bayesian_cubature',
+        files('gpr/bo/LatticeBayesianCubatureTest.cpp'),
+    ],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
