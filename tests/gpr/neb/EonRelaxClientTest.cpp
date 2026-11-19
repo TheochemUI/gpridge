@@ -123,6 +123,44 @@ TEST(EonRelaxClientTest, SurfaceCallbackServesFrozenGp)
     }
 }
 
+TEST(EonRelaxClientTest, SurfaceCallbackConvertsExceptionsToErrorStatus)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    pot::GprMeanPotential surface(model);
+
+    const long n_images = 1;
+    const long n_atoms = 2;
+    std::vector<double> positions(6);
+    for (long c = 0; c < 6; ++c)
+        positions[c] = train.R(0, c);
+    const std::int32_t wrong_atomic_nrs[2] = {1, 1};
+    std::vector<double> boxes(9, 0.0);
+    for (int entry = 0; entry < 9; ++entry)
+        boxes[entry] = model.getAtomsConfig().cell[entry];
+    std::vector<double> energies(1, 0.0);
+    std::vector<double> forces(6, 0.0);
+    std::uint64_t epoch = 99;
+
+    eon_relax_surface_request_t req{};
+    req.version.major = EON_RELAX_ABI_MAJOR;
+    req.version.minor = EON_RELAX_ABI_MINOR;
+    req.n_images = n_images;
+    req.n_atoms = n_atoms;
+    req.positions = positions.data();
+    req.atomic_nrs = wrong_atomic_nrs;
+    req.boxes = boxes.data();
+    req.energies = energies.data();
+    req.forces = forces.data();
+    req.epoch_out = &epoch;
+
+    int rc = 0;
+    EXPECT_NO_THROW(rc = gpr::neb::gprMeanSurfaceCallback(&surface, &req));
+    EXPECT_EQ(rc, -1);
+    EXPECT_EQ(epoch, 99u);
+}
+
 TEST(EonRelaxClientTest, EonNebRelaxesFrozenGpBand)
 {
     const char* engine_path = std::getenv("GPR_EON_RELAX_ENGINE");
@@ -155,10 +193,15 @@ TEST(EonRelaxClientTest, EonNebRelaxesFrozenGpBand)
         positions[0],  positions[1],  positions[2],  positions[3],
         positions[4],  positions[5],  positions[36], positions[37],
         positions[38], positions[39], positions[40], positions[41]};
-    const std::int32_t atomic_nrs[2] = {1, 1};
+    const auto& config = model.getAtomsConfig();
+    ASSERT_EQ(config.atomicNrs.size(), n_atoms);
+    const std::int32_t atomic_nrs[2] = {
+        static_cast<std::int32_t>(config.atomicNrs(0, 0)),
+        static_cast<std::int32_t>(config.atomicNrs(0, 1))};
     std::vector<double> boxes(9 * n_images, 0.0);
     for (long i = 0; i < n_images; ++i) {
-        boxes[i * 9 + 0] = boxes[i * 9 + 4] = boxes[i * 9 + 8] = 25.0;
+        for (int entry = 0; entry < 9; ++entry)
+            boxes[i * 9 + entry] = config.cell[entry];
     }
 
     eon_relax_band_t band{};
