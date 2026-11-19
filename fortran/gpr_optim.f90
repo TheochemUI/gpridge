@@ -2118,8 +2118,9 @@ contains
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
+    selection = RFFSelection()
     rc = c_gpr_model_get_rff_selection(self%handle, selection)
-    if (present(ierr)) ierr = int(rc)
+    call report_status(rc, ierr)
   end subroutine
 
   !> GPR_MODEL_GP or GPR_MODEL_TP

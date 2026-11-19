@@ -166,6 +166,25 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     obs.E = np.array(es)
     obs.G = np.array(gs)
 
+    ml_gp = gpr_optim.GaussianProcessRegression()
+    ml_gp.initialize(params, cfg)
+    ml_gp.set_magn_sigma2(123.0)
+    ml_report = ml_gp.train_marginal_likelihood(obs)
+    assert ml_report["n_lengthscales"] >= 1
+    assert np.isfinite(ml_gp.get_magn_sigma2())
+    assert ml_gp.get_magn_sigma2() != pytest.approx(123.0)
+
+    appended = gpr_optim.Observation()
+    appended.R = obs.R[-1:].copy()
+    appended.E = obs.E[-1:].copy()
+    appended.G = obs.G[-1:].copy()
+    combined = ml_gp.append_fixed(obs, appended)
+    assert combined.R.shape[0] == obs.R.shape[0] + 1
+    held_out = ml_gp.calibrate_forces(appended, 0.8)
+    leave_one_out = ml_gp.calibrate_loo(0.8)
+    assert held_out["components"] > 0
+    assert leave_one_out["components"] > 0
+
     gp_core.initialize(params, cfg)
     empty_obs = gpr_optim.Observation()
     assert gp_core.prediction_supported(np.zeros(6), cfg, empty_obs) is False
@@ -179,9 +198,12 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     q0 = np.array([0.0, 0.0, 0.0, 1.2, 0.02, 0.0])
     v = np.array([0.1, -0.2, 0.3, 0.7, -0.4, 0.2])
     assert gp_core.prediction_supported(q0, cfg, obs) is True
-    assert gp_core.prediction_supported(
-        np.array([0.0, 0.0, 0.0, 25.0, 0.0, 0.0]), cfg, obs
-    ) is False
+    assert (
+        gp_core.prediction_supported(
+            np.array([0.0, 0.0, 0.0, 25.0, 0.0, 0.0]), cfg, obs
+        )
+        is False
+    )
 
     H = gp_core.predict_hessian(q0)
     Hv = gp_core.predict_hessian_action(q0, v)
@@ -252,6 +274,16 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
     sel = gp.rff_selection
     assert sel["automatic"] is False
     assert "full_gram_bytes" in sel
+
+    ml_report = gp.train_marginal_likelihood()
+    assert ml_report["n_lengthscales"] >= 1
+    held_out = [_lj_atoms(1.42)]
+    calibration = gp.calibrate_forces(held_out, 0.8)
+    assert calibration["components"] > 0
+    loo = gp.calibrate_loo(0.8)
+    assert loo["components"] > 0
+    combined = gp.append_fixed([_lj_atoms(1.62)])
+    assert combined.R.shape[0] == 6
 
 
 def test_gp_minimize_dimer_and_neb_certificate_fields():
@@ -348,8 +380,7 @@ def test_python_batch_predict_full_update_and_status_parity():
     assert status_name(0) == "GPR_SUCCESS"
 
     gp_core = gpr_optim.GaussianProcessRegression()
-    q_mat = np.array([[0.0, 0.0, 0.0, 1.2, 0.02, 0.0],
-                      [0.0, 0.0, 0.0, 1.3, 0.05, 0.0]])
+    q_mat = np.array([[0.0, 0.0, 0.0, 1.2, 0.02, 0.0], [0.0, 0.0, 0.0, 1.3, 0.05, 0.0]])
     with pytest.raises(NotTrainedError):
         gp_core.predict(q_mat)
     with pytest.raises(NotTrainedError):
@@ -503,7 +534,15 @@ def test_python_local_periodic_and_potential_neb_with_oracle_errors():
     np.testing.assert_allclose(res_loc.image_positions(1)[:3], r0[:3], atol=1e-12)
 
     res_loc_pot = neb_search_local_potential(
-        pot, r0, r1, 1, atomic_numbers=z, box=box, atoms_config=acfg, config=ncfg, local_config=lcfg
+        pot,
+        r0,
+        r1,
+        1,
+        atomic_numbers=z,
+        box=box,
+        atoms_config=acfg,
+        config=ncfg,
+        local_config=lcfg,
     )
     assert res_loc_pot.oracle_calls > 0
 
@@ -525,7 +564,15 @@ def test_python_local_periodic_and_potential_neb_with_oracle_errors():
     )
     assert res_per.oracle_calls > 0
     res_per_pot = neb_search_periodic_potential(
-        pot, r0, r1, 1, atomic_numbers=z, box=box, atoms_config=acfg, periodic_config=pcfg, local_config=lcfg
+        pot,
+        r0,
+        r1,
+        1,
+        atomic_numbers=z,
+        box=box,
+        atoms_config=acfg,
+        periodic_config=pcfg,
+        local_config=lcfg,
     )
     assert res_per_pot.oracle_calls > 0
 
@@ -536,7 +583,9 @@ def test_python_local_periodic_and_potential_neb_with_oracle_errors():
     with pytest.raises(OracleError, match="boom in oracle"):
         neb_search_local(_bad_oracle, r0, r1, 1, config=ncfg, local_config=lcfg)
     with pytest.raises(OracleError, match="boom in oracle"):
-        neb_search_periodic(_bad_oracle, r0, r1, 1, periodic_config=pcfg, local_config=lcfg)
+        neb_search_periodic(
+            _bad_oracle, r0, r1, 1, periodic_config=pcfg, local_config=lcfg
+        )
     bad_pot = PotentialWrapper(lambda pos, z, f, b: float("nan"))
     with pytest.raises(OracleError):
         bad_pot.force(r0.reshape(2, 3), z, box)
