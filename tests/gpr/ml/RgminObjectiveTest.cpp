@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -423,31 +424,42 @@ TEST(RgminObjectiveTest, RestorationFailureLatchesBothCallbacks)
     EXPECT_EQ(context.logicalObjectiveWork(), 3u);
 }
 
-TEST(RgminObjectiveTest, DefaultAndExactCurvatureContextsUseOneSample)
+TEST(RgminObjectiveTest, DefaultCurvatureContextUsesOneSamplePerRequest)
 {
     ObjectiveInputs inputs;
     const Eigen::Vector2d a(1.0, 1.0), b(2.0, 3.0);
-    TrackedObjective default_objective;
-    Context default_context(inputs.x, inputs.empty, inputs.empty,
-                            default_objective, &TrackedObjective::evaluate,
-                            inputs.config, false);
-    request(default_context, a);
-    default_context.pinAt(a);
-    request(default_context, b);
-    request(default_context, a);
-    EXPECT_EQ(default_objective.calls, 3);
-    EXPECT_EQ(default_objective.physical_theta, a);
+    TrackedObjective objective;
+    Context context(inputs.x, inputs.empty, inputs.empty, objective,
+                    &TrackedObjective::evaluate, inputs.config, false);
+    request(context, a);
+    context.pinAt(a);
+    request(context, b);
+    request(context, a);
+    EXPECT_EQ(objective.calls, 3);
+    EXPECT_EQ(objective.physical_theta, a);
+}
 
-    TrackedObjective curvature_objective;
-    Context curvature_context(inputs.x, inputs.empty, inputs.empty,
-                              curvature_objective, &TrackedObjective::evaluate,
-                              inputs.config, true, true);
-    request(curvature_context, a);
-    curvature_context.pinAt(a);
-    request(curvature_context, b);
-    request(curvature_context, a);
-    EXPECT_EQ(curvature_objective.calls, 3);
-    EXPECT_EQ(curvature_objective.physical_theta, a);
+TEST(RgminObjectiveTest,
+     ExactCurvatureRestoresRejectedTrialAndCountsLogicalWork)
+{
+    ObjectiveInputs inputs;
+    const Eigen::Vector2d a(1.0, 1.0), b(2.0, 3.0);
+    TrackedObjective objective;
+    Context context(inputs.x, inputs.empty, inputs.empty, objective,
+                    &TrackedObjective::evaluate, inputs.config, true, true);
+    expectSample(request(context, a), 4.0, Eigen::Vector2d(2.0, 6.0));
+    context.pinAt(a);
+    expectSample(request(context, b), 31.0, Eigen::Vector2d(4.0, 18.0));
+    context.pinAt(a);  // the solver rejected b and kept a
+    ASSERT_EQ(objective.physical_theta, b);
+    ASSERT_EQ(context.restoreHolderAt(a), RGMIN_SUCCESS);
+    EXPECT_EQ(objective.physical_theta, a);
+    EXPECT_EQ(std::memcmp(objective.physical_theta.data(), a.data(),
+                          2 * sizeof(double)),
+              0);
+    EXPECT_EQ(objective.calls, 3);
+    EXPECT_EQ(context.logicalObjectiveWork(), 2u);
+    EXPECT_EQ(context.physicalObjectiveWork(), 3u);
 }
 
 TEST(RgminOptTest, PersistentRefitAtTheSamePointObservesTheChangedObjective)

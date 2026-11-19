@@ -120,7 +120,7 @@ struct RgminNlmlCtx {
           func(objective),
           map_cfg(configuration),
           exact_curvature(use_exact_curvature),
-          retain_samples_(retain_step_samples && !use_exact_curvature),
+          retain_samples_(retain_step_samples),
           seed_retained_(retain_samples_),
           stop_requested_(std::move(stop_requested))
     {
