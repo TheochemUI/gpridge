@@ -48,6 +48,7 @@ from gpr_optim.ase_bridge import (
 from gpr_optim.baker_board import (
     resolve_model_profile,
 )
+from gpr_optim.errors import InvalidArgumentError
 
 _ACQ_ALIASES = {
     "ucb": "UCB",
@@ -69,7 +70,11 @@ _ACQ_ALIASES = {
 
 
 def map_acquisition(name: str):
-    """Map string acquisition name to :class:`AcquisitionType` enum."""
+    """Map string acquisition name to :class:`AcquisitionType` enum.
+
+    An unknown name raises :class:`~gpr_optim.errors.InvalidArgumentError`,
+    a ``ValueError``.
+    """
     from gpr_optim._core import AcquisitionType
 
     key = str(name).strip().lower().replace("-", "_")
@@ -79,7 +84,7 @@ def map_acquisition(name: str):
         # try enum name directly
         if hasattr(AcquisitionType, name):
             return getattr(AcquisitionType, name)
-        raise ValueError(
+        raise InvalidArgumentError(
             f"unknown acquisition {name!r}; expected one of "
             f"{sorted(set(_ACQ_ALIASES) | set(dir(AcquisitionType)))}"
         )

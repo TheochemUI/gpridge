@@ -4848,9 +4848,12 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
 
     Eigen::VectorXd x_init =
         Eigen::Map<const Eigen::VectorXd>(R_init, n_coords);
+    gpr::AtomsConfiguration atoms_config =
+        (n_coords == 3 * atoms->n_total) ? search_atoms_config(*atoms, R_init)
+                                         : atoms->config;
 
     auto result = run_search(failed, [&] {
-        return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms->config,
+        return gpr::optim::gp_minimize(cpp_oracle, x_init, atoms_config,
                                        min_cfg);
     });
 

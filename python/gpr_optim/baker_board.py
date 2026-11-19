@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from gpr_optim.errors import InvalidArgumentError
+
 # ``--gp-model-profile`` spelling on the Baker production board:
 # README.md, docs/orgmode/howto/gpneb.org, and
 # bench/fireworks/scripts/baker_firetasks.py. The same token is the
@@ -75,7 +77,7 @@ def resolve_model_profile(model_profile: Any):
 
     The Baker production board runs use ``gprd_zbl``, which is
     :data:`PUBLICATION_MODEL_PROFILE`. An unknown string raises
-    ``ValueError``.
+    :class:`~gpr_optim.errors.InvalidArgumentError`, a ``ValueError``.
     """
     if model_profile is None:
         return None
@@ -97,7 +99,7 @@ def resolve_model_profile(model_profile: Any):
     try:
         return table[key]
     except KeyError:
-        raise ValueError(
+        raise InvalidArgumentError(
             f"unknown model_profile {model_profile!r}; expected one of "
             "gprd_zbl, chemgp, extended"
         ) from None

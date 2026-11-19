@@ -10,6 +10,8 @@
 #include <random>
 
 #include "../auxiliary/AdditionalFunctionality.h"
+#include "../auxiliary/MinImage.h"
+#include "../auxiliary/ProblemSetUp.h"
 #include "../ml/GaussianProcessRegression.h"
 #ifdef USE_RGMIN
 #include "RgminStep.h"
@@ -35,7 +37,8 @@ double energyVarianceAt(GaussianProcessRegression& gp, const Eigen::VectorXd& x)
 void retainRows(const policy::TrainingPolicy& policy,
                 std::vector<Eigen::VectorXd>& positions,
                 std::vector<double>& energies,
-                std::vector<Eigen::VectorXd>& gradients)
+                std::vector<Eigen::VectorXd>& gradients,
+                std::vector<Eigen::VectorXd>& full_gradients)
 {
     const std::vector<int> keep = policy.retain_training_rows(positions);
     if (policy::indexListIsIdentity(keep, static_cast<int>(positions.size()))) {
@@ -44,19 +47,23 @@ void retainRows(const policy::TrainingPolicy& policy,
     std::vector<Eigen::VectorXd> next_positions;
     std::vector<double> next_energies;
     std::vector<Eigen::VectorXd> next_gradients;
+    std::vector<Eigen::VectorXd> next_full_gradients;
     next_positions.reserve(keep.size());
     next_energies.reserve(keep.size());
     next_gradients.reserve(keep.size());
+    next_full_gradients.reserve(keep.size());
     for (const int index: keep) {
         if (index < 0 || index >= static_cast<int>(positions.size())) continue;
         const std::size_t row = static_cast<std::size_t>(index);
         next_positions.push_back(positions[row]);
         next_energies.push_back(energies[row]);
         next_gradients.push_back(gradients[row]);
+        next_full_gradients.push_back(full_gradients[row]);
     }
     positions.swap(next_positions);
     energies.swap(next_energies);
     gradients.swap(next_gradients);
+    full_gradients.swap(next_full_gradients);
 }
 
 }  // namespace
@@ -66,27 +73,169 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const MinimizationConfig& config,
                                const policy::TrainingPolicy* policy)
 {
-    const int d = static_cast<int>(x_init.size());
+    const Eigen::Index n_total = atoms_config.is_frozen.size();
+    std::vector<int> moving_cols;
+    if (n_total > 0 && x_init.size() == 3 * n_total) {
+        moving_cols.reserve(static_cast<std::size_t>(x_init.size()));
+        for (Eigen::Index a = 0; a < n_total; ++a) {
+            if (*(atoms_config.is_frozen.data() + a) == MOVING_ATOM) {
+                const int base = static_cast<int>(3 * a);
+                moving_cols.push_back(base);
+                moving_cols.push_back(base + 1);
+                moving_cols.push_back(base + 2);
+            }
+        }
+    }
+    const bool has_frozen =
+        n_total > 0 && x_init.size() == 3 * n_total &&
+        static_cast<Eigen::Index>(moving_cols.size()) < x_init.size();
+
     MinimizationResult result;
     result.x_final = x_init;
 
-    // Accumulated training data
+    const auto budget_allows = [&]() {
+        return config.max_oracle_calls <= 0 ||
+               result.oracle_calls < config.max_oracle_calls;
+    };
+
+    if (has_frozen && moving_cols.empty()) {
+        bool allow = budget_allows();
+        if (allow && policy != nullptr) {
+            policy::SearchState state;
+            state.kind = policy::SearchKind::Minimize;
+            state.role = policy::OracleRole::InitialDesign;
+            state.iteration = 0;
+            state.oracle_calls = 0;
+            state.training_size = 0;
+            state.hyperparameter_refits = 0;
+            state.posterior_variance = std::numeric_limits<double>::quiet_NaN();
+            state.trust_radius = config.trust_radius;
+            state.distance_to_training =
+                std::numeric_limits<double>::infinity();
+            state.within_trust = false;
+            state.surrogate_proposes_stop = false;
+            state.engine_would_call_oracle = true;
+            state.positions = x_init.data();
+            state.n_coords = static_cast<int>(x_init.size());
+            state.gp = nullptr;
+            allow = policy->should_call_oracle(state);
+        }
+        if (allow) {
+            ++result.oracle_calls;
+            auto [e0, g0] = oracle(x_init);
+            (void)g0;
+            result.e_final = e0;
+            result.energy_trajectory.push_back(e0);
+            result.g_final = Eigen::VectorXd::Zero(x_init.size());
+            result.converged = std::isfinite(e0);
+        }
+        return result;
+    }
+
+    const int d = has_frozen ? static_cast<int>(moving_cols.size())
+                             : static_cast<int>(x_init.size());
+
+    const auto pack = [&](const Eigen::VectorXd& v_full) -> Eigen::VectorXd {
+        if (!has_frozen) return v_full;
+        Eigen::VectorXd out(d);
+        for (int j = 0; j < d; ++j)
+            out(j) = v_full(moving_cols[j]);
+        return out;
+    };
+
+    const auto unpack = [&](const Eigen::VectorXd& v_mov) -> Eigen::VectorXd {
+        if (!has_frozen) return v_mov;
+        Eigen::VectorXd full = x_init;
+        for (int j = 0; j < d; ++j)
+            full(moving_cols[j]) = v_mov(j);
+        return full;
+    };
+
+    const auto mask_grad =
+        [&](const Eigen::VectorXd& g_full) -> Eigen::VectorXd {
+        if (!has_frozen) return g_full;
+        Eigen::VectorXd out = Eigen::VectorXd::Zero(x_init.size());
+        for (int j = 0; j < d; ++j)
+            out(moving_cols[j]) = g_full(moving_cols[j]);
+        return out;
+    };
+
+    AtomsConfiguration gp_atoms = atoms_config;
+    if (has_frozen) {
+        if (gp_atoms.positions.size() != x_init.size()) {
+            gp_atoms.positions =
+                Eigen::Map<const FieldMatrixd>(x_init.data(), 1, x_init.size());
+        }
+        if (gp_atoms.type.size() != n_total) {
+            gp_atoms.type.resize(1, n_total);
+            gp_atoms.type.setZero();
+        }
+        if (gp_atoms.pairtype.rows() == 0) {
+            const int n_types =
+                std::max(1, static_cast<int>(gp_atoms.type.maxCoeff()) + 1);
+            gp_atoms.pairtype.resize(n_types, n_types);
+            gp_atoms.pairtype.setConstant(EMPTY);
+            gp_atoms.n_pt = 0;
+        }
+        if (gp_atoms.atoms_froz_active.type.size() == 0 &&
+            gp_atoms.atoms_froz_inactive.type.size() == 0) {
+            const Index_t n_mov = static_cast<Index_t>(d / 3);
+            const Index_t n_fro = static_cast<Index_t>(n_total) - n_mov;
+            gp_atoms.atoms_mov.resize(n_mov);
+            if (n_fro > 0) gp_atoms.atoms_froz_inactive.resize(n_fro);
+            Index_t cm = 0, cf = 0;
+            for (Eigen::Index a = 0; a < n_total; ++a) {
+                const auto pos =
+                    coord::at(gp_atoms.positions, static_cast<Index_t>(a));
+                if (*(gp_atoms.is_frozen.data() + a) == MOVING_ATOM) {
+                    coord::set(gp_atoms.atoms_mov.positions, 0, cm, pos);
+                    gp_atoms.atoms_mov.type(0, cm) = gp_atoms.type(0, a);
+                    ++cm;
+                } else {
+                    coord::set(gp_atoms.atoms_froz_inactive.positions, 0, cf,
+                               pos);
+                    gp_atoms.atoms_froz_inactive.type(0, cf) =
+                        gp_atoms.type(0, a);
+                    ++cf;
+                }
+            }
+            aux::ProblemSetUp setup;
+            setup.setPairtypeForMovingAtoms(gp_atoms.atoms_mov.type,
+                                            gp_atoms.n_pt, gp_atoms.pairtype);
+            Coord r0(1, d);
+            r0.row(0) = pack(x_init).transpose();
+            setup.activateFrozenAtoms(r0, 4.0, gp_atoms);
+            gp_atoms.seedNearestNeighbourFromActive();
+        }
+    }
+
+    const geometry::PairBox box(gp_atoms.cell);
+    const auto coord_distance = [&](const Eigen::VectorXd& a,
+                                    const Eigen::VectorXd& b) -> double {
+        if (!box.periodic() || (a.size() % 3 != 0)) return (a - b).norm();
+        double sum2 = 0.0;
+        for (Eigen::Index m = 0, n_pts = a.size() / 3; m < n_pts; ++m) {
+            sum2 += box.dist2(a.segment<3>(3 * m), b.segment<3>(3 * m));
+        }
+        return std::sqrt(sum2);
+    };
+
+    // Accumulated training data (in moving coordinates of dimension d)
     std::vector<Eigen::VectorXd> train_R;
     std::vector<double> train_E;
     std::vector<Eigen::VectorXd> train_G;
+    std::vector<Eigen::VectorXd> train_G_full;
     int hyperparameter_refits = 0;
     Eigen::VectorXd frozen_theta;
     GaussianProcessRegression* active_gp = nullptr;
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
     // not, and no evaluation is started once the budget is spent.
-    const auto budget_allows = [&]() {
-        return config.max_oracle_calls <= 0 ||
-               result.oracle_calls < config.max_oracle_calls;
-    };
-    const auto measure = [&](const Eigen::VectorXd& x) {
+    const auto measure = [&](const Eigen::VectorXd& x_mov)
+        -> std::tuple<double, Eigen::VectorXd, Eigen::VectorXd> {
         ++result.oracle_calls;
-        return oracle(x);
+        auto [e, g_raw] = oracle(unpack(x_mov));
+        return {e, pack(g_raw), mask_grad(g_raw)};
     };
     const auto allow_call =
         [&](policy::OracleRole role, const Eigen::VectorXd& x, double variance,
@@ -112,7 +261,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             return policy->should_call_oracle(state);
         };
     const auto admit = [&](const Eigen::VectorXd& x, double energy,
-                           const Eigen::VectorXd& gradient, bool engine_would) {
+                           const Eigen::VectorXd& gradient,
+                           const Eigen::VectorXd& full_gradient,
+                           bool engine_would) {
         if (!engine_would) return;
         bool add = true;
         if (policy != nullptr) {
@@ -128,31 +279,40 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             train_R.push_back(x);
             train_E.push_back(energy);
             train_G.push_back(gradient);
+            train_G_full.push_back(full_gradient);
         }
-        if (policy != nullptr) retainRows(*policy, train_R, train_E, train_G);
+        if (policy != nullptr) {
+            retainRows(*policy, train_R, train_E, train_G, train_G_full);
+        }
     };
 
+    const Eigen::VectorXd x0_mov = pack(x_init);
+
     // Step 1: Initial oracle evaluations
-    if (allow_call(policy::OracleRole::InitialDesign, x_init,
+    double best_observed_energy = result.e_final;
+    Eigen::VectorXd best_observed_x = x0_mov;
+    Eigen::VectorXd best_observed_g = Eigen::VectorXd::Zero(d);
+    Eigen::VectorXd best_observed_g_full = Eigen::VectorXd::Zero(x_init.size());
+    if (allow_call(policy::OracleRole::InitialDesign, x0_mov,
                    std::numeric_limits<double>::quiet_NaN(),
                    std::numeric_limits<double>::infinity(), false, false)) {
-        auto [e_init, g_init] = measure(x_init);
-        admit(x_init, e_init, g_init, true);
+        auto [e_init, g_init, g_init_full] = measure(x0_mov);
+        admit(x0_mov, e_init, g_init, g_init_full, true);
         result.energy_trajectory.push_back(e_init);
         result.e_final = e_init;
-        result.g_final = g_init;
+        result.g_final = g_init_full;
+        best_observed_energy = e_init;
+        best_observed_g = g_init;
+        best_observed_g_full = g_init_full;
     }
-    double best_observed_energy = result.e_final;
-    Eigen::VectorXd best_observed_x = result.x_final;
-    Eigen::VectorXd best_observed_g = result.g_final;
     if (result.oracle_calls == 0) return result;
 
-    // Perturb initial point for GP diversity
+    // Perturb initial point for GP diversity (moving coordinates only)
     std::mt19937 rng(config.seed);
     std::uniform_real_distribution<double> dist(-0.5, 0.5);
     for (int k = 0; k < config.n_initial_perturb; ++k) {
         if (!budget_allows()) break;
-        Eigen::VectorXd x_p = x_init;
+        Eigen::VectorXd x_p = x0_mov;
         for (int i = 0; i < d; ++i) {
             x_p(i) += dist(rng) * config.perturb_scale;
         }
@@ -162,21 +322,22 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                         false)) {
             continue;
         }
-        auto [e_p, g_p] = measure(x_p);
-        if (std::isfinite(e_p)) {
-            admit(x_p, e_p, g_p, true);
+        auto [e_p, g_p, g_p_full] = measure(x_p);
+        if (std::isfinite(e_p) && g_p.allFinite()) {
+            admit(x_p, e_p, g_p, g_p_full, true);
             if (e_p < best_observed_energy) {
                 best_observed_energy = e_p;
-                result.x_final = x_p;
+                result.x_final = unpack(x_p);
                 result.e_final = e_p;
-                result.g_final = g_p;
+                result.g_final = g_p_full;
                 best_observed_x = x_p;
                 best_observed_g = g_p;
+                best_observed_g_full = g_p_full;
             }
         }
     }
 
-    Eigen::VectorXd x_curr = x_init;
+    Eigen::VectorXd x_curr = x0_mov;
 #ifdef USE_RGMIN
     RgminStep gp_stepper;
 #endif
@@ -186,6 +347,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         if (!budget_allows())
             break;
         if (train_R.empty()) break;
+
+        if (has_frozen) {
+            Coord r_curr(1, d);
+            r_curr.row(0) = x_curr.transpose();
+            aux::ProblemSetUp setup;
+            setup.activateFrozenAtoms(r_curr, 4.0, gp_atoms);
+        }
 
         // Build observation from accumulated data
         // Observation format: R(n_obs, d), E(n_obs, 1), G(n_obs, d)
@@ -218,8 +386,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         params.tolerance_sol.value = 1e-4;
         params.report_level.value = config.verbose ? 1 : 0;
 
-        gp.initialize(params, atoms_config);
-        gp.setHyperparameters(obs, atoms_config);
+        gp.initialize(params, gp_atoms);
+        gp.setHyperparameters(obs, gp_atoms);
         if (policy == nullptr) {
             gp.optimize(obs);
             ++hyperparameter_refits;
@@ -277,10 +445,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 });
             double e_true = 0.0;
             Eigen::VectorXd g_true;
+            Eigen::VectorXd g_true_full;
             if (held != train_R.end()) {
-                const auto row = std::distance(train_R.begin(), held);
-                e_true = train_E[static_cast<std::size_t>(row)];
-                g_true = train_G[static_cast<std::size_t>(row)];
+                const auto row = static_cast<std::size_t>(
+                    std::distance(train_R.begin(), held));
+                e_true = train_E[row];
+                g_true = train_G[row];
+                g_true_full = train_G_full[row];
             } else {
                 const double variance =
                     policy == nullptr ? std::numeric_limits<double>::quiet_NaN()
@@ -291,24 +462,26 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                 true)) {
                     break;
                 }
-                auto measured = measure(x_curr);
-                e_true = measured.first;
-                g_true = measured.second;
+                auto [em, gm, gm_full] = measure(x_curr);
+                e_true = em;
+                g_true = gm;
+                g_true_full = gm_full;
                 if (!std::isfinite(e_true) || !g_true.allFinite()) break;
-                admit(x_curr, e_true, g_true, true);
+                admit(x_curr, e_true, g_true, g_true_full, true);
                 result.energy_trajectory.push_back(e_true);
                 if (e_true <= best_observed_energy) {
                     best_observed_energy = e_true;
                     best_observed_x = x_curr;
                     best_observed_g = g_true;
+                    best_observed_g_full = g_true_full;
                 }
             }
             if (g_true.norm() < config.conv_tol) {
-            result.converged = true;
-                result.x_final = x_curr;
+                result.converged = true;
+                result.x_final = unpack(x_curr);
                 result.e_final = e_true;
-                result.g_final = g_true;
-            break;
+                result.g_final = g_true_full;
+                break;
             }
             g_pred = g_true;
             g_norm = g_true.norm();
@@ -334,7 +507,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         // Check if within trust region (distance to nearest training point)
         double min_dist = std::numeric_limits<double>::infinity();
         for (const auto& x_t: train_R) {
-            double d_t = (x_new - x_t).norm();
+            double d_t = coord_distance(x_new, x_t);
             min_dist = std::min(min_dist, d_t);
         }
 
@@ -356,8 +529,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             continue;
         }
 
-        auto [e_new, g_new] = measure(x_new);
-        admit(x_new, e_new, g_new, true);
+        auto [e_new, g_new, g_new_full] = measure(x_new);
+        if (!std::isfinite(e_new) || !g_new.allFinite()) continue;
+        admit(x_new, e_new, g_new, g_new_full, true);
         result.energy_trajectory.push_back(e_new);
 
         if (e_new <= best_observed_energy) {
@@ -365,13 +539,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             x_curr = x_new;
             best_observed_x = x_new;
             best_observed_g = g_new;
+            best_observed_g_full = g_new_full;
         }
     }
 
     if (!result.converged) {
-        result.x_final = best_observed_x;
+        result.x_final = unpack(best_observed_x);
         result.e_final = best_observed_energy;
-        result.g_final = best_observed_g;
+        result.g_final = best_observed_g_full;
     }
 
     return result;

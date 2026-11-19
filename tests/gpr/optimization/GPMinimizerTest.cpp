@@ -230,4 +230,61 @@ TEST(GPMinimizerTest, OracleBudgetBoundsEveryCall)
     EXPECT_EQ(result.oracle_calls, calls);
 }
 
+TEST(GPMinimizerTest, FrozenAtomsStayBitwiseUnchangedAndCellEntersKernel)
+{
+    // Atoms 0 and 1 are frozen in a cell periodic along x and y with rows of
+    // length L. Atom 2 starts at x = 0.15 and a minimum-image harmonic spring
+    // pulls it across the x = 0 boundary to its target at x = 5.5, the image
+    // of x = -0.5.
+    const double L = 6.0;
+    Eigen::VectorXd x_init(9);
+    x_init << 1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.15, 0.2, -0.1;
+
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.is_frozen.resize(1, 3);
+    atoms_config.is_frozen(0, 0) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 1) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 2) = MOVING_ATOM;
+    atoms_config.cell[0] = L;
+    atoms_config.cell[4] = L;
+    // Open z axis: row 2 stays zero.
+
+    std::vector<Eigen::VectorXd> seen;
+    const Eigen::Vector3d target(5.5, 0.0, 0.0);
+    const auto periodic_oracle =
+        [&](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        seen.push_back(x);
+        Eigen::Vector3d d = x.segment<3>(6) - target;
+        d.x() -= L * std::round(d.x() / L);
+        d.y() -= L * std::round(d.y() / L);
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(9);
+        // Nonzero forces on frozen atoms must not block convergence or move
+        // them.
+        g.segment<3>(0) = Eigen::Vector3d(3.0, -2.0, 1.0);
+        g.segment<3>(3) = Eigen::Vector3d(-1.5, 0.5, -4.0);
+        g.segment<3>(6) = d;
+        return {0.5 * d.squaredNorm(), g};
+    };
+
+    gpr::optim::MinimizationConfig config;
+    config.conv_tol = 1.0e-3;
+    config.max_oracle_calls = 40;
+    config.verbose = false;
+
+    const auto result =
+        gpr::optim::gp_minimize(periodic_oracle, x_init, atoms_config, config);
+
+    EXPECT_TRUE(result.converged);
+    // Measured with GCC 13.3.0 at -O3, under the LAPACK of OpenBLAS 0.3.26 and
+    // under reference LAPACK 3.12.
+    EXPECT_EQ(result.oracle_calls, 12);
+    EXPECT_EQ(seen.size(), static_cast<std::size_t>(result.oracle_calls));
+    for (const auto& x: seen) {
+        EXPECT_EQ(x.head<6>(), x_init.head<6>());
+    }
+    EXPECT_EQ(result.x_final.head<6>(), x_init.head<6>());
+    EXPECT_EQ(result.g_final.head<6>(), Eigen::VectorXd::Zero(6));
+    EXPECT_LT(result.g_final.tail<3>().norm(), config.conv_tol);
+}
+
 }  // namespace

@@ -27,6 +27,7 @@ from gpr_optim._adapters import (
     atoms_config_from_ase,
     observation_from_ase,
 )
+from gpr_optim.errors import InvalidArgumentError
 
 # Re-export adapter names used by overlay callers.
 ase_potential = _ase_potential_fn
@@ -105,7 +106,9 @@ def images_from_endpoints(
     n_intermediate
         Number of interior images (excluding endpoints).
     path_method
-        linear | idpp | idpp_collective | sidpp | sidpp_geodesic.
+        linear | idpp | idpp_collective | sidpp | sidpp_geodesic. Another
+        name raises :class:`~gpr_optim.errors.InvalidArgumentError`, a
+        ``ValueError``.
     """
     from gpr_optim._core import (
         neb_idpp_collective_path,
@@ -143,7 +146,7 @@ def images_from_endpoints(
             R0, R1, n_inter, n_atoms, float(spring_constant), float(sidpp_alpha)
         )
     else:
-        raise ValueError(
+        raise InvalidArgumentError(
             f"unknown path_method {path_method!r}; expected "
             "linear|idpp|idpp_collective|sidpp|sidpp_geodesic"
         )
