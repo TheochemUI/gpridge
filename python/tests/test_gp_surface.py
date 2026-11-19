@@ -154,13 +154,15 @@ def test_rgpot_adapter_round_trip_matches_direct_prediction():
 
 def test_rgpot_adapter_tracks_refits_and_remains_native():
     model = fitted_surface()
+    if model._gp.get_hssvd_backend():
+        model.train_marginal_likelihood()
     surface = model.as_rgpot()
     epochs = [surface.surface_epoch()]
 
     for distance in (1.42, 1.46, 1.52):
         extra = query(model, distance)
         extra.calc = LennardJones()
-        model.append(extra)
+        model.append_fixed([extra])
         epochs.append(surface.surface_epoch())
         assert epochs[-1] > epochs[-2]
 
