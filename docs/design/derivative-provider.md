@@ -11,14 +11,18 @@ The interface deliberately does not expose a C ABI. The reserved gpridge C ABI
 minor versions 1.14 and 1.15 are therefore unaffected.
 
 ```cpp :eval no :why interface signature fragment
-bool hessian(const Vector& x, Matrix& H) const;
-bool hessianVector(const Vector& x, const Vector& v, Vector& Hv) const;
+bool hessian(const Vector& x, Matrix& H, std::string* reason = nullptr) const noexcept;
+bool hessianVector(const Vector& x, const Vector& v, Vector& Hv,
+                   std::string* reason = nullptr) const noexcept;
 ```
 
 Both methods return `false` for an unavailable derivative, invalid finite input,
-provider failure, a shape mismatch, or non-finite output. On failure the output
-is empty. A successful Hessian is `x.size()` square and a successful action has
-`x.size()` elements.
+provider failure, a thrown callback exception, a shape mismatch, or non-finite
+output. Callback exceptions are caught at the provider boundary rather than
+unwinding into the caller. On failure the output is empty and, when `reason` is
+non-null, `*reason` describes the failure; on success `*reason` is cleared. A
+successful Hessian is `x.size()` square and a successful action has `x.size()`
+elements.
 
 The contract always means derivatives of an energy:
 
