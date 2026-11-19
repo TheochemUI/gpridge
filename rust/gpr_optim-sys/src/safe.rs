@@ -1349,6 +1349,21 @@ impl Drop for Potential {
     }
 }
 
+/// Whether a fitted posterior explains measured rows (`gpr_rows_verdict_t`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowsVerdict {
+    Unmeasurable,
+    Consistent,
+    Contradicted,
+}
+
+/// Verdict of `Model::rows_agree` with the evidence against the posterior in nats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RowsAgreement {
+    pub verdict: RowsVerdict,
+    pub evidence_nats: f64,
+}
+
 /// RAII wrapper for `gpr_model_t`.
 pub struct Model {
     ptr: raw::gpr_model_t,
@@ -1496,6 +1511,78 @@ impl Model {
                 n_new,
                 n_coords,
             )
+        })
+    }
+
+    pub fn train_warm(
+        &mut self,
+        r: &[f64],
+        e: &[f64],
+        g: &[f64],
+        n_obs: i32,
+        n_coords: i32,
+    ) -> Result<()> {
+        check(unsafe {
+            raw::gpr_model_train_warm_checked(
+                self.ptr,
+                r.as_ptr(),
+                r.len(),
+                e.as_ptr(),
+                e.len(),
+                g.as_ptr(),
+                g.len(),
+                n_obs,
+                n_coords,
+            )
+        })
+    }
+
+    /// Judge measured rows (positions, energies and gradients) against the
+    /// posterior. The evidence of every judged row accumulates in the model
+    /// until the next fit, and the returned `evidence_nats` is the running
+    /// total. It is a refit heuristic that bounds no action or rate.
+    pub fn rows_agree(
+        &mut self,
+        r: &[f64],
+        e: &[f64],
+        g: &[f64],
+        n_rows: i32,
+        n_coords: i32,
+        force_norm: raw::gpr_conv_norm_t,
+    ) -> Result<RowsAgreement> {
+        let mut verdict: c_int = 0;
+        let mut evidence_nats = 0.0f64;
+        check(unsafe {
+            raw::gpr_model_rows_agree_checked(
+                self.ptr,
+                r.as_ptr(),
+                r.len(),
+                e.as_ptr(),
+                e.len(),
+                g.as_ptr(),
+                g.len(),
+                n_rows,
+                n_coords,
+                force_norm as c_int,
+                &mut verdict,
+                &mut evidence_nats,
+            )
+        })?;
+        let verdict = match raw::gpr_rows_verdict_t::try_from(verdict) {
+            Ok(raw::gpr_rows_verdict_t_GPR_ROWS_UNMEASURABLE) => RowsVerdict::Unmeasurable,
+            Ok(raw::gpr_rows_verdict_t_GPR_ROWS_CONSISTENT) => RowsVerdict::Consistent,
+            Ok(raw::gpr_rows_verdict_t_GPR_ROWS_CONTRADICTED) => RowsVerdict::Contradicted,
+            _ => {
+                return Err(Error {
+                    status: raw::GPR_ERR_INTERNAL,
+                    status_name: "GPR_ERR_INTERNAL".to_owned(),
+                    message: format!("library returned the unknown rows verdict {verdict}"),
+                })
+            }
+        };
+        Ok(RowsAgreement {
+            verdict,
+            evidence_nats,
         })
     }
 
