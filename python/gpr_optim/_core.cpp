@@ -3596,7 +3596,10 @@ NB_MODULE(_core, m) {
                 out_cfg = a_cfg;
               };
         }
-        gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
+        gpr::neb::NEBOracle cpp_oracle =
+            [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
@@ -3738,7 +3741,10 @@ NB_MODULE(_core, m) {
                 out_cfg = a_cfg;
               };
         }
-        gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
+        gpr::neb::NEBOracle cpp_oracle =
+            [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
@@ -3886,7 +3892,9 @@ NB_MODULE(_core, m) {
          const gpr::AtomsConfiguration &atoms_config,
          const gpr::optim::MinimizationConfig &config)
           -> gpr::optim::MinimizationResult {
-        gpr::optim::OracleFn cpp_oracle = [py_oracle](const Eigen::VectorXd &x)
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
+        gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(x));
