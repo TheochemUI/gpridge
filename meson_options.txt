@@ -6,6 +6,7 @@ option('use_highs', type: 'boolean', value: false, description: 'Use HiGHs for E
 option('use_ceres', type: 'boolean', value: false, description: 'Enable Ceres-Opt for hyperparameters')
 option('use_chemfiles', type: 'boolean', value: false, description: 'Use chemfiles for molecular file I/O')
 option('do_install', type: 'boolean', value: true, description: 'Installs the built library')
+option('sbom', type: 'combo', choices: ['auto', 'enabled', 'disabled'], value: 'auto', description: 'Build-time SBOM. auto writes the in-tree document. enabled requires it. disabled writes an empty digest header so the library still builds.')
 option('with_tests', type: 'boolean', value: false, description: 'Builds testsuite')
 option('with_fuzzers', type: 'boolean', value: false, description: 'Build the libFuzzer targets fuzz_toml_config and fuzz_binary_config for the configuration parsers. Requires Clang, use_capnp=true and with_tests=true.')
 option('with_drivers', type: 'feature', value: 'auto', description: 'Build and install the gprd and gprn command-line drivers. auto: on for a top-level build, off when gpridge is a subproject. with_tests=true needs them and rejects disabled.')
