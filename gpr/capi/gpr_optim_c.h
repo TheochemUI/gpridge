@@ -375,6 +375,7 @@ typedef struct {
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
 } gpr_model_config_t;
 
+/** @brief Library defaults of every gpr_model_config_t field. */
 gpr_model_config_t gpr_model_config_defaults(void);
 
 /** @brief Prior-free marginal-likelihood fit result (ABI 1.13).
@@ -620,6 +621,7 @@ typedef enum {
     GPR_HOBJ_LOO = 1
 } gpr_hyperparameter_objective_t;
 
+/** @brief Library defaults of every gpr_dimer_config_t field. */
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 
 /**
@@ -708,6 +710,7 @@ typedef struct {
 
 } gpr_neb_config_t;
 
+/** @brief Library defaults of every gpr_neb_config_t field. */
 gpr_neb_config_t gpr_neb_config_defaults(void);
 
 /**
@@ -763,6 +766,7 @@ typedef struct {
                                      Default: 0 */
 } gpr_local_band_config_t;
 
+/** @brief Library defaults of every gpr_local_band_config_t field (ABI 1.6). */
 gpr_local_band_config_t gpr_local_band_config_defaults(void);
 
 /**
@@ -795,6 +799,8 @@ typedef struct {
     int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
 } gpr_periodic_band_config_t;
 
+/** @brief Library defaults of every gpr_periodic_band_config_t field
+ *  (ABI 1.7). */
 gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
 
 /**
@@ -825,6 +831,7 @@ typedef struct {
     unsigned int seed;       /**< Default: 42 */
 } gpr_minimize_config_t;
 
+/** @brief Library defaults of every gpr_minimize_config_t field. */
 gpr_minimize_config_t gpr_minimize_config_defaults(void);
 
 /** @} */
@@ -1029,6 +1036,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
 int gpr_model_train_checked(gpr_model_t model, const double* R, size_t R_len,
                             const double* E, size_t E_len, const double* G,
                             size_t G_len, int n_obs, int n_coords);
+/** @brief Extent-checked gpr_model_update (ABI 1.11). */
 int gpr_model_update_checked(gpr_model_t model, const double* R_new,
                              size_t R_len, const double* E_new, size_t E_len,
                              const double* G_new, size_t G_len, int n_new,
@@ -1079,18 +1087,22 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
 int gpr_model_calibrate_loo_checked(gpr_model_t model,
                                     double nominal_probability,
                                     gpr_calibration_report_t* report);
+/** @brief Extent-checked gpr_model_predict (ABI 1.11). */
 int gpr_model_predict_checked(gpr_model_t model, const double* R_query,
                               size_t R_len, double* E_out, double* G_out,
                               size_t G_len, int n_coords);
+/** @brief Extent-checked gpr_model_predict_variance (ABI 1.11). */
 int gpr_model_predict_variance_checked(gpr_model_t model, const double* R_query,
                                        size_t R_len, double* var_E_out,
                                        double* var_G_out, size_t var_G_len,
                                        int n_coords);
+/** @brief Extent-checked gpr_model_predict_full (ABI 1.11). */
 int gpr_model_predict_full_checked(gpr_model_t model, const double* R_query,
                                    size_t R_len, double* E_out, double* G_out,
                                    size_t G_len, double* var_E_out,
                                    double* var_G_out, size_t var_G_len,
                                    int n_coords);
+/** @brief Extent-checked gpr_model_predict_batch (ABI 1.11). */
 int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
                                     size_t R_len, double* E_out, size_t E_len,
                                     double* G_out, size_t G_len,
@@ -1731,6 +1743,7 @@ typedef struct {
                                         Default: 0 */
 } gpr_ocineb_config_t;
 
+/** @brief Library defaults of every gpr_ocineb_config_t field (ABI 1.2). */
 gpr_ocineb_config_t gpr_ocineb_config_defaults(void);
 
 /**

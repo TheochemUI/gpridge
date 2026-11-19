@@ -18,6 +18,7 @@ as described in [[file:../../getting-started/installation.org][Installation]].
    :maxdepth: 1
 
    c
+   c_functions
    fortran
    python
    rust
