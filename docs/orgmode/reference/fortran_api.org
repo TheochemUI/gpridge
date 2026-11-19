@@ -563,6 +563,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%train_marginal_likelihood~ | ~gpmodel_train_marginal_likelihood~ |
 | ~%update~ | ~gpmodel_update~ |
 | ~%append_fixed~ | ~gpmodel_append_fixed~ |
+| ~%train_warm~ | ~gpmodel_train_warm~ |
+| ~%rows_agree~ | ~gpmodel_rows_agree~ |
 | ~%calibrate_forces~ | ~gpmodel_calibrate_forces~ |
 | ~%calibrate_loo~ | ~gpmodel_calibrate_loo~ |
 | ~%predict~ | ~gpmodel_predict~ |
@@ -654,6 +656,32 @@ subroutine gpmodel_append_fixed(self, R, E, G, n_new, n_coords, ierr)
   class(GPModel), intent(inout) :: self
   real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
   integer, intent(in) :: n_new, n_coords
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%train_warm~
+
+Refit on all rows from the fitted hyperparameters of the last fit.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_train_warm(self, R, E, G, n_obs, n_coords, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+  integer, intent(in) :: n_obs, n_coords
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%rows_agree~
+
+Judge measured rows (positions, energies and gradients) against the trained posterior. The evidence of every judged row accumulates in the model until the next fit; `evidence_nats` is the running total and `verdict` is one of the GPR_ROWS_* constants. `force_norm` is the gpr_conv_norm_t of the forces.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_rows_agree(self, R, E, G, n_rows, n_coords, force_norm, verdict, evidence_nats, ierr)
+  class(GPModel), intent(inout) :: self
+  real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+  integer, intent(in) :: n_rows, n_coords, force_norm
+  integer, intent(out) :: verdict
+  real(c_double), intent(out) :: evidence_nats
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -2263,6 +2291,14 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_ERR_UNSUPPORTED~ | -10 |
 | ~GPR_ERR_ABI~ | -11 |
 | ~GPR_ERR_INTERNAL~ | -99 |
+
+** Verdicts of GPModel%rows_agree (gpr_rows_verdict_t)
+
+| Name | Value |
+|------+-------|
+| ~GPR_ROWS_UNMEASURABLE~ | 0 |
+| ~GPR_ROWS_CONSISTENT~ | 1 |
+| ~GPR_ROWS_CONTRADICTED~ | 2 |
 
 ** C ABI version this module was written against (gpr_optim_c.h)
 

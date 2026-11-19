@@ -353,6 +353,15 @@ fortran_extent_test = executable(
 )
 test('test_fortran_extent_checks', fortran_extent_test, env: test_env)
 
+fortran_rows_agree_test = executable(
+    'test_fortran_rows_agree',
+    files('../fortran/gpr_optim.f90', 'fortran/RowsAgreeTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test('test_fortran_rows_agree', fortran_rows_agree_test, env: test_env)
+
 fortran_search_test = executable(
     'test_fortran_search',
     files('../fortran/gpr_optim.f90', 'fortran/SearchTest.f90'),

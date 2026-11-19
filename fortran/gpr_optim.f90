@@ -26,6 +26,11 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_ERR_ABI          = -11
   integer(c_int), parameter, public :: GPR_ERR_INTERNAL     = -99
 
+  !> Verdicts of GPModel%rows_agree (gpr_rows_verdict_t).
+  integer(c_int), parameter, public :: GPR_ROWS_UNMEASURABLE = 0
+  integer(c_int), parameter, public :: GPR_ROWS_CONSISTENT   = 1
+  integer(c_int), parameter, public :: GPR_ROWS_CONTRADICTED = 2
+
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
   integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 17
@@ -309,6 +314,28 @@ module gpr_optim
       real(c_double), intent(in) :: R(*), E(*), G(*)
       integer(c_size_t), value :: R_len, E_len, G_len
       integer(c_int), value :: n_new, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_train_warm_checked(model, R, R_len, &
+        E, E_len, G, G_len, n_obs, n_coords) &
+        bind(C, name='gpr_model_train_warm_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R(*), E(*), G(*)
+      integer(c_size_t), value :: R_len, E_len, G_len
+      integer(c_int), value :: n_obs, n_coords
+    end function
+
+    integer(c_int) function c_gpr_model_rows_agree_checked(model, R, R_len, &
+        E, E_len, G, G_len, n_rows, n_coords, force_norm, verdict, &
+        evidence_nats) bind(C, name='gpr_model_rows_agree_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R(*), E(*), G(*)
+      integer(c_size_t), value :: R_len, E_len, G_len
+      integer(c_int), value :: n_rows, n_coords, force_norm
+      integer(c_int), intent(out) :: verdict
+      real(c_double), intent(out) :: evidence_nats
     end function
 
     integer(c_int) function c_gpr_model_calibrate_forces_checked(model, R, &
@@ -1938,6 +1965,8 @@ module gpr_optim
     procedure :: train_marginal_likelihood => gpmodel_train_marginal_likelihood
     procedure :: update => gpmodel_update
     procedure :: append_fixed => gpmodel_append_fixed
+    procedure :: train_warm => gpmodel_train_warm
+    procedure :: rows_agree => gpmodel_rows_agree
     procedure :: calibrate_forces => gpmodel_calibrate_forces
     procedure :: calibrate_loo => gpmodel_calibrate_loo
     procedure :: predict => gpmodel_predict
@@ -2299,6 +2328,44 @@ contains
     rc = c_gpr_model_append_fixed_checked(self%handle, &
         R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
         G, size(G, kind=c_size_t), int(n_new, c_int), int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Refit on all rows from the fitted hyperparameters of the last fit.
+  subroutine gpmodel_train_warm(self, R, E, G, n_obs, n_coords, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+    integer, intent(in) :: n_obs, n_coords
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_train_warm_checked(self%handle, &
+        R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
+        G, size(G, kind=c_size_t), int(n_obs, c_int), int(n_coords, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Judge measured rows (positions, energies and gradients) against the
+  !> trained posterior. The evidence of every judged row accumulates in the
+  !> model until the next fit; `evidence_nats` is the running total and
+  !> `verdict` is one of the GPR_ROWS_* constants. `force_norm` is the
+  !> gpr_conv_norm_t of the forces.
+  subroutine gpmodel_rows_agree(self, R, E, G, n_rows, n_coords, force_norm, &
+      verdict, evidence_nats, ierr)
+    class(GPModel), intent(inout) :: self
+    real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
+    integer, intent(in) :: n_rows, n_coords, force_norm
+    integer, intent(out) :: verdict
+    real(c_double), intent(out) :: evidence_nats
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, v
+
+    rc = c_gpr_model_rows_agree_checked(self%handle, &
+        R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
+        G, size(G, kind=c_size_t), &
+        int(n_rows, c_int), int(n_coords, c_int), int(force_norm, c_int), &
+        v, evidence_nats)
+    verdict = int(v)
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
