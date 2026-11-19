@@ -143,6 +143,7 @@ Recipes for one task each.
    :caption: How-to: run searches
 
    howto/gpneb
+   howto/warm-start
    howto/gpneb_cpp
    howto/minimize
    howto/baker24_board

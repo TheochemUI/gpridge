@@ -101,7 +101,10 @@ public:
      * of the routines in IDPP.h. nullptr restores those routines. The
      * client must outlive the initialize calls.
      */
-    void setSeedRuntime(RgsaddleClient* client) { seed_runtime_ = client; }
+    void setSeedRuntime(RgsaddleClient* client)
+    {
+        seed_runtime_ = client;
+    }
     void initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                         bool collective = false);
 

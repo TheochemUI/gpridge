@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -33,6 +35,7 @@
 #include "gpr/RuntimeManifest.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/capi/SeededSearch.h"
 #include "gpr/capi/gpr_optim.hpp"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/capi/minimize_request.hpp"
@@ -65,6 +68,7 @@
 #include "gpr/prior/PriorT.h"
 #include "gpr/prior/PriorUnif.h"
 #include "gpr_sbom_digest.h"
+#include "managers/io/GpState.h"
 #include "rgpot/Potential.hpp"
 #include "structures/Structures.h"
 
@@ -1727,6 +1731,107 @@ void store_band_halves(const htst::EvaluationRecord &record,
       record, initial, final_state, climbing, neb.force_stop_positions,
       neb.force_stop_gradients, neb.force_stop_displacement,
       params ? *params : htst::searchParameters(), *atoms, gradient, request);
+}
+
+bool pythonFilePath(nb::handle obj, std::string &out) {
+  if (!obj.is_valid() || obj.is_none())
+    return false;
+  if (nb::isinstance<std::string>(obj)) {
+    out = nb::cast<std::string>(obj);
+    return true;
+  }
+  if (nb::hasattr(obj, "__fspath__")) {
+    nb::object converted = obj.attr("__fspath__")();
+    if (nb::isinstance<std::string>(converted)) {
+      out = nb::cast<std::string>(converted);
+      return true;
+    }
+  }
+  return false;
+}
+
+gpr::io::TrainedGpState pythonGpSeed(nb::object gp, nb::object init_data,
+                                     bool &any) {
+  gpr::io::TrainedGpState state;
+  any = false;
+  std::string path;
+  const auto append_obs = [&](const gpr::Observation &observations) {
+    const auto extra = gpr::io::observationState(observations);
+    if (extra.observations.R.rows() == 0)
+      return;
+    if (state.observations.R.size() == 0)
+      state.observations = extra.observations;
+    else
+      state.observations.append(extra.observations);
+    any = true;
+  };
+  const auto take_file = [&](const std::string &path) {
+    auto loaded = gpr::io::loadTrainedGpState(path);
+    append_obs(loaded.observations);
+    state.has_pair_kernel = loaded.has_pair_kernel;
+    state.kernel_text = std::move(loaded.kernel_text);
+    state.identity = std::move(loaded.identity);
+    state.length_scale = std::move(loaded.length_scale);
+    state.atomistic_length_scale = std::move(loaded.atomistic_length_scale);
+    state.has_atomistic_length_scale = loaded.has_atomistic_length_scale;
+    state.magn_sigma2 = loaded.magn_sigma2;
+    state.const_sigma2 = loaded.const_sigma2;
+    state.sigma2 = loaded.sigma2;
+    state.output_mean = loaded.output_mean;
+    state.output_scale = loaded.output_scale;
+    state.output_mean_frozen = loaded.output_mean_frozen;
+    state.pair_cutoff = loaded.pair_cutoff;
+    state.pair_cutoff_width = loaded.pair_cutoff_width;
+    state.model_profile = loaded.model_profile;
+    any = true;
+  };
+  if (init_data.is_valid() && !init_data.is_none()) {
+    if (pythonFilePath(init_data, path))
+      take_file(path);
+    else
+      append_obs(nb::cast<const gpr::Observation &>(init_data));
+  }
+  if (!gp.is_valid() || gp.is_none())
+    return state;
+  if (pythonFilePath(gp, path)) {
+    take_file(path);
+    return state;
+  }
+  if (nb::hasattr(gp, "to_observation"))
+    append_obs(nb::cast<gpr::Observation>(gp.attr("to_observation")()));
+  const bool fitted =
+      nb::hasattr(gp, "_is_fit") && nb::cast<bool>(gp.attr("_is_fit"));
+  if (fitted && nb::hasattr(gp, "_gp") && nb::hasattr(gp, "_atoms_config")) {
+    const auto &model =
+        nb::cast<const gpr::GaussianProcessRegression &>(gp.attr("_gp"));
+    const auto &atoms =
+        nb::cast<const gpr::AtomsConfiguration &>(gp.attr("_atoms_config"));
+    const auto rows = nb::cast<gpr::Observation>(gp.attr("to_observation")());
+    const auto temporary =
+        std::filesystem::temp_directory_path() /
+        ("gpridge-gp-seed-" +
+         std::to_string(reinterpret_cast<std::uintptr_t>(&model)) + ".npz");
+    gpr::io::saveTrainedGpState(temporary.string(), model, rows, atoms);
+    auto loaded = gpr::io::loadTrainedGpState(temporary.string());
+    std::filesystem::remove(temporary);
+    state.has_pair_kernel = loaded.has_pair_kernel;
+    state.kernel_text = std::move(loaded.kernel_text);
+    state.identity = std::move(loaded.identity);
+    state.length_scale = std::move(loaded.length_scale);
+    state.atomistic_length_scale = std::move(loaded.atomistic_length_scale);
+    state.has_atomistic_length_scale = loaded.has_atomistic_length_scale;
+    state.magn_sigma2 = loaded.magn_sigma2;
+    state.const_sigma2 = loaded.const_sigma2;
+    state.sigma2 = loaded.sigma2;
+    state.output_mean = loaded.output_mean;
+    state.output_scale = loaded.output_scale;
+    state.output_mean_frozen = loaded.output_mean_frozen;
+    state.pair_cutoff = loaded.pair_cutoff;
+    state.pair_cutoff_width = loaded.pair_cutoff_width;
+    state.model_profile = loaded.model_profile;
+    any = true;
+  }
+  return state;
 }
 
 } // namespace
@@ -4411,6 +4516,7 @@ NB_MODULE(_core, m) {
           "How the band converged: 'force_tolerance', 'model_noise_floor' "
           "or 'not_converged'.")
       .def_ro("oracle_calls", &gpr::neb::GPNEBResult::oracle_calls)
+      .def_ro("prior_observations", &gpr::neb::GPNEBResult::prior_observations)
       .def_ro("oracle_calls_endpoints",
               &gpr::neb::GPNEBResult::oracle_calls_endpoints)
       .def_ro("oracle_calls_initial",
@@ -4825,7 +4931,8 @@ NB_MODULE(_core, m) {
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
          nb::object atoms_config, nb::object box, nb::object config,
-         nb::object local_config) -> gpr::neb::GPNEBResult {
+         nb::object local_config, nb::object gp,
+         nb::object init_data) -> gpr::neb::GPNEBResult {
         const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
@@ -4860,13 +4967,19 @@ NB_MODULE(_core, m) {
           loc_ptr = &c_loc;
         }
         PyCOracleCtx ctx{std::move(py_oracle), nullptr, {}};
+        bool seeded = false;
+        const auto seed = pythonGpSeed(gp, init_data, seeded);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
-          raw =
-              gpr_neb_search_local(py_c_oracle_trampoline, &ctx, catoms.get(),
-                                   box_ptr, initial.data(), final_state.data(),
-                                   n_coords, n_images, cfg_ptr, loc_ptr);
+          raw = seeded ? gpr::capi::searchLocalWithState(
+                             py_c_oracle_trampoline, &ctx, catoms.get(),
+                             box_ptr, initial.data(), final_state.data(),
+                             n_coords, n_images, cfg_ptr, loc_ptr, &seed)
+                       : gpr_neb_search_local(
+                             py_c_oracle_trampoline, &ctx, catoms.get(),
+                             box_ptr, initial.data(), final_state.data(),
+                             n_coords, n_images, cfg_ptr, loc_ptr);
         }
         if (!raw) {
           if (!ctx.message.empty())
@@ -4878,8 +4991,9 @@ NB_MODULE(_core, m) {
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a = 8,
       "atoms_config"_a = nb::none(), "box"_a = nb::none(),
       "config"_a = nb::none(), "local_config"_a = nb::none(),
+      "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run gpr_neb_search_local with optional atoms_config, box, config, and "
-      "LocalBandConfig.");
+      "LocalBandConfig. gp and init_data seed the search.");
 
   m.def(
       "neb_search_local_potential",
@@ -4960,7 +5074,8 @@ NB_MODULE(_core, m) {
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
          nb::object atoms_config, nb::object box, nb::object periodic_config,
-         nb::object local_config) -> gpr::neb::GPNEBResult {
+         nb::object local_config, nb::object gp,
+         nb::object init_data) -> gpr::neb::GPNEBResult {
         const gpr::capi::detail::NebRequestScope request_scope;
         if (initial.size() <= 0 || initial.size() != final_state.size())
           raise_gpridge("InvalidArgumentError",
@@ -4989,13 +5104,19 @@ NB_MODULE(_core, m) {
           loc_ptr = &c_loc;
         }
         PyCOracleCtx ctx{std::move(py_oracle), nullptr, {}};
+        bool seeded = false;
+        const auto seed = pythonGpSeed(gp, init_data, seeded);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
-          raw = gpr_neb_search_periodic(py_c_oracle_trampoline, &ctx,
-                                        catoms.get(), box_ptr, initial.data(),
-                                        final_state.data(), n_coords, n_images,
-                                        per_ptr, loc_ptr);
+          raw = seeded ? gpr::capi::searchPeriodicWithState(
+                             py_c_oracle_trampoline, &ctx, catoms.get(),
+                             box_ptr, initial.data(), final_state.data(),
+                             n_coords, n_images, per_ptr, loc_ptr, &seed)
+                       : gpr_neb_search_periodic(
+                             py_c_oracle_trampoline, &ctx, catoms.get(),
+                             box_ptr, initial.data(), final_state.data(),
+                             n_coords, n_images, per_ptr, loc_ptr);
         }
         if (!raw) {
           if (!ctx.message.empty())
@@ -5007,8 +5128,10 @@ NB_MODULE(_core, m) {
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a = 8,
       "atoms_config"_a = nb::none(), "box"_a = nb::none(),
       "periodic_config"_a = nb::none(), "local_config"_a = nb::none(),
+      "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run gpr_neb_search_periodic with optional atoms_config, box, "
-      "PeriodicBandConfig, and LocalBandConfig.");
+      "PeriodicBandConfig, and LocalBandConfig. gp and init_data seed the "
+      "search.");
 
   m.def(
       "neb_search_periodic_potential",
@@ -5130,10 +5253,8 @@ NB_MODULE(_core, m) {
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
          gpr::neb::GPNEBConfig config, nb::object gp_params,
-         nb::object atoms_config, nb::object policy) -> gpr::neb::GPNEBResult {
-        // The settings come from `config`. A SIDPP request left pending by
-        // neb_request_sidpp belongs to a C-API search and must not reach the
-        // next one.
+         nb::object atoms_config, nb::object policy, nb::object gp,
+         nb::object init_data) -> gpr::neb::GPNEBResult {
         const gpr::capi::detail::NebRequestScope request_scope;
         std::optional<gpr::InputParameters> search_params;
         std::optional<gpr::AtomsConfiguration> search_atoms;
@@ -5172,6 +5293,15 @@ NB_MODULE(_core, m) {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
         };
+        bool seeded = false;
+        const auto seed = pythonGpSeed(gp, init_data, seeded);
+        gpr::neb::ActiveLearningSession session;
+        gpr::neb::ActiveLearningSession *session_ptr = nullptr;
+        if (seeded) {
+          session.gp_setup = config.gp_setup;
+          gpr::io::seedSession(session, seed, seed.has_pair_kernel);
+          session_ptr = &session;
+        }
         const htst::SearchRequest request = htst::takeSearchRequest();
         htst::lastSearchHalves() = {};
         if (search_atoms)
@@ -5184,8 +5314,9 @@ NB_MODULE(_core, m) {
                             : htst::GradientOracle{};
         {
           nb::gil_scoped_release release;
-          gpr::neb::GPNEBResult result = gpr::neb::gpNEB(
-              search_oracle, initial, final_state, n_images, config);
+          gpr::neb::GPNEBResult result =
+              gpr::neb::gpNEB(search_oracle, initial, final_state, n_images,
+                              config, session_ptr);
           store_band_halves(record, initial, final_state, result, search_params,
                             search_atoms, prefactor_gradient, request);
           result.harmonic_halves = htst::lastSearchHalves();
@@ -5195,6 +5326,7 @@ NB_MODULE(_core, m) {
       "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
       "config"_a = gpr::neb::GPNEBConfig(), "gp_params"_a = nb::none(),
       "atoms_config"_a = nb::none(), "policy"_a = nb::none(),
+      "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run the gpr::neb::gpNEB driver.\n\n"
       "Parameters\n"
       "----------\n"
@@ -5334,8 +5466,8 @@ NB_MODULE(_core, m) {
       [](nb::callable py_oracle, const Eigen::VectorXd &initial,
          const Eigen::VectorXd &final_state, int n_images,
          gpr::neb::GPNEBConfig config, gpr::neb::OCINEBConfig oci_config,
-         nb::object gp_params, nb::object atoms_config,
-         nb::object policy) -> gpr::neb::OCINEBResult {
+         nb::object gp_params, nb::object atoms_config, nb::object policy,
+         nb::object gp, nb::object init_data) -> gpr::neb::OCINEBResult {
         const gpr::capi::detail::NebRequestScope request_scope;
         std::optional<gpr::InputParameters> search_params;
         std::optional<gpr::AtomsConfiguration> search_atoms;
@@ -5386,6 +5518,10 @@ NB_MODULE(_core, m) {
         // Session shared across the NEB + dimer phases.
         gpr::neb::ActiveLearningSession session;
         session.gp_setup = config.gp_setup;
+        bool seeded = false;
+        const auto seed = pythonGpSeed(gp, init_data, seeded);
+        if (seeded)
+          gpr::io::seedSession(session, seed, seed.has_pair_kernel);
         {
           nb::gil_scoped_release release;
           // Refined variant so the bindings share the CLI's certificate-driven
@@ -5394,6 +5530,7 @@ NB_MODULE(_core, m) {
           gpr::neb::OCINEBResult result =
               gpr::neb::runOCINEBRefined(search_oracle, initial, final_state,
                                          n_images, config, oci_config, session);
+          result.neb_result.prior_observations = session.priorObservations();
           store_band_halves(record, initial, final_state, result.neb_result,
                             search_params, search_atoms, prefactor_gradient,
                             request);
@@ -5405,6 +5542,7 @@ NB_MODULE(_core, m) {
       "config"_a = gpr::neb::GPNEBConfig(),
       "oci_config"_a = gpr::neb::OCINEBConfig(), "gp_params"_a = nb::none(),
       "atoms_config"_a = nb::none(), "policy"_a = nb::none(),
+      "gp"_a = nb::none(), "init_data"_a = nb::none(),
       "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
       "dimer-burst phase. Returns OCINEBResult.");
 
@@ -5643,6 +5781,10 @@ NB_MODULE(_core, m) {
               "finite oracle evaluation of the run.")
       .def_ro("oracle_calls", &gpr::optim::MinimizationResult::oracle_calls,
               "The `oracle_calls` member of `MinimizationResult`.")
+      .def_ro("prior_observations",
+              &gpr::optim::MinimizationResult::prior_observations,
+              "Rows supplied by the caller. They are not included in "
+              "oracle_calls.")
       .def_ro("total_iterations",
               &gpr::optim::MinimizationResult::total_iterations,
               "Inner surrogate steps taken across outer cycles.")
@@ -5691,8 +5833,9 @@ NB_MODULE(_core, m) {
       "gp_minimize",
       [](nb::callable py_oracle, const Eigen::VectorXd &x_init,
          const gpr::AtomsConfiguration &atoms_config,
-         const gpr::optim::MinimizationConfig &config,
-         nb::object policy) -> gpr::optim::MinimizationResult {
+         const gpr::optim::MinimizationConfig &config, nb::object policy,
+         nb::object gp,
+         nb::object init_data) -> gpr::optim::MinimizationResult {
         try {
           gpr::optim::requireMinimizationLayout();
         } catch (const std::exception &e) {
@@ -5709,6 +5852,8 @@ NB_MODULE(_core, m) {
           nb::gil_scoped_acquire acquire;
           return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(x));
         };
+        bool seeded = false;
+        const auto seed = pythonGpSeed(gp, init_data, seeded);
         const gpr::policy::TrainingPolicy *policy_ptr =
             policy_holder ? &(*policy_holder) : nullptr;
         const htst::SearchRequest request = htst::takeSearchRequest();
@@ -5723,7 +5868,9 @@ NB_MODULE(_core, m) {
         {
           nb::gil_scoped_release release;
           gpr::optim::MinimizationResult result = gpr::optim::gp_minimize(
-              search_oracle, x_init, atoms_config, config, policy_ptr);
+              search_oracle, x_init, atoms_config, config, policy_ptr,
+              seeded ? &seed.observations : nullptr,
+              seeded && seed.has_pair_kernel ? &seed : nullptr);
           if (request.enabled) {
             htst::lastSearchHalves()[GPR_HTST_REACTANT] =
                 htst::minimumHalf(record, result.x_final, atoms_config,
@@ -5734,7 +5881,10 @@ NB_MODULE(_core, m) {
       },
       "oracle"_a, "x_init"_a, "atoms_config"_a,
       "config"_a = gpr::optim::MinimizationConfig(), "policy"_a = nb::none(),
-      "Run GP-accelerated geometry minimization.");
+      "gp"_a = nb::none(), "init_data"_a = nb::none(),
+      "Run GP-accelerated geometry minimization. policy is a training "
+      "policy, or None for the engine's own decisions. gp and init_data "
+      "are prior observations and are not counted as oracle calls.");
 
   // --- Harmonic (Vineyard) prefactors ---
   m.def(
@@ -5883,6 +6033,21 @@ NB_MODULE(_core, m) {
 
   // --- Train-phase timing, serial mode, MPI/OpenMP/ABI introspection,
   //     and analytical C API potentials ---
+  m.def(
+      "save_gp_state",
+      [](const std::string &path, const gpr::GaussianProcessRegression &gp,
+         const gpr::Observation &observations,
+         const gpr::AtomsConfiguration &atoms) {
+        gpr::io::saveTrainedGpState(path, gp, observations, atoms);
+      },
+      "path"_a, "gp"_a, "observations"_a, "atoms"_a,
+      "Write a trained GP to gp-state.npz.");
+  m.def(
+      "load_gp_observations",
+      [](const std::string &path) {
+        return gpr::io::loadTrainedGpState(path).observations;
+      },
+      "path"_a, "Read the observation rows of a gp-state.npz file.");
   m.def("train_phase_reset", &gpr_train_phase_reset,
         "Zero the train-phase wall-time accumulators.");
   m.def(

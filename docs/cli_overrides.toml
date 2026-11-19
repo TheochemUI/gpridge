@@ -302,6 +302,8 @@ name = "Seeding and fit-only mode"
 flags = [
   "--gp-seed-con-forces",
   "--gp-seed-archive",
+  "--gp-init",
+  "--restart",
   "--gp-seed-noise",
   "--gp-fit-only",
   "--gp-fit-warm-start",

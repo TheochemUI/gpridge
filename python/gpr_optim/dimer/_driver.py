@@ -156,6 +156,7 @@ class GPDimer(ObservableDriver):
         logfile: Any = None,
         trajectory: Any = None,
         convergence_force_norm: Any = None,
+        init_data=None,
         vibrational_stencil: str = "full",
     ):
         self.atoms = atoms.copy()
@@ -170,6 +171,7 @@ class GPDimer(ObservableDriver):
         self.verbose = bool(verbose)
         self.model_profile = model_profile
         self.convergence_force_norm = _resolve_force_norm(convergence_force_norm)
+        self.init_data = init_data
         self.vibrational_stencil = str(vibrational_stencil).lower()
         if self.vibrational_stencil not in ("full", "vibrational"):
             raise ValueError("vibrational_stencil must be full or vibrational")
@@ -309,14 +311,19 @@ class GPDimer(ObservableDriver):
         positions_flat = (
             self.atoms.get_positions()[moving].reshape(1, -1).astype(np.float64)
         )
-        if self.gp.n_observations > 0:
-            full = self.gp.to_observation()
-            init_obs = Observation()
+        from gpr_optim._api import _seed_observations
+
+        full = _seed_observations(
+            self.gp.to_observation() if self.gp.n_observations > 0 else None,
+            None,
+            self.init_data,
+        )
+        init_obs = Observation()
+        if full is not None and np.asarray(full.R).shape[0] > 0:
             init_obs.R = np.ascontiguousarray(np.asarray(full.R)[:, cols])
-            init_obs.E = np.asarray(full.E)
+            init_obs.E = np.asarray(full.E).reshape(-1, 1)
             init_obs.G = np.ascontiguousarray(np.asarray(full.G)[:, cols])
         else:
-            init_obs = Observation()
             init_obs.R = np.zeros((0, 3 * n_moving), dtype=np.float64)
             init_obs.E = np.zeros((0, 1), dtype=np.float64)
             init_obs.G = np.zeros((0, 3 * n_moving), dtype=np.float64)

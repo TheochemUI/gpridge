@@ -292,8 +292,9 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(fixture_root_pointers, 22u);
     // The unified-reader discriminator depends on this exact current root
     // layout; a schema addition must deliberately update this compatibility
-    // pin. 24 counts InputParameters.oraclePlugin (schema version 4).
-    EXPECT_EQ(current_root_pointers, 24u);
+    // pin. 24 counted InputParameters.oraclePlugin (schema version 4).
+    // 25 counts InputParameters.gpInit (schema version 7).
+    EXPECT_EQ(current_root_pointers, 25u);
     EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
 
     gpr::io::UnifiedConfigMessage unified(fixture_path);
@@ -302,10 +303,11 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
 }
 
 // Versions 3 and 4 stay as released. Develop publishes version 5 for the
-// vibrational stencil. stablePosteriorVariance is version 6.
+// vibrational stencil and version 6 for stablePosteriorVariance. gpInit is
+// version 7.
 TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7);
 
     const auto read = [](const char* path) {
         std::ifstream in(path);
@@ -324,15 +326,18 @@ TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
               std::string::npos);
     EXPECT_NE(schema.find("6, Uncertainty.stablePosteriorVariance"),
               std::string::npos);
+    EXPECT_NE(schema.find("7, InputParameters.gpInit"), std::string::npos);
     EXPECT_EQ(schema.find("5, Uncertainty.stablePosteriorVariance"),
               std::string::npos);
     EXPECT_EQ(schema.find("7, Uncertainty.stablePosteriorVariance"),
               std::string::npos);
     EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 5;"),
               std::string::npos);
-    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 6;"),
+    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 6;"),
               std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 7;"),
+    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 7;"),
+              std::string::npos);
+    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 8;"),
               std::string::npos);
     EXPECT_NE(reference.find("|       3 | =InputParameters.potentialConfig="),
               std::string::npos);
@@ -343,7 +348,9 @@ TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
     EXPECT_NE(
         reference.find("|       6 | =Uncertainty.stablePosteriorVariance="),
         std::string::npos);
-    EXPECT_EQ(reference.find("|       7 |"), std::string::npos);
+    EXPECT_NE(reference.find("|       7 | =InputParameters.gpInit="),
+              std::string::npos);
+    EXPECT_EQ(reference.find("|       8 |"), std::string::npos);
     EXPECT_EQ(
         reference.find("|       5 | =Uncertainty.stablePosteriorVariance="),
         std::string::npos);
@@ -541,13 +548,13 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
 
 TEST(ParameterLoading, SchemaVersionFiveRoundTripsAndRejectsNewerVersions)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
     {
         std::ifstream doc("docs/orgmode/development/design/params_capnp.org");
         ASSERT_TRUE(doc.is_open());
         const std::string text((std::istreambuf_iterator<char>(doc)),
                                std::istreambuf_iterator<char>());
-        EXPECT_NE(text.find("=currentSchemaVersion=\nis 6."),
+        EXPECT_NE(text.find("=currentSchemaVersion=\nis 7."),
                   std::string::npos);
     }
 
@@ -716,7 +723,7 @@ TEST(ParameterLoading, SchemaVersionFiveOmittedPriorUsesPublishedDefault)
 
     gpr::io::UnifiedConfigMessage unified(path.string());
     EXPECT_EQ(unified.reader().getSchemaVersion(), 5u);
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 6u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
     gpr::InputParameters via;
     gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
     EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);
