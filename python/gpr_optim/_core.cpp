@@ -776,7 +776,7 @@ static nb::dict canonical_dimer_parameters(int report_level) {
 }
 
 // rgpot-style Python callable: (positions, atmtypes, cell) ->
-// (energy, forces[, energy_noise_rms[, force_noise_rms]]).
+// (energy, forces[, energy_variance[, force_noise_rms]]).
 struct PyRgPotAdapter {
   nb::object pot;
 
@@ -809,8 +809,8 @@ struct PyRgPotAdapter {
     if (arity < 2 || arity > 4)
       throw nb::value_error(
           "from_rgpot: callable must return (energy, forces) or "
-          "(energy, forces, energy_noise_rms) or "
-          "(energy, forces, energy_noise_rms, force_noise_rms)");
+          "(energy, forces, energy_variance) or "
+          "(energy, forces, energy_variance, force_noise_rms)");
 
     const double energy = nb::cast<double>(result[0]);
     auto forces_nd = nb::cast<nb::ndarray<const double, nb::numpy>>(result[1]);
@@ -826,11 +826,11 @@ struct PyRgPotAdapter {
       forces(i, 2) = src[3 * i + 2];
     }
 
-    const double energy_noise_rms =
+    const double energy_variance =
         arity >= 3 ? nb::cast<double>(result[2]) : 0.0;
     const double force_noise_rms =
         arity >= 4 ? nb::cast<double>(result[3]) : 0.0;
-    return {energy, std::move(forces), energy_noise_rms, force_noise_rms};
+    return {energy, std::move(forces), energy_variance, force_noise_rms};
   }
 };
 
@@ -1461,7 +1461,7 @@ NB_MODULE(_core, m) {
             std::make_shared<ConstantPotentialBase>());
       },
       "Test helper: a constant rgpot::PotentialBase (energy=3.5, forces=2,\n"
-      "energy_noise_rms=0.125) so from_rgpot can wrap a real C++ pot\n"
+      "energy_variance=0.125) so from_rgpot can wrap a real C++ pot\n"
       "without a heavy PES.");
 
   m.def(
@@ -1579,7 +1579,7 @@ NB_MODULE(_core, m) {
                   "from_rgpot: pot must be an rgpot::PotentialBase or an "
                   "rgpot-style callable "
                   "(positions, atomic_numbers, cell) -> "
-                  "(energy, forces[, energy_noise_rms[, force_noise_rms]])");
+                  "(energy, forces[, energy_variance[, force_noise_rms]])");
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<PyRgPotAdapter>(
                     PyRgPotAdapter{nb::object(pot)}));
@@ -1595,8 +1595,8 @@ NB_MODULE(_core, m) {
           "accepted:\n"
           "  pot(positions: ndarray[N,3], atomic_numbers: ndarray[N],\n"
           "      cell: ndarray[3,3]) -> (energy, forces)\n"
-          "      or (energy, forces, energy_noise_rms)\n"
-          "      or (energy, forces, energy_noise_rms, force_noise_rms)\n\n"
+          "      or (energy, forces, energy_variance)\n"
+          "      or (energy, forces, energy_variance, force_noise_rms)\n\n"
           "The returned wrapper is the same type-erased PES the CLI attaches\n"
           "via from_rgpot.")
       .def(

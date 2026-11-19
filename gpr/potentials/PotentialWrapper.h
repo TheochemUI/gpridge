@@ -449,19 +449,19 @@ private:
             auto [energy, forces] = std::forward<Result>(result);
             return {energy, std::move(forces), 0.0, 0.0};
         } else if constexpr (arity == 3) {
-            auto [energy, forces, energy_noise_rms] =
+            auto [energy, forces, energy_variance] =
                 std::forward<Result>(result);
-            return {energy, std::move(forces), energy_noise_rms, 0.0};
+            return {energy, std::move(forces), energy_variance, 0.0};
         } else if constexpr (arity == 4) {
-            auto [energy, forces, energy_noise_rms, force_noise_rms] =
+            auto [energy, forces, energy_variance, force_noise_rms] =
                 std::forward<Result>(result);
-            return {energy, std::move(forces), energy_noise_rms,
+            return {energy, std::move(forces), energy_variance,
                     force_noise_rms};
         } else {
             static_assert(dependent_false<Decayed>::value,
                           "rgpot potential must return (energy, forces) or "
-                          "(energy, forces, energy_noise_rms) or "
-                          "(energy, forces, energy_noise_rms, "
+                          "(energy, forces, energy_variance) or "
+                          "(energy, forces, energy_variance, "
                           "force_noise_rms)");
         }
     }
@@ -495,7 +495,7 @@ private:
                 }
 
                 // Call the rgpot potential and normalize optional variance.
-                auto [energy, forces, pot_energy_noise_rms,
+                auto [energy, forces, pot_energy_variance,
                       pot_force_noise_rms] =
                     normalize_rgpot_result(caller(positions, atmtypes, cell));
 
@@ -512,7 +512,7 @@ private:
                 }
                 if (energy_noise_rms)
                     *energy_noise_rms =
-                        std::sqrt(std::max(0.0, pot_energy_noise_rms));
+                        std::sqrt(std::max(0.0, pot_energy_variance));
                 if (force_noise_rms) *force_noise_rms = pot_force_noise_rms;
             });
     }
