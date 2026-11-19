@@ -93,6 +93,7 @@ gpr_model_predict_variance_checked
 gpr_model_prediction_factors
 gpr_model_prediction_supported
 gpr_model_prediction_supported_checked
+gpr_model_rows_agree_checked
 gpr_model_set_lengthscales
 gpr_model_set_magn_sigma2
 gpr_model_set_rff_features
@@ -101,6 +102,7 @@ gpr_model_tp_prefactor
 gpr_model_train
 gpr_model_train_checked
 gpr_model_train_marginal_likelihood_checked
+gpr_model_train_warm_checked
 gpr_model_type
 gpr_model_update
 gpr_model_update_checked

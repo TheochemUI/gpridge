@@ -217,6 +217,9 @@ struct gpr_model_s {
     bool initialized = false;
     bool trained = false;
     int n_coords = 0;
+    /// Evidence, in nats, that rows judged by gpr_model_rows_agree_checked
+    /// have cost since the last hyperparameter fit.
+    double evidence_spent = 0.0;
 };
 
 struct gpr_bq_s {
@@ -1271,6 +1274,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
     model->initialized = true;
     model->trained = false;
+    model->evidence_spent = 0.0;
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1307,6 +1311,7 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     model->training_data = std::move(obs);
     model->n_coords = n_coords;
     model->trained = true;
+    model->evidence_spent = 0.0;
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1411,6 +1416,7 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
     model->model->setHyperparameters(combined, model->atoms_config);
     model->model->optimize(combined);
     model->training_data = std::move(combined);
+    model->evidence_spent = 0.0;
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1843,6 +1849,7 @@ int gpr_model_train_marginal_likelihood_checked(
     model->training_data = std::move(observation);
     model->n_coords = n_coords;
     model->trained = true;
+    model->evidence_spent = 0.0;
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -1886,6 +1893,90 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
         return fail(GPR_ERR_UNSUPPORTED,
                     "posterior cannot append to its existing Cholesky factor");
     model->training_data = std::move(combined);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
+                                 size_t R_len, const double* E, size_t E_len,
+                                 const double* G, size_t G_len, int n_obs,
+                                 int n_coords)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, n_coords);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
+    GPR_CHECK_EXTENT("G", G, G_len, grid);
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained || model->model == nullptr)
+        return fail(GPR_ERR_NOT_TRAINED,
+                    "model not trained; call gpr_model_train first");
+    if (!R || !E || !G || n_obs <= 0 || n_coords != model->n_coords)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+
+    gpr::Observation obs;
+    obs.R = Eigen::Map<const gpr::FieldMatrixd>(R, n_obs, n_coords);
+    obs.E.resize(n_obs, 1);
+    for (int i = 0; i < n_obs; ++i)
+        obs.E(i, 0) = E[i];
+    obs.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
+
+    gpr_train_phase_reset();
+    model->model->setHyperparameters(obs, model->atoms_config, false, false,
+                                     false);
+    model->model->optimize(obs);
+    model->training_data = std::move(obs);
+    model->evidence_spent = 0.0;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
+                                 size_t R_len, const double* E, size_t E_len,
+                                 const double* G, size_t G_len, int n_rows,
+                                 int n_coords, int force_norm, int* verdict,
+                                 double* evidence_nats)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_rows, n_coords);
+    GPR_CHECK_EXTENT("R", R, R_len, grid);
+    GPR_CHECK_EXTENT("E", E, E_len, n_rows > 0 ? n_rows : -1);
+    GPR_CHECK_EXTENT("G", G, G_len, grid);
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (model->type != GPR_MODEL_GP)
+        return fail(GPR_ERR_INVALID_ARG, "row agreement requires a GP model");
+    if (!model->trained || model->model == nullptr)
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!R || !E || !G || !verdict || n_rows <= 0 ||
+        n_coords != model->n_coords)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (force_norm != GPR_NORM_L2 && force_norm != GPR_NORM_LINF &&
+        force_norm != GPR_NORM_MAX_ATOM)
+        return fail(GPR_ERR_INVALID_ARG, "force_norm is not a gpr_conv_norm_t");
+    for (int i = 0; i < n_rows; ++i)
+        if (!std::isfinite(E[i]))
+            return fail(GPR_ERR_INVALID_ARG,
+                        "measured energies must be finite");
+
+    gpr::Observation rows;
+    rows.R = Eigen::Map<const gpr::FieldMatrixd>(R, n_rows, n_coords);
+    rows.E.resize(n_rows, 1);
+    for (int i = 0; i < n_rows; ++i)
+        rows.E(i, 0) = E[i];
+    rows.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_rows, n_coords);
+    double evidence_total = 0.0;
+    const auto outcome = model->model->measuredRowsWithinEvidenceBudget(
+        rows, static_cast<ConvergenceNormType>(force_norm),
+        model->evidence_spent, evidence_total);
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    if (outcome == Verdict::Unmeasurable) {
+        *verdict = GPR_ROWS_UNMEASURABLE;
+    } else {
+        model->evidence_spent = evidence_total;
+        *verdict = outcome == Verdict::Contradicted ? GPR_ROWS_CONTRADICTED
+                                                    : GPR_ROWS_CONSISTENT;
+    }
+    if (evidence_nats) *evidence_nats = model->evidence_spent;
     return GPR_SUCCESS;
     GPR_CATCH
 }
