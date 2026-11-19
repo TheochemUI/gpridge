@@ -28,7 +28,7 @@ The library converts no units. The header states the default of each
 configuration field next to it, and the periodic-band record states its
 lengths in Angstrom and its force in eV/Angstrom.
 
-* Scalar GP and Bayesian quadrature (ABI 1.18)
+* Scalar GP and Bayesian quadrature (ABI 1.15)
 
 =gpr_bq_config_defaults= initializes =gpr_bq_config_t=, including its kernel
 and hyperparameter treatment. =gpr_bq_create= constructs a scalar GP/BQ
@@ -1019,6 +1019,7 @@ repository:
 | 1.14  | =gpr_model_predict_energy_variance_interval=, its extent-checked variant, =gpr_model_get_noise_floor_report=, =gpr_noise_floor_report_t= and the Fortran binding. Unsupported factor paths return =GPR_ERR_UNSUPPORTED=. The noise is floored as in training; failure to certify $K + \sigma^2 I$ at it returns =GPR_ERR_CHOLESKY=. |
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
+| 1.15  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
