@@ -92,6 +92,19 @@ def check(path: Path = CATALOGUE) -> list[str]:
                 f"{key}: surfaces must declare at least "
                 f"{sorted(REQUIRED_SURFACES)}"
             )
+
+    # Keep the loader's enum parser and the checked-in catalogue synchronized.
+    loader_text = config.LOADER.read_text()
+    for key in sorted(set(expected) & set(by_key)):
+        catalogue_values = config.enum_tokens_from_catalogue(
+            str(by_key[key].get("type", ""))
+        )
+        loader_values = config.loader_enum_values(loader_text, key)
+        if loader_values and list(dict.fromkeys(loader_values)) != catalogue_values:
+            problems.append(
+                f"{key}: enum values drifted; loader has {loader_values!r}, "
+                f"catalogue has {catalogue_values!r}"
+            )
     return problems
 
 

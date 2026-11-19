@@ -28,6 +28,7 @@ import argparse
 import os
 import re
 import sys
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +39,7 @@ ROOT = cli.ROOT
 LOADER = ROOT / "managers" / "io" / "TomlConfigLoader.cpp"
 SCHEMA = ROOT / "schema" / "params.capnp"
 PAGE = ROOT / "docs" / "orgmode" / "reference" / "config_keys.org"
+OPTION_CATALOGUE = ROOT / "schema" / "option_surfaces.toml"
 
 # The loader's builder variables and the schema struct each one writes.
 ROOT_BUILDERS = {"params": "InputParameters", "neb": "NebParams"}
@@ -116,6 +118,24 @@ class Key:
         return f"{self.table}.{self.name}"
 
 
+def load_option_catalogue() -> dict[str, dict]:
+    if not OPTION_CATALOGUE.exists():
+        return {}
+    data = tomllib.loads(OPTION_CATALOGUE.read_text())
+    options = data.get("option", [])
+    return {
+        entry.get("key"): entry
+        for entry in options
+        if isinstance(entry, dict) and isinstance(entry.get("key"), str)
+    }
+
+
+def enum_tokens_from_catalogue(catalogue_type: str) -> list[str]:
+    if not catalogue_type.startswith("string:"):
+        return []
+    return re.findall(r"`([^`]+)`", catalogue_type)
+
+
 def parse_schema(text: str) -> dict[str, dict[str, tuple[str, str, str]]]:
     """struct name -> field -> (type, default, trailing comment)."""
     structs: dict[str, dict[str, tuple[str, str, str]]] = {}
@@ -191,7 +211,7 @@ def parse_allow_lists(text: str) -> dict[str, set[str]]:
     return lists
 
 
-def enum_values(text: str, path: str) -> list[str]:
+def loader_enum_values(text: str, path: str) -> list[str]:
     """String values accepted by the parse function that names this key."""
     for call in re.finditer(
         r'parseEnumValue<[^>]+>\(\s*"(?P<path>[^"]+)"\s*,\s*[^,]+,\s*\{(?P<body>.*?)\}\s*\)',
@@ -208,6 +228,19 @@ def enum_values(text: str, path: str) -> list[str]:
             values = re.findall(r'\b(?:s|value) == "([^"]+)"', body)
             return list(dict.fromkeys(values))
     return []
+
+
+def enum_values(
+    text: str, path: str, catalogue: dict[str, dict] | None = None
+) -> list[str]:
+    """String values accepted by a key, preferring the checked-in catalogue."""
+    if catalogue is not None:
+        entry = catalogue.get(path)
+        if entry:
+            catalogue_values = enum_tokens_from_catalogue(str(entry.get("type", "")))
+            if catalogue_values:
+                return catalogue_values
+    return loader_enum_values(text, path)
 
 
 def schema_entry(key: Key, structs):
@@ -272,6 +305,7 @@ class Problems(list):
 
 
 def build_rows(keys, structs, loader_text, ov, problems: Problems):
+    catalogue = load_option_catalogue()
     ov_keys = ov.get("config", {}).get("key", {})
     paths = {k.path for k in keys}
     for path in ov_keys:
@@ -298,7 +332,7 @@ def build_rows(keys, structs, loader_text, ov, problems: Problems):
                 problems.add(f"{key.path}: flag {flag} is not a gprn flag")
         flags = tuple(f for f in flags if f in by_flag)
 
-        values = enum_values(loader_text, key.path)
+        values = enum_values(loader_text, key.path, catalogue)
         entry = schema_entry(key, structs)
         schema_value, why = toml_default(key, entry, values)
 
