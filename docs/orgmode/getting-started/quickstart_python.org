@@ -1,0 +1,213 @@
+#+TITLE: Quickstart: Python
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+This page takes you from an installed =gpr_optim= to a converged
+GP-accelerated NEB and a converged GP-accelerated dimer search. Each search
+is one call and each program is under 15 lines. The system is a gold adatom
+on an Al(100) slab, evaluated with ASE's effective medium theory (EMT)
+calculator. It needs no input file, no model download and no GPU.
+
+The adatom sits in a four-fold hollow site and hops to the next hollow along
+\(x\). The saddle is the bridge site between them.
+
+* What you need
+
+- The Python module =gpr_optim=, NumPy and ASE 3.23 or newer.
+- The =readcon= package, only for the step that writes a =.con= file.
+
+No release is on a package registry yet, so install from a clone. The
+prerequisites are listed in [[file:installation.org][Installation]].
+
+#+begin_src bash :eval no :why builds the extension module from a clone, which the suite has already built
+git clone --branch develop https://github.com/TheochemUI/gpridge.git
+cd gpridge
+python -m pip install ".[ase]" readcon
+#+end_src
+
+Check the install:
+
+#+begin_src bash :requires gpr_optim :expect "gpr_optim"
+python -m gpr_optim.wheel_smoke
+#+end_src
+
+* Step 1: a NEB
+
+=gpr_optim.neb= takes the two endpoints and the calculator that is the
+oracle. It builds the starting band, runs a climbing-image NEB on a
+Gaussian-process surrogate, and returns a result. Here the call also asks
+for an IDPP starting band.
+
+#+begin_src python :requires ase
+import gpr_optim
+from ase.build import add_adsorbate, fcc100
+from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms
+
+slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
+add_adsorbate(slab, "Au", 1.9, "hollow")
+slab.pbc = [True, True, False]
+slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+product = slab.copy()
+product.positions[-1, 0] += slab.cell[0, 0] / 2
+band = gpr_optim.neb(slab, product, EMT(), path_method="idpp")
+print(band)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+NEBResult(converged=True, barrier=0.3420 eV, oracle_calls=<n>, images=10, stop_reason='converged')
+#+end_example
+
+The first nine lines build the system. Everything below the slab is
+frozen, so only the adatom moves. The default starting band is a straight
+line between the endpoints, as in =gprn=. For this hop the search from the
+straight band is slow, so the call asks for an IDPP band, which keeps the
+distances between atoms close to those of the endpoints. Every other
+setting is the library default: 8 images between the endpoints, a force
+tolerance of 0.05 eV/Angstrom, the =extended= GP model profile and the TPE
+acquisition.
+
+* Step 2: read the NEB result
+
+#+begin_src python :requires ase
+print(f"barrier {band.barrier:.3f} eV, saddle image {band.saddle_index}")
+print(f"{band.oracle_calls} oracle calls, status {band.convergence_status}")
+print(len(band.images), "images,", band.measured.sum(), "evaluated with the calculator")
+
+assert band.converged
+assert band.saddle_index in (4, 5)
+assert abs(band.barrier - 0.344) < 0.01
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+barrier 0.342 eV, saddle image <n>
+<n> oracle calls, status force_tolerance
+10 images, <n> evaluated with the calculator
+#+end_example
+
+- =band.barrier= is the energy of the highest image above the reactant, in
+  eV. =band.reverse_barrier= is the same above the product.
+- =band.oracle_calls= counts evaluations of the true potential. This is the
+  cost the search tries to reduce. The surrogate is not counted.
+- =band.images= is a list of =Atoms=, reactant first. =band.saddle= is the
+  highest image with its energy attached. =band.energies= holds one energy
+  per image.
+- Only the endpoints and the saddle image are evaluated with the calculator.
+  The other energies come from the surrogate. =band.measured= marks the
+  evaluated images, and =band.forces= is =nan= for the others.
+- =band.converged= is true when the band met the force tolerance.
+  =band.certified= is true when the saddle check passed as well.
+  =band.stop_reason= says why the search ended if it did not converge.
+- =band.gp= is the trained =GaussianProcess=, and =band.calculator= is the
+  oracle. A later search can use both.
+
+* Step 3: a dimer search
+
+=gpr_optim.dimer= takes one starting geometry. It rotates a dimer to the
+lowest-curvature direction and climbs to the saddle. A dimer search needs a
+start near the saddle: from a minimum it stops without a certified saddle and
+=converged= is false. Here the start is the adatom 0.6 of the way to the next hollow.
+
+#+begin_src python :requires ase
+import gpr_optim
+from ase.build import add_adsorbate, fcc100
+from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms
+
+slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
+add_adsorbate(slab, "Au", 1.9, "hollow")
+slab.pbc = [True, True, False]
+slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+start = slab.copy()
+start.positions[-1, 0] += 0.6 * slab.cell[0, 0] / 2
+saddle = gpr_optim.dimer(start, EMT())
+print(saddle)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+DimerResult(converged=True, energy=3.7276 eV, oracle_calls=<n>, curvature=-0.7383, stop_reason='force_converged')
+#+end_example
+
+The initial dimer direction is a random direction over the moving atoms. It
+comes from =seed=, so a run repeats. Pass =mode= to choose it; the how-to
+[[file:../howto/own_start.org][Start from your own band, geometry or mode]]
+shows how.
+
+#+begin_src python :requires ase
+shift = saddle.atoms.positions[-1, 0] - slab.positions[-1, 0]
+print(f"adatom {shift:.2f} A from the hollow; the bridge is {slab.cell[0, 0] / 4:.2f} A")
+print(f"energy {saddle.energy:.3f} eV, curvature {saddle.curvature:.2f} eV/A^2")
+
+assert saddle.converged and saddle.certified
+assert abs(shift - slab.cell[0, 0] / 4) < 0.05
+assert saddle.curvature < 0
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+adatom 1.48 A from the hollow; the bridge is 1.43 A
+energy 3.728 eV, curvature -0.74 eV/A^2
+#+end_example
+
+The search stops when the force is below 0.1 eV/Angstrom, the default
+tolerance of the dimer parameters, which =gprd= uses too. At that force the
+adatom is 0.05 Angstrom from the bridge. Pass a smaller =fmax= to stop
+closer to it.
+
+- =saddle.atoms= is the saddle geometry with its energy and forces attached.
+  =saddle.energy= is the absolute energy in eV, checked against the
+  calculator.
+- =saddle.curvature= is negative at a first-order saddle. It is =nan= if the
+  search stopped on the starting forces before it rotated the dimer.
+- =saddle.certified= is true when a finite-difference stencil at the stop
+  found exactly one negative mode.
+- =saddle.mode= is the final dimer direction, shape =(n_atoms, 3)=.
+
+* Step 4: the dimer from the band
+
+A band result is a valid start for the dimer. The search begins at the
+highest image along the band tangent, and it keeps the calculator and the
+trained surrogate of the band. It needs no other argument.
+
+#+begin_src python :requires ase
+refined = gpr_optim.dimer(band)
+print(refined)
+
+assert refined.converged
+assert refined.gp is band.gp
+assert abs(refined.energy - saddle.energy) < 0.01
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+DimerResult(converged=True, energy=3.7260 eV, oracle_calls=<n>, curvature=nan, stop_reason='force_converged')
+#+end_example
+
+The energies of the two dimer runs agree to within 0.01 eV. The curvature
+is =nan= here, because the band saddle already met the force tolerance and
+the dimer did not need to rotate.
+
+* Step 5: save the result
+
+#+begin_src python :requires ase,readcon
+band.write("band.con")
+saddle.write("saddle.con")
+#+end_src
+
+=write= takes a file name. A name that ends in =.con= is written with
+=readcon=, any other name with ASE, so =saddle.write("saddle.xyz")= works
+too. A band file holds one frame per image.
+
+* Next steps
+
+- To start from your own files, bands or dimer direction, follow
+  [[file:../howto/own_start.org][Start from your own band, geometry or mode]].
+- To continue or repeat a search, follow
+  [[file:../howto/restart_search.org][Restart or continue a search]].
+- To run the same searches from the command line, follow
+  [[file:../howto/cli_toml.org][Run a search from the command line with a TOML file]].
+- To use the class interface, the logging and the GP settings, read
+  [[file:../howto/python_usage.org][Python usage]] and
+  [[file:../tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]].

@@ -14,9 +14,9 @@ Both readers need a build with `-Duse_capnp=true`; the default of that option is
 Without it, `gprn` prints `--config requires a build with use_capnp=true` and exits with status 1.
 A file that cannot be read or that holds an unknown key, an unknown enum name or a value of the wrong type stops `gprn` with `--config PATH: ` followed by the reason, and exit status 1.
 
-`gprd --config FILE` is a different mechanism.
-It reads a binary Cap'n Proto parameter file in a build with `use_capnp=true`, and a text parameter file of `key = value` lines (read by `FileManager::readInputFile`) in a build without it.
-It has no TOML reader, and a `.bin` path in a build without `use_capnp` exits with status 1.
+`gprd --config FILE` reads the same two formats in a build with `use_capnp=true`: a path that ends in `.toml` selects the TOML reader, and any other path is read as a binary Cap'n Proto parameter file.
+In a build without it, `gprd` reads a text parameter file of `key = value` lines (read by `FileManager::readInputFile`).
+That reader takes a TOML file without an error and skips its section headers, and a `.bin` path exits with status 1.
 
 ## TOML files
 

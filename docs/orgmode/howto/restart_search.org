@@ -1,0 +1,200 @@
+#+TITLE: Restart or continue a search
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+This guide shows how to stop a search on a budget, continue it, reuse the
+oracle calls of an earlier run, and hand a band to a dimer search. The
+examples use the Lennard-Jones pentamer of =examples/lj-pentamer/= and ASE's
+=LennardJones= calculator. The [[file:../getting-started/quickstart_python.org][Python quickstart]] has the basic
+calls.
+
+The results of =neb= and =dimer= keep three things that a later search can
+use: the last geometry (=band.images=, =saddle.atoms=), the calculator
+(=result.calculator=) and the trained surrogate (=result.gp=).
+
+#+begin_src python :requires ase,readcon
+import os
+
+import readcon
+from ase.calculators.lj import LennardJones
+
+import gpr_optim
+
+
+def lj():
+    return LennardJones(epsilon=1.0, sigma=1.0, rc=30.0, smooth=False)
+
+
+def con(name):
+    root = os.environ["GPRIDGE_ROOT"]
+    return readcon.read_all_frames(f"{root}/examples/lj-pentamer/{name}.con")[0].to_ase()
+
+
+reactant, product = con("reactant"), con("product")
+start = reactant.copy()
+start.positions = 0.6 * reactant.positions + 0.4 * product.positions
+#+end_src
+
+* Stop on a budget and continue a dimer search
+
+A dimer search takes three limits: =steps= (outer iterations),
+=max_oracle_calls= and =max_wall_seconds=. When one of them ends the search,
+=converged= is false and =stop_reason= names the limit. The result still
+holds the best geometry.
+
+#+begin_src python :requires ase,readcon
+part = gpr_optim.dimer(start, lj(), max_oracle_calls=20)
+print(part.converged, part.stop_reason, part.oracle_calls)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+False oracle_budget 19
+#+end_example
+
+=max_oracle_calls= limits the evaluations of the true potential. Pass the
+result back to continue. The search starts at its geometry and keeps its calculator and
+surrogate:
+
+#+begin_src python :requires ase,readcon
+full = gpr_optim.dimer(part)
+print(full.converged, full.stop_reason)
+print(full.gp is part.gp, full.gp.n_observations == part.oracle_calls + full.oracle_calls)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True force_converged
+True True
+#+end_example
+
+The count of =full.oracle_calls= starts again at zero. The surrogate holds
+the observations of both runs. The continued search starts with a new dimer
+direction. Pass =mode=, for example =mode=part.mode=, to keep the old one.
+
+* Continue a band
+
+A NEB result is a valid starting band. The search continues from the last
+band, with the calculator and surrogate of the result. A band that stopped on
+a step limit continues towards the tolerance:
+
+#+begin_src python :requires ase,readcon
+part = gpr_optim.neb(reactant, product, lj(), steps=2)
+print(part.converged, part.stop_reason)
+
+band = gpr_optim.neb(part)
+print(band.converged, band.stop_reason, band.gp is part.gp)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+False iteration_budget
+True converged True
+#+end_example
+
+The NEB engine builds a new surrogate for every call. It measures the images
+again, so the second call does not start from the training set of the first.
+The shared =gp= object collects the observations of both calls, and a later
+=dimer(band)= uses all of them. A band that has already converged is not
+cheap to continue with the default =extended= profile: the search runs again
+on the new surrogate, and on this pentamer it takes more oracle calls than
+the first search did. With =model_profile="gprd_zbl"=, a converged band
+measures its endpoints and its climbing image and stops.
+
+* Save a result and continue in a new session
+
+=write= saves a result. A =.con= name goes through =readcon= and keeps the
+energy of every frame. Any other name goes through ASE. Read it back by
+passing the file name as the starting point. The calculator is not stored,
+so pass it again:
+
+#+begin_src python :requires ase,readcon
+band.write("band.con")
+resumed = gpr_optim.neb("band.con", calculator=lj())
+print(resumed.converged, len(resumed.images) == len(band.images))
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True True
+#+end_example
+
+* Reuse the oracle calls of an earlier run
+
+Every oracle call can be recorded. =trajectory= takes a =.con= file name and
+writes the geometry, energy and forces of each call. =logfile= takes a file
+name, ="-"= for standard output, or an open file, and writes one line per
+call:
+
+#+begin_src python :requires ase,readcon
+first = gpr_optim.dimer(start, lj(), trajectory="dimer.con", logfile="dimer.log")
+print(first.converged, first.oracle_calls)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True <n>
+#+end_example
+
+A later dimer search can start with those observations in its surrogate.
+=observations= takes a list of =Atoms= that carry an energy and forces, a
+file of such frames, or a result:
+
+#+begin_src python :requires ase,readcon
+again = gpr_optim.dimer(start, lj(), observations="dimer.con")
+print(again.converged)
+print(again.gp.n_observations == first.oracle_calls + again.oracle_calls)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True
+True
+#+end_example
+
+A frame with no energy or no forces is refused, with a message that names
+the frame. The same keyword takes the result of a band:
+=gpr_optim.dimer(start, lj(), observations=band)=. To share one surrogate
+between several searches, pass the same =gp= object to each of them.
+
+* On the command line
+
+=gprn= records every oracle call in =obs-archive/= beside its output file.
+=gprd= reads such an archive as the starting training set of the dimer with
+=--gp-seed-archive=. The first command below runs a band and the second
+refines its saddle from a geometry near it:
+
+#+begin_src bash :needs-bin gprn
+cp "$GPRIDGE_ROOT/examples/lj-pentamer/reactant.con" \
+   "$GPRIDGE_ROOT/examples/lj-pentamer/product.con" .
+gprn --reactant reactant.con --product product.con --potential lj \
+     --write-con band.con > gprn.log 2>&1
+grep -E '^(Converged|Oracle calls):' gprn.log
+test -d obs-archive
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
+Converged: yes
+#+end_example
+
+#+begin_src python :requires ase,readcon
+readcon.write_con("start.con", [readcon.ConFrame.from_ase(start)])
+#+end_src
+
+#+begin_src bash :needs-bin gprd
+gprd --pos start.con --potential lj \
+     --gp-observation-archive off --gp-seed-archive obs-archive > gprd.log 2>&1
+grep -E '^Converged:' gprd.log
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+Converged: yes
+Converged: yes
+#+end_example
+
+=gprd= prints the =Converged:= line twice. Running =gprn= again in a
+directory that already holds =obs-archive/= lets it start from the stored
+observations too, so use an empty directory for a run that should start
+fresh. =--gp-observation-archive off= switches the archive off.

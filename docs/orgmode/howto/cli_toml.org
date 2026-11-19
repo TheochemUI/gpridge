@@ -1,0 +1,148 @@
+#+TITLE: Run a search from the command line with a TOML file
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+This guide runs the two searches of the
+[[file:../getting-started/quickstart_python.org][Python quickstart]] from the
+shell: a NEB with =gprn= and a dimer search with =gprd=. It then moves the
+settings of the NEB into a TOML file. The example is the Lennard-Jones
+pentamer of =examples/lj-pentamer/=, with the built-in =lj= potential, so no
+model file is needed.
+
+You need a build of =gprn= and =gprd=. [[file:../getting-started/installation.org][Installation]] lists the routes.
+The commands below read the endpoint files through =GPRIDGE_ROOT=, the root of
+a clone.
+
+* Run a NEB
+
+#+begin_src bash :needs-bin gprn
+cp "$GPRIDGE_ROOT/examples/lj-pentamer/reactant.con" \
+   "$GPRIDGE_ROOT/examples/lj-pentamer/product.con" .
+gprn --reactant reactant.con --product product.con --potential lj \
+     --gp-model-profile gprd_zbl --converged-force 0.0514221 \
+     --write-con band.con > gprn.log 2>&1
+grep -E '^(Converged|Certified|Oracle calls|Barrier energy)' gprn.log
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
+Barrier energy (eV): 0.62<s>  (forward: E_saddle - E_reactant)
+Converged: yes
+Certified: yes
+#+end_example
+
+The two =--gp-model-profile= and =--converged-force= flags select the
+settings of the paper: the =gprd_zbl= model profile and a force tolerance of
+0.0514221 eV/Angstrom (1e-3 Hartree/Bohr). Without them =gprn= runs the
+library defaults, which the Python call
+=gpr_optim.neb(reactant, product, calc)= uses too, with one exception:
+
+| Setting                  | Python default   | =gprn= default                |
+|--------------------------+------------------+-------------------------------|
+| images between endpoints | =n_images=8=     | =--nimages 8=                 |
+| force tolerance          | =fmax=0.05=      | =--converged-force 0.05=      |
+| model profile            | =extended=       | =--gp-model-profile extended= |
+| acquisition              | TPE              | =--acquisition tpe=           |
+| seed                     | =seed=42=        | =--seed 42=                   |
+| hyperparameter fit       | SCG              | rgmin L-BFGS                  |
+
+Without =--hyperparameter-mode=, a =gprn= built with rgmin, the default,
+fits the hyperparameters of the =extended= profile with L-BFGS, and the
+Python call keeps the SCG of =GPNEBConfig=. On this pentamer, =gprn= with
+the defaults took 37 oracle calls and did not certify the saddle, and the
+command above took 21 and certified it.
+
+* Run a dimer search
+
+=gprd= starts from one structure. Like the Python dimer, it needs a start
+near the saddle. The block below writes such a start, 40 percent of the way
+from the reactant to the product, and runs the search. It uses Python only
+to write the file:
+
+#+begin_src python :requires readcon :needs-bin gprd
+import os
+
+import readcon
+
+examples = os.environ["GPRIDGE_ROOT"] + "/examples/lj-pentamer"
+reactant = readcon.read_all_frames(f"{examples}/reactant.con")[0].to_ase()
+product = readcon.read_all_frames(f"{examples}/product.con")[0].to_ase()
+start = reactant.copy()
+start.positions = 0.6 * reactant.positions + 0.4 * product.positions
+readcon.write_con("start.con", [readcon.ConFrame.from_ase(start)])
+#+end_src
+
+#+begin_src bash :needs-bin gprd
+gprd --pos start.con --potential lj \
+     --gp-observation-archive off > gprd.log 2>&1
+grep -E '^(Converged|Oracle calls|Saddle energy \(eV\))' gprd.log
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+Saddle energy (eV): -8.48<s>
+Converged: yes
+Oracle calls (dimer total): <n>
+#+end_example
+
+=--orient FILE= names an orientation file for the initial dimer direction;
+the Python =dimer= takes it as =mode=. The saddle energy line is absolute. To start the dimer from a band, see
+[[file:restart_search.org][Restart or continue a search]].
+
+* Put the NEB settings in a TOML file
+
+=gprn --config run.toml= reads the same settings from a file. A flag on the
+command line replaces the value in the file. The TOML reader needs a build
+with =-Duse_capnp=true=; without it =gprn= prints
+=--config requires a build with use_capnp=true= and exits with status 1.
+
+#+begin_src toml :file run.toml
+[run]
+reactant = "reactant.con"
+product = "product.con"
+con_output = "band.con"
+seed = 42
+
+[band]
+nimages = 8
+converged_force = 0.0514221
+
+[oracle]
+potential = "lj"
+#+end_src
+
+The model profile has no key in the file. Pass =--gp-model-profile gprd_zbl=
+on the command line. Check what the run will use before you start it.
+=--dump-cli-args= prints the parsed options and exits:
+
+#+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "converged_force=0.0514"
+gprn --config run.toml --gp-model-profile gprd_zbl --dump-cli-args | grep -E '^(converged_force|model_profile|potential)='
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+converged_force=<s>
+model_profile=gprd_zbl
+potential=lj
+#+end_example
+
+Without =--dump-cli-args= the same command runs the search:
+
+#+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "Converged: yes"
+gprn --config run.toml --gp-model-profile gprd_zbl > gprn_toml.log 2>&1
+grep -E '^(Converged|Certified):' gprn_toml.log
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+Converged: yes
+Certified: yes
+#+end_example
+
+In a build with =-Duse_capnp=true=, =gprd --config= reads a file whose name
+ends in =.toml= with the same TOML reader, and any other file as a binary
+Cap'n Proto message. In a build without it, =gprd --config= reads a text file
+of =key = value= lines, which takes a TOML file without an error and ignores
+its section headers. This guide uses flags for the dimer.
+[[file:../reference/config_keys.org][TOML configuration keys]] lists every key of
+=gprn= and [[file:../reference/configuration.org][Configuration files]] says how a file and the flags combine.

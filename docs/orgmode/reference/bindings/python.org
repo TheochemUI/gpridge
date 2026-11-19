@@ -8,8 +8,9 @@ Python bindings
 
 The =gpr_optim= package has two layers. =gpr_optim._core= is a compiled
 nanobind extension that exposes the C++ objects. The Python modules above it
-provide the classes that work with ASE: =GaussianProcess=, =GPDimer=, =GPNEB=,
-=GPNEBSession=, =GPLocalBand= and =Surrogate=. This page lists the public
+provide the one-call searches =neb=, =dimer= and =minimize=, and the classes
+that work with ASE: =GaussianProcess=, =GPDimer=, =GPNEB=, =GPNEBSession=,
+=GPLocalBand= and =Surrogate=. This page lists the public
 surface by module and states what every call shares: units, sign conventions,
 errors, arrays and threads. It does not repeat signatures or docstrings.
 
@@ -18,8 +19,11 @@ The :doc:`Python API reference </autoapi/index>` is generated from the source
 and has the signature and docstring of every class, method and function.
 #+end_export
 
-Four pages show the package in use:
+Six pages show the package in use:
 
+- [[file:../../getting-started/quickstart_python.org][Quickstart: Python]] runs =neb= and =dimer= in a few lines each.
+- [[file:../../howto/own_start.org][Start from your own band, geometry or mode]] lists the starting points that
+  =neb= and =dimer= accept.
 - [[file:../../tutorials/gp_surface.org][Use a trained GP as a potential]] trains, inspects, minimizes, and compares
   one GP through its position, ASE, and rgpot interfaces.
 - [[file:../../tutorials/first_gp_dimer.org][Python API: a first dimer search]] runs =GPDimer=, =GPNEB= and
@@ -38,8 +42,9 @@ Install the package as described in
 | Module                          | Contents                                                              |
 |---------------------------------+-----------------------------------------------------------------------|
 | =gpr_optim=                     | Re-exports the names on this page, =__version__= and the error classes |
-| =gpr_optim.dimer=               | =GPDimer=                                                             |
-| =gpr_optim.neb=                 | =GPNEB=, =GPLocalBand=, =search_local=                                |
+| =gpr_optim.dimer=               | =GPDimer=; calling the module runs =dimer=                            |
+| =gpr_optim.search=              | =neb=, =dimer=, =minimize= and the result classes =NEBResult=, =DimerResult=, =MinimizeResult= |
+| =gpr_optim.neb=                 | =GPNEB=, =GPLocalBand=, =search_local=; calling the module runs =neb=  |
 | =gpr_optim.session=             | =GPNEBSession=, =PreparedGPNEB=, =GPNEBSessionResult=, =map_acquisition= |
 | =gpr_optim.gp=                  | =GaussianProcess=, =Prediction=, =TrainingSet=, =NoiseReport=, =FitDiagnostics= |
 | =gpr_optim.surrogate=           | =Surrogate=, the builder that configures the GP posterior             |

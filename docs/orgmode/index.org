@@ -45,7 +45,10 @@ Choose the entry point that matches your task:
   Muller-Brown surface, needs only NumPy and the compiled module, and
   prints the number of oracle calls, the final energy and the stop
   reason.
-- To run a saddle search from Python with ASE, follow
+- To run a GP-accelerated NEB and dimer search from Python in a few lines,
+  follow [[file:getting-started/quickstart_python.org][the Python quickstart]].
+  It uses ASE's EMT and needs no input file.
+- To run a saddle search from Python with ASE and the class interface, follow
   [[file:tutorials/first_gp_dimer.org][the first GP-accelerated dimer search]].
   It defines its own two-atom potential and needs no input files.
 - To run a band with a machine-learned potential, follow
@@ -58,7 +61,7 @@ Choose the entry point that matches your task:
 
 | Interface | Entry point                                          | Guide                                          |
 |-----------+------------------------------------------------------+------------------------------------------------|
-| Python    | =gpr_optim= (=GPDimer=, =GPNEB=, =GaussianProcess=)  | [[file:howto/python_usage.org][Python usage]]                                 |
+| Python    | =gpr_optim= (=neb=, =dimer=, =GPNEB=, =GPDimer=)     | [[file:howto/python_usage.org][Python usage]]                                 |
 | CLI       | =gprn= (bands), =gprd= (dimer)                       | [[file:reference/cli_reference.org][CLI reference]]                                |
 | C         | =gpr/capi/gpr_optim_c.h=, =libgpr_optim=             | [[file:reference/bindings/c.org][C API]]                                        |
 | Fortran   | module in =fortran/gpr_optim.f90=                    | [[file:tutorials/fortran.org][Fortran tutorial]]                             |
@@ -98,6 +101,7 @@ Build the drivers and run a first band.
 
    getting-started/installation
    getting-started/quickstart
+   getting-started/quickstart_python
 #+end_export
 
 * Tutorials
@@ -139,6 +143,9 @@ Recipes for one task each.
    :maxdepth: 1
    :caption: How-to: run searches
 
+   howto/own_start
+   howto/restart_search
+   howto/cli_toml
    howto/gpneb
    howto/gpneb_cpp
    howto/baker24_board
