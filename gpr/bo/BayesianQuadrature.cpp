@@ -7,6 +7,7 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -14,6 +15,7 @@
 
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/ml/MapLBFGS.h"
 
 namespace gpr::bo {
 namespace {
@@ -40,6 +42,7 @@ struct Factorization {
 struct Posterior {
     Eigen::VectorXd lengthscales;
     double signal_variance = 1.0;
+    double extra_noise_variance = 0.0;
     double prior_mean = 0.0;
     EigenMatrix factor;
     Eigen::VectorXd alpha;
@@ -338,6 +341,53 @@ private:
     std::uint64_t state_;
 };
 
+class NumericalFuncminObjective {
+public:
+    explicit NumericalFuncminObjective(
+        std::function<double(const Eigen::VectorXd&)> function)
+        : function_(std::move(function))
+    {
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& parameters, const EigenMatrix&,
+                          const Eigen::VectorXd&, const Eigen::VectorXd&)
+    {
+        return value(parameters);
+    }
+
+    void evaluate(const Eigen::VectorXd& parameters, const EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        result.energy = value(parameters);
+        result.gradient.resize(parameters.size());
+        const double relative_step =
+            std::cbrt(std::numeric_limits<double>::epsilon());
+        for (Eigen::Index index = 0; index < parameters.size(); ++index) {
+            const double step =
+                relative_step * std::max(1.0, std::abs(parameters[index]));
+            Eigen::VectorXd left = parameters;
+            Eigen::VectorXd right = parameters;
+            left[index] -= step;
+            right[index] += step;
+            const double left_value = value(left);
+            const double right_value = value(right);
+            result.gradient[index] = (right_value - left_value) / (2.0 * step);
+        }
+    }
+
+    int evaluations = 0;
+
+private:
+    double value(const Eigen::VectorXd& parameters)
+    {
+        ++evaluations;
+        return function_(parameters);
+    }
+
+    std::function<double(const Eigen::VectorXd&)> function_;
+};
+
 }  // namespace
 
 class BayesianQuadratureModel::Impl {
@@ -359,6 +409,7 @@ public:
         current_lengthscales_ = Eigen::VectorXd::Constant(
             config.ard ? config.dimension : 1, config.lengthscale);
         signal_variance_ = config.magn_sigma2;
+        last_optimizer_evaluations_ = 0;
     }
 
     static void validateConfig(const BayesianQuadratureConfig& config)
@@ -495,11 +546,26 @@ public:
                                           : kDefaultQuadratureNodes)
                 : kDefaultQuadratureNodes;
         const auto [nodes, weights] = gaussLegendre(count);
-        const double span = spans.maxCoeff();
-        const double minimum = std::max(
-            kMinimumSeparationFraction * minimum_separations.minCoeff(),
-            kMinimumLengthFraction * span);
-        const double maximum = kMaximumLengthFraction * span;
+        Eigen::VectorXd anchor(config_.dimension);
+        Eigen::VectorXd minimums(config_.dimension);
+        Eigen::VectorXd maximums(config_.dimension);
+        for (int dim = 0; dim < config_.dimension; ++dim) {
+            anchor[dim] = kFillAnchor * spans[dim] /
+                          std::max(1.0, static_cast<double>(points.rows() - 1));
+            minimums[dim] =
+                std::max(kMinimumSeparationFraction * minimum_separations[dim],
+                         kMinimumLengthFraction * spans[dim]);
+            maximums[dim] = kMaximumLengthFraction * spans[dim];
+        }
+        if (!config_.ard) {
+            anchor.setOnes();
+            minimums.setConstant(std::max(
+                kMinimumSeparationFraction * minimum_separations.minCoeff(),
+                kMinimumLengthFraction * spans.maxCoeff()));
+            maximums.setConstant(kMaximumLengthFraction * spans.maxCoeff());
+        }
+        const double minimum = (minimums.array() / anchor.array()).maxCoeff();
+        const double maximum = (maximums.array() / anchor.array()).minCoeff();
         const double log_minimum = std::log(minimum);
         const double log_maximum = std::log(maximum);
         std::vector<Eigen::VectorXd> result;
@@ -509,8 +575,7 @@ public:
             const double log_length =
                 0.5 * ((log_maximum - log_minimum) * nodes[node] + log_maximum +
                        log_minimum);
-            result.push_back(Eigen::VectorXd::Constant(config_.dimension,
-                                                       std::exp(log_length)));
+            result.push_back(anchor * std::exp(log_length));
             quadrature_weights[node] =
                 mode == HyperMode::Marginalized
                     ? 0.5 * (log_maximum - log_minimum) * weights[node]
@@ -519,12 +584,10 @@ public:
         return result;
     }
 
-    [[nodiscard]] Posterior buildPosterior(const Eigen::MatrixXd& points,
-                                           const Eigen::VectorXd& values,
-                                           const Eigen::VectorXd& noise,
-                                           const Eigen::VectorXd& lengthscales,
-                                           double quadrature_weight,
-                                           HyperMode mode) const
+    [[nodiscard]] Posterior buildPosterior(
+        const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
+        const Eigen::VectorXd& noise, const Eigen::VectorXd& lengthscales,
+        double quadrature_weight, HyperMode mode, double extra_noise) const
     {
         const Eigen::Index count = points.rows();
         const double average = values.mean();
@@ -544,15 +607,15 @@ public:
                 covariance_matrix(row, column) = value;
                 covariance_matrix(column, row) = value;
             }
-            covariance_matrix(column, column) += noise[column] +
-                                                 config_.extra_sigma2 +
-                                                 signal * config_.jitter_sigma2;
+            covariance_matrix(column, column) +=
+                noise[column] + extra_noise + signal * config_.jitter_sigma2;
         }
         const Factorization factorization =
             factorCovariance(std::move(covariance_matrix), config_.kappa_max);
         Posterior posterior;
         posterior.lengthscales = lengthscales;
         posterior.signal_variance = signal;
+        posterior.extra_noise_variance = extra_noise;
         posterior.factor = factorization.factor;
         posterior.condition_number = factorization.condition_number;
         posterior.nugget = factorization.nugget;
@@ -594,26 +657,28 @@ public:
             mode == HyperMode::TpMarginal || mode == HyperMode::Marginalized
                 ? degrees / std::max(1.0, degrees - 2.0)
                 : 1.0;
-        const double span =
-            (points.colwise().maxCoeff() - points.colwise().minCoeff())
-                .maxCoeff();
-        const double anchor =
-            kFillAnchor *
-            std::max(span, std::numeric_limits<double>::epsilon()) /
-            std::max(1.0, static_cast<double>(count - 1));
-        const double log_ratio =
-            std::log(lengthscales[0] /
-                     std::max(anchor, std::numeric_limits<double>::epsilon()));
-        const double prior =
-            mode == HyperMode::MarginalLikelihood
-                ? 0.0
-                : (config_.ls_prior_nu > 0.0
-                       ? -0.5 * (config_.ls_prior_nu + 1.0) *
-                             std::log1p(
-                                 std::pow(log_ratio - config_.ls_prior_mu, 2) /
-                                 (config_.ls_prior_nu * config_.ls_prior_s2))
-                       : -0.5 * std::pow(log_ratio - config_.ls_prior_mu, 2) /
-                             config_.ls_prior_s2);
+        double prior = 0.0;
+        if (mode != HyperMode::MarginalLikelihood) {
+            const Eigen::VectorXd spans =
+                points.colwise().maxCoeff() - points.colwise().minCoeff();
+            const int prior_count = config_.ard ? config_.dimension : 1;
+            for (int index = 0; index < prior_count; ++index) {
+                const int dim = config_.ard ? index : 0;
+                const double span = config_.ard ? spans[dim] : spans.maxCoeff();
+                const double anchor =
+                    kFillAnchor *
+                    std::max(span, std::numeric_limits<double>::epsilon()) /
+                    std::max(1.0, static_cast<double>(count - 1));
+                const double log_ratio = std::log(lengthscales[dim] / anchor);
+                const double centered = log_ratio - config_.ls_prior_mu;
+                prior += config_.ls_prior_nu > 0.0
+                             ? -0.5 * (config_.ls_prior_nu + 1.0) *
+                                   std::log1p(centered * centered /
+                                              (config_.ls_prior_nu *
+                                               config_.ls_prior_s2))
+                             : -0.5 * centered * centered / config_.ls_prior_s2;
+            }
+        }
         if (mode == HyperMode::TpMarginal || mode == HyperMode::Marginalized) {
             const double effective_count =
                 static_cast<double>(std::max<Eigen::Index>(
@@ -645,10 +710,155 @@ public:
         return posterior;
     }
 
+    struct OptimizedHyperparameters {
+        Eigen::VectorXd lengthscales;
+        double extra_noise = 0.0;
+        int evaluations = 0;
+    };
+
+    [[nodiscard]] OptimizedHyperparameters optimizeHyperparameters(
+        const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
+        const Eigen::VectorXd& noise, HyperMode mode)
+    {
+        const int lengthscale_count = config_.ard ? config_.dimension : 1;
+        Eigen::VectorXd spans(config_.dimension);
+        Eigen::VectorXd minimum_separations(config_.dimension);
+        for (int dim = 0; dim < config_.dimension; ++dim) {
+            std::vector<double> sorted(points.col(dim).data(),
+                                       points.col(dim).data() + points.rows());
+            std::sort(sorted.begin(), sorted.end());
+            spans[dim] =
+                std::max(sorted.back() - sorted.front(),
+                         std::sqrt(std::numeric_limits<double>::epsilon()));
+            double minimum = spans[dim];
+            for (std::size_t index = 1; index < sorted.size(); ++index) {
+                const double separation = sorted[index] - sorted[index - 1];
+                if (separation > 0.0) {
+                    minimum = std::min(minimum, separation);
+                }
+            }
+            minimum_separations[dim] = minimum;
+        }
+
+        Eigen::VectorXd lower(lengthscale_count);
+        Eigen::VectorXd upper(lengthscale_count);
+        Eigen::VectorXd initial(lengthscale_count);
+        for (int index = 0; index < lengthscale_count; ++index) {
+            const int dim = config_.ard ? index : -1;
+            const double span = dim >= 0 ? spans[dim] : spans.maxCoeff();
+            const double separation = dim >= 0 ? minimum_separations[dim]
+                                               : minimum_separations.minCoeff();
+            lower[index] = std::max(kMinimumSeparationFraction * separation,
+                                    kMinimumLengthFraction * span);
+            upper[index] = kMaximumLengthFraction * span;
+            initial[index] =
+                kFillAnchor * span /
+                std::max(1.0, static_cast<double>(points.rows() - 1));
+        }
+        if (fixed_lengthscales_.size() == config_.dimension) {
+            initial = config_.ard ? fixed_lengthscales_
+                                  : Eigen::VectorXd::Constant(
+                                        1, fixed_lengthscales_.mean());
+        } else if (config_.lengthscale > 0.0) {
+            initial.setConstant(config_.lengthscale);
+        }
+        initial = initial.cwiseMax(lower).cwiseMin(upper);
+
+        const bool fit_extra =
+            config_.optimize_extra_sigma2 &&
+            (mode == HyperMode::MarginalLikelihood || mode == HyperMode::Map);
+        const int parameter_count = lengthscale_count + (fit_extra ? 1 : 0);
+        Eigen::VectorXd parameters(parameter_count);
+        Eigen::VectorXd parameter_lower(parameter_count);
+        Eigen::VectorXd parameter_upper(parameter_count);
+        parameters.head(lengthscale_count) = initial.array().log();
+        parameter_lower.head(lengthscale_count) = lower.array().log();
+        parameter_upper.head(lengthscale_count) = upper.array().log();
+
+        const double average = values.mean();
+        const double sample_variance =
+            std::max((values.array() - average).square().sum() /
+                         std::max<Eigen::Index>(1, values.size() - 1),
+                     std::numeric_limits<double>::epsilon());
+        if (fit_extra) {
+            const double epsilon = std::numeric_limits<double>::epsilon();
+            const double minimum = epsilon * sample_variance;
+            const double maximum = sample_variance / std::sqrt(epsilon);
+            const double start = std::max(config_.extra_sigma2,
+                                          std::sqrt(epsilon) * sample_variance);
+            parameters[lengthscale_count] =
+                std::log(std::min(maximum, std::max(minimum, start)));
+            parameter_lower[lengthscale_count] = std::log(minimum);
+            parameter_upper[lengthscale_count] = std::log(maximum);
+        }
+
+        NumericalFuncminObjective objective([&](const Eigen::VectorXd& trial) {
+            try {
+                Eigen::VectorXd lengthscales(config_.dimension);
+                if (config_.ard) {
+                    lengthscales = trial.head(lengthscale_count).array().exp();
+                } else {
+                    lengthscales.setConstant(std::exp(trial[0]));
+                }
+                const double extra = fit_extra
+                                         ? std::exp(trial[lengthscale_count])
+                                         : config_.extra_sigma2;
+                return -buildPosterior(points, values, noise, lengthscales, 1.0,
+                                       mode, extra)
+                            .log_weight;
+            } catch (const std::exception&) {
+                return std::numeric_limits<double>::infinity();
+            }
+        });
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = config_.max_iter;
+        settings.common.tolerance_func = config_.tol_func;
+        settings.common.tolerance_sol = config_.tol_sol;
+        settings.common.report_level =
+            static_cast<std::uint8_t>(config_.report_level);
+        funcmin::MapObjectiveConfig objective_config;
+        objective_config.prior_weight = Eigen::VectorXd::Zero(parameter_count);
+        objective_config.parameter_lower = parameter_lower;
+        objective_config.parameter_upper = parameter_upper;
+        funcmin::MapLBFGS optimizer;
+        optimizer.setAlgorithmSettings(settings);
+        optimizer.optimize(points, Eigen::VectorXd{}, values, parameters,
+                           &NumericalFuncminObjective::evaluate, objective, 0.0,
+                           Eigen::VectorXd{}, &objective_config);
+        if (optimizer.failedOptim || !parameters.allFinite()) {
+            throw std::runtime_error(
+                "Bayesian quadrature hyperparameter optimization failed");
+        }
+
+        OptimizedHyperparameters result;
+        result.lengthscales.resize(config_.dimension);
+        if (config_.ard) {
+            result.lengthscales =
+                parameters.head(lengthscale_count).array().exp();
+        } else {
+            result.lengthscales.setConstant(std::exp(parameters[0]));
+        }
+        result.extra_noise = fit_extra ? std::exp(parameters[lengthscale_count])
+                                       : config_.extra_sigma2;
+        result.evaluations = objective.evaluations;
+        return result;
+    }
+
     [[nodiscard]] std::vector<Posterior> buildPosteriors(
         const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
-        const Eigen::VectorXd& noise, HyperMode mode) const
+        const Eigen::VectorXd& noise, HyperMode mode)
     {
+        if (mode != HyperMode::Marginalized && mode != HyperMode::Fixed) {
+            const OptimizedHyperparameters optimized =
+                optimizeHyperparameters(points, values, noise, mode);
+            Posterior posterior =
+                buildPosterior(points, values, noise, optimized.lengthscales,
+                               1.0, mode, optimized.extra_noise);
+            posterior.weight = 1.0;
+            config_.extra_sigma2 = optimized.extra_noise;
+            last_optimizer_evaluations_ = optimized.evaluations;
+            return {std::move(posterior)};
+        }
         Eigen::VectorXd quadrature_weights;
         const auto nodes = lengthscaleNodes(points, mode, quadrature_weights);
         std::vector<Posterior> candidates;
@@ -656,18 +866,10 @@ public:
         for (std::size_t index = 0; index < nodes.size(); ++index) {
             candidates.push_back(buildPosterior(
                 points, values, noise, nodes[index],
-                quadrature_weights[static_cast<Eigen::Index>(index)], mode));
+                quadrature_weights[static_cast<Eigen::Index>(index)], mode,
+                config_.extra_sigma2));
         }
-        if (mode != HyperMode::Marginalized && mode != HyperMode::Fixed) {
-            const auto selected = std::max_element(
-                candidates.begin(), candidates.end(),
-                [](const Posterior& left, const Posterior& right) {
-                    return left.log_weight < right.log_weight;
-                });
-            Posterior result = *selected;
-            result.weight = 1.0;
-            return {std::move(result)};
-        }
+        last_optimizer_evaluations_ = 0;
         const double maximum =
             std::max_element(candidates.begin(), candidates.end(),
                              [](const Posterior& left, const Posterior& right) {
@@ -838,9 +1040,10 @@ public:
                 "posterior integral variance is materially negative");
         }
         result.raw_variance = std::max(0.0, result.raw_variance);
-        result.aleatoric_variance = (result.weights.array().square() *
-                                     (noise_.array() + config_.extra_sigma2))
-                                        .sum();
+        result.aleatoric_variance =
+            (result.weights.array().square() *
+             (noise_.array() + posterior.extra_noise_variance))
+                .sum();
         result.epistemic_variance =
             posterior.loo_scale * posterior.loo_scale * posterior.tp_scale *
             std::max(0.0, result.raw_variance - result.aleatoric_variance);
@@ -921,8 +1124,6 @@ public:
             }
             result.mean += posterior.weight * means;
             Eigen::MatrixXd covariance(uppers.rows(), uppers.rows());
-            const double inflation =
-                posterior.loo_scale * posterior.loo_scale * posterior.tp_scale;
             for (Eigen::Index column = 0; column < uppers.rows(); ++column) {
                 for (Eigen::Index row = column; row < uppers.rows(); ++row) {
                     const double prior = nodeCrossDouble(
@@ -936,9 +1137,22 @@ public:
                                  integrals[column].mean_residual /
                                  posterior.mean_precision;
                     }
-                    covariance(row, column) = inflation * value;
+                    covariance(row, column) = value;
                     covariance(column, row) = covariance(row, column);
                 }
+            }
+            Eigen::VectorXd marginal_scales(uppers.rows());
+            for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
+                const double raw_variance = covariance(row, row);
+                marginal_scales[row] =
+                    raw_variance > 0.0
+                        ? std::sqrt(integrals[row].variance / raw_variance)
+                        : 0.0;
+            }
+            covariance = marginal_scales.asDiagonal() * covariance *
+                         marginal_scales.asDiagonal();
+            for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
+                covariance(row, row) = integrals[row].variance;
             }
             result.covariance += posterior.weight * covariance;
             node_means.push_back(std::move(means));
@@ -1115,7 +1329,8 @@ public:
                     predictive +=
                         residual * residual / posterior.mean_precision;
                 }
-                predictive += noise[candidate] + config_.extra_sigma2 +
+                predictive += noise[candidate] +
+                              posterior.extra_noise_variance +
                               posterior.signal_variance * config_.jitter_sigma2;
                 const double threshold =
                     kVarianceRoundoffFactor *
@@ -1203,7 +1418,7 @@ public:
                     node.covariance(right, left) = value;
                 }
                 node.covariance(left, left) +=
-                    noise[left] + config_.extra_sigma2 +
+                    noise[left] + posterior.extra_noise_variance +
                     posterior.signal_variance * config_.jitter_sigma2;
             }
             const Eigen::VectorXd candidate_mean =
@@ -1349,6 +1564,7 @@ public:
     Eigen::VectorXd current_lengthscales_;
     Eigen::VectorXd fixed_lengthscales_;
     double signal_variance_ = 0.0;
+    int last_optimizer_evaluations_ = 0;
 };
 
 BayesianQuadratureModel::BayesianQuadratureModel(
@@ -1452,6 +1668,7 @@ BayesianQuadratureFitReport BayesianQuadratureModel::fitHyperparameters(
         report.signal_variance += posterior.weight * posterior.signal_variance;
     }
     report.noise_variance = impl_->config_.extra_sigma2;
+    report.optimizer_iterations = impl_->last_optimizer_evaluations_;
     return report;
 }
 
