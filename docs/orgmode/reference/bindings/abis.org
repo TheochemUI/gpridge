@@ -86,7 +86,7 @@ runs its test; no job publishes it.
 
 | ABI                          | Symbols                              | Version                         | Errors                              |
 |------------------------------+--------------------------------------+---------------------------------+-------------------------------------|
-| rgpot engine (=libgpr_engine=) | =rgpot_engine_*=                   | =rgpot_engine_abi_version()= returns 1 | 0 success, positive recoverable, negative fatal |
+| rgpot engine (=libgpr_engine=) | =rgpot_engine_*=                   | =rgpot_engine_abi_version()= returns 1; =rgpot_engine_abi_stamp()= returns 1.4, layout revision 1 | 0 success, positive recoverable, negative fatal |
 | Training product             | =gpr_training_product_*_v1=          | =_v1= suffix                    | status plus caller-supplied message buffer |
 | stdpar environment kernels   | =gpr_stdpar_environment_*_v1=        | =_v1= suffix                    | status plus caller-supplied message buffer |
 
@@ -97,8 +97,14 @@ package against the host CPU when it is created. The units are Angstrom for
 positions, eV for energy and eV/Angstrom for forces (=rgpot_engine_c_abi.h=).
 The base symbols are =rgpot_engine_abi_version=, =_available=, =_create=,
 =_destroy= and =_force=. eOn's loader resolves four of them
-(=rgpot_engine_abi_version=, =_create=, =_destroy=, =_force=), and
-=GprEngineLoaderContractTest.cpp= fails when the library drops one.
+(=rgpot_engine_abi_version=, =_create=, =_destroy=, =_force=). The library
+also exports =rgpot_engine_abi_stamp=, which returns ABI 1.4, layout
+revision 1, the stamp of the header copy (=RgpotEngineAbiStamp.cc=). The
+engine loader of the pinned rgpot reads that fifth symbol. It accepts major 1
+and layout revision 1 with a minor of 4 or more, and refuses a library without
+the symbol, which it reads as 1.0, layout revision 1.
+=GprEngineLoaderContractTest.cpp= fails when the library drops one of the
+five symbols or reports another stamp.
 =_force_batch=, =_model_state=, =_set_callbacks=, =_hint= and
 =_neighbor_options= are optional; a host finds them with =dlsym=.
 
