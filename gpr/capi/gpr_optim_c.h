@@ -121,9 +121,18 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * gpr_mpi_world_rank, gpr_omp_max_threads, gpr_atoms_n_moving,
  * gpr_model_n_observations, gpr_neb_result_converged, gpr_neb_result_n_images
  * and similar) do not return these codes; their comments say what they
- * return. GPR_ERR_CHOLESKY, GPR_ERR_OPTIMIZER and GPR_ERR_NOT_CONVERGED are
- * normally reserved; gpr_model_train_marginal_likelihood_checked returns
- * GPR_ERR_OPTIMIZER when a fit does not produce finite parameters.
+ * return. GPR_ERR_CHOLESKY and GPR_ERR_NOT_CONVERGED are reserved: no
+ * function returns them. Only gpr_model_train_marginal_likelihood_checked
+ * returns GPR_ERR_OPTIMIZER, when the fit throws std::runtime_error (or a
+ * class derived from it), or returns a non-finite objective or a wrong
+ * number of length scales.
+ *
+ * Any other C++ exception that reaches the boundary of a status function
+ * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
+ * GPR_ERR_SIZE_LIMIT; std::invalid_argument and std::domain_error ->
+ * GPR_ERR_INVALID_ARG; any other std::exception -> GPR_ERR_ORACLE after an
+ * oracle callback failed in the call, else GPR_ERR_INTERNAL; anything else ->
+ * GPR_ERR_INTERNAL.
  */
 enum {
     GPR_SUCCESS = 0,
