@@ -1172,11 +1172,19 @@ int gpr_model_prediction_supported_checked(gpr_model_t model,
  * scaled by y_scale^2 * calibration_factor.
  *
  * Preconditions and failure modes:
- * - Requires a trained exact-kernel HS-SVD MAP model using the requested
- *   noise unchanged. Other paths return GPR_ERR_UNSUPPORTED without writing
- *   output buffers.
+ * - Requires a trained exact-kernel HS-SVD MAP model. Other paths return
+ *   GPR_ERR_UNSUPPORTED without writing output buffers.
+ * - The noise is the model's likelihood variance plus jitter, floored by the
+ *   same condition floor the trained mean, log-determinant and LOO routes
+ *   invert, so a noise below that floor (an analytic oracle's 0, or an HVP
+ *   roundoff variance) names the posterior the model was trained on. When the
+ *   floored noise leaves the certificate less margin than its own backward
+ *   error, it is raised to the smallest noise that does (mu_min >= eps_k,
+ *   i.e. 2 eps_k - lambda_min_cert); the posterior variance is nondecreasing
+ *   in the noise, so the upper endpoint also bounds the variance at the
+ *   floored noise.
  * - Requires K + sigma2 I to be certified positive definite above the factor's
- *   eigen/QR backward-error bound. Certification failure returns
+ *   eigen/QR backward-error bound at that noise. Certification failure returns
  *   GPR_ERR_CHOLESKY. This precondition applies to K + sigma2 I; the bordered
  *   matrix and its Schur value need not be positive semidefinite.
  */

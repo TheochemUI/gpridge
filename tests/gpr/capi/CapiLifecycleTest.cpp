@@ -697,3 +697,89 @@ TEST(CapiLifecycle, DimerSearchRefusesAZeroSeparation)
     EXPECT_EQ(calls, 0);
     gpr_atoms_destroy(atoms);
 }
+
+// An energy-variance interval for a model trained at a noise below the
+// condition floor (the variance of an HVP-roundoff or analytic oracle) must
+// certify the same floored noise the trained factor inverted, not refuse it.
+TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
+{
+    constexpr int n_obs = 4;
+    constexpr int n_coords = 6;
+    double R[n_obs * n_coords] = {};
+    double E[n_obs];
+    double G[n_obs * n_coords];
+    for (int i = 0; i < n_obs; ++i) {
+        double* x = R + i * n_coords;
+        x[3] = 1.0 + 0.15 * i;
+        x[4] = 0.05 * i;
+        ASSERT_EQ(gpr_potential_lj(x, 2, 1.0, 1.0, &E[i], G + i * n_coords),
+                  GPR_SUCCESS);
+    }
+    const double queries[2 * n_coords] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0,
+                                          0.0, 0.0, 0.0, 1.4, 0.1,  0.0};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 40;
+    config.sigma2 = 1e-28;
+    config.jitter_sigma2 = 0.0;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(model, R, E, G, n_obs, n_coords), GPR_SUCCESS);
+
+    double lo[2] = {-9.0, -9.0};
+    double hi[2] = {-9.0, -9.0};
+    ASSERT_EQ(gpr_model_predict_energy_variance_interval(model, queries, 2,
+                                                         n_coords, lo, hi),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    for (int q = 0; q < 2; ++q) {
+        double point = 0.0;
+        double gradient[n_coords];
+        ASSERT_EQ(gpr_model_predict_variance(model, queries + q * n_coords,
+                                             &point, gradient, n_coords),
+                  GPR_SUCCESS);
+        EXPECT_TRUE(std::isfinite(lo[q]) && std::isfinite(hi[q]));
+        EXPECT_LE(lo[q], hi[q]);
+        EXPECT_GE(hi[q], point);
+    }
+
+    // Every noise below the floor is the same floored noise and so the same
+    // interval, whether set on the trained model or given at training.
+    for (const double oracle_variance: {1e-32, 1e-24}) {
+        double other_lo[2] = {-9.0, -9.0};
+        double other_hi[2] = {-9.0, -9.0};
+        ASSERT_EQ(gpr_model_set_sigma2(model, oracle_variance), GPR_SUCCESS);
+        ASSERT_EQ(gpr_model_predict_energy_variance_interval(
+                      model, queries, 2, n_coords, other_lo, other_hi),
+                  GPR_SUCCESS)
+            << "sigma2 = " << oracle_variance << ": " << gpr_last_error();
+        for (int q = 0; q < 2; ++q) {
+            EXPECT_EQ(other_lo[q], lo[q]);
+            EXPECT_EQ(other_hi[q], hi[q]);
+        }
+    }
+
+    // An analytic oracle reports variance 0 exactly.
+    gpr_model_t analytic = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(analytic, nullptr);
+    config.sigma2 = 0.0;
+    ASSERT_EQ(gpr_model_init(analytic, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(analytic, R, E, G, n_obs, n_coords), GPR_SUCCESS);
+    double exact_lo[2] = {-9.0, -9.0};
+    double exact_hi[2] = {-9.0, -9.0};
+    ASSERT_EQ(gpr_model_predict_energy_variance_interval(
+                  analytic, queries, 2, n_coords, exact_lo, exact_hi),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    for (int q = 0; q < 2; ++q) {
+        EXPECT_EQ(exact_lo[q], lo[q]);
+        EXPECT_EQ(exact_hi[q], hi[q]);
+    }
+    gpr_model_destroy(analytic);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}

@@ -2395,8 +2395,10 @@ TEST_CASE("Bordered variance retains kernel assembly asymmetry and zero rank",
     CHECK(zero_interval.front().upper >= 1.0);
 }
 
-TEST_CASE("Bordered variance rejects indefinite M, sub-resolution noise, and caches factor builds",
-          "[hssvd][variance][enclosure]")
+TEST_CASE(
+    "Bordered variance rejects indefinite M, floors sub-resolution noise, and "
+    "caches factor builds",
+    "[hssvd][variance][enclosure]")
 {
     // Indefinite M must throw and cache the failure.
     Eigen::MatrixXd K_indef(3, 3);
@@ -2414,7 +2416,7 @@ TEST_CASE("Bordered variance rejects indefinite M, sub-resolution noise, and cac
                     std::runtime_error);
     CHECK(bad_basis.borderedFactorBuildsForTesting() == builds_after_err);
 
-    // Sub-resolution noise throws on a singular PSD kernel.
+    // Sub-resolution noise on a singular PSD kernel.
     Eigen::MatrixXd A_sub(4, 2);
     A_sub << 1.0, 0.2,
              0.5, 1.0,
@@ -2423,10 +2425,26 @@ TEST_CASE("Bordered variance rejects indefinite M, sub-resolution noise, and cac
     const Eigen::MatrixXd K_sub = A_sub * A_sub.transpose();
     gpr::StableBasisND sub_basis;
     sub_basis.factorizeKernel(K_sub, 0.0, 0.0);
-    CHECK_THROWS_AS(
-        sub_basis.noisyBorderedVarianceIntervals(
-            K_sub.leftCols(1), K_sub.diagonal().head(1), 1e-32),
-        std::runtime_error);
+    // Noise below the condition floor is the floored noise every other
+    // route inverts, so raw noise below it names one certified posterior.
+    const auto floored_interval = sub_basis.noisyBorderedVarianceIntervals(
+        K_sub.leftCols(1), K_sub.diagonal().head(1), 0.0);
+    REQUIRE(floored_interval.size() == 1);
+    CHECK(std::isfinite(floored_interval.front().lower));
+    CHECK(floored_interval.front().upper >= floored_interval.front().lower);
+    for (const double sub_floor: {1e-32, 1e-28, 1e-24}) {
+        const auto same = sub_basis.noisyBorderedVarianceIntervals(
+            K_sub.leftCols(1), K_sub.diagonal().head(1), sub_floor);
+        REQUIRE(same.size() == 1);
+        CHECK(same.front().lower == floored_interval.front().lower);
+        CHECK(same.front().upper == floored_interval.front().upper);
+    }
+    const double floor_noise = sub_basis.conditionFlooredNoise(0.0);
+    CHECK(floor_noise > 0.0);
+    const auto at_floor = sub_basis.noisyBorderedVarianceIntervals(
+        K_sub.leftCols(1), K_sub.diagonal().head(1), floor_noise);
+    CHECK(at_floor.front().lower == floored_interval.front().lower);
+    CHECK(at_floor.front().upper == floored_interval.front().upper);
 
     // Design-only factorizations cannot certify an exact-kernel interval.
     Eigen::MatrixXd X(10, 2);

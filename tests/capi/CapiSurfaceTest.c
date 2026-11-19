@@ -510,19 +510,26 @@ static void test_model_hessian(void)
               GPR_ERR_UNSUPPORTED);
         gpr_model_destroy(rff_model);
 
-        /* Sub-resolution noise must be refused rather than returning [v, v] */
+        /* Noise below the condition floor is floored as in training, so every
+         * such noise names one posterior instead of being refused. */
         gpr_model_t subres_model = gpr_model_create(GPR_MODEL_GP);
         gpr_model_config_t subres_cfg = gpr_model_config_defaults();
-        double sub_lo = 0.0, sub_hi = 0.0;
+        double sub_lo = 0.0, sub_hi = 0.0, other_lo = 0.0, other_hi = 0.0;
         subres_cfg.sigma2 = 1e-32;
         subres_cfg.jitter_sigma2 = 0.0;
         CHECK(gpr_model_init(subres_model, &subres_cfg, atoms) == GPR_SUCCESS);
         CHECK(gpr_model_train(subres_model, R_train, E_train, G_train, 2,
                               N_COORDS) == GPR_SUCCESS);
-        CHECK(gpr_model_set_sigma2(subres_model, 1e-32) == GPR_SUCCESS);
         CHECK(gpr_model_predict_energy_variance_interval(
                   subres_model, query, 1, N_COORDS, &sub_lo, &sub_hi) ==
-              GPR_ERR_UNSUPPORTED);
+              GPR_SUCCESS);
+        CHECK(sub_lo <= sub_hi);
+        CHECK(gpr_model_set_sigma2(subres_model, 1e-24) == GPR_SUCCESS);
+        CHECK(gpr_model_predict_energy_variance_interval(
+                  subres_model, query, 1, N_COORDS, &other_lo, &other_hi) ==
+              GPR_SUCCESS);
+        CHECK(other_lo == sub_lo);
+        CHECK(other_hi == sub_hi);
         gpr_model_destroy(subres_model);
     }
 

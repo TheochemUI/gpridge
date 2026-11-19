@@ -1342,9 +1342,9 @@ int gpr_model_predict_energy_variance_interval(gpr_model_t model,
     try {
         if (!model->model->tryGateEnergyVarianceInterval(query, lower, upper) ||
             lower.size() != n_queries || upper.size() != n_queries) {
-            return fail(
-                GPR_ERR_UNSUPPORTED,
-                "energy variance interval requires an exact-kernel HS-SVD MAP model using the requested noise");
+            return fail(GPR_ERR_UNSUPPORTED,
+                        "energy variance interval requires an exact-kernel "
+                        "HS-SVD MAP model");
         }
     } catch (const std::domain_error& err) {
         return fail(GPR_ERR_CHOLESKY, err.what());

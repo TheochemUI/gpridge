@@ -706,13 +706,10 @@ bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
         throw std::logic_error(
             "energy variance interval covariance assembly failed");
 
-    const double total_sigma2 = totalPosteriorNoiseVariance();
-    if (hssvd_basis_.conditionFlooredNoise(total_sigma2) != total_sigma2)
-        return false;
     std::vector<BorderedVarianceInterval> intervals;
     try {
         intervals = hssvd_basis_.noisyBorderedVarianceIntervals(
-            Kstar, prior_diag, total_sigma2);
+            Kstar, prior_diag, totalPosteriorNoiseVariance());
     } catch (const std::runtime_error& err) {
         throw std::domain_error(err.what());
     }

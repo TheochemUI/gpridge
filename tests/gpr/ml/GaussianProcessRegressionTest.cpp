@@ -17463,11 +17463,24 @@ TEST_F(GaussianProcessRegressionTest,
     this->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
     EXPECT_FALSE(this->tryGateEnergyVarianceInterval(query, lo, hi));
 
-    // A path that would replace the requested noise is unsupported.
+    // Noise below the condition floor is the floored noise the trained
+    // factor inverts, so every sub-floor request names one posterior.
     this->setUncertaintyMode(gpr::UncertaintyMode::MAP);
-    this->getLikGaussian().setSigma2(1.0e-32);
     this->setJitterSigma2(0.0);
-    EXPECT_FALSE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+    this->getLikGaussian().setSigma2(0.0);
+    ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+    const Eigen::RowVectorXd lo_exact = lo;
+    const Eigen::RowVectorXd hi_exact = hi;
+    for (const double sub_floor: {1.0e-32, 1.0e-28, 1.0e-24}) {
+        this->getLikGaussian().setSigma2(sub_floor);
+        ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+        for (Eigen::Index i = 0; i < 2; ++i) {
+            EXPECT_TRUE(std::isfinite(lo(i)) && std::isfinite(hi(i)));
+            EXPECT_GE(hi(i), lo(i));
+            EXPECT_EQ(lo(i), lo_exact(i));
+            EXPECT_EQ(hi(i), hi_exact(i));
+        }
+    }
 }
 
 }  // namespace gpr::tests
