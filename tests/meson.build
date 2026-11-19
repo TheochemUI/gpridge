@@ -358,6 +358,21 @@ fortran_capi_parity_test = executable(
 )
 test('test_fortran_capi_parity', fortran_capi_parity_test, env: test_env, timeout: 300)
 
+fortran_bq_test = executable(
+    'test_fortran_bayesian_quadrature',
+    files('../fortran/gpr_optim.f90', 'fortran/BayesianQuadratureTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_bayesian_quadrature',
+    fortran_bq_test,
+    env: test_env,
+    timeout: 300,
+)
+
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
 add_languages('c', required: true)
@@ -2590,6 +2605,14 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'check_bindings_parity.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_binding_abi_generation',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'sync_binding_abi.py',
         ],
         workdir: meson.project_source_root(),
     )
