@@ -22,12 +22,15 @@ gpr_bq_create
 gpr_bq_destroy
 gpr_bq_dimension
 gpr_bq_fit_hyperparameters_checked
+gpr_bq_get_basis
 gpr_bq_get_extra_sigma2
 gpr_bq_get_lengthscales_checked
 gpr_bq_get_magn_sigma2
 gpr_bq_integrate_checked
 gpr_bq_integrate_cumulative_checked
+gpr_bq_integrate_measure_checked
 gpr_bq_integrate_report_checked
+gpr_bq_integrate_uncertainty_checked
 gpr_bq_kernel_double_integral_checked
 gpr_bq_kernel_mean_checked
 gpr_bq_n_lengthscales
@@ -36,6 +39,7 @@ gpr_bq_predict_batch_checked
 gpr_bq_reset
 gpr_bq_sample_cumulative_checked
 gpr_bq_select_batch_candidates_checked
+gpr_bq_set_basis
 gpr_bq_set_extra_sigma2
 gpr_bq_set_lengthscales_checked
 gpr_bq_set_magn_sigma2

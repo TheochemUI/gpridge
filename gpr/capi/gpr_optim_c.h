@@ -239,6 +239,24 @@ typedef enum {
     GPR_BQ_HYPER_MARGINALIZED = 4
 } gpr_bq_hyper_mode_t;
 
+/** @brief Integration measure. A uniform box is the Lebesgue integral divided
+ * by the volume. */
+typedef enum {
+    GPR_BQ_MEASURE_LEBESGUE_BOX = 0,
+    GPR_BQ_MEASURE_UNIFORM_BOX = 1,
+    GPR_BQ_MEASURE_GAUSSIAN = 2
+} gpr_bq_measure_kind_t;
+
+/**
+ * @brief Bayes-Sard basis. The historical default is the constant basis
+ * through `use_prior_mean` and is not one of these values.
+ */
+typedef enum {
+    GPR_BQ_BASIS_NONE = 0,
+    GPR_BQ_BASIS_CONSTANT = 1,
+    GPR_BQ_BASIS_AFFINE = 2
+} gpr_bq_basis_t;
+
 /** @} */
 
 /* ======================================================================
@@ -485,6 +503,26 @@ typedef struct {
     double effective_nugget;
     int quadrature_models;
 } gpr_bq_integral_report_t;
+
+/**
+ * @brief Integral uncertainty split by source. `variance` is the historical
+ * report, including the leave-one-out factor. The other fields are not
+ * coverage corrections: `loo_predictive_scale` may be below one, and
+ * `numerical_abs_tolerance` is a moment bound that is not added into
+ * `variance`.
+ */
+typedef struct {
+    double mean;
+    double variance;
+    double gp_variance;
+    double observation_noise_variance;
+    double hyperparameter_variance;
+    double numerical_abs_tolerance;
+    double loo_predictive_scale;
+    double variance_model;
+    double measure_mass;
+    int quadrature_models;
+} gpr_bq_uncertainty_t;
 
 /** @brief LOO summary plus the number of z-scores written separately. */
 typedef struct {
@@ -1300,6 +1338,27 @@ int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
                                     size_t lower_len, const double* upper,
                                     size_t upper_len, int n_dims,
                                     gpr_bq_integral_report_t* report);
+/* Integrate a Lebesgue box, the uniform probability on that box, or a
+ * Gaussian. For a box, lower and upper hold n_dims values and mean and
+ * covariance may be null. For a Gaussian, mean holds n_dims values and
+ * covariance holds n_dims * n_dims row-major values. mass_out receives the
+ * measure mass: the volume, one, or one. Stays on provisional ABI 1.18. */
+int gpr_bq_integrate_measure_checked(gpr_bq_t bq, int kind, const double* lower,
+                                     size_t lower_len, const double* upper,
+                                     size_t upper_len, const double* mean,
+                                     size_t mean_len, const double* covariance,
+                                     size_t covariance_len, int n_dims,
+                                     double* mean_out, double* var_out,
+                                     double* mass_out);
+int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
+                                         const double* lower, size_t lower_len,
+                                         const double* upper, size_t upper_len,
+                                         const double* mean, size_t mean_len,
+                                         const double* covariance,
+                                         size_t covariance_len, int n_dims,
+                                         gpr_bq_uncertainty_t* report);
+int gpr_bq_set_basis(gpr_bq_t bq, int basis);
+int gpr_bq_get_basis(gpr_bq_t bq, int* basis_out);
 int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
                                         size_t lower_len,
                                         const double* upper_limits,

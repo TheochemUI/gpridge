@@ -784,6 +784,84 @@ impl BayesianQuadrature {
         Ok(report)
     }
 
+    pub fn set_basis(&self, basis: i32) -> Result<()> {
+        check(unsafe { raw::gpr_bq_set_basis(self.ptr, basis) })
+    }
+
+    pub fn basis(&self) -> Result<i32> {
+        let mut basis = 0;
+        check(unsafe { raw::gpr_bq_get_basis(self.ptr, &mut basis) })?;
+        Ok(basis)
+    }
+
+    pub fn integrate_measure(
+        &self,
+        kind: i32,
+        lower: &[f64],
+        upper: &[f64],
+        mean: &[f64],
+        covariance: &[f64],
+    ) -> Result<(f64, f64, f64)> {
+        let dims = if kind == raw::GPR_BQ_MEASURE_GAUSSIAN as i32 {
+            mean.len() as i32
+        } else {
+            lower.len() as i32
+        };
+        let (mut integral, mut variance, mut mass) = (0.0, 0.0, 0.0);
+        check(unsafe {
+            raw::gpr_bq_integrate_measure_checked(
+                self.ptr,
+                kind,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                mean.as_ptr(),
+                mean.len(),
+                covariance.as_ptr(),
+                covariance.len(),
+                dims,
+                &mut integral,
+                &mut variance,
+                &mut mass,
+            )
+        })?;
+        Ok((integral, variance, mass))
+    }
+
+    pub fn integrate_uncertainty(
+        &self,
+        kind: i32,
+        lower: &[f64],
+        upper: &[f64],
+        mean: &[f64],
+        covariance: &[f64],
+    ) -> Result<raw::gpr_bq_uncertainty_t> {
+        let dims = if kind == raw::GPR_BQ_MEASURE_GAUSSIAN as i32 {
+            mean.len() as i32
+        } else {
+            lower.len() as i32
+        };
+        let mut report = unsafe { std::mem::zeroed() };
+        check(unsafe {
+            raw::gpr_bq_integrate_uncertainty_checked(
+                self.ptr,
+                kind,
+                lower.as_ptr(),
+                lower.len(),
+                upper.as_ptr(),
+                upper.len(),
+                mean.as_ptr(),
+                mean.len(),
+                covariance.as_ptr(),
+                covariance.len(),
+                dims,
+                &mut report,
+            )
+        })?;
+        Ok(report)
+    }
+
     pub fn integrate_cumulative(
         &self,
         lower: &[f64],

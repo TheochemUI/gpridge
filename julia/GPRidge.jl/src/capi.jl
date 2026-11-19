@@ -31,6 +31,12 @@ const GPR_BQ_HYPER_ML = Cint(1)
 const GPR_BQ_HYPER_MAP = Cint(2)
 const GPR_BQ_HYPER_TP_MARGINAL = Cint(3)
 const GPR_BQ_HYPER_MARGINALIZED = Cint(4)
+const GPR_BQ_MEASURE_LEBESGUE_BOX = Cint(0)
+const GPR_BQ_MEASURE_UNIFORM_BOX = Cint(1)
+const GPR_BQ_MEASURE_GAUSSIAN = Cint(2)
+const GPR_BQ_BASIS_NONE = Cint(0)
+const GPR_BQ_BASIS_CONSTANT = Cint(1)
+const GPR_BQ_BASIS_AFFINE = Cint(2)
 
 # Optimization algorithms (gpr_optim_alg_t)
 const GPR_OPT_SCG = Cint(0)
@@ -568,6 +574,46 @@ function bq_kernel_double_integral(bq::BayesianQuadrature, lower, upper)
                  Cint, Ptr{Cdouble}),
                 handle(bq), lo, length(lo), hi, length(hi), d, out))
     return out[]
+end
+
+function bq_set_basis!(bq::BayesianQuadrature, basis::Integer)
+    check(ccall((:gpr_bq_set_basis, lib[]), Cint, (Ptr{Cvoid}, Cint),
+                handle(bq), Cint(basis)))
+    return bq
+end
+
+function bq_basis(bq::BayesianQuadrature)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_bq_get_basis, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}),
+                handle(bq), out))
+    return out[]
+end
+
+function bq_integrate_measure(bq::BayesianQuadrature, kind::Integer, lower, upper, mean, covariance)
+    lo = collect(Cdouble, vec(lower)); hi = collect(Cdouble, vec(upper))
+    mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
+    d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
+    integral = Ref{Cdouble}(0); variance = Ref{Cdouble}(0); mass = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_integrate_measure_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                 Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+                handle(bq), Cint(kind), lo, length(lo), hi, length(hi),
+                mu, length(mu), cov, length(cov), Cint(d), integral, variance, mass))
+    return (integral[], variance[], mass[])
+end
+
+function bq_integrate_uncertainty(bq::BayesianQuadrature, kind::Integer, lower, upper, mean, covariance)
+    lo = collect(Cdouble, vec(lower)); hi = collect(Cdouble, vec(upper))
+    mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
+    d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
+    report = Ref(zero_struct(BQUncertainty))
+    check(ccall((:gpr_bq_integrate_uncertainty_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Ptr{BQUncertainty}),
+                handle(bq), Cint(kind), lo, length(lo), hi, length(hi),
+                mu, length(mu), cov, length(cov), Cint(d), report))
+    return report[]
 end
 
 function bq_integrate(bq::BayesianQuadrature, lower, upper)

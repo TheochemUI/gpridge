@@ -116,6 +116,12 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_BQ_HYPER_MAP          = 2
   integer(c_int), parameter, public :: GPR_BQ_HYPER_TP_MARGINAL  = 3
   integer(c_int), parameter, public :: GPR_BQ_HYPER_MARGINALIZED = 4
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_LEBESGUE_BOX = 0
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_UNIFORM_BOX = 1
+  integer(c_int), parameter, public :: GPR_BQ_MEASURE_GAUSSIAN = 2
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_NONE = 0
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_CONSTANT = 1
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_AFFINE = 2
 
   type, public, bind(C) :: BQConfig
     integer(c_int) :: dimension
@@ -157,6 +163,19 @@ module gpr_optim
     real(c_double) :: tp_variance_scale
     real(c_double) :: condition_number
     real(c_double) :: effective_nugget
+    integer(c_int) :: quadrature_models
+  end type
+
+  type, public, bind(C) :: BQUncertainty
+    real(c_double) :: mean
+    real(c_double) :: variance
+    real(c_double) :: gp_variance
+    real(c_double) :: observation_noise_variance
+    real(c_double) :: hyperparameter_variance
+    real(c_double) :: numerical_abs_tolerance
+    real(c_double) :: loo_predictive_scale
+    real(c_double) :: variance_model
+    real(c_double) :: measure_mass
     integer(c_int) :: quadrature_models
   end type
 
@@ -670,6 +689,40 @@ module gpr_optim
       integer(c_size_t), value :: nl, nu
       integer(c_int), value :: d
       type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_measure_checked(bq, kind, &
+        lower, nl, upper, nu, mean, nm, cov, nc, d, mout, vout, mass) &
+        bind(C, name='gpr_bq_integrate_measure_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: kind, d
+      real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      real(c_double) :: mout, vout, mass
+    end function
+
+    integer(c_int) function c_gpr_bq_integrate_uncertainty_checked(bq, kind, &
+        lower, nl, upper, nu, mean, nm, cov, nc, d, report) &
+        bind(C, name='gpr_bq_integrate_uncertainty_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      integer(c_int), value :: kind, d
+      real(c_double), intent(in) :: lower(*), upper(*), mean(*), cov(*)
+      integer(c_size_t), value :: nl, nu, nm, nc
+      type(*) :: report
+    end function
+
+    integer(c_int) function c_gpr_bq_set_basis(bq, basis) bind(C, name='gpr_bq_set_basis')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+      integer(c_int), value :: basis
+    end function
+
+    integer(c_int) function c_gpr_bq_get_basis(bq, basis) bind(C, name='gpr_bq_get_basis')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: bq
+      integer(c_int) :: basis
     end function
 
     integer(c_int) function c_gpr_bq_integrate_cumulative_checked(bq, lower, nl, upper, nu, nlim, d, mean, nm, cov, nc) &

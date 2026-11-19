@@ -516,6 +516,32 @@ bq_integrate <- function(bq, lower, upper, report = FALSE) {
           lower = as.numeric(lower), upper = as.numeric(upper))
 }
 
+#' Integrate under a Lebesgue box, a uniform box, or a Gaussian measure
+#' @export
+bq_integrate_measure <- function(bq, kind, lower = numeric(), upper = numeric(),
+                                 mean = numeric(), covariance = numeric()) {
+  bq_call(bq, "integrate_measure", kind = as.integer(kind),
+          lower = as.numeric(lower), upper = as.numeric(upper),
+          mean = as.numeric(mean), covariance = as.numeric(covariance))
+}
+
+#' Split integral uncertainty by source
+#' @export
+bq_integrate_uncertainty <- function(bq, kind, lower = numeric(),
+                                     upper = numeric(), mean = numeric(),
+                                     covariance = numeric()) {
+  bq_call(bq, "integrate_uncertainty", kind = as.integer(kind),
+          lower = as.numeric(lower), upper = as.numeric(upper),
+          mean = as.numeric(mean), covariance = as.numeric(covariance))
+}
+
+#' Select a Bayes-Sard basis
+#' @export
+bq_set_basis <- function(bq, basis) {
+  bq_call(bq, "set_basis", basis = as.integer(basis))
+  invisible(bq)
+}
+
 #' Enum constants of the gpr_optim C API
 #'
 #' @export
@@ -571,6 +597,12 @@ gpr_constants <- function() {
     GPR_BQ_HYPER_MAP = 2L,
     GPR_BQ_HYPER_TP_MARGINAL = 3L,
     GPR_BQ_HYPER_MARGINALIZED = 4L,
+    GPR_BQ_MEASURE_LEBESGUE_BOX = 0L,
+    GPR_BQ_MEASURE_UNIFORM_BOX = 1L,
+    GPR_BQ_MEASURE_GAUSSIAN = 2L,
+    GPR_BQ_BASIS_NONE = 0L,
+    GPR_BQ_BASIS_CONSTANT = 1L,
+    GPR_BQ_BASIS_AFFINE = 2L,
     GPR_UQ_MAP = 0L,
     GPR_UQ_BMA = 1L,
     GPR_UQ_LAPLACE = 2L,
