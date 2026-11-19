@@ -1547,6 +1547,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 300,
+        is_parallel: false,
     )
     test(
         'test_scalapackbackend_np6',
@@ -1555,6 +1556,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 300,
+        is_parallel: false,
     )
 
     mpi_consistency_exe = executable(
@@ -1737,6 +1739,7 @@ if linalg_backend in ['scalapack', 'slate']
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 180,
+            is_parallel: false,
         )
     endforeach
 endif
@@ -2055,6 +2058,7 @@ foreach test : test_array
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 60,
+            is_parallel: false,
         )
     endif
     if test.get(0) == 'test_potential_collective_failure' and linalg_backend in [
@@ -2226,6 +2230,7 @@ foreach test : test_array
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
         endforeach
     endif
@@ -2387,6 +2392,7 @@ foreach slow_test : [
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
             test(
                 'test_training_quadratic_np' + ranks,
