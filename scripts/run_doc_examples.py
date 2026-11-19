@@ -131,6 +131,8 @@ REPO_LAYOUT_PAGES = {"README.org", "README.md", "docs/configuration.md", "python
 # --coverage fails on a tracked org or Markdown file with fenced code that is
 # neither a source above nor named here.
 EXCLUDED = {
+    "docs/design/usability-audit-searches.md": "a design record; its code blocks "
+    "quote the shortest existing calls to show where they are hard to use",
     "bench/": "benchmark campaign records and cluster run books; they need the "
     "HPC allocations and datasets they describe",
     "eessi/": "EESSI cluster run records",
