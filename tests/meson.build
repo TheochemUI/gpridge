@@ -1055,6 +1055,7 @@ test_array = [  #
         'test_bayesian_quadrature_measures',
         files('gpr/bo/BayesianQuadratureMeasuresTest.cpp'),
     ],
+    ['test_kernel_embedding', files('gpr/bo/KernelEmbeddingTest.cpp')],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
