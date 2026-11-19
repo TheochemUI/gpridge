@@ -1163,7 +1163,8 @@ int gpr_model_prediction_supported_checked(gpr_model_t model,
                                            int n_coords, int* supported);
 
 /**
- * @brief Certified energy-variance enclosure [lower, upper] for each query (ABI 1.14).
+ * @brief Certified energy-variance enclosure [lower, upper] for each query
+ * (ABI 1.14).
  *
  * Evaluates the HS-SVD MAP bordered Schur variance enclosure
  *   var_E_lower_out[j] <= var_E(x_j) <= var_E_upper_out[j]

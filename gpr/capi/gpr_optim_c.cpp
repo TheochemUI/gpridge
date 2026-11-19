@@ -1333,8 +1333,8 @@ int gpr_model_predict_energy_variance_interval(gpr_model_t model,
     }
 
     gpr::Observation query;
-    query.R = Eigen::Map<const Eigen::Matrix<
-        double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(
+    query.R = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                             Eigen::Dynamic, Eigen::RowMajor>>(
         R_queries, n_queries, n_coords);
 
     Eigen::RowVectorXd lower;
