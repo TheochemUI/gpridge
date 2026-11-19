@@ -43,6 +43,8 @@ and changed with =gpr_bq_get_lengthscales_checked= and
 =gpr_bq_set_lengthscales_checked=. The signal variance accessors are
 =gpr_bq_get_magn_sigma2= and =gpr_bq_set_magn_sigma2=; the additional nugget
 accessors are =gpr_bq_get_extra_sigma2= and =gpr_bq_set_extra_sigma2=.
+=gpr_bq_set_basis= selects no, constant, or affine Bayes--Sard moments, and
+=gpr_bq_get_basis= reports the active selection.
 
 =gpr_bq_predict_batch_checked= predicts scalar posterior means and variances.
 For box measures, =gpr_bq_kernel_mean_checked= evaluates kernel means and
