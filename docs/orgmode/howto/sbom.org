@@ -36,13 +36,33 @@ available to direct registry consumers. The build itself uses
 The digest is the SHA-256 of the exact =gpridge.cdx.json= bytes. SPDX 2.3 and
 SPDX 3.0 carry the same packages, artifact files, checksums, and relationships,
 but they are not part of the embedded digest.
-=GPR_SBOM_SHA256= keeps that digest in the library's string data without
-adding a C ABI entry. From Python, =gpr_optim.build_info= returns the same
-digest when the installed documents match the embedded value. Dependency
-versions come from
-=runtime_dependency_versions= when that function is importable. Until then
-=build_info()["source"]= is =gpridge-internal-fallback= and the versions are
-the CycloneDX components.
+=GPR_SBOM_SHA256= and =GPR_SOURCE_DATE_EPOCH= are compiled into the library as
+a string marker and into =gpr_optim._core.build_info=. Neither adds a C ABI
+entry. =_core.build_info= returns those two strings and the library version.
+=gpr_optim.build_info.read_build_info= returns the same digest when the
+installed CycloneDX file matches. A stale =GPRIDGE_SBOM_DIR= is skipped in
+favor of a later copy; if nothing else matches, it raises =SbomLookupError=
+and names that variable. The search list is the directory next to the module
+and =<prefix>/share/gpridge/sbom=, so a library installed without a copy
+inside the Python package is still found.
+
+The root component hash is SHA-256 over the tracked source tree (=git ls-files=,
+sorted by path) when that tree's git toplevel is the source root. Otherwise
+it is the hash of =meson.build=, and =gpridge:source-digest-scope= says which.
+=gpridge:git-dirty= is =true= when a tracked file differs from HEAD. A
+directory inside some other repository does not inherit that repository's
+commit.
+
+Each dependency is hashed from the library that matches its name, or from the
+first =-l= argument when the name does not match. Every other resolved
+library is its own SPDX file. A header-only dependency is recorded with no
+file hash. SPDX 2.3 =fileName= values are relative paths. The SPDX 3
+=createdBy= IRI is the =SoftwareAgent= element =https://gpridge.org/tool/gpridge-sbom=
+in the same document.
+
+Dependency versions come from =runtime_dependency_versions= when that function
+is importable. Until then =read_build_info()["source"]= is
+=gpridge-internal-fallback= and the versions are the CycloneDX components.
 
 * Turning it on
 
@@ -73,7 +93,7 @@ hashes and verifies that a second run is byte-identical.
 #+begin_src bash :eval no :why needs an installed prefix that contains the SBOM
 sha256sum share/gpridge/sbom/gpridge.cdx.json
 # This value is gpridge.sbom.sha256 and the digest embedded in the library.
-python -c "import gpr_optim; print(gpr_optim.build_info()['sbom_sha256'])"
+python -c "import gpr_optim.build_info; print(gpr_optim.build_info.read_build_info()['sbom_sha256'])"
 #+end_src
 
 An empty =sha256= means this build was configured with =sbom=disabled.
