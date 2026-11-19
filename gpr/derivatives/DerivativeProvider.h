@@ -7,8 +7,10 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <limits>
+#include <string>
 #include <utility>
 
 namespace gpr::derivatives {
@@ -22,8 +24,9 @@ using ForceFunction = std::function<bool(const Vector&, Vector&)>;
 /** A type-erased Hessian and Hessian-vector-product provider.
  *
  * False means that the derivative is unavailable or that an input/evaluation
- * was invalid. Implementations return the Hessian of the energy; force-based
- * providers therefore negate the force Jacobian.
+ * was invalid; callback exceptions are caught at this boundary and reported
+ * through the optional reason string. Implementations return the Hessian of
+ * the energy; force-based providers therefore negate the force Jacobian.
  */
 class DerivativeProvider {
 public:
@@ -46,35 +49,114 @@ public:
                static_cast<bool>(hessian_vector_);
     }
 
-    [[nodiscard]] bool hessian(const Vector& position, Matrix& result) const
+    [[nodiscard]] bool hessian(const Vector& position, Matrix& result,
+                               std::string* reason = nullptr) const noexcept
     {
         result.resize(0, 0);
-        if (!hessian_ || position.size() == 0 || !position.allFinite() ||
-            !hessian_(position, result) || result.rows() != position.size() ||
-            result.cols() != position.size() || !result.allFinite()) {
-            result.resize(0, 0);
+        if (!hessian_) {
+            setReason(reason, "derivative provider is unavailable");
             return false;
         }
+        if (position.size() == 0 || !position.allFinite()) {
+            setReason(reason, "position must be non-empty and finite");
+            return false;
+        }
+        try {
+            if (!hessian_(position, result)) {
+                result.resize(0, 0);
+                setReason(reason, "hessian callback returned false");
+                return false;
+            }
+        } catch (const std::exception& error) {
+            result.resize(0, 0);
+            setReason(reason, error.what());
+            return false;
+        } catch (...) {
+            result.resize(0, 0);
+            setReason(reason, "hessian callback threw non-standard exception");
+            return false;
+        }
+        if (result.rows() != position.size() ||
+            result.cols() != position.size()) {
+            result.resize(0, 0);
+            setReason(reason, "hessian output shape mismatch");
+            return false;
+        }
+        if (!result.allFinite()) {
+            result.resize(0, 0);
+            setReason(reason, "hessian output contains non-finite entries");
+            return false;
+        }
+        clearReason(reason);
         return true;
     }
 
-    [[nodiscard]] bool hessianVector(const Vector& position,
-                                     const Vector& direction,
-                                     Vector& result) const
+    [[nodiscard]] bool hessianVector(
+        const Vector& position, const Vector& direction, Vector& result,
+        std::string* reason = nullptr) const noexcept
     {
         result.resize(0);
-        if (!hessian_vector_ || position.size() == 0 ||
-            direction.size() != position.size() || !position.allFinite() ||
-            !direction.allFinite() ||
-            !hessian_vector_(position, direction, result) ||
-            result.size() != position.size() || !result.allFinite()) {
-            result.resize(0);
+        if (!hessian_vector_) {
+            setReason(reason, "derivative provider is unavailable");
             return false;
         }
+        if (position.size() == 0 || !position.allFinite()) {
+            setReason(reason, "position must be non-empty and finite");
+            return false;
+        }
+        if (direction.size() != position.size() || !direction.allFinite()) {
+            setReason(reason,
+                      "direction must match position size and be finite");
+            return false;
+        }
+        try {
+            if (!hessian_vector_(position, direction, result)) {
+                result.resize(0);
+                setReason(reason, "hessian-vector callback returned false");
+                return false;
+            }
+        } catch (const std::exception& error) {
+            result.resize(0);
+            setReason(reason, error.what());
+            return false;
+        } catch (...) {
+            result.resize(0);
+            setReason(reason,
+                      "hessian-vector callback threw non-standard exception");
+            return false;
+        }
+        if (result.size() != position.size()) {
+            result.resize(0);
+            setReason(reason, "hessian-vector output size mismatch");
+            return false;
+        }
+        if (!result.allFinite()) {
+            result.resize(0);
+            setReason(reason,
+                      "hessian-vector output contains non-finite entries");
+            return false;
+        }
+        clearReason(reason);
         return true;
     }
 
 private:
+    static void setReason(std::string* reason, const char* message) noexcept
+    {
+        if (reason == nullptr) return;
+        try {
+            *reason = (message != nullptr && message[0] != '\0')
+                          ? message
+                          : "derivative evaluation failed";
+        } catch (...) {
+        }
+    }
+
+    static void clearReason(std::string* reason) noexcept
+    {
+        if (reason != nullptr) reason->clear();
+    }
+
     HessianFunction hessian_;
     HessianVectorFunction hessian_vector_;
 };
