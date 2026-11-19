@@ -253,6 +253,19 @@ struct BQIntegralReport
     quadrature_models::Cint
 end
 
+struct BQUncertainty
+    mean::Cdouble
+    variance::Cdouble
+    gp_variance::Cdouble
+    observation_noise_variance::Cdouble
+    hyperparameter_variance::Cdouble
+    numerical_abs_tolerance::Cdouble
+    loo_predictive_scale::Cdouble
+    variance_model::Cdouble
+    measure_mass::Cdouble
+    quadrature_models::Cint
+end
+
 struct BQLooReport
     summary::CalibrationReport
     z_score_count::Csize_t
@@ -448,6 +461,11 @@ const _LAYOUT = (
         (:loo_calibration_scale, 72), (:tp_variance_scale, 80),
         (:condition_number, 88), (:effective_nugget, 96),
         (:quadrature_models, 104))),
+    (BQUncertainty, 80, (
+        (:mean, 0), (:variance, 8), (:gp_variance, 16),
+        (:observation_noise_variance, 24), (:hyperparameter_variance, 32),
+        (:numerical_abs_tolerance, 40), (:loo_predictive_scale, 48),
+        (:variance_model, 56), (:measure_mass, 64), (:quadrature_models, 72))),
     (BQLooReport, 80, ((:summary, 0), (:z_score_count, 72))),
     (NebReport, 120, (
         (:struct_size, 0), (:converged, 8), (:convergence_status, 12),
