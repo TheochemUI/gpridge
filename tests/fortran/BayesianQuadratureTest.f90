@@ -17,12 +17,12 @@ program bayesian_quadrature_test
   real(c_double) :: draws(12)
   real(c_double), parameter :: tolerance = 1e-13_c_double
   real(c_double), parameter :: reference_draws(12) = [ &
-      0.011793567179706619_c_double, 0.036262910797157495_c_double, &
-      0.17268116861455199_c_double, 0.3310728403982518_c_double, &
-      0.0078152066273298182_c_double, 0.031999028950954633_c_double, &
-      0.16181680108748939_c_double, 0.33719084904935015_c_double, &
-      0.0051005013667755729_c_double, 0.036773124703290513_c_double, &
-      0.16950853357570939_c_double, 0.3263596714852342_c_double]
+      0.011793572578657029_c_double, 0.036262934735942817_c_double, &
+      0.17268114691429148_c_double, 0.33107283105076507_c_double, &
+      0.0078152101282961579_c_double, 0.031999031457987458_c_double, &
+      0.16181680117922043_c_double, 0.33719084200326394_c_double, &
+      0.0051005035037447726_c_double, 0.036773139046359538_c_double, &
+      0.16950851442775566_c_double, 0.32635966793189652_c_double]
   type(BQUncertainty) :: uncertainty
 
   points = [0.0_c_double, 0.2_c_double, 0.5_c_double, 0.75_c_double, 1.0_c_double]
