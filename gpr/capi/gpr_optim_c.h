@@ -121,8 +121,11 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * gpr_mpi_world_rank, gpr_omp_max_threads, gpr_atoms_n_moving,
  * gpr_model_n_observations, gpr_neb_result_converged, gpr_neb_result_n_images
  * and similar) do not return these codes; their comments say what they
- * return. GPR_ERR_CHOLESKY and GPR_ERR_NOT_CONVERGED are reserved: no
- * function returns them. Only gpr_model_train_marginal_likelihood_checked
+ * return. GPR_ERR_NOT_CONVERGED is reserved: no function returns it.
+ * GPR_ERR_CHOLESKY comes back from gpr_model_predict_energy_variance_interval,
+ * gpr_model_predict_energy_variance_interval_checked and
+ * gpr_model_get_noise_floor_report when the factor or Schur certificate
+ * cannot be built. Only gpr_model_train_marginal_likelihood_checked
  * returns GPR_ERR_OPTIMIZER, when the fit throws std::runtime_error (or a
  * class derived from it), or returns a non-finite objective or a wrong
  * number of length scales.
