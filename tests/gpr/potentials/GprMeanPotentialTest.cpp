@@ -264,9 +264,8 @@ TEST(GprMeanPotentialTest, AcceptsNonperiodicAndMixedPeriodicSlabBoxes)
         pot::GprMeanPotential surface(model);
         std::vector<double> forces(6);
         double energy = 0.0;
-        std::array<double, 9> query_box{12.0 + 5.0e-13, 0.0, 0.0,
-                                        0.0,            12.0 - 5.0e-13, 0.0,
-                                        0.0,            0.0, 35.0};
+        std::array<double, 9> query_box{
+            12.0 + 5.0e-13, 0.0, 0.0, 0.0, 12.0 - 5.0e-13, 0.0, 0.0, 0.0, 35.0};
         surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
                       &energy, nullptr, query_box.data());
         EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
@@ -280,7 +279,7 @@ TEST(GprMeanPotentialTest, AcceptsNonperiodicAndMixedPeriodicSlabBoxes)
     }
 }
 
-TEST(GprMeanPotentialTest, ResetModelRejectsNullAndChangesEpoch)
+TEST(GprMeanPotentialTest, ResetModelRejectsNullAndMonotonicallyAdvancesEpoch)
 {
     const gpr::Observation train = twoPoint();
     auto first = std::make_shared<gpr::GaussianProcessRegression>();
@@ -288,13 +287,26 @@ TEST(GprMeanPotentialTest, ResetModelRejectsNullAndChangesEpoch)
     fitCholesky(*first, train);
     fitCholesky(*second, train);
     pot::GprMeanPotential surface(first);
-    const std::uint64_t before = surface.surfaceEpoch();
+
+    std::vector<std::uint64_t> epochs{surface.surfaceEpoch()};
+    for (int refit = 0; refit < 3; ++refit) {
+        first->updateModelWithFullData(train);
+        epochs.push_back(surface.surfaceEpoch());
+        EXPECT_GT(epochs.back(), epochs[epochs.size() - 2]);
+    }
+    ASSERT_GT(first->factorEpoch(), second->factorEpoch() + 1);
 
     EXPECT_THROW(surface.resetModel(nullptr), std::invalid_argument);
+    EXPECT_EQ(surface.surfaceEpoch(), epochs.back());
+
     surface.resetModel(second);
-    EXPECT_NE(surface.surfaceEpoch(), before);
+    epochs.push_back(surface.surfaceEpoch());
+    EXPECT_GT(epochs.back(), epochs[epochs.size() - 2]);
     EXPECT_EQ(surface.paramsKey(), surface.surfaceEpoch());
-    EXPECT_EQ(surface.surfaceEpoch(), 2 + second->factorEpoch());
+
+    second->updateModelWithFullData(train);
+    epochs.push_back(surface.surfaceEpoch());
+    EXPECT_GT(epochs.back(), epochs[epochs.size() - 2]);
 }
 
 TEST(GprMeanPotentialTest, SessionEpochFollowsFactorEpoch)

@@ -155,14 +155,22 @@ def test_rgpot_adapter_round_trip_matches_direct_prediction():
 def test_rgpot_adapter_tracks_refits_and_remains_native():
     model = fitted_surface()
     surface = model.as_rgpot()
-    old_epoch = surface.surface_epoch()
+    epochs = [surface.surface_epoch()]
 
-    added = query(model, 1.42)
+    for distance in (1.42, 1.46, 1.52):
+        extra = query(model, distance)
+        extra.calc = LennardJones()
+        model.append(extra)
+        epochs.append(surface.surface_epoch())
+        assert epochs[-1] > epochs[-2]
+
+    added = query(model, 1.58)
     added.calc = LennardJones()
     model.observe(added).fit()
+    epochs.append(surface.surface_epoch())
+    assert epochs[-1] > epochs[-2]
 
     assert model.as_rgpot() is surface
-    assert surface.surface_epoch() != old_epoch
     atoms = query(model)
     direct_energy, direct_forces = model.predict(atoms)
     energy, forces, _ = surface(

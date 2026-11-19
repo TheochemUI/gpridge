@@ -56,7 +56,8 @@ public:
 
 private:
     std::shared_ptr<gpr::GaussianProcessRegression> owned_model_;
-    std::uint64_t model_generation_ = 0;
+    std::uint64_t epoch_base_ = 0;
+    std::uint64_t base_factor_epoch_ = 0;
     gpr::GaussianProcessRegression* model_ = nullptr;
     gpr::neb::ActiveLearningSession* session_ = nullptr;
 
