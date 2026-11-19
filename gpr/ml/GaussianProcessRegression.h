@@ -3489,6 +3489,18 @@ public:
         const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
         Eigen::RowVectorXd& energy_variance_upper);
 
+    /// Whether tryGateEnergyVarianceInterval can certify this model: an
+    /// exact-kernel HS-SVD MAP posterior with no replacement path active.
+    [[nodiscard]] bool canCertifyEnergyVarianceInterval() const;
+
+    /// The noise the trained factor conditions on (likelihood variance plus
+    /// jitter, condition-floored), the certificate gap
+    /// eps_k - lambda_min_cert of the exact-kernel factor, and the noise the
+    /// interval certifies. Returns false when the interval is unsupported;
+    /// throws std::runtime_error when the factor cannot be built.
+    [[nodiscard]] bool tryBorderedNoiseReport(
+        BorderedNoiseReport& report) const;
+
     /**
      * @brief Hook called inside calculateVarianceLaplace at each CCD grid
      *        point, right after calculateMeanPrediction (so b := L^{-1} y is

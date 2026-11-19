@@ -1870,6 +1870,35 @@ int gpr_model_predict_energy_variance_interval_checked(
         var_E_upper_out);
 }
 
+int gpr_model_get_noise_floor_report(gpr_model_t model,
+                                     gpr_noise_floor_report_t* out)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->trained || model->model == nullptr)
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+
+    gpr::BorderedNoiseReport noise;
+    try {
+        if (!model->model->tryBorderedNoiseReport(noise)) {
+            return fail(GPR_ERR_UNSUPPORTED,
+                        "noise floor report requires an exact-kernel "
+                        "HS-SVD MAP model");
+        }
+    } catch (const std::runtime_error& err) {
+        return fail(GPR_ERR_CHOLESKY, err.what());
+    }
+    out->sigma2_requested = noise.requested;
+    out->sigma2_floored = noise.floored;
+    out->certificate_gap = noise.certificate_gap;
+    out->sigma2_interval = noise.interval;
+    out->floor_active = noise.floor_active ? 1 : 0;
+    out->certified = noise.certified ? 1 : 0;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 // ======================================================================
 // Section 7: Hyperparameter Access
 // ======================================================================

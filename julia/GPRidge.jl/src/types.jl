@@ -292,6 +292,15 @@ struct RffSelection
     full_gram_bytes::Clonglong
 end
 
+struct NoiseFloorReport
+    sigma2_requested::Cdouble
+    sigma2_floored::Cdouble
+    certificate_gap::Cdouble
+    sigma2_interval::Cdouble
+    floor_active::Cint
+    certified::Cint
+end
+
 struct LjParams
     n_atoms::Cint
     epsilon::Cdouble

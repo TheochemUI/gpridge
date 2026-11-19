@@ -1493,6 +1493,26 @@ NB_MODULE(_core, m) {
       .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
               "Read/write access to the atomic configuration.");
 
+  nb::class_<gpr::BorderedNoiseReport>(
+      m, "NoiseFloorReport",
+      "Condition-floored noise and certificate gap of a trained model.")
+      .def_prop_ro(
+          "sigma2_requested",
+          [](const gpr::BorderedNoiseReport &r) { return r.requested; })
+      .def_prop_ro("sigma2_floored",
+                   [](const gpr::BorderedNoiseReport &r) { return r.floored; })
+      .def_prop_ro(
+          "certificate_gap",
+          [](const gpr::BorderedNoiseReport &r) { return r.certificate_gap; })
+      .def_prop_ro("sigma2_interval",
+                   [](const gpr::BorderedNoiseReport &r) { return r.interval; })
+      .def_prop_ro(
+          "floor_active",
+          [](const gpr::BorderedNoiseReport &r) { return r.floor_active; })
+      .def_prop_ro("certified", [](const gpr::BorderedNoiseReport &r) {
+        return r.certified;
+      });
+
   // --- RFF feature selection ---
   nb::class_<gpr::RFFFeatureSelection>(
       m, "RFFFeatureSelection",
@@ -2345,6 +2365,62 @@ NB_MODULE(_core, m) {
           },
           "positions"_a, "direction"_a,
           "One action of the posterior-mean Hessian: H(positions) @ direction.")
+      .def(
+          "predict_energy_variance_interval",
+          [](gpr::GaussianProcessRegression &gp,
+             const Eigen::MatrixXd &positions) {
+            if (gp.getAlpha().size() <= 0) {
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            }
+            if (positions.rows() <= 0 || positions.cols() <= 0) {
+              raise_gpridge("InvalidArgumentError",
+                            "positions must be a non-empty matrix");
+            }
+            if (!gp.canCertifyEnergyVarianceInterval()) {
+              raise_gpridge("UnsupportedError",
+                            "variance interval requires an exact-kernel "
+                            "HS-SVD MAP model");
+            }
+            gpr::Observation query;
+            query.R = positions;
+            Eigen::RowVectorXd lower;
+            Eigen::RowVectorXd upper;
+            try {
+              if (!gp.tryGateEnergyVarianceInterval(query, lower, upper)) {
+                raise_gpridge("UnsupportedError",
+                              "variance interval unavailable for this model");
+              }
+            } catch (const std::domain_error &err) {
+              raise_gpridge("CholeskyError", err.what());
+            }
+            return std::make_pair(Eigen::VectorXd(lower.transpose()),
+                                  Eigen::VectorXd(upper.transpose()));
+          },
+          "positions"_a,
+          "Certified energy-variance enclosure (lower, upper) at each row of "
+          "positions.")
+      .def(
+          "noise_floor_report",
+          [](const gpr::GaussianProcessRegression &gp) {
+            if (gp.getAlpha().size() <= 0) {
+              raise_gpridge("NotTrainedError",
+                            "model not trained; call optimize() first");
+            }
+            gpr::BorderedNoiseReport report;
+            try {
+              if (!gp.tryBorderedNoiseReport(report)) {
+                raise_gpridge("UnsupportedError",
+                              "noise floor report requires an exact-kernel "
+                              "HS-SVD MAP model");
+              }
+            } catch (const std::runtime_error &err) {
+              raise_gpridge("CholeskyError", err.what());
+            }
+            return report;
+          },
+          "Condition-floored noise, certificate gap and interval noise of the "
+          "trained model.")
       .def(
           "prediction_supported",
           [](const gpr::GaussianProcessRegression &gp,

@@ -663,6 +663,30 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     return true;
 }
 
+bool GaussianProcessRegression::canCertifyEnergyVarianceInterval() const
+{
+    return !(atomic_environment_model_ || active_posterior_ ||
+             (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
+             (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+             uncertainty_mode_ != UncertaintyMode::MAP ||
+             R_matrix.rows() <= 0 || R_indices.size() != R_matrix.rows() ||
+             !canUseHssvdVariance() ||
+             !hssvd_basis_.supportsBorderedVarianceInterval());
+}
+
+bool GaussianProcessRegression::tryBorderedNoiseReport(
+    BorderedNoiseReport& report) const
+{
+    if (!canCertifyEnergyVarianceInterval()) return false;
+    report = hssvd_basis_.borderedNoiseReport(totalPosteriorNoiseVariance());
+    report.requested = trainingToPhysicalNoiseVariance(report.requested);
+    report.floored = trainingToPhysicalNoiseVariance(report.floored);
+    report.certificate_gap =
+        trainingToPhysicalNoiseVariance(report.certificate_gap);
+    report.interval = trainingToPhysicalNoiseVariance(report.interval);
+    return true;
+}
+
 bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
     const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
     Eigen::RowVectorXd& energy_variance_upper)
@@ -673,14 +697,7 @@ bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
     const Index_t n = query.R.rows();
     const Index_t D = query.R.cols();
     if (n <= 0 || D <= 0) return false;
-    if (atomic_environment_model_ || active_posterior_ ||
-        (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) ||
-        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
-        uncertainty_mode_ != UncertaintyMode::MAP || R_matrix.rows() <= 0 ||
-        R_indices.size() != R_matrix.rows() || !canUseHssvdVariance() ||
-        !hssvd_basis_.supportsBorderedVarianceInterval()) {
-        return false;
-    }
+    if (!canCertifyEnergyVarianceInterval()) return false;
 
     EigenMatrix R_e = query.R;
     Eigen::VectorXd R_e_ind = Eigen::VectorXd::Zero(n);

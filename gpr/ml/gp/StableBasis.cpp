@@ -2960,9 +2960,7 @@ void StableBasisND::clearBorderedCache() noexcept
     bordered_cache_.rm.reset();
 }
 
-std::pair<std::shared_ptr<const StableBasisND::BorderedFactorCache>,
-          std::shared_ptr<const StableBasisND::BorderedRmCache>>
-StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
+void StableBasisND::buildBorderedFactorLocked() const
 {
     static_assert(std::numeric_limits<long double>::digits > 53 &&
                       std::numeric_limits<long double>::radix == 2 &&
@@ -2973,12 +2971,6 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
         Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
     using ExtendedVector = Eigen::Matrix<Extended, Eigen::Dynamic, 1>;
 
-    if (!(sigma2 >= 0.0) || !std::isfinite(sigma2)) {
-        throw BorderedVarianceError(
-            "bordered variance inputs do not match the stable basis");
-    }
-
-    std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
     if (!bordered_cache_.error.empty()) {
         throw BorderedVarianceError(bordered_cache_.error);
     }
@@ -3177,6 +3169,23 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
             throw BorderedVarianceError(err.what());
         }
     }
+}
+
+std::pair<std::shared_ptr<const StableBasisND::BorderedFactorCache>,
+          std::shared_ptr<const StableBasisND::BorderedRmCache>>
+StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
+{
+    using Extended = long double;
+    using ExtendedMatrix =
+        Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
+
+    if (!(sigma2 >= 0.0) || !std::isfinite(sigma2)) {
+        throw BorderedVarianceError(
+            "bordered variance inputs do not match the stable basis");
+    }
+
+    std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
+    buildBorderedFactorLocked();
 
     const auto factor = bordered_cache_.factor;
     if (factor->is_kernel_path)
@@ -3224,6 +3233,28 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
     }
 
     return {factor, bordered_cache_.rm};
+}
+
+BorderedNoiseReport StableBasisND::borderedNoiseReport(double sigma2) const
+{
+    if (!(sigma2 >= 0.0) || !std::isfinite(sigma2)) {
+        throw BorderedVarianceError(
+            "bordered variance inputs do not match the stable basis");
+    }
+    std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
+    buildBorderedFactorLocked();
+    const auto factor = bordered_cache_.factor;
+
+    BorderedNoiseReport report;
+    report.requested = sigma2;
+    report.floored = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    report.certificate_gap =
+        static_cast<double>(factor->eps_k - factor->lambda_min_cert);
+    report.interval = certifiedBorderedNoise(
+        factor->eps_k, factor->lambda_min_cert, report.floored);
+    report.floor_active = report.floored > report.requested;
+    report.certified = report.floored > report.certificate_gap;
+    return report;
 }
 
 std::vector<BorderedVarianceInterval>

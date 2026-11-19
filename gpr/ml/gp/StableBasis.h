@@ -68,6 +68,25 @@ struct BorderedVarianceInterval {
     double upper = 0.0;
 };
 
+/// The noise a trained stable basis conditions on, and how far the factor's
+/// backward error eats into it. `floored` is the condition-floored noise
+/// that every mean, log-determinant and LOO route inverts;
+/// `certificate_gap` = eps_k - lambda_min_cert, so M = K + floored I is
+/// certified positive definite exactly when floored > certificate_gap.
+/// `interval` is the noise the variance interval certifies: `floored`,
+/// raised to 2 eps_k - lambda_min_cert when that leaves the certificate less
+/// margin than its own backward error. All noise values are in the units of
+/// the sigma2 passed to the report; the GP converts them to the physical
+/// output frame.
+struct BorderedNoiseReport {
+    double requested = 0.0;
+    double floored = 0.0;
+    double certificate_gap = 0.0;
+    double interval = 0.0;
+    bool floor_active = false;
+    bool certified = false;
+};
+
 // 1D HS-SVD stable basis for K(x,z) = exp(-eps^2 (x-z)^2). The d-dimensional
 // separable SE kernel composes these per descriptor dimension via the
 // tensor-product eigenfunctions (build-out); this 1D core is the validated
@@ -432,10 +451,17 @@ public:
     /// eigenvalue mu_min of M = K + sigma2 I. This is a precondition on M,
     /// not on the bordered matrix: a negative Schur value is reported without
     /// clipping. Throws std::runtime_error when M cannot be certified.
-    /// Endpoints are rounded outward to binary64.
+    /// sigma2 is floored through conditionFlooredNoise, the noise the mean,
+    /// log-determinant and LOO routes invert, so M is the matrix the trained
+    /// factor used. Endpoints are rounded outward to binary64.
     std::vector<BorderedVarianceInterval> noisyBorderedVarianceIntervals(
         const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior_diag,
         double sigma2) const;
+    /// Condition-floored noise for the requested sigma2, the certificate gap
+    /// of the stored kernel factor and the noise the interval certifies.
+    /// Builds (and caches) the factor, and throws BorderedVarianceError when
+    /// it cannot be built.
+    BorderedNoiseReport borderedNoiseReport(double sigma2) const;
     /// Whether this factorization retained the exact assembled kernel needed
     /// by noisyBorderedVarianceIntervals. Design-only factorizations are not
     /// eligible for certification.
@@ -791,6 +817,7 @@ private:
         }
     };
 
+    void buildBorderedFactorLocked() const;
     std::pair<std::shared_ptr<const BorderedFactorCache>,
               std::shared_ptr<const BorderedRmCache>>
     ensureBorderedFactorAndRm(double sigma2) const;

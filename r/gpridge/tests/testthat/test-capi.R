@@ -233,6 +233,13 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_gt(length(pf$kstar), 0L)
   expect_identical(length(pf$kstar), length(pf$weights))
 
+  iv <- model_predict_energy_variance_interval(model, matrix(q0, nrow = 1L))
+  expect_length(iv$lower, 1L)
+  expect_lte(iv$lower, iv$upper)
+  noise <- model_noise_floor_report(model)
+  expect_gte(noise$sigma2_floored, noise$sigma2_requested)
+  expect_gte(noise$sigma2_interval, noise$sigma2_floored)
+
   model_set_rff_features(model, 0L, 0.0)
   sel <- model_rff_selection(model)
   expect_false(sel$automatic)
