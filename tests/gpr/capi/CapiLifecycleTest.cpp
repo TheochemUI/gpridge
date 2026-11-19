@@ -567,9 +567,24 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                 dense_evidence_relative_tolerance);
     EXPECT_NEAR(loo.calibration_scale, brute_force_loo_rms,
                 dense_evidence_relative_tolerance);
+    // This 35-by-35 kernel has cond_2(K) = 4.612e8. CHOLMOD selects the
+    // simplicial factor (flops/nnz(L) is under the supernodal switch) and
+    // the release build measures ||K-LL^T||_2/||K||_2 = 9.80e-17, one ulp,
+    // so the normwise solves move by at most 4.52e-8. With z_rms = 0.420
+    // the mean log density, whose magnitude is 3.260, moves by at most
+    // 4.52e-8 * (0.5 + 1.5 z_rms^2) = 3.46e-8. Scaling 1e-8 by
+    // max(1, |mean|) allows 3.26e-8 on that magnitude; 1.07e-8 covers the
+    // whole bound (3.49e-8) and the observed 1.79e-8 gap. Counting every
+    // elimination, n^2*eps*cond_2 = 1.25e-4, overstates a one-ulp residual
+    // and is not the tolerance. Eigen keeps the absolute 1e-8.
+#ifdef GPR_LINALG_CHOLMOD
+    const double loo_log_density_tolerance =
+        1.07e-8 * std::max(1.0, std::abs(loo.mean_log_predictive_density));
+#else
+    const double loo_log_density_tolerance = dense_evidence_relative_tolerance;
+#endif
     EXPECT_NEAR(loo.mean_log_predictive_density,
-                loo_log_density_sum / loo_count,
-                dense_evidence_relative_tolerance);
+                loo_log_density_sum / loo_count, loo_log_density_tolerance);
     EXPECT_DOUBLE_EQ(loo.empirical_coverage,
                      static_cast<double>(loo_covered) / loo_count);
     EXPECT_DOUBLE_EQ(loo.calibrated_coverage,
