@@ -745,6 +745,19 @@ const EigenMatrix& KokkosMolecularPosterior::trainingRows() const
 {
     return impl_->training.witness;
 }
+bool KokkosMolecularPosterior::matchesTraining(
+    const EigenMatrix& rows, const Eigen::VectorXd& channels,
+    const Eigen::VectorXd& noise, const Eigen::VectorXd& lengths,
+    double magnitude, double constant, double nugget, double jitter) const
+{
+    const auto& s = *impl_;
+    return valid() && sameVector(lengths, s.length_witness) &&
+           magnitude == s.hyper.magnitude &&
+           constant == s.hyper.energy_constant && nugget == s.nugget &&
+           jitter == s.configured_jitter && identical(rows, s.training.witness) &&
+           sameVector(channels, s.training.indices) &&
+           sameVector(noise, s.noise_witness);
+}
 KokkosMolecularStats KokkosMolecularPosterior::stats() const
 {
     auto result = impl_->stats;
