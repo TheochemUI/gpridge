@@ -96,6 +96,33 @@ static gpr_model_t trained_model(gpr_model_type_t type, gpr_atoms_t atoms)
     return model;
 }
 
+static void test_hssvd_backend(void)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    int enabled = -1;
+
+    CHECK(config.use_hssvd_backend == 1);
+    CHECK(gpr_model_get_hssvd_backend(NULL, &enabled) == GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_set_hssvd_backend(NULL, 0) == GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_set_hssvd_backend(model, 0) == GPR_ERR_INVALID_ARG);
+    CHECK(atoms != NULL);
+    CHECK(model != NULL);
+    config.use_hssvd_backend = 0;
+    CHECK(gpr_model_init(model, &config, atoms) == GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, NULL) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == 0);
+    CHECK(gpr_model_set_hssvd_backend(model, 1) == GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == 1);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 static void test_model_predictions(void)
 {
     const double queries[2 * N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0,
@@ -772,6 +799,7 @@ static void test_loo_calibration(void)
 int main(void)
 {
     test_atoms_descriptor();
+    test_hssvd_backend();
     test_model_predictions();
     test_checked_extents();
     test_model_hessian();

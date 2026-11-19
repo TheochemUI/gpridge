@@ -462,7 +462,7 @@ dimer_search <- function(force, atoms, positions, orientation,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 13L,
+    GPR_C_ABI_MINOR = 16L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -701,6 +701,15 @@ model_set_sigma2 <- function(model, value) {
 }
 #' @export
 model_jitter <- function(model) .Call("gpridge_model_jitter", model, PACKAGE = "gpridge")
+#' @export
+model_set_hssvd_backend <- function(model, enabled) {
+  .Call("gpridge_model_set_hssvd_backend", model, as.integer(enabled), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' @export
+model_hssvd_backend <- function(model) {
+  .Call("gpridge_model_hssvd_backend", model, PACKAGE = "gpridge")
+}
 #' @export
 model_alpha <- function(model, capacity) {
   .Call("gpridge_model_alpha", model, as.integer(capacity), PACKAGE = "gpridge")

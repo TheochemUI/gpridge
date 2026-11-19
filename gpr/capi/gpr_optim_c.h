@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 13
+#define GPR_C_ABI_MINOR 16
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -373,6 +373,18 @@ typedef struct {
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
+    /**
+     * HS-SVD eigen-form solver backend. Default: 1 (on), matching
+     * GaussianProcessRegression. Gradient-enhanced covariance is
+     * ill-conditioned, so the posterior solve uses the stable basis
+     * K = Psi diag(S^2) Psi^T with cond(Psi)=1 instead of the
+     * Cholesky-plus-jitter ladder. Set 0 to select Cholesky for comparison.
+     *
+     * This trailing field grows this non-size-versioned struct. Callers
+     * compiled with an older header must recompile before passing it to
+     * gpr_model_init; appending preserves every preceding field offset.
+     */
+    int use_hssvd_backend;
 } gpr_model_config_t;
 
 gpr_model_config_t gpr_model_config_defaults(void);
@@ -1245,6 +1257,15 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out);
 
 /** @brief Get the initialized model's numerical diagonal jitter variance. */
 int gpr_model_get_jitter(gpr_model_t model, double* out);
+
+/**
+ * @brief Enable (nonzero) or disable (zero) the HS-SVD solver backend.
+ * Takes effect on the next train.
+ */
+int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled);
+
+/** @brief Get the selected solver backend: 1 = HS-SVD, 0 = Cholesky. */
+int gpr_model_get_hssvd_backend(gpr_model_t model, int* out);
 
 /** @brief Number of training observations currently stored. */
 int gpr_model_n_observations(gpr_model_t model);

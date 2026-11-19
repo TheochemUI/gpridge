@@ -273,6 +273,25 @@ TEST_P(CapiModelState, JitterMatchesInitializationAndTraining)
     EXPECT_DOUBLE_EQ(jitter, config.jitter_sigma2);
 }
 
+TEST_P(CapiModelState, HssvdBackendDefaultsAndCholeskyOptInTrains)
+{
+    int enabled = -1;
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 1);
+
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, 0), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 0);
+    ASSERT_NO_FATAL_FAILURE(train());
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 0);
+
+    config.use_hssvd_backend = 1;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+    EXPECT_EQ(enabled, 1);
+}
+
 TEST_P(CapiModelState, AlphaMatchesNativePosteriorAndChecksCapacity)
 {
     double untouched = 12345;
@@ -335,6 +354,26 @@ TEST(CapiModelStateValidation, InvalidHandlesAndUninitializedJitterDoNotWrite)
     EXPECT_EQ(gpr_model_get_jitter(model, &value), GPR_ERR_INVALID_ARG);
     EXPECT_EQ(gpr_model_get_jitter(model, nullptr), GPR_ERR_INVALID_ARG);
     EXPECT_DOUBLE_EQ(value, 12345);
+    gpr_model_destroy(model);
+}
+
+TEST(CapiModelStateValidation, HssvdBackendRejectsInvalidAndUninitializedModels)
+{
+    int enabled = 12345;
+    EXPECT_EQ(gpr_model_set_hssvd_backend(nullptr, 0), GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_get_hssvd_backend(nullptr, &enabled),
+              GPR_ERR_NULL_HANDLE);
+    auto model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(gpr_model_set_hssvd_backend(model, 0), GPR_ERR_INVALID_ARG);
+    EXPECT_STREQ(gpr_last_error(),
+                 "model not initialized; call gpr_model_init first");
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, &enabled),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_STREQ(gpr_last_error(),
+                 "model not initialized; call gpr_model_init first");
+    EXPECT_EQ(gpr_model_get_hssvd_backend(model, nullptr), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(enabled, 12345);
     gpr_model_destroy(model);
 }
 
