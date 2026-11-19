@@ -1835,6 +1835,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
     last_scg_fallback_used_ = false;
+#ifdef USE_RGMIN
+    // Steps the SCG attempt finished before the L-BFGS fallback of the
+    // same call. A stall skip does not run SCG, so this stays zero and
+    // the reported count is the fallback alone. A later tie-release
+    // refit replaces both, because that refit owns the accepted point.
+    int scg_steps_before_fallback = 0;
+#endif
     last_failed_fit_improved_ = false;
     last_failed_fit_evaluable_ = true;
     last_fit_gradient_norm_ = std::numeric_limits<double>::quiet_NaN();
@@ -2239,6 +2246,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     auto run_map_optimizer = [&](auto& optimizer, auto& objective,
                                  auto callback) {
 #ifdef USE_RGMIN
+        // Each attempt reports its own SCG steps plus, when it falls
+        // back, that fallback. A previous attempt's latch must not
+        // attribute its L-BFGS steps to a later SCG-only refit.
+        last_scg_fallback_used_ = false;
+        scg_steps_before_fallback = 0;
         using Optimizer = std::decay_t<decltype(optimizer)>;
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             optimizer.setBox(parameter_lower, parameter_upper);
@@ -2693,6 +2705,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             if (needs_alternative) {
                 // A requested iteration limit does not establish a solver
                 // stall or change the optimizer sequence of later fits.
+                // The steps SCG already took belong to this fit even
+                // though L-BFGS finishes it.
+                scg_steps_before_fallback = optimizer.completedIterations;
                 if (!optimizer.exhaustedIterationBudget) {
                     scg_stalled_ = true;
                     scg_stall_scope_ = current_scg_scope;
@@ -3055,7 +3070,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     if (last_scg_fallback_used_) {
         const auto& alt = optimizer_state_->scg_alternative;
         last_scg_exhausted_iteration_budget_ = alt.exhaustedIterationBudget;
-        last_fit_iterations_ = alt.completedIterations;
+        last_fit_iterations_ =
+            scg_steps_before_fallback + alt.completedIterations;
         last_fit_stop_reason_ =
             alt.exhaustedIterationBudget ? "budget" : "library";
     } else
