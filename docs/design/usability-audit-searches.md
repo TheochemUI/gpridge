@@ -12,7 +12,7 @@ The test systems are the Lennard-Jones pentamer (`examples/lj-pentamer/`, barrie
 
 Shortest working call, after the system exists:
 
-```python
+```python :eval no :why quotes the shortest class-API call to show its friction; the system, slab and product, is not built here
 images = [slab.copy() for _ in range(7)]
 images[-1] = product
 band = GPNEB(images, oracle=EMT(), gp=GaussianProcess(uncertainty="map"), verbose=False)
@@ -36,7 +36,7 @@ Five statements, and the user must know three things that the call does not say.
 
 Shortest working call:
 
-```python
+```python :eval no :why quotes the shortest GPDimer call to show its friction; the start geometry is not built here
 dimer = GPDimer(start, oracle=EMT(), gp=GaussianProcess(), verbose=False)
 converged = dimer.run()
 ```
@@ -61,7 +61,7 @@ Shortest working call for `gp_minimize`: build an `AtomsConfiguration`, a `Minim
 
 ## Command line: `gprn`
 
-```sh
+```sh :eval no :why quotes the shortest command to show its friction; the one-call and CLI pages run the working commands
 gprn --reactant reactant.con --product product.con --potential lj
 ```
 
@@ -73,7 +73,7 @@ Two files and one flag. It works, and it is the shortest of all the entry points
 
 ## Command line: `gprd`
 
-```sh
+```sh :eval no :why quotes the shortest command to show its friction; the one-call and CLI pages run the working commands
 gprd --pos start.con --potential lj
 ```
 
