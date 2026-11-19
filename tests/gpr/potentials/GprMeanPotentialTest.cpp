@@ -169,10 +169,52 @@ TEST(GprMeanPotentialTest, ForceBatchMatchesTwoSequentialForces)
 TEST(GprMeanPotentialTest, WrapperExposesBatchSurface)
 {
     gpr::GaussianProcessRegression model;
-    fitCholesky(model, twoPoint());
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
     pot::GprMeanPotential surface(model);
     pot::PotentialWrapper wrapper = surface.asWrapper();
     EXPECT_TRUE(wrapper.hasForceBatch());
+
+    std::array<double, 6> midpoint{};
+    for (int i = 0; i < 6; ++i)
+        midpoint[static_cast<std::size_t>(i)] =
+            0.5 * (train.R(0, i) + train.R(1, i)) + 0.1;
+    const std::array<int, 2> species{29, 1};
+    const std::array<double, 9> box{};
+    std::array<double, 6> direct_forces{};
+    double direct_energy = 0.0;
+    double direct_variance = 0.0;
+    surface.force(2, midpoint.data(), species.data(), direct_forces.data(),
+                  &direct_energy, &direct_variance, box.data());
+    ASSERT_GT(direct_variance, 0.0);
+
+    std::array<double, 6> wrapped_forces{};
+    double wrapped_energy = 0.0;
+    double energy_rms = -1.0;
+    double force_rms = -1.0;
+    wrapper.forceWithUncertainty(2, midpoint.data(), species.data(),
+                                 wrapped_forces.data(), &wrapped_energy,
+                                 &energy_rms, &force_rms, box.data());
+    EXPECT_DOUBLE_EQ(wrapped_energy, direct_energy);
+    EXPECT_DOUBLE_EQ(energy_rms, std::sqrt(direct_variance));
+    EXPECT_DOUBLE_EQ(force_rms, 0.0);
+
+    std::array<double, 12> batch_pos{};
+    std::copy(midpoint.begin(), midpoint.end(), batch_pos.begin());
+    std::copy(midpoint.begin(), midpoint.end(), batch_pos.begin() + 6);
+    std::array<double, 12> batch_forces{};
+    std::array<double, 2> batch_energy{};
+    std::array<double, 2> batch_energy_rms{-1.0, -1.0};
+    std::array<double, 2> batch_force_rms{-1.0, -1.0};
+    wrapper.forceBatchWithUncertainty(2, 2, batch_pos.data(), species.data(),
+                                      batch_forces.data(), batch_energy.data(),
+                                      batch_energy_rms.data(),
+                                      batch_force_rms.data(), box.data());
+    for (std::size_t b = 0; b < 2; ++b) {
+        EXPECT_DOUBLE_EQ(batch_energy[b], direct_energy);
+        EXPECT_DOUBLE_EQ(batch_energy_rms[b], std::sqrt(direct_variance));
+        EXPECT_DOUBLE_EQ(batch_force_rms[b], 0.0);
+    }
 }
 
 TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
