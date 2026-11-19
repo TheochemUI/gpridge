@@ -592,6 +592,9 @@ gpr_constants <- function() {
     GPR_NORM_L2 = 0L,
     GPR_NORM_LINF = 1L,
     GPR_NORM_MAX_ATOM = 2L,
+    GPR_ROWS_UNMEASURABLE = 0L,
+    GPR_ROWS_CONSISTENT = 1L,
+    GPR_ROWS_CONTRADICTED = 2L,
     GPR_DIST_MAX_1D_LOG = 0L,
     GPR_DIST_RMSD = 1L,
     GPR_DIST_EMD = 2L,
@@ -757,6 +760,47 @@ model_append_fixed <- function(model, positions, energies, gradients) {
   .Call("gpridge_model_append_fixed", model, as.matrix(positions),
         as.numeric(energies), as.matrix(gradients), PACKAGE = "gpridge")
   invisible(model)
+}
+#' Refit from the fitted hyperparameters.
+#'
+#' The optimizer starts at the hyperparameters of the last fit instead of the
+#' data-derived defaults, and the posterior is rebuilt on every row.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param positions Numeric positions of every row, one row per observation.
+#' @param energies Numeric energy observations.
+#' @param gradients Numeric energy gradients matching `positions`.
+#' @return `model`, invisibly.
+#' @export
+model_train_warm <- function(model, positions, energies, gradients) {
+  .Call("gpridge_model_train_warm", model, as.matrix(positions),
+        as.numeric(energies), as.matrix(gradients), PACKAGE = "gpridge")
+  invisible(model)
+}
+#' Judge measured rows against a fitted posterior.
+#'
+#' Each row is judged in its energy and in its forces. An error above the
+#' posterior standard deviation adds `(e / sd)^2 / 2 - 1/2` nats of evidence,
+#' and the evidence of every judged row accumulates in the model until the
+#' next fit, however the rows are split over calls. The rows contradict the
+#' posterior when the running total reaches one nat. The evidence treats each
+#' component as an independent Gaussian surprise: it is a refit heuristic that
+#' bounds no action or rate.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param positions Numeric measured positions, one row per observation.
+#' @param energies Numeric measured energies, one per row of `positions`.
+#' @param gradients Numeric measured energy gradients matching `positions`.
+#' @param force_norm Norm of the force error: `"l2"`, `"linf"` or `"max_atom"`.
+#' @return A list with the integer `verdict` (`GPR_ROWS_UNMEASURABLE`,
+#'   `GPR_ROWS_CONSISTENT` or `GPR_ROWS_CONTRADICTED` of [gpr_constants()])
+#'   and the running `evidence_nats` since the last fit.
+#' @export
+model_rows_agree <- function(model, positions, energies, gradients,
+                             force_norm = "l2") {
+  .Call("gpridge_model_rows_agree", model, as.matrix(positions),
+        as.numeric(energies), as.matrix(gradients), .pick(force_norm, .norms, "force_norm"),
+        PACKAGE = "gpridge")
 }
 #' Calibrate force uncertainty on held-out observations.
 #'

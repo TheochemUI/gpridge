@@ -60,6 +60,7 @@ check accepts a library with the same major and an equal or higher minor.
 | Atoms descriptor                 | =atoms_simple(n)=, =atoms_create(n_atoms, ...)= | =atoms_simple(n)=, =atoms_create(; n_atoms, ...)= | =gpr_atoms_create_simple=, =gpr_atoms_create= |
 | Atom counts                      | =atoms_n_moving=, =atoms_n_pairtypes= | same names              | =gpr_atoms_n_moving=, =gpr_atoms_n_pairtypes= |
 | GP model                         | =model_create("gp")= or ="tp"=, =model_init=, =model_train= | =model_create(GPR_MODEL_GP)= or =GPR_MODEL_TP=, =model_init=, =model_train= | =gpr_model_create=, =gpr_model_init=, =gpr_model_train= |
+| Evidence-gated refit             | =model_rows_agree=, =model_train_warm=, =model_append_fixed= | =model_rows_agree=, =model_train_warm=, =model_append_fixed= | =gpr_model_rows_agree_checked=, =gpr_model_train_warm_checked=, =gpr_model_append_fixed_checked= |
 | Prediction                       | =model_predict=, =model_predict_variance= | same names          | =gpr_model_predict=, =gpr_model_predict_variance= |
 | Model state                      | =model_n_observations=, =model_lengthscales=, =model_magn_sigma2= | same names | =gpr_model_n_observations=, =gpr_model_get_lengthscales=, =gpr_model_get_magn_sigma2= |
 | Test potentials                  | =muller_brown(xy)=, =lennard_jones(x, n_atoms, epsilon, sigma)= | =muller_brown(xy)=, =lennard_jones(x; n_atoms, epsilon, sigma)= | =gpr_potential_muller_brown=, =gpr_potential_lj= |
