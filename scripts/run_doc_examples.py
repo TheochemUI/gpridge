@@ -38,6 +38,10 @@ Header arguments on ``#+begin_src`` lines:
 ``:needs-bin NAME``
     Run only when the executable NAME is found (``gprn`` and ``gprd``
     resolve to the build tree).
+``:needs-build``
+    Run only when a build tree was passed. Without one the block is
+    skipped, including under ``--strict``. Use it for a page whose
+    later blocks read files or libraries that only a build produces.
 ``:file NAME``
     Write the block to NAME in the scratch directory instead of running it,
     so that a later block can read it. Used for TOML and other data files.
@@ -265,6 +269,8 @@ def skip_reason(
     binary = a.get("needs-bin") or FOREIGN_TOOL.get(block.kind)
     if binary and find_binary(binary, bindirs) is None:
         return f"needs binary {binary}"
+    if "needs-build" in a and build is None:
+        return "no build tree"
     return None
 
 
@@ -1055,6 +1061,7 @@ def classify(block: Block) -> str:
         or         "needs-option" in a
         or "needs-hdf5" in a
         or "needs-bin" in a
+        or "needs-build" in a
         or "requires" in a
         or block.kind in FOREIGN_TOOL
     ):
