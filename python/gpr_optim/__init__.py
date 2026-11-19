@@ -227,6 +227,7 @@ try:
     )
     from gpr_optim.neb import GPNEB, GPLocalBand, search_local, search_periodic
     from gpr_optim.dimer import GPDimer
+    from gpr_optim._config import ResolvedConfig
     from gpr_optim.search import (
         DEFAULT_FMAX,
         DEFAULT_N_IMAGES,
@@ -297,6 +298,7 @@ __all__ = [
     "NEBResult",
     "DimerResult",
     "MinimizeResult",
+    "ResolvedConfig",
     "DEFAULT_FMAX",
     "DEFAULT_N_IMAGES",
     # Legacy
