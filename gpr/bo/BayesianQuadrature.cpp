@@ -1581,7 +1581,8 @@ public:
                               result.mean_shift_variance;
         const double roundoff =
             kVarianceRoundoffFactor * std::numeric_limits<double>::epsilon() *
-            (result.prior_variance + result.explained_variance);
+            (result.prior_variance + result.explained_variance +
+             std::abs(result.mean_shift_variance));
         if (result.raw_variance < -roundoff) {
             throw std::runtime_error(
                 "posterior integral variance is materially negative");
@@ -1651,7 +1652,11 @@ public:
         result.raw_variance = result.prior_variance -
                               result.explained_variance +
                               result.mean_shift_variance;
-        if (result.raw_variance < -roundoff) {
+        const double basis_roundoff =
+            kVarianceRoundoffFactor * std::numeric_limits<double>::epsilon() *
+            (result.prior_variance + result.explained_variance +
+             std::abs(result.mean_shift_variance));
+        if (result.raw_variance < -basis_roundoff) {
             throw std::runtime_error(
                 "posterior integral variance is materially negative");
         }
@@ -1699,7 +1704,8 @@ public:
             const double roundoff =
                 kVarianceRoundoffFactor *
                 std::numeric_limits<double>::epsilon() *
-                (node.prior_variance + node.explained_variance);
+                (node.prior_variance + node.explained_variance +
+                 std::abs(node.mean_shift_variance));
             report.numerical_abs_tolerance =
                 std::max(report.numerical_abs_tolerance, roundoff);
             report.tp_variance_scale +=
