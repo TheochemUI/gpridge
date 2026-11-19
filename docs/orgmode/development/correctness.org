@@ -23,12 +23,33 @@ No leak is suppressed: a leak in gpridge code is fixed, and a leak in a subproje
 CC=clang CXX=clang++ FUZZ_SECONDS=60 scripts/run_sanitizer_matrix.sh
 #+end_src
 
+The Python tests run under the same sanitizers with =scripts/run_sanitized_pytest.sh=, which takes a sanitized build tree configured with =-Dwith_python=true= and =-Dwith_ira=false=:
+
+#+begin_src bash :eval no :why builds the Python extension with Clang sanitizers and runs pytest against it
+CC=clang CXX=clang++ FC=gfortran meson setup build-sanitize-python \
+    --buildtype=debugoptimized -Db_lundef=false -Db_sanitize=address,undefined \
+    -Dwith_ira=false -Dwith_python=true -Dwith_tests=true -Duse_hdf5=false \
+    -Ddo_install=false
+scripts/run_sanitized_pytest.sh build-sanitize-python
+#+end_src
+
+=-Dwith_ira=false= is required, as in the matrix.
+IRA is built with the Fortran compiler and links that compiler's sanitizer runtime, which is not the Clang runtime of the rest of the build, and =gprn= then aborts with "linked against incompatible ASan runtimes".
+=meson setup= refuses the combination and names the option.
+The script configures a missing build directory with these options, stops on an existing one that was configured differently, and builds the tree before it runs the tests.
+
+The interpreter is not instrumented, so the script preloads the two runtimes into it, writes the reports to files in the build tree and runs =python/tests= without the tests marked =sanitizer_incompatible=.
+Those are =test_core_tls.py=, which removes =LD_PRELOAD= on purpose, and =test_docs_examples.py=, whose blocks start compilers and =cargo= that would inherit the preload; the Meson =docs= suite runs the same blocks.
+Leak detection is off for this run because the interpreter and NumPy keep allocations until exit.
+=tests/sanitizers/ubsan.supp= lists the one nanobind report that UndefinedBehaviorSanitizer raises, with its justification.
+
 AddressSanitizer + UndefinedBehaviorSanitizer can still be run directly:
 
 #+begin_src bash :eval no :why builds the whole test suite with Clang sanitizers
 CC=clang CXX=clang++ meson setup build-asan --buildtype=debugoptimized \
     -Db_lundef=false -Db_sanitize=address,undefined \
-    -Dwith_tests=true -Duse_capnp=true -Drgpot:with_rpc=true -Dwith_fuzzers=true
+    -Dwith_ira=false -Dwith_tests=true -Duse_capnp=true -Drgpot:with_rpc=true \
+    -Dwith_fuzzers=true
 meson compile -C build-asan
 ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 \
 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
@@ -36,6 +57,7 @@ UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 #+end_src
 
 Clang links the sanitizer runtime into each program and leaves its symbols undefined in a shared library, so the build needs =-Db_lundef=false=.
+It also needs =-Dwith_ira=false=, for the reason given above.
 With =halt_on_error=1=, UndefinedBehaviorSanitizer stops a test at its first report, so the report fails the test instead of only printing a line.
 
 GCC 13 and 14 do not build this configuration.
