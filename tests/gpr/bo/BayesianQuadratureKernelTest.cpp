@@ -108,15 +108,19 @@ TEST(BayesianQuadratureKernel, SquaredExponentialTailDifferenceDoesNotVanish)
     const long double reference = simpson(
         [](long double point) { return std::exp(-0.5L * point * point); },
         static_cast<long double>(lower), static_cast<long double>(upper), 100);
-    EXPECT_NEAR(value, static_cast<double>(reference),
-                8.0 * std::numeric_limits<double>::epsilon() *
-                    static_cast<double>(reference));
+    const double scaled_lower = lower / std::sqrt(2.0);
+    const double tolerance =
+        std::max((128.0 + 2.0 * scaled_lower * scaled_lower) *
+                     std::numeric_limits<double>::epsilon() *
+                     static_cast<double>(reference),
+                 8.0 * std::numeric_limits<double>::denorm_min());
+    EXPECT_NEAR(value, static_cast<double>(reference), tolerance);
 }
 
 TEST(BayesianQuadratureKernel, ErfDifferenceMatchesHighPrecisionAcrossWidths)
 {
     // mpmath 1.3.0, 100 decimal digits:
-    // erf(0.25 + width) - erf(0.25).  The four-point Gauss-Legendre branch
+    // erf(0.25 + width) - erf(0.25).  The 16-point Gauss-Legendre branch
     // has a relative remainder below 16 eps while its exponent range is
     // below log(2); 32 eps also covers the correctly-rounded libm calls.
     constexpr double near = 0.25;

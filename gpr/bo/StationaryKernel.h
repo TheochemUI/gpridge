@@ -233,22 +233,31 @@ inline double stableErfDifference(double lower, double upper,
     const double width = interval_width;
     const double far = near + width;
     if (width * (2.0 * near + width) < std::log(2.0)) {
-        const double midpoint = near + 0.5 * width;
-        const double half_width = 0.5 * width;
-        constexpr double inner_node = 0.3399810435848562648026658;
-        constexpr double outer_node = 0.8611363115940525752239465;
-        constexpr double inner_weight = 0.6521451548625461426269361;
-        constexpr double outer_weight = 0.3478548451374538573730639;
-        const auto scaled = [=](double node) {
-            const double offset = half_width * node;
-            return std::exp(-2.0 * midpoint * offset - offset * offset);
+        constexpr long double nodes[] = {
+            0.0950125098376374401853193L, 0.281603550779258913230461L,
+            0.458016777657227386342420L,  0.617876244402643748446672L,
+            0.755404408355003033895101L,  0.865631202387831743880468L,
+            0.944575023073232576077988L,  0.989400934991649932596154L,
         };
-        const double integral =
-            half_width *
-            (inner_weight * (scaled(inner_node) + scaled(-inner_node)) +
-             outer_weight * (scaled(outer_node) + scaled(-outer_node)));
-        return 2.0 / std::sqrt(std::acos(-1.0)) *
-               std::exp(-midpoint * midpoint) * integral;
+        constexpr long double weights[] = {
+            0.189450610455068496285397L,  0.182603415044923588866764L,
+            0.169156519395002538189312L,  0.149595988816576732081501L,
+            0.124628971255533872052476L,  0.0951585116824927848099251L,
+            0.0622535239386478928628438L, 0.0271524594117540948517806L,
+        };
+        const long double midpoint =
+            static_cast<long double>(near) + 0.5L * width;
+        const long double half_width = 0.5L * width;
+        long double integral = 0.0L;
+        for (std::size_t index = 0; index < std::size(nodes); ++index) {
+            const long double offset = half_width * nodes[index];
+            integral += weights[index] *
+                        (std::exp(-2.0L * midpoint * offset - offset * offset) +
+                         std::exp(2.0L * midpoint * offset - offset * offset));
+        }
+        integral *= half_width;
+        return static_cast<double>(2.0L / std::sqrt(std::acos(-1.0L)) *
+                                   std::exp(-midpoint * midpoint) * integral);
     }
     return std::erfc(near) - std::erfc(far);
 }
