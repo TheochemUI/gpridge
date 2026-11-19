@@ -35,8 +35,10 @@ and then the C API executables (`test_capi_c99`, `test_capi_surface`,
 checked C API harness, and the `.con` structure parser for `FUZZ_SECONDS` per
 target.
 
-`ASAN_DETECT_LEAKS` defaults to `1` in this matrix. For focused UB/OOB triage
-without dependency leak noise, run with `ASAN_DETECT_LEAKS=0`.
+`ASAN_DETECT_LEAKS` defaults to `1` and no leak is suppressed: a leak in
+gpridge code is fixed, and a leak in a subproject is fixed by a patch listed in
+that subproject's wrap file. Set `ASAN_DETECT_LEAKS=0` only
+to look past leaks while triaging another report.
 
 ### Python bindings and pytest
 

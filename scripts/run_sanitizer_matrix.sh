@@ -16,13 +16,13 @@ export CC CXX
 : "${SANITIZER_CLEAN_BUILDS:=1}"
 : "${OPTIONAL_SANITIZERS:=thread,memory}"
 : "${SANITIZER_TIMEOUT_MULTIPLIER:=3}"
-# Leak checks stay on by default. A caller that needs focused UB/OOB triage can
-# override this per run (ASAN_DETECT_LEAKS=0) without changing the script.
+# Leak detection is on and nothing is suppressed: a leak is fixed in gpridge,
+# or in a subproject through a patch listed in its wrap file.
 : "${ASAN_DETECT_LEAKS:=1}"
 # Known dependency failures that are tracked upstream. Keep these explicit so
 # the matrix still fails on every unexpected regression.
-: "${EXPECTED_ASAN_FAILURES:=test_readcon_repeated_round_trip,test_atomic_inducing}"
-: "${EXPECTED_TSAN_FAILURES:=test_capi_periodic_band,test_fortran_periodic_band,test_atomic_inducing,test_gpr,test_gprn_lennard_jones,test_gprn_shutdown,docs_example_README_org,docs_example_docs_configuration_md,docs_example_docs_orgmode_getting_started_quickstart_org,docs_example_docs_orgmode_howto_hpc_org,docs_example_docs_orgmode_howto_irc_certificate_org,docs_example_docs_orgmode_howto_mpi_org,docs_example_docs_orgmode_howto_profiling_org,docs_example_docs_orgmode_reference_bindings_abis_org,docs_example_docs_orgmode_tutorials_gprn_lj_pentamer_org,test_readcon_repeated_round_trip,capi_threads}"
+: "${EXPECTED_ASAN_FAILURES:=}"
+: "${EXPECTED_TSAN_FAILURES:=test_capi_periodic_band}"
 
 COMMON_MESON_ARGS=(
   --buildtype=debugoptimized
@@ -110,24 +110,8 @@ print_expected_failure_note() {
   local sanitizer="$1"
   local test_name="$2"
   case "$sanitizer:$test_name" in
-    address,undefined:test_readcon_repeated_round_trip)
-      printf '  - %s (dependency: readcon-core @ 524d878f93539f19e442490c934b53e2d96758db; owner: readcon-core maintainers)\n' \
-        "$test_name"
-      ;;
-    address,undefined:test_atomic_inducing)
-      printf '  - %s (project-owned sanitizer drift: AtomicInducingPosterior Eigen thread-compact arithmetic check)\n' \
-        "$test_name"
-      ;;
-    thread:test_capi_periodic_band|thread:test_fortran_periodic_band|thread:test_atomic_inducing|thread:test_gpr)
-      printf '  - %s (dependency: linkcell @ f930eca29981b5c59f41e29b453b548587dad17a; owner: linkcell maintainers)\n' \
-        "$test_name"
-      ;;
-    thread:test_gprn_lennard_jones|thread:test_gprn_shutdown|thread:docs_example_README_org|thread:docs_example_docs_configuration_md|thread:docs_example_docs_orgmode_getting_started_quickstart_org|thread:docs_example_docs_orgmode_howto_hpc_org|thread:docs_example_docs_orgmode_howto_irc_certificate_org|thread:docs_example_docs_orgmode_howto_mpi_org|thread:docs_example_docs_orgmode_howto_profiling_org|thread:docs_example_docs_orgmode_reference_bindings_abis_org|thread:docs_example_docs_orgmode_tutorials_gprn_lj_pentamer_org|thread:test_readcon_repeated_round_trip)
-      printf '  - %s (dependency: readcon-db @ 8c09078ef55210d5272bb0ca812c3d2ad25be2c8; owner: readcon-db maintainers)\n' \
-        "$test_name"
-      ;;
-    thread:capi_threads)
-      printf '  - %s (dependency: rgmin @ a6f07b63166374ecf8824db6f0f1f6ed4ecab7e2; owner: rgmin maintainers)\n' \
+    thread:test_capi_periodic_band)
+      printf '  - %s (dependency: linkcell, the revision in subprojects/linkcell.wrap; owner: linkcell maintainers)\n' \
         "$test_name"
       ;;
     *)
