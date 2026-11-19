@@ -213,8 +213,12 @@ PotentialWrapper GprMeanPotential::asWrapper()
     GprMeanPotential* self = this;
     auto wrapper = PotentialWrapper(
         [self](long N, const double* R, const int* atomicNrs, double* F,
-               double* U, double* variance, const double* box) {
-            self->force(N, R, atomicNrs, F, U, variance, box);
+               double* U, double* energy_noise_rms, const double* box) {
+            double variance = 0.0;
+            self->force(N, R, atomicNrs, F, U,
+                        energy_noise_rms ? &variance : nullptr, box);
+            if (energy_noise_rms)
+                *energy_noise_rms = std::sqrt(std::max(0.0, variance));
         });
     wrapper.setForceBatch([self](long N, std::size_t B, const double* R,
                                  const int* atomicNrs, double* F, double* U,
