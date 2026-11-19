@@ -428,7 +428,7 @@ the boundary and become a status.
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
 | =GPR_ERR_CHOLESKY=      | -5    | Reserved: no function returns it                          |
-| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw or gave non-finite parameters (=gpr_model_train_marginal_likelihood_checked= only) |
+| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or gave non-finite parameters (=gpr_model_train_marginal_likelihood_checked= only) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
@@ -441,6 +441,53 @@ can switch on them; the library never returns them today. =gpr_status_name(statu
 name of a code. =gpr_last_error_copy(buf, n)= copies the message into a
 caller buffer with =snprintf= semantics: the copy is terminated when
 =n > 0=, and a return value of at least =n= means it was cut.
+
+*Exceptions.* A function that returns a status, and a constructor that
+returns =NULL=, runs inside one handler that turns a C++ exception into a
+status (=status_from_exception=, =gpr/capi/gpr_optim_c.cpp:156-172=). The
+handler tries the types in the order below and the first match wins. The
+message is the exception's =what()= string, except for =std::bad_alloc= and a
+non-standard exception, whose messages are fixed.
+
+| Exception thrown                         | Status                | Message                        |
+|------------------------------------------+-----------------------+--------------------------------|
+| =std::bad_alloc=                         | =GPR_ERR_ALLOC=       | =memory allocation failed=     |
+| =std::length_error=                      | =GPR_ERR_SIZE_LIMIT=  | =what()=                       |
+| =std::invalid_argument=                  | =GPR_ERR_INVALID_ARG= | =what()=                       |
+| =std::domain_error=                      | =GPR_ERR_INVALID_ARG= | =what()=                       |
+| any other =std::exception=, after an oracle callback failed during the call | =GPR_ERR_ORACLE= | =what()= |
+| any other =std::exception=, with no oracle failure | =GPR_ERR_INTERNAL= | =what()=                |
+| anything not derived from =std::exception= | =GPR_ERR_INTERNAL=  | =unknown C++ exception=        |
+
+"Any other =std::exception=" includes =std::runtime_error=,
+=std::out_of_range=, =std::logic_error= and every other class not listed
+above. No exception maps to =GPR_ERR_NULL_HANDLE=, =GPR_ERR_NOT_TRAINED=,
+=GPR_ERR_UNSUPPORTED= or =GPR_ERR_ABI=; the functions return those
+directly after their own checks. An oracle failure is a C callback that
+writes a non-finite value. The adapter throws a =std::runtime_error= and
+sets a flag (=gpr/capi/gpr_optim_c.cpp:127-132=). When an exception
+leaves a search that ran with that flag set, the search wrapper marks the
+calling thread (=gpr/capi/gpr_optim_c.cpp:136-146=), and the handler then
+reports any =std::exception= that is not one of the first four rows as
+=GPR_ERR_ORACLE= (=gpr/capi/gpr_optim_c.cpp:167-169=).
+
+=gpr_model_train_marginal_likelihood_checked= is the one function that
+catches before this handler. Around the hyperparameter setup and the
+marginal-likelihood fit it catches =std::runtime_error=, and every class
+derived from it (for example =std::overflow_error=, =std::range_error=,
+=std::underflow_error= and =std::system_error=), and returns
+=GPR_ERR_OPTIMIZER= with the exception's message
+(=gpr/capi/gpr_optim_c.cpp:1735-1736=). A fit that returns without
+throwing but with a non-finite objective, or with a different number of
+length scales than the model has, also returns =GPR_ERR_OPTIMIZER=
+(=gpr/capi/gpr_optim_c.cpp:1738-1741=). Every other exception from that
+fit falls through to the table above: =std::bad_alloc= gives
+=GPR_ERR_ALLOC=, =std::length_error= gives =GPR_ERR_SIZE_LIMIT=,
+=std::invalid_argument= and =std::domain_error= give =GPR_ERR_INVALID_ARG=,
+and the other =std::logic_error= classes and non-standard exceptions give
+=GPR_ERR_INTERNAL=. A fit never gives =GPR_ERR_ORACLE=, because it does not
+run through the search wrapper that sets the oracle mark. No other function
+returns =GPR_ERR_OPTIMIZER=.
 
 The program below runs each of these on the library. It asserts what it
 prints.
