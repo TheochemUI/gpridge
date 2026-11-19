@@ -10,6 +10,7 @@
 
 #include "PotentialWrapper.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "rgpot/Potential.hpp"
 
 namespace gpr {
 namespace neb {
@@ -25,12 +26,19 @@ namespace pot {
 /// variance uses tryGateEnergyVariance (cheap Pmat) and falls back to
 /// calculateVariance. surfaceEpoch() is the model's factor epoch so a
 /// host cache key cannot reuse a stale PES.
-class GprMeanPotential {
+class GprMeanPotential : public rgpot::Potential<GprMeanPotential> {
 public:
+    using rgpot::Potential<GprMeanPotential>::forceBatch;
+
     explicit GprMeanPotential(gpr::GaussianProcessRegression& model);
     explicit GprMeanPotential(gpr::neb::ActiveLearningSession& session);
 
     [[nodiscard]] std::uint64_t surfaceEpoch() const noexcept;
+    [[nodiscard]] rgpot::PotCaps caps() const noexcept override;
+    void forceImpl(const rgpot::ForceInput& in,
+                   rgpot::ForceOut* out) const override;
+    void hessianVectorImpl(const rgpot::ForceInput& in, const double* direction,
+                           double* action) const;
 
     void force(long N, const double* R, const int* atomicNrs, double* F,
                double* U, double* variance, const double* box);
