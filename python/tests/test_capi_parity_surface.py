@@ -69,7 +69,7 @@ def _lj_atoms(bond: float):
 
 
 def _morse_rgpot_surface(positions, atomic_numbers, cell):
-    """rgpot-style Morse dimer with energy and force uncertainty channels."""
+    """rgpot-style Morse dimer with energy variance and force RMS."""
     d = np.asarray(positions[1] - positions[0], dtype=np.float64)
     r = float(np.linalg.norm(d))
     D, a, r0 = 0.5, 1.5, 2.5
@@ -130,7 +130,7 @@ def test_introspection_timing_and_analytic_potentials():
         np.eye(3) * 10.0,
     )
     assert np.isfinite(e) and f.shape == (2, 3)
-    assert e_rms == pytest.approx(1e-4)
+    assert e_rms == pytest.approx(np.sqrt(1e-4))
     assert f_rms == pytest.approx(2e-4)
 
 
