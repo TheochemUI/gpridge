@@ -529,6 +529,24 @@ parameter 'param_trans': expected array of size 2, got 3
 dimer_sep must be finite and positive
 #+end_example
 
+** Analytic quadrature
+
+The stateless functions below wrap the analytic quadrature entry points of the
+C API. Arrays are NumPy =float64=; matrices have one observation or generator
+per row.
+
+| Function                                  | Returns |
+|-------------------------------------------+---------|
+| =bq_derivative_integrate(kernel, measure, lengthscales, magn_sigma2, a, b, x, y, directions=None, noise_var=None, basis_degree=0, fit=False)= | A dictionary with =mean=, =variance=, =weights=, =lengthscales= and =magn_sigma2= of the integral of a GP conditioned on values and directional derivatives. |
+| =bq_free_energy_profile(kernel, lengthscales, magn_sigma2, positions, tangents, mean_forces, path, standard_errors=None, force_sign=-1.0)= | =(mean, covariance)= of =A(path[k]) - A(path[0])= for a conservative free-energy GP. |
+| =bq_symmetric_nodes(generators, sign_only=False)= | =(nodes, orbit_sizes)=. |
+| =bq_symmetric_integrate(kernel, measure, lengthscales, magn_sigma2, a, b, generators, values, sign_only=False, constant_basis=False)= | =(mean, variance)= from the orbit-compressed system. |
+| =bq_lattice_generating_vector(n_points, order, shape)= | The generating vector as a list of ints. |
+| =bq_lattice_integrate(z, order, shape, scale, values, shift=None, noise_variance=0.0, constant_mean=True, fit=False)= | A dictionary with =mean=, =variance=, =log_marginal_likelihood=, =shape= and =scale=. |
+| =bq_matern_mixture_rule(nu, abs_tol=0.0)= | A dictionary with =variance_multipliers=, =weights= and =kernel_error_bound=. |
+
+=BQMeasure= selects =LebesgueBox=, =UniformBox= or =Gaussian=.
+
 * The extension layer
 
 =gpr_optim._core= is imported by the Python modules and re-exported by

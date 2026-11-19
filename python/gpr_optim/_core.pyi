@@ -1582,3 +1582,72 @@ def initialize_atoms_config(
     Populates atoms_mov, atoms_froz_inactive, pairtype, etc. after the
     caller has set positions / is_frozen / id / atomic_nrs.
     """
+
+def bq_derivative_integrate(
+    kernel: BQKernel,
+    measure: BQMeasure,
+    lengthscales: NDArray[np.float64],
+    magn_sigma2: float,
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    x: NDArray[np.float64],
+    y: NDArray[np.float64],
+    directions: NDArray[np.float64] | None = None,
+    noise_var: NDArray[np.float64] | None = None,
+    basis_degree: int = 0,
+    fit: bool = False,
+) -> dict[str, Any]:
+    """Integral of a GP conditioned on values and directional derivatives."""
+
+def bq_free_energy_profile(
+    kernel: BQKernel,
+    lengthscales: NDArray[np.float64],
+    magn_sigma2: float,
+    positions: NDArray[np.float64],
+    tangents: NDArray[np.float64],
+    mean_forces: NDArray[np.float64],
+    path: NDArray[np.float64],
+    standard_errors: NDArray[np.float64] | None = None,
+    force_sign: float = -1.0,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Mean and covariance of A(path[k]) - A(path[0]) for a conservative GP."""
+
+def bq_symmetric_nodes(
+    generators: NDArray[np.float64], sign_only: bool = False
+) -> tuple[NDArray[np.float64], list[int]]:
+    """Orbit nodes of the generators, orbit by orbit, and the orbit sizes."""
+
+def bq_symmetric_integrate(
+    kernel: BQKernel,
+    measure: BQMeasure,
+    lengthscales: NDArray[np.float64],
+    magn_sigma2: float,
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    generators: NDArray[np.float64],
+    values: NDArray[np.float64],
+    sign_only: bool = False,
+    constant_basis: bool = False,
+) -> tuple[float, float]:
+    """Fully symmetric Bayesian quadrature: posterior mean and variance."""
+
+def bq_lattice_generating_vector(
+    n_points: int, order: int, shape: NDArray[np.float64]
+) -> list[int]:
+    """Component-by-component generating vector of a rank-1 lattice."""
+
+def bq_lattice_integrate(
+    z: list[int],
+    order: int,
+    shape: NDArray[np.float64],
+    scale: float,
+    values: NDArray[np.float64],
+    shift: NDArray[np.float64] | None = None,
+    noise_variance: float = 0.0,
+    constant_mean: bool = True,
+    fit: bool = False,
+) -> dict[str, Any]:
+    """Bayesian cubature on a rank-1 lattice with exact circulant solves."""
+
+def bq_matern_mixture_rule(nu: float, abs_tol: float = 0.0) -> dict[str, Any]:
+    """Certified gamma scale mixture of the Matern kernel (nu = 1.5 or 2.5)."""

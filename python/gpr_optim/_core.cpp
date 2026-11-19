@@ -4473,5 +4473,169 @@ NB_MODULE(_core, m) {
           },
           "nominal_probability"_a);
 
+  using RowMatrix =
+      Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+  // Box corner or Gaussian covariance: any rank, read as a flat buffer.
+  using DoubleArray = nb::ndarray<const double, nb::c_contig, nb::device::cpu>;
+
+  m.def(
+      "bq_derivative_integrate",
+      [](gpr_bq_kernel_t kernel, gpr_bq_measure_kind_t measure,
+         Eigen::VectorXd lengthscales, double magn_sigma2,
+         const Eigen::VectorXd &a, const DoubleArray &b, const RowMatrix &x,
+         const Eigen::VectorXd &y, const std::optional<RowMatrix> &directions,
+         const std::optional<Eigen::VectorXd> &noise_var, int basis_degree,
+         bool fit) {
+        double mean = 0, variance = 0;
+        Eigen::VectorXd weights(y.size());
+        raise_for_c_status(gpr_bq_derivative_integrate_checked(
+            kernel, measure, static_cast<int>(x.cols()), lengthscales.data(),
+            lengthscales.size(), &magn_sigma2, a.data(), a.size(), b.data(),
+            b.size(), basis_degree, fit ? 1 : 0, x.data(), x.size(),
+            directions ? directions->data() : nullptr,
+            directions ? directions->size() : 0, y.data(), y.size(),
+            noise_var ? noise_var->data() : nullptr,
+            noise_var ? noise_var->size() : 0, static_cast<int>(x.rows()),
+            &mean, &variance, weights.data(), weights.size()));
+        nb::dict out;
+        out["mean"] = mean;
+        out["variance"] = variance;
+        out["weights"] = weights;
+        out["lengthscales"] = lengthscales;
+        out["magn_sigma2"] = magn_sigma2;
+        return out;
+      },
+      "kernel"_a, "measure"_a, "lengthscales"_a, "magn_sigma2"_a, "a"_a, "b"_a,
+      "x"_a, "y"_a, "directions"_a = nb::none(), "noise_var"_a = nb::none(),
+      "basis_degree"_a = 0, "fit"_a = false,
+      "Integral of a GP conditioned on values and directional derivatives.");
+
+  m.def(
+      "bq_free_energy_profile",
+      [](gpr_bq_kernel_t kernel, const Eigen::VectorXd &lengthscales,
+         double magn_sigma2, const RowMatrix &positions,
+         const RowMatrix &tangents, const Eigen::VectorXd &mean_forces,
+         const RowMatrix &path,
+         const std::optional<Eigen::VectorXd> &standard_errors,
+         double force_sign) {
+        const int n_path = static_cast<int>(path.rows());
+        Eigen::VectorXd mean(n_path);
+        RowMatrix covariance(n_path, n_path);
+        raise_for_c_status(gpr_bq_free_energy_profile_checked(
+            kernel, static_cast<int>(positions.cols()), lengthscales.data(),
+            lengthscales.size(), magn_sigma2, force_sign, positions.data(),
+            positions.size(), tangents.data(), tangents.size(),
+            mean_forces.data(), mean_forces.size(),
+            standard_errors ? standard_errors->data() : nullptr,
+            standard_errors ? standard_errors->size() : 0,
+            static_cast<int>(positions.rows()), path.data(), path.size(),
+            n_path, mean.data(), mean.size(), covariance.data(),
+            covariance.size()));
+        return nb::make_tuple(mean, Eigen::MatrixXd(covariance));
+      },
+      "kernel"_a, "lengthscales"_a, "magn_sigma2"_a, "positions"_a,
+      "tangents"_a, "mean_forces"_a, "path"_a, "standard_errors"_a = nb::none(),
+      "force_sign"_a = -1.0,
+      "Free-energy profile A(path_k) - A(path_0) of a conservative GP.");
+
+  m.def(
+      "bq_symmetric_nodes",
+      [](const RowMatrix &generators, bool sign_only) {
+        const int dims = static_cast<int>(generators.cols());
+        const int n_generators = static_cast<int>(generators.rows());
+        int count = 0;
+        raise_for_c_status(gpr_bq_symmetric_nodes_checked(
+            dims, sign_only ? 1 : 0, generators.data(), generators.size(),
+            n_generators, &count, nullptr, 0, nullptr, 0));
+        RowMatrix nodes(count, dims);
+        std::vector<int> sizes(static_cast<size_t>(n_generators));
+        raise_for_c_status(gpr_bq_symmetric_nodes_checked(
+            dims, sign_only ? 1 : 0, generators.data(), generators.size(),
+            n_generators, &count, nodes.data(), nodes.size(), sizes.data(),
+            sizes.size()));
+        return nb::make_tuple(Eigen::MatrixXd(nodes), sizes);
+      },
+      "generators"_a, "sign_only"_a = false,
+      "Orbit nodes of the generators, orbit by orbit, and the orbit sizes.");
+
+  m.def(
+      "bq_symmetric_integrate",
+      [](gpr_bq_kernel_t kernel, gpr_bq_measure_kind_t measure,
+         const Eigen::VectorXd &lengthscales, double magn_sigma2,
+         const Eigen::VectorXd &a, const DoubleArray &b,
+         const RowMatrix &generators, const Eigen::VectorXd &values,
+         bool sign_only, bool constant_basis) {
+        double mean = 0, variance = 0;
+        raise_for_c_status(gpr_bq_symmetric_integrate_checked(
+            kernel, measure, static_cast<int>(generators.cols()),
+            lengthscales.data(), lengthscales.size(), magn_sigma2, a.data(),
+            a.size(), b.data(), b.size(), sign_only ? 1 : 0,
+            constant_basis ? 1 : 0, generators.data(), generators.size(),
+            static_cast<int>(generators.rows()), values.data(), values.size(),
+            &mean, &variance));
+        return nb::make_tuple(mean, variance);
+      },
+      "kernel"_a, "measure"_a, "lengthscales"_a, "magn_sigma2"_a, "a"_a, "b"_a,
+      "generators"_a, "values"_a, "sign_only"_a = false,
+      "constant_basis"_a = false, "Fully symmetric Bayesian quadrature.");
+
+  m.def(
+      "bq_lattice_generating_vector",
+      [](int n_points, int order, const Eigen::VectorXd &shape) {
+        std::vector<int> z(static_cast<size_t>(shape.size()));
+        raise_for_c_status(gpr_bq_lattice_generating_vector_checked(
+            n_points, static_cast<int>(shape.size()), order, shape.data(),
+            shape.size(), z.data(), z.size()));
+        return z;
+      },
+      "n_points"_a, "order"_a, "shape"_a,
+      "Component-by-component generating vector of a rank-1 lattice.");
+
+  m.def(
+      "bq_lattice_integrate",
+      [](const std::vector<int> &z, int order, Eigen::VectorXd shape,
+         double scale, const Eigen::VectorXd &values,
+         const std::optional<Eigen::VectorXd> &shift, double noise_variance,
+         bool constant_mean, bool fit) {
+        double mean = 0, variance = 0, log_ml = 0;
+        raise_for_c_status(gpr_bq_lattice_integrate_checked(
+            static_cast<int>(values.size()), static_cast<int>(z.size()),
+            z.data(), z.size(), shift ? shift->data() : nullptr,
+            shift ? shift->size() : 0, order, shape.data(), shape.size(),
+            &scale, noise_variance, constant_mean ? 1 : 0, fit ? 1 : 0,
+            values.data(), values.size(), &mean, &variance, &log_ml));
+        nb::dict out;
+        out["mean"] = mean;
+        out["variance"] = variance;
+        out["log_marginal_likelihood"] = log_ml;
+        out["shape"] = shape;
+        out["scale"] = scale;
+        return out;
+      },
+      "z"_a, "order"_a, "shape"_a, "scale"_a, "values"_a,
+      "shift"_a = nb::none(), "noise_variance"_a = 0.0,
+      "constant_mean"_a = true, "fit"_a = false,
+      "Bayesian cubature on a rank-1 lattice with exact circulant solves.");
+
+  m.def(
+      "bq_matern_mixture_rule",
+      [](double nu, double abs_tol) {
+        int count = 0;
+        raise_for_c_status(gpr_bq_matern_mixture_rule_checked(
+            nu, abs_tol, &count, nullptr, 0, nullptr, 0, nullptr));
+        Eigen::VectorXd multipliers(count), weights(count);
+        double bound = 0;
+        raise_for_c_status(gpr_bq_matern_mixture_rule_checked(
+            nu, abs_tol, &count, multipliers.data(), multipliers.size(),
+            weights.data(), weights.size(), &bound));
+        nb::dict out;
+        out["variance_multipliers"] = multipliers;
+        out["weights"] = weights;
+        out["kernel_error_bound"] = bound;
+        return out;
+      },
+      "nu"_a, "abs_tol"_a = 0.0,
+      "Certified gamma scale mixture of the Matern kernel (nu = 1.5 or 2.5).");
+
   m.attr("__version__") = gpr_version();
 }
