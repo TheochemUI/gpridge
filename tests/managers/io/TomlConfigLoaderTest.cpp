@@ -431,8 +431,9 @@ TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
         ADD_FAILURE() << "the unknown key was accepted";
     } catch (const std::invalid_argument& error) {
         const std::string text_error(error.what());
-        EXPECT_NE(text_error.find("Unknown configuration key: band.max_iteration"),
-                  std::string::npos)
+        EXPECT_NE(
+            text_error.find("Unknown configuration key: band.max_iteration"),
+            std::string::npos)
             << text_error;
         EXPECT_NE(text_error.find("Did you mean 'max_iterations'?"),
                   std::string::npos)
