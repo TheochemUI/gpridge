@@ -159,7 +159,7 @@ atoms on a bond whose energy has a maximum at a bond length of 3.0, starts
 \(E(r) = d^4/4 - d^2/2\) with \(d = r - 3\) has its maximum along the bond
 at \(r = 3\), so the search should find a bond length of 3.
 
-#+begin_src fortran :needs-bin gfortran :expect "bond length +3\\.0000"
+#+begin_src fortran :needs-bin gfortran :expect "bond length +2\\.9998"
 module bond_mod
   use, intrinsic :: iso_c_binding, only: c_int, c_long, c_double, c_ptr
   implicit none
@@ -227,8 +227,8 @@ end program dimer_on_a_bond
 #+DOC_OUTPUT:
 #+begin_example
 converged 1, stop reason 1
-force calls 6, curvature  -2.0049
-bond length   3.0000, E =  -0.0000
+force calls 7, curvature  -1.9232
+bond length   2.9998, E =  -0.0000
 #+end_example
 
 The numbers are from the reference x86-64 build; the program asserts the

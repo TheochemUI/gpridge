@@ -20,8 +20,8 @@ GP/TP model configuration (gpr_model_config_t). The initializers are gpr_model_c
 =bind(C)=; the components follow the C struct in field order.
 
 #+begin_src fortran :eval no :why declaration-listing
-real(c_double) :: sigma2 = 1.0d-8
-real(c_double) :: jitter_sigma2 = 1.0d-5
+real(c_double) :: sigma2 = 1.0d-4
+real(c_double) :: jitter_sigma2 = 1.0d-4
 real(c_double) :: magn_sigma2 = 0.0d0
 real(c_double) :: const_sigma2 = 0.0d0
 real(c_double) :: prior_mu = 0.0d0
@@ -29,8 +29,8 @@ real(c_double) :: prior_nu = 20.0d0
 real(c_double) :: prior_s2 = 1.0d0
 integer(c_int) :: optim_alg = 0
 integer(c_int) :: max_iter = 400
-real(c_double) :: tol_func = 1.0d-4
-real(c_double) :: tol_sol = 1.0d-4
+real(c_double) :: tol_func = 1.0d-3
+real(c_double) :: tol_sol = 1.0d-3
 integer(c_int) :: report_level = 0
 real(c_double) :: tp_hyperprior_a = 1.0d-20
 real(c_double) :: tp_hyperprior_b = 1.0d-20
@@ -79,17 +79,17 @@ NEB search configuration. Field order matches gpr_neb_config_t; the initializers
 =bind(C)=; the components follow the C struct in field order.
 
 #+begin_src fortran :eval no :why declaration-listing
-integer(c_int) :: mode = 2
+integer(c_int) :: mode = 4
 real(c_double) :: conv_tol = 0.05d0
-integer(c_int) :: max_outer_iter = 50
+integer(c_int) :: max_outer_iter = 200
 integer(c_int) :: max_inner_iter = 100
 real(c_double) :: inner_step_size = 0.01d0
 real(c_double) :: spring_constant = 5.0d0
 integer(c_int) :: climbing_image = 1
 real(c_double) :: ci_activation_tol = 0.5d0
 integer(c_int) :: n_atoms = 0
-integer(c_int) :: use_idpp = 1
-integer(c_int) :: acquisition = 3
+integer(c_int) :: use_idpp = 0
+integer(c_int) :: acquisition = 7
 real(c_double) :: ucb_kappa = 1.0d0
 integer(c_int) :: evals_per_iter = 1
 integer(c_int) :: use_triplet = 0
@@ -106,7 +106,7 @@ integer(c_int) :: hyperparameter_objective = 0
 integer(c_int) :: max_inner_iter_gp = 0
 real(c_double) :: inner_conv_tol = 1.0d-3
 integer(c_int) :: trust_metric = 2
-integer(c_int) :: use_adaptive_trust = 1
+integer(c_int) :: use_adaptive_trust = 0
 real(c_double) :: trust_radius = 0.5d0
 real(c_double) :: trust_adaptive_A = 1.3d0
 real(c_double) :: trust_adaptive_floor = 0.25d0
@@ -181,7 +181,7 @@ integer(c_int) :: start_prune_at = 10
 integer(c_int) :: nprune_vals = 4
 real(c_double) :: prune_threshold = 0.5d0
 real(c_double) :: cell(9) = 0.0d0
-real(c_double) :: gp_sigma2 = 1.0d-5
+real(c_double) :: gp_sigma2 = 1.0d-4
 real(c_double) :: gp_jitter = 1.0d-4
 integer(c_int) :: gp_max_iter = 400
 integer(c_int) :: uncertainty_mode = 0

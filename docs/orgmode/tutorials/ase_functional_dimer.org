@@ -83,11 +83,10 @@ placeholders. The three assignments set:
 - =T_dimer=, the force convergence criterion in eV/Å. The default is 0.1 and
   =GPDimer.run= uses 0.05.
 - =sigma2= and =jitter_sigma2=, the two GP noise settings (fields of
-  =GPRSetup= in =structures/Structures.h=). Both default to 0.0 in
-  =default_parameters()=. =GPDimer= runs the dimer with =sigma2 = 1e-7= and
-  =jitter_sigma2 = 0.0= (=python/gpr_optim/dimer/_driver.py=), and this page
-  does the same. Left at =sigma2 = 0.0=, the same search needs many more
-  oracle calls.
+  =GPRSetup= in =structures/Structures.h=). Both default to 1e-4 in
+  =default_parameters()= and =GPDimer=. This functional-interface tutorial
+  explicitly pins the lower-noise settings above to preserve its reference
+  trajectory and call count; they are example settings, not library defaults.
 
 =preset_parameters("fast")= and =preset_parameters("accurate")= return the
 same dictionary with a different iteration budget and tolerance. The

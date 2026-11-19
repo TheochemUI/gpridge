@@ -333,6 +333,152 @@ GpInitializationOverrides readGpInitializationOverrides(
     return result;
 }
 
+void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
+                               gpr::InputParameters& parameters)
+{
+    if (!params.getMethod().isDimer())
+        throw std::runtime_error(
+            "Unified configuration does not select method.dimer");
+
+    const auto dimer = params.getMethod().getDimer();
+    parameters.actdist_fro.value = dimer.getActdistFro();
+    parameters.dimer_sep.value = dimer.getDimerSep();
+    parameters.method_rot.value = "LBFGS_alg";
+    parameters.method_trans.value = "LBFGS_alg";
+    const auto translation = dimer.getParamTrans();
+    parameters.param_trans.value[0] = translation.getStepLength();
+    parameters.param_trans.value[1] = translation.getMaxStepLength();
+    parameters.rotation_removal_projection_threshold.value =
+        translation.getRotremThresh();
+    parameters.T_dimer.value = dimer.getFinalConvergenceForce();
+
+    const auto initial = dimer.getInitialRotations();
+    parameters.num_iter_initrot.value =
+        static_cast<int>(initial.getMaxIterations());
+    parameters.initrot_nogp.value = initial.getUseGpr() ? 0 : 1;
+    parameters.T_anglerot_init.value = initial.getConvergenceAngle();
+    const auto relaxation = dimer.getRelaxation();
+    parameters.num_bigiter.value =
+        static_cast<int>(relaxation.getMaxOuterIterations());
+    parameters.num_iter.value =
+        static_cast<int>(relaxation.getMaxInnerIterations());
+    parameters.num_iter_rot_gp.value =
+        static_cast<int>(relaxation.getMaxRotationIterations());
+    parameters.num_bigiter_initloc.value =
+        static_cast<int>(relaxation.getWarmupFromInitialLocation());
+    parameters.num_bigiter_initparam.value =
+        static_cast<int>(relaxation.getWarmupFromInitHyperparameters());
+    parameters.islarge_num_iter.value =
+        relaxation.getAssumeManyIterations() ? 1 : 0;
+    parameters.T_anglerot_gp.value = relaxation.getConvergence().getAngle();
+    parameters.divisor_T_dimer_gp.value = dimer.getDivisorTdimerGP();
+    parameters.disp_max.value = dimer.getMidpointMaxDisp();
+    parameters.ratio_at_limit.value = dimer.getRatioAtLimit();
+    switch (dimer.getConvergenceForceNorm()) {
+        case gpr::schema::ConvergenceForceNorm::L2_NORM:
+            parameters.convergence_force_norm.value = 0;
+            break;
+        case gpr::schema::ConvergenceForceNorm::LINF_NORM:
+            parameters.convergence_force_norm.value = 1;
+            break;
+        case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
+            parameters.convergence_force_norm.value = 2;
+            break;
+    }
+
+    const auto run = params.getRunSelector();
+    parameters.i_dist.value = run.getIDist();
+    parameters.i_run.value = run.getIRun();
+    const auto separations = run.getSepDists();
+    for (std::size_t i = 0; i < separations.size() && i < 4; ++i)
+        parameters.dist_sp.value[i] = separations[i];
+
+    const auto gp = params.getGpr();
+    parameters.gp_sigma2.value = gp.getGpSigma2();
+    parameters.jitter_sigma2.value = gp.getJitterSigma2();
+    parameters.sigma2.value = gp.getNoiseSigma2();
+    parameters.use_alpha_k_predict_mean.value = gp.getUseAlphaKPredictMean();
+    parameters.use_alpha_k_laplace_mean.value = gp.getUseAlphaKLaplaceMean();
+    parameters.laplace_skip_scg_threshold.value = gp.getSkipScgThreshold();
+    parameters.use_training_geometry_handle.value =
+        gp.getUseTrainingGeometryHandle();
+    parameters.profile_predict_mean.value = gp.getProfilePredictMean();
+    parameters.profile_energy_split.value = gp.getProfileEnergySplit();
+    parameters.profile_gradient_split.value = gp.getProfileGradientSplit();
+    parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
+    parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
+    const auto prior = gp.getPrior();
+    parameters.prior_mu.value = prior.getMu();
+    parameters.prior_nu.value = prior.getNu();
+    parameters.prior_s2.value = prior.getS2();
+
+    const auto early = params.getEarlyStopping();
+    parameters.es_dist_metric.value = mapDistanceMetric(early.getDistMetric());
+    parameters.es_threshold.value = early.getThreshold();
+    parameters.es_use_adaptive_threshold.value =
+        early.getUseAdaptiveThreshold();
+    parameters.es_adaptive_A.value = early.getAdaptiveA();
+    parameters.es_adaptive_floor.value = early.getAdaptiveFloor();
+    parameters.es_t_min.value = early.getTMin();
+    parameters.es_delta_explore.value = early.getDeltaExplore();
+    parameters.es_half_life.value = early.getHalfLife();
+
+    const auto optimizer = params.getOptimizer();
+    parameters.check_derivative.value =
+        optimizer.getCheckDerivative() ? "true" : "false";
+    parameters.max_iter.value = optimizer.getMaxIter();
+    parameters.tolerance_func.value = optimizer.getTolFunc();
+    parameters.tolerance_sol.value = optimizer.getTolSol();
+    if (optimizer.isScg()) {
+        parameters.optimization_alg.value = "SCG_opt";
+        const auto scg = optimizer.getScg();
+        parameters.lambda_limit.value = scg.getLambdaLimit();
+        parameters.lambda.value = scg.getLambda();
+        parameters.curvature_mode.value =
+            scg.getCurvatureMode() == gpr::schema::ScgCurvatureMode::EXACT
+                ? "exact"
+                : "finite_difference";
+    } else {
+        parameters.optimization_alg.value = "ADAM_opt";
+        const auto adam = optimizer.getAdam();
+        parameters.learning_rate.value = adam.getLr();
+        parameters.learning_rate_decay.value = adam.getLrd();
+        parameters.beta1.value = adam.getB1();
+        parameters.beta2.value = adam.getB2();
+        parameters.epsilon.value = adam.getEps();
+        parameters.weight_decay.value = adam.getWeightDecay();
+        parameters.amsgrad.value = adam.getAmsgrad();
+    }
+
+    const auto pruning = params.getPruning();
+    parameters.use_prune.value = pruning.getUsePrune();
+    parameters.start_prune_at.value = pruning.getPruneBegin();
+    parameters.nprune_vals.value = pruning.getPruneNVals();
+    parameters.prune_threshold.value = pruning.getPruneThreshold();
+    const auto debug = params.getDebug();
+    parameters.report_level.value = debug.getReportLevel();
+    parameters.debug_level.value = debug.getDebugLevel();
+    parameters.debug_output_dir.value = debug.getDebugOutDir().cStr();
+    parameters.debug_output_file_R.value = debug.getDebugPosFile().cStr();
+    parameters.debug_output_file_E.value = debug.getDebugEnergyFile().cStr();
+    parameters.debug_output_file_G.value = debug.getDebugGradFile().cStr();
+    parameters.debug_output_file_extension.value =
+        debug.getDebugOutExt().cStr();
+    parameters.debug_offset_from_mid_point.value =
+        debug.getDebugOffsetMidPoint();
+    parameters.debug_dy.value = debug.getDebugDy();
+    parameters.debug_dz.value = debug.getDebugDz();
+    parameters.profile_dimer_times.value = debug.getProfileDimerTimes();
+
+    const auto linalg = params.getLinearAlgebra();
+    parameters.scalapack_block_size.value = linalg.getScalapackBlockSize();
+    parameters.scalapack_nprow.value = linalg.getScalapackNprow();
+    parameters.cutlass_plugin_path.value = linalg.getCutlassPluginPath().cStr();
+    const auto cell = params.getCellDimensions();
+    for (std::size_t i = 0; i < cell.size() && i < 9; ++i)
+        parameters.cell_dimensions.value[i] = cell[i];
+}
+
 void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                              gpr::neb::GPNEBConfig& config)
 {

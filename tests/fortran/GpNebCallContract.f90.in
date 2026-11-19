@@ -2,7 +2,5 @@
 ! Copyright (c) gpridge developers
 module gp_neb_call_contract
   implicit none
-  integer, parameter :: expected_gp_calls = @GP_CALLS@
-  integer, parameter :: expected_oci_calls = @OCI_CALLS@
   character(len=*), parameter :: expected_backend_name = '@BACKEND_NAME@'
 end module gp_neb_call_contract

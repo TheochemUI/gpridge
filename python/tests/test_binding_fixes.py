@@ -303,6 +303,7 @@ def test_use_idpp_true_seeds_an_idpp_band():
         3,
         oracle=object(),
         gp=_FakeGP(),
+        use_idpp=True,
         verbose=False,
     )
     assert not np.allclose(
@@ -327,6 +328,83 @@ def test_use_idpp_false_with_an_idpp_method_is_a_contradiction():
         )
 
 
+def test_path_method_idpp_seeds_an_idpp_band_without_use_idpp():
+    pytest.importorskip("ase")
+    from gpr_optim.neb import GPNEB
+    from gpr_optim.session import GPNEBSession
+
+    reactant, product = _crossing_endpoints()
+    session = GPNEBSession.from_endpoints(
+        reactant,
+        product,
+        3,
+        oracle=object(),
+        gp=_FakeGP(),
+        path_method="idpp",
+        verbose=False,
+    )
+    assert not np.allclose(
+        session.images[2].get_positions(), _linear_midpoint(), atol=1e-3
+    )
+    neb = GPNEB.from_endpoints(
+        reactant,
+        product,
+        3,
+        oracle=object(),
+        gp=_FakeGP(),
+        path_method="idpp",
+        verbose=False,
+    )
+    assert not np.allclose(neb.images[2].get_positions(), _linear_midpoint(), atol=1e-3)
+
+
+def test_linear_path_with_use_idpp_true_is_a_contradiction():
+    pytest.importorskip("ase")
+    from gpr_optim.neb import GPNEB
+    from gpr_optim.session import GPNEBSession
+
+    reactant, product = _crossing_endpoints()
+    with pytest.raises(ValueError, match="use_idpp=True"):
+        GPNEBSession.from_endpoints(
+            reactant,
+            product,
+            3,
+            oracle=object(),
+            gp=_FakeGP(),
+            path_method="linear",
+            use_idpp=True,
+        )
+    with pytest.raises(ValueError, match="use_idpp=True"):
+        GPNEB.from_endpoints(
+            reactant,
+            product,
+            3,
+            oracle=object(),
+            gp=_FakeGP(),
+            path_method="linear",
+            use_idpp=True,
+            verbose=False,
+        )
+
+
+def test_omitted_path_method_follows_the_use_idpp_default():
+    pytest.importorskip("ase")
+    from gpr_optim.session import GPNEBSession
+
+    reactant, product = _crossing_endpoints()
+    session = GPNEBSession.from_endpoints(
+        reactant,
+        product,
+        3,
+        oracle=object(),
+        gp=_FakeGP(),
+        verbose=False,
+    )
+    np.testing.assert_allclose(
+        session.images[2].get_positions(), _linear_midpoint(), atol=1e-12
+    )
+
+
 def test_gpneb_interpolate_follows_use_idpp():
     pytest.importorskip("ase")
     from gpr_optim.neb import GPNEB
@@ -342,6 +420,9 @@ def test_gpneb_interpolate_follows_use_idpp():
     )
     with pytest.raises(ValueError, match="use_idpp=False"):
         neb.interpolate("idpp")
+    neb.use_idpp = True
+    with pytest.raises(ValueError, match="use_idpp=True"):
+        neb.interpolate("linear")
 
 
 # ---------------------------------------------------------------------------

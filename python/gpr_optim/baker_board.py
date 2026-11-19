@@ -106,8 +106,8 @@ def resolve_model_profile(model_profile: Any):
 def production_baker_high_level_kwargs() -> dict[str, Any]:
     """Keyword defaults for ``gpr_optim.neb.GPNEB`` matching the board.
 
-    High-level driver default acquisition is still library-historical (ucb).
-    ``model_profile`` is repeated here so the board dict itself names
+    High-level driver default acquisition is TPE. ``model_profile`` is
+    repeated here so the board dict itself names
     :data:`PUBLICATION_MODEL_PROFILE`. Call sites that want the recorded
     board should pass these kwargs.
     """

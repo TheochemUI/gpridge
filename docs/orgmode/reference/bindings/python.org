@@ -155,9 +155,9 @@ whole force vector), ="l2"=, ="linf"= (the largest absolute component),
 or an object with =write=.
 
 If =gp= already holds observations, for example after a =GPNEB= run, the dimer
-starts from them. =GPDimer= fixes =sigma2= at 1e-7 and
-=jitter_sigma2= at 0 for the GP inside the search and refits =gp= on all
-observations when it finishes.
+starts from them. =GPDimer= uses the canonical =sigma2= and
+=jitter_sigma2= defaults (both 1e-4) for the GP inside the search and refits
+=gp= on all observations when it finishes.
 
 =run= stops before an oracle call that would exceed =max_oracle_calls=, so
 =oracle_calls= never ends above it. =converged= is True only when the true
@@ -173,7 +173,7 @@ the summary in =session.result=. =GPNEB= is a facade over the session that keeps
 the images as a list. Prefer the session when you compose steps or start from
 =pyeonclient= endpoints (=from_matters=). Both classes build the image list from two endpoints with
 =from_endpoints(reactant, product, n_intermediate)=. The path methods of
-=interpolate= and =from_endpoints= are ="linear"=, ="idpp"= (the default),
+=interpolate= and =from_endpoints= are ="linear"= (the default), ="idpp"=,
 ="idpp_collective"=, ="sidpp"= and ="sidpp_geodesic"=.
 
 The constructor options fall into groups. The generated reference gives the
@@ -198,15 +198,18 @@ are also accepted, and an unknown name raises =ValueError=. =model_profile= is
 
 =use_idpp= chooses the path method where the session builds the interior
 images: =interpolate= and =from_endpoints= (or =from_matters=) without an
-explicit =method= or =path_method= use ="idpp"= when =use_idpp= is true, the
-default, and ="linear"= when it is false. Naming an IDPP-family method
-(="idpp"=, ="idpp_collective"=, ="sidpp"=, ="sidpp_geodesic"=) together with
-=use_idpp=False= raises =ValueError=. The constructor searches the band in
-=images= as given, and =prepare= sets =GPNEBConfig.use_idpp= to =False=
-whatever the argument says.
+explicit =method= or =path_method= use ="idpp"= when =use_idpp= is true,
+and ="linear"= when it is false, the default. An explicit =path_method= or
+=method= is the seed by itself, so =path_method="idpp"= does not also need
+=use_idpp=True=. The flag conflicts with that name only when both were
+passed and they disagree: an IDPP-family method (="idpp"=,
+="idpp_collective"=, ="sidpp"=, ="sidpp_geodesic"=) with =use_idpp=False=,
+or any other method with =use_idpp=True=, raises =ValueError=. The
+constructor searches the band in =images= as given, and =prepare= sets
+=GPNEBConfig.use_idpp= to =False= whatever the argument says.
 
 The run options of =run=, =prepare= and =compute= are =fmax= (eV/Å, default
-0.05), =steps= (outer iterations, default 500), the band stepper settings
+0.05), =steps= (outer iterations, default 200), the band stepper settings
 (=lbfgs_*=, =band_engine=, =max_inner_iter_gp=, =inner_conv_tol=), the
 reparametrisation settings (=oie_hook_reparam=, =reparam_period=,
 =reparam_tol=) and, for =prepare= and =compute=, =use_ocineb= (default True;
@@ -432,7 +435,7 @@ These keys control a dimer search:
 | =num_iter=           | 200        | Maximum inner iterations per relaxation phase                   |
 | =actdist_fro=        | 30.3       | Activation distance in Å for pairs of a moving and a frozen atom; a float or an integer, and reported as a float |
 | =es_dist_metric=, =es_threshold= | =DistanceMetricType.EMD=, 1.2 | Metric and threshold (Å for EMD) of the early-stopping trust test of a relaxation phase; the effective threshold is the smaller of =es_threshold= and a positive =disp_max= |
-| =max_iter=, =tolerance_func=, =tolerance_sol= | 400, 1e-4, 1e-4 | Iteration limit and tolerances of the hyperparameter optimiser |
+| =max_iter=, =tolerance_func=, =tolerance_sol= | 400, 1e-3, 1e-3 | Iteration limit and tolerances of the hyperparameter optimiser |
 | =report_level=       | 1          | Verbosity of the C++ report on standard error; 0 writes none of it |
 | =convergence_force_norm= | 0      | Norm that =T_dimer= is compared with: 0 L2, 1 L-infinity, 2 largest force on one atom |
 
@@ -442,7 +445,7 @@ whose message names the key, the expected type and the type given, for example
 =parameter 'T_dimer': expected float, got str=. A key that is not a string
 raises the same error. =convergence_force_norm= outside 0 to 2 is refused.
 =GPDimer(convergence_force_norm=...)= sets it. =GPDimer.run= sets =T_dimer= from =fmax=, =num_bigiter= from
-=steps=, =sigma2= to 1e-7 and =jitter_sigma2= to 0.
+=steps= and keeps the canonical =sigma2= and =jitter_sigma2= defaults.
 
 The presets change a few of these keys:
 
@@ -452,8 +455,8 @@ The presets change a few of these keys:
 | =num_bigiter=    | 300       | 3      | 20         |
 | =num_iter=       | 200       | 50     | 200        |
 | =max_iter=       | 400       | 100    | 800        |
-| =tolerance_func= | 1e-4      | 1e-3   | 1e-6       |
-| =tolerance_sol=  | 1e-4      | 1e-3   | 1e-6       |
+| =tolerance_func= | 1e-3      | 1e-3   | 1e-6       |
+| =tolerance_sol=  | 1e-3      | 1e-3   | 1e-6       |
 | =report_level=   | 1         | 0      | 1          |
 
 Every other key keeps its default in all three presets. The next block asserts
@@ -469,8 +472,8 @@ changed = {
     "num_bigiter":    (300,     3,     20),
     "num_iter":       (200,     50,    200),
     "max_iter":       (400,     100,   800),
-    "tolerance_func": (1e-4,    1e-3,  1e-6),
-    "tolerance_sol":  (1e-4,    1e-3,  1e-6),
+    "tolerance_func": (1e-3,    1e-3,  1e-6),
+    "tolerance_sol":  (1e-3,    1e-3,  1e-6),
     "report_level":   (1,       0,     1),
 }
 for key, (d, f, a) in changed.items():

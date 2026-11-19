@@ -279,8 +279,6 @@ class GPDimer(ObservableDriver):
         if self.convergence_force_norm is not None:
             params["convergence_force_norm"] = self.convergence_force_norm
         params["num_bigiter"] = int(steps)
-        params["sigma2"] = 1e-7
-        params["jitter_sigma2"] = 0.0
 
         # The dimer's coordinates, observations and orientation cover the
         # moving atoms only; the potential still sees every atom.

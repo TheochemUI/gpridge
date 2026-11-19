@@ -250,7 +250,7 @@ struct GPNEBConfig {
     /// whose batched forward depends on the batch composition gives the
     /// same values at every rank count.
     Eigen::Index oracle_batch_chunk = 0;
-    double conv_tol = 0.01;  // max force convergence
+    double conv_tol = 0.05;  // max force convergence
     /// Explicit norm shared by measured forces, surrogate forces and refits.
     /// Omission preserves the physical-atom and whole-band defaults.
     std::optional<ConvergenceNormType> convergence_force_norm;
@@ -275,7 +275,7 @@ struct GPNEBConfig {
     // replacement GP without mixing observations from two oracle surfaces.
     std::function<void(const NEBOracleSessionCheckpoint&)>
         oracle_session_path_checkpoint;
-    int max_outer_iter = 50;
+    int max_outer_iter = 200;
     // Interpret max_outer_iter as a budget PER IMAGE rather than per run.
     //
     // The acquisition oracles roughly one image per outer iteration, so
@@ -379,8 +379,8 @@ struct GPNEBConfig {
     // off them as well as off each other; empty for a band of every atom.
     Eigen::VectorXd frozen_positions;
     std::vector<int> frozen_atomic_numbers;
-    bool use_idpp = true;
-    bool use_sidpp = false;  // sequential IDPP for initial path
+    bool use_idpp = false;
+    bool use_sidpp = true;  // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
     // When use_sidpp is true, swaps the per-image distance-target
     // interpolation from linear (Smidstrup et al., classic IDPP) to
@@ -731,9 +731,9 @@ struct GPNEBConfig {
     // chop_tol and dual_lapack_rrr struct defaults are conservative;
     // gprn CLI sets chop_tol=1e-6 and dual_lapack_rrr=true by default
     // (dual route: nobs x nobs instead of N x N, 30% wall saving).
-    double hssvd_dual_chop_tol = 0.0;
+    double hssvd_dual_chop_tol = 1e-6;
     int hssvd_dual_randomized_sketch = 0;
-    bool hssvd_dual_lapack_rrr = false;
+    bool hssvd_dual_lapack_rrr = true;
     int hssvd_local_active_set_size = 0;
     int hssvd_local_posterior_active_set_size = 0;
     /// Run the per-image local tier under the classic joint [E,F]

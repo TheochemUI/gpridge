@@ -116,9 +116,9 @@ and a Morse force field (=--gp-ff-prior-mean=).
 
 The likelihood noise variance is fixed unless =--gp-learn-noise true=, which
 fits it under the NLML objective only. The defaults are choices recorded in
-the source. =gprn= uses =gp_sigma2= = 1e-4 (=main_neb.cpp=), and a comment
-there ties that value to a force resolution of about 0.01 eV/Å root mean
-square. =gprd= uses =gp_sigma2= = 1e-5 (=gpr/ParameterDefaults.cpp=). Both add
+the source. =gprn= and =gprd= use =gp_sigma2= = 1e-4
+(=main_neb.cpp= and =gpr/ParameterDefaults.cpp=), and a comment ties that
+value to a force resolution of about 0.01 eV/Å root mean square. Both add
 a fixed relative nugget =jitter_sigma2= = 1e-4; the source comment states that
 outputs are standardised to unit signal variance, so this bounds the condition
 number of the kernel matrix near 1e4.

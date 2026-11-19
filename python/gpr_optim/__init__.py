@@ -46,7 +46,7 @@ Example::
     # the endpoints, and the product; interpolate() fills the copies.
     images = [reactant] + [reactant.copy() for _ in range(8)] + [product]
     neb = GPNEB(images, oracle=petmad, gp=gp, climb=True,
-                model_profile='extended')
+                model_profile='extended', use_idpp=True)
     neb.interpolate('idpp')
     neb.run(fmax=0.05, steps=500)
 
