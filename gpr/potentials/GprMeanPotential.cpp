@@ -50,12 +50,22 @@ gpr::GaussianProcessRegression& GprMeanPotential::model()
     return *model_;
 }
 
+const gpr::GaussianProcessRegression& GprMeanPotential::model() const
+{
+    if (model_ == nullptr) throw std::logic_error("GprMeanPotential: no model");
+    return *model_;
+}
+
 std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
 {
     if (session_ != nullptr) return session_->surfaceEpoch();
-    if (owned_model_ != nullptr) return model_generation_;
-    if (model_ != nullptr) return model_->factorEpoch();
+    if (model_ != nullptr) return model_generation_ + model_->factorEpoch();
     return 0;
+}
+
+std::uint64_t GprMeanPotential::paramsKey() const noexcept
+{
+    return surfaceEpoch();
 }
 
 rgpot::PotCaps GprMeanPotential::caps() const noexcept
