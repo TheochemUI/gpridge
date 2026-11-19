@@ -8,9 +8,20 @@
 #include <Eigen/Dense>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 namespace gpr::bo {
+
+/// Hyperparameter inference could not produce a posterior: the optimizer
+/// failed, or the length-scale marginalization had no finite density or
+/// curvature. The model keeps its previous state. The library does not fall
+/// back to a different hyperparameter treatment, so a caller that wants one
+/// asks for it with a different `BayesianQuadratureHyperMode`.
+class BayesianQuadratureInferenceError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
 enum class BayesianQuadratureKernel {
     SquaredExponential,
@@ -28,8 +39,11 @@ enum class BayesianQuadratureHyperMode {
     Marginalized,
 };
 
-/// Basis for the flat-prior Bayes–Sard correction. `FollowConfig` keeps the
-/// v1 switch `use_prior_mean`: true is the constant basis.
+/// Basis of the flat-prior Bayes–Sard mean model. It sets the posterior mean
+/// and variance, the integral moments, the acquisition scores, the
+/// leave-one-out calibration, and the amplitude profile and evidence of the
+/// hyperparameter fit. `FollowConfig` keeps the v1 switch `use_prior_mean`:
+/// true is the constant basis, false is none.
 enum class BayesianQuadratureBasis {
     FollowConfig = -1,
     None = 0,
