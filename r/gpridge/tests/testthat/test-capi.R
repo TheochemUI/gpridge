@@ -183,7 +183,7 @@ test_that("a dimer search converges to the bond maximum", {
 
 test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 13L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 16L)
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
@@ -240,6 +240,10 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   model_set_sigma2(model, 1e-4)
   expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
   expect_gt(model_jitter(model), 0)
+  expect_true(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, FALSE)
+  expect_false(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, TRUE)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
 
   morse_u <- function(pos, z) {

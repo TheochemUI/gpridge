@@ -605,6 +605,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.use_hssvd_backend = 1;
     return c;
 }
 
@@ -1100,6 +1101,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->initialize(params, model->atoms_config);
     model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    model->model->setHssvdBackend(config->use_hssvd_backend != 0);
     model->initialized = true;
     model->trained = false;
 
@@ -1982,6 +1984,33 @@ int gpr_model_get_jitter(gpr_model_t model, double* out)
     if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     *out = model->model->getJitterSigma2();
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model not initialized; call gpr_model_init first");
+    }
+    model->model->setHssvdBackend(enabled != 0);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_get_hssvd_backend(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!model->initialized) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model not initialized; call gpr_model_init first");
+    }
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = model->model->getHssvdBackend() ? 1 : 0;
     return GPR_SUCCESS;
     GPR_CATCH
 }

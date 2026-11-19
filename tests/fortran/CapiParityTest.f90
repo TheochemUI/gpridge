@@ -93,6 +93,7 @@ program capi_parity_test
   real(c_double) :: r_sad(n_coords), e_sad, orient(n_coords), r_init(n_coords)
   integer(c_int) :: z(2)
   integer :: i, j, ierr, order, iters
+  logical :: hssvd_backend
   character(len=:), allocatable :: reason
 
   call gpr_check_abi()
@@ -119,6 +120,16 @@ program capi_parity_test
   model = GPModel(GPR_MODEL_GP)
   call model%init(mcfg, atoms, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'model init failed'
+  call model%get_hssvd_backend(hssvd_backend, ierr)
+  if (ierr /= GPR_SUCCESS .or. .not. hssvd_backend) &
+      error stop 'HS-SVD backend default'
+  call model%set_hssvd_backend(.false., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'HS-SVD backend disable'
+  call model%get_hssvd_backend(hssvd_backend, ierr)
+  if (ierr /= GPR_SUCCESS .or. hssvd_backend) &
+      error stop 'HS-SVD backend disable mismatch'
+  call model%set_hssvd_backend(.true., ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'HS-SVD backend enable'
 
   call gpr_set_library_serial(.true.)
   call gpr_train_phase_reset()

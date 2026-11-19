@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 13
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 16
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -312,6 +312,20 @@ module gpr_optim
       real(c_double) :: out
     end function
 
+    integer(c_int) function c_gpr_model_set_hssvd_backend(model, enabled) &
+        bind(C, name='gpr_model_set_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: enabled
+    end function
+
+    integer(c_int) function c_gpr_model_get_hssvd_backend(model, out) &
+        bind(C, name='gpr_model_get_hssvd_backend')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     ! No INTENT: an error leaves the caller buffer unchanged, and a long
     ! buffer keeps its unused tail. INTENT(OUT) would undefine both.
     integer(c_int) function c_gpr_model_get_alpha(model, out, n) &
@@ -462,6 +476,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: use_hssvd_backend = 1
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -1533,6 +1548,8 @@ module gpr_optim
     procedure :: get_sigma2 => gpmodel_get_sigma2
     procedure :: set_sigma2 => gpmodel_set_sigma2
     procedure :: get_jitter => gpmodel_get_jitter
+    procedure :: set_hssvd_backend => gpmodel_set_hssvd_backend
+    procedure :: get_hssvd_backend => gpmodel_get_hssvd_backend
     procedure :: get_alpha => gpmodel_get_alpha
     procedure :: n_observations => gpmodel_n_observations
     procedure :: tp_prefactor => gpmodel_tp_prefactor
@@ -2211,6 +2228,31 @@ contains
     integer(c_int) :: rc
 
     rc = c_gpr_model_get_jitter(self%handle, val)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Select the HS-SVD stable-basis backend for the next training call.
+  subroutine gpmodel_set_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(inout) :: self
+    logical, intent(in) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_hssvd_backend( &
+        self%handle, merge(1_c_int, 0_c_int, enabled))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Return whether the HS-SVD stable-basis backend is selected.
+  subroutine gpmodel_get_hssvd_backend(self, enabled, ierr)
+    class(GPModel), intent(in) :: self
+    logical, intent(out) :: enabled
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, value
+
+    value = 0_c_int
+    rc = c_gpr_model_get_hssvd_backend(self%handle, value)
+    enabled = value /= 0_c_int
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

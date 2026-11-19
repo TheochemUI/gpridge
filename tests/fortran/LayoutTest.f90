@@ -92,7 +92,7 @@ program layout_test
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
   call compare('gpr_model_config_t', 1_c_int, c_sizeof(model), &
-      offset_of(c_loc(model), c_loc(model%use_ff_prior_mean)))
+      offset_of(c_loc(model), c_loc(model%use_hssvd_backend)))
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
       offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
@@ -156,6 +156,8 @@ program layout_test
       call drift('ModelConfig%use_zbl_prior_mean')
   if (model%use_ff_prior_mean /= library_model%use_ff_prior_mean) &
       call drift('ModelConfig%use_ff_prior_mean')
+  if (model%use_hssvd_backend /= library_model%use_hssvd_backend) &
+      call drift('ModelConfig%use_hssvd_backend')
 
   ! NEBConfig: the initializers against gpr_neb_config_defaults().
   library_neb = gpr_neb_config_defaults()
@@ -455,6 +457,7 @@ program layout_test
   if (model%max_iter /= 400) error stop 'ModelConfig max_iter'
   if (model%tp_hyperprior_b /= 1.0d-20) error stop 'ModelConfig tp_hyperprior_b'
   if (model%use_ff_prior_mean /= 0) error stop 'ModelConfig use_ff_prior_mean'
+  if (model%use_hssvd_backend /= 1) error stop 'ModelConfig use_hssvd_backend'
 
   minimize = MinimizeConfig()
   if (minimize%conv_tol /= 5.0d-3) error stop 'MinimizeConfig conv_tol'

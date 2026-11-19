@@ -923,6 +923,18 @@ public:
         return out;
     }
 
+    void set_hssvd_backend(bool enabled)
+    {
+        check(gpr_model_set_hssvd_backend(handle_, enabled ? 1 : 0));
+    }
+
+    [[nodiscard]] bool hssvd_backend() const
+    {
+        int out = 0;
+        check(gpr_model_get_hssvd_backend(handle_, &out));
+        return out != 0;
+    }
+
     [[nodiscard]] int n_observations() const
     {
         return gpr_model_n_observations(handle_);

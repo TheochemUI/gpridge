@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 13
+const GPR_C_ABI_MINOR = 16
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -765,6 +765,19 @@ function model_jitter(model::Model)
     out = Ref{Cdouble}(0.0)
     check(ccall((:gpr_model_get_jitter, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
+end
+
+function model_set_hssvd_backend(model::Model, enabled::Bool)
+    check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
+                (Ptr{Cvoid}, Cint), handle(model), Cint(enabled)))
+    return model
+end
+
+function model_hssvd_backend(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_get_hssvd_backend, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return out[] != 0
 end
 
 function model_alpha(model::Model, capacity::Integer)

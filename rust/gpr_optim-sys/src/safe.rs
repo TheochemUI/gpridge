@@ -820,6 +820,16 @@ impl Model {
         Ok(out)
     }
 
+    pub fn set_hssvd_backend(&mut self, enabled: bool) -> Result<()> {
+        check(unsafe { raw::gpr_model_set_hssvd_backend(self.ptr, i32::from(enabled)) })
+    }
+
+    pub fn hssvd_backend(&self) -> Result<bool> {
+        let mut out = 0i32;
+        check(unsafe { raw::gpr_model_get_hssvd_backend(self.ptr, &mut out) })?;
+        Ok(out != 0)
+    }
+
     pub fn n_observations(&self) -> i32 {
         unsafe { raw::gpr_model_n_observations(self.ptr) }
     }

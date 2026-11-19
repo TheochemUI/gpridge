@@ -86,6 +86,10 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     cfg.max_iter = 25;
     cfg.report_level = 0;
     model.init(&cfg, &atoms).expect("init");
+    assert!(model.hssvd_backend().expect("default HS-SVD backend"));
+    model.set_hssvd_backend(false).expect("disable HS-SVD backend");
+    assert!(!model.hssvd_backend().expect("disabled HS-SVD backend"));
+    model.set_hssvd_backend(true).expect("enable HS-SVD backend");
 
     let q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0];
     assert!(!model.prediction_supported(&q0).expect("untrained support"));

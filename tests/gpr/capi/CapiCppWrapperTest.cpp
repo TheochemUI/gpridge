@@ -102,6 +102,10 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     cfg.max_iter = 25;
     cfg.report_level = 0;
     model.init(cfg, atoms);
+    EXPECT_TRUE(model.hssvd_backend());
+    model.set_hssvd_backend(false);
+    EXPECT_FALSE(model.hssvd_backend());
+    model.set_hssvd_backend(true);
 
     // Before training: prediction_supported must report false.
     const std::vector<double> q0 = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
