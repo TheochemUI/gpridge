@@ -76,6 +76,11 @@ const GPR_NORM_L2 = NORM_L2
 const GPR_NORM_LINF = NORM_LINF
 const GPR_NORM_MAX_ATOM = NORM_MAX_ATOM
 
+# Row verdicts (gpr_rows_verdict_t)
+const GPR_ROWS_UNMEASURABLE = Cint(0)
+const GPR_ROWS_CONSISTENT = Cint(1)
+const GPR_ROWS_CONTRADICTED = Cint(2)
+
 # Distance metrics (gpr_distance_metric_t)
 const GPR_DIST_MAX_1D_LOG = Cint(0)
 const GPR_DIST_RMSD = Cint(1)
@@ -826,6 +831,51 @@ function model_append_fixed(model::Model, positions::AbstractMatrix{<:Real},
                    flat_g, Csize_t(length(flat_g)), Cint(nnew), Cint(ncoord))
     check(status)
     return model
+end
+
+function model_train_warm(model::Model, positions::AbstractMatrix{<:Real},
+                          energies::AbstractVector{<:Real},
+                          gradients::AbstractMatrix{<:Real})
+    flat_r, nobs, ncoord = row_major(positions)
+    flat_g, grow, gcol = row_major(gradients)
+    (grow, gcol) == (nobs, ncoord) ||
+        throw(ArgumentError("gradients must have the same shape as positions"))
+    length(energies) == nobs ||
+        throw(ArgumentError("energies must have one value per observation"))
+    flat_e = Vector{Float64}(energies)
+    status = ccall((:gpr_model_train_warm_checked, lib[]), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                    Ptr{Cdouble}, Csize_t, Cint, Cint),
+                   handle(model), flat_r, Csize_t(length(flat_r)),
+                   flat_e, Csize_t(length(flat_e)),
+                   flat_g, Csize_t(length(flat_g)), Cint(nobs), Cint(ncoord))
+    check(status)
+    return model
+end
+
+function model_rows_agree(model::Model, positions::AbstractMatrix{<:Real},
+                          energies::AbstractVector{<:Real},
+                          gradients::AbstractMatrix{<:Real};
+                          force_norm::Integer=GPR_NORM_L2)
+    flat_r, nrows, ncoord = row_major(positions)
+    flat_g, grow, gcol = row_major(gradients)
+    (grow, gcol) == (nrows, ncoord) ||
+        throw(ArgumentError("gradients must have the same shape as positions"))
+    length(energies) == nrows ||
+        throw(ArgumentError("energies must have one value per row"))
+    flat_e = Vector{Float64}(energies)
+    verdict = Ref{Cint}(GPR_ROWS_UNMEASURABLE)
+    evidence_nats = Ref{Cdouble}(0.0)
+    status = ccall((:gpr_model_rows_agree_checked, lib[]), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                    Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Ptr{Cint},
+                    Ptr{Cdouble}),
+                   handle(model), flat_r, Csize_t(length(flat_r)),
+                   flat_e, Csize_t(length(flat_e)),
+                   flat_g, Csize_t(length(flat_g)), Cint(nrows), Cint(ncoord),
+                   Cint(force_norm), verdict, evidence_nats)
+    check(status)
+    return (verdict=verdict[], evidence_nats=evidence_nats[])
 end
 
 function _calibration_report_named(report::CalibrationReport)
