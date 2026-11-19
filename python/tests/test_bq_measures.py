@@ -69,3 +69,90 @@ def test_gaussian_expectation_of_a_constant_is_the_constant():
     )
     assert abs(mass - 1.0) < 1e-15
     assert abs(mean - 3.0) < 1e-8
+
+
+def test_optional_candidate_noise_and_complete_loo_report():
+    model = _fixed()
+    candidates = np.array([[0.1], [0.4], [0.9]])
+    reductions = model.candidate_variance_reduction(
+        np.array([0.0]), np.array([1.0]), candidates, None
+    )
+    assert reductions.shape == (3,)
+    selected, step_reductions = model.select_batch_candidates(
+        np.array([0.0]), np.array([1.0]), candidates, None, 2
+    )
+    assert len(selected) == 2
+    assert len(step_reductions) == 2
+    report = model.calibrate_loo(0.9)
+    assert set(report) == {
+        "components",
+        "nominal_probability",
+        "empirical_coverage",
+        "calibrated_coverage",
+        "posterior_variance_scale",
+        "calibration_scale",
+        "mean_standardized_residual",
+        "rms_standardized_residual",
+        "mean_log_predictive_density",
+    }
+
+
+def test_default_append_preserves_ard_hyperparameters_exactly():
+    config = gpr_optim.BQConfig()
+    config.dimension = 2
+    config.ard = True
+    config.kernel = gpr_optim.BQKernel.SE
+    config.hyper_mode = gpr_optim.BQHyperMode.MAP
+    config.extra_sigma2 = 2e-5
+    model = gpr_optim.BayesianQuadrature(config)
+    x = np.array(
+        [[0.05, 0.1], [0.2, 0.8], [0.35, 0.3],
+         [0.55, 0.95], [0.75, 0.45], [0.95, 0.7]]
+    )
+    y = np.sin(3.0 * x[:, 0]) + 0.2 * x[:, 1]
+    model.train(x, y, np.full(6, 1e-5))
+    before = (
+        tuple(model.lengthscales),
+        float(model.magn_sigma2),
+        float(model.extra_sigma2),
+    )
+    assert before[0][0] != before[0][1]
+    appended = np.array([[0.62, 0.18]])
+    model.append(
+        appended,
+        np.sin(3.0 * appended[:, 0]) + 0.2 * appended[:, 1],
+        np.array([1e-5]),
+    )
+    after = (
+        tuple(model.lengthscales),
+        float(model.magn_sigma2),
+        float(model.extra_sigma2),
+    )
+    assert after == before
+
+
+def test_runtime_integral_and_sample_shape_match_the_c_reference():
+    model = gpr_optim.BayesianQuadrature()
+    x = np.array([[0.0], [0.2], [0.5], [0.75], [1.0]])
+    y = x[:, 0] ** 2
+    noise = np.array([1e-6, 2e-6, 4e-6, 8e-6, 16e-6])
+    model.train(x, y, noise)
+    mean, variance = model.integrate(np.array([0.0]), np.array([1.0]))
+    tolerance = 1e-13
+    assert abs(mean - 0.3357620041489735) <= tolerance
+    assert abs(variance - 6.6371206824763728e-5) <= tolerance
+    draws = model.sample_cumulative(
+        np.array([0.0]), np.array([[0.2], [0.5], [0.8], [1.0]]), 3, 0x5EED
+    )
+    assert draws.shape == (3, 4)
+    reference_draws = np.array(
+        [
+            [0.011793567179706619, 0.036262910797157495,
+             0.17268116861455199, 0.3310728403982518],
+            [0.0078152066273298182, 0.031999028950954633,
+             0.16181680108748939, 0.33719084904935015],
+            [0.0051005013667755729, 0.036773124703290513,
+             0.16950853357570939, 0.3263596714852342],
+        ]
+    )
+    np.testing.assert_allclose(draws, reference_draws, rtol=0.0, atol=tolerance)
