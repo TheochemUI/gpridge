@@ -19,11 +19,13 @@ The :doc:`Python API reference </autoapi/index>` is generated from the source
 and has the signature and docstring of every class, method and function.
 #+end_export
 
-Six pages show the package in use:
+Seven pages show the package in use:
 
 - [[file:../../getting-started/quickstart_python.org][Quickstart: Python]] runs =neb= and =dimer= in a few lines each.
 - [[file:../../howto/own_start.org][Start from your own band, geometry or mode]] lists the starting points that
   =neb= and =dimer= accept.
+- [[file:../../howto/full_config.org][Start simple, then pass the full config]] passes a mapping, a TOML file
+  or an engine object as =config= to =neb=, =dimer= and =minimize=.
 - [[file:../../tutorials/first_gp_dimer.org][Python API: a first dimer search]] runs =GPDimer=, =GPNEB= and
   =GaussianProcess=.
 - [[file:../../tutorials/ase_functional_dimer.org][Python API: the functional dimer interface]] runs =run_dimer= and reads
@@ -41,7 +43,7 @@ Install the package as described in
 |---------------------------------+-----------------------------------------------------------------------|
 | =gpr_optim=                     | Re-exports the names on this page, =__version__= and the error classes |
 | =gpr_optim.dimer=               | =GPDimer=; calling the module runs =dimer=                            |
-| =gpr_optim.search=              | =neb=, =dimer=, =minimize= and the result classes =NEBResult=, =DimerResult=, =MinimizeResult= |
+| =gpr_optim.search=              | =neb=, =dimer=, =minimize= and the result classes =NEBResult=, =DimerResult=, =MinimizeResult=; =gpr_optim.ResolvedConfig= is the type of =result.config= |
 | =gpr_optim.neb=                 | =GPNEB=, =GPLocalBand=, =search_local=; calling the module runs =neb=  |
 | =gpr_optim.session=             | =GPNEBSession=, =PreparedGPNEB=, =GPNEBSessionResult=, =map_acquisition= |
 | =gpr_optim.gp=                  | =GaussianProcess=, =Prediction=                                       |
