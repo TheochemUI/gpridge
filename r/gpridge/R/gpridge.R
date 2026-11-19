@@ -644,7 +644,7 @@ bq_matern_mixture_rule <- function(nu, abs_tol = 0) {
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 14L,
+    GPR_C_ABI_MINOR = 18L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,

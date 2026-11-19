@@ -917,6 +917,7 @@ repository:
 | 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
 | 1.13  | Prior-free marginal-likelihood fitting, held-out true-force and closed-form LOO calibration through a shared report, and fixed-hyperparameter Cholesky append. Buffer-taking calls are extent-checked, the Fortran =GPModel= exposes all four calls, and no existing declaration or struct layout changed. |
 | 1.14  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, LOO diagnostics, =gpr_bq_train_bounded_checked= for an explicit integration box, and =gpr_bq_integrate_measure_checked=, =gpr_bq_integrate_uncertainty_checked=, and =gpr_bq_set_basis= for measures, a split uncertainty report, and a Bayes-Sard basis. No existing declaration changed. |
+| 1.18  | Provisional: re-pinned at merge. =gpr_bq_derivative_integrate_checked=, =gpr_bq_free_energy_profile_checked=, =gpr_bq_symmetric_nodes_checked=, =gpr_bq_symmetric_integrate_checked=, =gpr_bq_lattice_generating_vector_checked=, =gpr_bq_lattice_integrate_checked= and =gpr_bq_matern_mixture_rule_checked=; they reuse =gpr_bq_measure_kind_t=. No existing declaration changed. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
