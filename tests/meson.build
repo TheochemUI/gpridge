@@ -1034,6 +1034,10 @@ test_array = [  #
     ],
     ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
+    [
+        'test_bayesian_quadrature_kernel',
+        files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
+    ],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
