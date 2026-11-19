@@ -228,6 +228,7 @@ interpolation. To start from your own band, call =GPNEB(images, oracle=..., gp=.
 with at least three images and fill the intermediate ones with
 =interpolate=; with =use_idpp=True=, =interpolate()= builds an IDPP path, and
 with the default =use_idpp=False= it builds a linear one.
+=interpolate("idpp")= builds an IDPP path either way.
 =run= returns whether the band converged. The result is on =converged=,
 =barrier_eV=, =oracle_calls=, =oracle_calls_to_convergence= and
 =max_energy_image=. The values in the =GaussianProcess= call are ones the
