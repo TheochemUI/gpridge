@@ -417,29 +417,17 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# Exact-count reference configuration: pixi python environment (GCC 15.2),
-# Eigen 3.4, -Duse_highway=disabled, no OpenBLAS, x86-64-v3, and rgmin
-# 4ee5151f437380ae0f47ea18d289e9e9d0117157.
-gp_neb_expected_calls = {
-    'GP_CALLS': 21,
-    'OCI_CALLS': 20,
-    'BACKEND_NAME': linalg_backend,
-}
-if (linalg_backend == 'eigen' and get_option('use_openblas')) or (
-    linalg_backend == 'kokkos' and get_variable('kokkos_cuda', false)
-)
-    gp_neb_expected_calls += {'GP_CALLS': 34, 'OCI_CALLS': 27}
-    # GCC 13 follows the pre-GCC-15 minimizer trajectory while preserving the
-    # same converged saddle. Keep the exact-count contract for both toolchains.
-    cpp = meson.get_compiler('cpp')
-    if cpp.get_id() == 'gcc' and cpp.version().version_compare('<15')
-        gp_neb_expected_calls += {'GP_CALLS': 13}
-    endif
-endif
+# The adatom hop has no toolchain-stable oracle count. libm and Eigen move
+# the minimizer by about one unit in the last place, so GCC 13 and GCC 15,
+# with or without OpenBLAS, spend different numbers of true evaluations on
+# trajectories whose energies agree to about 1e-7 eV. GpNebTest.f90 checks
+# the force threshold, the barrier inside the window that threshold allows,
+# and an upper bound built from the configured iteration cap. The generated
+# module only carries the linear-algebra backend this build selected.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
-    configuration: gp_neb_expected_calls,
+    configuration: {'BACKEND_NAME': linalg_backend},
 )
 
 fortran_gp_neb_test = executable(
