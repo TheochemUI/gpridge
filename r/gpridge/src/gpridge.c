@@ -1559,6 +1559,62 @@ static SEXP gpridge_model_predict_batch(SEXP model, SEXP queries,
     return out;
 }
 
+static SEXP gpridge_model_predict_energy_variance_interval(SEXP model,
+                                                           SEXP queries,
+                                                           SEXP checked)
+{
+    int nq, nc, status, use_checked;
+    double *q_flat, *lower, *upper;
+    const char* names[2] = {"lower", "upper"};
+    SEXP elts[2], out;
+    if (!Rf_isMatrix(queries) || TYPEOF(queries) != REALSXP)
+        Rf_error("queries must be a numeric matrix");
+    nq = Rf_nrows(queries);
+    nc = Rf_ncols(queries);
+    if (nq <= 0 || nc <= 0) Rf_error("queries must be non-empty");
+    q_flat = (double*)R_alloc((size_t)nq * (size_t)nc, sizeof(double));
+    copy_rows(REAL(queries), nq, nc, q_flat);
+    lower = (double*)R_alloc((size_t)nq, sizeof(double));
+    upper = (double*)R_alloc((size_t)nq, sizeof(double));
+    use_checked = (checked == R_NilValue) ? 1 : (Rf_asLogical(checked) != 0);
+    if (use_checked) {
+        status = gpr_model_predict_energy_variance_interval_checked(
+            as_model(model), q_flat, (size_t)nq * (size_t)nc, nq, nc, lower,
+            (size_t)nq, upper, (size_t)nq);
+    } else {
+        status = gpr_model_predict_energy_variance_interval(
+            as_model(model), q_flat, nq, nc, lower, upper);
+    }
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    PROTECT(elts[0] = Rf_allocVector(REALSXP, nq));
+    memcpy(REAL(elts[0]), lower, (size_t)nq * sizeof(double));
+    PROTECT(elts[1] = Rf_allocVector(REALSXP, nq));
+    memcpy(REAL(elts[1]), upper, (size_t)nq * sizeof(double));
+    PROTECT(out = named_list(names, elts, 2));
+    UNPROTECT(3);
+    return out;
+}
+
+static SEXP gpridge_model_noise_floor_report(SEXP model)
+{
+    gpr_noise_floor_report_t s;
+    int status = gpr_model_get_noise_floor_report(as_model(model), &s);
+    const char* names[6] = {"sigma2_requested", "sigma2_floored",
+                            "certificate_gap",  "sigma2_interval",
+                            "floor_active",     "certified"};
+    SEXP elts[6], out;
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    PROTECT(elts[0] = scalar_real(s.sigma2_requested));
+    PROTECT(elts[1] = scalar_real(s.sigma2_floored));
+    PROTECT(elts[2] = scalar_real(s.certificate_gap));
+    PROTECT(elts[3] = scalar_real(s.sigma2_interval));
+    PROTECT(elts[4] = scalar_lgl(s.floor_active));
+    PROTECT(elts[5] = scalar_lgl(s.certified));
+    PROTECT(out = named_list(names, elts, 6));
+    UNPROTECT(7);
+    return out;
+}
+
 static SEXP gpridge_model_predict_hessian(SEXP model, SEXP query)
 {
     int n, i, j, status;
@@ -2735,6 +2791,10 @@ static const R_CallMethodDef CallEntries[] = {
      3},
     {"gpridge_model_predict_full", (DL_FUNC)&gpridge_model_predict_full, 3},
     {"gpridge_model_predict_batch", (DL_FUNC)&gpridge_model_predict_batch, 4},
+    {"gpridge_model_predict_energy_variance_interval",
+     (DL_FUNC)&gpridge_model_predict_energy_variance_interval, 3},
+    {"gpridge_model_noise_floor_report",
+     (DL_FUNC)&gpridge_model_noise_floor_report, 1},
     {"gpridge_model_predict_hessian", (DL_FUNC)&gpridge_model_predict_hessian,
      2},
     {"gpridge_model_predict_hessian_action",

@@ -427,7 +427,7 @@ the boundary and become a status.
 | =GPR_ERR_INVALID_ARG=   | -2    | A pointer, size or value is out of range                  |
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
-| =GPR_ERR_CHOLESKY=      | -5    | Reserved: no function returns it                          |
+| =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed           |
 | =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw or gave non-finite parameters (=gpr_model_train_marginal_likelihood_checked= only) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
@@ -436,8 +436,8 @@ the boundary and become a status.
 | =GPR_ERR_ABI=           | -11   | Header and library ABI versions disagree                  |
 | =GPR_ERR_INTERNAL=      | -99   | Any other failure; the message names it                   |
 
-=GPR_ERR_CHOLESKY= and =GPR_ERR_NOT_CONVERGED= are defined so that a caller
-can switch on them; the library never returns them today. =gpr_status_name(status)= gives the
+=GPR_ERR_NOT_CONVERGED= is defined so that a caller can switch on it;
+the library never returns it today. =gpr_status_name(status)= gives the
 name of a code. =gpr_last_error_copy(buf, n)= copies the message into a
 caller buffer with =snprintf= semantics: the copy is terminated when
 =n > 0=, and a return value of at least =n= means it was cut.
@@ -656,8 +656,9 @@ Tier 2 is the model of the second example. The functions group as follows.
 |------------------+---------------------------------------------------------------------------|
 | Lifecycle        | =gpr_model_create=, =gpr_model_init=, =gpr_model_destroy=, =gpr_model_type= |
 | Training         | =gpr_model_train=, =gpr_model_update=, =gpr_model_train_marginal_likelihood_checked=, =gpr_model_append_fixed_checked=, =gpr_model_fit_iterations=, =gpr_model_fit_stop_reason= |
-| Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch= |
-| Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11), =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported_checked= (ABI 1.12), plus the four ABI 1.13 study calls described above |
+| Prediction       | =gpr_model_predict=, =gpr_model_predict_variance=, =gpr_model_predict_full=, =gpr_model_predict_batch=, =gpr_model_predict_energy_variance_interval= (ABI 1.14) |
+| Noise floor      | =gpr_model_get_noise_floor_report= and =gpr_noise_floor_report_t= (ABI 1.14): the condition-floored noise a trained model inverts, the certificate gap and the noise the variance interval certifies |
+| Extent-checked   | =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked=, =gpr_model_predict_batch_checked= (ABI 1.11), =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported_checked= (ABI 1.12), the four ABI 1.13 study calls described above, and =gpr_model_predict_energy_variance_interval_checked= (ABI 1.14) |
 | Calibration      | =gpr_model_calibrate_forces_checked=, =gpr_model_calibrate_loo_checked= and shared =gpr_calibration_report_t= (ABI 1.13) |
 | Derivatives      | =gpr_model_predict_hessian=, =gpr_model_predict_hessian_action= (ABI 1.8) |
 | Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
@@ -821,10 +822,11 @@ repository:
 | 1.11  | The six extent-checked model calls =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked= and =gpr_model_predict_batch_checked=. No existing declaration or struct layout changed. |
 | 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
 | 1.13  | Prior-free marginal-likelihood fitting, held-out true-force and closed-form LOO calibration through a shared report, and fixed-hyperparameter Cholesky append. Buffer-taking calls are extent-checked, the Fortran =GPModel= exposes all four calls, and no existing declaration or struct layout changed. |
+| 1.14  | =gpr_model_predict_energy_variance_interval=, its extent-checked variant, =gpr_model_get_noise_floor_report=, =gpr_noise_floor_report_t= and the Fortran binding. Unsupported factor paths return =GPR_ERR_UNSUPPORTED=. The noise is floored as in training; failure to certify $K + \sigma^2 I$ at it returns =GPR_ERR_CHOLESKY=. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 7. The R package and the Rust crate check the
+The Julia package pins minor 14. The R package and the Rust crate check the
 library against the header version they were built with.
 
 ** Building against the library

@@ -142,6 +142,10 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
         gp_core.predict_hessian_action(np.zeros(6), np.ones(6))
     with pytest.raises(NotTrainedError):
         gp_core.prediction_factors(np.zeros(6))
+    with pytest.raises(NotTrainedError):
+        gp_core.predict_energy_variance_interval(np.zeros((1, 6)))
+    with pytest.raises(NotTrainedError):
+        gp_core.noise_floor_report()
 
     params = gpr_optim.default_gpr_parameters()
     params["max_iter"] = 25
@@ -285,6 +289,13 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
     assert H.shape == (6, 6)
     assert Hv.shape == (2, 3)
     np.testing.assert_allclose((H @ direction.reshape(-1)).reshape(2, 3), Hv, atol=1e-8)
+
+    lower, upper = gp.predict_energy_variance_interval([a0, _lj_atoms(1.3)])
+    assert lower.shape == upper.shape == (2,)
+    assert np.all(lower <= upper)
+    noise = gp.noise_floor_report()
+    assert noise["sigma2_floored"] >= noise["sigma2_requested"]
+    assert noise["sigma2_interval"] >= noise["sigma2_floored"]
 
     factors = gp.prediction_factors(a0)
     assert set(factors) == {"energy", "scale", "mean", "kstar", "weights"}

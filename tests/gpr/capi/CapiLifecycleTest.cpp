@@ -11,10 +11,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -696,4 +699,262 @@ TEST(CapiLifecycle, DimerSearchRefusesAZeroSeparation)
         << gpr_last_error();
     EXPECT_EQ(calls, 0);
     gpr_atoms_destroy(atoms);
+}
+
+// Lennard-Jones geometries trained below the condition floor. The C model
+// and a native model share the simple two-atom configuration, so the
+// native kernel is the one the report's floor and eps_K describe.
+struct LjSubFloor {
+    gpr_atoms_t atoms = nullptr;
+    gpr_model_t model = nullptr;
+    static constexpr int n_obs = 4;
+    static constexpr int n_coords = 6;
+    double R[n_obs * n_coords] = {};
+    double E[n_obs] = {};
+    double G[n_obs * n_coords] = {};
+    gpr_model_config_t config{};
+    double queries[12] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0,
+                          0.0, 0.0, 0.0, 1.4, 0.1,  0.0};
+    MpmathSpectrumFloor spectrum{};
+    double physical_scale = 1.0;
+
+    ~LjSubFloor()
+    {
+        gpr_model_destroy(model);
+        gpr_atoms_destroy(atoms);
+    }
+};
+
+LjSubFloor trainLjSubFloor()
+{
+    LjSubFloor trained;
+    constexpr int n_obs = 4;
+    constexpr int n_coords = 6;
+    double R[n_obs * n_coords] = {};
+    double E[n_obs];
+    double G[n_obs * n_coords];
+    for (int i = 0; i < n_obs; ++i) {
+        double* x = R + i * n_coords;
+        x[3] = 1.0 + 0.15 * i;
+        x[4] = 0.05 * i;
+        if (gpr_potential_lj(x, 2, 1.0, 1.0, &E[i], G + i * n_coords) !=
+            GPR_SUCCESS) {
+            throw std::runtime_error("Lennard-Jones oracle failed");
+        }
+    }
+
+    trained.atoms = gpr_atoms_create_simple(2);
+    trained.model = gpr_model_create(GPR_MODEL_GP);
+    if (trained.atoms == nullptr || trained.model == nullptr) {
+        throw std::runtime_error("could not create the sub-floor model");
+    }
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 40;
+    config.sigma2 = 1e-28;
+    config.jitter_sigma2 = 0.0;
+    if (gpr_model_init(trained.model, &config, trained.atoms) != GPR_SUCCESS ||
+        gpr_model_train(trained.model, R, E, G, n_obs, n_coords) !=
+            GPR_SUCCESS) {
+        throw std::runtime_error(gpr_last_error());
+    }
+
+    gpr::AtomsConfiguration geometry;
+    geometry.n_pt = 1;
+    geometry.pairtype.resize(1, 1);
+    geometry.pairtype.setZero();
+    geometry.atoms_mov.type.resize(1, 2);
+    geometry.atoms_mov.type.setZero();
+    geometry.is_frozen.resize(1, 2);
+    geometry.is_frozen.setConstant(MOVING_ATOM);
+    geometry.atomicNrs.resize(1, 2);
+    geometry.atomicNrs.setOnes();
+    geometry.id.resize(1, 2);
+    geometry.id << 0, 1;
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = config.sigma2;
+    params.sigma2.value = config.sigma2;
+    params.jitter_sigma2.value = config.jitter_sigma2;
+    params.magnSigma2.value = config.magn_sigma2;
+    params.constSigma2.value = config.const_sigma2;
+    params.prior_mu.value = config.prior_mu;
+    params.prior_nu.value = config.prior_nu;
+    params.prior_s2.value = config.prior_s2;
+    params.max_iter.value = config.max_iter;
+    params.tolerance_func.value = config.tol_func;
+    params.tolerance_sol.value = config.tol_sol;
+    params.report_level.value = config.report_level;
+    params.optimization_alg.value = "SCG_opt";
+
+    gpr::Observation observations;
+    observations.R.resize(n_obs, n_coords);
+    observations.E.resize(n_obs, 1);
+    observations.G.resize(n_obs, n_coords);
+    for (int i = 0; i < n_obs; ++i) {
+        observations.E(i, 0) = E[i];
+        for (int j = 0; j < n_coords; ++j) {
+            observations.R(i, j) = R[i * n_coords + j];
+            observations.G(i, j) = G[i * n_coords + j];
+        }
+    }
+
+    gpr::GaussianProcessRegression native;
+    native.initialize(params, geometry);
+    native.setUseZBLPriorMean(false);
+    native.setUseFFPriorMean(false);
+    native.setHyperparameters(observations, geometry);
+    native.optimize(observations);
+    trained.physical_scale = native.outputScale() * native.outputScale();
+
+    gpr::EigenMatrix signal;
+    native.evaluateTrainingCovarianceMatrix(native.getRMatrix(),
+                                            native.getRIndices(), signal,
+                                            /*serial_per_rank=*/true);
+    signal.diagonal().array() -= native.getLikGaussian().getSigma2();
+    signal = 0.5 * (signal + signal.transpose()).eval();
+    trained.spectrum = mpmathSpectrumFloor(signal);
+    std::memcpy(trained.R, R, sizeof trained.R);
+    std::memcpy(trained.E, E, sizeof trained.E);
+    std::memcpy(trained.G, G, sizeof trained.G);
+    trained.config = config;
+    return trained;
+}
+
+// An energy-variance interval for a model trained below the condition floor
+// uses that floored noise. The floored noise is below the certificate gap,
+// so the interval returns GPR_ERR_CHOLESKY.
+TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
+{
+    LjSubFloor trained = trainLjSubFloor();
+    const double neps = static_cast<double>(trained.spectrum.n) *
+                        std::numeric_limits<double>::epsilon();
+    ASSERT_LE(trained.spectrum.s2_min, neps * trained.spectrum.norm2);
+    const double floor_tol =
+        spectrumFloorTolerance(trained.spectrum) * trained.physical_scale;
+    const double floor = trained.spectrum.floor * trained.physical_scale;
+    // Outward rounding of eps_K. lambda_min_cert is 0, so the gap is that
+    // rounding, in the physical output frame. The band is the mpmath floor
+    // tolerance in the same frame.
+    const double eps_k = 0x1.a2d364f354ef6p-42;
+
+    gpr_noise_floor_report_t noise;
+    ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &noise),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_GT(noise.sigma2_requested, 0.0);
+    EXPECT_LT(noise.sigma2_requested, noise.sigma2_floored);
+    EXPECT_EQ(noise.floor_active, 1);
+    EXPECT_EQ(noise.sigma2_interval, noise.sigma2_floored);
+    EXPECT_EQ(noise.certified, 0);
+    EXPECT_NEAR(noise.sigma2_floored, floor, floor_tol);
+    EXPECT_NEAR(noise.certificate_gap, eps_k, floor_tol);
+    gpr_noise_floor_report_t again;
+    ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &again),
+              GPR_SUCCESS);
+    EXPECT_EQ(std::memcmp(&noise, &again, sizeof noise), 0);
+
+    double lo[2] = {-9.0, -9.0};
+    double hi[2] = {-9.0, -9.0};
+    EXPECT_EQ(
+        gpr_model_predict_energy_variance_interval(
+            trained.model, trained.queries, 2, LjSubFloor::n_coords, lo, hi),
+        GPR_ERR_CHOLESKY)
+        << gpr_last_error();
+
+    for (const double oracle_variance: {1e-32, 1e-24}) {
+        ASSERT_EQ(gpr_model_set_sigma2(trained.model, oracle_variance),
+                  GPR_SUCCESS);
+        gpr_noise_floor_report_t oracle;
+        ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &oracle),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(oracle.certified, 0);
+        EXPECT_EQ(oracle.sigma2_floored, noise.sigma2_floored);
+        EXPECT_EQ(oracle.sigma2_interval, oracle.sigma2_floored);
+        EXPECT_EQ(gpr_model_predict_energy_variance_interval(
+                      trained.model, trained.queries, 2, LjSubFloor::n_coords,
+                      lo, hi),
+                  GPR_ERR_CHOLESKY)
+            << gpr_last_error();
+    }
+
+    gpr_model_t analytic = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(analytic, nullptr);
+    trained.config.sigma2 = 0.0;
+    ASSERT_EQ(gpr_model_init(analytic, &trained.config, trained.atoms),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(analytic, trained.R, trained.E, trained.G,
+                              LjSubFloor::n_obs, LjSubFloor::n_coords),
+              GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_predict_energy_variance_interval(
+                  analytic, trained.queries, 2, LjSubFloor::n_coords, lo, hi),
+              GPR_ERR_CHOLESKY)
+        << gpr_last_error();
+    gpr_noise_floor_report_t analytic_noise;
+    ASSERT_EQ(gpr_model_get_noise_floor_report(analytic, &analytic_noise),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(analytic_noise.sigma2_requested, 0.0);
+    EXPECT_EQ(analytic_noise.floor_active, 1);
+    EXPECT_EQ(analytic_noise.certified, 0);
+    EXPECT_EQ(analytic_noise.sigma2_floored, noise.sigma2_floored);
+    EXPECT_NEAR(analytic_noise.certificate_gap, eps_k, floor_tol);
+    gpr_model_destroy(analytic);
+
+    gpr_noise_floor_report_t untouched = {-1.0, -1.0, -1.0, -1.0, -1, -1};
+    gpr_noise_floor_report_t refused = untouched;
+    EXPECT_EQ(gpr_model_get_noise_floor_report(nullptr, &refused),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_get_noise_floor_report(trained.model, nullptr),
+              GPR_ERR_INVALID_ARG);
+    gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(untrained, nullptr);
+    EXPECT_EQ(gpr_model_get_noise_floor_report(untrained, &refused),
+              GPR_ERR_NOT_TRAINED);
+    EXPECT_EQ(std::memcmp(&refused, &untouched, sizeof(refused)), 0);
+    gpr_model_destroy(untrained);
+}
+
+// The same geometries with a noise above the condition floor and the
+// certificate gap. The interval is certified and returns GPR_SUCCESS.
+TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
+{
+    LjSubFloor trained = trainLjSubFloor();
+    gpr_noise_floor_report_t noise;
+    ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &noise),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(noise.certified, 0);
+    const double above =
+        std::max(noise.sigma2_floored,
+                 std::nextafter(noise.certificate_gap,
+                                std::numeric_limits<double>::infinity()));
+    ASSERT_EQ(gpr_model_set_sigma2(trained.model, above), GPR_SUCCESS);
+    gpr_noise_floor_report_t set;
+    ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &set),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(set.certified, 1);
+    EXPECT_EQ(set.floor_active, 0);
+    EXPECT_EQ(set.sigma2_floored, set.sigma2_requested);
+    EXPECT_EQ(set.sigma2_interval, set.sigma2_floored);
+    EXPECT_EQ(set.certificate_gap, noise.certificate_gap);
+    double lo[2] = {-9.0, -9.0};
+    double hi[2] = {-9.0, -9.0};
+    ASSERT_EQ(
+        gpr_model_predict_energy_variance_interval(
+            trained.model, trained.queries, 2, LjSubFloor::n_coords, lo, hi),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    for (int q = 0; q < 2; ++q) {
+        double point = 0.0;
+        double gradient[LjSubFloor::n_coords];
+        ASSERT_EQ(gpr_model_predict_variance(
+                      trained.model, trained.queries + q * LjSubFloor::n_coords,
+                      &point, gradient, LjSubFloor::n_coords),
+                  GPR_SUCCESS);
+        EXPECT_TRUE(std::isfinite(lo[q]) && std::isfinite(hi[q]));
+        EXPECT_LE(lo[q], hi[q]);
+        EXPECT_GE(hi[q], point);
+    }
 }

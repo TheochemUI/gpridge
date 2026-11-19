@@ -144,6 +144,15 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     assert!(!kstar.is_empty());
     assert_eq!(kstar.len(), weights.len());
 
+    let (interval_lo, interval_hi) = model
+        .predict_energy_variance_interval(&q0, n_coords as i32)
+        .expect("energy variance interval");
+    assert_eq!(interval_lo.len(), 1);
+    assert!(interval_lo[0] <= interval_hi[0]);
+    let noise = model.noise_floor_report().expect("noise_floor_report");
+    assert!(noise.sigma2_floored >= noise.sigma2_requested);
+    assert!(noise.sigma2_interval >= noise.sigma2_floored);
+
     model.set_rff_features(0, 0.0).expect("set_rff");
     let rff = model.rff_selection().expect("rff_selection");
     assert_eq!(rff.automatic, 0);

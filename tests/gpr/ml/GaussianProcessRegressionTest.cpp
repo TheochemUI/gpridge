@@ -34,6 +34,7 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
+#include "gp/MpmathSpectrumFloor.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/ml/PhaseTimers.h"
@@ -17489,6 +17490,137 @@ TEST_F(GaussianProcessRegressionTest,
                                  fresh_factor(row, column));
             }
         }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       EnergyVarianceIntervalGateRejectsNonHssvdAndEnclosesHssvd)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 1.0e-4;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-4);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.05;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R.resize(3, R2.cols());
+    observation_all.R.row(0) = R2.row(0);
+    observation_all.R.row(1) = R2.row(1);
+    observation_all.R.row(2) = R2.row(0);
+    observation_all.R(2, 0) += 1.0e-9;
+    observation_all.E.resize(1, 3);
+    observation_all.E << 0.0, 3.7e-4, 2.2e-11;
+    observation_all.G = gpr::EigenMatrix::Zero(3, R2.cols());
+    observation_all.G(0, 0) = 2.2e-2;
+    observation_all.G(1, 0) = 2.1e-2;
+    observation_all.G(2, 0) = 2.2e-2;
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualKernelActiveForTesting());
+
+    gpr::Observation query;
+    query.R.resize(2, R2.cols());
+    query.R.row(0) = R2.row(0);
+    query.R.row(1) = R2.row(1);
+    query.R(1, 0) += 0.05;
+    Eigen::RowVectorXd lo, hi;
+    // Two noises, two pinned outcomes. The trained likelihood noise sits
+    // above the certificate gap, so the interval is certified. A noise of
+    // zero floors below that gap and the interval is refused.
+    EigenMatrix signal;
+    this->evaluateTrainingCovarianceMatrix(R_matrix, R_indices, signal,
+                                           /*serial_per_rank=*/true);
+    signal.diagonal().array() -= this->getLikGaussian().getSigma2();
+    signal = 0.5 * (signal + signal.transpose()).eval();
+    const MpmathSpectrumFloor spectrum = mpmathSpectrumFloor(signal);
+    const double floor_tol = spectrumFloorTolerance(spectrum);
+    const double neps = static_cast<double>(spectrum.n) *
+                        std::numeric_limits<double>::epsilon();
+    ASSERT_LE(spectrum.s2_min, neps * spectrum.norm2);
+    // Outward rounding of eps_K. lambda_min_cert is 0 on this rank-deficient
+    // kernel, so the certificate gap is that rounding. The band is the
+    // mpmath floor tolerance.
+    const double eps_k = 0x1.628473a1f41d1p-46;
+
+    gpr::BorderedNoiseReport trained;
+    ASSERT_TRUE(this->tryBorderedNoiseReport(trained));
+    EXPECT_EQ(trained.certified, true);
+    EXPECT_EQ(trained.interval, trained.floored);
+    EXPECT_DOUBLE_EQ(trained.requested, this->getLikGaussian().getSigma2() +
+                                            this->getJitterSigma2());
+    EXPECT_NEAR(trained.certificate_gap, eps_k, floor_tol);
+    ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+    ASSERT_EQ(lo.size(), 2);
+    ASSERT_EQ(hi.size(), 2);
+    Eigen::VectorXd query_indices = Eigen::VectorXd::Zero(query.R.rows());
+    EigenMatrix kernel, cross, query_prior;
+    this->evaluateTrainingCovarianceMatrix(R_matrix, R_indices, kernel,
+                                           /*serial_per_rank=*/true);
+    kernel.diagonal().array() -= this->getLikGaussian().getSigma2();
+    kernel = 0.5 * (kernel + kernel.transpose()).eval();
+    kernel.diagonal().array() +=
+        this->getLikGaussian().getSigma2() + this->getJitterSigma2();
+    this->evaluateCovarianceMatrix(R_matrix, query.R, R_indices, query_indices,
+                                   cross, /*serial_per_rank=*/true);
+    this->evaluateTrainingCovarianceMatrix(query.R, query_indices, query_prior,
+                                           /*serial_per_rank=*/true);
+    Eigen::VectorXd prior = query_prior.diagonal();
+    const Eigen::LLT<EigenMatrix> direct_factor(kernel);
+    ASSERT_EQ(direct_factor.info(), Eigen::Success);
+    const EigenMatrix solved = direct_factor.solve(cross);
+    const Eigen::VectorXd projected =
+        (cross.array() * solved.array()).colwise().sum().matrix().transpose();
+    Eigen::VectorXd point = prior - projected;
+    point *= this->hssvdVarianceCalibrationFactorForTesting();
+    for (Eigen::Index i = 0; i < 2; ++i) {
+        EXPECT_GE(hi(i), lo(i));
+        EXPECT_LE(lo(i), point(i));
+        EXPECT_GE(hi(i), point(i));
+    }
+    EXPECT_GT(hi(1), lo(1));
+
+    // Non-MAP uncertainty mode must return false rather than [v, v]
+    this->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    EXPECT_FALSE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+
+    // Noise below the condition floor is the floored noise the trained
+    // factor inverts. That floor is below the certificate gap, so the
+    // interval is refused for every sub-floor request.
+    this->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+    this->setJitterSigma2(0.0);
+    this->getLikGaussian().setSigma2(0.0);
+    gpr::BorderedNoiseReport exact_noise;
+    ASSERT_TRUE(this->tryBorderedNoiseReport(exact_noise));
+    EXPECT_EQ(exact_noise.certified, false);
+    EXPECT_EQ(exact_noise.interval, exact_noise.floored);
+    EXPECT_NEAR(exact_noise.floored, spectrum.floor, floor_tol);
+    EXPECT_NEAR(exact_noise.certificate_gap, eps_k, floor_tol);
+    EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
+                 std::domain_error);
+    for (const double sub_floor: {1.0e-32, 1.0e-28, 1.0e-24}) {
+        this->getLikGaussian().setSigma2(sub_floor);
+        gpr::BorderedNoiseReport sub_noise;
+        ASSERT_TRUE(this->tryBorderedNoiseReport(sub_noise));
+        EXPECT_EQ(sub_noise.certified, false);
+        EXPECT_EQ(sub_noise.floored, exact_noise.floored);
+        EXPECT_EQ(sub_noise.certificate_gap, exact_noise.certificate_gap);
+        EXPECT_EQ(sub_noise.interval, sub_noise.floored);
+        EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
+                     std::domain_error);
     }
 }
 

@@ -1,0 +1,120 @@
+#+TITLE: Variational and Residual Enclosure of Bordered Posterior Variance
+#+OPTIONS: toc:nil num:nil
+
+* Statement of the Enclosure
+
+For a symmetric kernel matrix $K_{\mathrm{true}} \in \mathbb{R}^{n \times n}$,
+query column $k_* \in \mathbb{R}^n$, prior diagonal $k_0 \ge 0$, and noise
+variance $\sigma^2 \ge 0$, let $M_{\mathrm{true}} = K_{\mathrm{true}} + \sigma^2 I$.
+Whenever $M_{\mathrm{true}}$ is strictly positive definite with certified
+minimum eigenvalue $\lambda_{\min}(M_{\mathrm{true}}) \ge \mu_{\min} > 0$,
+the posterior Schur complement
+\[
+  s(K_{\mathrm{true}}) = k_0 - k_*^T M_{\mathrm{true}}^{-1} k_*
+\]
+is the exact minimum value of the strictly convex quadratic
+\[
+  q_{\mathrm{true}}(v) = k_0 + 2 k_*^T v + v^T M_{\mathrm{true}} v,
+\]
+attained at $v^* = -M_{\mathrm{true}}^{-1} k_*$.
+
+* Exact Upper and Lower Bounds
+
+For any trial vector $v = -x \in \mathbb{R}^n$, expanding $q_{\mathrm{true}}(v)$
+around $v^*$ with residual $r = k_* - M_{\mathrm{true}} x = M_{\mathrm{true}} (v - v^*)$
+gives the exact identity
+\[
+  q_{\mathrm{true}}(v) - s(K_{\mathrm{true}}) = r^T M_{\mathrm{true}}^{-1} r.
+\]
+Since $0 \prec \mu_{\min} I \preceq M_{\mathrm{true}}$, we have
+$0 \prec M_{\mathrm{true}}^{-1} \preceq \mu_{\min}^{-1} I$, and hence the
+two-sided enclosure
+\[
+  q_{\mathrm{true}}(v) - \frac{\|r\|_2^2}{\mu_{\min}}
+  \;\le\; s(K_{\mathrm{true}}) \;\le\; q_{\mathrm{true}}(v).
+\]
+
+* Extended-Precision Factor and Measured Backward Error
+
+On the kernel path ($K_{\mathrm{true}}$ represented by stored binary64 matrix
+$K$ with caller-supplied assembly bound $\|K_{\mathrm{true}} - K\|_2 \le \varepsilon_{\mathrm{asm}}$),
+working arithmetic is IEEE binary extended precision when =long double= has
+more than 53 significand bits. Where =long double= is binary64, the working
+type is a Dekker double-double. Its spacing at 1 is $2^{-105}$; Dekker
+addition and multiplication are faithful to two such units, so the enclosure
+uses unit roundoff $u = 2^{-104}$. A platform whose =double= is not IEEE
+binary64 cannot form either type and reports =certified = 0=. The factor is:
+
+1. Symmetrize $\hat{K} = \tfrac{1}{2}(K + K^T)$ in extended precision with
+   $\eta_{\mathrm{sym}} = \|\hat{K} - K\|_F$.
+2. Equilibrate $\tilde{K} = D^{-1} \hat{K} D^{-1}$ with $d_i = \sqrt{\hat{K}_{ii}}$,
+   measuring $\eta_{\mathrm{scale}} = \|\hat{K} - D \tilde{K} D\|_F$.
+3. Compute binary64 eigenpairs $(U, \tilde{\lambda})$ of $\tilde{K}$ and measure
+   their extended-precision residuals
+   $\eta_{\mathrm{es}} = \|\tilde{K} - U \tilde{\Lambda} U^T\|_F$ and
+   $\eta_{\mathrm{orth}} = \|I - U^T U\|_F$.
+4. Form $B = D U_+ \tilde{\Lambda}_+^{1/2}$ from all $\tilde{\lambda}_+ > 0$
+   and compute an extended-precision Householder QR factorization $B = Q R$,
+   measuring $\eta_{\mathrm{qr}} = \|B - Q R\|_F$ and
+   $\eta_Q = \|I_{r_k} - Q^T Q\|_F$.
+
+With $\hat{K}_Q = Q R R^T Q^T \succeq 0$, the matrix perturbation obeys
+\[
+  \|K_{\mathrm{true}} - \hat{K}_Q\|_2
+  \le \varepsilon_{\mathrm{asm}} + \eta_{\mathrm{sym}} + \eta_{\mathrm{scale}}
+    + d_{\max}^2 \bigl(\eta_{\mathrm{es}} + (1 + \eta_{\mathrm{orth}}) \tilde{\lambda}_{\min}^-\bigr)
+    + \eta_{\mathrm{qr}}\bigl(2\|B\|_F + \eta_{\mathrm{qr}}\bigr)
+  =: \varepsilon_K,
+\]
+and the certified minimum eigenvalue of $M_{\mathrm{true}}$ is
+\[
+  \mu_{\min} = \sigma^2 + \lambda_{\min}^{\mathrm{cert}} - \varepsilon_K,
+\]
+where $\lambda_{\min}^{\mathrm{cert}} = \tilde{\lambda}_{\min} (1 - \eta_{\mathrm{orth}}) d_{\min}^2$
+when $r_k = n$ and $\tilde{\lambda}_{\min} > 0$, and $0$ otherwise. Calls with
+$\mu_{\min} \le 0$ throw =BorderedVarianceError=.
+
+The noise $\sigma^2$ entering $M_{\mathrm{true}}$ is the one the trained
+factor inverts: the caller's variance floored by the same condition floor the
+mean, log-determinant and leave-one-out routes use,
+$\sigma_f^2 = \max(\sigma^2, (s_{\max}^2 - \kappa s_{\min}^2)/(\kappa - 1))$
+with $\kappa = 1/(n\epsilon)$. A noise below the floor, such as the exact $0$
+of an analytic oracle, therefore names one posterior. Both endpoints are
+the enclosure of that same $\sigma_f^2$. A larger noise would raise the
+posterior variance, so a lower endpoint computed there does not bound the
+requested value. Calls with $\mu_{\min}(\sigma_f^2) \le 0$ throw.
+
+* Per-Query Evaluation and Outward Rounding
+
+Splitting $k_* = Q y_q + k_\perp$ (with reorthogonalized $Q^T k_\perp$) and
+solving $(R R^T + \sigma^2 I) \alpha = y_q$ gives
+$v = -Q \alpha - w_{\mathrm{lo}} k_\perp$. For $\sigma^2 > 0$ the factor
+$R_M$ is the upper triangle of a Householder QR of the stacked matrix
+$[R^T; \sigma I]$. For $\sigma^2 = 0$ it is the upper triangle of a
+Householder QR of $R^T$, which is the LQ factor of $R$:
+$R^T = Q R_M$ and $R_M^T R_M = R R^T$. The product $R^T R$ is a different
+matrix. The residual $\|R R^T + \sigma^2 I - R_M^T R_M\|_F$ is measured.
+
+The Neumaier-summed Schur estimate is
+$\hat{s} = k_0 - \|w_q\|_2^2 - w_{\mathrm{lo}} \|k_\perp\|_2^2$.
+Each error term is a round-to-nearest evaluation of a nonnegative
+expression of $k$ multiplications and additions. With unit roundoff $u$ and
+$\gamma_k = k u / (1 - k u)$ it is replaced by the next working number above
+$\hat{e}(1 + \gamma_{k+4})$, where the four extra operations form the scale.
+$\mu_{\min}$ is rounded the other way, by the next working number below
+$\hat{\mu}(1 - \gamma_{k+4})$. Then
+$E_{\mathrm{hi}} \ge |q_{\mathrm{true}}(v) - \hat{s}|$ and
+$E_{\mathrm{lo}} = E_{\mathrm{hi}} + \|r\|_2^2 / \mu_{\min}$.
+
+The variance entry point (=BorderedSchurSign::ClampNegative=) treats the
+inputs as a PSD bordered covariance, so $s(K_{\mathrm{true}}) \ge 0$. A
+negative $\hat{s} - E_{\mathrm{lo}}$ with $\hat{s} + E_{\mathrm{hi}} \ge 0$
+yields lower endpoint $0$; $\hat{s} + E_{\mathrm{hi}} < 0$ throws
+=BorderedVarianceError=. =BorderedSchurSign::PreserveSigned= reports the
+signed Schur value instead. Computed endpoints are then rounded outward to
+binary64 via =std::nextafter=, and again after calibration scaling.
+
+The certificate requires the stored kernel. A design-only factorization has
+no exact $K$ and is refused. =dropped_s2_max=, recorded by
+=recordDroppedSpectrum=, is the complement weight of the non-certified
+HS-SVD posterior. It is not an input of this enclosure.

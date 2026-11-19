@@ -14,14 +14,23 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
 #include <limits>
 #include <random>
+#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "BorderedVarianceExactFixture.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/TwoStageEigen.h"
+#include "gpr/ml/gp/ExtendedReal.h"
 #include "gpr/ml/gp/StableBasis.h"
 
 namespace {
@@ -231,6 +240,158 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
             ++row;
         }
     return X;
+}
+
+// mpmath enclosure of s = k0 - k^T (K + sigma2 I)^{-1} k, returned as the
+// binary64 numbers that bracket the exact value.
+std::vector<std::pair<double, double>> mpmathSchurBrackets(
+    const Eigen::MatrixXd& kernel, const Eigen::MatrixXd& columns,
+    const Eigen::VectorXd& prior, double sigma2)
+{
+    const char* script_path = "/tmp/gpridge-mpmath-schur.py";
+    const char* input_path = "/tmp/gpridge-mpmath-schur.json";
+    const char* output_path = "/tmp/gpridge-mpmath-schur.out";
+    const char* error_path = "/tmp/gpridge-mpmath-schur.err";
+    {
+        std::ofstream script(script_path);
+        script << R"PY(
+import json, sys
+from mpmath import mp
+
+mp.dps = 80
+
+def hex_bound(n, power, negative):
+    text = "{}{}p{:+d}".format("-" if negative else "", hex(int(n)), int(power))
+    return float.fromhex(text)
+
+def enclosing_doubles(value):
+    value = mp.mpf(value)
+    if value == 0:
+        return 0.0, 0.0
+    negative = value < 0
+    magnitude = -value if negative else value
+    exponent = int(mp.floor(mp.log(magnitude) / mp.log(2)))
+    scale_exp = exponent - 52
+    quotient = magnitude / mp.power(2, scale_exp)
+    floor_n = int(mp.floor(quotient))
+    exact = quotient == floor_n
+    ceil_n = floor_n if exact else floor_n + 1
+    lower = hex_bound(floor_n, scale_exp, False)
+    upper = hex_bound(ceil_n, scale_exp, False)
+    if negative:
+        return hex_bound(ceil_n, scale_exp, True), hex_bound(floor_n, scale_exp, True)
+    return lower, upper
+
+payload = json.load(open(sys.argv[1]))
+sigma2 = mp.mpf(payload["sigma2"])
+rows = payload["K"]
+kernel = mp.matrix(rows)
+size = kernel.rows
+system = kernel + sigma2 * mp.eye(size)
+brackets = []
+for column, k0 in zip(payload["columns"], payload["prior"]):
+    rhs = mp.matrix(column)
+    solved = mp.lu_solve(system, rhs)
+    quad = mp.mpf(0)
+    for i in range(size):
+        quad += rhs[i] * solved[i]
+    schur = mp.mpf(k0) - quad
+    lower, upper = enclosing_doubles(schur)
+    if not (mp.mpf(lower) <= schur <= mp.mpf(upper)):
+        raise SystemExit("bracket does not contain the schur value")
+    brackets.append({"lower": float.hex(lower), "upper": float.hex(upper)})
+json.dump(brackets, open(sys.argv[2], "w"))
+)PY";
+    }
+    {
+        std::ofstream input(input_path);
+        input << std::setprecision(17);
+        input << "{\"sigma2\":" << sigma2 << ",\"K\":[";
+        for (Eigen::Index row = 0; row < kernel.rows(); ++row) {
+            if (row) input << ',';
+            input << '[';
+            for (Eigen::Index col = 0; col < kernel.cols(); ++col) {
+                if (col) input << ',';
+                input << kernel(row, col);
+            }
+            input << ']';
+        }
+        input << "],\"columns\":[";
+        for (Eigen::Index col = 0; col < columns.cols(); ++col) {
+            if (col) input << ',';
+            input << '[';
+            for (Eigen::Index row = 0; row < columns.rows(); ++row) {
+                if (row) input << ',';
+                input << columns(row, col);
+            }
+            input << ']';
+        }
+        input << "],\"prior\":[";
+        for (Eigen::Index i = 0; i < prior.size(); ++i) {
+            if (i) input << ',';
+            input << prior(i);
+        }
+        input << "]}";
+    }
+    const std::string command = "/usr/bin/python3 " + std::string(script_path) +
+                                " " + input_path + " " + output_path + " >" +
+                                error_path + " 2>&1";
+    if (std::system(command.c_str()) != 0) {
+        std::ifstream error(error_path);
+        std::stringstream buffer;
+        buffer << error.rdbuf();
+        throw std::runtime_error("mpmath schur reference failed: " +
+                                 buffer.str());
+    }
+    std::ifstream output(output_path);
+    std::stringstream buffer;
+    buffer << output.rdbuf();
+    const std::string text = buffer.str();
+    std::vector<std::pair<double, double>> brackets;
+    std::size_t cursor = 0;
+    while (true) {
+        const std::size_t lower_key = text.find("\"lower\":", cursor);
+        if (lower_key == std::string::npos) break;
+        const std::size_t lower_quote = text.find('"', lower_key + 8);
+        const std::size_t lower_end = text.find('"', lower_quote + 1);
+        const std::size_t upper_key = text.find("\"upper\":", lower_end);
+        const std::size_t upper_quote = text.find('"', upper_key + 8);
+        const std::size_t upper_end = text.find('"', upper_quote + 1);
+        const std::string lower_hex =
+            text.substr(lower_quote + 1, lower_end - lower_quote - 1);
+        const std::string upper_hex =
+            text.substr(upper_quote + 1, upper_end - upper_quote - 1);
+        brackets.emplace_back(std::strtod(lower_hex.c_str(), nullptr),
+                              std::strtod(upper_hex.c_str(), nullptr));
+        cursor = upper_end + 1;
+    }
+    if (static_cast<Eigen::Index>(brackets.size()) != columns.cols()) {
+        throw std::runtime_error("mpmath schur reference returned " +
+                                 std::to_string(brackets.size()) + " brackets");
+    }
+    return brackets;
+}
+
+void requireEnclosesMpmath(const gpr::StableBasisND& basis,
+                           const Eigen::MatrixXd& kernel,
+                           const Eigen::MatrixXd& columns,
+                           const Eigen::VectorXd& prior, double sigma2)
+{
+    const auto report = basis.borderedNoiseReport(sigma2);
+    REQUIRE(report.certified);
+    const auto intervals = basis.noisyBorderedVarianceIntervals(
+        columns, prior, sigma2, gpr::BorderedSchurSign::PreserveSigned);
+    const auto truth =
+        mpmathSchurBrackets(kernel, columns, prior, report.floored);
+    REQUIRE(intervals.size() == truth.size());
+    for (std::size_t i = 0; i < truth.size(); ++i) {
+        INFO("column " << i << " floored " << report.floored << " interval "
+                       << report.interval << " lower " << intervals[i].lower
+                       << " upper " << intervals[i].upper << " truth ["
+                       << truth[i].first << ", " << truth[i].second << "]");
+        CHECK(intervals[i].lower <= truth[i].first);
+        CHECK(intervals[i].upper >= truth[i].second);
+    }
 }
 }  // namespace
 
@@ -2253,8 +2414,426 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
         basis, cross, cross, prior, sigma2, posterior));
     const double ulp =
         std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-    // The query is a retained basis column, so the posterior diagonal is
-    // the cancelled zero. A double product without the ulp snap is negative.
-    CHECK(posterior(0, 0) >= 0.0);
-    CHECK(posterior(0, 0) <= ulp);
+    // The query is a retained basis column, so the exact posterior diagonal
+    // is zero. Preserve the floating-point result instead of snapping it.
+    CHECK(posterior(0, 0) < 0.0);
+    CHECK(posterior(0, 0) >= -ulp);
+}
+
+TEST_CASE("Bordered variance enclosure uses an extended working type",
+          "[hssvd][variance][enclosure]")
+{
+    using gpr::extended::DoubleDouble;
+    using gpr::extended::WorkingReal;
+#if defined(GPR_SIMULATE_NO_EXTENDED)
+    CHECK_FALSE(gpr::extended::certificationAvailable());
+    CHECK(std::is_same<WorkingReal, long double>::value);
+#elif defined(GPR_FORCE_DOUBLE_DOUBLE)
+    CHECK(std::is_same<WorkingReal, DoubleDouble>::value);
+    CHECK(gpr::extended::certificationAvailable() ==
+          gpr::extended::binary64SupportsDoubleDouble());
+#else
+    if (gpr::extended::nativeLongDoubleIsExtended()) {
+        CHECK(std::is_same<WorkingReal, long double>::value);
+    } else if (gpr::extended::binary64SupportsDoubleDouble()) {
+        CHECK(std::is_same<WorkingReal, DoubleDouble>::value);
+    } else {
+        CHECK_FALSE(gpr::extended::certificationAvailable());
+    }
+    CHECK(gpr::extended::certificationAvailable() ==
+          (gpr::extended::nativeLongDoubleIsExtended() ||
+           gpr::extended::binary64SupportsDoubleDouble()));
+#endif
+}
+
+TEST_CASE(
+    "Bordered variance encloses exact rational reference across kernel "
+    "families",
+    "[hssvd][variance][enclosure]")
+{
+    std::size_t fixture_index = 0;
+    auto matrix_from_rows = [](const double* values, Eigen::Index rows,
+                               Eigen::Index cols) {
+        Eigen::MatrixXd matrix(rows, cols);
+        for (Eigen::Index row = 0; row < rows; ++row)
+            for (Eigen::Index col = 0; col < cols; ++col)
+                matrix(row, col) = values[row * cols + col];
+        return matrix;
+    };
+    auto cross_from_queries = [](const double* values, Eigen::Index rows,
+                                 Eigen::Index queries) {
+        Eigen::MatrixXd cross(rows, queries);
+        for (Eigen::Index query = 0; query < queries; ++query)
+            for (Eigen::Index row = 0; row < rows; ++row)
+                cross(row, query) = values[query * rows + row];
+        return cross;
+    };
+    auto check_kernel =
+        [&fixture_index](const Eigen::MatrixXd& K, const Eigen::MatrixXd& Kstar,
+                         const Eigen::VectorXd& prior, double sigma2) {
+            gpr::StableBasisND basis;
+            basis.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0);
+            const auto ivs = basis.noisyBorderedVarianceIntervals(
+                Kstar, prior, sigma2, gpr::BorderedSchurSign::PreserveSigned);
+            REQUIRE(static_cast<Eigen::Index>(ivs.size()) == Kstar.cols());
+            for (Eigen::Index c = 0; c < Kstar.cols(); ++c) {
+                REQUIRE(fixture_index < sizeof(kExactSchurBrackets) /
+                                            sizeof(kExactSchurBrackets[0]));
+                const auto& exact = kExactSchurBrackets[fixture_index++];
+                const auto& iv = ivs[static_cast<std::size_t>(c)];
+                CHECK(iv.upper >= iv.lower);
+                CHECK(iv.lower <= exact.lower);
+                CHECK(iv.upper >= exact.upper);
+            }
+        };
+
+    // 1. Eigenvalue spread & near-duplicate RBF
+    {
+        const Eigen::Index n = 12;
+        const Eigen::MatrixXd K = matrix_from_rows(kExactRbfKernel, n, n);
+        const Eigen::MatrixXd Kstar = cross_from_queries(kExactRbfCross, n, 4);
+        const Eigen::VectorXd prior = Eigen::VectorXd::Ones(4);
+        check_kernel(K, Kstar, prior, 1e-4);
+        check_kernel(K, Kstar, prior, 1e-8);
+    }
+
+    // 2. Badly scaled diagonal
+    {
+        const Eigen::Index n = 8;
+        const Eigen::MatrixXd K = matrix_from_rows(kExactScaledKernel, n, n);
+        const Eigen::MatrixXd Kstar = K.leftCols(3);
+        const Eigen::VectorXd prior = K.diagonal().head(3);
+        check_kernel(K, Kstar, prior, 1e-4);
+    }
+
+    // 3. Rank-deficient design-like kernel (tests k_perp complement)
+    {
+        const Eigen::Index n = 10;
+        const Eigen::MatrixXd K = matrix_from_rows(kExactRankKernel, n, n);
+        const Eigen::MatrixXd Kstar = K.leftCols(2);
+        const Eigen::VectorXd prior = K.diagonal().head(2);
+        check_kernel(K, Kstar, prior, 1e-4);
+        check_kernel(K, Kstar, prior, 1e-8);
+    }
+
+    // A positive-definite solve matrix does not imply a positive bordered
+    // Schur complement. Preserve a negative exact result without clipping.
+    {
+        Eigen::MatrixXd K = Eigen::MatrixXd::Ones(1, 1);
+        Eigen::MatrixXd Kstar = Eigen::MatrixXd::Ones(1, 1);
+        Eigen::VectorXd prior(1);
+        prior(0) =
+            std::nextafter(0.5, -std::numeric_limits<double>::infinity());
+        check_kernel(K, Kstar, prior, 1.0);
+        gpr::StableBasisND basis;
+        basis.factorizeKernel(K, 0.0, 0.0);
+        const auto interval =
+            basis
+                .noisyBorderedVarianceIntervals(
+                    Kstar, prior, 1.0, gpr::BorderedSchurSign::PreserveSigned)
+                .front();
+        CHECK(interval.lower < 0.0);
+    }
+    CHECK(fixture_index ==
+          sizeof(kExactSchurBrackets) / sizeof(kExactSchurBrackets[0]));
+}
+
+TEST_CASE("Bordered variance retains kernel assembly asymmetry and zero rank",
+          "[hssvd][variance][enclosure]")
+{
+    Eigen::MatrixXd symmetric(2, 2);
+    symmetric << 2.0, 0.5, 0.5, 1.0;
+    Eigen::MatrixXd asymmetric = symmetric;
+    asymmetric(0, 1) = 0.5001;
+    asymmetric(1, 0) = 0.4999;
+    const Eigen::MatrixXd cross =
+        (Eigen::MatrixXd(2, 1) << 0.25, -0.125).finished();
+    const Eigen::VectorXd prior = Eigen::VectorXd::Constant(1, 1.0);
+
+    gpr::StableBasisND symmetric_basis;
+    symmetric_basis.factorizeKernel(symmetric, 0.0, 0.0);
+    gpr::StableBasisND asymmetric_basis;
+    asymmetric_basis.factorizeKernel(asymmetric, 0.0, 0.0);
+    const auto symmetric_interval =
+        symmetric_basis.noisyBorderedVarianceIntervals(cross, prior, 0.1)
+            .front();
+    const auto asymmetric_interval =
+        asymmetric_basis.noisyBorderedVarianceIntervals(cross, prior, 0.1)
+            .front();
+    CHECK(asymmetric_interval.upper - asymmetric_interval.lower >
+          symmetric_interval.upper - symmetric_interval.lower);
+
+    gpr::StableBasisND zero_basis;
+    zero_basis.factorizeKernel(Eigen::MatrixXd::Zero(2, 2), 0.0, 0.0);
+    REQUIRE(zero_basis.supportsBorderedVarianceInterval());
+    const auto zero_interval = zero_basis.noisyBorderedVarianceIntervals(
+        Eigen::MatrixXd::Zero(2, 1), prior, 0.1);
+    REQUIRE(zero_interval.size() == 1);
+    CHECK(zero_interval.front().lower <= 1.0);
+    CHECK(zero_interval.front().upper >= 1.0);
+}
+
+TEST_CASE(
+    "Bordered variance rejects indefinite M, floors sub-resolution noise, and "
+    "caches factor builds",
+    "[hssvd][variance][enclosure]")
+{
+    // Indefinite M must throw and cache the failure.
+    Eigen::MatrixXd K_indef(3, 3);
+    K_indef << 1.0, 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.0, 1.0;
+    gpr::StableBasisND bad_basis;
+    bad_basis.factorizeKernel(K_indef, 0.0, 0.0);
+    Eigen::MatrixXd Kstar = Eigen::MatrixXd::Identity(3, 1);
+    Eigen::VectorXd prior = Eigen::VectorXd::Ones(1);
+    CHECK_THROWS_AS(bad_basis.noisyBorderedVarianceIntervals(Kstar, prior, 0.1),
+                    std::runtime_error);
+    const int builds_after_err = bad_basis.borderedFactorBuildsForTesting();
+    CHECK_THROWS_AS(bad_basis.noisyBorderedVarianceIntervals(Kstar, prior, 0.1),
+                    std::runtime_error);
+    CHECK(bad_basis.borderedFactorBuildsForTesting() == builds_after_err);
+
+    // Sub-resolution noise on a singular PSD kernel.
+    Eigen::MatrixXd A_sub(4, 2);
+    A_sub << 1.0, 0.2, 0.5, 1.0, -0.3, 0.7, 0.8, -0.4;
+    const Eigen::MatrixXd K_sub = A_sub * A_sub.transpose();
+    gpr::StableBasisND sub_basis;
+    sub_basis.factorizeKernel(K_sub, 0.0, 0.0);
+    // Noise below the condition floor is the floored noise every other
+    // route inverts, so raw noise below it names one certified posterior.
+    const auto floored_interval = sub_basis.noisyBorderedVarianceIntervals(
+        K_sub.leftCols(1), K_sub.diagonal().head(1), 0.0);
+    REQUIRE(floored_interval.size() == 1);
+    CHECK(std::isfinite(floored_interval.front().lower));
+    CHECK(floored_interval.front().upper >= floored_interval.front().lower);
+    for (const double sub_floor: {1e-32, 1e-28, 1e-24}) {
+        const auto same = sub_basis.noisyBorderedVarianceIntervals(
+            K_sub.leftCols(1), K_sub.diagonal().head(1), sub_floor);
+        REQUIRE(same.size() == 1);
+        CHECK(same.front().lower == floored_interval.front().lower);
+        CHECK(same.front().upper == floored_interval.front().upper);
+    }
+    const double floor_noise = sub_basis.conditionFlooredNoise(0.0);
+    CHECK(floor_noise > 0.0);
+    const auto at_floor = sub_basis.noisyBorderedVarianceIntervals(
+        K_sub.leftCols(1), K_sub.diagonal().head(1), floor_noise);
+    CHECK(at_floor.front().lower == floored_interval.front().lower);
+    CHECK(at_floor.front().upper == floored_interval.front().upper);
+
+    // Design-only factorizations cannot certify an exact-kernel interval.
+    Eigen::MatrixXd X(10, 2);
+    for (int i = 0; i < 10; ++i) {
+        X(i, 0) = -1.0 + 0.22 * i;
+        X(i, 1) = 0.5 * std::cos(0.4 * i);
+    }
+    gpr::StableBasisND cart;
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
+    const Eigen::MatrixXd K_full = cart.reconstructKernel(false);
+    CHECK_FALSE(cart.supportsBorderedVarianceInterval());
+    CHECK_THROWS_AS(cart.noisyBorderedVarianceIntervals(
+                        K_full.leftCols(3), K_full.diagonal().head(3), 1e-4),
+                    std::runtime_error);
+
+    // Large-n factor build caching
+    const Eigen::Index n_big = 240;
+    Eigen::MatrixXd K_big(n_big, n_big);
+    for (Eigen::Index i = 0; i < n_big; ++i)
+        for (Eigen::Index j = 0; j < n_big; ++j) {
+            const double d = 0.05 * (i - j);
+            K_big(i, j) = std::exp(-0.5 * d * d);
+        }
+    gpr::StableBasisND big_basis;
+    big_basis.factorizeKernel(K_big, 0.0, 0.0);
+    const auto iv1 = big_basis.noisyBorderedVarianceIntervals(
+        K_big.leftCols(4), K_big.diagonal().head(4), 1e-4);
+    const auto iv2 = big_basis.noisyBorderedVarianceIntervals(
+        K_big.rightCols(4), K_big.diagonal().tail(4), 1e-4);
+    CHECK(iv1.size() == 4);
+    CHECK(iv2.size() == 4);
+    CHECK(big_basis.borderedFactorBuildsForTesting() == 1);
+
+    // Concurrent readers must reuse the single cached factor safely
+    std::vector<std::vector<gpr::BorderedVarianceInterval>> thread_ivs(4);
+    std::vector<std::thread> workers;
+    for (int t = 0; t < 4; ++t) {
+        workers.emplace_back([&, t]() {
+            const double sig = (t % 2 == 0) ? 1e-4 : 1e-3;
+            thread_ivs[static_cast<std::size_t>(t)] =
+                big_basis.noisyBorderedVarianceIntervals(
+                    K_big.leftCols(4), K_big.diagonal().head(4), sig);
+        });
+    }
+    for (auto& w: workers)
+        w.join();
+    CHECK(big_basis.borderedFactorBuildsForTesting() == 1);
+    for (int t: {0, 2}) {
+        for (std::size_t c = 0; c < 4; ++c) {
+            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].lower ==
+                  iv1[c].lower);
+            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].upper ==
+                  iv1[c].upper);
+        }
+    }
+}
+
+TEST_CASE(
+    "Bordered variance at zero noise encloses the mpmath Hilbert and "
+    "scaled-SE schur values",
+    "[hssvd][variance][enclosure][mpmath]")
+{
+    // Hilbert. Full rank and only moderately ill-conditioned, so the
+    // condition floor leaves sigma^2 = 0 and the zero-noise factor is used.
+    {
+        constexpr int n = 6;
+        Eigen::MatrixXd hilbert(n, n);
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+                hilbert(i, j) = 1.0 / static_cast<double>(i + j + 1);
+        Eigen::MatrixXd columns(n, 2);
+        columns.col(0) = hilbert.col(0);
+        for (int i = 0; i < n; ++i)
+            columns(i, 1) = 1.0 / (static_cast<double>(i) + 0.5);
+        Eigen::VectorXd prior(2);
+        prior(0) = hilbert(0, 0);
+        prior(1) = 1.0;
+        gpr::StableBasisND basis;
+        basis.factorizeKernel(hilbert, 0.0, 0.0);
+        const auto report = basis.borderedNoiseReport(0.0);
+        REQUIRE(report.floored == 0.0);
+        requireEnclosesMpmath(basis, hilbert, columns, prior, 0.0);
+    }
+
+    // Diagonally scaled squared exponential. The scale makes R R^T differ
+    // from R^T R, which is the zero-noise factor the enclosure must use.
+    {
+        constexpr int n = 6;
+        const double length = 0.7;
+        const double test = 0.6;
+        const double test_scale = 1.5;
+        const double x[n] = {0.0, 0.4, 0.9, 1.3, 1.8, 2.2};
+        const double scale[n] = {1.0, 0.1, 3.0, 0.05, 2.0, 0.2};
+        Eigen::MatrixXd kernel(n, n);
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                const double d = (x[i] - x[j]) / length;
+                kernel(i, j) = scale[i] * scale[j] * std::exp(-0.5 * d * d);
+            }
+        }
+        Eigen::MatrixXd columns(n, 2);
+        columns.col(0) = kernel.col(2);
+        for (int i = 0; i < n; ++i) {
+            const double d = (x[i] - test) / length;
+            columns(i, 1) = scale[i] * test_scale * std::exp(-0.5 * d * d);
+        }
+        Eigen::VectorXd prior(2);
+        prior(0) = kernel(2, 2);
+        prior(1) = test_scale * test_scale;
+        gpr::StableBasisND basis;
+        basis.factorizeKernel(kernel, 0.0, 0.0);
+        const auto report = basis.borderedNoiseReport(0.0);
+        REQUIRE(report.floored == 0.0);
+        requireEnclosesMpmath(basis, kernel, columns, prior, 0.0);
+    }
+}
+
+TEST_CASE("Bordered variance lower endpoint is valid at the requested noise",
+          "[hssvd][variance][enclosure][mpmath]")
+{
+    // The last row is an exact null direction, so the posterior is -1/sigma2
+    // there. Skew on the leading entry makes the assembly bound large enough
+    // that a noise above the certificate gap and below the old raise is
+    // replaced by a larger noise. -1/sigma_raised does not bound -1/sigma2.
+    constexpr int n = 3;
+    const double eta = 0.01;
+    const double sigma2 = 0.015;
+    Eigen::MatrixXd kernel = Eigen::MatrixXd::Zero(n, n);
+    kernel(0, 0) = 1.0;
+    kernel(1, 1) = 1.0;
+    kernel(0, 1) += eta;
+    kernel(1, 0) -= eta;
+    const Eigen::MatrixXd symmetric = 0.5 * (kernel + kernel.transpose());
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Zero(n, 1);
+    columns(n - 1, 0) = 1.0;
+    Eigen::VectorXd prior(1);
+    prior(0) = 0.0;
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(kernel, 0.0, 0.0);
+    const auto report = basis.borderedNoiseReport(sigma2);
+    REQUIRE(report.certified);
+    REQUIRE(report.floored == sigma2);
+    // Both endpoints are proved at this noise. A larger substitute is a
+    // different posterior: its lower endpoint does not bound the requested one.
+    REQUIRE(report.interval == report.floored);
+    requireEnclosesMpmath(basis, symmetric, columns, prior, sigma2);
+}
+
+TEST_CASE("Bordered variance clamps a negative lower endpoint by default",
+          "[hssvd][variance][enclosure]")
+{
+    // Exact posterior variance is zero. The enclosure subtracts a positive
+    // error term, so the raw lower endpoint is negative until the default
+    // entry point clamps it to zero.
+    Eigen::MatrixXd kernel = Eigen::MatrixXd::Ones(1, 1);
+    Eigen::MatrixXd column = Eigen::MatrixXd::Ones(1, 1);
+    Eigen::VectorXd prior(1);
+    prior(0) = 0.5;
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(kernel, 0.0, 0.0);
+    const auto interval =
+        basis.noisyBorderedVarianceIntervals(column, prior, 1.0).front();
+    CHECK(interval.lower == 0.0);
+    CHECK(interval.upper >= 0.0);
+
+    // A prior one binary64 step below the quadratic form makes the upper
+    // endpoint negative as well. The default entry point refuses that
+    // interval instead of reporting a negative variance.
+    prior(0) = std::nextafter(0.5, -std::numeric_limits<double>::infinity());
+    CHECK_THROWS_AS(basis.noisyBorderedVarianceIntervals(column, prior, 1.0),
+                    std::runtime_error);
+}
+
+TEST_CASE("Double-double QR reproduces its Gram factor",
+          "[hssvd][variance][enclosure][extended]")
+{
+    using gpr::extended::DoubleDouble;
+    using Matrix = Eigen::Matrix<DoubleDouble, Eigen::Dynamic, Eigen::Dynamic>;
+    Matrix a(4, 3);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 3; ++j)
+            a(i, j) = DoubleDouble(0.25 * (i + 1) + 0.1 * j);
+    Eigen::HouseholderQR<Matrix> qr(a);
+    const Matrix q = qr.householderQ() * Matrix::Identity(4, 3);
+    const Matrix r =
+        qr.matrixQR().topLeftCorner(3, 3).triangularView<Eigen::Upper>();
+    const DoubleDouble residual = (a - q * r).norm();
+    CHECK(static_cast<double>(residual) < 1e-28);
+
+    const DoubleDouble root = gpr::extended::sqrt(DoubleDouble(2.0));
+    CHECK(root.hi == std::sqrt(2.0));
+    CHECK(root.lo != 0.0);
+    const double reconstructed =
+        static_cast<double>(root * root - DoubleDouble(2.0));
+    CHECK(std::abs(reconstructed) < 1e-30);
+}
+
+TEST_CASE(
+    "Bordered variance reports uncertified when extended precision is off",
+    "[hssvd][variance][enclosure]")
+{
+    Eigen::MatrixXd kernel = Eigen::MatrixXd::Identity(2, 2);
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(kernel, 0.0, 0.0);
+    basis.assumeExtendedCertificationForTesting(false);
+    const auto report = basis.borderedNoiseReport(0.1);
+    CHECK_FALSE(report.certified);
+    CHECK(std::isinf(report.certificate_gap));
+    CHECK(report.interval == report.floored);
+    CHECK_THROWS_AS(
+        basis.noisyBorderedVarianceIntervals(kernel, kernel.diagonal(), 0.1),
+        std::runtime_error);
+    if (gpr::extended::certificationAvailable()) {
+        basis.assumeExtendedCertificationForTesting(true);
+        const auto restored = basis.borderedNoiseReport(0.1);
+        CHECK(restored.certified);
+        CHECK(restored.interval == restored.floored);
+    }
 }
