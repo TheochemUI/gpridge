@@ -404,6 +404,9 @@ public:
         points_.resize(0, config.dimension);
         values_.resize(0);
         noise_.resize(0);
+        has_bounds_ = false;
+        bound_lower_.resize(0);
+        bound_upper_.resize(0);
         posteriors_.clear();
         fixed_lengthscales_.resize(0);
         current_lengthscales_ = Eigen::VectorXd::Constant(
@@ -475,21 +478,151 @@ public:
                               right);
     }
 
+    struct BoundState {
+        bool set = false;
+        Eigen::VectorXd lower;
+        Eigen::VectorXd upper;
+    };
+
+    [[nodiscard]] BoundState captureBounds() const
+    {
+        return {has_bounds_, bound_lower_, bound_upper_};
+    }
+
+    void restoreBounds(const BoundState& state)
+    {
+        has_bounds_ = state.set;
+        bound_lower_ = state.lower;
+        bound_upper_ = state.upper;
+    }
+
     void train(const Eigen::Ref<const Eigen::MatrixXd>& points,
                const Eigen::Ref<const Eigen::VectorXd>& values,
                const Eigen::Ref<const Eigen::VectorXd>& noise)
     {
         validateTraining(points, values, noise);
-        Eigen::MatrixXd new_points = points;
-        Eigen::VectorXd new_values = values;
-        Eigen::VectorXd new_noise = noise;
-        const auto new_posteriors = buildPosteriors(
-            new_points, new_values, new_noise, config_.hyper_mode);
-        points_ = std::move(new_points);
-        values_ = std::move(new_values);
-        noise_ = std::move(new_noise);
-        posteriors_ = new_posteriors;
-        updateCurrentParameters();
+        const BoundState saved = captureBounds();
+        has_bounds_ = false;
+        try {
+            Eigen::MatrixXd new_points = points;
+            Eigen::VectorXd new_values = values;
+            Eigen::VectorXd new_noise = noise;
+            const auto new_posteriors = buildPosteriors(
+                new_points, new_values, new_noise, config_.hyper_mode);
+            points_ = std::move(new_points);
+            values_ = std::move(new_values);
+            noise_ = std::move(new_noise);
+            posteriors_ = new_posteriors;
+            updateCurrentParameters();
+        } catch (...) {
+            restoreBounds(saved);
+            throw;
+        }
+    }
+
+    void trainBounded(const Eigen::Ref<const Eigen::MatrixXd>& points,
+                      const Eigen::Ref<const Eigen::VectorXd>& values,
+                      const Eigen::Ref<const Eigen::VectorXd>& noise,
+                      const Eigen::Ref<const Eigen::VectorXd>& lower,
+                      const Eigen::Ref<const Eigen::VectorXd>& upper)
+    {
+        validateTraining(points, values, noise);
+        validateBounds(lower, upper, points);
+        const BoundState saved = captureBounds();
+        has_bounds_ = true;
+        bound_lower_ = lower;
+        bound_upper_ = upper;
+        try {
+            Eigen::MatrixXd new_points = points;
+            Eigen::VectorXd new_values = values;
+            Eigen::VectorXd new_noise = noise;
+            const auto new_posteriors = buildPosteriors(
+                new_points, new_values, new_noise, config_.hyper_mode);
+            points_ = std::move(new_points);
+            values_ = std::move(new_values);
+            noise_ = std::move(new_noise);
+            posteriors_ = new_posteriors;
+            updateCurrentParameters();
+        } catch (...) {
+            restoreBounds(saved);
+            throw;
+        }
+    }
+
+    void validateBounds(const Eigen::Ref<const Eigen::VectorXd>& lower,
+                        const Eigen::Ref<const Eigen::VectorXd>& upper,
+                        const Eigen::Ref<const Eigen::MatrixXd>& points) const
+    {
+        if (lower.size() != config_.dimension ||
+            upper.size() != config_.dimension) {
+            throw std::invalid_argument(
+                "BQ integration bounds have the wrong dimension");
+        }
+        if (!lower.allFinite() || !upper.allFinite()) {
+            throw std::invalid_argument("BQ integration bounds must be finite");
+        }
+        if ((lower.array() >= upper.array()).any()) {
+            throw std::invalid_argument(
+                "BQ integration bounds require lower < upper");
+        }
+        for (int dim = 0; dim < config_.dimension; ++dim) {
+            if (points.col(dim).minCoeff() < lower[dim] ||
+                points.col(dim).maxCoeff() > upper[dim]) {
+                throw std::invalid_argument(
+                    "BQ training points must lie inside the integration "
+                    "bounds");
+            }
+        }
+    }
+
+    struct DomainGeometry {
+        Eigen::VectorXd spans;
+        Eigen::VectorXd minimum_separations;
+        Eigen::VectorXd fill_distances;
+    };
+
+    [[nodiscard]] DomainGeometry explicitDomain(
+        const Eigen::MatrixXd& points) const
+    {
+        DomainGeometry domain;
+        domain.spans.resize(config_.dimension);
+        domain.minimum_separations.resize(config_.dimension);
+        domain.fill_distances.resize(config_.dimension);
+        for (int dim = 0; dim < config_.dimension; ++dim) {
+            std::vector<double> sorted;
+            sorted.reserve(static_cast<std::size_t>(points.rows()) + 2);
+            for (Eigen::Index row = 0; row < points.rows(); ++row) {
+                sorted.push_back(points(row, dim));
+            }
+            sorted.push_back(bound_lower_[dim]);
+            sorted.push_back(bound_upper_[dim]);
+            std::sort(sorted.begin(), sorted.end());
+            domain.spans[dim] = bound_upper_[dim] - bound_lower_[dim];
+            double minimum = domain.spans[dim];
+            double maximum = 0.0;
+            for (std::size_t index = 1; index < sorted.size(); ++index) {
+                const double separation = sorted[index] - sorted[index - 1];
+                if (separation > 0.0) {
+                    minimum = std::min(minimum, separation);
+                    maximum = std::max(maximum, separation);
+                }
+            }
+            domain.minimum_separations[dim] = minimum;
+            domain.fill_distances[dim] = std::max(maximum, minimum);
+        }
+        return domain;
+    }
+
+    void useExplicitDomain(const Eigen::MatrixXd& points,
+                           Eigen::VectorXd& spans,
+                           Eigen::VectorXd& minimum_separations,
+                           Eigen::VectorXd& fill_distances) const
+    {
+        if (!has_bounds_) return;
+        const DomainGeometry domain = explicitDomain(points);
+        spans = domain.spans;
+        minimum_separations = domain.minimum_separations;
+        fill_distances = domain.fill_distances;
     }
 
     void validateTraining(const Eigen::Ref<const Eigen::MatrixXd>& points,
@@ -532,6 +665,7 @@ public:
             minimum_separations[dim] = minimum;
             fill_distances[dim] = std::max(maximum, minimum);
         }
+        useExplicitDomain(points, spans, minimum_separations, fill_distances);
         Eigen::VectorXd anchor(config_.dimension);
         if (config_.dimension == 1) {
             anchor[0] = kFillAnchor * fill_distances[0];
@@ -726,7 +860,7 @@ public:
                 : 1.0;
         double prior = 0.0;
         if (mode != HyperMode::MarginalLikelihood) {
-            const Eigen::VectorXd spans =
+            Eigen::VectorXd spans =
                 points.colwise().maxCoeff() - points.colwise().minCoeff();
             Eigen::VectorXd fill_distances(config_.dimension);
             for (int dim = 0; dim < config_.dimension; ++dim) {
@@ -740,6 +874,11 @@ public:
                         std::max(maximum, sorted[index] - sorted[index - 1]);
                 }
                 fill_distances[dim] = maximum;
+            }
+            if (has_bounds_) {
+                Eigen::VectorXd unused_separations(config_.dimension);
+                useExplicitDomain(points, spans, unused_separations,
+                                  fill_distances);
             }
             const int prior_count = config_.ard ? config_.dimension : 1;
             for (int index = 0; index < prior_count; ++index) {
@@ -821,6 +960,7 @@ public:
             minimum_separations[dim] = minimum;
             fill_distances[dim] = std::max(maximum, minimum);
         }
+        useExplicitDomain(points, spans, minimum_separations, fill_distances);
 
         Eigen::VectorXd lower(lengthscale_count);
         Eigen::VectorXd upper(lengthscale_count);
@@ -1732,6 +1872,9 @@ public:
     Eigen::MatrixXd points_;
     Eigen::VectorXd values_;
     Eigen::VectorXd noise_;
+    bool has_bounds_ = false;
+    Eigen::VectorXd bound_lower_;
+    Eigen::VectorXd bound_upper_;
     std::vector<Posterior> posteriors_;
     Eigen::VectorXd current_lengthscales_;
     Eigen::VectorXd fixed_lengthscales_;
@@ -1784,6 +1927,16 @@ void BayesianQuadratureModel::train(
     impl_->train(points, values, noise_variances);
 }
 
+void BayesianQuadratureModel::train(
+    const Eigen::Ref<const Eigen::MatrixXd>& points,
+    const Eigen::Ref<const Eigen::VectorXd>& values,
+    const Eigen::Ref<const Eigen::VectorXd>& noise_variances,
+    const Eigen::Ref<const Eigen::VectorXd>& lower,
+    const Eigen::Ref<const Eigen::VectorXd>& upper)
+{
+    impl_->trainBounded(points, values, noise_variances, lower, upper);
+}
+
 void BayesianQuadratureModel::append(
     const Eigen::Ref<const Eigen::MatrixXd>& points,
     const Eigen::Ref<const Eigen::VectorXd>& values,
@@ -1791,6 +1944,9 @@ void BayesianQuadratureModel::append(
 {
     impl_->requireTrained();
     impl_->validateTraining(points, values, noise_variances);
+    if (impl_->has_bounds_) {
+        impl_->validateBounds(impl_->bound_lower_, impl_->bound_upper_, points);
+    }
     Eigen::MatrixXd combined_points(impl_->points_.rows() + points.rows(),
                                     impl_->config_.dimension);
     combined_points << impl_->points_, points;

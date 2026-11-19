@@ -741,6 +741,7 @@ def check_python(spec: dict) -> dict:
         "gpr_bq_n_observations": ("core_cls", "_core", "BayesianQuadrature.n_observations", (), "int", ()),
         "gpr_bq_n_lengthscales": ("core_cls", "_core", "BayesianQuadrature.n_lengthscales", (), "int", ()),
         "gpr_bq_train_checked": ("core_cls", "_core", "BayesianQuadrature.train", ("x", "y", "noise_var"), "None", ()),
+        "gpr_bq_train_bounded_checked": ("core_cls", "_core", "BayesianQuadrature.train_bounded", ("x", "y", "noise_var", "lower", "upper"), "None", ()),
         "gpr_bq_append_checked": ("core_cls", "_core", "BayesianQuadrature.append", ("x", "y", "noise_var", "refit"), "None", ()),
         "gpr_bq_fit_hyperparameters_checked": ("core_cls", "_core", "BayesianQuadrature.fit_hyperparameters", ("mode",), "dict[", ()),
         "gpr_bq_get_lengthscales_checked": ("core_cls", "_core", "BayesianQuadrature.lengthscales", (), "list[float]", ()),

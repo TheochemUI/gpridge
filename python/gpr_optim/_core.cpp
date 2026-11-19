@@ -4696,6 +4696,20 @@ NB_MODULE(_core, m) {
           },
           "x"_a, "y"_a, "noise_var"_a)
       .def(
+          "train_bounded",
+          [](PyBayesianQuadrature &self,
+             const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor> &x,
+             const Eigen::VectorXd &y, const Eigen::VectorXd &noise_var,
+             const Eigen::VectorXd &lower, const Eigen::VectorXd &upper) {
+            raise_for_c_status(gpr_bq_train_bounded_checked(
+                self.ptr, x.data(), x.size(), y.data(), y.size(),
+                noise_var.data(), noise_var.size(), lower.data(), lower.size(),
+                upper.data(), upper.size(), static_cast<int>(x.rows()),
+                static_cast<int>(x.cols())));
+          },
+          "x"_a, "y"_a, "noise_var"_a, "lower"_a, "upper"_a)
+      .def(
           "append",
           [](PyBayesianQuadrature &self,
              const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
