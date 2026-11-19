@@ -21,10 +21,10 @@
 #include <utility>
 #include <vector>
 
+#include "BorderedVarianceExactFixture.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/StableBasis.h"
-#include "BorderedVarianceExactFixture.h"
 
 namespace {
 constexpr double EPS = 0.5;  // per-dim shape (flat -> ill-conditioned direct K)
@@ -2269,8 +2269,10 @@ TEST_CASE("Bordered variance enclosure requires binary extended precision",
     CHECK(std::numeric_limits<long double>::is_iec559);
 }
 
-TEST_CASE("Bordered variance encloses exact rational reference across kernel families",
-          "[hssvd][variance][enclosure]")
+TEST_CASE(
+    "Bordered variance encloses exact rational reference across kernel "
+    "families",
+    "[hssvd][variance][enclosure]")
 {
     std::size_t fixture_index = 0;
     auto matrix_from_rows = [](const double* values, Eigen::Index rows,
@@ -2289,33 +2291,30 @@ TEST_CASE("Bordered variance encloses exact rational reference across kernel fam
                 cross(row, query) = values[query * rows + row];
         return cross;
     };
-    auto check_kernel = [&fixture_index](const Eigen::MatrixXd& K,
-                                         const Eigen::MatrixXd& Kstar,
-                                         const Eigen::VectorXd& prior,
-                                         double sigma2) {
-        gpr::StableBasisND basis;
-        basis.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0);
-        const auto ivs =
-            basis.noisyBorderedVarianceIntervals(Kstar, prior, sigma2);
-        REQUIRE(static_cast<Eigen::Index>(ivs.size()) == Kstar.cols());
-        for (Eigen::Index c = 0; c < Kstar.cols(); ++c) {
-            REQUIRE(fixture_index <
-                    sizeof(kExactSchurBrackets) /
-                        sizeof(kExactSchurBrackets[0]));
-            const auto& exact = kExactSchurBrackets[fixture_index++];
-            const auto& iv = ivs[static_cast<std::size_t>(c)];
-            CHECK(iv.upper >= iv.lower);
-            CHECK(iv.lower <= exact.lower);
-            CHECK(iv.upper >= exact.upper);
-        }
-    };
+    auto check_kernel =
+        [&fixture_index](const Eigen::MatrixXd& K, const Eigen::MatrixXd& Kstar,
+                         const Eigen::VectorXd& prior, double sigma2) {
+            gpr::StableBasisND basis;
+            basis.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0);
+            const auto ivs =
+                basis.noisyBorderedVarianceIntervals(Kstar, prior, sigma2);
+            REQUIRE(static_cast<Eigen::Index>(ivs.size()) == Kstar.cols());
+            for (Eigen::Index c = 0; c < Kstar.cols(); ++c) {
+                REQUIRE(fixture_index < sizeof(kExactSchurBrackets) /
+                                            sizeof(kExactSchurBrackets[0]));
+                const auto& exact = kExactSchurBrackets[fixture_index++];
+                const auto& iv = ivs[static_cast<std::size_t>(c)];
+                CHECK(iv.upper >= iv.lower);
+                CHECK(iv.lower <= exact.lower);
+                CHECK(iv.upper >= exact.upper);
+            }
+        };
 
     // 1. Eigenvalue spread & near-duplicate RBF
     {
         const Eigen::Index n = 12;
         const Eigen::MatrixXd K = matrix_from_rows(kExactRbfKernel, n, n);
-        const Eigen::MatrixXd Kstar =
-            cross_from_queries(kExactRbfCross, n, 4);
+        const Eigen::MatrixXd Kstar = cross_from_queries(kExactRbfCross, n, 4);
         const Eigen::VectorXd prior = Eigen::VectorXd::Ones(4);
         check_kernel(K, Kstar, prior, 1e-4);
         check_kernel(K, Kstar, prior, 1e-8);
@@ -2324,8 +2323,7 @@ TEST_CASE("Bordered variance encloses exact rational reference across kernel fam
     // 2. Badly scaled diagonal
     {
         const Eigen::Index n = 8;
-        const Eigen::MatrixXd K =
-            matrix_from_rows(kExactScaledKernel, n, n);
+        const Eigen::MatrixXd K = matrix_from_rows(kExactScaledKernel, n, n);
         const Eigen::MatrixXd Kstar = K.leftCols(3);
         const Eigen::VectorXd prior = K.diagonal().head(3);
         check_kernel(K, Kstar, prior, 1e-4);
@@ -2402,9 +2400,7 @@ TEST_CASE(
 {
     // Indefinite M must throw and cache the failure.
     Eigen::MatrixXd K_indef(3, 3);
-    K_indef << 1.0, 0.0, 0.0,
-               0.0, -0.5, 0.0,
-               0.0, 0.0, 1.0;
+    K_indef << 1.0, 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.0, 1.0;
     gpr::StableBasisND bad_basis;
     bad_basis.factorizeKernel(K_indef, 0.0, 0.0);
     Eigen::MatrixXd Kstar = Eigen::MatrixXd::Identity(3, 1);
@@ -2418,10 +2414,7 @@ TEST_CASE(
 
     // Sub-resolution noise on a singular PSD kernel.
     Eigen::MatrixXd A_sub(4, 2);
-    A_sub << 1.0, 0.2,
-             0.5, 1.0,
-             -0.3, 0.7,
-             0.8, -0.4;
+    A_sub << 1.0, 0.2, 0.5, 1.0, -0.3, 0.7, 0.8, -0.4;
     const Eigen::MatrixXd K_sub = A_sub * A_sub.transpose();
     gpr::StableBasisND sub_basis;
     sub_basis.factorizeKernel(K_sub, 0.0, 0.0);
@@ -2456,10 +2449,9 @@ TEST_CASE(
     cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
     const Eigen::MatrixXd K_full = cart.reconstructKernel(false);
     CHECK_FALSE(cart.supportsBorderedVarianceInterval());
-    CHECK_THROWS_AS(
-        cart.noisyBorderedVarianceIntervals(
-            K_full.leftCols(3), K_full.diagonal().head(3), 1e-4),
-        std::runtime_error);
+    CHECK_THROWS_AS(cart.noisyBorderedVarianceIntervals(
+                        K_full.leftCols(3), K_full.diagonal().head(3), 1e-4),
+                    std::runtime_error);
 
     // Large-n factor build caching
     const Eigen::Index n_big = 240;
@@ -2490,12 +2482,15 @@ TEST_CASE(
                     K_big.leftCols(4), K_big.diagonal().head(4), sig);
         });
     }
-    for (auto& w : workers) w.join();
+    for (auto& w: workers)
+        w.join();
     CHECK(big_basis.borderedFactorBuildsForTesting() == 1);
-    for (int t : {0, 2}) {
+    for (int t: {0, 2}) {
         for (std::size_t c = 0; c < 4; ++c) {
-            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].lower == iv1[c].lower);
-            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].upper == iv1[c].upper);
+            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].lower ==
+                  iv1[c].lower);
+            CHECK(thread_ivs[static_cast<std::size_t>(t)][c].upper ==
+                  iv1[c].upper);
         }
     }
 }

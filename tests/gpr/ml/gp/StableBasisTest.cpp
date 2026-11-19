@@ -141,8 +141,7 @@ int main()
                              posterior);
         const double ulp =
             std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-        cancel_ok =
-            ran && posterior(0, 0) < 0.0 && posterior(0, 0) >= -ulp;
+        cancel_ok = ran && posterior(0, 0) < 0.0 && posterior(0, 0) >= -ulp;
         std::printf("[cancel] posterior=%.3e ulp=%.3e rank=%ld rows=%ld\n",
                     ran ? posterior(0, 0) : -1.0, ulp,
                     static_cast<long>(psi.cols()),

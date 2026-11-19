@@ -458,9 +458,9 @@ static void test_model_hessian(void)
         for (j = 0; j < 2; ++j) {
             double point = 0.0;
             double gradient[N_COORDS];
-            CHECK(gpr_model_predict_variance(
-                      model, queries + j * N_COORDS, &point, gradient,
-                      N_COORDS) == GPR_SUCCESS);
+            CHECK(gpr_model_predict_variance(model, queries + j * N_COORDS,
+                                             &point, gradient,
+                                             N_COORDS) == GPR_SUCCESS);
             CHECK(hi[j] > lo[j]);
             CHECK(lo[j] <= point);
             CHECK(hi[j] >= point);
@@ -476,8 +476,8 @@ static void test_model_hessian(void)
             CHECK(checked_hi[0] == hi[0]);
             CHECK(checked_hi[1] == hi[1]);
             CHECK(gpr_model_predict_energy_variance_interval_checked(
-                      model, queries, 2 * N_COORDS - 1, 2, N_COORDS,
-                      checked_lo, 2, checked_hi, 2) == GPR_ERR_INVALID_ARG);
+                      model, queries, 2 * N_COORDS - 1, 2, N_COORDS, checked_lo,
+                      2, checked_hi, 2) == GPR_ERR_INVALID_ARG);
             CHECK(gpr_model_predict_energy_variance_interval_checked(
                       model, queries, 2 * N_COORDS, 2, N_COORDS, checked_lo, 1,
                       checked_hi, 2) == GPR_ERR_INVALID_ARG);
@@ -502,8 +502,8 @@ static void test_model_hessian(void)
             CHECK(gpr_model_get_noise_floor_report(untrained, &noise) ==
                   GPR_ERR_NOT_TRAINED);
         }
-        CHECK(gpr_model_predict_energy_variance_interval(
-                  untrained, queries, 2, N_COORDS, lo, hi) ==
+        CHECK(gpr_model_predict_energy_variance_interval(untrained, queries, 2,
+                                                         N_COORDS, lo, hi) ==
               GPR_ERR_NOT_TRAINED);
         CHECK(gpr_model_predict_energy_variance_interval(
                   NULL, queries, 2, N_COORDS, lo, hi) == GPR_ERR_NULL_HANDLE);
@@ -514,21 +514,18 @@ static void test_model_hessian(void)
         gpr_model_t rff_model = gpr_model_create(GPR_MODEL_GP);
         gpr_model_config_t rff_cfg = gpr_model_config_defaults();
         double unsupported_lo = 0.0, unsupported_hi = 0.0;
-        const double R_train[2 * N_COORDS] = {
-            0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-            0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+        const double R_train[2 * N_COORDS] = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                                              0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
         const double E_train[2] = {0.0, 0.2};
-        const double G_train[2 * N_COORDS] = {
-            0.0, 0.0, 0.0, 0.1, 0.0, 0.0,
-            0.0, 0.0, 0.0, -0.1, 0.0, 0.0};
+        const double G_train[2 * N_COORDS] = {0.0, 0.0, 0.0, 0.1,  0.0, 0.0,
+                                              0.0, 0.0, 0.0, -0.1, 0.0, 0.0};
         CHECK(gpr_model_init(rff_model, &rff_cfg, atoms) == GPR_SUCCESS);
         CHECK(gpr_model_set_rff_features(rff_model, 4, 0.0) == GPR_SUCCESS);
         CHECK(gpr_model_train(rff_model, R_train, E_train, G_train, 2,
                               N_COORDS) == GPR_SUCCESS);
         CHECK(gpr_model_predict_energy_variance_interval(
                   rff_model, query, 1, N_COORDS, &unsupported_lo,
-                  &unsupported_hi) ==
-              GPR_ERR_UNSUPPORTED);
+                  &unsupported_hi) == GPR_ERR_UNSUPPORTED);
         {
             gpr_noise_floor_report_t noise = {-1.0, -1.0, -1.0, -1.0, -1, -1};
             CHECK(gpr_model_get_noise_floor_report(rff_model, &noise) ==
