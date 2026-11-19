@@ -40,10 +40,14 @@ void GprMeanPotential::resetModel(
 {
     if (!model)
         throw std::invalid_argument("GprMeanPotential::resetModel: null model");
+    const bool had_source = model_ != nullptr || session_ != nullptr;
+    const std::uint64_t previous = surfaceEpoch();
     owned_model_ = std::move(model);
     model_ = owned_model_.get();
     session_ = nullptr;
-    ++model_generation_;
+    base_factor_epoch_ = model_->factorEpoch();
+    epoch_base_ = had_source ? (previous + 1)
+                             : std::max<std::uint64_t>(1, base_factor_epoch_);
 }
 
 gpr::GaussianProcessRegression& GprMeanPotential::model()
@@ -61,7 +65,12 @@ const gpr::GaussianProcessRegression& GprMeanPotential::model() const
 std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
 {
     if (session_ != nullptr) return session_->surfaceEpoch();
-    if (model_ != nullptr) return model_generation_ + model_->factorEpoch();
+    if (model_ != nullptr) {
+        const std::uint64_t factor = model_->factorEpoch();
+        const std::uint64_t delta =
+            factor >= base_factor_epoch_ ? factor - base_factor_epoch_ : 0;
+        return epoch_base_ + delta;
+    }
     return 0;
 }
 
