@@ -162,6 +162,22 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     EXPECT_GT(order, 0);
     EXPECT_TRUE(std::isfinite(pf_e));
 
+    // Certified variance interval and the noise it certifies.
+    const auto [interval_lo, interval_hi] =
+        model.predict_energy_variance_interval(q0, n_coords);
+    ASSERT_EQ(interval_lo.size(), 1u);
+    ASSERT_EQ(interval_hi.size(), 1u);
+    EXPECT_LE(interval_lo[0], interval_hi[0]);
+    double short_lo[1] = {0.0};
+    double short_hi[1] = {0.0};
+    EXPECT_THROW(
+        model.predict_energy_variance_interval(
+            q0.data(), q0.size() - 1, short_lo, 1, short_hi, 1, 1, n_coords),
+        capi::Error);
+    const capi::NoiseFloorReport noise = model.noise_floor_report();
+    EXPECT_GE(noise.sigma2_floored, noise.sigma2_requested);
+    EXPECT_GE(noise.sigma2_interval, noise.sigma2_floored);
+
     // RFF feature selection report.
     model.set_rff_features(0, 0.0);
     const auto rff = model.rff_selection();

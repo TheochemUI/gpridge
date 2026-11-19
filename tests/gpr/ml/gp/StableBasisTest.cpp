@@ -118,8 +118,8 @@ int main()
         eps_ok = (phi_err < 1e-6) && (sl_err < 1e-6);
     }
     // An in-range query cancels. One product rounding, amplified by the
-    // complement weight, is a negative diagonal; it must come back as a
-    // non-negative value no larger than one ulp of the prior diagonal.
+    // complement weight, leaves a negative diagonal within one ulp of zero.
+    // Preserve that floating-point result rather than snapping it to zero.
     bool cancel_ok = false;
     {
         Eigen::MatrixXd training(16, 1);
@@ -141,7 +141,7 @@ int main()
                              posterior);
         const double ulp =
             std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-        cancel_ok = ran && posterior(0, 0) >= 0.0 && posterior(0, 0) <= ulp;
+        cancel_ok = ran && posterior(0, 0) < 0.0 && posterior(0, 0) >= -ulp;
         std::printf("[cancel] posterior=%.3e ulp=%.3e rank=%ld rows=%ld\n",
                     ran ? posterior(0, 0) : -1.0, ulp,
                     static_cast<long>(psi.cols()),

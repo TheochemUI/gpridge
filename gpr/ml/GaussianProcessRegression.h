@@ -3514,6 +3514,29 @@ public:
     [[nodiscard]] bool tryGateEnergyVariance(
         const Observation& query, Eigen::RowVectorXd& energy_variance);
 
+    /// Two-sided certified Schur energy-variance intervals [lower, upper] from
+    /// the exact-kernel HS-SVD MAP bordered factor. The noise is the one the
+    /// trained factor inverts (condition-floored, as for the mean). A negative
+    /// lower endpoint is clamped to zero when the upper endpoint is
+    /// nonnegative. Returns false when the model lacks the exact kernel;
+    /// throws std::domain_error when M cannot be certified positive definite
+    /// or the upper endpoint is negative.
+    [[nodiscard]] bool tryGateEnergyVarianceInterval(
+        const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
+        Eigen::RowVectorXd& energy_variance_upper);
+
+    /// Whether tryGateEnergyVarianceInterval can certify this model: an
+    /// exact-kernel HS-SVD MAP posterior with no replacement path active.
+    [[nodiscard]] bool canCertifyEnergyVarianceInterval() const;
+
+    /// The noise the trained factor conditions on (likelihood variance plus
+    /// jitter, condition-floored), the certificate gap
+    /// eps_k - lambda_min_cert of the exact-kernel factor, and the noise the
+    /// interval certifies. Returns false when the interval is unsupported;
+    /// throws std::runtime_error when the factor cannot be built.
+    [[nodiscard]] bool tryBorderedNoiseReport(
+        BorderedNoiseReport& report) const;
+
     /**
      * @brief Hook called inside calculateVarianceLaplace at each CCD grid
      *        point, right after calculateMeanPrediction (so b := L^{-1} y is

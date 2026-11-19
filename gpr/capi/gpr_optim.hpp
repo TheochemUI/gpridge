@@ -151,6 +151,7 @@ using MinimizeConfig = gpr_minimize_config_t;
 using RffSelection = gpr_rff_selection_t;
 using MarginalLikelihoodReport = gpr_marginal_likelihood_report_t;
 using CalibrationReport = gpr_calibration_report_t;
+using NoiseFloorReport = gpr_noise_floor_report_t;
 using DimerReport = gpr_dimer_report_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
@@ -817,6 +818,52 @@ public:
     {
         check(gpr_model_predict_hessian_action(handle_, R_query, v, Hv_out,
                                                n_coords));
+    }
+
+    void predict_energy_variance_interval(const double* R_queries,
+                                          std::size_t R_len, double* lower,
+                                          std::size_t lower_len, double* upper,
+                                          std::size_t upper_len, int n_queries,
+                                          int n_coords) const
+    {
+        check(gpr_model_predict_energy_variance_interval_checked(
+            handle_, R_queries, R_len, n_queries, n_coords, lower, lower_len,
+            upper, upper_len));
+    }
+
+    /// Certified [lower, upper] energy-variance enclosures, one pair per
+    /// query row of the contiguous n_queries * n_coords array.
+    [[nodiscard]] std::pair<std::vector<double>, std::vector<double>>
+    predict_energy_variance_interval(const std::vector<double>& R_queries,
+                                     int n_coords) const
+    {
+        const int n_queries =
+            n_coords > 0 ? static_cast<int>(R_queries.size() /
+                                            static_cast<std::size_t>(n_coords))
+                         : 0;
+        std::vector<double> lower(static_cast<std::size_t>(n_queries));
+        std::vector<double> upper(static_cast<std::size_t>(n_queries));
+        predict_energy_variance_interval(
+            R_queries.data(), R_queries.size(), lower.data(), lower.size(),
+            upper.data(), upper.size(), n_queries, n_coords);
+        return {std::move(lower), std::move(upper)};
+    }
+
+    void predict_energy_variance_interval_unchecked(const double* R_queries,
+                                                    double* lower,
+                                                    double* upper,
+                                                    int n_queries,
+                                                    int n_coords) const
+    {
+        check(gpr_model_predict_energy_variance_interval(
+            handle_, R_queries, n_queries, n_coords, lower, upper));
+    }
+
+    [[nodiscard]] NoiseFloorReport noise_floor_report() const
+    {
+        NoiseFloorReport out{};
+        check(gpr_model_get_noise_floor_report(handle_, &out));
+        return out;
     }
 
     [[nodiscard]] bool prediction_supported(

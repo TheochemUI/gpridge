@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 13
+#define GPR_C_ABI_MINOR 14
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -1177,6 +1177,88 @@ int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
 int gpr_model_prediction_supported_checked(gpr_model_t model,
                                            const double* R_query, size_t R_len,
                                            int n_coords, int* supported);
+
+/**
+ * @brief Certified energy-variance enclosure [lower, upper] for each query
+ * (ABI 1.14).
+ *
+ * Evaluates the HS-SVD MAP bordered Schur variance enclosure
+ *   var_E_lower_out[j] <= var_E(x_j) <= var_E_upper_out[j]
+ * for n_queries points in R_queries (n_queries * n_coords). Both output
+ * arrays have length n_queries. Endpoints are rounded outward to binary64 and
+ * scaled by y_scale^2 * calibration_factor.
+ *
+ * Preconditions and failure modes:
+ * - Requires a trained exact-kernel HS-SVD MAP model. Other paths return
+ *   GPR_ERR_UNSUPPORTED without writing output buffers.
+ * - The noise is the model's likelihood variance plus jitter, floored by the
+ *   same condition floor the trained mean, log-determinant and LOO routes
+ *   invert, so a noise below that floor (an analytic oracle's 0, or an HVP
+ *   roundoff variance) names the posterior the model was trained on. Both
+ *   endpoints are the enclosure of that floored noise.
+ * - Requires K + sigma2 I to be certified positive definite above the factor's
+ *   eigen/QR backward-error bound at that noise. Certification failure returns
+ *   GPR_ERR_CHOLESKY. A negative lower endpoint is clamped to zero when the
+ *   upper endpoint is nonnegative; a negative upper endpoint returns
+ *   GPR_ERR_CHOLESKY.
+ */
+int gpr_model_predict_energy_variance_interval(gpr_model_t model,
+                                               const double* R_queries,
+                                               int n_queries, int n_coords,
+                                               double* var_E_lower_out,
+                                               double* var_E_upper_out);
+
+/**
+ * @brief Extent-checked energy-variance enclosure (ABI 1.14).
+ *
+ * R_queries must hold at least n_queries*n_coords doubles and each output
+ * must hold at least n_queries doubles. Short buffers return
+ * GPR_ERR_INVALID_ARG without writing either output.
+ */
+int gpr_model_predict_energy_variance_interval_checked(
+    gpr_model_t model, const double* R_queries, size_t R_len, int n_queries,
+    int n_coords, double* var_E_lower_out, size_t var_E_lower_len,
+    double* var_E_upper_out, size_t var_E_upper_len);
+
+/**
+ * @brief Noise a trained model conditions on and the interval's certificate
+ * margin (ABI 1.14).
+ *
+ * All noise values are in the units of gpr_model_get_sigma2.
+ * `sigma2_requested` is the likelihood variance plus the jitter,
+ * `sigma2_floored` is that noise after the condition floor every mean,
+ * log-determinant, LOO and interval route applies (the noise the trained
+ * factor inverts), and `floor_active` is 1 when the floor raised it.
+ * `certificate_gap` is eps_k - lambda_min_cert of the exact-kernel factor:
+ * K + sigma2 I is certified positive definite exactly when sigma2 exceeds it,
+ * so it is nonpositive when the factor certifies without noise.
+ * `sigma2_interval` is the noise
+ * gpr_model_predict_energy_variance_interval certifies, equal to
+ * `sigma2_floored`. `certified` is 1 when sigma2_floored exceeds
+ * certificate_gap, that is when K + sigma2_floored I is certified positive
+ * definite. A platform with no extended-precision working type reports
+ * certified 0 and an infinite certificate_gap.
+ */
+typedef struct gpr_noise_floor_report {
+    double sigma2_requested;
+    double sigma2_floored;
+    double certificate_gap;
+    double sigma2_interval;
+    int floor_active;
+    int certified;
+} gpr_noise_floor_report_t;
+
+/**
+ * @brief Report the condition-floored noise and certificate gap of a trained
+ * model (ABI 1.14).
+ *
+ * Requires the model the interval supports: a trained exact-kernel HS-SVD MAP
+ * model. Other models return GPR_ERR_UNSUPPORTED and leave *out untouched; a
+ * factor that cannot be built returns GPR_ERR_CHOLESKY. Builds the same
+ * factor the interval uses, so a later interval call reuses it.
+ */
+int gpr_model_get_noise_floor_report(gpr_model_t model,
+                                     gpr_noise_floor_report_t* out);
 
 /** @} */
 

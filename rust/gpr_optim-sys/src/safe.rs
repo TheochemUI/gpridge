@@ -707,6 +707,45 @@ impl Model {
         Ok(hv)
     }
 
+    /// Certified `[lower, upper]` energy-variance enclosures for the
+    /// contiguous `n_queries * n_coords` array `r_queries`.
+    pub fn predict_energy_variance_interval(
+        &self,
+        r_queries: &[f64],
+        n_coords: i32,
+    ) -> Result<(Vec<f64>, Vec<f64>)> {
+        let width = dim_to_usize(n_coords, "n_coords")?;
+        if width == 0 || r_queries.len() % width != 0 {
+            return Err(invalid_arg(
+                "r_queries length must be a positive multiple of n_coords",
+            ));
+        }
+        let n_queries = len_to_i32(r_queries.len() / width, "n_queries")?;
+        let mut lower = vec![0.0f64; r_queries.len() / width];
+        let mut upper = vec![0.0f64; r_queries.len() / width];
+        check(unsafe {
+            raw::gpr_model_predict_energy_variance_interval_checked(
+                self.ptr,
+                r_queries.as_ptr(),
+                r_queries.len(),
+                n_queries,
+                n_coords,
+                lower.as_mut_ptr(),
+                lower.len(),
+                upper.as_mut_ptr(),
+                upper.len(),
+            )
+        })?;
+        Ok((lower, upper))
+    }
+
+    /// Condition-floored noise and certificate gap of the trained model.
+    pub fn noise_floor_report(&self) -> Result<raw::gpr_noise_floor_report_t> {
+        let mut out: raw::gpr_noise_floor_report_t = unsafe { std::mem::zeroed() };
+        check(unsafe { raw::gpr_model_get_noise_floor_report(self.ptr, &mut out) })?;
+        Ok(out)
+    }
+
     pub fn prediction_supported(&self, r_query: &[f64]) -> Result<bool> {
         let mut supported: c_int = 0;
         check(unsafe {
@@ -1003,6 +1042,33 @@ impl Model {
             )
         })?;
         Ok(hv)
+    }
+
+    pub fn predict_energy_variance_interval_unchecked(
+        &self,
+        r_queries: &[f64],
+        n_coords: i32,
+    ) -> Result<(Vec<f64>, Vec<f64>)> {
+        let width = dim_to_usize(n_coords, "n_coords")?;
+        if width == 0 || r_queries.len() % width != 0 {
+            return Err(invalid_arg(
+                "r_queries length must be a positive multiple of n_coords",
+            ));
+        }
+        let n_queries = len_to_i32(r_queries.len() / width, "n_queries")?;
+        let mut lower = vec![0.0f64; r_queries.len() / width];
+        let mut upper = vec![0.0f64; r_queries.len() / width];
+        check(unsafe {
+            raw::gpr_model_predict_energy_variance_interval(
+                self.ptr,
+                r_queries.as_ptr(),
+                n_queries,
+                n_coords,
+                lower.as_mut_ptr(),
+                upper.as_mut_ptr(),
+            )
+        })?;
+        Ok((lower, upper))
     }
 
     pub fn prediction_supported_unchecked(&self, r_query: &[f64]) -> Result<bool> {

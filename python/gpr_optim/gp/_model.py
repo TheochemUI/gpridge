@@ -687,6 +687,46 @@ class GaussianProcess(_CALC_BASE):
         )
         return out.reshape(dir_arr.shape)
 
+    def predict_energy_variance_interval(
+        self, atoms_list: Sequence
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Return certified (lower, upper) energy-variance bounds per geometry.
+
+        Requires an exact-kernel HS-SVD MAP model; the noise is the one the
+        trained factor inverts (see :meth:`noise_floor_report`). A negative
+        lower endpoint is clamped to zero when the upper endpoint is
+        nonnegative.
+        """
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        items = list(atoms_list)
+        if not items:
+            raise ValueError("atoms_list must be non-empty")
+        for atoms in items:
+            self._validate_geometry(atoms)
+        pos_matrix = np.vstack(
+            [np.asarray(a.get_positions(), dtype=np.float64).reshape(1, -1) for a in items]
+        )
+        lower, upper = self._gp.predict_energy_variance_interval(pos_matrix)
+        return (
+            np.asarray(lower, dtype=np.float64).reshape(-1),
+            np.asarray(upper, dtype=np.float64).reshape(-1),
+        )
+
+    def noise_floor_report(self) -> dict:
+        """Return the condition-floored noise and certificate gap of the fit."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        rep = self._gp.noise_floor_report()
+        return {
+            "sigma2_requested": float(rep.sigma2_requested),
+            "sigma2_floored": float(rep.sigma2_floored),
+            "certificate_gap": float(rep.certificate_gap),
+            "sigma2_interval": float(rep.sigma2_interval),
+            "floor_active": bool(rep.floor_active),
+            "certified": bool(rep.certified),
+        }
+
     def hessian_action(self, x, direction) -> np.ndarray:
         """Posterior-mean Hessian action at an Atoms object or positions."""
         return self.predict_hessian_action(self._atoms_at(x), direction)

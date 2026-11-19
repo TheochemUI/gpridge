@@ -183,7 +183,7 @@ test_that("a dimer search converges to the bond maximum", {
 
 test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 13L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 14L)
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
@@ -232,6 +232,13 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_true(is.finite(pf$energy))
   expect_gt(length(pf$kstar), 0L)
   expect_identical(length(pf$kstar), length(pf$weights))
+
+  iv <- model_predict_energy_variance_interval(model, matrix(q0, nrow = 1L))
+  expect_length(iv$lower, 1L)
+  expect_lte(iv$lower, iv$upper)
+  noise <- model_noise_floor_report(model)
+  expect_gte(noise$sigma2_floored, noise$sigma2_requested)
+  expect_gte(noise$sigma2_interval, noise$sigma2_floored)
 
   model_set_rff_features(model, 0L, 0.0)
   sel <- model_rff_selection(model)

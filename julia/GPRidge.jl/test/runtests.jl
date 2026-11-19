@@ -216,6 +216,13 @@ end
     @test !isempty(pf.kstar)
     @test length(pf.kstar) == length(pf.weights)
 
+    iv = model_predict_energy_variance_interval(model, reshape(q0, 1, :))
+    @test length(iv.lower) == 1
+    @test iv.lower[1] <= iv.upper[1]
+    noise = model_noise_floor_report(model)
+    @test noise.sigma2_floored >= noise.sigma2_requested
+    @test noise.sigma2_interval >= noise.sigma2_floored
+
     model_set_rff_features(model, 0, 0.0)
     sel = model_rff_selection(model)
     @test sel.automatic == 0

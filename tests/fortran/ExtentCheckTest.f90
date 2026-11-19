@@ -18,6 +18,8 @@ program extent_check_test
   type(ModelConfig) :: config
   type(MarginalLikelihoodReport) :: fit_report
   type(CalibrationReport) :: calibration_report
+  type(NoiseFloorReport) :: floor_report
+  real(c_double) :: interval_lo(2), interval_hi(2)
   real(c_double) :: R(n_obs * n_coords), E(n_obs), G(n_obs * n_coords)
   real(c_double) :: query(2 * n_coords)
   real(c_double) :: e_ref, g_ref(n_coords), ve_ref, vg_ref(n_coords)
@@ -89,6 +91,27 @@ program extent_check_test
       vg_out(1:n_coords - 1), n_coords, ierr)
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short var_G accepted'
   if (any(vg_out /= sentinel)) error stop 'a refused variance wrote var_G'
+
+  ! ABI 1.14 interval and the noise it certifies; short buffers are refused
+  interval_lo = sentinel
+  interval_hi = sentinel
+  call model%predict_energy_variance_interval(query(1:n_coords), 1, n_coords, &
+      interval_lo(1:0), interval_hi, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short lower accepted by interval'
+  if (any(interval_hi /= sentinel)) error stop 'a refused interval wrote upper'
+  call model%predict_energy_variance_interval(query(1:n_coords), 1, n_coords, &
+      interval_lo, interval_hi, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'interval failed'
+  if (interval_lo(1) > interval_hi(1)) error stop 'interval is reversed'
+  call model%noise_floor_report(floor_report, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'noise floor report failed'
+  if (floor_report%sigma2_floored < floor_report%sigma2_requested) &
+      error stop 'floor lowered the noise'
+  if (floor_report%sigma2_interval < floor_report%sigma2_floored) &
+      error stop 'interval noise below the floored noise'
+  if ((floor_report%floor_active == 1) .neqv. &
+      (floor_report%sigma2_floored > floor_report%sigma2_requested)) &
+      error stop 'floor_active disagrees with the noises'
 
   g_out = sentinel
   vg_out = sentinel

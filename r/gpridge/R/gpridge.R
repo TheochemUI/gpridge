@@ -462,7 +462,7 @@ dimer_search <- function(force, atoms, positions, orientation,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 13L,
+    GPR_C_ABI_MINOR = 14L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -676,6 +676,13 @@ model_predict_batch <- function(model, queries, with_variance = TRUE, checked = 
   .Call("gpridge_model_predict_batch", model, as.matrix(queries),
         isTRUE(with_variance), isTRUE(checked), PACKAGE = "gpridge")
 }
+#' @export
+model_predict_energy_variance_interval <- function(model, queries, checked = TRUE) {
+  .Call("gpridge_model_predict_energy_variance_interval", model,
+        as.matrix(queries), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_noise_floor_report <- function(model) .Call("gpridge_model_noise_floor_report", model, PACKAGE = "gpridge")
 #' @export
 model_predict_hessian <- function(model, query) {
   .Call("gpridge_model_predict_hessian", model, as.numeric(query), PACKAGE = "gpridge")

@@ -292,6 +292,15 @@ struct RffSelection
     full_gram_bytes::Clonglong
 end
 
+struct NoiseFloorReport
+    sigma2_requested::Cdouble
+    sigma2_floored::Cdouble
+    certificate_gap::Cdouble
+    sigma2_interval::Cdouble
+    floor_active::Cint
+    certified::Cint
+end
+
 struct LjParams
     n_atoms::Cint
     epsilon::Cdouble
@@ -405,6 +414,9 @@ const _LAYOUT = (
         (:exact_energy_oracle_error, 128), (:exact_force_oracle_error, 136),
         (:exact_gram_bytes, 144), (:memory_cap_bytes, 152),
         (:full_gram_bytes, 160))),
+    (NoiseFloorReport, 40, (
+        (:sigma2_requested, 0), (:sigma2_floored, 8), (:certificate_gap, 16),
+        (:sigma2_interval, 24), (:floor_active, 32), (:certified, 36))),
     (LjParams, 24, (
         (:n_atoms, 0), (:epsilon, 8), (:sigma, 16))),
 )

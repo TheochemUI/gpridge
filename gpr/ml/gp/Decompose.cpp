@@ -69,23 +69,6 @@ void fillConservativeVariance(Observation& image)
     image.G.setConstant(inf);
 }
 
-void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
-                                    const Eigen::VectorXd& prior_diag)
-{
-    for (Eigen::Index i = 0; i < variance.size(); ++i) {
-        const double prior = (i < prior_diag.size()) ? prior_diag(i) : 1.0;
-        const double roundoff = std::numeric_limits<double>::epsilon() *
-                                std::max(1.0, std::abs(prior));
-        if (!std::isfinite(variance(i))) {
-            variance(i) = std::numeric_limits<double>::infinity();
-        } else if (variance(i) < 0.0) {
-            variance(i) = (std::abs(variance(i)) <= roundoff)
-                              ? 0.0
-                              : std::numeric_limits<double>::infinity();
-        }
-    }
-}
-
 // Projected self-quadratic diag(K*^T (K_r + eta2 I)^+ K*) of a joint query
 // block whose first n_energy columns are the energy channels. The energy
 // block is projected by a call of exactly the shape the energy-only gate
@@ -1834,10 +1817,9 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
                           inverse_correction)
                              .sum();
         if (!(q > 0.0) || !std::isfinite(q)) continue;
-        double latent =
+        const double latent =
             statistical_sigma2 - statistical_sigma2 * statistical_sigma2 * q;
         if (!std::isfinite(latent)) continue;
-        latent = std::clamp(latent, 0.0, statistical_sigma2);
         VarEG_R(query_channel) =
             latent +
             (observation_noise ? (*observation_noise)(query_channel) : 0.0);
@@ -1990,12 +1972,10 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
             double inverse_entry =
                 train_row == train_col ? complement_weight : 0.0;
             inverse_entry += correction(local_row, local_col);
-            double latent =
+            const double latent =
                 (train_row == train_col ? statistical_sigma2 : 0.0) -
                 statistical_sigma2 * statistical_sigma2 * inverse_entry;
             if (!std::isfinite(latent)) continue;
-            if (train_row == train_col)
-                latent = std::clamp(latent, 0.0, statistical_sigma2);
             covariance(row, col) = latent;
         }
     }
@@ -2037,13 +2017,6 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 hssvd_basis_, Kstar, N_im, total_sigma2);
             if (projected.size() == Kstar.cols() && projected.allFinite()) {
                 Eigen::VectorXd VarEG_R = prior_diag - projected;
-                clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
-                if (!VarEG_R.allFinite()) {
-                    for (Eigen::Index i = 0; i < VarEG_R.size(); ++i)
-                        if (!std::isfinite(VarEG_R(i)))
-                            VarEG_R(i) =
-                                std::numeric_limits<double>::infinity();
-                }
                 applyHssvdTrainingRowLatentVariance(
                     image1.R, VarEG_R, total_sigma2, &observation_noise);
 
@@ -2101,12 +2074,6 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     priorFromKernelDiagonal(R_mod, observation_noise);
     prior_diag += observation_noise;
     Eigen::VectorXd VarEG_R = prior_diag - projected;
-    clampPosteriorVarianceDiagonal(VarEG_R, prior_diag);
-    if (!VarEG_R.allFinite()) {
-        for (Eigen::Index i = 0; i < VarEG_R.size(); ++i)
-            if (!std::isfinite(VarEG_R(i)))
-                VarEG_R(i) = std::numeric_limits<double>::infinity();
-    }
     applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
                                         &observation_noise);
 
