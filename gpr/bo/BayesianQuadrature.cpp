@@ -58,6 +58,7 @@ struct Posterior {
     Eigen::VectorXd loo_precision;
     double condition_number = 0.0;
     double nugget = 0.0;
+    bool loo_defined = true;
     double loo_scale = 1.0;
     double loo_rms = 1.0;
     double tp_scale = 1.0;
@@ -1024,7 +1025,8 @@ public:
                                  ? degrees / std::max(1.0, degrees - 2.0)
                                  : 1.0;
         long double standardized = 0.0L;
-        for (Eigen::Index i = 0; i < count; ++i) {
+        posterior.loo_defined = count > basis_count;
+        for (Eigen::Index i = 0; posterior.loo_defined && i < count; ++i) {
             const double precision = posterior.loo_precision[i];
             if (!(precision > 0.0)) {
                 throw std::runtime_error(
@@ -1046,7 +1048,10 @@ public:
                 static_cast<long double>(residual) * residual / variance;
         }
         const double mean_square =
-            static_cast<double>(standardized / static_cast<long double>(count));
+            posterior.loo_defined
+                ? static_cast<double>(standardized /
+                                      static_cast<long double>(count))
+                : 1.0;
         posterior.loo_rms = std::sqrt(std::max(0.0, mean_square));
         posterior.loo_scale = std::sqrt(std::max(1.0, mean_square));
         double prior = 0.0;
@@ -1489,6 +1494,10 @@ public:
                 config_.extra_sigma2));
         }
         last_optimizer_evaluations_ = 0;
+        if (candidates.size() == 1) {
+            candidates.front().weight = 1.0;
+            return candidates;
+        }
         const double maximum =
             std::max_element(candidates.begin(), candidates.end(),
                              [](const Posterior& left, const Posterior& right) {
@@ -1499,6 +1508,10 @@ public:
         for (Posterior& posterior: candidates) {
             posterior.weight = std::exp(posterior.log_weight - maximum);
             total += posterior.weight;
+        }
+        if (!std::isfinite(static_cast<double>(total)) || !(total > 0.0L)) {
+            throw BayesianQuadratureInferenceError(
+                "hyperparameter posterior has no finite weight");
         }
         for (Posterior& posterior: candidates) {
             posterior.weight = static_cast<double>(posterior.weight / total);
@@ -2401,6 +2414,13 @@ public:
             !std::isfinite(nominal_probability)) {
             throw std::invalid_argument(
                 "nominal probability must lie between zero and one");
+        }
+        for (const Posterior& posterior: posteriors_) {
+            if (!posterior.loo_defined) {
+                throw std::invalid_argument(
+                    "leave-one-out calibration needs more observations than "
+                    "basis functions");
+            }
         }
         BayesianQuadratureCalibration report;
         report.nominal_probability = nominal_probability;
