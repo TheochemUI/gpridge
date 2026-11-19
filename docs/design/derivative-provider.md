@@ -96,7 +96,8 @@ Tests estimate their comparison tolerance rather than selecting a decimal
 threshold. They compare stencils at `h` and `2h`; because the leading
 truncation terms differ by a factor of four, `||D(h)-D(2h)||/3` estimates the
 fine-stencil error. A named safety factor covers higher terms, and an
-`epsilon^(2/3)` floor represents the optimized truncation/roundoff balance.
+`epsilon * ||F|| / h` floor accounts for force evaluation roundoff across step
+`h`.
 
 ## Enzyme option and current status
 
