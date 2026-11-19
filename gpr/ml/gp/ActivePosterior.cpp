@@ -2990,6 +2990,9 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         training_active.cols() != cross.cols() || !cross.allFinite() ||
         !training_active.allFinite())
         return false;
+#ifdef GPR_LINALG_KOKKOS
+    materializeDeviceFactor();
+#endif
     subtractCholeskyCross(backend(), L, training_energy, training_active,
                           cross);
     cross *= outputVarianceScaleSquared();
