@@ -427,9 +427,16 @@ class GaussianProcess(_CALC_BASE):
         """Append evaluated geometries without changing fitted hyperparameters.
 
         Returns the combined core ``Observation`` used to refresh the posterior.
+        HS-SVD fits must first call ``train_marginal_likelihood()``, which
+        materializes the Cholesky factor required for this update.
         """
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        if self._gp.get_hssvd_backend():
+            raise RuntimeError(
+                "append_fixed requires a Cholesky posterior after an HS-SVD "
+                "fit; call train_marginal_likelihood()"
+            )
 
         from gpr_optim._core import Observation
 
@@ -454,9 +461,7 @@ class GaussianProcess(_CALC_BASE):
         new_observations.R = np.asarray(positions, dtype=np.float64)
         new_observations.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
         new_observations.G = np.asarray(gradients, dtype=np.float64)
-        combined = self._gp.append_fixed(
-            self.to_observation(), new_observations
-        )
+        combined = self._gp.append_fixed(self.to_observation(), new_observations)
         for position, energy, gradient in atoms_values:
             self._positions.append(position)
             self._energies.append(energy)
@@ -477,9 +482,7 @@ class GaussianProcess(_CALC_BASE):
         gradients = []
         for atoms in atoms_list:
             self._validate_geometry(atoms)
-            positions.append(
-                atoms.get_positions().reshape(-1).astype(np.float64)
-            )
+            positions.append(atoms.get_positions().reshape(-1).astype(np.float64))
             energies.append(float(atoms.get_potential_energy()))
             gradients.append(
                 (-np.asarray(atoms.get_forces(), dtype=np.float64)).reshape(-1)
@@ -491,17 +494,13 @@ class GaussianProcess(_CALC_BASE):
         held_out.R = np.asarray(positions, dtype=np.float64)
         held_out.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
         held_out.G = np.asarray(gradients, dtype=np.float64)
-        return dict(
-            self._gp.calibrate_forces(held_out, float(nominal_probability))
-        )
+        return dict(self._gp.calibrate_forces(held_out, float(nominal_probability)))
 
     def calibrate_loo(self, nominal_probability: float = 0.95) -> dict:
         """Calibrate uncertainty by leave-one-out residuals."""
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
-        return dict(
-            self._gp.calibrate_loo(float(nominal_probability))
-        )
+        return dict(self._gp.calibrate_loo(float(nominal_probability)))
 
     # ---- Prediction API --------------------------------------------
 
