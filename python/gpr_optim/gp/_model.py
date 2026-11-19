@@ -220,6 +220,8 @@ class GaussianProcess(_CALC_BASE):
         self._rgpot_surface = None
         self._atoms_config = None
         self._is_fit = False
+        # Evidence, in nats, that rows_agree() has charged since the last fit.
+        self._evidence_spent = 0.0
 
     @staticmethod
     def _chain_from_options(
@@ -425,6 +427,7 @@ class GaussianProcess(_CALC_BASE):
         if self._rgpot_surface is not None:
             self._rgpot_surface._reset_model(gp)
         self._is_fit = True
+        self._evidence_spent = 0.0
         return self
 
     def to_observation(self):
@@ -452,7 +455,9 @@ class GaussianProcess(_CALC_BASE):
         """Refit the current observations with the marginal-likelihood path."""
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
-        return dict(self._gp.train_marginal_likelihood(self.to_observation()))
+        report = dict(self._gp.train_marginal_likelihood(self.to_observation()))
+        self._evidence_spent = 0.0
+        return report
 
     def append_fixed(self, atoms_list: Sequence):
         """Append evaluated geometries without changing fitted hyperparameters.
@@ -498,6 +503,60 @@ class GaussianProcess(_CALC_BASE):
             self._energies.append(energy)
             self._gradients.append(gradient)
         return combined
+
+    def train_warm(self) -> "GaussianProcess":
+        """Refit on every accumulated row from the fitted hyperparameters.
+
+        Unlike ``fit()``, the optimizer starts at the hyperparameters of the
+        last fit instead of the data-derived defaults, and the underlying
+        model is kept.
+        """
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        self._gp.train_warm(self.to_observation(), self._atoms_config)
+        self._evidence_spent = 0.0
+        return self
+
+    def rows_agree(self, atoms_list: Sequence, force_norm=None) -> dict:
+        """Judge evaluated geometries against the fitted posterior.
+
+        Each geometry is judged in its energy and in its forces: an error above
+        the posterior standard deviation adds ``(e / sd)**2 / 2 - 1 / 2`` nats of
+        evidence. The evidence of every judged geometry accumulates until the
+        next fit (``fit``, ``train_marginal_likelihood`` or ``train_warm``),
+        however the geometries are split over calls, and the geometries
+        contradict the posterior when the running total reaches one nat. The
+        evidence treats each component as an independent Gaussian surprise: it
+        is a refit heuristic that bounds no action or rate. Returns a dict with
+        the ``RowsVerdict`` under ``"verdict"`` and the running total under
+        ``"evidence_nats"``. The geometries are not added to the training rows.
+        """
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+
+        from gpr_optim._core import ConvergenceNorm, Observation
+
+        positions = []
+        energies = []
+        gradients = []
+        for atoms in atoms_list:
+            self._validate_geometry(atoms)
+            energies.append(float(atoms.get_potential_energy()))
+            forces = np.asarray(atoms.get_forces(), dtype=np.float64)
+            positions.append(atoms.get_positions().reshape(-1).astype(np.float64))
+            gradients.append((-forces).reshape(-1))
+        if not positions:
+            raise ValueError("atoms_list must contain at least one geometry")
+
+        rows = Observation()
+        rows.R = np.asarray(positions, dtype=np.float64)
+        rows.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
+        rows.G = np.asarray(gradients, dtype=np.float64)
+        if force_norm is None:
+            force_norm = ConvergenceNorm.L2
+        judged = dict(self._gp.rows_agree(rows, force_norm, self._evidence_spent))
+        self._evidence_spent = judged["evidence_nats"]
+        return judged
 
     def calibrate_forces(
         self, atoms_list: Sequence, nominal_probability: float = 0.95

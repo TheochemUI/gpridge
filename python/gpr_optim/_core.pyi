@@ -77,6 +77,11 @@ class ConvergenceNorm(IntEnum):
     LINF = 1
     MAX_FORCE_ON_ATOM = 2
 
+class RowsVerdict(IntEnum):
+    Unmeasurable = 0
+    Consistent = 1
+    Contradicted = 2
+
 class AcquisitionType(IntEnum):
     MaxForce = 1
     MaxVariance = 0
@@ -600,6 +605,15 @@ class GaussianProcessRegression:
     def append_fixed(
         self, observations: Observation, new_observations: Observation
     ) -> Observation: ...
+    def train_warm(
+        self, observations: Observation, atoms_config: AtomsConfiguration
+    ) -> None: ...
+    def rows_agree(
+        self,
+        rows: Observation,
+        force_norm: ConvergenceNorm = ConvergenceNorm.L2,
+        evidence_spent: float = 0.0,
+    ) -> dict[str, Any]: ...
     def calibrate_forces(
         self, held_out: Observation, nominal_probability: float
     ) -> dict[str, Any]: ...
