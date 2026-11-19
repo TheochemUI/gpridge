@@ -461,33 +461,69 @@ non-standard exception, whose messages are fixed.
 
 "Any other =std::exception=" includes =std::runtime_error=,
 =std::out_of_range=, =std::logic_error= and every other class not listed
-above. No exception maps to =GPR_ERR_NULL_HANDLE=, =GPR_ERR_NOT_TRAINED=,
-=GPR_ERR_UNSUPPORTED= or =GPR_ERR_ABI=; the functions return those
-directly after their own checks. An oracle failure is a C callback that
-writes a non-finite value. The adapter throws a =std::runtime_error= and
-sets a flag (=gpr/capi/gpr_optim_c.cpp:127-132=). When an exception
-leaves a search that ran with that flag set, the search wrapper marks the
-calling thread (=gpr/capi/gpr_optim_c.cpp:136-146=), and the handler then
-reports any =std::exception= that is not one of the first four rows as
-=GPR_ERR_ORACLE= (=gpr/capi/gpr_optim_c.cpp:167-169=).
+above. No exception maps to =GPR_ERR_NULL_HANDLE=, =GPR_ERR_NOT_TRAINED= or
+=GPR_ERR_ABI=; the functions return those directly after their own checks.
+=GPR_ERR_UNSUPPORTED= is also a direct return everywhere except in the two
+functions listed below, which turn a caught exception into it. An oracle
+failure is a C callback that writes a non-finite value. The adapter throws a
+=std::runtime_error= and sets a flag (=gpr/capi/gpr_optim_c.cpp:127-132=).
+When an exception leaves a search that ran with that flag set, the search
+wrapper marks the calling thread (=gpr/capi/gpr_optim_c.cpp:136-146=), and
+the handler then reports any =std::exception= that is not one of the first
+four rows as =GPR_ERR_ORACLE= (=gpr/capi/gpr_optim_c.cpp:167-169=).
 
-=gpr_model_train_marginal_likelihood_checked= is the one function that
-catches before this handler. Around the hyperparameter setup and the
-marginal-likelihood fit it catches =std::runtime_error=, and every class
-derived from it (for example =std::overflow_error=, =std::range_error=,
-=std::underflow_error= and =std::system_error=), and returns
-=GPR_ERR_OPTIMIZER= with the exception's message
-(=gpr/capi/gpr_optim_c.cpp:1735-1736=). A fit that returns without
-throwing but with a non-finite objective, or with a different number of
-length scales than the model has, also returns =GPR_ERR_OPTIMIZER=
-(=gpr/capi/gpr_optim_c.cpp:1738-1741=). Every other exception from that
-fit falls through to the table above: =std::bad_alloc= gives
-=GPR_ERR_ALLOC=, =std::length_error= gives =GPR_ERR_SIZE_LIMIT=,
-=std::invalid_argument= and =std::domain_error= give =GPR_ERR_INVALID_ARG=,
-and the other =std::logic_error= classes and non-standard exceptions give
-=GPR_ERR_INTERNAL=. A fit never gives =GPR_ERR_ORACLE=, because it does not
-run through the search wrapper that sets the oracle mark. No other function
+Five status functions have a =try= block of their own ahead of the common
+handler. Each catches the types in its row, in the order shown, and returns
+the status with the exception's =what()= as the message. An exception that
+it does not catch, including one that is not derived from =std::exception=,
+leaves the block and reaches the common handler, so it follows the table
+above. None of the five consults the oracle mark: a fit, a factor, a library
+load or a package check does not run through the search wrapper.
+
+| Function (lines of the =catch= clauses) | Catches | Status |
+|-----------------------------------------+---------+--------|
+| =gpr_model_predict_energy_variance_interval= (=gpr/capi/gpr_optim_c.cpp:1484-1487=); the =_checked= variant calls it | =std::domain_error= | =GPR_ERR_CHOLESKY= |
+| =gpr_model_predict_energy_variance_interval= | any other =std::exception=, including =std::bad_alloc=, =std::length_error= and =std::invalid_argument= | =GPR_ERR_INTERNAL= |
+| =gpr_model_train_marginal_likelihood_checked= (=gpr/capi/gpr_optim_c.cpp:1778-1779=) | =std::runtime_error= and every class derived from it | =GPR_ERR_OPTIMIZER= |
+| =gpr_model_get_noise_floor_report= (=gpr/capi/gpr_optim_c.cpp:2024-2025=) | =std::runtime_error= and every class derived from it | =GPR_ERR_CHOLESKY= |
+| =gpr_set_training_product= (=gpr/capi/gpr_optim_c.cpp:4063-4071=) | =std::invalid_argument=, =std::length_error= and =std::bad_alloc=: rethrown to the common handler, which gives =GPR_ERR_INVALID_ARG=, =GPR_ERR_SIZE_LIMIT= and =GPR_ERR_ALLOC= | as the table above |
+| =gpr_set_training_product= | any other =std::exception=, including =std::runtime_error=, =std::domain_error= and =std::out_of_range= | =GPR_ERR_UNSUPPORTED= |
+| =gpr_check_model_package= (=gpr/capi/gpr_optim_c.cpp:4094-4098=) | =std::bad_alloc=: rethrown to the common handler | =GPR_ERR_ALLOC= |
+| =gpr_check_model_package= | any other =std::exception=, including =std::invalid_argument= and =std::length_error= | =GPR_ERR_UNSUPPORTED= |
+
+Four details of the table. First, the interval function's =try= block
+covers only the call to =tryGateEnergyVarianceInterval=
+(=gpr/capi/gpr_optim_c.cpp:1477-1483=), and a =std::bad_alloc= thrown inside
+it is caught by the =std::exception= clause and gives =GPR_ERR_INTERNAL=,
+not =GPR_ERR_ALLOC=. Second, the noise-floor function catches only
+=std::runtime_error=, so a =std::domain_error= thrown there (a
+=std::logic_error=, not a =std::runtime_error=) reaches the common handler
+and gives =GPR_ERR_INVALID_ARG=; the interval function maps the same type to
+=GPR_ERR_CHOLESKY=. Third, =gpr_check_model_package= sends
+=std::invalid_argument= and =std::length_error= to =GPR_ERR_UNSUPPORTED=,
+where =gpr_set_training_product= rethrows them. Fourth, the other
+=GPR_ERR_UNSUPPORTED= returns of the interval and noise-floor functions
+(=gpr/capi/gpr_optim_c.cpp:1480= and =2020=) are direct returns for a model
+without the HS-SVD MAP factor, not caught exceptions.
+
+For =gpr_model_train_marginal_likelihood_checked=, the =try= block holds the
+hyperparameter setup and the marginal-likelihood fit. A fit that returns
+without throwing but with a non-finite objective, or with a different number
+of length scales than the model has, also returns =GPR_ERR_OPTIMIZER=
+(=gpr/capi/gpr_optim_c.cpp:1781-1784=). Every other exception from that fit
+falls through to the table above: =std::bad_alloc= gives =GPR_ERR_ALLOC=,
+=std::length_error= gives =GPR_ERR_SIZE_LIMIT=, =std::invalid_argument= and
+=std::domain_error= give =GPR_ERR_INVALID_ARG=, and the other
+=std::logic_error= classes and non-standard exceptions give
+=GPR_ERR_INTERNAL=. A fit never gives =GPR_ERR_ORACLE=. No other function
 returns =GPR_ERR_OPTIMIZER=.
+
+Three other places in the file catch an exception without turning it into a
+status. =run_search= (=gpr/capi/gpr_optim_c.cpp:139-144=) sets the oracle mark
+and rethrows. =set_error= (=gpr/capi/gpr_optim_c.cpp:68-72=) keeps an empty
+message when the copy of the message itself fails to allocate.
+=gpr_model_n_lengthscales= (=gpr/capi/gpr_optim_c.cpp:2046-2051=) returns a
+count, not a status, and returns 0 for any exception.
 
 The program below runs each of these on the library. It asserts what it
 prints.
@@ -787,6 +823,11 @@ set them before a search starts.
 path of a library implementing the v1 training-product ABI. A malformed
 specification is =GPR_ERR_INVALID_ARG=; a library or provider that cannot
 load is =GPR_ERR_UNSUPPORTED=, and the previous selection stays.
+The program below asserts the =GPR_ERR_UNSUPPORTED= of a library that
+cannot load, and the =GPR_ERR_INVALID_ARG= of an unreadable package path,
+which =gpr_check_model_package= returns before its =try= block. The
+exceptions each function maps to =GPR_ERR_UNSUPPORTED= are in the table
+under Exceptions above.
 =gpr_backend_name=, =gpr_mpi_*= and =gpr_omp_max_threads= describe the
 build and the process.
 
@@ -822,6 +863,16 @@ int main(void)
     assert(gpr_set_training_product("") == GPR_SUCCESS);
     assert(gpr_training_product_configured() == 0);
     assert(gpr_set_training_product("scheme2:fp99") == GPR_ERR_INVALID_ARG);
+    /* A library that cannot load throws std::runtime_error, which
+       gpr_set_training_product maps to GPR_ERR_UNSUPPORTED. */
+    assert(gpr_set_training_product("/nonexistent/libproduct.so") ==
+           GPR_ERR_UNSUPPORTED);
+    assert(gpr_last_error_message()[0] != '\0');
+    assert(gpr_training_product_configured() == 0); /* unchanged */
+    /* An unreadable package path is a direct return before the try block. */
+    assert(gpr_check_model_package("/nonexistent/model.pt2") ==
+           GPR_ERR_INVALID_ARG);
+    assert(gpr_check_model_package(NULL) == GPR_ERR_INVALID_ARG);
     printf("backend %s, mode %s\n", gpr_backend_name(), gpr_linalg_mode());
     return 0;
 }
