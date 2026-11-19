@@ -15,9 +15,9 @@ for visible.
 #+begin_src bash :eval no :why the fuzzer executables are produced only by a Clang build with -Dwith_fuzzers=true, which the documentation runner does not configure
 CC=clang CXX=clang++ meson setup build-fuzz \
   -Dwith_tests=true -Duse_hdf5=false -Dwith_fuzzers=true \
-  -Db_sanitize=address,undefined
-ninja -C build-fuzz fuzz_capi_calls fuzz_environment_types \
-  fuzz_seed_kernel fuzz_readcon_frame
+  -Db_sanitize=address,undefined -Db_lundef=false
+ninja -C build-fuzz tests/fuzz_capi_calls tests/fuzz_environment_types \
+  tests/fuzz_seed_kernel tests/fuzz_readcon_frame
 #+end_src
 
 =fuzz_toml_config= and =fuzz_binary_config= are the Cap'n Proto
