@@ -52,6 +52,15 @@ end
 end
 
 @testset "Bayesian quadrature runtime surface" begin
+    public_api = names(GPRidge)
+    for name in (
+        :BQConfig, :BQIntegralReport, :BQUncertainty, :BQLooReport,
+        :GPR_BQ_KERNEL_SE, :GPR_BQ_HYPER_FIXED, :GPR_BQ_MEASURE_GAUSSIAN,
+        :GPR_BQ_BASIS_AFFINE, :bq_set_basis!, :bq_basis,
+        :bq_integrate_measure, :bq_integrate_uncertainty,
+    )
+        @test name in public_api
+    end
     bq = BayesianQuadrature()
     x = reshape([0.0, 0.2, 0.5, 0.75, 1.0], :, 1)
     y = vec(x) .^ 2
