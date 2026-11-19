@@ -79,9 +79,9 @@ passes it by pointer; the library reads it during the call.
 |----------+---------+-------------------+-----------+---------|
 | =gpr_atoms_config_defaults= | Zeroed atoms descriptor: every atom moves, one type, atomic number 1. | per-atom arrays are =NULL= | Returned by value; the arrays stay with the caller. | Never fails. |
 | =gpr_atoms_simple= | Descriptor for \(n\) identical moving atoms with one pair type. | =n_atoms= atoms | Returned by value. | Never fails. |
-| =gpr_model_config_defaults= | GP and Student-t settings: =sigma2= 1e-8, =jitter_sigma2= 1e-5, SCG with 400 iterations. | noise variances in squared output units | Returned by value. | Never fails. |
+| =gpr_model_config_defaults= | GP and Student-t settings: =sigma2= and =jitter_sigma2= 1e-4, tolerances 1e-3, SCG with 400 iterations. | noise variances in squared output units | Returned by value. | Never fails. |
 | =gpr_dimer_config_defaults= | Dimer settings, the unflagged =gprd= values. | angles in radians; lengths in the coordinate unit; variance gate in squared energy unit | Returned by value. | Never fails. |
-| =gpr_neb_config_defaults= | NEB and GP-NEB settings: OIE mode, climbing image on, tolerance 0.05. | force tolerance in energy per coordinate unit; =lbfgs_max_move= in Angstrom | Returned by value. | Never fails. |
+| =gpr_neb_config_defaults= | NEB and GP-NEB settings: GP-OIE mode, climbing image on, tolerance 0.05, at most 200 outer iterations. | force tolerance in energy per coordinate unit; =lbfgs_max_move= in Angstrom | Returned by value. | Never fails. |
 | =gpr_local_band_config_defaults= | Local-band knobs (ABI 1.6). | lengths in Angstrom | Returned by value. | Never fails. |
 | =gpr_periodic_band_config_defaults= | Periodic-band choices (ABI 1.7): uniform springs, linear path, tolerance 0.05. | =fmax= in eV/Angstrom, spring in eV/Angstrom\(^2\), =max_move= in Angstrom | Returned by value. | Never fails. |
 | =gpr_ocineb_config_defaults= | Minimum-mode dimer-burst controls of OCINEB (ABI 1.2). | cosine tolerance is dimensionless; forces as for the NEB | Returned by value. | Never fails. |

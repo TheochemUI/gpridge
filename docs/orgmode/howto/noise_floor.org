@@ -17,17 +17,20 @@ develop. [[file:../explanation/methods/numerics.org][Methods: numerics]] has the
 
 | Interface                                 | =gp_sigma2= | =sigma2= | =jitter_sigma2= | Where to set it                                |
 |-------------------------------------------+-------------+----------+-----------------+------------------------------------------------|
-| C =gpr_model_config_defaults()=           | =sigma2=    | 1e-8     | 1e-5            | =gpr_model_config_t.sigma2=, =.jitter_sigma2=   |
-| Python =default_gpr_parameters()=         | 1e-8        | 1e-8     | 1e-5            | =GaussianProcess(gpr_params={...})=            |
+| C =gpr_model_config_defaults()=           | =sigma2=    | 1e-4     | 1e-4            | =gpr_model_config_t.sigma2=, =.jitter_sigma2=   |
+| Python =default_gpr_parameters()=         | 1e-4        | 1e-4     | 1e-4            | =GaussianProcess(gpr_params={...})=            |
 | =gprn= driver                             | 1e-4        | 1e-4     | 1e-4            | TOML =[gp] gp_sigma2=, =noise_sigma2=, =jitter_sigma2= |
-| =gprd= driver                             | 1e-5        | 1e-7     | 1e-4            | =applyGprdDimerDefaults=                       |
+| =gprd= driver                             | 1e-4        | 1e-4     | 1e-4            | =applyGprdDimerDefaults=                       |
 
 Sources: =gpr/capi/gpr_optim_c.cpp=, =python/gpr_optim/_api.py=,
 =main_neb.cpp= and =gpr/ParameterDefaults.cpp=. In the C API
 =gpr_model_init= copies =sigma2= into both =gp_sigma2= and =sigma2=. The
 hyperparameter fit keeps the noise fixed unless =--gp-learn-noise true= is
-given. The same endpoints therefore run with a different noise from Python
-than from =gprn=, unless =gpr_params= is set to match
+given. Every interface now starts from the same values. Before commit
+=a1ecc7666= ("align default options with gprn") the C API and Python used
+1e-8 for the variance and 1e-5 for the jitter, and =gprd= used 1e-5 and
+1e-7, so an older release or an older script can still run with a different
+noise
 ([[file:gp_settings.org][GP settings]]).
 
 At run time =gpr_model_get_sigma2=, =gpr_model_get_jitter= and
@@ -35,7 +38,8 @@ At run time =gpr_model_get_sigma2=, =gpr_model_get_jitter= and
 positive, finite value and refreshes a trained model. Anything else returns
 =GPR_ERR_INVALID_ARG=. The jitter has no setter after initialisation.
 
-The =gprn= floor is 1e-4 for a recorded reason: "The historical gprd dimer
+The floor is 1e-4 for a recorded reason, written when the =gprd= value was
+still 1e-5: "The historical gprd dimer
 value 1e-5 collapses posterior max_var to ~1e-7 once NEB training grows past
 ~50 rows under deterministic PET-MAD (force_noise=0), trapping GP-OIE in
 posterior_unresolved thrash on Baker cells (campaign 1517: 22/24 SIGTERM
