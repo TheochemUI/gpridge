@@ -38,8 +38,12 @@ two-sided enclosure
 
 On the kernel path ($K_{\mathrm{true}}$ represented by stored binary64 matrix
 $K$ with caller-supplied assembly bound $\|K_{\mathrm{true}} - K\|_2 \le \varepsilon_{\mathrm{asm}}$),
-working arithmetic requires IEEE binary extended precision
-($\mathrm{digits} > 53$, $\mathrm{radix} = 2$, $\mathrm{is\_iec559}$):
+working arithmetic is IEEE binary extended precision when =long double= has
+more than 53 significand bits. Where =long double= is binary64, the working
+type is a Dekker double-double. Its spacing at 1 is $2^{-105}$; Dekker
+addition and multiplication are faithful to two such units, so the enclosure
+uses unit roundoff $u = 2^{-104}$. A platform whose =double= is not IEEE
+binary64 cannot form either type and reports =certified = 0=. The factor is:
 
 1. Symmetrize $\hat{K} = \tfrac{1}{2}(K + K^T)$ in extended precision with
    $\eta_{\mathrm{sym}} = \|\hat{K} - K\|_F$.
@@ -75,30 +79,42 @@ factor inverts: the caller's variance floored by the same condition floor the
 mean, log-determinant and leave-one-out routes use,
 $\sigma_f^2 = \max(\sigma^2, (s_{\max}^2 - \kappa s_{\min}^2)/(\kappa - 1))$
 with $\kappa = 1/(n\epsilon)$. A noise below the floor, such as the exact $0$
-of an analytic oracle, therefore names one posterior. The residual term
-$\|r\|_2^2/\mu_{\min}$ is of the size of the perturbation it bounds only when
-$\mu_{\min} \ge \varepsilon_K$. When $\sigma_f^2$ leaves less margin, the noise
-is raised to $\sigma_{\mathrm{cert}}^2 = 2\varepsilon_K - \lambda_{\min}^{\mathrm{cert}}$,
-which takes both operands from the same factor. The posterior variance
-$k_0 - k_*^T (K + \sigma^2 I)^{-1} k_*$ is nondecreasing in $\sigma^2$, so the
-upper endpoint at $\sigma_{\mathrm{cert}}^2$ also bounds the variance at
-$\sigma_f^2$; the lower endpoint then bounds only the variance at
-$\sigma_{\mathrm{cert}}^2$.
+of an analytic oracle, therefore names one posterior. Both endpoints are
+the enclosure of that same $\sigma_f^2$. A larger noise would raise the
+posterior variance, so a lower endpoint computed there does not bound the
+requested value. Calls with $\mu_{\min}(\sigma_f^2) \le 0$ throw.
 
 * Per-Query Evaluation and Outward Rounding
 
 Splitting $k_* = Q y_q + k_\perp$ (with reorthogonalized $Q^T k_\perp$) and
-solving $(R R^T + \sigma^2 I) \alpha = y_q$ via stacked Householder QR
-factor $R_M$ gives $v = -Q \alpha - w_{\mathrm{lo}} k_\perp$, Neumaier-summed
-Schur estimate $\hat{s} = k_0 - \|w_q\|_2^2 - w_{\mathrm{lo}} \|k_\perp\|_2^2$,
-upper error $E_{\mathrm{hi}} \ge |q_{\mathrm{true}}(v) - \hat{s}|$, and
-lower error $E_{\mathrm{lo}} = E_{\mathrm{hi}} + \|r\|_2^2 / \mu_{\min}$.
-Under the assumption that the stored inputs represent a PSD bordered covariance
-(so $s(K_{\mathrm{true}}) \ge 0$), a negative $\hat{s}$ with
-$\hat{s} + E_{\mathrm{hi}} \ge 0$ yields lower endpoint $0$; $\hat{s} + E_{\mathrm{hi}} < 0$
-throws =BorderedVarianceError=. Computed endpoints are rounded outward to
-binary64 via =std::nextafter= before and after calibration scaling.
+solving $(R R^T + \sigma^2 I) \alpha = y_q$ gives
+$v = -Q \alpha - w_{\mathrm{lo}} k_\perp$. For $\sigma^2 > 0$ the factor
+$R_M$ is the upper triangle of a Householder QR of the stacked matrix
+$[R^T; \sigma I]$. For $\sigma^2 = 0$ it is the upper triangle of a
+Householder QR of $R^T$, which is the LQ factor of $R$:
+$R^T = Q R_M$ and $R_M^T R_M = R R^T$. The product $R^T R$ is a different
+matrix. The residual $\|R R^T + \sigma^2 I - R_M^T R_M\|_F$ is measured.
 
-When no kernel matrix is stored (e.g., Cartesian design), the enclosure applies
-to the stored HS-SVD factor $\Psi S_r^2 \Psi^T$ plus any dropped eigenvalues in
-$[0, \text{dropped\_s2\_max}]$ recorded by =recordDroppedSpectrum=.
+The Neumaier-summed Schur estimate is
+$\hat{s} = k_0 - \|w_q\|_2^2 - w_{\mathrm{lo}} \|k_\perp\|_2^2$.
+Each error term is a round-to-nearest evaluation of a nonnegative
+expression of $k$ multiplications and additions. With unit roundoff $u$ and
+$\gamma_k = k u / (1 - k u)$ it is replaced by the next working number above
+$\hat{e}(1 + \gamma_{k+4})$, where the four extra operations form the scale.
+$\mu_{\min}$ is rounded the other way, by the next working number below
+$\hat{\mu}(1 - \gamma_{k+4})$. Then
+$E_{\mathrm{hi}} \ge |q_{\mathrm{true}}(v) - \hat{s}|$ and
+$E_{\mathrm{lo}} = E_{\mathrm{hi}} + \|r\|_2^2 / \mu_{\min}$.
+
+The variance entry point (=BorderedSchurSign::ClampNegative=) treats the
+inputs as a PSD bordered covariance, so $s(K_{\mathrm{true}}) \ge 0$. A
+negative $\hat{s} - E_{\mathrm{lo}}$ with $\hat{s} + E_{\mathrm{hi}} \ge 0$
+yields lower endpoint $0$; $\hat{s} + E_{\mathrm{hi}} < 0$ throws
+=BorderedVarianceError=. =BorderedSchurSign::PreserveSigned= reports the
+signed Schur value instead. Computed endpoints are then rounded outward to
+binary64 via =std::nextafter=, and again after calibration scaling.
+
+The certificate requires the stored kernel. A design-only factorization has
+no exact $K$ and is refused. =dropped_s2_max=, recorded by
+=recordDroppedSpectrum=, is the complement weight of the non-certified
+HS-SVD posterior. It is not an input of this enclosure.
