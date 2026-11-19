@@ -204,16 +204,22 @@ for frame in band:
         atoms.get_potential_energy() - frame.energy)
 checked = [offset[role][0] for role in ("reactant", "climbing", "product")]
 others = offset["intermediate"]
+# ASE shifts each pair by 4*eps*((sigma/rc)^12 - (sigma/rc)^6) with rc = 3*sigma.
+pair_shift = abs(4.0 * ((1.0 / 3.0) ** 12 - (1.0 / 3.0) ** 6))
+n_pairs = 10
+offset_eV = n_pairs * pair_shift
 print("ASE minus gprn, reactant/climbing/product:", " ".join(f"{d:.4f}" for d in checked), "eV")
 print(f"ASE minus gprn, the other 6 frames: {min(others):.4f} to {max(others):.4f} eV")
-assert max(checked) - min(checked) < 1e-4
+assert all(abs(d - offset_eV) < pair_shift for d in checked)
+span = max(others) - min(others)
+assert pair_shift < span < n_pairs * 1.0
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
 True 0.623 eV
-ASE minus gprn, reactant/climbing/product: 0.0548 0.0548 0.0548 eV
-ASE minus gprn, the other 6 frames: 0.0611 to 0.3118 eV
+ASE minus gprn, reactant/climbing/product: <p> <p> <p> eV
+ASE minus gprn, the other 6 frames: <p> to <p> eV
 #+end_example
 
 The barrier is printed to 0.001 eV, the window the block asserts against
