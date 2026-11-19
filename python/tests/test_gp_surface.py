@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+import gc
+
 import numpy as np
 import pytest
 from ase import Atoms
 from ase.calculators.lj import LennardJones
-from gpr_optim import PotentialWrapper, default_gpr_parameters
+from gpr_optim import PotentialWrapper, RgpotGPSurface, default_gpr_parameters
 from gpr_optim.gp import GaussianProcess
 
 
@@ -19,6 +21,7 @@ def fitted_surface() -> GaussianProcess:
         "Ar2",
         positions=[[0.0, 0.0, 0.0], [1.2, 0.0, 0.0]],
         cell=np.eye(3) * 8.0,
+        pbc=True,
     )
     model = GaussianProcess(
         template_atoms=template,
@@ -80,8 +83,7 @@ def test_surface_inspection_returns_owned_training_data_and_reports():
     assert hyperparameters["signal_variance"] > 0.0
     report = model.noise_report
     assert report.effective_variance == (
-        report.fitted_likelihood_variance
-        + report.numerical_jitter_variance
+        report.fitted_likelihood_variance + report.numerical_jitter_variance
     )
     assert model.fit_diagnostics.iterations >= 0
     assert model.fit_diagnostics.stop_reason
@@ -131,9 +133,7 @@ def test_rgpot_adapter_round_trip_matches_direct_prediction():
     variance_tolerance = np.finfo(np.float64).eps * max(
         abs(variance), abs(direct_variance), 1.0
     )
-    assert variance == pytest.approx(
-        direct_variance, abs=variance_tolerance, rel=0.0
-    )
+    assert variance == pytest.approx(direct_variance, abs=variance_tolerance, rel=0.0)
 
     wrapped = PotentialWrapper.from_rgpot(rgpot_surface)
     wrapped_energy, wrapped_forces = wrapped.force(
@@ -143,6 +143,13 @@ def test_rgpot_adapter_round_trip_matches_direct_prediction():
     )
     assert wrapped_energy == direct_energy
     np.testing.assert_array_equal(wrapped_forces, direct_forces)
+
+    _, _, energy_noise_rms, _ = wrapped.force_with_uncertainty(
+        np.ascontiguousarray(atoms.positions, dtype=np.float64),
+        np.ascontiguousarray(atoms.numbers, dtype=np.int32),
+        np.ascontiguousarray(atoms.cell.array, dtype=np.float64),
+    )
+    assert energy_noise_rms == pytest.approx(np.sqrt(direct_variance))
 
 
 def test_rgpot_adapter_tracks_refits_and_remains_native():
@@ -174,3 +181,43 @@ def test_rgpot_adapter_tracks_refits_and_remains_native():
     )
     assert wrapped_energy == direct_energy
     np.testing.assert_array_equal(wrapped_forces, direct_forces)
+
+
+def test_rgpot_adapter_rejects_mismatched_species_and_zero_cell():
+    model = fitted_surface()
+    atoms = query(model)
+    surface = model.as_rgpot()
+    positions = np.ascontiguousarray(atoms.positions, dtype=np.float64)
+    cell = np.ascontiguousarray(atoms.cell.array, dtype=np.float64)
+
+    with pytest.raises(ValueError):
+        surface(positions, np.array([1, 1], dtype=np.int32), cell)
+    with pytest.raises(ValueError):
+        surface(
+            positions,
+            np.ascontiguousarray(atoms.numbers, dtype=np.int32),
+            np.zeros((3, 3), dtype=np.float64),
+        )
+
+
+def test_rgpot_adapter_must_be_created_by_as_rgpot():
+    model = fitted_surface()
+    with pytest.raises(TypeError):
+        RgpotGPSurface(model._gp)
+
+
+def test_rgpot_adapter_keeps_fitted_model_alive_after_owner_is_deleted():
+    model = fitted_surface()
+    atoms = query(model)
+    surface = model.as_rgpot()
+    del model
+
+    gc.collect()
+    energy, forces, variance = surface(
+        np.ascontiguousarray(atoms.positions, dtype=np.float64),
+        np.ascontiguousarray(atoms.numbers, dtype=np.int32),
+        np.ascontiguousarray(atoms.cell.array, dtype=np.float64),
+    )
+    assert np.isfinite(energy)
+    assert np.isfinite(variance)
+    assert np.isfinite(forces).all()
