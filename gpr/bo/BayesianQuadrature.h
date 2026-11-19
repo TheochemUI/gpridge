@@ -124,9 +124,30 @@ public:
     [[nodiscard]] int lengthscaleCount() const noexcept;
     [[nodiscard]] bool trained() const noexcept;
 
+    /**
+     * @brief Train and infer the integration box from the training extrema.
+     *
+     * Length-scale fitting uses the span and the gaps of the stored
+     * coordinates. This clears any box stored by the bounded overload, so a
+     * later refit matches a model that was never given bounds.
+     */
     void train(const Eigen::Ref<const Eigen::MatrixXd>& points,
                const Eigen::Ref<const Eigen::VectorXd>& values,
                const Eigen::Ref<const Eigen::VectorXd>& noise_variances);
+    /**
+     * @brief Train and store an explicit integration box.
+     *
+     * Hyperparameter fitting uses `upper - lower` as the domain width and
+     * includes those endpoints when it measures gaps. Every component must
+     * be finite, `lower[d] < upper[d]`, and every training coordinate must
+     * satisfy `lower[d] <= x[i, d] <= upper[d]`. The box is kept for later
+     * refits and for appended rows, which must lie inside it.
+     */
+    void train(const Eigen::Ref<const Eigen::MatrixXd>& points,
+               const Eigen::Ref<const Eigen::VectorXd>& values,
+               const Eigen::Ref<const Eigen::VectorXd>& noise_variances,
+               const Eigen::Ref<const Eigen::VectorXd>& lower,
+               const Eigen::Ref<const Eigen::VectorXd>& upper);
     void append(const Eigen::Ref<const Eigen::MatrixXd>& points,
                 const Eigen::Ref<const Eigen::VectorXd>& values,
                 const Eigen::Ref<const Eigen::VectorXd>& noise_variances,

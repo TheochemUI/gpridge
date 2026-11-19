@@ -39,6 +39,7 @@ gpr_bq_select_batch_candidates_checked
 gpr_bq_set_extra_sigma2
 gpr_bq_set_lengthscales_checked
 gpr_bq_set_magn_sigma2
+gpr_bq_train_bounded_checked
 gpr_bq_train_checked
 gpr_check_model_package
 gpr_dimer_config_defaults
