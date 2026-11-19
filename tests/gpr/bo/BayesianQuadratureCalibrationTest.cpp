@@ -118,6 +118,68 @@ TEST(BayesianQuadratureCalibration,
 }
 
 TEST(BayesianQuadratureCalibration,
+     StudentTIntegralMatchesTheConjugateClosedForm)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::TpMarginal;
+    config.lengthscale = 0.37;
+    config.use_prior_mean = false;
+    config.jitter_sigma2 = 0.0;
+    config.tp_hyperprior_a = 2.5;
+    config.tp_hyperprior_b = 0.07;
+
+    Eigen::MatrixXd points(4, 1);
+    points << 0.0, 0.23, 0.68, 1.0;
+    Eigen::VectorXd values(4);
+    values << 0.4, 1.2, -0.3, 0.8;
+    Eigen::VectorXd noise(4);
+    noise << 0.01, 0.03, 0.02, 0.04;
+    const double average = values.mean();
+    const double sample_variance =
+        (values.array() - average).square().sum() / (values.size() - 1.0);
+
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+    const double lengthscale = model.lengthscales()[0];
+    Eigen::MatrixXd unit(points.rows(), points.rows());
+    const gpr::bo::SquaredExponential radial;
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        for (Eigen::Index column = 0; column < points.rows(); ++column) {
+            const double scaled =
+                (points(row, 0) - points(column, 0)) / lengthscale;
+            unit(row, column) = radial(scaled * scaled);
+        }
+        unit(row, row) += noise[row] / sample_variance;
+    }
+    const Eigen::LDLT<Eigen::MatrixXd> solve(unit);
+    ASSERT_EQ(solve.info(), Eigen::Success);
+    const Eigen::VectorXd alpha = solve.solve(values);
+    const double quadratic = values.dot(alpha);
+    const double posterior_alpha = config.tp_hyperprior_a + 0.5 * points.rows();
+    const double posterior_beta = config.tp_hyperprior_b + 0.5 * quadratic;
+    Eigen::VectorXd kernel_mean(points.rows());
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        kernel_mean[row] = gpr::bo::kernelMean1D(radial, points(row, 0), 0.0,
+                                                 1.0, lengthscale);
+    }
+    const double prior =
+        gpr::bo::kernelDoubleIntegral1D(radial, 0.0, 1.0, lengthscale);
+    const double expected_mean = kernel_mean.dot(alpha);
+    const double expected_variance =
+        posterior_beta / (posterior_alpha - 1.0) *
+        (prior - kernel_mean.dot(solve.solve(kernel_mean)));
+
+    const auto actual = model.integrate(Eigen::VectorXd::Constant(1, 0.0),
+                                        Eigen::VectorXd::Constant(1, 1.0));
+    const double tolerance = 256.0 * std::numeric_limits<double>::epsilon();
+    EXPECT_NEAR(actual.mean, expected_mean,
+                tolerance * std::max(1.0, std::abs(expected_mean)));
+    EXPECT_NEAR(actual.variance, expected_variance,
+                tolerance * std::max(1.0, std::abs(expected_variance)));
+}
+
+TEST(BayesianQuadratureCalibration,
      PafiFamiliesAreCalibratedAtFiveNineAndSeventeenPlanes)
 {
     constexpr int replicates = 8;
@@ -272,7 +334,7 @@ TEST(BayesianQuadratureCalibration,
 }
 
 TEST(BayesianQuadratureCalibration,
-     StudentTLeaveOneOutInflatesOnlyLatentUncertainty)
+     StudentTLeaveOneOutUsesTheConjugatePredictiveVariance)
 {
     Eigen::MatrixXd points(2, 1);
     points << 0.0, 1.0;
@@ -287,19 +349,22 @@ TEST(BayesianQuadratureCalibration,
     config.lengthscale = 0.4;
     config.use_prior_mean = false;
     config.jitter_sigma2 = 0.0;
+    config.tp_hyperprior_b = 0.05;
 
     gpr::bo::BayesianQuadratureModel model(config);
     model.train(points, values, noise);
 
-    const double signal = model.signalVariance();
     const double lengthscale = model.lengthscales()[0];
     const double correlation = std::exp(-0.5 / (lengthscale * lengthscale));
-    Eigen::Matrix2d covariance;
-    covariance << signal + noise[0], signal * correlation, signal * correlation,
-        signal + noise[1];
-    const Eigen::Matrix2d precision = covariance.inverse();
+    const double average = values.mean();
+    const double sample_variance = (values.array() - average).square().sum();
+    Eigen::Matrix2d unit_covariance;
+    unit_covariance << 1.0 + noise[0] / sample_variance, correlation,
+        correlation, 1.0 + noise[1] / sample_variance;
+    const Eigen::Matrix2d precision = unit_covariance.inverse();
     const Eigen::Vector2d alpha = precision * values;
-    constexpr double tp_scale = 1.5;
+    const double quadratic = values.dot(alpha);
+    const double degrees = 2.0 * config.tp_hyperprior_a + values.size() - 1.0;
 
     const auto report = model.calibrateLoo(0.9);
     ASSERT_EQ(report.z_scores.size(), 2U);
@@ -307,16 +372,68 @@ TEST(BayesianQuadratureCalibration,
         const double loo_mean =
             values[observation] -
             alpha[observation] / precision(observation, observation);
-        const double observed_variance =
-            1.0 / precision(observation, observation);
         const double predictive_variance =
-            noise[observation] +
-            tp_scale * std::max(0.0, observed_variance - noise[observation]);
+            (2.0 * config.tp_hyperprior_b + quadratic -
+             alpha[observation] * alpha[observation] /
+                 precision(observation, observation)) /
+            ((degrees - 2.0) * precision(observation, observation));
         const double expected =
             (values[observation] - loo_mean) / std::sqrt(predictive_variance);
         EXPECT_NEAR(report.z_scores[static_cast<std::size_t>(observation)],
                     expected,
                     64.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(expected)));
+    }
+}
+
+TEST(BayesianQuadratureCalibration,
+     ProfiledMeanLeaveOneOutMatchesBruteForceRefits)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.3;
+    config.lengthscale = 0.32;
+    config.extra_sigma2 = 0.015;
+    config.jitter_sigma2 = 0.0;
+    config.use_prior_mean = true;
+    Eigen::MatrixXd points(5, 1);
+    points << 0.0, 0.17, 0.46, 0.79, 1.0;
+    Eigen::VectorXd values(5);
+    values << 0.2, 1.1, -0.4, 0.8, 0.35;
+    Eigen::VectorXd noise(5);
+    noise << 0.01, 0.03, 0.02, 0.04, 0.015;
+
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+    const auto report = model.calibrateLoo(0.9);
+    ASSERT_EQ(report.z_scores.size(), 5U);
+    for (Eigen::Index held_out = 0; held_out < points.rows(); ++held_out) {
+        Eigen::MatrixXd training_points(points.rows() - 1, 1);
+        Eigen::VectorXd training_values(values.size() - 1);
+        Eigen::VectorXd training_noise(noise.size() - 1);
+        Eigen::Index target = 0;
+        for (Eigen::Index row = 0; row < points.rows(); ++row) {
+            if (row == held_out) continue;
+            training_points.row(target) = points.row(row);
+            training_values[target] = values[row];
+            training_noise[target] = noise[row];
+            ++target;
+        }
+        gpr::bo::BayesianQuadratureModel refit(config);
+        refit.train(training_points, training_values, training_noise);
+        Eigen::MatrixXd query(1, 1);
+        query.row(0) = points.row(held_out);
+        Eigen::VectorXd mean;
+        Eigen::VectorXd latent_variance;
+        refit.predict(query, mean, &latent_variance);
+        const double predictive_variance =
+            latent_variance[0] + noise[held_out] + config.extra_sigma2;
+        const double expected =
+            (values[held_out] - mean[0]) / std::sqrt(predictive_variance);
+        EXPECT_NEAR(report.z_scores[static_cast<std::size_t>(held_out)],
+                    expected,
+                    256.0 * std::numeric_limits<double>::epsilon() *
                         std::max(1.0, std::abs(expected)));
     }
 }
