@@ -330,9 +330,9 @@ otherwise.
 
 =libgpr_engine.so= is built by the Meson target =gpr_engine=. A wheel build
 or =do_install= installs it. It exports the generic engine C ABI of rgpot
-(=gpr/potentials/rgpot_engine_c_abi.h=, ABI version 1; positions in
-Angstrom, energies in eV, forces in eV/Angstrom). The host chooses the
-backend by choosing which library it opens. The comments of
+(=gpr/potentials/rgpot_engine_c_abi.h=, ABI 1.4 with layout revision 1;
+positions in Angstrom, energies in eV, forces in eV/Angstrom). The host
+chooses the backend by choosing which library it opens. The comments of
 =tests/gpr/potentials/GprEngineLoaderContractTest.cpp= record what eOn's
 =GenericEngineLoader= (=client/potentials/Rgpot/GenericEngineLoader.cpp= in
 the eOn source, not in this repository) does with the library:
@@ -349,12 +349,19 @@ the eOn source, not in this repository) does with the library:
 A missing symbol or a different ABI version makes eOn throw an error that
 reads "engine C ABI missing/mismatch", before it asks for any force.
 
-The block repeats steps 1 to 4 from Python with =ctypes=, then passes two
-other blobs: a valid gate struct and 16 zero bytes. The engine must accept
-the first and reject the second with a message that starts with =gpr
-engine:=. The C++ test records why such a check exists: the contract lives
-in another repository, so a change here that dropped a symbol would
-break eOn only at load time.
+rgpot's own engine loader (=EnginePotential::load= in rgpot-core) also
+resolves =rgpot_engine_abi_stamp=, which returns the major, the minor and
+the layout revision. At the rgpot revision this tree pins, it requires major
+1 and layout revision 1 with a minor of 4 or more. It reads a library without
+the symbol as 1.0, layout revision 1, and refuses it with "engine ABI stamp
+1.0 (layout 1) cannot serve host stamp 1.4 (layout 1)".
+
+The block repeats steps 1 to 4 from Python with =ctypes= and reads the
+stamp. It then passes two other blobs: a valid gate struct and 16 zero
+bytes. The engine must accept the first and reject the second with a
+message that starts with =gpr engine:=. The C++ test records why such a
+check exists: the contract lives in another repository, so a change here
+that dropped a symbol would break eOn only at load time.
 
 #+begin_src python :needs-build
 import ctypes
@@ -371,6 +378,16 @@ lib.rgpot_engine_create.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
                                     ctypes.c_char_p, ctypes.c_size_t]
 lib.rgpot_engine_destroy.argtypes = [ctypes.c_void_p]
 assert lib.rgpot_engine_abi_version() == 1
+
+
+class Stamp(ctypes.Structure):
+    _fields_ = [("abi_major", ctypes.c_ushort), ("abi_minor", ctypes.c_ushort),
+                ("layout_revision", ctypes.c_ushort)]
+
+
+lib.rgpot_engine_abi_stamp.restype = Stamp
+stamp = lib.rgpot_engine_abi_stamp()
+assert (stamp.abi_major, stamp.abi_minor, stamp.layout_revision) == (1, 4, 1)
 
 err = ctypes.create_string_buffer(512)
 handle = lib.rgpot_engine_create(None, 0, err, 512)

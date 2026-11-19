@@ -1395,6 +1395,9 @@ if get_option('use_rgpot_nwchem')
         )
     endif
 endif
+rgpot_engine_abi_stamp_source = files(
+    'gpr/potentials/RgpotEngineAbiStamp.cc',
+)
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
 # A call site for a PotentialConfig arm is compiled only when that arm's
@@ -1560,7 +1563,10 @@ cpmd_engine_lib = disabler()
 if get_option('use_capnp')
     cpmd_engine_lib = shared_library(
         'cpmd_engine',
-        'gpr/potentials/CpmdEngineAbi.cc',
+        [
+            'gpr/potentials/CpmdEngineAbi.cc',
+            rgpot_engine_abi_stamp_source,
+        ],
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
         install: false,
@@ -1585,7 +1591,10 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
 ) and _rgpot_has_cp2k
     cp2k_engine_lib = shared_library(
         'cp2k_engine',
-        'gpr/potentials/Cp2kEngineAbi.cc',
+        [
+            'gpr/potentials/Cp2kEngineAbi.cc',
+            rgpot_engine_abi_stamp_source,
+        ],
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
         install: false,
@@ -1613,7 +1622,10 @@ lammps_engine_lib = disabler()
 if build_lammps_engine
     lammps_engine_lib = shared_library(
         'lammps_engine',
-        'gpr/potentials/LammpsEngineAbi.cc',
+        [
+            'gpr/potentials/LammpsEngineAbi.cc',
+            rgpot_engine_abi_stamp_source,
+        ],
         dependencies: [
             rgpot_dep,
             declare_dependency(link_args: ['-ldl']),
@@ -1829,7 +1841,7 @@ gpr_engine_deps = gpr_optim_deps
 
 libgpr_engine = shared_library(
     'gpr_engine',
-    files('gpr/potentials/GprEngineAbi.cpp'),
+    files('gpr/potentials/GprEngineAbi.cpp') + rgpot_engine_abi_stamp_source,
     dependencies: gpr_engine_deps,
     cpp_args: gpr_optim_args,
     build_rpath: env_libdir,
@@ -1841,6 +1853,13 @@ libgpr_engine = shared_library(
     install: get_option('do_install') or gpr_wheel_libs,
     install_dir: gpr_wheel_libdir,
 )
+
+engine_abi_stamp_libraries = [libgpr_engine]
+foreach engine : [cpmd_engine_lib, cp2k_engine_lib, lammps_engine_lib]
+    if not is_disabler(engine)
+        engine_abi_stamp_libraries += engine
+    endif
+endforeach
 
 if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
     test(
