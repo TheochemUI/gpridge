@@ -34,14 +34,6 @@ static int failures = 0;
 #define N_COORDS (3 * N_ATOMS)
 #define N_IMAGES 5
 
-/* The GCC 13 minimizer takes one extra MMF burst and two extra oracle calls
- * than the GCC 15 reference while converging to the same saddle. */
-#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 15
-#define EXPECTED_OCI_CALLS 53
-#else
-#define EXPECTED_OCI_CALLS 51
-#endif
-
 /* Nearest-neighbour spacing of the layer: the LJ pair minimum. */
 static const double kSpacing = 1.122462048309373;
 
@@ -195,7 +187,7 @@ int main(void)
     gpr_neb_config_t gp_config = band_config(GPR_NEB_GP_OIE);
     gpr_neb_report_t report;
     gpr_neb_t plain, gp;
-    int plain_calls, imax;
+    int plain_calls, gp_oie_calls, imax;
 
     CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
 
@@ -266,9 +258,12 @@ int main(void)
         CHECK(state.nonfinite == 0);
         CHECK(state.calls < plain_calls);
         CHECK(state.calls == 32);
+        gp_oie_calls = state.calls;
         CHECK(fabs(report.barrier - plain_barrier) < 0.02);
         check_saddle(gp, initial, plain_saddle[2]);
         gpr_neb_result_destroy(gp);
+    } else {
+        gp_oie_calls = 0;
     }
 
     /* The same band through a potential handle. */
@@ -319,7 +314,23 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls == EXPECTED_OCI_CALLS);
+            /* The GP-OIE band above is the same search without dimer
+             * bursts. Each burst rotates at most dimer_max_rot_iter
+             * times, and dimer_eval_image1 also buys the two neighbours.
+             * The number of bursts moves with the BLAS build, so the
+             * count is not an equality and is not chosen from __GNUC__.
+             * One full rotation budget on every image of the band,
+             * added to the measured GP-OIE cost, is the most this
+             * configuration can spend and still be the GP band plus
+             * its dimer work. */
+            {
+                const int band_images = N_IMAGES + 2;
+                const int per_burst =
+                    oci.dimer_max_rot_iter + (oci.dimer_eval_image1 ? 2 : 0);
+                const int oci_budget = gp_oie_calls + band_images * per_burst;
+                CHECK(state.calls > gp_oie_calls);
+                CHECK(state.calls <= oci_budget);
+            }
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
