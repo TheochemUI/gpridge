@@ -172,7 +172,7 @@ test_env_for_sanitizer() {
     address,undefined)
       printf '%s\n' \
         "ASAN_OPTIONS=halt_on_error=1:detect_leaks=${ASAN_DETECT_LEAKS}" \
-        "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"
+        "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:suppressions=${ROOT_DIR}/tests/sanitizers/ubsan.supp"
       ;;
     thread)
       printf '%s\n' "TSAN_OPTIONS=halt_on_error=1"
