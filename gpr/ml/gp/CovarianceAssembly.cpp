@@ -1794,9 +1794,6 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind) const
 {
-#ifdef GPR_LINALG_KOKKOS
-    if (canUseDevicePosterior()) return nullptr;
-#endif
     if (sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel()) {
         releaseFitGeometry();

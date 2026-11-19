@@ -252,7 +252,16 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         calculateMeanPrediction(y);
     }
 
-    Eigen::VectorXd alpha = trainingSolver().unwhiten(b);
+    // A device-resident posterior leaves b empty and keeps the weights on the
+    // device.
+    Eigen::VectorXd alpha;
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        materializeDeviceAlpha();
+        alpha = a;
+    } else
+#endif
+        alpha = trainingSolver().unwhiten(b);
     EigenMatrix solve_first =
         trainingSolver().solveColumns(first);
     const double trace_adad =
@@ -475,7 +484,15 @@ bool GaussianProcessRegression::assembleHessianInDirections(
             }
             calculateMeanPrediction(y);
         }
-        alpha = trainingSolver().unwhiten(b);
+        // A device-resident posterior leaves b empty and keeps the weights on
+        // the device.
+#ifdef GPR_LINALG_KOKKOS
+        if (hasDevicePosterior()) {
+            materializeDeviceAlpha();
+            alpha = a;
+        } else
+#endif
+            alpha = trainingSolver().unwhiten(b);
         // The trace tr(C^-1 C_dd) is linear in the second derivative.
         // One inverse of the common training factor serves every direction;
         // solving against each C_dd repeats cubic work for the same operator.

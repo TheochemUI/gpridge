@@ -261,6 +261,23 @@ void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
 }
 
 #ifdef USE_READCON
+// The coordinate index and the C frame count are not the same width. A
+// count that does not fit in 3N as int, or a positive count with a null
+// atom pointer, is rejected before any index or product is formed.
+static void requireUsableFrame(const readcon::CFrame& frame, const char* role)
+{
+    if (frame.num_atoms >
+        static_cast<std::size_t>(std::numeric_limits<int>::max() / 3)) {
+        throw std::invalid_argument(
+            std::string(role) +
+            " atom count does not fit in the coordinate index");
+    }
+    if (frame.num_atoms > 0 && frame.atoms == nullptr) {
+        throw std::invalid_argument(
+            std::string(role) + " declares atoms but the atom pointer is null");
+    }
+}
+
 void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                                      gpr::AtomsConfiguration& atoms_config,
                                      gpr::Coord& R_init,
@@ -268,6 +285,7 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
                                      const readcon::CFrame* product,
                                      std::vector<int>* reactive_atoms)
 {
+    requireUsableFrame(frame, "frame");
     const int n_atoms = static_cast<int>(frame.num_atoms);
     atoms_config.clear();
 
@@ -329,6 +347,7 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
 
     if (reactive_atoms) reactive_atoms->clear();
     if (product) {
+        requireUsableFrame(*product, "product frame");
         if (static_cast<int>(product->num_atoms) != n_atoms) {
             std::cerr << "ReadConLoader: product frame has "
                       << product->num_atoms << " atoms, reactant " << n_atoms

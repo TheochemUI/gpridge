@@ -2432,6 +2432,40 @@ public:
     {
         return serial_factor_reuses_for_testing_;
     }
+    /// True while the resident device posterior holds the training factor.
+    /// The host C, L and a are then empty until a reader materializes them.
+    [[nodiscard]] bool devicePosteriorLiveForTesting() const noexcept
+    {
+#ifdef GPR_LINALG_KOKKOS
+        return hasDevicePosterior();
+#else
+        return false;
+#endif
+    }
+    /// True when conditioning or an objective evaluation takes the device
+    /// posterior, so host assembly counters and caches stay untouched.
+    [[nodiscard]] bool devicePosteriorCapableForTesting() const
+    {
+#ifdef GPR_LINALG_KOKKOS
+        return canUseDevicePosterior();
+#else
+        return false;
+#endif
+    }
+    /// The training covariance C. Under a resident device posterior the
+    /// host matrix is not kept; L L^T of the downloaded factor stands in and
+    /// reproduces C to the rounding of the factorization.
+    [[nodiscard]] EigenMatrix trainingCovarianceForTesting() const
+    {
+#ifdef GPR_LINALG_KOKKOS
+        if (hasDevicePosterior()) {
+            const EigenMatrix lower =
+                getL().template triangularView<Eigen::Lower>();
+            return lower * lower.transpose();
+        }
+#endif
+        return C;
+    }
     [[nodiscard]] std::size_t activeEnergyVarianceSolvesForTesting()
         const noexcept
     {
@@ -4819,13 +4853,15 @@ protected:
 #ifdef GPR_LINALG_KOKKOS
     std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
     std::shared_ptr<linalg::KokkosMolecularPosterior> device_posterior_;
+    bool device_targets_placeholder_ = false;
     [[nodiscard]] bool canUseDevicePosterior() const;
     [[nodiscard]] bool hasDevicePosterior() const noexcept;
     std::optional<double> conditionDevicePosterior(
         const EigenMatrix& rows, const Eigen::VectorXd& indices,
-        const Eigen::VectorXd& targets);
+        const Eigen::VectorXd& targets, bool placeholder_targets = false);
     bool devicePosteriorGradient(Eigen::VectorXd& gradient);
     bool predictDevicePosterior(Observation& image, bool variance);
+    void refreshDeviceVarianceCalibration();
     void materializeDeviceFactor() const;
     void materializeDeviceAlpha() const;
 #endif

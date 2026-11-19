@@ -13,8 +13,10 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "gpr_optim_version.h"
@@ -271,6 +273,113 @@ struct gpr_potential_s {
     /// Set when the callback reported a failed evaluation.
     OracleFlag failed;
 };
+
+// Handles the C API has handed out and not yet destroyed. The sets do not
+// own the objects: a successful destroy erases the pointer and then deletes
+// it, so a GP does not stay allocated for the rest of the process. A second
+// destroy, or a later call with a pointer that is no longer in the set,
+// reports an error and does not touch the freed object. The header allows
+// one thread per handle; the mutex only covers the sets.
+struct LiveHandles {
+    std::mutex mutex;
+    std::unordered_set<gpr_atoms_s*> atoms;
+    std::unordered_set<gpr_model_s*> models;
+    std::unordered_set<gpr_potential_s*> potentials;
+    std::unordered_set<gpr_neb_s*> neb;
+};
+
+static LiveHandles& live_handles()
+{
+    static LiveHandles handles;
+    return handles;
+}
+
+template <class T>
+static T* publish_handle(std::unordered_set<T*>& table,
+                         std::unique_ptr<T> owned)
+{
+    std::lock_guard<std::mutex> lock(live_handles().mutex);
+    table.insert(owned.get());
+    return owned.release();
+}
+
+template <class T>
+static bool retire_handle(std::unordered_set<T*>& table, T* pointer)
+{
+    std::lock_guard<std::mutex> lock(live_handles().mutex);
+    return table.erase(pointer) != 0;
+}
+
+template <class T>
+static bool handle_is_live(const std::unordered_set<T*>& table, T* pointer)
+{
+    std::lock_guard<std::mutex> lock(live_handles().mutex);
+    return table.find(pointer) != table.end();
+}
+
+// Null keeps the caller's existing null behavior and does not set a status.
+// A non-null pointer that is not in the set is a use after free.
+template <class T>
+static bool usable_or_null(const char* function, const char* kind,
+                           const std::unordered_set<T*>& table, T* pointer)
+{
+    if (!pointer) return false;
+    if (handle_is_live(table, pointer)) return true;
+    const std::string message =
+        std::string(function) + ": " + kind + " handle is not live";
+    (void)fail(GPR_ERR_NULL_HANDLE, message.c_str());
+    return false;
+}
+
+static int guard_model(const char* function, gpr_model_t model)
+{
+    if (!model) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().models, model)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": model handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+static int guard_neb(const char* function, gpr_neb_t result)
+{
+    if (!result) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().neb, result)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": neb handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+// Null is left to the caller's existing check. A non-null dead handle is a
+// use after free and must not be dereferenced.
+static int reject_dead_atoms(const char* function, gpr_atoms_t atoms)
+{
+    if (!atoms || handle_is_live(live_handles().atoms, atoms))
+        return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": atoms handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+static int reject_dead_potential(const char* function, gpr_potential_t pot)
+{
+    if (!pot || handle_is_live(live_handles().potentials, pot))
+        return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": potential handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+static void destroy_retired(const char* function, const char* kind,
+                            auto* pointer, bool retired)
+{
+    if (retired) {
+        delete pointer;
+        return;
+    }
+    const std::string message =
+        std::string(function) + ": " + kind + " handle is not live";
+    (void)fail(GPR_ERR_INVALID_ARG, message.c_str());
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -999,6 +1108,14 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
         return nullptr;
     }
 
+    // The coordinate index is a signed int, so 3N has to fit before any
+    // allocation or pointer range is formed from it.
+    if (config->n_atoms_total > std::numeric_limits<int>::max() / 3) {
+        (void)fail(GPR_ERR_SIZE_LIMIT,
+                   "3 * n_atoms_total does not fit in the coordinate index");
+        return nullptr;
+    }
+
     if (!(config->actdist_fro >= 0.0) || !std::isfinite(config->actdist_fro)) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "actdist_fro must be finite and non-negative");
@@ -1018,13 +1135,15 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
     }
     atoms->n_pairtypes = atoms->config.n_pt;
 
-    return atoms.release();
+    return publish_handle(live_handles().atoms, std::move(atoms));
     GPR_CATCH_NULL
 }
 
 void gpr_atoms_destroy(gpr_atoms_t atoms)
 {
-    delete atoms;
+    if (!atoms) return;
+    destroy_retired(__func__, "atoms", atoms,
+                    retire_handle(live_handles().atoms, atoms));
 }
 
 gpr_atoms_t gpr_atoms_create_simple(int n_atoms)
@@ -1035,12 +1154,16 @@ gpr_atoms_t gpr_atoms_create_simple(int n_atoms)
 
 int gpr_atoms_n_moving(gpr_atoms_t atoms)
 {
-    return atoms ? atoms->n_moving : 0;
+    if (!usable_or_null(__func__, "atoms", live_handles().atoms, atoms))
+        return 0;
+    return atoms->n_moving;
 }
 
 int gpr_atoms_n_pairtypes(gpr_atoms_t atoms)
 {
-    return atoms ? atoms->n_pairtypes : 0;
+    if (!usable_or_null(__func__, "atoms", live_handles().atoms, atoms))
+        return 0;
+    return atoms->n_pairtypes;
 }
 
 // ======================================================================
@@ -1050,7 +1173,7 @@ int gpr_atoms_n_pairtypes(gpr_atoms_t atoms)
 gpr_model_t gpr_model_create(gpr_model_type_t type)
 {
     GPR_TRY
-    auto* state = new gpr_model_s;
+    auto state = std::make_unique<gpr_model_s>();
     state->type = type;
 
     if (type == GPR_MODEL_TP) {
@@ -1059,26 +1182,34 @@ gpr_model_t gpr_model_create(gpr_model_type_t type)
         state->model = std::make_unique<gpr::GaussianProcessRegression>();
     }
 
-    return state;
+    return publish_handle(live_handles().models, std::move(state));
     GPR_CATCH_NULL
 }
 
 void gpr_model_destroy(gpr_model_t model)
 {
-    delete model;
+    if (!model) return;
+    destroy_retired(__func__, "model", model,
+                    retire_handle(live_handles().models, model));
 }
 
 gpr_model_type_t gpr_model_type(gpr_model_t model)
 {
-    return model ? model->type : GPR_MODEL_GP;
+    if (!usable_or_null(__func__, "model", live_handles().models, model))
+        return GPR_MODEL_GP;
+    return model->type;
 }
 
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!config || !atoms) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (!handle_is_live(live_handles().atoms, atoms)) {
+        return fail(GPR_ERR_NULL_HANDLE,
+                    "gpr_model_init: atoms handle is not live");
+    }
     // GPR_OPT_FACTORIZED names no optimizer the library implements: the
     // accepted settings are SCG, INLA and MAP-LBFGS. Selecting it used to
     // yield SCG without saying so.
@@ -1111,7 +1242,7 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
                     const double* G, int n_obs, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized) {
         return fail(GPR_ERR_INVALID_ARG,
                     "model not initialized; call gpr_model_init first");
@@ -1145,13 +1276,17 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
 
 int gpr_model_fit_iterations(gpr_model_t model)
 {
-    if (model == nullptr || model->model == nullptr) return -1;
+    if (!usable_or_null(__func__, "model", live_handles().models, model) ||
+        model->model == nullptr)
+        return -1;
     return model->model->lastFitIterations();
 }
 
 const char* gpr_model_fit_stop_reason(gpr_model_t model)
 {
-    if (model == nullptr || model->model == nullptr) return "missing";
+    if (!usable_or_null(__func__, "model", live_handles().models, model) ||
+        model->model == nullptr)
+        return "missing";
     const char* reason = model->model->lastFitStopReason();
     return reason != nullptr ? reason : "unset";
 }
@@ -1199,7 +1334,7 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
                      int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) {
         return fail(GPR_ERR_NOT_TRAINED,
                     "model not trained; call gpr_model_train first");
@@ -1237,7 +1372,7 @@ int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
                       double* G_out, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_query || !E_out || !G_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (n_coords != model->n_coords) {
@@ -1261,7 +1396,7 @@ int gpr_model_prediction_factors(gpr_model_t model, const double* R_query,
                                  int capacity, int* order)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained || model->model == nullptr)
         return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_query || !energy || !scale || !mean || !kstar || !weights || !order)
@@ -1297,7 +1432,7 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
                                int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_query || !var_E_out || !var_G_out)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -1364,7 +1499,7 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
                            double* var_G_out, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_query) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (n_coords != model->n_coords) {
@@ -1396,7 +1531,7 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
                               double* H_out, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_query || !H_out || n_coords <= 0)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -1442,7 +1577,7 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
                                      int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_query || !v || !Hv_out || n_coords <= 0)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -1476,7 +1611,7 @@ int gpr_model_prediction_supported(gpr_model_t model, const double* R_query,
                                    int n_coords, int* supported)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!R_query || !supported || n_coords <= 0)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (!model->trained || model->model == nullptr ||
@@ -1503,7 +1638,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
                             double* var_G_out, int n_queries, int n_coords)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_queries || !E_out || !G_out || n_queries <= 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -1617,7 +1752,7 @@ int gpr_model_train_marginal_likelihood_checked(
     GPR_CHECK_EXTENT("R", R, R_len, grid);
     GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
     GPR_CHECK_EXTENT("G", G, G_len, grid);
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized || model->type != GPR_MODEL_GP || !report ||
         !lengthscales || n_obs <= 0 || n_coords <= 0)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -1686,7 +1821,7 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
     GPR_CHECK_EXTENT("R_new", R_new, R_len, grid);
     GPR_CHECK_EXTENT("E_new", E_new, E_len, n_new > 0 ? n_new : -1);
     GPR_CHECK_EXTENT("G_new", G_new, G_len, grid);
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!R_new || !E_new || !G_new || n_new <= 0 || n_coords != model->n_coords)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -1718,7 +1853,7 @@ int gpr_model_calibrate_forces_checked(gpr_model_t model,
     const long long grid = extent_product(n_holdout, n_coords);
     GPR_CHECK_EXTENT("R_holdout", R_holdout, R_len, grid);
     GPR_CHECK_EXTENT("G_true", G_true, G_len, grid);
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (model->type != GPR_MODEL_GP)
         return fail(GPR_ERR_INVALID_ARG,
                     "Gaussian calibration requires a GP model");
@@ -1753,7 +1888,7 @@ int gpr_model_calibrate_loo_checked(gpr_model_t model,
                                     gpr_calibration_report_t* report)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (model->type != GPR_MODEL_GP)
         return fail(GPR_ERR_INVALID_ARG,
                     "Gaussian calibration requires a GP model");
@@ -1905,7 +2040,9 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
 
 int gpr_model_n_lengthscales(gpr_model_t model)
 {
-    if (!model || !model->initialized) return 0;
+    if (!usable_or_null(__func__, "model", live_handles().models, model) ||
+        !model->initialized)
+        return 0;
     try {
         auto& sexpat = model->model->getSexpAtCovarianceFunction();
         return static_cast<int>(sexpat.getLengthScaleRef().size());
@@ -1917,7 +2054,7 @@ int gpr_model_n_lengthscales(gpr_model_t model)
 int gpr_model_get_lengthscales(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
@@ -1933,7 +2070,7 @@ int gpr_model_set_lengthscales(gpr_model_t model, const double* values,
                                int n_values)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized || !values || n_values <= 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
@@ -1954,7 +2091,7 @@ int gpr_model_set_lengthscales(gpr_model_t model, const double* values,
 int gpr_model_get_magn_sigma2(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
@@ -1966,7 +2103,7 @@ int gpr_model_get_magn_sigma2(gpr_model_t model, double* out)
 int gpr_model_set_magn_sigma2(gpr_model_t model, double value)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
@@ -1978,7 +2115,7 @@ int gpr_model_set_magn_sigma2(gpr_model_t model, double value)
 int gpr_model_get_sigma2(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     *out = model->model->getSigma2();
@@ -1989,7 +2126,7 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out)
 int gpr_model_set_sigma2(gpr_model_t model, double value)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     const gpr::Observation* observations =
@@ -2009,7 +2146,7 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
                                double force_tol_fraction)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (model->type == GPR_MODEL_TP && n_features != 0) {
         return fail(GPR_ERR_INVALID_ARG,
@@ -2030,7 +2167,7 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
 int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     const gpr::RFFFeatureSelection report = model->model->rffFeatureSelection();
     out->accepted = report.accepted ? 1 : 0;
@@ -2066,7 +2203,7 @@ int gpr_model_get_rff_selection(gpr_model_t model, gpr_rff_selection_t* out)
 int gpr_model_get_jitter(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     *out = model->model->getJitterSigma2();
     return GPR_SUCCESS;
@@ -2075,14 +2212,16 @@ int gpr_model_get_jitter(gpr_model_t model, double* out)
 
 int gpr_model_n_observations(gpr_model_t model)
 {
-    if (!model || !model->trained) return 0;
+    if (!usable_or_null(__func__, "model", live_handles().models, model) ||
+        !model->trained)
+        return 0;
     return static_cast<int>(model->training_data.R.rows());
 }
 
 int gpr_model_get_alpha(gpr_model_t model, double* out, int n)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!out || n <= 0) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     const auto& alpha = model->model->getAlpha();
@@ -2099,7 +2238,7 @@ int gpr_model_get_alpha(gpr_model_t model, double* out, int n)
 int gpr_model_tp_prefactor(gpr_model_t model, double* out)
 {
     GPR_TRY
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (model->type != GPR_MODEL_TP) {
         return fail(GPR_ERR_INVALID_ARG,
                     "tp_prefactor only valid for TP models");
@@ -2128,7 +2267,7 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
         return nullptr;
     }
     auto failed = make_oracle_flag();
-    return new gpr_potential_s{
+    auto pot = std::make_unique<gpr_potential_s>(
         pot::PotentialWrapper::from_force_with_uncertainty(
             [fn, user_data, failed](
                 long N, const double* R, const int* aNrs, double* F, double* U,
@@ -2139,7 +2278,8 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
                 if ((U && !std::isfinite(*U)) || (F && !all_finite(F, 3 * N)))
                     throw_oracle_failure(failed, "non-finite energy or force");
             }),
-        failed};
+        failed);
+    return publish_handle(live_handles().potentials, std::move(pot));
     GPR_CATCH_NULL
 }
 
@@ -2151,14 +2291,17 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data)
         return nullptr;
     }
     auto failed = make_oracle_flag();
-    return new gpr_potential_s{make_force_wrapper(fn, user_data, failed),
-                               failed};
+    auto pot = std::make_unique<gpr_potential_s>(
+        make_force_wrapper(fn, user_data, failed), failed);
+    return publish_handle(live_handles().potentials, std::move(pot));
     GPR_CATCH_NULL
 }
 
 void gpr_potential_destroy(gpr_potential_t pot)
 {
-    delete pot;
+    if (!pot) return;
+    destroy_retired(__func__, "potential", pot,
+                    retire_handle(live_handles().potentials, pot));
 }
 
 int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
@@ -2167,6 +2310,10 @@ int gpr_potential_force(gpr_potential_t pot, long n_atoms, const double* R,
 {
     GPR_TRY
     if (!pot) return fail(GPR_ERR_NULL_HANDLE, "null potential handle");
+    if (!handle_is_live(live_handles().potentials, pot)) {
+        return fail(GPR_ERR_NULL_HANDLE,
+                    "gpr_potential_force: potential handle is not live");
+    }
     if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_potential_force needs n_atoms > 0 and non-null R, "
@@ -2189,6 +2336,11 @@ int gpr_potential_force_with_uncertainty(gpr_potential_t pot, long n_atoms,
 {
     GPR_TRY
     if (!pot) return fail(GPR_ERR_NULL_HANDLE, "null potential handle");
+    if (!handle_is_live(live_handles().potentials, pot)) {
+        return fail(GPR_ERR_NULL_HANDLE,
+                    "gpr_potential_force_with_uncertainty: potential handle "
+                    "is not live");
+    }
     if (n_atoms <= 0 || !R || !atomic_nrs || !F || !energy || !box) {
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_potential_force_with_uncertainty needs n_atoms > 0 "
@@ -2482,6 +2634,7 @@ int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
                      double* curvature, int* n_force_calls, int* n_gp_calls)
 {
     GPR_TRY
+    if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
     if (!force_fn || !atoms || !R_init || !orient_init || !config ||
         !R_saddle || !E_saddle)
         return fail(GPR_ERR_INVALID_ARG, kDimerNullArgs);
@@ -2509,6 +2662,8 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
                             double* orient_out, gpr_dimer_report_t* report)
 {
     GPR_TRY
+    if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
+    if (const int dead = reject_dead_potential(__func__, pot)) return dead;
     if (!pot || !atoms || !R_init || !orient_init || !config || !R_saddle ||
         !E_saddle)
         return fail(GPR_ERR_INVALID_ARG, kDimerNullArgs);
@@ -2545,6 +2700,8 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                int* n_force_calls, int* n_gp_calls)
 {
     GPR_TRY
+    if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
+    if (const int dead = reject_dead_potential(__func__, pot)) return dead;
     if (!pot || !atoms || !R_init || !orient_init || !config || !R_saddle ||
         !E_saddle)
         return fail(GPR_ERR_INVALID_ARG, kDimerNullArgs);
@@ -2708,7 +2865,7 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
     result->result = gpr::neb::gpNEB(std::move(cpp_oracle), initial,
                                      final_state, n_images, neb_cfg);
     result->callback_calls = *calls;
-    return result.release();
+    return publish_handle(live_handles().neb, std::move(result));
 }
 
 gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
@@ -2752,6 +2909,10 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
                                    int n_images, const gpr_neb_config_t* config)
 {
     GPR_TRY
+    if (const int dead = reject_dead_potential(__func__, pot)) {
+        (void)dead;
+        return nullptr;
+    }
     if (!pot || !atomic_nrs || !box || !R_initial || !R_final || !config) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "null argument to gpr_neb_search_potential");
@@ -2897,7 +3058,7 @@ static gpr_neb_t run_configured_local_band(
                                      final_state, n_images, neb_cfg);
     result->layout = std::move(layout);
     result->callback_calls = *calls;
-    return result.release();
+    return publish_handle(live_handles().neb, std::move(result));
 }
 
 static gpr_neb_t run_c_local_band(gpr::neb::NEBOracle full_oracle,
@@ -2924,6 +3085,7 @@ gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
                                const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "gpr_neb_search_local needs a non-null oracle, R_initial "
@@ -2976,6 +3138,8 @@ gpr_neb_t gpr_neb_search_local_potential(
     const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "gpr_neb_search_local_potential needs a non-null potential, "
@@ -3083,6 +3247,8 @@ static const char* check_local_geometry(gpr_atoms_t atoms,
     if (n_images <= 0 || n_coords <= 0 || n_coords % 3 != 0)
         return "n_coords must be a positive multiple of 3 and n_images "
                "must be positive";
+    if (atoms && !handle_is_live(live_handles().atoms, atoms))
+        return "atoms handle is not live";
     if (atoms && n_coords != 3 * atoms->n_total)
         return "n_coords must equal 3 * n_atoms_total of the atoms handle";
     if (atoms && atoms->n_moving <= 0)
@@ -3125,6 +3291,7 @@ gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
                                   const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "gpr_neb_search_periodic needs a non-null oracle, "
@@ -3155,6 +3322,8 @@ gpr_neb_t gpr_neb_search_periodic_potential(
     const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
                    "gpr_neb_search_periodic_potential needs a non-null "
@@ -3381,7 +3550,7 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
     }
     result->layout = std::move(layout);
     result->callback_calls = *calls;
-    return result.release();
+    return publish_handle(live_handles().neb, std::move(result));
 }
 
 // The arguments the GP entry points share: nullptr when they are valid,
@@ -3395,6 +3564,8 @@ static const char* check_gp_neb_args(gpr_atoms_t atoms,
 {
     if (!atoms || !R_initial || !R_final || !config)
         return "GP NEB needs non-null atoms, R_initial, R_final and config";
+    if (!handle_is_live(live_handles().atoms, atoms))
+        return "atoms handle is not live";
     if (n_coords != 3 * atoms->n_total)
         return "n_coords must equal 3 * n_atoms_total of the atoms handle";
     if (n_images <= 0) return "n_images must be positive";
@@ -3414,6 +3585,7 @@ static gpr_neb_t gp_neb_from_oracle(
     const double* R_final, int n_coords, int n_images,
     const gpr_neb_config_t* config, const gpr_ocineb_config_t* oci)
 {
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle) {
         (void)fail(GPR_ERR_INVALID_ARG, "GP NEB needs a non-null oracle");
         return nullptr;
@@ -3470,6 +3642,8 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                       const gpr_neb_config_t* config)
 {
     GPR_TRY
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot) {
         (void)fail(GPR_ERR_INVALID_ARG, "GP NEB needs a non-null potential");
         return nullptr;
@@ -3505,7 +3679,7 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
 int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report)
 {
     GPR_TRY
-    if (!result) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_neb(__func__, result)) return live;
     if (!report || report->struct_size < offsetof(gpr_neb_report_t, gp_used))
         return fail(GPR_ERR_INVALID_ARG,
                     "report must be set with struct_size = "
@@ -3538,12 +3712,14 @@ int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report)
 
 int gpr_neb_result_converged(gpr_neb_t result)
 {
-    return (result && result->result.converged) ? 1 : 0;
+    if (!usable_or_null(__func__, "neb", live_handles().neb, result)) return 0;
+    return result->result.converged ? 1 : 0;
 }
 
 int gpr_neb_result_convergence_status(gpr_neb_t result)
 {
-    if (!result) return GPR_NEB_NOT_CONVERGED;
+    if (!usable_or_null(__func__, "neb", live_handles().neb, result))
+        return GPR_NEB_NOT_CONVERGED;
     switch (result->result.convergence_status) {
         case gpr::neb::GPNEBConvergenceStatus::ForceTolerance:
             return GPR_NEB_FORCE_TOLERANCE;
@@ -3557,27 +3733,34 @@ int gpr_neb_result_convergence_status(gpr_neb_t result)
 
 int gpr_neb_result_oracle_calls(gpr_neb_t result)
 {
-    return result ? result->result.oracle_calls : 0;
+    if (!usable_or_null(__func__, "neb", live_handles().neb, result)) return 0;
+    return result->result.oracle_calls;
 }
 
 int gpr_neb_result_outer_iterations(gpr_neb_t result)
 {
-    return result ? result->result.outer_iterations : 0;
+    if (!usable_or_null(__func__, "neb", live_handles().neb, result)) return 0;
+    return result->result.outer_iterations;
 }
 
 double gpr_neb_result_barrier(gpr_neb_t result)
 {
-    return result ? result->result.barrier_energy : 0.0;
+    if (!usable_or_null(__func__, "neb", live_handles().neb, result))
+        return 0.0;
+    return result->result.barrier_energy;
 }
 
 int gpr_neb_result_max_energy_image(gpr_neb_t result)
 {
-    return result ? result->result.max_energy_image : 0;
+    if (!usable_or_null(__func__, "neb", live_handles().neb, result)) return 0;
+    return result->result.max_energy_image;
 }
 
 int gpr_neb_result_n_images(gpr_neb_t result)
 {
-    if (!result || !result->result.path) return 0;
+    if (!usable_or_null(__func__, "neb", live_handles().neb, result) ||
+        !result->result.path)
+        return 0;
     return result->result.path->numImages();
 }
 
@@ -3585,7 +3768,8 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
                                    int n_coords)
 {
     GPR_TRY
-    if (!result || !result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_neb(__func__, result)) return live;
+    if (!result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!out || image_idx < 0 ||
         image_idx >= result->result.path->numImages()) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -3604,7 +3788,8 @@ int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
 int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out)
 {
     GPR_TRY
-    if (!result || !result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_neb(__func__, result)) return live;
+    if (!result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!out || image_idx < 0 ||
         image_idx >= result->result.path->numImages()) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -3618,7 +3803,8 @@ int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out)
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total)
 {
     GPR_TRY
-    if (!result || !result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_neb(__func__, result)) return live;
+    if (!result->result.path) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
     if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     int n = result->result.path->numImages();
@@ -3632,7 +3818,9 @@ int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total)
 
 void gpr_neb_result_destroy(gpr_neb_t result)
 {
-    delete result;
+    if (!result) return;
+    destroy_retired(__func__, "neb", result,
+                    retire_handle(live_handles().neb, result));
 }
 
 // ======================================================================
@@ -3646,6 +3834,7 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
                  int* n_oracle_calls)
 {
     GPR_TRY
+    if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
     if (!oracle || !R_init || !atoms || !config || !R_final || !E_final)
         return fail(GPR_ERR_INVALID_ARG,
                     "gpr_minimize needs non-null oracle, R_init, atoms, "
@@ -3713,6 +3902,10 @@ int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
     GPR_TRY
     if (!x || !E_out || !G_out || n_atoms <= 0)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (n_atoms > std::numeric_limits<int>::max() / 3) {
+        return fail(GPR_ERR_SIZE_LIMIT,
+                    "3 * n_atoms does not fit in the coordinate index");
+    }
 
     std::vector<double> xv(x, x + 3 * n_atoms);
     auto [e, g] = gpr::potentials::lj_energy_gradient(xv, epsilon, sigma);

@@ -336,6 +336,25 @@ class NoiseFloorReport:
     floor_active: bool
     certified: bool
 
+class RgpotGPSurface:
+    """Trained GPRidge posterior mean implementing rgpot::PotentialBase."""
+
+    def __init__(self, model: GaussianProcessRegression) -> None: ...
+    def _reset_model(self, model: GaussianProcessRegression) -> None: ...
+    def __call__(
+        self,
+        positions: NDArray[np.float64],
+        atomic_numbers: NDArray[np.int32],
+        box: NDArray[np.float64],
+    ) -> tuple[float, NDArray[np.float64], float]: ...
+    def evaluate(
+        self,
+        positions: NDArray[np.float64],
+        atomic_numbers: NDArray[np.int32],
+        box: NDArray[np.float64],
+    ) -> dict[str, Any]: ...
+    def surface_epoch(self) -> int: ...
+
 class RFFFeatureSelection:
     """Stored report from automatic random-feature selection."""
 

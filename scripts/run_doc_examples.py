@@ -303,7 +303,9 @@ def build_cxx_flags(build: Path) -> list[str]:
     """Include paths and macros that the build gives the library sources,
     read from compile_commands.json. The public headers include subproject
     headers (minimage, rgpot, readcon), and a block that includes them needs
-    the same paths."""
+    the same paths. The -march flag is part of the layout: Eigen aligns
+    heap blocks by the instruction set, so a block that allocates a matrix
+    that the library frees must be compiled for the same one."""
     try:
         entries = json.loads((build / "compile_commands.json").read_text())
     except (OSError, ValueError):
@@ -329,7 +331,7 @@ def build_cxx_flags(build: Path) -> list[str]:
             continue
         if a.startswith("-I") and len(a) > 2:
             flags += ["-I", str((base / a[2:]).resolve())]
-        elif a.startswith("-D"):
+        elif a.startswith("-D") or a.startswith("-march="):
             flags.append(a)
         i += 1
     return flags
