@@ -245,6 +245,89 @@ class TestAsAtoms:
             _inputs.as_atoms(path)
 
 
+class TestStructureFileFormats:
+    """The format of a file comes from its content, not only its suffix."""
+
+    def con_text(self):
+        return (EXAMPLES / "reactant.con").read_text()
+
+    def test_con_content_under_another_suffix(self, tmp_path, reactant):
+        for name in ("start.dat", "start.txt", "start"):
+            path = tmp_path / name
+            path.write_text(self.con_text())
+            out = _inputs.as_atoms(path)
+            assert np.allclose(out.positions, reactant.positions)
+            assert out.get_chemical_symbols() == reactant.get_chemical_symbols()
+
+    def test_con_content_under_a_misleading_ase_suffix(self, tmp_path, reactant):
+        path = tmp_path / "start.xyz"
+        path.write_text(self.con_text())
+        out = _inputs.as_atoms(path)
+        assert np.allclose(out.positions, reactant.positions)
+
+    def test_a_band_in_a_file_with_another_suffix(self, tmp_path):
+        frames = list(readcon.read_all_frames(str(EXAMPLES / "reactant.con")))
+        frames += list(readcon.read_all_frames(str(EXAMPLES / "product.con")))
+        path = tmp_path / "band.con"
+        readcon.write_con(str(path), frames)
+        renamed = tmp_path / "band.dat"
+        renamed.write_text(path.read_text())
+        images = _inputs.as_images(renamed)
+        assert len(images) == 2
+
+    def test_an_xyz_file_still_goes_to_ase(self, tmp_path, near_saddle):
+        ase_io.write(tmp_path / "start.xyz", near_saddle)
+        out = _inputs.as_atoms(tmp_path / "start.xyz")
+        assert np.allclose(out.positions, near_saddle.positions)
+
+    def test_a_con_file_that_does_not_parse_names_the_file(self, tmp_path):
+        path = tmp_path / "bad.con"
+        path.write_text("not a structure\nat all\n")
+        with pytest.raises(
+            InvalidArgumentError, match=r"start: readcon could not read"
+        ):
+            _inputs.as_atoms(path)
+        with pytest.raises(InvalidArgumentError, match="bad.con"):
+            _inputs.as_atoms(path)
+
+    def test_a_truncated_con_file_is_an_argument_error(self, tmp_path):
+        path = tmp_path / "cut.con"
+        path.write_text("".join(self.con_text().splitlines(keepends=True)[:6]))
+        with pytest.raises(InvalidArgumentError, match="cut.con"):
+            _inputs.as_atoms(path, argument="reactant")
+
+    def test_an_empty_con_file_holds_no_frames(self, tmp_path):
+        path = tmp_path / "empty.con"
+        path.write_text("")
+        with pytest.raises(InvalidArgumentError, match="holds no frames"):
+            _inputs.as_atoms(path)
+
+    def test_a_binary_file_goes_to_ase(self, tmp_path):
+        path = tmp_path / "blob.dat"
+        path.write_bytes(bytes(range(256)) * 20)
+        with pytest.raises(InvalidArgumentError, match="ASE could not read"):
+            _inputs.as_atoms(path)
+
+    def test_a_file_that_neither_reader_knows(self, tmp_path):
+        path = tmp_path / "junk.dat"
+        path.write_text("hello\n")
+        with pytest.raises(InvalidArgumentError, match="ASE could not read"):
+            _inputs.as_atoms(path)
+
+    def test_a_bad_observation_file_is_an_argument_error(self, tmp_path, near_saddle):
+        path = tmp_path / "bad.con"
+        path.write_text("junk\n")
+        with pytest.raises(InvalidArgumentError, match=r"observations: readcon"):
+            gpr_optim.dimer(near_saddle, lj(), observations=path)
+
+    def test_observations_from_a_file_with_another_suffix(self, tmp_path, near_saddle):
+        first = gpr_optim.dimer(near_saddle, lj(), trajectory=tmp_path / "t.con")
+        renamed = tmp_path / "t.dat"
+        renamed.write_text((tmp_path / "t.con").read_text())
+        again = gpr_optim.dimer(first.saddle, lj(), observations=renamed)
+        assert again.gp.n_observations >= first.oracle_calls
+
+
 class TestAsImages:
     def test_single_geometry_is_not_a_band(self, reactant):
         assert _inputs.as_images(reactant) is None
