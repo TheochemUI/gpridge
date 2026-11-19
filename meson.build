@@ -2018,6 +2018,32 @@ if build_drivers
         ira_incdir = get_option('ira_includedir')
         ira_dep = disabler()
         if ira_libdir == '' or ira_incdir == ''
+            # IRA is built here with the Fortran compiler and inherits
+            # b_sanitize, so libira.so links that compiler's sanitizer
+            # runtime. A second runtime in one process aborts at start-up
+            # ("linked against incompatible ASan runtimes"), and gprn
+            # links libira.so. A prebuilt IRA (ira_libdir) is not built
+            # here and is not checked.
+            ira_runtime_sanitizers = []
+            foreach sanitizer : ['address', 'thread', 'memory']
+                if get_option('b_sanitize').contains(sanitizer)
+                    ira_runtime_sanitizers += sanitizer
+                endif
+            endforeach
+            if ira_runtime_sanitizers.length() > 0 and add_languages(
+                'fortran',
+                native: false,
+                required: false,
+            )
+                ira_fortran_id = meson.get_compiler('fortran').get_id()
+                if ira_fortran_id != cpp_compiler.get_id()
+                    error(
+                        'b_sanitize=' + get_option('b_sanitize') + ' with with_ira=true: IRA is built with the ' + ira_fortran_id + ' Fortran compiler, whose ' + ' and '.join(
+                            ira_runtime_sanitizers,
+                        ) + ' sanitizer runtime is not the ' + cpp_compiler.get_id() + ' runtime of the rest of the build. gprn links libira.so, so it would abort with "incompatible ASan runtimes". Pass -Dwith_ira=false for a sanitized build.',
+                    )
+                endif
+            endif
             ira_dep = dependency(
                 'ira',
                 required: false,
