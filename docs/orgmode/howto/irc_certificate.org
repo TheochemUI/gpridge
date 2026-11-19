@@ -140,12 +140,14 @@ print(f"reverse end: {int(record['reverse_steps'][0])} steps, "
 
 #+DOC_OUTPUT:
 #+begin_example
-forward end: 32 steps, 66 oracle calls
-reverse end: 20 steps, 46 oracle calls
+forward end: <n> steps, <n> oracle calls
+reverse end: <n> steps, <n> oracle calls
 #+end_example
 
-The counts are from one run of the commands above, and the assertions in
-the block do not depend on them. The forward end follows the positive
+The step and oracle counts move with the compiler. This GCC 13 run took
+20 steps and 46 calls on the forward end, where an earlier listing had
+32 and 66. The block asserts the forces, not the counts, and the listing
+records them as integers. The forward end follows the positive
 direction of the recorded mode and
 the reverse end the negative one. The record stores atomic numbers, not
 element symbols. To look at a walk end, build a structure from it:

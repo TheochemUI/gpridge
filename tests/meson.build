@@ -417,13 +417,10 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# The adatom hop has no toolchain-stable oracle count. libm and Eigen move
-# the minimizer by about one unit in the last place, so GCC 13 and GCC 15,
-# with or without OpenBLAS, spend different numbers of true evaluations on
-# trajectories whose energies agree to about 1e-7 eV. GpNebTest.f90 checks
-# the force threshold, the barrier inside the window that threshold allows,
-# and an upper bound built from the configured iteration cap. The generated
-# module only carries the linear-algebra backend this build selected.
+# clang 18 and GCC 13.3.0 both take 13 GP-OIE calls and 27 OCINEB calls
+# on this band. GpNebTest.f90 checks those counts with three calls of
+# slack. The generated module only carries the linear-algebra backend
+# this build selected.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
@@ -2419,6 +2416,26 @@ if get_option('use_capnp')
             cpp_args: test_args,
             link_language: 'cpp',
         ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+    test(
+        'test_gen_capnp_params',
+        find_program('python3'),
+        args: [
+            '-m', 'pytest', '--noconftest',
+            meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+    test(
+        'test_write_capnp_params_from_toml',
+        find_program('python3'),
+        args: [
+            '-m', 'pytest', '--noconftest',
+            meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
+        ],
         workdir: meson.project_source_root(),
         env: test_env,
     )

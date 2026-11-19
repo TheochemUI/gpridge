@@ -7,9 +7,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <filesystem>
+#include <fstream>
+
 #include "../../../structures/Structures.h"
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/FileManager.h"
+#include "managers/io/UnifiedConfigMessage.h"
+#include "schema/gprd_params.capnp.h"
 
 namespace gpr {
 namespace tests {
@@ -161,6 +166,69 @@ TEST(ParameterLoading, LegacyVsCapnp)
         EXPECT_DOUBLE_EQ(params_legacy.cell_dimensions.value[i],
                          params_capnp.cell_dimensions.value[i]);
     }
+
+    gpr::io::UnifiedConfigMessage shipped("input/capnp_params.bin");
+    gpr::InputParameters through_unified;
+    gpr::io::applyDimerConfigFromCapnp(shipped.reader(), through_unified);
+    EXPECT_DOUBLE_EQ(through_unified.actdist_fro.value,
+                     params_capnp.actdist_fro.value);
+    EXPECT_DOUBLE_EQ(through_unified.T_dimer.value, params_capnp.T_dimer.value);
+    EXPECT_EQ(through_unified.i_dist.value, params_capnp.i_dist.value);
+}
+
+TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
+{
+    capnp::MallocMessageBuilder message;
+    auto legacy = message.initRoot<::InputParameters>();
+    legacy.getProblem().setActdistFro(4.25);
+    legacy.getProblem().setFinalConvergenceForce(0.017);
+    legacy.getRunSelector().setIDist(2);
+    legacy.getGpr().setGpSigma2(2.5e-4);
+    const auto bytes = capnp::messageToFlatArray(message);
+    const auto path =
+        std::filesystem::temp_directory_path() / "legacy-gprd.capnp.bin";
+    {
+        std::ofstream out(path, std::ios::binary);
+        const auto raw = bytes.asBytes();
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+    }
+
+    gpr::InputParameters direct;
+    gpr::io::loadParametersFromCapnp(path.string(), direct);
+    gpr::io::UnifiedConfigMessage unified(path.string());
+    gpr::InputParameters via;
+    gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+    EXPECT_DOUBLE_EQ(via.actdist_fro.value, direct.actdist_fro.value);
+    EXPECT_DOUBLE_EQ(via.actdist_fro.value, 4.25);
+    EXPECT_DOUBLE_EQ(via.T_dimer.value, 0.017);
+    EXPECT_EQ(via.i_dist.value, 2);
+    EXPECT_DOUBLE_EQ(via.gp_sigma2.value, 2.5e-4);
+    std::filesystem::remove(path);
+}
+
+TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
+{
+    capnp::MallocMessageBuilder message;
+    auto written = message.initRoot<gpr::schema::InputParameters>();
+    written.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    written.getMethod().initDimer().setActdistFro(9.5);
+    written.getGpr().setGpSigma2(7.5e-4);
+    const auto bytes = capnp::messageToFlatArray(message);
+    const auto path =
+        std::filesystem::temp_directory_path() / "unified-params.capnp.bin";
+    {
+        std::ofstream out(path, std::ios::binary);
+        const auto raw = bytes.asBytes();
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+    }
+    gpr::io::UnifiedConfigMessage unified(path.string());
+    gpr::InputParameters via;
+    gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
+    EXPECT_DOUBLE_EQ(via.actdist_fro.value, 9.5);
+    EXPECT_DOUBLE_EQ(via.gp_sigma2.value, 7.5e-4);
+    std::filesystem::remove(path);
 }
 
 } /* namespace tests */

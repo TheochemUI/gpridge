@@ -1240,7 +1240,8 @@ end
 Nudged elastic band through `gpr_neb_search`.
 
 `oracle(positions)` returns `(energy, gradient)`. `mode` is a `NEB_*` code.
-A GP mode raises `GPRidgeError` with the C message.
+A GP mode runs when the coordinate length is three times an atom count.
+Any other length raises `GPRidgeError` with the C message.
 """
 function neb_search(oracle, reactant, product; n_images::Integer,
                     mode=nothing, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
