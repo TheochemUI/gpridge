@@ -1,7 +1,7 @@
 # Functions of the gpr_optim C API (gpr/capi/gpr_optim_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.13
+abi 1.18
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -13,6 +13,33 @@ gpr_atoms_n_pairtypes
 gpr_atoms_simple
 gpr_backend_name
 gpr_backend_requires_mpi
+gpr_bq_append_checked
+gpr_bq_calibrate_loo_checked
+gpr_bq_calibrate_loo_scores_checked
+gpr_bq_candidate_variance_reduction_checked
+gpr_bq_config_defaults
+gpr_bq_create
+gpr_bq_destroy
+gpr_bq_dimension
+gpr_bq_fit_hyperparameters_checked
+gpr_bq_get_extra_sigma2
+gpr_bq_get_lengthscales_checked
+gpr_bq_get_magn_sigma2
+gpr_bq_integrate_checked
+gpr_bq_integrate_cumulative_checked
+gpr_bq_integrate_report_checked
+gpr_bq_kernel_double_integral_checked
+gpr_bq_kernel_mean_checked
+gpr_bq_n_lengthscales
+gpr_bq_n_observations
+gpr_bq_predict_batch_checked
+gpr_bq_reset
+gpr_bq_sample_cumulative_checked
+gpr_bq_select_batch_candidates_checked
+gpr_bq_set_extra_sigma2
+gpr_bq_set_lengthscales_checked
+gpr_bq_set_magn_sigma2
+gpr_bq_train_checked
 gpr_check_model_package
 gpr_dimer_config_defaults
 gpr_dimer_search
