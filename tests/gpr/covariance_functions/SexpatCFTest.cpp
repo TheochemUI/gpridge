@@ -127,6 +127,30 @@ TEST_F(SexpAtTest, sexpat_lp)
         << "Value of `lp` is not equal to the expected one.";
 }
 
+TEST_F(SexpAtTest, pcLengthScalePriorMatchesLogCoordinateReference)
+{
+    // PC priors are a global-GP (`EXTENDED`) feature. CHEMGP uses the
+    // classic joint energy/force prior and intentionally takes a different
+    // branch in calculateLogPrior.
+    ASSERT_FALSE(
+        gpr::usesClassicJointEnergyForcePrior(gpr::GPModelProfile::EXTENDED));
+    sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    const Eigen::VectorXd lambda = Eigen::VectorXd::Constant(1, 2.5);
+    sexpat.setPcLengthScalePrior(lambda);
+    for (const double rho: {1.0e-8, 0.1, 7.5}) {
+        sexpat.setLengthScale(rho);
+        const double expected =
+            std::log(lambda(0)) - std::log(rho) - lambda(0) / rho;
+        const auto gradient = sexpat.calculateLogPriorGradient();
+        const double scale = std::max(1.0, std::abs(expected));
+        EXPECT_NEAR(sexpat.calculateLogPrior(), expected,
+                    64.0 * std::numeric_limits<double>::epsilon() * scale);
+        EXPECT_NEAR(gradient(0, 1), -1.0 + lambda(0) / rho,
+                    64.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(-1.0 + lambda(0) / rho)));
+    }
+}
+
 TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)
 {
     EXPECT_FALSE(sexpat.useLogNormalMagnPrior());

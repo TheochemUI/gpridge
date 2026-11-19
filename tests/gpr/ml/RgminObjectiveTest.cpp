@@ -548,6 +548,11 @@ TEST(RgminOptTest, ExactNewtonUsesAnalyticHessianAndMatchesDefaultOptimum)
         EXPECT_NEAR((theta_exact - theta_default).norm(), 0.0, 1.0e-8);
         EXPECT_GT(exact.physicalObjectiveWork(), 0u);
         EXPECT_GT(standard.logicalObjectiveWork(), 0u);
+        EXPECT_EQ(exact_objective.calls, 2);
+        EXPECT_EQ(default_objective.calls, &start == &starts[0]   ? 8
+                                           : &start == &starts[1] ? 9
+                                                                  : 7);
+        EXPECT_EQ(exact_objective.hessian_calls, 1);
     }
 }
 
