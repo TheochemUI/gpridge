@@ -113,6 +113,37 @@ TEST(BayesianQuadratureKernel, SquaredExponentialTailDifferenceDoesNotVanish)
                     static_cast<double>(reference));
 }
 
+TEST(BayesianQuadratureKernel, ErfDifferenceMatchesHighPrecisionAcrossWidths)
+{
+    // mpmath 1.3.0, 100 decimal digits:
+    // erf(0.25 + width) - erf(0.25).  The four-point Gauss-Legendre branch
+    // has a relative remainder below 16 eps while its exponent range is
+    // below log(2); 32 eps also covers the correctly-rounded libm calls.
+    constexpr double near = 0.25;
+    constexpr double widths[] = {1e-12, 1e-10, 1e-8, 1e-6, 1e-4,
+                                 1e-2,  1e-1,  1.0,  10.0, 100.0};
+    constexpr double references[] = {
+        1.060014129375849239965074196191004554677e-12,
+        1.060014129349613890259923969958011161518e-10,
+        1.060014126726078889140054278689981589114e-8,
+        1.060013864372272728808103898881636631147e-6,
+        1.059987625931298952158489098755690375673e-4,
+        1.057333304751221906326378760440724191945e-2,
+        1.030556633940733873122317158546405993613e-1,
+        6.465737380882212971514552134324654283582e-1,
+        7.236736098317630670149317322351842879346e-1,
+        7.236736098317630670149317322351842879346e-1,
+    };
+    for (std::size_t index = 0; index < std::size(widths); ++index) {
+        const double actual = gpr::bo::detail::stableErfDifference(
+            near, near + widths[index], widths[index]);
+        EXPECT_NEAR(
+            actual, references[index],
+            32.0 * std::numeric_limits<double>::epsilon() * references[index])
+            << "width " << widths[index];
+    }
+}
+
 TEST(BayesianQuadratureKernel, LogLengthDerivativesMatchFiniteDifferences)
 {
     constexpr double x = 0.2;
