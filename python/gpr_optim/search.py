@@ -49,6 +49,7 @@ from gpr_optim._inputs import (
     fixed_atom_indices,
     is_geometry,
     positions_of,
+    read_frames_with_results,
 )
 from gpr_optim._core import GPNEBConfig
 from gpr_optim.dimer import _driver as _dimer_driver
@@ -1025,22 +1026,7 @@ def _seed_gp(gp: Any, observations: Any) -> int:
 
 def _read_frames_with_results(path: Any) -> list:
     """Frames of a file with their stored energies and forces kept."""
-    import os
-
-    path = os.fspath(path)
-    if not os.path.exists(path):
-        raise FileNotFoundError(
-            f"observations: the file {path!r} does not exist; pass the "
-            "trajectory= file of an earlier run"
-        )
-    if path.lower().endswith((".con", ".convel")):
-        import readcon
-
-        return [frame.to_ase() for frame in readcon.read_all_frames(path)]
-    from ase import io
-
-    read = io.read(path, index=":")
-    return list(read) if isinstance(read, list) else [read]
+    return read_frames_with_results(path, "observations")
 
 
 @_config.tracks_given

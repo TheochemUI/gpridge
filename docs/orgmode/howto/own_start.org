@@ -54,10 +54,12 @@ print(from_atoms)
 DimerResult(converged=True, energy=-8.4806 eV, oracle_calls=<n>, curvature=<s>, stop_reason='force_converged')
 #+end_example
 
-A file name, as a string or a =pathlib.Path=. A name that ends in =.con=
-is read with =readcon=, and any other name with =ase.io.read=, so =.xyz=,
-=.traj= and the other ASE formats work. If a file holds several frames, the
-dimer uses the first:
+A file name, as a string or a =pathlib.Path=. A file whose first frame
+parses as a =.con= frame is read with =readcon=, whatever its name. Any other
+file is read with =ase.io.read=, so =.xyz=, =.traj= and the other ASE formats
+work. A name that ends in =.con= or =.convel= must parse as a =.con= file,
+and an error names the file when it does not. If a file holds several frames,
+the dimer uses the first:
 
 #+begin_src python :requires ase,readcon
 write("start.xyz", start)

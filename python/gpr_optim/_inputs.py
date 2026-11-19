@@ -6,7 +6,9 @@
 
 :func:`as_atoms` and :func:`as_images` turn what a user has at hand into
 ``ase.Atoms``: an ``Atoms`` object, a ``.con``, ``.xyz`` or other ASE file,
-or a raw array together with a species list. Every failure raises
+or a raw array together with a species list. A file is read with readcon when
+its first frame parses as a ``.con`` frame, whatever its name, and with ASE
+otherwise. Every failure raises
 :class:`~gpr_optim.errors.InvalidArgumentError` (or ``FileNotFoundError``
 for a missing file) and names the argument and the fix.
 
@@ -47,24 +49,59 @@ def _require_ase():
     return Atoms
 
 
-def _read_frames(path: Any, argument: str) -> list:
-    """Every frame of a structure file as ``Atoms`` with no calculator."""
+def _readcon():
+    try:
+        import readcon
+    except ImportError:
+        return None
+    return readcon
+
+
+def _con_frames(readcon: Any, path: str, argument: str) -> list:
+    try:
+        return [frame.to_ase() for frame in readcon.read_all_frames(path)]
+    except (OSError, ValueError) as exc:
+        raise InvalidArgumentError(
+            f"{argument}: readcon could not read {path!r} as a .con file "
+            f"({exc}); check that the file is a complete .con or .convel "
+            "file, or pass another structure format"
+        ) from exc
+
+
+def _looks_like_con(readcon: Any, path: str) -> bool:
+    """True when the first frame of the file parses as a .con frame."""
+    try:
+        readcon.read_first_frame(path)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
+def read_frames_with_results(path: Any, argument: str) -> list:
+    """Every frame of a structure file, with stored energies and forces kept.
+
+    The format comes from the content when readcon is installed: a file whose
+    first frame parses as a .con frame is read with readcon whatever its
+    name. A name that ends in ``.con`` or ``.convel`` must parse, and an
+    error names the file. Any other file goes to ``ase.io.read``.
+    """
     path = os.fspath(path)
     if not os.path.exists(path):
         raise FileNotFoundError(
             f"{argument}: the file {path!r} does not exist; pass the path of "
             "a .con, .xyz or other ASE-readable structure file"
         )
+    readcon = _readcon()
     if path.lower().endswith(_CON_SUFFIXES):
-        try:
-            import readcon
-        except ImportError as exc:
+        if readcon is None:
             raise ImportError(
                 f"{argument}: reading {path!r} needs the readcon package; "
                 "install it with `pip install readcon`, or convert the file "
                 "to .xyz"
-            ) from exc
-        frames = [frame.to_ase() for frame in readcon.read_all_frames(path)]
+            )
+        frames = _con_frames(readcon, path, argument)
+    elif readcon is not None and _looks_like_con(readcon, path):
+        frames = _con_frames(readcon, path, argument)
     else:
         _require_ase()
         from ase import io
@@ -80,6 +117,12 @@ def _read_frames(path: Any, argument: str) -> list:
         frames = list(read) if isinstance(read, list) else [read]
     if not frames:
         raise InvalidArgumentError(f"{argument}: the file {path!r} holds no frames")
+    return frames
+
+
+def _read_frames(path: Any, argument: str) -> list:
+    """Every frame of a structure file as ``Atoms`` with no calculator."""
+    frames = read_frames_with_results(path, argument)
     for frame in frames:
         frame.calc = None
     return frames
