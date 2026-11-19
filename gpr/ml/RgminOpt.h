@@ -73,7 +73,8 @@ public:
     void setExactNewton(bool enabled) noexcept
     {
         exact_newton = enabled;
-        if (enabled) method = rgmin::Method::Rfo;
+        if (enabled)
+            method = rgmin::Method::Rfo;
         else if (method == rgmin::Method::Rfo)
             method = rgmin::Method::Lbfgs;
     }
