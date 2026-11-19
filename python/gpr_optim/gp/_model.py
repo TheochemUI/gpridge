@@ -630,7 +630,9 @@ class GaussianProcess(_CALC_BASE):
         """Return certified (lower, upper) energy-variance bounds per geometry.
 
         Requires an exact-kernel HS-SVD MAP model; the noise is the one the
-        trained factor inverts (see :meth:`noise_floor_report`).
+        trained factor inverts (see :meth:`noise_floor_report`). A negative
+        lower endpoint is clamped to zero when the upper endpoint is
+        nonnegative.
         """
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")

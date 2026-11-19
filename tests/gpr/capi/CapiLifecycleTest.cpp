@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -698,9 +699,9 @@ TEST(CapiLifecycle, DimerSearchRefusesAZeroSeparation)
     gpr_atoms_destroy(atoms);
 }
 
-// An energy-variance interval for a model trained at a noise below the
-// condition floor (the variance of an HVP-roundoff or analytic oracle) must
-// certify the same floored noise the trained factor inverted, not refuse it.
+// An energy-variance interval for a model trained below the condition floor
+// uses that floored noise. The interval noise is the floored noise, and the
+// call succeeds only when that noise exceeds the certificate gap.
 TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
 {
     constexpr int n_obs = 4;
@@ -729,76 +730,101 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
     ASSERT_EQ(gpr_model_train(model, R, E, G, n_obs, n_coords), GPR_SUCCESS);
 
-    double lo[2] = {-9.0, -9.0};
-    double hi[2] = {-9.0, -9.0};
-    ASSERT_EQ(gpr_model_predict_energy_variance_interval(model, queries, 2,
-                                                         n_coords, lo, hi),
-              GPR_SUCCESS)
-        << gpr_last_error();
-    for (int q = 0; q < 2; ++q) {
-        double point = 0.0;
-        double gradient[n_coords];
-        ASSERT_EQ(gpr_model_predict_variance(model, queries + q * n_coords,
-                                             &point, gradient, n_coords),
-                  GPR_SUCCESS);
-        EXPECT_TRUE(std::isfinite(lo[q]) && std::isfinite(hi[q]));
-        EXPECT_LE(lo[q], hi[q]);
-        EXPECT_GE(hi[q], point);
-    }
-
-    // The report names the noise the factor inverted and the margin the
-    // certificate has over it.
+    // The report names the noise the factor inverted and whether that noise
+    // clears the certificate gap. The interval noise is the floored noise.
     gpr_noise_floor_report_t noise;
     ASSERT_EQ(gpr_model_get_noise_floor_report(model, &noise), GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_GT(noise.sigma2_requested, 0.0);
     EXPECT_LT(noise.sigma2_requested, noise.sigma2_floored);
     EXPECT_EQ(noise.floor_active, 1);
-    EXPECT_GE(noise.sigma2_interval, noise.sigma2_floored);
-    EXPECT_GT(noise.sigma2_interval, noise.certificate_gap);
+    EXPECT_EQ(noise.sigma2_interval, noise.sigma2_floored);
+    EXPECT_TRUE(std::isfinite(noise.certificate_gap));
     EXPECT_EQ(noise.certified, noise.sigma2_floored > noise.certificate_gap);
     gpr_noise_floor_report_t again;
     ASSERT_EQ(gpr_model_get_noise_floor_report(model, &again), GPR_SUCCESS);
     EXPECT_EQ(std::memcmp(&noise, &again, sizeof noise), 0);
 
-    // A caller that sets a noise at or above the reported floored noise is
-    // above the floor: the floor is no longer active and the interval noise is
-    // the noise itself or the certificate-derived raise.
-    for (const double above: {noise.sigma2_floored, noise.sigma2_interval}) {
-        ASSERT_EQ(gpr_model_set_sigma2(model, above), GPR_SUCCESS);
-        gpr_noise_floor_report_t set;
-        ASSERT_EQ(gpr_model_get_noise_floor_report(model, &set), GPR_SUCCESS)
-            << gpr_last_error();
-        EXPECT_EQ(set.floor_active, 0);
-        EXPECT_EQ(set.sigma2_floored, set.sigma2_requested);
-        EXPECT_GE(set.sigma2_interval, set.sigma2_floored);
-        double set_lo[2] = {-9.0, -9.0};
-        double set_hi[2] = {-9.0, -9.0};
-        ASSERT_EQ(gpr_model_predict_energy_variance_interval(
-                      model, queries, 2, n_coords, set_lo, set_hi),
-                  GPR_SUCCESS)
-            << "sigma2 = " << above << ": " << gpr_last_error();
-        for (int q = 0; q < 2; ++q)
-            EXPECT_LE(set_lo[q], set_hi[q]);
+    double lo[2] = {-9.0, -9.0};
+    double hi[2] = {-9.0, -9.0};
+    const int trained_status = gpr_model_predict_energy_variance_interval(
+        model, queries, 2, n_coords, lo, hi);
+    if (noise.certified) {
+        ASSERT_EQ(trained_status, GPR_SUCCESS) << gpr_last_error();
+        for (int q = 0; q < 2; ++q) {
+            double point = 0.0;
+            double gradient[n_coords];
+            ASSERT_EQ(gpr_model_predict_variance(model, queries + q * n_coords,
+                                                 &point, gradient, n_coords),
+                      GPR_SUCCESS);
+            EXPECT_TRUE(std::isfinite(lo[q]) && std::isfinite(hi[q]));
+            EXPECT_LE(lo[q], hi[q]);
+            EXPECT_GE(hi[q], point);
+        }
+    } else {
+        EXPECT_EQ(trained_status, GPR_ERR_CHOLESKY) << gpr_last_error();
     }
 
-    // Every noise below the floor is the same floored noise and so the same
-    // interval, whether set on the trained model or given at training.
+    // A noise at or above both the condition floor and the certificate gap is
+    // the posterior the interval certifies. The floor is inactive and the
+    // interval noise is that noise.
+    const double above =
+        std::max(noise.sigma2_floored,
+                 std::nextafter(noise.certificate_gap,
+                                std::numeric_limits<double>::infinity()));
+    ASSERT_EQ(gpr_model_set_sigma2(model, above), GPR_SUCCESS);
+    gpr_noise_floor_report_t set;
+    ASSERT_EQ(gpr_model_get_noise_floor_report(model, &set), GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(set.floor_active, 0);
+    EXPECT_EQ(set.sigma2_floored, set.sigma2_requested);
+    EXPECT_EQ(set.sigma2_interval, set.sigma2_floored);
+    EXPECT_EQ(set.certified, 1);
+    double set_lo[2] = {-9.0, -9.0};
+    double set_hi[2] = {-9.0, -9.0};
+    ASSERT_EQ(gpr_model_predict_energy_variance_interval(
+                  model, queries, 2, n_coords, set_lo, set_hi),
+              GPR_SUCCESS)
+        << "sigma2 = " << above << ": " << gpr_last_error();
+    for (int q = 0; q < 2; ++q) {
+        double point = 0.0;
+        double gradient[n_coords];
+        ASSERT_EQ(gpr_model_predict_variance(model, queries + q * n_coords,
+                                             &point, gradient, n_coords),
+                  GPR_SUCCESS);
+        EXPECT_TRUE(std::isfinite(set_lo[q]) && std::isfinite(set_hi[q]));
+        EXPECT_LE(set_lo[q], set_hi[q]);
+        EXPECT_GE(set_hi[q], point);
+    }
+
+    // Every noise below the floor is the same floored noise, whether set on
+    // the trained model or given at training. The interval exists only when
+    // that shared noise is certified.
     for (const double oracle_variance: {1e-32, 1e-24}) {
         double other_lo[2] = {-9.0, -9.0};
         double other_hi[2] = {-9.0, -9.0};
         ASSERT_EQ(gpr_model_set_sigma2(model, oracle_variance), GPR_SUCCESS);
-        ASSERT_EQ(gpr_model_predict_energy_variance_interval(
-                      model, queries, 2, n_coords, other_lo, other_hi),
-                  GPR_SUCCESS)
-            << "sigma2 = " << oracle_variance << ": " << gpr_last_error();
-        for (int q = 0; q < 2; ++q) {
-            EXPECT_EQ(other_lo[q], lo[q]);
-            EXPECT_EQ(other_hi[q], hi[q]);
+        gpr_noise_floor_report_t oracle;
+        ASSERT_EQ(gpr_model_get_noise_floor_report(model, &oracle), GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(oracle.sigma2_floored, noise.sigma2_floored);
+        EXPECT_EQ(oracle.sigma2_interval, oracle.sigma2_floored);
+        EXPECT_EQ(oracle.certified, noise.certified);
+        const int oracle_status = gpr_model_predict_energy_variance_interval(
+            model, queries, 2, n_coords, other_lo, other_hi);
+        if (noise.certified) {
+            ASSERT_EQ(oracle_status, GPR_SUCCESS) << gpr_last_error();
+            for (int q = 0; q < 2; ++q) {
+                EXPECT_EQ(other_lo[q], lo[q]);
+                EXPECT_EQ(other_hi[q], hi[q]);
+            }
+        } else {
+            EXPECT_EQ(oracle_status, GPR_ERR_CHOLESKY) << gpr_last_error();
         }
     }
 
-    // An analytic oracle reports variance 0 exactly.
+    // An analytic oracle reports variance 0 exactly and floors to the same
+    // noise as the sub-floor model.
     gpr_model_t analytic = gpr_model_create(GPR_MODEL_GP);
     ASSERT_NE(analytic, nullptr);
     config.sigma2 = 0.0;
@@ -806,13 +832,16 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     ASSERT_EQ(gpr_model_train(analytic, R, E, G, n_obs, n_coords), GPR_SUCCESS);
     double exact_lo[2] = {-9.0, -9.0};
     double exact_hi[2] = {-9.0, -9.0};
-    ASSERT_EQ(gpr_model_predict_energy_variance_interval(
-                  analytic, queries, 2, n_coords, exact_lo, exact_hi),
-              GPR_SUCCESS)
-        << gpr_last_error();
-    for (int q = 0; q < 2; ++q) {
-        EXPECT_EQ(exact_lo[q], lo[q]);
-        EXPECT_EQ(exact_hi[q], hi[q]);
+    const int exact_status = gpr_model_predict_energy_variance_interval(
+        analytic, queries, 2, n_coords, exact_lo, exact_hi);
+    if (noise.certified) {
+        ASSERT_EQ(exact_status, GPR_SUCCESS) << gpr_last_error();
+        for (int q = 0; q < 2; ++q) {
+            EXPECT_EQ(exact_lo[q], lo[q]);
+            EXPECT_EQ(exact_hi[q], hi[q]);
+        }
+    } else {
+        EXPECT_EQ(exact_status, GPR_ERR_CHOLESKY) << gpr_last_error();
     }
     gpr_noise_floor_report_t analytic_noise;
     ASSERT_EQ(gpr_model_get_noise_floor_report(analytic, &analytic_noise),
@@ -820,7 +849,8 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
         << gpr_last_error();
     EXPECT_EQ(analytic_noise.sigma2_requested, 0.0);
     EXPECT_EQ(analytic_noise.floor_active, 1);
-    EXPECT_GT(analytic_noise.sigma2_floored, 0.0);
+    EXPECT_EQ(analytic_noise.sigma2_floored, noise.sigma2_floored);
+    EXPECT_EQ(analytic_noise.certified, noise.certified);
     gpr_model_destroy(analytic);
 
     gpr_noise_floor_report_t untouched = {-1.0, -1.0, -1.0, -1.0, -1, -1};

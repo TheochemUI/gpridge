@@ -1178,16 +1178,13 @@ int gpr_model_prediction_supported_checked(gpr_model_t model,
  * - The noise is the model's likelihood variance plus jitter, floored by the
  *   same condition floor the trained mean, log-determinant and LOO routes
  *   invert, so a noise below that floor (an analytic oracle's 0, or an HVP
- *   roundoff variance) names the posterior the model was trained on. When the
- *   floored noise leaves the certificate less margin than its own backward
- *   error, it is raised to the smallest noise that does (mu_min >= eps_k,
- *   i.e. 2 eps_k - lambda_min_cert); the posterior variance is nondecreasing
- *   in the noise, so the upper endpoint also bounds the variance at the
- *   floored noise.
+ *   roundoff variance) names the posterior the model was trained on. Both
+ *   endpoints are the enclosure of that floored noise.
  * - Requires K + sigma2 I to be certified positive definite above the factor's
  *   eigen/QR backward-error bound at that noise. Certification failure returns
- *   GPR_ERR_CHOLESKY. This precondition applies to K + sigma2 I; the bordered
- *   matrix and its Schur value need not be positive semidefinite.
+ *   GPR_ERR_CHOLESKY. A negative lower endpoint is clamped to zero when the
+ *   upper endpoint is nonnegative; a negative upper endpoint returns
+ *   GPR_ERR_CHOLESKY.
  */
 int gpr_model_predict_energy_variance_interval(gpr_model_t model,
                                                const double* R_queries,
@@ -1220,11 +1217,11 @@ int gpr_model_predict_energy_variance_interval_checked(
  * K + sigma2 I is certified positive definite exactly when sigma2 exceeds it,
  * so it is nonpositive when the factor certifies without noise.
  * `sigma2_interval` is the noise
- * gpr_model_predict_energy_variance_interval certifies: `sigma2_floored`
- * unless that leaves less margin than the factor's own backward error, in
- * which case 2 * certificate_gap + lambda_min_cert (mu_min >= eps_k).
- * `certified` is 1 when sigma2_floored exceeds certificate_gap, that is when
- * K + sigma2_floored I is certified positive definite.
+ * gpr_model_predict_energy_variance_interval certifies, equal to
+ * `sigma2_floored`. `certified` is 1 when sigma2_floored exceeds
+ * certificate_gap, that is when K + sigma2_floored I is certified positive
+ * definite. A platform with no extended-precision working type reports
+ * certified 0 and an infinite certificate_gap.
  */
 typedef struct gpr_noise_floor_report {
     double sigma2_requested;

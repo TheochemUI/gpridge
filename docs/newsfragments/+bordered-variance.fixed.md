@@ -8,9 +8,12 @@ factorizations are supported; other paths return `GPR_ERR_UNSUPPORTED`, while
 failure to certify `M` returns `GPR_ERR_CHOLESKY`. The noise is the model's
 likelihood variance plus jitter floored by the condition floor the trained
 mean, log-determinant and LOO routes use, so a noise below that floor, such as
-the exact 0 of an analytic oracle, is the posterior the model trained on. When
-the floored noise leaves `mu_min` below `eps_K`, the noise is raised to
-`2 eps_K - lambda_min_cert`, which is derived from the same factor; the upper
-endpoint still bounds the variance at the floored noise because the posterior
-variance is nondecreasing in the noise. The lower endpoint is not clipped at
-zero, and posterior covariance paths preserve their computed signed roundoff.
+the exact 0 of an analytic oracle, is the posterior the model trained on.
+Both endpoints are that posterior: the noise is not replaced by a larger
+certificate noise, which would invalidate the lower endpoint. Where `long
+double` is binary64 the factor runs in double-double arithmetic; a platform
+without IEEE binary64 reports `certified = 0`. The variance interval clamps
+a negative lower endpoint to zero when the upper endpoint is nonnegative, and
+refuses the interval when the upper endpoint is negative.
+`BorderedSchurSign::PreserveSigned` opts into the signed Schur value.
+Posterior covariance paths keep their computed signed roundoff.

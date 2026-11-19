@@ -68,16 +68,22 @@ struct BorderedVarianceInterval {
     double upper = 0.0;
 };
 
+/// ClampNegative treats the inputs as a PSD bordered covariance: a negative
+/// lower endpoint becomes 0 when the upper endpoint is nonnegative, and a
+/// negative upper endpoint is refused. PreserveSigned reports the signed
+/// Schur value, including a negative one.
+enum class BorderedSchurSign { ClampNegative, PreserveSigned };
+
 /// The noise a trained stable basis conditions on, and how far the factor's
 /// backward error eats into it. `floored` is the condition-floored noise
 /// that every mean, log-determinant and LOO route inverts;
 /// `certificate_gap` = eps_k - lambda_min_cert, so M = K + floored I is
 /// certified positive definite exactly when floored > certificate_gap.
-/// `interval` is the noise the variance interval certifies: `floored`,
-/// raised to 2 eps_k - lambda_min_cert when that leaves the certificate less
-/// margin than its own backward error. All noise values are in the units of
-/// the sigma2 passed to the report; the GP converts them to the physical
-/// output frame.
+/// `interval` is that same floored noise: both enclosure endpoints are
+/// proved there. A platform that cannot form the extended-precision factor
+/// reports `certified` false and an infinite gap. All noise values are in
+/// the units of the sigma2 passed to the report; the GP converts them to
+/// the physical output frame.
 struct BorderedNoiseReport {
     double requested = 0.0;
     double floored = 0.0;
@@ -448,15 +454,20 @@ public:
     /// Two-sided variational Schur variance intervals [lower, upper] for
     ///   s_j = prior_diag(j) - rhs_j^T (K + sigma2 I)^(-1) rhs_j.
     /// Requires a stored kernel and a strictly positive certified minimum
-    /// eigenvalue mu_min of M = K + sigma2 I. This is a precondition on M,
-    /// not on the bordered matrix: a negative Schur value is reported without
-    /// clipping. Throws std::runtime_error when M cannot be certified.
+    /// eigenvalue mu_min of M = K + sigma2 I at the condition-floored noise.
+    /// The default entry point clamps a negative lower endpoint to zero when
+    /// the upper endpoint is nonnegative and throws std::runtime_error when
+    /// the upper endpoint is negative or M cannot be certified.
     /// sigma2 is floored through conditionFlooredNoise, the noise the mean,
     /// log-determinant and LOO routes invert, so M is the matrix the trained
     /// factor used. Endpoints are rounded outward to binary64.
     std::vector<BorderedVarianceInterval> noisyBorderedVarianceIntervals(
         const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior_diag,
         double sigma2) const;
+    /// Same enclosure. PreserveSigned keeps a negative Schur value.
+    std::vector<BorderedVarianceInterval> noisyBorderedVarianceIntervals(
+        const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior_diag,
+        double sigma2, BorderedSchurSign sign) const;
     /// Condition-floored noise for the requested sigma2, the certificate gap
     /// of the stored kernel factor and the noise the interval certifies.
     /// Builds (and caches) the factor, and throws BorderedVarianceError when
@@ -650,6 +661,10 @@ public:
         std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
         return bordered_cache_.builds;
     }
+    /// Force the extended-precision certificate off, or back on. On cannot
+    /// succeed where the platform has neither an extended long double nor
+    /// IEEE binary64 for the double-double fallback. Clears the factor cache.
+    void assumeExtendedCertificationForTesting(bool available);
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
@@ -777,6 +792,9 @@ private:
         std::string error;
         std::shared_ptr<const BorderedRmCache> rm;
         int builds = 0;
+        // -1 follows the platform, 0 forces the certificate off, 1 requests
+        // it. A request cannot enable a platform that has no working type.
+        int extended_override = -1;
 
         BorderedCacheState() = default;
         BorderedCacheState(const BorderedCacheState& other)
@@ -786,6 +804,7 @@ private:
             error = other.error;
             rm = other.rm;
             builds = other.builds;
+            extended_override = other.extended_override;
         }
         BorderedCacheState& operator=(const BorderedCacheState& other)
         {
@@ -795,6 +814,7 @@ private:
             error = other.error;
             rm = other.rm;
             builds = other.builds;
+            extended_override = other.extended_override;
             return *this;
         }
         BorderedCacheState(BorderedCacheState&& other) noexcept
@@ -804,6 +824,7 @@ private:
             error = std::move(other.error);
             rm = std::move(other.rm);
             builds = other.builds;
+            extended_override = other.extended_override;
         }
         BorderedCacheState& operator=(BorderedCacheState&& other) noexcept
         {
@@ -813,10 +834,12 @@ private:
             error = std::move(other.error);
             rm = std::move(other.rm);
             builds = other.builds;
+            extended_override = other.extended_override;
             return *this;
         }
     };
 
+    bool extendedCertificationEnabledLocked() const;
     void buildBorderedFactorLocked() const;
     std::pair<std::shared_ptr<const BorderedFactorCache>,
               std::shared_ptr<const BorderedRmCache>>
