@@ -429,6 +429,12 @@ TEST(BayesianQuadratureMeasures, CoincidentNoisyObservationsMatchTheMergedPoint)
         Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0),
         queries, &candidate_noise);
     EXPECT_TRUE(reductions.allFinite());
+    const auto selection = merged.selectBatchCandidates(
+        Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0),
+        queries, &candidate_noise, 2);
+    ASSERT_EQ(selection.indices.size(), 2U);
+    ASSERT_EQ(selection.reductions.size(), 2);
+    EXPECT_TRUE(selection.reductions.allFinite());
     const auto calibration = merged.calibrateLoo(0.9);
     ASSERT_EQ(calibration.z_scores.size(), 3U);
     for (const double score: calibration.z_scores)
