@@ -91,7 +91,9 @@ class FitDiagnostics:
 def _rff_feature_count(value: int | str) -> int:
     """Return the integer sentinel (-1 for ``"auto"``, else count >= 0)."""
     if isinstance(value, bool):
-        raise TypeError("rff_features must be a non-negative int or 'auto'")
+        raise ValueError(  # noqa: TRY004 - preserve the public validation API.
+            "rff_features must be a non-negative int or 'auto'"
+        )
     if isinstance(value, str):
         if value != "auto":
             raise ValueError("rff_features must be a non-negative int or 'auto'")
