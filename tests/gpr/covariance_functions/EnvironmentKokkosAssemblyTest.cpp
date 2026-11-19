@@ -257,3 +257,58 @@ TEST(EnvironmentKokkosAssemblyTest, BlocksMatchAnIndependentReference)
         EXPECT_NEAR(device(i), reference[i], tolerance) << "device entry " << i;
     }
 }
+
+TEST(EnvironmentKokkosAssemblyTest, ChunkSizeDoesNotChangeTheBlocks)
+{
+    const Storage left(3, 5, 4, 7, 0.0), right(2, 4, 5, 7, 0.4);
+    const int left_indices[]{0, 2, 1, 2, 0};
+    const int right_indices[]{1, 0, 1, 0, 0};
+    const int channels[]{0, 1, 8};
+    const std::size_t pairs = 5;
+    const EnvironmentPairBatch batch{left.view,     right.view, left_indices,
+                                     right_indices, channels,   3,
+                                     pairs,         1.7};
+    const auto device_left = gpr::kokkos_environment::upload(left.view);
+    const auto device_right = gpr::kokkos_environment::upload(right.view);
+
+    // Doubles of scratch one pair needs: jets, weighted Jacobians, Grams
+    // and blocks.
+    const std::size_t al = 5, ar = 4, dl = 4, dr = 5, features = 7, nc = 3;
+    const std::size_t pair_bytes =
+        sizeof(double) * (al * ar * (2 + dl + dr) + nc * al * dr * features +
+                          nc * al * dl * dr + nc * (1 + dl) * (1 + dr));
+
+    EXPECT_EQ(gpr::kokkos_environment::pairsPerChunk(
+                  device_left, device_right, 3,
+                  gpr::kokkos_environment::default_scratch_bytes),
+              gpr::kokkos_environment::default_scratch_bytes / pair_bytes);
+    EXPECT_EQ(
+        gpr::kokkos_environment::pairsPerChunk(device_left, device_right, 3, 0),
+        1u);
+    EXPECT_EQ(gpr::kokkos_environment::pairsPerChunk(device_left, device_right,
+                                                     3, 3 * pair_bytes - 1),
+              2u);
+
+    const Eigen::VectorXd whole = gpr::kokkos_environment::assemble(
+        device_left, device_right, batch, pairs * pair_bytes);
+    ASSERT_GT(whole.size(), 0);
+    for (const std::size_t chunk: {std::size_t(1), std::size_t(2),
+                                   std::size_t(3), std::size_t(4), pairs}) {
+        ASSERT_EQ(gpr::kokkos_environment::pairsPerChunk(
+                      device_left, device_right, 3, chunk * pair_bytes),
+                  chunk);
+        const Eigen::VectorXd tiled = gpr::kokkos_environment::assemble(
+            device_left, device_right, batch, chunk * pair_bytes);
+        EXPECT_EQ(tiled, whole) << "chunk of " << chunk << " pairs";
+    }
+    EXPECT_EQ(
+        gpr::kokkos_environment::assemble(device_left, device_right, batch, 0),
+        whole);
+    EXPECT_EQ(
+        gpr::kokkos_environment::assemble(device_left, device_right, batch),
+        whole);
+    const auto expected = host_blocks(batch);
+    ASSERT_EQ(std::size_t(whole.size()), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        EXPECT_EQ(whole(i), expected[i]) << "entry " << i;
+}
