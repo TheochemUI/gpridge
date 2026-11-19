@@ -8,6 +8,7 @@
 
 #include "SexpatCFTest.h"
 
+#include <boost/multiprecision/cpp_dec_float.hpp>
 #include <cmath>
 #include <limits>
 
@@ -177,10 +178,16 @@ TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
 
         const double first = candidate.calculateLogPrior();
         ASSERT_TRUE(std::isfinite(first));
-        const double expected_first =
-            std::log(lambda(0)) - std::log(1.0e-8) - lambda(0) / 1.0e-8;
+        using HighPrecision = boost::multiprecision::cpp_dec_float_100;
+        const HighPrecision hp_lambda("0.8");
+        const HighPrecision hp_rho("1e-8");
+        const HighPrecision hp_expected =
+            log(hp_lambda) - log(hp_rho) - hp_lambda / hp_rho;
+        const double expected_first = hp_expected.convert_to<double>();
+        EXPECT_NE(first, -8.0e7);
         EXPECT_NEAR(first, expected_first,
-                    1.0e-12 * std::max(1.0, std::abs(expected_first)));
+                    8.0 * std::numeric_limits<double>::epsilon() *
+                        std::abs(expected_first));
         lambda(0) = 2.3;
         candidate.setPcLengthScalePrior(lambda);
         const double second = candidate.calculateLogPrior();
