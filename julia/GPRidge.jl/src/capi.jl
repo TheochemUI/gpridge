@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 13
+const GPR_C_ABI_MINOR = 18
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -19,6 +19,18 @@ const GPR_ERR_INTERNAL = Cint(-99)
 # Model types (gpr_model_type_t)
 const GPR_MODEL_GP = Cint(0)
 const GPR_MODEL_TP = Cint(1)
+
+# Bayesian quadrature kernels and hyperparameter treatments (ABI 1.18)
+const GPR_BQ_KERNEL_SE = Cint(0)
+const GPR_BQ_KERNEL_MATERN32_PRODUCT = Cint(1)
+const GPR_BQ_KERNEL_MATERN52_PRODUCT = Cint(2)
+const GPR_BQ_KERNEL_MATERN32_ISOTROPIC = Cint(3)
+const GPR_BQ_KERNEL_MATERN52_ISOTROPIC = Cint(4)
+const GPR_BQ_HYPER_FIXED = Cint(0)
+const GPR_BQ_HYPER_ML = Cint(1)
+const GPR_BQ_HYPER_MAP = Cint(2)
+const GPR_BQ_HYPER_TP_MARGINAL = Cint(3)
+const GPR_BQ_HYPER_MARGINALIZED = Cint(4)
 
 # Optimization algorithms (gpr_optim_alg_t)
 const GPR_OPT_SCG = Cint(0)
@@ -267,6 +279,7 @@ local_band_config_defaults() = ccall((:gpr_local_band_config_defaults, lib[]), L
 periodic_band_config_defaults() = ccall((:gpr_periodic_band_config_defaults, lib[]), PeriodicBandConfig, ())
 minimize_config_defaults() = ccall((:gpr_minimize_config_defaults, lib[]), MinimizeConfig, ())
 ocineb_config_defaults() = ccall((:gpr_ocineb_config_defaults, lib[]), OciNebConfig, ())
+bq_config_defaults() = ccall((:gpr_bq_config_defaults, lib[]), BQConfig, ())
 
 mutable struct Atoms
     ptr::Ptr{Cvoid}
@@ -280,6 +293,18 @@ end
 mutable struct Model
     ptr::Ptr{Cvoid}
     function Model(ptr::Ptr{Cvoid})
+        obj = new(check_ptr(ptr))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+mutable struct BayesianQuadrature
+    ptr::Ptr{Cvoid}
+    function BayesianQuadrature(config::BQConfig=bq_config_defaults())
+        ref = Ref(config)
+        ptr = GC.@preserve ref ccall((:gpr_bq_create, lib[]), Ptr{Cvoid},
+                                     (Ptr{BQConfig},), ref)
         obj = new(check_ptr(ptr))
         finalizer(destroy!, obj)
         return obj
@@ -311,6 +336,33 @@ function destroy!(model::Model)
     ccall((:gpr_model_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
     return nothing
 end
+
+function handle(bq::BayesianQuadrature)
+    bq.ptr == C_NULL && error("this Bayesian quadrature handle has been finalized")
+    return bq.ptr
+end
+
+function destroy!(bq::BayesianQuadrature)
+    ptr = bq.ptr
+    ptr == C_NULL && return nothing
+    bq.ptr = C_NULL
+    ccall((:gpr_bq_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+function bq_reset!(bq::BayesianQuadrature, config::BQConfig=bq_config_defaults())
+    ref = Ref(config)
+    check(GC.@preserve ref ccall((:gpr_bq_reset, lib[]), Cint,
+                                 (Ptr{Cvoid}, Ptr{BQConfig}), handle(bq), ref))
+    return bq
+end
+
+bq_dimension(bq::BayesianQuadrature) =
+    Int(ccall((:gpr_bq_dimension, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
+bq_n_observations(bq::BayesianQuadrature) =
+    Int(ccall((:gpr_bq_n_observations, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
+bq_n_lengthscales(bq::BayesianQuadrature) =
+    Int(ccall((:gpr_bq_n_lengthscales, lib[]), Cint, (Ptr{Cvoid},), handle(bq)))
 
 function _ints(values, n::Int, what::AbstractString)
     values === nothing && return nothing
@@ -388,6 +440,212 @@ function row_major(matrix::AbstractMatrix)
         end
     end
     return out, nobs, ncoord
+end
+
+function bq_train!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                   y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real})
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    check(ccall((:gpr_bq_train_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), n, d))
+    return bq
+end
+
+function bq_append!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                    y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real};
+                    refit::Bool=false)
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    check(ccall((:gpr_bq_append_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), n, d, refit))
+    return bq
+end
+
+function bq_fit_hyperparameters!(bq::BayesianQuadrature, mode::Integer)
+    n = bq_n_lengthscales(bq)
+    report = Ref(zero_struct(MarginalLikelihoodReport))
+    scales = Vector{Float64}(undef, n)
+    check(ccall((:gpr_bq_fit_hyperparameters_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cint, Ptr{MarginalLikelihoodReport}, Ptr{Cdouble}, Csize_t),
+                handle(bq), mode, report, scales, length(scales)))
+    return (report=report[], lengthscales=scales)
+end
+
+function bq_lengthscales(bq::BayesianQuadrature)
+    out = Vector{Float64}(undef, bq_n_lengthscales(bq))
+    check(ccall((:gpr_bq_get_lengthscales_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
+    return out
+end
+
+function bq_set_lengthscales!(bq::BayesianQuadrature, values)
+    out = Vector{Float64}(values)
+    check(ccall((:gpr_bq_set_lengthscales_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
+    return bq
+end
+
+function bq_magn_sigma2(bq::BayesianQuadrature)
+    out = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_get_magn_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
+    return out[]
+end
+function bq_extra_sigma2(bq::BayesianQuadrature)
+    out = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_get_extra_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
+    return out[]
+end
+
+function bq_set_magn_sigma2!(bq::BayesianQuadrature, value::Real)
+    check(ccall((:gpr_bq_set_magn_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(bq), value))
+    return bq
+end
+function bq_set_extra_sigma2!(bq::BayesianQuadrature, value::Real)
+    check(ccall((:gpr_bq_set_extra_sigma2, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble), handle(bq), value))
+    return bq
+end
+
+function bq_predict(bq::BayesianQuadrature, X::AbstractMatrix{<:Real})
+    flat, n, d = row_major(X)
+    mean = Vector{Float64}(undef, n); variance = similar(mean)
+    check(ccall((:gpr_bq_predict_batch_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), mean, length(mean),
+                variance, length(variance), n, d))
+    return (mean=mean, variance=variance)
+end
+
+function _bq_bounds(lower, upper)
+    lo = Vector{Float64}(lower); hi = Vector{Float64}(upper)
+    length(lo) == length(hi) || throw(ArgumentError("bounds must have equal length"))
+    return lo, hi, length(lo)
+end
+
+function bq_kernel_mean(bq::BayesianQuadrature, lower, upper, X::AbstractMatrix{<:Real})
+    lo, hi, d = _bq_bounds(lower, upper); flat, n, xd = row_major(X)
+    d == xd || throw(ArgumentError("bounds do not match X"))
+    z = Vector{Float64}(undef, n)
+    check(ccall((:gpr_bq_kernel_mean_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), hi, length(hi), flat, length(flat),
+                n, d, z, length(z)))
+    return z
+end
+
+function bq_kernel_double_integral(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper); out = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_kernel_double_integral_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{Cdouble}),
+                handle(bq), lo, length(lo), hi, length(hi), d, out))
+    return out[]
+end
+
+function bq_integrate(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper)
+    mean = Ref{Cdouble}(0); variance = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_integrate_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{Cdouble}, Ptr{Cdouble}),
+                handle(bq), lo, length(lo), hi, length(hi), d, mean, variance))
+    return (mean=mean[], variance=variance[])
+end
+
+function bq_integrate_report(bq::BayesianQuadrature, lower, upper)
+    lo, hi, d = _bq_bounds(lower, upper); report = Ref(zero_struct(BQIntegralReport))
+    check(ccall((:gpr_bq_integrate_report_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{BQIntegralReport}),
+                handle(bq), lo, length(lo), hi, length(hi), d, report))
+    return report[]
+end
+
+function bq_integrate_cumulative(bq::BayesianQuadrature, lower, upper_limits::AbstractMatrix{<:Real})
+    lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
+    mean = Vector{Float64}(undef, n); covariance = Vector{Float64}(undef, n*n)
+    check(ccall((:gpr_bq_integrate_cumulative_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                 Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), upper, length(upper), n, d,
+                mean, length(mean), covariance, length(covariance)))
+    return (mean=mean, covariance=permutedims(reshape(covariance, n, n)))
+end
+
+function bq_sample_cumulative(bq::BayesianQuadrature, lower,
+                              upper_limits::AbstractMatrix{<:Real}, n_draws::Integer;
+                              seed::UInt64=0)
+    lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
+    draws = Vector{Float64}(undef, n * n_draws)
+    check(ccall((:gpr_bq_sample_cumulative_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Cint, Cint, Cint, UInt64, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), upper, length(upper), n, d,
+                n_draws, seed, draws, length(draws)))
+    return permutedims(reshape(draws, n, n_draws))
+end
+
+function _bq_candidates(bq, lower, upper, candidates, noise)
+    lo, hi, d = _bq_bounds(lower, upper); X, n, xd = row_major(candidates)
+    d == xd || throw(ArgumentError("bounds do not match candidates"))
+    nv = Vector{Float64}(noise)
+    return lo, hi, X, nv, n, d
+end
+
+function bq_candidate_variance_reduction(bq::BayesianQuadrature, lower, upper,
+                                         candidates::AbstractMatrix{<:Real}, noise)
+    lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
+    out = Vector{Float64}(undef, n)
+    check(ccall((:gpr_bq_candidate_variance_reduction_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                 Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), hi, length(hi), X, length(X),
+                nv, length(nv), n, d, out, length(out)))
+    return out
+end
+
+function bq_select_batch_candidates(bq::BayesianQuadrature, lower, upper,
+                                    candidates::AbstractMatrix{<:Real}, noise,
+                                    batch_size::Integer)
+    lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
+    selected = Vector{Cint}(undef, batch_size); reductions = Vector{Float64}(undef, batch_size)
+    check(ccall((:gpr_bq_select_batch_candidates_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint,
+                 Ptr{Cint}, Csize_t, Ptr{Cdouble}, Csize_t),
+                handle(bq), lo, length(lo), hi, length(hi), X, length(X),
+                nv, length(nv), n, d, batch_size, selected, length(selected),
+                reductions, length(reductions)))
+    return (indices=Int.(selected), reductions=reductions)
+end
+
+function bq_calibrate_loo(bq::BayesianQuadrature, probability::Real)
+    report = Ref(zero_struct(CalibrationReport))
+    check(ccall((:gpr_bq_calibrate_loo_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble, Ptr{CalibrationReport}),
+                handle(bq), probability, report))
+    return report[]
+end
+
+function bq_calibrate_loo_scores(bq::BayesianQuadrature, probability::Real)
+    scores = Vector{Float64}(undef, bq_n_observations(bq))
+    report = Ref(zero_struct(BQLooReport))
+    check(ccall((:gpr_bq_calibrate_loo_scores_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Cdouble, Ptr{BQLooReport}, Ptr{Cdouble}, Csize_t),
+                handle(bq), probability, report, scores, length(scores)))
+    return (report=report[], z_scores=scores[1:Int(report[].z_score_count)])
 end
 
 function model_train(model::Model, positions::AbstractMatrix{<:Real},

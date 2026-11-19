@@ -45,6 +45,32 @@ The crate exposes the functions, types and constants whose names start with
 =GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= instead, once at start, as the crate's
 smoke test does. The crate does not call it for you.
 
+The =gpr_optim_sys::safe= module provides owned wrappers for handles. Its
+=BayesianQuadrature= wrapper accepts heteroscedastic observation variances,
+returns cumulative integral covariance matrices, and produces seeded joint
+samples. One-dimensional convenience methods avoid row-major shape arguments:
+
+#+begin_src rust :eval no :why needs-an-installed-gpr-optim-library
+use gpr_optim_sys::safe::{BayesianQuadrature, BqHyperMode, BqKernel};
+
+fn main() -> Result<(), gpr_optim_sys::safe::Error> {
+    let mut bq = BayesianQuadrature::new_1d(
+        BqKernel::SquaredExponential,
+        BqHyperMode::Marginalized,
+    )?;
+    bq.train_1d(
+        &[0.0, 0.25, 0.5, 0.75, 1.0],
+        &[0.0, 0.1875, 0.25, 0.1875, 0.0],
+        &[0.0, 1e-6, 2e-6, 1e-6, 0.0],
+    )?;
+    let cumulative = bq.integrate_cumulative_1d(0.0, &[0.25, 0.75, 1.0])?;
+    let draws =
+        bq.sample_cumulative_1d(0.0, &[0.25, 0.75, 1.0], 128, 0x5eed)?;
+    println!("{} {}", cumulative.mean.len(), draws.len());
+    Ok(())
+}
+#+end_src
+
 * Build and test
 
 The build needs Cargo, libclang and an installed library. With
@@ -125,10 +151,11 @@ blocks.
 
 * Ownership and errors
 
-These bindings are unsafe and raw. Rust callers supply valid buffers of the
-sizes the [[file:c.org][C API]] specifies and release each handle with its
-matching destroy function. Check a constructor's result for null and a
-status for =GPR_SUCCESS= before using an output.
+The crate root is unsafe and raw. Rust callers using it supply valid buffers
+of the sizes the [[file:c.org][C API]] specifies and release each handle with
+its matching destroy function. Check a constructor's result for null and a
+status for =GPR_SUCCESS= before using an output. The =safe= module performs
+those checks and releases its owned handles on drop.
 
 =gpr_last_error_message()= and =gpr_last_status()= describe the last failure
 on the calling thread, so read them before another C call changes that
