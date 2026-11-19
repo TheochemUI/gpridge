@@ -1847,7 +1847,7 @@ static SEXP gpridge_model_hssvd_backend(SEXP model)
     int value = 0;
     int status = gpr_model_get_hssvd_backend(as_model(model), &value);
     if (status != GPR_SUCCESS) gpr_r_error(status);
-    return Rf_ScalarLogical(value != 0);
+    return Rf_ScalarLogical(value != GPR_HSSVD_BACKEND_CHOLESKY);
 }
 
 static SEXP gpridge_model_alpha(SEXP model, SEXP capacity)

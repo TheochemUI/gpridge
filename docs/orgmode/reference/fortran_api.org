@@ -1837,7 +1837,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 16 |
+| ~GPR_C_ABI_MINOR~ | 15 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -1884,8 +1884,8 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_HSSVD_BACKEND_DEFAULT~ | 0 |
-| ~GPR_HSSVD_BACKEND_ON~ | 1 |
-| ~GPR_HSSVD_BACKEND_OFF~ | 2 |
+| ~GPR_HSSVD_BACKEND_HSSVD~ | 1 |
+| ~GPR_HSSVD_BACKEND_CHOLESKY~ | 2 |
 
 ** NEB modes (gpr_neb_mode_t)
 

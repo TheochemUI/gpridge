@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 16
+#define GPR_C_ABI_MINOR 15
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -180,9 +180,10 @@ typedef enum {
  * default, which is the HS-SVD stable basis. Cholesky is an explicit choice.
  */
 typedef enum {
-    GPR_HSSVD_BACKEND_DEFAULT = 0, /**< Unset. gpr_model_init keeps HS-SVD. */
-    GPR_HSSVD_BACKEND_ON = 1,      /**< HS-SVD stable-basis posterior. */
-    GPR_HSSVD_BACKEND_OFF = 2      /**< Cholesky posterior. */
+    GPR_HSSVD_BACKEND_DEFAULT =
+        0, /**< Unset. Keeps the library HS-SVD default. */
+    GPR_HSSVD_BACKEND_HSSVD = 1,   /**< HS-SVD stable-basis posterior. */
+    GPR_HSSVD_BACKEND_CHOLESKY = 2 /**< Cholesky posterior. */
 } gpr_hssvd_backend_t;
 
 /** @brief NEB evaluation mode. */
@@ -389,9 +390,10 @@ typedef struct {
      * Posterior solver, a gpr_hssvd_backend_t value.
      * GPR_HSSVD_BACKEND_DEFAULT (0) leaves the library default, HS-SVD,
      * so a zero-initialized config ({0}) does not select Cholesky.
-     * GPR_HSSVD_BACKEND_ON (1) selects the stable basis
-     * K = Psi diag(S^2) Psi^T. GPR_HSSVD_BACKEND_OFF (2) selects Cholesky.
-     * gpr_model_config_defaults() stores ON. Any other value is rejected.
+     * GPR_HSSVD_BACKEND_HSSVD (1) selects the stable basis
+     * K = Psi diag(S^2) Psi^T. GPR_HSSVD_BACKEND_CHOLESKY (2) selects
+     * Cholesky. gpr_model_config_defaults() stores HSSVD. The setter
+     * takes these same three values and rejects any other.
      *
      * This trailing field grows this non-size-versioned struct. Callers
      * compiled with an older header must recompile before passing it to
@@ -1273,13 +1275,14 @@ int gpr_model_get_jitter(gpr_model_t model, double* out);
 
 /**
  * @brief Select the posterior solver for the next train.
- * 0 and GPR_HSSVD_BACKEND_OFF select Cholesky. GPR_HSSVD_BACKEND_ON and
- * any other nonzero value select HS-SVD. Unlike the config field, zero
- * here is an explicit request: the caller named a choice.
+ * The value is a gpr_hssvd_backend_t, the same encoding as
+ * gpr_model_config_t::use_hssvd_backend. DEFAULT (0) keeps the library
+ * HS-SVD selection. HSSVD (1) selects it. CHOLESKY (2) selects Cholesky.
+ * Any other value is rejected and leaves the model unchanged.
  */
-int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled);
+int gpr_model_set_hssvd_backend(gpr_model_t model, int selection);
 
-/** @brief Get the selected solver: 1 = HS-SVD, 0 = Cholesky. */
+/** @brief Get the selected solver, a gpr_hssvd_backend_t. */
 int gpr_model_get_hssvd_backend(gpr_model_t model, int* out);
 
 /** @brief Number of training observations currently stored. */

@@ -3154,8 +3154,8 @@ NB_MODULE(_core, m) {
       "Posterior solver on gpr_model_config_t.use_hssvd_backend. "
       "Default keeps the library HS-SVD selection.")
       .value("Default", GPR_HSSVD_BACKEND_DEFAULT)
-      .value("On", GPR_HSSVD_BACKEND_ON)
-      .value("Off", GPR_HSSVD_BACKEND_OFF);
+      .value("Hssvd", GPR_HSSVD_BACKEND_HSSVD)
+      .value("Cholesky", GPR_HSSVD_BACKEND_CHOLESKY);
 
   nb::enum_<gpr::neb::PeriodicBandInitial>(
       m, "PeriodicBandInitial", nb::is_arithmetic(),
@@ -3322,8 +3322,8 @@ NB_MODULE(_core, m) {
           mcfg.report_level = p.report_level.value;
         }
         mcfg.use_hssvd_backend = config.use_hssvd_solver
-                                     ? GPR_HSSVD_BACKEND_ON
-                                     : GPR_HSSVD_BACKEND_OFF;
+                                     ? GPR_HSSVD_BACKEND_HSSVD
+                                     : GPR_HSSVD_BACKEND_CHOLESKY;
         const gpr_model_config_t *mptr = &mcfg;
         PyCPotCtx pot_ctx{&potential, nullptr, {}};
         CPotentialPtr cpot(gpr_potential_from_force_with_uncertainty(

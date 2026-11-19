@@ -4,7 +4,7 @@
 
 /**
  * @file gpr_optim.hpp
- * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.16).
+ * @brief Header-only C++17 RAII wrapper over the gpr_optim C API (ABI 1.15).
  */
 
 #ifndef GPR_OPTIM_HPP
@@ -58,8 +58,8 @@ enum class OptimAlg : int {
 
 enum class HssvdBackend : int {
     Default = GPR_HSSVD_BACKEND_DEFAULT,
-    On = GPR_HSSVD_BACKEND_ON,
-    Off = GPR_HSSVD_BACKEND_OFF,
+    Hssvd = GPR_HSSVD_BACKEND_HSSVD,
+    Cholesky = GPR_HSSVD_BACKEND_CHOLESKY,
 };
 
 enum class NebMode : int {
@@ -931,14 +931,16 @@ public:
 
     void set_hssvd_backend(bool enabled)
     {
-        check(gpr_model_set_hssvd_backend(handle_, enabled ? 1 : 0));
+        check(gpr_model_set_hssvd_backend(
+            handle_,
+            enabled ? GPR_HSSVD_BACKEND_HSSVD : GPR_HSSVD_BACKEND_CHOLESKY));
     }
 
     [[nodiscard]] bool hssvd_backend() const
     {
         int out = 0;
         check(gpr_model_get_hssvd_backend(handle_, &out));
-        return out != 0;
+        return out != GPR_HSSVD_BACKEND_CHOLESKY;
     }
 
     [[nodiscard]] int n_observations() const
