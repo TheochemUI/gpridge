@@ -2775,6 +2775,8 @@ if get_option('do_install')
             'ProblemSetUp.inl',
         ],
         'gpr/bo': [
+            'BayesianQuadrature.h',
+            'BayesianQuadratureMoments.h',
             'ExpectedImprovement.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
