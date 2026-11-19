@@ -80,6 +80,9 @@ therefore from =rgpot::PotentialBase=. Its call signature is:
 Positions and forces have shape =(N, 3)=. Atomic numbers have shape =(N,)=.
 The box has shape =(3, 3)= with lattice vectors as rows. The adapter reports
 =ProcessSerial= reentrancy because prediction updates model workspaces.
+Repeated calls return the same live adapter. A later =gp.fit()= retargets it
+to the new posterior and advances =surface_epoch()=. The atomic identities,
+periodic axes, and fixed periodic cell must still match the model's template.
 
 =ForceOut::variance= carries energy variance. rgpot has no standard
 force-variance channel. The proposed generic interface is recorded in
