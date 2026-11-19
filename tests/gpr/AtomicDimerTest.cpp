@@ -11613,6 +11613,17 @@ TEST_F(AtomicDimerTest, FixedThetaRefreshConditionsWithoutRebuild)
     verifyFixedThetaRefreshConditionsWithoutRebuild();
 }
 
+TEST_F(AtomicDimerTest, StableFixedThetaRefreshConditionsWithoutRebuild)
+{
+    // The stable variance route used to retain a pre-conditioning factor for
+    // the gradient while the mean used the appended-row factor.  Running the
+    // same appended-force check through the route makes that stale-state
+    // mismatch observable: the old result missed by 5.6e-2, versus the
+    // physically derived 1e-3 force agreement used by the non-stable path.
+    const StablePosteriorVarianceScope stable_variance(true);
+    verifyFixedThetaRefreshConditionsWithoutRebuild();
+}
+
 TEST_F(AtomicDimerTest, FixedThetaRefreshUpdatesVarianceFootprint)
 {
     verifyFixedThetaRefreshUpdatesVarianceFootprint();
