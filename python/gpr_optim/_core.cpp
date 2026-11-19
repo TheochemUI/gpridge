@@ -4155,6 +4155,8 @@ NB_MODULE(_core, m) {
         auto policy_holder = hold_policy(std::move(policy));
         if (policy_holder)
           config.training_policy = &(*policy_holder);
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::neb::NEBOracle cpp_oracle =
             [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
@@ -4304,6 +4306,8 @@ NB_MODULE(_core, m) {
         auto policy_holder = hold_policy(std::move(policy));
         if (policy_holder)
           config.training_policy = &(*policy_holder);
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::neb::NEBOracle cpp_oracle =
             [&py_oracle](const Eigen::VectorXd &pos)
             -> std::pair<double, Eigen::VectorXd> {
@@ -4478,6 +4482,8 @@ NB_MODULE(_core, m) {
          const gpr::optim::MinimizationConfig &config,
          nb::object policy) -> gpr::optim::MinimizationResult {
         auto policy_holder = hold_policy(std::move(policy));
+        // By reference: copying an nb::callable changes its reference count,
+        // and the search copies this function with the GIL released.
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {
           nb::gil_scoped_acquire acquire;
