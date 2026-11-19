@@ -692,6 +692,29 @@ public:
     /// succeed where the platform has neither an extended long double nor
     /// IEEE binary64 for the double-double fallback. Clears the factor cache.
     void assumeExtendedCertificationForTesting(bool available);
+    // The design matrices that define the represented kernel, so that a test
+    // can build a dense reference posterior from the same finite feature map:
+    // K = A A^T, k* = A_E A^T, and k** = |A_E row|^2 (energy) or the exact
+    // span norm kself (affine).
+    const Eigen::MatrixXd& trainingDesignForTesting() const
+    {
+        return A_train_;
+    }
+    Eigen::MatrixXd energyDesignForTesting(const Eigen::MatrixXd& Xstar) const
+    {
+        Eigen::MatrixXd A_E;
+        std::vector<Eigen::MatrixXd> A_g;
+        designAt(Xstar, A_E, A_g);
+        return A_E;
+    }
+    Eigen::MatrixXd affineEnergyDesignForTesting(
+        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
+        Eigen::VectorXd& kself) const
+    {
+        Eigen::MatrixXd A_E;
+        designAtAffineEnergy(Ustar, residuals, A_E, &kself);
+        return A_E;
+    }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
@@ -798,10 +821,11 @@ private:
                               Eigen::VectorXd* kself_exact = nullptr) const;
     // RKHS-range predictive variance from an already-built energy design A_E
     // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
-    Eigen::VectorXd rangeVarianceFromDesign(const Eigen::MatrixXd& A_E,
-                                            const Eigen::VectorXd& kself_exact,
-                                            bool has_exact_kself,
-                                            double sigma2) const;
+    // kself_exact serves the legacy reduction; the stable reduction takes the
+    // prior mass outside the design row directly as unrepresented_prior.
+    Eigen::VectorXd rangeVarianceFromDesign(
+        const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
+        const Eigen::VectorXd& unrepresented_prior, double sigma2) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.
