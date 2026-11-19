@@ -252,6 +252,31 @@ TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
         surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
                       &energy, nullptr, wrong_box.data()),
         std::invalid_argument);
+
+    const std::array<double, 6> direction{1.0, -2.0, 3.0, -4.0, 5.0, -6.0};
+    std::array<double, 6> action{};
+    const Eigen::RowVectorXd positions = train.R.row(0);
+    EXPECT_THROW(
+        surface.hessianVectorImpl(rgpot::ForceInput{.nAtoms = 2,
+                                                    .pos = positions.data(),
+                                                    .atmnrs = nullptr,
+                                                    .box = box.data()},
+                                  direction.data(), action.data()),
+        std::invalid_argument);
+    EXPECT_THROW(surface.hessianVectorImpl(
+                     rgpot::ForceInput{.nAtoms = 2,
+                                       .pos = positions.data(),
+                                       .atmnrs = wrong_species.data(),
+                                       .box = box.data()},
+                     direction.data(), action.data()),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        surface.hessianVectorImpl(rgpot::ForceInput{.nAtoms = 2,
+                                                    .pos = positions.data(),
+                                                    .atmnrs = species.data(),
+                                                    .box = wrong_box.data()},
+                                  direction.data(), action.data()),
+        std::invalid_argument);
 }
 
 TEST(GprMeanPotentialTest, AcceptsNonperiodicAndMixedPeriodicSlabBoxes)
