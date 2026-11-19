@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Eigenvalues>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+#include "gpr/bo/BayesianQuadrature.h"
+
+namespace {
+
+gpr::bo::BayesianQuadratureModel trainedPolynomial(int count)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.kernel = gpr::bo::BayesianQuadratureKernel::SquaredExponential;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Marginalized;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(count, 1);
+    Eigen::VectorXd values(count);
+    for (int i = 0; i < count; ++i) {
+        const double x = static_cast<double>(i) / (count - 1);
+        points(i, 0) = x;
+        values[i] = 6.0 * x * (1.0 - x) * (0.5 - x) + 1.5 * x * (1.0 - x);
+    }
+    model.train(points, values, Eigen::VectorXd::Zero(count));
+    return model;
+}
+
+}  // namespace
+
+TEST(BayesianQuadrature, ReachesThePafiFiveNineAndSeventeenPlaneTargets)
+{
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Constant(1, 1.0);
+    constexpr double exact_integral = 0.25;
+    for (const int count: {5, 9, 17}) {
+        const auto model = trainedPolynomial(count);
+        const auto result = model.integrate(lower, upper);
+        const double mean_tolerance =
+            count == 17 ? 1e-6 : (count == 9 ? 6e-3 : 1.2e-2);
+        EXPECT_NEAR(result.mean, exact_integral, mean_tolerance);
+        EXPECT_GE(result.variance, 0.0);
+        EXPECT_LE(std::abs(result.mean - exact_integral),
+                  2.5 * std::sqrt(result.variance))
+            << "plane count " << count;
+    }
+}
+
+TEST(BayesianQuadrature, CumulativeIntegralsReturnAJointPosterior)
+{
+    const auto model = trainedPolynomial(9);
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    Eigen::MatrixXd uppers(4, 1);
+    uppers << 0.2, 0.5, 0.8, 1.0;
+    const auto cumulative = model.integrateCumulative(lower, uppers);
+    ASSERT_EQ(cumulative.mean.size(), 4);
+    ASSERT_EQ(cumulative.covariance.rows(), 4);
+    ASSERT_EQ(cumulative.covariance.cols(), 4);
+    EXPECT_TRUE(cumulative.covariance.isApprox(
+        cumulative.covariance.transpose(),
+        64.0 * std::numeric_limits<double>::epsilon()));
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenvalues(
+        cumulative.covariance);
+    ASSERT_EQ(eigenvalues.info(), Eigen::Success);
+    EXPECT_GE(eigenvalues.eigenvalues().minCoeff(),
+              -256.0 * std::numeric_limits<double>::epsilon());
+    EXPECT_NEAR(cumulative.mean[3], 0.25, 6e-3);
+}
+
+TEST(BayesianQuadrature, SeededCumulativeSamplesAreBitwiseDeterministic)
+{
+    const auto model = trainedPolynomial(9);
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    Eigen::MatrixXd uppers(3, 1);
+    uppers << 0.25, 0.75, 1.0;
+    constexpr std::uint64_t seed = 0x5a17c3d9ULL;
+    const Eigen::MatrixXd first =
+        model.sampleCumulative(lower, uppers, 32, seed);
+    const Eigen::MatrixXd second =
+        model.sampleCumulative(lower, uppers, 32, seed);
+    ASSERT_EQ(first.size(), second.size());
+    EXPECT_EQ(
+        std::memcmp(first.data(), second.data(),
+                    static_cast<std::size_t>(first.size()) * sizeof(double)),
+        0);
+}
+
+TEST(BayesianQuadrature, ExplicitCandidateNoiseOverridesInterpolation)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.3;
+    config.interpolate_candidate_noise = true;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(3, 1);
+    points << 0.0, 0.5, 1.0;
+    Eigen::VectorXd values(3);
+    values << 0.0, 1.0, 0.0;
+    Eigen::VectorXd noise(3);
+    noise << 1e-6, 1e-4, 1e-2;
+    model.train(points, values, noise);
+    const Eigen::VectorXd lower = Eigen::VectorXd::Constant(1, 0.0);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Constant(1, 1.0);
+    Eigen::MatrixXd candidates(1, 1);
+    candidates << 0.25;
+    const Eigen::VectorXd automatic =
+        model.candidateVarianceReduction(lower, upper, candidates, nullptr);
+    Eigen::VectorXd explicit_noise = Eigen::VectorXd::Constant(1, 1e-5);
+    const Eigen::VectorXd explicit_result = model.candidateVarianceReduction(
+        lower, upper, candidates, &explicit_noise);
+    EXPECT_NEAR(automatic[0], explicit_result[0],
+                64.0 * std::numeric_limits<double>::epsilon() *
+                    std::max(automatic[0], explicit_result[0]));
+
+    explicit_noise[0] = 1.0;
+    const Eigen::VectorXd overridden = model.candidateVarianceReduction(
+        lower, upper, candidates, &explicit_noise);
+    EXPECT_LT(overridden[0], automatic[0]);
+}
