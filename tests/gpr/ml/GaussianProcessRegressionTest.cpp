@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <future>
+#include <iomanip>
 #include <limits>
 #include <random>
 #include <sstream>
@@ -17563,7 +17564,8 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_LT(eps_k_reference.rank, this->hssvdBasisForTesting().numObs());
     ASSERT_EQ(eps_k_reference.lambda_min_cert, gpr_test::BorderedWork(0));
     const double expected_gap = gpr_test::referenceCertificateGap(
-        eps_k_reference, this->outputScale() * this->outputScale());
+        eps_k_reference, this->outputScale(),
+        this->hssvdVarianceCalibrationFactorForTesting());
 
     gpr::BorderedNoiseReport trained;
     ASSERT_TRUE(this->tryBorderedNoiseReport(trained));
@@ -17639,6 +17641,7 @@ struct CancellationVariance {
     Eigen::MatrixXd energy;
     Eigen::MatrixXd gradient;
     bool built = false;
+    bool local_used = false;
 };
 
 }  // namespace
@@ -17652,7 +17655,9 @@ protected:
     CancellationVariance predict(double likelihood_sigma2, double jitter,
                                  double duplicate_offset, double l1 = 0.05,
                                  double magn = 1.0e-3, double constk = 1.0,
-                                 bool normalize_output = false)
+                                 bool normalize_output = false,
+                                 bool training_rows_only = false,
+                                 Eigen::MatrixXd* local_covariance = nullptr)
     {
         CancellationVariance out;
         gpr::InputParameters params;
@@ -17696,14 +17701,28 @@ protected:
             return out;
 
         gpr::Observation query;
-        query.R.resize(5, R2.cols());
-        query.R.row(0) = R2.row(0);
-        query.R.row(1) = R2.row(1);
-        query.R.row(2) = observation.R.row(2);
-        query.R.row(3) = R2.row(0);
-        query.R(3, 0) += 0.5 * duplicate_offset;
-        query.R.row(4) = R2.row(1);
-        query.R(4, 0) += 1.0e-3;
+        if (training_rows_only) {
+            query.R.resize(3, R2.cols());
+            query.R.row(0) = R2.row(0);
+            query.R.row(1) = R2.row(1);
+            query.R.row(2) = observation.R.row(2);
+        } else {
+            query.R.resize(5, R2.cols());
+            query.R.row(0) = R2.row(0);
+            query.R.row(1) = R2.row(1);
+            query.R.row(2) = observation.R.row(2);
+            query.R.row(3) = R2.row(0);
+            query.R(3, 0) += 0.5 * duplicate_offset;
+            query.R.row(4) = R2.row(1);
+            query.R(4, 0) += 1.0e-3;
+        }
+        if (local_covariance) {
+            this->setHssvdLocalPosteriorActiveSetSize(2);
+            this->calculateObservationPosteriorCovariance(query.R,
+                                                          *local_covariance);
+            out.local_used =
+                this->hssvdLastLocalPosteriorConfigCountForTesting() > 0;
+        }
         this->calculateVariance(query);
         out.energy = query.E;
         out.gradient = query.G;
@@ -17712,53 +17731,314 @@ protected:
     }
 };
 
+namespace {
+
+struct CancellationScenario {
+    double length_scale;
+    double magnitude;
+    double constant;
+    double likelihood_noise;
+    double jitter;
+    double duplicate_offset;
+    // True where the outcome is provable without knowing the LAPACK that
+    // factorized the basis: the likelihood noise is far above the rounding
+    // error of the kernel (1e-8 and 1e-4 against about 1e-16), so the exact
+    // Schur diagonal is at least that noise, every computed entry is
+    // positive, and nothing is floored, uncertified or reported infinite. The
+    // other scenarios sit at or below the rounding of the kernel, where which
+    // entries cancel to a negative value depends on the eigenvectors the
+    // LAPACK returned; only the invariants are asserted for them.
+    bool provably_clean;
+};
+
+// The first three train on the near-duplicate pair at a short length scale.
+// The rest are nugget free or carry a nugget far below the kernel's rounding,
+// with a smooth kernel that makes the Schur diagonal cancel. No scenario is a
+// true negativity.
+const CancellationScenario kCancellationScenarios[] = {
+    {0.05, 1.0e-3, 1.0, 1.0e-4, 0.0, 0.0, true},
+    {0.05, 1.0e-3, 1.0, 1.0e-8, 0.0, 1.0e-9, true},
+    {0.05, 1.0e-3, 1.0, 0.0, 0.0, 1.0e-6, false},
+    {0.2, 1.0, 1.0, 0.0, 0.0, 1.0e-9, false},
+    {0.2, 1.0, 1.0, 0.0, 0.0, 1.0e-6, false},
+    {0.2, 1.0, 1.0e-6, 0.0, 0.0, 0.0, false},
+    {0.2, 1.0, 1.0e-6, 0.0, 0.0, 1.0e-12, false},
+    {0.2, 1.0, 1.0e-6, 0.0, 0.0, 1.0e-9, false},
+    {0.2, 1.0e3, 1.0e-6, 1.0e-12, 0.0, 1.0e-9, false},
+    {0.2, 1.0e3, 1.0e-6, 1.0e-12, 0.0, 1.0e-6, false},
+    {0.2, 1.0e3, 1.0e-6, 0.0, 0.0, 1.0e-12, false},
+    {0.2, 1.0e3, 1.0e-6, 0.0, 0.0, 1.0e-9, false},
+    {0.2, 1.0e3, 1.0e-6, 0.0, 0.0, 1.0e-6, false},
+    {0.2, 1.0e3, 1.0e-6, 0.0, 1.0e-10, 1.0e-6, false},
+};
+
+Eigen::Index infiniteEntries(const Eigen::MatrixXd& values)
+{
+    Eigen::Index count = 0;
+    for (Eigen::Index i = 0; i < values.size(); ++i)
+        if (std::isinf(values.data()[i])) ++count;
+    return count;
+}
+
+Eigen::Index zeroEntries(const Eigen::MatrixXd& values)
+{
+    Eigen::Index count = 0;
+    for (Eigen::Index i = 0; i < values.size(); ++i)
+        if (values.data()[i] == 0.0) ++count;
+    return count;
+}
+
+}  // namespace
+
+TEST_F(HssvdVarianceCancellationTest,
+       PredictedVarianceIsNonNegativeUnderCancellation)
+{
+    Eigen::Index checked = 0;
+    for (const CancellationScenario& scenario: kCancellationScenarios) {
+        SCOPED_TRACE(testing::Message()
+                     << "length scale " << scenario.length_scale
+                     << ", magnitude " << scenario.magnitude << ", constant "
+                     << scenario.constant << ", likelihood noise "
+                     << scenario.likelihood_noise << ", jitter "
+                     << scenario.jitter << ", duplicate offset "
+                     << scenario.duplicate_offset);
+        const CancellationVariance variance =
+            predict(scenario.likelihood_noise, scenario.jitter,
+                    scenario.duplicate_offset, scenario.length_scale,
+                    scenario.magnitude, scenario.constant);
+        ASSERT_TRUE(variance.built);
+        for (const Eigen::MatrixXd* channel:
+             {&variance.energy, &variance.gradient}) {
+            for (Eigen::Index i = 0; i < channel->size(); ++i) {
+                const double value = channel->data()[i];
+                EXPECT_FALSE(std::isnan(value));
+                EXPECT_GE(value, 0.0) << "variance " << i << " = "
+                                      << std::setprecision(17) << value;
+                ++checked;
+            }
+        }
+    }
+    EXPECT_EQ(checked, 14 * 35);
+}
+
 TEST_F(HssvdVarianceCancellationTest,
        BorderedNoiseReportCertifiesAfterTheOutputScaleMultiply)
 {
-    const double scale_sq = [&] {
+    const double y_scale = [&] {
         const CancellationVariance trained =
             this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0, true);
         EXPECT_TRUE(trained.built);
-        return this->outputScale() * this->outputScale();
+        return this->outputScale();
     }();
-    ASSERT_GT(scale_sq, 0.0);
-    ASSERT_NE(scale_sq, 1.0);
-    ASSERT_TRUE(std::isfinite(scale_sq));
+    ASSERT_GT(y_scale, 0.0);
+    ASSERT_NE(y_scale, 1.0);
+    ASSERT_TRUE(std::isfinite(y_scale));
 
-    // The floor is the largest binary64 not above the exact product of the
-    // training floor and the scale, and the gap the smallest not below the
-    // exact product. fma forms the exact residual, so each endpoint is pinned
-    // to the adjacent binary64 pair that brackets the product. The certificate
-    // is the strict comparison of the two reported endpoints.
+    // The report scales by the outward enclosure of y_scale^2 * calibration
+    // in the working type, the one the energy gate uses, and not by the
+    // binary64 product y_scale * y_scale, which can lie on either side of the
+    // exact square. floored and requested are rounded down through the lower
+    // end and the gap up through the upper end, so the certificate is the
+    // strict comparison of the reported endpoints.
     const gpr::StableBasisND& basis = this->hssvdBasisForTesting();
-    int rounded_apart = 0;
-    for (const double noise:
-         {2.0e-5, 1.0e-4, 3.3e-4, 7.1e-4, 1.3e-3, 4.9e-3, 1.1e-2, 3.7e-2}) {
-        SCOPED_TRACE(testing::Message() << "likelihood noise " << noise);
-        this->getLikGaussian().setSigma2(noise);
+    gpr::BorderedNoiseReport unit_report;
+    double unit_floored = 0.0;
+    double unit_gap = 0.0;
+    for (const double calibration: {1.0, 2.0, 1.375, 0.8125}) {
+        SCOPED_TRACE(testing::Message() << "calibration " << calibration);
+        this->setHssvdVarianceCalibrationFactorForTesting(calibration);
+        const auto scale =
+            gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(
+                y_scale, calibration);
+        ASSERT_TRUE(scale.valid);
+        for (const double noise:
+             {2.0e-5, 1.0e-4, 3.3e-4, 7.1e-4, 1.3e-3, 4.9e-3, 1.1e-2, 3.7e-2}) {
+            SCOPED_TRACE(testing::Message() << "likelihood noise " << noise);
+            this->getLikGaussian().setSigma2(noise);
+            gpr::BorderedNoiseReport report;
+            ASSERT_TRUE(this->tryBorderedNoiseReport(report));
+            const gpr::BorderedNoiseReport training = basis.borderedNoiseReport(
+                this->totalPosteriorNoiseVarianceForTesting());
+            ASSERT_TRUE(std::isfinite(training.certificate_gap));
+            EXPECT_EQ(report.floored,
+                      gpr::extended::scaledLowerBound(training.floored, scale));
+            EXPECT_EQ(report.requested, gpr::extended::scaledLowerBound(
+                                            training.requested, scale));
+            EXPECT_EQ(report.certificate_gap,
+                      gpr::extended::scaledUpperBound(training.certificate_gap,
+                                                      scale));
+            EXPECT_EQ(report.interval, report.floored);
+            EXPECT_EQ(report.certified,
+                      report.floored > report.certificate_gap);
+            EXPECT_GE(report.floored, report.requested);
+            if (calibration == 1.0 && noise == 2.0e-5) {
+                unit_report = report;
+                unit_floored = report.floored;
+                unit_gap = report.certificate_gap;
+            }
+            if (calibration == 2.0 && noise == 2.0e-5) {
+                // A factor of two scales every endpoint exactly, so the
+                // calibration is in the report: the same noise, twice the
+                // scale, twice the floored noise and twice the gap.
+                EXPECT_EQ(report.floored, 2.0 * unit_floored);
+                EXPECT_EQ(report.certificate_gap, 2.0 * unit_gap);
+                EXPECT_EQ(report.certified, unit_report.certified);
+            }
+        }
+    }
+    this->setHssvdVarianceCalibrationFactorForTesting(1.0);
+}
+
+TEST_F(HssvdVarianceCancellationTest,
+       CancellationIsFlooredOnlyWhereTheEnclosureAllowsAndNeverHidden)
+{
+    using gpr::StableBasisND;
+    for (const CancellationScenario& scenario: kCancellationScenarios) {
+        SCOPED_TRACE(testing::Message()
+                     << "length scale " << scenario.length_scale
+                     << ", magnitude " << scenario.magnitude << ", constant "
+                     << scenario.constant << ", likelihood noise "
+                     << scenario.likelihood_noise << ", duplicate offset "
+                     << scenario.duplicate_offset);
+        StableBasisND::resetSchurFloorTotals();
+        const CancellationVariance variance =
+            predict(scenario.likelihood_noise, scenario.jitter,
+                    scenario.duplicate_offset, scenario.length_scale,
+                    scenario.magnitude, scenario.constant);
+        ASSERT_TRUE(variance.built);
+        ASSERT_EQ(variance.energy.size(), 5);
+        ASSERT_EQ(variance.gradient.size(), 30);
+        const StableBasisND::SchurFloorReport totals =
+            StableBasisND::schurFloorTotals();
+
+        // Which entries cancel to a negative value depends on the
+        // eigenvectors the LAPACK returned, so these are the properties that
+        // hold for every conforming LAPACK.
+        // 1. A computed negative is never reported as itself or as NaN: every
+        //    entry is a finite nonnegative number or +inf.
+        for (const Eigen::MatrixXd* channel:
+             {&variance.energy, &variance.gradient}) {
+            for (Eigen::Index i = 0; i < channel->size(); ++i) {
+                const double value = channel->data()[i];
+                EXPECT_FALSE(std::isnan(value));
+                EXPECT_GE(value, 0.0);
+            }
+        }
+        // 2. The covariance is the PSD kernel's own bordered Schur diagonal,
+        //    so no enclosure lies below 0 and none lies wholly above it.
+        EXPECT_EQ(totals.proven_negative, 0);
+        EXPECT_EQ(totals.passed_through, 0);
+        // 3. A floored entry is exactly 0 and an uncertified one +inf, in the
+        //    output too: the entries that floored cannot be fewer than zero
+        //    ones, and likewise for infinite ones.
+        const Eigen::Index zeros =
+            zeroEntries(variance.energy) + zeroEntries(variance.gradient);
+        const Eigen::Index infinities = infiniteEntries(variance.energy) +
+                                        infiniteEntries(variance.gradient);
+        if (totals.floored > 0) {
+            EXPECT_GE(zeros, 1);
+        }
+        if (totals.uncertified > 0) {
+            EXPECT_GE(infinities, 1);
+        }
+        // 4. Every entry the floor touched is one of the 35 channels of the
+        //    prediction (5 energy and 30 gradient), counted once.
+        EXPECT_LE(totals.floored + totals.uncertified, 35);
+        EXPECT_LE(zeros + infinities, 35);
+        // 5. Where the noise-free bordered factor certifies M at the noise the
+        //    prediction used, no entry can be uncertified: the interval is
+        //    built for every negative one.
         gpr::BorderedNoiseReport report;
         ASSERT_TRUE(this->tryBorderedNoiseReport(report));
-        const gpr::BorderedNoiseReport training =
-            basis.borderedNoiseReport(noise);
-        const double inf = std::numeric_limits<double>::infinity();
-        EXPECT_GE(std::fma(training.floored, scale_sq, -report.floored), 0.0);
-        EXPECT_LT(std::fma(training.floored, scale_sq,
-                           -std::nextafter(report.floored, inf)),
-                  0.0);
-        ASSERT_TRUE(std::isfinite(report.certificate_gap));
-        EXPECT_LE(std::fma(training.certificate_gap, scale_sq,
-                           -report.certificate_gap),
-                  0.0);
-        EXPECT_GT(std::fma(training.certificate_gap, scale_sq,
-                           -std::nextafter(report.certificate_gap, -inf)),
-                  0.0);
-        EXPECT_EQ(report.certified, report.floored > report.certificate_gap);
-        EXPECT_EQ(report.interval, report.floored);
-        if (report.floored != training.floored * scale_sq) ++rounded_apart;
+        if (report.certified) {
+            EXPECT_EQ(totals.uncertified, 0);
+            EXPECT_EQ(infinities, 0);
+        }
+        if (scenario.provably_clean) {
+            EXPECT_EQ(totals.floored, 0);
+            EXPECT_EQ(totals.uncertified, 0);
+            EXPECT_EQ(zeros, 0);
+            EXPECT_EQ(infinities, 0);
+        }
     }
-    // The number of floors that differ from the nearest product, so the test
-    // distinguishes rounding down from rounding to nearest.
-    EXPECT_EQ(rounded_apart, 5);
+}
+
+// A channel the latent training-row formula rewrites is not a Schur diagonal
+// any more, so the certified floor must not run on it or count it. With every
+// query a training configuration the formula replaces every channel, and the
+// floor has nothing left to certify: with a positive noise the formula
+// applies and no entry is floored, uncertified or passed through, whatever the
+// LAPACK made of the cancelling kernel (a zero noise leaves the formula
+// undefined, so it is not claimed there). Run before the
+// formula, the floor counted the Schur values it was about to discard.
+TEST_F(HssvdVarianceCancellationTest,
+       SchurFloorSkipsTheChannelsTheLatentFormulaReplaces)
+{
+    using gpr::StableBasisND;
+    for (const CancellationScenario& scenario: kCancellationScenarios) {
+        SCOPED_TRACE(testing::Message()
+                     << "length scale " << scenario.length_scale
+                     << ", constant " << scenario.constant
+                     << ", likelihood noise " << scenario.likelihood_noise
+                     << ", duplicate offset " << scenario.duplicate_offset);
+        StableBasisND::resetSchurFloorTotals();
+        const CancellationVariance variance =
+            predict(scenario.likelihood_noise, scenario.jitter,
+                    scenario.duplicate_offset, scenario.length_scale,
+                    scenario.magnitude, scenario.constant, false, true);
+        ASSERT_TRUE(variance.built);
+        ASSERT_EQ(variance.energy.size(), 3);
+        ASSERT_EQ(variance.gradient.size(), 18);
+        const StableBasisND::SchurFloorReport totals =
+            StableBasisND::schurFloorTotals();
+        if (scenario.likelihood_noise + scenario.jitter > 0.0) {
+            EXPECT_EQ(totals.floored, 0);
+            EXPECT_EQ(totals.uncertified, 0);
+            EXPECT_EQ(totals.passed_through, 0);
+            EXPECT_EQ(totals.proven_negative, 0);
+        }
+        for (const Eigen::MatrixXd* channel:
+             {&variance.energy, &variance.gradient}) {
+            for (Eigen::Index i = 0; i < channel->size(); ++i) {
+                EXPECT_FALSE(std::isnan(channel->data()[i]));
+                EXPECT_GE(channel->data()[i], 0.0);
+            }
+        }
+    }
+}
+
+// The local HS-SVD covariance subtracts a Schur complement on a local basis
+// and used to return it as computed, with negative diagonal entries where it
+// cancels. It is floored through the same certificate as the global one: no
+// diagonal entry is negative or NaN, and across the scenarios the floor does
+// act (a floored 0 or an uncertified +inf appears).
+TEST_F(HssvdVarianceCancellationTest, LocalCovarianceDiagonalIsCertifiedFloored)
+{
+    Eigen::Index acted = 0;
+    Eigen::Index used_local = 0;
+    for (const CancellationScenario& scenario: kCancellationScenarios) {
+        SCOPED_TRACE(testing::Message()
+                     << "length scale " << scenario.length_scale
+                     << ", constant " << scenario.constant
+                     << ", likelihood noise " << scenario.likelihood_noise
+                     << ", duplicate offset " << scenario.duplicate_offset);
+        Eigen::MatrixXd local;
+        const CancellationVariance variance = predict(
+            scenario.likelihood_noise, scenario.jitter,
+            scenario.duplicate_offset, scenario.length_scale,
+            scenario.magnitude, scenario.constant, false, false, &local);
+        ASSERT_TRUE(variance.built);
+        if (!variance.local_used) continue;
+        ++used_local;
+        ASSERT_EQ(local.rows(), local.cols());
+        for (Eigen::Index i = 0; i < local.rows(); ++i) {
+            EXPECT_FALSE(std::isnan(local(i, i)));
+            EXPECT_GE(local(i, i), 0.0);
+            if (local(i, i) == 0.0 || std::isinf(local(i, i))) ++acted;
+        }
+    }
+    EXPECT_GT(used_local, 0);
+    EXPECT_GT(acted, 0);
 }
 
 }  // namespace gpr::tests

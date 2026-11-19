@@ -64,8 +64,20 @@ With $\hat{K}_Q = Q R R^T Q^T \succeq 0$, the matrix perturbation obeys
   \le \varepsilon_{\mathrm{asm}} + \eta_{\mathrm{sym}} + \eta_{\mathrm{scale}}
     + d_{\max}^2 \bigl(\eta_{\mathrm{es}} + (1 + \eta_{\mathrm{orth}}) \tilde{\lambda}_{\min}^-\bigr)
     + \eta_{\mathrm{qr}}\bigl(2\|B\|_F + \eta_{\mathrm{qr}}\bigr)
+    + \frac{t(2 - t)}{(1 - t)^2} \|\hat{B}\|_F^2
   =: \varepsilon_K,
 \]
+with $t = \gamma_3$ the relative error of one entry of $\hat{B}$ (two products
+and a square root). The last term is the departure of the factor as formed in
+the working type from the product of its exact factors. Each residual norm
+$\eta$ is not the norm of the computed residual $M$ alone, which an exactly
+cancelling sum drives to $0$. It is
+$\|M\|_F + \gamma_m \|A\|_F$ with $A$ the entrywise sum of the absolute
+values of the terms of each entry and $m$ the operation depth of an entry in
+any summation order, rounded upward. The operations in the directed margin on
+$\varepsilon_K$ are counted by the deepest term: five additions combine the
+six contributions, and the norm of $B$ (one square per entry, the sums and the
+root) adds its depth to the sum with $\eta_{\mathrm{qr}}$ and the product.
 and the certified minimum eigenvalue of $M_{\mathrm{true}}$ is
 \[
   \mu_{\min} = \sigma^2 + \lambda_{\min}^{\mathrm{cert}} - \varepsilon_K,
@@ -78,7 +90,10 @@ The noise $\sigma^2$ entering $M_{\mathrm{true}}$ is the one the trained
 factor inverts: the caller's variance floored by the same condition floor the
 mean, log-determinant and leave-one-out routes use,
 $\sigma_f^2 = \max(\sigma^2, (s_{\max}^2 - \kappa s_{\min}^2)/(\kappa - 1))$
-with $\kappa = 1/(n\epsilon)$. A noise below the floor, such as the exact $0$
+with $\kappa = 1/(n\epsilon)$, evaluated as
+$(n\epsilon\, s_{\max}^2 - s_{\min}^2)/(1 - n\epsilon)$ with directed rounding
+(the products and the quotient up, the divisor and $s_{\min}^2$ down), so the
+stored floor is not below the exact value. A noise below the floor, such as the exact $0$
 of an analytic oracle, therefore names one posterior. Both endpoints are
 the enclosure of that same $\sigma_f^2$. A larger noise would raise the
 posterior variance, so a lower endpoint computed there does not bound the
@@ -118,3 +133,44 @@ The certificate requires the stored kernel. A design-only factorization has
 no exact $K$ and is refused. =dropped_s2_max=, recorded by
 =recordDroppedSpectrum=, is the complement weight of the non-certified
 HS-SVD posterior. It is not an input of this enclosure.
+
+* Predicted Variance Is Never Negative
+
+A computed Schur diagonal $\hat{s} = k_0 - k_*^T M^{-1} k_*$ can fall below
+zero by cancellation when $k_*$ is nearly parallel to the range of $K$ and
+the nugget is zero or far below the kernel's rounding. The predicted
+variance of the HS-SVD paths passes every negative diagonal entry through
+=StableBasisND::floorCertifiedSchurDiagonal=, which encloses the same
+quantity with =BorderedSchurSign::PreserveSigned= and decides from the
+enclosure $[s_{\mathrm{lo}}, s_{\mathrm{hi}}]$:
+
+- $s_{\mathrm{lo}} \le 0 \le s_{\mathrm{hi}}$. The enclosure contains zero, so it
+  does not refute a true value of $0$, the negative value is roundoff and the
+  entry is set to $0$ (floored).
+- $s_{\mathrm{hi}} < 0$. The covariance is negative, not roundoff. The
+  entry becomes $+\infty$ and is counted as proven negative.
+- $s_{\mathrm{lo}} > 0$. The enclosure is wholly positive, so the floor's
+  condition is not met and the entry is left as computed and counted as
+  passed through. It can stay negative: the floor does not rewrite a value
+  the enclosure says is not near zero.
+- No enclosure (a design-only factorization, or $M$ not certified positive
+  definite). The entry becomes $+\infty$ and is counted as uncertified.
+
+On the paths that rewrite training-row channels with the latent formula
+below, that formula runs first and the floor skips the channels it replaced,
+so the counts describe the entries that remain.
+
+A nonnegative entry is never touched. =StableBasisND::schurFloorTotals= counts
+the four outcomes, so a floor is observable. The latent variance of a
+training row, $\eta^2 - \eta^4 q$, is floored the same way, against the error
+bound of =StableBasisND::trainingRowLatentErrorBound=, which includes the
+departure of the retained row from unit norm.
+
+Scaling to physical units is done outward in the working type. The scale
+$y^2 c$ is enclosed with one working step on each side, each endpoint takes
+the enclosing end of the scale and is rounded outward to binary64, and the
+noise report decides =certified= from the scaled endpoints. The noise report
+uses the same enclosure, calibration included, and not a binary64
+$y \cdot y$. A scaled product beyond binary64 is bounded by $+\infty$ above
+and the largest finite value below. A NaN, or a double-double with a
+non-finite low limb, has no bound and raises an error.

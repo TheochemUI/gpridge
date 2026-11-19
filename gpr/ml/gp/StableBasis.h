@@ -484,7 +484,67 @@ public:
     /// `interval` equals `floored`.
     BorderedNoiseReport borderedNoiseReport(double sigma2,
                                             double output_variance_scale) const;
+    /// The same report for the output frame y_scale^2 * calibration, with the
+    /// scale kept in the working type: it is the outward-rounded enclosure
+    /// [lower, upper] of y_scale^2 * calibration (varianceScaleEnclosure), not
+    /// a binary64 y_scale * y_scale. `floored` and `requested` are rounded
+    /// down through lower, `certificate_gap` up through upper, so the
+    /// certificate is the strict comparison of the reported endpoints and
+    /// agrees with the energy variance interval gate. Throws
+    /// BorderedVarianceError when the enclosure is not positive and finite.
+    BorderedNoiseReport borderedNoiseReport(double sigma2, double y_scale,
+                                            double calibration) const;
 
+    /// What floorCertifiedSchurDiagonal did to a diagonal.
+    struct SchurFloorReport {
+        /// Negative entries set to 0: the enclosure contains zero (lower
+        /// endpoint <= 0 <= upper endpoint), so it does not refute a true
+        /// value of 0 and the negative computed value is roundoff.
+        Eigen::Index floored = 0;
+        /// Entries whose enclosure lies entirely below 0. The posterior is
+        /// negative, not roundoff. They are set to +inf, never to 0.
+        Eigen::Index proven_negative = 0;
+        /// Negative or non-finite entries with no enclosure: the factor is
+        /// not certifiable or M is not certified positive definite. Set to
+        /// +inf.
+        Eigen::Index uncertified = 0;
+        /// Negative entries whose enclosure lies entirely above 0. The floor
+        /// applies only where the enclosure contains zero, so these are left
+        /// as computed.
+        Eigen::Index passed_through = 0;
+    };
+    /// Process-wide totals of SchurFloorReport over every call.
+    [[nodiscard]] static SchurFloorReport schurFloorTotals() noexcept;
+    static void resetSchurFloorTotals() noexcept;
+    /// `value(j)` is a computed Schur diagonal
+    ///   prior(j) - cross_j^T (K + sigma2 I)^(-1) cross_j.
+    /// Nonnegative finite entries are untouched. A negative entry is floored
+    /// to 0 only where the outward-rounded bordered enclosure of that same
+    /// quantity contains zero (lower <= 0 <= upper). Where the enclosure is
+    /// entirely negative the entry becomes +inf and counts as proven
+    /// negative. Where it is entirely positive the entry is left as
+    /// computed and counts as passed through. Without an enclosure it
+    /// becomes +inf and counts as uncertified.
+    /// `skip`, when given, has one flag per entry. A flagged entry has already
+    /// been replaced by another certified formula (the latent training-row
+    /// variance), so it is neither floored nor counted: the counts describe
+    /// the entries that remain in `value`.
+    SchurFloorReport floorCertifiedSchurDiagonal(
+        const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior,
+        double sigma2, Eigen::VectorXd& value,
+        const std::vector<char>* skip = nullptr) const;
+    /// Upper bound on the binary64 rounding error of the training-row latent
+    /// variance eta2 - eta2^2 q(row), q the diagonal of (K_r + eta2 I)^-1
+    /// assembled from the retained spectrum. It includes the departure of the
+    /// retained row from unit norm, which the nonnegativity of the latent
+    /// variance assumes. Infinite when it cannot be bounded.
+    [[nodiscard]] double trainingRowLatentErrorBound(Eigen::Index row,
+                                                     double sigma2) const;
+    /// Floors a computed latent variance. A negative value whose error bound
+    /// reaches 0 is roundoff and becomes 0. One whose bound stays negative
+    /// is proven negative and becomes +inf.
+    static double floorLatentVariance(double latent, double error_bound,
+                                      SchurFloorReport* report) noexcept;
     /// Whether this factorization retained the exact assembled kernel needed
     /// by noisyBorderedVarianceIntervals. Design-only factorizations are not
     /// eligible for certification.
@@ -637,6 +697,11 @@ public:
     /// applies, exposed so external covariance assembly inverts the
     /// SAME regularized operator.
     [[nodiscard]] double conditionFlooredNoise(double sigma2) const;
+    /// The condition floor of a descending singular spectrum, as
+    /// conditionFlooredNoise computes it from the retained one.
+    [[nodiscard]] static double conditionFlooredSigma2ForTesting(
+        const Eigen::VectorXd& singular_values, double sigma2,
+        Eigen::Index nobs);
 
     int rank() const
     {
@@ -680,6 +745,18 @@ public:
     /// Significand digits of the working type the design-variance
     /// accumulation runs in.
     [[nodiscard]] static int designVarianceWorkingDigitsForTesting() noexcept;
+    /// Operations a term of the training-row latent variance passes through,
+    /// which trainingRowLatentErrorBound scales the unit roundoff by.
+    [[nodiscard]] static long long latentVarianceOperationDepthForTesting(
+        Eigen::Index rank) noexcept;
+    /// The design variance of the rows of A_E at sigma2, and the retained
+    /// training design it contracts against.
+    [[nodiscard]] Eigen::VectorXd rangeVarianceFromDesignForTesting(
+        const Eigen::MatrixXd& A_E, double sigma2) const;
+    [[nodiscard]] const Eigen::MatrixXd& trainingDesignForTesting() const
+    {
+        return A_train_;
+    }
     /// The bordered factor's eps_K as hi + lo binary64 limbs, and the number
     /// of rounded operations the directed margin on it counts.
     void borderedEpsKForTesting(double& hi, double& lo, int& operations) const;
@@ -756,6 +833,16 @@ private:
     {
         return *backend_context_;
     }
+
+    // The noise report in training units, before any output scale.
+    struct TrainingNoiseReport {
+        double requested = 0.0;
+        double floored = 0.0;
+        double gap = std::numeric_limits<double>::infinity();
+        bool floor_active = false;
+        bool certifiable = false;
+    };
+    TrainingNoiseReport borderedTrainingNoiseReport(double sigma2) const;
 
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
     // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
