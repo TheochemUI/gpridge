@@ -1349,6 +1349,19 @@ int gpr_bq_n_lengthscales(gpr_bq_t bq);
 int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
                          const double* y, size_t y_len, const double* noise_var,
                          size_t noise_var_len, int n_obs, int n_dims);
+/* Train and store an explicit integration box. Each lower[d] is finite and
+ * strictly below upper[d], and every training coordinate lies in the closed
+ * interval. Null noise_var with a zero length stores zero noise, as
+ * gpr_bq_train_checked does. A null handle returns GPR_ERR_NULL_HANDLE. A
+ * short buffer, a non-finite value, or a point outside the box returns
+ * GPR_ERR_INVALID_ARG and leaves the model unchanged. This call stays on
+ * provisional ABI 1.18. */
+int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
+                                 const double* y, size_t y_len,
+                                 const double* noise_var, size_t noise_var_len,
+                                 const double* lower, size_t lower_len,
+                                 const double* upper, size_t upper_len,
+                                 int n_obs, int n_dims);
 int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
                           const double* y_new, size_t y_len,
                           const double* noise_var_new, size_t noise_var_len,
