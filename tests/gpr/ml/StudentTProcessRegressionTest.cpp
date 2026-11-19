@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "../../../gpr/ml/StudentTProcessRegression.h"
@@ -281,6 +282,109 @@ TEST_F(StudentTProcessRegressionTest, LocalVariancePrefactorUsesSuppliedSolve)
     const double expected = (2.0 * this->getHyperpriorB() + S) /
                             (2.0 * this->getHyperpriorA() + n - 2.0);
     EXPECT_NEAR(prefactor, expected, 1e-12);
+}
+
+namespace {
+
+// Ten collinear Lennard-Jones pairs, as docs/orgmode/howto/tprocess.org fits.
+// Rows are the energies followed by the six derivative channels.
+void collinearChain(EigenMatrix& x, Eigen::VectorXd& x_ind, Eigen::VectorXd& y)
+{
+    constexpr int n_obs = 10;
+    constexpr int n_coords = 6;
+    constexpr double first_separation = 1.0;
+    constexpr double separation_step = 0.08;
+    const int rows = n_obs * (n_coords + 1);
+    x.resize(rows, n_coords);
+    x_ind.resize(rows);
+    y = Eigen::VectorXd::Zero(rows);
+    for (int channel = 0; channel <= n_coords; ++channel) {
+        for (int i = 0; i < n_obs; ++i) {
+            const double d = first_separation + separation_step * i;
+            const double inv6 = std::pow(d, -6);
+            const double slope = 4.0 * (-12.0 * inv6 * inv6 + 6.0 * inv6) / d;
+            const int row = channel * n_obs + i;
+            x.row(row).setZero();
+            x(row, 3) = d;
+            x_ind(row) = channel;
+            if (channel == 0)
+                y(row) = 4.0 * (inv6 * inv6 - inv6);
+            else if (channel == 1)
+                y(row) = -slope;
+            else if (channel == 4)
+                y(row) = slope;
+        }
+    }
+}
+
+template <class Model>
+void expectGradientMatchesObjective(Model& model, const EigenMatrix& x,
+                                    const Eigen::VectorXd& x_ind,
+                                    const Eigen::VectorXd& y)
+{
+    constexpr double fd_step = 1e-5;
+    constexpr double relative_tolerance = 1e-3;
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    EnergyAndGradient analytic(energy, gradient);
+    model.evaluateEnergyAndGradient(w, x, x_ind, y, analytic);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), w.size());
+    for (int j = 0; j < w.size(); ++j) {
+        Eigen::VectorXd plus = w;
+        Eigen::VectorXd minus = w;
+        plus(j) += fd_step;
+        minus(j) -= fd_step;
+        double energy_plus = 0.0, energy_minus = 0.0;
+        Eigen::VectorXd gradient_plus, gradient_minus;
+        EnergyAndGradient e_plus(energy_plus, gradient_plus);
+        EnergyAndGradient e_minus(energy_minus, gradient_minus);
+        model.evaluateEnergyAndGradient(plus, x, x_ind, y, e_plus);
+        model.evaluateEnergyAndGradient(minus, x, x_ind, y, e_minus);
+        const double fd = (energy_plus - energy_minus) / (2.0 * fd_step);
+        EXPECT_NEAR(gradient(j), fd,
+                    relative_tolerance * std::max(1.0, std::abs(fd)))
+            << "theta[" << j << "]";
+    }
+}
+
+template <class Model>
+void configureChainModel(Model& model, const AtomsConfiguration& conf_info)
+{
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+    model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    GPRSetup gpr_params;
+    gpr_params.sigma2 = 1e-8;
+    gpr_params.jitter_sigma2 = 1e-5;
+    model.setParameters(gpr_params);
+    model.getLikGaussian().setSigma2(1e-8);
+}
+
+}  // namespace
+
+TEST_F(StudentTProcessRegressionTest,
+       GaussianObjectiveGradientMatchesItsFiniteDifference)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    GaussianProcessRegression gp;
+    configureChainModel(gp, conf_info);
+    expectGradientMatchesObjective(gp, chain_x, chain_ind, chain_y);
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       ObjectiveGradientMatchesItsFiniteDifference)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    configureChainModel(*this, conf_info);
+    this->setHyperpriorParameters(1.0, 1.0);
+    expectGradientMatchesObjective(*this, chain_x, chain_ind, chain_y);
 }
 
 }  // namespace tests

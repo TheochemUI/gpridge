@@ -46,6 +46,10 @@ double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
     double edata =
         log_det + 0.5 * (2.0 * hp_a_ + n) * std::log(1.0 + S / (2.0 * hp_b_));
 
+    // The gradient at this theta weighs its data term with these.
+    data_rows_ = static_cast<double>(n);
+    data_quadratic_ = S;
+
     // Cache the TP prefactor for variance scaling
     double n_adj = (n > 2) ? static_cast<double>(n - 2) : 0.0;
     tp_prefactor_ = (2.0 * hp_b_ + S) / (2.0 * hp_a_ + n_adj);
@@ -58,121 +62,13 @@ double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
     return energy;
 }
 
-void StudentTProcessRegression::evaluateGradient(const EigenMatrix& x,
-                                                 const Eigen::VectorXd& x_ind,
-                                                 const Eigen::VectorXd& y,
-                                                 Eigen::VectorXd& gradient)
+double StudentTProcessRegression::hyperparameterDataTermScale() const
 {
-    // The TP gradient has the same structure as GP but with a different
-    // scaling on the data term:
-    //   GP:  gdata = 0.5 * (Cdl - Bdl)
-    //   TP:  gdata = 0.5 * Cdl - tp_scale * 0.5 * Bdl
-    //
-    // Rather than duplicating the complex block assembly code, we call
-    // the base GP gradient and then correct the scaling.
-    //
-    // This works because:
-    //   gp_gdata = 0.5 * Cdl - 0.5 * Bdl
-    //   tp_gdata = 0.5 * Cdl - tp_scale * 0.5 * Bdl
-    //            = gp_gdata + (1 - tp_scale) * 0.5 * Bdl
-    //
-    // We compute the correction term separately.
-
-    // First, get the GP gradient
-    GaussianProcessRegression::evaluateGradient(x, x_ind, y, gradient);
-
-    // Now compute the correction: (1 - tp_scale) * 0.5 * Bdl for each param
-    Index_t n = static_cast<Index_t>(x.rows());
-    double S = b.dot(b);
-    double tp_scale = (hp_a_ + 0.5 * n) / (hp_b_ + 0.5 * S);
-    double correction_factor = (1.0 - tp_scale) * 0.5;
-
-    if (std::abs(correction_factor) > 1e-30) {
-        const Eigen::VectorXd alpha = backend().back_solve(L, b);
-
-        Eigen::VectorXd uDdim;
-        extractUniqueIndices(x_ind, uDdim);
-
-        // Rebuild the derivative kernel matrices (same as base class)
-        std::vector<FieldMatrixd> DKffa;
-        FieldMatrixd x_loc_0;
-        std::vector<EigenMatrix> DKffc;
-        FieldMatrixIdx dims1, dims2;
-        Index_t nrep = getNumberOfRepetitiveIndices(x_ind);
-
-        x_loc_0.resize(nrep, static_cast<Index_t>(x.cols()) + 1);
-        x_loc_0.setZero();
-        dims1.resize(1, 1);
-        dims2.resize(1, 1);
-
-        extractCoordinatesByIndex(x, x_ind, 0, x_loc_0);
-        sexpat_cov_func->calculateGradOfCovMatrix(x_loc_0, x_loc_0, DKffa);
-
-        if (!DKffa.empty()) {
-            DKffc.resize(DKffa.size());
-            for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size());
-                 ++elt) {
-                DKffc[elt].resize(x.rows(), x.rows());
-                assignBlockToMatrix(x_ind, x_ind, 0, 0, DKffa[elt], DKffc[elt]);
-            }
-
-            FieldMatrixd x_loc_1, x_loc_2;
-            x_loc_1.resize(nrep, static_cast<Index_t>(x.cols()) + 1);
-            x_loc_1.setZero();
-            x_loc_2.resize(nrep, static_cast<Index_t>(x.cols()) + 1);
-            x_loc_2.setZero();
-            std::vector<FieldMatrixd> Kdf, Kdf2, D;
-
-            for (Index_t ni = 0; ni < uDdim.size(); ++ni) {
-                Kdf.clear();
-                Kdf2.clear();
-                D.clear();
-                dims1(0, 0) = uDdim[ni];
-                extractCoordinatesByIndex(x, x_ind, uDdim[ni], x_loc_1);
-                sexpat_cov_func->calculateGradOfCovMatrixWithDerivatives(
-                    x_loc_1, x_loc_0, dims1, Kdf);
-                sexpat_cov_func->calculateGradOfCovMatrixWithDerivatives2(
-                    x_loc_1, x_loc_1, dims1, dims1, D);
-                for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size());
-                     ++elt) {
-                    assignBlockToMatrix(x_ind, x_ind, uDdim[ni], 0, Kdf[elt],
-                                        DKffc[elt]);
-                    assignBlockToMatrix(x_ind, x_ind, 0, uDdim[ni], Kdf[elt],
-                                        DKffc[elt], true);
-                    assignBlockToMatrix(x_ind, x_ind, uDdim[ni], uDdim[ni],
-                                        D[elt], DKffc[elt]);
-                }
-                for (Index_t mi = ni + 1; mi < uDdim.size(); ++mi) {
-                    dims2(0, 0) = uDdim[mi];
-                    extractCoordinatesByIndex(x, x_ind, uDdim[mi], x_loc_2);
-                    sexpat_cov_func->calculateGradOfCovMatrixWithDerivatives2(
-                        x_loc_1, x_loc_2, dims1, dims2, Kdf2);
-                    for (Index_t elt = 0;
-                         elt < static_cast<Index_t>(DKffa.size()); ++elt) {
-                        assignBlockToMatrix(x_ind, x_ind, uDdim[ni], uDdim[mi],
-                                            Kdf2[elt], DKffc[elt]);
-                        assignBlockToMatrix(x_ind, x_ind, uDdim[mi], uDdim[ni],
-                                            Kdf2[elt], DKffc[elt], true);
-                    }
-                }
-            }
-
-            // Apply correction: gradient += correction_factor * Bdl
-            Eigen::VectorXd DKb;
-            for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size());
-                 ++elt) {
-                DKb.noalias() = DKffc[elt] * alpha;
-                double Bdl = alpha.dot(DKb);
-                gradient(elt) += correction_factor * Bdl;
-            }
-        }
-        if (currentThetaIncludesLikelihoodNoise() &&
-            gradient.size() > covarianceParameterCount()) {
-            const double Bdl_noise =
-                likelihoodNoiseVariance() * alpha.squaredNorm();
-            gradient(gradient.size() - 1) += correction_factor * Bdl_noise;
-        }
-    }
+    // d/dtheta of 0.5 (2a + n) log(1 + S / 2b) is -(a + n/2) / (b + S/2) times
+    // the Gaussian data term 0.5 alpha^T dK alpha, with S = y^T C^{-1} y. n and
+    // S are those of the energy evaluated at this theta.
+    if (data_rows_ <= 0.0) return 1.0;
+    return (hp_a_ + 0.5 * data_rows_) / (hp_b_ + 0.5 * data_quadratic_);
 }
 
 void StudentTProcessRegression::calculateVariance(Observation& image1)
