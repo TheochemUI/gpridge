@@ -667,6 +667,8 @@ gpr_optim_sources = files(
     'gpr/bo/BayesianQuadrature.cpp',
     'gpr/bo/MaternMixture.cpp',
     'gpr/bo/KernelEmbedding.cpp',
+    'gpr/bo/DerivativeGP.cpp',
+    'gpr/bo/DerivativeQuadrature.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
     'gpr/quantum/ArcTailOptimizer.cpp',
