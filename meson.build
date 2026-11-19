@@ -2849,6 +2849,9 @@ if get_option('do_install')
             'SketchedHessianH0.h',
             'StencilIndex.h',
         ],
+        'gpr/policy': [
+            'TrainingPolicy.h',
+        ],
         'gpr/potentials': [
             'ActiveGP.h',
             'ActiveGPPotential.h',

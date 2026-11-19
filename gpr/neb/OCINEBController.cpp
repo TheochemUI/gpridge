@@ -1893,6 +1893,8 @@ MmfPosteriorActionFingerprint probeMmfPosteriorAction(
     gpr::InputParameters parameters = buildDimerParameters(
         neb_config, oci_config, parameter_atoms, use_analytic_hssvd);
     atmd::AtomicDimer dimer;
+    if (neb_config.training_policy != nullptr)
+        dimer.setTrainingPolicy(neb_config.training_policy);
     dimer.setProjectRigidModesForConvergence(true);
     // The band index certificate decides the saddle claim.
     dimer.setForceStopCertificateStep(0.0);
@@ -3247,6 +3249,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool per_image_ready = dimer_model_owner >= 0;
 
     atmd::AtomicDimer dimer;
+    if (neb_config.training_policy != nullptr)
+        dimer.setTrainingPolicy(neb_config.training_policy);
     dimer.setWallClockLimit(neb_config.wall_clock_limit);
     dimer.setProjectRigidModesForConvergence(true);
     // The band index certificate decides the saddle claim.
@@ -4573,8 +4577,16 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     OCINEBResult result;
 
     if (!detail::shouldInstallOciMmfHook(neb_config, oci_config_in)) {
-        result.neb_result =
-            gpNEB(oracle, initial, final_state, n_images, neb_config, &session);
+        if (neb_config.training_policy != nullptr &&
+            neb_config.training_search_kind == policy::SearchKind::Neb) {
+            GPNEBConfig tagged = neb_config;
+            tagged.training_search_kind = policy::SearchKind::OciNeb;
+            result.neb_result =
+                gpNEB(oracle, initial, final_state, n_images, tagged, &session);
+        } else {
+            result.neb_result = gpNEB(oracle, initial, final_state, n_images,
+                                      neb_config, &session);
+        }
         result.barrier_energy = result.neb_result.barrier_energy;
         if (result.neb_result.path) {
             result.ci_final_position =
@@ -4619,6 +4631,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int dimer_saddle_image_idx = -1;
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
+    if (neb_cfg_with_hook.training_search_kind == policy::SearchKind::Neb)
+        neb_cfg_with_hook.training_search_kind = policy::SearchKind::OciNeb;
     neb_cfg_with_hook.current_ci_oracle_priority =
         [controller, handoff_trap_state, kappa = neb_config.ucb_kappa](
             const NEBPath& path, int ci_image_idx, int outer_iter,
@@ -4914,6 +4928,8 @@ IndexEscapeResult runIndexEscapeGpDimer(
     }
 
     atmd::AtomicDimer dimer;
+    if (neb_config.training_policy != nullptr)
+        dimer.setTrainingPolicy(neb_config.training_policy);
     dimer.setProjectRigidModesForConvergence(true);
     // The band index certificate decides the saddle claim.
     dimer.setForceStopCertificateStep(0.0);

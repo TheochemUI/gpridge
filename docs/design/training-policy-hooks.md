@@ -1,0 +1,103 @@
+# Training policy hooks
+
+A search that owns a Gaussian process decides, on its own, when to call the
+true potential, which of those calls become training rows, when to optimise
+the hyperparameters, and when to rebuild the factor. This note maps those
+decisions and the hook that lets a caller replace them without a second copy
+of the driver.
+
+The hook is a C++ virtual interface, `gpr::policy::TrainingPolicy`, and the
+same methods on a Python object. A null pointer is the default. The search
+does not call the interface, does not probe the posterior, and does not
+allocate. `DefaultTrainingPolicy` answers with the flags the engine already
+computed, so a search that is handed one matches a search that is handed
+nothing.
+
+The C API is unchanged. ABI 1.16 is the HS-SVD backend knob. A later C
+callback struct for this interface would be ABI 1.17.
+
+## Where the engine decides
+
+| Decision | Minimiser | GP-NEB and OCI-NEB | Dimer |
+| --- | --- | --- | --- |
+| Oracle, endpoints, certificates, stencils | The initial point is consulted. Its variance is not finite, so a variance policy defers. | Not consulted. Endpoints, current-chain certificates and force stencils are measured. | Curvature probes and the final certificate are not vetoed. |
+| Oracle, initial perturbations | Consulted. The variance is not finite yet. | The initial design is not consulted. | |
+| Oracle, trust exit | Consulted when the distance to the training set is at least 0.95 times `trust_radius` and the budget allows. | Folded into the acquisition batch. | The engine's EMD and IMSPE skips stay. A policy can suppress a call the variance gate would still make. |
+| Oracle, convergence check | Consulted when the surrogate gradient norm is below `conv_tol` and the point is not already stored. | Not a separate hook. | The final certificate is not vetoed. |
+| Oracle, variance | No built-in gate. A threshold applies where a posterior exists. | The acquisition batch, after the planner has chosen targets. Energy variance is filled only when a policy is set. | `maybeSkipAccurateViaVariance`. When the built-in gate is off, variance is computed only for a non-null policy. |
+| Training admission | The initial point always. A perturbation when its energy is finite. A convergence row when it is finite. A trust-exit row always. The policy then selects. | Every measured acquisition row, after the session's exact-position merge. The policy is an extra filter. | `appendObservationIfInformative`, after the policy selects. The engine's EMD rule still runs on the rows that remain. |
+| Prune | `retain_training_rows` after admission, and only when the index list is not the identity. | The same, on the global training set. The training revision advances only then. Per-image models are not rewritten. | At the start of `refitGPRModel`. |
+| Hyperparameter refit | Every outer iteration, on a new model. | The cold start, a frozen-environment update, and the post-acquisition refit. A refusal conditions at the current hyperparameters and sets the fitted revision, so the cadence does not undo it. | `optimizeGPRModel` when the existing condition says to optimise. The stationarity refresh still runs on the null path. |
+| Factor rebuild or append | A new model each outer iteration. A refusal still factors that model at the frozen hyperparameters. | Between refits the session appends a suffix. A refusal uses that append when it is legal, and otherwise conditions the whole set. | `refreshGPRModelFixedTheta` appends when the factor can take the new rows. |
+| Candidates | The gradient step, and the initial perturbations. | The acquisition batch. One GP-OIE outer is about one image, plus stencil and rejected-proposal targets the planner added. | The midpoint, and a structural image-1 probe. |
+
+A policy can suppress a call or a refit the engine was about to make. It
+cannot force one the engine declined. `engine_would_call_oracle` is true at
+every site that consults the policy.
+
+Withholding an acquisition row can make the planner ask for the same
+geometry again. That is the caller's choice. The local-tier Cartesian model
+keeps its own window and refit schedule. Standard and true-potential AIE
+have no surrogate decision to consult.
+
+## Interface
+
+```
+should_call_oracle(state) -> bool
+select_training_points(candidates, current_set) -> indices
+should_retrain_hyperparameters(state) -> bool
+should_rebuild_factor(state) -> bool
+retain_training_rows(rows) -> indices
+```
+
+`should_rebuild_factor` is read only when the hyperparameters are not
+refit. A refit rebuilds the factor because the hyperparameters changed.
+`retain_training_rows` is read after admission. An identity index list does
+not rewrite the training set and does not advance the training revision.
+
+`SearchState` carries the search kind, the oracle role, the iteration, the
+oracle count, the training size, the refit count, the image index, the
+energy and force variances, the trust radius, the distance to the training
+set, and the three engine flags. `positions` and `gp` are valid only for
+the call. Python receives copies: a position vector and the packed
+hyperparameters. It does not receive the live model.
+
+Python callbacks run with the GIL acquired for the call and released again
+before the search continues. The binding holds the policy and the oracle
+callable by reference. It does not copy either into an object that is
+destroyed while the GIL is released. A callback that raises, or that
+returns a value of the wrong type, becomes `InvalidArgumentError`. An
+object with none of the five methods is rejected before the search starts.
+A missing method uses the C++ default for that decision.
+
+The searches that take the policy are `gp_minimize`, `gpNEB` (the pointer
+lives on `GPNEBConfig`), `runOCINEB`, and `AtomicDimer::setTrainingPolicy`.
+`runOCINEB` labels the state `oci_neb` and installs the same pointer on the
+dimer bursts. Other entry points can forward the same object later.
+
+## Recipes
+
+`SizeCapPolicy(max_size)` admits rows and then keeps `max_size` of them by
+farthest-point selection. Row 0 stays. Each later row maximises the
+Euclidean distance to the nearest kept row. Ties take the lowest index.
+The returned indices are sorted. `max_size` is an integer of at least 1.
+
+`DistanceDedupPolicy(min_distance)` drops a candidate whose Euclidean
+distance to a kept row is strictly below `min_distance`. The distance is
+the norm of the flat coordinate difference, in the same unit as the
+coordinates. Equality is kept. The comparison includes the current training
+set and candidates accepted earlier in the same call. `min_distance` is
+finite and positive.
+
+`VarianceThresholdPolicy(variance_threshold)` allows a call the engine
+wants only when the posterior energy variance is strictly greater than
+`variance_threshold`, in eV^2. A variance that is not finite defers to the
+engine. `variance_threshold` is finite and non-negative.
+
+`FreezeHyperparametersPolicy(freeze_after_oracle_calls)` allows a refit the
+engine wants while `oracle_calls` is strictly below that count. Zero
+freezes before the first fit: the seeded hyperparameters are kept and the
+optimiser does not run. The count is an integer of at least 0.
+
+The same four classes are in `gpr/policy/TrainingPolicy.h` and
+`python/gpr_optim/policy.py`.

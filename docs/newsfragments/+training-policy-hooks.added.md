@@ -1,0 +1,1 @@
+`gp_minimize`, `gp_neb`, `run_ocineb` and `AtomicDimer.set_training_policy` take a training policy. The default is the engine's own decision. `SizeCapPolicy`, `DistanceDedupPolicy`, `VarianceThresholdPolicy` and `FreezeHyperparametersPolicy` are the four shipped recipes. The C API is unchanged.
