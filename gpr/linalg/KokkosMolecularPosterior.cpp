@@ -754,7 +754,8 @@ bool KokkosMolecularPosterior::matchesTraining(
     return valid() && sameVector(lengths, s.length_witness) &&
            magnitude == s.hyper.magnitude &&
            constant == s.hyper.energy_constant && nugget == s.nugget &&
-           jitter == s.configured_jitter && identical(rows, s.training.witness) &&
+           jitter == s.configured_jitter &&
+           identical(rows, s.training.witness) &&
            sameVector(channels, s.training.indices) &&
            sameVector(noise, s.noise_witness);
 }
