@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) gpridge developers
-"""Generate the R and Julia ABI pins from the public C header."""
+"""Generate binding ABI pins from the public C header."""
 
 from __future__ import annotations
 
@@ -12,6 +12,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "gpr" / "capi" / "gpr_optim_c.h"
 TARGETS = (
+    (
+        ROOT / "fortran" / "gpr_optim.f90",
+        r"(?m)^(\s*integer\(c_int\), parameter, public :: GPR_C_ABI_MAJOR = )\d+"
+        r"(\n\s*integer\(c_int\), parameter, public :: GPR_C_ABI_MINOR = )\d+",
+        r"\g<1>{major}\g<2>{minor}",
+    ),
     (
         ROOT / "r" / "gpridge" / "R" / "gpridge.R",
         r"(?m)^(\s*GPR_C_ABI_MAJOR\s*=\s*)\d+L,(\n\s*GPR_C_ABI_MINOR\s*=\s*)\d+L,",
