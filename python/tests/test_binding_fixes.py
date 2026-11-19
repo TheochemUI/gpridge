@@ -10,6 +10,7 @@ Each test fails on the code before the fix it covers.
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -183,11 +184,30 @@ def test_the_core_source_includes_the_gil_guard_after_nanobind():
     assert source.index("NB_MODULE(_core, m)") > guard
 
 
+def _pinned_nanobind_include():
+    """The include directory of the nanobind that the extension builds against.
+
+    subprojects/nanobind.wrap pins it. A pip-installed nanobind is not the same
+    library: from nanobind 3 the module slots are filled in by the compiled
+    library and not by the NB_MODULE_SLOTS_2 header macro that nb_module_gil.h
+    replaces, so a probe built from the wrong header says nothing about the
+    module that ships.
+    """
+    wrap = (ROOT / "subprojects/nanobind.wrap").read_text()
+    directory = re.search(r"^directory\s*=\s*(\S+)", wrap, re.MULTILINE).group(1)
+    include = ROOT / "subprojects" / directory / "include"
+    assert (include / "nanobind/nb_defs.h").is_file(), (
+        f"{include} is missing; configure the build so meson fetches the "
+        "pinned nanobind"
+    )
+    return include
+
+
 def _preprocess_free_threaded_module(tmp_path, with_guard):
     """Preprocess an NB_MODULE as nanobind sees a free-threaded interpreter."""
     import sysconfig
 
-    nanobind = pytest.importorskip("nanobind")
+    nanobind_include = _pinned_nanobind_include()
     compiler = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
     if compiler is None:
         pytest.skip("no C++ compiler")
@@ -210,7 +230,7 @@ def _preprocess_free_threaded_module(tmp_path, with_guard):
             "-E",
             "-std=c++17",
             f"-I{sysconfig.get_paths()['include']}",
-            f"-I{nanobind.include_dir()}",
+            f"-I{nanobind_include}",
             f"-I{ROOT / 'python/gpr_optim'}",
             str(probe),
         ],
@@ -218,18 +238,26 @@ def _preprocess_free_threaded_module(tmp_path, with_guard):
         text=True,
     )
     if done.returncode != 0:
-        pytest.skip(f"cannot preprocess nanobind here: {done.stderr[-200:]}")
+        pytest.fail(f"cannot preprocess nanobind here: {done.stderr[-200:]}")
     return done.stdout
+
+
+def test_the_gil_probe_builds_against_the_nanobind_the_wrap_pins():
+    include = _pinned_nanobind_include()
+    header = (include / "nanobind/nb_defs.h").read_text()
+    assert "NB_MODULE_SLOTS_2" in header, (
+        "this nanobind no longer fills the module slots from the header "
+        "macro, so nb_module_gil.h cannot guard the declaration"
+    )
 
 
 def test_a_free_threaded_build_would_not_declare_the_gil_unnecessary(tmp_path):
     assert (ROOT / "python/gpr_optim/nb_module_gil.h").is_file()
     plain = _preprocess_free_threaded_module(tmp_path, with_guard=False)
     guarded = _preprocess_free_threaded_module(tmp_path, with_guard=True)
-    nanobind = pytest.importorskip("nanobind")
-    major = int(nanobind.__version__.split(".", 1)[0])
-    if major >= 3:
-        # nanobind 3 moved the free-threaded slot to its compiled runtime.
+    header = (_pinned_nanobind_include() / "nanobind/nb_defs.h").read_text()
+    if "NB_MODULE_SLOTS_2" not in header:
+        # nanobind 3+ moved the free-threaded slot to its compiled runtime.
         # NB_MODULE itself no longer expands Py_MOD_GIL_NOT_USED, regardless
         # of whether NB_FREE_THREADED is defined.  The guard is deliberately
         # a no-op for this ABI and both preprocessing modes must agree.
