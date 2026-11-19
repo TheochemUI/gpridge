@@ -18,7 +18,7 @@ The :doc:`Python API reference </autoapi/index>` is generated from the source
 and has the signature and docstring of every class, method and function.
 #+end_export
 
-Four pages show the package in use:
+Five pages show the package in use:
 
 - [[file:../../tutorials/gp_surface.org][Use a trained GP as a potential]] trains, inspects, minimizes, and compares
   one GP through its position, ASE, and rgpot interfaces.
