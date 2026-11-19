@@ -2924,20 +2924,31 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     }
     if (!strcmp(op, "fit_hyperparameters")) {
         gpr_marginal_likelihood_report_t r;
+        const char* names[] = {"objective",
+                               "log_determinant",
+                               "quadratic",
+                               "signal_variance",
+                               "noise_variance",
+                               "n_lengthscales",
+                               "optimizer_iterations",
+                               "lengthscales"};
+        SEXP values[8], lengthscales;
         n = gpr_bq_n_lengthscales(q);
-        PROTECT(out = Rf_allocVector(REALSXP, n));
+        PROTECT(lengthscales = Rf_allocVector(REALSXP, n));
         status = gpr_bq_fit_hyperparameters_checked(
-            q, require_int(list_elt(payload, "mode")), &r, REAL(out), n);
+            q, require_int(list_elt(payload, "mode")), &r, REAL(lengthscales),
+            n);
         if (status) gpr_r_error(status);
-        /* The report fields remain directly represented in the C record. */
-        (void)r.objective;
-        (void)r.log_determinant;
-        (void)r.quadratic;
-        (void)r.signal_variance;
-        (void)r.noise_variance;
-        (void)r.n_lengthscales;
-        (void)r.optimizer_iterations;
-        UNPROTECT(1);
+        PROTECT(values[0] = scalar_real(r.objective));
+        PROTECT(values[1] = scalar_real(r.log_determinant));
+        PROTECT(values[2] = scalar_real(r.quadratic));
+        PROTECT(values[3] = scalar_real(r.signal_variance));
+        PROTECT(values[4] = scalar_real(r.noise_variance));
+        PROTECT(values[5] = scalar_int(r.n_lengthscales));
+        PROTECT(values[6] = scalar_int(r.optimizer_iterations));
+        values[7] = lengthscales;
+        PROTECT(out = named_list(names, values, 8));
+        UNPROTECT(9);
         return out;
     }
     if (!strcmp(op, "predict")) {
@@ -3120,18 +3131,22 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     }
     if (!strcmp(op, "calibrate_loo_scores")) {
         gpr_bq_loo_report_t r;
+        const char* names[] = {"report", "z_scores"};
+        SEXP summary;
         n = gpr_bq_n_observations(q);
         PROTECT(out = Rf_allocVector(REALSXP, n));
         status = gpr_bq_calibrate_loo_scores_checked(
             q, require_double(list_elt(payload, "nominal_probability")), &r,
             REAL(out), n);
         if (status) gpr_r_error(status);
-        (void)r.summary;
-        (void)r.z_score_count;
-        if ((size_t)n > r.z_score_count)
-            out = Rf_lengthgets(out, (R_xlen_t)r.z_score_count);
-        UNPROTECT(1);
-        return out;
+        if ((size_t)n != r.z_score_count)
+            Rf_error("BQ LOO score count changed during calibration");
+        PROTECT(summary = bq_calibration(&r.summary));
+        elts[0] = summary;
+        elts[1] = out;
+        PROTECT(x = named_list(names, elts, 2));
+        UNPROTECT(3);
+        return x;
     }
     /* Cumulative and acquisition operations share matrix-shaped payloads. */
     if (!strcmp(op, "integrate_cumulative") ||
@@ -3157,12 +3172,15 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
                 int draws = require_int(list_elt(payload, "n_draws"));
                 double* buf;
                 PROTECT(out = Rf_allocMatrix(REALSXP, draws, n));
-                buf = REAL(out);
+                buf = (double*)R_alloc((size_t)n * draws, sizeof(double));
                 status = gpr_bq_sample_cumulative_checked(
                     q, REAL(lower), Rf_length(lower), rows, (size_t)n * d, n, d,
                     draws, (uint64_t)Rf_asReal(list_elt(payload, "seed")), buf,
                     (size_t)n * draws);
                 if (status) gpr_r_error(status);
+                for (int draw = 0; draw < draws; ++draw)
+                    for (int limit = 0; limit < n; ++limit)
+                        REAL(out)[draw + draws * limit] = buf[draw * n + limit];
                 UNPROTECT(1);
                 return out;
             }
@@ -3176,13 +3194,17 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
         {
             double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
+            const double* noise_values =
+                noise == R_NilValue ? NULL : REAL(noise);
+            const R_xlen_t noise_length =
+                noise == R_NilValue ? 0 : Rf_xlength(noise);
             copy_rows(REAL(x), n, d, rows);
             if (!strcmp(op, "candidate_variance_reduction")) {
                 PROTECT(out = Rf_allocVector(REALSXP, n));
                 status = gpr_bq_candidate_variance_reduction_checked(
                     q, REAL(lower), Rf_length(lower), REAL(upper),
-                    Rf_length(upper), rows, (size_t)n * d, REAL(noise),
-                    Rf_xlength(noise), n, d, REAL(out), n);
+                    Rf_length(upper), rows, (size_t)n * d, noise_values,
+                    noise_length, n, d, REAL(out), n);
                 if (status) gpr_r_error(status);
                 UNPROTECT(1);
                 return out;
@@ -3193,8 +3215,8 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
                 PROTECT(elts[1] = Rf_allocVector(REALSXP, batch));
                 status = gpr_bq_select_batch_candidates_checked(
                     q, REAL(lower), Rf_length(lower), REAL(upper),
-                    Rf_length(upper), rows, (size_t)n * d, REAL(noise),
-                    Rf_xlength(noise), n, d, batch, INTEGER(elts[0]), batch,
+                    Rf_length(upper), rows, (size_t)n * d, noise_values,
+                    noise_length, n, d, batch, INTEGER(elts[0]), batch,
                     REAL(elts[1]), batch);
                 if (status) gpr_r_error(status);
                 PROTECT(out = named_list(names, elts, 2));
