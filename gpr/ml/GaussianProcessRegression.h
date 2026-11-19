@@ -516,6 +516,21 @@ public:
         double* max_force_error = nullptr, double* max_force_sd = nullptr,
         double* evidence_nats = nullptr, double variance_calibration = 1.0,
         RefitTrustReport* trust_report = nullptr);
+    /// Judges measured rows (R, E and G of ~rows~) by the evidence they add
+    /// to a budget a caller keeps across calls. Every row is judged in its
+    /// forces, as measuredRowsAgreeWithPosterior does, and in its energy: an
+    /// energy error above the posterior energy spread sd adds (e/sd)^2/2 -
+    /// 1/2 nats as well. ~evidence_total~ receives ~evidence_spent~ plus the
+    /// evidence of these rows, and the rows are Contradicted when that total
+    /// reaches one nat, so rows judged one call at a time cost what the same
+    /// rows cost in one call. Unmeasurable (the total is ~evidence_spent~)
+    /// when the forces cannot be judged, or an energy, its prediction or its
+    /// variance is not finite. A heuristic of independent Gaussian surprises:
+    /// it ignores covariances and bounds no quantity derived from the
+    /// posterior.
+    MeasuredRowVerdict measuredRowsWithinEvidenceBudget(
+        const Observation& rows, ConvergenceNormType force_norm,
+        double evidence_spent, double& evidence_total);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept

@@ -1611,6 +1611,55 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     return MeasuredRowVerdict::Consistent;
 }
 
+GaussianProcessRegression::MeasuredRowVerdict
+GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
+    const Observation& rows, ConvergenceNormType force_norm,
+    double evidence_spent, double& evidence_total)
+{
+    evidence_total = evidence_spent;
+    if (rows.E.rows() != rows.R.rows() || rows.E.cols() != 1 ||
+        !rows.E.allFinite() || !std::isfinite(evidence_spent) ||
+        evidence_spent < 0.0)
+        return MeasuredRowVerdict::Unmeasurable;
+    double force_evidence = 0.0;
+    if (measuredRowsAgreeWithPosterior(rows, force_norm, nullptr, nullptr,
+                                       &force_evidence) ==
+        MeasuredRowVerdict::Unmeasurable)
+        return MeasuredRowVerdict::Unmeasurable;
+    double energy_evidence = 0.0;
+    for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
+        Observation mean;
+        mean.R = rows.R.middleRows(row, 1);
+        calculatePotentialDispatched(mean);
+        Observation variance;
+        variance.R = rows.R.middleRows(row, 1);
+        calculateVarianceDispatched(variance);
+        const double predicted = mean.E(0, 0);
+        const double spread_squared = variance.E(0, 0);
+        if (!std::isfinite(predicted) || !std::isfinite(spread_squared) ||
+            spread_squared < 0.0)
+            return MeasuredRowVerdict::Unmeasurable;
+        const double error = std::abs(rows.E(row, 0) - predicted);
+        const double spread = std::sqrt(spread_squared);
+        if (error > spread) {
+            const double ratio = spread > 0.0
+                                     ? error / spread
+                                     : std::numeric_limits<double>::infinity();
+            energy_evidence += std::isfinite(ratio)
+                                   ? 0.5 * (ratio * ratio - 1.0)
+                                   : std::numeric_limits<double>::infinity();
+        }
+    }
+    evidence_total = evidence_spent + force_evidence + energy_evidence;
+    if (evidence_total >= 1.0) {
+#ifdef USE_RGMIN
+        forgetRgminSessions();
+#endif
+        return MeasuredRowVerdict::Contradicted;
+    }
+    return MeasuredRowVerdict::Consistent;
+}
+
 bool GaussianProcessRegression::configureMinimumModeRefit(
     const Observation& oracle, double force_tolerance,
     ConvergenceNormType force_norm, const RefitTrustReport* trust_report)
