@@ -210,6 +210,54 @@ struct CalibrationReport
     mean_log_predictive_density::Cdouble
 end
 
+struct BQConfig
+    dimension::Cint
+    kernel::Cint
+    ard::Cint
+    hyper_mode::Cint
+    magn_sigma2::Cdouble
+    lengthscale::Cdouble
+    extra_sigma2::Cdouble
+    optimize_extra_sigma2::Cint
+    jitter_sigma2::Cdouble
+    kappa_max::Cdouble
+    use_prior_mean::Cint
+    ls_prior_mu::Cdouble
+    ls_prior_s2::Cdouble
+    ls_prior_nu::Cdouble
+    tp_hyperprior_a::Cdouble
+    tp_hyperprior_b::Cdouble
+    quad_nodes::Cint
+    gl_max_panels::Cint
+    max_iter::Cint
+    tol_func::Cdouble
+    tol_sol::Cdouble
+    report_level::Cint
+    interpolate_candidate_noise::Cint
+end
+
+struct BQIntegralReport
+    mean::Cdouble
+    variance::Cdouble
+    std_dev::Cdouble
+    prior_integral_variance::Cdouble
+    explained_variance::Cdouble
+    mean_shift_variance::Cdouble
+    aleatoric_variance::Cdouble
+    epistemic_variance::Cdouble
+    hyperparameter_variance::Cdouble
+    loo_calibration_scale::Cdouble
+    tp_variance_scale::Cdouble
+    condition_number::Cdouble
+    effective_nugget::Cdouble
+    quadrature_models::Cint
+end
+
+struct BQLooReport
+    summary::CalibrationReport
+    z_score_count::Csize_t
+end
+
 struct NebReport
     struct_size::Csize_t
     converged::Cint
@@ -383,6 +431,24 @@ const _LAYOUT = (
         (:posterior_variance_scale, 32), (:calibration_scale, 40),
         (:mean_standardized_residual, 48), (:rms_standardized_residual, 56),
         (:mean_log_predictive_density, 64))),
+    (BQConfig, 152, (
+        (:dimension, 0), (:kernel, 4), (:ard, 8), (:hyper_mode, 12),
+        (:magn_sigma2, 16), (:lengthscale, 24), (:extra_sigma2, 32),
+        (:optimize_extra_sigma2, 40), (:jitter_sigma2, 48), (:kappa_max, 56),
+        (:use_prior_mean, 64), (:ls_prior_mu, 72), (:ls_prior_s2, 80),
+        (:ls_prior_nu, 88), (:tp_hyperprior_a, 96), (:tp_hyperprior_b, 104),
+        (:quad_nodes, 112), (:gl_max_panels, 116), (:max_iter, 120),
+        (:tol_func, 128), (:tol_sol, 136), (:report_level, 144),
+        (:interpolate_candidate_noise, 148))),
+    (BQIntegralReport, 112, (
+        (:mean, 0), (:variance, 8), (:std_dev, 16),
+        (:prior_integral_variance, 24), (:explained_variance, 32),
+        (:mean_shift_variance, 40), (:aleatoric_variance, 48),
+        (:epistemic_variance, 56), (:hyperparameter_variance, 64),
+        (:loo_calibration_scale, 72), (:tp_variance_scale, 80),
+        (:condition_number, 88), (:effective_nugget, 96),
+        (:quadrature_models, 104))),
+    (BQLooReport, 80, ((:summary, 0), (:z_score_count, 72))),
     (NebReport, 120, (
         (:struct_size, 0), (:converged, 8), (:convergence_status, 12),
         (:gp_used, 16), (:max_energy_image, 20), (:oracle_calls, 24),
