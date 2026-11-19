@@ -102,8 +102,8 @@ gpr::capi::NebPosteriorFactorizations runOci(int backend)
 TEST(CapiHssvdNeb, GpNebTrainsWithTheNamedSolver)
 {
     const auto unset = runGp(GPR_HSSVD_BACKEND_DEFAULT);
-    const auto on = runGp(GPR_HSSVD_BACKEND_ON);
-    const auto off = runGp(GPR_HSSVD_BACKEND_OFF);
+    const auto on = runGp(GPR_HSSVD_BACKEND_HSSVD);
+    const auto off = runGp(GPR_HSSVD_BACKEND_CHOLESKY);
 
     EXPECT_GT(unset.hssvd, 0);
     EXPECT_GT(on.hssvd, 0);
@@ -113,8 +113,8 @@ TEST(CapiHssvdNeb, GpNebTrainsWithTheNamedSolver)
 
 TEST(CapiHssvdNeb, OcinebTrainsWithTheNamedSolver)
 {
-    const auto on = runOci(GPR_HSSVD_BACKEND_ON);
-    const auto off = runOci(GPR_HSSVD_BACKEND_OFF);
+    const auto on = runOci(GPR_HSSVD_BACKEND_HSSVD);
+    const auto off = runOci(GPR_HSSVD_BACKEND_CHOLESKY);
 
     EXPECT_GT(on.hssvd, 0);
     EXPECT_EQ(off.hssvd, 0);

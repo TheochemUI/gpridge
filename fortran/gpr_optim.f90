@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 16
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 15
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -63,9 +63,9 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_OPT_FACTORIZED = 2
 
   ! Posterior solver on ModelConfig%use_hssvd_backend. Zero keeps HS-SVD.
-  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_DEFAULT = 0
-  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_ON      = 1
-  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_OFF     = 2
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_DEFAULT  = 0
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_HSSVD    = 1
+  integer(c_int), parameter, public :: GPR_HSSVD_BACKEND_CHOLESKY = 2
 
   ! NEB modes (gpr_neb_mode_t)
   integer(c_int), parameter, public :: GPR_NEB_STANDARD = 0
@@ -481,7 +481,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
-    integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_ON
+    integer(c_int) :: use_hssvd_backend = 1  ! GPR_HSSVD_BACKEND_HSSVD
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -2244,7 +2244,8 @@ contains
     integer(c_int) :: rc
 
     rc = c_gpr_model_set_hssvd_backend( &
-        self%handle, merge(1_c_int, 0_c_int, enabled))
+        self%handle, merge(GPR_HSSVD_BACKEND_HSSVD, &
+                           GPR_HSSVD_BACKEND_CHOLESKY, enabled))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 
@@ -2257,7 +2258,7 @@ contains
 
     value = 0_c_int
     rc = c_gpr_model_get_hssvd_backend(self%handle, value)
-    enabled = value /= 0_c_int
+    enabled = value /= GPR_HSSVD_BACKEND_CHOLESKY
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

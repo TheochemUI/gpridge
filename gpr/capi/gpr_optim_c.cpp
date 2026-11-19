@@ -202,6 +202,8 @@ struct gpr_model_s {
     bool initialized = false;
     bool trained = false;
     int n_coords = 0;
+    /// Last gpr_hssvd_backend_t stored by init or the setter.
+    int hssvd_backend = GPR_HSSVD_BACKEND_DEFAULT;
 };
 
 struct gpr_atoms_s {
@@ -608,7 +610,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
-    c.use_hssvd_backend = GPR_HSSVD_BACKEND_ON;
+    c.use_hssvd_backend = GPR_HSSVD_BACKEND_HSSVD;
     return c;
 }
 
@@ -1088,11 +1090,11 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     // yield SCG without saying so.
     if (config->optim_alg != GPR_OPT_SCG) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (config->use_hssvd_backend != GPR_HSSVD_BACKEND_DEFAULT &&
-        config->use_hssvd_backend != GPR_HSSVD_BACKEND_ON &&
-        config->use_hssvd_backend != GPR_HSSVD_BACKEND_OFF) {
+        config->use_hssvd_backend != GPR_HSSVD_BACKEND_HSSVD &&
+        config->use_hssvd_backend != GPR_HSSVD_BACKEND_CHOLESKY) {
         return fail(GPR_ERR_INVALID_ARG,
                     "use_hssvd_backend must be GPR_HSSVD_BACKEND_DEFAULT, "
-                    "GPR_HSSVD_BACKEND_ON or GPR_HSSVD_BACKEND_OFF");
+                    "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY");
     }
 
     gpr::InputParameters params = make_input_params(config);
@@ -1111,12 +1113,12 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->initialize(params, model->atoms_config);
     model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
-    // DEFAULT leaves the GP's own default, which is HS-SVD. Applying a
-    // zero field as false would turn that default off for every {0} config.
-    if (config->use_hssvd_backend == GPR_HSSVD_BACKEND_ON)
-        model->model->setHssvdBackend(true);
-    else if (config->use_hssvd_backend == GPR_HSSVD_BACKEND_OFF)
-        model->model->setHssvdBackend(false);
+    // DEFAULT and HSSVD both keep the stable basis. CHOLESKY is the only
+    // value that turns it off. Re-init must apply DEFAULT too, or a
+    // previous Cholesky selection would survive a zeroed config.
+    model->hssvd_backend = config->use_hssvd_backend;
+    model->model->setHssvdBackend(config->use_hssvd_backend !=
+                                  GPR_HSSVD_BACKEND_CHOLESKY);
     model->initialized = true;
     model->trained = false;
 
@@ -2003,7 +2005,7 @@ int gpr_model_get_jitter(gpr_model_t model, double* out)
     GPR_CATCH
 }
 
-int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled)
+int gpr_model_set_hssvd_backend(gpr_model_t model, int selection)
 {
     GPR_TRY
     if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
@@ -2011,8 +2013,15 @@ int gpr_model_set_hssvd_backend(gpr_model_t model, int enabled)
         return fail(GPR_ERR_INVALID_ARG,
                     "model not initialized; call gpr_model_init first");
     }
-    const bool on = enabled != 0 && enabled != GPR_HSSVD_BACKEND_OFF;
-    model->model->setHssvdBackend(on);
+    if (selection != GPR_HSSVD_BACKEND_DEFAULT &&
+        selection != GPR_HSSVD_BACKEND_HSSVD &&
+        selection != GPR_HSSVD_BACKEND_CHOLESKY) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "hssvd backend must be GPR_HSSVD_BACKEND_DEFAULT, "
+                    "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY");
+    }
+    model->hssvd_backend = selection;
+    model->model->setHssvdBackend(selection != GPR_HSSVD_BACKEND_CHOLESKY);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -2026,7 +2035,7 @@ int gpr_model_get_hssvd_backend(gpr_model_t model, int* out)
                     "model not initialized; call gpr_model_init first");
     }
     if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
-    *out = model->model->getHssvdBackend() ? 1 : 0;
+    *out = model->hssvd_backend;
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -3284,9 +3293,9 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
         neb_cfg.use_ff_prior_mean =
             neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
         // DEFAULT leaves GPNEBConfig::use_hssvd_solver, which is on.
-        if (model->use_hssvd_backend == GPR_HSSVD_BACKEND_ON)
+        if (model->use_hssvd_backend == GPR_HSSVD_BACKEND_HSSVD)
             neb_cfg.use_hssvd_solver = true;
-        else if (model->use_hssvd_backend == GPR_HSSVD_BACKEND_OFF)
+        else if (model->use_hssvd_backend == GPR_HSSVD_BACKEND_CHOLESKY)
             neb_cfg.use_hssvd_solver = false;
     }
 
@@ -3380,10 +3389,10 @@ static const char* check_gp_neb_args(gpr_atoms_t atoms,
     if (model && model->optim_alg != GPR_OPT_SCG)
         return "the NEB GP optimizes its hyperparameters with GPR_OPT_SCG";
     if (model && model->use_hssvd_backend != GPR_HSSVD_BACKEND_DEFAULT &&
-        model->use_hssvd_backend != GPR_HSSVD_BACKEND_ON &&
-        model->use_hssvd_backend != GPR_HSSVD_BACKEND_OFF)
+        model->use_hssvd_backend != GPR_HSSVD_BACKEND_HSSVD &&
+        model->use_hssvd_backend != GPR_HSSVD_BACKEND_CHOLESKY)
         return "use_hssvd_backend must be GPR_HSSVD_BACKEND_DEFAULT, "
-               "GPR_HSSVD_BACKEND_ON or GPR_HSSVD_BACKEND_OFF";
+               "GPR_HSSVD_BACKEND_HSSVD or GPR_HSSVD_BACKEND_CHOLESKY";
     if (!all_finite(R_initial, n_coords) || !all_finite(R_final, n_coords))
         return "R_initial and R_final must be finite";
     return nullptr;

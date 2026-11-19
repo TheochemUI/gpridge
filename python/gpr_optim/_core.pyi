@@ -1020,8 +1020,8 @@ class HssvdBackend(IntEnum):
     """Posterior solver on a model config. Default keeps library HS-SVD."""
 
     Default = 0
-    On = 1
-    Off = 2
+    Hssvd = 1
+    Cholesky = 2
 
 class PeriodicBandInitial(IntEnum):
     Linear = 0

@@ -103,7 +103,7 @@ static void test_hssvd_backend(void)
     gpr_model_config_t config = gpr_model_config_defaults();
     int enabled = -1;
 
-    CHECK(config.use_hssvd_backend == GPR_HSSVD_BACKEND_ON);
+    CHECK(config.use_hssvd_backend == GPR_HSSVD_BACKEND_HSSVD);
     CHECK(gpr_model_get_hssvd_backend(NULL, &enabled) == GPR_ERR_NULL_HANDLE);
     CHECK(gpr_model_set_hssvd_backend(NULL, 0) == GPR_ERR_NULL_HANDLE);
     CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_ERR_INVALID_ARG);
@@ -118,24 +118,31 @@ static void test_hssvd_backend(void)
         CHECK(zero.optim_alg == GPR_OPT_SCG);
         CHECK(gpr_model_init(model, &zero, atoms) == GPR_SUCCESS);
         CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
-        CHECK(enabled == 1);
+        CHECK(enabled == GPR_HSSVD_BACKEND_DEFAULT);
     }
 
     config.use_hssvd_backend = 7;
     CHECK(gpr_model_init(model, &config, atoms) == GPR_ERR_INVALID_ARG);
-    config.use_hssvd_backend = GPR_HSSVD_BACKEND_OFF;
+    config.use_hssvd_backend = GPR_HSSVD_BACKEND_CHOLESKY;
     CHECK(gpr_model_init(model, &config, atoms) == GPR_SUCCESS);
     CHECK(gpr_model_get_hssvd_backend(model, NULL) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
-    CHECK(enabled == 0);
-    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_ON) ==
+    CHECK(enabled == GPR_HSSVD_BACKEND_CHOLESKY);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_HSSVD) ==
           GPR_SUCCESS);
     CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
-    CHECK(enabled == 1);
-    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_OFF) ==
+    CHECK(enabled == GPR_HSSVD_BACKEND_HSSVD);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_DEFAULT) ==
           GPR_SUCCESS);
     CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
-    CHECK(enabled == 0);
+    CHECK(enabled == GPR_HSSVD_BACKEND_DEFAULT);
+    CHECK(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY) ==
+          GPR_SUCCESS);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == GPR_HSSVD_BACKEND_CHOLESKY);
+    CHECK(gpr_model_set_hssvd_backend(model, 7) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_get_hssvd_backend(model, &enabled) == GPR_SUCCESS);
+    CHECK(enabled == GPR_HSSVD_BACKEND_CHOLESKY);
 
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);

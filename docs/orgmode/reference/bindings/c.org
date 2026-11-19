@@ -793,15 +793,17 @@ The rules:
 - A minor version counts additions: a function, a struct field at the end
   of a size-versioned struct, an enumerator. A caller built against an
   older header keeps working with a newer library. =gpr_model_config_t= is
-  not size-versioned: ABI 1.16 appends =use_hssvd_backend=, which preserves
+  not size-versioned: ABI 1.15 appends =use_hssvd_backend=, which preserves
   all preceding field offsets but grows =sizeof(gpr_model_config_t)=.
   Callers compiled against an older header must recompile before passing
   that struct to =gpr_model_init=. The field is tri-state:
   =GPR_HSSVD_BACKEND_DEFAULT= (0) leaves the library default, which is
   HS-SVD, so a zero-initialized config keeps that solver;
-  =GPR_HSSVD_BACKEND_ON= (1) selects it explicitly;
-  =GPR_HSSVD_BACKEND_OFF= (2) selects Cholesky.
-  =gpr_model_config_defaults= stores ON.
+  =GPR_HSSVD_BACKEND_HSSVD= (1) selects it explicitly;
+  =GPR_HSSVD_BACKEND_CHOLESKY= (2) selects Cholesky.
+  =gpr_model_config_defaults= stores HSSVD. =gpr_model_set_hssvd_backend=
+  takes the same three values and rejects any other; the getter returns
+  that value.
 - A major version changes when an existing declaration changes in a way
   that breaks a compiled caller: a struct layout, a signature or a removed
   symbol.
@@ -829,9 +831,7 @@ repository:
 | 1.11  | The six extent-checked model calls =gpr_model_train_checked=, =gpr_model_update_checked=, =gpr_model_predict_checked=, =gpr_model_predict_variance_checked=, =gpr_model_predict_full_checked= and =gpr_model_predict_batch_checked=. No existing declaration or struct layout changed. |
 | 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
 | 1.13  | Prior-free marginal-likelihood fitting, held-out true-force and closed-form LOO calibration through a shared report, and fixed-hyperparameter Cholesky append. Buffer-taking calls are extent-checked, the Fortran =GPModel= exposes all four calls, and no existing declaration or struct layout changed. |
-| 1.14  | Reserved. |
-| 1.15  | Reserved. |
-| 1.16  | =gpr_model_set_hssvd_backend= and =gpr_model_get_hssvd_backend= select and report the stable-basis HS-SVD posterior solver. =gpr_model_config_t= appends =use_hssvd_backend=. 0 leaves the library default (HS-SVD), 1 selects it, and 2 selects Cholesky. Because this struct has no size field, clients built with an older header must recompile before calling =gpr_model_init=. GP-NEB and OCINEB copy the choice onto =use_hssvd_solver=. |
+| 1.15  | =gpr_model_set_hssvd_backend= and =gpr_model_get_hssvd_backend= select and report the stable-basis HS-SVD posterior solver. =gpr_model_config_t= appends =use_hssvd_backend=. 0 leaves the library default (HS-SVD), 1 selects it, and 2 selects Cholesky; the setter rejects any other value. Because this struct has no size field, clients built with an older header must recompile before calling =gpr_model_init=. GP-NEB and OCINEB copy the choice onto =use_hssvd_solver=. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.

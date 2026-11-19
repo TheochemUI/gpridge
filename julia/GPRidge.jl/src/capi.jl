@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 16
+const GPR_C_ABI_MINOR = 15
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -26,8 +26,8 @@ const GPR_OPT_FACTORIZED = Cint(2)
 
 # Posterior solver on ModelConfig.use_hssvd_backend. Zero keeps HS-SVD.
 const GPR_HSSVD_BACKEND_DEFAULT = Cint(0)
-const GPR_HSSVD_BACKEND_ON = Cint(1)
-const GPR_HSSVD_BACKEND_OFF = Cint(2)
+const GPR_HSSVD_BACKEND_HSSVD = Cint(1)
+const GPR_HSSVD_BACKEND_CHOLESKY = Cint(2)
 
 # NEB modes (gpr_neb_mode_t)
 const NEB_STANDARD = Cint(0)
@@ -773,8 +773,9 @@ function model_jitter(model::Model)
 end
 
 function model_set_hssvd_backend(model::Model, enabled::Bool)
+    choice = enabled ? GPR_HSSVD_BACKEND_HSSVD : GPR_HSSVD_BACKEND_CHOLESKY
     check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
-                (Ptr{Cvoid}, Cint), handle(model), Cint(enabled)))
+                (Ptr{Cvoid}, Cint), handle(model), choice))
     return model
 end
 
@@ -782,7 +783,7 @@ function model_hssvd_backend(model::Model)
     out = Ref{Cint}(0)
     check(ccall((:gpr_model_get_hssvd_backend, lib[]), Cint,
                 (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
-    return out[] != 0
+    return out[] != GPR_HSSVD_BACKEND_CHOLESKY
 end
 
 function model_alpha(model::Model, capacity::Integer)

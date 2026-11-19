@@ -462,7 +462,7 @@ dimer_search <- function(force, atoms, positions, orientation,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 16L,
+    GPR_C_ABI_MINOR = 15L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -479,8 +479,8 @@ gpr_constants <- function() {
     GPR_OPT_SCG = 0L,
     GPR_OPT_FACTORIZED = 2L,
     GPR_HSSVD_BACKEND_DEFAULT = 0L,
-    GPR_HSSVD_BACKEND_ON = 1L,
-    GPR_HSSVD_BACKEND_OFF = 2L,
+    GPR_HSSVD_BACKEND_HSSVD = 1L,
+    GPR_HSSVD_BACKEND_CHOLESKY = 2L,
     GPR_NEB_STANDARD = 0L,
     GPR_NEB_AIE = 1L,
     GPR_NEB_OIE = 2L,
@@ -706,7 +706,13 @@ model_set_sigma2 <- function(model, value) {
 model_jitter <- function(model) .Call("gpridge_model_jitter", model, PACKAGE = "gpridge")
 #' @export
 model_set_hssvd_backend <- function(model, enabled) {
-  .Call("gpridge_model_set_hssvd_backend", model, as.integer(enabled), PACKAGE = "gpridge")
+  choice <- if (is.logical(enabled)) {
+    if (isTRUE(enabled)) gpr_constants()$GPR_HSSVD_BACKEND_HSSVD
+    else gpr_constants()$GPR_HSSVD_BACKEND_CHOLESKY
+  } else {
+    as.integer(enabled)
+  }
+  .Call("gpridge_model_set_hssvd_backend", model, choice, PACKAGE = "gpridge")
   invisible(model)
 }
 #' @export
