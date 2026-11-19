@@ -143,7 +143,7 @@ when a =FixAtoms= constraint fixes it in both endpoints. =GPNEB= and
 
 =GPDimer(atoms, oracle=, gp=)= searches for a first-order saddle point from
 =atoms=, which can be any structure near it, with the C++ =AtomicDimer= on the
-surrogate in =gp=. =run(fmax=0.05, steps=200, max_oracle_calls=None)= returns
+surrogate in =gp=. =run(fmax=0.0514221, steps=200, max_oracle_calls=None)= returns
 whether the force criterion was met. The constructor copies =atoms=; the final
 midpoint is in =GPDimer.atoms= after =run=.
 

@@ -18,11 +18,17 @@ from typing import Any, Optional
 
 import numpy as np
 
+from gpr_optim._core import GPNEBConfig
 from gpr_optim._observers import ObservableDriver
 from gpr_optim.baker_board import (
     resolve_model_profile,
 )
 
+
+DEFAULT_FMAX = float(GPNEBConfig().conv_tol)
+"""Force tolerance of :meth:`GPDimer.run` in eV/Angstrom, the paper value. It
+is read from ``GPNEBConfig.conv_tol``, which the option catalogue pins with
+the command line and the TOML reader."""
 
 _FORCE_NORMS = ("l2", "linf", "max_force_on_atom")
 
@@ -219,6 +225,11 @@ class GPDimer(ObservableDriver):
         """Curvature along the final dimer orientation in eV/Angstrom^2.
         ``nan`` until :meth:`run` has finished, and when the search stopped
         on the starting forces before the first rotation."""
+        self.final_orient = np.zeros((n_atoms, 3))
+        """Orientation of the dimer when the search stopped, shape
+        ``(n_atoms, 3)`` with zero rows on fixed atoms. It is :attr:`orient`
+        when the search stopped before the first rotation. Zeros until
+        :meth:`run` has finished."""
         self.termination_reason = "not_run"
         """Why the last search stopped, as a short name such as
         ``"force_converged"``, ``"iteration_budget"`` or ``"oracle_budget"``.
@@ -244,7 +255,7 @@ class GPDimer(ObservableDriver):
 
     def run(
         self,
-        fmax: float = 0.05,
+        fmax: float = DEFAULT_FMAX,
         steps: int = 200,
         max_oracle_calls: Optional[int] = None,
         max_wall_seconds: Optional[float] = None,
@@ -259,7 +270,7 @@ class GPDimer(ObservableDriver):
 
         Parameters
         ----------
-        fmax : float, default 0.05
+        fmax : float, default 0.0514221
             Force criterion in eV/Angstrom: the search stops as converged when
             the norm of the force on the dimer midpoint, the L2 norm unless
             ``convergence_force_norm`` selects another, is below it.
@@ -394,6 +405,13 @@ class GPDimer(ObservableDriver):
             final_gradient = np.asarray(gradient(), dtype=np.float64).reshape(-1)
             if final_gradient.size == 3 * n_moving:
                 self.forces[moving] = -final_gradient.reshape(n_moving, 3)
+        self.final_orient = np.array(self.orient)
+        final_orientation = getattr(dimer, "get_final_orientation", None)
+        if callable(final_orientation):
+            flat = np.asarray(final_orientation(), dtype=np.float64).reshape(-1)
+            if flat.size == 3 * n_moving:
+                self.final_orient = np.zeros((n_atoms, 3))
+                self.final_orient[moving] = flat.reshape(n_moving, 3)
         self.converged = bool(dimer.get_converged())
         cert = getattr(dimer, "get_force_stop_certified", None)
         self.certified = bool(cert()) if callable(cert) else False

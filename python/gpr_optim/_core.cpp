@@ -1442,6 +1442,9 @@ NB_MODULE(_core, m) {
       .def("get_final_coord_of_mid_point",
            &atmd::AtomicDimer::getFinalCoordOfMidPoint,
            "Final coordinate vector of the converged mid-point.")
+      .def("get_final_orientation", &atmd::AtomicDimer::getFinalOrientation,
+           "Final dimer orientation over the moving atoms, a row vector. It\n"
+           "is empty when the search stopped before it rotated the dimer.")
       .def("get_total_force_calls", &atmd::AtomicDimer::getTotalForceCalls,
            "Total number of true potential evaluations.")
       .def("get_total_gpr_force_calls",

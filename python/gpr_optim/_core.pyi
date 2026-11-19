@@ -1191,6 +1191,11 @@ class AtomicDimer:
     def get_final_coord_of_mid_point(self) -> NDArray[np.float64]:
         """Flat coordinates of the final mid-point, in Angstrom."""
         ...
+    def get_final_orientation(self) -> NDArray[np.float64]:
+        """Final dimer orientation over the moving atoms, as a row vector.
+
+        It is empty when the search stopped before it rotated the dimer."""
+        ...
     def get_total_force_calls(self) -> int:
         """Number of true potential evaluations."""
         ...

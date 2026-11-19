@@ -51,9 +51,10 @@ from gpr_optim._inputs import (
     positions_of,
 )
 from gpr_optim._core import GPNEBConfig
+from gpr_optim.dimer import _driver as _dimer_driver
 from gpr_optim.errors import InvalidArgumentError
 
-DEFAULT_FMAX = float(GPNEBConfig().conv_tol)
+DEFAULT_FMAX = _dimer_driver.DEFAULT_FMAX
 """Force tolerance in eV/Angstrom, the value of the paper runs. It is read
 from the library default (``GPNEBConfig.conv_tol``), which the option
 catalogue ``schema/option_surfaces.toml`` pins together with ``gprn``, the
@@ -316,8 +317,13 @@ class DimerResult(SearchResult):
         True when the index stencil at the force stop found one negative
         mode.
     mode : numpy.ndarray
-        The initial dimer orientation that the search used, shape
-        ``(n_atoms, 3)``, norm ``DEFAULT_MODE_NORM``.
+        The dimer orientation when the search stopped, shape
+        ``(n_atoms, 3)``, norm ``DEFAULT_MODE_NORM``, zero on fixed atoms.
+        It is the lowest-curvature direction that the dimer found, and it
+        equals ``initial_mode`` when the search stopped before the first
+        rotation. Pass it as ``mode=`` to a later search.
+    initial_mode : numpy.ndarray
+        The orientation the search started with, same shape and norm.
     outer_iterations : int
         Outer relaxation phases the search ran.
     """
@@ -328,6 +334,7 @@ class DimerResult(SearchResult):
     curvature: float = float("nan")
     certified: bool = False
     mode: np.ndarray = field(default_factory=lambda: np.zeros(0), repr=False)
+    initial_mode: np.ndarray = field(default_factory=lambda: np.zeros(0), repr=False)
     outer_iterations: int = 0
 
     @property
@@ -1249,6 +1256,13 @@ def dimer(
 _DIMER_RUN_PARAMETERS = frozenset({"T_dimer", "num_bigiter", "convergence_force_norm"})
 
 
+def _scaled_mode(orientation: Any) -> np.ndarray:
+    """The orientation rescaled to ``DEFAULT_MODE_NORM``, as ``mode=`` takes it."""
+    mode = np.array(orientation, dtype=np.float64)
+    norm = float(np.linalg.norm(mode))
+    return mode * (DEFAULT_MODE_NORM / norm) if norm > 0.0 else mode
+
+
 def _dimer_result(driver, calculator, gp, recorder, fmax) -> DimerResult:
     energy = float(driver.energy_eV + driver.energy_zero_level)
     atoms = _single_point(driver.atoms, energy, driver.forces)
@@ -1267,7 +1281,8 @@ def _dimer_result(driver, calculator, gp, recorder, fmax) -> DimerResult:
         forces=np.array(driver.forces),
         curvature=float(driver.curvature),
         certified=bool(driver.certified),
-        mode=np.array(driver.orient),
+        mode=_scaled_mode(driver.final_orient),
+        initial_mode=np.array(driver.orient),
         outer_iterations=int(driver.outer_iterations),
     )
 
