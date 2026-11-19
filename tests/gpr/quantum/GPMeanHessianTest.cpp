@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: MIT
+#include <cmath>
 #include <iostream>
 #include <limits>
 
+#include "gpr/derivatives/DerivativeProvider.h"
 #include "gpr/quantum/GPLineIntegralNEB.h"
 using namespace gpr::quantum;
 using V = Eigen::VectorXd;
 using M = Eigen::MatrixXd;
+namespace derivatives = gpr::derivatives;
 int main()
 {
     try {
+        constexpr double kFiniteDifferenceSafety = 32.0;
+        constexpr double kAlgebraSafety = 256.0;
         int checks = 0;
         auto check = [&](bool value) {
             ++checks;
@@ -94,55 +99,71 @@ int main()
             x[4] -= .008;
             x[5] += .006;
             const V q = metric.weighted(x);
-            const auto hessian = model.prepareHessian(q);
-            check(bool(hessian));
-            M matrix(6, 6);
-            double largestError = 0;
-            for (int column = 0; column < 6; ++column) {
-                V direction = V::Zero(6);
-                direction[column] = 1.;
-                V action;
-                check(hessian(direction, action));
-                check(action.size() == 6 && action.allFinite());
-                matrix.col(column) = action;
-                const double step = 2e-5;
-                const auto plus =
-                    model.evaluate({V(q + step * direction)}).front();
-                const auto minus =
-                    model.evaluate({V(q - step * direction)}).front();
-                const V expected =
-                    (plus.gradient - minus.gradient) / (2 * step);
-                largestError =
-                    std::max(largestError, (action - expected).norm());
-                check((action - expected).norm() <
-                      2e-6 * std::max(1., expected.norm()));
-            }
-            check(matrix.norm() > 1e-5);
-            check((matrix - matrix.transpose()).norm() <
-                  5e-6 * std::max(1., matrix.norm()));
+            const auto analytic = derivatives::makeAnalyticDerivativeProvider(
+                [&model](const V& position) {
+                    return model.prepareHessian(position);
+                });
+            const auto force = [&model](const V& position, V& value) {
+                const auto evaluated = model.evaluate({position});
+                if (evaluated.size() != 1 ||
+                    evaluated.front().gradient.size() != position.size())
+                    return false;
+                value = -evaluated.front().gradient;
+                return value.allFinite();
+            };
+            derivatives::FiniteDifferenceOptions fine_options;
+            const auto finite_difference =
+                derivatives::makeFiniteDifferenceForceProvider(force,
+                                                               fine_options);
+            derivatives::FiniteDifferenceOptions coarse_options = fine_options;
+            coarse_options.relativeStep *= 2.0;
+            const auto coarse_difference =
+                derivatives::makeFiniteDifferenceForceProvider(force,
+                                                               coarse_options);
+            check(bool(analytic));
+            check(bool(finite_difference));
+            M matrix, finite_matrix, coarse_matrix;
+            check(analytic.hessian(q, matrix));
+            check(finite_difference.hessian(q, finite_matrix));
+            check(coarse_difference.hessian(q, coarse_matrix));
+            const double richardson_error =
+                (finite_matrix - coarse_matrix).norm() / 3.0;
+            const double optimal_step_error =
+                std::pow(std::numeric_limits<double>::epsilon(), 2.0 / 3.0) *
+                std::max(1.0, finite_matrix.norm());
+            const double derivative_tolerance =
+                kFiniteDifferenceSafety *
+                (richardson_error + optimal_step_error);
+            const double largestError = (matrix - finite_matrix).norm();
+            check(largestError <= derivative_tolerance);
+            check(matrix.norm() >
+                  std::sqrt(std::numeric_limits<double>::epsilon()));
+            check((matrix - matrix.transpose()).norm() <= derivative_tolerance);
             const V direction = V::LinSpaced(6, .2, 1.3);
-            V first, doubled, zero;
-            check(hessian(direction, first));
-            check(hessian(2 * direction, doubled));
-            check((doubled - 2 * first).norm() <
-                  1e-10 * std::max(1., first.norm()));
-            check(hessian(V::Zero(6), zero));
-            check(zero.norm() < 1e-12);
-            check(!hessian(V::Zero(5), zero));
+            V first, finite_action, doubled, zero;
+            check(analytic.hessianVector(q, direction, first));
+            check(finite_difference.hessianVector(q, direction, finite_action));
+            check((first - finite_action).norm() <=
+                  derivative_tolerance * direction.norm());
+            check(analytic.hessianVector(q, 2 * direction, doubled));
+            const double algebra_tolerance =
+                kAlgebraSafety * std::numeric_limits<double>::epsilon() *
+                std::max(1.0, first.norm());
+            check((doubled - 2 * first).norm() <= algebra_tolerance);
+            check(analytic.hessianVector(q, V::Zero(6), zero));
+            check(zero.norm() <= algebra_tolerance);
+            check(!analytic.hessianVector(q, V::Zero(5), zero));
             V invalid = direction;
             invalid[0] = std::numeric_limits<double>::quiet_NaN();
-            check(!hessian(invalid, zero));
+            check(!analytic.hessianVector(q, invalid, zero));
             if (periodic) {
                 V translated = x;
                 translated[0] += 18.;
                 translated[1] -= 8.;
-                const auto equivalent =
-                    model.prepareHessian(metric.weighted(translated));
                 V image;
-                check(bool(equivalent));
-                check(equivalent(direction, image));
-                check((image - first).norm() <
-                      2e-6 * std::max(1., first.norm()));
+                check(analytic.hessianVector(metric.weighted(translated),
+                                             direction, image));
+                check((image - first).norm() <= derivative_tolerance);
             }
             std::cout << "periodic=" << periodic
                       << " maximum_derivative_error=" << largestError

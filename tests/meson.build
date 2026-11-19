@@ -811,6 +811,10 @@ test_array = [  #
     ],
     ['test_field', files('data_types/FieldTest.cpp')],
     ['test_observation', files('data_types/ObservationTest.cpp')],
+    [
+        'test_derivative_provider',
+        files('gpr/derivatives/DerivativeProviderTest.cpp'),
+    ],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_log_manager', files('managers/io/LogManagerTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
