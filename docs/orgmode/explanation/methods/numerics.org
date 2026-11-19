@@ -95,15 +95,17 @@ to 6.99658, 7.83536 and 8.01313 s. The default dual eigensolver took 6.317 s
 * Noise, jitter and the condition floor
 
 *What it is.* The posterior conditions on the likelihood variance plus the
-jitter (=totalPosteriorNoiseVariance=). The defaults depend on the surface.
-Variances are in squared training energy units.
+jitter (=totalPosteriorNoiseVariance=). Every surface now has the same
+defaults, since =a1ecc7666= aligned the C API, Python and =gprd= with =gprn=.
+Before it, the C API and Python used 1e-8 and 1e-5, and =gprd= used 1e-5
+and 1e-7. Variances are in squared training energy units.
 
 | Surface                            | =gp_sigma2= | =sigma2= | =jitter_sigma2= | Source                        |
 |------------------------------------+-------------+----------+-----------------+-------------------------------|
-| C =gpr_model_config_defaults=      | =sigma2=    |     1e-8 |            1e-5 | =gpr/capi/gpr_optim_c.cpp=    |
-| Python =default_gpr_parameters()=  |        1e-8 |     1e-8 |            1e-5 | =python/gpr_optim/_api.py=    |
+| C =gpr_model_config_defaults=      | =sigma2=    |     1e-4 |            1e-4 | =gpr/capi/gpr_optim_c.cpp=    |
+| Python =default_gpr_parameters()=  |        1e-4 |     1e-4 |            1e-4 | =python/gpr_optim/_api.py=    |
 | =gprn= driver                      |        1e-4 |     1e-4 |            1e-4 | =main_neb.cpp=                |
-| =gprd= driver                      |        1e-5 |     1e-7 |            1e-4 | =gpr/ParameterDefaults.cpp=   |
+| =gprd= driver                      |        1e-4 |     1e-4 |            1e-4 | =gpr/ParameterDefaults.cpp=   |
 
 =gpr_model_init= copies the config =sigma2= into both =gp_sigma2= and
 =sigma2=. See [[file:../../howto/noise_floor.org][Noise floor and variance]]
