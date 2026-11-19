@@ -307,6 +307,81 @@ end
     @test isfinite(min_res.e_final)
 end
 
+function dimer_row(distance)
+    x = [0.0, 0.0, 0.0, distance, 0.0, 0.0]
+    pot = lennard_jones(x; n_atoms=2)
+    return (position=x, energy=pot.energy, gradient=pot.gradient)
+end
+
+function fitted_dimer_model()
+    rows = [dimer_row(d) for d in (0.95, 1.05, 1.2, 1.4, 1.7)]
+    model = model_create(GPR_MODEL_GP)
+    model_init(model, atoms_simple(2); max_iter=100, report_level=0)
+    model_train_marginal_likelihood(
+        model,
+        permutedims(hcat((r.position for r in rows)...)),
+        [r.energy for r in rows],
+        permutedims(hcat((r.gradient for r in rows)...)),
+    )
+    return model, rows
+end
+
+@testset "evidence gate: exact verdicts, totals and call counts" begin
+    model, rows = fitted_dimer_model()
+    oracle_calls = length(rows)
+    expected_verdict = [GPR_ROWS_CONSISTENT, GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED]
+    expected_evidence = [0.127893779389375, 0.127893779389375, 61.7892568597237]
+    appends = 0
+    warm_refits = 0
+    for (k, distance) in enumerate((1.3, 1.5, 0.8))
+        row = dimer_row(distance)
+        oracle_calls += 1
+        push!(rows, row)
+        judged = model_rows_agree(
+            model, reshape(row.position, 1, :), [row.energy],
+            reshape(row.gradient, 1, :),
+        )
+        @test judged.verdict == expected_verdict[k]
+        @test isapprox(judged.evidence_nats, expected_evidence[k]; rtol=1e-9)
+        @test model_n_observations(model) == length(rows) - 1
+        if judged.verdict == GPR_ROWS_CONSISTENT
+            model_append_fixed(
+                model, reshape(row.position, 1, :), [row.energy],
+                reshape(row.gradient, 1, :),
+            )
+            appends += 1
+        else
+            model_train_warm(
+                model,
+                permutedims(hcat((r.position for r in rows)...)),
+                [r.energy for r in rows],
+                permutedims(hcat((r.gradient for r in rows)...)),
+            )
+            warm_refits += 1
+        end
+        @test model_n_observations(model) == length(rows)
+    end
+    @test appends == 2
+    @test warm_refits == 1
+    @test oracle_calls == 8
+    @test isapprox(model_lengthscales(model)[1], 0.0854198191157956; rtol=1e-9)
+end
+
+@testset "evidence gate judges the energy and refuses a missing one" begin
+    model, _ = fitted_dimer_model()
+    row = dimer_row(1.3)
+    judged = model_rows_agree(
+        model, reshape(row.position, 1, :), [row.energy + 5.0],
+        reshape(row.gradient, 1, :),
+    )
+    @test judged.verdict == GPR_ROWS_CONTRADICTED
+    @test isapprox(judged.evidence_nats, 346921.693777999; rtol=1e-9)
+    @test_throws ArgumentError model_rows_agree(
+        model, reshape(row.position, 1, :), Float64[],
+        reshape(row.gradient, 1, :),
+    )
+end
+
 @testset "oracle callback errors" begin
     atoms = atoms_simple(2)
 
