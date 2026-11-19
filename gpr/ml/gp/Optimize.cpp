@@ -3359,10 +3359,14 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     // cached training geometry, the same route as the optimizer's own
     // evaluations; the live block walk it replaced cost 11_grignard a
     // sixth of its band wall at one evaluation per outer.
+    bool device_objective = false;
+#ifdef GPR_LINALG_KOKKOS
+    device_objective = canUseDevicePosterior();
+#endif
     const TrainingKernelGeometry* reference_geometry =
         hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML &&
                 canUseTrainingGeometryObjective() &&
-                use_training_geometry_handle_
+                use_training_geometry_handle_ && !device_objective
             ? fitGeometryFor(opt_R_matrix, opt_R_indices)
             : nullptr;
     if (reference_geometry != nullptr) {
@@ -4163,6 +4167,19 @@ bool GaussianProcessRegression::observationBandInfluence(
                         hasTrainingCholeskyFactor(order);
     if (reuse_factor) {
         const EigenMatrix ordered_rows = permuteTrainingRows(x);
+#ifdef GPR_LINALG_KOKKOS
+        if (hasDevicePosterior()) {
+            const auto& lengths = sexpat_cov_func->getLengthScaleRef();
+            reuse_factor = device_posterior_->matchesTraining(
+                ordered_rows, permuteTrainingVector(x_ind),
+                lik_gaussian->evaluateTrainingVariance(ordered_rows),
+                Eigen::Map<const Eigen::VectorXd>(lengths.data(),
+                                                  lengths.size()),
+                sexpat_cov_func->getMagnSigma2(),
+                const_cov_fun->getConstSigma2(), kernelNuggetCoefficient(order),
+                jitter_sigma2);
+        } else {
+#endif
 #ifdef GPR_LINALG_SCALAPACK
         const auto& signature = distributed_factor_signature_;
         reuse_factor =
@@ -4174,6 +4191,7 @@ bool GaussianProcessRegression::observationBandInfluence(
 #else
         const auto& signature = serial_factor_signature_;
         reuse_factor =
+            signature.valid && signature.indices.size() == x_ind.size() &&
             signature.jitter_sigma2 == jitter_sigma2 &&
             !signature.manifold_chart && !signature.geodesic_heat &&
             signature.indices == permuteTrainingVector(x_ind) &&
@@ -4196,6 +4214,9 @@ bool GaussianProcessRegression::observationBandInfluence(
             reuse_factor =
                 noise == signature.noise && constant == signature.constant;
         }
+#ifdef GPR_LINALG_KOKKOS
+        }
+#endif
     }
 #ifdef GPR_LINALG_SCALAPACK
     if (collective) {
