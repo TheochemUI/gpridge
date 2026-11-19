@@ -38,6 +38,7 @@ gpr_model_get_alpha
 gpr_model_get_jitter
 gpr_model_get_lengthscales
 gpr_model_get_magn_sigma2
+gpr_model_get_noise_floor_report
 gpr_model_get_rff_selection
 gpr_model_get_sigma2
 gpr_model_init

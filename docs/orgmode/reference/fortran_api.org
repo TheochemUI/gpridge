@@ -380,6 +380,21 @@ integer(c_long_long) :: memory_cap_bytes = 0
 integer(c_long_long) :: full_gram_bytes = 0
 #+end_src
 
+** ~NoiseFloorReport~
+
+Condition-floored noise and certificate gap of a trained model (gpr_noise_floor_report_t, ABI 1.14).
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+real(c_double) :: sigma2_requested = 0.0d0
+real(c_double) :: sigma2_floored = 0.0d0
+real(c_double) :: certificate_gap = 0.0d0
+real(c_double) :: sigma2_interval = 0.0d0
+integer(c_int) :: floor_active = 0
+integer(c_int) :: certified = 0
+#+end_src
+
 ** ~LJParams~
 
 Lennard-Jones oracle adapter parameters (gpr_lj_params_t).
@@ -469,6 +484,7 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
+| ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
@@ -736,6 +752,17 @@ subroutine gpmodel_predict_energy_variance_interval(self, R_queries, n_queries, 
   real(c_double), intent(in), contiguous :: R_queries(:)
   integer, intent(in) :: n_queries, n_coords
   real(c_double), contiguous :: lower(:), upper(:)
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%noise_floor_report~
+
+Condition-floored noise and certificate gap of the trained model (ABI 1.14).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_noise_floor_report(self, report, ierr)
+  class(GPModel), intent(in) :: self
+  type(NoiseFloorReport), intent(out) :: report
   integer, intent(out), optional :: ierr
 #+end_src
 

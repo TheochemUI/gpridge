@@ -677,6 +677,13 @@ model_predict_batch <- function(model, queries, with_variance = TRUE, checked = 
         isTRUE(with_variance), isTRUE(checked), PACKAGE = "gpridge")
 }
 #' @export
+model_predict_energy_variance_interval <- function(model, queries, checked = TRUE) {
+  .Call("gpridge_model_predict_energy_variance_interval", model,
+        as.matrix(queries), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_noise_floor_report <- function(model) .Call("gpridge_model_noise_floor_report", model, PACKAGE = "gpridge")
+#' @export
 model_predict_hessian <- function(model, query) {
   .Call("gpridge_model_predict_hessian", model, as.numeric(query), PACKAGE = "gpridge")
 }

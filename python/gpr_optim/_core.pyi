@@ -326,6 +326,16 @@ class PotentialWrapper:
         box: NDArray[np.float64],
     ) -> tuple[float, NDArray[np.float64], float, float]: ...
 
+class NoiseFloorReport:
+    """Condition-floored noise and certificate gap of a trained model."""
+
+    sigma2_requested: float
+    sigma2_floored: float
+    certificate_gap: float
+    sigma2_interval: float
+    floor_active: bool
+    certified: bool
+
 class RFFFeatureSelection:
     """Stored report from automatic random-feature selection."""
 
@@ -548,6 +558,10 @@ class GaussianProcessRegression:
         positions: NDArray[np.float64],
         direction: NDArray[np.float64],
     ) -> NDArray[np.float64]: ...
+    def predict_energy_variance_interval(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def noise_floor_report(self) -> NoiseFloorReport: ...
     def prediction_supported(
         self,
         positions: NDArray[np.float64],

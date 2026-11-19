@@ -25,7 +25,9 @@
 \alias{model_fit_stop_reason}
 \alias{model_jitter}
 \alias{model_n_lengthscales}
+\alias{model_noise_floor_report}
 \alias{model_predict_batch}
+\alias{model_predict_energy_variance_interval}
 \alias{model_predict_full}
 \alias{model_predict_hessian}
 \alias{model_predict_hessian_action}
@@ -117,6 +119,8 @@ model_calibrate_forces(model, positions, gradients, nominal_probability)
 model_calibrate_loo(model, nominal_probability)
 model_predict_full(model, query, checked = TRUE)
 model_predict_batch(model, queries, with_variance = TRUE, checked = TRUE)
+model_predict_energy_variance_interval(model, queries, checked = TRUE)
+model_noise_floor_report(model)
 model_predict_hessian(model, query)
 model_predict_hessian_action(model, query, direction, checked = TRUE)
 model_prediction_supported(model, query, checked = TRUE)

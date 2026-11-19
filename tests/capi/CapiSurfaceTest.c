@@ -10,6 +10,7 @@
  * a GP mode by the NEB entry points that carry no GP.
  */
 
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -481,6 +482,26 @@ static void test_model_hessian(void)
                       model, queries, 2 * N_COORDS, 2, N_COORDS, checked_lo, 1,
                       checked_hi, 2) == GPR_ERR_INVALID_ARG);
         }
+        {
+            gpr_noise_floor_report_t noise;
+            double sigma2 = 0.0;
+            CHECK(gpr_model_get_noise_floor_report(model, &noise) ==
+                  GPR_SUCCESS);
+            CHECK(gpr_model_get_sigma2(model, &sigma2) == GPR_SUCCESS);
+            CHECK(noise.sigma2_requested >= sigma2 * (1.0 - 4.0 * DBL_EPSILON));
+            CHECK(noise.sigma2_floored >= noise.sigma2_requested);
+            CHECK(noise.floor_active ==
+                  (noise.sigma2_floored > noise.sigma2_requested));
+            CHECK(noise.sigma2_interval >= noise.sigma2_floored);
+            CHECK(noise.certified ==
+                  (noise.sigma2_floored > noise.certificate_gap));
+            CHECK(gpr_model_get_noise_floor_report(model, NULL) ==
+                  GPR_ERR_INVALID_ARG);
+            CHECK(gpr_model_get_noise_floor_report(NULL, &noise) ==
+                  GPR_ERR_NULL_HANDLE);
+            CHECK(gpr_model_get_noise_floor_report(untrained, &noise) ==
+                  GPR_ERR_NOT_TRAINED);
+        }
         CHECK(gpr_model_predict_energy_variance_interval(
                   untrained, queries, 2, N_COORDS, lo, hi) ==
               GPR_ERR_NOT_TRAINED);
@@ -508,6 +529,12 @@ static void test_model_hessian(void)
                   rff_model, query, 1, N_COORDS, &unsupported_lo,
                   &unsupported_hi) ==
               GPR_ERR_UNSUPPORTED);
+        {
+            gpr_noise_floor_report_t noise = {-1.0, -1.0, -1.0, -1.0, -1, -1};
+            CHECK(gpr_model_get_noise_floor_report(rff_model, &noise) ==
+                  GPR_ERR_UNSUPPORTED);
+            CHECK(noise.sigma2_requested == -1.0 && noise.certified == -1);
+        }
         gpr_model_destroy(rff_model);
 
         /* Noise below the condition floor is floored as in training, so every

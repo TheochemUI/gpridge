@@ -1206,6 +1206,46 @@ int gpr_model_predict_energy_variance_interval_checked(
     int n_coords, double* var_E_lower_out, size_t var_E_lower_len,
     double* var_E_upper_out, size_t var_E_upper_len);
 
+/**
+ * @brief Noise a trained model conditions on and the interval's certificate
+ * margin (ABI 1.14).
+ *
+ * All noise values are in the units of gpr_model_get_sigma2.
+ * `sigma2_requested` is the likelihood variance plus the jitter,
+ * `sigma2_floored` is that noise after the condition floor every mean,
+ * log-determinant, LOO and interval route applies (the noise the trained
+ * factor inverts), and `floor_active` is 1 when the floor raised it.
+ * `certificate_gap` is eps_k - lambda_min_cert of the exact-kernel factor:
+ * K + sigma2 I is certified positive definite exactly when sigma2 exceeds it,
+ * so it is nonpositive when the factor certifies without noise.
+ * `sigma2_interval` is the noise
+ * gpr_model_predict_energy_variance_interval certifies: `sigma2_floored`
+ * unless that leaves less margin than the factor's own backward error, in
+ * which case 2 * certificate_gap + lambda_min_cert (mu_min >= eps_k).
+ * `certified` is 1 when sigma2_floored exceeds certificate_gap, that is when
+ * K + sigma2_floored I is certified positive definite.
+ */
+typedef struct gpr_noise_floor_report {
+    double sigma2_requested;
+    double sigma2_floored;
+    double certificate_gap;
+    double sigma2_interval;
+    int floor_active;
+    int certified;
+} gpr_noise_floor_report_t;
+
+/**
+ * @brief Report the condition-floored noise and certificate gap of a trained
+ * model (ABI 1.14).
+ *
+ * Requires the model the interval supports: a trained exact-kernel HS-SVD MAP
+ * model. Other models return GPR_ERR_UNSUPPORTED and leave *out untouched; a
+ * factor that cannot be built returns GPR_ERR_CHOLESKY. Builds the same
+ * factor the interval uses, so a later interval call reuses it.
+ */
+int gpr_model_get_noise_floor_report(gpr_model_t model,
+                                     gpr_noise_floor_report_t* out);
+
 /** @} */
 
 /* ======================================================================
