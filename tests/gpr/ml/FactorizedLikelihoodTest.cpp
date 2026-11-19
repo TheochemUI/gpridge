@@ -5,6 +5,9 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
+#include <array>
+#include <cmath>
 
 #include "../../../backend/Macros.h"
 #include "../../../gpr/ml/FactorizedLikelihood.h"
@@ -53,6 +56,27 @@ TEST_F(FactorizedLikelihoodTest, AnalyticalPrefactorPositive)
 {
     double pf = likelihood.analyticalPrefactor(0.1);
     EXPECT_GT(pf, 0.0) << "Analytical prefactor should be positive, got " << pf;
+}
+
+TEST_F(FactorizedLikelihoodTest, ProfiledScaleMatchesDirectMatrixFormula)
+{
+    // This is the implementation-level counterpart to the SymPy derivation:
+    // sigma²* = yᵀ(K + noise I)⁻¹y / n and its substituted NLML.  Multiple
+    // noise regimes catch accidental agreement at one conditioning scale.
+    const std::array<double, 3> noises{1.0e-8, 0.1, 7.5};
+    for (const double noise: noises) {
+        const Eigen::Matrix3d C = K + noise * Eigen::Matrix3d::Identity();
+        const double q = y.dot(C.ldlt().solve(y));
+        const double expected_scale = q / static_cast<double>(y.size());
+        const double expected_nlml =
+            0.5 * static_cast<double>(y.size()) * (1.0 + std::log(2.0 * M_PI)) +
+            0.5 * static_cast<double>(y.size()) * std::log(expected_scale) +
+            0.5 * std::log(C.determinant());
+        EXPECT_NEAR(likelihood.analyticalPrefactor(noise), expected_scale,
+                    1.0e-12 * std::max(1.0, std::fabs(expected_scale)));
+        EXPECT_NEAR(likelihood.evaluateGP(noise), expected_nlml,
+                    1.0e-12 * std::max(1.0, std::fabs(expected_nlml)));
+    }
 }
 
 TEST_F(FactorizedLikelihoodTest, TPPrefactorPositive)

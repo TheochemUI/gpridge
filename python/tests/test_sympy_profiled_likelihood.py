@@ -1,5 +1,8 @@
 """Symbolic checks for the closed-form profiled Gaussian likelihood."""
 
+# SPDX-License-Identifier: MIT
+# Copyright (c) gpridge developers
+
 import sympy as sp
 
 
