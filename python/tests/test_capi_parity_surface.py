@@ -186,6 +186,8 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
 
     ml_report = ml_gp.train_marginal_likelihood(obs)
     assert ml_report["n_lengthscales"] >= 1
+    assert ml_report["optimizer_iterations"] == 9
+    assert ml_gp.fit_iterations() == 9
     assert np.isfinite(ml_gp.get_magn_sigma2())
     assert ml_gp.get_magn_sigma2() != pytest.approx(magn_sigma2_before_bad_fit)
 
@@ -213,7 +215,7 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     gp_core.set_hyperparameters(obs, cfg)
     gp_core.optimize(obs)
     assert gp_core.n_lengthscales() >= 1
-    assert gp_core.fit_iterations() >= 0
+    assert gp_core.fit_iterations() == 3
     assert gp_core.fit_stop_reason()
 
     q0 = np.array([0.0, 0.0, 0.0, 1.2, 0.02, 0.0])
