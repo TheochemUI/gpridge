@@ -155,7 +155,7 @@ TEST(BayesianQuadratureCalibration,
     const double empirical_coverage = static_cast<double>(covered) / replicates;
     const double rms_error = std::sqrt(squared_error / replicates);
     const double rms_reported = std::sqrt(reported_variance / replicates);
-    EXPECT_GE(empirical_coverage, 0.80);
+    EXPECT_GE(empirical_coverage, 0.88);
     EXPECT_LE(empirical_coverage, 1.0);
     EXPECT_LE(rms_error, 1.5 * rms_reported);
 }
