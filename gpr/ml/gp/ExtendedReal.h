@@ -20,6 +20,7 @@
 #include <Eigen/Core>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <type_traits>
 
 namespace gpr {
@@ -169,7 +170,7 @@ inline DoubleDouble& operator/=(DoubleDouble& a, DoubleDouble b)
 inline bool operator==(DoubleDouble a, DoubleDouble b)
 {
     return a.hi == b.hi && a.lo == b.lo && std::isfinite(a.hi) &&
-           std::isfinite(b.hi);
+           std::isfinite(a.lo) && std::isfinite(b.hi) && std::isfinite(b.lo);
 }
 
 inline bool operator!=(DoubleDouble a, DoubleDouble b)
@@ -179,7 +180,9 @@ inline bool operator!=(DoubleDouble a, DoubleDouble b)
 
 inline bool operator<(DoubleDouble a, DoubleDouble b)
 {
-    if (!std::isfinite(a.hi) || !std::isfinite(b.hi)) return false;
+    if (!std::isfinite(a.hi) || !std::isfinite(a.lo) || !std::isfinite(b.hi) ||
+        !std::isfinite(b.lo))
+        return false;
     return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo);
 }
 
@@ -326,11 +329,42 @@ bool workingFinite(Work value)
     return isfinite(value);
 }
 
-// The nearest binary64 not above / not below a working value.
+// The nearest binary64 not above / not below a working value. A NaN carries
+// no bound, and neither does a double-double whose low limb is not finite (an
+// overflowed product has hi = inf and lo = NaN): comparing such a value is
+// false both ways, which used to return the high limb as if it were a bound.
+// They throw std::range_error instead. A clean infinity rounds to itself, +inf
+// being a valid upper bound and -inf a valid lower one.
+inline bool lowLimbFinite(double)
+{
+    return true;
+}
+
+inline bool lowLimbFinite(long double)
+{
+    return true;
+}
+
+inline bool lowLimbFinite(const DoubleDouble& value)
+{
+    return std::isfinite(value.lo);
+}
+
+template <typename Work>
+double roundedToDouble(Work value)
+{
+    const double result = static_cast<double>(value);
+    if (std::isnan(result) || !lowLimbFinite(value))
+        throw std::range_error(
+            "a working-precision value is not finite and has no binary64 "
+            "bound");
+    return result;
+}
+
 template <typename Work>
 double roundDownToDouble(Work value)
 {
-    double result = static_cast<double>(value);
+    double result = roundedToDouble(value);
     if (static_cast<Work>(result) > value)
         result =
             std::nextafter(result, -std::numeric_limits<double>::infinity());
@@ -340,11 +374,155 @@ double roundDownToDouble(Work value)
 template <typename Work>
 double roundUpToDouble(Work value)
 {
-    double result = static_cast<double>(value);
+    double result = roundedToDouble(value);
     if (static_cast<Work>(result) < value)
         result =
             std::nextafter(result, std::numeric_limits<double>::infinity());
     return result;
+}
+
+// Binary64 operations rounded toward +inf or -inf without changing the
+// rounding mode. Each takes the round-to-nearest result and the exact
+// rounding error of that operation (TwoSum for a sum, fma for a product, the
+// fma remainder for a quotient), and steps one binary64 in the direction the
+// error points when it is nonzero. The result is the correctly directed
+// rounding of the exact value, so it is a rigorous bound and does not depend
+// on the thread, the rank count or the rounding mode of the caller. Needs
+// IEEE binary64 and no -ffast-math, as the rest of this header does.
+namespace directed {
+
+inline double stepUp(double x)
+{
+    return std::nextafter(x, std::numeric_limits<double>::infinity());
+}
+
+inline double stepDown(double x)
+{
+    return std::nextafter(x, -std::numeric_limits<double>::infinity());
+}
+
+// Below this magnitude an fma error term can itself underflow, so a product
+// or quotient that small is rounded outward unconditionally.
+inline constexpr double kUnderflowGuard = 0x1p-960;
+
+inline double addUp(double a, double b)
+{
+    const double s = a + b;
+    if (!std::isfinite(s)) return s;
+    const double bb = s - a;
+    const double err = (a - (s - bb)) + (b - bb);
+    return err > 0.0 ? stepUp(s) : s;
+}
+
+inline double addDown(double a, double b)
+{
+    const double s = a + b;
+    if (!std::isfinite(s)) return s;
+    const double bb = s - a;
+    const double err = (a - (s - bb)) + (b - bb);
+    return err < 0.0 ? stepDown(s) : s;
+}
+
+inline double subUp(double a, double b)
+{
+    return addUp(a, -b);
+}
+
+inline double subDown(double a, double b)
+{
+    return addDown(a, -b);
+}
+
+inline double mulUp(double a, double b)
+{
+    const double p = a * b;
+    if (!std::isfinite(p)) return p;
+    if (std::fabs(p) < kUnderflowGuard)
+        return p == 0.0 && (a == 0.0 || b == 0.0) ? 0.0 : stepUp(p);
+    return std::fma(a, b, -p) > 0.0 ? stepUp(p) : p;
+}
+
+inline double mulDown(double a, double b)
+{
+    const double p = a * b;
+    if (!std::isfinite(p)) return p;
+    if (std::fabs(p) < kUnderflowGuard)
+        return p == 0.0 && (a == 0.0 || b == 0.0) ? 0.0 : stepDown(p);
+    return std::fma(a, b, -p) < 0.0 ? stepDown(p) : p;
+}
+
+// Quotient rounded up. The divisor is nonzero.
+inline double divUp(double a, double b)
+{
+    const double q = a / b;
+    if (!std::isfinite(q)) return q;
+    if (std::fabs(q) < kUnderflowGuard) return a == 0.0 ? 0.0 : stepUp(q);
+    const double remainder = std::fma(-q, b, a);
+    const bool exact_above = (remainder > 0.0) == (b > 0.0) && remainder != 0.0;
+    return exact_above ? stepUp(q) : q;
+}
+
+}  // namespace directed
+
+// Upper bound on k u / (1 - k u) with k = expression_ops plus the operations
+// that form the scale, computed in the working type and returned as a
+// working number that is not below the exact value. Infinite when k u >= 1.
+template <typename Work>
+Work directedGammaUpper(long long expression_ops)
+{
+    using Prec = WorkingPrecision<Work>;
+    const long long total = expression_ops + kDirectedScaleOps;
+    if (total <= 0 || total > (1LL << 53))
+        return Work(std::numeric_limits<double>::infinity());
+    const Work k(static_cast<double>(total));
+    const Work u = Prec::unitRoundoff();
+    if (!(k * u < Work(1)))
+        return Work(std::numeric_limits<double>::infinity());
+    return (k * u) / (Work(1) - k * u);
+}
+
+// The next working number above value (1 + gamma_k). An exact zero stays
+// zero: the value is a sum of rounded terms and carries no relative error
+// when it is exactly zero. A residual that cancels in floating point is not
+// such a value; see frobeniusResidualUpperBound.
+template <typename Work>
+Work directedUpperBound(Work value, long long expression_ops)
+{
+    using Prec = WorkingPrecision<Work>;
+    if (!workingFinite(value))
+        return Work(std::numeric_limits<double>::infinity());
+    if (!(value > Work(0))) return Work(0);
+    return Prec::nextUp(value *
+                        (Work(1) + directedGammaUpper<Work>(expression_ops)));
+}
+
+// A bound on the Frobenius norm of the exact residual R, given the residual
+// M the working type computed and the entrywise sum of absolute values A of
+// the terms that formed each entry of M. Each entry of M differs from the
+// exact entry by at most gamma_m times that sum, with m the operation depth
+// of the entry in any summation order, so
+//   ||R||_F <= ||M||_F + gamma_m ||A||_F.
+// The second term does not vanish when M cancels to zero, which a bound that
+// scales ||M|| alone cannot repair. Both norms carry their own sum-of-squares
+// depth, entries + 2.
+template <typename Work, typename ComputedMatrix, typename AbsMatrix>
+Work frobeniusResidualUpperBound(const ComputedMatrix& computed,
+                                 const AbsMatrix& abs_terms,
+                                 long long entry_ops)
+{
+    using Prec = WorkingPrecision<Work>;
+    const long long norm_ops = static_cast<long long>(computed.size()) + 2;
+    const Work inf(std::numeric_limits<double>::infinity());
+    const Work u = Prec::unitRoundoff();
+    const Work m(static_cast<double>(entry_ops));
+    if (entry_ops <= 0 || !(m * u < Work(1))) return inf;
+    const Work computed_norm = computed.norm();
+    const Work abs_norm = abs_terms.norm();
+    const Work gamma_entry = (m * u) / (Work(1) - m * u);
+    const Work head = directedUpperBound<Work>(computed_norm, norm_ops);
+    const Work tail =
+        directedUpperBound<Work>(gamma_entry * abs_norm, 3 + norm_ops + 1);
+    return directedUpperBound<Work>(head + tail, 1);
 }
 
 // Enclosure [lower, upper] of y_scale^2 * calibration in the working type.
@@ -376,23 +554,49 @@ VarianceScaleEnclosure<Work> varianceScaleEnclosure(double y_scale,
     return out;
 }
 
-// value * scale, rounded outward to binary64. An exact zero stays zero.
+// value * scale, rounded outward to binary64. An exact zero stays zero. A
+// product beyond binary64 is still bounded: the upper bound is +inf (the
+// lowest finite for a negative value, whose upper side overflows toward
+// -inf) and the lower bound the largest finite value (-inf for a negative
+// one), instead of the NaN a double-double overflow leaves in its limbs. A
+// NaN value has no bound and throws std::range_error; an infinite value
+// scales to itself.
 template <typename Work>
 double scaledLowerBound(double value, const VarianceScaleEnclosure<Work>& scale)
 {
-    if (value == 0.0) return 0.0;
+    if (std::isnan(value))
+        throw std::range_error("a NaN has no scaled binary64 bound");
+    if (value == 0.0 || std::isinf(value)) return value == 0.0 ? 0.0 : value;
     using Prec = WorkingPrecision<Work>;
     const Work factor = value > 0.0 ? scale.lower : scale.upper;
-    return roundDownToDouble<Work>(Prec::nextDown(Work(value) * factor));
+    const Work product = Work(value) * factor;
+    if (!workingFinite(product))
+        return value > 0.0 ? std::numeric_limits<double>::max()
+                           : -std::numeric_limits<double>::infinity();
+    const Work below = Prec::nextDown(product);
+    if (!workingFinite(below))
+        return value > 0.0 ? std::numeric_limits<double>::max()
+                           : -std::numeric_limits<double>::infinity();
+    return roundDownToDouble<Work>(below);
 }
 
 template <typename Work>
 double scaledUpperBound(double value, const VarianceScaleEnclosure<Work>& scale)
 {
-    if (value == 0.0) return 0.0;
+    if (std::isnan(value))
+        throw std::range_error("a NaN has no scaled binary64 bound");
+    if (value == 0.0 || std::isinf(value)) return value == 0.0 ? 0.0 : value;
     using Prec = WorkingPrecision<Work>;
     const Work factor = value > 0.0 ? scale.upper : scale.lower;
-    return roundUpToDouble<Work>(Prec::nextUp(Work(value) * factor));
+    const Work product = Work(value) * factor;
+    if (!workingFinite(product))
+        return value > 0.0 ? std::numeric_limits<double>::infinity()
+                           : std::numeric_limits<double>::lowest();
+    const Work above = Prec::nextUp(product);
+    if (!workingFinite(above))
+        return value > 0.0 ? std::numeric_limits<double>::infinity()
+                           : std::numeric_limits<double>::lowest();
+    return roundUpToDouble<Work>(above);
 }
 
 // The exact product a * b of two binary64 values, as the nearest binary64
@@ -418,8 +622,19 @@ inline void outwardProduct(double a, double b, double& down, double& up)
         return;
     }
     if (std::abs(product) < std::ldexp(1.0, -960)) {
+        // The error is not representable here, so step one binary64 outward
+        // from the rounded product, but never across zero: the exact product
+        // has the sign of the operands, so an underflowed product of two
+        // positive numbers has a lower bound of 0 rather than -DBL_TRUE_MIN,
+        // and a negative one an upper bound of 0 rather than +DBL_TRUE_MIN.
+        const bool negative = std::signbit(a) != std::signbit(b);
         down = std::nextafter(product, -inf);
         up = std::nextafter(product, inf);
+        if (negative) {
+            if (up > 0.0) up = 0.0;
+        } else {
+            if (down < 0.0) down = 0.0;
+        }
         return;
     }
     const double error = std::fma(a, b, -product);

@@ -2541,6 +2541,14 @@ public:
     {
         return reportedVarianceCalibrationFactor();
     }
+    void setHssvdVarianceCalibrationFactorForTesting(double factor) noexcept
+    {
+        hssvd_variance_calibration_factor_ = factor;
+    }
+    [[nodiscard]] double totalPosteriorNoiseVarianceForTesting() const noexcept
+    {
+        return totalPosteriorNoiseVariance();
+    }
     [[nodiscard]] double reportedVarianceCalibrationFactor() const noexcept
     {
         return hssvd_variance_calibration_factor_;
@@ -4440,15 +4448,18 @@ private:
     /// latent variance plus that term, as the dense posterior does.
     void applyHssvdTrainingRowLatentVariance(
         const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
-        double total_sigma2,
-        const Eigen::VectorXd* observation_noise = nullptr) const;
+        double total_sigma2, const Eigen::VectorXd* observation_noise = nullptr,
+        std::vector<char>* replaced = nullptr) const;
+    /// `replaced`, when given, is resized to the number of entries and set to
+    /// 1 for each entry (diagonal entry for the covariance forms) this call
+    /// wrote, so the Schur floor, which must run after it, skips them.
     void applyHssvdTrainingRowLatentCovariance(
         const EigenMatrix& query_positions, EigenMatrix& covariance,
-        double total_sigma2) const;
-    void applyHssvdTrainingRowLatentCrossCovariance(const EigenMatrix& left,
-                                                    const EigenMatrix& right,
-                                                    EigenMatrix& covariance,
-                                                    double total_sigma2) const;
+        double total_sigma2, std::vector<char>* replaced = nullptr) const;
+    void applyHssvdTrainingRowLatentCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& covariance, double total_sigma2,
+        std::vector<char>* replaced_diagonal = nullptr) const;
     [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
         const EigenMatrix& query_positions) const;
     void calculateVarianceHssvdDual(Observation& image1);

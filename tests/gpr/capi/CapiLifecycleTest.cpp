@@ -888,7 +888,8 @@ LjSubFloor trainLjSubFloor()
         throw std::runtime_error("the sub-floor kernel is not rank deficient");
     }
     trained.expected_gap = gpr_test::referenceCertificateGap(
-        eps_k_reference, trained.physical_scale);
+        eps_k_reference, native.outputScale(),
+        native.hssvdVarianceCalibrationFactorForTesting());
 
     gpr::EigenMatrix signal;
     native.evaluateTrainingCovarianceMatrix(native.getRMatrix(),
@@ -1008,10 +1009,14 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(noise.certified, 0);
-    const double above =
-        std::max(noise.sigma2_floored,
-                 std::nextafter(noise.certificate_gap,
-                                std::numeric_limits<double>::infinity()));
+    // The reported noise is rounded down and the gap rounded up when scaled
+    // by the output-scale enclosure, one binary64 step each, plus one for the
+    // strict inequality: the noise that certifies lies three steps above the
+    // reported gap.
+    double above = noise.certificate_gap;
+    for (int step = 0; step < 3; ++step)
+        above = std::nextafter(above, std::numeric_limits<double>::infinity());
+    above = std::max(noise.sigma2_floored, above);
     ASSERT_EQ(gpr_model_set_sigma2(trained.model, above), GPR_SUCCESS);
     gpr_noise_floor_report_t set;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &set),

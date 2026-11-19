@@ -11,6 +11,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstdio>
@@ -27,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "BorderedEpsKReference.h"
 #include "BorderedVarianceExactFixture.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/TwoStageEigen.h"
@@ -2947,9 +2949,11 @@ TEST_CASE("Bordered noise report decides certification after scaling",
     const auto zero = basis.borderedNoiseReport(0.0);
     const double gap = zero.certificate_gap;
     REQUIRE(gap > 0.0);
-    // The gap is eps_K, the assembly bound 2 eta, plus the outward steps: two
-    // binary64 steps above 2 eta, the second from the step above the gap.
-    REQUIRE(gap == std::nextafter(std::nextafter(2.0 * eta, 1.0), 1.0));
+    // The gap is eps_K rounded outward. eps_K is the assembly bound 2 eta plus
+    // the residual bounds, each positive, so the gap lies above the two steps
+    // over 2 eta that the exact-zero residuals used to give.
+    REQUIRE(gap == 0x1.0000000005c02p-19);
+    REQUIRE(gap > std::nextafter(std::nextafter(2.0 * eta, 1.0), 1.0));
     const double floored = std::nextafter(gap, 2.0 * gap);
     const auto trained = basis.borderedNoiseReport(floored);
     REQUIRE(trained.floored == floored);
@@ -3014,7 +3018,6 @@ TEST_CASE("Bordered eps_K counts the operations inside its sum",
           "[hssvd][variance][enclosure]")
 {
     using Work = gpr::extended::WorkingReal;
-    using Prec = gpr::extended::WorkingPrecision<Work>;
     const double eta = std::ldexp(1.0, -20);
     gpr::StableBasisND basis;
     basis.factorizeKernel(rankOneAsymmetricKernel(eta), 0.0, 0.0);
@@ -3024,29 +3027,70 @@ TEST_CASE("Bordered eps_K counts the operations inside its sum",
     basis.borderedEpsKForTesting(hi, lo, operations);
     INFO(std::setprecision(17)
          << "eps_K hi " << hi << " lo " << lo << " eta " << eta);
-    // Four additions combine the contributions. eps_pos is max_d^2, 1 + o,
-    // a product, a sum and a product (5). eps_qr is a sum and a product (2).
-    CHECK(operations == 4 + 5 + 2);
-
-    // The factor keeps the symmetric part, so the symmetrization residual
-    // is zero. eps_K is the assembly bound 2 eta (1 + 4u), rounded up to the
-    // next binary64, and the other four contributions are exactly zero.
-    const Work exact_sum = Work(
-        std::nextafter(2.0 * eta, std::numeric_limits<double>::infinity()));
     const Work eps_k = Work(hi) + Work(lo);
-    const Work u = Prec::unitRoundoff();
-    // directedUpper is the next working number above value * (1 + gamma_k),
-    // with k the counted operations plus the four of the scale. Rebuilding it
-    // here with the same working-type arithmetic makes the pin exact for the
-    // x87 long double and for double-double alike. The old count of 4 + 4
-    // gives a smaller margin, which the second check rejects.
-    const auto directedUpper = [&](int counted) {
-        const Work k = Work(counted + gpr::extended::kDirectedScaleOps);
-        const Work gamma = (k * u) / (Work(1) - k * u);
-        return Prec::nextUp(exact_sum * (Work(1) + gamma));
-    };
-    CHECK(eps_k == directedUpper(11));
-    CHECK(eps_k > directedUpper(4 + 4));
+    const auto reference = gpr_test::borderedEpsKReference(
+        basis.borderedKernelForTesting(),
+        basis.borderedAssemblyErrorForTesting());
+    // Hand count for this kernel, whose factor B is 4 by 1: five additions
+    // combine the six contributions, and the norm of B alone is 4 squares, 3
+    // sums and a root (5 operations), 7 with the sum and product around it.
+    // That is deeper than eps_pos (5) and eps_bb (5), so it sets the depth:
+    // 5 + 7 = 12. The old constant 4 + 5 + 2 = 11 left out the norm.
+    REQUIRE(reference.rank == 1);
+    CHECK(operations == 5 + (4 * 1 + 3));
+    CHECK(operations == 12);
+    CHECK(reference.eps_k_ops == 12);
+
+    // eps_K is the working-type sum of the assembly bound 2 eta (1 + 4u), the
+    // residual bounds (each a norm of what the working type computed plus
+    // gamma_m times the absolute terms, so none is zero) and the rounding of
+    // B's own entries. Deriving it again from the stored kernel makes the pin
+    // exact for the x87 long double and for double-double alike.
+    CHECK(eps_k == reference.eps_k);
+    // The rounding of B's own entries is part of the pinned value.
+    CHECK(reference.eps_bb > Work(0));
+    CHECK(eps_k > reference.eps_k_without_bb);
+    // The assembly bound alone is the floor the residual bounds add to.
+    const Work assembly = Work(
+        std::nextafter(2.0 * eta, std::numeric_limits<double>::infinity()));
+    CHECK(eps_k > assembly);
+}
+
+TEST_CASE("Gram residual bound is positive where the computed residual cancels",
+          "[hssvd][variance][enclosure]")
+{
+    using Work = gpr::extended::WorkingReal;
+    using Matrix = Eigen::Matrix<Work, 1, 1>;
+    // (a + b + c) - (a + b) with c below the working spacing of a + b: the
+    // sum drops c, so the computed residual is exactly 0 in both working types
+    // while the exact residual is c. b is below the spacing of a in the x87
+    // type and held in the low limb of the double-double, so a + b is the
+    // same sum on both sides in either type.
+    const Work a(1.0);
+    const Work b(std::ldexp(1.0, -120));
+    const Work c(std::ldexp(1.0, -240));
+    const Work computed = ((a + b) + c) - (a + b);
+    REQUIRE(computed == Work(0));
+    const Matrix computed_residual = Matrix::Constant(computed);
+    // Exact terms: a + b + c - a - b, so the absolute sum is 2a + 2b + c.
+    const Matrix abs_terms = Matrix::Constant(Work(2) * a + Work(2) * b + c);
+    // The depth of the entry: two sums, the third sum and the subtraction.
+    const long long entry_ops = 3;
+
+    // A bound that scales the computed norm alone is 0 and below c.
+    CHECK(gpr::extended::directedUpperBound<Work>(computed_residual.norm(),
+                                                  1 + 2) == Work(0));
+    const Work bound = gpr::extended::frobeniusResidualUpperBound<Work>(
+        computed_residual, abs_terms, entry_ops);
+    CHECK(bound > c);
+    // Written out: head = 0, tail = gamma_3 (2a + 2b + c) scaled over the
+    // norm depth entries + 2 = 3 and the three operations that form gamma.
+    const Work u = gpr::extended::WorkingPrecision<Work>::unitRoundoff();
+    const Work m(3.0);
+    const Work gamma = (m * u) / (Work(1) - m * u);
+    const Work tail = gpr_test::referenceDirectedUpper(
+        gamma * (Work(2) * a + Work(2) * b + c), 3 + 3 + 1);
+    CHECK(bound == gpr_test::referenceDirectedUpper(Work(0) + tail, 1));
 }
 
 TEST_CASE("Design variance accumulates in the working type",
@@ -3054,4 +3098,665 @@ TEST_CASE("Design variance accumulates in the working type",
 {
     CHECK(gpr::StableBasisND::designVarianceWorkingDigitsForTesting() ==
           std::numeric_limits<gpr::extended::WorkingReal>::digits);
+}
+
+TEST_CASE("Schur diagonal floors only what the enclosure cannot refute",
+          "[hssvd][variance][enclosure][nonnegative]")
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(Eigen::MatrixXd::Ones(1, 1), 0.0, 0.0);
+    REQUIRE(basis.supportsBorderedVarianceInterval());
+    const Eigen::MatrixXd cross = Eigen::MatrixXd::Ones(1, 3);
+    gpr::StableBasisND::resetSchurFloorTotals();
+
+    // prior - 1/(1 + sigma2) = prior - 0.5 for sigma2 = 1. Entry 0 is exactly
+    // zero in exact arithmetic and a computed -2^-60 is roundoff. Entry 1 is
+    // really -0.25. Entry 2 is nonnegative and must pass through untouched.
+    Eigen::VectorXd prior(3);
+    prior << 0.5, 0.25, 0.75;
+    Eigen::VectorXd value(3);
+    value << -std::ldexp(1.0, -60), -0.25, 0.25;
+    const auto report =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, value);
+    CHECK(report.floored == 1);
+    CHECK(report.proven_negative == 1);
+    CHECK(report.uncertified == 0);
+    CHECK(value(0) == 0.0);
+    CHECK(value(1) == inf);
+    CHECK(value(2) == 0.25);
+
+    const auto totals = gpr::StableBasisND::schurFloorTotals();
+    CHECK(totals.floored == 1);
+    CHECK(totals.proven_negative == 1);
+    CHECK(totals.uncertified == 0);
+
+    // Nonnegative entries never reach the enclosure, so a nonfinite noise
+    // cannot disturb them.
+    Eigen::VectorXd clean(3);
+    clean << 0.0, 1.0, 2.0;
+    const auto untouched = basis.floorCertifiedSchurDiagonal(
+        cross, prior, std::numeric_limits<double>::quiet_NaN(), clean);
+    CHECK(untouched.floored == 0);
+    CHECK(untouched.proven_negative == 0);
+    CHECK(untouched.uncertified == 0);
+    CHECK(clean(0) == 0.0);
+    CHECK(clean(1) == 1.0);
+    CHECK(clean(2) == 2.0);
+
+    // A NaN is not nonnegative: it is never reported as zero.
+    Eigen::VectorXd bad(3);
+    bad << std::numeric_limits<double>::quiet_NaN(), -inf, 1.0;
+    const auto nonfinite =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, bad);
+    CHECK(nonfinite.uncertified == 2);
+    CHECK(bad(0) == inf);
+    CHECK(bad(1) == inf);
+    CHECK(bad(2) == 1.0);
+
+    // A noise the factor cannot certify leaves a negative value unfloored.
+    Eigen::VectorXd negative(3);
+    negative << -1e-18, -1e-18, -1e-18;
+    const auto bad_noise = basis.floorCertifiedSchurDiagonal(
+        cross, prior, std::numeric_limits<double>::quiet_NaN(), negative);
+    CHECK(bad_noise.floored == 0);
+    CHECK(bad_noise.uncertified == 3);
+    CHECK(negative(0) == inf);
+    CHECK_THROWS_AS(basis.floorCertifiedSchurDiagonal(
+                        Eigen::MatrixXd::Ones(1, 2), prior, 1.0, negative),
+                    std::invalid_argument);
+}
+
+TEST_CASE("Schur diagonal floors only when the enclosure contains zero",
+          "[hssvd][variance][enclosure][nonnegative]")
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(Eigen::MatrixXd::Ones(1, 1), 0.0, 0.0);
+    REQUIRE(basis.supportsBorderedVarianceInterval());
+    const Eigen::MatrixXd cross = Eigen::MatrixXd::Ones(1, 3);
+    gpr::StableBasisND::resetSchurFloorTotals();
+
+    // The exact Schur values are prior - 1/2 = 0, -1/4 and 3/2 at sigma2 = 1.
+    // Entry 0 has an enclosure around 0 and is floored. Entry 1 has an
+    // enclosure wholly below 0 and is an error, +inf. Entry 2 has an enclosure
+    // wholly above 0, so a negative computed value does not meet the floor's
+    // condition and is left as computed.
+    Eigen::VectorXd prior(3);
+    prior << 0.5, 0.25, 2.0;
+    Eigen::VectorXd value(3);
+    value << -std::ldexp(1.0, -60), -0.25, -0.5;
+    const auto report =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, value);
+    CHECK(report.floored == 1);
+    CHECK(report.proven_negative == 1);
+    CHECK(report.uncertified == 0);
+    CHECK(report.passed_through == 1);
+    CHECK(value(0) == 0.0);
+    CHECK(value(1) == inf);
+    CHECK(value(2) == -0.5);
+
+    const auto totals = gpr::StableBasisND::schurFloorTotals();
+    CHECK(totals.floored == 1);
+    CHECK(totals.proven_negative == 1);
+    CHECK(totals.uncertified == 0);
+    CHECK(totals.passed_through == 1);
+}
+
+TEST_CASE("Schur diagonal without an exact-kernel enclosure is not floored",
+          "[hssvd][variance][enclosure][nonnegative]")
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    Eigen::MatrixXd X(10, 2);
+    for (int i = 0; i < 10; ++i) {
+        X(i, 0) = -1.0 + 0.22 * i;
+        X(i, 1) = 0.5 * std::cos(0.4 * i);
+    }
+    gpr::StableBasisND cart;
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
+    REQUIRE_FALSE(cart.supportsBorderedVarianceInterval());
+    const Eigen::MatrixXd K = cart.reconstructKernel(false);
+    Eigen::VectorXd prior = K.diagonal().head(2);
+    Eigen::VectorXd value(2);
+    value << -1e-18, 0.5;
+    const auto report =
+        cart.floorCertifiedSchurDiagonal(K.leftCols(2), prior, 1e-4, value);
+    CHECK(report.floored == 0);
+    CHECK(report.uncertified == 1);
+    CHECK(value(0) == inf);
+    CHECK(value(1) == 0.5);
+}
+
+TEST_CASE("Latent variance floor separates roundoff from real negativity",
+          "[hssvd][variance][nonnegative]")
+{
+    using gpr::StableBasisND;
+    const double inf = std::numeric_limits<double>::infinity();
+    StableBasisND::resetSchurFloorTotals();
+
+    CHECK(StableBasisND::floorLatentVariance(0.25, 1e-3, nullptr) == 0.25);
+    CHECK(StableBasisND::floorLatentVariance(0.0, 1e-3, nullptr) == 0.0);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, 1e-16, nullptr) == 0.0);
+    // The boundary is inclusive: -bound + bound is zero.
+    CHECK(StableBasisND::floorLatentVariance(-1e-16, 1e-16, nullptr) == 0.0);
+    CHECK(StableBasisND::floorLatentVariance(-1e-3, 1e-16, nullptr) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, inf, nullptr) == inf);
+    CHECK(StableBasisND::floorLatentVariance(
+              std::numeric_limits<double>::quiet_NaN(), 1e-16, nullptr) != 0.0);
+    StableBasisND::SchurFloorReport local;
+    StableBasisND::floorLatentVariance(-1e-3, 1e-16, &local);
+    CHECK(local.proven_negative == 1);
+    CHECK(local.floored == 0);
+
+    const auto totals = StableBasisND::schurFloorTotals();
+    CHECK(totals.floored == 2);
+    CHECK(totals.proven_negative == 2);
+    CHECK(totals.uncertified == 1);
+    CHECK(totals.passed_through == 0);
+
+    // The bound of a real training row, pinned per row. It is the same
+    // binary64 with the x87 long double and with double-double as the working
+    // type, because the two differ far below the final round-up to binary64.
+    const double kLatentBounds[] = {
+        0x1.92a892f124aafp-70, 0x1.92a871c24cdecp-70, 0x1.92a85747b7821p-70,
+        0x1.92a85b1ed9ec3p-70, 0x1.92a86d9850f41p-70, 0x1.92a868ad2a5ccp-70,
+        0x1.92a85519efa6ap-70, 0x1.92a855a8b0d76p-70, 0x1.92a86fa180fe5p-70,
+        0x1.92a88f5912bdfp-70};
+    Eigen::MatrixXd X(10, 2);
+    for (int i = 0; i < 10; ++i) {
+        X(i, 0) = -1.0 + 0.22 * i;
+        X(i, 1) = 0.5 * std::cos(0.4 * i);
+    }
+    REQUIRE(X.rows() == 10);
+    StableBasisND cart;
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
+    for (Eigen::Index row = 0; row < X.rows(); ++row) {
+        const double bound = cart.trainingRowLatentErrorBound(row, 1e-6);
+        INFO("row = " << row);
+        CHECK(bound == kLatentBounds[row]);
+    }
+    CHECK(cart.trainingRowLatentErrorBound(-1, 1e-6) == inf);
+    CHECK(cart.trainingRowLatentErrorBound(X.rows(), 1e-6) == inf);
+    CHECK(cart.trainingRowLatentErrorBound(0, 0.0) == inf);
+}
+
+// The condition floor is a lower limit on the noise, so it is stored rounded
+// up. Each case is from scripts/derive_condition_floor_reference.py, which
+// evaluates f = (n eps s2_max - s2_min)/(1 - n eps) exactly in rational
+// arithmetic: exact_up is the smallest binary64 not below f, directed is what
+// the directed evaluation stores, nearest is the earlier round-to-nearest
+// evaluation, which falls below exact_up in every case.
+TEST_CASE("Condition floor is rounded up to the exact value",
+          "[hssvd][variance][floor]")
+{
+    struct FloorCase {
+        std::vector<double> singular_values;
+        Eigen::Index nobs;
+        double exact_up;
+        double directed;
+        double nearest;
+    };
+    const std::vector<FloorCase> cases = {
+        {{0x1.c33a583504c3cp-2},
+         4,
+         0x1.8dab500b729aap-53,
+         0x1.8dab500b729aap-53,
+         0x1.8dab500b729a9p-53},
+        {{0x1.c88467be4aeb6p+0, 0x1.764819c1f19cbp-2},
+         40,
+         0x1.fccef9caaac21p-46,
+         0x1.fccef9caaac21p-46,
+         0x1.fccef9caaac20p-46},
+        {{0x1.6d4246492be22p+1, 0x1.f4f1b2c109597p+0, 0x1.d0de0d8143b6fp+0,
+          0x1.acbb8c862b658p-30},
+         4,
+         0x1.047c96ad41db4p-47,
+         0x1.047c96ad41db5p-47,
+         0x1.047c96ad41db3p-47},
+        {{0x1.0d7491d7d2317p+1, 0x1.65b2baec0a29ap+0, 0x1.a30f514a2ee09p-28},
+         3,
+         0x1.a41151140eb15p-49,
+         0x1.a41151140eb16p-49,
+         0x1.a41151140eb14p-49},
+        {{0x1.d97bd59056820p+0, 0x1.8ed23fbdaa7dcp+0, 0x1.df12d465b8d3ep-1,
+          0x1.4842ec03ba56bp-30},
+         4,
+         0x1.b5a8ce195c41ep-49,
+         0x1.b5a8ce195c41ep-49,
+         0x1.b5a8ce195c41dp-49},
+        {{0x1.e850450c581bbp+0, 0x1.1794b2c898faap+0},
+         40,
+         0x1.2313aa213736fp-45,
+         0x1.2313aa2137370p-45,
+         0x1.2313aa213736ep-45},
+    };
+    for (const FloorCase& c: cases) {
+        Eigen::VectorXd sr(static_cast<Eigen::Index>(c.singular_values.size()));
+        for (Eigen::Index i = 0; i < sr.size(); ++i)
+            sr(i) = c.singular_values[static_cast<std::size_t>(i)];
+        INFO("n = " << c.nobs << ", rank = " << sr.size());
+        const double stored =
+            gpr::StableBasisND::conditionFlooredSigma2ForTesting(sr, 0.0,
+                                                                 c.nobs);
+        CHECK(stored == c.directed);
+        CHECK(stored >= c.exact_up);
+        CHECK(c.nearest < c.exact_up);
+    }
+}
+
+// The operations a term of the latent variance eta2 - eta2^2 q passes through,
+// counted by hand from the caller's binary64 expression
+//   q = w_c + sum_k psi_k^2 (1/(s_k^2 + eta2) - w_c)
+// without reading the implementation: a term has six (s_k^2, + eta2, the
+// reciprocal, - w_c, psi_k^2, the product), the rank terms are added in some
+// order, which puts at most rank - 1 additions on any term, then + w_c,
+// eta2 * eta2, the product with q and the subtraction from eta2 add four.
+TEST_CASE("Latent error bound counts the operation depth by hand",
+          "[hssvd][variance][floor]")
+{
+    using gpr::StableBasisND;
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(0) == 10);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(1) == 10);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(2) == 11);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(3) == 12);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(4) == 13);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(10) == 19);
+    CHECK(StableBasisND::latentVarianceOperationDepthForTesting(100) == 109);
+
+    // Summing rank terms over a process grid of g columns: each column adds
+    // its ceil(rank / g) terms in order, which is ceil(rank / g) - 1 additions,
+    // then the g partial sums combine in a tree of ceil(log2 g) levels. The
+    // deepest layout is one column, rank - 1, so the depth above bounds every
+    // grid and every thread split, and does not depend on either.
+    for (long long rank: {1LL, 2LL, 3LL, 7LL, 16LL, 100LL}) {
+        long long deepest = 0;
+        for (long long grid = 1; grid <= rank; ++grid) {
+            const long long local = (rank + grid - 1) / grid - 1;
+            long long levels = 0;
+            while ((1LL << levels) < grid)
+                ++levels;
+            deepest = std::max(deepest, local + levels);
+        }
+        INFO("rank = " << rank);
+        CHECK(deepest == rank - 1);
+        CHECK(StableBasisND::latentVarianceOperationDepthForTesting(rank) ==
+              6 + deepest + 4);
+    }
+}
+
+// The bound of a real training row written out again with the hand count: the
+// magnitude of the terms, gamma over the depth, the retained-row length.
+TEST_CASE("Latent error bound is the hand-counted gamma times the magnitude",
+          "[hssvd][variance][floor]")
+{
+    using Work = gpr::extended::WorkingReal;
+    Eigen::MatrixXd X(10, 2);
+    for (int i = 0; i < 10; ++i) {
+        X(i, 0) = -1.0 + 0.22 * i;
+        X(i, 1) = 0.5 * std::cos(0.4 * i);
+    }
+    gpr::StableBasisND cart;
+    cart.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
+    const Eigen::MatrixXd& psi = cart.leftSingularVectors();
+    const Eigen::VectorXd& sr = cart.singularValues();
+    const long long rank = psi.cols();
+    const double eta = 1e-6;
+    const Work eta2(eta);
+    const Work complement(cart.covarianceComplementWeight(eta));
+    for (Eigen::Index row = 0; row < psi.rows(); ++row) {
+        Work sum = complement;
+        Work row_norm2 = 0;
+        for (Eigen::Index k = 0; k < psi.cols(); ++k) {
+            const Work p(psi(row, k));
+            const Work s(sr(k));
+            const Work p2 = p * p;
+            sum += p2 * (Work(1) / (s * s + eta2) + complement);
+            row_norm2 += p2;
+        }
+        const Work magnitude = gpr_test::referenceDirectedUpper(
+            eta2 + eta2 * eta2 * sum, 6 + rank + 3);
+        const Work order(static_cast<double>(6 + (rank - 1) + 4));
+        const Work unit(std::ldexp(1.0, -53));
+        const Work gamma = gpr_test::referenceDirectedUpper(
+            (order * unit) / (Work(1) - order * unit), 4);
+        Work bound = gpr_test::referenceDirectedUpper(gamma * magnitude, 1);
+        const Work norm2 =
+            gpr_test::referenceDirectedUpper(row_norm2, 2 * rank + 2);
+        if (norm2 > Work(1))
+            bound = gpr_test::referenceDirectedUpper(
+                bound + eta2 * (norm2 - Work(1)), 3);
+        INFO("row = " << row);
+        CHECK(cart.trainingRowLatentErrorBound(row, eta) ==
+              gpr::extended::roundUpToDouble(bound));
+    }
+}
+
+// An underflowed product is bounded on the side of its sign. The exact
+// product of two positive numbers is positive, so the lower bound is 0 and
+// not -DBL_TRUE_MIN, and the exact product of a negative pair with a positive
+// one is negative, so the upper bound is 0 and not +DBL_TRUE_MIN.
+TEST_CASE("Outward product rounds underflow outward for both signs",
+          "[hssvd][variance][enclosure]")
+{
+    using gpr::extended::outwardProduct;
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    double down = 1.0;
+    double up = 1.0;
+
+    outwardProduct(1e-200, 1e-200, down, up);
+    CHECK(down == 0.0);
+    CHECK(up == tiny);
+    outwardProduct(-1e-200, -1e-200, down, up);
+    CHECK(down == 0.0);
+    CHECK(up == tiny);
+    outwardProduct(-1e-200, 1e-200, down, up);
+    CHECK(down == -tiny);
+    CHECK(up == 0.0);
+    outwardProduct(1e-200, -1e-200, down, up);
+    CHECK(down == -tiny);
+    CHECK(up == 0.0);
+
+    // A subnormal product that did not underflow to zero steps outward and
+    // stays on its side of zero.
+    outwardProduct(3e-160, 1e-160, down, up);
+    const double product = 3e-160 * 1e-160;
+    REQUIRE(product > 0.0);
+    CHECK(down == std::nextafter(product, 0.0));
+    CHECK(up == std::nextafter(product, 1.0));
+    outwardProduct(-3e-160, 1e-160, down, up);
+    CHECK(down == std::nextafter(-product, -1.0));
+    CHECK(up == std::nextafter(-product, 0.0));
+
+    // The ordinary range is unchanged: exact products stay exact.
+    outwardProduct(0.5, 0.25, down, up);
+    CHECK(down == 0.125);
+    CHECK(up == 0.125);
+}
+
+// A working value without a bound fails explicitly. Comparing a NaN is false
+// both ways, so rounding it used to return its high limb as if it bounded
+// the value. A double-double overflow leaves hi = inf and lo = NaN.
+TEST_CASE("Rounding a non-number to binary64 fails explicitly",
+          "[hssvd][variance][enclosure]")
+{
+    using gpr::extended::DoubleDouble;
+    using gpr::extended::roundDownToDouble;
+    using gpr::extended::roundUpToDouble;
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double big = 1e308;
+
+    const DoubleDouble overflow = DoubleDouble(big) * DoubleDouble(10.0);
+    REQUIRE(std::isnan(overflow.lo));
+    CHECK_THROWS_AS(roundUpToDouble<DoubleDouble>(overflow), std::range_error);
+    CHECK_THROWS_AS(roundDownToDouble<DoubleDouble>(overflow),
+                    std::range_error);
+    CHECK_THROWS_AS(roundUpToDouble<DoubleDouble>(DoubleDouble(1.0, nan)),
+                    std::range_error);
+    CHECK_THROWS_AS(roundDownToDouble<DoubleDouble>(DoubleDouble(nan)),
+                    std::range_error);
+    CHECK_THROWS_AS(roundUpToDouble<long double>(
+                        std::numeric_limits<long double>::quiet_NaN()),
+                    std::range_error);
+    CHECK_THROWS_AS(roundDownToDouble<long double>(
+                        std::numeric_limits<long double>::quiet_NaN()),
+                    std::range_error);
+
+    // The comparisons of a double-double with a NaN limb are false, and
+    // equality is false too.
+    const DoubleDouble bad(1.0, nan);
+    CHECK_FALSE(bad < DoubleDouble(2.0));
+    CHECK_FALSE(DoubleDouble(0.0) < bad);
+    CHECK_FALSE(bad == bad);
+    CHECK_FALSE(gpr::extended::isfinite(overflow));
+
+    // A clean infinity is a bound: +inf above anything, -inf below.
+    CHECK(roundUpToDouble<DoubleDouble>(DoubleDouble(inf)) == inf);
+    CHECK(roundDownToDouble<DoubleDouble>(DoubleDouble(-inf)) == -inf);
+    CHECK(roundUpToDouble<long double>(
+              std::numeric_limits<long double>::max()) == inf);
+    CHECK(roundDownToDouble<long double>(
+              std::numeric_limits<long double>::max()) ==
+          std::numeric_limits<double>::max());
+}
+
+// value * scale beyond binary64 is bounded, not NaN: the upper end goes to
+// +inf, the lower end to the largest finite value, and negative values mirror
+// that. A double-double product that overflows has NaN limbs, which these
+// used to return. Tested for both working types.
+TEMPLATE_TEST_CASE("Scaled bounds stay bounds on binary64 overflow",
+                   "[hssvd][variance][enclosure]", long double,
+                   gpr::extended::DoubleDouble)
+{
+    using Work = TestType;
+    const double inf = std::numeric_limits<double>::infinity();
+    const double big = 1e308;
+    const auto scale = gpr::extended::varianceScaleEnclosure<Work>(2.0, 1.0);
+    REQUIRE(scale.valid);
+
+    CHECK(gpr::extended::scaledUpperBound(big, scale) == inf);
+    CHECK(gpr::extended::scaledLowerBound(big, scale) ==
+          std::numeric_limits<double>::max());
+    CHECK(gpr::extended::scaledLowerBound(-big, scale) == -inf);
+    CHECK(gpr::extended::scaledUpperBound(-big, scale) ==
+          std::numeric_limits<double>::lowest());
+    CHECK_FALSE(std::isnan(gpr::extended::scaledUpperBound(big, scale)));
+    CHECK_FALSE(std::isnan(gpr::extended::scaledLowerBound(big, scale)));
+
+    // Below the overflow the bounds still bracket: 1.5 * (4 +- a step).
+    const double lower = gpr::extended::scaledLowerBound(1.5, scale);
+    const double upper = gpr::extended::scaledUpperBound(1.5, scale);
+    CHECK(lower < 6.0);
+    CHECK(upper > 6.0);
+    CHECK(upper - lower < 1e-13);
+    CHECK(gpr::extended::scaledLowerBound(0.0, scale) == 0.0);
+    CHECK(gpr::extended::scaledUpperBound(0.0, scale) == 0.0);
+    CHECK(gpr::extended::scaledUpperBound(inf, scale) == inf);
+    CHECK_THROWS_AS(gpr::extended::scaledUpperBound(
+                        std::numeric_limits<double>::quiet_NaN(), scale),
+                    std::range_error);
+    CHECK_THROWS_AS(gpr::extended::scaledLowerBound(
+                        std::numeric_limits<double>::quiet_NaN(), scale),
+                    std::range_error);
+}
+
+// The noise report scales by the outward enclosure of y_scale^2 and the
+// calibration, never by the binary64 product y_scale * y_scale, which can lie
+// above the exact square and then make `floored` exceed the exact product.
+TEST_CASE("Noise report scale is an outward enclosure of y_scale squared",
+          "[hssvd][variance][enclosure]")
+{
+    using gpr::extended::DoubleDouble;
+    const double eta = std::ldexp(1.0, -20);
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(rankOneAsymmetricKernel(eta), 0.0, 0.0);
+
+    // A y whose binary64 square rounds up: the fma error of y * y is negative.
+    double y = 0.0;
+    double square = 0.0;
+    double square_error = 0.0;
+    for (int k = 1; k < 4096; ++k) {
+        y = 1.0 + k * 0.000123456789;
+        square = y * y;
+        square_error = std::fma(y, y, -square);
+        if (square_error < 0.0) break;
+    }
+    REQUIRE(square_error < 0.0);
+
+    // A noise that is a power of two keeps the products below exact, and sits
+    // above the condition floor so the floor does not move it.
+    const double sigma2 = std::ldexp(1.0, -10);
+    const auto unit = basis.borderedNoiseReport(sigma2);
+    REQUIRE(unit.floored == sigma2);
+    REQUIRE(unit.certified);
+
+    // The exact product sigma2 * y^2 = sigma2 * square + sigma2 * error, held
+    // exactly as a double-double.
+    const DoubleDouble exact(sigma2 * square, sigma2 * square_error);
+    const double exact_down = gpr::extended::roundDownToDouble(exact);
+    REQUIRE(exact_down < sigma2 * square);
+
+    const auto enclosed = basis.borderedNoiseReport(sigma2, y, 1.0);
+    CHECK(enclosed.floored <= exact_down);
+    CHECK(enclosed.requested <= exact_down);
+    CHECK(enclosed.interval == enclosed.floored);
+    // The scalar overload takes its scale as given: with the rounded-up
+    // square it reports a floored noise above the exact product, which is not
+    // a lower bound. That is why the report no longer goes through it.
+    const auto scalar = basis.borderedNoiseReport(sigma2, square);
+    CHECK(scalar.floored > exact_down);
+
+    // The calibration factor is part of the scale: doubling it doubles every
+    // endpoint exactly.
+    const auto doubled = basis.borderedNoiseReport(sigma2, y, 2.0);
+    CHECK(doubled.floored == 2.0 * enclosed.floored);
+    CHECK(doubled.requested == 2.0 * enclosed.requested);
+    CHECK(doubled.certificate_gap == 2.0 * enclosed.certificate_gap);
+    const auto halved = basis.borderedNoiseReport(sigma2, y, 0.5);
+    CHECK(halved.floored == 0.5 * enclosed.floored);
+
+    // The decision is the strict comparison of the reported endpoints.
+    CHECK(enclosed.certified == (enclosed.floored > enclosed.certificate_gap));
+    // An invalid scale or calibration is an error, not a fallback.
+    CHECK_THROWS_AS(basis.borderedNoiseReport(sigma2, y, 0.0),
+                    std::runtime_error);
+    CHECK_THROWS_AS(basis.borderedNoiseReport(sigma2, 0.0, 1.0),
+                    std::runtime_error);
+    CHECK_THROWS_AS(basis.borderedNoiseReport(
+                        sigma2, std::numeric_limits<double>::infinity(), 1.0),
+                    std::runtime_error);
+}
+
+// A skipped entry has been replaced by another certified formula, so the
+// floor neither rewrites nor counts it.
+TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
+          "[hssvd][variance][floor]")
+{
+    using gpr::StableBasisND;
+    const double inf = std::numeric_limits<double>::infinity();
+    StableBasisND basis;
+    basis.factorizeKernel(Eigen::MatrixXd::Ones(1, 1), 0.0, 0.0);
+    REQUIRE(basis.supportsBorderedVarianceInterval());
+    const Eigen::MatrixXd cross = Eigen::MatrixXd::Ones(1, 3);
+    Eigen::VectorXd prior(3);
+    prior << 0.5, 0.25, 2.0;
+    Eigen::VectorXd value(3);
+    value << -std::ldexp(1.0, -60), -0.25, -0.5;
+
+    // Skipping the first entry leaves it as computed and drops it from the
+    // counts; the other two are as without the skip.
+    StableBasisND::resetSchurFloorTotals();
+    const std::vector<char> skip = {1, 0, 0};
+    Eigen::VectorXd partial = value;
+    const auto report =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, partial, &skip);
+    CHECK(report.floored == 0);
+    CHECK(report.proven_negative == 1);
+    CHECK(report.passed_through == 1);
+    CHECK(report.uncertified == 0);
+    CHECK(partial(0) == value(0));
+    CHECK(partial(1) == inf);
+    CHECK(partial(2) == -0.5);
+    const auto totals = StableBasisND::schurFloorTotals();
+    CHECK(totals.floored == 0);
+    CHECK(totals.proven_negative == 1);
+    CHECK(totals.passed_through == 1);
+
+    // Skipping everything touches and counts nothing.
+    StableBasisND::resetSchurFloorTotals();
+    const std::vector<char> all = {1, 1, 1};
+    Eigen::VectorXd untouched = value;
+    const auto none =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, untouched, &all);
+    CHECK(none.floored + none.proven_negative + none.passed_through +
+              none.uncertified ==
+          0);
+    CHECK(untouched == value);
+    const auto zero_totals = StableBasisND::schurFloorTotals();
+    CHECK(zero_totals.floored + zero_totals.proven_negative +
+              zero_totals.passed_through + zero_totals.uncertified ==
+          0);
+
+    const std::vector<char> wrong = {0, 1};
+    Eigen::VectorXd bad = value;
+    CHECK_THROWS_AS(
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, bad, &wrong),
+        std::invalid_argument);
+}
+
+// k*(x*) = A_train a* feeds a solve that is only stationary in the exact
+// right-hand side, so at a small noise the binary64 rounding of k* shows in
+// the variance at the size of the final rounding. The design variance forms
+// it in the working type, and is pinned against an independent evaluation in
+// the working type; the same evaluation with k* rounded to binary64 first
+// differs, which is what the pin protects.
+TEST_CASE("Design variance forms the cross covariance in the working type",
+          "[hssvd][variance][enclosure]")
+{
+    using Work = gpr::extended::WorkingReal;
+    using WMatrix = Eigen::Matrix<Work, Eigen::Dynamic, Eigen::Dynamic>;
+    using WVector = Eigen::Matrix<Work, Eigen::Dynamic, 1>;
+    Eigen::MatrixXd X(10, 2);
+    for (int i = 0; i < 10; ++i) {
+        X(i, 0) = -1.0 + 0.22 * i;
+        X(i, 1) = 0.5 * std::cos(0.4 * i);
+    }
+    gpr::StableBasisND basis;
+    basis.factorize(X, Eigen::VectorXd::Constant(2, 0.8), 1.0, 4, false, 0.2);
+    const Eigen::MatrixXd& design = basis.trainingDesignForTesting();
+    REQUIRE(design.size() > 0);
+    const Eigen::Index N = design.cols();
+
+    std::mt19937 rng(20260620);
+    std::normal_distribution<double> normal(0.0, 1.0);
+    Eigen::MatrixXd A_E(6, N);
+    for (Eigen::Index i = 0; i < A_E.rows(); ++i)
+        for (Eigen::Index j = 0; j < N; ++j)
+            A_E(i, j) = normal(rng) * std::ldexp(1.0, -(int)(j % 3));
+
+    const double sigma2 = 1e-14;
+    const double floored = basis.conditionFlooredNoise(sigma2);
+    const Work sigma2_ext(floored);
+    using std::sqrt;
+    const WMatrix A_ext = design.cast<Work>();
+    const Eigen::Index nobs = A_ext.rows();
+    WMatrix stacked(N + nobs, nobs);
+    stacked.topRows(N) = A_ext.transpose();
+    stacked.bottomRows(nobs) = sqrt(sigma2_ext) * WMatrix::Identity(nobs, nobs);
+    Eigen::HouseholderQR<WMatrix> qr(stacked);
+    const WMatrix R_m = qr.matrixQR()
+                            .topLeftCorner(nobs, nobs)
+                            .template triangularView<Eigen::Upper>();
+    const Eigen::MatrixXd Kstar_double = A_E * design.transpose();
+
+    const auto evaluate = [&](bool double_cross) {
+        Eigen::VectorXd out(A_E.rows());
+        for (Eigen::Index i = 0; i < A_E.rows(); ++i) {
+            const WVector a = A_E.row(i).transpose().cast<Work>();
+            WVector ks =
+                double_cross
+                    ? WVector(Kstar_double.row(i).transpose().cast<Work>())
+                    : WVector(A_ext * a);
+            R_m.transpose()
+                .template triangularView<Eigen::Lower>()
+                .solveInPlace(ks);
+            R_m.template triangularView<Eigen::Upper>().solveInPlace(ks);
+            const WVector residual = a - A_ext.transpose() * ks;
+            const Work value =
+                residual.squaredNorm() + sigma2_ext * ks.squaredNorm();
+            out(i) = gpr::extended::roundUpToDouble(value);
+        }
+        return out;
+    };
+    const Eigen::VectorXd expected = evaluate(false);
+    const Eigen::VectorXd rounded = evaluate(true);
+    const Eigen::VectorXd actual =
+        basis.rangeVarianceFromDesignForTesting(A_E, sigma2);
+    int differing = 0;
+    for (Eigen::Index i = 0; i < expected.size(); ++i) {
+        INFO("row " << i);
+        CHECK(actual(i) == expected(i));
+        if (rounded(i) != expected(i)) ++differing;
+    }
+    CHECK(differing >= 1);
 }
