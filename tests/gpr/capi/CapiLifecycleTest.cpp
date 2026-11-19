@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "../ml/gp/BorderedEpsKReference.h"
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
@@ -786,6 +787,9 @@ struct LjSubFloor {
                           0.0, 0.0, 0.0, 1.4, 0.1,  0.0};
     MpmathSpectrumFloor spectrum{};
     double physical_scale = 1.0;
+    // The certificate gap eps_K gives in the physical frame, derived in the
+    // working type from the native model's stored kernel.
+    double expected_gap = 0.0;
 
     ~LjSubFloor()
     {
@@ -874,6 +878,17 @@ LjSubFloor trainLjSubFloor()
     native.setHyperparameters(observations, geometry);
     native.optimize(observations);
     trained.physical_scale = native.outputScale() * native.outputScale();
+    const gpr::StableBasisND& basis = native.hssvdBasisForTesting();
+    const gpr_test::BorderedEpsKReference eps_k_reference =
+        gpr_test::borderedEpsKReference(
+            basis.borderedKernelForTesting(),
+            basis.borderedAssemblyErrorForTesting());
+    if (eps_k_reference.rank >= basis.numObs() ||
+        eps_k_reference.lambda_min_cert != gpr_test::BorderedWork(0)) {
+        throw std::runtime_error("the sub-floor kernel is not rank deficient");
+    }
+    trained.expected_gap = gpr_test::referenceCertificateGap(
+        eps_k_reference, trained.physical_scale);
 
     gpr::EigenMatrix signal;
     native.evaluateTrainingCovarianceMatrix(native.getRMatrix(),
@@ -902,9 +917,8 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
         spectrumFloorTolerance(trained.spectrum) * trained.physical_scale;
     const double floor = trained.spectrum.floor * trained.physical_scale;
     // Outward rounding of eps_K. lambda_min_cert is 0, so the gap is that
-    // rounding, in the physical output frame. The band is the mpmath floor
-    // tolerance in the same frame.
-    const double eps_k = 0x1.a2d364f354ef6p-42;
+    // rounding, in the physical output frame. eps_K is derived in the working
+    // type, so the pin is exact for the x87 long double and double-double.
 
     gpr_noise_floor_report_t noise;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &noise),
@@ -916,7 +930,7 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     EXPECT_EQ(noise.sigma2_interval, noise.sigma2_floored);
     EXPECT_EQ(noise.certified, 0);
     EXPECT_NEAR(noise.sigma2_floored, floor, floor_tol);
-    EXPECT_NEAR(noise.certificate_gap, eps_k, floor_tol);
+    EXPECT_EQ(noise.certificate_gap, trained.expected_gap);
     gpr_noise_floor_report_t again;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &again),
               GPR_SUCCESS);
@@ -967,7 +981,7 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     EXPECT_EQ(analytic_noise.floor_active, 1);
     EXPECT_EQ(analytic_noise.certified, 0);
     EXPECT_EQ(analytic_noise.sigma2_floored, noise.sigma2_floored);
-    EXPECT_NEAR(analytic_noise.certificate_gap, eps_k, floor_tol);
+    EXPECT_EQ(analytic_noise.certificate_gap, trained.expected_gap);
     gpr_model_destroy(analytic);
 
     gpr_noise_floor_report_t untouched = {-1.0, -1.0, -1.0, -1.0, -1, -1};
