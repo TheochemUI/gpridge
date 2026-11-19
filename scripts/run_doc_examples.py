@@ -240,6 +240,37 @@ def build_option_on(build: Path | None, name: str) -> bool:
     )
 
 
+# An R or Julia block that loads the GPRidge binding needs that package
+# installed (R) or loadable with a library to bind to (Julia). A host that has
+# the interpreter but not the package skips the block like any other unmet
+# requirement.
+BINDING_PROBE = {
+    "r": (r"(?m)^\s*library\(\"?gpridge\"?\)", "R gpridge"),
+    "julia": (r"(?m)^\s*using\s+GPRidge\b", "Julia GPRidge"),
+}
+_binding_loads: dict[str, bool] = {}
+
+
+def binding_package_loads(kind: str) -> bool:
+    if kind not in _binding_loads:
+        if kind == "r":
+            cmd = ["Rscript", "-e", "quit(status = !requireNamespace('gpridge', quietly = TRUE))"]
+        else:
+            cmd = [
+                "julia",
+                f"--project={ROOT / 'julia' / 'GPRidge.jl'}",
+                "-e",
+                "using GPRidge",
+            ]
+        try:
+            _binding_loads[kind] = (
+                subprocess.run(cmd, capture_output=True, timeout=600).returncode == 0
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            _binding_loads[kind] = False
+    return _binding_loads[kind]
+
+
 def skip_reason(
     block: Block, bindirs: list[Path], build: Path | None = None
 ) -> str | None:
@@ -260,6 +291,9 @@ def skip_reason(
     binary = a.get("needs-bin") or FOREIGN_TOOL.get(block.kind)
     if binary and find_binary(binary, bindirs) is None:
         return f"needs binary {binary}"
+    if block.kind in BINDING_PROBE and re.search(BINDING_PROBE[block.kind][0], block.body):
+        if not binding_package_loads(block.kind):
+            return f"needs the {BINDING_PROBE[block.kind][1]} package"
     return None
 
 
