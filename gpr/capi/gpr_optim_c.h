@@ -1662,9 +1662,9 @@ int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report);
  * @param atoms      Atom typing and frozen atoms (gpr_atoms_create)
  * @param model      GP settings; NULL selects those of the gprn NEB driver
  *                   (sigma2 = jitter_sigma2 = 1e-4, 400 SCG iterations at
- *                   tolerance 1e-3). A config from gpr_model_config_defaults
- *                   carries the dimer's sigma2 = 1e-8 instead. optim_alg
- *                   must be GPR_OPT_SCG; the TP fields are ignored.
+ *                   tolerance 1e-3). gpr_model_config_defaults() carries
+ *                   those same noise values. optim_alg must be
+ *                   GPR_OPT_SCG; the TP fields are ignored.
  * @param R_initial  Initial state positions (n_coords)
  * @param R_final    Final state positions (n_coords)
  * @param n_coords   3 * n_atoms_total
