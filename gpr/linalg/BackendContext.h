@@ -10,6 +10,7 @@
 #include "Backend.h"
 #include "CholeskyUpdate.h"
 #include "EnvironmentGpuExecutor.h"
+#include "ExactSchur.h"
 #include "LocalExecutor.h"
 #include "MpiCommunicator.h"
 
