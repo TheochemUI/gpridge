@@ -163,7 +163,7 @@ TEST(PotentialWrapperTest, RgpotPairReturnDefaultsVariance)
     }
 }
 
-TEST(PotentialWrapperTest, RgpotTupleReturnPreservesVariance)
+TEST(PotentialWrapperTest, RgpotTupleReturnConvertsVarianceToRms)
 {
     TupleRgPot pot;
     auto wrapped = pot::PotentialWrapper::from_rgpot(pot);
@@ -179,13 +179,13 @@ TEST(PotentialWrapperTest, RgpotTupleReturnPreservesVariance)
     wrapped.force(N, R, atomicNrs, F, &U, &variance, box);
 
     EXPECT_DOUBLE_EQ(U, 7.25);
-    EXPECT_DOUBLE_EQ(variance, 0.125);
+    EXPECT_DOUBLE_EQ(variance, std::sqrt(0.125));
     for (double value: F) {
         EXPECT_DOUBLE_EQ(value, -4.0);
     }
 }
 
-TEST(PotentialWrapperTest, RgpotQuadReturnPreservesEnergyAndForceNoise)
+TEST(PotentialWrapperTest, RgpotQuadReturnConvertsEnergyVarianceToRms)
 {
     QuadRgPot pot;
     auto wrapped = pot::PotentialWrapper::from_rgpot(pot);
@@ -204,14 +204,14 @@ TEST(PotentialWrapperTest, RgpotQuadReturnPreservesEnergyAndForceNoise)
                                  &force_noise_rms, box);
 
     EXPECT_DOUBLE_EQ(U, 2.5);
-    EXPECT_DOUBLE_EQ(energy_noise_rms, 0.03);
+    EXPECT_DOUBLE_EQ(energy_noise_rms, std::sqrt(0.03));
     EXPECT_DOUBLE_EQ(force_noise_rms, 0.07);
     for (double value: F) {
         EXPECT_DOUBLE_EQ(value, 1.5);
     }
 
     wrapped.force(N, R, atomicNrs, F, &U, &legacy_variance, box);
-    EXPECT_DOUBLE_EQ(legacy_variance, 0.03);
+    EXPECT_DOUBLE_EQ(legacy_variance, std::sqrt(0.03));
 }
 
 TEST(PotentialWrapperTest, SharedCallableBatchPreservesOptionalNoiseChannels)
@@ -270,7 +270,7 @@ TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
     EXPECT_EQ(triple->batches, 1);
     for (int b = 0; b < 2; ++b) {
         EXPECT_EQ(energy[b], 7.25);
-        EXPECT_EQ(en[b], 0.125);
+        EXPECT_EQ(en[b], std::sqrt(0.125));
         EXPECT_EQ(fn[b], 0.0);
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(forces[3 * b + j], -4.0);
@@ -280,7 +280,7 @@ TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
     EXPECT_EQ(quad->batches, 0);
     for (int b = 0; b < 2; ++b) {
         EXPECT_EQ(energy[b], 2.5);
-        EXPECT_EQ(en[b], 0.03);
+        EXPECT_EQ(en[b], std::sqrt(0.03));
         EXPECT_EQ(fn[b], 0.07);
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(forces[3 * b + j], 1.5);
