@@ -47,10 +47,11 @@ $Cxx.namespace("gpr::schema");
 # schema/params.capnp.ordinals.
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
-# threads and trainingProductLibrary; 3, InputParameters.potentialConfig.
+# threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
+# 4, InputParameters.gpInit.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 3;
+const currentSchemaVersion :UInt16 = 4;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -656,6 +657,9 @@ struct InputParameters {
 
   # Oracle constructor settings use the canonical rgpot configuration.
   potentialConfig @25 :Rgpot.PotentialConfig;
+
+  # Trained GP file (--gp-init). Empty starts from no seed.
+  gpInit @26 :Text;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {

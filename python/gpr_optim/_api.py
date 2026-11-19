@@ -4,6 +4,8 @@
 
 """Core convenience functions for running GPR dimer searches."""
 
+import os
+
 import numpy as np
 
 from gpr_optim._core import (
@@ -282,8 +284,54 @@ def from_rgpot(pot):
     return PotentialWrapper.from_rgpot(pot)
 
 
+def _append_observations(base, extra):
+    """Stack two Observation rows. An empty side leaves the other unchanged."""
+    if extra is None:
+        return base
+    extra_R = np.asarray(extra.R)
+    if extra_R.size == 0 or extra_R.shape[0] == 0:
+        return base
+    base_R = np.asarray(base.R) if base is not None else np.zeros((0, 0))
+    if base is None or base_R.size == 0 or base_R.shape[0] == 0:
+        return extra
+    from gpr_optim._core import Observation
+
+    stacked = Observation()
+    stacked.R = np.vstack([base_R, extra_R])
+    stacked.E = np.vstack(
+        [
+            np.asarray(base.E).reshape(-1, 1),
+            np.asarray(extra.E).reshape(-1, 1),
+        ]
+    )
+    stacked.G = np.vstack([np.asarray(base.G), np.asarray(extra.G)])
+    return stacked
+
+
+def _seed_observations(initial_obs, gp, init_data):
+    """Observations from an explicit table, a file, or a fitted GP."""
+    rows = initial_obs
+    if isinstance(init_data, (str, os.PathLike)):
+        from gpr_optim._core import load_gp_observations
+
+        rows = _append_observations(rows, load_gp_observations(os.fspath(init_data)))
+    elif init_data is not None and hasattr(init_data, "R"):
+        rows = _append_observations(rows, init_data)
+    if gp is not None and hasattr(gp, "to_observation") and gp.n_observations > 0:
+        rows = _append_observations(rows, gp.to_observation())
+    return rows
+
+
 def run_dimer(
-    params, initial_obs, mid_point_obs, orientation, atoms_config, potential_fn
+    params,
+    initial_obs,
+    mid_point_obs,
+    orientation,
+    atoms_config,
+    potential_fn,
+    *,
+    gp=None,
+    init_data=None,
 ):
     """Run an atomic dimer saddle point search.
 
@@ -347,6 +395,7 @@ def run_dimer(
         if isinstance(potential_fn, PotentialWrapper)
         else PotentialWrapper(potential_fn)
     )
+    initial_obs = _seed_observations(initial_obs, gp, init_data)
     dimer = AtomicDimer()
     dimer.initialize(params, initial_obs, mid_point_obs, orientation, atoms_config)
     dimer.execute(pot)

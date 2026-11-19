@@ -63,6 +63,8 @@ struct MinimizationResult {
     Eigen::VectorXd g_final;
     bool converged = false;
     int oracle_calls = 0;
+    /// Rows supplied by the caller. They are not included in oracle_calls.
+    int prior_observations = 0;
     int total_iterations = 0;
     std::vector<double> energy_trajectory;
 };
@@ -80,11 +82,23 @@ using OracleFn = std::function<std::pair<double, Eigen::VectorXd>(
  * @param x_init Initial positions (flat 3*N_atoms vector)
  * @param atoms_config Atomic configuration for GP kernel
  * @param config Minimization parameters
+ * @param seed Observations already paid for. A row whose positions equal
+ *        x_init is reused and is not an oracle call.
  * @return MinimizationResult
  */
+}  // namespace optim
+
+namespace io {
+struct TrainedGpState;
+}
+
+namespace optim {
+
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
-                               const MinimizationConfig& config = {});
+                               const MinimizationConfig& config = {},
+                               const Observation* seed = nullptr,
+                               const io::TrainedGpState* gp_state = nullptr);
 
 }  // namespace optim
 }  // namespace gpr

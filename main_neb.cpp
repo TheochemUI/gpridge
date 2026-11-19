@@ -95,6 +95,8 @@
 #ifdef USE_READCON_DB
 #include "readcon-db.h"
 #endif
+#include "gpr/auxiliary/Sha256.h"
+#include "managers/io/GpState.h"
 #include "managers/io/SeedKernel.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -538,6 +540,8 @@ struct CliArgs {
     // --gp-observation-archive off|auto|<dir>. auto derives a
     // readcon-db corpus directory beside --output.
     std::string gp_observation_archive = "auto";
+    std::string gp_init;
+    std::string restart;
     int gp_adaptive_prune_growth = 5;        // --gp-adaptive-prune-growth
     int gp_adaptive_prune_max = 0;           // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;         // --gp-resolution-dedup
@@ -994,7 +998,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -1091,6 +1096,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "Persist every oracle evaluation in a readcon-db corpus. auto "
      "derives a directory beside --output. Default auto. Requires a "
      "readcon-db build; without it gprn exits 2 unless this is off."},
+    {"GP model", "--gp-init <file>",
+     "Load a trained GP from this gp-state.npz before the search. Its "
+     "observations are prior data and are not counted as oracle calls."},
+    {"GP model", "--restart <dir>",
+     "Load gp-state.npz from a previous gprn directory, or the "
+     "gp-state.npz beside a previous output file, and continue from "
+     "that GP."},
     {"GP model", "--gp-adaptive-prune-growth <n>",
      "Training-set growth between adaptive-prune passes. Default 5."},
     {"GP model", "--gp-variance-spread-factor <x>",
@@ -1763,6 +1775,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.metatomic_so3_policy = meta_cfg.so3_policy;
     a.metatomic_uncertainty = meta_cfg.uncertainty_threshold;
     a.irc_saddle_hessian = driver_cfg.irc_saddle_hessian;
+    if (!driver_cfg.gp_init.empty()) a.gp_init = driver_cfg.gp_init;
 
     // ---- NEB driver knobs (GPNEBConfig) ----------------------------------
     a.nebmode = configEnumName(neb_cfg.mode);
@@ -2297,6 +2310,8 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-chem-hyper", a.gp_chem_hyper);
     boolOpt("--gp-adaptive-prune", a.gp_adaptive_prune);
     strOpt("--gp-observation-archive", a.gp_observation_archive);
+    strOpt("--gp-init", a.gp_init);
+    strOpt("--restart", a.restart);
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
     boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
@@ -5060,6 +5075,36 @@ static int runGprn(int argc, char** argv)
     if (cli.max_wall_seconds > 0.0) {
         config.attempt_wall_seconds = cli.max_wall_seconds;
     }
+    std::string seed_file;
+    std::string seed_hash;
+    int prior_observations = 0;
+    bool seeded = false;
+    try {
+        std::string from_init;
+        std::string from_restart;
+        if (!cli.gp_init.empty())
+            from_init = gpr::io::resolveGpStatePath(cli.gp_init, false);
+        if (!cli.restart.empty())
+            from_restart = gpr::io::resolveGpStatePath(cli.restart, true);
+        if (!from_init.empty() && !from_restart.empty() &&
+            std::filesystem::canonical(from_init) !=
+                std::filesystem::canonical(from_restart)) {
+            std::cerr << "--gp-init and --restart name different GP files\n";
+            return 2;
+        }
+        seed_file = !from_init.empty() ? from_init : from_restart;
+        if (!seed_file.empty()) {
+            const auto state = gpr::io::loadTrainedGpState(seed_file);
+            prior_observations =
+                gpr::io::seedSession(*session_owner, state, true);
+            seed_hash = gpr::sha256File(seed_file);
+            seeded = true;
+        }
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 2;
+    }
+
     auto seed_con_endpoint = [&](const LoadedFrame& frame) {
         if (!cli.gp_seed_con_forces) return;
         if (!frame.has_energy_forces || !frame.forces_follow_positions) return;
@@ -5571,6 +5616,12 @@ static int runGprn(int argc, char** argv)
                   << ", dimer=" << oracle_summary.dimer
                   << ", certificate=" << oracle_summary.certificate
                   << ", transition=" << oracle_summary.transition << ")\n";
+        std::cout << "Seeded: " << (seeded ? "yes" : "no") << "\n";
+        if (seeded) {
+            std::cout << "Seed file: " << seed_file << "\n";
+            std::cout << "Seed sha256: " << seed_hash << "\n";
+        }
+        std::cout << "Prior observations: " << prior_observations << "\n";
         // Both stages, both directions. Dimer refinement moves the saddle
         // and overwrites the band's pair, so the band's own is reported
         // from the copy taken before that. Each stage's forward minus
@@ -6096,6 +6147,26 @@ static int runGprn(int argc, char** argv)
             std::cout << ")";
         }
         std::cout << "\n";
+    }
+
+    if (writer_rank == 0 && session_owner && session_owner->initialised) {
+        try {
+            const std::string dir =
+                gpr::io::outputDirectory(cli.output ? cli.output : "");
+            gpr::io::saveTrainedGpState(
+                dir + "/gp-state.npz", session_owner->gp,
+                session_owner->training_obs, session_owner->atoms_config);
+            std::ofstream provenance(dir + "/seed-provenance.txt");
+            provenance << "seeded: " << (seeded ? "yes" : "no") << "\n";
+            if (seeded) {
+                provenance << "seed_file: " << seed_file << "\n";
+                provenance << "seed_sha256: " << seed_hash << "\n";
+            }
+            provenance << "prior_observations: " << prior_observations << "\n";
+        } catch (const std::exception& error) {
+            std::cerr << "could not write gp-state.npz: " << error.what()
+                      << '\n';
+        }
     }
 
     // Hand-off for a single-ended search seeded from this band: the final

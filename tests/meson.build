@@ -816,6 +816,7 @@ test_array = [  #
         files('gpr/derivatives/DerivativeProviderTest.cpp'),
     ],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
+    ['test_gp_state', files('managers/io/GpStateTest.cpp')],
     ['test_log_manager', files('managers/io/LogManagerTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
     ['test_far_field_kernel', files('gpr/auxiliary/FarFieldKernelTest.cpp')],

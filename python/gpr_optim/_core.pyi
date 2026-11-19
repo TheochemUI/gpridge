@@ -821,6 +821,10 @@ class GPNEBResult:
         certificate."""
         ...
     @property
+    def prior_observations(self) -> int:
+        """Rows loaded from a seed. They are not included in ``oracle_calls``."""
+        ...
+    @property
     def oracle_calls_endpoints(self) -> int:
         """Evaluations that measured the two endpoints."""
         ...
@@ -1094,6 +1098,8 @@ def neb_search_local(
     box: NDArray[np.float64] | None = None,
     config: GPNEBConfig | None = None,
     local_config: LocalBandConfig | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult: ...
 def neb_search_local_potential(
     potential: PotentialWrapper,
@@ -1115,6 +1121,8 @@ def neb_search_periodic(
     box: NDArray[np.float64] | None = None,
     periodic_config: PeriodicBandConfig | None = None,
     local_config: LocalBandConfig | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult: ...
 def neb_search_periodic_potential(
     potential: PotentialWrapper,
@@ -1135,9 +1143,12 @@ def gp_neb(
     config: GPNEBConfig = ...,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> GPNEBResult:
     """Run the gpr::neb::gpNEB driver. Config uses GPNEBConfig field
-    initializers, not the gprn CLI defaults."""
+    initializers, not the gprn CLI defaults. ``gp`` and ``init_data`` seed
+    the search."""
     ...
 
 def run_ocineb(
@@ -1149,6 +1160,8 @@ def run_ocineb(
     oci_config: OCINEBConfig = ...,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> OCINEBResult:
     """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst."""
     ...
@@ -1360,6 +1373,8 @@ class MinimizationResult:
     @property
     def oracle_calls(self) -> int: ...
     @property
+    def prior_observations(self) -> int: ...
+    @property
     def total_iterations(self) -> int: ...
     @property
     def energy_trajectory(self) -> list[float]: ...
@@ -1369,8 +1384,24 @@ def gp_minimize(
     x_init: NDArray[np.float64],
     atoms_config: AtomsConfiguration,
     config: MinimizationConfig = ...,
+    gp: Any | None = None,
+    init_data: Any | None = None,
 ) -> MinimizationResult:
-    """Run GP-accelerated geometry minimization."""
+    """Run GP-accelerated geometry minimization. ``gp`` and ``init_data`` are
+    prior observations and are not counted as oracle calls."""
+    ...
+
+def save_gp_state(
+    path: str,
+    gp: GaussianProcessRegression,
+    observations: Observation,
+    atoms: AtomsConfiguration,
+) -> None:
+    """Write a trained GP to ``gp-state.npz``."""
+    ...
+
+def load_gp_observations(path: str) -> Observation:
+    """Read the observation rows of a ``gp-state.npz`` file."""
     ...
 
 def train_phase_reset() -> None:

@@ -33,6 +33,10 @@ struct GprnRun {
     double barrier = NAN;
     bool converged = false;
     int oracle_calls = -1;
+    int prior_observations = -1;
+    bool seeded = false;
+    std::string seed_sha;
+    std::filesystem::path directory;
     // Coordinates of the last moving atom in every image of the written band.
     std::vector<std::array<double, 3>> moving_atom;
     std::string band_bytes;
@@ -78,6 +82,7 @@ GprnRun runGprn(const std::string& name, const std::string& reactant,
         fresh ? freshDirectory(name)
               : std::filesystem::path(::testing::TempDir()) /
                     ("gprn-lj-" + name + "-" + std::to_string(::getpid()));
+    run.directory = dir;
     std::ofstream(dir / "reactant.con") << reactant;
     std::ofstream(dir / "product.con") << product;
     const std::string command =
@@ -103,6 +108,14 @@ GprnRun runGprn(const std::string& name, const std::string& reactant,
             run.output, match,
             std::regex(R"(\nOracle calls \(to convergence\): (\d+))")))
         run.oracle_calls = std::stoi(match[1]);
+    if (std::regex_search(run.output, match, std::regex(R"(\nSeeded: (\w+))")))
+        run.seeded = match[1] == "yes";
+    if (std::regex_search(run.output, match,
+                          std::regex(R"(\nSeed sha256: ([0-9a-f]+))")))
+        run.seed_sha = match[1];
+    if (std::regex_search(run.output, match,
+                          std::regex(R"(\nPrior observations: (\d+))")))
+        run.prior_observations = std::stoi(match[1]);
 
     // Coordinate rows carry five fields; the fourth is the fixed flag
     // (0 moves). A later Forces section repeats that shape, so only the
@@ -289,4 +302,35 @@ TEST(GprnLennardJones, DefaultProfileConvergesOnThePentamer)
     EXPECT_TRUE(run.converged) << run.output;
     EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
     EXPECT_LE(run.oracle_calls, 60) << run.output;
+}
+
+// A second pentamer search that loads the first run's GP pays for fewer
+// oracle calls and still reports the Berry saddle.
+TEST(GprnLennardJones, SeededPentamerUsesFewerOracleCalls)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const std::string argv =
+        "--gp-model-profile chemgp --max-iterations 60 "
+        "--gp-observation-archive off --linalg-threads 1 --kernel-threads 1";
+    const auto cold =
+        runGprn("pentamer-cold", conText(reactant, "39.948", "Ar"),
+                conText(product, "39.948", "Ar"), argv);
+    ASSERT_EQ(cold.status, 0) << cold.output;
+    ASSERT_TRUE(cold.converged) << cold.output;
+    ASSERT_GT(cold.oracle_calls, 0) << cold.output;
+    const auto seed = cold.directory / "gp-state.npz";
+    ASSERT_TRUE(std::filesystem::is_regular_file(seed)) << cold.output;
+    const auto warm =
+        runGprn("pentamer-warm", conText(reactant, "39.948", "Ar"),
+                conText(product, "39.948", "Ar"),
+                argv + " --gp-init '" + seed.string() + "'");
+    ASSERT_EQ(warm.status, 0) << warm.output;
+    EXPECT_TRUE(warm.converged) << warm.output;
+    EXPECT_LT(warm.oracle_calls, cold.oracle_calls) << warm.output;
+    EXPECT_NEAR(warm.barrier, cold.barrier, 1e-3) << warm.output;
+    EXPECT_NEAR(warm.barrier, kPentamerBarrier, 1e-3) << warm.output;
+    EXPECT_TRUE(warm.seeded) << warm.output;
+    EXPECT_EQ(warm.seed_sha.size(), 64u) << warm.output;
+    EXPECT_GT(warm.prior_observations, 0) << warm.output;
 }

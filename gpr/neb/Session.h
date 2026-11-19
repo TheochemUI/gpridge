@@ -1016,6 +1016,38 @@ struct ActiveLearningSession {
         initialised = true;
     }
 
+    /// Install a warm-start kernel after the search has applied its model
+    /// profile and pair cutoff. initialise() leaves the GP on the profile
+    /// default, so the saved kernel would not match yet.
+    void applySeededModel()
+    {
+        if (!after_initialise_) return;
+        after_initialise_(gp, atoms_config, training_obs);
+        after_initialise_ = nullptr;
+    }
+
+    using AfterInitialise =
+        std::function<void(GaussianProcessRegression&,
+                           const AtomsConfiguration&, const Observation&)>;
+
+    /// Runs from applySeededModel(), after the search profile and the pair
+    /// cutoff are on the GP. A warm start installs saved hyperparameters here.
+    void setAfterInitialise(AfterInitialise hook)
+    {
+        after_initialise_ = std::move(hook);
+    }
+
+    /// Rows loaded from a seed file. Not an oracle-call count.
+    [[nodiscard]] int priorObservations() const noexcept
+    {
+        return prior_observations_;
+    }
+
+    void notePriorObservations(int count) noexcept
+    {
+        prior_observations_ = count;
+    }
+
     /// Select one frozen environment over every image, retaining physical
     /// observations and invalidating models that depend on its pair features.
     bool updateFrozenEnvironment(const gpr::Coord& band)
@@ -3016,6 +3048,9 @@ private:
 
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
+
+    AfterInitialise after_initialise_;
+    int prior_observations_ = 0;
 
     int active_model_owner_ = -1;
 

@@ -1,0 +1,50 @@
+#+TITLE: Restart or warm-start a search
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Restart or warm-start a search
+==============================
+#+end_export
+
+A finished =gprn= or =gprd= run writes =gp-state.npz= beside its output.
+The file holds the training observations and the fitted hyperparameters.
+A later search that names that file starts from those rows. The rows are
+prior data: they are not counted as oracle calls.
+
+* Load a saved GP
+
+Pass the file with =--gp-init=:
+
+#+begin_src bash :needs-bin gprn :expect "--gp-init"
+gprn --help
+#+end_src
+
+=gprd= takes the same flag:
+
+#+begin_src bash :needs-bin gprd :expect "--gp-init"
+gprd --help
+#+end_src
+
+A TOML run file uses the same path under =[run]= as =gp_init=.
+
+* Restart from the previous directory
+
+=--restart= reads =gp-state.npz= from a directory, or the =gp-state.npz=
+next to a previous output file:
+
+#+begin_src bash :needs-bin gprn :expect "--restart"
+gprn --help
+#+end_src
+
+=--gp-init= and =--restart= together must name the same file.
+
+The log lines =Seeded=, =Seed file=, =Seed sha256= and =Prior observations=
+record the seed. =seed-provenance.txt= next to the new =gp-state.npz=
+records the same hash. =Oracle calls= does not include the prior rows.
+
+* Python
+
+=gp_neb=, =run_ocineb=, =gp_minimize=, =search_local=, =search_periodic=
+and =run_dimer= take =gp== and =init_data==. =gp== is a
+=GaussianProcess= or a path. =init_data== is an =Observation= or a path.
+=GaussianProcess.save(path)= writes the same =gp-state.npz=.

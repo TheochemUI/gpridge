@@ -9271,6 +9271,7 @@ GPNEBResult runGpOieNeb(
                 }
             }
         }
+        session->applySeededModel();
     } else {
         config.gp_setup(parameters, local_atoms_config);
         atoms_config.pair_cutoff = bandPairCutoff(config);
@@ -20648,6 +20649,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int carried_true = 0;
     Eigen::VectorXd refused_at;
     GPNEBResult result;
+    const auto finish = [&](GPNEBResult done) {
+        if (session) done.prior_observations = session->priorObservations();
+        return done;
+    };
     for (int guard = 0; guard < gpr::optim::forceStopMinModeEscapes();
          ++guard) {
         result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
@@ -20690,7 +20695,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }
-        if (!result.index_continue || !result.path) return result;
+        if (!result.index_continue || !result.path)
+            return finish(std::move(result));
         if (cap < 0)
             cap = vibrationalIndexOuterBudget(config,
                                              result.path->numImages());
@@ -20705,7 +20711,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.convergence_status = GPNEBConvergenceStatus::NotConverged;
             result.index_refused = true;
             result.index_continue = false;
-            return result;
+            return finish(std::move(result));
         }
         refused_at = claimed;
         carried_oracle = result.oracle_calls;
@@ -20716,7 +20722,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.convergence_status = GPNEBConvergenceStatus::NotConverged;
     result.index_refused = true;
     result.index_continue = false;
-    return result;
+    return finish(std::move(result));
 }
 
 }  // namespace neb

@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp`.
 It reads one CON geometry with `--pos`.
-The page lists 135 options.
+The page lists 137 options.
 
 ## Build and invoke
 
@@ -53,6 +53,8 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--gp-seed-con-forces <BOOL>` | bool | `false` | Seed training from a finite energy and a complete force section already stored in the input CON. Default false: the oracle evaluates that geometry, which is what a geometry-only CON does. |
 | `--gp-seed-archive <DIR>` | path | unset | Readcon-db archive whose rows (raw energies, as a band writes them) seed the dimer's training set. |
+| `--gp-init <FILE>` | path | unset | Load a trained GP from this gp-state.npz before the search; its rows are prior data, not oracle calls. |
+| `--restart <DIR>` | path | unset | Load gp-state.npz from a previous run directory, or the gp-state.npz beside a previous output file. |
 | `--gp-seed-noise <POLICY>` | string | `destination` | destination\|archive: likelihood noise for the seeded GP. |
 | `--gp-fit-only <REPORT>` | path | unset | Fit seeded observations without oracle calls and write a JSON report. |
 | `--gp-fit-warm-start` | flag | off | fit-only: start from the checked archived kernel. |

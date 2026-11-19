@@ -8,6 +8,7 @@
 #include <cmath>
 #include <random>
 
+#include "../../managers/io/GpState.h"
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../ml/GaussianProcessRegression.h"
 #ifdef USE_RGMIN
@@ -20,16 +21,56 @@ namespace optim {
 
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
-                               const MinimizationConfig& config)
+                               const MinimizationConfig& config,
+                               const Observation* seed,
+                               const io::TrainedGpState* gp_state)
 {
     const int d = static_cast<int>(x_init.size());
     MinimizationResult result;
     result.x_final = x_init;
 
-    // Accumulated training data
+    // Accumulated training data. Seed rows are prior data.
     std::vector<Eigen::VectorXd> train_R;
     std::vector<double> train_E;
     std::vector<Eigen::VectorXd> train_G;
+    std::vector<char> from_seed;
+    const auto remember = [&](const Eigen::VectorXd& x, double energy,
+                              const Eigen::VectorXd& gradient, bool seeded) {
+        train_R.push_back(x);
+        train_E.push_back(energy);
+        train_G.push_back(gradient);
+        from_seed.push_back(seeded ? 1 : 0);
+    };
+    const auto seed_row = [&](const Eigen::VectorXd& x) -> int {
+        for (int i = 0; i < static_cast<int>(train_R.size()); ++i) {
+            if (from_seed[static_cast<std::size_t>(i)] == 0) continue;
+            if (train_R[static_cast<std::size_t>(i)].size() == x.size() &&
+                train_R[static_cast<std::size_t>(i)] == x)
+                return i;
+        }
+        return -1;
+    };
+    if (seed != nullptr) {
+        for (Eigen::Index row = 0; row < seed->R.rows(); ++row) {
+            if (seed->G.rows() != seed->R.rows() ||
+                seed->G.cols() != seed->R.cols())
+                break;
+            const Eigen::VectorXd positions = seed->R.row(row).transpose();
+            const Eigen::VectorXd gradient = seed->G.row(row).transpose();
+            double energy = 0.0;
+            if (seed->E.rows() == seed->R.rows() && seed->E.cols() >= 1)
+                energy = seed->E(row, 0);
+            else if (seed->E.cols() == seed->R.rows() && seed->E.rows() >= 1)
+                energy = seed->E(0, row);
+            else
+                break;
+            if (!positions.allFinite() || !gradient.allFinite() ||
+                !std::isfinite(energy) || positions.size() != x_init.size())
+                continue;
+            remember(positions, energy, gradient, true);
+            ++result.prior_observations;
+        }
+    }
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
     // not, and no evaluation is started once the budget is spent.
@@ -42,11 +83,19 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         return oracle(x);
     };
 
-    // Step 1: Initial oracle evaluations
-    auto [e_init, g_init] = measure(x_init);
-    train_R.push_back(x_init);
-    train_E.push_back(e_init);
-    train_G.push_back(g_init);
+    // Step 1: Initial oracle evaluation, unless the seed already holds it.
+    double e_init = 0.0;
+    Eigen::VectorXd g_init;
+    const int seeded_start = seed_row(x_init);
+    if (seeded_start >= 0) {
+        e_init = train_E[static_cast<std::size_t>(seeded_start)];
+        g_init = train_G[static_cast<std::size_t>(seeded_start)];
+    } else {
+        auto measured = measure(x_init);
+        e_init = measured.first;
+        g_init = measured.second;
+        remember(x_init, e_init, g_init, false);
+    }
     result.energy_trajectory.push_back(e_init);
     result.e_final = e_init;
     result.g_final = g_init;
@@ -65,9 +114,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         }
         auto [e_p, g_p] = measure(x_p);
         if (std::isfinite(e_p)) {
-            train_R.push_back(x_p);
-            train_E.push_back(e_p);
-            train_G.push_back(g_p);
+            remember(x_p, e_p, g_p, false);
             if (e_p < best_observed_energy) {
                 best_observed_energy = e_p;
                 result.x_final = x_p;
@@ -120,8 +167,15 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         params.report_level.value = config.verbose ? 1 : 0;
 
         gp.initialize(params, atoms_config);
-        gp.setHyperparameters(obs, atoms_config);
-        gp.optimize(obs);
+        const bool warm_kernel =
+            outer == 0 && gp_state != nullptr && gp_state->has_pair_kernel &&
+            gpr::io::applyTrainedGpState(gp, *gp_state, atoms_config, false);
+        if (warm_kernel) {
+            gp.updateModelWithFullData(obs);
+        } else {
+            gp.setHyperparameters(obs, atoms_config);
+            gp.optimize(obs);
+        }
 
         // Step on GP surface: predict at current position
         Observation query;
@@ -160,9 +214,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 e_true = measured.first;
                 g_true = measured.second;
                 if (!std::isfinite(e_true) || !g_true.allFinite()) break;
-                train_R.push_back(x_curr);
-                train_E.push_back(e_true);
-                train_G.push_back(g_true);
+                remember(x_curr, e_true, g_true, false);
                 result.energy_trajectory.push_back(e_true);
                 if (e_true <= best_observed_energy) {
                     best_observed_energy = e_true;
@@ -213,12 +265,19 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             continue;
         }
 
-        if (!budget_allows()) break;
-
-        auto [e_new, g_new] = measure(x_new);
-        train_R.push_back(x_new);
-        train_E.push_back(e_new);
-        train_G.push_back(g_new);
+        const int seeded_step = seed_row(x_new);
+        double e_new = 0.0;
+        Eigen::VectorXd g_new;
+        if (seeded_step >= 0) {
+            e_new = train_E[static_cast<std::size_t>(seeded_step)];
+            g_new = train_G[static_cast<std::size_t>(seeded_step)];
+        } else {
+            if (!budget_allows()) break;
+            auto measured = measure(x_new);
+            e_new = measured.first;
+            g_new = measured.second;
+            remember(x_new, e_new, g_new, false);
+        }
         result.energy_trajectory.push_back(e_new);
 
         if (e_new <= best_observed_energy) {

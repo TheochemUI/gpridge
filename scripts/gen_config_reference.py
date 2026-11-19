@@ -75,6 +75,7 @@ FLAG_OVERRIDES = {
     "run.trace_band_history": "--trace-band-history",
     "run.trace_con_output": "--trace-con",
     "run.use_prune": "--use-prune",
+    "run.gp_init": "--gp-init",
     "oracle.potential": "--potential",
     "oracle.metatomic.model": "--model",
     "oracle.metatomic.device": "--device",
