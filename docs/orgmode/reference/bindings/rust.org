@@ -48,7 +48,10 @@ smoke test does. The crate does not call it for you.
 The =gpr_optim_sys::safe= module provides owned wrappers for handles. Its
 =BayesianQuadrature= wrapper accepts heteroscedastic observation variances,
 returns cumulative integral covariance matrices, and produces seeded joint
-samples. One-dimensional convenience methods avoid row-major shape arguments:
+samples. =train= infers the integration box from the training extrema.
+=train_bounded= and =train_bounded_1d= store an explicit box and use it when
+fitting length scales. One-dimensional convenience methods avoid row-major
+shape arguments:
 
 #+begin_src rust :eval no :why needs-an-installed-gpr-optim-library
 use gpr_optim_sys::safe::{BayesianQuadrature, BqHyperMode, BqKernel};

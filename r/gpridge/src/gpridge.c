@@ -2813,6 +2813,29 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         if (status) gpr_r_error(status);
         return ext;
     }
+    if (!strcmp(op, "train_bounded")) {
+        x = list_elt(payload, "x");
+        y = list_elt(payload, "y");
+        noise = list_elt(payload, "noise_var");
+        lower = list_elt(payload, "lower");
+        upper = list_elt(payload, "upper");
+        if (!Rf_isMatrix(x) || TYPEOF(x) != REALSXP)
+            Rf_error("x must be numeric matrix");
+        if (TYPEOF(lower) != REALSXP || TYPEOF(upper) != REALSXP)
+            Rf_error("lower and upper must be numeric");
+        n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
+        d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
+        {
+            double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
+            copy_rows(REAL(x), n, d, rows);
+            status = gpr_bq_train_bounded_checked(
+                q, rows, (size_t)n * d, REAL(y), Rf_xlength(y), REAL(noise),
+                Rf_xlength(noise), REAL(lower), Rf_xlength(lower), REAL(upper),
+                Rf_xlength(upper), n, d);
+        }
+        if (status) gpr_r_error(status);
+        return ext;
+    }
     if (!strcmp(op, "lengthscales")) {
         n = gpr_bq_n_lengthscales(q);
         PROTECT(out = Rf_allocVector(REALSXP, n));

@@ -406,6 +406,18 @@ public:
                                    n_obs, n_dims));
     }
 
+    void train_bounded(const std::vector<double>& x,
+                       const std::vector<double>& y,
+                       const std::vector<double>& noise_var,
+                       const std::vector<double>& lower,
+                       const std::vector<double>& upper, int n_obs, int n_dims)
+    {
+        check(gpr_bq_train_bounded_checked(
+            handle_, x.data(), x.size(), y.data(), y.size(), noise_var.data(),
+            noise_var.size(), lower.data(), lower.size(), upper.data(),
+            upper.size(), n_obs, n_dims));
+    }
+
     void append(const std::vector<double>& x, const std::vector<double>& y,
                 const std::vector<double>& noise_var, int n_new, int n_dims,
                 bool refit)
