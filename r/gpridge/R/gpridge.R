@@ -618,23 +618,50 @@ ocineb_config_defaults <- function() .Call("gpridge_ocineb_config_defaults", PAC
 
 #' @export
 model_type <- function(model) .Call("gpridge_model_type", model, PACKAGE = "gpridge")
+#' Update a fitted model with a complete replacement training set.
+#'
+#' @param model A `gpr_model` handle.
+#' @param positions Numeric training positions, one row per observation.
+#' @param energies Numeric energy observations, one per row of `positions`.
+#' @param gradients Numeric energy gradients matching `positions`.
+#' @param checked Whether to use the extent-checked C entry point.
+#' @return `model`, invisibly.
 #' @export
 model_update <- function(model, positions, energies, gradients, checked = TRUE) {
   .Call("gpridge_model_update", model, as.matrix(positions), as.numeric(energies),
         as.matrix(gradients), isTRUE(checked), PACKAGE = "gpridge")
   invisible(model)
 }
+#' Append observations without changing fitted hyperparameters.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param positions Numeric new positions, one row per observation.
+#' @param energies Numeric new energy observations.
+#' @param gradients Numeric new energy gradients matching `positions`.
+#' @return `model`, invisibly.
 #' @export
 model_append_fixed <- function(model, positions, energies, gradients) {
   .Call("gpridge_model_append_fixed", model, as.matrix(positions),
         as.numeric(energies), as.matrix(gradients), PACKAGE = "gpridge")
   invisible(model)
 }
+#' Calibrate force uncertainty on held-out observations.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param positions Numeric held-out positions, one row per observation.
+#' @param gradients Numeric held-out energy gradients matching `positions`.
+#' @param nominal_probability Central interval probability in `(0, 1)`.
+#' @return A calibration report.
 #' @export
 model_calibrate_forces <- function(model, positions, gradients, nominal_probability) {
   .Call("gpridge_model_calibrate_forces", model, as.matrix(positions),
         as.matrix(gradients), as.numeric(nominal_probability), PACKAGE = "gpridge")
 }
+#' Calibrate uncertainty from leave-one-out residuals.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param nominal_probability Central interval probability in `(0, 1)`.
+#' @return A calibration report.
 #' @export
 model_calibrate_loo <- function(model, nominal_probability) {
   .Call("gpridge_model_calibrate_loo", model, as.numeric(nominal_probability),

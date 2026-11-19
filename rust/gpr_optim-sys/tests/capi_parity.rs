@@ -163,13 +163,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     let loo = model.calibrate_loo(0.8).expect("calibrate_loo");
     assert!(loo.components > 0);
     model
-        .append_fixed(
-            &r[..n_coords],
-            &e[..1],
-            &g[..n_coords],
-            1,
-            n_coords as i32,
-        )
+        .append_fixed(&r[..n_coords], &e[..1], &g[..n_coords], 1, n_coords as i32)
         .expect("append_fixed");
     assert_eq!(model.n_observations(), n_obs as i32 + 1);
 }

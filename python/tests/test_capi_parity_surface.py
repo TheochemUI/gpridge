@@ -168,16 +168,33 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
 
     ml_gp = gpr_optim.GaussianProcessRegression()
     ml_gp.initialize(params, cfg)
-    ml_gp.set_magn_sigma2(123.0)
+    ml_gp.set_hyperparameters(obs, cfg)
+    ml_gp.optimize(obs)
+    ml_gp.set_magn_sigma2(896.47)
+    magn_sigma2_before_bad_fit = ml_gp.get_magn_sigma2()
+    malformed = gpr_optim.Observation()
+    malformed.R = obs.R[:, :-1].copy()
+    malformed.E = obs.E.copy()
+    malformed.G = obs.G[:, :-1].copy()
+    with pytest.raises(InvalidArgumentError):
+        ml_gp.train_marginal_likelihood(malformed)
+    assert ml_gp.get_magn_sigma2() == pytest.approx(magn_sigma2_before_bad_fit)
+
     ml_report = ml_gp.train_marginal_likelihood(obs)
     assert ml_report["n_lengthscales"] >= 1
     assert np.isfinite(ml_gp.get_magn_sigma2())
-    assert ml_gp.get_magn_sigma2() != pytest.approx(123.0)
+    assert ml_gp.get_magn_sigma2() != pytest.approx(magn_sigma2_before_bad_fit)
 
     appended = gpr_optim.Observation()
     appended.R = obs.R[-1:].copy()
     appended.E = obs.E[-1:].copy()
     appended.G = obs.G[-1:].copy()
+    incomplete_training = gpr_optim.Observation()
+    incomplete_training.R = obs.R[:-1].copy()
+    incomplete_training.E = obs.E[:-1].copy()
+    incomplete_training.G = obs.G[:-1].copy()
+    with pytest.raises(InvalidArgumentError):
+        ml_gp.append_fixed(incomplete_training, appended)
     combined = ml_gp.append_fixed(obs, appended)
     assert combined.R.shape[0] == obs.R.shape[0] + 1
     held_out = ml_gp.calibrate_forces(appended, 0.8)
@@ -275,6 +292,8 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
     assert sel["automatic"] is False
     assert "full_gram_bytes" in sel
 
+    with pytest.raises(RuntimeError, match="HS-SVD.*train_marginal_likelihood"):
+        gp.append_fixed([_lj_atoms(1.62)])
     ml_report = gp.train_marginal_likelihood()
     assert ml_report["n_lengthscales"] >= 1
     held_out = [_lj_atoms(1.42)]
