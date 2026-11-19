@@ -277,17 +277,37 @@ test files and not in the design note
 
 - 64 is =kRoundoffSafety= in
   [[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/derivatives/DerivativeProviderTest.cpp#L13][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]]
-  (line 13). Lines 41-45 set the tolerance to
-  \(64\,\varepsilon\max(1,\lVert H\rVert)/h\), where \(h\) is the relative step, and
-  lines 46-56 compare the analytic and the finite-difference Hessian and
-  Hessian action with it. There is no Richardson comparison in this file.
+  (line 13). [[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/derivatives/DerivativeProviderTest.cpp#L41-L45][Lines 41-45]] set
+  \(\mathrm{tol} = 64\,\varepsilon\max(1,\lVert H\rVert)/h\), where \(H\) is the
+  exact 3 by 3 Hessian =expected= (line 18), \(\lVert\cdot\rVert\) is the Eigen
+  =norm()= (the Frobenius norm), \(\varepsilon\) is
+  =std::numeric_limits<double>::epsilon()= and \(h\) is the default
+  =FiniteDifferenceOptions{}.relativeStep=. Lines 46, 47 and 54 compare the
+  analytic Hessian, the finite-difference Hessian and the analytic Hessian
+  action with \(\mathrm{tol}\). Lines 55-56 compare the finite-difference
+  action with \(\mathrm{tol}\,\lVert v\rVert\), where \(v\) is =direction=.
+  There is no Richardson comparison in this file.
 - 32 is =kFiniteDifferenceSafety= and 256 is =kAlgebraSafety=, both in
   [[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/quantum/GPMeanHessianTest.cpp#L15-L16][=tests/gpr/quantum/GPMeanHessianTest.cpp=]]
-  (lines 15 and 16). The factor 32 multiplies the sum of a Richardson
-  estimate, \(\lVert D(h)-D(2h)\rVert/3\) from stencils at \(h\) and \(2h\), and an
-  \(\varepsilon^{2/3}\) floor (lines 119 and 129-136). The factor 256 multiplies
-  \(\varepsilon\max(1,\lVert v\rVert)\) in the check that the Hessian action is
-  linear and zero on a zero direction (lines 149-154).
+  (lines 15 and 16).
+  - The factor 32 multiplies a sum
+    ([[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/quantum/GPMeanHessianTest.cpp#L129-L136][lines 129-136]]). Let \(D(h)\) be
+    the finite-difference Hessian at the default relative step (line 127) and
+    \(D(2h)\) the one with the step doubled (lines 118-122 and 128). The sum is
+    \(\lVert D(h)-D(2h)\rVert/3 + \varepsilon^{2/3}\max(1,\lVert D(h)\rVert)\), with
+    the Frobenius norm. So the \(\varepsilon^{2/3}\) floor is itself scaled by
+    \(\max(1,\lVert D(h)\rVert)\). The result is
+    \(\mathrm{tol}_{\mathrm{fd}}\) (=derivative_tolerance=). It bounds the
+    analytic-minus-finite-difference Hessian (line 138), the asymmetry of the
+    analytic Hessian (line 141) and the periodic-image difference (line 166).
+    The Hessian action is compared with \(\mathrm{tol}_{\mathrm{fd}}\,\lVert v\rVert\)
+    (lines 146-147), where \(v\) is =direction=.
+  - The factor 256 builds =algebra_tolerance=
+    ([[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/quantum/GPMeanHessianTest.cpp#L149-L151][lines 149-151]]) as
+    \(256\,\varepsilon\max(1,\lVert Hv\rVert)\), where \(Hv\) is =first=, the
+    analytic Hessian action on =direction= (line 144), and the norm is
+    =first.norm()=. It does not use \(\lVert v\rVert\). It bounds
+    \(\lVert H(2v)-2Hv\rVert\) (line 152) and \(\lVert H\,0\rVert\) (line 154).
 
 An earlier direct check of the same GP mean-Hessian action had a maximum
 derivative error of \(2.36371\times10^{-7}\) and \(2.36053\times10^{-7}\) for the
