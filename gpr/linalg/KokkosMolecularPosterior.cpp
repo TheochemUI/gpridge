@@ -727,6 +727,38 @@ Eigen::VectorXd KokkosMolecularPosterior::downloadAlpha() const
     impl_->stats.output_bytes += result.size() * sizeof(double);
     return result;
 }
+Eigen::VectorXd KokkosMolecularPosterior::downloadFactorDiagonal() const
+{
+    auto& s = *impl_;
+    const auto factor = s.posterior.factor();
+    const std::size_t order = factor.extent(0);
+    V::vector diagonal("gpr factor diagonal", order);
+    Kokkos::parallel_for(
+        "gpr factor diagonal", Kokkos::RangePolicy<Exec>(s.exec, 0, order),
+        KOKKOS_LAMBDA(const std::size_t i) { diagonal(i) = factor(i, i); });
+    Eigen::VectorXd result;
+    detail::to_eigen(diagonal, result);
+    s.stats.output_bytes += result.size() * sizeof(double);
+    return result;
+}
+const EigenMatrix& KokkosMolecularPosterior::trainingRows() const
+{
+    return impl_->training.witness;
+}
+bool KokkosMolecularPosterior::matchesTraining(
+    const EigenMatrix& rows, const Eigen::VectorXd& channels,
+    const Eigen::VectorXd& noise, const Eigen::VectorXd& lengths,
+    double magnitude, double constant, double nugget, double jitter) const
+{
+    const auto& s = *impl_;
+    return valid() && sameVector(lengths, s.length_witness) &&
+           magnitude == s.hyper.magnitude &&
+           constant == s.hyper.energy_constant && nugget == s.nugget &&
+           jitter == s.configured_jitter &&
+           identical(rows, s.training.witness) &&
+           sameVector(channels, s.training.indices) &&
+           sameVector(noise, s.noise_witness);
+}
 KokkosMolecularStats KokkosMolecularPosterior::stats() const
 {
     auto result = impl_->stats;

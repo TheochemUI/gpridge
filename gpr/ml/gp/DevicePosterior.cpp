@@ -15,7 +15,10 @@ bool GaussianProcessRegression::canUseDevicePosterior() const
            !atomic_environment_model_ && !use_hssvd_backend_ &&
            !use_correction_ && !sexpat_cov_func->usesManifoldChart() &&
            !sexpat_cov_func->usesGeodesicHeatKernel() &&
-           hyperparameter_objective_mode_ == HyperparameterObjectiveMode::NLML;
+           hyperparameter_objective_mode_ ==
+               HyperparameterObjectiveMode::NLML &&
+           sexpat_cov_func->getLengthScaleRef().size() ==
+               sexpat_cov_func->getConfInfo().n_pt;
 }
 
 bool GaussianProcessRegression::hasDevicePosterior() const noexcept
@@ -25,7 +28,7 @@ bool GaussianProcessRegression::hasDevicePosterior() const noexcept
 
 std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const EigenMatrix& x, const Eigen::VectorXd& indices,
-    const Eigen::VectorXd& targets)
+    const Eigen::VectorXd& targets, bool placeholder_targets)
 {
     if (!canUseDevicePosterior() || x.rows() == 0) {
         device_posterior_.reset();
@@ -46,6 +49,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const Eigen::VectorXd lengths = Eigen::Map<const Eigen::VectorXd>(
         length_matrix.data(), length_matrix.size());
     double result = std::numeric_limits<double>::infinity();
+    bool factor_changed = false;
     const auto condition = [&](double jitter) {
         const auto started = std::chrono::steady_clock::now();
         const double factor_before = linalg::teamFactorWallSeconds();
@@ -70,6 +74,9 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         incremental_cholesky_updates_for_testing_ +=
             after.appends - before.appends;
         serial_factor_reuses_for_testing_ += after.reuses - before.reuses;
+        factor_changed = factor_changed ||
+                         after.factorizations != before.factorizations ||
+                         after.appends != before.appends;
         return value;
     };
     result = condition(jitter_sigma2);
@@ -80,6 +87,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         result = condition(jitter_sigma2 + rescue);
         rescue *= 10.0;
     }
+    device_targets_placeholder_ = placeholder_targets;
     is_decomposed_succesfully = std::isfinite(result);
     is_training_cov_matrix_evaluated = is_decomposed_succesfully;
     resident_training_factor_ = device_posterior_->factorHandle();
@@ -88,7 +96,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     a.resize(0);
     b.resize(0);
     dense_results_.clear();
-    training_inverse_diagonal_.resize(0);
+    if (factor_changed) training_inverse_diagonal_.resize(0);
     serial_factor_signature_.valid = false;
     hssvd_basis_valid_ = false;
     descriptor_predictor_ready_ = false;
@@ -108,6 +116,11 @@ bool GaussianProcessRegression::devicePosteriorGradient(
     if (!unregularized_marginal_likelihood_ && prior.size())
         gradient.head(prior.size()) -=
             Eigen::Map<const Eigen::VectorXd>(prior.data(), prior.size());
+    const auto& active = scg_opt_settings.active_parameters;
+    const std::size_t held = std::min<std::size_t>(
+        active.size(), static_cast<std::size_t>(gradient.size()));
+    for (std::size_t i = 0; i < held; ++i)
+        if (!active[i]) gradient(static_cast<Eigen::Index>(i)) = 0.0;
     return true;
 }
 
@@ -121,7 +134,10 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
     auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
     device_posterior_->predict(rows, indices, variance ? nullptr : &result,
                                variance ? &result : nullptr);
-    if (variance) result *= hssvd_variance_calibration_factor_;
+    if (variance) {
+        priorFromKernelDiagonal(rows, result);
+        result *= hssvd_variance_calibration_factor_;
+    }
     const Eigen::Index n = image.R.rows(), d = image.R.cols();
     image.E = Eigen::Map<const Eigen::RowVectorXd>(result.data(), n);
     image.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
@@ -129,6 +145,21 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
         result.data() + n, n, d);
     if (!variance) ++num_of_potential_calls;
     return true;
+}
+
+void GaussianProcessRegression::refreshDeviceVarianceCalibration()
+{
+    hssvd_variance_calibration_factor_ = 1.0;
+    const Eigen::VectorXd alpha = device_posterior_->downloadAlpha();
+    if (alpha.size() < 2) return;
+    if (looCalibrationIsUnityFromCholeskyDiagonal(
+            alpha, device_posterior_->downloadFactorDiagonal()))
+        return;
+    const Eigen::VectorXd& inverse_diagonal =
+        trainingInverseDiagonalInFactorLayout();
+    if (inverse_diagonal.size() == alpha.size())
+        hssvd_variance_calibration_factor_ =
+            looVarianceCalibrationFactor(alpha, inverse_diagonal);
 }
 
 void GaussianProcessRegression::materializeDeviceFactor() const

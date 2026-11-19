@@ -16,8 +16,9 @@ test potentials. The header compiles as C99 and as C++, and
 
 The page gives two complete examples, then the reference for the shared
 conventions (ownership, errors, threads, versioning) and for each group of
-functions. The generated declaration reference for every function and
-struct is in the Doxygen pages:
+functions. [[file:c_functions.org][The function reference]] lists every function with its
+purpose, units, ownership and failure codes. The generated declaration
+reference for every function and struct is in the Doxygen pages:
 
 #+begin_export rst
 :doc:`C and C++ API reference </api/index>`
@@ -427,7 +428,7 @@ the boundary and become a status.
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
 | =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed           |
-| =GPR_ERR_OPTIMIZER=     | -6    | Reserved: no function returns it                          |
+| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw or gave non-finite parameters (=gpr_model_train_marginal_likelihood_checked= only) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
@@ -435,8 +436,8 @@ the boundary and become a status.
 | =GPR_ERR_ABI=           | -11   | Header and library ABI versions disagree                  |
 | =GPR_ERR_INTERNAL=      | -99   | Any other failure; the message names it                   |
 
-The two reserved codes are defined so that a caller can switch on them;
-the library never returns them today. =gpr_status_name(status)= gives the
+=GPR_ERR_NOT_CONVERGED= is defined so that a caller can switch on it;
+the library never returns it today. =gpr_status_name(status)= gives the
 name of a code. =gpr_last_error_copy(buf, n)= copies the message into a
 caller buffer with =snprintf= semantics: the copy is terminated when
 =n > 0=, and a return value of at least =n= means it was cut.

@@ -233,7 +233,7 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
 {
     if (atomic_environment_model_) return atomicEnvironmentPosteriorBuilt();
 #ifdef GPR_LINALG_KOKKOS
-    if (hasDevicePosterior()) return true;
+    if (hasDevicePosterior()) return !device_targets_placeholder_;
 #endif
     // The spectral background owns its factors even when an active correction
     // contributes to prediction. Background-only curvature shortcuts still
@@ -2780,11 +2780,15 @@ bool GaussianProcessRegression::trainingFactorAppendable(
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior() && canUseDevicePosterior() &&
         !principled_nugget_) {
+        if (!device_posterior_->matchesConfiguration(
+                sexpat_cov_func->getConfInfo(),
+                sexpat_cov_func->farFieldRadius()))
+            return false;
         const auto& lengths = sexpat_cov_func->getLengthScaleRef();
         return device_posterior_->canAppend(
             observations,
             lik_gaussian->evaluateTrainingVariance(
-                rowsInTrainingFactorLayout(R_matrix)),
+                device_posterior_->trainingRows()),
             Eigen::Map<const Eigen::VectorXd>(lengths.data(), lengths.size()),
             sexpat_cov_func->getMagnSigma2(), const_cov_fun->getConstSigma2(),
             jitter_sigma2);
@@ -2892,8 +2896,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
 #ifdef GPR_LINALG_KOKKOS
-    if (const auto value =
-            conditionDevicePosterior(x, x_ind, Eigen::VectorXd::Zero(x.rows())))
+    if (const auto value = conditionDevicePosterior(
+            x, x_ind, Eigen::VectorXd::Zero(x.rows()), true))
         return std::isfinite(*value);
 #endif
     prepareTrainingPermutation(x_ind);

@@ -981,6 +981,10 @@ test_array = [  #
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    [
+        'test_capi_fuzz_regression',
+        files('gpr/capi/CapiFuzzRegressionTest.cpp'),
+    ],
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
@@ -1172,12 +1176,14 @@ if linalg_backend == 'kokkos'
     )
     kokkos_posterior_source = files(
         'gpr/linalg/KokkosPosteriorTest.cpp',
+        'gpr/linalg/KokkosPow2ScaleTest.cpp',
         'gpr/linalg/KokkosJointKernelTest.cpp',
         'gpr/linalg/KokkosMolecularPosteriorTest.cpp',
     )
     if kokkos_cuda
         kokkos_posterior_source = files(
             'gpr/linalg/KokkosPosteriorTest.cu',
+            'gpr/linalg/KokkosPow2ScaleTest.cu',
             'gpr/linalg/KokkosJointKernelTest.cu',
             'gpr/linalg/KokkosMolecularPosteriorTest.cu',
         )
@@ -2419,27 +2425,62 @@ if get_option('use_capnp')
 endif
 
 if get_option('with_fuzzers')
-    foreach parser_fuzzer : [
-        ['fuzz_toml_config', '-DGPR_FUZZ_TOML'],
-        ['fuzz_binary_config', '-DGPR_FUZZ_BINARY'],
+    fuzzer_cpp_args = test_args + [
+        '-fsanitize=fuzzer',
+        '-fno-omit-frame-pointer',
+    ]
+    fuzzer_link_args = ['-fsanitize=fuzzer']
+    # The TOML and binary configuration parsers are the targets added with
+    # use_capnp. They stay behind that option so a fuzzer build can cover
+    # the C API and the text inputs without Cap'n Proto.
+    if get_option('use_capnp')
+        foreach parser_fuzzer : [
+            ['fuzz_toml_config', '-DGPR_FUZZ_TOML'],
+            ['fuzz_binary_config', '-DGPR_FUZZ_BINARY'],
+        ]
+            executable(
+                parser_fuzzer[0],
+                # The fuzzer includes params.capnp.h, so it is listed to be
+                # generated first, as for test_capnp_neb_loader.
+                sources: [
+                    files('fuzz/ConfigParserFuzz.cpp'),
+                    gen_capnp_unified[1],
+                ],
+                dependencies: [gpr_optim_dep, capnp_rpc_dep],
+                include_directories: gpr_optim_incdirs,
+                link_with: capnp_fileloader,
+                cpp_args: fuzzer_cpp_args + [parser_fuzzer[1]],
+                link_args: fuzzer_link_args,
+                link_language: 'cpp',
+            )
+        endforeach
+    endif
+    foreach surface_fuzzer : [
+        ['fuzz_capi_calls', 'fuzz/CapiCallsFuzz.cpp'],
+        ['fuzz_environment_types', 'fuzz/EnvironmentTypesFuzz.cpp'],
+        ['fuzz_seed_kernel', 'fuzz/SeedKernelFuzz.cpp'],
     ]
         executable(
-            parser_fuzzer[0],
-            # The fuzzer includes params.capnp.h, so it is listed to be
-            # generated first, as for test_capnp_neb_loader.
-            sources: [files('fuzz/ConfigParserFuzz.cpp'), gen_capnp_unified[1]],
-            dependencies: [gpr_optim_dep, capnp_rpc_dep],
+            surface_fuzzer[0],
+            sources: files(surface_fuzzer[1]),
+            dependencies: gpr_optim_dep,
             include_directories: gpr_optim_incdirs,
-            link_with: capnp_fileloader,
-            cpp_args: test_args + [
-                parser_fuzzer[1],
-                '-fsanitize=fuzzer',
-                '-fno-omit-frame-pointer',
-            ],
-            link_args: ['-fsanitize=fuzzer'],
+            cpp_args: fuzzer_cpp_args,
+            link_args: fuzzer_link_args,
             link_language: 'cpp',
         )
     endforeach
+    if get_option('use_readcon')
+        executable(
+            'fuzz_readcon_frame',
+            sources: files('fuzz/ReadConFrameFuzz.cpp'),
+            dependencies: gpr_optim_dep,
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args,
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endif
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by

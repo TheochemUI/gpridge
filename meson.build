@@ -82,9 +82,6 @@ if get_option('with_fuzzers')
     if not get_option('with_tests')
         error('with_fuzzers=true requires with_tests=true')
     endif
-    if not get_option('use_capnp')
-        error('with_fuzzers=true requires use_capnp=true')
-    endif
     if cpp_compiler.get_id() != 'clang'
         error('with_fuzzers=true requires Clang, which provides libFuzzer')
     endif
@@ -441,6 +438,30 @@ elif linalg_backend == 'kokkos'
         )
     endforeach
     kokkos_devices = kokkos_dep.get_variable(cmake: 'Kokkos_DEVICES').split(';')
+    # The execution and memory kinds the backend traits report. Kokkos picks
+    # its default execution space in this order: a device space, then the host
+    # thread spaces, then Serial.
+    if 'OPENMPTARGET' in kokkos_devices or 'OPENACC' in kokkos_devices
+        error('The Kokkos backend does not support OpenMPTarget or OpenACC')
+    endif
+    kokkos_execution = 'Serial'
+    kokkos_memory = 'Host'
+    if 'CUDA' in kokkos_devices
+        kokkos_execution = 'Cuda'
+        kokkos_memory = 'CudaDevice'
+    elif 'HIP' in kokkos_devices
+        kokkos_execution = 'Hip'
+        kokkos_memory = 'HipDevice'
+    elif 'SYCL' in kokkos_devices
+        kokkos_execution = 'Sycl'
+        kokkos_memory = 'SyclDevice'
+    elif 'OPENMP' in kokkos_devices or 'THREADS' in kokkos_devices or 'HPX' in kokkos_devices
+        kokkos_execution = 'HostThreads'
+    endif
+    gpr_optim_args += [
+        '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+        '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
+    ]
     kokkos_tpls = kokkos_kernels_dep.get_variable(
         cmake: 'KokkosKernels_TPLS',
         default_value: '',
@@ -522,7 +543,11 @@ elif linalg_backend == 'kokkos'
             ],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
             include_directories: gpr_optim_incdirs,
-            cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+            cuda_args: gpr_optim_cuda_args + [
+                '-DGPR_LINALG_KOKKOS',
+                '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+                '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
+            ],
             pic: true,
             install: false,
         )
@@ -2541,6 +2566,21 @@ if get_option('with_tests')
             args: [doc_runner, '--coverage'],
             suite: 'docs',
         )
+        # Every C function has a row in the reference tables and a
+        # documentation comment in the header.
+        c_reference_check = meson.project_source_root() / 'scripts/check_c_api_reference.py'
+        test(
+            'docs_c_api_reference',
+            find_program('python3'),
+            args: [c_reference_check],
+            suite: 'docs',
+        )
+        test(
+            'docs_c_api_reference_self_test',
+            find_program('python3'),
+            args: [c_reference_check, '--self-test'],
+            suite: 'docs',
+        )
     endif
 
     run_command(
@@ -2673,7 +2713,6 @@ if get_option('do_install')
             'ConstrainedChartCovariance.h',
             'EnvironmentGpuApi.h',
             'EnvironmentKernelWork.h',
-            'EnvironmentKokkosAssembly.h',
             'FeatomicEnvironmentDescriptor.h',
             'GaussianEnvironmentWeights.h',
             'GeodesicHeatEnergyForceKernel.h',
@@ -2853,5 +2892,14 @@ if get_option('do_install')
         endforeach
         install_headers(_paths, subdir: subdir)
     endforeach
+    # EnvironmentKokkosAssembly.h errors without GPR_LINALG_KOKKOS, so only a
+    # Kokkos build installs it. It sits outside _impl_headers because
+    # scripts/check_install_closure.py reads that dict as a literal.
+    if linalg_backend == 'kokkos'
+        install_headers(
+            'gpr/covariance_functions/EnvironmentKokkosAssembly.h',
+            subdir: 'gpr/covariance_functions',
+        )
+    endif
 
 endif

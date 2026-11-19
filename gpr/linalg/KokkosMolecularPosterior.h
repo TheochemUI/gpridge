@@ -57,6 +57,15 @@ public:
     std::shared_ptr<const KokkosFactor> factorHandle() const;
     EigenMatrix downloadFactor() const;
     Eigen::VectorXd downloadAlpha() const;
+    Eigen::VectorXd downloadFactorDiagonal() const;
+    const EigenMatrix& trainingRows() const;
+    /// True when conditioning on exactly these inputs would reuse the
+    /// resident factor unchanged.
+    bool matchesTraining(const EigenMatrix& rows,
+                         const Eigen::VectorXd& channels,
+                         const Eigen::VectorXd& noise,
+                         const Eigen::VectorXd& lengths, double magnitude,
+                         double constant, double nugget, double jitter) const;
     KokkosMolecularStats stats() const;
 
 private:
