@@ -1011,7 +1011,18 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     const Eigen::VectorXd* prior = nullptr,
     Eigen::VectorXd* posterior_diagonal = nullptr)
 {
-    if (m == 0 || ncols == 0) return EigenMatrix::Zero(ncols, ncols);
+    if (m == 0 || ncols == 0) {
+        // Nothing is observed (or nothing is queried), so the Gram matrix is
+        // zero and the posterior diagonal is the prior itself. The caller
+        // reads *posterior_diagonal whenever it passed one in.
+        if (prior != nullptr && posterior_diagonal != nullptr) {
+            if (prior->size() != ncols)
+                throw std::invalid_argument(
+                    "bordered Cholesky prior and cross covariance disagree");
+            *posterior_diagonal = *prior;
+        }
+        return EigenMatrix::Zero(ncols, ncols);
+    }
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "forward_solve_mat_bilinear_distributed",
                                  st);
@@ -1095,6 +1106,10 @@ inline Eigen::VectorXd bordered_cholesky_diagonal_distributed(
     int ncols, const Eigen::VectorXd& prior,
     DistributedState& st = DistributedState::instance())
 {
+    if (prior.size() != ncols)
+        throw std::invalid_argument(
+            "bordered Cholesky prior and cross covariance disagree");
+    if (m == 0 || ncols == 0) return prior;
     if (L.size() != 0 || !st.has_cached_L() || st.cached_n() != m) {
         requireRebuildableDenseL(L, m, "bordered_cholesky_diagonal_distributed",
                                  st);
