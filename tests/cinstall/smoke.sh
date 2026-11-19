@@ -219,6 +219,11 @@ if [ ! -f "$includedir/gpr/neb/GPNEB.h" ]; then
     echo "installed prefix has no gpr/neb/GPNEB.h" >&2
     exit 1
 fi
+if [ ! -f "$includedir/gpr/bo/BayesianQuadrature.h" ] ||
+   [ ! -f "$includedir/gpr/bo/BayesianQuadratureMoments.h" ]; then
+    echo "installed prefix has no Bayesian quadrature public headers" >&2
+    exit 1
+fi
 # The library compiles against subprojects/anneal/include/anneal-core.h.
 # Install copies the build output subprojects/anneal/anneal-core.h, and
 # the staged header has to be that same file.
