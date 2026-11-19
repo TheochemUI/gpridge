@@ -74,6 +74,7 @@ import importlib.util
 import io
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -245,6 +246,74 @@ def build_option_on(build: Path | None, name: str) -> bool:
     return any(
         o["name"] == name and o["value"] in (True, "enabled") for o in options
     )
+
+
+_HOST_ARCH = platform.machine() or "x86_64"
+SANITIZER_RUNTIME_NAMES = {
+    "clang": {
+        "address": f"libclang_rt.asan-{_HOST_ARCH}.so",
+        "undefined": f"libclang_rt.ubsan_standalone-{_HOST_ARCH}.so",
+    },
+    "gcc": {"address": "libasan.so", "undefined": "libubsan.so"},
+}
+
+
+def build_sanitizer_runtimes(build: Path | None) -> list[str]:
+    """The ASan and UBSan runtimes of a sanitized build tree, else nothing.
+
+    The Rust and compiled examples are not built with sanitizer flags, yet they
+    load the sanitized libgpr_optim, whose runtime symbols nothing else
+    provides. The runtimes are the ones of the compiler that built the tree,
+    found as meson.build finds them. A runtime the compiler does not have is an
+    error: the example would run unsanitized, or not load at all.
+    """
+    if build is None:
+        return []
+    try:
+        info = build / "meson-info"
+        options = json.loads((info / "intro-buildoptions.json").read_text())
+        cpp = json.loads((info / "intro-compilers.json").read_text())["host"]["cpp"]
+    except (OSError, ValueError, KeyError):
+        return []
+    sanitize = next((o["value"] for o in options if o["name"] == "b_sanitize"), "none")
+    wanted = [k for k in ("address", "undefined") if k in sanitize]
+    if not wanted:
+        return []
+    names = SANITIZER_RUNTIME_NAMES.get(cpp["id"])
+    if names is None:
+        raise RuntimeError(f"no sanitizer runtime known for the {cpp['id']} compiler")
+    runtimes = []
+    for kind in wanted:
+        found = subprocess.run(
+            [*cpp["exelist"], f"-print-file-name={names[kind]}"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if not Path(found).is_file():
+            raise RuntimeError(
+                f"{cpp['exelist'][0]} has no {names[kind]} (-print-file-name gave {found!r})"
+            )
+        runtimes.append(found)
+    return runtimes
+
+
+def runtimes_missing_from(exe: Path, env: dict[str, str], cwd: Path) -> list[str]:
+    """The GPR_SANITIZER_PRELOAD runtimes that ``exe`` would not load.
+
+    The dynamic loader lists what it maps, preloads included, when
+    LD_TRACE_LOADED_OBJECTS is set, without running the program.
+    """
+    preload = [p for p in env.get("GPR_SANITIZER_PRELOAD", "").split(os.pathsep) if p]
+    if not preload:
+        return []
+    probe = dict(env, LD_TRACE_LOADED_OBJECTS="1")
+    probe.pop("LD_PRELOAD", None)
+    existing = env.get("LD_PRELOAD", "").strip()
+    probe["LD_PRELOAD"] = os.pathsep.join(preload + ([existing] if existing else []))
+    listing = subprocess.run(
+        [str(exe)], cwd=cwd, env=probe, capture_output=True, text=True, timeout=60
+    ).stdout
+    return [p for p in preload if Path(p).name not in listing]
 
 
 def skip_reason(
@@ -453,6 +522,10 @@ class Session:
                 f"{build}{os.pathsep}{self.env.get('LD_LIBRARY_PATH', '')}"
             )
             self.env["GPRIDGE_BUILD_DIR"] = str(build)
+        if not self.env.get("GPR_SANITIZER_PRELOAD"):
+            runtimes = build_sanitizer_runtimes(build)
+            if runtimes:
+                self.env["GPR_SANITIZER_PRELOAD"] = os.pathsep.join(runtimes)
         engine = engine_library(build)
         if engine is not None and not self.env.get("GPR_ENGINE_LIBRARY"):
             self.env["GPR_ENGINE_LIBRARY"] = str(engine)
@@ -612,6 +685,9 @@ class Session:
                 return False, r.stdout + r.stderr
             exe = crate / "target" / "debug" / f"doc_block_{index}"
             run_env = self.with_sanitizer_preload(env)
+            missing = runtimes_missing_from(exe, run_env, self.workdir)
+            if missing:
+                return False, f"the example would run without {', '.join(missing)}"
             r = subprocess.run(
                 [str(exe)],
                 cwd=self.workdir,
@@ -699,6 +775,9 @@ class Session:
         # program itself is not built with sanitizer flags. Shell blocks that
         # run sanitized gprn/gprd keep their own launcher environment.
         run_env = self.with_sanitizer_preload(self.env)
+        missing = runtimes_missing_from(exe, run_env, self.workdir)
+        if missing:
+            return False, f"the example would run without {', '.join(missing)}"
         r = subprocess.run(
             [str(exe)],
             cwd=self.workdir,
