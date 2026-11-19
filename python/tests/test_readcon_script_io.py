@@ -11,6 +11,9 @@ import sys
 import zipfile
 from pathlib import Path
 
+# scripts/inspect_neb_band.py imports click; the "test" extra provides it, and
+# a missing click fails this file instead of skipping its tests.
+import click  # noqa: F401
 import numpy as np
 import pytest
 
