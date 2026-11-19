@@ -104,6 +104,7 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
         action == nullptr)
         throw std::invalid_argument(
             "GprMeanPotential::hessianVectorImpl: null input");
+    validateSystem(static_cast<long>(in.nAtoms), in.atmnrs, in.box);
     const auto n = static_cast<Eigen::Index>(3 * in.nAtoms);
     gpr::Coord positions(1, n);
     for (Eigen::Index i = 0; i < n; ++i)
