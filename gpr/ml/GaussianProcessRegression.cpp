@@ -881,6 +881,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
     ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 
+    initialized_ = true;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
 }

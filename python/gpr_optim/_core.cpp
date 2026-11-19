@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -1667,20 +1668,33 @@ NB_MODULE(_core, m) {
           "train_marginal_likelihood",
           [](gpr::GaussianProcessRegression &self,
              const gpr::Observation &observations) {
-            if (observations.R.rows() <= 0 || observations.R.cols() <= 0 ||
+            const auto &atoms_config = self.getAtomsConfig();
+            const Eigen::Index n_coords =
+                3 * atoms_config.atoms_mov.type.size();
+            if (!self.initialized() || n_coords <= 0 ||
+                observations.R.rows() <= 0 ||
+                observations.R.cols() != n_coords ||
                 observations.E.rows() != observations.R.rows() ||
+                observations.E.cols() != 1 ||
                 observations.G.rows() != observations.R.rows() ||
-                observations.G.cols() != observations.R.cols()) {
+                observations.G.cols() != observations.R.cols() ||
+                !observations.R.allFinite() || !observations.E.allFinite() ||
+                !observations.G.allFinite()) {
               raise_gpridge(
                   "InvalidArgumentError",
-                  "observations must contain non-empty matched R/E/G rows");
+                  "observations must be finite matched R/E/G rows for an "
+                  "initialized model");
             }
             gpr::GaussianProcessRegression::MarginalLikelihoodReport report;
             {
               nb::gil_scoped_release release;
-              self.setHyperparameters(observations, self.getAtomsConfig());
+              self.setHyperparameters(observations, atoms_config);
               report = self.optimizeMarginalLikelihood(observations);
             }
+            if (!std::isfinite(report.objective))
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "marginal-likelihood fit did not return a finite objective");
             const auto &ls = report.length_scales;
             std::vector<double> lengthscales(
                 static_cast<std::size_t>(ls.size()));
@@ -1708,6 +1722,17 @@ NB_MODULE(_core, m) {
             if (self.getAlpha().size() <= 0)
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
+            if (observations.R.rows() != self.fullFitObservationCount() ||
+                observations.R.cols() != self.fullFitCoordinateCount() ||
+                observations.E.rows() != observations.R.rows() ||
+                observations.E.cols() != 1 ||
+                observations.G.rows() != observations.R.rows() ||
+                observations.G.cols() != observations.R.cols()) {
+              raise_gpridge(
+                  "InvalidArgumentError",
+                  "observations shape or count does not match the fitted "
+                  "training data");
+            }
             if (new_observations.R.rows() <= 0 ||
                 new_observations.R.cols() <= 0 ||
                 new_observations.R.cols() != observations.R.cols() ||

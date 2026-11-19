@@ -143,6 +143,8 @@ conditionMessage(err)        # the text of last_error_message()
 #+end_src
 
 #+begin_src julia
+using GPRidge
+
 err = try
     atoms_create(; n_atoms=4, actdist_fro=-1.0)
 catch caught
@@ -228,6 +230,8 @@ model_predict(model, positions[1, ])$energy
 #+end_src
 
 #+begin_src julia
+using GPRidge
+
 positions = zeros(4, 6); energies = zeros(4); gradients = zeros(4, 6)
 for i in 1:4
     x = zeros(6)
@@ -276,6 +280,8 @@ result$stop_name
 #+end_src
 
 #+begin_src julia
+using GPRidge
+
 function force(positions, atomic_numbers)
     d3 = positions[4:6] .- positions[1:3]
     r = sqrt(sum(abs2, d3))
