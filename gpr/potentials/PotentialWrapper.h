@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -508,7 +509,9 @@ private:
                         F[3 * i + 2] = forces(static_cast<size_t>(i), 2);
                     }
                 }
-                if (energy_noise_rms) *energy_noise_rms = pot_energy_noise_rms;
+                if (energy_noise_rms)
+                    *energy_noise_rms =
+                        std::sqrt(std::max(0.0, pot_energy_noise_rms));
                 if (force_noise_rms) *force_noise_rms = pot_force_noise_rms;
             });
     }
