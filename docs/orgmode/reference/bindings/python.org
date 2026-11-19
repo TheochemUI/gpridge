@@ -199,14 +199,15 @@ are also accepted, and an unknown name raises =ValueError=. =model_profile= is
 =use_idpp= chooses the path method where the session builds the interior
 images: =interpolate= and =from_endpoints= (or =from_matters=) without an
 explicit =method= or =path_method= use ="idpp"= when =use_idpp= is true,
-and ="linear"= when it is false, the default. An explicit =path_method= or
-=method= is the seed by itself, so =path_method="idpp"= does not also need
-=use_idpp=True=. The flag conflicts with that name only when both were
-passed and they disagree: an IDPP-family method (="idpp"=,
-="idpp_collective"=, ="sidpp"=, ="sidpp_geodesic"=) with =use_idpp=False=,
-or any other method with =use_idpp=True=, raises =ValueError=. The
-constructor searches the band in =images= as given, and =prepare= sets
-=GPNEBConfig.use_idpp= to =False= whatever the argument says.
+and ="linear"= when it is false, the default. =interpolate("idpp")= uses
+IDPP even when =use_idpp= is false, and =interpolate("linear")= uses a
+linear path even when =use_idpp= is true. The constructor still treats an
+explicit =path_method= as a conflict with an explicit flag when the two
+disagree: an IDPP-family method (="idpp"=, ="idpp_collective"=, ="sidpp"=,
+="sidpp_geodesic"=) with =use_idpp=False=, or any other method with
+=use_idpp=True=, raises =ValueError=. The constructor searches the band
+in =images= as given, and =prepare= sets =GPNEBConfig.use_idpp= to
+=False= whatever the argument says.
 
 The run options of =run=, =prepare= and =compute= are =fmax= (eV/Å, default
 0.05), =steps= (outer iterations, default 200), the band stepper settings
