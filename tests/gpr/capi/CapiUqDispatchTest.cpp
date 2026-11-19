@@ -230,7 +230,6 @@ TEST(CapiUqDispatch, NebConfigDefaultCiActivationMatchesNativeConfig)
     EXPECT_EQ(c.mode, GPR_NEB_GP_OIE);
     EXPECT_EQ(native.mode, gpr::neb::NEBMode::GP_OIE);
     EXPECT_DOUBLE_EQ(c.conv_tol, native.conv_tol);
-    EXPECT_DOUBLE_EQ(c.conv_tol, 0.05);
     EXPECT_EQ(c.max_outer_iter, native.max_outer_iter);
     EXPECT_EQ(c.max_outer_iter, 200);
     EXPECT_EQ(c.use_idpp, static_cast<int>(native.use_idpp));
@@ -294,6 +293,9 @@ TEST(CapiUqDispatch, NativeAndBindingDefaultsMatchOptionCatalogue)
 
     EXPECT_DOUBLE_EQ(native.conv_tol, number("band.converged_force"));
     EXPECT_DOUBLE_EQ(c.conv_tol, number("band.converged_force"));
+    EXPECT_DOUBLE_EQ(dimer.T_dimer, number("band.converged_force"));
+    EXPECT_EQ(native.model_profile, gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(catalogueDefault(catalogue, "gp.model_profile"), "gprd_zbl");
     EXPECT_EQ(native.max_outer_iter,
               static_cast<int>(number("band.max_iterations")));
     EXPECT_EQ(c.max_outer_iter,
@@ -338,7 +340,8 @@ TEST(CapiUqDispatch, FortranBindCTypesMatchCAbi)
     EXPECT_NE(src.find("use_idpp = 0"), std::string::npos);
     EXPECT_NE(src.find("acquisition = 7"), std::string::npos);
     EXPECT_NE(src.find("use_adaptive_trust = 0"), std::string::npos);
-    EXPECT_NE(src.find("conv_tol = 0.05d0"), std::string::npos);
+    EXPECT_NE(src.find("conv_tol = 0.0514221d0"), std::string::npos);
+    EXPECT_NE(src.find("T_dimer = 0.0514221d0"), std::string::npos);
     EXPECT_NE(src.find("spring_constant = 5.0d0"), std::string::npos);
 }
 

@@ -424,8 +424,8 @@ typedef struct {
  */
 typedef struct {
     double dimer_sep;          /**< Dimer half-length. Default: 0.01 */
-    double T_dimer;            /**< Force convergence threshold. Default: 0.1,
-                                    the unflagged gprd value */
+    double T_dimer; /**< Force convergence threshold. Default: 0.0514221,
+                         the unflagged gprd value */
     gpr_conv_norm_t conv_norm; /**< Force norm type. Default: L2 */
 
     /* Rotation */
@@ -638,7 +638,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  */
 typedef struct {
     gpr_neb_mode_t mode;      /**< Evaluation mode. Default: GPR_NEB_GP_OIE */
-    double conv_tol;          /**< Max force convergence. Default: 0.05 */
+    double conv_tol;          /**< Max force convergence. Default: 0.0514221 */
     int max_outer_iter;       /**< Default: 200 */
     int max_inner_iter;       /**< Legacy AIE inner step count. Default: 100 */
     double inner_step_size;   /**< Steepest descent step. Default: 0.01 */

@@ -108,7 +108,7 @@ exists, the search can reuse its observations and start from a larger
 training set. The lines mean:
 
 - =Converged: yes= says that the band reached the force tolerance
-  (=--converged-force=, 0.05 eV/Angstrom by default) at the climbing
+  (=--converged-force=, 0.0514221 eV/Angstrom by default) at the climbing
   image.
 - =Certified: yes= says that the default IRC check walked downhill in
   both directions and reached the two endpoints. Its record is

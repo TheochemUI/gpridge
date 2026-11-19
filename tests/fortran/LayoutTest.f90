@@ -437,7 +437,7 @@ program layout_test
   ! The constructors return the values gpr_optim_c.h documents.
   neb = NEBConfig()
   if (neb%mode /= GPR_NEB_GP_OIE) error stop 'NEBConfig mode'
-  if (neb%conv_tol /= 0.05d0) error stop 'NEBConfig conv_tol'
+  if (neb%conv_tol /= 0.0514221d0) error stop 'NEBConfig conv_tol'
   if (neb%spring_constant /= 5.0d0) error stop 'NEBConfig spring_constant'
   if (neb%acquisition /= GPR_ACQ_TPE) error stop 'NEBConfig acquisition'
   if (neb%seed /= 42) error stop 'NEBConfig seed'

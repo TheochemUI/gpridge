@@ -213,6 +213,9 @@ default = "`session`"
 reason = "The option sets the bool member gp_initial_log_move_whole_session, whose initialiser true means session."
 verify = ["main.cpp::gp_initial_log_move_whole_session"]
 
+[gprd.flag."--gp-model-profile"]
+description = "One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. gprn defaults to gprd_zbl."
+
 [gprd.flag."--gp-observation-archive"]
 type = "string"
 reason = "The argument is MODE: off, auto or a directory."

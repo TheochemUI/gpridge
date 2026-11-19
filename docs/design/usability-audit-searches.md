@@ -68,7 +68,7 @@ gprn --reactant reactant.con --product product.con --potential lj
 Two files and one flag. It works, and it is the shortest of all the entry points.
 
 - `--potential` defaults to `lj`. A run with no flag silently uses the Lennard-Jones model, so a user who forgets the flag gets a valid-looking barrier for the wrong potential.
-- `--converged-force` defaults to 0.05, not 0.0514221. The default `--gp-model-profile extended` took 71 oracle calls on the pentamer and ended `Certified: no`. With `gprd_zbl` and 0.0514221 it took 21 calls and certified. The paper profile is not the default.
+- `--converged-force` defaulted to 0.05, not 0.0514221, and `--gp-model-profile` to `extended`. On the pentamer the defaults took 37 oracle calls and ended `Certified: no`. With `gprd_zbl` and 0.0514221 it took 21 calls and certified. Both defaults are now the paper values, set in `schema/params.capnp` and mirrored in `gprn`, `GPNEBConfig` and the option catalogue.
 - The default output path is HDF5 (`gpr_neb_out.h5`) and the observation archive needs a readcon-db build. A build without it exits with status 2 unless `--gp-observation-archive off` is given.
 
 ## Command line: `gprd`
@@ -78,8 +78,8 @@ gprd --pos start.con --potential lj
 ```
 
 - It needs a start near a saddle. From a minimum it prints `Error: dimer search did not converge` after 31 calls. The message does not say that the start was the problem.
-- `--converged-force` defaults to 0.0, which means the dimer's own `T_dimer` tolerance decides. It is not the 0.05 of `gprn`.
-- The default model profile is `extended`, as for `gprn`.
+- `--converged-force` defaults to 0.0, which means the dimer's own `T_dimer` tolerance decides. That tolerance was 0.1 and is now 0.0514221, as for `gprn`.
+- The default model profile is `extended`. `gprn` now defaults to `gprd_zbl`. The one-call `dimer` keeps `extended`, because `gprd_zbl` did not converge a dimer on the pentamer.
 - `Converged: yes` prints twice.
 - `--orient` takes a file. There is no flag for a direction towards a second structure.
 - `--gp-seed-archive DIR` seeds the dimer from a `gprn` archive. Only the UMA dimer tutorial and the flag reference mention it.
@@ -135,8 +135,8 @@ Three pages cover the new calls: a Python quickstart, a how-to for starting poin
 
 ## What is left
 
-- `gprn` and `gprd` defaults (`--converged-force`, `--gp-model-profile`) still differ from the paper values. Changing them changes the numerics of every run and every test baseline, so it needs its own decision.
-- `gprd` has no TOML reader, `gprn` has no model-profile key, and Python has no TOML reader. A `gpr_optim.run_toml(path)` that reads the `gprn` file format would give one configuration for both interfaces. It is not part of this branch.
+- The `gprd` model profile default (`extended`) differs from the `gprn` default (`gprd_zbl`). The paper profile did not converge the pentamer dimer.
+- `gprd` reads TOML only through the unified dimer arm, and Python had no TOML reader when this audit was written. The `config=` argument of the one-call searches is that reader.
 - A continued `neb` rebuilds the surrogate. The band engine does not read observations from a Python `GaussianProcess`. The shared `gp` collects the observations, and `dimer` uses them. Seeding the band engine would be a change in C++.
 - The NEB result carries surrogate energies for unmeasured images. A final pass that measures every image would make the band energies exact at a cost of `n_images` calls. `neb` does not do it, because the call count is the quantity the search minimises.
 - `neb` accepts `FixAtoms` only if the fixed atoms are identical in every image. Other constraints are refused.

@@ -25,7 +25,7 @@ does not enter any certificate.
 
 | Claim | Check | Switch | Default | Enters =Certified:= |
 |-
-| The returned geometry is stationary. | A measured oracle row at that geometry has a force norm below the tolerance. | =--converged-force= (eV/Angstrom) | 0.05 | Always |
+| The returned geometry is stationary. | A measured oracle row at that geometry has a force norm below the tolerance. | =--converged-force= (eV/Angstrom) | 0.0514221 | Always |
 | It is a first-order saddle. | The vibrational Hessian has one negative eigenvalue and no unresolved one. | =--ci-index-certificate=, =--force-stop-certificate= | off | Only when switched on |
 | It connects the reactant to the product. | Walks downhill from both sides end at the two relaxed endpoints. | =--irc-certificate= | on | A =not connected= result withdraws the verdict |
 

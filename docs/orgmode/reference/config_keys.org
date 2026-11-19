@@ -27,7 +27,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~nimages~ | integer | ~--nimages~ | ~8~ | Number of intermediate NEB images (excluding endpoints). Default 8 (builds 10 images: 8 interior + 2 endpoints). |
 | ~mode~ | string: ~standard~, ~aie~, ~oie~, ~gp_aie~, ~gp_oie~ | ~--nebmode~ | ~gp_oie~ | Band method; the ~--nebmode~ row of the [[file:cli_reference_gprn.org][gprn reference]] describes each value. The loader does not accept ~gp_local~; pass ~--nebmode gp_local~ on the command line. |
 | ~irc_saddle_hessian~ | string: ~measured~, ~model~ | ~--irc-saddle-hessian~ | ~measured~ | Saddle step of the IRC certificate. measured (default) builds the Cartesian central-difference Hessian; on a cell whose search did not store that stencil it reports the vibrational index, including first_order. model uses the fitted mean Hessian for the direction, keeps it only when the true force says it is downhill, and labels the index as not measured. TOML: [band] irc_saddle_hessian. |
-| ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
+| ~converged_force~ | float | ~--converged-force~ | ~0.0514221~ | Force convergence criterion for the whole band. |
 | ~convergence_force_norm~ | string: ~auto~, ~l2~, ~linf~, ~max_force_on_atom~ | ~--convergence-force-norm~ | ~auto~ | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations. |
 | ~max_inner_iter~ | integer | ~--neb-max-inner-iter~ | ~0~ | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
@@ -93,6 +93,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~jitter_sigma2~ | float | none | ~1e-4~ | Relative diagonal jitter (nugget) of the GP initialization, applied when the key is present, including an explicit zero. Without the key gprn uses ~1e-4~. |
 | ~noise_sigma2~ | float | none | ~1e-4~ | Gaussian likelihood noise variance of the GP initialization. The hyperparameter optimizer keeps it fixed. It is applied when the key is present; without the key gprn uses ~1e-4~. |
 | ~no_output_norm~ | bool | ~--gp-no-output-norm~ | ~false~ | Disable output (energy/force target) normalization. |
+| ~model_profile~ | string | ~--gp-model-profile~ | ~gprd_zbl~ | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | ~zbl_prior_mean~ | bool | ~--gp-zbl-prior-mean~ | ~false~ | Use the switched ZBL residual prior mean. |
 | ~profile_predict_mean~ | bool | ~--profile-predict-mean~ | ~false~ | Time-split the mean prediction path. |
 | ~profile_energy_split~ | bool | ~--profile-energy-split~ | ~false~ | Time-split the energy prediction path. |
@@ -189,7 +190,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
 | ~seed~ | integer | ~--seed~ | ~42~ | RNG seed. |
 | ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations. |
-| ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
+| ~converged_force~ | float | ~--converged-force~ | ~0.0514221~ | Force convergence criterion for the whole band. |
 | ~trace_band_history~ | bool | ~--trace-band-history~ | ~false~ | Record a per-outer-iteration band trace into the HDF5 /trace group and, when ~--write-con~ is also given, into the spec-v3 trace file. |
 | ~trace_con_output~ | string | ~--trace-con~ | unset | Trace output path when ~--trace-band-history~ is set. |
 | ~use_prune~ | bool | ~--use-prune~ | ~false~ | Deprecated and ignored; use ~--gp-adaptive-prune~ for a bounded active set. Emits a warning. |

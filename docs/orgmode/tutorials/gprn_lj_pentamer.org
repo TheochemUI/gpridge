@@ -131,10 +131,11 @@ frozen flag (0: free) and the atom index.
 * Step 3: run the GP-accelerated band
 
 =--potential lj= selects the Lennard-Jones oracle. =--nimages 7= puts seven
-movable images between the endpoints, a band of nine.
-=--gp-model-profile gprd_zbl= selects the GP model profile that the
-UMA job scripts in =bench/elja/baker24-uma/= use; the default is
-=extended=. =--output gp/neb.h5= names the HDF5 result, and because
+movable images between the endpoints, a band of nine. The command sets no
+GP model profile and no force tolerance, so it runs the defaults:
+=--gp-model-profile gprd_zbl=, the profile that the UMA job scripts in
+=bench/elja/baker24-uma/= use, and =--converged-force 0.0514221=.
+=--output gp/neb.h5= names the HDF5 result, and because
 =--gp-observation-archive= defaults to =auto=, the archive of every oracle
 evaluation goes to =gp/obs-archive=, next to it. =--write-con= stores the
 final band, one frame per image with its energy in the frame header.
@@ -142,7 +143,7 @@ final band, one frame per image with its energy in the frame header.
 #+begin_src bash :expect "Certified: yes"
 mkdir -p gp
 gprn --reactant reactant.con --product product.con \
-     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+     --potential lj --nimages 7 \
      --output gp/neb.h5 --write-con gp/band.con > gp/gprn.log 2>&1
 grep -E '^(Oracle calls:|Barrier energy|Converged:|Certified:|Outer relaxation iterations)' gp/gprn.log
 awk '/^Barrier energy/ { b = $4 } END { exit !(b > 0.622 && b < 0.625) }' gp/gprn.log
@@ -171,7 +172,7 @@ The lines mean:
 - =Barrier energy= is the energy of the highest image above the reactant,
   evaluated on the oracle.
 - =Converged: yes= says that the true force on the climbing image fell
-  below =--converged-force= (0.05 eV/Angstrom by default).
+  below =--converged-force= (0.0514221 eV/Angstrom by default).
 - =Certified: yes= says that the IRC certificate (=--irc-certificate=, on
   by default) walked downhill from the saddle in both directions and
   reached the reactant and the product. The record is in

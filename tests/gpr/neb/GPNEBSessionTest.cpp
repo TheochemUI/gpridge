@@ -1378,6 +1378,7 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     cfg.max_outer_iter = 0;
     cfg.climbing_image = false;
     cfg.verbose = false;
+    cfg.model_profile = gpr::GPModelProfile::EXTENDED;
     cfg.gp_setup = session.gp_setup;
     cfg.hyperparameter_mode = gpr::HyperparameterOptimizationMode::MAP_LBFGS;
     cfg.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;

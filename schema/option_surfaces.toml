@@ -125,7 +125,7 @@ surfaces = ["toml", "capnp", "cli"]
 [[option]]
 key = "band.converged_force"
 type = "float"
-default = "`0.05`"
+default = "`0.0514221`"
 doc = "Force convergence criterion for the whole band."
 capnp = "NebParams.convergedForce"
 cli = "`--converged-force`"
@@ -663,6 +663,15 @@ cli = "none"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "gp.model_profile"
+type = "string"
+default = "`gprd_zbl`"
+doc = "One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error."
+capnp = "GprModel.modelProfile"
+cli = "`--gp-model-profile`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "gp.no_output_norm"
 type = "bool"
 default = "`false`"
@@ -863,7 +872,7 @@ surfaces = ["toml", "capnp", "cli"]
 [[option]]
 key = "run.converged_force"
 type = "float"
-default = "`0.05`"
+default = "`0.0514221`"
 doc = "Force convergence criterion for the whole band."
 capnp = "NebParams.convergedForce"
 cli = "`--converged-force`"

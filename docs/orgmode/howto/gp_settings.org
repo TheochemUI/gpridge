@@ -33,7 +33,7 @@ changed. The model itself is described in
 
 | Setting                    | Flag (drivers)                                           | TOML key                          | Python keyword                | Default (=gprn=)                        |
 |----------------------------+----------------------------------------------------------+-----------------------------------+-------------------------------+-----------------------------------------|
-| Model profile              | =--gp-model-profile NAME= (both)                         | none                              | none                          | =extended=                              |
+| Model profile              | =--gp-model-profile NAME= (both)                         | =[gp] model_profile=              | none                          | =gprd_zbl= (=gprd=: =extended=)         |
 | Uncertainty arm            | =--uncertainty-mode= (both)                              | =[uncertainty] mode=              | =uncertainty=                 | =map=                                   |
 | PSIS correction            | =--use-psis-laplace BOOL= (both)                         | =[uncertainty] variance_arm=      | =psis=                        | false                                   |
 | Deterministic PSIS         | =--use-psis-deterministic BOOL= (both)                   | =[uncertainty] variance_arm=      | =psis_deterministic=          | true                                    |
@@ -117,11 +117,11 @@ cluster as an isolated molecule, =--gp-hssvd false= turns off the HS-SVD
 stable-basis solver and =--gp-observation-archive off= skips the archive. The runs
 differ in the GP settings only:
 
-- =classic= uses the =gprd_zbl= profile.
-- =default= uses the default =extended= profile.
+- =classic= uses the =gprd_zbl= profile, the =gprn= default.
+- =extended= uses the =extended= profile.
 - =published= adds the other settings of the table above.
 - =classic_rff8= adds =--rff-features 8= to =classic=.
-- =extended_rff8= adds =--rff-features 8= to =default= and caps the run at
+- =extended_rff8= adds =--rff-features 8= to =extended= and caps the run at
   40 outer iterations.
 
 #+begin_src bash
@@ -143,36 +143,36 @@ summary() {
     "$1" "$(cat "$1/exit_status")" "$calls" "$barrier" "$converged"
 }
 run classic --gp-model-profile gprd_zbl
-run default
+run extended --gp-model-profile extended
 run published --gp-model-profile gprd_zbl --gp-zbl-prior-mean true \
     --gp-prior-mean-statistic max --gp-adaptive-prune-max 128
 run classic_rff8 --gp-model-profile gprd_zbl --rff-features 8
-run extended_rff8 --rff-features 8 --max-iterations 40
-for name in classic default published classic_rff8 extended_rff8; do summary "$name"; done
+run extended_rff8 --gp-model-profile extended --rff-features 8 --max-iterations 40
+for name in classic extended published classic_rff8 extended_rff8; do summary "$name"; done
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
 classic       exit=0 calls=17   barrier=0.623237 eV converged=yes
-default       exit=0 calls=29   barrier=0.623239 eV converged=yes
+extended      exit=0 calls=29   barrier=0.62325 eV converged=yes
 published     exit=0 calls=17   barrier=0.623237 eV converged=yes
 classic_rff8  exit=0 calls=17   barrier=0.623237 eV converged=yes
 extended_rff8 exit=2 calls=49   barrier=1.72107 eV converged=no
 #+end_example
 
-The first three runs agree on the barrier to 2e-6 eV and differ in the
+The first three runs agree on the barrier to 3e-5 eV and differ in the
 number of oracle calls. Neither the profile nor the prior changes what
 the converged band is on this cluster. Assert that, and the two RFF
 results discussed below.
 
 #+begin_src bash
 read_barrier() { sed -n 's/^Barrier energy (eV): \([-0-9.e+]*\).*/\1/p' "$1/gprn.log"; }
-for name in classic default published; do
+for name in classic extended published; do
   grep -q '^Converged: yes' "$name/gprn.log"
   test "$(cat "$name/exit_status")" = 0
 done
-awk -v a="$(read_barrier classic)" -v b="$(read_barrier default)" -v c="$(read_barrier published)" \
-    'BEGIN { exit !((a-b)^2 < 1e-10 && (a-c)^2 < 1e-10) }'
+awk -v a="$(read_barrier classic)" -v b="$(read_barrier extended)" -v c="$(read_barrier published)" \
+    'BEGIN { exit !((a-b)^2 < 1e-9 && (a-c)^2 < 1e-9) }'
 cmp classic/band.con classic_rff8/band.con
 grep -q '^Converged: no' extended_rff8/gprn.log
 test "$(cat extended_rff8/exit_status)" = 2

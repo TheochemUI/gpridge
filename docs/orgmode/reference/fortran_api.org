@@ -80,7 +80,7 @@ NEB search configuration. Field order matches gpr_neb_config_t; the initializers
 
 #+begin_src fortran :eval no :why declaration-listing
 integer(c_int) :: mode = 4
-real(c_double) :: conv_tol = 0.05d0
+real(c_double) :: conv_tol = 0.0514221d0
 integer(c_int) :: max_outer_iter = 200
 integer(c_int) :: max_inner_iter = 100
 real(c_double) :: inner_step_size = 0.01d0
@@ -158,7 +158,7 @@ Dimer search configuration. Field order matches gpr_dimer_config_t; the initiali
 
 #+begin_src fortran :eval no :why declaration-listing
 real(c_double) :: dimer_sep = 0.01d0
-real(c_double) :: T_dimer = 0.1d0
+real(c_double) :: T_dimer = 0.0514221d0
 integer(c_int) :: conv_norm = 0
 real(c_double) :: T_anglerot_init = 0.0873d0
 integer(c_int) :: num_iter_initrot = 6

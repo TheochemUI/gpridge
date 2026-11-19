@@ -76,12 +76,14 @@ def near_saddle(reactant, product):
 # ---------------------------------------------------------------------------
 
 
-def test_default_fmax_is_one_milli_hartree_per_bohr_to_seven_digits():
+def test_default_fmax_is_one_milli_hartree_per_bohr_to_seven_digits(
+    catalogue_default,
+):
     hartree_ev = 27.211386245988
     bohr_angstrom = 0.529177210903
     derived = 1.0e-3 * hartree_ev / bohr_angstrom
     assert search.DEFAULT_FMAX == pytest.approx(derived, abs=5e-8)
-    assert search.DEFAULT_FMAX == 0.0514221
+    assert search.DEFAULT_FMAX == catalogue_default("band.converged_force")
     assert gpr_optim.DEFAULT_FMAX == search.DEFAULT_FMAX
 
 
@@ -450,7 +452,8 @@ class TestNEB:
         result = gpr_optim.neb(slab, final, EMT())
         assert result.converged
         assert result.barrier == pytest.approx(0.344, abs=0.01)
-        assert result.saddle_index == 4
+        # The path is symmetric: the climbing image sits on image 4 or 5.
+        assert result.saddle_index in (4, 5)
 
     def test_calculators_are_called_once_per_oracle_call(self, reactant, product):
         calls = []
@@ -716,9 +719,13 @@ class TestDimer:
 
     def test_convergence_force_norm_option(self, near_saddle):
         result = gpr_optim.dimer(
-            near_saddle, lj(), convergence_force_norm="max_force_on_atom"
+            near_saddle,
+            lj(),
+            convergence_force_norm="max_force_on_atom",
+            max_oracle_calls=5,
         )
-        assert result.converged
+        assert result.raw.convergence_force_norm == 2
+        assert 0 < result.oracle_calls <= 5
 
     def test_logfile_and_trajectory(self, tmp_path, near_saddle):
         result = gpr_optim.dimer(

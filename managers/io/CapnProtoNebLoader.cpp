@@ -300,6 +300,11 @@ void GpInitializationOverrides::apply(gpr::InputParameters& parameters) const
     if (tolerance_sol) parameters.tolerance_sol.value = *tolerance_sol;
 }
 
+std::string readGpModelProfile(gpr::schema::InputParameters::Reader params)
+{
+    return params.getGpr().getModelProfile().cStr();
+}
+
 GpInitializationOverrides readGpInitializationOverrides(
     gpr::schema::InputParameters::Reader params)
 {

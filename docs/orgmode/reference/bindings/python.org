@@ -198,7 +198,7 @@ defaults.
 ="expected_improvement"=, ="imspe"=, ="tpe"= or ="psbax"=. Short forms such as
 ="maxvar"=, ="ts"= and ="ei"= and the names of the =AcquisitionType= members
 are also accepted, and an unknown name raises =ValueError=. =model_profile= is
-=None= (the library profile), ="gprd_zbl"=, ="chemgp"=, ="extended"= or a
+=None= (the library profile, ="gprd_zbl"=), ="gprd_zbl"=, ="chemgp"=, ="extended"= or a
 =GPModelProfile=.
 
 =use_idpp= chooses the path method where the session builds the interior
@@ -429,7 +429,7 @@ These keys control a dimer search:
 | =dimer_sep=          | 0.01       | Distance from the midpoint to each dimer image, in Å; must be finite and positive |
 | =method_rot=, =method_trans= | ="LBFGS_alg"= | Rotation and translation methods                          |
 | =param_trans=        | =[0.1, 0.05]= | Translation step length and its maximum, in Å               |
-| =T_dimer=            | 0.1        | Force convergence threshold on the midpoint, in eV/Å (L2 norm of the full gradient) |
+| =T_dimer=            | 0.0514221  | Force convergence threshold on the midpoint, in eV/Å (L2 norm of the full gradient); 1e-3 Hartree/Bohr |
 | =T_anglerot_init=    | 0.0873     | Rotation-angle threshold of the initial rotations, in rad (about 5 degrees); must lie in (0, pi) |
 | =num_iter_initrot=   | 6          | Maximum number of initial rotations; 0 skips them              |
 | =T_anglerot_gp=      | 0.01       | Rotation-angle threshold during a relaxation phase, in rad; must lie in (0, pi) |
@@ -456,7 +456,7 @@ The presets change a few of these keys:
 
 | Key              | =default= | =fast= | =accurate= |
 |------------------+-----------+--------+------------|
-| =T_dimer=        | 0.1       | 0.1    | 0.001      |
+| =T_dimer=        | 0.0514221 | 0.1    | 0.001      |
 | =num_bigiter=    | 300       | 3      | 20         |
 | =num_iter=       | 200       | 50     | 200        |
 | =max_iter=       | 400       | 100    | 800        |
@@ -473,7 +473,7 @@ fast = gpr_optim.preset_parameters("fast")
 accurate = gpr_optim.preset_parameters("accurate")
 changed = {
     #                  default  fast   accurate
-    "T_dimer":        (0.1,     0.1,   0.001),
+    "T_dimer":        (0.0514221, 0.1, 0.001),
     "num_bigiter":    (300,     3,     20),
     "num_iter":       (200,     50,    200),
     "max_iter":       (400,     100,   800),
@@ -491,7 +491,7 @@ assert str(gpr_optim.preset_parameters("default")) == str(default)
 canonical = _core.canonical_dimer_parameters()
 documented = {
     "dimer_sep": 0.01, "method_rot": "LBFGS_alg", "method_trans": "LBFGS_alg",
-    "T_dimer": 0.1, "T_anglerot_init": 0.0873, "num_iter_initrot": 6,
+    "T_dimer": 0.0514221, "T_anglerot_init": 0.0873, "num_iter_initrot": 6,
     "T_anglerot_gp": 0.01, "divisor_T_dimer_gp": 10, "disp_max": 0.5,
     "num_bigiter": 300, "num_iter": 200, "actdist_fro": 30.3, "es_threshold": 1.2,
 }

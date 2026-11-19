@@ -11,7 +11,7 @@ namespace {
 constexpr double kDimerSeparation = 0.01;
 constexpr double kTranslationStep = 0.1;
 constexpr double kTranslationMaxStep = 0.05;
-constexpr double kDimerForceTolerance = 0.1;
+constexpr double kDimerForceTolerance = 0.0514221;
 constexpr double kInitialRotationAngleTolerance = 0.0873;
 constexpr int kInitialRotationIterations = 6;
 constexpr double kGpRotationAngleTolerance = 0.01;
