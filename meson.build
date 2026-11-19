@@ -441,6 +441,30 @@ elif linalg_backend == 'kokkos'
         )
     endforeach
     kokkos_devices = kokkos_dep.get_variable(cmake: 'Kokkos_DEVICES').split(';')
+    # The execution and memory kinds the backend traits report. Kokkos picks
+    # its default execution space in this order: a device space, then the host
+    # thread spaces, then Serial.
+    if 'OPENMPTARGET' in kokkos_devices or 'OPENACC' in kokkos_devices
+        error('The Kokkos backend does not support OpenMPTarget or OpenACC')
+    endif
+    kokkos_execution = 'Serial'
+    kokkos_memory = 'Host'
+    if 'CUDA' in kokkos_devices
+        kokkos_execution = 'Cuda'
+        kokkos_memory = 'CudaDevice'
+    elif 'HIP' in kokkos_devices
+        kokkos_execution = 'Hip'
+        kokkos_memory = 'HipDevice'
+    elif 'SYCL' in kokkos_devices
+        kokkos_execution = 'Sycl'
+        kokkos_memory = 'SyclDevice'
+    elif 'OPENMP' in kokkos_devices or 'THREADS' in kokkos_devices or 'HPX' in kokkos_devices
+        kokkos_execution = 'HostThreads'
+    endif
+    gpr_optim_args += [
+        '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+        '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
+    ]
     kokkos_tpls = kokkos_kernels_dep.get_variable(
         cmake: 'KokkosKernels_TPLS',
         default_value: '',
@@ -522,7 +546,11 @@ elif linalg_backend == 'kokkos'
             ],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
             include_directories: gpr_optim_incdirs,
-            cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+            cuda_args: gpr_optim_cuda_args + [
+                '-DGPR_LINALG_KOKKOS',
+                '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+                '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
+            ],
             pic: true,
             install: false,
         )
