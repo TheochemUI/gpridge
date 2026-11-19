@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+// Minimized inputs from the C API and readcon frame fuzzers.
+// Each case is a crash on the unfixed library: an int coordinate count
+// that overflows, a second destroy, a call through a destroyed model,
+// or a .con frame whose atom pointer does not match its count.
+
+#include <gtest/gtest.h>
+
+#include <limits>
+
+#include "gpr/capi/gpr_optim_c.h"
+
+#ifdef USE_READCON
+#include "managers/io/ReadConLoader.h"
+#include "readcon-core.h"
+#endif
+
+extern "C" void gpr_fuzz_regression_zero_force(long, const double*, const int*,
+                                               double* forces, double* energy,
+                                               double*, const double*, void*)
+{
+    if (energy) *energy = 0.0;
+    if (forces) forces[0] = 0.0;
+}
+
+namespace {
+
+constexpr int kUnrepresentableAtoms = std::numeric_limits<int>::max() / 3 + 1;
+
+}  // namespace
+
+TEST(CapiFuzzRegression, AtomsRejectUnrepresentableCoordinateCount)
+{
+    gpr_atoms_config_t config = gpr_atoms_config_defaults();
+    config.n_atoms_total = kUnrepresentableAtoms;
+    double coordinate = 0.0;
+    config.positions = &coordinate;
+
+    EXPECT_EQ(gpr_atoms_create(&config), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_SIZE_LIMIT);
+}
+
+TEST(CapiFuzzRegression, LjRejectsUnrepresentableAtomCount)
+{
+    double coordinate = 0.0;
+    double energy = 0.0;
+    double gradient = 0.0;
+
+    EXPECT_EQ(gpr_potential_lj(&coordinate, kUnrepresentableAtoms, 1.0, 1.0,
+                               &energy, &gradient),
+              GPR_ERR_SIZE_LIMIT);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_SIZE_LIMIT);
+}
+
+TEST(CapiFuzzRegression, DoubleDestroyAtomsIsAnError)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    gpr_atoms_destroy(atoms);
+    gpr_atoms_destroy(atoms);
+
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(gpr_last_error()[0], '\0');
+}
+
+TEST(CapiFuzzRegression, DoubleDestroyModelIsAnError)
+{
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+
+    gpr_model_destroy(model);
+    gpr_model_destroy(model);
+
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+}
+
+TEST(CapiFuzzRegression, DoubleDestroyPotentialIsAnError)
+{
+    gpr_potential_t potential =
+        gpr_potential_from_force(gpr_fuzz_regression_zero_force, nullptr);
+    ASSERT_NE(potential, nullptr);
+
+    gpr_potential_destroy(potential);
+    gpr_potential_destroy(potential);
+
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+}
+
+TEST(CapiFuzzRegression, PredictAfterDestroyIsAnError)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(1);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 1;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    gpr_model_destroy(model);
+    double query[3] = {0.1, 0.2, 0.3};
+    double energy = 0.0;
+    double gradient[3] = {};
+
+    EXPECT_EQ(gpr_model_predict(model, query, &energy, gradient, 3),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_atoms_n_moving(atoms), 1);
+
+    gpr_atoms_destroy(atoms);
+    EXPECT_EQ(gpr_atoms_n_moving(atoms), 0);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+}
+
+#ifdef USE_READCON
+TEST(CapiFuzzRegression, ReadConRejectsNullAtomPointer)
+{
+    readcon::CFrame frame{};
+    frame.num_atoms = 1;
+    frame.atoms = nullptr;
+    frame.cell[0] = frame.cell[1] = frame.cell[2] = 10.0;
+    frame.angles[0] = frame.angles[1] = frame.angles[2] = 90.0;
+    gpr::AtomsConfiguration atoms;
+    gpr::Coord positions;
+    gpr::InputParameters parameters;
+
+    EXPECT_THROW(gpr::io::loadAtomsConfigurationFromFrame(
+                     frame, atoms, positions, parameters),
+                 std::invalid_argument);
+}
+
+TEST(CapiFuzzRegression, ReadConRejectsUnrepresentableAtomCount)
+{
+    readcon::CFrame frame{};
+    frame.num_atoms =
+        static_cast<uintptr_t>(std::numeric_limits<int>::max() / 3 + 1);
+    frame.atoms = nullptr;
+    frame.cell[0] = frame.cell[1] = frame.cell[2] = 10.0;
+    frame.angles[0] = frame.angles[1] = frame.angles[2] = 90.0;
+    gpr::AtomsConfiguration atoms;
+    gpr::Coord positions;
+    gpr::InputParameters parameters;
+
+    EXPECT_THROW(gpr::io::loadAtomsConfigurationFromFrame(
+                     frame, atoms, positions, parameters),
+                 std::invalid_argument);
+}
+#endif

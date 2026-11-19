@@ -1,0 +1,56 @@
+#+TITLE: Run the fuzz targets
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Run the fuzz targets
+====================
+#+end_export
+
+The libFuzzer targets are off unless the build asks for them. They need
+Clang. A sanitizer build is what makes the crashes these targets look
+for visible.
+
+* Build
+
+#+begin_src bash :eval no :why the fuzzer executables are produced only by a Clang build with -Dwith_fuzzers=true, which the documentation runner does not configure
+CC=clang CXX=clang++ meson setup build-fuzz \
+  -Dwith_tests=true -Duse_hdf5=false -Dwith_fuzzers=true \
+  -Db_sanitize=address,undefined
+ninja -C build-fuzz fuzz_capi_calls fuzz_environment_types \
+  fuzz_seed_kernel fuzz_readcon_frame
+#+end_src
+
+=fuzz_toml_config= and =fuzz_binary_config= are the Cap'n Proto
+configuration parsers. They are built only when the same setup also
+passes =-Duse_capnp=true=. =fuzz_readcon_frame= is built only when
+=use_readcon= is on, which is the default.
+
+* Run
+
+Each target reads a corpus directory and stops after three minutes.
+Half the machine's cores is the most to run at once. One target is
+shown here; the others take the same flags and their own corpus.
+
+#+begin_src bash :eval no :why libFuzzer is not part of the default test build, and a three-minute run is too long for the documentation runner
+./build-fuzz/tests/fuzz_capi_calls -max_total_time=180 -rss_limit_mb=2048 \
+  -timeout=10 tests/fuzz/corpus/capi
+#+end_src
+
+The corpora are:
+
+| Target                    | Corpus                          |
+|---------------------------+---------------------------------|
+| =fuzz_capi_calls=         | =tests/fuzz/corpus/capi=        |
+| =fuzz_environment_types=  | =tests/fuzz/corpus/environment= |
+| =fuzz_seed_kernel=        | =tests/fuzz/corpus/seed=        |
+| =fuzz_readcon_frame=      | =tests/fuzz/corpus/readcon=     |
+| =fuzz_toml_config=        | =tests/fuzz/corpus/toml=        |
+| =fuzz_binary_config=      | =tests/fuzz/corpus/binary=      |
+
+=fuzz_readcon_frame= treats a leading zero byte as a synthetic frame
+and any other leading byte as a =.con= file. The other targets read
+their inputs as the text or opcode stream the source comment describes.
+
+libFuzzer prints =exec/s= and an edge count (=cov:=) when it stops.
+A crash is a file under the working directory. Minimize it with
+=-minimize_crash=1= and keep the result as a regression test.
