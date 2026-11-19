@@ -88,6 +88,93 @@ class AcquisitionType(IntEnum):
     TPE = 7
     PSBAX = 8
 
+class BQKernel(IntEnum):
+    SE = 0
+    Matern32Product = 1
+    Matern52Product = 2
+    Matern32Isotropic = 3
+    Matern52Isotropic = 4
+
+class BQHyperMode(IntEnum):
+    Fixed = 0
+    ML = 1
+    MAP = 2
+    TPMarginal = 3
+    Marginalized = 4
+
+class BQConfig:
+    dimension: int
+    kernel: BQKernel
+    ard: int
+    hyper_mode: BQHyperMode
+    magn_sigma2: float
+    lengthscale: float
+    extra_sigma2: float
+    optimize_extra_sigma2: int
+    jitter_sigma2: float
+    kappa_max: float
+    use_prior_mean: int
+    ls_prior_mu: float
+    ls_prior_s2: float
+    ls_prior_nu: float
+    tp_hyperprior_a: float
+    tp_hyperprior_b: float
+    quad_nodes: int
+    gl_max_panels: int
+    max_iter: int
+    tol_func: float
+    tol_sol: float
+    report_level: int
+    interpolate_candidate_noise: int
+    def __init__(self) -> None: ...
+
+class BQIntegralReport:
+    mean: float
+    variance: float
+    std_dev: float
+    prior_integral_variance: float
+    explained_variance: float
+    mean_shift_variance: float
+    aleatoric_variance: float
+    epistemic_variance: float
+    hyperparameter_variance: float
+    loo_calibration_scale: float
+    tp_variance_scale: float
+    condition_number: float
+    effective_nugget: float
+    quadrature_models: int
+
+class BayesianQuadrature:
+    def __init__(self, config: BQConfig = ...) -> None: ...
+    def reset(self, config: BQConfig) -> None: ...
+    dimension: int
+    n_observations: int
+    n_lengthscales: int
+    lengthscales: list[float]
+    magn_sigma2: float
+    extra_sigma2: float
+    def train(self, x: NDArray[np.float64], y: NDArray[np.float64],
+              noise_var: NDArray[np.float64]) -> None: ...
+    def append(self, x: NDArray[np.float64], y: NDArray[np.float64],
+               noise_var: NDArray[np.float64], refit: bool = False) -> None: ...
+    def fit_hyperparameters(self, mode: BQHyperMode) -> dict[str, Any]: ...
+    def predict(self, x: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def kernel_mean(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                    x: NDArray[np.float64]) -> NDArray[np.float64]: ...
+    def kernel_double_integral(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> float: ...
+    def integrate(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> tuple[float, float]: ...
+    def integrate_report(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> BQIntegralReport: ...
+    def integrate_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def sample_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64],
+                          n_draws: int, seed: int = 0) -> NDArray[np.float64]: ...
+    def candidate_variance_reduction(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                                     candidates: NDArray[np.float64], noise_var: NDArray[np.float64]) -> NDArray[np.float64]: ...
+    def select_batch_candidates(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                                candidates: NDArray[np.float64], noise_var: NDArray[np.float64],
+                                batch_size: int) -> tuple[list[int], list[float]]: ...
+    def calibrate_loo(self, nominal_probability: float) -> tuple[Any, ...]: ...
+    def calibrate_loo_scores(self, nominal_probability: float) -> tuple[float, list[float]]: ...
+
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
