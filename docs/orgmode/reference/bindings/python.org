@@ -697,7 +697,7 @@ exception that the same failure raised before the hierarchy existed, so an
 | =InvalidArgumentError= | -2       | =GPR_ERR_INVALID_ARG=  | =ValueError=          | yes: unknown parameter key, wrong array size, a rejected argument |
 | =NotTrainedError=      | -3       | =GPR_ERR_NOT_TRAINED=  | =ValueError=          | yes: =get_alpha()= on an untrained model |
 | =AllocationError=      | -4       | =GPR_ERR_ALLOC=        | =MemoryError=         | yes: =std::bad_alloc= |
-| =CholeskyError=        | -5       | =GPR_ERR_CHOLESKY=     | =RuntimeError=        | no; the C API reports it |
+| =CholeskyError=        | -5       | =GPR_ERR_CHOLESKY=     | =RuntimeError=        | yes: =predict_energy_variance_interval= on =std::domain_error=, =noise_floor_report= on =std::runtime_error= |
 | =OptimizerError=       | -6       | =GPR_ERR_OPTIMIZER=    | =RuntimeError=        | no; the C API reports it |
 | =NotConvergedError=    | -7       | =GPR_ERR_NOT_CONVERGED= | =RuntimeError=       | no; the C API reports it |
 | =SizeLimitError=       | -8       | =GPR_ERR_SIZE_LIMIT=   | =ValueError=          | yes: =std::length_error=, an LP64 index limit |
@@ -711,15 +711,20 @@ exception that the same failure raised before the hierarchy existed, so an
 =error_for_status(status)= returns the class for a =GPR_ERR_*= code and
 =InternalError= for an unknown code, as the C API reports it.
 
-The extension translates C++ exceptions with the rules that =gpr_optim_c.cpp=
-applies to C callers: =std::bad_alloc= becomes =AllocationError=,
-=std::length_error= becomes =SizeLimitError=, =std::invalid_argument= and
-=std::domain_error= become =InvalidArgumentError=, and any other
-=std::exception= becomes =InternalError=. =std::out_of_range=,
-=std::overflow_error= and =std::range_error= keep nanobind's =IndexError=,
-=OverflowError= and =ValueError=. A Python exception from an oracle is not
-passed through as it is: the search catches it and re-raises it as
-=InternalError= when the run stops. No error ends the interpreter.
+A C++ exception that leaves a binding and reaches the translator follows
+the common handler of =gpr_optim_c.cpp= (=status_from_exception=):
+=std::bad_alloc= becomes =AllocationError=, =std::length_error= becomes
+=SizeLimitError=, =std::invalid_argument= and =std::domain_error= become
+=InvalidArgumentError=, and any other =std::exception= becomes
+=InternalError=. Five C functions catch before that handler, as
+[[file:c.org][the C API page]] tables, and two methods here do the same.
+=predict_energy_variance_interval= catches =std::domain_error= and raises
+=CholeskyError=. =noise_floor_report= catches =std::runtime_error= and
+raises =CholeskyError=. =std::out_of_range=, =std::overflow_error= and
+=std::range_error= keep nanobind's =IndexError=, =OverflowError= and
+=ValueError=. A Python exception from an oracle is not passed through as
+it is: the search catches it and re-raises it as =InternalError= when the
+run stops. No error ends the interpreter.
 
 Two checks sit in the core. An image index outside =0 <= i < n_images= raises
 =IndexError= in =NEBPath.image=, =NEBPath.neb_force=, =NEBPath.tangent_at= and

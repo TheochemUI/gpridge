@@ -37,15 +37,35 @@ returned =const char*= is static or thread-local; the caller does not free it.
 
 *Failure.* A function that returns =int= as a status returns =GPR_SUCCESS=
 (0) or a negative code. The tables give the codes a function returns for its
-own checks. Every status-returning function can also return these:
+own checks. A =NULL= handle argument returns =GPR_ERR_NULL_HANDLE= directly.
 
-- =GPR_ERR_NULL_HANDLE= for a =NULL= handle argument.
-- =GPR_ERR_ALLOC= when an allocation fails.
-- =GPR_ERR_SIZE_LIMIT= when a problem exceeds an index limit of the backend.
-- =GPR_ERR_INVALID_ARG= for an exception that signals a bad argument.
+An exception that reaches the common handler (=status_from_exception= in
+=gpr/capi/gpr_optim_c.cpp=) becomes one of these. The handler's order, and
+the five functions that catch before it, are tabulated in
+[[file:c.org][the C API page]].
+
+- =GPR_ERR_ALLOC= for =std::bad_alloc=.
+- =GPR_ERR_SIZE_LIMIT= for =std::length_error=, and when a problem exceeds
+  an index limit of the backend.
+- =GPR_ERR_INVALID_ARG= for =std::invalid_argument= and =std::domain_error=.
 - =GPR_ERR_ORACLE= when an oracle callback failed and the search could not
   step around it.
 - =GPR_ERR_INTERNAL= for any other exception. The message names it.
+
+Those five functions return a different status for the exceptions they
+catch. =gpr_model_predict_energy_variance_interval= (and the =_checked=
+form, which calls it) returns =GPR_ERR_CHOLESKY= for =std::domain_error=
+and =GPR_ERR_INTERNAL= for any other =std::exception= from the enclosure,
+including =std::bad_alloc=. =gpr_model_get_noise_floor_report= returns
+=GPR_ERR_CHOLESKY= for =std::runtime_error= and every class derived from
+it. =gpr_model_train_marginal_likelihood_checked= returns
+=GPR_ERR_OPTIMIZER= for the same =std::runtime_error= classes.
+=gpr_set_training_product= returns =GPR_ERR_UNSUPPORTED= for any other
+=std::exception=, and rethrows =std::invalid_argument=,
+=std::length_error= and =std::bad_alloc= into the common handler.
+=gpr_check_model_package= returns =GPR_ERR_UNSUPPORTED= for any other
+=std::exception=, including =std::invalid_argument= and
+=std::length_error=, and rethrows only =std::bad_alloc=.
 
 A constructor or a search that returns a handle returns =NULL= on failure and
 leaves the status and message where =gpr_last_status= and
