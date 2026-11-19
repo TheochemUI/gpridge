@@ -106,9 +106,13 @@ void create_simple(Session& session, int n_atoms)
 void adversarial_atoms(Session& session, uint8_t kind)
 {
     gpr_atoms_config_t config = gpr_atoms_config_defaults();
-    double one = 0.0;
+    // One coordinate is enough for the count that does not fit: that call
+    // must return before it reads. A count of 1 has to come with three
+    // coordinates, because the descriptor has no separate length.
+    double overflow_slot = 0.0;
+    double finite[3] = {};
     const int types[2] = {0, 99};
-    config.positions = &one;
+    config.positions = &overflow_slot;
     switch (kind % 5) {
         case 0:
             config.n_atoms_total = 0;
@@ -122,7 +126,8 @@ void adversarial_atoms(Session& session, uint8_t kind)
             break;
         case 3:
             config.n_atoms_total = 1;
-            one = std::numeric_limits<double>::quiet_NaN();
+            finite[0] = std::numeric_limits<double>::quiet_NaN();
+            config.positions = finite;
             break;
         default:
             config.n_atoms_total = 2;
@@ -247,11 +252,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, std::size_t size)
                 double gradient[6] = {};
                 const int n_coords =
                     session.n_coords > 0 ? session.n_coords : 6;
-                fill_query(query, n_coords);
-                (void)gpr_model_predict_checked(
-                    session.model, query, static_cast<std::size_t>(n_coords),
-                    &energy, gradient, static_cast<std::size_t>(n_coords),
-                    n_coords);
+                // The arrays hold six doubles. A wider model is asked with a
+                // short length so the checked entry rejects the call.
+                const std::size_t claimed =
+                    n_coords <= 6 ? static_cast<std::size_t>(n_coords) : 1;
+                fill_query(query, n_coords <= 6 ? n_coords : 6);
+                (void)gpr_model_predict_checked(session.model, query, claimed,
+                                                &energy, gradient, claimed,
+                                                n_coords);
                 break;
             }
             case 9: {
@@ -260,9 +268,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, std::size_t size)
                 double gradient[6] = {};
                 const int n_coords =
                     session.n_coords > 0 ? session.n_coords : 6;
+                const std::size_t claimed =
+                    n_coords <= 6 ? static_cast<std::size_t>(n_coords) : 1;
                 (void)gpr_model_predict_variance_checked(
-                    session.model, query, static_cast<std::size_t>(n_coords),
-                    &variance, gradient, static_cast<std::size_t>(n_coords),
+                    session.model, query, claimed, &variance, gradient, claimed,
                     n_coords);
                 break;
             }
@@ -272,11 +281,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, std::size_t size)
                 double gradients[12] = {};
                 const int n_coords =
                     session.n_coords > 0 ? session.n_coords : 6;
+                const std::size_t row =
+                    n_coords <= 6 ? static_cast<std::size_t>(n_coords) : 1;
                 (void)gpr_model_predict_batch_checked(
-                    session.model, queries,
-                    static_cast<std::size_t>(2 * n_coords), energies, 2,
-                    gradients, static_cast<std::size_t>(2 * n_coords), nullptr,
-                    0, nullptr, 0, 2, n_coords);
+                    session.model, queries, 2 * row, energies, 2, gradients,
+                    2 * row, nullptr, 0, nullptr, 0, 2, n_coords);
                 break;
             }
             case 11: {
