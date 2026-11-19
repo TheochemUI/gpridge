@@ -1,0 +1,48 @@
+#+TITLE: Verification of the analytic Bayesian quadrature closed forms
+
+* What is certified, and by which tool
+
+| Claim                                                         | Tool                                                |
+|---------------------------------------------------------------+-----------------------------------------------------|
+| Kernel jets psi, psi', psi'' (SE, Matern-3/2, Matern-5/2)     | SymPy, exact (=scripts/derive_bq_derivative_means.py=) |
+| Product-kernel covariance of directional derivative functionals | SymPy, exact                                      |
+| Box mean derivative psi(a-x) - psi(b-x)                       | SymPy exact (Matern), mpmath (SE); Lean for any continuous psi |
+| SE Gaussian mean and its x-derivative                         | SymPy exact; Lean (=se_gaussian_mean=)              |
+| Half-line moment recurrence, erfcx form, continued fraction   | mpmath at 50 digits against quadrature              |
+| Matern Gaussian mean and slope (J_k decomposition)            | mpmath at 50 digits against quadrature              |
+| Gamma scale mixture identity and node/error bound             | SymPy, mpmath; Sollya at 160 bits (=scripts/verify_matern_mixture.sollya=) |
+| Conservative free energy: path independence                   | Lean (=line_integral_path_independent=)             |
+| Orbit-constant weights                                        | Lean (=weights_invariant=)                          |
+| Circulant diagonalisation by characters                       | Lean (=circulant_eigenvector=)                      |
+| Lattice flat-prior mean and variance                          | Lean (=lattice_flat_prior_mean=, =lattice_flat_prior_variance=) |
+
+* Running
+
+#+begin_example
+python scripts/check_bq_analytic.py      # 70 derivation + 14 Sollya certificates
+cd formal/lean && lake build             # GprFormal.AnalyticBQ, no sorry
+#+end_example
+
+=scripts/check_bq_analytic.py= fails unless every named certificate appears with
+the expected count and is true.
+
+* Tolerances
+
+Symbolic identities simplify to exactly zero. Numeric comparisons use mpmath at
+50 digits: 1e-30 relative where only quadrature enters, 1e-20 where numerical
+differentiation or the cancelling forward recurrence enters, 1e-12 for the
+continued fraction truncated at 4000 terms (the C++ truncation depth is
+0.5 (log(eps)/4)^2 terms, used only for z >= 2 sqrt(2)). The Sollya script
+certifies the mixture bound with relative margin 2^-40 on the quantities the
+double precision code evaluates, and a grid comparison against the closed form
+at 160 bits.
+
+* What Mathlib does not provide
+
+These are proved numerically above, not in Lean: the error function and erfcx
+as named functions; the half-line integration by parts recurrence for the
+Matern Gaussian mean; differentiation under the integral sign for the Gaussian
+kernel mean (the closed form and its derivative are proved separately); the
+Fourier expansion of the Bernoulli kernel and its positive semidefiniteness;
+the second derivative of the Matern-3/2 factor at d = 0 (the signed form is
+differentiable there, Mathlib has no =|.|=-based lemma for it).
