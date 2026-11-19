@@ -33,9 +33,12 @@ power of two that leaves the design twice overdetermined. For each count it
 builds an exact GP and an RFF model on the same fit geometries, and compares
 them on the held-out geometries. It accepts the first count whose largest
 energy and force differences are below the tolerances. The tolerances come
-from the noise floors, 1e-6 for energy and 1e-4 for gradients. At the default
+from the observation noise. The energy noise is the larger of the model
+=sigma2= and the floor 1e-6. The gradient noise is the larger of
+=jitter_sigma2= and the floor 1e-4. Both defaults are 1e-4. At the default
 fraction, 0.194467, the allowed force error is 0.01 eV/A, which is one
-standard deviation of the gradient noise.
+standard deviation of the gradient noise. The allowed energy error scales with
+the energy noise by the same rule and is 0.01 eV at the defaults.
 
 If no count meets the tolerance, the rule refuses. It installs no count and
 the report keeps the errors that it measured. It never installs a smaller
@@ -45,10 +48,10 @@ count than the one that failed.
 
 The program trains a two-atom Lennard-Jones model on observations at
 separations between 0.95 and 1.95 in reduced units, with automatic selection
-on. Six observations leave too few geometries for the rule. Forty give it
-room. The library also prints one log line per selection on the standard
-output. That line lists each count that it tried, with its energy and force
-differences, and ends with =accepted= or =rejected=.
+on. Six observations leave too few geometries for the rule. Forty and sixty
+give it room, but the outcome depends on the data. The library also prints one
+log line per selection on the standard output. That line lists each count that
+it tried, with its energy and force differences, and ends with =accepted= or =rejected=.
 
 #+begin_src c :expect "selection compared"
 #include <gpr/capi/gpr_optim_c.h>
@@ -98,6 +101,7 @@ int main(void)
 {
     if (run(6)) return 1;
     if (run(40)) return 1;
+    if (run(60)) return 1;
     printf("selection compared\n");
     return 0;
 }
@@ -107,11 +111,15 @@ int main(void)
 #+begin_example
 6 observations: train GPR_ERR_INTERNAL, accepted 0, features 0 (ladder 1 to 16)
   fit 5, holdout 1, joint rows 35
-  allowed error: 1.0e-03 eV, 1.0e-02 eV/A (fraction 0.1945)
+  allowed error: 1.0e-02 eV, 1.0e-02 eV/A (fraction 0.1945)
   last error:    <s> eV, <s> eV/A
-40 observations: train GPR_SUCCESS, accepted 1, features 64 (ladder 1 to 64)
+40 observations: train GPR_ERR_INTERNAL, accepted 0, features 0 (ladder 1 to 64)
   fit 30, holdout 10, joint rows 210
-  allowed error: 1.0e-03 eV, 1.0e-02 eV/A (fraction 0.1945)
+  allowed error: 1.0e-02 eV, 1.0e-02 eV/A (fraction 0.1945)
+  last error:    <s> eV, <s> eV/A
+60 observations: train GPR_SUCCESS, accepted 1, features 64 (ladder 1 to 128)
+  fit 45, holdout 15, joint rows 315
+  allowed error: 1.0e-02 eV, 1.0e-02 eV/A (fraction 0.1945)
   last error:    <s> eV, <s> eV/A
 selection compared
 #+end_example
@@ -120,13 +128,18 @@ Read the output as follows.
 
 - With 6 observations the full design has 42 rows and the fit split 35. The
   ladder stops at 16 features, the largest power of two that leaves both
-  twice overdetermined. The error at 16 features, 3.7e-3 eV and 7.5e-2 eV/A, is
+  twice overdetermined. The error at 16 features, 2.9e-2 eV and 8.5e-1 eV/A, is
   above both tolerances. The rule refuses, =gpr_model_train_checked= returns
   =GPR_ERR_INTERNAL=, and =gpr_last_error_message= holds the log line. The
   report keeps the last error. No count was installed.
-- With 40 observations the rule accepts 64 features. The held-out
-  differences are 5.8e-4 eV and 9.8e-3 eV/A, just inside the tolerances. The
-  fit uses 30 geometries and holds out 10.
+- With 40 observations the rule refuses as well. The ladder reaches 64
+  features and the held-out differences are 6.5e-4 eV and 1.1e-2 eV/A. The
+  force difference is just above 1.0e-2 eV/A.
+- With 60 observations the rule accepts 64 features. The held-out
+  differences are 5.1e-4 eV and 9.4e-3 eV/A, just inside the tolerances. The
+  fit uses 45 geometries and holds out 15. A larger set does not always pass:
+  in a run of this program 50 and 80 observations were refused and 30, 60
+  and 100 were accepted. Check =accepted= in the report and do not assume it.
 - The error does not fall at every step. In this run the force difference at
   16 features is larger than at 8. The rule takes the first count that passes
   and does not interpolate.
@@ -134,7 +147,7 @@ Read the output as follows.
 * Run it from Python
 
 The Python class reads the same report as a dict. The block below uses the
-same two-atom argon system as [[file:gp_settings.org][GP settings]], with 40 configurations.
+same two-atom argon system as [[file:gp_settings.org][GP settings]], with 60 configurations.
 
 #+begin_src python
 import numpy as np
@@ -152,7 +165,7 @@ def pair(d):
 
 
 gp = GaussianProcess(template_atoms=pair(1.0), rff_features="auto")
-for d in np.linspace(0.95, 1.95, 40):
+for d in np.linspace(0.95, 1.95, 60):
     gp.observe(pair(d))
 gp.fit()
 sel = gp.rff_selection
@@ -164,7 +177,7 @@ assert sel["max_force_error"] <= sel["force_tolerance"]
 
 #+DOC_OUTPUT:
 #+begin_example
-accepted True features <positive integer> fit 30 holdout 10
+accepted True features <positive integer> fit 45 holdout 15
 #+end_example
 
 * What the record supports
