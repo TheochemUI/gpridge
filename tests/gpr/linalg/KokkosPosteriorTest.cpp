@@ -5,9 +5,50 @@
 #include <Eigen/Cholesky>
 #include <Kokkos_Core.hpp>
 #include <cmath>
+#include <type_traits>
 
+#include "gpr/linalg/KokkosBackend.h"
 #include "gpr/linalg/KokkosDensePosterior.h"
 #include "gpr/linalg/KokkosDeviceOps.h"
+
+// The backend traits come from the build's device list; Kokkos picks its
+// default execution space by type. They must name the same space, and each
+// host thread space must report threads rather than Serial.
+TEST(KokkosBackendTraits, NameTheDefaultExecutionSpace)
+{
+    using Traits = gpr::linalg::BackendTraits<gpr::linalg::backend::KokkosTag>;
+    using Default = Kokkos::DefaultExecutionSpace;
+    auto expected = gpr::linalg::ExecutionKind::Serial;
+    auto memory = gpr::linalg::MemoryKind::Host;
+#ifdef KOKKOS_ENABLE_OPENMP
+    if (std::is_same_v<Default, Kokkos::OpenMP>)
+        expected = gpr::linalg::ExecutionKind::HostThreads;
+#endif
+#ifdef KOKKOS_ENABLE_THREADS
+    if (std::is_same_v<Default, Kokkos::Threads>)
+        expected = gpr::linalg::ExecutionKind::HostThreads;
+#endif
+#ifdef KOKKOS_ENABLE_HPX
+    if (std::is_same_v<Default, Kokkos::Experimental::HPX>)
+        expected = gpr::linalg::ExecutionKind::HostThreads;
+#endif
+#ifdef KOKKOS_ENABLE_CUDA
+    if (std::is_same_v<Default, Kokkos::Cuda>) {
+        expected = gpr::linalg::ExecutionKind::Cuda;
+        memory = gpr::linalg::MemoryKind::CudaDevice;
+    }
+#endif
+#ifdef KOKKOS_ENABLE_HIP
+    if (std::is_same_v<Default, Kokkos::HIP>) {
+        expected = gpr::linalg::ExecutionKind::Hip;
+        memory = gpr::linalg::MemoryKind::HipDevice;
+    }
+#endif
+    constexpr auto reported_execution = Traits::execution;
+    constexpr auto reported_memory = Traits::memory;
+    EXPECT_EQ(reported_execution, expected);
+    EXPECT_EQ(reported_memory, memory);
+}
 
 namespace {
 using Exec = gpr::linalg::detail::exec_space;

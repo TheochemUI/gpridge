@@ -5,12 +5,15 @@
 // The blocks assembled as Kokkos kernels equal, bit for bit, the blocks of
 // the same work items run one after another on the host. Each work item has
 // one writer per entry and a fixed summation order, so the execution space
-// and its scheduling cannot change a bit; EnvironmentKernelWorkTest ties the
-// host work items to the analytic blocks.
+// and its scheduling cannot change a bit. The functors are shared by the host
+// and the device, so that comparison cannot see an error in them; the blocks
+// are also compared with a reference that restates the kernel from its
+// definition, with plain loops and none of the functors.
 
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -96,6 +99,83 @@ std::vector<double> host_blocks(const EnvironmentPairBatch& batch)
     return blocks;
 }
 
+// The covariance of two environment sets, written from the definition. For
+// a central atom pair of one species, with d = x_l - x_r, q the inverse
+// variance of the left atom and k = magnitude * exp(-q |d|^2 / 2), the
+// energy-energy term is k and every derivative adds the Jacobians J_l, J_r:
+//   dk/dr_l  = -k q J_l d          dk/dr_r = +k q J_r d
+//   d2k      = k q (J_l J_r^T - q (J_l d)(J_r d)^T)
+// A nonzero channel multiplies the terms by the log-length weights
+// (|d|^2 q, |d|^2 q - 2, |d|^2 q - 4) and keeps only atoms of its species.
+// The Jacobian contraction sums over the right atoms first, as written
+// here, where the work items form the weighted Jacobian per left atom, so
+// the two agree to rounding and not bitwise.
+std::vector<double> independent_blocks(const EnvironmentPairBatch& batch)
+{
+    const auto& L = batch.left;
+    const auto& R = batch.right;
+    const int dl = L.dimensions, dr = R.dimensions, features = L.features;
+    const int block_rows = dl + 1, block_columns = dr + 1;
+    std::vector<double> blocks(
+        batch.pair_count * batch.channel_count * block_rows * block_columns,
+        0.0);
+    for (std::size_t pair = 0; pair < batch.pair_count; ++pair)
+        for (int channel = 0; channel < batch.channel_count; ++channel) {
+            const int tag = batch.channels[channel];
+            const bool derivative = tag != 0;
+            double* block = &blocks[(pair * batch.channel_count + channel) *
+                                    block_rows * block_columns];
+            for (int a = 0; a < L.atoms; ++a) {
+                const std::size_t la = batch.left_indices[pair] * L.atoms + a;
+                const int species = L.species[la];
+                if (species == 0 || (derivative && tag != species)) continue;
+                const double q = L.inverse_variance[la];
+                for (int b = 0; b < R.atoms; ++b) {
+                    const std::size_t rb =
+                        batch.right_indices[pair] * R.atoms + b;
+                    if (R.species[rb] != species) continue;
+                    std::vector<double> d(features);
+                    double squared = 0.0;
+                    for (int f = 0; f < features; ++f) {
+                        d[f] = L.values[la * features + f] -
+                               R.values[rb * features + f];
+                        squared += d[f] * d[f];
+                    }
+                    const double distance = q * squared;
+                    const double k =
+                        batch.magnitude * std::exp(-0.5 * distance);
+                    const double energy = derivative ? distance : 1.0;
+                    const double gradient = derivative ? distance - 2.0 : 1.0;
+                    const double product = derivative ? distance - 4.0 : 1.0;
+                    const double* Jl = L.jacobians + la * dl * features;
+                    const double* Jr = R.jacobians + rb * dr * features;
+                    std::vector<double> gl(dl, 0.0), gr(dr, 0.0);
+                    for (int f = 0; f < features; ++f) {
+                        for (int i = 0; i < dl; ++i)
+                            gl[i] += Jl[f * dl + i] * d[f];
+                        for (int j = 0; j < dr; ++j)
+                            gr[j] += Jr[f * dr + j] * d[f];
+                    }
+                    block[0] += energy * k;
+                    for (int i = 0; i < dl; ++i)
+                        block[1 + i] -= gradient * k * q * gl[i];
+                    for (int j = 0; j < dr; ++j)
+                        block[(1 + j) * block_rows] += gradient * k * q * gr[j];
+                    for (int j = 0; j < dr; ++j)
+                        for (int i = 0; i < dl; ++i) {
+                            double contraction = 0.0;
+                            for (int f = 0; f < features; ++f)
+                                contraction += Jl[f * dl + i] * Jr[f * dr + j];
+                            block[(1 + j) * block_rows + 1 + i] +=
+                                k * q * gradient * contraction -
+                                k * q * product * q * gl[i] * gr[j];
+                        }
+                }
+            }
+        }
+    return blocks;
+}
+
 }  // namespace
 
 TEST(EnvironmentKokkosAssemblyTest, BlocksEqualTheHostWorkItemsBitForBit)
@@ -147,4 +227,88 @@ TEST(EnvironmentKokkosAssemblyTest, RejectsAnOutOfRangePairIndex)
     EXPECT_THROW(static_cast<void>(
                      gpr::kokkos_environment::assemble(device, device, batch)),
                  std::invalid_argument);
+}
+
+TEST(EnvironmentKokkosAssemblyTest, BlocksMatchAnIndependentReference)
+{
+    const Storage left(3, 5, 4, 7, 0.0), right(2, 4, 5, 7, 0.4);
+    const int left_indices[]{0, 2, 1, 2};
+    const int right_indices[]{1, 0, 1, 0};
+    const int channels[]{0, 1, 8};
+    const EnvironmentPairBatch batch{
+        left.view, right.view, left_indices, right_indices, channels,
+        3,         4,          1.7};
+
+    const auto reference = independent_blocks(batch);
+    const auto host = host_blocks(batch);
+    const auto device_left = gpr::kokkos_environment::upload(left.view);
+    const auto device_right = gpr::kokkos_environment::upload(right.view);
+    const Eigen::VectorXd device =
+        gpr::kokkos_environment::assemble(device_left, device_right, batch);
+    ASSERT_EQ(reference.size(), host.size());
+    ASSERT_EQ(std::size_t(device.size()), reference.size());
+    double largest = 0.0;
+    for (const double value: reference)
+        largest = std::max(largest, std::abs(value));
+    ASSERT_GT(largest, 0.1);
+    for (std::size_t i = 0; i < reference.size(); ++i) {
+        const double tolerance = 1.0e-13 * largest;
+        EXPECT_NEAR(host[i], reference[i], tolerance) << "host entry " << i;
+        EXPECT_NEAR(device(i), reference[i], tolerance) << "device entry " << i;
+    }
+}
+
+TEST(EnvironmentKokkosAssemblyTest, ChunkSizeDoesNotChangeTheBlocks)
+{
+    const Storage left(3, 5, 4, 7, 0.0), right(2, 4, 5, 7, 0.4);
+    const int left_indices[]{0, 2, 1, 2, 0};
+    const int right_indices[]{1, 0, 1, 0, 0};
+    const int channels[]{0, 1, 8};
+    const std::size_t pairs = 5;
+    const EnvironmentPairBatch batch{left.view,     right.view, left_indices,
+                                     right_indices, channels,   3,
+                                     pairs,         1.7};
+    const auto device_left = gpr::kokkos_environment::upload(left.view);
+    const auto device_right = gpr::kokkos_environment::upload(right.view);
+
+    // Doubles of scratch one pair needs: jets, weighted Jacobians, Grams
+    // and blocks.
+    const std::size_t al = 5, ar = 4, dl = 4, dr = 5, features = 7, nc = 3;
+    const std::size_t pair_bytes =
+        sizeof(double) * (al * ar * (2 + dl + dr) + nc * al * dr * features +
+                          nc * al * dl * dr + nc * (1 + dl) * (1 + dr));
+
+    EXPECT_EQ(gpr::kokkos_environment::pairsPerChunk(
+                  device_left, device_right, 3,
+                  gpr::kokkos_environment::default_scratch_bytes),
+              gpr::kokkos_environment::default_scratch_bytes / pair_bytes);
+    EXPECT_EQ(
+        gpr::kokkos_environment::pairsPerChunk(device_left, device_right, 3, 0),
+        1u);
+    EXPECT_EQ(gpr::kokkos_environment::pairsPerChunk(device_left, device_right,
+                                                     3, 3 * pair_bytes - 1),
+              2u);
+
+    const Eigen::VectorXd whole = gpr::kokkos_environment::assemble(
+        device_left, device_right, batch, pairs * pair_bytes);
+    ASSERT_GT(whole.size(), 0);
+    for (const std::size_t chunk: {std::size_t(1), std::size_t(2),
+                                   std::size_t(3), std::size_t(4), pairs}) {
+        ASSERT_EQ(gpr::kokkos_environment::pairsPerChunk(
+                      device_left, device_right, 3, chunk * pair_bytes),
+                  chunk);
+        const Eigen::VectorXd tiled = gpr::kokkos_environment::assemble(
+            device_left, device_right, batch, chunk * pair_bytes);
+        EXPECT_EQ(tiled, whole) << "chunk of " << chunk << " pairs";
+    }
+    EXPECT_EQ(
+        gpr::kokkos_environment::assemble(device_left, device_right, batch, 0),
+        whole);
+    EXPECT_EQ(
+        gpr::kokkos_environment::assemble(device_left, device_right, batch),
+        whole);
+    const auto expected = host_blocks(batch);
+    ASSERT_EQ(std::size_t(whole.size()), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        EXPECT_EQ(whole(i), expected[i]) << "entry " << i;
 }

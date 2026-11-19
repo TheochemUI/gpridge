@@ -620,6 +620,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
         return energy_variance.size() == n;
     }
 
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) return joint_marginal();
+#endif
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return joint_marginal();
 
 #ifdef GPR_LINALG_SCALAPACK
