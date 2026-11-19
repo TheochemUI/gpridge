@@ -382,13 +382,25 @@ public:
             throw std::invalid_argument("BQ variances and scales are invalid");
         }
         if (!(config.ls_prior_s2 > 0.0) || !(config.tp_hyperprior_a > 0.0) ||
+            !std::isfinite(config.ls_prior_mu) ||
             !std::isfinite(config.ls_prior_s2) ||
-            !std::isfinite(config.tp_hyperprior_a)) {
+            !(config.ls_prior_nu >= 0.0) ||
+            !std::isfinite(config.ls_prior_nu) ||
+            !std::isfinite(config.tp_hyperprior_a) ||
+            !(config.tp_hyperprior_b >= 0.0) ||
+            !std::isfinite(config.tp_hyperprior_b)) {
             throw std::invalid_argument("BQ prior parameters are invalid");
         }
         if (config.kappa_max != 0.0 &&
             (!(config.kappa_max > 1.0) || !std::isfinite(config.kappa_max))) {
             throw std::invalid_argument("BQ kappa_max must exceed one");
+        }
+        if (config.quad_nodes < 0 || config.gl_max_panels < 0 ||
+            config.max_iter <= 0 || !(config.tol_func > 0.0) ||
+            !std::isfinite(config.tol_func) || !(config.tol_sol > 0.0) ||
+            !std::isfinite(config.tol_sol) || config.report_level < 0 ||
+            config.report_level > 2) {
+            throw std::invalid_argument("BQ numerical controls are invalid");
         }
     }
 
@@ -500,7 +512,9 @@ public:
             result.push_back(Eigen::VectorXd::Constant(config_.dimension,
                                                        std::exp(log_length)));
             quadrature_weights[node] =
-                0.5 * (log_maximum - log_minimum) * weights[node];
+                mode == HyperMode::Marginalized
+                    ? 0.5 * (log_maximum - log_minimum) * weights[node]
+                    : 1.0;
         }
         return result;
     }
@@ -591,12 +605,15 @@ public:
             std::log(lengthscales[0] /
                      std::max(anchor, std::numeric_limits<double>::epsilon()));
         const double prior =
-            config_.ls_prior_nu > 0.0
-                ? -0.5 * (config_.ls_prior_nu + 1.0) *
-                      std::log1p(std::pow(log_ratio - config_.ls_prior_mu, 2) /
+            mode == HyperMode::MarginalLikelihood
+                ? 0.0
+                : (config_.ls_prior_nu > 0.0
+                       ? -0.5 * (config_.ls_prior_nu + 1.0) *
+                             std::log1p(
+                                 std::pow(log_ratio - config_.ls_prior_mu, 2) /
                                  (config_.ls_prior_nu * config_.ls_prior_s2))
-                : -0.5 * std::pow(log_ratio - config_.ls_prior_mu, 2) /
-                      config_.ls_prior_s2;
+                       : -0.5 * std::pow(log_ratio - config_.ls_prior_mu, 2) /
+                             config_.ls_prior_s2);
         if (mode == HyperMode::TpMarginal || mode == HyperMode::Marginalized) {
             const double effective_count =
                 static_cast<double>(std::max<Eigen::Index>(
@@ -996,6 +1013,10 @@ public:
         }
         if (positive.empty()) return result;
         if (config_.dimension == 1) {
+            std::stable_sort(positive.begin(), positive.end(),
+                             [&](Eigen::Index left, Eigen::Index right) {
+                                 return points_(left, 0) < points_(right, 0);
+                             });
             for (Eigen::Index candidate = 0; candidate < candidates.rows();
                  ++candidate) {
                 Eigen::Index left = positive.front();
@@ -1110,6 +1131,144 @@ public:
             }
         }
         return reductions.cwiseMax(0.0);
+    }
+
+    [[nodiscard]] BayesianQuadratureSelection selectBatchCandidates(
+        const Eigen::VectorXd& lower, const Eigen::VectorXd& upper,
+        const Eigen::MatrixXd& candidates,
+        const Eigen::VectorXd* candidate_noise, int batch_size) const
+    {
+        requireTrained();
+        requireBox(lower, upper, config_.dimension);
+        if (candidates.rows() <= 0 || candidates.cols() != config_.dimension ||
+            !candidates.allFinite() || batch_size <= 0 ||
+            batch_size > candidates.rows()) {
+            throw std::invalid_argument("BQ batch candidates are invalid");
+        }
+        Eigen::VectorXd noise =
+            candidate_noise != nullptr
+                ? *candidate_noise
+                : (config_.interpolate_candidate_noise
+                       ? interpolatedNoise(candidates)
+                       : Eigen::VectorXd::Zero(candidates.rows()));
+        if (noise.size() != candidates.rows() || !noise.allFinite() ||
+            (noise.array() < 0.0).any()) {
+            throw std::invalid_argument("candidate noise is invalid");
+        }
+
+        struct ConditionalNode {
+            Eigen::MatrixXd covariance;
+            Eigen::VectorXd integral_covariance;
+        };
+        std::vector<ConditionalNode> nodes;
+        nodes.reserve(posteriors_.size());
+        for (const Posterior& posterior: posteriors_) {
+            const NodeIntegral integral = nodeIntegral(posterior, lower, upper);
+            const int candidate_count = static_cast<int>(candidates.rows());
+            Eigen::MatrixXd training_cross(points_.rows(), candidate_count);
+            for (Eigen::Index row = 0; row < points_.rows(); ++row) {
+                for (int candidate = 0; candidate < candidate_count;
+                     ++candidate) {
+                    training_cross(row, candidate) = covariance(
+                        posterior, points_.row(row), candidates.row(candidate));
+                }
+            }
+            Eigen::MatrixXd precision_cross(training_cross.rows(),
+                                            training_cross.cols());
+            for (int candidate = 0; candidate < candidate_count; ++candidate) {
+                precision_cross.col(candidate) = gpr::linalg::back_solve(
+                    posterior.factor,
+                    gpr::linalg::forward_solve(posterior.factor,
+                                               training_cross.col(candidate)));
+            }
+            ConditionalNode node;
+            node.covariance.resize(candidate_count, candidate_count);
+            for (int left = 0; left < candidate_count; ++left) {
+                for (int right = 0; right <= left; ++right) {
+                    double value = covariance(posterior, candidates.row(left),
+                                              candidates.row(right)) -
+                                   training_cross.col(left).dot(
+                                       precision_cross.col(right));
+                    if (config_.use_prior_mean) {
+                        const double left_residual =
+                            1.0 - posterior.precision_ones.dot(
+                                      training_cross.col(left));
+                        const double right_residual =
+                            1.0 - posterior.precision_ones.dot(
+                                      training_cross.col(right));
+                        value += left_residual * right_residual /
+                                 posterior.mean_precision;
+                    }
+                    node.covariance(left, right) = value;
+                    node.covariance(right, left) = value;
+                }
+                node.covariance(left, left) +=
+                    noise[left] + config_.extra_sigma2 +
+                    posterior.signal_variance * config_.jitter_sigma2;
+            }
+            const Eigen::VectorXd candidate_mean =
+                nodeKernelMean(posterior, lower, upper, candidates);
+            node.integral_covariance =
+                candidate_mean -
+                training_cross.transpose() * integral.precision_kernel_mean;
+            if (config_.use_prior_mean) {
+                const Eigen::VectorXd residual =
+                    Eigen::VectorXd::Ones(candidate_count) -
+                    training_cross.transpose() * posterior.precision_ones;
+                node.integral_covariance += residual * integral.mean_residual /
+                                            posterior.mean_precision;
+            }
+            nodes.push_back(std::move(node));
+        }
+
+        BayesianQuadratureSelection selection;
+        selection.reductions.resize(batch_size);
+        std::vector<bool> selected(static_cast<std::size_t>(candidates.rows()),
+                                   false);
+        for (int step = 0; step < batch_size; ++step) {
+            int best = -1;
+            double best_reduction = -1.0;
+            for (int candidate = 0; candidate < candidates.rows();
+                 ++candidate) {
+                if (selected[static_cast<std::size_t>(candidate)]) continue;
+                double reduction = 0.0;
+                for (std::size_t node_index = 0; node_index < nodes.size();
+                     ++node_index) {
+                    const ConditionalNode& node = nodes[node_index];
+                    const double variance =
+                        node.covariance(candidate, candidate);
+                    if (variance > 0.0) {
+                        const double cross =
+                            node.integral_covariance[candidate];
+                        reduction += posteriors_[node_index].weight * cross *
+                                     cross / variance;
+                    }
+                }
+                if (reduction > best_reduction) {
+                    best_reduction = reduction;
+                    best = candidate;
+                }
+            }
+            if (best < 0) {
+                throw std::runtime_error("BQ batch selection failed");
+            }
+            selected[static_cast<std::size_t>(best)] = true;
+            selection.indices.push_back(best);
+            selection.reductions[step] = std::max(0.0, best_reduction);
+            for (ConditionalNode& node: nodes) {
+                const double pivot = node.covariance(best, best);
+                if (!(pivot > 0.0)) continue;
+                const Eigen::VectorXd column = node.covariance.col(best);
+                const double integral_pivot =
+                    node.integral_covariance[best] / pivot;
+                node.integral_covariance -= column * integral_pivot;
+                node.covariance.noalias() -=
+                    column * column.transpose() / pivot;
+                node.covariance =
+                    0.5 * (node.covariance + node.covariance.transpose());
+            }
+        }
+        return selection;
     }
 
     [[nodiscard]] BayesianQuadratureCalibration calibrateLoo(
@@ -1504,23 +1663,8 @@ BayesianQuadratureSelection BayesianQuadratureModel::selectBatchCandidates(
     const Eigen::Ref<const Eigen::MatrixXd>& candidates,
     const Eigen::VectorXd* candidate_noise, int batch_size) const
 {
-    if (batch_size <= 0 || batch_size > candidates.rows()) {
-        throw std::invalid_argument("BQ batch size is invalid");
-    }
-    const Eigen::VectorXd reductions =
-        candidateVarianceReduction(lower, upper, candidates, candidate_noise);
-    std::vector<int> order(static_cast<std::size_t>(candidates.rows()));
-    std::iota(order.begin(), order.end(), 0);
-    std::stable_sort(order.begin(), order.end(), [&](int left, int right) {
-        return reductions[left] > reductions[right];
-    });
-    BayesianQuadratureSelection selection;
-    selection.indices.assign(order.begin(), order.begin() + batch_size);
-    selection.reductions.resize(batch_size);
-    for (int index = 0; index < batch_size; ++index) {
-        selection.reductions[index] = reductions[selection.indices[index]];
-    }
-    return selection;
+    return impl_->selectBatchCandidates(lower, upper, candidates,
+                                        candidate_noise, batch_size);
 }
 
 BayesianQuadratureCalibration BayesianQuadratureModel::calibrateLoo(
