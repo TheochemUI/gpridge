@@ -2303,6 +2303,22 @@ if catch2_dep.found()
             env: test_env,
         )
     endforeach
+else
+    # Meson treats exit status 77 as SKIP, so a missing Catch2 shows up in the
+    # `meson test` summary instead of removing the tests from the list.
+    warning(
+        'Catch2 (Catch2::Catch2WithMain) not found: test_stable_basis_nd and',
+        'test_lowrank_solve are registered as skipped',
+    )
+    catch2_skip_exit_status = 77
+    foreach c2_name : ['test_stable_basis_nd', 'test_lowrank_solve']
+        test(
+            c2_name,
+            find_program('python3'),
+            args: ['-c', 'import sys; sys.exit(@0@)'.format(catch2_skip_exit_status)],
+            env: test_env,
+        )
+    endforeach
 endif
 
 if get_option('use_chemfiles')
