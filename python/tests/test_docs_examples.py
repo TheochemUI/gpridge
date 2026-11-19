@@ -16,6 +16,11 @@ from pathlib import Path
 
 import pytest
 
+# Each block starts a compiler, cargo or a shell that would inherit the
+# sanitizer runtime preloaded into this interpreter, and rustc hangs on it.
+# The meson docs suite runs the same blocks against the sanitized build.
+pytestmark = pytest.mark.sanitizer_incompatible
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "run_doc_examples.py"
 DOCS = ROOT / "docs" / "orgmode"
