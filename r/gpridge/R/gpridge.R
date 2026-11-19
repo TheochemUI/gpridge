@@ -470,8 +470,9 @@ bq_create <- function(config = list()) {
 #'
 #' This complete low-level surface accepts the operation names `reset`,
 #' `dimension`, `n_observations`, `n_lengthscales`, `train`, `append`,
-#' `fit_hyperparameters`, `lengthscales`, `set_lengthscales`, the signal/noise
-#' variance getters and setters, `predict`, kernel integrals, cumulative
+#' `fit_hyperparameters`, `lengthscales`, `set_lengthscales`, and
+#' `train_bounded`. Signal and noise variance getters and setters, `predict`,
+#' kernel integrals, cumulative
 #' integrals and samples, candidate selection, and LOO calibration.
 #' @param bq A `gpr_bq` handle.
 #' @param operation Operation name.
@@ -488,6 +489,19 @@ bq_call <- function(bq, operation, ...) {
 bq_train <- function(bq, x, y, noise_var) {
   bq_call(bq, "train", x = as.matrix(x), y = as.numeric(y),
           noise_var = as.numeric(noise_var))
+  invisible(bq)
+}
+
+#' Train a Bayesian quadrature model on an explicit box
+#'
+#' `lower` and `upper` are finite, `lower < upper` in every coordinate, and
+#' every training row lies in the closed box. The stored box is used when
+#' length scales are fitted.
+#' @export
+bq_train_bounded <- function(bq, x, y, noise_var, lower, upper) {
+  bq_call(bq, "train_bounded", x = as.matrix(x), y = as.numeric(y),
+          noise_var = as.numeric(noise_var), lower = as.numeric(lower),
+          upper = as.numeric(upper))
   invisible(bq)
 }
 

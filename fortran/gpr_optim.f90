@@ -553,6 +553,16 @@ module gpr_optim
       integer(c_int), value :: n, d
     end function
 
+    integer(c_int) function c_gpr_bq_train_bounded_checked(bq, X, X_len, y, &
+        y_len, noise, noise_len, lower, lower_len, upper, upper_len, n, d) &
+        bind(C, name='gpr_bq_train_bounded_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: bq
+      real(c_double), intent(in) :: X(*), y(*), noise(*), lower(*), upper(*)
+      integer(c_size_t), value :: X_len, y_len, noise_len, lower_len, upper_len
+      integer(c_int), value :: n, d
+    end function
+
     integer(c_int) function c_gpr_bq_append_checked(bq, X, X_len, y, y_len, noise, noise_len, n, d, refit) &
         bind(C, name='gpr_bq_append_checked')
       import :: c_ptr, c_int, c_double, c_size_t

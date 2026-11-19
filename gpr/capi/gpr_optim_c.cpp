@@ -2165,6 +2165,54 @@ int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
     GPR_CATCH
 }
 
+int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
+                                 const double* y, size_t y_len,
+                                 const double* noise_var, size_t noise_var_len,
+                                 const double* lower, size_t lower_len,
+                                 const double* upper, size_t upper_len,
+                                 int n_obs, int n_dims)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, n_dims);
+    GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("y", y, y_len, n_obs > 0 ? n_obs : -1);
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
+    if (noise_var != nullptr) {
+        GPR_CHECK_EXTENT("noise_var", noise_var, noise_var_len,
+                         n_obs > 0 ? n_obs : -1);
+    } else if (noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (!X || !y || !lower || !upper || n_obs <= 0 ||
+        n_dims != bq->model->dimension() || !all_finite(X, grid) ||
+        !all_finite(y, n_obs) || !all_finite(lower, n_dims) ||
+        !all_finite(upper, n_dims)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd noise = Eigen::VectorXd::Zero(n_obs);
+    if (noise_var != nullptr) {
+        noise = Eigen::Map<const Eigen::VectorXd>(noise_var, n_obs);
+        if (!noise.allFinite() || (noise.array() < 0.0).any()) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+    }
+    try {
+        bq->model->train(bq_matrix(X, n_obs, n_dims),
+                         Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise,
+                         Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+                         Eigen::Map<const Eigen::VectorXd>(upper, n_dims));
+    } catch (const std::runtime_error& error) {
+        if (std::string(error.what()).find("Cholesky") != std::string::npos) {
+            return fail(GPR_ERR_CHOLESKY, error.what());
+        }
+        throw;
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
                           const double* y_new, size_t y_len,
                           const double* noise_var_new, size_t noise_var_len,

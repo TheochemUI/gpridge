@@ -454,6 +454,23 @@ function bq_train!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
     return bq
 end
 
+function bq_train_bounded!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
+                           y::AbstractVector{<:Real},
+                           noise_var::AbstractVector{<:Real},
+                           lower::AbstractVector{<:Real},
+                           upper::AbstractVector{<:Real})
+    flat, n, d = row_major(X)
+    values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
+    lo = Vector{Float64}(lower); hi = Vector{Float64}(upper)
+    check(ccall((:gpr_bq_train_bounded_checked, lib[]), Cint,
+                (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+                 Csize_t, Cint, Cint),
+                handle(bq), flat, length(flat), values, length(values),
+                noise, length(noise), lo, length(lo), hi, length(hi), n, d))
+    return bq
+end
+
 function bq_append!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
                     y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real};
                     refit::Bool=false)
