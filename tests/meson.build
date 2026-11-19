@@ -993,6 +993,7 @@ test_array = [  #
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
     ['test_capi_bq', files('gpr/capi/CapiBqTest.cpp')],
+    ['test_capi_bq_coverage', files('gpr/capi/CapiBqCoverageTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     [
