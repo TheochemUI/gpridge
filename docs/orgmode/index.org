@@ -160,12 +160,25 @@ Recipes for one task each.
 
 .. toctree::
    :maxdepth: 1
+   :caption: How-to: choose and tune the solver
+
+   howto/choose_solver
+   howto/operator_layer
+   howto/rff_auto
+   howto/atomic_inducing
+   howto/hssvd
+   howto/noise_floor
+   howto/derivative_providers
+
+.. toctree::
+   :maxdepth: 1
    :caption: How-to: use with other programs
 
    howto/ase_eon
    howto/engine_plugins
    howto/engine_integration
    howto/fortran_capi
+   howto/capi_lifecycle
    howto/rpc
 
 .. toctree::
@@ -194,6 +207,7 @@ priors, and where the time goes.
    explanation/line_integral_instanton
    explanation/quantum_paths
    explanation/reference_force_gradient
+   explanation/methods/index
    explanation/performance
    explanation/history
 #+end_export
