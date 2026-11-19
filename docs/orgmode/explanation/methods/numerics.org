@@ -271,8 +271,24 @@ provider and =kEnzymeDerivativeProviderAvailable= is false.
 *Use.* See [[file:../../howto/derivative_providers.org][Derivative providers]].
 
 *Measured.* The commit bodies and PR text give no number. The tests derive
-their tolerance from a Richardson comparison of stencils at \(h\) and \(2h\) with
-the named safety factors 64, 32 and 256 (=docs/design/derivative-provider.md=).
+their tolerances from named safety factors, which are constants in the two
+test files and not in the design note
+(=docs/design/derivative-provider.md=, which describes the method only):
+
+- 64 is =kRoundoffSafety= in
+  [[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/derivatives/DerivativeProviderTest.cpp#L13][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]]
+  (line 13). Lines 41-45 set the tolerance to
+  \(64\,\varepsilon\max(1,\lVert H\rVert)/h\), where \(h\) is the relative step, and
+  lines 46-56 compare the analytic and the finite-difference Hessian and
+  Hessian action with it. There is no Richardson comparison in this file.
+- 32 is =kFiniteDifferenceSafety= and 256 is =kAlgebraSafety=, both in
+  [[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/quantum/GPMeanHessianTest.cpp#L15-L16][=tests/gpr/quantum/GPMeanHessianTest.cpp=]]
+  (lines 15 and 16). The factor 32 multiplies the sum of a Richardson
+  estimate, \(\lVert D(h)-D(2h)\rVert/3\) from stencils at \(h\) and \(2h\), and an
+  \(\varepsilon^{2/3}\) floor (lines 119 and 129-136). The factor 256 multiplies
+  \(\varepsilon\max(1,\lVert v\rVert)\) in the check that the Hessian action is
+  linear and zero on a zero direction (lines 149-154).
+
 An earlier direct check of the same GP mean-Hessian action had a maximum
 derivative error of \(2.36371\times10^{-7}\) and \(2.36053\times10^{-7}\) for the
 isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.org=).
