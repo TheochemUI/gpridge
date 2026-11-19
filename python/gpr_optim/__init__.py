@@ -135,6 +135,7 @@ try:
         PriorSqrtt,
         PriorT,
         PriorUnif,
+        RgpotGPSurface,
         UncertaintyMode,
         _validate_parameters,
         abi_report,
@@ -200,7 +201,13 @@ try:
 
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
-    from gpr_optim.gp import GaussianProcess, Prediction
+    from gpr_optim.gp import (
+        FitDiagnostics,
+        GaussianProcess,
+        NoiseReport,
+        Prediction,
+        TrainingSet,
+    )
     from gpr_optim.neb import GPNEB, GPLocalBand, search_local, search_periodic
     from gpr_optim.dimer import GPDimer
 
@@ -243,6 +250,9 @@ __all__ = [
     "status_name",
     # New class-based API (preferred)
     "GaussianProcess",
+    "TrainingSet",
+    "NoiseReport",
+    "FitDiagnostics",
     "Prediction",
     "GPDimer",
     "GPLocalBand",
@@ -304,6 +314,7 @@ __all__ = [
     "PriorSqrtt",
     "PriorT",
     "PriorUnif",
+    "RgpotGPSurface",
     "StudentTProcessRegression",
     "UncertaintyMode",
     # NEB path steps (nanobind; pyeonclient-style)

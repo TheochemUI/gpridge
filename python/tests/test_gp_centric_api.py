@@ -150,7 +150,13 @@ def test_public_modules_reexport_class_api_under_coverage():
     gp_module = importlib.reload(gp_module)
     root = importlib.reload(gpr_optim)
 
-    assert gp_module.__all__ == ["GaussianProcess", "Prediction"]
+    assert gp_module.__all__ == [
+        "FitDiagnostics",
+        "GaussianProcess",
+        "NoiseReport",
+        "Prediction",
+        "TrainingSet",
+    ]
     assert root.GaussianProcess is gp_module.GaussianProcess
     assert root.Prediction is gp_module.Prediction
     assert root.GPNEB.__name__ == "GPNEB"
