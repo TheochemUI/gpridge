@@ -20,6 +20,8 @@ and has the signature and docstring of every class, method and function.
 
 Four pages show the package in use:
 
+- [[file:../../tutorials/gp_surface.org][Use a trained GP as a potential]] trains, inspects, minimizes, and compares
+  one GP through its position, ASE, and rgpot interfaces.
 - [[file:../../tutorials/first_gp_dimer.org][Python API: a first dimer search]] runs =GPDimer=, =GPNEB= and
   =GaussianProcess=.
 - [[file:../../tutorials/ase_functional_dimer.org][Python API: the functional dimer interface]] runs =run_dimer= and reads
@@ -39,7 +41,7 @@ Install the package as described in
 | =gpr_optim.dimer=               | =GPDimer=                                                             |
 | =gpr_optim.neb=                 | =GPNEB=, =GPLocalBand=, =search_local=                                |
 | =gpr_optim.session=             | =GPNEBSession=, =PreparedGPNEB=, =GPNEBSessionResult=, =map_acquisition= |
-| =gpr_optim.gp=                  | =GaussianProcess=, =Prediction=                                       |
+| =gpr_optim.gp=                  | =GaussianProcess=, =Prediction=, =TrainingSet=, =NoiseReport=, =FitDiagnostics= |
 | =gpr_optim.surrogate=           | =Surrogate=, the builder that configures the GP posterior             |
 | =gpr_optim.errors=              | =GPRidgeError= and its subclasses; imports nothing compiled            |
 | =gpr_optim.ase_bridge=          | Conversions between ASE =Atoms=, flat path matrices and the core objects |
