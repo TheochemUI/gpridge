@@ -9,8 +9,28 @@
 #include <stdexcept>
 
 #include "../../backend/Macros.h"
+#include "BackendInterface.h"
 
 namespace gpr::linalg {
+
+template <>
+struct BackendTraits<backend::KokkosTag> {
+    using matrix_type = EigenMatrix;
+    using vector_type = Eigen::VectorXd;
+    static constexpr const char* name = "kokkos";
+    // Fixed by the Kokkos installation, which only the device translation
+    // unit may include; defined in KokkosBackend.cpp.
+    static const ExecutionKind execution;
+    static const MemoryKind memory;
+    static constexpr ArithmeticClass arithmetic =
+        ArithmeticClass::Unconstrained;
+    // The Backend.h operation set takes host Eigen operands, so each call
+    // stages them; KokkosWorkspace and KokkosFactor keep the physical factor
+    // in execution memory across solves.
+    static constexpr bool resident = false;
+    static constexpr bool retains_factor = true;
+    static constexpr bool distributed = false;
+};
 
 /// Dense operations execute in the installed Kokkos execution space.
 /// GPU inputs and results cross the host interface as Eigen matrices.

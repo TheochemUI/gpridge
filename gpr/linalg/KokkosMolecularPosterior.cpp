@@ -353,7 +353,7 @@ struct KokkosMolecularPosterior::Impl {
 
     V::matrix upload(const EigenMatrix& host, const char* label)
     {
-        V::matrix result(label, host.rows(), host.cols());
+        V::matrix result(std::string(label), host.rows(), host.cols());
         Kokkos::deep_copy(exec, result, detail::wrap(host));
         exec.fence("gpr molecular matrix input");
         stats.input_bytes += host.size() * sizeof(double);
@@ -361,7 +361,7 @@ struct KokkosMolecularPosterior::Impl {
     }
     V::vector upload(const Eigen::VectorXd& host, const char* label)
     {
-        V::vector result(label, host.size());
+        V::vector result(std::string(label), host.size());
         Kokkos::deep_copy(exec, result, detail::wrap(host));
         exec.fence("gpr molecular vector input");
         stats.input_bytes += host.size() * sizeof(double);

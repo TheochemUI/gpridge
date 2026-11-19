@@ -1,0 +1,1 @@
+Species-environment covariance blocks can be assembled by Kokkos kernels in a `-Dlinalg_backend=kokkos` build, over environment data held in the execution memory space. The blocks equal the host work items bit for bit.
