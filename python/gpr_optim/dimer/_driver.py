@@ -199,6 +199,17 @@ class GPDimer(ObservableDriver):
         self.elapsed_s = float("nan")
         """Wall-clock time of the C++ search in seconds. ``nan`` until
         :meth:`run` has finished."""
+        self.energy_zero_level = float("nan")
+        """Energy at the first oracle call in eV, the zero of :attr:`energy_eV`.
+        ``energy_eV + energy_zero_level`` is the absolute energy of the
+        final midpoint. ``nan`` until :meth:`run` has finished."""
+        self.forces = np.zeros((n_atoms, 3))
+        """Forces at the final midpoint in eV/Angstrom, shape ``(n_atoms, 3)``
+        and zero on fixed atoms. Zeros until :meth:`run` has finished."""
+        self.curvature = float("nan")
+        """Curvature along the final dimer orientation in eV/Angstrom^2.
+        ``nan`` until :meth:`run` has finished, and when the search stopped
+        on the starting forces before the first rotation."""
         self.termination_reason = "not_run"
         """Why the last search stopped, as a short name such as
         ``"force_converged"``, ``"iteration_budget"`` or ``"oracle_budget"``.
@@ -355,6 +366,19 @@ class GPDimer(ObservableDriver):
             ("energy_eV", "get_final_energy"),
         ):
             setattr(self, attr, type(getattr(self, attr))(getattr(dimer, target)()))
+        zero_level = getattr(dimer, "get_energy_zero_level", None)
+        if callable(zero_level):
+            self.energy_zero_level = float(zero_level())
+        self.curvature = float("nan")
+        curvature = getattr(dimer, "get_final_curvature", None)
+        if callable(curvature) and self.outer_iterations > 0:
+            self.curvature = float(curvature())
+        gradient = getattr(dimer, "get_final_gradient_at_mid_point", None)
+        self.forces = np.zeros((n_atoms, 3))
+        if callable(gradient):
+            final_gradient = np.asarray(gradient(), dtype=np.float64).reshape(-1)
+            if final_gradient.size == 3 * n_moving:
+                self.forces[moving] = -final_gradient.reshape(n_moving, 3)
         self.converged = bool(dimer.get_converged())
         cert = getattr(dimer, "get_force_stop_certified", None)
         self.certified = bool(cert()) if callable(cert) else False
