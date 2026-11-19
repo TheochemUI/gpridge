@@ -378,3 +378,38 @@ test_that("callback failures propagate GPR_ERR_ORACLE", {
   expect_identical(err_pot$status_name, "GPR_ERR_ORACLE")
   expect_match(conditionMessage(err_pot), "boom in pot")
 })
+
+test_that("derivative quadrature covers the exact integral", {
+  grid <- c(0.1, 0.5, 0.9)
+  x <- as.matrix(expand.grid(a = grid, b = grid))
+  y <- sin(x[, 1]) * cos(x[, 2])
+  exact <- (1 - cos(1)) * sin(1)
+  k <- gpr_constants()
+  out <- bq_derivative_integrate(
+    k$GPR_BQ_KERNEL_SE, k$GPR_BQ_MEASURE_LEBESGUE_BOX,
+    c(0.7, 0.7), 1.5, c(0, 0), c(1, 1), x, y
+  )
+  expect_gt(out$variance, 0)
+  expect_lte(abs(out$mean - exact), 4 * sqrt(out$variance))
+  expect_length(out$weights, nrow(x))
+  err <- tryCatch(
+    bq_derivative_integrate(
+      k$GPR_BQ_KERNEL_SE, k$GPR_BQ_MEASURE_LEBESGUE_BOX,
+      c(0.7, 0.7), 1.5, c(0, 0), c(1, 1), x, y, basis_degree = 2L
+    ),
+    gpridge_error = function(e) e
+  )
+  expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+})
+
+test_that("symmetric nodes, lattice and mixture entry points agree with the C API", {
+  gens <- rbind(c(0, 0), c(0.5, 0), c(0.5, 0.5), c(0.9, 0.3))
+  nodes <- bq_symmetric_nodes(gens)
+  expect_identical(nodes$orbit_sizes, c(1L, 4L, 4L, 8L))
+  expect_identical(dim(nodes$nodes), c(17L, 2L))
+  z <- bq_lattice_generating_vector(101L, 2L, rep(0.5, 3))
+  expect_identical(z[1], 1L)
+  rule <- bq_matern_mixture_rule(2.5)
+  expect_identical(length(rule$weights), length(rule$variance_multipliers))
+  expect_gte(rule$kernel_error_bound, 0)
+})

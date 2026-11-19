@@ -542,6 +542,102 @@ bq_set_basis <- function(bq, basis) {
   invisible(bq)
 }
 
+.bq_analytic <- function(operation, payload) {
+  .Call("gpridge_bq_analytic", as.character(operation), payload,
+        PACKAGE = "gpridge")
+}
+
+.bq_matrix_arg <- function(x) {
+  if (is.null(x)) NULL else if (is.matrix(x)) x else matrix(as.numeric(x), nrow = 1L)
+}
+
+#' Integral of a GP conditioned on values and directional derivatives
+#'
+#' Observation `i` is the value at `x[i, ]` when `directions` is `NULL` or its
+#' row is zero, and the directional derivative `directions[i, ] . grad f(x[i, ])`
+#' otherwise. `a`, `b` are the box corners, or the Gaussian mean and covariance
+#' matrix. `basis_degree` is -1 (none), 0 (constant) or 1 (affine).
+#' @return A list with `mean`, `variance`, `weights`, `lengthscales` and
+#'   `magn_sigma2` (fitted values when `fit` is `TRUE`).
+#' @export
+bq_derivative_integrate <- function(kernel, measure, lengthscales, magn_sigma2,
+                                    a, b, x, y, directions = NULL,
+                                    noise_var = NULL, basis_degree = 0L,
+                                    fit = FALSE) {
+  .bq_analytic("derivative_integrate", list(
+    kernel = as.integer(kernel), measure = as.integer(measure),
+    lengthscales = as.numeric(lengthscales), magn_sigma2 = as.numeric(magn_sigma2),
+    a = as.numeric(a), b = if (is.matrix(b)) b else as.numeric(b),
+    x = as.matrix(x), y = as.numeric(y),
+    directions = if (is.null(directions)) NULL else as.matrix(directions),
+    noise_var = if (is.null(noise_var)) NULL else as.numeric(noise_var),
+    basis_degree = as.integer(basis_degree), fit = as.integer(isTRUE(fit))))
+}
+
+#' Free-energy profile of a conservative GP from projected mean forces
+#'
+#' The GP prior is on the free energy `A`; observation `i` is
+#' `tangents[i, ] . grad A(positions[i, ]) = force_sign * mean_forces[i]`.
+#' @return A list with `mean` and `covariance` of `A(path[k, ]) - A(path[1, ])`.
+#' @export
+bq_free_energy_profile <- function(kernel, lengthscales, magn_sigma2, positions,
+                                   tangents, mean_forces, path,
+                                   standard_errors = NULL, force_sign = -1) {
+  .bq_analytic("free_energy_profile", list(
+    kernel = as.integer(kernel), lengthscales = as.numeric(lengthscales),
+    magn_sigma2 = as.numeric(magn_sigma2), force_sign = as.numeric(force_sign),
+    positions = as.matrix(positions), tangents = as.matrix(tangents),
+    mean_forces = as.numeric(mean_forces), path = as.matrix(path),
+    standard_errors = if (is.null(standard_errors)) NULL else as.numeric(standard_errors)))
+}
+
+#' Orbit nodes of fully symmetric (or sign-symmetric) generators
+#' @export
+bq_symmetric_nodes <- function(generators, sign_only = FALSE) {
+  .bq_analytic("symmetric_nodes", list(
+    generators = .bq_matrix_arg(generators), sign_only = as.integer(isTRUE(sign_only))))
+}
+
+#' Fully symmetric Bayesian quadrature
+#' @export
+bq_symmetric_integrate <- function(kernel, measure, lengthscales, magn_sigma2,
+                                   a, b, generators, values, sign_only = FALSE,
+                                   constant_basis = FALSE) {
+  .bq_analytic("symmetric_integrate", list(
+    kernel = as.integer(kernel), measure = as.integer(measure),
+    lengthscales = as.numeric(lengthscales), magn_sigma2 = as.numeric(magn_sigma2),
+    a = as.numeric(a), b = .bq_matrix_arg(b), generators = .bq_matrix_arg(generators),
+    values = as.numeric(values), sign_only = as.integer(isTRUE(sign_only)),
+    constant_basis = as.integer(isTRUE(constant_basis))))
+}
+
+#' Component-by-component generating vector of a rank-1 lattice
+#' @export
+bq_lattice_generating_vector <- function(n_points, order, shape) {
+  .bq_analytic("lattice_generating_vector", list(
+    n_points = as.integer(n_points), order = as.integer(order),
+    shape = as.numeric(shape)))
+}
+
+#' Bayesian cubature on a rank-1 lattice with exact circulant solves
+#' @export
+bq_lattice_integrate <- function(z, order, shape, scale, values, shift = NULL,
+                                 noise_variance = 0, constant_mean = TRUE,
+                                 fit = FALSE) {
+  .bq_analytic("lattice_integrate", list(
+    z = as.integer(z), order = as.integer(order), shape = as.numeric(shape),
+    scale = as.numeric(scale), values = as.numeric(values),
+    shift = if (is.null(shift)) NULL else as.numeric(shift),
+    noise_variance = as.numeric(noise_variance),
+    constant_mean = as.integer(isTRUE(constant_mean)), fit = as.integer(isTRUE(fit))))
+}
+
+#' Certified gamma scale mixture of the Matern kernel (nu = 1.5 or 2.5)
+#' @export
+bq_matern_mixture_rule <- function(nu, abs_tol = 0) {
+  .bq_analytic("matern_mixture_rule", list(nu = as.numeric(nu), abs_tol = as.numeric(abs_tol)))
+}
+
 #' Enum constants of the gpr_optim C API
 #'
 #' @export
@@ -592,14 +688,14 @@ gpr_constants <- function() {
     GPR_BQ_KERNEL_MATERN52_PRODUCT = 2L,
     GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3L,
     GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4L,
+    GPR_BQ_MEASURE_LEBESGUE_BOX = 0L,
+    GPR_BQ_MEASURE_UNIFORM_BOX = 1L,
+    GPR_BQ_MEASURE_GAUSSIAN = 2L,
     GPR_BQ_HYPER_FIXED = 0L,
     GPR_BQ_HYPER_ML = 1L,
     GPR_BQ_HYPER_MAP = 2L,
     GPR_BQ_HYPER_TP_MARGINAL = 3L,
     GPR_BQ_HYPER_MARGINALIZED = 4L,
-    GPR_BQ_MEASURE_LEBESGUE_BOX = 0L,
-    GPR_BQ_MEASURE_UNIFORM_BOX = 1L,
-    GPR_BQ_MEASURE_GAUSSIAN = 2L,
     GPR_BQ_BASIS_NONE = 0L,
     GPR_BQ_BASIS_CONSTANT = 1L,
     GPR_BQ_BASIS_AFFINE = 2L,

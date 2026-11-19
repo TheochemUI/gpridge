@@ -3150,6 +3150,243 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     Rf_error("unknown Bayesian quadrature operation '%s'", op);
 }
 
+static SEXP analytic_real(SEXP payload, const char* name, int optional)
+{
+    SEXP v = list_elt(payload, name);
+    if (v == R_NilValue && optional) return v;
+    if (TYPEOF(v) != REALSXP) Rf_error("'%s' must be a numeric vector", name);
+    return v;
+}
+
+static int analytic_int(SEXP payload, const char* name)
+{
+    SEXP v = list_elt(payload, name);
+    if (Rf_length(v) != 1 ||
+        (TYPEOF(v) != INTSXP && TYPEOF(v) != REALSXP && TYPEOF(v) != LGLSXP))
+        Rf_error("'%s' must be a single number", name);
+    return Rf_asInteger(v);
+}
+
+static double analytic_double(SEXP payload, const char* name)
+{
+    SEXP v = list_elt(payload, name);
+    if (Rf_length(v) != 1 || (TYPEOF(v) != INTSXP && TYPEOF(v) != REALSXP))
+        Rf_error("'%s' must be a single number", name);
+    return Rf_asReal(v);
+}
+
+/* A numeric matrix as a row-major buffer; a plain vector is one row. */
+static double* analytic_rows(SEXP m, int* nrow, int* ncol)
+{
+    double* rows;
+    if (TYPEOF(m) != REALSXP) Rf_error("matrix arguments must be numeric");
+    if (Rf_isMatrix(m)) {
+        *nrow = INTEGER(Rf_getAttrib(m, R_DimSymbol))[0];
+        *ncol = INTEGER(Rf_getAttrib(m, R_DimSymbol))[1];
+    } else {
+        *nrow = 1;
+        *ncol = Rf_length(m);
+    }
+    rows = (double*)R_alloc(
+        (size_t)(*nrow > 0 ? *nrow : 1) * (size_t)(*ncol > 0 ? *ncol : 1),
+        sizeof(double));
+    copy_rows(REAL(m), *nrow, *ncol, rows);
+    return rows;
+}
+
+static SEXP analytic_matrix_from_rows(const double* rows, int nrow, int ncol)
+{
+    int i, j;
+    SEXP out = PROTECT(Rf_allocMatrix(REALSXP, nrow, ncol));
+    for (i = 0; i < nrow; ++i)
+        for (j = 0; j < ncol; ++j)
+            REAL(out)[i + (size_t)j * nrow] = rows[(size_t)i * ncol + j];
+    UNPROTECT(1);
+    return out;
+}
+
+/* Stateless analytic quadrature entry points (ABI 1.18). */
+static SEXP gpridge_bq_analytic(SEXP operation, SEXP payload)
+{
+    const char* op = CHAR(Rf_asChar(operation));
+    int status = GPR_SUCCESS;
+    SEXP elts[5], out;
+
+    if (!strcmp(op, "derivative_integrate")) {
+        const char* names[] = {"mean", "variance", "weights", "lengthscales",
+                               "magn_sigma2"};
+        SEXP ls = list_elt(payload, "lengthscales");
+        SEXP a = analytic_real(payload, "a", 0);
+        SEXP y = analytic_real(payload, "y", 0);
+        SEXP noise = analytic_real(payload, "noise_var", 1);
+        SEXP dirs = list_elt(payload, "directions");
+        SEXP b = list_elt(payload, "b");
+        int n, d, dn, dd, bn, bd;
+        double magn = analytic_double(payload, "magn_sigma2");
+        double mean, variance;
+        double* x = analytic_rows(list_elt(payload, "x"), &n, &d);
+        double* dir = dirs == R_NilValue ? NULL : analytic_rows(dirs, &dn, &dd);
+        double* bb = analytic_rows(b, &bn, &bd);
+        double* lengthscales;
+        if (TYPEOF(ls) != REALSXP) Rf_error("'lengthscales' must be numeric");
+        PROTECT(elts[3] = Rf_duplicate(ls));
+        lengthscales = REAL(elts[3]);
+        PROTECT(elts[2] = Rf_allocVector(REALSXP, n));
+        status = gpr_bq_derivative_integrate_checked(
+            (gpr_bq_kernel_t)analytic_int(payload, "kernel"),
+            (gpr_bq_measure_kind_t)analytic_int(payload, "measure"), d,
+            lengthscales, Rf_xlength(ls), &magn, REAL(a), Rf_xlength(a), bb,
+            (size_t)bn * bd, analytic_int(payload, "basis_degree"),
+            analytic_int(payload, "fit"), x, (size_t)n * d, dir,
+            dir ? (size_t)dn * dd : 0, REAL(y), Rf_xlength(y),
+            noise == R_NilValue ? NULL : REAL(noise),
+            noise == R_NilValue ? 0 : Rf_xlength(noise), n, &mean, &variance,
+            REAL(elts[2]), Rf_xlength(elts[2]));
+        if (status) gpr_r_error(status);
+        PROTECT(elts[0] = scalar_real(mean));
+        PROTECT(elts[1] = scalar_real(variance));
+        PROTECT(elts[4] = scalar_real(magn));
+        out = named_list(names, elts, 5);
+        UNPROTECT(5);
+        return out;
+    }
+    if (!strcmp(op, "free_energy_profile")) {
+        const char* names[] = {"mean", "covariance"};
+        SEXP ls = analytic_real(payload, "lengthscales", 0);
+        SEXP forces = analytic_real(payload, "mean_forces", 0);
+        SEXP err = analytic_real(payload, "standard_errors", 1);
+        int n, d, tn, td, pn, pd;
+        double* pos = analytic_rows(list_elt(payload, "positions"), &n, &d);
+        double* tang = analytic_rows(list_elt(payload, "tangents"), &tn, &td);
+        double* path = analytic_rows(list_elt(payload, "path"), &pn, &pd);
+        double* cov = (double*)R_alloc((size_t)pn * pn, sizeof(double));
+        PROTECT(elts[0] = Rf_allocVector(REALSXP, pn));
+        status = gpr_bq_free_energy_profile_checked(
+            (gpr_bq_kernel_t)analytic_int(payload, "kernel"), d, REAL(ls),
+            Rf_xlength(ls), analytic_double(payload, "magn_sigma2"),
+            analytic_double(payload, "force_sign"), pos, (size_t)n * d, tang,
+            (size_t)tn * td, REAL(forces), Rf_xlength(forces),
+            err == R_NilValue ? NULL : REAL(err),
+            err == R_NilValue ? 0 : Rf_xlength(err), n, path, (size_t)pn * pd,
+            pn, REAL(elts[0]), Rf_xlength(elts[0]), cov, (size_t)pn * pn);
+        if (status) gpr_r_error(status);
+        PROTECT(elts[1] = analytic_matrix_from_rows(cov, pn, pn));
+        out = named_list(names, elts, 2);
+        UNPROTECT(2);
+        return out;
+    }
+    if (!strcmp(op, "symmetric_nodes")) {
+        const char* names[] = {"nodes", "orbit_sizes"};
+        int n_gen, d, count = 0;
+        double* gens =
+            analytic_rows(list_elt(payload, "generators"), &n_gen, &d);
+        int sign_only = analytic_int(payload, "sign_only");
+        double* nodes;
+        status = gpr_bq_symmetric_nodes_checked(d, sign_only, gens,
+                                                (size_t)n_gen * d, n_gen,
+                                                &count, NULL, 0, NULL, 0);
+        if (status) gpr_r_error(status);
+        nodes = (double*)R_alloc((size_t)count * d, sizeof(double));
+        PROTECT(elts[1] = Rf_allocVector(INTSXP, n_gen));
+        status = gpr_bq_symmetric_nodes_checked(
+            d, sign_only, gens, (size_t)n_gen * d, n_gen, &count, nodes,
+            (size_t)count * d, INTEGER(elts[1]), (size_t)n_gen);
+        if (status) gpr_r_error(status);
+        PROTECT(elts[0] = analytic_matrix_from_rows(nodes, count, d));
+        out = named_list(names, elts, 2);
+        UNPROTECT(2);
+        return out;
+    }
+    if (!strcmp(op, "symmetric_integrate")) {
+        const char* names[] = {"mean", "variance"};
+        SEXP ls = analytic_real(payload, "lengthscales", 0);
+        SEXP a = analytic_real(payload, "a", 0);
+        SEXP vals = analytic_real(payload, "values", 0);
+        int n_gen, d, bn, bd;
+        double mean, variance;
+        double* gens =
+            analytic_rows(list_elt(payload, "generators"), &n_gen, &d);
+        double* bb = analytic_rows(list_elt(payload, "b"), &bn, &bd);
+        status = gpr_bq_symmetric_integrate_checked(
+            (gpr_bq_kernel_t)analytic_int(payload, "kernel"),
+            (gpr_bq_measure_kind_t)analytic_int(payload, "measure"), d,
+            REAL(ls), Rf_xlength(ls), analytic_double(payload, "magn_sigma2"),
+            REAL(a), Rf_xlength(a), bb, (size_t)bn * bd,
+            analytic_int(payload, "sign_only"),
+            analytic_int(payload, "constant_basis"), gens, (size_t)n_gen * d,
+            n_gen, REAL(vals), Rf_xlength(vals), &mean, &variance);
+        if (status) gpr_r_error(status);
+        PROTECT(elts[0] = scalar_real(mean));
+        PROTECT(elts[1] = scalar_real(variance));
+        out = named_list(names, elts, 2);
+        UNPROTECT(2);
+        return out;
+    }
+    if (!strcmp(op, "lattice_generating_vector")) {
+        SEXP shape = analytic_real(payload, "shape", 0);
+        PROTECT(out = Rf_allocVector(INTSXP, Rf_xlength(shape)));
+        status = gpr_bq_lattice_generating_vector_checked(
+            analytic_int(payload, "n_points"), (int)Rf_xlength(shape),
+            analytic_int(payload, "order"), REAL(shape), Rf_xlength(shape),
+            INTEGER(out), Rf_xlength(out));
+        if (status) gpr_r_error(status);
+        UNPROTECT(1);
+        return out;
+    }
+    if (!strcmp(op, "lattice_integrate")) {
+        const char* names[] = {"mean", "variance", "log_marginal_likelihood",
+                               "shape", "scale"};
+        SEXP z = list_elt(payload, "z");
+        SEXP shape = analytic_real(payload, "shape", 0);
+        SEXP shift = analytic_real(payload, "shift", 1);
+        SEXP vals = analytic_real(payload, "values", 0);
+        double scale = analytic_double(payload, "scale");
+        double mean, variance, log_ml;
+        if (TYPEOF(z) != INTSXP) Rf_error("'z' must be an integer vector");
+        PROTECT(elts[3] = Rf_duplicate(shape));
+        status = gpr_bq_lattice_integrate_checked(
+            (int)Rf_xlength(vals), (int)Rf_xlength(z), INTEGER(z),
+            Rf_xlength(z), shift == R_NilValue ? NULL : REAL(shift),
+            shift == R_NilValue ? 0 : Rf_xlength(shift),
+            analytic_int(payload, "order"), REAL(elts[3]), Rf_xlength(shape),
+            &scale, analytic_double(payload, "noise_variance"),
+            analytic_int(payload, "constant_mean"),
+            analytic_int(payload, "fit"), REAL(vals), Rf_xlength(vals), &mean,
+            &variance, &log_ml);
+        if (status) gpr_r_error(status);
+        PROTECT(elts[0] = scalar_real(mean));
+        PROTECT(elts[1] = scalar_real(variance));
+        PROTECT(elts[2] = scalar_real(log_ml));
+        PROTECT(elts[4] = scalar_real(scale));
+        out = named_list(names, elts, 5);
+        UNPROTECT(5);
+        return out;
+    }
+    if (!strcmp(op, "matern_mixture_rule")) {
+        const char* names[] = {"variance_multipliers", "weights",
+                               "kernel_error_bound"};
+        double nu = analytic_double(payload, "nu");
+        double abs_tol = analytic_double(payload, "abs_tol");
+        double bound = 0.0;
+        int count = 0;
+        SEXP three[3];
+        status = gpr_bq_matern_mixture_rule_checked(nu, abs_tol, &count, NULL,
+                                                    0, NULL, 0, NULL);
+        if (status) gpr_r_error(status);
+        PROTECT(three[0] = Rf_allocVector(REALSXP, count));
+        PROTECT(three[1] = Rf_allocVector(REALSXP, count));
+        status = gpr_bq_matern_mixture_rule_checked(
+            nu, abs_tol, &count, REAL(three[0]), (size_t)count, REAL(three[1]),
+            (size_t)count, &bound);
+        if (status) gpr_r_error(status);
+        PROTECT(three[2] = scalar_real(bound));
+        out = named_list(names, three, 3);
+        UNPROTECT(3);
+        return out;
+    }
+    Rf_error("unknown analytic quadrature operation '%s'", op);
+}
+
 static const R_CallMethodDef CallEntries[] = {
     {"gpridge_version", (DL_FUNC)&gpridge_version, 0},
     {"gpridge_version_components", (DL_FUNC)&gpridge_version_components, 0},
@@ -3197,6 +3434,7 @@ static const R_CallMethodDef CallEntries[] = {
      0},
     {"gpridge_bq_create", (DL_FUNC)&gpridge_bq_create, 1},
     {"gpridge_bq_call", (DL_FUNC)&gpridge_bq_call, 3},
+    {"gpridge_bq_analytic", (DL_FUNC)&gpridge_bq_analytic, 2},
     {"gpridge_atoms_simple", (DL_FUNC)&gpridge_atoms_simple, 1},
     {"gpridge_atoms_create", (DL_FUNC)&gpridge_atoms_create, 6},
     {"gpridge_atoms_n_moving", (DL_FUNC)&gpridge_atoms_n_moving, 1},
