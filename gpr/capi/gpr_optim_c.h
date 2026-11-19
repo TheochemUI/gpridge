@@ -1390,6 +1390,126 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
                                         double* z_scores_out,
                                         size_t z_scores_len);
 
+/* ----------------------------------------------------------------------
+ * Section 6c: Analytic quadrature extensions (ABI 1.18)
+ *
+ * Stateless one-shot entry points over the gpr::bo kernel-embedding
+ * library. Matrices are row-major. Every buffer carries its length in
+ * elements, and a call that would read or write past it returns
+ * GPR_ERR_INVALID_ARG. A Gram matrix that is not positive definite after the
+ * conditioning nugget returns GPR_ERR_CHOLESKY.
+ * ---------------------------------------------------------------------- */
+
+/**
+ * @brief Integral of a GP conditioned on values and directional derivatives.
+ *
+ * Observation i is f(X_i) when directions is NULL or row i of directions is
+ * zero, and the directional derivative directions_i . grad f(X_i) otherwise.
+ * basis_degree is the degree of the flat-prior polynomial mean: -1 none,
+ * 0 constant, 1 affine. When fit is nonzero lengthscales and magn_sigma2 are
+ * the starting point of a marginal-likelihood fit and hold the fitted values
+ * on return. weights_out (n_obs doubles, optional) receives the weights of
+ * the posterior mean on y. mean_out and var_out are the posterior mean and
+ * variance of the integral of f against the measure.
+ */
+int gpr_bq_derivative_integrate_checked(
+    gpr_bq_kernel_t kernel, gpr_bq_measure_kind_t measure, int n_dims,
+    double* lengthscales, size_t lengthscales_len, double* magn_sigma2,
+    const double* measure_a, size_t measure_a_len, const double* measure_b,
+    size_t measure_b_len, int basis_degree, int fit, const double* X,
+    size_t X_len, const double* directions, size_t directions_len,
+    const double* y, size_t y_len, const double* noise_var,
+    size_t noise_var_len, int n_obs, double* mean_out, double* var_out,
+    double* weights_out, size_t weights_len);
+
+/**
+ * @brief Free-energy profile of a conservative GP from projected mean forces.
+ *
+ * The GP prior is on the free energy A, observation i is
+ * tangents_i . grad A(positions_i) = force_sign * mean_forces_i with variance
+ * standard_errors_i^2 (standard_errors may be NULL for exact data), so every
+ * line integral of the posterior is path independent. force_sign is -1 when
+ * the data are mean forces (F = -grad A) and +1 when they are gradients.
+ * mean_out[k] and covariance_out[k * n_path + l] are the posterior mean and
+ * covariance of A(path_k) - A(path_0); the free-energy difference between
+ * the end points is mean_out[n_path - 1] with variance
+ * covariance_out[n_path * n_path - 1]. covariance_out may be NULL.
+ */
+int gpr_bq_free_energy_profile_checked(
+    gpr_bq_kernel_t kernel, int n_dims, const double* lengthscales,
+    size_t lengthscales_len, double magn_sigma2, double force_sign,
+    const double* positions, size_t positions_len, const double* tangents,
+    size_t tangents_len, const double* mean_forces, size_t mean_forces_len,
+    const double* standard_errors, size_t standard_errors_len, int n_obs,
+    const double* path, size_t path_len, int n_path, double* mean_out,
+    size_t mean_len, double* covariance_out, size_t covariance_len);
+
+/**
+ * @brief Nodes of the fully symmetric (sign_only == 0) or sign-symmetric
+ * (sign_only != 0) orbits of the given generators, in the order the
+ * integration entry point expects its values: orbit by orbit. *n_nodes_out
+ * receives the node count. nodes_out (row-major, n_nodes x n_dims) and
+ * orbit_sizes_out (n_generators ints) are optional; pass NULL to get only
+ * the count.
+ */
+int gpr_bq_symmetric_nodes_checked(int n_dims, int sign_only,
+                                   const double* generators,
+                                   size_t generators_len, int n_generators,
+                                   int* n_nodes_out, double* nodes_out,
+                                   size_t nodes_len, int* orbit_sizes_out,
+                                   size_t orbit_sizes_len);
+
+/**
+ * @brief Fully symmetric Bayesian quadrature. values holds f at the nodes
+ * of gpr_bq_symmetric_nodes_checked. The Gram system is solved on the
+ * orbit-compressed matrix, whose size is n_generators.
+ */
+int gpr_bq_symmetric_integrate_checked(
+    gpr_bq_kernel_t kernel, gpr_bq_measure_kind_t measure, int n_dims,
+    const double* lengthscales, size_t lengthscales_len, double magn_sigma2,
+    const double* measure_a, size_t measure_a_len, const double* measure_b,
+    size_t measure_b_len, int sign_only, int constant_basis,
+    const double* generators, size_t generators_len, int n_generators,
+    const double* values, size_t values_len, double* mean_out, double* var_out);
+
+/**
+ * @brief Component-by-component generating vector of a rank-1 lattice with
+ * n_points points for the Bernoulli shift-invariant kernel of the given order
+ * (1, 2 or 3) and per-dimension shape weights. z_out has n_dims entries.
+ */
+int gpr_bq_lattice_generating_vector_checked(int n_points, int n_dims,
+                                             int order, const double* shape,
+                                             size_t shape_len, int* z_out,
+                                             size_t z_len);
+
+/**
+ * @brief Bayesian cubature on the rank-1 lattice x_i = frac(i z / n + shift)
+ * with exact circulant solves. shift may be NULL for zero. values are f at
+ * the lattice points in order i = 0 .. n_points - 1. When fit is nonzero
+ * shape and scale start a marginal-likelihood fit and hold the fitted values
+ * on return. log_ml_out (optional) receives the log marginal likelihood.
+ */
+int gpr_bq_lattice_integrate_checked(
+    int n_points, int n_dims, const int* z, size_t z_len, const double* shift,
+    size_t shift_len, int order, double* shape, size_t shape_len, double* scale,
+    double noise_variance, int constant_mean, int fit, const double* values,
+    size_t values_len, double* mean_out, double* var_out, double* log_ml_out);
+
+/**
+ * @brief Certified gamma scale mixture of the Matern kernel with smoothness
+ * nu (1.5 or 2.5): the unit-variance Matern profile k_nu(r) of the scaled
+ * radius r = distance / lengthscale is within *kernel_error_bound_out of
+ * sum_j weights_j exp(-nu r^2 / (2 variance_multipliers_j)) for every r.
+ * abs_tol of zero selects machine epsilon. The buffers are optional; with NULL
+ * buffers only *n_nodes_out is written.
+ */
+int gpr_bq_matern_mixture_rule_checked(double nu, double abs_tol,
+                                       int* n_nodes_out,
+                                       double* variance_multipliers_out,
+                                       size_t variance_multipliers_len,
+                                       double* weights_out, size_t weights_len,
+                                       double* kernel_error_bound_out);
+
 /* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
  * ====================================================================== */

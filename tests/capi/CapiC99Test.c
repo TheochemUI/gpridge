@@ -273,6 +273,46 @@ static void test_bayesian_quadrature(void)
     gpr_bq_destroy(bq);
 }
 
+static void test_analytic_quadrature(void)
+{
+    /* Constant function on [0, 1]^2 with value data at four corners. */
+    double lengthscales[2] = {0.8, 0.8};
+    double magn = 1.0;
+    const double lower[2] = {0.0, 0.0};
+    const double upper[2] = {1.0, 1.0};
+    const double x[8] = {0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    const double y[4] = {2.0, 2.0, 2.0, 2.0};
+    const int z_in[1] = {1};
+    double mean = 0.0, variance = -1.0;
+    double shape[1] = {1.0};
+    double scale = 1.0;
+    double values[8];
+    int z_out[1] = {0};
+    int count = 0, i;
+
+    CHECK(gpr_bq_derivative_integrate_checked(
+              GPR_BQ_KERNEL_SE, GPR_BQ_MEASURE_UNIFORM_BOX, 2, lengthscales, 2,
+              &magn, lower, 2, upper, 2, 0, 0, x, 8, NULL, 0, y, 4, NULL, 0, 4,
+              &mean, &variance, NULL, 0) == GPR_SUCCESS);
+    CHECK(fabs(mean - 2.0) < 1e-8 && variance >= 0.0);
+    CHECK(gpr_bq_derivative_integrate_checked(
+              GPR_BQ_KERNEL_SE, GPR_BQ_MEASURE_UNIFORM_BOX, 2, lengthscales, 2,
+              &magn, lower, 2, upper, 2, 0, 0, x, 7, NULL, 0, y, 4, NULL, 0, 4,
+              &mean, &variance, NULL, 0) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_bq_lattice_generating_vector_checked(8, 1, 2, shape, 1, z_out,
+                                                   1) == GPR_SUCCESS);
+    CHECK(z_out[0] == 1);
+    for (i = 0; i < 8; ++i)
+        values[i] = 3.0;
+    CHECK(gpr_bq_lattice_integrate_checked(8, 1, z_in, 1, NULL, 0, 2, shape, 1,
+                                           &scale, 1e-6, 1, 0, values, 8, &mean,
+                                           &variance, NULL) == GPR_SUCCESS);
+    CHECK(fabs(mean - 3.0) < 1e-12);
+    CHECK(gpr_bq_matern_mixture_rule_checked(2.5, 0.0, &count, NULL, 0, NULL, 0,
+                                             NULL) == GPR_SUCCESS);
+    CHECK(count > 0);
+}
+
 int main(void)
 {
     test_version_and_abi();
@@ -282,6 +322,7 @@ int main(void)
     test_oracle_failure();
     test_minimize_oracle_failure();
     test_bayesian_quadrature();
+    test_analytic_quadrature();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

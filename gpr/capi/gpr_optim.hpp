@@ -103,18 +103,18 @@ enum class BqKernel : int {
     Matern52Isotropic = GPR_BQ_KERNEL_MATERN52_ISOTROPIC,
 };
 
+enum class BqMeasure : int {
+    LebesgueBox = GPR_BQ_MEASURE_LEBESGUE_BOX,
+    UniformBox = GPR_BQ_MEASURE_UNIFORM_BOX,
+    Gaussian = GPR_BQ_MEASURE_GAUSSIAN,
+};
+
 enum class BqHyperMode : int {
     Fixed = GPR_BQ_HYPER_FIXED,
     Ml = GPR_BQ_HYPER_ML,
     Map = GPR_BQ_HYPER_MAP,
     TpMarginal = GPR_BQ_HYPER_TP_MARGINAL,
     Marginalized = GPR_BQ_HYPER_MARGINALIZED,
-};
-
-enum class BqMeasure : int {
-    LebesgueBox = GPR_BQ_MEASURE_LEBESGUE_BOX,
-    UniformBox = GPR_BQ_MEASURE_UNIFORM_BOX,
-    Gaussian = GPR_BQ_MEASURE_GAUSSIAN,
 };
 
 enum class BqBasis : int {
@@ -672,6 +672,168 @@ private:
     gpr_bq_t handle_ = nullptr;
     bool owns_ = false;
 };
+
+struct BqDerivativeIntegral {
+    double mean = 0.0;
+    double variance = 0.0;
+    std::vector<double> weights;
+    std::vector<double> lengthscales;
+    double magn_sigma2 = 0.0;
+};
+
+/// Integral of a GP conditioned on values and directional derivatives.
+/// `directions` (n_obs x n_dims, row-major) may be empty for value data.
+[[nodiscard]] inline BqDerivativeIntegral bq_derivative_integrate(
+    BqKernel kernel, BqMeasure measure, int n_dims,
+    std::vector<double> lengthscales, double magn_sigma2,
+    const std::vector<double>& measure_a, const std::vector<double>& measure_b,
+    int basis_degree, bool fit, const std::vector<double>& x,
+    const std::vector<double>& directions, const std::vector<double>& y,
+    const std::vector<double>& noise_var, int n_obs)
+{
+    BqDerivativeIntegral out;
+    out.weights.resize(static_cast<std::size_t>(n_obs > 0 ? n_obs : 0));
+    check(gpr_bq_derivative_integrate_checked(
+        static_cast<gpr_bq_kernel_t>(kernel),
+        static_cast<gpr_bq_measure_kind_t>(measure), n_dims,
+        lengthscales.data(), lengthscales.size(), &magn_sigma2,
+        measure_a.data(), measure_a.size(), measure_b.data(), measure_b.size(),
+        basis_degree, fit ? 1 : 0, x.data(), x.size(),
+        directions.empty() ? nullptr : directions.data(), directions.size(),
+        y.data(), y.size(), noise_var.empty() ? nullptr : noise_var.data(),
+        noise_var.size(), n_obs, &out.mean, &out.variance, out.weights.data(),
+        out.weights.size()));
+    out.lengthscales = std::move(lengthscales);
+    out.magn_sigma2 = magn_sigma2;
+    return out;
+}
+
+struct BqFreeEnergyProfile {
+    std::vector<double> mean;
+    std::vector<double> covariance;
+};
+
+/// Profile A(path_k) - A(path_0) of a conservative free-energy GP.
+[[nodiscard]] inline BqFreeEnergyProfile free_energy_profile(
+    BqKernel kernel, int n_dims, const std::vector<double>& lengthscales,
+    double magn_sigma2, double force_sign, const std::vector<double>& positions,
+    const std::vector<double>& tangents, const std::vector<double>& mean_forces,
+    const std::vector<double>& standard_errors, int n_obs,
+    const std::vector<double>& path, int n_path)
+{
+    BqFreeEnergyProfile out;
+    out.mean.resize(static_cast<std::size_t>(n_path > 0 ? n_path : 0));
+    out.covariance.resize(out.mean.size() * out.mean.size());
+    check(gpr_bq_free_energy_profile_checked(
+        static_cast<gpr_bq_kernel_t>(kernel), n_dims, lengthscales.data(),
+        lengthscales.size(), magn_sigma2, force_sign, positions.data(),
+        positions.size(), tangents.data(), tangents.size(), mean_forces.data(),
+        mean_forces.size(),
+        standard_errors.empty() ? nullptr : standard_errors.data(),
+        standard_errors.size(), n_obs, path.data(), path.size(), n_path,
+        out.mean.data(), out.mean.size(), out.covariance.data(),
+        out.covariance.size()));
+    return out;
+}
+
+struct BqSymmetricNodes {
+    std::vector<double> nodes;
+    std::vector<int> orbit_sizes;
+    int n_nodes = 0;
+};
+
+[[nodiscard]] inline BqSymmetricNodes bq_symmetric_nodes(
+    int n_dims, bool sign_only, const std::vector<double>& generators,
+    int n_generators)
+{
+    BqSymmetricNodes out;
+    check(gpr_bq_symmetric_nodes_checked(
+        n_dims, sign_only ? 1 : 0, generators.data(), generators.size(),
+        n_generators, &out.n_nodes, nullptr, 0, nullptr, 0));
+    out.nodes.resize(static_cast<std::size_t>(out.n_nodes) * n_dims);
+    out.orbit_sizes.resize(static_cast<std::size_t>(n_generators));
+    check(gpr_bq_symmetric_nodes_checked(
+        n_dims, sign_only ? 1 : 0, generators.data(), generators.size(),
+        n_generators, &out.n_nodes, out.nodes.data(), out.nodes.size(),
+        out.orbit_sizes.data(), out.orbit_sizes.size()));
+    return out;
+}
+
+[[nodiscard]] inline std::pair<double, double> bq_symmetric_integrate(
+    BqKernel kernel, BqMeasure measure, int n_dims,
+    const std::vector<double>& lengthscales, double magn_sigma2,
+    const std::vector<double>& measure_a, const std::vector<double>& measure_b,
+    bool sign_only, bool constant_basis, const std::vector<double>& generators,
+    int n_generators, const std::vector<double>& values)
+{
+    double mean = 0.0, variance = 0.0;
+    check(gpr_bq_symmetric_integrate_checked(
+        static_cast<gpr_bq_kernel_t>(kernel),
+        static_cast<gpr_bq_measure_kind_t>(measure), n_dims,
+        lengthscales.data(), lengthscales.size(), magn_sigma2, measure_a.data(),
+        measure_a.size(), measure_b.data(), measure_b.size(), sign_only ? 1 : 0,
+        constant_basis ? 1 : 0, generators.data(), generators.size(),
+        n_generators, values.data(), values.size(), &mean, &variance));
+    return {mean, variance};
+}
+
+[[nodiscard]] inline std::vector<int> bq_lattice_generating_vector(
+    int n_points, int n_dims, int order, const std::vector<double>& shape)
+{
+    std::vector<int> z(static_cast<std::size_t>(n_dims > 0 ? n_dims : 0));
+    check(gpr_bq_lattice_generating_vector_checked(n_points, n_dims, order,
+                                                   shape.data(), shape.size(),
+                                                   z.data(), z.size()));
+    return z;
+}
+
+struct BqLatticeIntegral {
+    double mean = 0.0;
+    double variance = 0.0;
+    double log_marginal_likelihood = 0.0;
+    std::vector<double> shape;
+    double scale = 0.0;
+};
+
+[[nodiscard]] inline BqLatticeIntegral bq_lattice_integrate(
+    int n_points, int n_dims, const std::vector<int>& z,
+    const std::vector<double>& shift, int order, std::vector<double> shape,
+    double scale, double noise_variance, bool constant_mean, bool fit,
+    const std::vector<double>& values)
+{
+    BqLatticeIntegral out;
+    check(gpr_bq_lattice_integrate_checked(
+        n_points, n_dims, z.data(), z.size(),
+        shift.empty() ? nullptr : shift.data(), shift.size(), order,
+        shape.data(), shape.size(), &scale, noise_variance,
+        constant_mean ? 1 : 0, fit ? 1 : 0, values.data(), values.size(),
+        &out.mean, &out.variance, &out.log_marginal_likelihood));
+    out.shape = std::move(shape);
+    out.scale = scale;
+    return out;
+}
+
+struct BqMaternMixtureRule {
+    std::vector<double> variance_multipliers;
+    std::vector<double> weights;
+    double kernel_error_bound = 0.0;
+};
+
+[[nodiscard]] inline BqMaternMixtureRule bq_matern_mixture_rule(
+    double nu, double abs_tol = 0.0)
+{
+    BqMaternMixtureRule out;
+    int count = 0;
+    check(gpr_bq_matern_mixture_rule_checked(nu, abs_tol, &count, nullptr, 0,
+                                             nullptr, 0, nullptr));
+    out.variance_multipliers.resize(static_cast<std::size_t>(count));
+    out.weights.resize(static_cast<std::size_t>(count));
+    check(gpr_bq_matern_mixture_rule_checked(
+        nu, abs_tol, &count, out.variance_multipliers.data(),
+        out.variance_multipliers.size(), out.weights.data(), out.weights.size(),
+        &out.kernel_error_bound));
+    return out;
+}
 
 class Atoms {
 public:
