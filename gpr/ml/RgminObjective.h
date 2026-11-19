@@ -74,6 +74,18 @@ Eigen::Map<const Eigen::VectorXd> tensorToVec(
     const DLManagedTensorVersioned* tensor);
 Eigen::Map<Eigen::VectorXd> tensorToVec(DLManagedTensorVersioned* tensor);
 
+/// Dense row-major tensor view used by the analytic Newton callback.
+inline Eigen::Map<
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
+tensorToMatrix(DLManagedTensorVersioned* tensor, Eigen::Index rows,
+               Eigen::Index cols)
+{
+    auto* values = reinterpret_cast<double*>(
+        static_cast<uint8_t*>(tensor->dl_tensor.data) +
+        static_cast<std::size_t>(tensor->dl_tensor.byte_offset));
+    return {values, rows, cols};
+}
+
 /// Synchronous objective view shared by the SCG and gradient-only adapters.
 /// Input arrays, the model and the member function remain valid for the whole
 /// minimize/step call. Model mutation belongs to the objective; coordinate
@@ -105,6 +117,7 @@ struct RgminNlmlCtx {
     /// Set once the NLML Hessian-vector curvature callback has declined;
     /// rgmin then probes the gradient for every later curvature.
     bool hessian_vector_fallback = false;
+    bool hessian_failed = false;
     RgminCallbackFailure failure;
 
     RgminNlmlCtx(const gpr::EigenMatrix& positions,
@@ -390,6 +403,16 @@ rgmin_status_t rgminGrad(void* user, const DLManagedTensorVersioned* x,
 }
 
 template <typename Ctx>
+rgmin_status_t rgminEvalGrad(void* user, const DLManagedTensorVersioned* x,
+                             double* value_out,
+                             DLManagedTensorVersioned* grad_out) noexcept
+{
+    const auto value_status = rgminEval<Ctx>(user, x, value_out);
+    if (value_status != RGMIN_SUCCESS) return value_status;
+    return rgminGrad<Ctx>(user, x, grad_out);
+}
+
+template <typename Ctx>
 rgmin_status_t rgminCurv(void* user, const DLManagedTensorVersioned* x,
                          const DLManagedTensorVersioned* d,
                          double* curv_out) noexcept
@@ -401,6 +424,8 @@ rgmin_status_t rgminCurv(void* user, const DLManagedTensorVersioned* x,
     try {
         const Eigen::VectorXd w = tensorToVec(x);
         const Eigen::VectorXd dir = tensorToVec(d);
+        const auto restore_status = ctx->restoreHolderAt(w);
+        if (restore_status != RGMIN_SUCCESS) return restore_status;
         double exact = std::numeric_limits<double>::quiet_NaN();
         if (!ctx->holder.evaluateDirectionalCurvature(ctx->x_ind, ctx->x,
                                                       ctx->y, dir, exact) ||
@@ -447,6 +472,63 @@ rgmin_status_t rgminNlmlHessianVectorCurv(void* user,
         return RGMIN_SUCCESS;
     } catch (...) {
         return ctx->captureCallbackError("curvature");
+    }
+}
+
+/// Full exact MAP Hessian for rgmin's Newton/RFO step.  The Gaussian-process
+/// holder supplies the analytic NLML Hessian; the separable MAP contribution
+/// is recovered from its directional-curvature oracle on the coordinate
+/// basis.  A non-finite or unavailable Hessian is deliberately an error: a
+/// caller that selected Newton must observe that failed precondition rather
+/// than being switched to a first-order method.
+template <typename Ctx>
+rgmin_status_t rgminHess(void* user, const DLManagedTensorVersioned* x,
+                         DLManagedTensorVersioned* hess_out) noexcept
+{
+    auto* ctx = static_cast<Ctx*>(user);
+    if (ctx->failure.failed()) return RGMIN_INTERNAL_ERROR;
+    try {
+        const Eigen::VectorXd w = tensorToVec(x);
+        const Eigen::Index p = w.size();
+        auto hout = tensorToMatrix(hess_out, p, p);
+        hout.setConstant(std::numeric_limits<double>::quiet_NaN());
+        const auto& sample = ctx->evalAt(w);
+        if (!sample.retainable() || w.size() != p) {
+            ctx->hessian_failed = true;
+            return RGMIN_INVALID_PARAMETER;
+        }
+        const auto restore_status = ctx->restoreHolderAt(w);
+        if (restore_status != RGMIN_SUCCESS) {
+            ctx->hessian_failed = true;
+            return restore_status;
+        }
+        if constexpr (requires(decltype(ctx->holder)& holder,
+                               Eigen::MatrixXd& candidate) {
+                          holder.assembleExactHessian(
+                              ctx->x_ind, ctx->x, ctx->y, static_cast<int>(p),
+                              candidate);
+                      }) {
+            Eigen::MatrixXd H;
+            if (!ctx->holder.assembleExactHessian(ctx->x_ind, ctx->x, ctx->y,
+                                                  static_cast<int>(p), H) ||
+                H.rows() != p || H.cols() != p || !H.allFinite())
+                return ctx->hessian_failed = true, RGMIN_INVALID_PARAMETER;
+            for (Eigen::Index i = 0; i < p; ++i) {
+                Eigen::VectorXd unit = Eigen::VectorXd::Zero(p);
+                unit(i) = 1.0;
+                const double curvature =
+                    mapPenaltyDirectionalCurvature(w, unit, ctx->map_cfg);
+                if (!std::isfinite(curvature))
+                    return ctx->hessian_failed = true, RGMIN_INVALID_PARAMETER;
+                H(i, i) += curvature;
+            }
+            hout = H;
+            return RGMIN_SUCCESS;
+        } else {
+            return ctx->hessian_failed = true, RGMIN_INVALID_PARAMETER;
+        }
+    } catch (...) {
+        return ctx->captureCallbackError("Hessian");
     }
 }
 

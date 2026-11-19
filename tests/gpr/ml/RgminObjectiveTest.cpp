@@ -25,6 +25,7 @@ struct TrackedObjective {
     bool nonstandard_exception = false;
     bool invalid_energy = false;
     bool invalid_gradient = false;
+    bool state_dependent_hessian = false;
     Eigen::Vector2d center = Eigen::Vector2d::Zero();
     double offset = 0.0;
     Eigen::VectorXd physical_theta;
@@ -60,14 +61,32 @@ struct TrackedObjective {
         ++hessian_calls;
         if (parameters != 2) return false;
         hessian = Eigen::Matrix2d::Zero();
-        hessian(0, 0) = 2.0;
-        hessian(1, 1) = 6.0;
+        if (state_dependent_hessian) {
+            if (physical_theta.size() != 2) return false;
+            hessian.diagonal() = physical_theta;
+        } else {
+            hessian(0, 0) = 2.0;
+            hessian(1, 1) = 6.0;
+        }
         return true;
     }
 };
 
 using Context = funcmin::RgminNlmlCtx<TrackedObjective,
                                       decltype(&TrackedObjective::evaluate)>;
+
+struct FirstOrderOnlyObjective {
+    int calls = 0;
+
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& result)
+    {
+        ++calls;
+        result.energy = 0.5 * w.squaredNorm();
+        result.gradient = w;
+    }
+};
 
 struct CallbackSample {
     double value = 0.0;
@@ -92,6 +111,22 @@ CallbackSample request(Ctx& context, Eigen::VectorXd theta)
     sample.gradient_status =
         funcmin::rgminGrad<Ctx>(&context, point.get(), gradient.get());
     return sample;
+}
+
+template <typename Ctx>
+std::pair<rgmin_status_t, Eigen::Matrix2d> requestHessian(Ctx& context,
+                                                          Eigen::Vector2d theta)
+{
+    Eigen::Matrix2d hessian;
+    const funcmin::RgminTensorHandle point(
+        rgmin_tensor_borrow_cpu_f64(theta.data(), theta.size()));
+    const funcmin::RgminTensorHandle output(
+        rgmin_tensor_borrow_cpu_f64(hessian.data(), hessian.size()));
+    if (!point || !output)
+        throw std::runtime_error("cannot borrow Hessian test tensors");
+    const auto status =
+        funcmin::rgminHess<Ctx>(&context, point.get(), output.get());
+    return {status, hessian};
 }
 
 void expectSample(const CallbackSample& sample, double energy,
@@ -173,7 +208,7 @@ TEST(RgminObjectiveTest, RepresentedKeysDistinguishAdjacentValuesAndZeroSigns)
     EXPECT_EQ(nearby.gradient(0), 2.0 * adjacent(0));
     expectSample(request(context, a), 4.0, Eigen::Vector2d(2.0, 6.0));
     EXPECT_EQ(objective.calls, 2);
-    EXPECT_EQ(context.logicalObjectiveWork(), 3u);
+    EXPECT_EQ(context.logicalObjectiveWork(), 2u);
 
     TrackedObjective zero_objective;
     Context zeros(inputs.x, inputs.empty, inputs.empty, zero_objective,
@@ -476,6 +511,33 @@ TEST(RgminObjectiveTest,
     EXPECT_EQ(context.physicalObjectiveWork(), 3u);
 }
 
+TEST(RgminObjectiveTest, ExactHessianRestoresAcceptedStateAfterRejectedTrial)
+{
+    ObjectiveInputs inputs;
+    const Eigen::Vector2d accepted(1.0, 1.5), rejected(2.0, 3.0);
+    TrackedObjective objective;
+    objective.state_dependent_hessian = true;
+    Context context(inputs.x, inputs.empty, inputs.empty, objective,
+                    &TrackedObjective::evaluate, inputs.config, true, true);
+    expectSample(request(context, accepted), 7.75, Eigen::Vector2d(2.0, 9.0));
+    context.pinAt(accepted);
+    expectSample(request(context, rejected), 31.0, Eigen::Vector2d(4.0, 18.0));
+    context.pinAt(accepted);
+    ASSERT_EQ(objective.physical_theta, rejected);
+
+    const auto [status, hessian] = requestHessian(context, accepted);
+    EXPECT_EQ(status, RGMIN_SUCCESS);
+    EXPECT_EQ(objective.physical_theta, accepted);
+    EXPECT_EQ(std::memcmp(objective.physical_theta.data(), accepted.data(),
+                          2 * sizeof(double)),
+              0);
+    EXPECT_EQ(hessian, accepted.asDiagonal().toDenseMatrix());
+    EXPECT_EQ(objective.calls, 3);
+    EXPECT_EQ(objective.hessian_calls, 1);
+    EXPECT_EQ(context.logicalObjectiveWork(), 3u);
+    EXPECT_EQ(context.physicalObjectiveWork(), 3u);
+}
+
 TEST(RgminOptTest, PersistentRefitAtTheSamePointObservesTheChangedObjective)
 {
     ObjectiveInputs inputs;
@@ -590,6 +652,23 @@ TEST(RgminOptTest, MethodAndExactNewtonStateCannotBecomeStale)
         EXPECT_TRUE(funcmin::RgminOpt::methodFromName(name, method));
         EXPECT_EQ(method, RGMIN_RFO);
     }
+}
+
+TEST(RgminOptTest, ExactNewtonRejectsObjectivesWithoutExactHessians)
+{
+    ObjectiveInputs inputs;
+    FirstOrderOnlyObjective objective;
+    funcmin::RgminOpt optimizer;
+    optimizer.setExactNewton(true);
+    Eigen::VectorXd theta = Eigen::Vector2d(1.0, -1.0);
+    optimizer.optimize(inputs.x, inputs.empty, inputs.empty, theta,
+                       &FirstOrderOnlyObjective::evaluate, objective, 0.0,
+                       inputs.empty, &inputs.config);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.newtonRoute(),
+              funcmin::RgminOpt::NewtonRoute::UnavailableHessian);
+    EXPECT_EQ(objective.calls, 0);
+    EXPECT_EQ(theta, Eigen::Vector2d(1.0, -1.0));
 }
 
 TEST(RgminOptTest, ColdSessionFirstTrialMovesAtMostTheInitialLogDistance)

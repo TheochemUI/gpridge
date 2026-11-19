@@ -297,15 +297,26 @@ struct CanonicalDistributedMapObjective {
         // zero's matrix value. Its operation order is independent of the
         // BLACS grid and probe ownership, so rank and thread counts cannot
         // alter the Hessian consumed by the optimizer.
-        bool ok =
-            gp.assembleExactHessianLocalDense(x_ind, x, y, parameters, hessian);
-        int ok_int = ok ? 1 : 0;
-        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
-        if (hessian.rows() != parameters || hessian.cols() != parameters)
+        bool local_ok = false;
+        try {
+            local_ok = gp.assembleExactHessianLocalDense(x_ind, x, y,
+                                                         parameters, hessian);
+        } catch (...) {
+            local_ok = false;
+        }
+        local_ok = local_ok && hessian.rows() == parameters &&
+                   hessian.cols() == parameters && hessian.allFinite();
+        int local_ok_int = local_ok ? 1 : 0;
+        int all_ok_int = 0;
+        MPI_Allreduce(&local_ok_int, &all_ok_int, 1, MPI_INT, MPI_MIN,
+                      process_group.comm);
+        if (all_ok_int == 0) {
             hessian = Eigen::MatrixXd::Zero(parameters, parameters);
+            return false;
+        }
         MPI_Bcast(hessian.data(), parameters * parameters, MPI_DOUBLE, 0,
                   process_group.comm);
-        return ok_int != 0 && hessian.allFinite();
+        return hessian.allFinite();
     }
 };
 #endif

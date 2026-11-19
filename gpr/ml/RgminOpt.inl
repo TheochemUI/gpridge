@@ -33,6 +33,20 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     logical_objective_work = 0;
     physical_objective_work = 0;
     last_steps = 0;
+    if constexpr (!requires(ClassName& objective, Eigen::MatrixXd& hessian) {
+                      objective.assembleExactHessian(
+                          x_ind, x, y, static_cast<int>(w.size()), hessian);
+                  }) {
+        if (exact_newton) {
+            std::fprintf(
+                stderr,
+                "rgmin exact Newton requires an objective with "
+                "assembleExactHessian; refusing a first-order fallback\n");
+            failedOptim = true;
+            newton_route = NewtonRoute::UnavailableHessian;
+            return;
+        }
+    }
 
     const MapObjectiveConfig map_cfg =
         objective_config != nullptr
