@@ -762,6 +762,13 @@ def check_python(spec: dict) -> dict:
         "gpr_bq_select_batch_candidates_checked": ("core_cls", "_core", "BayesianQuadrature.select_batch_candidates", ("lower", "upper", "candidates", "noise_var", "batch_size"), "tuple[", ()),
         "gpr_bq_calibrate_loo_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo", ("nominal_probability",), "tuple[", ()),
         "gpr_bq_calibrate_loo_scores_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo_scores", ("nominal_probability",), "tuple[", ()),
+        "gpr_bq_derivative_integrate_checked": ("core_fn", "_core", "bq_derivative_integrate", ("kernel", "measure", "lengthscales", "magn_sigma2", "a", "b", "x", "y", "directions", "noise_var", "basis_degree", "fit"), "dict[", ()),
+        "gpr_bq_free_energy_profile_checked": ("core_fn", "_core", "bq_free_energy_profile", ("kernel", "lengthscales", "magn_sigma2", "positions", "tangents", "mean_forces", "path", "standard_errors", "force_sign"), "tuple[", ()),
+        "gpr_bq_symmetric_nodes_checked": ("core_fn", "_core", "bq_symmetric_nodes", ("generators", "sign_only"), "tuple[", ()),
+        "gpr_bq_symmetric_integrate_checked": ("core_fn", "_core", "bq_symmetric_integrate", ("kernel", "measure", "lengthscales", "magn_sigma2", "a", "b", "generators", "values", "sign_only", "constant_basis"), "tuple[", ()),
+        "gpr_bq_lattice_generating_vector_checked": ("core_fn", "_core", "bq_lattice_generating_vector", ("n_points", "order", "shape"), "list[int]", ()),
+        "gpr_bq_lattice_integrate_checked": ("core_fn", "_core", "bq_lattice_integrate", ("z", "order", "shape", "scale", "values", "shift", "noise_variance", "constant_mean", "fit"), "dict[", ()),
+        "gpr_bq_matern_mixture_rule_checked": ("core_fn", "_core", "bq_matern_mixture_rule", ("nu", "abs_tol"), "dict[", ()),
     })
 
     missing_funcs: list[str] = []
@@ -935,6 +942,9 @@ def check_python(spec: dict) -> dict:
         "GPR_BQ_KERNEL_MATERN52_PRODUCT": ("core_enum", "BQKernel.Matern52Product"),
         "GPR_BQ_KERNEL_MATERN32_ISOTROPIC": ("core_enum", "BQKernel.Matern32Isotropic"),
         "GPR_BQ_KERNEL_MATERN52_ISOTROPIC": ("core_enum", "BQKernel.Matern52Isotropic"),
+        "GPR_BQ_MEASURE_LEBESGUE_BOX": ("core_enum", "BQMeasure.LebesgueBox"),
+        "GPR_BQ_MEASURE_UNIFORM_BOX": ("core_enum", "BQMeasure.UniformBox"),
+        "GPR_BQ_MEASURE_GAUSSIAN": ("core_enum", "BQMeasure.Gaussian"),
         "GPR_BQ_HYPER_FIXED": ("core_enum", "BQHyperMode.Fixed"),
         "GPR_BQ_HYPER_ML": ("core_enum", "BQHyperMode.ML"),
         "GPR_BQ_HYPER_MAP": ("core_enum", "BQHyperMode.MAP"),

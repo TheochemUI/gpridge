@@ -331,3 +331,36 @@ end
     @test err_pot.status_name == "GPR_ERR_ORACLE"
     @test occursin("boom in pot", err_pot.message)
 end
+
+@testset "analytic quadrature" begin
+    X = Float64[0.1 0.1; 0.1 0.5; 0.1 0.9; 0.5 0.1; 0.5 0.5; 0.5 0.9;
+                0.9 0.1; 0.9 0.5; 0.9 0.9]
+    y = [sin(r[1]) * cos(r[2]) for r in eachrow(X)]
+    exact = (1 - cos(1.0)) * sin(1.0)
+    out = bq_derivative_integrate(GPR_BQ_KERNEL_SE, GPR_BQ_MEASURE_LEBESGUE_BOX,
+                                  [0.7, 0.7], 1.5, [0.0, 0.0], [1.0, 1.0], X, y)
+    @test out.variance > 0
+    @test abs(out.mean - exact) <= 4 * sqrt(out.variance)
+
+    bad = try
+        bq_derivative_integrate(GPR_BQ_KERNEL_SE, GPR_BQ_MEASURE_LEBESGUE_BOX,
+                                [0.7, 0.7], 1.5, [0.0, 0.0], [1.0, 1.0], X, y;
+                                basis_degree=2)
+        nothing
+    catch caught
+        caught
+    end
+    @test bad isa GPRidgeError
+    @test bad.status_name == "GPR_ERR_INVALID_ARG"
+
+    gens = Float64[0.0 0.0; 0.5 0.0; 0.5 0.5; 0.9 0.3]
+    nodes = bq_symmetric_nodes(gens)
+    @test nodes.orbit_sizes == [1, 4, 4, 8]
+    @test size(nodes.nodes) == (17, 2)
+
+    z = bq_lattice_generating_vector(101, 2, fill(0.5, 3))
+    @test z[1] == 1
+    rule = bq_matern_mixture_rule(2.5)
+    @test length(rule.weights) == length(rule.variance_multipliers) > 0
+    @test rule.kernel_error_bound >= 0
+end

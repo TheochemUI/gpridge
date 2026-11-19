@@ -79,6 +79,13 @@ potential variants, =gpr_ocineb_search=, model setters and updaters, runtime
 configuration, and the index-certificate request. See the package exports
 for the complete callable surface.
 
+The analytic quadrature entry points are =bq_derivative_integrate=,
+=bq_free_energy_profile=, =bq_symmetric_nodes=, =bq_symmetric_integrate=,
+=bq_lattice_generating_vector=, =bq_lattice_integrate= and
+=bq_matern_mixture_rule= in both packages. They take the measure and kernel
+constants =GPR_BQ_MEASURE_*= and =GPR_BQ_KERNEL_*=, matrices with one
+observation per row, and return named lists (R) or named tuples (Julia).
+
 * Modes, norms and results
 
 R names the NEB modes as strings: ="standard"=, ="aie"=, ="oie"=, ="gp_aie"=,

@@ -26,14 +26,14 @@ const GPR_BQ_KERNEL_MATERN32_PRODUCT = Cint(1)
 const GPR_BQ_KERNEL_MATERN52_PRODUCT = Cint(2)
 const GPR_BQ_KERNEL_MATERN32_ISOTROPIC = Cint(3)
 const GPR_BQ_KERNEL_MATERN52_ISOTROPIC = Cint(4)
+const GPR_BQ_MEASURE_LEBESGUE_BOX = Cint(0)
+const GPR_BQ_MEASURE_UNIFORM_BOX = Cint(1)
+const GPR_BQ_MEASURE_GAUSSIAN = Cint(2)
 const GPR_BQ_HYPER_FIXED = Cint(0)
 const GPR_BQ_HYPER_ML = Cint(1)
 const GPR_BQ_HYPER_MAP = Cint(2)
 const GPR_BQ_HYPER_TP_MARGINAL = Cint(3)
 const GPR_BQ_HYPER_MARGINALIZED = Cint(4)
-const GPR_BQ_MEASURE_LEBESGUE_BOX = Cint(0)
-const GPR_BQ_MEASURE_UNIFORM_BOX = Cint(1)
-const GPR_BQ_MEASURE_GAUSSIAN = Cint(2)
 const GPR_BQ_BASIS_NONE = Cint(0)
 const GPR_BQ_BASIS_CONSTANT = Cint(1)
 const GPR_BQ_BASIS_AFFINE = Cint(2)
@@ -709,6 +709,165 @@ function bq_calibrate_loo_scores(bq::BayesianQuadrature, probability::Real)
                 (Ptr{Cvoid}, Cdouble, Ptr{BQLooReport}, Ptr{Cdouble}, Csize_t),
                 handle(bq), probability, report, scores, length(scores)))
     return (report=report[], z_scores=scores[1:Int(report[].z_score_count)])
+end
+
+"""
+    bq_derivative_integrate(kernel, measure, lengthscales, magn_sigma2, a, b, X, y;
+                            directions=nothing, noise_var=nothing, basis_degree=0, fit=false)
+
+Integral of a GP conditioned on values and directional derivatives. `X` and
+`directions` are `n_obs x n_dims`; a zero row of `directions` is a value datum.
+`a`, `b` are the box corners, or the Gaussian mean and covariance matrix.
+"""
+function bq_derivative_integrate(kernel::Integer, measure::Integer,
+                                 lengthscales::AbstractVector{<:Real}, magn_sigma2::Real,
+                                 a, b, X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real};
+                                 directions=nothing, noise_var=nothing,
+                                 basis_degree::Integer=0, fit::Bool=false)
+    flat, n, d = row_major(X)
+    ls = Vector{Float64}(lengthscales); magn = Ref{Cdouble}(magn_sigma2)
+    av = Vector{Float64}(a)
+    bv = b isa AbstractMatrix ? row_major(b)[1] : Vector{Float64}(b)
+    dir = directions === nothing ? Float64[] : row_major(directions)[1]
+    noise = noise_var === nothing ? Float64[] : Vector{Float64}(noise_var)
+    yv = Vector{Float64}(y)
+    mean = Ref{Cdouble}(0); variance = Ref{Cdouble}(0)
+    weights = Vector{Float64}(undef, n)
+    check(ccall((:gpr_bq_derivative_integrate_checked, lib[]), Cint,
+                (Cint, Cint, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Ptr{Cdouble},
+                 Ptr{Cdouble}, Csize_t),
+                kernel, measure, d, ls, length(ls), magn, av, length(av), bv, length(bv),
+                basis_degree, fit, flat, length(flat),
+                isempty(dir) ? C_NULL : dir, length(dir), yv, length(yv),
+                isempty(noise) ? C_NULL : noise, length(noise), n,
+                mean, variance, weights, length(weights)))
+    return (mean=mean[], variance=variance[], weights=weights, lengthscales=ls,
+            magn_sigma2=magn[])
+end
+
+"""
+    bq_free_energy_profile(kernel, lengthscales, magn_sigma2, positions, tangents,
+                           mean_forces, path; standard_errors=nothing, force_sign=-1.0)
+
+Posterior mean and covariance of `A(path[k]) - A(path[1])` for a GP prior on the
+free energy `A` conditioned on projected mean forces.
+"""
+function bq_free_energy_profile(kernel::Integer, lengthscales::AbstractVector{<:Real},
+                                magn_sigma2::Real, positions::AbstractMatrix{<:Real},
+                                tangents::AbstractMatrix{<:Real},
+                                mean_forces::AbstractVector{<:Real},
+                                path::AbstractMatrix{<:Real};
+                                standard_errors=nothing, force_sign::Real=-1.0)
+    ls = Vector{Float64}(lengthscales)
+    pos, n, d = row_major(positions); tan = row_major(tangents)[1]
+    pth, npath, pd = row_major(path)
+    pd == d || throw(ArgumentError("path does not match positions"))
+    forces = Vector{Float64}(mean_forces)
+    err = standard_errors === nothing ? Float64[] : Vector{Float64}(standard_errors)
+    mean = Vector{Float64}(undef, npath); cov = Vector{Float64}(undef, npath * npath)
+    check(ccall((:gpr_bq_free_energy_profile_checked, lib[]), Cint,
+                (Cint, Cint, Ptr{Cdouble}, Csize_t, Cdouble, Cdouble,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+                 Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+                kernel, d, ls, length(ls), magn_sigma2, force_sign,
+                pos, length(pos), tan, length(tan), forces, length(forces),
+                isempty(err) ? C_NULL : err, length(err), n, pth, length(pth), npath,
+                mean, length(mean), cov, length(cov)))
+    return (mean=mean, covariance=permutedims(reshape(cov, npath, npath)))
+end
+
+"""
+    bq_symmetric_nodes(n_dims, generators; sign_only=false)
+
+Nodes (rows) of the symmetric orbits of the generator rows, orbit by orbit, and
+the orbit sizes.
+"""
+function bq_symmetric_nodes(generators::AbstractMatrix{<:Real}; sign_only::Bool=false)
+    flat, ng, d = row_major(generators)
+    count = Ref{Cint}(0)
+    check(ccall((:gpr_bq_symmetric_nodes_checked, lib[]), Cint,
+                (Cint, Cint, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cint}, Ptr{Cdouble},
+                 Csize_t, Ptr{Cint}, Csize_t),
+                d, sign_only, flat, length(flat), ng, count, C_NULL, 0, C_NULL, 0))
+    nodes = Vector{Float64}(undef, Int(count[]) * d)
+    sizes = Vector{Cint}(undef, ng)
+    check(ccall((:gpr_bq_symmetric_nodes_checked, lib[]), Cint,
+                (Cint, Cint, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cint}, Ptr{Cdouble},
+                 Csize_t, Ptr{Cint}, Csize_t),
+                d, sign_only, flat, length(flat), ng, count, nodes, length(nodes),
+                sizes, length(sizes)))
+    return (nodes=permutedims(reshape(nodes, d, Int(count[]))), orbit_sizes=Int.(sizes))
+end
+
+function bq_symmetric_integrate(kernel::Integer, measure::Integer,
+                                lengthscales::AbstractVector{<:Real}, magn_sigma2::Real,
+                                a, b, generators::AbstractMatrix{<:Real},
+                                values::AbstractVector{<:Real};
+                                sign_only::Bool=false, constant_basis::Bool=false)
+    flat, ng, d = row_major(generators)
+    ls = Vector{Float64}(lengthscales); av = Vector{Float64}(a)
+    bv = b isa AbstractMatrix ? row_major(b)[1] : Vector{Float64}(b)
+    vals = Vector{Float64}(values)
+    mean = Ref{Cdouble}(0); variance = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_symmetric_integrate_checked, lib[]), Cint,
+                (Cint, Cint, Cint, Ptr{Cdouble}, Csize_t, Cdouble, Ptr{Cdouble},
+                 Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t,
+                 Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}),
+                kernel, measure, d, ls, length(ls), magn_sigma2, av, length(av),
+                bv, length(bv), sign_only, constant_basis, flat, length(flat), ng,
+                vals, length(vals), mean, variance))
+    return (mean=mean[], variance=variance[])
+end
+
+function bq_lattice_generating_vector(n_points::Integer, order::Integer,
+                                      shape::AbstractVector{<:Real})
+    sh = Vector{Float64}(shape); z = Vector{Cint}(undef, length(sh))
+    check(ccall((:gpr_bq_lattice_generating_vector_checked, lib[]), Cint,
+                (Cint, Cint, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cint}, Csize_t),
+                n_points, length(sh), order, sh, length(sh), z, length(z)))
+    return Int.(z)
+end
+
+function bq_lattice_integrate(z::AbstractVector{<:Integer}, order::Integer,
+                              shape::AbstractVector{<:Real}, scale::Real,
+                              values::AbstractVector{<:Real};
+                              shift=nothing, noise_variance::Real=0.0,
+                              constant_mean::Bool=true, fit::Bool=false)
+    zc = Vector{Cint}(z); sh = Vector{Float64}(shape); sc = Ref{Cdouble}(scale)
+    vals = Vector{Float64}(values)
+    off = shift === nothing ? Float64[] : Vector{Float64}(shift)
+    mean = Ref{Cdouble}(0); variance = Ref{Cdouble}(0); logml = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_lattice_integrate_checked, lib[]), Cint,
+                (Cint, Cint, Ptr{Cint}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Cdouble, Cint, Cint,
+                 Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
+                length(vals), length(zc), zc, length(zc),
+                isempty(off) ? C_NULL : off, length(off), order, sh, length(sh), sc,
+                noise_variance, constant_mean, fit, vals, length(vals),
+                mean, variance, logml))
+    return (mean=mean[], variance=variance[], log_marginal_likelihood=logml[],
+            shape=sh, scale=sc[])
+end
+
+function bq_matern_mixture_rule(nu::Real, abs_tol::Real=0.0)
+    count = Ref{Cint}(0)
+    check(ccall((:gpr_bq_matern_mixture_rule_checked, lib[]), Cint,
+                (Cdouble, Cdouble, Ptr{Cint}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+                 Csize_t, Ptr{Cdouble}),
+                nu, abs_tol, count, C_NULL, 0, C_NULL, 0, C_NULL))
+    multipliers = Vector{Float64}(undef, count[]); weights = Vector{Float64}(undef, count[])
+    bound = Ref{Cdouble}(0)
+    check(ccall((:gpr_bq_matern_mixture_rule_checked, lib[]), Cint,
+                (Cdouble, Cdouble, Ptr{Cint}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+                 Csize_t, Ptr{Cdouble}),
+                nu, abs_tol, count, multipliers, length(multipliers), weights,
+                length(weights), bound))
+    return (variance_multipliers=multipliers, weights=weights,
+            kernel_error_bound=bound[])
 end
 
 function model_train(model::Model, positions::AbstractMatrix{<:Real},
