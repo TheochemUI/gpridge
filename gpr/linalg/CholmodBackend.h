@@ -12,6 +12,7 @@
 
 #include "../../backend/Macros.h"
 #include "CovarianceEquilibration.h"
+#include "TeamFactor.h"
 
 namespace gpr::linalg {
 namespace detail {
@@ -43,6 +44,7 @@ struct CholmodWorkspace {
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     if (C.rows() != C.cols()) return false;
+    KernelWall wall(KernelWall::Kind::Factor);
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
     const auto n = static_cast<std::size_t>(C.rows());
