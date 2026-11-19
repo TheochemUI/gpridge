@@ -1,0 +1,331 @@
+#+TITLE: Start simple, then pass the full config
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+=gpr_optim.neb=, =gpr_optim.dimer= and =gpr_optim.minimize= run with a few
+arguments and the library defaults. When you need more than those arguments
+offer, pass the full configuration with =config==. It is the same
+configuration that =gprn= and =gprd= read, with the same defaults, so a run
+that you tune from Python can move to the command line, and the other way
+round. This guide goes
+from the plain call to the full configuration. The examples use the
+Lennard-Jones pentamer of =examples/lj-pentamer/= and ASE's =LennardJones=
+calculator, which needs no model file.
+
+#+begin_src python :requires ase,readcon
+import os
+
+import readcon
+from ase.calculators.lj import LennardJones
+
+import gpr_optim
+
+
+def lj():
+    return LennardJones(epsilon=1.0, sigma=1.0, rc=30.0, smooth=False)
+
+
+def con(name):
+    root = os.environ["GPRIDGE_ROOT"]
+    return readcon.read_all_frames(f"{root}/examples/lj-pentamer/{name}.con")[0].to_ase()
+
+
+reactant, product = con("reactant"), con("product")
+#+end_src
+
+* Start simple
+
+Pass the two endpoints and a calculator. Every other setting has the library
+default, which is also the default of =gprn=: a force tolerance of 0.05
+eV/Angstrom, eight images on a linear path and the =extended= model profile.
+
+#+begin_src python :requires ase,readcon
+plain = gpr_optim.neb(reactant, product, lj())
+print(plain)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+NEBResult(converged=True, barrier=0.6230 eV, oracle_calls=<n>, images=10, stop_reason='converged')
+#+end_example
+
+Every result holds the settings that the search used. =result.config= is a
+=ResolvedConfig=. Its =arguments= are the values of the call, and its
+=engine= is every setting of the search engine:
+
+#+begin_src python :requires ase,readcon
+print(plain.config.kind)
+print(plain.config.arguments)
+print(plain.config.engine["gpneb"]["lbfgs_memory"])
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+neb
+{'fmax': 0.05, 'steps': 200, 'climbing': True, 'seed': 42, 'spring_constant': 5.0, 'n_images': 8, 'path_method': 'linear'}
+20
+#+end_example
+
+The values of the paper are the preset ="paper"=: a force tolerance of
+0.0514221 eV/Angstrom (1e-3 Hartree/Bohr) and the =gprd_zbl= profile for the
+band. Name it with =preset== to use them. =gpr_optim.search_preset= returns
+the values of a preset, and an unknown name raises =InvalidArgumentError=:
+
+#+begin_src python :requires ase,readcon
+print(gpr_optim.search_preset("paper"))
+paper = gpr_optim.neb(reactant, product, lj(), preset="paper")
+print(paper.fmax, paper.config.engine["gpneb"]["model_profile"])
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+{'force_tolerance': 0.0514221, 'band_model_profile': GPModelProfile.GPRD_ZBL}
+0.0514221 GPRD_ZBL
+#+end_example
+
+* Pass the full config
+
+=config== takes one of four things.
+
+- A mapping with the keys of the TOML file of =gprn=, as nested tables.
+- The path of a TOML file, as a string or a =pathlib.Path=.
+- The configuration object of the engine: =GPNEBConfig= for =neb= and
+  =MinimizationConfig= for =minimize=.
+- The =ResolvedConfig= of an earlier run.
+
+Reading a file or a mapping goes through the TOML reader of =gprn= and
+=gprd=, so the keys, the types, the defaults and the error messages are the
+same as on the command line. That reader is in builds with
+=-Duse_capnp=true=. A build without it raises an =UnsupportedError= that
+names the option when you pass a file or a mapping. The other two forms work
+in every build.
+
+A mapping. The tables are those of the file in
+[[file:cli_toml.org][Run a search from the command line with a TOML file]]:
+
+#+begin_src python :requires ase,readcon :needs-option use_capnp
+tuned = gpr_optim.neb(
+    reactant,
+    product,
+    lj(),
+    config={
+        "band": {"nimages": 5, "converged_force": 0.03},
+        "gp": {"model_profile": "gprd_zbl"},
+    },
+)
+print(tuned.converged, len(tuned.images), tuned.fmax)
+print(tuned.config.engine["gpneb"]["model_profile"])
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True 7 0.03
+GPRD_ZBL
+#+end_example
+
+A TOML file with the same tables. This is the file =gprn --config= takes, and
+the run is the same as with the mapping:
+
+#+begin_src toml :file run.toml
+[band]
+nimages = 5
+converged_force = 0.03
+
+[gp]
+model_profile = "gprd_zbl"
+#+end_src
+
+#+begin_src python :requires ase,readcon :needs-option use_capnp
+from_file = gpr_optim.neb(reactant, product, lj(), config="run.toml")
+print(from_file.oracle_calls == tuned.oracle_calls)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True
+#+end_example
+
+The engine object. Use it when you build the configuration in code. Fields
+that you do not set keep the library default, as in a call without
+=config=. =fmax=, =steps= and the other arguments of the call come from the
+object:
+
+#+begin_src python :requires ase,readcon
+from gpr_optim import GPNEBConfig
+
+cfg = GPNEBConfig()
+cfg.conv_tol = 0.03
+cfg.max_outer_iter = 30
+by_object = gpr_optim.neb(reactant, product, lj(), config=cfg, n_images=5)
+print(by_object.fmax, by_object.config.arguments["steps"])
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+0.03 30
+#+end_example
+
+=dimer= takes a TOML file or a mapping and applies the keys of the =gp=
+table that =gprd= applies to a dimer: =gp_sigma2=, =jitter_sigma2=,
+=noise_sigma2=, =profile_predict_mean=, =profile_energy_split=,
+=profile_gradient_split=, =max_iter=, =tol_func=, =tol_sol=,
+=scalapack_block_size=, =scalapack_nprow= and =model_profile=. The reader
+has no table for the other settings of the dimer, so any other key raises
+=InvalidArgumentError=. Pass those settings as arguments, such as =fmax=,
+=steps= or =parameters==. A Cap'n Proto file holds every setting of =gprd=,
+so =dimer= raises =InvalidArgumentError= for one; run =gprd --config= with it.
+=minimize= takes a =MinimizationConfig= or a flat mapping of its fields, such
+as ={"max_iter": 50}=.
+
+#+begin_src python :requires ase,readcon :needs-option use_capnp
+start = reactant.copy()
+start.positions = 0.6 * reactant.positions + 0.4 * product.positions
+
+saddle = gpr_optim.dimer(start, lj(), config={"gp": {"gp_sigma2": 3e-4}})
+print(saddle.config.engine["parameters"]["gp_sigma2"], saddle.fmax)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+0.0003 0.1
+#+end_example
+
+* Know which value wins
+
+The order, from the strongest to the weakest:
+
+1. A keyword argument of the call, such as =fmax=0.04= or
+   =lbfgs_max_move=0.2=. A value that equals the default still wins when you
+   write it.
+2. A value of the preset that =preset== names.
+3. A value in =config=.
+4. The library default.
+
+The library default is the same with and without =config=, and it is the
+default of =gprn= and =gprd=. A key that you leave out of a file or a mapping
+keeps it, so =config={}= runs as a call without =config=. An engine object
+holds a value for every field, and the fields that you do not set hold the
+library default.
+
+#+begin_src python :requires ase,readcon :needs-option use_capnp
+both = gpr_optim.neb(
+    reactant,
+    product,
+    lj(),
+    config={"band": {"nimages": 5, "converged_force": 0.03}},
+    fmax=0.04,
+    n_images=6,
+)
+print(both.fmax, len(both.images))
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+0.04 8
+#+end_example
+
+The preset replaces the tolerance of the mapping, and the image count of the
+mapping stays:
+
+#+begin_src python :requires ase,readcon :needs-option use_capnp
+paper_band = gpr_optim.neb(
+    reactant,
+    product,
+    lj(),
+    config={"band": {"nimages": 5, "converged_force": 0.03}},
+    preset="paper",
+)
+print(paper_band.fmax, len(paper_band.images))
+print(paper_band.config.engine["gpneb"]["model_profile"])
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+0.0514221 7
+GPRD_ZBL
+#+end_example
+
+A conflict raises =InvalidArgumentError= with the cause and the way out. A
+key that the reader does not know, with the nearest valid key:
+
+#+begin_src python :requires ase,readcon :needs-option use_capnp
+try:
+    gpr_optim.neb(reactant, product, lj(), config={"band": {"nimagez": 8}})
+except gpr_optim.errors.InvalidArgumentError as error:
+    print("nimages" in str(error))
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True
+#+end_example
+
+A band mode that the call cannot run, because =neb= runs the GP-OIE search
+only, and a record of a =dimer= run passed to =neb=, fail the same way.
+=minimize= has no TOML reader, so a file path raises an error that says so.
+
+=neb= reads these keys of a file and does not use them: =reactant=,
+=product=, =output= and =con_output= of the =run= table, and the =oracle=
+table. You pass the structures and the calculator in the call. The
+=model_profile= of the =gp= table applies to both =neb= and =dimer=; an
+unknown profile name raises =InvalidArgumentError= in either.
+
+* Repeat a run from its record
+
+=result.config= holds the fully resolved configuration: the arguments of the
+call, every setting of the engine, and for a file or a mapping the TOML text
+that was read. Pass it back as =config= and the run repeats. The GP and the
+search are seeded, so the oracle calls and the barrier are the same:
+
+#+begin_src python :requires ase,readcon
+again = gpr_optim.neb(reactant, product, lj(), config=plain.config)
+print(again.oracle_calls == plain.oracle_calls)
+print(abs(again.barrier - plain.barrier) < 1e-9)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True
+True
+#+end_example
+
+The record is plain data. =to_json()= and =ResolvedConfig.from_json()= move it
+through a file, which is how you keep it with the results:
+
+#+begin_src python :requires ase,readcon
+from gpr_optim import ResolvedConfig
+
+with open("resolved.json", "w") as handle:
+    handle.write(plain.config.to_json())
+with open("resolved.json") as handle:
+    record = ResolvedConfig.from_json(handle.read())
+print(record.arguments == plain.config.arguments)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True
+#+end_example
+
+A keyword argument still wins over the record, so you can repeat a run with
+one change:
+
+#+begin_src python :requires ase,readcon
+looser = gpr_optim.neb(reactant, product, lj(), config=plain.config, fmax=0.08)
+print(looser.converged, looser.fmax, looser.config.engine["gpneb"]["conv_tol"])
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True 0.08 0.08
+#+end_example
+
+The record covers the settings. It does not hold the calculator, the
+structures or the version of the model file, so keep those with it. The
+=version= field of the record names the =gpr_optim= version that wrote it.
+
+* Related pages
+
+- [[file:cli_toml.org][Run a search from the command line with a TOML file]] runs the same file
+  with =gprn=.
+- [[file:own_start.org][Start from your own band, geometry or mode]] lists the starting points.
+- [[file:../reference/config_keys.org][TOML configuration keys]] lists every key of the file.

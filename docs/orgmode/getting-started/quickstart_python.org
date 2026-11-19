@@ -205,6 +205,8 @@ too. A band file holds one frame per image.
 
 - To start from your own files, bands or dimer direction, follow
   [[file:../howto/own_start.org][Start from your own band, geometry or mode]].
+- To tune a search with the full configuration of =gprn=, follow
+  [[file:../howto/full_config.org][Start simple, then pass the full config]].
 - To continue or repeat a search, follow
   [[file:../howto/restart_search.org][Restart or continue a search]].
 - To run the same searches from the command line, follow
