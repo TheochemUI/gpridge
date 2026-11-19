@@ -1,4 +1,5 @@
 import GprOptim.Kernel
+import GprOptim.ProfiledLikelihood
 import GprOptim.Posterior
 import GprOptim.ActivePosterior
 import GprOptim.ObservationEquilibration
