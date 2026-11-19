@@ -244,7 +244,7 @@ The setters change process-wide state. Call them before a search starts.
 | =gpr_set_training_product= | Select the product the training matrices use: "" or =NULL= for the native backend, a "scheme2:" specification, or the path of a product library (ABI 1.1). | none | The library copies the string. | =GPR_ERR_INVALID_ARG= for a malformed specification; =GPR_ERR_UNSUPPORTED= when a library or provider cannot load. The previous selection stays. |
 | =gpr_training_product_configured= | 1 when a Scheme II engine or a product library is selected. | flag | none | Returns the flag. |
 | =gpr_check_model_package= | Check that an AOTInductor =.pt2= package runs on this CPU before anything loads it. | path to a file | The library reads the file during the call. | =GPR_ERR_INVALID_ARG= for an empty or unreadable path; =GPR_ERR_UNSUPPORTED=, naming the missing extensions, when the CPU lacks one. |
-| =gpr_backend_name= | Name of the compiled linear-algebra backend: "slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen". | none | Static string; the caller does not free it. | Never fails. |
+| =gpr_backend_name= | Name of the compiled linear-algebra backend: "slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar" or "eigen". | none | Static string; the caller does not free it. | Never fails. |
 | =gpr_backend_requires_mpi= | 1 when the backend needs MPI initialised before any call. | flag | none | Returns the flag. |
 | =gpr_mpi_initialized= | 1 when =MPI_Init= has run on this process. | flag | none | Returns the flag; 0 without MPI. |
 | =gpr_mpi_world_rank= | Rank in =MPI_COMM_WORLD=. | rank | none | Returns the rank; 0 without MPI. |
