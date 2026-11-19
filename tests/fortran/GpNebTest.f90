@@ -75,6 +75,22 @@ contains
     gradient(1:3) = g(3 * n_frozen + 1:)
   end subroutine
 
+  ! Harmonic well at the origin. Used to run the default GP mode.
+  subroutine spring_oracle(n_coords, positions, energy, gradient, user_data) &
+      bind(C)
+    integer(c_int), value :: n_coords
+    real(c_double), intent(in) :: positions(n_coords)
+    real(c_double), intent(out) :: energy
+    real(c_double), intent(out) :: gradient(n_coords)
+    type(c_ptr), value :: user_data
+    integer :: i
+    energy = 0.0d0
+    do i = 1, n_coords
+      gradient(i) = positions(i)
+      energy = energy + 0.5d0 * positions(i) * positions(i)
+    end do
+  end subroutine
+
   ! E(r) = d**4 / 4 - d**2 / 2, d = r - barrier_length: a maximum at d = 0.
   subroutine bond_force(n, positions, atomic_nrs, forces, energy, variance, &
       box, user_data) bind(C)
@@ -222,13 +238,30 @@ program gp_neb_test
       error stop 'bond saddle'
   call path%release()
 
-  ! The plain NEB refuses a GP mode.
+  ! Two coordinates do not name an atom, so a GP mode is still refused.
   plain_config%mode = GPR_NEB_GP_OIE
-  call gpr_neb_search(adatom_oracle, [0.0d0, 0.0d0, 1.0d0], &
-      [1.0d0, 0.0d0, 1.0d0], 3, plain_config, path, stat, message)
-  if (stat /= GPR_ERR_INVALID_ARG) error stop 'GP mode accepted'
+  call gpr_neb_search(adatom_oracle, [0.0d0, 0.0d0], [1.0d0, 0.0d0], 1, &
+      plain_config, path, stat, message)
+  if (stat /= GPR_ERR_INVALID_ARG) error stop 'GP mode on a non-atomic length'
   if (index(message, 'gpr_neb_search_gp') == 0) error stop 'GP mode message'
+  ! NEBConfig() is GPR_NEB_GP_OIE. A two-atom length of that default runs.
+  plain_config = NEBConfig()
+  plain_config%verbose = 0
+  plain_config%max_outer_iter = 3
+  plain_config%conv_tol = 1.0d0
+  call gpr_neb_search(spring_oracle, &
+      [0.0d0, 0.0d0, 0.0d0, 0.4d0, 0.0d0, 0.0d0], &
+      [0.0d0, 0.0d0, 0.0d0, 0.6d0, 0.0d0, 0.0d0], 2, plain_config, path, &
+      stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'defaults plus search'
+  call path%report(report)
+  if (report%gp_used /= 1) error stop 'default search did not use a GP'
+  call path%release()
+  plain_config = NEBConfig()
   plain_config%mode = GPR_NEB_STANDARD
+  plain_config%verbose = 0
+  plain_config%use_idpp = 0
+  plain_config%max_outer_iter = 2000
   plain_config%climbing_image = 1
   plain_config%conv_tol = 0.05d0
 
@@ -305,10 +338,11 @@ contains
   ! Most true evaluations this configuration may spend. GP-OIE measures
   ! evals_per_iter images on each outer iteration and stops at
   ! max_outer_iter; a triplet request adds the image on each side. The
-  ! count is not an equality. GCC 13 and GCC 15, with or without
-  ! OpenBLAS, follow different minimizer trajectories whose final
-  ! energies agree to about 1e-7 eV, so the test only requires the count
-  ! to stay inside this budget and strictly below the plain band.
+    ! count is not an equality. GCC 13 and GCC 15, with or without
+    ! OpenBLAS, follow different minimizer trajectories whose final
+    ! energies agree to about 1e-7 eV. The iteration product below is
+    ! larger than the plain band, so the caller tightens it to half
+    ! that band: the saving the surrogate is there to buy.
   function oracle_call_budget(config) result(budget)
     type(NEBConfig), intent(in) :: config
     integer :: budget, per_iter, neighbours
@@ -345,7 +379,11 @@ contains
 
     call path%report(report, stat)
     if (stat /= GPR_SUCCESS) error stop 'report failed'
-    budget = oracle_call_budget(gp_config)
+    ! max_outer_iter * images-per-iteration is 150 here, above the plain
+    ! band (about 137 calls), so that product never rejects a GP run
+    ! that is merely cheaper than plain. Half the plain band is the
+    ! saving this one-atom hop should show.
+    budget = min(oracle_call_budget(gp_config), plain_calls / 2)
     print '(2a, f8.4, a, i0, a, i0, a, i0, a)', label, ': barrier ', &
         report%barrier, ' after ', oracle_calls, ' oracle calls (budget ', &
         budget, ', plain ', plain_calls, ')'
