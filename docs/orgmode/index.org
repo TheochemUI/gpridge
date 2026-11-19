@@ -115,6 +115,7 @@ Lessons that end in a completed search.
    tutorials/uma_band
    tutorials/uma_dimer
    tutorials/ase_functional_dimer
+   tutorials/gp_surface
    tutorials/fortran
 #+end_export
 
@@ -212,6 +213,7 @@ Every command-line flag, TOML key, binding and API symbol.
    reference/bindings/index
    reference/native_library_abi
    reference/irc_protocol
+   reference/gp_surface
    reference/cpp_api
    autoapi/index
    reference/fortran_api
