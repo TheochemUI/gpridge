@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 
 #include "gpr/derivatives/DerivativeProvider.h"
@@ -83,6 +84,72 @@ TEST(DerivativeProvider, RejectsInvalidInputsAndFailedForces)
             return true;
         },
         invalid_options));
+}
+
+TEST(DerivativeProvider, ScaledDirectionNormAndZeroDirectionContract)
+{
+    Matrix expected(3, 3);
+    expected << 3.0, -0.5, 0.25, -0.5, 2.0, 0.75, 0.25, 0.75, 4.0;
+    const Vector offset = (Vector(3) << 0.2, -0.4, 0.1).finished();
+    const auto finite_difference =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(
+            [expected, offset](const Vector& position, Vector& force) {
+                force = -(expected * position + offset);
+                return true;
+            });
+    ASSERT_TRUE(finite_difference);
+
+    const Vector position = (Vector(3) << 0.4, -1.2, 2.5).finished();
+    const Vector force_at_position = -(expected * position + offset);
+    const double step =
+        gpr::derivatives::FiniteDifferenceOptions{}.relativeStep *
+        position.cwiseAbs().maxCoeff();
+    const double unit_tolerance = kRoundoffSafety *
+                                  std::numeric_limits<double>::epsilon() *
+                                  force_at_position.stableNorm() / step;
+
+    const double tiny_scale = std::numeric_limits<double>::min();
+    const Vector tiny_direction =
+        tiny_scale * (Vector(3) << 1.0, -2.0, 2.0).finished();
+    Vector tiny_action;
+    EXPECT_TRUE(
+        finite_difference.hessianVector(position, tiny_direction, tiny_action));
+    if (tiny_action.size() == position.size()) {
+        EXPECT_LE((tiny_action - expected * tiny_direction).stableNorm(),
+                  unit_tolerance * tiny_direction.stableNorm());
+    }
+
+    const double large_scale =
+        std::sqrt(std::numeric_limits<double>::max()) /
+        gpr::derivatives::FiniteDifferenceOptions{}.relativeStep;
+    const Vector large_direction =
+        large_scale * (Vector(3) << 1.0, -2.0, 2.0).finished();
+    Vector large_action;
+    EXPECT_TRUE(finite_difference.hessianVector(position, large_direction,
+                                                large_action));
+    if (large_action.size() == position.size()) {
+        EXPECT_LE((large_action - expected * large_direction).stableNorm(),
+                  unit_tolerance * large_direction.stableNorm());
+    }
+
+    Vector rejected = Vector::Ones(3);
+    EXPECT_FALSE(
+        finite_difference.hessianVector(position, Vector::Zero(3), rejected));
+    EXPECT_EQ(rejected.size(), 0);
+
+    const Vector norm_overflow =
+        Vector::Constant(3, std::numeric_limits<double>::max());
+    rejected = Vector::Ones(3);
+    EXPECT_FALSE(
+        finite_difference.hessianVector(position, norm_overflow, rejected));
+    EXPECT_EQ(rejected.size(), 0);
+
+    Vector infinite_direction = Vector::Ones(3);
+    infinite_direction(1) = std::numeric_limits<double>::infinity();
+    rejected = Vector::Ones(3);
+    EXPECT_FALSE(finite_difference.hessianVector(position, infinite_direction,
+                                                 rejected));
+    EXPECT_EQ(rejected.size(), 0);
 }
 
 TEST(DerivativeProvider, EnzymeBridgeReportsItsStubState)

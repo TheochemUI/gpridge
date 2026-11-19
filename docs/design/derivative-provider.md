@@ -71,9 +71,11 @@ where
 `h_j = cbrt(epsilon) max(coordinateScale, |x_j|)`.
 
 For an HVP, the same stencil is taken along `u = v / ||v||` and multiplied by
-`||v||`. Its position scale is
-`max(coordinateScale, ||x||_infinity)`. A zero direction returns an exact zero
-without evaluating the force.
+`||v||`, where `||v||` is computed after scaling `v` by `||v||_infinity` so
+small directions do not underflow to zero and large directions do not overflow
+before squaring. Its position scale is
+`max(coordinateScale, ||x||_infinity)`. A zero or non-finite direction returns
+`false`.
 
 The default `cbrt(epsilon)` follows by balancing the centered first-derivative
 truncation error `O(h²)` with roundoff `O(epsilon/h)`. The coordinate scale

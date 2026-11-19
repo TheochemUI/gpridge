@@ -132,6 +132,20 @@ inline bool validOptions(const FiniteDifferenceOptions& options)
            std::isfinite(options.coordinateScale);
 }
 
+inline bool scaledDirectionUnit(const Vector& direction, Vector& unit,
+                                double& norm)
+{
+    if (direction.size() == 0 || !direction.allFinite()) return false;
+    const double scale = direction.cwiseAbs().maxCoeff();
+    if (!(scale > 0.0) || !std::isfinite(scale)) return false;
+    const Vector scaled = direction / scale;
+    const double scaled_norm = scaled.norm();
+    norm = scale * scaled_norm;
+    if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+    unit = scaled / scaled_norm;
+    return unit.allFinite();
+}
+
 }  // namespace detail
 
 /** Central differences of a physical force F=-grad(E).
@@ -169,13 +183,10 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
     auto hessian_vector = [force, options](const Vector& position,
                                            const Vector& direction,
                                            Vector& result) {
-        const double direction_norm = direction.norm();
-        if (!std::isfinite(direction_norm)) return false;
-        if (direction_norm == 0.0) {
-            result = Vector::Zero(position.size());
-            return true;
-        }
-        const Vector unit = direction / direction_norm;
+        Vector unit;
+        double direction_norm = 0.0;
+        if (!detail::scaledDirectionUnit(direction, unit, direction_norm))
+            return false;
         const double position_scale =
             std::max(options.coordinateScale, position.cwiseAbs().maxCoeff());
         const double step = options.relativeStep * position_scale;
@@ -188,7 +199,7 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
             !detail::evaluateForce(force, negative, negative_force))
             return false;
         result =
-            -(positive_force - negative_force) * (direction_norm / separation);
+            (-(positive_force - negative_force) / separation) * direction_norm;
         return true;
     };
     return {std::move(hessian), std::move(hessian_vector)};
