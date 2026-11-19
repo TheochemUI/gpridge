@@ -26,8 +26,7 @@ Example (pyeonclient Matter endpoints)::
 
     from gpr_optim.session import GPNEBSession
     sess = GPNEBSession.from_matters(initial, final, n_intermediate=8,
-                                     oracle=calc, gp=gp)
-    sess.interpolate("idpp")
+                                     oracle=calc, gp=gp, path_method="idpp")
     sess.compute(fmax=0.05)
 """
 
@@ -116,16 +115,40 @@ _IDPP_FAMILY = frozenset(
 )
 
 
-def _seed_path_method(path_method: Optional[str], use_idpp: bool) -> str:
-    """The path method that seeds a band, given ``use_idpp``.
+def _explicit_use_idpp(kwargs: dict[str, Any]) -> Optional[bool]:
+    """``use_idpp`` when the caller passed it, otherwise ``None``.
 
-    ``None`` picks ``"idpp"`` or, with ``use_idpp`` off, ``"linear"``. An
-    explicit IDPP-family method contradicts ``use_idpp=False`` and raises.
+    A missing key is not the constructor default. ``from_endpoints`` and
+    ``from_matters`` use that distinction so an explicit ``path_method`` is
+    not rejected for disagreeing with a flag the caller never set.
+    """
+    if "use_idpp" not in kwargs:
+        return None
+    return bool(kwargs["use_idpp"])
+
+
+def _seed_path_method(path_method: Optional[str], use_idpp: Optional[bool]) -> str:
+    """The path method that seeds a band.
+
+    An omitted ``path_method`` follows ``use_idpp``: ``"idpp"`` when the flag
+    is true, ``"linear"`` when it is false or was never set. An explicit path
+    method is the seed by itself, so ``path_method="idpp"`` does not also
+    need ``use_idpp=True``. It conflicts with an explicit flag only when the
+    two disagree: an IDPP-family method with ``use_idpp=False``, or any other
+    method with ``use_idpp=True``.
     """
     if path_method is None:
         return "idpp" if use_idpp else "linear"
     name = str(path_method).strip().lower().replace("-", "_") or "idpp"
-    if not use_idpp and name in _IDPP_FAMILY:
+    if use_idpp is None:
+        return path_method
+    idpp = name in _IDPP_FAMILY
+    if use_idpp and not idpp:
+        raise ValueError(
+            f"path_method={path_method!r} is not an IDPP-family seed but "
+            "use_idpp=True; drop use_idpp=True or choose an IDPP path_method"
+        )
+    if not use_idpp and idpp:
         raise ValueError(
             f"path_method={path_method!r} is an IDPP-family seed but "
             "use_idpp=False; drop use_idpp=False or choose path_method='linear'"
@@ -191,12 +214,14 @@ class GPNEBSession(ObservableDriver):
         where the session builds the interior images: :meth:`interpolate`
         and ``from_endpoints`` or ``from_matters`` without an explicit
         ``method`` or ``path_method`` use ``"idpp"`` when it is ``True`` and
-        ``"linear"`` when it is ``False``. Naming an IDPP-family method
-        (``"idpp"``, ``"idpp_collective"``, ``"sidpp"`` or
-        ``"sidpp_geodesic"``) together with ``use_idpp=False`` raises
-        ``ValueError``. The constructor takes ``images`` as given and
-        searches that band, so ``prepare`` sets ``GPNEBConfig.use_idpp`` to
-        ``False`` whatever this argument says.
+        ``"linear"`` when it is ``False``. An explicit ``path_method`` or
+        ``method`` is used as given, and does not require ``use_idpp=True``.
+        Passing the flag as well raises ``ValueError`` when the two
+        disagree: an IDPP-family name (``"idpp"``, ``"idpp_collective"``,
+        ``"sidpp"`` or ``"sidpp_geodesic"``) with ``use_idpp=False``, or
+        any other name with ``use_idpp=True``. The constructor takes
+        ``images`` as given and searches that band, so ``prepare`` sets
+        ``GPNEBConfig.use_idpp`` to ``False`` whatever this argument says.
     verbose : bool, default True
         Write the C++ progress report to standard error.
     acquisition : str, default "tpe"
@@ -359,12 +384,13 @@ class GPNEBSession(ObservableDriver):
     ) -> "GPNEBSession":
         """ASE endpoints + C++ path init → session.
 
-        ``path_method=None`` seeds with ``"idpp"``, or with ``"linear"`` when
-        ``use_idpp=False`` is among *kwargs*.
+        ``path_method=None`` seeds with ``"idpp"`` when ``use_idpp=True`` is
+        among *kwargs*, and with ``"linear"`` otherwise. An explicit
+        ``path_method`` is the seed by itself.
         """
         from gpr_optim.ase_bridge import images_from_endpoints
 
-        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", False)))
+        path_method = _seed_path_method(path_method, _explicit_use_idpp(kwargs))
         spring = float(kwargs.get("spring_constant", 5.0))
         alpha = float(kwargs.get("sidpp_alpha", 0.33))
         images = images_from_endpoints(
@@ -399,7 +425,7 @@ class GPNEBSession(ObservableDriver):
         """
         from gpr_optim.pyeon_bridge import images_from_matters
 
-        path_method = _seed_path_method(path_method, bool(kwargs.get("use_idpp", False)))
+        path_method = _seed_path_method(path_method, _explicit_use_idpp(kwargs))
         calc = calculator if calculator is not None else oracle
         images = images_from_matters(
             initial,
@@ -441,7 +467,8 @@ class GPNEBSession(ObservableDriver):
         """C++ path-init step into ``self.images`` (same as GPNEB.interpolate).
 
         ``method=None`` uses ``"idpp"``, or ``"linear"`` when ``use_idpp`` is
-        ``False``.
+        ``False``. An explicit method is used as given. It raises
+        ``ValueError`` when it disagrees with this object's ``use_idpp``.
         """
         from gpr_optim.ase_bridge import images_from_endpoints
 
