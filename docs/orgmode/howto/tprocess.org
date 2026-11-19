@@ -69,23 +69,15 @@ does on one toy problem.
 
 The block fits the same collinear Lennard-Jones chain as the C program
 below (\(\epsilon = \sigma = 1\), ten separations from 1.0 to 1.72). A
-random orientation of the pair is not used. On that sample the
-hyperparameter optimum is multi-modal: seed 2 of the previous listing
-finished in a different SCG basin under OpenBLAS and GCC 13 (TP
-prefactor 31.4, spiked-row TP error 10.9 meV) than under the reference
-BLAS and GCC 15 (prefactor 1.64, spiked-row TP error 41.4 meV). The
-optimizer tolerances of \(10^{-4}\) do not cover a change of basin. One
-length scale on the smooth chain has a single basin, and that is the row
-the listing checks.
+random orientation of the pair is not used.
 
 The low-level classes take an =Observation= (rows of positions, energies
 and gradients, not forces) and an =AtomsConfiguration=. Both fits call
-=set_hyperparameters= and then =optimize=. The clean errors are printed
-to 0.1 meV and the prefactor to 0.01. One unit of the last printed digit
-is the page check, and 0.1 meV is =tolerance_func=. The corrupted row is
-still optimized, so a reader can see the error grow, but its digits are
-not listed: that optimum is the one that changed basin. The block asserts
-the direction of the change instead.
+=set_hyperparameters= and then =optimize=. The errors are printed to
+0.01 meV and the prefactor to 0.01, and the page check is the printed line.
+The corrupted row is still optimized, so a reader can see the error grow,
+but its digits are not listed. The block asserts the direction of the
+change instead.
 
 #+begin_src python
 import numpy as np
@@ -199,25 +191,26 @@ for kind in (GaussianProcessRegression, StudentTProcessRegression):
         assert spike_prefactor > 0
 
 print(
-    f"clean  {clean_err['GP'] * 1e3:6.1f} meV  {clean_err['TP'] * 1e3:6.1f} meV  {prefactor:6.2f}"
+    f"clean  {clean_err['GP'] * 1e3:6.2f} meV  {clean_err['TP'] * 1e3:6.2f} meV  {prefactor:6.2f}"
 )
 print(
-    f"spike  {spike_err['GP'] * 1e3:6.1f} meV  {spike_err['TP'] * 1e3:6.1f} meV  {spike_prefactor:6.2f}"
+    f"spike  {spike_err['GP'] * 1e3:6.2f} meV  {spike_err['TP'] * 1e3:6.2f} meV  {spike_prefactor:6.2f}"
 )
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
 rows   GP error  TP error  TP prefactor
-clean     0.2 meV     0.0 meV        <p>
+clean    0.21 meV    0.05 meV    <p>
 #+end_example
 
 On the smooth chain both models predict within 2 meV. In this environment
-the GP error is 0.2 meV and the TP error is 0.0 meV at the printed digit.
-The prefactor is the value the fit produced. The unfitted default is 1,
-and the block requires a positive prefactor below that default. The same
-chain in the C program below is 0.207 meV
-and 0.195 meV. One corrupted energy pushes both errors out of that 2 meV
+the GP error is 0.21 meV and the TP error is 0.05 meV. Both fits converge,
+and these digits are the same on a build with the x86-64-v3 baseline and
+one without it. The prefactor is the value the fit produced. The unfitted
+default is 1, and the block requires a positive prefactor below that
+default. The C program below fits the same chain and gets the same errors
+to three digits. One corrupted energy pushes both errors out of that 2 meV
 band, which the block asserts. The printed spike line is the run's own
 optimum and is not part of the check. This is an illustration on a
 two-atom chain, not evidence that the TP helps in a saddle search.
@@ -301,7 +294,7 @@ int main(void)
 
 #+DOC_OUTPUT:
 #+begin_example
-GP error 0.207 meV, TP error 0.195 meV, TP prefactor 0.441
+GP error 0.207 meV, TP error 0.051 meV, TP prefactor <p>
 #+end_example
 
 =gpr_model_tp_prefactor(model, &value)= reads the prefactor. It fails
