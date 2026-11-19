@@ -558,8 +558,7 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
             ++loo_calibrated_covered;
     EXPECT_EQ(loo.components, brute_force_z.size());
     EXPECT_DOUBLE_EQ(loo.posterior_variance_scale, 1.0);
-    EXPECT_NEAR(loo.mean_standardized_residual, loo_z_sum / loo_count,
-                dense_evidence_relative_tolerance);
+    EXPECT_NEAR(loo.mean_standardized_residual, loo_z_sum / loo_count, 1e-8);
     EXPECT_NEAR(loo.rms_standardized_residual, brute_force_loo_rms,
                 dense_evidence_relative_tolerance);
     EXPECT_NEAR(loo.calibration_scale, brute_force_loo_rms,

@@ -15,6 +15,7 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "../../../gpr/covariance_functions/EnvironmentKokkosAssembly.h"
@@ -282,9 +283,12 @@ TEST(EnvironmentKokkosAssemblyTest, ChunkSizeDoesNotChangeTheBlocks)
                   device_left, device_right, 3,
                   gpr::kokkos_environment::default_scratch_bytes),
               gpr::kokkos_environment::default_scratch_bytes / pair_bytes);
-    EXPECT_EQ(
+    EXPECT_THROW(
         gpr::kokkos_environment::pairsPerChunk(device_left, device_right, 3, 0),
-        1u);
+        std::invalid_argument);
+    EXPECT_THROW(gpr::kokkos_environment::pairsPerChunk(
+                     device_left, device_right, 3, pair_bytes - 1),
+                 std::invalid_argument);
     EXPECT_EQ(gpr::kokkos_environment::pairsPerChunk(device_left, device_right,
                                                      3, 3 * pair_bytes - 1),
               2u);
@@ -301,9 +305,9 @@ TEST(EnvironmentKokkosAssemblyTest, ChunkSizeDoesNotChangeTheBlocks)
             device_left, device_right, batch, chunk * pair_bytes);
         EXPECT_EQ(tiled, whole) << "chunk of " << chunk << " pairs";
     }
-    EXPECT_EQ(
+    EXPECT_THROW(
         gpr::kokkos_environment::assemble(device_left, device_right, batch, 0),
-        whole);
+        std::invalid_argument);
     EXPECT_EQ(
         gpr::kokkos_environment::assemble(device_left, device_right, batch),
         whole);

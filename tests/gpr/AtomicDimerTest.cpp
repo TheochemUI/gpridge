@@ -8581,12 +8581,16 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     ASSERT_LT(curvature, 0.0);
     ASSERT_TRUE(dimer.surrogate_spectrum_.valid);
 
+    // Clang rejects a structured binding captured by an OpenMP lambda.
+    const gpr::Coord lowest_mode = mode;
     const auto residual = [&](const gpr::Coord& positions) {
         gpr::Observation probe;
         probe.R = positions;
         dimer.calculateApproximatePotential(probe);
         gpr::Coord force = -probe.G;
-        return (force - 2.0 * gpr::field::flatDot(force, mode) * mode).norm();
+        return (force -
+                2.0 * gpr::field::flatDot(force, lowest_mode) * lowest_mode)
+            .norm();
     };
     gpr::LBFGSInfo history;
     dimer.resetTranslationHistory(history);

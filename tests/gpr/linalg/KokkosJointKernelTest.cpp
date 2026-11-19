@@ -268,14 +268,15 @@ void test_gradient_contractions(const Exec& exec)
         fill_noise(exec, x, tm, nm, scratch);
         gpr::linalg::kokkos_joint::assemble_training(
             exec, x.rows(), index, make_hyper(exec, tm), eta, nm, Km);
-        Kokkos::parallel_reduce(
-            "fd_contract",
-            Kokkos::MDRangePolicy<Exec, Kokkos::Rank<2>>(exec, {0, 0}, {n, n}),
-            KOKKOS_LAMBDA(int i, int j, double& acc) {
+        // Host accumulation. An OpenMP MDRange reduction of this sum
+        // drops terms on Kokkos 4.7, which made a correct contraction
+        // look wrong. The reference has one addition order.
+        exec.fence("fd contract");
+        double acc = 0.0;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
                 acc += W(i, j) * (Kp(i, j) - Km(i, j)) / (2.0 * h);
-            },
-            slot);
-        Kokkos::deep_copy(exec, Kokkos::subview(fd, r), slot);
+        fd(r) = acc;
     }
 
     double err = 0.0;

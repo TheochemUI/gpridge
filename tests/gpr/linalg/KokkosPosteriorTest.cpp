@@ -173,7 +173,9 @@ TEST(KokkosDensePosterior, ConditionsAndPredictsWithoutBulkCopies)
     EXPECT_EQ(model.objective_weight().data(), weight.data());
     EXPECT_EQ(transfers.bulk_device_to_host, 0U);
     EXPECT_EQ(transfers.bulk_host_to_device, 0U);
-    EXPECT_GE(transfers.scalar_device_to_host_bytes, 20U);
+    // Two doubles: half log-determinant and the whitened quadratic. The
+    // diagonal check stays in execution memory, so its flag is not copied.
+    EXPECT_EQ(transfers.scalar_device_to_host_bytes, 2U * sizeof(double));
 }
 
 TEST(KokkosDensePosterior, IndependentOwnersRejectAndResize)

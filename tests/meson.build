@@ -1175,6 +1175,7 @@ if linalg_backend == 'kokkos'
         'gpr/linalg/KokkosPow2ScaleTest.cpp',
         'gpr/linalg/KokkosJointKernelTest.cpp',
         'gpr/linalg/KokkosMolecularPosteriorTest.cpp',
+        'gpr/linalg/KokkosResidentOperationTest.cpp',
     )
     if kokkos_cuda
         kokkos_posterior_source = files(
@@ -1681,6 +1682,20 @@ foreach abi_minor : [13, 14]
         abi_fixture.full_path(),
     )
 endforeach
+# Clang does not ship quadmath.h. Search the GCC header after Clang's
+# own headers so this one test can include it without replacing xmmintrin.h.
+quadmath_idirafter = []
+if not meson.get_compiler('cpp').has_header('quadmath.h')
+    quadmath_dir = run_command(
+        'sh',
+        '-c',
+        'dirname "$(ls -d /usr/lib/gcc/*/*/include/quadmath.h 2>/dev/null | sort | tail -1)"',
+        check: false,
+    ).stdout().strip()
+    if quadmath_dir != ''
+        quadmath_idirafter = ['-idirafter', quadmath_dir]
+    endif
+endif
 foreach test : test_array
     runtime_dependencies = []
     if test.get(0) in [
@@ -1701,7 +1716,9 @@ foreach test : test_array
         dependencies: test_deps,
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
-        cpp_args: test_args,
+        cpp_args: test_args + (
+            test.get(0) == 'test_training_product' ? quadmath_idirafter : []
+        ),
         link_args: (
             test.get(0) == 'test_ozaki_scheme'
             or test.get(0) == 'test_ozaki_scheme_ii'

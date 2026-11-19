@@ -293,20 +293,59 @@ What exists, all Kokkos and all upstream of this series:
   and no manifold or geodesic kernel; every other model takes the host path
   through the backend functions.
 
-What is not resident: on the free-function and `BackendContext` route,
-operands and results are host `EigenMatrix` and `Eigen::VectorXd`;
-`cholesky` builds the factor on the device and downloads it; the workspace's
-witness comparison reads the host factor on every call. The covariance of the
-models outside `canUseDevicePosterior()` (host assembly, or the
-species-environment blocks of section 4, downloaded once as a host vector)
-is uploaded to be factored. The device posteriors cover one model family;
-the backend interface does not yet name their device matrix type. The next
-steps, in order, are that type in `BackendTraits` (the `resident` trait, and a
-`TileView` that carries its `MemoryKind`), a factor handle created by
-`cholesky` and invalidated by `cholesky_rank_update`, append and refit,
-generalising what `KokkosMolecularPosterior::factorHandle()` already does for
-one model, and assembly writing into the covariance view in factor order.
-Callers that pass a host `L` keep working throughout.
+The sexpat Gaussian-likelihood path that `canUseDevicePosterior()` accepts
+keeps the factor, the coefficients and the joint kernel in execution memory
+for fit, predict, predictive variance, leave-one-out calibration, the NLML
+and its gradient, a hyperparameter step, an append, a directional curvature
+and a mean Hessian action. Each of those enters as one packed upload
+(`KokkosTransferBudget.h`, kinds 1–7) and leaves as the scalars or vectors
+the caller asked for. On a host-memory backend the same boundary crossings
+are mirror copies and are counted the same way. `getL()` and `getAlpha()`
+remain explicit downloads of the object the caller named. A Kokkos build
+leaves HS-SVD off unless the caller opts in, so the GP-NEB, dimer and
+minimizer loops take this path. `KokkosResidentOperationTest` pins the
+crossing counts.
+
+Observation channel ids are owned by the posterior. Aliasing them into the
+upload pack dangles on the next condition, because that condition replaces
+the pack while an unchanged geometry skips the rebuild. A scalar length is
+broadcast to one entry per pair type before it is compared or stored.
+`canAppend` takes the enlarged observation-row count, not the geometry
+count: channel rows do not collapse, so the inverse-distance table has one
+row per observation. Host triangular solves call `KokkosBlas::trsm` on the
+views' own execution space. The host derivative contraction sums each row
+in column order and then adds the rows from first to last, so the gradient
+bits do not depend on the OpenMP thread count. On a host-memory
+backend the leave-one-out report is a serial factorization of the
+resident covariance, read in place, so its scores are the same at every
+thread count. `prediction_factors` falls
+back to one kernel row and the posterior weights when HS-SVD is off; that
+weight vector is an explicit download. The 300-degree-of-freedom tile
+comparison opts into HS-SVD: it measures two host assemblies, and the
+resident dense contraction of a 3010×3010 kernel is a different algorithm.
+
+What stays on the host, with the size that crosses:
+
+* The free-function and `BackendContext` route. `cholesky` of an n×n matrix
+  downloads the factor, n² doubles. Callers that already hold a device factor
+  (`KokkosFactor` built from a device view) upload only the right-hand side.
+* A model outside `canUseDevicePosterior()`: HS-SVD when it is turned on,
+  an atomic-environment model, a correction, a manifold or geodesic kernel,
+  or an objective other than the NLML. The species-environment assembly
+  returns a host vector, one download of `pairs * block_size` doubles per
+  chunk, because that is the value the API returns. A pair whose scratch
+  exceeds the budget throws; the chunk size is not raised to one.
+* The rgmin line search. It reads a scalar and a short gradient, which are
+  requested outputs of the device objective.
+* HIP. This machine has `libhsa-runtime64` 5.7.1 and `libamd-comgr` 6.0 and
+  no `hipcc`, so a HIP Kokkos is not buildable here. CUDA Kokkos 4.7.1 and
+  Kokkos Kernels (Serial + CUDA, `sm_70`, CUBLAS) compile with `nvcc` 12.0
+  and `g++-12`; there is no GPU here, so that build is not executed.
+  `nvcc` 12.0 rejects the default GCC 13.
+
+The device posteriors cover the inverse-distance Gaussian model. The
+backend interface does not yet name their device matrix type in
+`BackendTraits`. Callers that pass a host `L` keep working.
 
 The distributed cached factor (`DistributedState::cache_L`, a host
 `std::vector<double>`) is the same object at layer 2: when a provider reports
@@ -329,17 +368,28 @@ arithmetic to rounding-error bounds, not constants. The bounds, with
 * Sums and dot products: `gamma_{k-1} sum |term|`.
 
 The tests in tree (`KokkosBackendTest.cpp`, `KokkosResidentTest.cpp`, the two
-lifetime probes, `KokkosPosteriorTest`, `KokkosJointKernelTest` and
-`KokkosMolecularPosteriorTest`) pin the workspace and posterior contracts
-(transfer counts, factor reuse, rejection, finalize) and compare against dense
-references; the small fixtures use a fixed `1e-12` and none uses the bounds
-above. The environment blocks are bitwise equal to the
-host work items (one writer, fixed order), which
-`EnvironmentKokkosAssemblyTest.cpp` checks and `EnvironmentKernelWorkTest`
-ties to the analytic blocks.
+lifetime probes, `KokkosPosteriorTest`, `KokkosJointKernelTest`,
+`KokkosMolecularPosteriorTest` and `KokkosResidentOperationTest`) pin the
+workspace and posterior contracts. The operation test compares the posterior coefficients with Eigen. On the
+14-row fixture `gamma_n kappa ||x||` is about 120 times the rounding noise
+`n eps ||x||`, and `2 gamma_{3n+1} kappa ||x||` is wider. The assertion
+uses `10 n eps ||x||`. Directional curvature is compared with Eigen's
+objective; the allowance is ten times the gap between two finite-difference
+steps and is required to be smaller than the `(0,1)`, `(1,1)` and `(1,2)`
+information entries. The same test pins every boundary crossing of fit,
+predict, variance, leave-one-out, a hyperparameter step, append, curvature,
+a Hessian action and the GP calls inside a short LJ minimizer, GP-NEB and
+dimer. The other small fixtures use a fixed `1e-12`. Environment blocks are
+bitwise equal to the host work items. One pair that does not fit in the
+256 MiB scratch budget is an error. `KokkosBuildConfig.h` is installed
+beside `KokkosBackend.h` and defines `GPR_KOKKOS_EXECUTION_KIND` and
+`GPR_KOKKOS_MEMORY_KIND` for out-of-tree consumers.
 
 Kokkos device spaces: CUDA/HIP are compile-checked only on machines without
-the hardware; Serial and OpenMP run the tests.
+the hardware; Serial and OpenMP run the tests. The resident posterior's
+gradient, mean and variance are bit-identical across OpenMP thread counts
+1, 2, 4 and 8. On a host Kokkos build the adatom GP-OIE band makes 13
+oracle calls and OCINEB makes 14; the barrier is the same as the reference.
 
 ## 8. Coordination
 

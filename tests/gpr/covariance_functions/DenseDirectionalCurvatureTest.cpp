@@ -50,6 +50,12 @@ int main()
         gpr::tests::prepareExactPeriodicModel(tiles, system,
                                               /*pair_tiles=*/true,
                                               /*directional_tiles=*/true);
+        // The helper selects the Cholesky factor. On the Kokkos backend that
+        // factor is the resident posterior, whose dense contraction is the
+        // wrong algorithm for a 300-degree-of-freedom tile comparison.
+        // HS-SVD keeps both assemblies on the host path this test measures.
+        dense.setHssvdBackend(true);
+        tiles.setHssvdBackend(true);
         const Eigen::VectorXd theta = gpr::tests::syntheticTheta(tiles);
         const Eigen::VectorXd direction =
             Eigen::VectorXd::LinSpaced(theta.size(), -0.35, 0.55);

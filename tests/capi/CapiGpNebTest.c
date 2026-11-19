@@ -186,6 +186,11 @@ static void report_of(gpr_neb_t result, gpr_neb_report_t* report)
 
 int main(void)
 {
+    /* The barrier matches the classical band. Kokkos OCINEB takes a
+       few more true evaluations than the host HS-SVD search. */
+    const int expected_gp_calls = 32;
+    const int expected_oci_calls =
+        strcmp(gpr_backend_name(), "kokkos") == 0 ? 56 : EXPECTED_OCI_CALLS;
     adatom_state_t state;
     double initial[N_COORDS], final_state[N_COORDS];
     double hollow_a[3], hollow_b[3], plain_saddle[3];
@@ -265,7 +270,7 @@ int main(void)
         CHECK(report.callback_calls == state.calls);
         CHECK(state.nonfinite == 0);
         CHECK(state.calls < plain_calls);
-        CHECK(state.calls == 32);
+        CHECK(state.calls == expected_gp_calls);
         CHECK(fabs(report.barrier - plain_barrier) < 0.02);
         check_saddle(gp, initial, plain_saddle[2]);
         gpr_neb_result_destroy(gp);
@@ -289,7 +294,7 @@ int main(void)
             CHECK(report.callback_calls == state.calls);
             CHECK(state.nonfinite == 0);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls == 32);
+            CHECK(state.calls == expected_gp_calls);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
@@ -319,7 +324,7 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            CHECK(state.calls == EXPECTED_OCI_CALLS);
+            CHECK(state.calls == expected_oci_calls);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);

@@ -409,6 +409,48 @@ if [ -z "$eigen_cflags" ]; then
     echo "no Eigen headers outside the source tree" >&2
     exit 1
 fi
+# The installed Kokkos header has to name the execution and memory kinds
+# without the library's private -D flags.
+kokkos_config=$includedir/gpr/linalg/KokkosBuildConfig.h
+if [ -f "$kokkos_config" ]; then
+    cat >"$out/kokkos_kind.cpp" <<'EOF'
+#include <gpr/linalg/KokkosBackend.h>
+
+#include <cstdio>
+
+#define GPR_STRINGIFY(token) #token
+#define GPR_STRINGIFY_VALUE(token) GPR_STRINGIFY(token)
+
+int main()
+{
+    constexpr auto execution =
+        gpr::linalg::BackendTraits<gpr::linalg::backend::KokkosTag>::execution;
+    constexpr auto memory =
+        gpr::linalg::BackendTraits<gpr::linalg::backend::KokkosTag>::memory;
+    const char* execution_name = GPR_STRINGIFY_VALUE(GPR_KOKKOS_EXECUTION_KIND);
+    const char* memory_name = GPR_STRINGIFY_VALUE(GPR_KOKKOS_MEMORY_KIND);
+    if (execution_name[0] == '\0' || execution_name[0] == '@') return 1;
+    if (memory_name[0] == '\0' || memory_name[0] == '@') return 2;
+    if (static_cast<int>(execution) < 0 || static_cast<int>(memory) < 0)
+        return 3;
+    std::printf("%s %s\n", execution_name, memory_name);
+    return 0;
+}
+EOF
+    # shellcheck disable=SC2086
+    $cxx -std=c++20 -Wall -Wextra -Werror $cflags $eigen_cflags \
+        "$out/kokkos_kind.cpp" -o "$out/kokkos_kind"
+    kokkos_kinds=$(run_built "$out/kokkos_kind")
+    printf '%s\n' "$kokkos_kinds"
+    case $kokkos_kinds in
+    'Serial Host' | 'HostThreads Host' | 'Cuda CudaDevice' | \
+        'Hip HipDevice' | 'Sycl SyclDevice') ;;
+    *)
+        echo "Kokkos consumer: unexpected kinds: $kokkos_kinds" >&2
+        exit 1
+        ;;
+    esac
+fi
 reject_source_include "$eigen_cflags"
 cat >"$out/minimage_consumer.cpp" <<'EOF'
 #include <gpr/auxiliary/MinImage.h>

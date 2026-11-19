@@ -2372,17 +2372,20 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
                                1, 0.0);
         path.image(1).positions = positionAtDistance(0.5);
         const auto [energy, gradient] = surface(path.image(1).positions);
+        // Clang rejects a structured binding captured by an OpenMP lambda.
+        const Eigen::VectorXd measured_gradient = gradient;
         path.image(1).energy = energy;
-        path.image(1).gradient = gradient;
+        path.image(1).gradient = measured_gradient;
         path.image(1).evaluated = true;
         path.enableClimbingImage();
-        const double true_force = gpr::neb::saddleForceMagnitude(gradient);
+        const double true_force =
+            gpr::neb::saddleForceMagnitude(measured_gradient);
         // The measured force at the stepped geometry is the origin's force
         // scaled by `progress`, whatever the step.
         gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& position) {
             const auto answer = surface(position);
-            return std::make_pair(answer.first,
-                                  Eigen::VectorXd(progress * gradient));
+            return std::make_pair(
+                answer.first, Eigen::VectorXd(progress * measured_gradient));
         };
         int calls = 0;
         radius = 1.0;
