@@ -19,44 +19,89 @@ TEST(DerivativeProvider, AnalyticAndForceDifferenceAgree)
 {
     Matrix expected(3, 3);
     expected << 3.0, -0.5, 0.25, -0.5, 2.0, 0.75, 0.25, 0.75, 4.0;
-    const Vector offset = (Vector(3) << 0.2, -0.4, 0.1).finished();
-    const auto analytic = gpr::derivatives::makeAnalyticDerivativeProvider(
-        [expected](const Vector&) {
-            return [expected](const Vector& direction, Vector& action) {
-                action = expected * direction;
-                return true;
-            };
-        });
-    const auto finite_difference =
-        gpr::derivatives::makeFiniteDifferenceForceProvider(
-            [expected, offset](const Vector& position, Vector& force) {
-                force = -(expected * position + offset);
-                return true;
+    const Vector base_offset = (Vector(3) << 0.2, -0.4, 0.1).finished();
+    const gpr::derivatives::FiniteDifferenceOptions fine_options;
+    gpr::derivatives::FiniteDifferenceOptions coarse_options = fine_options;
+    coarse_options.relativeStep *= 2.0;
+    const double eps = std::numeric_limits<double>::epsilon();
+
+    for (const double force_scale: {1.0, 1.0 / fine_options.relativeStep}) {
+        const Vector offset = force_scale * base_offset;
+        const auto force_fn = [expected, offset](const Vector& point,
+                                                 Vector& force) {
+            force = -(expected * point + offset);
+            return true;
+        };
+        const auto analytic = gpr::derivatives::makeAnalyticDerivativeProvider(
+            [expected](const Vector&) {
+                return [expected](const Vector& direction, Vector& action) {
+                    action = expected * direction;
+                    return true;
+                };
             });
+        const auto finite_difference =
+            gpr::derivatives::makeFiniteDifferenceForceProvider(force_fn,
+                                                                fine_options);
+        const auto coarse_difference =
+            gpr::derivatives::makeFiniteDifferenceForceProvider(force_fn,
+                                                                coarse_options);
 
-    ASSERT_TRUE(analytic);
-    ASSERT_TRUE(finite_difference);
-    const Vector position = (Vector(3) << 0.4, -1.2, 2.5).finished();
-    Matrix analytic_hessian, finite_difference_hessian;
-    ASSERT_TRUE(analytic.hessian(position, analytic_hessian));
-    ASSERT_TRUE(finite_difference.hessian(position, finite_difference_hessian));
+        ASSERT_TRUE(analytic);
+        ASSERT_TRUE(finite_difference);
+        ASSERT_TRUE(coarse_difference);
+        const Vector position = (Vector(3) << 0.4, -1.2, 2.5).finished();
+        Matrix analytic_hessian, finite_difference_hessian, coarse_hessian;
+        ASSERT_TRUE(analytic.hessian(position, analytic_hessian));
+        ASSERT_TRUE(
+            finite_difference.hessian(position, finite_difference_hessian));
+        ASSERT_TRUE(coarse_difference.hessian(position, coarse_hessian));
 
-    const double relative_step =
-        gpr::derivatives::FiniteDifferenceOptions{}.relativeStep;
-    const double tolerance = kRoundoffSafety *
-                             std::numeric_limits<double>::epsilon() *
-                             std::max(1.0, expected.norm()) / relative_step;
-    EXPECT_LE((analytic_hessian - expected).norm(), tolerance);
-    EXPECT_LE((finite_difference_hessian - expected).norm(), tolerance);
+        Vector force_at_position;
+        ASSERT_TRUE(force_fn(position, force_at_position));
+        double min_step = gpr::derivatives::finiteDifferenceCoordinateStep(
+            position, 0, fine_options);
+        for (Eigen::Index col = 1; col < position.size(); ++col) {
+            min_step = std::min(
+                min_step, gpr::derivatives::finiteDifferenceCoordinateStep(
+                              position, col, fine_options));
+        }
+        const double analytic_tolerance =
+            kRoundoffSafety * eps * expected.stableNorm();
+        const double hessian_richardson =
+            (finite_difference_hessian - coarse_hessian).stableNorm() / 3.0;
+        const double hessian_roundoff =
+            eps * force_at_position.stableNorm() / min_step;
+        const double hessian_tolerance =
+            kRoundoffSafety * (hessian_richardson + hessian_roundoff);
+        EXPECT_LE((analytic_hessian - expected).stableNorm(),
+                  analytic_tolerance);
+        EXPECT_LE((finite_difference_hessian - expected).stableNorm(),
+                  hessian_tolerance);
 
-    const Vector direction = (Vector(3) << -0.25, 0.5, 1.5).finished();
-    Vector analytic_action, finite_difference_action;
-    ASSERT_TRUE(analytic.hessianVector(position, direction, analytic_action));
-    ASSERT_TRUE(finite_difference.hessianVector(position, direction,
-                                                finite_difference_action));
-    EXPECT_LE((analytic_action - expected * direction).norm(), tolerance);
-    EXPECT_LE((finite_difference_action - expected * direction).norm(),
-              tolerance * direction.norm());
+        const Vector direction = (Vector(3) << -0.25, 0.5, 1.5).finished();
+        Vector analytic_action, finite_difference_action, coarse_action;
+        ASSERT_TRUE(
+            analytic.hessianVector(position, direction, analytic_action));
+        ASSERT_TRUE(finite_difference.hessianVector(position, direction,
+                                                    finite_difference_action));
+        ASSERT_TRUE(coarse_difference.hessianVector(position, direction,
+                                                    coarse_action));
+        const double direction_step =
+            gpr::derivatives::finiteDifferenceDirectionStep(position,
+                                                            fine_options);
+        const double action_richardson =
+            (finite_difference_action - coarse_action).stableNorm() / 3.0;
+        const double action_roundoff =
+            (eps * force_at_position.stableNorm() / direction_step) *
+            direction.stableNorm();
+        const double action_tolerance =
+            kRoundoffSafety * (action_richardson + action_roundoff);
+        EXPECT_LE((analytic_action - expected * direction).stableNorm(),
+                  analytic_tolerance * direction.stableNorm());
+        EXPECT_LE(
+            (finite_difference_action - expected * direction).stableNorm(),
+            action_tolerance);
+    }
 }
 
 TEST(DerivativeProvider, RejectsInvalidInputsAndFailedForces)
