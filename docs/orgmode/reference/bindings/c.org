@@ -40,7 +40,7 @@ the training extrema. =gpr_bq_train_bounded_checked= stores an explicit box
 instead: each bound is finite, the lower value is strictly below the upper
 value, and every training coordinate lies in the closed interval. Length-scale
 fitting then uses that width and treats the endpoints as part of the design.
-Both calls stay on provisional ABI 1.18. =gpr_bq_append_checked= appends rows
+Both calls are part of ABI 1.14. =gpr_bq_append_checked= appends rows
 and optionally refits; a stored box rejects a new row that falls outside it.
 =gpr_bq_integrate_checked= integrates Lebesgue measure on a box.
 =gpr_bq_integrate_measure_checked= also accepts the uniform probability on
