@@ -1310,8 +1310,7 @@ int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
  * interval. Null noise_var with a zero length stores zero noise, as
  * gpr_bq_train_checked does. A null handle returns GPR_ERR_NULL_HANDLE. A
  * short buffer, a non-finite value, or a point outside the box returns
- * GPR_ERR_INVALID_ARG and leaves the model unchanged. This call stays on
- * provisional ABI 1.18. */
+ * GPR_ERR_INVALID_ARG and leaves the model unchanged. */
 int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
                                  const double* y, size_t y_len,
                                  const double* noise_var, size_t noise_var_len,
@@ -1358,7 +1357,7 @@ int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
  * Gaussian. For a box, lower and upper hold n_dims values and mean and
  * covariance may be null. For a Gaussian, mean holds n_dims values and
  * covariance holds n_dims * n_dims row-major values. mass_out receives the
- * measure mass: the volume, one, or one. Stays on provisional ABI 1.18. */
+ * measure mass: the volume, one, or one. */
 int gpr_bq_integrate_measure_checked(gpr_bq_t bq, int kind, const double* lower,
                                      size_t lower_len, const double* upper,
                                      size_t upper_len, const double* mean,
