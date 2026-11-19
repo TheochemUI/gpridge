@@ -174,6 +174,8 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_INVALID_ARG, e.what());
     } catch (const std::domain_error& e) {
         return fail(GPR_ERR_INVALID_ARG, e.what());
+    } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
+        return fail(GPR_ERR_OPTIMIZER, e.what());
     } catch (const std::exception& e) {
         return fail(g_oracle_failed ? GPR_ERR_ORACLE : GPR_ERR_INTERNAL,
                     e.what());
@@ -300,6 +302,7 @@ struct LiveHandles {
     std::unordered_set<gpr_model_s*> models;
     std::unordered_set<gpr_potential_s*> potentials;
     std::unordered_set<gpr_neb_s*> neb;
+    std::unordered_set<gpr_bq_s*> bq;
 };
 
 static LiveHandles& live_handles()
@@ -351,6 +354,15 @@ static int guard_model(const char* function, gpr_model_t model)
     if (handle_is_live(live_handles().models, model)) return GPR_SUCCESS;
     const std::string message =
         std::string(function) + ": model handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+static int guard_bq(const char* function, gpr_bq_t bq)
+{
+    if (!bq) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().bq, bq)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": bq handle is not live";
     return fail(GPR_ERR_NULL_HANDLE, message.c_str());
 }
 
@@ -2204,19 +2216,20 @@ gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config)
         fail(GPR_ERR_UNSUPPORTED, error.what());
         return nullptr;
     }
-    return result.release();
+    return publish_handle(live_handles().bq, std::move(result));
     GPR_CATCH_NULL
 }
 
 void gpr_bq_destroy(gpr_bq_t bq)
 {
-    delete bq;
+    if (!bq) return;
+    destroy_retired(__func__, "bq", bq, retire_handle(live_handles().bq, bq));
 }
 
 int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     const gpr_bq_config_t defaults = gpr_bq_config_defaults();
     try {
         bq->model->reset(bq_config(config != nullptr ? *config : defaults));
@@ -2229,17 +2242,20 @@ int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config)
 
 int gpr_bq_dimension(gpr_bq_t bq)
 {
-    return bq != nullptr ? bq->model->dimension() : 0;
+    if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    return bq->model->dimension();
 }
 
 int gpr_bq_n_observations(gpr_bq_t bq)
 {
-    return bq != nullptr ? bq->model->observationCount() : 0;
+    if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    return bq->model->observationCount();
 }
 
 int gpr_bq_n_lengthscales(gpr_bq_t bq)
 {
-    return bq != nullptr ? bq->model->lengthscaleCount() : 0;
+    if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    return bq->model->lengthscaleCount();
 }
 
 int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
@@ -2256,7 +2272,7 @@ int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
     } else if (noise_var_len != 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!X || !y || n_obs <= 0 || n_dims != bq->model->dimension() ||
         !all_finite(X, grid) || !all_finite(y, n_obs)) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -2271,6 +2287,8 @@ int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
     try {
         bq->model->train(bq_matrix(X, n_obs, n_dims),
                          Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise);
+    } catch (const gpr::bo::BayesianQuadratureInferenceError&) {
+        throw;
     } catch (const std::runtime_error& error) {
         if (std::string(error.what()).find("Cholesky") != std::string::npos) {
             return fail(GPR_ERR_CHOLESKY, error.what());
@@ -2300,7 +2318,7 @@ int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
     } else if (noise_var_len != 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!X || !y || !lower || !upper || n_obs <= 0 ||
         n_dims != bq->model->dimension() || !all_finite(X, grid) ||
         !all_finite(y, n_obs) || !all_finite(lower, n_dims) ||
@@ -2319,6 +2337,8 @@ int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
                          Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise,
                          Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
                          Eigen::Map<const Eigen::VectorXd>(upper, n_dims));
+    } catch (const gpr::bo::BayesianQuadratureInferenceError&) {
+        throw;
     } catch (const std::runtime_error& error) {
         if (std::string(error.what()).find("Cholesky") != std::string::npos) {
             return fail(GPR_ERR_CHOLESKY, error.what());
@@ -2344,7 +2364,7 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
     } else if (noise_var_len != 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!X_new || !y_new || n_new <= 0 || n_dims != bq->model->dimension() ||
         !all_finite(X_new, grid) || !all_finite(y_new, n_new)) {
@@ -2361,6 +2381,8 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
         bq->model->append(bq_matrix(X_new, n_new, n_dims),
                           Eigen::Map<const Eigen::VectorXd>(y_new, n_new),
                           noise, refit != 0);
+    } catch (const gpr::bo::BayesianQuadratureInferenceError&) {
+        throw;
     } catch (const std::runtime_error& error) {
         if (std::string(error.what()).find("Cholesky") != std::string::npos) {
             return fail(GPR_ERR_CHOLESKY, error.what());
@@ -2377,7 +2399,7 @@ int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
                                        size_t lengthscales_len)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     const int count = bq->model->lengthscaleCount();
     if (lengthscales_out != nullptr) {
@@ -2415,7 +2437,7 @@ int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
 int gpr_bq_get_lengthscales_checked(gpr_bq_t bq, double* out, size_t out_len)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     const int count = bq->model->lengthscaleCount();
     GPR_CHECK_EXTENT("out", out, out_len, count);
     if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -2429,7 +2451,7 @@ int gpr_bq_set_lengthscales_checked(gpr_bq_t bq, const double* values,
                                     size_t values_len)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     const int count = bq->model->lengthscaleCount();
     GPR_CHECK_EXTENT("values", values, values_len, count);
     if (!values || values_len != static_cast<size_t>(count)) {
@@ -2444,7 +2466,7 @@ int gpr_bq_set_lengthscales_checked(gpr_bq_t bq, const double* values,
 int gpr_bq_get_magn_sigma2(gpr_bq_t bq, double* out)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     *out = bq->model->signalVariance();
     return GPR_SUCCESS;
@@ -2454,7 +2476,7 @@ int gpr_bq_get_magn_sigma2(gpr_bq_t bq, double* out)
 int gpr_bq_set_magn_sigma2(gpr_bq_t bq, double value)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     bq->model->setSignalVariance(value);
     return GPR_SUCCESS;
     GPR_CATCH
@@ -2463,7 +2485,7 @@ int gpr_bq_set_magn_sigma2(gpr_bq_t bq, double value)
 int gpr_bq_get_extra_sigma2(gpr_bq_t bq, double* out)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     *out = bq->model->extraNoiseVariance();
     return GPR_SUCCESS;
@@ -2473,7 +2495,7 @@ int gpr_bq_get_extra_sigma2(gpr_bq_t bq, double* out)
 int gpr_bq_set_extra_sigma2(gpr_bq_t bq, double value)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     bq->model->setExtraNoiseVariance(value);
     return GPR_SUCCESS;
     GPR_CATCH
@@ -2495,7 +2517,7 @@ int gpr_bq_predict_batch_checked(gpr_bq_t bq, const double* X_queries,
     } else if (var_len != 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!X_queries || !mean_out || n_queries <= 0 ||
         n_dims != bq->model->dimension() || !all_finite(X_queries, grid)) {
@@ -2525,7 +2547,7 @@ int gpr_bq_kernel_mean_checked(gpr_bq_t bq, const double* lower,
     GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
     if (X != nullptr) GPR_CHECK_EXTENT("X", X, X_len, grid);
     GPR_CHECK_EXTENT("z_out", z_out, z_len, n_points > 0 ? n_points : -1);
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained() &&
         (!(bq->model->signalVariance() > 0.0) ||
          (bq->model->lengthscales().array() <= 0.0).any())) {
@@ -2563,7 +2585,7 @@ int gpr_bq_kernel_double_integral_checked(gpr_bq_t bq, const double* lower,
     GPR_TRY
     GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
     GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained() &&
         (!(bq->model->signalVariance() > 0.0) ||
          (bq->model->lengthscales().array() <= 0.0).any())) {
@@ -2588,7 +2610,7 @@ int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
     GPR_TRY
     GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
     GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!lower || !upper || !report || n_dims != bq->model->dimension()) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
@@ -2623,7 +2645,7 @@ static int bq_measure_report(gpr_bq_t bq, int kind, const double* lower,
                              size_t covariance_len, int n_dims,
                              gpr::bo::BayesianQuadratureIntegralReport* out)
 {
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!out || n_dims != bq->model->dimension() ||
         (kind != GPR_BQ_MEASURE_LEBESGUE_BOX &&
@@ -2657,7 +2679,11 @@ static int bq_measure_report(gpr_bq_t bq, int kind, const double* lower,
         measure.lower = Eigen::Map<const Eigen::VectorXd>(lower, n_dims);
         measure.upper = Eigen::Map<const Eigen::VectorXd>(upper, n_dims);
     }
-    *out = bq->model->integrateReport(measure);
+    try {
+        *out = bq->model->integrateReport(measure);
+    } catch (const std::domain_error& error) {
+        return fail(GPR_ERR_UNSUPPORTED, error.what());
+    }
     return GPR_SUCCESS;
 }
 
@@ -2723,7 +2749,7 @@ int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
 int gpr_bq_set_basis(gpr_bq_t bq, int basis)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     gpr::bo::BayesianQuadratureBasis value;
     if (basis == -1) {
         value = gpr::bo::BayesianQuadratureBasis::FollowConfig;
@@ -2744,7 +2770,7 @@ int gpr_bq_set_basis(gpr_bq_t bq, int basis)
 int gpr_bq_get_basis(gpr_bq_t bq, int* basis_out)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!basis_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     *basis_out = static_cast<int>(bq->model->basis());
     return GPR_SUCCESS;
@@ -2783,7 +2809,7 @@ int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
     GPR_CHECK_EXTENT("mean_out", mean_out, mean_len,
                      n_limits > 0 ? n_limits : -1);
     GPR_CHECK_EXTENT("covariance_out", covariance_out, covariance_len, square);
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!lower || !upper_limits || !mean_out || !covariance_out ||
         n_limits <= 0 || n_dims != bq->model->dimension() ||
@@ -2817,7 +2843,7 @@ int gpr_bq_sample_cumulative_checked(gpr_bq_t bq, const double* lower,
     GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
     GPR_CHECK_EXTENT("upper_limits", upper_limits, upper_limits_len, grid);
     GPR_CHECK_EXTENT("draws_out", draws_out, draws_len, output);
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!lower || !upper_limits || !draws_out || n_limits <= 0 ||
         n_draws <= 0 || n_dims != bq->model->dimension() ||
@@ -2855,7 +2881,7 @@ int gpr_bq_candidate_variance_reduction_checked(
     } else if (cand_noise_len != 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!lower || !upper || !X_candidates || !delta_var_out ||
         n_candidates <= 0 || n_dims != bq->model->dimension()) {
@@ -2899,7 +2925,7 @@ int gpr_bq_select_batch_candidates_checked(
     } else if (cand_noise_len != 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!lower || !upper || !X_candidates || !selected_indices_out ||
         !step_reductions_out || n_candidates <= 0 ||
@@ -2929,7 +2955,7 @@ int gpr_bq_calibrate_loo_checked(gpr_bq_t bq, double nominal_probability,
                                  gpr_calibration_report_t* report)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     if (!report) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     const auto source = bq->model->calibrateLoo(nominal_probability);
@@ -2946,7 +2972,7 @@ int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
                                         size_t z_scores_len)
 {
     GPR_TRY
-    if (!bq) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_bq(__func__, bq)) return live;
     if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
     const int count = bq->model->observationCount();
     GPR_CHECK_EXTENT("z_scores_out", z_scores_out, z_scores_len, count);
