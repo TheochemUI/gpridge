@@ -196,6 +196,16 @@ Eigen::VectorXd DenseCholeskySolver::quadraticDiagonal(
 Eigen::VectorXd DenseCholeskySolver::posteriorVarianceDiagonal(
     const EigenMatrix& B, const Eigen::VectorXd& prior) const
 {
+#ifdef GPR_LINALG_KOKKOS
+    // The resident factor is the one whiten, solve and quadraticDiagonal
+    // use, so the variance must come from it too: the host factor_ can be
+    // empty, or a different factorization than the mean's.
+    if (resident_) {
+        if (!stablePosteriorVarianceEnabled())
+            return prior - resident_->squaredNorms(B);
+        return borderedCholeskyDiagonal(prior, resident_->forward(B));
+    }
+#endif
     return backend_.bordered_cholesky_diagonal(factor_, B, prior);
 }
 
