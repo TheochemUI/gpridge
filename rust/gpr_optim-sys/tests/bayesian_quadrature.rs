@@ -66,6 +66,43 @@ fn cumulative_1d_convenience_and_seeded_sampling_are_deterministic() {
 }
 
 #[test]
+fn runtime_integral_and_sample_shape_match_the_c_reference() {
+    let mut bq =
+        BayesianQuadrature::new_1d(BqKernel::SquaredExponential, BqHyperMode::Marginalized)
+            .expect("create BQ");
+    let x = [0.0, 0.2, 0.5, 0.75, 1.0];
+    let y: Vec<_> = x.iter().map(|v| v * v).collect();
+    let noise = [1e-6, 2e-6, 4e-6, 8e-6, 16e-6];
+    bq.train_1d(&x, &y, &noise).expect("train BQ");
+    let integral = bq.integrate_1d(0.0, 1.0).expect("integrate");
+    const TOLERANCE: f64 = 1e-13;
+    assert!((integral.mean - 0.3357620041489735).abs() <= TOLERANCE);
+    assert!((integral.variance - 6.6371206824763728e-5).abs() <= TOLERANCE);
+    let limits = [0.2, 0.5, 0.8, 1.0];
+    let draws = bq
+        .sample_cumulative_1d(0.0, &limits, 3, 0x5eed)
+        .expect("sample cumulative");
+    assert_eq!(draws.len(), 3 * 4);
+    let reference = [
+        0.011793567179706619,
+        0.036262910797157495,
+        0.17268116861455199,
+        0.3310728403982518,
+        0.0078152066273298182,
+        0.031999028950954633,
+        0.16181680108748939,
+        0.33719084904935015,
+        0.0051005013667755729,
+        0.036773124703290513,
+        0.16950853357570939,
+        0.3263596714852342,
+    ];
+    for (actual, expected) in draws.iter().zip(reference) {
+        assert!((*actual - expected).abs() <= TOLERANCE);
+    }
+}
+
+#[test]
 fn cumulative_nd_and_candidate_noise_interpolation_or_override() {
     let bq = trained_1d();
     let cumulative = bq

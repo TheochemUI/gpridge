@@ -185,6 +185,7 @@ module gpr_optim
   public :: c_gpr_bq_config_defaults, c_gpr_bq_create, c_gpr_bq_destroy
   public :: c_gpr_bq_reset, c_gpr_bq_dimension, c_gpr_bq_n_observations
   public :: c_gpr_bq_n_lengthscales, c_gpr_bq_train_checked
+  public :: c_gpr_bq_train_bounded_checked
   public :: c_gpr_bq_append_checked, c_gpr_bq_fit_hyperparameters_checked
   public :: c_gpr_bq_get_lengthscales_checked, c_gpr_bq_set_lengthscales_checked
   public :: c_gpr_bq_get_magn_sigma2, c_gpr_bq_set_magn_sigma2
@@ -192,6 +193,9 @@ module gpr_optim
   public :: c_gpr_bq_predict_batch_checked, c_gpr_bq_kernel_mean_checked
   public :: c_gpr_bq_kernel_double_integral_checked, c_gpr_bq_integrate_checked
   public :: c_gpr_bq_integrate_report_checked
+  public :: c_gpr_bq_integrate_measure_checked
+  public :: c_gpr_bq_integrate_uncertainty_checked
+  public :: c_gpr_bq_set_basis, c_gpr_bq_get_basis
   public :: c_gpr_bq_integrate_cumulative_checked
   public :: c_gpr_bq_sample_cumulative_checked
   public :: c_gpr_bq_candidate_variance_reduction_checked

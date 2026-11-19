@@ -760,7 +760,7 @@ def check_python(spec: dict) -> dict:
         "gpr_bq_sample_cumulative_checked": ("core_cls", "_core", "BayesianQuadrature.sample_cumulative", ("lower", "upper_limits", "n_draws", "seed"), "NDArray", ()),
         "gpr_bq_candidate_variance_reduction_checked": ("core_cls", "_core", "BayesianQuadrature.candidate_variance_reduction", ("lower", "upper", "candidates", "noise_var"), "NDArray", ()),
         "gpr_bq_select_batch_candidates_checked": ("core_cls", "_core", "BayesianQuadrature.select_batch_candidates", ("lower", "upper", "candidates", "noise_var", "batch_size"), "tuple[", ()),
-        "gpr_bq_calibrate_loo_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo", ("nominal_probability",), "tuple[", ()),
+        "gpr_bq_calibrate_loo_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo", ("nominal_probability",), "dict[", ()),
         "gpr_bq_calibrate_loo_scores_checked": ("core_cls", "_core", "BayesianQuadrature.calibrate_loo_scores", ("nominal_probability",), "tuple[", ()),
     })
 

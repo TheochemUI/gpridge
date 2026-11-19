@@ -4520,42 +4520,68 @@ NB_MODULE(_core, m) {
              const Eigen::VectorXd &upper,
              const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                  Eigen::RowMajor> &x,
-             const Eigen::VectorXd &noise) {
+             nb::object noise_var) {
+            std::vector<double> noise;
+            const double *noise_data = nullptr;
+            size_t noise_size = 0;
+            if (!noise_var.is_none()) {
+              noise = nb::cast<std::vector<double>>(noise_var);
+              noise_data = noise.data();
+              noise_size = noise.size();
+            }
             Eigen::VectorXd out(x.rows());
             raise_for_c_status(gpr_bq_candidate_variance_reduction_checked(
                 self.ptr, lower.data(), lower.size(), upper.data(),
-                upper.size(), x.data(), x.size(), noise.data(), noise.size(),
+                upper.size(), x.data(), x.size(), noise_data, noise_size,
                 x.rows(), x.cols(), out.data(), out.size()));
             return out;
           },
-          "lower"_a, "upper"_a, "candidates"_a, "noise_var"_a)
+          "lower"_a, "upper"_a, "candidates"_a, "noise_var"_a = nb::none())
       .def(
           "select_batch_candidates",
           [](PyBayesianQuadrature &self, const Eigen::VectorXd &lower,
              const Eigen::VectorXd &upper,
              const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                  Eigen::RowMajor> &x,
-             const Eigen::VectorXd &noise, int batch_size) {
+             nb::object noise_var, int batch_size) {
+            std::vector<double> noise;
+            const double *noise_data = nullptr;
+            size_t noise_size = 0;
+            if (!noise_var.is_none()) {
+              noise = nb::cast<std::vector<double>>(noise_var);
+              noise_data = noise.data();
+              noise_size = noise.size();
+            }
             std::vector<int> selected(static_cast<size_t>(batch_size));
             std::vector<double> reductions(static_cast<size_t>(batch_size));
             raise_for_c_status(gpr_bq_select_batch_candidates_checked(
                 self.ptr, lower.data(), lower.size(), upper.data(),
-                upper.size(), x.data(), x.size(), noise.data(), noise.size(),
+                upper.size(), x.data(), x.size(), noise_data, noise_size,
                 x.rows(), x.cols(), batch_size, selected.data(),
                 selected.size(), reductions.data(), reductions.size()));
             return nb::make_tuple(selected, reductions);
           },
-          "lower"_a, "upper"_a, "candidates"_a, "noise_var"_a, "batch_size"_a)
+          "lower"_a, "upper"_a, "candidates"_a, "noise_var"_a.none(),
+          "batch_size"_a)
       .def(
           "calibrate_loo",
           [](PyBayesianQuadrature &self, double probability) {
             gpr_calibration_report_t report{};
             raise_for_c_status(
                 gpr_bq_calibrate_loo_checked(self.ptr, probability, &report));
-            return nb::make_tuple(report.components, report.nominal_probability,
-                                  report.empirical_coverage,
-                                  report.calibrated_coverage,
-                                  report.calibration_scale);
+            nb::dict out;
+            out["components"] = report.components;
+            out["nominal_probability"] = report.nominal_probability;
+            out["empirical_coverage"] = report.empirical_coverage;
+            out["calibrated_coverage"] = report.calibrated_coverage;
+            out["posterior_variance_scale"] = report.posterior_variance_scale;
+            out["calibration_scale"] = report.calibration_scale;
+            out["mean_standardized_residual"] =
+                report.mean_standardized_residual;
+            out["rms_standardized_residual"] = report.rms_standardized_residual;
+            out["mean_log_predictive_density"] =
+                report.mean_log_predictive_density;
+            return out;
           },
           "nominal_probability"_a)
       .def(

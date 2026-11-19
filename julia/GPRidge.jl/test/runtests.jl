@@ -40,6 +40,43 @@ end
     @test atoms_n_pairtypes(frozen) == 3
 end
 
+@testset "Bayesian quadrature runtime surface" begin
+    bq = BayesianQuadrature()
+    x = reshape([0.0, 0.2, 0.5, 0.75, 1.0], :, 1)
+    y = vec(x) .^ 2
+    noise = [1e-6, 2e-6, 4e-6, 8e-6, 16e-6]
+    bq_train!(bq, x, y, noise)
+    integral = bq_integrate(bq, [0.0], [1.0])
+    tolerance = 1e-13
+    @test isapprox(integral.mean, 0.3357620041489735; atol=tolerance, rtol=0.0)
+    @test isapprox(
+        integral.variance, 6.6371206824763728e-5; atol=tolerance, rtol=0.0
+    )
+    limits = reshape([0.2, 0.5, 0.8, 1.0], :, 1)
+    draws = bq_sample_cumulative(bq, [0.0], limits, 3; seed=UInt64(0x5eed))
+    @test size(draws) == (3, 4)
+    reference_draws = [
+        0.011793567179706619 0.036262910797157495 0.17268116861455199 0.3310728403982518
+        0.0078152066273298182 0.031999028950954633 0.16181680108748939 0.33719084904935015
+        0.0051005013667755729 0.036773124703290513 0.16950853357570939 0.3263596714852342
+    ]
+    @test isapprox(draws, reference_draws; atol=tolerance, rtol=0.0)
+    candidates = reshape([0.1, 0.4, 0.9], :, 1)
+    reductions = bq_candidate_variance_reduction(
+        bq, [0.0], [1.0], candidates, nothing
+    )
+    @test length(reductions) == 3
+    selected = bq_select_batch_candidates(
+        bq, [0.0], [1.0], candidates, nothing, 2
+    )
+    @test length(selected.indices) == 2
+    report = bq_calibrate_loo(bq, 0.9)
+    @test report.components == 5
+    scores = bq_calibrate_loo_scores(bq, 0.9)
+    @test scores.report.summary.components == 5
+    @test length(scores.z_scores) == 5
+end
+
 @testset "model" begin
     n_obs = 4
     n_coords = 6

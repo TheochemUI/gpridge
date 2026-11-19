@@ -76,6 +76,41 @@ TEST(CapiBq, CumulativeMomentsAndSamplesAreJointAndDeterministic)
     gpr_bq_destroy(bq);
 }
 
+TEST(CapiBq, RuntimeReferenceForLanguageBindings)
+{
+    gpr_bq_t bq = gpr_bq_create(nullptr);
+    ASSERT_NE(bq, nullptr);
+    const double points[] = {0.0, 0.2, 0.5, 0.75, 1.0};
+    const double values[] = {0.0, 0.04, 0.25, 0.5625, 1.0};
+    const double noise[] = {1e-6, 2e-6, 4e-6, 8e-6, 16e-6};
+    ASSERT_EQ(gpr_bq_train_checked(bq, points, 5, values, 5, noise, 5, 5, 1),
+              GPR_SUCCESS);
+    const double lower = 0.0;
+    const double upper = 1.0;
+    double mean = 0.0;
+    double variance = 0.0;
+    ASSERT_EQ(
+        gpr_bq_integrate_checked(bq, &lower, 1, &upper, 1, 1, &mean, &variance),
+        GPR_SUCCESS);
+    constexpr double tolerance = 1e-13;
+    EXPECT_NEAR(mean, 0.3357620041489735, tolerance);
+    EXPECT_NEAR(variance, 6.6371206824763728e-05, tolerance);
+    const double limits[] = {0.2, 0.5, 0.8, 1.0};
+    double draws[12] = {};
+    ASSERT_EQ(gpr_bq_sample_cumulative_checked(bq, &lower, 1, limits, 4, 4, 1,
+                                               3, 0x5eed, draws, 12),
+              GPR_SUCCESS);
+    constexpr double reference[] = {
+        0.011793567179706619, 0.036262910797157495,  0.17268116861455199,
+        0.3310728403982518,   0.0078152066273298182, 0.031999028950954633,
+        0.16181680108748939,  0.33719084904935015,   0.0051005013667755729,
+        0.036773124703290513, 0.16950853357570939,   0.3263596714852342,
+    };
+    for (std::size_t index = 0; index < std::size(reference); ++index)
+        EXPECT_NEAR(draws[index], reference[index], tolerance);
+    gpr_bq_destroy(bq);
+}
+
 TEST(CapiBq, ReturnsEveryLeaveOneOutZScore)
 {
     gpr_bq_t bq = gpr_bq_create(nullptr);
