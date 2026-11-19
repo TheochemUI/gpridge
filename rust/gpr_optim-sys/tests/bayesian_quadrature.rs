@@ -91,3 +91,53 @@ fn cumulative_nd_and_candidate_noise_interpolation_or_override() {
     assert_eq!(selected.indices.len(), 2);
     assert_eq!(selected.reductions.len(), 2);
 }
+
+fn polynomial(x: f64) -> f64 {
+    6.0 * x * (1.0 - x) * (0.5 - x) + 1.5 * x * (1.0 - x)
+}
+
+#[test]
+fn explicit_box_matches_the_inferred_box_when_endpoints_are_present() {
+    let x = [0.0, 0.25, 0.5, 0.75, 1.0];
+    let y: Vec<f64> = x.iter().copied().map(polynomial).collect();
+    let noise = [0.0; 5];
+    let mut inferred =
+        BayesianQuadrature::new_1d(BqKernel::SquaredExponential, BqHyperMode::Marginalized)
+            .expect("inferred model");
+    inferred.train_1d(&x, &y, &noise).expect("inferred train");
+    let mut bounded =
+        BayesianQuadrature::new_1d(BqKernel::SquaredExponential, BqHyperMode::Marginalized)
+            .expect("bounded model");
+    bounded
+        .train_bounded_1d(&x, &y, &noise, 0.0, 1.0)
+        .expect("bounded train");
+    let left = inferred.integrate_1d(0.0, 1.0).expect("inferred integral");
+    let right = bounded.integrate_1d(0.0, 1.0).expect("bounded integral");
+    assert_eq!(left.mean.to_bits(), right.mean.to_bits());
+    assert_eq!(left.variance.to_bits(), right.variance.to_bits());
+
+    let interior = [0.12, 0.31, 0.48, 0.67, 0.86];
+    let interior_y: Vec<f64> = interior.iter().copied().map(polynomial).collect();
+    inferred
+        .train_1d(&interior, &interior_y, &noise)
+        .expect("interior inferred");
+    bounded
+        .train_bounded_1d(&interior, &interior_y, &noise, 0.0, 1.0)
+        .expect("interior bounded");
+    let inferred_integral = inferred.integrate_1d(0.0, 1.0).expect("interior integral");
+    let bounded_integral = bounded.integrate_1d(0.0, 1.0).expect("box integral");
+    let scale = inferred_integral.mean.abs().max(bounded_integral.mean.abs()).max(1.0);
+    assert!(
+        (inferred_integral.mean - bounded_integral.mean).abs()
+            > 128.0 * f64::EPSILON * scale
+    );
+    let saved = bounded_integral.mean.to_bits();
+    assert!(bounded
+        .train_bounded_1d(&interior, &interior_y, &noise, 0.3, 0.4)
+        .is_err());
+    assert_eq!(bounded.n_observations(), 5);
+    assert_eq!(
+        bounded.integrate_1d(0.0, 1.0).expect("unchanged").mean.to_bits(),
+        saved
+    );
+}
