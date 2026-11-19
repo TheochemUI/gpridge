@@ -2541,6 +2541,21 @@ if get_option('with_tests')
             args: [doc_runner, '--coverage'],
             suite: 'docs',
         )
+        # Every C function has a row in the reference tables and a
+        # documentation comment in the header.
+        c_reference_check = meson.project_source_root() / 'scripts/check_c_api_reference.py'
+        test(
+            'docs_c_api_reference',
+            find_program('python3'),
+            args: [c_reference_check],
+            suite: 'docs',
+        )
+        test(
+            'docs_c_api_reference_self_test',
+            find_program('python3'),
+            args: [c_reference_check, '--self-test'],
+            suite: 'docs',
+        )
     endif
 
     run_command(
