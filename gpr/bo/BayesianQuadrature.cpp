@@ -1651,7 +1651,13 @@ public:
                 const double node_mean =
                     values_[observation] -
                     posterior.alpha[observation] / precision;
-                const double node_variance = posterior.tp_scale / precision;
+                const double observation_noise =
+                    noise_[observation] + posterior.extra_noise_variance;
+                const double observed_variance = 1.0 / precision;
+                const double node_variance =
+                    observation_noise +
+                    posterior.tp_scale *
+                        std::max(0.0, observed_variance - observation_noise);
                 const double residual = values_[observation] - node_mean;
                 const double node_log_density =
                     -0.5 * (std::log(2.0 * std::acos(-1.0) * node_variance) +
