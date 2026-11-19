@@ -6,6 +6,7 @@
 
 #ifdef USE_CAPNP
 #include <capnp/dynamic.h>
+#include <kj/exception.h>
 
 #include <algorithm>
 #include <array>
@@ -31,20 +32,33 @@
 
 namespace gpr::io {
 
-ConfigValueRangeError::ConfigValueRangeError(std::string key, Reason reason)
+ConfigValueRangeError::ConfigValueRangeError(std::string path, Reason reason)
     : std::invalid_argument(
           std::string(reason == Reason::NotFinite     ? "Non-finite"
                       : reason == Reason::NotIntegral ? "Fractional"
                                                       : "Out-of-range") +
-          " value for integer configuration key: " + key),
-      key_(std::move(key)),
+          " value for integer configuration key: " + path),
+      key_(),
+      path_(std::move(path)),
       reason_(reason)
 {
+    const auto pos = path_.rfind('.');
+    key_ = (pos == std::string::npos) ? path_ : path_.substr(pos + 1);
 }
 
 namespace {
 
-std::vector<std::string> g_key_context;
+thread_local std::vector<std::string> g_key_context;
+
+constexpr std::size_t kMaxSuggestionDistance = 3;
+constexpr std::size_t kSuggestionCharsPerEdit = 4;
+
+std::size_t suggestionDistanceLimit(std::size_t token_length)
+{
+    return std::max<std::size_t>(
+        1, std::min(kMaxSuggestionDistance,
+                    token_length / kSuggestionCharsPerEdit));
+}
 
 struct ScopedKeyContext {
     explicit ScopedKeyContext(std::string context)
@@ -94,7 +108,7 @@ bool allowUnknownTomlKeys()
 }
 
 std::string joinQuoted(
-    const std::vector<std::pair<std::size_t, std::string_view>>& names)
+    const std::vector<std::pair<std::size_t, std::string>>& names)
 {
     std::ostringstream out;
     for (std::size_t i = 0; i < names.size(); ++i) {
@@ -138,21 +152,24 @@ void rejectUnknownKeys(const toml::table& table,
         const std::string_view key = entry.first.str();
         if (std::find(allowed.begin(), allowed.end(), key) != allowed.end())
             continue;
-        std::vector<std::pair<std::size_t, std::string_view>> candidates;
+        std::vector<std::pair<std::size_t, std::string>> candidates;
         candidates.reserve(allowed.size());
         for (const auto name: allowed)
-            candidates.emplace_back(editDistance(key, name), name);
+            candidates.emplace_back(editDistance(key, name), std::string(name));
         std::sort(candidates.begin(), candidates.end(),
                   [](const auto& left, const auto& right) {
-                      return left.first < right.first;
+                      if (left.first != right.first)
+                          return left.first < right.first;
+                      return left.second < right.second;
                   });
         const std::string full_key =
             (context.empty() ? std::string(key)
                              : std::string(context) + "." + std::string(key));
         const std::string suggestion =
-            (!candidates.empty() && candidates.front().first <= 3)
-                ? std::string("; did you mean '") +
-                      std::string(candidates.front().second) + "'?"
+            (!candidates.empty() &&
+             candidates.front().first <= suggestionDistanceLimit(key.size()))
+                ? std::string(" Did you mean '") + candidates.front().second +
+                      "'?"
                 : "";
         const std::string valid =
             " Valid keys: " + joinQuoted(candidates) + ".";
@@ -228,20 +245,22 @@ Enum parseEnumValue(
 {
     for (const auto& [token, parsed]: options)
         if (value == token) return parsed;
-    std::vector<std::pair<std::size_t, std::string_view>> candidates;
+    std::vector<std::pair<std::size_t, std::string>> candidates;
     candidates.reserve(options.size());
     for (const auto& [token, parsed]: options) {
         (void)parsed;
-        candidates.emplace_back(editDistance(value, token), token);
+        candidates.emplace_back(editDistance(value, token), std::string(token));
     }
     std::sort(candidates.begin(), candidates.end(),
               [](const auto& left, const auto& right) {
-                  return left.first < right.first;
+                  if (left.first != right.first)
+                      return left.first < right.first;
+                  return left.second < right.second;
               });
     const std::string suggestion =
-        (!candidates.empty() && candidates.front().first <= 3)
-            ? std::string("; did you mean '") +
-                  std::string(candidates.front().second) + "'?"
+        (!candidates.empty() &&
+         candidates.front().first <= suggestionDistanceLimit(value.size()))
+            ? std::string(" Did you mean '") + candidates.front().second + "'?"
             : "";
     throw std::invalid_argument(
         "Invalid value for configuration key: " + std::string(key_path) +
@@ -847,6 +866,70 @@ void populateTrust(const toml::table& root, gpr::schema::NebParams::Builder neb)
 
 // TOML is an input notation for the schema. Unknown fields and mismatched
 // value types are rejected by the schema rather than silently discarded.
+std::string snakeCase(std::string_view camel)
+{
+    std::string snake;
+    snake.reserve(camel.size() + camel.size() / 4);
+    for (std::size_t i = 0; i < camel.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(camel[i]);
+        if (std::isupper(c)) {
+            if (i != 0) snake.push_back('_');
+            snake.push_back(static_cast<char>(std::tolower(c)));
+        } else {
+            snake.push_back(static_cast<char>(c));
+        }
+    }
+    return snake;
+}
+
+std::string capnpTypeName(capnp::Type type)
+{
+    using T = capnp::schema::Type;
+    switch (type.which()) {
+        case T::VOID:
+            return "void";
+        case T::BOOL:
+            return "bool";
+        case T::INT8:
+        case T::INT16:
+        case T::INT32:
+        case T::INT64:
+        case T::UINT8:
+        case T::UINT16:
+        case T::UINT32:
+        case T::UINT64:
+            return "integer";
+        case T::FLOAT32:
+        case T::FLOAT64:
+            return "float";
+        case T::TEXT:
+            return "string";
+        case T::LIST:
+            return "array";
+        case T::STRUCT:
+            return "table";
+        default:
+            return "value";
+    }
+}
+
+std::vector<std::pair<std::size_t, std::string>> schemaCandidates(
+    std::string_view token, capnp::DynamicStruct::Builder output)
+{
+    std::vector<std::pair<std::size_t, std::string>> candidates;
+    for (const auto field: output.getSchema().getFields()) {
+        std::string name = snakeCase(field.getProto().getName().cStr());
+        candidates.emplace_back(editDistance(token, name), std::move(name));
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const auto& left, const auto& right) {
+                  if (left.first != right.first)
+                      return left.first < right.first;
+                  return left.second < right.second;
+              });
+    return candidates;
+}
+
 void populatePotentialStruct(const toml::table& table,
                              capnp::DynamicStruct::Builder output,
                              std::string path_prefix = {});
@@ -886,7 +969,8 @@ capnp::DynamicValue::Reader potentialScalar(const toml::node& node,
     if (const auto* value = node.as_string())
         return capnp::Text::Reader(value->get());
     throw std::invalid_argument(
-        "Potential settings require scalar values, tables or arrays");
+        "Invalid type for configuration key: " + std::string(key_path) +
+        " (expected scalar value)");
 }
 
 void populatePotentialList(const toml::array& values,
@@ -894,19 +978,27 @@ void populatePotentialList(const toml::array& values,
                            capnp::DynamicList::Builder output)
 {
     for (std::size_t i = 0; i < values.size(); ++i) {
+        const std::string path =
+            std::string(path_prefix) + "[" + std::to_string(i) + "]";
         const auto& value = values[i];
         if (const auto* table = value.as_table())
             populatePotentialStruct(*table,
-                                    output[i].as<capnp::DynamicStruct>(),
-                                    std::string(path_prefix));
+                                    output[i].as<capnp::DynamicStruct>(), path);
         else if (const auto* list = value.as_array())
             populatePotentialList(
-                *list, path_prefix,
+                *list, path,
                 output.init(i, list->size()).as<capnp::DynamicList>());
         else
-            output.set(
-                i, potentialScalar(value, output.getSchema().getElementType(),
-                                   path_prefix));
+            try {
+                output.set(
+                    i, potentialScalar(
+                           value, output.getSchema().getElementType(), path));
+            } catch (const kj::Exception&) {
+                throw std::invalid_argument(
+                    "Invalid type for configuration key: " + path +
+                    " (expected " +
+                    capnpTypeName(output.getSchema().getElementType()) + ")");
+            }
     }
 }
 
@@ -931,7 +1023,22 @@ void populatePotentialStruct(const toml::table& table,
                                 : c;
             upper = false;
         }
-        auto field = output.getSchema().getFieldByName(field_name.c_str());
+        capnp::StructSchema::Field field;
+        try {
+            field = output.getSchema().getFieldByName(field_name.c_str());
+        } catch (const kj::Exception&) {
+            const auto candidates = schemaCandidates(key_text, output);
+            const std::string suggestion =
+                (!candidates.empty() &&
+                 candidates.front().first <=
+                     suggestionDistanceLimit(key_text.size()))
+                    ? std::string(" Did you mean '") +
+                          candidates.front().second + "'?"
+                    : "";
+            throw std::invalid_argument(
+                "Unknown configuration key: " + path +
+                ". Valid keys: " + joinQuoted(candidates) + "." + suggestion);
+        }
         if (field.getProto().getDiscriminantValue() !=
             capnp::schema::Field::NO_DISCRIMINANT) {
             if (union_selected)
@@ -947,7 +1054,14 @@ void populatePotentialStruct(const toml::table& table,
                 *list, path,
                 output.init(field, list->size()).as<capnp::DynamicList>());
         } else {
-            output.set(field, potentialScalar(value, field.getType(), path));
+            try {
+                output.set(field,
+                           potentialScalar(value, field.getType(), path));
+            } catch (const kj::Exception&) {
+                throw std::invalid_argument(
+                    "Invalid type for configuration key: " + path +
+                    " (expected " + capnpTypeName(field.getType()) + ")");
+            }
         }
     }
 }

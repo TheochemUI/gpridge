@@ -502,7 +502,7 @@ verify = ["main.cpp::Option(\"--actdist-fro\")", "gpr/AtomicDimer.h::Activation 
 [config.key."band.mode"]
 meaning = "Band method; the `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes each value. The loader does not accept `gp_local`; pass `--nebmode gp_local` on the command line."
 reason = "The TOML loader and the --nebmode flag accept different value sets."
-verify = ["managers/io/TomlConfigLoader.cpp::if (s == \"gp_oie\") return gpr::schema::NebMode::GP_OIE;"]
+verify = ["managers/io/TomlConfigLoader.cpp::\"band.mode\", s,", "managers/io/TomlConfigLoader.cpp::{\"gp_oie\", gpr::schema::NebMode::GP_OIE}"]
 absent = ["managers/io/TomlConfigLoader.cpp::\"gp_local\""]
 
 [config.key."band.convergence_force_norm"]
@@ -554,7 +554,7 @@ reason = "The schema default inla is not copied to the driver unless the key is 
 verify = [
   "managers/io/TomlConfigLoader.cpp::optimizer.setWorkflowModeExplicit(!!(*table)[\"hyperparameter_mode\"]);",
   "main_neb.cpp::if (optimizer.getWorkflowModeExplicit() ||",
-  "managers/io/TomlConfigLoader.cpp::throw std::invalid_argument(\"Unknown gp.hyperparameter_mode: \" + s);",
+  "managers/io/TomlConfigLoader.cpp::\"gp.hyperparameter_mode\", s,",
 ]
 
 [config.key."uncertainty.variance_arm"]
@@ -568,7 +568,7 @@ verify = ["managers/io/TomlConfigLoader.cpp::if (text->get() != \"auto\")"]
 
 [config.key."acquisition.kind"]
 note = "The loader and `--acquisition` both accept `max_force`."
-verify = ["managers/io/TomlConfigLoader.cpp::if (s == \"max_force\") return gpr::schema::AcquisitionType::MAX_FORCE;", "main_neb.cpp::if (s == \"max_force\") return gpr::neb::AcquisitionType::MaxForce;"]
+verify = ["managers/io/TomlConfigLoader.cpp::{\"max_force\", gpr::schema::AcquisitionType::MAX_FORCE}", "main_neb.cpp::if (s == \"max_force\") return gpr::neb::AcquisitionType::MaxForce;"]
 
 [config.key."band.mmf.ci_stability_count"]
 meaning = "Stored in the schema field `NebMmf.ciStabilityCount`. gprn does not read the field and has no flag for it; the loader accepts the key for compatibility with the schema."

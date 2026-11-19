@@ -14,16 +14,21 @@ namespace gpr::io {
 
 /// A number that the integer field of a configuration key cannot hold: an
 /// infinity or NaN, a fraction, or a whole number outside the range of the
-/// field. The key is the name within its table, as in the other loader errors.
+/// field. key() is the leaf key name within its table; path() is the full
+/// dotted configuration key path.
 class ConfigValueRangeError : public std::invalid_argument {
 public:
     enum class Reason { NotFinite, NotIntegral, OutOfRange };
 
-    ConfigValueRangeError(std::string key, Reason reason);
+    ConfigValueRangeError(std::string path, Reason reason);
 
     [[nodiscard]] const std::string& key() const noexcept
     {
         return key_;
+    }
+    [[nodiscard]] const std::string& path() const noexcept
+    {
+        return path_;
     }
     [[nodiscard]] Reason reason() const noexcept
     {
@@ -32,6 +37,7 @@ public:
 
 private:
     std::string key_;
+    std::string path_;
     Reason reason_;
 };
 

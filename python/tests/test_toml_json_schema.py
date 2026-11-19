@@ -1,14 +1,29 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) gpridge developers
 
-"""The checked-in TOML JSON Schema must match canonical sources."""
+"""TOML schema drift and behavior checks."""
 
+import json
+import re
 from pathlib import Path
 import subprocess
 import sys
+import tomllib
+
+from jsonschema import Draft202012Validator
 
 
 ROOT = Path(__file__).resolve().parents[2]
+SCHEMA_PATH = ROOT / "schema" / "toml-config.schema.json"
+
+
+def _validator() -> Draft202012Validator:
+    return Draft202012Validator(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
+
+
+def _schema_errors(validator: Draft202012Validator, text: str) -> list[str]:
+    data = tomllib.loads(text)
+    return [error.message for error in validator.iter_errors(data)]
 
 
 def test_toml_json_schema_has_no_drift():
@@ -19,3 +34,96 @@ def test_toml_json_schema_has_no_drift():
         capture_output=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_schema_nests_subtables_and_enforces_enums():
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    props = schema["properties"]
+    # Dot-qualified table names must become nested objects.
+    assert "band.lbfgs" not in props
+    assert "band.mmf" not in props
+    assert "gp.hssvd" not in props
+    assert "oracle.metatomic" not in props
+    assert "lbfgs" in props["band"]["properties"]
+    assert "mmf" in props["band"]["properties"]
+    assert "hssvd" in props["gp"]["properties"]
+    assert "metatomic" in props["oracle"]["properties"]
+
+    expected_enums = {
+        ("band", "mode"): {"standard", "aie", "oie", "gp_aie", "gp_oie"},
+        ("acquisition", "kind"): {
+            "ucb",
+            "imspe",
+            "ei",
+            "max_variance",
+            "max_force",
+            "thompson",
+            "priorityCascade",
+            "priority_cascade",
+            "tpe",
+            "psbax",
+        },
+        ("uncertainty", "mode"): {
+            "laplace",
+            "laplace-slice",
+            "laplace_slice",
+            "eb",
+            "svgd",
+            "bma",
+            "map",
+        },
+        ("uncertainty", "variance_arm"): {
+            "psis",
+            "psis-random",
+            "psis_random",
+            "delta",
+            "delta-method",
+            "delta_method",
+            "none",
+            "psis-deterministic",
+            "psis_deterministic",
+        },
+        ("gp", "hyperparameter_mode"): {"map_lbfgs", "lbfgs", "bb", "scg", "inla"},
+        ("gp", "hyperparameter_objective"): {
+            "loo",
+            "loocv",
+            "loo_cv",
+            "blockLoo",
+            "block_loo",
+            "local-loo",
+            "local_loo",
+            "nlml",
+        },
+        ("trust", "metric"): {"max1dlog", "max_1d_log", "rmsd", "emd"},
+        ("oracle", "metatomic", "so3_policy"): {"raw", "always", "adaptive"},
+    }
+    for path, values in expected_enums.items():
+        node = props
+        for segment in path:
+            node = node[segment]["properties"] if segment != path[-1] else node[segment]
+        assert set(node["enum"]) == values
+
+
+def test_schema_accepts_docs_examples_and_fuzz_positive_seeds():
+    validator = _validator()
+    docs = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```toml[^\n]*\n(.*?)\n```", docs, flags=re.S)
+    assert blocks, "expected at least one TOML example in docs/configuration.md"
+    for block in blocks:
+        assert _schema_errors(validator, block) == []
+
+    for name in ("minimal", "representative"):
+        text = (ROOT / "tests" / "fuzz" / "corpus" / "toml" / name).read_text(
+            encoding="utf-8"
+        )
+        assert _schema_errors(validator, text) == []
+
+
+def test_schema_rejects_invalid_fuzz_seeds_and_typo_keys():
+    validator = _validator()
+    date_times = (ROOT / "tests" / "fuzz" / "corpus" / "toml" / "date-times").read_text(
+        encoding="utf-8"
+    )
+    assert _schema_errors(validator, date_times)
+
+    assert _schema_errors(validator, "[band]\nmax_iteration = 3\n")

@@ -10,6 +10,18 @@
           "type": "number"
         },
         "kind": {
+          "enum": [
+            "ucb",
+            "imspe",
+            "ei",
+            "max_variance",
+            "max_force",
+            "thompson",
+            "priorityCascade",
+            "priority_cascade",
+            "tpe",
+            "psbax"
+          ],
           "type": "string"
         },
         "oie_evals": {
@@ -82,6 +94,45 @@
           ],
           "type": "string"
         },
+        "lbfgs": {
+          "additionalProperties": false,
+          "properties": {
+            "angle_reset": {
+              "type": "boolean"
+            },
+            "auto_scale": {
+              "type": "boolean"
+            },
+            "distance_reset": {
+              "type": "boolean"
+            },
+            "finite_difference": {
+              "type": "number"
+            },
+            "inverse_curvature": {
+              "type": "number"
+            },
+            "max_move": {
+              "type": "number"
+            },
+            "memory": {
+              "type": "integer"
+            },
+            "sketch_h0_eps": {
+              "type": "number"
+            },
+            "sketch_h0_rank": {
+              "type": "integer"
+            },
+            "sketch_history": {
+              "type": "integer"
+            },
+            "sketch_seed": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "max_inner_iter": {
           "type": "integer"
         },
@@ -91,7 +142,62 @@
         "midrun_realign": {
           "type": "boolean"
         },
+        "mmf": {
+          "additionalProperties": false,
+          "properties": {
+            "angle_tol": {
+              "type": "number"
+            },
+            "ci_stability_count": {
+              "type": "integer"
+            },
+            "eval_image1": {
+              "type": "boolean"
+            },
+            "imspe_soft_threshold": {
+              "type": "number"
+            },
+            "keep_improving": {
+              "type": "boolean"
+            },
+            "max_inner_iter": {
+              "type": "integer"
+            },
+            "max_phases": {
+              "type": "integer"
+            },
+            "max_rot_iter": {
+              "type": "integer"
+            },
+            "max_steps": {
+              "type": "integer"
+            },
+            "perturb": {
+              "type": "number"
+            },
+            "rg_minmode_dimer": {
+              "type": "boolean"
+            },
+            "trigger_factor": {
+              "type": "number"
+            },
+            "trigger_force": {
+              "type": "number"
+            },
+            "use_mmf": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
         "mode": {
+          "enum": [
+            "standard",
+            "aie",
+            "oie",
+            "gp_aie",
+            "gp_oie"
+          ],
           "type": "string"
         },
         "nimages": {
@@ -121,103 +227,60 @@
       },
       "type": "object"
     },
-    "band.lbfgs": {
-      "additionalProperties": false,
-      "properties": {
-        "angle_reset": {
-          "type": "boolean"
-        },
-        "auto_scale": {
-          "type": "boolean"
-        },
-        "distance_reset": {
-          "type": "boolean"
-        },
-        "finite_difference": {
-          "type": "number"
-        },
-        "inverse_curvature": {
-          "type": "number"
-        },
-        "max_move": {
-          "type": "number"
-        },
-        "memory": {
-          "type": "integer"
-        },
-        "sketch_h0_eps": {
-          "type": "number"
-        },
-        "sketch_h0_rank": {
-          "type": "integer"
-        },
-        "sketch_history": {
-          "type": "integer"
-        },
-        "sketch_seed": {
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "band.mmf": {
-      "additionalProperties": false,
-      "properties": {
-        "angle_tol": {
-          "type": "number"
-        },
-        "ci_stability_count": {
-          "type": "integer"
-        },
-        "eval_image1": {
-          "type": "boolean"
-        },
-        "imspe_soft_threshold": {
-          "type": "number"
-        },
-        "keep_improving": {
-          "type": "boolean"
-        },
-        "max_inner_iter": {
-          "type": "integer"
-        },
-        "max_phases": {
-          "type": "integer"
-        },
-        "max_rot_iter": {
-          "type": "integer"
-        },
-        "max_steps": {
-          "type": "integer"
-        },
-        "perturb": {
-          "type": "number"
-        },
-        "rg_minmode_dimer": {
-          "type": "boolean"
-        },
-        "trigger_factor": {
-          "type": "number"
-        },
-        "trigger_force": {
-          "type": "number"
-        },
-        "use_mmf": {
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
     "gp": {
       "additionalProperties": false,
       "properties": {
         "gp_sigma2": {
           "type": "number"
         },
+        "hssvd": {
+          "additionalProperties": false,
+          "properties": {
+            "dual_chop_tol": {
+              "type": "number"
+            },
+            "dual_lapack_rrr": {
+              "type": "boolean"
+            },
+            "dual_randomized_sketch": {
+              "type": "integer"
+            },
+            "local_active_set_size": {
+              "type": "integer"
+            },
+            "local_posterior_active_set_size": {
+              "type": "integer"
+            },
+            "use_objective_contractions": {
+              "type": "boolean"
+            },
+            "use_solver": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
         "hyperparameter_mode": {
+          "enum": [
+            "map_lbfgs",
+            "lbfgs",
+            "bb",
+            "scg",
+            "inla"
+          ],
           "type": "string"
         },
         "hyperparameter_objective": {
+          "enum": [
+            "loo",
+            "loocv",
+            "loo_cv",
+            "blockLoo",
+            "block_loo",
+            "local-loo",
+            "local_loo",
+            "nlml"
+          ],
           "type": "string"
         },
         "jitter_sigma2": {
@@ -268,33 +331,6 @@
       },
       "type": "object"
     },
-    "gp.hssvd": {
-      "additionalProperties": false,
-      "properties": {
-        "dual_chop_tol": {
-          "type": "number"
-        },
-        "dual_lapack_rrr": {
-          "type": "boolean"
-        },
-        "dual_randomized_sketch": {
-          "type": "integer"
-        },
-        "local_active_set_size": {
-          "type": "integer"
-        },
-        "local_posterior_active_set_size": {
-          "type": "integer"
-        },
-        "use_objective_contractions": {
-          "type": "boolean"
-        },
-        "use_solver": {
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
     "linalg": {
       "additionalProperties": false,
       "properties": {
@@ -317,6 +353,35 @@
     "oracle": {
       "additionalProperties": false,
       "properties": {
+        "metatomic": {
+          "additionalProperties": false,
+          "properties": {
+            "device": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "rotations": {
+              "type": "integer"
+            },
+            "so3_policy": {
+              "enum": [
+                "raw",
+                "always",
+                "adaptive"
+              ],
+              "type": "string"
+            },
+            "so3_probe": {
+              "type": "boolean"
+            },
+            "uncertainty_threshold": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
         "parameters": {
           "additionalProperties": true,
           "description": "Dynamic rgpot PotentialConfig arm in snake_case; unknown fields are rejected by the Cap'n Proto schema at load time.",
@@ -324,30 +389,6 @@
         },
         "potential": {
           "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "oracle.metatomic": {
-      "additionalProperties": false,
-      "properties": {
-        "device": {
-          "type": "string"
-        },
-        "model": {
-          "type": "string"
-        },
-        "rotations": {
-          "type": "integer"
-        },
-        "so3_policy": {
-          "type": "string"
-        },
-        "so3_probe": {
-          "type": "boolean"
-        },
-        "uncertainty_threshold": {
-          "type": "number"
         }
       },
       "type": "object"
@@ -404,6 +445,12 @@
           "type": "integer"
         },
         "metric": {
+          "enum": [
+            "max1dlog",
+            "max_1d_log",
+            "rmsd",
+            "emd"
+          ],
           "type": "string"
         },
         "radius": {
@@ -440,6 +487,15 @@
           "type": "number"
         },
         "mode": {
+          "enum": [
+            "laplace",
+            "laplace-slice",
+            "laplace_slice",
+            "eb",
+            "svgd",
+            "bma",
+            "map"
+          ],
           "type": "string"
         },
         "rff_features": {
@@ -452,6 +508,17 @@
           "type": "number"
         },
         "variance_arm": {
+          "enum": [
+            "psis",
+            "psis-random",
+            "psis_random",
+            "delta",
+            "delta-method",
+            "delta_method",
+            "none",
+            "psis-deterministic",
+            "psis_deterministic"
+          ],
           "type": "string"
         }
       },

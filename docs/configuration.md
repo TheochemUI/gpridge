@@ -72,7 +72,7 @@ The dump does not show the binary-file overrides described below, because they a
 Add `--print-resolved-config` to print the resolved unified binary configuration to stdout.
 Redirect it to a file and re-read it verbatim:
 
-```sh
+```sh :needs-option use_capnp
 builddir/gprn --config run.toml --print-resolved-config > resolved.bin
 builddir/gprn --config resolved.bin --dump-cli-args
 ```
