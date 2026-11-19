@@ -4258,7 +4258,10 @@ NB_MODULE(_core, m) {
       .value("Marginalized", GPR_BQ_HYPER_MARGINALIZED);
 
   nb::class_<gpr_bq_config_t>(m, "BQConfig")
-      .def(nb::init([]() { return gpr_bq_config_defaults(); }))
+      .def("__init__",
+           [](gpr_bq_config_t *self) {
+             new (self) gpr_bq_config_t(gpr_bq_config_defaults());
+           })
       .def_rw("dimension", &gpr_bq_config_t::dimension)
       .def_rw("kernel", &gpr_bq_config_t::kernel)
       .def_rw("ard", &gpr_bq_config_t::ard)
