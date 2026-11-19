@@ -824,19 +824,31 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         int saved_history;
         int& latest;
         int saved_latest;
+        bool& scg_stalled;
+        bool saved_scg_stalled;
+        ScgStallScope& scg_stall_scope;
+        ScgStallScope saved_scg_stall_scope;
         ~Restore()
         {
             flag = saved;
             history = saved_history;
             latest = saved_latest;
+            scg_stalled = saved_scg_stalled;
+            scg_stall_scope = std::move(saved_scg_stall_scope);
         }
     } restore{unregularized_marginal_likelihood_,
               unregularized_marginal_likelihood_,
               fps_options.history,
               fps_options.history,
               fps_options.latest_points,
-              fps_options.latest_points};
+              fps_options.latest_points,
+              scg_stalled_,
+              scg_stalled_,
+              scg_stall_scope_,
+              scg_stall_scope_};
     unregularized_marginal_likelihood_ = true;
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
     // This API fits the likelihood of exactly the supplied data, not the
     // adaptive optimization subset used by long-running searches.
     fps_options.history = static_cast<int>(observation.R.rows());
@@ -2620,7 +2632,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             if (!alternative.failedOptim) record_fit_gradient();
             return retain_feasible_improvement(alternative.failedOptim);
         };
+        const auto scg_dim = static_cast<std::size_t>(parameters_cf.size());
+        const ScgStallScope current_scg_scope{
+            scg_dim,
+            map_objective_config.active_parameters.empty()
+                ? std::vector<bool>(scg_dim, true)
+                : map_objective_config.active_parameters,
+            hyperparameter_objective_mode_,
+            model_profile_,
+            unregularized_marginal_likelihood_,
+            lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2()};
         if constexpr (kUsesScg<Optimizer>) {
+            if (scg_stalled_ && scg_stall_scope_ != current_scg_scope) {
+                scg_stalled_ = false;
+                scg_stall_scope_ = {};
+            }
             if (scg_stalled_) {
                 return run_alternative(
                     std::min(scg_opt_settings.common.tolerance_func,
@@ -2667,7 +2693,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             if (needs_alternative) {
                 // A requested iteration limit does not establish a solver
                 // stall or change the optimizer sequence of later fits.
-                if (!optimizer.exhaustedIterationBudget) scg_stalled_ = true;
+                if (!optimizer.exhaustedIterationBudget) {
+                    scg_stalled_ = true;
+                    scg_stall_scope_ = current_scg_scope;
+                }
                 if (report_level >= 2) {
                     log_man
                         << "MAP input parameters: "
@@ -3022,23 +3051,46 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     last_scg_exhausted_iteration_budget_ = false;
     last_fit_iterations_ = 0;
     last_fit_stop_reason_ = "unset";
-    std::visit(
-        [&](auto& _popt) {
-            using OptType = std::decay_t<decltype(_popt)>;
-            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
-                last_scg_exhausted_iteration_budget_ =
-                    _popt.exhaustedIterationBudget;
-                last_fit_iterations_ = _popt.completedIterations;
-                last_fit_stop_reason_ =
-                    _popt.stopReason != nullptr ? _popt.stopReason : "unset";
-            } else if constexpr (kIsScgLike<OptType>) {
-                last_scg_exhausted_iteration_budget_ =
-                    _popt.exhaustedIterationBudget;
-                last_fit_stop_reason_ =
-                    _popt.exhaustedIterationBudget ? "budget" : "library";
-            }
-        },
-        optimizer_state_->optimizer);
+#ifdef USE_RGMIN
+    if (last_scg_fallback_used_) {
+        const auto& alt = optimizer_state_->scg_alternative;
+        last_scg_exhausted_iteration_budget_ = alt.exhaustedIterationBudget;
+        last_fit_iterations_ = alt.completedIterations;
+        last_fit_stop_reason_ =
+            alt.exhaustedIterationBudget ? "budget" : "library";
+    } else
+#endif
+    {
+        std::visit(
+            [&](auto& _popt) {
+                using OptType = std::decay_t<decltype(_popt)>;
+                if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                    last_scg_exhausted_iteration_budget_ =
+                        _popt.exhaustedIterationBudget;
+                    last_fit_iterations_ = _popt.completedIterations;
+                    last_fit_stop_reason_ = _popt.stopReason != nullptr
+                                                ? _popt.stopReason
+                                                : "unset";
+#ifdef USE_RGMIN
+                } else if constexpr (std::is_same_v<OptType,
+                                                    funcmin::RgminScg> ||
+                                     std::is_same_v<OptType,
+                                                    funcmin::RgminOpt>) {
+                    last_scg_exhausted_iteration_budget_ =
+                        _popt.exhaustedIterationBudget;
+                    last_fit_iterations_ = _popt.completedIterations;
+                    last_fit_stop_reason_ =
+                        _popt.exhaustedIterationBudget ? "budget" : "library";
+#endif
+                } else if constexpr (kIsScgLike<OptType>) {
+                    last_scg_exhausted_iteration_budget_ =
+                        _popt.exhaustedIterationBudget;
+                    last_fit_stop_reason_ =
+                        _popt.exhaustedIterationBudget ? "budget" : "library";
+                }
+            },
+            optimizer_state_->optimizer);
+    }
 
     project_lengthscales_to_domain(parameters_cf);
 
@@ -3233,6 +3285,8 @@ std::size_t GaussianProcessRegression::rgminWarmPairsForTesting() const noexcept
 
 void GaussianProcessRegression::forgetRgminSessions() noexcept
 {
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
     if (optimizer_state_ == nullptr) return;
     optimizer_state_->scg_alternative.forgetSession();
     std::visit(
