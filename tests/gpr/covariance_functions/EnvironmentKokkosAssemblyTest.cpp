@@ -15,6 +15,7 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -213,7 +214,13 @@ TEST(EnvironmentKokkosAssemblyTest, AssemblyRepeatsBitForBit)
         gpr::kokkos_environment::assemble(dl, dr, batch);
     const Eigen::VectorXd second =
         gpr::kokkos_environment::assemble(dl, dr, batch);
-    EXPECT_EQ(first, second);
+    ASSERT_EQ(first.size(), second.size());
+    // Operator== treats -0 and +0 as equal. The repeat has to keep the
+    // sign bit as well.
+    EXPECT_EQ(
+        std::memcmp(first.data(), second.data(),
+                    static_cast<std::size_t>(first.size()) * sizeof(double)),
+        0);
 }
 
 TEST(EnvironmentKokkosAssemblyTest, RejectsAnOutOfRangePairIndex)
