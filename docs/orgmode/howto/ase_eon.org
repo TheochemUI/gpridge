@@ -186,7 +186,10 @@ neb = GPNEB.from_endpoints(
     model_profile="gprd_zbl", verbose=False,
 )
 converged = neb.run(fmax=0.0514, steps=100)
-print(converged, f"{neb.barrier_eV:.6f} eV", neb.oracle_calls, CountingLJ.calls)
+# 0.001 eV is the agreement window asserted below. The oracle count is
+# printed and not checked: the same endpoints have taken 21 and 13 calls.
+print(converged, f"{neb.barrier_eV:.3f} eV")
+print(f"oracle calls {neb.oracle_calls}")
 assert converged and neb.oracle_calls == CountingLJ.calls
 assert abs(neb.barrier_eV - (energies.max() - energies[0])) < 1e-3
 neb.write_con("band_python.con")
@@ -208,15 +211,18 @@ assert max(checked) - min(checked) < 1e-4
 
 #+DOC_OUTPUT:
 #+begin_example
-True 0.623250 eV 21 21
+True 0.623 eV
 ASE minus gprn, reactant/climbing/product: 0.0548 0.0548 0.0548 eV
 ASE minus gprn, the other 6 frames: 0.0611 to 0.3118 eV
 #+end_example
 
-The two routes agree on the barrier to 2e-5 eV. They do not make the
-same number of oracle calls (17 in the CLI run, 21 here). This page did
-not trace the difference, and the two calls do not set every option
-alike. =neb.oracle_calls= is the count the driver reports and
+The barrier is printed to 0.001 eV, the window the block asserts against
+the barrier read from the gprn band. Six decimals are not stable across
+builds: the run that first listed this page printed 0.623250 eV and the
+standard pixi env prints 0.623228 eV. The oracle count is not listed.
+The CLI run above used 17 evaluations, and Python has used 21 and 13 on
+these endpoints; the two calls do not set every option alike.
+=neb.oracle_calls= is the count the driver reports and
 =CountingLJ.calls= is the count of calculator evaluations; the block
 asserts they are equal. =GPNEB.write_con= writes the band with readcon,
 as =gprn --write-con= does.
