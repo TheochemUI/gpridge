@@ -13,12 +13,15 @@
 namespace pot {
 
 GprMeanPotential::GprMeanPotential(gpr::GaussianProcessRegression& model)
-    : model_(&model)
+    : rgpot::Potential<GprMeanPotential>(rgpot::PotType::UNKNOWN),
+      model_(&model)
 {
 }
 
 GprMeanPotential::GprMeanPotential(gpr::neb::ActiveLearningSession& session)
-    : model_(&session.gp), session_(&session)
+    : rgpot::Potential<GprMeanPotential>(rgpot::PotType::UNKNOWN),
+      model_(&session.gp),
+      session_(&session)
 {
 }
 
@@ -33,6 +36,43 @@ std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
     if (session_ != nullptr) return session_->surfaceEpoch();
     if (model_ != nullptr) return model_->factorEpoch();
     return 0;
+}
+
+rgpot::PotCaps GprMeanPotential::caps() const noexcept
+{
+    return {.reentrancy = rgpot::Reentrancy::ProcessSerial, .periodic = true};
+}
+
+void GprMeanPotential::forceImpl(const rgpot::ForceInput& in,
+                                 rgpot::ForceOut* out) const
+{
+    if (out == nullptr)
+        throw std::invalid_argument("GprMeanPotential::forceImpl: null output");
+    const_cast<GprMeanPotential*>(this)->force(
+        static_cast<long>(in.nAtoms), in.pos, in.atmnrs, out->F, &out->energy,
+        &out->variance, in.box);
+}
+
+void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
+                                         const double* direction,
+                                         double* action) const
+{
+    if (in.nAtoms == 0 || in.pos == nullptr || direction == nullptr ||
+        action == nullptr)
+        throw std::invalid_argument(
+            "GprMeanPotential::hessianVectorImpl: null input");
+    const auto n = static_cast<Eigen::Index>(3 * in.nAtoms);
+    gpr::Coord positions(1, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        positions(0, i) = in.pos[i];
+    const Eigen::Map<const Eigen::VectorXd> vector(direction, n);
+    Eigen::VectorXd result;
+    if (!const_cast<GprMeanPotential*>(this)
+             ->model()
+             .calculateMeanHessianVectorDispatched(positions, vector, result) ||
+        result.size() != n)
+        throw std::runtime_error("GP Hessian action is unavailable");
+    std::copy_n(result.data(), n, action);
 }
 
 void GprMeanPotential::force(long N, const double* R, const int* /*atomicNrs*/,

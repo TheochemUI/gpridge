@@ -50,6 +50,7 @@
 #include "gpr/neb/Session.h"
 #include "gpr/optimization/GPMinimizer.h"
 #include "gpr/potentials/AotiPackageIsa.h"
+#include "gpr/potentials/GprMeanPotential.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
@@ -648,6 +649,32 @@ call_wrapper_force_with_uncertainty(
   return {energy, std::move(forces), energy_noise_rms, force_noise_rms};
 }
 
+static std::tuple<double, OwnedForcesMatrix, double>
+call_rgpot_gp(pot::GprMeanPotential &pot,
+              nb::ndarray<const double, nb::numpy> positions,
+              nb::ndarray<const int, nb::numpy> atomic_numbers,
+              nb::ndarray<const double, nb::numpy> box) {
+  if (positions.ndim() != 2 || positions.shape(0) == 0 ||
+      positions.shape(1) != 3)
+    raise_gpridge("InvalidArgumentError",
+                  "positions must have shape (N, 3) with N > 0");
+  const size_t n = positions.shape(0);
+  if (atomic_numbers.ndim() != 1 || atomic_numbers.shape(0) != n)
+    raise_gpridge("InvalidArgumentError",
+                  "atomic_numbers must have shape (N,)");
+  if (box.size() != 9)
+    raise_gpridge("InvalidArgumentError", "box must have 9 elements");
+  OwnedForcesMatrix forces =
+      OwnedForcesMatrix::Zero(static_cast<Eigen::Index>(n), 3);
+  double energy = 0.0;
+  double variance = 0.0;
+  pot.force(static_cast<long>(n), positions.data(), atomic_numbers.data(),
+            forces.data(), &energy, &variance, box.data());
+  if (!std::isfinite(energy) || !std::isfinite(variance) || !forces.allFinite())
+    throw OracleFailure("GP surface returned a non-finite result");
+  return {energy, std::move(forces), variance};
+}
+
 // Fully initialize an AtomsConfiguration's internal structures.
 // This mirrors initializeAtomsConfiguration() in main.cpp.
 static void
@@ -1160,6 +1187,40 @@ NB_MODULE(_core, m) {
       "Test helper: a constant rgpot::PotentialBase (energy=3.5, forces=2,\n"
       "energy_noise_rms=0.125) so from_rgpot can wrap a real C++ pot\n"
       "without a heavy PES.");
+
+  nb::class_<pot::GprMeanPotential, rgpot::PotentialBase>(
+      m, "RgpotGPSurface",
+      "A trained GPRidge posterior mean implementing rgpot::PotentialBase.")
+      .def(nb::init<gpr::GaussianProcessRegression &>(), "model"_a,
+           nb::keep_alive<1, 2>())
+      .def(
+          "__call__",
+          [](pot::GprMeanPotential &self,
+             nb::ndarray<const double, nb::numpy> positions,
+             nb::ndarray<const int, nb::numpy> atomic_numbers,
+             nb::ndarray<const double, nb::numpy> box) {
+            auto [energy, forces, variance] =
+                call_rgpot_gp(self, positions, atomic_numbers, box);
+            return nb::make_tuple(energy, forces, variance);
+          },
+          "positions"_a, "atomic_numbers"_a, "box"_a,
+          "Evaluate the rgpot surface as (energy, forces, energy variance).")
+      .def(
+          "evaluate",
+          [](pot::GprMeanPotential &self,
+             nb::ndarray<const double, nb::numpy> positions,
+             nb::ndarray<const int, nb::numpy> atomic_numbers,
+             nb::ndarray<const double, nb::numpy> box) {
+            auto [energy, forces, variance] =
+                call_rgpot_gp(self, positions, atomic_numbers, box);
+            nb::dict result;
+            result["energy"] = energy;
+            result["forces"] = forces;
+            result["variance"] = variance;
+            return result;
+          },
+          "positions"_a, "atomic_numbers"_a, "box"_a)
+      .def("surface_epoch", &pot::GprMeanPotential::surfaceEpoch);
 
   // --- PotentialWrapper ---
   nb::class_<pot::PotentialWrapper>(m, "PotentialWrapper")
