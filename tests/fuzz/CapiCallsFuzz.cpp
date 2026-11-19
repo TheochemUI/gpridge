@@ -26,6 +26,7 @@
 //   14            predict after an explicit model destroy (use after free)
 //   15            atoms_n_moving, including on a destroyed handle
 
+#include <cstdint>
 #include <limits>
 
 #include "gpr/capi/gpr_optim_c.h"
