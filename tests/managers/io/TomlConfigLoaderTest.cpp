@@ -321,20 +321,34 @@ TEST(TomlConfigLoader, ExplicitDefaultOptimizerChoicesSurviveSerialization)
 
 TEST(TomlConfigLoader, RejectsEveryUnknownEnum)
 {
-    for (const char* text:
-         {"[band]\nmode = 'gp_oie_typo'\n",
-          "[acquisition]\nkind = 'tpe_typo'\n",
-          "[uncertainty]\nmode = 'map_typo'\n",
-          "[uncertainty]\nvariance_arm = 'none_typo'\n",
-          "[gp]\nhyperparameter_mode = 'scg_typo'\n",
-          "[gp]\nhyperparameter_objective = 'nlml_typo'\n",
-          "[trust]\nmetric = 'emd_typo'\n",
-          "[oracle.metatomic]\nso3_policy = 'adaptive_typo'\n"}) {
-        SCOPED_TRACE(text);
+    const std::pair<const char*, const char*> cases[] = {
+        {"[band]\nmode = 'gp_oie_typo'\n", "band.mode"},
+        {"[acquisition]\nkind = 'tpe_typo'\n", "acquisition.kind"},
+        {"[uncertainty]\nmode = 'map_typo'\n", "uncertainty.mode"},
+        {"[uncertainty]\nvariance_arm = 'none_typo'\n",
+         "uncertainty.variance_arm"},
+        {"[gp]\nhyperparameter_mode = 'scg_typo'\n", "gp.hyperparameter_mode"},
+        {"[gp]\nhyperparameter_objective = 'nlml_typo'\n",
+         "gp.hyperparameter_objective"},
+        {"[trust]\nmetric = 'emd_typo'\n", "trust.metric"},
+        {"[oracle.metatomic]\nso3_policy = 'adaptive_typo'\n",
+         "oracle.metatomic.so3_policy"}};
+    for (const auto& [text, key]: cases) {
+        SCOPED_TRACE(key);
         const auto path = writeTempToml(text);
         capnp::MallocMessageBuilder message;
-        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
-                     std::invalid_argument);
+        try {
+            gpr::io::loadInputParametersFromToml(path, message);
+            ADD_FAILURE() << "the unknown enum value was accepted";
+        } catch (const std::invalid_argument& error) {
+            const std::string text_error(error.what());
+            EXPECT_NE(text_error.find("Invalid value for configuration key: " +
+                                      std::string(key)),
+                      std::string::npos)
+                << text_error;
+            EXPECT_NE(text_error.find("Valid values:"), std::string::npos)
+                << text_error;
+        }
         std::remove(path.c_str());
     }
 }
@@ -353,6 +367,23 @@ TEST(TomlConfigLoader, RejectsIncompatibleTypesAndIntegerOverflow)
                      std::invalid_argument);
         std::remove(path.c_str());
     }
+}
+
+TEST(TomlConfigLoader, TypeErrorsNameTheFullKeyPath)
+{
+    const auto path = writeTempToml("[band]\nclimbing_image = 'true'\n");
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(path, message);
+        ADD_FAILURE() << "the incompatible type was accepted";
+    } catch (const std::invalid_argument& error) {
+        const std::string text_error(error.what());
+        EXPECT_NE(text_error.find("Invalid type for configuration key: "
+                                  "band.climbing_image"),
+                  std::string::npos)
+            << text_error;
+    }
+    std::remove(path.c_str());
 }
 
 TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
@@ -379,10 +410,13 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
             gpr::io::loadInputParametersFromToml(path, message);
             ADD_FAILURE() << "the unknown key was accepted";
         } catch (const std::invalid_argument& error) {
-            EXPECT_EQ(
-                std::string(error.what())
-                    .find(std::string("Unknown configuration key: ") + key),
-                0u);
+            const std::string text_error(error.what());
+            EXPECT_NE(text_error.find("Unknown configuration key: " +
+                                      std::string(key)),
+                      std::string::npos)
+                << text_error;
+            EXPECT_NE(text_error.find("Valid keys:"), std::string::npos)
+                << text_error;
         }
         std::remove(path.c_str());
     }
@@ -400,6 +434,27 @@ TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
                      "Unknown configuration key: band.max_iteration; "
                      "did you mean 'max_iterations'?");
     }
+
+TEST(TomlConfigLoader, UnknownKeysCanBeIgnoredForForwardCompatibility)
+{
+    const auto path = writeTempToml(
+        "[band]\nnimages = 7\nmax_iteration = 3\n[run]\nreactant='a.con'\n");
+    unsetenv("GPR_TOML_ALLOW_UNKNOWN_KEYS");
+    {
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::invalid_argument);
+    }
+    setenv("GPR_TOML_ALLOW_UNKNOWN_KEYS", "true", 1);
+    capnp::MallocMessageBuilder message;
+    EXPECT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    EXPECT_EQ(message.getRoot<gpr::schema::InputParameters>()
+                  .asReader()
+                  .getMethod()
+                  .getNeb()
+                  .getNImages(),
+              7);
+    unsetenv("GPR_TOML_ALLOW_UNKNOWN_KEYS");
     std::remove(path.c_str());
 }
 
@@ -423,12 +478,12 @@ TEST(TomlConfigLoader, RejectsTheOutOfRangeFloatSeedWithATypedError)
             "tests/fuzz/corpus/toml/out-of-range-float", message);
         ADD_FAILURE() << "the out-of-range value was accepted";
     } catch (const gpr::io::ConfigValueRangeError& error) {
-        EXPECT_EQ(error.key(), "nimages");
+        EXPECT_EQ(error.key(), "band.nimages");
         EXPECT_EQ(error.reason(),
                   gpr::io::ConfigValueRangeError::Reason::OutOfRange);
         EXPECT_STREQ(
             error.what(),
-            "Out-of-range value for integer configuration key: nimages");
+            "Out-of-range value for integer configuration key: band.nimages");
     } catch (const std::exception& error) {
         ADD_FAILURE() << "untyped error: " << error.what();
     }
@@ -486,27 +541,32 @@ TEST(TomlConfigLoader, IntegerKeysRejectNumbersTheyCannotHold)
         const char* key;
         Reason reason;
     } cases[] = {
-        {"[band]\nnimages = 2147483648.0\n", "nimages", Reason::OutOfRange},
-        {"[band]\nnimages = -2147483649.0\n", "nimages", Reason::OutOfRange},
-        {"[band]\nnimages = 4294967296\n", "nimages", Reason::OutOfRange},
-        {"[band]\nnimages = 7.5\n", "nimages", Reason::NotIntegral},
-        {"[band]\nnimages = inf\n", "nimages", Reason::NotFinite},
-        {"[band]\nnimages = -inf\n", "nimages", Reason::NotFinite},
-        {"[band]\nnimages = nan\n", "nimages", Reason::NotFinite},
-        {"[run]\nseed = -1.0\n", "seed", Reason::OutOfRange},
-        {"[run]\nseed = -0.5\n", "seed", Reason::NotIntegral},
-        {"[band.mmf]\nmax_steps = 9223372036854775808.0\n", "max_steps",
+        {"[band]\nnimages = 2147483648.0\n", "band.nimages",
          Reason::OutOfRange},
-        {"[band.mmf]\nmax_steps = -9223372036854777856.0\n", "max_steps",
+        {"[band]\nnimages = -2147483649.0\n", "band.nimages",
          Reason::OutOfRange},
-        {"[band.lbfgs]\nsketch_seed = 18446744073709551616.0\n", "sketch_seed",
+        {"[band]\nnimages = 4294967296\n", "band.nimages", Reason::OutOfRange},
+        {"[band]\nnimages = 7.5\n", "band.nimages", Reason::NotIntegral},
+        {"[band]\nnimages = inf\n", "band.nimages", Reason::NotFinite},
+        {"[band]\nnimages = -inf\n", "band.nimages", Reason::NotFinite},
+        {"[band]\nnimages = nan\n", "band.nimages", Reason::NotFinite},
+        {"[run]\nseed = -1.0\n", "run.seed", Reason::OutOfRange},
+        {"[run]\nseed = -0.5\n", "run.seed", Reason::NotIntegral},
+        {"[band.mmf]\nmax_steps = 9223372036854775808.0\n",
+         "band.mmf.max_steps", Reason::OutOfRange},
+        {"[band.mmf]\nmax_steps = -9223372036854777856.0\n",
+         "band.mmf.max_steps", Reason::OutOfRange},
+        {"[band.lbfgs]\nsketch_seed = 18446744073709551616.0\n",
+         "band.lbfgs.sketch_seed", Reason::OutOfRange},
+        {"[band.lbfgs]\nsketch_seed = -1\n", "band.lbfgs.sketch_seed",
          Reason::OutOfRange},
-        {"[band.lbfgs]\nsketch_seed = -1\n", "sketch_seed", Reason::OutOfRange},
         {"[oracle.parameters.metatomic]\n"
          "n_symmetry_rotations = 9223372036854775808.0\n",
-         "n_symmetry_rotations", Reason::OutOfRange},
+         "oracle.parameters.metatomic.n_symmetry_rotations",
+         Reason::OutOfRange},
         {"[oracle.parameters.metatomic]\nn_symmetry_rotations = 1.5\n",
-         "n_symmetry_rotations", Reason::NotIntegral}};
+         "oracle.parameters.metatomic.n_symmetry_rotations",
+         Reason::NotIntegral}};
     for (const auto& [text, key, reason]: cases) {
         SCOPED_TRACE(text);
         const auto path = writeTempToml(text);
