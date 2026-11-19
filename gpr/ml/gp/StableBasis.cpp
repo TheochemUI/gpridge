@@ -2893,6 +2893,33 @@ Eigen::VectorXd StableBasisND::noisyRangeSelfQuadratic(
     return quad;
 }
 
+namespace {
+// Noise at which the bordered certificate resolves M = K + sigma2 I.
+//
+// M is certified positive definite when mu_min = sigma2 + lambda_min_cert -
+// eps_k > 0, and the residual term of the enclosure is (eps_k |v|)^2/mu_min.
+// A certificate whose margin is below its own backward error cannot resolve
+// M: the enclosure is then wider than the perturbation it bounds. The noise
+// is therefore raised, only when it falls short, to the smallest value with
+// mu_min >= eps_k, i.e. sigma2 >= 2 eps_k - lambda_min_cert. Both operands
+// come from the same factor, so the floor adds no free parameter, and it is
+// inactive whenever the trained noise already carries that margin.
+// The posterior variance is nondecreasing in the noise, so the upper
+// endpoint at the raised noise still bounds the variance at the trained one.
+inline double certifiedBorderedNoise(long double eps_k,
+                                     long double lambda_min_cert, double sigma2)
+{
+    const long double need = 2.0L * eps_k - lambda_min_cert;
+    if (!(need > static_cast<long double>(sigma2)) || !std::isfinite(need))
+        return sigma2;
+    double raised = static_cast<double>(need);
+    if (static_cast<long double>(raised) < need)
+        raised =
+            std::nextafter(raised, std::numeric_limits<double>::infinity());
+    return raised;
+}
+}  // namespace
+
 struct StableBasisND::BorderedFactorCache {
     using Extended = long double;
     using ExtendedMatrix =
@@ -3152,6 +3179,9 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
     }
 
     const auto factor = bordered_cache_.factor;
+    if (factor->is_kernel_path)
+        sigma2 = certifiedBorderedNoise(factor->eps_k, factor->lambda_min_cert,
+                                        sigma2);
     const Extended sigma2_ext = static_cast<Extended>(sigma2);
     const Extended mu_min =
         factor->is_kernel_path
@@ -3208,6 +3238,11 @@ StableBasisND::noisyBorderedVarianceIntervals(const Eigen::MatrixXd& rhs,
         throw BorderedVarianceError(
             "bordered variance inputs do not match the stable basis");
     }
+    // The interval encloses the posterior of the operator the trained factor
+    // inverts: mean, logdet and LOO all floor sigma2 through
+    // conditionFlooredSigma2, so a raw sigma2 below the floor would certify
+    // (or refuse) a different matrix K + sigma2 I than the one trained on.
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
     for (Eigen::Index i = 0; i < prior_diag.size(); ++i) {
         if (!(prior_diag(i) >= 0.0)) {
             throw BorderedVarianceError(
@@ -3219,6 +3254,7 @@ StableBasisND::noisyBorderedVarianceIntervals(const Eigen::MatrixXd& rhs,
     if (rhs.cols() == 0) return intervals;
 
     const auto [factor, rm_cache] = ensureBorderedFactorAndRm(sigma2);
+    sigma2 = rm_cache->sigma2;
 
     using Extended = long double;
     using ExtendedVector = Eigen::Matrix<Extended, Eigen::Dynamic, 1>;

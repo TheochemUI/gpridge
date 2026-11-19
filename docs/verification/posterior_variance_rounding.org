@@ -70,6 +70,21 @@ where $\lambda_{\min}^{\mathrm{cert}} = \tilde{\lambda}_{\min} (1 - \eta_{\mathr
 when $r_k = n$ and $\tilde{\lambda}_{\min} > 0$, and $0$ otherwise. Calls with
 $\mu_{\min} \le 0$ throw =BorderedVarianceError=.
 
+The noise $\sigma^2$ entering $M_{\mathrm{true}}$ is the one the trained
+factor inverts: the caller's variance floored by the same condition floor the
+mean, log-determinant and leave-one-out routes use,
+$\sigma_f^2 = \max(\sigma^2, (s_{\max}^2 - \kappa s_{\min}^2)/(\kappa - 1))$
+with $\kappa = 1/(n\epsilon)$. A noise below the floor, such as the exact $0$
+of an analytic oracle, therefore names one posterior. The residual term
+$\|r\|_2^2/\mu_{\min}$ is of the size of the perturbation it bounds only when
+$\mu_{\min} \ge \varepsilon_K$. When $\sigma_f^2$ leaves less margin, the noise
+is raised to $\sigma_{\mathrm{cert}}^2 = 2\varepsilon_K - \lambda_{\min}^{\mathrm{cert}}$,
+which takes both operands from the same factor. The posterior variance
+$k_0 - k_*^T (K + \sigma^2 I)^{-1} k_*$ is nondecreasing in $\sigma^2$, so the
+upper endpoint at $\sigma_{\mathrm{cert}}^2$ also bounds the variance at
+$\sigma_f^2$; the lower endpoint then bounds only the variance at
+$\sigma_{\mathrm{cert}}^2$.
+
 * Per-Query Evaluation and Outward Rounding
 
 Splitting $k_* = Q y_q + k_\perp$ (with reorthogonalized $Q^T k_\perp$) and

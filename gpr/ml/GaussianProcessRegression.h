@@ -3481,8 +3481,9 @@ public:
         const Observation& query, Eigen::RowVectorXd& energy_variance);
 
     /// Two-sided certified Schur energy-variance intervals [lower, upper] from
-    /// the exact-kernel HS-SVD MAP bordered factor. Returns false when that
-    /// path would alter the requested noise or lacks the exact kernel; throws
+    /// the exact-kernel HS-SVD MAP bordered factor. The noise is the one the
+    /// trained factor inverts (condition-floored, as for the mean). Returns
+    /// false when the model lacks the exact kernel; throws
     /// std::runtime_error when M cannot be certified positive definite.
     [[nodiscard]] bool tryGateEnergyVarianceInterval(
         const Observation& query, Eigen::RowVectorXd& energy_variance_lower,
