@@ -230,7 +230,7 @@ Ozaki Scheme II engine. The C function is =gpr_set_training_product=.
 | Switched ZBL residual mean         | on develop, opt-in              | =--gp-zbl-prior-mean true=. Switch from 0.55 to 0.75 of the covalent radius sum. No benchmark compares it with the bare mean. |
 | Bare ZBL mean                      | measured, not adopted           | 2.9 eV for H-C at 1.1 A and 3.4 eV for C-C at 1.5 A. The commit says 01_hcn "converged to bar 2.92 vs 2.16 with the bare mean" (=125842cd0=). |
 | Teng Morse force-field mean        | on develop, opt-in              | =--gp-ff-prior-mean true=. "do not flip the production default" (=c1edeeca4=).                                          |
-| Constant mean statistic            | on develop, opt-in              | =--gp-prior-mean-statistic mean|max=. With the mean, relaxation finds energy 1.5 eV below the data (=996097b2f=). |
+| Constant mean statistic            | on develop, opt-in              | =--gp-prior-mean-statistic= with the value =mean= or =max=. With the mean, relaxation finds energy 1.5 eV below the data (=996097b2f=). |
 | Population prior on length scales  | on develop, opt-in              | =--gp-population-prior FILE=. 972 kernels over 44 cells; the log length scale varies by a median absolute deviation of 0.10 to 0.20 within a cell and 0.27 to 0.50 between cells (=c57bc4d0c=). |
 | Additive kernel candidate          | on develop, off by default      | Routing rows to it sent seven Baker bands over 120 s; 05_cyclopropyl spent 62 s in 37 fits (=8bb5ca723=).     |
 | Kernel algebra, multi-fidelity, gPoE | branch only                   | =improve/prior-algebra= (=643a33c70=): "nothing measured" (ledger 2026-11-13 17:15). No source on develop.   |
@@ -241,8 +241,8 @@ The =map= arm is the default. =laplace-slice= samples the hyperparameter
 posterior by slice sampling. =laplace= is the Rue et al. central-composite
 mixture. PSIS and the delta method correct the Laplace arm. All are on
 develop, opt-in: =--uncertainty-mode=, =--use-psis-laplace=,
-=--use-delta-method=. The Python names are =uncertainty="laplace"=,
-=psis=, =use_delta= and =hyperparameters="inla"=.
+=--use-delta-method=. The Python names are =uncertainty= set to
+=laplace=, =psis=, =use_delta= and =hyperparameters= set to =inla=.
 
 *Measured.* No number is recorded for the arms themselves. A fix to the INLA
 box records that on a frozen-shell Si vacancy band "every INLA fit sat on it
