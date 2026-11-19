@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 18
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 13
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -105,7 +105,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
   integer(c_int), parameter, public :: GPR_DIST_EMD        = 2
 
-  ! Scalar GP / Bayesian quadrature (ABI 1.18)
+  ! Scalar GP / Bayesian quadrature (ABI 1.14)
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_SE                 = 0
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_PRODUCT   = 1
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_PRODUCT   = 2
