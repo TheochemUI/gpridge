@@ -215,6 +215,10 @@ public:
         if (m_force_batch_with_uncertainty) {
             m_force_batch_with_uncertainty(N, B, R, atomicNrs, F, U,
                                            energy_noise, force_noise, box);
+            if (energy_noise) {
+                for (std::size_t b = 0; b < B; ++b)
+                    energy_noise[b] = std::sqrt(std::max(0.0, energy_noise[b]));
+            }
             return;
         }
         const auto stride = static_cast<std::size_t>(3 * N);

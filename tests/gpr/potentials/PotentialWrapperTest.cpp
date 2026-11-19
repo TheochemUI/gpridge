@@ -312,7 +312,7 @@ TEST(PotentialWrapperTest, LegacyBatchMeansDoNotReplaceSingleCallUncertainty)
     EXPECT_EQ(batches, 1);
     for (int b = 0; b < 2; ++b) {
         EXPECT_EQ(energy[b], 2.5);
-        EXPECT_EQ(en[b], 0.03);
+        EXPECT_EQ(en[b], std::sqrt(0.03));
         EXPECT_EQ(fn[b], 0.07);
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(forces[3 * b + j], 1.5);
