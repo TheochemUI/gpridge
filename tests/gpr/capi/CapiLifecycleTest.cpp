@@ -741,6 +741,585 @@ TEST(CapiEvidenceCalibrationApi,
     gpr_atoms_destroy(atoms);
 }
 
+namespace {
+
+// One Lennard-Jones dimer row at separation `distance`. Every call to the
+// oracle is counted so a test can pin how many true evaluations a workflow
+// pays for.
+struct CountingDimerOracle {
+    int calls = 0;
+    void row(double distance, double* position, double* energy,
+             double* gradient)
+    {
+        std::fill(position, position + 6, 0.0);
+        position[3] = distance;
+        gpr_potential_lj(position, 2, 1.0, 1.0, energy, gradient);
+        ++calls;
+    }
+};
+
+}  // namespace
+
+// The evidence gate: rows the fitted posterior explains are appended at the
+// fitted hyperparameters, and rows it contradicts trigger one warm refit.
+// Every verdict, running evidence total, call count and fitted
+// hyperparameter below is an exact property of this fixed fixture (single
+// oracle, seven incoming rows), not a bound.
+TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
+{
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    constexpr int n_incoming = 7;
+    constexpr double value_tolerance = 1.0e-9;
+    const double train_distances[n_train] = {0.95, 1.05, 1.2, 1.4, 1.7};
+    const double incoming_distances[n_incoming] = {1.3, 1.5, 0.8, 2.5,
+                                                   0.7, 1.1, 3.0};
+    const int expected_verdict[n_incoming] = {
+        GPR_ROWS_CONSISTENT,  GPR_ROWS_CONSISTENT,   GPR_ROWS_CONTRADICTED,
+        GPR_ROWS_CONSISTENT,  GPR_ROWS_CONTRADICTED, GPR_ROWS_CONTRADICTED,
+        GPR_ROWS_CONTRADICTED};
+    // The running total since the last fit: an append keeps it (row 1), a
+    // warm refit resets it (row 3).
+    const double expected_evidence[n_incoming] = {
+        0.127893779389375, 0.127893779389375, 61.7892568597237, 0.0,
+        349.040732540113,  2.27640353311977,  17.5403139908551};
+
+    CountingDimerOracle oracle;
+    double positions[(n_train + n_incoming) * n_coords] = {};
+    double energies[n_train + n_incoming] = {};
+    double gradients[(n_train + n_incoming) * n_coords] = {};
+    for (int row = 0; row < n_train; ++row)
+        oracle.row(train_distances[row], positions + row * n_coords,
+                   energies + row, gradients + row * n_coords);
+    ASSERT_EQ(oracle.calls, n_train);
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 100;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    gpr_marginal_likelihood_report_t fit;
+    double lengthscale = -1.0;
+    ASSERT_EQ(
+        gpr_model_train_marginal_likelihood_checked(
+            model, positions, n_train * n_coords, energies, n_train, gradients,
+            n_train * n_coords, n_train, n_coords, &fit, &lengthscale, 1),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_NEAR(fit.objective, -63.8862339101424, value_tolerance);
+    EXPECT_NEAR(lengthscale, 0.351355913282079, value_tolerance);
+
+    int n_rows = n_train;
+    int appends = 0;
+    int warm_refits = 0;
+    int judged = 0;
+    for (int incoming = 0; incoming < n_incoming; ++incoming) {
+        double* const position = positions + n_rows * n_coords;
+        double* const gradient = gradients + n_rows * n_coords;
+        oracle.row(incoming_distances[incoming], position, energies + n_rows,
+                   gradient);
+        int verdict = -7;
+        double evidence = -7.0;
+        ASSERT_EQ(gpr_model_rows_agree_checked(
+                      model, position, n_coords, energies + n_rows, 1, gradient,
+                      n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        ++judged;
+        EXPECT_EQ(verdict, expected_verdict[incoming]) << "row " << incoming;
+        EXPECT_NEAR(evidence, expected_evidence[incoming], 1.0e-8)
+            << "row " << incoming;
+        EXPECT_EQ(gpr_model_n_observations(model), n_rows)
+            << "judging must not change the rows";
+
+        ++n_rows;
+        if (verdict == GPR_ROWS_CONSISTENT) {
+            ASSERT_EQ(gpr_model_append_fixed_checked(
+                          model, position, n_coords, energies + n_rows - 1, 1,
+                          gradient, n_coords, 1, n_coords),
+                      GPR_SUCCESS)
+                << gpr_last_error();
+            ++appends;
+        } else {
+            ASSERT_EQ(gpr_model_train_warm_checked(
+                          model, positions, n_rows * n_coords, energies, n_rows,
+                          gradients, n_rows * n_coords, n_rows, n_coords),
+                      GPR_SUCCESS)
+                << gpr_last_error();
+            ++warm_refits;
+        }
+        EXPECT_EQ(gpr_model_n_observations(model), n_rows);
+
+        if (incoming == 2) {
+            double fitted_lengthscale = -1.0, magn_sigma2 = -1.0, sigma2 = -1.0;
+            ASSERT_EQ(gpr_model_get_lengthscales(model, &fitted_lengthscale),
+                      GPR_SUCCESS);
+            ASSERT_EQ(gpr_model_get_magn_sigma2(model, &magn_sigma2),
+                      GPR_SUCCESS);
+            ASSERT_EQ(gpr_model_get_sigma2(model, &sigma2), GPR_SUCCESS);
+            EXPECT_NEAR(fitted_lengthscale, 0.0854198191157956,
+                        value_tolerance);
+            EXPECT_NEAR(magn_sigma2, 0.502969546394589, value_tolerance);
+            EXPECT_NEAR(sigma2, 6.27179456178055e-09, value_tolerance);
+
+            // The same eight rows fitted from the data-derived start land on
+            // other hyperparameters: the warm refit started at the fitted ones.
+            gpr_model_t cold = gpr_model_create(GPR_MODEL_GP);
+            ASSERT_NE(cold, nullptr);
+            ASSERT_EQ(gpr_model_init(cold, &config, atoms), GPR_SUCCESS);
+            ASSERT_EQ(gpr_model_train_checked(
+                          cold, positions, n_rows * n_coords, energies, n_rows,
+                          gradients, n_rows * n_coords, n_rows, n_coords),
+                      GPR_SUCCESS)
+                << gpr_last_error();
+            double cold_lengthscale = -1.0, cold_magn_sigma2 = -1.0,
+                   cold_sigma2 = -1.0;
+            ASSERT_EQ(gpr_model_get_lengthscales(cold, &cold_lengthscale),
+                      GPR_SUCCESS);
+            ASSERT_EQ(gpr_model_get_magn_sigma2(cold, &cold_magn_sigma2),
+                      GPR_SUCCESS);
+            ASSERT_EQ(gpr_model_get_sigma2(cold, &cold_sigma2), GPR_SUCCESS);
+            EXPECT_NEAR(cold_lengthscale, 0.310674199537209, value_tolerance);
+            EXPECT_NEAR(cold_magn_sigma2, 36.431309641672, value_tolerance);
+            EXPECT_NEAR(cold_sigma2, 1.0e-4, value_tolerance);
+            gpr_model_destroy(cold);
+        }
+    }
+
+    EXPECT_EQ(judged, 7);
+    EXPECT_EQ(appends, 3);
+    EXPECT_EQ(warm_refits, 4);
+    EXPECT_EQ(oracle.calls, n_train + n_incoming);
+    EXPECT_EQ(gpr_model_n_observations(model), n_train + n_incoming);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+namespace {
+
+struct FittedDimerModel {
+    static constexpr int n_coords = 6;
+    static constexpr int n_train = 5;
+    gpr_atoms_t atoms = nullptr;
+    gpr_model_t model = nullptr;
+    int init_status = GPR_ERR_INTERNAL;
+    int train_status = GPR_ERR_INTERNAL;
+    CountingDimerOracle oracle;
+    double positions[(n_train + 1) * n_coords] = {};
+    double energies[n_train + 1] = {};
+    double gradients[(n_train + 1) * n_coords] = {};
+
+    explicit FittedDimerModel(gpr_model_type_t type = GPR_MODEL_GP)
+    {
+        const double distances[n_train + 1] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3};
+        for (int row = 0; row < n_train + 1; ++row)
+            oracle.row(distances[row], positions + row * n_coords,
+                       energies + row, gradients + row * n_coords);
+        atoms = gpr_atoms_create_simple(2);
+        model = gpr_model_create(type);
+        gpr_model_config_t config = gpr_model_config_defaults();
+        config.max_iter = 100;
+        init_status = gpr_model_init(model, &config, atoms);
+        // The marginal-likelihood fit keeps a Cholesky posterior that rows
+        // can be appended to; the default fit of this build does not.
+        if (type == GPR_MODEL_GP) {
+            gpr_marginal_likelihood_report_t report;
+            double lengthscale = 0.0;
+            train_status = gpr_model_train_marginal_likelihood_checked(
+                model, positions, n_train * n_coords, energies, n_train,
+                gradients, n_train * n_coords, n_train, n_coords, &report,
+                &lengthscale, 1);
+        } else {
+            train_status = gpr_model_train_checked(
+                model, positions, n_train * n_coords, energies, n_train,
+                gradients, n_train * n_coords, n_train, n_coords);
+        }
+    }
+    ~FittedDimerModel()
+    {
+        gpr_model_destroy(model);
+        gpr_atoms_destroy(atoms);
+    }
+    FittedDimerModel(const FittedDimerModel&) = delete;
+    FittedDimerModel& operator=(const FittedDimerModel&) = delete;
+};
+
+// A measured row at `position` whose gradient is exactly the posterior mean
+// and whose energy sits `spreads` posterior standard deviations above the
+// posterior mean energy. `sd_energy` receives that standard deviation.
+void energy_surprise_row(gpr_model_t model, const double* position,
+                         double spreads, double* energy, double* gradient,
+                         double* sd_energy)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    double mean_energy = 0.0, variance_energy = 0.0;
+    double variance_gradient[n_coords];
+    ASSERT_EQ(
+        gpr_model_predict_full(model, position, &mean_energy, gradient,
+                               &variance_energy, variance_gradient, n_coords),
+        GPR_SUCCESS);
+    ASSERT_GT(variance_energy, 0.0);
+    *sd_energy = std::sqrt(variance_energy);
+    *energy = mean_energy + spreads * *sd_energy;
+}
+
+}  // namespace
+
+// Argument and state errors leave outputs and the model untouched.
+TEST(CapiRowsAgreeAndWarmRefit, RefusalsLeaveOutputsAndModelAlone)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    FittedDimerModel fixture;
+    ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    ASSERT_EQ(fixture.oracle.calls, n_train + 1);
+    gpr_model_t const model = fixture.model;
+    const double* const position = fixture.positions + n_train * n_coords;
+    const double* const energy = fixture.energies + n_train;
+    const double* const gradient = fixture.gradients + n_train * n_coords;
+    const double* const positions = fixture.positions;
+    const double* const energies = fixture.energies;
+    const double* const gradients = fixture.gradients;
+
+    // An untrained model cannot be judged against.
+    gpr_model_t untrained = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(untrained, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(untrained, &config, fixture.atoms), GPR_SUCCESS);
+
+    int verdict = -7;
+    double evidence = -7.0;
+    EXPECT_EQ(gpr_model_rows_agree_checked(nullptr, position, n_coords, energy,
+                                           1, gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_rows_agree_checked(
+                  untrained, position, n_coords, energy, 1, gradient, n_coords,
+                  1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_NOT_TRAINED);
+    EXPECT_EQ(gpr_model_train_warm_checked(
+                  nullptr, positions, n_train * n_coords, energies, n_train,
+                  gradients, n_train * n_coords, n_train, n_coords),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_train_warm_checked(
+                  untrained, positions, n_train * n_coords, energies, n_train,
+                  gradients, n_train * n_coords, n_train, n_coords),
+              GPR_ERR_NOT_TRAINED);
+    gpr_model_destroy(untrained);
+    EXPECT_EQ(verdict, -7);
+    EXPECT_DOUBLE_EQ(evidence, -7.0);
+
+    EXPECT_EQ(gpr_model_rows_agree_checked(
+                  model, position, n_coords - 1, energy, 1, gradient, n_coords,
+                  1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, energy, 0,
+                                           gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, energy, 1,
+                                           gradient, n_coords - 1, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, energy, 1,
+                                           gradient, n_coords, 1, n_coords + 1,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, energy, 1,
+                                           gradient, n_coords, 1, n_coords, 99,
+                                           &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, energy, 1,
+                                           gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, nullptr, &evidence),
+              GPR_ERR_INVALID_ARG);
+    // Forces alone are never judged: a row without its energy is refused, as
+    // is one whose energy is not a number.
+    EXPECT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, nullptr,
+                                           0, gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    const double not_a_number = std::numeric_limits<double>::quiet_NaN();
+    const double infinite_energy = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(gpr_model_rows_agree_checked(
+                  model, position, n_coords, &not_a_number, 1, gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_rows_agree_checked(
+                  model, position, n_coords, &infinite_energy, 1, gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(verdict, -7);
+    EXPECT_DOUBLE_EQ(evidence, -7.0);
+
+    EXPECT_EQ(gpr_model_train_warm_checked(
+                  model, positions, n_coords * (n_train + 1) - 1, energies,
+                  n_train + 1, gradients, n_coords * (n_train + 1), n_train + 1,
+                  n_coords),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_train_warm_checked(
+                  model, positions, n_train * n_coords, energies, n_train,
+                  gradients, n_train * n_coords, n_train, n_coords + 3),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_n_observations(model), n_train);
+
+    // None of the refusals charged the budget: the first measured judgement
+    // starts from zero. A null evidence pointer is an absent optional output
+    // and the judgement is charged all the same.
+    verdict = -7;
+    ASSERT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, energy, 1,
+                                           gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, nullptr),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    ASSERT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, energy, 1,
+                                           gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    // The unreported call above was charged too: 0.127893779389375 nat each.
+    EXPECT_NEAR(evidence, 2.0 * 0.127893779389375, 1.0e-9);
+
+    ASSERT_EQ(gpr_model_train_warm_checked(
+                  model, positions, n_train * n_coords, energies, n_train,
+                  gradients, n_train * n_coords, n_train, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    double contradicted_gradient[n_coords];
+    for (int i = 0; i < n_coords; ++i)
+        contradicted_gradient[i] = gradient[i] + 25.0;
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  model, position, n_coords, energy, 1, contradicted_gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_NEAR(evidence, 54210.002132651091, 1.0e-6);
+    EXPECT_EQ(gpr_model_n_observations(model), n_train);
+}
+
+// A row whose forces are the posterior mean exactly is still judged by its
+// energy: a force-only criterion would accept it for any energy.
+TEST(CapiRowsAgreeAndWarmRefit, EnergySurpriseContradictsWithExactForces)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    FittedDimerModel fixture;
+    ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    const double* const position = fixture.positions + n_train * n_coords;
+
+    double energy = 0.0, sd_energy = 0.0;
+    double gradient[n_coords];
+    int verdict = -7;
+    double evidence = -7.0;
+
+    // At the posterior mean the evidence is zero.
+    energy_surprise_row(fixture.model, position, 0.0, &energy, gradient,
+                        &sd_energy);
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, position, n_coords, &energy, 1, gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    EXPECT_DOUBLE_EQ(evidence, 0.0);
+
+    // 100 spreads of energy error with exact forces: (100^2 - 1) / 2 nats.
+    energy_surprise_row(fixture.model, position, 100.0, &energy, gradient,
+                        &sd_energy);
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, position, n_coords, &energy, 1, gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_NEAR(evidence, 4999.5, 1.0e-6 * 4999.5);
+    EXPECT_EQ(gpr_model_n_observations(fixture.model), n_train);
+}
+
+// The accepted energy error is bounded: 0.5 * (r^2 - 1) < 1 nat means a row
+// is accepted below sqrt(3) spreads and contradicts above it.
+TEST(CapiRowsAgreeAndWarmRefit, EnergyErrorIsBoundedBelowSqrtThreeSpreads)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    FittedDimerModel fixture;
+    ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    const double* const position = fixture.positions + n_train * n_coords;
+    const double spreads[2] = {1.7, 1.75};
+    const double expected_evidence[2] = {0.945, 1.03125};
+    const int expected_verdict[2] = {GPR_ROWS_CONSISTENT,
+                                     GPR_ROWS_CONTRADICTED};
+    for (int k = 0; k < 2; ++k) {
+        double energy = 0.0, sd_energy = 0.0;
+        double gradient[n_coords];
+        int verdict = -7;
+        double evidence = -7.0;
+        // Each probe starts from an empty budget.
+        ASSERT_EQ(gpr_model_train_warm_checked(
+                      fixture.model, fixture.positions, n_train * n_coords,
+                      fixture.energies, n_train, fixture.gradients,
+                      n_train * n_coords, n_train, n_coords),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        energy_surprise_row(fixture.model, position, spreads[k], &energy,
+                            gradient, &sd_energy);
+        ASSERT_EQ(gpr_model_rows_agree_checked(
+                      fixture.model, position, n_coords, &energy, 1, gradient,
+                      n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(verdict, expected_verdict[k]) << spreads[k];
+        EXPECT_NEAR(evidence, expected_evidence[k], 1.0e-9) << spreads[k];
+    }
+}
+
+// The one-nat budget accumulates across calls: rows each worth 0.75 nat are
+// consistent alone and contradict together, however they are split into
+// calls. Appending keeps the running total and a fit resets it.
+TEST(CapiRowsAgreeAndWarmRefit, EvidenceBudgetAccumulatesAcrossCalls)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    FittedDimerModel fixture;
+    ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    const double* const first_position = fixture.positions + n_train * n_coords;
+    double second_position[n_coords] = {};
+    second_position[3] = 1.5;
+    // sqrt(2.5) spreads of energy error is exactly 0.75 nat.
+    const double spreads = std::sqrt(2.5);
+
+    double first_energy = 0.0, second_energy = 0.0, sd = 0.0;
+    double first_gradient[n_coords], second_gradient[n_coords];
+    energy_surprise_row(fixture.model, first_position, spreads, &first_energy,
+                        first_gradient, &sd);
+    energy_surprise_row(fixture.model, second_position, spreads, &second_energy,
+                        second_gradient, &sd);
+    int verdict = -7;
+    double evidence = -7.0;
+
+    // One call per row: 0.75, then 1.5.
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, first_position, n_coords, &first_energy, 1,
+                  first_gradient, n_coords, 1, n_coords, GPR_NORM_L2, &verdict,
+                  &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, second_position, n_coords, &second_energy, 1,
+                  second_gradient, n_coords, 1, n_coords, GPR_NORM_L2, &verdict,
+                  &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_NEAR(evidence, 1.5, 1.0e-9);
+
+    // The budget stays spent: even a row at the posterior mean is
+    // contradicted until a fit resets it.
+    double mean_energy = 0.0;
+    double mean_gradient[n_coords];
+    energy_surprise_row(fixture.model, first_position, 0.0, &mean_energy,
+                        mean_gradient, &sd);
+    ASSERT_EQ(gpr_model_rows_agree_checked(fixture.model, first_position,
+                                           n_coords, &mean_energy, 1,
+                                           mean_gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_NEAR(evidence, 1.5, 1.0e-9);
+
+    // The same two rows in one call are worth the same 1.5 nats.
+    ASSERT_EQ(gpr_model_train_warm_checked(
+                  fixture.model, fixture.positions, n_train * n_coords,
+                  fixture.energies, n_train, fixture.gradients,
+                  n_train * n_coords, n_train, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    energy_surprise_row(fixture.model, first_position, spreads, &first_energy,
+                        first_gradient, &sd);
+    energy_surprise_row(fixture.model, second_position, spreads, &second_energy,
+                        second_gradient, &sd);
+    double batch_positions[2 * n_coords], batch_gradients[2 * n_coords];
+    const double batch_energies[2] = {first_energy, second_energy};
+    for (int i = 0; i < n_coords; ++i) {
+        batch_positions[i] = first_position[i];
+        batch_positions[n_coords + i] = second_position[i];
+        batch_gradients[i] = first_gradient[i];
+        batch_gradients[n_coords + i] = second_gradient[i];
+    }
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, batch_positions, 2 * n_coords, batch_energies,
+                  2, batch_gradients, 2 * n_coords, 2, n_coords, GPR_NORM_L2,
+                  &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_NEAR(evidence, 1.5, 1.0e-9);
+
+    // An append at fixed hyperparameters keeps the running total; a warm
+    // refit resets it.
+    ASSERT_EQ(gpr_model_train_warm_checked(
+                  fixture.model, fixture.positions, n_train * n_coords,
+                  fixture.energies, n_train, fixture.gradients,
+                  n_train * n_coords, n_train, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    energy_surprise_row(fixture.model, first_position, spreads, &first_energy,
+                        first_gradient, &sd);
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, first_position, n_coords, &first_energy, 1,
+                  first_gradient, n_coords, 1, n_coords, GPR_NORM_L2, &verdict,
+                  &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+    ASSERT_EQ(gpr_model_append_fixed_checked(
+                  fixture.model, first_position, n_coords, &first_energy, 1,
+                  first_gradient, n_coords, 1, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    energy_surprise_row(fixture.model, second_position, 0.0, &mean_energy,
+                        mean_gradient, &sd);
+    ASSERT_EQ(gpr_model_rows_agree_checked(fixture.model, second_position,
+                                           n_coords, &mean_energy, 1,
+                                           mean_gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+}
+
+// A Student-t process has no Gaussian evidence, so its rows are not judged.
+TEST(CapiRowsAgreeAndWarmRefit, StudentTRowsAreRefused)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    FittedDimerModel fixture(GPR_MODEL_TP);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    ASSERT_EQ(fixture.oracle.calls, FittedDimerModel::n_train + 1);
+    int verdict = -7;
+    double evidence = -7.0;
+    EXPECT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, fixture.positions, n_coords, fixture.energies,
+                  1, fixture.gradients, n_coords, 1, n_coords, GPR_NORM_L2,
+                  &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(verdict, -7);
+    EXPECT_DOUBLE_EQ(evidence, -7.0);
+}
+
 // A dimer config that skipped gpr_dimer_config_defaults() has a zero
 // separation: the two images coincide and no search is defined. The search
 // refuses it before touching the potential.
