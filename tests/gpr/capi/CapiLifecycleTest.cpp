@@ -678,11 +678,18 @@ TEST(CapiEvidenceCalibrationApi,
     constexpr int n_coords = 6;
     constexpr int n_train = 5;
 #ifdef USE_RGMIN
-    constexpr int expected_map_iterations = 3;
-    constexpr int expected_ml_iterations = 9;
+    // Rgmin SCG hands a stalled step to L-BFGS, and the reported count is
+    // the SCG steps plus that fallback. Pass 0 follows MAP and set_sigma2.
+    // Pass 1 follows gpr_model_init, which writes the configured variances
+    // (const_sigma2 defaults to 0) onto a model that still holds the
+    // previous output scale. That is initialization, and the two starts
+    // take different numbers of steps.
+    constexpr int expected_map_iterations = 18;
+    constexpr int expected_ml_iterations[2] = {28, 32};
 #else
+    // Builtin SCG has no fallback, so these are its own steps.
     constexpr int expected_map_iterations = 14;
-    constexpr int expected_ml_iterations = 18;
+    constexpr int expected_ml_iterations[2] = {18, 22};
 #endif
     double positions[n_train * n_coords] = {};
     double energies[n_train] = {};
@@ -725,8 +732,9 @@ TEST(CapiEvidenceCalibrationApi,
         EXPECT_TRUE(std::isfinite(fit.objective));
         EXPECT_GT(lengthscale, 0.0);
         EXPECT_EQ(fit.n_lengthscales, 1);
-        EXPECT_EQ(fit.optimizer_iterations, expected_ml_iterations);
-        EXPECT_EQ(gpr_model_fit_iterations(model), expected_ml_iterations);
+        EXPECT_EQ(fit.optimizer_iterations, expected_ml_iterations[pass]);
+        EXPECT_EQ(gpr_model_fit_iterations(model),
+                  expected_ml_iterations[pass]);
     }
 
     gpr_model_destroy(model);
