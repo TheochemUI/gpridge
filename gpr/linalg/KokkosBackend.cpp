@@ -25,8 +25,6 @@
 namespace gpr {
 namespace linalg {
 
-
-
 bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     if (C.rows() != C.cols()) return false;
