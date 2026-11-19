@@ -130,6 +130,18 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * class derived from it), or returns a non-finite objective or a wrong
  * number of length scales.
  *
+ * Five functions catch before the common handler below.
+ * gpr_model_predict_energy_variance_interval maps std::domain_error to
+ * GPR_ERR_CHOLESKY and any other std::exception to GPR_ERR_INTERNAL.
+ * gpr_model_get_noise_floor_report maps std::runtime_error to
+ * GPR_ERR_CHOLESKY. gpr_model_train_marginal_likelihood_checked maps
+ * std::runtime_error to GPR_ERR_OPTIMIZER. gpr_set_training_product maps any
+ * std::exception to GPR_ERR_UNSUPPORTED except std::invalid_argument,
+ * std::length_error and std::bad_alloc, which it passes to the handler.
+ * gpr_check_model_package does the same except that it passes only
+ * std::bad_alloc. No other exception maps to GPR_ERR_UNSUPPORTED, and none
+ * maps to GPR_ERR_NULL_HANDLE, GPR_ERR_NOT_TRAINED or GPR_ERR_ABI.
+ *
  * Any other C++ exception that reaches the boundary of a status function
  * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
  * GPR_ERR_SIZE_LIMIT; std::invalid_argument and std::domain_error ->
