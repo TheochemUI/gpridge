@@ -6,9 +6,12 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <random>
 
 #include "gpr/bo/BayesianQuadrature.h"
+#include "gpr/bo/StationaryKernel.h"
+#include "gpr/linalg/Backend.h"
 
 namespace {
 
@@ -65,6 +68,56 @@ TEST(BayesianQuadratureCalibration,
 }
 
 TEST(BayesianQuadratureCalibration,
+     MarginalizedModeProfilesAmplitudeFromTheUnitCovariance)
+{
+    constexpr double lengthscale = 0.4;
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.lengthscale = lengthscale;
+    config.quad_nodes = 1;
+    config.jitter_sigma2 = 0.0;
+    config.tp_hyperprior_a = 2.0;
+    config.tp_hyperprior_b = 0.05;
+
+    Eigen::MatrixXd points(4, 1);
+    points << 0.0, 0.2, 0.65, 1.0;
+    Eigen::VectorXd values(4);
+    values << 0.3, 1.1, -0.2, 0.7;
+    const Eigen::VectorXd noise = Eigen::VectorXd::Zero(4);
+
+    Eigen::MatrixXd unit(points.rows(), points.rows());
+    const gpr::bo::SquaredExponential radial;
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+        for (Eigen::Index column = 0; column < points.rows(); ++column) {
+            const double scaled =
+                (points(row, 0) - points(column, 0)) / lengthscale;
+            unit(row, column) = radial(scaled * scaled);
+        }
+    }
+    Eigen::MatrixXd factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(unit, factor));
+    const Eigen::VectorXd ones = Eigen::VectorXd::Ones(points.rows());
+    const Eigen::VectorXd precision_ones = gpr::linalg::back_solve(
+        factor, gpr::linalg::forward_solve(factor, ones));
+    const Eigen::VectorXd precision_values = gpr::linalg::back_solve(
+        factor, gpr::linalg::forward_solve(factor, values));
+    const double mean = ones.dot(precision_values) / ones.dot(precision_ones);
+    const Eigen::VectorXd residual = values.array() - mean;
+    const Eigen::VectorXd precision_residual = gpr::linalg::back_solve(
+        factor, gpr::linalg::forward_solve(factor, residual));
+    const double unit_quadratic = residual.dot(precision_residual);
+    const double expected =
+        (2.0 * config.tp_hyperprior_b + unit_quadratic) /
+        (2.0 * config.tp_hyperprior_a + points.rows() - 1.0);
+
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+    EXPECT_NEAR(model.signalVariance(), expected,
+                64.0 * std::numeric_limits<double>::epsilon() *
+                    std::max(1.0, expected));
+}
+
+TEST(BayesianQuadratureCalibration,
      PafiFamiliesAreCalibratedAtFiveNineAndSeventeenPlanes)
 {
     constexpr int replicates = 8;
@@ -73,6 +126,8 @@ TEST(BayesianQuadratureCalibration,
         for (const double temperature: {0.010, 0.005}) {
             for (const int observations: {5, 9, 17}) {
                 int covered = 0;
+                double loo_covered = 0.0;
+                double sum_z = 0.0;
                 for (int replicate = 0; replicate < replicates; ++replicate) {
                     std::mt19937_64 generator(static_cast<std::uint64_t>(
                         0x5d713ULL + 101 * replicate + 17 * observations +
@@ -86,9 +141,14 @@ TEST(BayesianQuadratureCalibration,
                         const double x =
                             static_cast<double>(i) / (observations - 1);
                         points(i, 0) = x;
-                        noise[i] = (i == 0 || i == observations - 1)
-                                       ? 0.0
-                                       : temperature * 1e-5 * (1.0 + x);
+                        noise[i] =
+                            (i == 0 || i == observations - 1)
+                                ? 0.0
+                                : temperature *
+                                      (family == PafiFamily::CoupledQuadratic
+                                           ? 1e-3
+                                           : 1e-6) *
+                                      (1.0 + x);
                         values[i] = pafiForce(family, x, temperature) +
                                     std::sqrt(noise[i]) * normal(generator);
                     }
@@ -101,16 +161,67 @@ TEST(BayesianQuadratureCalibration,
                                         Eigen::VectorXd::Constant(1, 1.0));
                     const double error =
                         integral.mean - pafiIntegral(family, temperature);
-                    if (std::abs(error) <= 2.5 * std::sqrt(integral.variance)) {
+                    const double z = error / std::sqrt(integral.variance);
+                    sum_z += z;
+                    if (std::abs(z) <= 2.5) {
                         ++covered;
                     }
+                    if (family == PafiFamily::CoupledQuadratic) {
+                        loo_covered +=
+                            model.calibrateLoo(0.9).empirical_coverage *
+                            observations;
+                    }
                 }
-                EXPECT_GE(covered, 7)
+                EXPECT_GE(covered, replicates - 1)
                     << "family " << static_cast<int>(family) << ", kT "
                     << temperature << ", planes " << observations;
+                EXPECT_LE(std::abs(sum_z / replicates), 2.0)
+                    << "family " << static_cast<int>(family) << ", kT "
+                    << temperature << ", planes " << observations;
+                if (family == PafiFamily::CoupledQuadratic) {
+                    EXPECT_GE(loo_covered / (replicates * observations), 0.8)
+                        << "kT " << temperature << ", planes " << observations;
+                }
             }
         }
     }
+}
+
+TEST(BayesianQuadratureCalibration,
+     ZeroMeanPlugInMlReproducesSparsePlaneOverconfidence)
+{
+    double maximum_z = 0.0;
+    for (const int observations: {5, 9}) {
+        Eigen::MatrixXd points(observations, 1);
+        Eigen::VectorXd values(observations);
+        Eigen::VectorXd noise = Eigen::VectorXd::Zero(observations);
+        for (int i = 0; i < observations; ++i) {
+            const double x = static_cast<double>(i) / (observations - 1);
+            points(i, 0) = x;
+            constexpr double center = 0.125;
+            constexpr double width = 0.02;
+            const double scaled = (x - center) / width;
+            values[i] = std::exp(-scaled * scaled);
+        }
+        gpr::bo::BayesianQuadratureConfig config;
+        config.dimension = 1;
+        config.use_prior_mean = false;
+        config.hyper_mode =
+            gpr::bo::BayesianQuadratureHyperMode::MarginalLikelihood;
+        gpr::bo::BayesianQuadratureModel model(config);
+        model.train(points, values, noise);
+        const auto integral =
+            model.integrate(Eigen::VectorXd::Constant(1, 0.0),
+                            Eigen::VectorXd::Constant(1, 1.0));
+        constexpr double center = 0.125;
+        constexpr double width = 0.02;
+        const double exact =
+            0.5 * std::sqrt(std::acos(-1.0)) * width *
+            (std::erf((1.0 - center) / width) + std::erf(center / width));
+        maximum_z = std::max(maximum_z, std::abs(integral.mean - exact) /
+                                            std::sqrt(integral.variance));
+    }
+    EXPECT_GT(maximum_z, 5.0);
 }
 
 TEST(BayesianQuadratureCalibration,

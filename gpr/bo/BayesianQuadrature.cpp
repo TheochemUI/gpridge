@@ -512,6 +512,7 @@ public:
     {
         Eigen::VectorXd spans(config_.dimension);
         Eigen::VectorXd minimum_separations(config_.dimension);
+        Eigen::VectorXd fill_distances(config_.dimension);
         for (int dim = 0; dim < config_.dimension; ++dim) {
             std::vector<double> sorted(points.col(dim).data(),
                                        points.col(dim).data() + points.rows());
@@ -520,20 +521,31 @@ public:
                 std::max(sorted.back() - sorted.front(),
                          std::sqrt(std::numeric_limits<double>::epsilon()));
             double minimum = spans[dim];
+            double maximum = 0.0;
             for (std::size_t i = 1; i < sorted.size(); ++i) {
                 const double separation = sorted[i] - sorted[i - 1];
-                if (separation > 0.0) minimum = std::min(minimum, separation);
+                if (separation > 0.0) {
+                    minimum = std::min(minimum, separation);
+                    maximum = std::max(maximum, separation);
+                }
             }
             minimum_separations[dim] = minimum;
+            fill_distances[dim] = std::max(maximum, minimum);
+        }
+        Eigen::VectorXd anchor(config_.dimension);
+        if (config_.dimension == 1) {
+            anchor[0] = kFillAnchor * fill_distances[0];
+        } else {
+            anchor =
+                spans * std::pow(static_cast<double>(points.rows()),
+                                 -1.0 / static_cast<double>(config_.dimension));
         }
         if (config_.lengthscale > 0.0 || mode == HyperMode::Fixed) {
             if (fixed_lengthscales_.size() == config_.dimension) {
                 quadrature_weights = Eigen::VectorXd::Ones(1);
                 return {fixed_lengthscales_};
             }
-            const double fallback =
-                kFillAnchor * spans.maxCoeff() /
-                std::max(1.0, static_cast<double>(points.rows() - 1));
+            const double fallback = anchor.maxCoeff();
             const double lengthscale =
                 config_.lengthscale > 0.0 ? config_.lengthscale : fallback;
             quadrature_weights = Eigen::VectorXd::Ones(1);
@@ -546,19 +558,16 @@ public:
                                           : kDefaultQuadratureNodes)
                 : kDefaultQuadratureNodes;
         const auto [nodes, weights] = gaussLegendre(count);
-        Eigen::VectorXd anchor(config_.dimension);
         Eigen::VectorXd minimums(config_.dimension);
         Eigen::VectorXd maximums(config_.dimension);
         for (int dim = 0; dim < config_.dimension; ++dim) {
-            anchor[dim] = kFillAnchor * spans[dim] /
-                          std::max(1.0, static_cast<double>(points.rows() - 1));
             minimums[dim] =
                 std::max(kMinimumSeparationFraction * minimum_separations[dim],
                          kMinimumLengthFraction * spans[dim]);
             maximums[dim] = kMaximumLengthFraction * spans[dim];
         }
         if (!config_.ard) {
-            anchor.setOnes();
+            anchor.setConstant(anchor.maxCoeff());
             minimums.setConstant(std::max(
                 kMinimumSeparationFraction * minimum_separations.minCoeff(),
                 kMinimumLengthFraction * spans.maxCoeff()));
@@ -584,10 +593,13 @@ public:
         return result;
     }
 
-    [[nodiscard]] Posterior buildPosterior(
-        const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
-        const Eigen::VectorXd& noise, const Eigen::VectorXd& lengthscales,
-        double quadrature_weight, HyperMode mode, double extra_noise) const
+    [[nodiscard]] Posterior buildPosterior(const Eigen::MatrixXd& points,
+                                           const Eigen::VectorXd& values,
+                                           const Eigen::VectorXd& noise,
+                                           const Eigen::VectorXd& lengthscales,
+                                           double quadrature_weight,
+                                           HyperMode mode, double extra_noise,
+                                           double signal_override = 0.0) const
     {
         const Eigen::Index count = points.rows();
         const double average = values.mean();
@@ -595,21 +607,74 @@ public:
         const double sample_variance =
             std::max(centered_sum / std::max<Eigen::Index>(1, count - 1),
                      std::numeric_limits<double>::epsilon());
-        const double signal =
-            config_.magn_sigma2 > 0.0 ? config_.magn_sigma2 : sample_variance;
-        EigenMatrix covariance_matrix(count, count);
+        EigenMatrix correlation(count, count);
         for (Eigen::Index column = 0; column < count; ++column) {
             for (Eigen::Index row = column; row < count; ++row) {
                 const double value =
-                    signal * unitCovariance(config_.kernel, lengthscales,
-                                            points.row(row),
-                                            points.row(column));
-                covariance_matrix(row, column) = value;
-                covariance_matrix(column, row) = value;
+                    unitCovariance(config_.kernel, lengthscales,
+                                   points.row(row), points.row(column));
+                correlation(row, column) = value;
+                correlation(column, row) = value;
             }
-            covariance_matrix(column, column) +=
-                noise[column] + extra_noise + signal * config_.jitter_sigma2;
         }
+
+        const bool marginalize_amplitude =
+            mode == HyperMode::TpMarginal || mode == HyperMode::Marginalized;
+        double signal = signal_override > 0.0
+                            ? signal_override
+                            : (config_.magn_sigma2 > 0.0 ? config_.magn_sigma2
+                                                         : sample_variance);
+        double evidence_log_determinant = 0.0;
+        double evidence_mean_precision = 0.0;
+        double evidence_quadratic = 0.0;
+        double profiled_mean = 0.0;
+        double profiled_nugget = 0.0;
+        if (marginalize_amplitude) {
+            EigenMatrix unit_covariance = correlation;
+            unit_covariance.diagonal().array() +=
+                (noise.array() + extra_noise) / sample_variance +
+                config_.jitter_sigma2;
+            const Factorization unit_factorization =
+                factorCovariance(std::move(unit_covariance), config_.kappa_max);
+            const Eigen::VectorXd ones = Eigen::VectorXd::Ones(count);
+            const Eigen::VectorXd unit_precision_ones = gpr::linalg::back_solve(
+                unit_factorization.factor,
+                gpr::linalg::forward_solve(unit_factorization.factor, ones));
+            evidence_mean_precision = ones.dot(unit_precision_ones);
+            if (config_.use_prior_mean) {
+                const Eigen::VectorXd unit_precision_values =
+                    gpr::linalg::back_solve(
+                        unit_factorization.factor,
+                        gpr::linalg::forward_solve(unit_factorization.factor,
+                                                   values));
+                profiled_mean =
+                    unit_precision_ones.dot(values) / evidence_mean_precision;
+            }
+            const Eigen::VectorXd unit_residual =
+                values.array() - profiled_mean;
+            const Eigen::VectorXd unit_alpha = gpr::linalg::back_solve(
+                unit_factorization.factor,
+                gpr::linalg::forward_solve(unit_factorization.factor,
+                                           unit_residual));
+            evidence_quadratic = unit_residual.dot(unit_alpha);
+            evidence_log_determinant =
+                2.0 * gpr::linalg::log_det_cholesky(unit_factorization.factor);
+            const double effective_count =
+                static_cast<double>(std::max<Eigen::Index>(
+                    1, count - (config_.use_prior_mean ? 1 : 0)));
+            const double scale =
+                config_.tp_hyperprior_b > 0.0
+                    ? config_.tp_hyperprior_b
+                    : kDefaultTpScaleFraction * sample_variance;
+            signal = (2.0 * scale + evidence_quadratic) /
+                     (2.0 * config_.tp_hyperprior_a + effective_count);
+            profiled_nugget = signal * unit_factorization.nugget;
+        }
+
+        EigenMatrix covariance_matrix = signal * correlation;
+        covariance_matrix.diagonal().array() += noise.array() + extra_noise +
+                                                signal * config_.jitter_sigma2 +
+                                                profiled_nugget;
         const Factorization factorization =
             factorCovariance(std::move(covariance_matrix), config_.kappa_max);
         Posterior posterior;
@@ -618,15 +683,17 @@ public:
         posterior.extra_noise_variance = extra_noise;
         posterior.factor = factorization.factor;
         posterior.condition_number = factorization.condition_number;
-        posterior.nugget = factorization.nugget;
+        posterior.nugget = profiled_nugget + factorization.nugget;
         const Eigen::VectorXd ones = Eigen::VectorXd::Ones(count);
+        posterior.precision_ones = gpr::linalg::back_solve(
+            posterior.factor,
+            gpr::linalg::forward_solve(posterior.factor, ones));
+        posterior.mean_precision = ones.dot(posterior.precision_ones);
         if (config_.use_prior_mean) {
-            posterior.precision_ones = gpr::linalg::back_solve(
-                posterior.factor,
-                gpr::linalg::forward_solve(posterior.factor, ones));
-            posterior.mean_precision = ones.dot(posterior.precision_ones);
-            posterior.prior_mean =
-                posterior.precision_ones.dot(values) / posterior.mean_precision;
+            posterior.prior_mean = marginalize_amplitude
+                                       ? profiled_mean
+                                       : posterior.precision_ones.dot(values) /
+                                             posterior.mean_precision;
         } else {
             posterior.precision_ones = Eigen::VectorXd::Zero(count);
             posterior.mean_precision = 0.0;
@@ -661,14 +728,31 @@ public:
         if (mode != HyperMode::MarginalLikelihood) {
             const Eigen::VectorXd spans =
                 points.colwise().maxCoeff() - points.colwise().minCoeff();
+            Eigen::VectorXd fill_distances(config_.dimension);
+            for (int dim = 0; dim < config_.dimension; ++dim) {
+                std::vector<double> sorted(
+                    points.col(dim).data(),
+                    points.col(dim).data() + points.rows());
+                std::sort(sorted.begin(), sorted.end());
+                double maximum = 0.0;
+                for (std::size_t index = 1; index < sorted.size(); ++index) {
+                    maximum =
+                        std::max(maximum, sorted[index] - sorted[index - 1]);
+                }
+                fill_distances[dim] = maximum;
+            }
             const int prior_count = config_.ard ? config_.dimension : 1;
             for (int index = 0; index < prior_count; ++index) {
                 const int dim = config_.ard ? index : 0;
                 const double span = config_.ard ? spans[dim] : spans.maxCoeff();
                 const double anchor =
-                    kFillAnchor *
-                    std::max(span, std::numeric_limits<double>::epsilon()) /
-                    std::max(1.0, static_cast<double>(count - 1));
+                    config_.dimension == 1
+                        ? kFillAnchor * fill_distances[0]
+                        : std::max(span,
+                                   std::numeric_limits<double>::epsilon()) *
+                              std::pow(static_cast<double>(count),
+                                       -1.0 / static_cast<double>(
+                                                  config_.dimension));
                 const double log_ratio = std::log(lengthscales[dim] / anchor);
                 const double centered = log_ratio - config_.ls_prior_mu;
                 prior += config_.ls_prior_nu > 0.0
@@ -679,28 +763,21 @@ public:
                              : -0.5 * centered * centered / config_.ls_prior_s2;
             }
         }
-        if (mode == HyperMode::TpMarginal || mode == HyperMode::Marginalized) {
+        if (marginalize_amplitude) {
             const double effective_count =
                 static_cast<double>(std::max<Eigen::Index>(
                     1, count - (config_.use_prior_mean ? 1 : 0)));
-            const double unit_quadratic =
-                posterior.quadratic * posterior.signal_variance;
-            const double unit_log_determinant =
-                posterior.log_determinant -
-                static_cast<double>(count) *
-                    std::log(posterior.signal_variance);
             const double scale =
                 config_.tp_hyperprior_b > 0.0
                     ? config_.tp_hyperprior_b
                     : kDefaultTpScaleFraction * sample_variance;
             posterior.log_weight =
-                -0.5 * unit_log_determinant -
+                -0.5 * evidence_log_determinant -
                 (config_.use_prior_mean
-                     ? 0.5 * std::log(posterior.mean_precision *
-                                      posterior.signal_variance)
+                     ? 0.5 * std::log(evidence_mean_precision)
                      : 0.0) -
                 (config_.tp_hyperprior_a + 0.5 * effective_count) *
-                    std::log(2.0 * scale + unit_quadratic) +
+                    std::log(2.0 * scale + evidence_quadratic) +
                 prior + std::log(quadrature_weight);
         } else {
             posterior.log_weight =
@@ -712,6 +789,7 @@ public:
 
     struct OptimizedHyperparameters {
         Eigen::VectorXd lengthscales;
+        double signal_variance = 0.0;
         double extra_noise = 0.0;
         int evaluations = 0;
     };
@@ -723,6 +801,7 @@ public:
         const int lengthscale_count = config_.ard ? config_.dimension : 1;
         Eigen::VectorXd spans(config_.dimension);
         Eigen::VectorXd minimum_separations(config_.dimension);
+        Eigen::VectorXd fill_distances(config_.dimension);
         for (int dim = 0; dim < config_.dimension; ++dim) {
             std::vector<double> sorted(points.col(dim).data(),
                                        points.col(dim).data() + points.rows());
@@ -731,13 +810,16 @@ public:
                 std::max(sorted.back() - sorted.front(),
                          std::sqrt(std::numeric_limits<double>::epsilon()));
             double minimum = spans[dim];
+            double maximum = 0.0;
             for (std::size_t index = 1; index < sorted.size(); ++index) {
                 const double separation = sorted[index] - sorted[index - 1];
                 if (separation > 0.0) {
                     minimum = std::min(minimum, separation);
+                    maximum = std::max(maximum, separation);
                 }
             }
             minimum_separations[dim] = minimum;
+            fill_distances[dim] = std::max(maximum, minimum);
         }
 
         Eigen::VectorXd lower(lengthscale_count);
@@ -752,8 +834,11 @@ public:
                                     kMinimumLengthFraction * span);
             upper[index] = kMaximumLengthFraction * span;
             initial[index] =
-                kFillAnchor * span /
-                std::max(1.0, static_cast<double>(points.rows() - 1));
+                config_.dimension == 1
+                    ? kFillAnchor * fill_distances[0]
+                    : span * std::pow(
+                                 static_cast<double>(points.rows()),
+                                 -1.0 / static_cast<double>(config_.dimension));
         }
         if (fixed_lengthscales_.size() == config_.dimension) {
             initial = config_.ard ? fixed_lengthscales_
@@ -767,7 +852,13 @@ public:
         const bool fit_extra =
             config_.optimize_extra_sigma2 &&
             (mode == HyperMode::MarginalLikelihood || mode == HyperMode::Map);
-        const int parameter_count = lengthscale_count + (fit_extra ? 1 : 0);
+        const bool fit_signal =
+            config_.magn_sigma2 <= 0.0 &&
+            (mode == HyperMode::MarginalLikelihood || mode == HyperMode::Map);
+        const int signal_index = lengthscale_count;
+        const int extra_index = lengthscale_count + (fit_signal ? 1 : 0);
+        const int parameter_count =
+            lengthscale_count + (fit_signal ? 1 : 0) + (fit_extra ? 1 : 0);
         Eigen::VectorXd parameters(parameter_count);
         Eigen::VectorXd parameter_lower(parameter_count);
         Eigen::VectorXd parameter_upper(parameter_count);
@@ -780,16 +871,21 @@ public:
             std::max((values.array() - average).square().sum() /
                          std::max<Eigen::Index>(1, values.size() - 1),
                      std::numeric_limits<double>::epsilon());
+        const double epsilon = std::numeric_limits<double>::epsilon();
+        const double minimum_variance = epsilon * sample_variance;
+        const double maximum_variance = sample_variance / std::sqrt(epsilon);
+        if (fit_signal) {
+            parameters[signal_index] = std::log(sample_variance);
+            parameter_lower[signal_index] = std::log(minimum_variance);
+            parameter_upper[signal_index] = std::log(maximum_variance);
+        }
         if (fit_extra) {
-            const double epsilon = std::numeric_limits<double>::epsilon();
-            const double minimum = epsilon * sample_variance;
-            const double maximum = sample_variance / std::sqrt(epsilon);
             const double start = std::max(config_.extra_sigma2,
                                           std::sqrt(epsilon) * sample_variance);
-            parameters[lengthscale_count] =
-                std::log(std::min(maximum, std::max(minimum, start)));
-            parameter_lower[lengthscale_count] = std::log(minimum);
-            parameter_upper[lengthscale_count] = std::log(maximum);
+            parameters[extra_index] = std::log(
+                std::min(maximum_variance, std::max(minimum_variance, start)));
+            parameter_lower[extra_index] = std::log(minimum_variance);
+            parameter_upper[extra_index] = std::log(maximum_variance);
         }
 
         NumericalFuncminObjective objective([&](const Eigen::VectorXd& trial) {
@@ -800,11 +896,12 @@ public:
                 } else {
                     lengthscales.setConstant(std::exp(trial[0]));
                 }
-                const double extra = fit_extra
-                                         ? std::exp(trial[lengthscale_count])
-                                         : config_.extra_sigma2;
+                const double signal = fit_signal ? std::exp(trial[signal_index])
+                                                 : config_.magn_sigma2;
+                const double extra = fit_extra ? std::exp(trial[extra_index])
+                                               : config_.extra_sigma2;
                 return -buildPosterior(points, values, noise, lengthscales, 1.0,
-                                       mode, extra)
+                                       mode, extra, signal)
                             .log_weight;
             } catch (const std::exception&) {
                 return std::numeric_limits<double>::infinity();
@@ -838,7 +935,9 @@ public:
         } else {
             result.lengthscales.setConstant(std::exp(parameters[0]));
         }
-        result.extra_noise = fit_extra ? std::exp(parameters[lengthscale_count])
+        result.signal_variance = fit_signal ? std::exp(parameters[signal_index])
+                                            : config_.magn_sigma2;
+        result.extra_noise = fit_extra ? std::exp(parameters[extra_index])
                                        : config_.extra_sigma2;
         result.evaluations = objective.evaluations;
         return result;
@@ -851,9 +950,9 @@ public:
         if (mode != HyperMode::Marginalized && mode != HyperMode::Fixed) {
             const OptimizedHyperparameters optimized =
                 optimizeHyperparameters(points, values, noise, mode);
-            Posterior posterior =
-                buildPosterior(points, values, noise, optimized.lengthscales,
-                               1.0, mode, optimized.extra_noise);
+            Posterior posterior = buildPosterior(
+                points, values, noise, optimized.lengthscales, 1.0, mode,
+                optimized.extra_noise, optimized.signal_variance);
             posterior.weight = 1.0;
             config_.extra_sigma2 = optimized.extra_noise;
             last_optimizer_evaluations_ = optimized.evaluations;
@@ -1007,12 +1106,17 @@ public:
     {
         NodeIntegral result;
         result.kernel_mean = nodeKernelMean(posterior, lower, upper, points_);
-        result.precision_kernel_mean = gpr::linalg::back_solve(
-            posterior.factor,
-            gpr::linalg::forward_solve(posterior.factor, result.kernel_mean));
+        const Eigen::VectorXd whitened_kernel_mean =
+            gpr::linalg::forward_solve(posterior.factor, result.kernel_mean);
+        result.precision_kernel_mean =
+            gpr::linalg::back_solve(posterior.factor, whitened_kernel_mean);
         result.prior_variance = nodeDoubleIntegral(posterior, lower, upper);
-        result.explained_variance =
-            result.kernel_mean.dot(result.precision_kernel_mean);
+        long double explained_variance = 0.0L;
+        for (const double value: whitened_kernel_mean) {
+            explained_variance += static_cast<long double>(value) *
+                                  static_cast<long double>(value);
+        }
+        result.explained_variance = static_cast<double>(explained_variance);
         const double volume = product(upper - lower);
         result.mean_residual =
             config_.use_prior_mean
@@ -1028,7 +1132,12 @@ public:
             result.weights += result.mean_residual / posterior.mean_precision *
                               posterior.precision_ones;
         }
-        result.mean = result.weights.dot(values_);
+        long double integral_mean = 0.0L;
+        for (Eigen::Index index = 0; index < result.weights.size(); ++index) {
+            integral_mean += static_cast<long double>(result.weights[index]) *
+                             static_cast<long double>(values_[index]);
+        }
+        result.mean = static_cast<double>(integral_mean);
         result.raw_variance = result.prior_variance -
                               result.explained_variance +
                               result.mean_shift_variance;
@@ -1137,20 +1246,28 @@ public:
                                  integrals[column].mean_residual /
                                  posterior.mean_precision;
                     }
+                    long double aleatoric = 0.0L;
+                    for (Eigen::Index observation = 0;
+                         observation < points_.rows(); ++observation) {
+                        aleatoric +=
+                            static_cast<long double>(
+                                integrals[row].weights[observation]) *
+                            static_cast<long double>(
+                                integrals[column].weights[observation]) *
+                            static_cast<long double>(
+                                noise_[observation] +
+                                posterior.extra_noise_variance);
+                    }
+                    const double calibration = posterior.loo_scale *
+                                               posterior.loo_scale *
+                                               posterior.tp_scale;
+                    value =
+                        static_cast<double>(aleatoric) +
+                        calibration * (value - static_cast<double>(aleatoric));
                     covariance(row, column) = value;
                     covariance(column, row) = covariance(row, column);
                 }
             }
-            Eigen::VectorXd marginal_scales(uppers.rows());
-            for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
-                const double raw_variance = covariance(row, row);
-                marginal_scales[row] =
-                    raw_variance > 0.0
-                        ? std::sqrt(integrals[row].variance / raw_variance)
-                        : 0.0;
-            }
-            covariance = marginal_scales.asDiagonal() * covariance *
-                         marginal_scales.asDiagonal();
             for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
                 covariance(row, row) = integrals[row].variance;
             }
@@ -1195,8 +1312,16 @@ public:
         if (cumulative.covariance.cwiseAbs().maxCoeff() == 0.0) {
             return cumulative.mean.transpose().replicate(draws, 1);
         }
-        Factorization factorization =
-            factorCovariance(cumulative.covariance, config_.kappa_max);
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
+            cumulative.covariance);
+        if (eigensolver.info() != Eigen::Success) {
+            throw std::runtime_error(
+                "cumulative covariance eigensolver failed while sampling");
+        }
+        const Eigen::VectorXd eigenvalues =
+            eigensolver.eigenvalues().cwiseMax(0.0).cwiseSqrt();
+        const Eigen::MatrixXd factor =
+            eigensolver.eigenvectors() * eigenvalues.asDiagonal();
         SplitMix64 generator(seed);
         Eigen::MatrixXd samples(draws, uppers.rows());
         Eigen::VectorXd normal(uppers.rows());
@@ -1211,8 +1336,7 @@ public:
                     normal[index + 1] = radius * std::sin(angle);
                 }
             }
-            samples.row(draw) =
-                (cumulative.mean + factorization.factor * normal).transpose();
+            samples.row(draw) = (cumulative.mean + factor * normal).transpose();
         }
         return samples;
     }
@@ -1374,6 +1498,7 @@ public:
         struct ConditionalNode {
             Eigen::MatrixXd covariance;
             Eigen::VectorXd integral_covariance;
+            double integral_variance = 0.0;
         };
         std::vector<ConditionalNode> nodes;
         nodes.reserve(posteriors_.size());
@@ -1433,6 +1558,7 @@ public:
                 node.integral_covariance += residual * integral.mean_residual /
                                             posterior.mean_precision;
             }
+            node.integral_variance = integral.variance;
             nodes.push_back(std::move(node));
         }
 
@@ -1455,8 +1581,9 @@ public:
                     if (variance > 0.0) {
                         const double cross =
                             node.integral_covariance[candidate];
-                        reduction += posteriors_[node_index].weight * cross *
-                                     cross / variance;
+                        reduction += posteriors_[node_index].weight *
+                                     std::min(node.integral_variance,
+                                              cross * cross / variance);
                     }
                 }
                 if (reduction > best_reduction) {
@@ -1476,6 +1603,9 @@ public:
                 const Eigen::VectorXd column = node.covariance.col(best);
                 const double integral_pivot =
                     node.integral_covariance[best] / pivot;
+                node.integral_variance = std::max(
+                    0.0, node.integral_variance -
+                             node.integral_covariance[best] * integral_pivot);
                 node.integral_covariance -= column * integral_pivot;
                 node.covariance.noalias() -=
                     column * column.transpose() / pivot;
@@ -1505,18 +1635,53 @@ public:
         int covered = 0;
         for (Eigen::Index observation = 0; observation < points_.rows();
              ++observation) {
-            long double mean = 0.0L;
-            long double second = 0.0L;
+            std::vector<double> node_means;
+            std::vector<double> node_variances;
+            std::vector<double> log_predictive_densities;
+            std::vector<double> log_leave_one_out_weights;
+            node_means.reserve(posteriors_.size());
+            node_variances.reserve(posteriors_.size());
+            log_predictive_densities.reserve(posteriors_.size());
+            log_leave_one_out_weights.reserve(posteriors_.size());
+            double maximum_log_weight =
+                -std::numeric_limits<double>::infinity();
             for (const Posterior& posterior: posteriors_) {
                 const double precision =
                     posterior.inverse_diagonal[observation];
                 const double node_mean =
                     values_[observation] -
                     posterior.alpha[observation] / precision;
-                const double node_variance = 1.0 / precision;
-                mean += posterior.weight * node_mean;
-                second +=
-                    posterior.weight * (node_variance + node_mean * node_mean);
+                const double node_variance = posterior.tp_scale / precision;
+                const double residual = values_[observation] - node_mean;
+                const double node_log_density =
+                    -0.5 * (std::log(2.0 * std::acos(-1.0) * node_variance) +
+                            residual * residual / node_variance);
+                const double node_log_weight =
+                    std::log(posterior.weight) - node_log_density;
+                node_means.push_back(node_mean);
+                node_variances.push_back(node_variance);
+                log_predictive_densities.push_back(node_log_density);
+                log_leave_one_out_weights.push_back(node_log_weight);
+                maximum_log_weight =
+                    std::max(maximum_log_weight, node_log_weight);
+            }
+            long double weight_total = 0.0L;
+            for (const double log_weight: log_leave_one_out_weights) {
+                weight_total += std::exp(log_weight - maximum_log_weight);
+            }
+            long double mean = 0.0L;
+            long double second = 0.0L;
+            long double predictive_density = 0.0L;
+            for (std::size_t node = 0; node < posteriors_.size(); ++node) {
+                const double weight = static_cast<double>(
+                    std::exp(log_leave_one_out_weights[node] -
+                             maximum_log_weight) /
+                    weight_total);
+                mean += weight * node_means[node];
+                second += weight * (node_variances[node] +
+                                    node_means[node] * node_means[node]);
+                predictive_density +=
+                    weight * std::exp(log_predictive_densities[node]);
             }
             const double variance =
                 std::max(std::numeric_limits<double>::min(),
@@ -1527,8 +1692,9 @@ public:
             report.z_scores[static_cast<std::size_t>(observation)] = score;
             sum += score;
             sum_squared += score * score;
-            log_density += -0.5 * (std::log(2.0 * std::acos(-1.0) * variance) +
-                                   score * score);
+            log_density += std::log(std::max(
+                predictive_density,
+                static_cast<long double>(std::numeric_limits<double>::min())));
             if (std::abs(score) <= quantile) ++covered;
         }
         const double count = static_cast<double>(points_.rows());
