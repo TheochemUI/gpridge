@@ -232,7 +232,7 @@ inline double stableErfDifference(double lower, double upper,
     const double near = lower > 0.0 ? lower : -upper;
     const double width = interval_width;
     const double far = near + width;
-    if (near > 0.5 && width * (2.0 * near + width) < std::log(2.0)) {
+    if (width * (2.0 * near + width) < std::log(2.0)) {
         const double midpoint = near + 0.5 * width;
         const double half_width = 0.5 * width;
         constexpr double inner_node = 0.3399810435848562648026658;
