@@ -994,7 +994,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
