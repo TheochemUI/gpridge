@@ -214,11 +214,10 @@ int main()
             check((first - finite_action).stableNorm() <= action_tolerance);
             check(analytic.hessianVector(q, 2 * direction, doubled));
             const double algebra_tolerance =
-                kAlgebraSafety * std::numeric_limits<double>::epsilon() *
-                std::max(1.0, first.norm());
-            check((doubled - 2 * first).norm() <= algebra_tolerance);
+                kAlgebraSafety * eps * first.stableNorm();
+            check((doubled - 2 * first).stableNorm() <= algebra_tolerance);
             check(analytic.hessianVector(q, V::Zero(6), zero));
-            check(zero.norm() <= algebra_tolerance);
+            check(zero.isZero(0.0));
             check(!analytic.hessianVector(q, V::Zero(5), zero));
             V invalid = direction;
             invalid[0] = std::numeric_limits<double>::quiet_NaN();
@@ -227,10 +226,24 @@ int main()
                 V translated = x;
                 translated[0] += 18.;
                 translated[1] -= 8.;
+                const V q_translated = metric.weighted(translated);
                 V image;
-                check(analytic.hessianVector(metric.weighted(translated),
-                                             direction, image));
-                check((image - first).norm() <= derivative_tolerance);
+                check(analytic.hessianVector(q_translated, direction, image));
+                const double coordinate_amplification =
+                    std::max(q.stableNorm(), q_translated.stableNorm()) /
+                    q.stableNorm();
+                const double image_tolerance = kAlgebraSafety * eps *
+                                               coordinate_amplification *
+                                               first.stableNorm();
+                const auto analytic_images_agree = [&](const V& candidate,
+                                                       const V& reference) {
+                    return (candidate - reference).stableNorm() <=
+                           image_tolerance;
+                };
+                check(analytic_images_agree(image, first));
+                V drifted = image;
+                drifted[0] += 0.5 * derivative_tolerance;
+                check(!analytic_images_agree(drifted, first));
             }
             std::cout << "periodic=" << periodic
                       << " maximum_derivative_error=" << largestError
