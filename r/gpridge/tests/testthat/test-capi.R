@@ -183,7 +183,7 @@ test_that("a dimer search converges to the bond maximum", {
 
 test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 13L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 14L)
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
