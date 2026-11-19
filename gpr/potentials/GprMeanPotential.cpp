@@ -107,12 +107,32 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
     std::copy_n(result.data(), n, action);
 }
 
-void GprMeanPotential::force(long N, const double* R, const int* /*atomicNrs*/,
+void GprMeanPotential::validateSystem(long N, const int* atomicNrs,
+                                      const double* box) const
+{
+    const auto& config = model().getAtomsConfig();
+    if (atomicNrs == nullptr || box == nullptr || config.atomicNrs.size() != N)
+        throw std::invalid_argument(
+            "GprMeanPotential::force: atomic numbers or cell do not match GP");
+    for (long atom = 0; atom < N; ++atom) {
+        if (atomicNrs[atom] != config.atomicNrs(0, atom))
+            throw std::invalid_argument(
+                "GprMeanPotential::force: atomic numbers do not match GP");
+    }
+    for (int entry = 0; entry < 9; ++entry) {
+        if (box[entry] != config.cell[entry])
+            throw std::invalid_argument(
+                "GprMeanPotential::force: cell does not match GP");
+    }
+}
+
+void GprMeanPotential::force(long N, const double* R, const int* atomicNrs,
                              double* F, double* U, double* variance,
-                             const double* /*box*/)
+                             const double* box)
 {
     if (N <= 0 || R == nullptr || F == nullptr || U == nullptr)
         throw std::invalid_argument("GprMeanPotential::force: null input");
+    validateSystem(N, atomicNrs, box);
     gpr::Observation query;
     query.R.resize(1, 3 * N);
     for (long i = 0; i < 3 * N; ++i)
@@ -141,11 +161,12 @@ void GprMeanPotential::force(long N, const double* R, const int* /*atomicNrs*/,
 }
 
 void GprMeanPotential::forceBatch(long N, std::size_t B, const double* R,
-                                  const int* /*atomicNrs*/, double* F,
-                                  double* U, const double* /*box*/)
+                                  const int* atomicNrs, double* F, double* U,
+                                  const double* box)
 {
     if (N <= 0 || B == 0 || R == nullptr || F == nullptr || U == nullptr)
         throw std::invalid_argument("GprMeanPotential::forceBatch: null input");
+    validateSystem(N, atomicNrs, box);
     std::vector<gpr::Observation> queries(B);
     std::vector<gpr::Observation*> ptrs(B, nullptr);
     for (std::size_t b = 0; b < B; ++b) {
