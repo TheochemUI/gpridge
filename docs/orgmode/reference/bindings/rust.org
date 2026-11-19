@@ -74,6 +74,12 @@ fn main() -> Result<(), gpr_optim_sys::safe::Error> {
 }
 #+end_src
 
+The same module wraps the stateless analytic quadrature entry points as
+free functions: =bq_derivative_integrate=, =bq_free_energy_profile=,
+=bq_symmetric_nodes=, =bq_symmetric_integrate=,
+=bq_lattice_generating_vector=, =bq_lattice_integrate= and
+=bq_matern_mixture_rule=, with =BqMeasure= selecting the integration measure.
+
 * Build and test
 
 The build needs Cargo, libclang and an installed library. With

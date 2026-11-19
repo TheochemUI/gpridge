@@ -1137,6 +1137,398 @@ impl Drop for BayesianQuadrature {
     }
 }
 
+/// Integration measure of the analytic quadrature entry points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BqMeasure {
+    /// Lebesgue measure on the box `[a, b]`.
+    LebesgueBox,
+    /// Normalised Lebesgue measure on the box `[a, b]`.
+    UniformBox,
+    /// Gaussian with mean `a` and row-major covariance `b`.
+    Gaussian,
+}
+
+impl BqMeasure {
+    fn as_raw(self) -> raw::gpr_bq_measure_kind_t {
+        match self {
+            Self::LebesgueBox => raw::gpr_bq_measure_kind_t_GPR_BQ_MEASURE_LEBESGUE_BOX,
+            Self::UniformBox => raw::gpr_bq_measure_kind_t_GPR_BQ_MEASURE_UNIFORM_BOX,
+            Self::Gaussian => raw::gpr_bq_measure_kind_t_GPR_BQ_MEASURE_GAUSSIAN,
+        }
+    }
+}
+
+/// Posterior of an integral of a GP conditioned on values and derivatives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqDerivativeIntegral {
+    pub mean: f64,
+    pub variance: f64,
+    /// Weights of the posterior mean on the observed values.
+    pub weights: Vec<f64>,
+    /// Lengthscales after the fit, or the input ones when `fit` is false.
+    pub lengthscales: Vec<f64>,
+    pub magn_sigma2: f64,
+}
+
+/// Posterior of `A(path_k) - A(path_0)` for a conservative free-energy GP.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqFreeEnergyProfile {
+    pub mean: Vec<f64>,
+    /// Row-major `n_path x n_path` covariance.
+    pub covariance: Vec<f64>,
+}
+
+/// Nodes of the symmetric orbits of a set of generators.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqSymmetricNodes {
+    /// Row-major `n_nodes x n_dims`, orbit by orbit.
+    pub nodes: Vec<f64>,
+    pub orbit_sizes: Vec<i32>,
+    pub n_nodes: i32,
+}
+
+/// Posterior of the lattice cubature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqLatticeIntegral {
+    pub mean: f64,
+    pub variance: f64,
+    pub log_marginal_likelihood: f64,
+    pub shape: Vec<f64>,
+    pub scale: f64,
+}
+
+/// Certified gamma scale mixture of a Matern kernel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BqMaternMixtureRule {
+    pub variance_multipliers: Vec<f64>,
+    pub weights: Vec<f64>,
+    pub kernel_error_bound: f64,
+}
+
+fn opt_ptr(values: &[f64]) -> *const f64 {
+    if values.is_empty() {
+        ptr::null()
+    } else {
+        values.as_ptr()
+    }
+}
+
+/// Integral of a GP conditioned on values (a zero or absent direction row)
+/// and directional derivatives. `basis_degree` is -1, 0 or 1.
+#[allow(clippy::too_many_arguments)]
+pub fn bq_derivative_integrate(
+    kernel: BqKernel,
+    measure: BqMeasure,
+    lengthscales: &[f64],
+    magn_sigma2: f64,
+    measure_a: &[f64],
+    measure_b: &[f64],
+    basis_degree: i32,
+    fit: bool,
+    x: &[f64],
+    directions: &[f64],
+    y: &[f64],
+    noise_var: &[f64],
+) -> Result<BqDerivativeIntegral> {
+    let dims = len_to_i32(lengthscales.len(), "lengthscales")?;
+    let n_obs = len_to_i32(y.len(), "y")?;
+    let mut lengthscales = lengthscales.to_vec();
+    let mut magn = magn_sigma2;
+    let (mut mean, mut variance) = (0.0, 0.0);
+    let mut weights = vec![0.0; y.len()];
+    check(unsafe {
+        raw::gpr_bq_derivative_integrate_checked(
+            kernel.as_raw(),
+            measure.as_raw(),
+            dims,
+            lengthscales.as_mut_ptr(),
+            lengthscales.len(),
+            &mut magn,
+            measure_a.as_ptr(),
+            measure_a.len(),
+            measure_b.as_ptr(),
+            measure_b.len(),
+            basis_degree,
+            i32::from(fit),
+            x.as_ptr(),
+            x.len(),
+            opt_ptr(directions),
+            directions.len(),
+            y.as_ptr(),
+            y.len(),
+            opt_ptr(noise_var),
+            noise_var.len(),
+            n_obs,
+            &mut mean,
+            &mut variance,
+            weights.as_mut_ptr(),
+            weights.len(),
+        )
+    })?;
+    Ok(BqDerivativeIntegral {
+        mean,
+        variance,
+        weights,
+        lengthscales,
+        magn_sigma2: magn,
+    })
+}
+
+/// Free-energy profile of a conservative GP from projected mean forces.
+#[allow(clippy::too_many_arguments)]
+pub fn bq_free_energy_profile(
+    kernel: BqKernel,
+    lengthscales: &[f64],
+    magn_sigma2: f64,
+    force_sign: f64,
+    positions: &[f64],
+    tangents: &[f64],
+    mean_forces: &[f64],
+    standard_errors: &[f64],
+    path: &[f64],
+) -> Result<BqFreeEnergyProfile> {
+    let dims = len_to_i32(lengthscales.len(), "lengthscales")?;
+    let n_obs = len_to_i32(mean_forces.len(), "mean_forces")?;
+    if dims == 0 {
+        return Err(invalid_arg("lengthscales must not be empty"));
+    }
+    let n_path = len_to_i32(path.len() / lengthscales.len(), "path")?;
+    let mut mean = vec![0.0; n_path as usize];
+    let mut covariance = vec![0.0; (n_path as usize) * (n_path as usize)];
+    check(unsafe {
+        raw::gpr_bq_free_energy_profile_checked(
+            kernel.as_raw(),
+            dims,
+            lengthscales.as_ptr(),
+            lengthscales.len(),
+            magn_sigma2,
+            force_sign,
+            positions.as_ptr(),
+            positions.len(),
+            tangents.as_ptr(),
+            tangents.len(),
+            mean_forces.as_ptr(),
+            mean_forces.len(),
+            opt_ptr(standard_errors),
+            standard_errors.len(),
+            n_obs,
+            path.as_ptr(),
+            path.len(),
+            n_path,
+            mean.as_mut_ptr(),
+            mean.len(),
+            covariance.as_mut_ptr(),
+            covariance.len(),
+        )
+    })?;
+    Ok(BqFreeEnergyProfile { mean, covariance })
+}
+
+/// Nodes of the fully symmetric (or sign-symmetric) orbits of `generators`
+/// (row-major `n_generators x n_dims`).
+pub fn bq_symmetric_nodes(
+    n_dims: i32,
+    sign_only: bool,
+    generators: &[f64],
+) -> Result<BqSymmetricNodes> {
+    let dims = dim_to_usize(n_dims, "n_dims")?;
+    if dims == 0 {
+        return Err(invalid_arg("n_dims must be positive"));
+    }
+    let n_generators = len_to_i32(generators.len() / dims, "generators")?;
+    let mut n_nodes = 0;
+    check(unsafe {
+        raw::gpr_bq_symmetric_nodes_checked(
+            n_dims,
+            i32::from(sign_only),
+            generators.as_ptr(),
+            generators.len(),
+            n_generators,
+            &mut n_nodes,
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            0,
+        )
+    })?;
+    let mut nodes = vec![0.0; (n_nodes as usize) * dims];
+    let mut orbit_sizes = vec![0; n_generators as usize];
+    check(unsafe {
+        raw::gpr_bq_symmetric_nodes_checked(
+            n_dims,
+            i32::from(sign_only),
+            generators.as_ptr(),
+            generators.len(),
+            n_generators,
+            &mut n_nodes,
+            nodes.as_mut_ptr(),
+            nodes.len(),
+            orbit_sizes.as_mut_ptr(),
+            orbit_sizes.len(),
+        )
+    })?;
+    Ok(BqSymmetricNodes {
+        nodes,
+        orbit_sizes,
+        n_nodes,
+    })
+}
+
+/// Fully symmetric Bayesian quadrature. `values` are the integrand at the
+/// nodes returned by [`bq_symmetric_nodes`].
+#[allow(clippy::too_many_arguments)]
+pub fn bq_symmetric_integrate(
+    kernel: BqKernel,
+    measure: BqMeasure,
+    lengthscales: &[f64],
+    magn_sigma2: f64,
+    measure_a: &[f64],
+    measure_b: &[f64],
+    sign_only: bool,
+    constant_basis: bool,
+    generators: &[f64],
+    values: &[f64],
+) -> Result<BqIntegral> {
+    let dims = len_to_i32(lengthscales.len(), "lengthscales")?;
+    if dims == 0 {
+        return Err(invalid_arg("lengthscales must not be empty"));
+    }
+    let n_generators = len_to_i32(generators.len() / lengthscales.len(), "generators")?;
+    let (mut mean, mut variance) = (0.0, 0.0);
+    check(unsafe {
+        raw::gpr_bq_symmetric_integrate_checked(
+            kernel.as_raw(),
+            measure.as_raw(),
+            dims,
+            lengthscales.as_ptr(),
+            lengthscales.len(),
+            magn_sigma2,
+            measure_a.as_ptr(),
+            measure_a.len(),
+            measure_b.as_ptr(),
+            measure_b.len(),
+            i32::from(sign_only),
+            i32::from(constant_basis),
+            generators.as_ptr(),
+            generators.len(),
+            n_generators,
+            values.as_ptr(),
+            values.len(),
+            &mut mean,
+            &mut variance,
+        )
+    })?;
+    Ok(BqIntegral { mean, variance })
+}
+
+/// Component-by-component generating vector of a rank-1 lattice.
+pub fn bq_lattice_generating_vector(
+    n_points: i32,
+    order: i32,
+    shape: &[f64],
+) -> Result<Vec<i32>> {
+    let dims = len_to_i32(shape.len(), "shape")?;
+    let mut z = vec![0; shape.len()];
+    check(unsafe {
+        raw::gpr_bq_lattice_generating_vector_checked(
+            n_points,
+            dims,
+            order,
+            shape.as_ptr(),
+            shape.len(),
+            z.as_mut_ptr(),
+            z.len(),
+        )
+    })?;
+    Ok(z)
+}
+
+/// Bayesian cubature on a rank-1 lattice with exact circulant solves.
+#[allow(clippy::too_many_arguments)]
+pub fn bq_lattice_integrate(
+    z: &[i32],
+    shift: &[f64],
+    order: i32,
+    shape: &[f64],
+    scale: f64,
+    noise_variance: f64,
+    constant_mean: bool,
+    fit: bool,
+    values: &[f64],
+) -> Result<BqLatticeIntegral> {
+    let n_points = len_to_i32(values.len(), "values")?;
+    let dims = len_to_i32(z.len(), "z")?;
+    let mut shape = shape.to_vec();
+    let mut scale = scale;
+    let (mut mean, mut variance, mut log_ml) = (0.0, 0.0, 0.0);
+    check(unsafe {
+        raw::gpr_bq_lattice_integrate_checked(
+            n_points,
+            dims,
+            z.as_ptr(),
+            z.len(),
+            opt_ptr(shift),
+            shift.len(),
+            order,
+            shape.as_mut_ptr(),
+            shape.len(),
+            &mut scale,
+            noise_variance,
+            i32::from(constant_mean),
+            i32::from(fit),
+            values.as_ptr(),
+            values.len(),
+            &mut mean,
+            &mut variance,
+            &mut log_ml,
+        )
+    })?;
+    Ok(BqLatticeIntegral {
+        mean,
+        variance,
+        log_marginal_likelihood: log_ml,
+        shape,
+        scale,
+    })
+}
+
+/// Certified gamma scale mixture of the Matern kernel (`nu` is 1.5 or 2.5).
+pub fn bq_matern_mixture_rule(nu: f64, abs_tol: f64) -> Result<BqMaternMixtureRule> {
+    let mut count = 0;
+    check(unsafe {
+        raw::gpr_bq_matern_mixture_rule_checked(
+            nu,
+            abs_tol,
+            &mut count,
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+        )
+    })?;
+    let mut variance_multipliers = vec![0.0; count as usize];
+    let mut weights = vec![0.0; count as usize];
+    let mut kernel_error_bound = 0.0;
+    check(unsafe {
+        raw::gpr_bq_matern_mixture_rule_checked(
+            nu,
+            abs_tol,
+            &mut count,
+            variance_multipliers.as_mut_ptr(),
+            variance_multipliers.len(),
+            weights.as_mut_ptr(),
+            weights.len(),
+            &mut kernel_error_bound,
+        )
+    })?;
+    Ok(BqMaternMixtureRule {
+        variance_multipliers,
+        weights,
+        kernel_error_bound,
+    })
+}
+
 /// RAII wrapper for `gpr_atoms_t`.
 pub struct Atoms {
     ptr: raw::gpr_atoms_t,
