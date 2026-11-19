@@ -285,6 +285,30 @@ TEST(PotentialWrapperTest, NativeBatchNoiseMatchesTheCallableContract)
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(forces[3 * b + j], 1.5);
     }
+
+    auto rms_batch_wrapper = pot::PotentialWrapper::from_force_with_uncertainty(
+        [](long N, const double*, const int*, double* F, double* U,
+           double* energy_noise_rms, double* force_noise_rms, const double*) {
+            std::fill_n(F, 3 * N, 1.0);
+            *U = 1.0;
+            if (energy_noise_rms) *energy_noise_rms = 0.04;
+            if (force_noise_rms) *force_noise_rms = 0.12;
+        });
+    rms_batch_wrapper.setForceBatchWithUncertainty(
+        [](long N, std::size_t B, const double*, const int*, double* F,
+           double* U, double* energy_noise_rms, double* force_noise_rms,
+           const double*) {
+            std::fill_n(F, 3 * N * B, 1.0);
+            std::fill_n(U, B, 1.0);
+            if (energy_noise_rms) std::fill_n(energy_noise_rms, B, 0.04);
+            if (force_noise_rms) std::fill_n(force_noise_rms, B, 0.12);
+        });
+    rms_batch_wrapper.forceBatchWithUncertainty(1, 2, positions, types, forces,
+                                                energy, en, fn, box);
+    for (int b = 0; b < 2; ++b) {
+        EXPECT_DOUBLE_EQ(en[b], 0.04);
+        EXPECT_DOUBLE_EQ(fn[b], 0.12);
+    }
 }
 
 TEST(PotentialWrapperTest, LegacyBatchMeansDoNotReplaceSingleCallUncertainty)
