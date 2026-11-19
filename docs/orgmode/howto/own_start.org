@@ -1,0 +1,263 @@
+#+TITLE: Start from your own band, geometry or mode
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+This guide shows what =gpr_optim.neb= and =gpr_optim.dimer= accept as a
+starting point. Every form gives the same search. The examples use the
+Lennard-Jones pentamer of =examples/lj-pentamer/= and ASE's
+=LennardJones= calculator, which needs no model file. The
+[[file:../getting-started/quickstart_python.org][Python quickstart]] has the
+basic calls.
+
+Positions are in Angstrom and energies in eV, as in ASE.
+
+#+begin_src python :requires ase,readcon
+import os
+
+import numpy as np
+import readcon
+from ase.calculators.lj import LennardJones
+from ase.io import write
+
+import gpr_optim
+
+
+def lj():
+    return LennardJones(epsilon=1.0, sigma=1.0, rc=30.0, smooth=False)
+
+
+def con(name):
+    root = os.environ["GPRIDGE_ROOT"]
+    return readcon.read_all_frames(f"{root}/examples/lj-pentamer/{name}.con")[0].to_ase()
+
+
+reactant, product = con("reactant"), con("product")
+#+end_src
+
+* Start a dimer from your own geometry
+
+=dimer= takes the first argument as the starting geometry. It can be any of
+these.
+
+An =ase.Atoms= object. The search starts 60 percent of the way from the
+reactant to the product, close to the saddle:
+
+#+begin_src python :requires ase,readcon
+start = reactant.copy()
+start.positions = 0.6 * reactant.positions + 0.4 * product.positions
+
+from_atoms = gpr_optim.dimer(start, lj())
+print(from_atoms)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+DimerResult(converged=True, energy=-8.4806 eV, oracle_calls=<n>, curvature=<s>, stop_reason='force_converged')
+#+end_example
+
+A file name, as a string or a =pathlib.Path=. A name that ends in =.con=
+is read with =readcon=, and any other name with =ase.io.read=, so =.xyz=,
+=.traj= and the other ASE formats work. If a file holds several frames, the
+dimer uses the first:
+
+#+begin_src python :requires ase,readcon
+write("start.xyz", start)
+from_file = gpr_optim.dimer("start.xyz", lj())
+print(from_file.converged, abs(from_file.energy - from_atoms.energy) < 1e-3)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True True
+#+end_example
+
+A NumPy array of positions of shape =(n_atoms, 3)=. An array carries no
+elements, so pass =species= with one symbol or atomic number per atom. For a
+periodic system also pass =cell= and =pbc=:
+
+#+begin_src python :requires ase,readcon
+from_array = gpr_optim.dimer(
+    start.positions, lj(), species=start.get_chemical_symbols()
+)
+print(from_array.converged, abs(from_array.energy - from_atoms.energy) < 1e-3)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True True
+#+end_example
+
+If the geometry already has a calculator (=atoms.calc = ...=), leave
+=calculator= out and the search uses it. The calculator must be an ASE
+calculator. =FixAtoms= is the only constraint that is honoured, and the
+fixed atoms stay where they are.
+
+* Start a NEB from your own band
+
+=neb= takes either two endpoints or a whole band. A band is useful when you
+have a path from another program or a better guess than the default
+interpolation.
+
+Two endpoints. =path_method= picks the guess between them: ="idpp"=
+(the default), ="linear"=, ="idpp_collective"=, ="sidpp"= or
+="sidpp_geodesic"=. =n_images= is the number of images between the
+endpoints and matches =gprn --nimages=:
+
+#+begin_src python :requires ase,readcon
+two_ends = gpr_optim.neb(reactant, product, lj(), n_images=5, path_method="linear")
+print(two_ends)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+NEBResult(converged=True, barrier=0.6<s> eV, oracle_calls=<n>, images=7, stop_reason='converged')
+#+end_example
+
+A list of =Atoms=, reactant first and product last. A list of two is read as
+two endpoints. A list of three or more is the starting band, and its length
+sets the number of images. Pass the calculator by name or as the second
+argument:
+
+#+begin_src python :requires ase,readcon
+frames = []
+for t in np.linspace(0.0, 1.0, 7):
+    image = reactant.copy()
+    image.positions = (1 - t) * reactant.positions + t * product.positions
+    frames.append(image)
+
+from_list = gpr_optim.neb(frames, lj())
+print(from_list)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+NEBResult(converged=True, barrier=0.6<s> eV, oracle_calls=<n>, images=7, stop_reason='converged')
+#+end_example
+
+A multi-frame file, such as one written by ASE or by an earlier run
+(=band.write("band.con")=):
+
+#+begin_src python :requires ase,readcon
+write("band.xyz", frames)
+from_file = gpr_optim.neb("band.xyz", calculator=lj())
+print(from_file.converged, len(from_file.images))
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True 7
+#+end_example
+
+An array of shape =(n_images, n_atoms, 3)=, with =species=:
+
+#+begin_src python :requires ase,readcon
+from_array = gpr_optim.neb(
+    np.array([image.positions for image in frames]),
+    calculator=lj(),
+    species=reactant.get_chemical_symbols(),
+    cell=reactant.cell,
+    pbc=True,
+)
+print(from_array.converged, len(from_array.images))
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True 7
+#+end_example
+
+In every case the endpoints must have the same atoms in the same order. A
+frozen slab works if the =FixAtoms= atoms have identical positions in all
+images, because the oracle holds them fixed. =neb= refuses any other
+constraint and says so.
+
+* Choose the initial dimer mode
+
+The mode is the direction of the dimer at the first step. The default is a
+random direction over the moving atoms, drawn from =seed=, so a run repeats.
+That is enough near a saddle. A good mode saves oracle calls when the start
+is far from it.
+
+=mode= takes an array of shape =(n_atoms, 3)= or a flat array of
+=3 * n_atoms= values. Its length does not matter, because the search
+rescales it to a fixed small norm. A zero mode is an error. Here the mode is
+the displacement from the reactant to the product:
+
+#+begin_src python :requires ase,readcon
+along_path = gpr_optim.dimer(start, lj(), mode=product.positions - reactant.positions)
+print(along_path)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+DimerResult(converged=True, energy=-8.4806 eV, oracle_calls=<n>, curvature=<s>, stop_reason='force_converged')
+#+end_example
+
+=towards= takes a geometry (=Atoms=, file or array) and uses the displacement
+from the start to it as the mode. For a periodic start it takes the minimum
+image. Use one of =mode= and =towards=, not both:
+
+#+begin_src python :requires ase,readcon
+toward_product = gpr_optim.dimer(start, lj(), towards=product)
+print(toward_product.converged)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True
+#+end_example
+
+The final direction is =result.mode=, an array of shape =(n_atoms, 3)=. Pass
+it as =mode= to a later search to start along the same direction.
+
+* Start the dimer from a band
+
+A =NEBResult= is also a valid dimer start. The dimer starts at the highest
+image, along the band tangent, and it keeps the band's calculator and
+surrogate. A band that has converged to the force tolerance gives a dimer
+that stops almost at once:
+
+#+begin_src python :requires ase,readcon
+band = gpr_optim.neb(reactant, product, lj())
+saddle = gpr_optim.dimer(band)
+print(saddle.converged, saddle.gp is band.gp, saddle.oracle_calls)
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+True True <n>
+#+end_example
+
+* Bad input
+
+A wrong argument raises =gpr_optim.errors.InvalidArgumentError=, which is a
+=ValueError=. The message names the argument and says what to pass instead.
+A missing file raises =FileNotFoundError= with the argument name:
+
+#+begin_src python :requires ase,readcon
+for call in (
+    lambda: gpr_optim.dimer(start.positions, lj()),
+    lambda: gpr_optim.dimer(start, lj(), mode=np.ones((3, 3))),
+    lambda: gpr_optim.dimer(start, lj(), fmax=-1.0),
+    lambda: gpr_optim.dimer(start, lj(), max_oracle_call=10),
+    lambda: gpr_optim.dimer("missing.con", lj()),
+):
+    try:
+        call()
+    except (ValueError, FileNotFoundError) as error:
+        print(f"{type(error).__name__}: {error}")
+#+end_src
+
+#+DOC_OUTPUT:
+#+begin_example
+InvalidArgumentError: start is a raw array, which carries no elements; pass species=['Cu', 'Cu', ...] (symbols or atomic numbers, one per atom) or pass ase.Atoms instead
+InvalidArgumentError: mode has 9 values but the start has 5 atoms; pass shape (5, 3)
+InvalidArgumentError: fmax must be a positive number in eV/Angstrom; got -1.0. The paper value is 0.0514221
+InvalidArgumentError: dimer() got an unknown argument 'max_oracle_call'; did you mean max_oracle_calls? See the dimer() docstring for the accepted names
+FileNotFoundError: start: the file 'missing.con' does not exist; pass the path of a .con, .xyz or other ASE-readable structure file
+#+end_example
+
+An unknown keyword gets a closest-name suggestion where there is one.
+Keywords that are not part of =neb= or =dimer= themselves, such as
+=convergence_force_norm= for the dimer or =geometric_spring= for the NEB, are
+passed on to the class that runs the search
+([[file:python_usage.org][Python usage]] lists them).
