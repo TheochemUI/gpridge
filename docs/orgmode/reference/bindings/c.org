@@ -27,6 +27,38 @@ The library converts no units. The header states the default of each
 configuration field next to it, and the periodic-band record states its
 lengths in Angstrom and its force in eV/Angstrom.
 
+* Scalar GP and Bayesian quadrature (ABI 1.18)
+
+=gpr_bq_config_defaults= initializes =gpr_bq_config_t=, including its kernel
+and hyperparameter treatment. =gpr_bq_create= constructs a scalar GP/BQ
+handle, =gpr_bq_reset= reconfigures it, and =gpr_bq_destroy= releases it.
+=gpr_bq_dimension=, =gpr_bq_n_observations=, and
+=gpr_bq_n_lengthscales= query its current shape and training set.
+
+Training uses =gpr_bq_train_checked=; =gpr_bq_append_checked= appends rows and
+optionally refits. =gpr_bq_fit_hyperparameters_checked= returns the standard
+marginal-likelihood report and fitted length scales. Length scales are read
+and changed with =gpr_bq_get_lengthscales_checked= and
+=gpr_bq_set_lengthscales_checked=. The signal variance accessors are
+=gpr_bq_get_magn_sigma2= and =gpr_bq_set_magn_sigma2=; the additional nugget
+accessors are =gpr_bq_get_extra_sigma2= and =gpr_bq_set_extra_sigma2=.
+
+=gpr_bq_predict_batch_checked= predicts scalar posterior means and variances.
+For box measures, =gpr_bq_kernel_mean_checked= evaluates kernel means and
+=gpr_bq_kernel_double_integral_checked= evaluates the kernel double integral.
+=gpr_bq_integrate_checked= returns an integral mean and variance, while
+=gpr_bq_integrate_report_checked= returns their full decomposition.
+=gpr_bq_integrate_cumulative_checked= computes correlated cumulative
+integrals, and =gpr_bq_sample_cumulative_checked= draws from that joint
+posterior.
+
+Active quadrature can rank points with
+=gpr_bq_candidate_variance_reduction_checked= or greedily choose a batch with
+=gpr_bq_select_batch_candidates_checked=. =gpr_bq_calibrate_loo_checked=
+returns the leave-one-out calibration summary;
+=gpr_bq_calibrate_loo_scores_checked= additionally writes every standardized
+LOO score and reports how many were written.
+
 * Example: a Muller-Brown band in C
 
 The program below runs a nudged elastic band between two minima of the

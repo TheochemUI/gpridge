@@ -456,13 +456,59 @@ dimer_search <- function(force, atoms, positions, orientation,
     .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
 }
 
+#' Bayesian quadrature model (ABI 1.18)
+#'
+#' `config` is a named list using fields of `gpr_bq_config_t`.
+#' @param config Named configuration overrides.
+#' @return A managed `gpr_bq` handle.
+#' @export
+bq_create <- function(config = list()) {
+  .Call("gpridge_bq_create", config, PACKAGE = "gpridge")
+}
+
+#' Invoke a Bayesian quadrature operation
+#'
+#' This complete low-level surface accepts the operation names `reset`,
+#' `dimension`, `n_observations`, `n_lengthscales`, `train`, `append`,
+#' `fit_hyperparameters`, `lengthscales`, `set_lengthscales`, the signal/noise
+#' variance getters and setters, `predict`, kernel integrals, cumulative
+#' integrals and samples, candidate selection, and LOO calibration.
+#' @param bq A `gpr_bq` handle.
+#' @param operation Operation name.
+#' @param ... Named payload values.
+#' @return The operation result.
+#' @export
+bq_call <- function(bq, operation, ...) {
+  .Call("gpridge_bq_call", bq, as.character(operation), list(...),
+        PACKAGE = "gpridge")
+}
+
+#' Train a Bayesian quadrature model
+#' @export
+bq_train <- function(bq, x, y, noise_var) {
+  bq_call(bq, "train", x = as.matrix(x), y = as.numeric(y),
+          noise_var = as.numeric(noise_var))
+  invisible(bq)
+}
+
+#' Predict scalar GP means and variances
+#' @export
+bq_predict <- function(bq, x) bq_call(bq, "predict", x = as.matrix(x))
+
+#' Integrate the scalar GP over a box
+#' @export
+bq_integrate <- function(bq, lower, upper, report = FALSE) {
+  bq_call(bq, if (isTRUE(report)) "integrate_report" else "integrate",
+          lower = as.numeric(lower), upper = as.numeric(upper))
+}
+
 #' Enum constants of the gpr_optim C API
 #'
 #' @export
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 13L,
+    GPR_C_ABI_MINOR = 18L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -501,6 +547,16 @@ gpr_constants <- function() {
     GPR_DIST_EMD = 2L,
     GPR_MODEL_GP = 0L,
     GPR_MODEL_TP = 1L,
+    GPR_BQ_KERNEL_SE = 0L,
+    GPR_BQ_KERNEL_MATERN32_PRODUCT = 1L,
+    GPR_BQ_KERNEL_MATERN52_PRODUCT = 2L,
+    GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3L,
+    GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4L,
+    GPR_BQ_HYPER_FIXED = 0L,
+    GPR_BQ_HYPER_ML = 1L,
+    GPR_BQ_HYPER_MAP = 2L,
+    GPR_BQ_HYPER_TP_MARGINAL = 3L,
+    GPR_BQ_HYPER_MARGINALIZED = 4L,
     GPR_UQ_MAP = 0L,
     GPR_UQ_BMA = 1L,
     GPR_UQ_LAPLACE = 2L,
