@@ -327,9 +327,8 @@ class PotentialWrapper:
     ) -> tuple[float, NDArray[np.float64], float, float]: ...
 
 class RgpotGPSurface:
-    """Trained GPRidge posterior mean implementing rgpot::PotentialBase."""
+    """Trained GPRidge posterior mean returned by ``GaussianProcess.as_rgpot``."""
 
-    def __init__(self, model: GaussianProcessRegression) -> None: ...
     def _reset_model(self, model: GaussianProcessRegression) -> None: ...
     def __call__(
         self,
