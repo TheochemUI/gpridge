@@ -357,8 +357,8 @@ gpr_atoms_t gpr_atoms_create_simple(int n_atoms);
  * All fields have sensible defaults via gpr_model_config_defaults().
  */
 typedef struct {
-    double sigma2;             /**< Physical noise variance. Default: 1e-8 */
-    double jitter_sigma2;      /**< Diagonal jitter. Default: 1e-5 */
+    double sigma2;             /**< Physical noise variance. Default: 1e-4 */
+    double jitter_sigma2;      /**< Diagonal jitter. Default: 1e-4 */
     double magn_sigma2;        /**< Signal variance (0=auto). Default: 0 */
     double const_sigma2;       /**< Constant covariance term. Default: 0 */
     double prior_mu;           /**< Prior mean. Default: 0 */
@@ -366,8 +366,8 @@ typedef struct {
     double prior_s2;           /**< Prior scale. Default: 1 */
     gpr_optim_alg_t optim_alg; /**< Optimization algorithm. Default: SCG */
     int max_iter;              /**< Max optimizer iterations. Default: 400 */
-    double tol_func;           /**< Function tolerance. Default: 1e-4 */
-    double tol_sol;            /**< Solution tolerance. Default: 1e-4 */
+    double tol_func;           /**< Function tolerance. Default: 1e-3 */
+    double tol_sol;            /**< Solution tolerance. Default: 1e-3 */
     int report_level;       /**< 0=silent, 1=summary, 2=verbose. Default: 0 */
     double tp_hyperprior_a; /**< TP inverse-gamma shape. Default: 1e-20 */
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
@@ -476,8 +476,8 @@ typedef struct {
     double cell[9];
 
     /* GP model settings (if 0/default, uses library defaults) */
-    double gp_sigma2; /**< gp_sigma2 channel. Default: 1e-5. The separate
-                           sigma2 nugget stays on the gprd block (1e-7). */
+    double gp_sigma2; /**< gp_sigma2 channel. Default: 1e-4. The separate
+                           sigma2 nugget also defaults to 1e-4. */
     double gp_jitter; /**< GP jitter. Default: 1e-4 */
     int gp_max_iter;  /**< GP SCG iterations. Default: 400 */
 
@@ -637,17 +637,17 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * take the atom count from the atoms handle.
  */
 typedef struct {
-    gpr_neb_mode_t mode;      /**< Evaluation mode. Default: OIE */
+    gpr_neb_mode_t mode;      /**< Evaluation mode. Default: GPR_NEB_GP_OIE */
     double conv_tol;          /**< Max force convergence. Default: 0.05 */
-    int max_outer_iter;       /**< Default: 50 */
+    int max_outer_iter;       /**< Default: 200 */
     int max_inner_iter;       /**< Legacy AIE inner step count. Default: 100 */
     double inner_step_size;   /**< Steepest descent step. Default: 0.01 */
     double spring_constant;   /**< NEB spring constant k_max. Default: 5.0 */
     int climbing_image;       /**< 0=off, 1=on. Default: 1 */
     double ci_activation_tol; /**< CI activation threshold. Default: 0.5 */
     int n_atoms;              /**< For IDPP init. Default: 0 */
-    int use_idpp;             /**< 0=off, 1=on. Default: 1 */
-    gpr_acquisition_t acquisition; /**< OIE acquisition. Default: Thompson */
+    int use_idpp;             /**< 0=off, 1=on. Default: 0 */
+    gpr_acquisition_t acquisition; /**< OIE acquisition. Default: TPE */
     double ucb_kappa;              /**< UCB exploration param. Default: 1.0 */
     int evals_per_iter;            /**< OIE images per outer iter. Default: 1 */
     int use_triplet;               /**< OIE: eval i-1,i,i+1. Default: 0 */
@@ -671,9 +671,8 @@ typedef struct {
 
     /* GPRD/ChemGP-style atomic trust region for GP inner steps. */
     gpr_distance_metric_t trust_metric; /**< Default: GPR_DIST_EMD */
-    int use_adaptive_trust; /**< 0=fixed, 1=adaptive. C API default: 1 (backward
-                               compat); the native C++ and gprn CLI default is 0
-                               (fixed-EMD certificate). */
+    int use_adaptive_trust;             /**< 0=fixed, 1=adaptive. Default: 0
+                                           (fixed-EMD certificate). */
     double trust_radius;    /**< Fixed radius. Default: 0.5 */
     double trust_adaptive_A;     /**< A/sqrt(N) cap. Default: 1.3 */
     double trust_adaptive_floor; /**< Cap floor. Default: 0.25 */
@@ -1663,9 +1662,9 @@ int gpr_neb_result_report(gpr_neb_t result, gpr_neb_report_t* report);
  * @param atoms      Atom typing and frozen atoms (gpr_atoms_create)
  * @param model      GP settings; NULL selects those of the gprn NEB driver
  *                   (sigma2 = jitter_sigma2 = 1e-4, 400 SCG iterations at
- *                   tolerance 1e-3). A config from gpr_model_config_defaults
- *                   carries the dimer's sigma2 = 1e-8 instead. optim_alg
- *                   must be GPR_OPT_SCG; the TP fields are ignored.
+ *                   tolerance 1e-3). gpr_model_config_defaults() carries
+ *                   those same noise values. optim_alg must be
+ *                   GPR_OPT_SCG; the TP fields are ignored.
  * @param R_initial  Initial state positions (n_coords)
  * @param R_final    Final state positions (n_coords)
  * @param n_coords   3 * n_atoms_total

@@ -26,6 +26,7 @@
 #include <string>
 #include <utility>
 
+#include "gpr/ParameterDefaults.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
 #include "managers/io/CapnProtoManager.h"
@@ -378,11 +379,28 @@ TEST(TomlConfigLoader, RejectsUnknownKeysAtEveryFixedSchemaLevel)
             gpr::io::loadInputParametersFromToml(path, message);
             ADD_FAILURE() << "the unknown key was accepted";
         } catch (const std::invalid_argument& error) {
-            EXPECT_EQ(std::string(error.what()),
-                      std::string("Unknown configuration key: ") + key);
+            EXPECT_EQ(
+                std::string(error.what())
+                    .find(std::string("Unknown configuration key: ") + key),
+                0u);
         }
         std::remove(path.c_str());
     }
+}
+
+TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
+{
+    const auto path = writeTempToml("[band]\nmax_iteration = 3\n");
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(path, message);
+        ADD_FAILURE() << "the unknown key was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "Unknown configuration key: band.max_iteration; "
+                     "did you mean 'max_iterations'?");
+    }
+    std::remove(path.c_str());
 }
 
 TEST(TomlConfigLoader, AcceptsTheRepresentativeFuzzSeed)
@@ -555,6 +573,39 @@ TEST(TomlConfigLoader, UnifiedReaderPreservesBinaryAndTomlValues)
     }
     std::remove(toml_path.c_str());
     std::remove(binary_path.c_str());
+}
+
+TEST(TomlConfigLoader, UnifiedDimerUsesCanonicalDefaultsAndTomlGpOverrides)
+{
+    const auto temporary = writeTempToml(
+        "[gp]\ngp_sigma2 = 0.0007\njitter_sigma2 = 0.0008\n"
+        "noise_sigma2 = 0.0009\nmax_iter = 321\n"
+        "tol_func = 0.002\ntol_sol = 0.003\n");
+    const auto toml_path = temporary + ".toml";
+    std::filesystem::rename(temporary, toml_path);
+
+    gpr::io::UnifiedConfigMessage message(toml_path,
+                                          gpr::io::UnifiedConfigMethod::Dimer);
+    gpr::InputParameters actual;
+    ASSERT_NO_THROW(
+        gpr::io::applyDimerConfigFromCapnp(message.reader(), actual));
+    std::remove(toml_path.c_str());
+
+    gpr::InputParameters expected;
+    gpr::applyGprdDimerDefaults(expected);
+    EXPECT_DOUBLE_EQ(actual.actdist_fro.value, expected.actdist_fro.value);
+    EXPECT_DOUBLE_EQ(actual.dimer_sep.value, expected.dimer_sep.value);
+    EXPECT_EQ(actual.num_bigiter.value, expected.num_bigiter.value);
+    EXPECT_EQ(actual.num_iter.value, expected.num_iter.value);
+    EXPECT_DOUBLE_EQ(actual.T_dimer.value, expected.T_dimer.value);
+    EXPECT_DOUBLE_EQ(actual.gp_sigma2.value, 0.0007);
+    EXPECT_DOUBLE_EQ(actual.jitter_sigma2.value, 0.0008);
+    EXPECT_DOUBLE_EQ(actual.sigma2.value, 0.0009);
+    EXPECT_EQ(actual.max_iter.value, 321);
+    EXPECT_DOUBLE_EQ(actual.tolerance_func.value, 0.002);
+    EXPECT_DOUBLE_EQ(actual.tolerance_sol.value, 0.003);
+    EXPECT_DOUBLE_EQ(actual.lambda.value, expected.lambda.value);
+    EXPECT_EQ(actual.es_half_life.value, expected.es_half_life.value);
 }
 
 TEST(TomlConfigLoader, ExplicitZeroAndOmissionSurviveBinarySerialization)

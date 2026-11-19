@@ -100,11 +100,12 @@ the GP modes. See [[file:../reference/bindings/c.org][C API]].
 * Set the start path
 
 By default =gpNEB= interpolates linearly between the endpoints. When
-=config.n_atoms= is greater than zero and =config.use_idpp= is =true= (its
-default), the interior images are then replaced by an IDPP interpolation of
-the =n_atoms= atoms (=NEBPath::initializeIDPP=). =config.use_sidpp= selects the
-sequential variant instead, and =config.sidpp_geodesic= selects its
-inverse-distance form (=GPNEBConfig= comments in =gpr/neb/GPNEB.h=). To start
+=config.n_atoms= is greater than zero and =config.use_idpp= is =true= (the
+default is =false=), the interior images are then replaced by an IDPP
+interpolation of the =n_atoms= atoms (=NEBPath::initializeIDPP=).
+=config.use_sidpp= selects the sequential variant instead, and
+=config.sidpp_geodesic= selects its inverse-distance form
+(=GPNEBConfig= comments in =gpr/neb/GPNEB.h=). To start
 from your own band, set =config.has_initial_path = true= and fill
 =config.initial_path= with one image per row, endpoints included.
 

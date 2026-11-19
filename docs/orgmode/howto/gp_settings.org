@@ -46,7 +46,7 @@ changed. The model itself is described in
 | Rows used by the fit       | =--gp-fps-history N= (=gprn=)                            | none                              | none                          | 10                                      |
 | Refit cadence              | =--gp-refit-cadence N= (=gprn=)                          | none                              | none                          | 5                                       |
 | Learned noise              | =--gp-learn-noise BOOL= (both)                           | none                              | none                          | false                                   |
-| Noise variance and jitter  | none                                                     | =[gp] gp_sigma2=, =noise_sigma2=, =jitter_sigma2= | =gpr_params= =gp_sigma2=, =sigma2=, =jitter_sigma2= | 1e-4 for each (=gprn=); Python 1e-8, 1e-8, 1e-5 |
+| Noise variance and jitter  | none                                                     | =[gp] gp_sigma2=, =noise_sigma2=, =jitter_sigma2= | =gpr_params= =gp_sigma2=, =sigma2=, =jitter_sigma2= | 1e-4 for each |
 | Diagonal nugget            | =--principled-nugget BOOL=, =--kappa-max K= (both)       | =[gp] principled_nugget=, =kappa_max= | none                      | true, 0                                 |
 | Robust rows                | =--gp-robust-nu NU= (both)                               | none                              | none                          | 0 (Gaussian likelihood)                 |
 | Length-scale prior         | =--ls-prior BOOL= (both)                                 | =[gp] ls_prior=                   | none                          | true                                    |
@@ -58,7 +58,7 @@ changed. The model itself is described in
 | Isolated molecule          | =--gp-nonperiodic BOOL= (both)                           | none                              | none                          | false                                   |
 
 The Python defaults for the optimizer tolerance and the noise terms come
-from =gpr_optim.default_gpr_parameters()= and differ from the =gprn=
+from =gpr_optim.default_gpr_parameters()= and match the =gprn=
 numbers. Print that dict to see them. In Python, =uncertainty="laplace"=
 selects the Laplace-slice arm with PSIS on, which is what
 =--uncertainty-mode laplace-slice --use-psis-laplace true= does on the
@@ -270,9 +270,9 @@ for label, options in [("exact", {}), ("rff 64", {"rff_features": 64}), ("rff 51
 
 #+DOC_OUTPUT:
 #+begin_example
-exact    energy error   0.094 meV   force error   1.163 meV/A
-rff 64   energy error   1.799 meV   force error  27.066 meV/A
-rff 512  energy error   0.094 meV   force error   1.163 meV/A
+exact    energy error   0.353 meV   force error   0.885 meV/A
+rff 64   energy error   3.108 meV   force error  28.395 meV/A
+rff 512  energy error   0.353 meV   force error   0.885 meV/A
 #+end_example
 
 With 30 configurations of two atoms the design has 210 rows. 64 features
@@ -394,10 +394,9 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
   reason for the noise floor: a smaller noise variance let the posterior
   variance collapse as the training set grew. The TOML keys =[gp]
   gp_sigma2=, =noise_sigma2= and =jitter_sigma2= override them in builds
-  with Cap'n Proto. =gpr_optim.default_gpr_parameters()= starts from
-  different values (1e-8 for =gp_sigma2= and =sigma2=, 1e-5 for
-  =jitter_sigma2=), so the same endpoints run with a different noise
-  level from Python unless you set =gpr_params= to match. Unless
+  with Cap'n Proto. =gpr_optim.default_gpr_parameters()= uses the same
+  1e-4 values, so command-line and Python runs start with the same noise
+  level. Unless
   =--gp-learn-noise true= is set, the optimizer keeps the noise fixed.
 - =--principled-nugget true= (default) adds a diagonal nugget chosen so
   the kernel matrix stays below a condition-number cap. =--kappa-max K=

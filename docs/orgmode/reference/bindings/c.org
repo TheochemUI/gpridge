@@ -245,11 +245,11 @@ point. The values come from this program on the Eigen build.
 #+DOC_OUTPUT:
 #+begin_example
 observations 6, lengthscales 1, fit stop: library
-E exact -0.89097 predicted -0.89223 variance 2.52e-06
-dE/dx2 exact 2.21169 predicted 2.24501
-variance at separation 3.0: 1.94e+00
-after update: 7 observations, variance at 1.2 1.89e-06
-d2E/dx2^2 9.526 (H v = Hv checked)
+E exact -0.89097 predicted -0.89697 variance 1.44e-04
+dE/dx2 exact 2.21169 predicted 2.27691
+variance at separation 3.0: 4.87e+00
+after update: 7 observations, variance at 1.2 1.32e-04
+d2E/dx2^2 9.668 (H v = Hv checked)
 #+end_example
 
 The library prints a diagnostic line starting with =[hssvd]= on standard
@@ -636,7 +636,7 @@ images. =atom_types= sets the kernel's pair types, frozen atoms within
 numbers, when given, key the band's contact floor. A =NULL= model selects
 the GP settings of the =gprn= NEB driver (=sigma2= and =jitter_sigma2=
 1e-4); a model config replaces them field by field, so start it from
-=gpr_model_config_defaults()= and raise =sigma2= from the dimer's 1e-8.
+=gpr_model_config_defaults()=, which uses those same noise defaults.
 
 =gpr_neb_search_gp_potential= takes a potential handle and an optional
 box; a periodic box also sets the band's and the kernel's minimum-image

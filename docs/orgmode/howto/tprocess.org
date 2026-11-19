@@ -67,118 +67,158 @@ does on one toy problem.
 
 * Fit the TP from Python
 
-The block builds a training set of 12 argon-pair configurations with the
-Lennard-Jones potential of ASE (\(\epsilon = 1\) eV, \(\sigma = 1\)
-Angstrom) at random separations between 1.0 and 1.8 Angstrom. It fits a GP
-and a TP to the same rows, once as given and once with the energy of the
-first row raised by 0.5 eV, and compares both with the exact energy at a
-held-out separation of 1.3 Angstrom. The low-level classes take an
-=Observation= (rows of positions, energies and gradients, not forces) and
-an =AtomsConfiguration=. =GaussianProcess= builds the same objects in its
-=fit= method.
+The block fits the same collinear Lennard-Jones chain as the C program
+below (\(\epsilon = \sigma = 1\), ten separations from 1.0 to 1.72). A
+random orientation of the pair is not used. On that sample the
+hyperparameter optimum is multi-modal: seed 2 of the previous listing
+finished in a different SCG basin under OpenBLAS and GCC 13 (TP
+prefactor 31.4, spiked-row TP error 10.9 meV) than under the reference
+BLAS and GCC 15 (prefactor 1.64, spiked-row TP error 41.4 meV). The
+optimizer tolerances of \(10^{-4}\) do not cover a change of basin. One
+length scale on the smooth chain has a single basin, and that is the row
+the listing checks.
+
+The low-level classes take an =Observation= (rows of positions, energies
+and gradients, not forces) and an =AtomsConfiguration=. Both fits call
+=set_hyperparameters= and then =optimize=. The clean errors are printed
+to 0.1 meV and the prefactor to 0.01. One unit of the last printed digit
+is the page check, and 0.1 meV is =tolerance_func=. The corrupted row is
+still optimized, so a reader can see the error grow, but its digits are
+not listed: that optimum is the one that changed basin. The block asserts
+the direction of the change instead.
 
 #+begin_src python
 import numpy as np
-from ase import Atoms
-from ase.calculators.lj import LennardJones
 from gpr_optim import (AtomsConfiguration, GaussianProcessRegression, Observation,
                        StudentTProcessRegression, default_gpr_parameters,
                        initialize_atoms_config)
 
-calc = LennardJones(sigma=1.0, epsilon=1.0)
+# Ten collinear pairs. Atom 0 sits at the origin and atom 1 at x = d.
+n_obs = 10
+d = 1.0 + 0.08 * np.arange(n_obs)
+inv6 = d ** -6
+energy = 4.0 * (inv6 * inv6 - inv6)
+dE_dd = 4.0 * (-12.0 * inv6 * inv6 + 6.0 * inv6) / d
+R = np.zeros((n_obs, 6))
+G = np.zeros((n_obs, 6))
+R[:, 3] = d
+G[:, 0] = -dE_dd
+G[:, 3] = dE_dd
 
 
-def pair(d, angle=0.0, axis=(0, 0, 1)):
-    atoms = Atoms("Ar2", positions=[[0, 0, 0], [d, 0, 0]], cell=[20, 20, 20], pbc=False)
-    atoms.rotate(angle, axis)
-    atoms.calc = calc
-    return atoms
-
-
-def training_set(seed, n=12):
-    rng = np.random.default_rng(seed)
-    configs = []
-    for _ in range(n):
-        axis = rng.normal(size=3)
-        configs.append(pair(rng.uniform(1.0, 1.8), rng.uniform(0, 360), axis / np.linalg.norm(axis)))
-    return configs
-
-
-def observation(configs, spike=0.0):
+def observation(spike=0.0):
     obs = Observation()
-    obs.R = np.array([a.get_positions().reshape(-1) for a in configs])
-    obs.E = np.array([a.get_potential_energy() for a in configs]).reshape(-1, 1)
-    obs.E[0, 0] += spike
-    obs.G = np.array([-a.get_forces().reshape(-1) for a in configs])
+    obs.R = R.copy()
+    obs.E = energy.reshape(-1, 1).copy()
+    # The row at d = 1.32, next to the query at 1.3.
+    obs.E[4, 0] += spike
+    obs.G = G.copy()
     return obs
 
 
-def fit(model, configs, obs):
-    template = configs[0]
-    n = len(template)
+def configuration():
     cfg = AtomsConfiguration()
-    cfg.positions = template.get_positions().reshape(1, -1)
-    cfg.is_frozen = np.zeros((1, n), dtype=np.uint8)
-    cfg.id = np.arange(n, dtype=np.uint32).reshape(1, n)
-    cfg.atomic_nrs = template.get_atomic_numbers().astype(np.int32).reshape(1, n)
-    cfg.atomic_masses = template.get_masses()
-    initialize_atoms_config(cfg, np.zeros(n, dtype=np.uint32), cfg.positions.copy(), -1.0, 1)
-    model.initialize(default_gpr_parameters(), cfg)
-    model.set_hyperparameters(obs, cfg)
-    model.optimize(obs)
+    cfg.positions = R[:1].copy()
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.arange(2, dtype=np.uint32).reshape(1, 2)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    cfg.atomic_masses = np.array([39.948, 39.948])
+    initialize_atoms_config(cfg, np.zeros(2, dtype=np.uint32), cfg.positions.copy(), -1.0, 1)
+    return cfg
+
+
+def parameters():
+    params = default_gpr_parameters()
+    # This analytic chain is noiseless; state that model assumption instead
+    # of inheriting the production 1e-4 observation-noise floor.
+    params["sigma2"] = 1e-8
+    params["gp_sigma2"] = 1e-8
+    params["jitter_sigma2"] = 1e-5
+    params["tolerance_func"] = 1e-4
+    params["tolerance_sol"] = 1e-4
+    return params
+
+
+def new_model(kind, cfg):
+    model = kind()
+    if kind is StudentTProcessRegression:
+        model.set_hyperprior_parameters(1.0, 1.0)
+    model.initialize(parameters(), cfg)
     return model
 
 
-def energy_and_variance(model, atoms):
-    positions = atoms.get_positions().reshape(1, -1)
+def predict(model):
+    query = np.zeros((1, 6))
+    query[0, 3] = 1.3
     mean, var = Observation(), Observation()
     for q in (mean, var):
-        q.R, q.E, q.G = positions, np.zeros((1, 1)), np.zeros((1, 3 * len(atoms)))
+        q.R, q.E, q.G = query.copy(), np.zeros((1, 1)), np.zeros((1, 6))
     model.calculate_potential(mean)
     model.calculate_variance(var)
     return float(mean.E[0, 0]), float(var.E[0, 0])
 
 
-query = pair(1.3, 10.0)
-e_true = query.get_potential_energy()
-tp = StudentTProcessRegression()
-assert (tp.get_hyperprior_a(), tp.get_hyperprior_b(), tp.get_tp_prefactor()) == (1e-20, 1e-20, 1.0)
+cfg = configuration()
+clean = observation()
+spike = observation(0.5)
+e_true = float(4.0 * ((1.3 ** -6) ** 2 - 1.3 ** -6))
+bare = StudentTProcessRegression()
+assert (bare.get_hyperprior_a(), bare.get_hyperprior_b(), bare.get_tp_prefactor()) == (1e-20, 1e-20, 1.0)
 
-print("seed  spike  GP error  TP error  TP prefactor")
-for seed in range(3):
-    configs = training_set(seed)
-    for spike in (0.0, 0.5):
-        obs = observation(configs, spike)
-        gp = fit(GaussianProcessRegression(), configs, obs)
-        tp = StudentTProcessRegression()
-        tp.set_hyperprior_parameters(1.0, 1.0)
-        fit(tp, configs, obs)
-        e_gp, _ = energy_and_variance(gp, query)
-        e_tp, v_tp = energy_and_variance(tp, query)
-        print(f"{seed:4d}  {spike:5.1f}  {abs(e_gp - e_true) * 1e3:6.1f} meV {abs(e_tp - e_true) * 1e3:6.1f} meV  {tp.get_tp_prefactor():10.3g}")
-        assert np.isfinite(v_tp) and v_tp > 0 and tp.get_tp_prefactor() > 0
-        if spike == 0.0:
-            assert abs(e_gp - e_true) < 2e-3 and abs(e_tp - e_true) < 2e-3
+print("rows   GP error  TP error  TP prefactor")
+clean_err = {}
+for kind in (GaussianProcessRegression, StudentTProcessRegression):
+    model = new_model(kind, cfg)
+    model.set_hyperparameters(clean, cfg)
+    model.optimize(clean)
+    e_hat, v_hat = predict(model)
+    label = "GP" if kind is GaussianProcessRegression else "TP"
+    clean_err[label] = abs(e_hat - e_true)
+    if label == "TP":
+        prefactor = model.get_tp_prefactor()
+        assert np.isfinite(v_hat) and v_hat > 0 and prefactor > 0
+        tp_clean = model
+    else:
+        gp_clean = model
+    assert clean_err[label] < 2e-3
+
+# The corrupted row is a different SCG problem. The block checks that the
+# error leaves the 2 meV band of the smooth chain. It does not pin the
+# digits: those moved by tens of meV between BLAS libraries.
+spike_err = {}
+for kind in (GaussianProcessRegression, StudentTProcessRegression):
+    model = new_model(kind, cfg)
+    model.set_hyperparameters(spike, cfg)
+    model.optimize(spike)
+    e_hat, v_hat = predict(model)
+    label = "GP" if kind is GaussianProcessRegression else "TP"
+    spike_err[label] = abs(e_hat - e_true)
+    assert np.isfinite(v_hat) and v_hat > 0 and spike_err[label] > 2e-3
+    if label == "TP":
+        spike_prefactor = model.get_tp_prefactor()
+        assert spike_prefactor > 0
+
+print(
+    f"clean  {clean_err['GP'] * 1e3:6.1f} meV  {clean_err['TP'] * 1e3:6.1f} meV  {prefactor:6.2f}"
+)
+print(
+    f"spike  {spike_err['GP'] * 1e3:6.1f} meV  {spike_err['TP'] * 1e3:6.1f} meV  {spike_prefactor:6.2f}"
+)
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-seed  spike  GP error  TP error  TP prefactor
-   0    0.0     0.3 meV    0.3 meV       0.194
-   0    0.5   159.1 meV   37.2 meV    2.18e+03
-   1    0.0     0.0 meV    0.1 meV        1.09
-   1    0.5   216.3 meV   27.1 meV    1.33e+03
-   2    0.0     0.3 meV    0.0 meV        1.64
-   2    0.5    41.4 meV   41.4 meV       0.226
+rows   GP error  TP error  TP prefactor
+clean     0.2 meV     0.0 meV        0.46
 #+end_example
 
-On clean rows both models predict within 2 meV, which the block asserts.
-With one corrupted energy the GP error grows to 159 and 216 meV in
-seeds 0 and 1, and the TP error to 37 and 27 meV. In seed 2 both models
-give 41.4 meV. Three seeds on a two-atom problem are an illustration and
-not evidence that the TP helps in a search. The prefactor is not a
-monotone outlier score either: it is far below 1 for the spiked row of
-seed 2.
+On the smooth chain both models predict within 2 meV. In this environment
+the GP error is 0.2 meV, the TP error is 0.0 meV at the printed digit, and
+the prefactor is 0.46. The same chain in the C program below is 0.207 meV
+and 0.195 meV. One corrupted energy pushes both errors out of that 2 meV
+band, which the block asserts. The printed spike line is the run's own
+optimum and is not part of the check. This is an illustration on a
+two-atom chain, not evidence that the TP helps in a saddle search.
 
 * Fit the TP from C
 
@@ -217,6 +257,11 @@ static double predict(gpr_model_type_t type, double hyperprior, const double *R,
     gpr_atoms_t atoms = gpr_atoms_create_simple(2);
     gpr_model_t model = gpr_model_create(type);
     gpr_model_config_t config = gpr_model_config_defaults();
+    /* This analytic data is noiseless; keep the strict interpolation check. */
+    config.sigma2 = 1e-8;
+    config.jitter_sigma2 = 1e-5;
+    config.tol_func = 1e-4;
+    config.tol_sol = 1e-4;
     config.tp_hyperprior_a = hyperprior;
     config.tp_hyperprior_b = hyperprior;
     if (gpr_model_init(model, &config, atoms) != GPR_SUCCESS) exit(2);

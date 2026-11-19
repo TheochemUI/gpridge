@@ -21,6 +21,7 @@
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
 #include "managers/io/CapnProtoManager.h"
+#include "managers/io/UnifiedConfigMessage.h"
 #include "schema/params.capnp.h"
 
 namespace {
@@ -168,6 +169,73 @@ TEST(CapnpNebLoader, RejectsNonNebMethod)
     EXPECT_THROW(gpr::io::loadNebConfigFromCapnp(path, config),
                  std::runtime_error);
     std::remove(path.c_str());
+}
+
+TEST(CapnpDimerLoader, UnifiedBinaryProjectsDimerAndSharedParameters)
+{
+    capnp::MallocMessageBuilder message;
+    auto params = message.initRoot<gpr::schema::InputParameters>();
+    params.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+    auto dimer = params.getMethod().initDimer();
+    dimer.setActdistFro(3.25);
+    dimer.setDimerSep(0.0125);
+    dimer.initParamTrans().setStepLength(0.125);
+    dimer.getParamTrans().setMaxStepLength(0.75);
+    dimer.getParamTrans().setRotremThresh(0.03125);
+    dimer.setFinalConvergenceForce(0.0514221);
+    dimer.initInitialRotations().setMaxIterations(17);
+    dimer.getInitialRotations().setUseGpr(false);
+    dimer.getInitialRotations().setConvergenceAngle(0.0873);
+    dimer.initRelaxation().setMaxOuterIterations(31);
+    dimer.getRelaxation().setMaxInnerIterations(32);
+    dimer.getRelaxation().setMaxRotationIterations(33);
+    dimer.getRelaxation().initConvergence().setAngle(0.004);
+    dimer.setDivisorTdimerGP(4);
+    dimer.setMidpointMaxDisp(0.42);
+    dimer.setRatioAtLimit(0.61);
+    dimer.setConvergenceForceNorm(
+        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
+    params.initGpr().setGpSigma2(1e-4);
+    params.getGpr().setJitterSigma2(2e-4);
+    params.getGpr().setNoiseSigma2(3e-4);
+    params.initOptimizer().setMaxIter(400);
+    params.getOptimizer().setTolFunc(1e-3);
+    params.getOptimizer().setTolSol(2e-3);
+    params.getOptimizer().initScg().setLambda(5e-4);
+    params.getOptimizer().getScg().setLambdaLimit(5e10);
+    params.initEarlyStopping().setDistMetric(gpr::schema::DistanceMetric::EMD);
+    params.getEarlyStopping().setThreshold(1.2);
+    params.initLinearAlgebra().setScalapackBlockSize(64);
+
+    const std::string path = writeTempMessage(message);
+    gpr::io::UnifiedConfigMessage unified(path);
+    gpr::InputParameters actual;
+    ASSERT_NO_THROW(
+        gpr::io::applyDimerConfigFromCapnp(unified.reader(), actual));
+    std::remove(path.c_str());
+
+    EXPECT_DOUBLE_EQ(actual.actdist_fro.value, 3.25);
+    EXPECT_DOUBLE_EQ(actual.dimer_sep.value, 0.0125);
+    EXPECT_DOUBLE_EQ(actual.param_trans.value[0], 0.125);
+    EXPECT_DOUBLE_EQ(actual.param_trans.value[1], 0.75);
+    EXPECT_DOUBLE_EQ(actual.rotation_removal_projection_threshold.value,
+                     0.03125);
+    EXPECT_DOUBLE_EQ(actual.T_dimer.value, 0.0514221);
+    EXPECT_EQ(actual.num_iter_initrot.value, 17);
+    EXPECT_EQ(actual.initrot_nogp.value, 1);
+    EXPECT_EQ(actual.num_bigiter.value, 31);
+    EXPECT_EQ(actual.num_iter.value, 32);
+    EXPECT_EQ(actual.num_iter_rot_gp.value, 33);
+    EXPECT_EQ(actual.convergence_force_norm.value, 2);
+    EXPECT_DOUBLE_EQ(actual.gp_sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(actual.jitter_sigma2.value, 2e-4);
+    EXPECT_DOUBLE_EQ(actual.sigma2.value, 3e-4);
+    EXPECT_EQ(actual.max_iter.value, 400);
+    EXPECT_DOUBLE_EQ(actual.tolerance_func.value, 1e-3);
+    EXPECT_DOUBLE_EQ(actual.tolerance_sol.value, 2e-3);
+    EXPECT_EQ(actual.es_dist_metric.value, DistanceMetricType::EMD);
+    EXPECT_DOUBLE_EQ(actual.es_threshold.value, 1.2);
+    EXPECT_EQ(actual.scalapack_block_size.value, 64);
 }
 
 }  // namespace

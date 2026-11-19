@@ -77,12 +77,12 @@ void applyGprdDimerDefaults(InputParameters& parameters,
                             const CanonicalDimerDefaultOptions& options)
 {
     applyCanonicalReadconDimerDefaults(parameters, options);
-    parameters.gp_sigma2.value = 1e-5;
+    parameters.gp_sigma2.value = 1e-4;
     // Principled bounded nugget. Outputs are standardized to unit signal
     // variance, so 1e-4 bounds cond(K). sigma2 is the separate noise
     // channel; it is not gp_sigma2.
     parameters.jitter_sigma2.value = 1e-4;
-    parameters.sigma2.value = 1e-7;
+    parameters.sigma2.value = 1e-4;
     parameters.magnSigma2.value = 0.0;
     parameters.constSigma2.value = 0.0;
     parameters.prior_mu.value = 0;

@@ -103,8 +103,8 @@ assert np.abs(prediction.forces - true_forces).max() < 0.1
 #+begin_example
 GaussianProcess(chain='map', n_obs=3, fit=False)
 GaussianProcess(chain='map', n_obs=3, fit=True)
-GP 4.3333 eV, oracle 4.3347 eV
-largest force error 0.0061 eV/A
+GP 4.3299 eV, oracle 4.3347 eV
+largest force error 0.0247 eV/A
 #+end_example
 
 =fit= rebuilds the underlying C++ model from all stored observations. After
@@ -173,7 +173,7 @@ assert gp.get_variance(cu2(4.5)) == far
 
 #+DOC_OUTPUT:
 #+begin_example
-variance at a training point 1.75e-06 eV^2, far away 2.94e-02 eV^2
+variance at a training point 1.43e-04 eV^2, far away 4.71e-02 eV^2
 #+end_example
 
 The numbers depend on the fitted hyperparameters, so they change when the
@@ -253,7 +253,7 @@ assert dimer.oracle_calls <= 2
 
 #+DOC_OUTPUT:
 #+begin_example
-False iteration_budget 9
+False iteration_budget 4
 False oracle_budget 2
 #+end_example
 
@@ -523,6 +523,14 @@ points of the double well and predicts a sixth.
 
 #+begin_src python
 params = gpr_optim.default_gpr_parameters()
+# This analytic pair data is noiseless; use a correspondingly low noise floor
+# so the force interpolation assertion tests the binding rather than the
+# production observation-noise model.
+params["gp_sigma2"] = 1e-8
+params["sigma2"] = 1e-8
+params["jitter_sigma2"] = 1e-5
+params["tolerance_func"] = 1e-4
+params["tolerance_sol"] = 1e-4
 atoms_config = gpr_optim.make_atoms_configuration(pair(1.0), gp_params=params)
 
 distances = [1.1, 1.3, 1.5, 1.7, 1.9]

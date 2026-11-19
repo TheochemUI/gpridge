@@ -31,6 +31,7 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/ParameterDefaults.h"
+#include "gpr/RuntimeManifest.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpr_optim_c.h"
@@ -3834,6 +3835,28 @@ NB_MODULE(_core, m) {
       "One '[startup] abi ...' line per native library: the ABI stamp of\n"
       "the header gpr_optim was built against, the stamp of the loaded\n"
       "library, and whether they agree.");
+  m.def(
+      "component_registry",
+      []() {
+        nb::list components;
+        for (const auto &component : gpr::runtime::components()) {
+          nb::dict item;
+          item["name"] = component.name;
+          item["version"] = component.version;
+          item["role"] = component.role;
+          item["load"] = component.load;
+          item["path"] = component.path;
+          item["sha256"] = component.sha256;
+          item["verified"] = component.verified;
+          components.append(std::move(item));
+        }
+        nb::dict record;
+        record["canonical_json"] = gpr::runtime::manifestJson();
+        record["sha256"] = gpr::runtime::manifestSha256();
+        record["components"] = std::move(components);
+        return record;
+      },
+      "Canonical runtime component registry, its SHA-256, and components.");
   m.def(
       "check_abi",
       []() {

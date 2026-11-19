@@ -10,7 +10,7 @@
 #include "../../gpr/dimer/Dimer.h"
 
 #ifdef USE_CAPNP
-#include "schema/gprd_params.capnp.h"
+#include "schema/params.capnp.h"
 #endif
 
 #define main gprd_main_for_test
@@ -65,6 +65,37 @@ void configureSeedKernelDimer(atmd::AtomicDimer& dimer)
     gp->initialize(parameters, atoms);
     gp->getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.4);
 }
+
+#ifdef USE_CAPNP
+void writeUnifiedDimerConfig(const std::string& path,
+                             const std::string* curvature_mode = nullptr,
+                             const int report_level = 0)
+{
+    const std::string toml_path = path + ".toml";
+    {
+        std::ofstream toml(toml_path);
+        if (!toml) throw std::runtime_error("could not write TOML config");
+    }
+    gpr::io::UnifiedConfigMessage defaults(toml_path,
+                                           gpr::io::UnifiedConfigMethod::Dimer);
+    capnp::MallocMessageBuilder message;
+    message.setRoot(defaults.reader());
+    std::filesystem::remove(toml_path);
+    auto params = message.getRoot<gpr::schema::InputParameters>();
+    if (curvature_mode) {
+        params.getOptimizer().getScg().setCurvatureMode(
+            *curvature_mode == "exact"
+                ? gpr::schema::ScgCurvatureMode::EXACT
+                : gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE);
+    }
+    params.getDebug().setReportLevel(report_level);
+    const auto serialized = capnp::messageToFlatArray(message);
+    const auto bytes = serialized.asBytes();
+    std::ofstream output(path, std::ios::binary);
+    output.write(reinterpret_cast<const char*>(bytes.begin()), bytes.size());
+    if (!output) throw std::runtime_error("could not write unified config");
+}
+#endif
 
 }  // namespace
 
@@ -465,32 +496,7 @@ TEST(GprdCliTest,
     for (const std::string configured: {"exact", "finite_difference"}) {
         SCOPED_TRACE(configured);
 #ifdef USE_CAPNP
-        std::ifstream fixture("input/capnp_params.bin",
-                              std::ios::binary | std::ios::ate);
-        ASSERT_TRUE(fixture.is_open());
-        const std::streamsize size = fixture.tellg();
-        ASSERT_GT(size, 0);
-        ASSERT_EQ(size % sizeof(capnp::word), 0);
-        auto words = kj::heapArray<capnp::word>(size / sizeof(capnp::word));
-        fixture.seekg(0);
-        ASSERT_TRUE(fixture.read(reinterpret_cast<char*>(words.begin()), size));
-        capnp::FlatArrayMessageReader reader(words.asPtr());
-        capnp::MallocMessageBuilder message;
-        message.setRoot(reader.getRoot<::InputParameters>());
-        message.getRoot<::InputParameters>()
-            .getOptimizer()
-            .getScg()
-            .setCurvatureMode(configured == "exact"
-                                  ? ScgCurvatureMode::EXACT
-                                  : ScgCurvatureMode::FINITE_DIFFERENCE);
-        const auto serialized = capnp::messageToFlatArray(message);
-        const auto bytes = serialized.asBytes();
-        {
-            std::ofstream output(config, std::ios::binary);
-            output.write(reinterpret_cast<const char*>(bytes.begin()),
-                         bytes.size());
-            ASSERT_TRUE(output);
-        }
+        ASSERT_NO_THROW(writeUnifiedDimerConfig(config, &configured));
 #else
         std::ofstream(config) << "curvature_mode = " << configured << "\n";
 #endif
@@ -546,27 +552,7 @@ TEST(GprdCliTest, ExplicitReportingLevelOverridesConfiguration)
            "0 0 0 0 0\nH\nCoordinates of Component 2\n"
            "1.3 0 0 0 1\n-1.5 0 0 0 2\n";
 #ifdef USE_CAPNP
-    std::ifstream fixture("input/capnp_params.bin",
-                          std::ios::binary | std::ios::ate);
-    ASSERT_TRUE(fixture.is_open());
-    const std::streamsize size = fixture.tellg();
-    ASSERT_GT(size, 0);
-    ASSERT_EQ(size % sizeof(capnp::word), 0);
-    auto words = kj::heapArray<capnp::word>(size / sizeof(capnp::word));
-    fixture.seekg(0);
-    ASSERT_TRUE(fixture.read(reinterpret_cast<char*>(words.begin()), size));
-    capnp::FlatArrayMessageReader reader(words.asPtr());
-    capnp::MallocMessageBuilder message;
-    message.setRoot(reader.getRoot<::InputParameters>());
-    message.getRoot<::InputParameters>().getDebug().setReportLevel(2);
-    const auto serialized = capnp::messageToFlatArray(message);
-    const auto bytes = serialized.asBytes();
-    {
-        std::ofstream output(config, std::ios::binary);
-        output.write(reinterpret_cast<const char*>(bytes.begin()),
-                     bytes.size());
-        ASSERT_TRUE(output);
-    }
+    ASSERT_NO_THROW(writeUnifiedDimerConfig(config, nullptr, 2));
 #else
     std::ofstream(config) << "report_level = 2\n";
 #endif
