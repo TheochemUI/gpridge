@@ -231,5 +231,16 @@ TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
     std::filesystem::remove(path);
 }
 
+TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
+{
+    // Generated from schema/params.capnp before the warm-start fields were
+    // added. This is a serialized historical unified message, not a
+    // hand-crafted root shape.
+    gpr::io::UnifiedConfigMessage unified(
+        "tests/data/older-unified-params.bin");
+    EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
+    EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
