@@ -4385,7 +4385,7 @@ bool GaussianProcessRegression::observationBandInfluence(
                         !use_correction_ && sexpat_cov_func != nullptr &&
                         lik_gaussian != nullptr &&
                         !sexpat_cov_func->usesManifoldChart() &&
-                        !sexpat_cov_func->usesGeodesicHeatKernel() &&
+                        !sexpat_cov_func->usesFixedSummand() &&
                         hasTrainingCholeskyFactor(order);
     if (reuse_factor) {
         const EigenMatrix ordered_rows = permuteTrainingRows(x);
@@ -4416,6 +4416,7 @@ bool GaussianProcessRegression::observationBandInfluence(
             signature.valid && signature.indices.size() == x_ind.size() &&
             signature.jitter_sigma2 == jitter_sigma2 &&
             !signature.manifold_chart && !signature.geodesic_heat &&
+            !signature.additive_identity &&
             signature.indices == permuteTrainingVector(x_ind) &&
             detail::sameSexpatGeometry(
                 signature.kernel_geometry, sexpat_cov_func->getConfInfo(),

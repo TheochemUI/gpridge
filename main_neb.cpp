@@ -1055,9 +1055,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use a Morse force-field prior mean for the GP. Default false."},
     {"GP model", "--prior-merge <name>",
      "Residual prior merge: off, physics-lj, physics-eam, "
-     "physics-morse, physics-zbl, multifidelity-lj, poe, gpoe, bcm, or "
-     "rbcm. hierarchical and carry are Prior expressions, not bare names. "
-     "Default off."},
+     "physics-morse, physics-zbl, or physics:<backend>. Expert merges "
+     "combine several GPs and are not accepted here. Default off."},
     {"GP model", "--gp-population-prior <file>",
      "Population prior table of log length scales per element pair."},
     {"GP model", "--gp-reactive-types <bool>",

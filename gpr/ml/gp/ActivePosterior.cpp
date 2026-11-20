@@ -2768,7 +2768,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         is_decomposed_succesfully &&
         uncertainty_mode_ == UncertaintyMode::MAP &&
         (sexpat_cov_func->usesManifoldChart() ||
-         sexpat_cov_func->usesGeodesicHeatKernel()) &&
+         sexpat_cov_func->usesFixedSummand()) &&
         R_matrix.rows() == a.size() && R_matrix.cols() >= R.cols() &&
         a.size() > 0 && a.size() % (R.cols() + 1) == 0) {
         const Eigen::Index count = a.size() / (R.cols() + 1);

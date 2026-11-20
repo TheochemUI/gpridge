@@ -54,7 +54,7 @@ std::optional<Eigen::VectorXd> GaussianProcessRegression::krylovAddedDiagonal(
         hutch_num_probes_ > 0 || principled_nugget_ ||
         kernelNuggetCoefficient(x.rows()) != 0.0 ||
         sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesFixedSummand())
         return std::nullopt;
     Eigen::VectorXd added =
         permuteTrainingVector(lik_gaussian->evaluateTrainingVariance(x));

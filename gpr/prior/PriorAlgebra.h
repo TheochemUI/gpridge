@@ -16,6 +16,7 @@
 #include <Eigen/Core>
 #include <cstddef>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -276,6 +277,16 @@ private:
     std::vector<double> weights_;
 };
 
+/// A prior that has no meaning for the target it is applied to, such as an
+/// expert merge applied to a single GP.
+class UnsupportedPriorError : public std::logic_error {
+public:
+    using std::logic_error::logic_error;
+};
+
+/// Prior description. apply(gp) replaces the surface mean, hierarchical
+/// length-scale prior and prior kernel of the GP with this expression's,
+/// clearing the parts it does not set.
 class PriorExpr {
 public:
     enum class Kind {
@@ -306,6 +317,11 @@ public:
     {
         return beta_;
     }
+
+    /// Surface mean of a Surface prior, resolving a named rgpot backend on
+    /// atoms; null for every other kind.
+    [[nodiscard]] std::shared_ptr<const priors::SurfacePriorMean> surfaceMean(
+        const AtomsConfiguration& atoms) const;
 
     void apply(GaussianProcessRegression& gp) const;
     void apply(atmd::AtomicDimer& dimer, GaussianProcessRegression& band) const;
@@ -353,10 +369,11 @@ struct Prior {
 [[nodiscard]] PriorExpr operator+(const PriorExpr& prior,
                                   const KernelExpr& kernel);
 
-/// Shared CLI/config prior merge dispatcher. Empty and "off" leave the model
-/// unchanged. physics-lj, physics-eam, physics-morse, physics-zbl,
-/// physics:<backend>, and multifidelity-lj install a residual rgpot mean.
-/// poe, gpoe, bcm, and rbcm record the expert merge mode.
+/// Shared CLI/config prior merge dispatcher. Empty and "off" clear the prior
+/// mean, prior kernel and hierarchical prior. physics-lj, physics-eam,
+/// physics-morse, physics-zbl, and physics:<backend> install a residual rgpot
+/// mean in their place. poe, gpoe, bcm, and rbcm throw UnsupportedPriorError:
+/// they merge several models.
 void applyPriorMerge(std::string_view name, GaussianProcessRegression& gp);
 
 }  // namespace gpr

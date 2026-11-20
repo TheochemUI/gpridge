@@ -62,6 +62,7 @@ struct GaussianProcessRegression::HyperparameterPosterior::State {
     bool learns_likelihood_noise = false;
     std::shared_ptr<const geometry::InternalCoordinateChart> chart;
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
+    std::shared_ptr<const KernelOperator> additive_kernel;
 };
 
 std::span<const Eigen::VectorXd>
@@ -123,6 +124,7 @@ GaussianProcessRegression::currentHyperparameterPosterior() const
     state->learns_likelihood_noise = theta_includes_likelihood_noise_;
     state->chart = sexpat_cov_func->manifoldChart();
     state->heat = sexpat_cov_func->geodesicHeatKernel();
+    state->additive_kernel = sexpat_cov_func->additiveKernel();
     for (const auto& factor: laplace_posterior_->factors) {
         if (factor.valid && factor.weight > 0.0)
             state->points.push_back(factor.theta);
@@ -158,6 +160,7 @@ bool GaussianProcessRegression::hyperparameterPosteriorCompatible(
         source.learns_likelihood_noise != theta_includes_likelihood_noise_ ||
         source.chart != sexpat_cov_func->manifoldChart() ||
         source.heat != sexpat_cov_func->geodesicHeatKernel() ||
+        source.additive_kernel != sexpat_cov_func->additiveKernel() ||
         source.mean != y_mean_ || source.scale != y_scale_ ||
         source.likelihood_variance != likelihoodNoiseVariance() ||
         source.constant_variance != const_cov_fun->getConstSigma2() ||

@@ -1586,7 +1586,7 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("NAME")
                    .help("prior-merge NAME: off (default), physics-lj, "
                          "physics-eam, physics-morse, physics-zbl, "
-                         "multifidelity-lj, poe, gpoe, bcm, rbcm")
+                         "physics:<backend>")
                    .handler([&](std::string_view value) {
                        args.prior_merge = std::string(value);
                    }));

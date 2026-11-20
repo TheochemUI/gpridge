@@ -32,6 +32,7 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
     std::shared_ptr<const priors::SurfacePriorMean> surface_mean;
     std::shared_ptr<const geometry::InternalCoordinateChart> chart;
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
+    std::shared_ptr<const KernelOperator> additive_kernel;
     double sigma2_value = 0.0;
     double likelihood_sigma2 = 0.0;
     double jitter_sigma2_value = 0.0;
@@ -64,7 +65,8 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
                model_profile == other.model_profile &&
                zbl_mean == other.zbl_mean && ff_mean == other.ff_mean &&
                surface_mean == other.surface_mean && chart == other.chart &&
-               heat == other.heat && sigma2_value == other.sigma2_value &&
+               heat == other.heat && additive_kernel == other.additive_kernel &&
+               sigma2_value == other.sigma2_value &&
                likelihood_sigma2 == other.likelihood_sigma2 &&
                jitter_sigma2_value == other.jitter_sigma2_value &&
                sexpat_pair_cutoff == other.sexpat_pair_cutoff &&

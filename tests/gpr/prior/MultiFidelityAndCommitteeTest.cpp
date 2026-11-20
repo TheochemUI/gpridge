@@ -630,13 +630,12 @@ TEST(PosteriorCommittee,
     atmd::AtomicDimer dimer;
     gpr::Prior::carryPosterior().apply(dimer, *band_gp);
     EXPECT_EQ(dimer.getGPRModel(), band_gp.get());
-    EXPECT_EQ(band_gp->priorMergeName(), "carry");
 
     gpr::GaussianProcessRegression empty_gp;
     gpr::applyPriorMerge("off", empty_gp);
-    EXPECT_TRUE(empty_gp.priorMergeName().empty());
-    gpr::applyPriorMerge("bcm", empty_gp);
-    EXPECT_EQ(empty_gp.priorMergeName(), "bcm");
+    EXPECT_FALSE(empty_gp.surfacePriorMean());
+    EXPECT_THROW(gpr::applyPriorMerge("bcm", empty_gp),
+                 gpr::UnsupportedPriorError);
     EXPECT_THROW(gpr::applyPriorMerge("hierarchical", empty_gp),
                  std::invalid_argument);
     EXPECT_THROW(gpr::applyPriorMerge("carry", empty_gp),

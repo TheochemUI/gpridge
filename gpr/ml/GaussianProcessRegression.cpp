@@ -25,6 +25,7 @@
 
 #include "../covariance_functions/GeodesicCovarianceEvidence.h"
 #include "../covariance_functions/GeodesicHeatEnergyForceKernel.h"
+#include "../covariance_functions/KernelAlgebra.h"
 #include "BayesianModelAveraging.h"
 #include "FactorizedLikelihood.h"
 #include "JointObservation.h"
@@ -971,7 +972,7 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     setRFFFeaturesRequested(0);
     clearHierarchicalPrior();
     if (sexpat_cov_func && (sexpat_cov_func->usesManifoldChart() ||
-                            sexpat_cov_func->usesGeodesicHeatKernel()))
+                            sexpat_cov_func->usesFixedSummand()))
         configureExactCompositeKernel();
     // Refits use the objective stationarity test (Newton decrement under
     // SCG's solution tolerance), and fits stop at that same step scale.
@@ -1213,6 +1214,7 @@ void GaussianProcessRegression::setHyperparameters(
     const double output_scale_ratio = previous_output_scale / y_scale_;
     sexpat_cov_func->rescaleGeodesicHeatCovariance(output_scale_ratio *
                                                    output_scale_ratio);
+    if (prior_kernel_ && output_scale_ratio != 1.0) refreshPriorKernelSummand();
 
     // A warm kernel retains its covariance in physical output units.
     // Signal and constant variances follow the same transform as noise.
@@ -1473,6 +1475,7 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     if (sexpat_cov_func) {
         stamp.chart = sexpat_cov_func->manifoldChart();
         stamp.heat = sexpat_cov_func->geodesicHeatKernel();
+        stamp.additive_kernel = sexpat_cov_func->additiveKernel();
         stamp.sexpat_gaussian_prior = priorParametersVector(
             sexpat_cov_func->getPriorParametersGaussian());
         stamp.sexpat_sqrtt_prior =
@@ -1830,10 +1833,31 @@ void GaussianProcessRegression::setGeodesicHeatPrior(
             "geodesic heat prior requires an initialized GP");
     sexpat_cov_func->setGeodesicHeatKernel(std::move(kernel));
     if (sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesFixedSummand())
         configureExactCompositeKernel();
     else
         restoreBaseKernelExecutionConfig();
+}
+
+void GaussianProcessRegression::setPriorKernel(
+    std::shared_ptr<const KernelOperator> kernel)
+{
+    prior_kernel_ = std::move(kernel);
+    refreshPriorKernelSummand();
+    is_training_cov_matrix_evaluated = false;
+    if (sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesFixedSummand())
+        configureExactCompositeKernel();
+    else
+        restoreBaseKernelExecutionConfig();
+}
+
+void GaussianProcessRegression::refreshPriorKernelSummand()
+{
+    sexpat_cov_func->setAdditiveKernel(
+        prior_kernel_ ? scaledKernelOperator(
+                            physicalToTrainingNoiseVariance(1.0), prior_kernel_)
+                      : nullptr);
 }
 
 void GaussianProcessRegression::clearGeodesicHeatPrior()

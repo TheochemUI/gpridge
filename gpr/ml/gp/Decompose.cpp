@@ -347,7 +347,7 @@ bool GaussianProcessRegression::buildDualDescriptors(
     std::vector<Eigen::MatrixXd>& jac) const
 {
     if (!sexpat_cov_func || sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesFixedSummand())
         return false;
     const Eigen::Index D_cart = x.cols() - 1;
     if (D_cart <= 0) return false;
@@ -767,7 +767,7 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
     EigenMatrix tile_temp;
     pairlocal::TiledLayoutSource tiles;
     if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
-        !sexpat_cov_func->usesGeodesicHeatKernel())
+        !sexpat_cov_func->usesFixedSummand())
         (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
                             sexpat_cov_func->combineParameters(), x_tiled,
                             tile_size, tile_ind);
@@ -1082,7 +1082,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
           rff_features_ > 0));
     if (active_posterior_ || feature_mean || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesFixedSummand())
         return false;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
@@ -1477,7 +1477,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
           rff_features_ > 0));
     if (!map_mean || feature_mean || active_posterior_ || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesFixedSummand())
         return false;
     hssvd_last_local_active_set_config_count_for_testing_ = 0;
     hssvd_last_local_active_set_observation_count_for_testing_ = 0;
@@ -2439,7 +2439,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         if (!rectangular || !signature.valid || use_correction_ ||
             lik_gaussian == nullptr || sexpat_cov_func == nullptr ||
             sexpat_cov_func->usesManifoldChart() ||
-            sexpat_cov_func->usesGeodesicHeatKernel() ||
+            sexpat_cov_func->usesFixedSummand() ||
             !st.cached_L_owned_by(this) || st.cached_n() != n ||
             signature.rows.rows() != n ||
             signature.rows.cols() != x_tiled.cols() ||
@@ -2496,7 +2496,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         EigenMatrix tile_temp;
         pairlocal::TiledLayoutSource tiles;
         if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
-            !sexpat_cov_func->usesGeodesicHeatKernel())
+            !sexpat_cov_func->usesFixedSummand())
             (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
                                 sexpat_cov_func->combineParameters(), x_tiled,
                                 obs_tile_size, tile_ind);
@@ -2586,7 +2586,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         if (!rectangular || !signature.valid || use_correction_ ||
             principled_nugget_ || signature.nugget_coefficient != 0.0 ||
             lik_gaussian == nullptr || sexpat_cov_func->usesManifoldChart() ||
-            sexpat_cov_func->usesGeodesicHeatKernel() ||
+            sexpat_cov_func->usesFixedSummand() ||
             signature.configured_jitter != jitter_sigma2 ||
             !detail::sameSexpatGeometry(
                 signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
@@ -2798,7 +2798,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         signature.valid = rectangular && !use_correction_ &&
                           lik_gaussian != nullptr &&
                           !sexpat_cov_func->usesManifoldChart() &&
-                          !sexpat_cov_func->usesGeodesicHeatKernel();
+                          !sexpat_cov_func->usesFixedSummand();
     };
     if (attempt_factorization(0.0)) {
         st.claim_cached_L(this);
@@ -2863,7 +2863,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         use_correction_ || principled_nugget_ ||
         signature.nugget_coefficient != 0.0 ||
         sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        sexpat_cov_func->usesFixedSummand() ||
         signature.configured_jitter != jitter_sigma2 ||
         !detail::sameSexpatGeometry(
             signature.kernel_configuration, sexpat_cov_func->getConfInfo(),
@@ -2889,6 +2889,7 @@ bool GaussianProcessRegression::trainingFactorAppendable(
         sexpat_cov_func->usesManifoldChart() ||
         signature.geodesic_heat != sexpat_cov_func->usesGeodesicHeatKernel() ||
         signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
+        signature.additive_identity != sexpat_cov_func->additiveKernel() ||
         signature.jitter_sigma2 != jitter_sigma2 ||
         signature.theta != sexpat_cov_func->combineParameters() ||
         !detail::sameSexpatGeometry(
@@ -2928,7 +2929,8 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
     if (sexpat_cov_func->usesManifoldChart() != signature.manifold_chart ||
         sexpat_cov_func->usesGeodesicHeatKernel() != signature.geodesic_heat ||
         signature.chart_identity != sexpat_cov_func->manifoldChart() ||
-        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel())
+        signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
+        signature.additive_identity != sexpat_cov_func->additiveKernel())
         return false;
     if (!detail::sameSexpatGeometry(
             signature.kernel_geometry, sexpat_cov_func->getConfInfo(),
@@ -3021,6 +3023,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.geodesic_heat = sexpat_cov_func->usesGeodesicHeatKernel();
             signature.chart_identity = sexpat_cov_func->manifoldChart();
             signature.heat_identity = sexpat_cov_func->geodesicHeatKernel();
+            signature.additive_identity = sexpat_cov_func->additiveKernel();
             signature.kernel_geometry = sexpat_cov_func->getConfInfo();
             signature.far_field_radius = sexpat_cov_func->farFieldRadius();
         } else {
@@ -3029,6 +3032,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             signature.geodesic_heat = false;
             signature.chart_identity.reset();
             signature.heat_identity.reset();
+            signature.additive_identity.reset();
             signature.kernel_geometry = AtomsConfiguration{};
             signature.far_field_radius = 0.0;
         }
@@ -3056,7 +3060,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (sexpat_cov_func->usesManifoldChart() || signature.manifold_chart ||
             sexpat_cov_func->usesGeodesicHeatKernel() !=
                 signature.geodesic_heat ||
-            signature.heat_identity != sexpat_cov_func->geodesicHeatKernel())
+            signature.heat_identity != sexpat_cov_func->geodesicHeatKernel() ||
+            signature.additive_identity != sexpat_cov_func->additiveKernel())
             return false;
         // factor_epoch_ counts a fitted posterior, not an objective
         // evaluation that borrows C and L. Geometry identity, including the

@@ -975,7 +975,7 @@ GaussianProcessRegression::tryPairLocalDirectionalCovariance(
     if (!geom.valid || ranks < 1 || rank < 0 || rank >= ranks) return false;
     if (!pairLocalCoversGeometry(geom) || sexpat_cov_func == nullptr ||
         sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesFixedSummand())
         return std::nullopt;
     const Eigen::Index configurations = geom.pair_local.n_conf;
     const Eigen::Index tile = geom.pair_local.dof + 1;
@@ -1057,7 +1057,10 @@ bool GaussianProcessRegression::assembleCompositeJointCovariance(
         operand =
             extractJointPositions(x, indices, covariance.manifoldDimensions());
     } else if (!extractCompleteJointPositions(
-                   x, indices, covariance.geodesicHeatKernel()->dimensions(),
+                   x, indices,
+                   covariance.usesGeodesicHeatKernel()
+                       ? covariance.geodesicHeatDimensions()
+                       : 3 * atoms_config.atoms_mov.type.size(),
                    operand)) {
         return false;
     }
@@ -1219,7 +1222,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     // The pair-distance geometry evaluates the ambient Sexpat operator; a
     // charted composite is not a function of pair distances.
     if (sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesFixedSummand())
         return false;
     if (x.cols() < 2) {
         // The 1D path in applyCovarianceFunction takes a different code path
@@ -1795,7 +1798,7 @@ const TrainingKernelGeometry* GaussianProcessRegression::fitGeometryFor(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind) const
 {
     if (sexpat_cov_func == nullptr || sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel()) {
+        sexpat_cov_func->usesFixedSummand()) {
         releaseFitGeometry();
         return nullptr;
     }
@@ -2092,7 +2095,7 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
     pairlocal::Weights weights;
     if (usable) {
         usable = !sexpat_cov_func->usesManifoldChart() &&
-                 !sexpat_cov_func->usesGeodesicHeatKernel();
+                 !sexpat_cov_func->usesFixedSummand();
         weights = pairlocal::weightsFromLogParameters(
             sexpat_cov_func->combineParameters(), geom.pair_local.n_pt);
         usable = usable && weights.valid &&
@@ -2607,7 +2610,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     EigenMatrix tile_temp;
     pairlocal::TiledLayoutSource tiles;
     if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
-        !sexpat_cov_func->usesGeodesicHeatKernel())
+        !sexpat_cov_func->usesFixedSummand())
         (void)tiles.prepare(sexpat_cov_func->getConfInfo(),
                             sexpat_cov_func->combineParameters(), x1,
                             obs_tile_size1, tile_ind1, x2, obs_tile_size2,

@@ -27,7 +27,7 @@ bool GaussianProcessRegression::canUseDevicePosterior() const
     return sexpat_cov_func && const_cov_fun && lik_gaussian &&
            !atomic_environment_model_ && !use_hssvd_backend_ &&
            !use_correction_ && !sexpat_cov_func->usesManifoldChart() &&
-           !sexpat_cov_func->usesGeodesicHeatKernel() &&
+           !sexpat_cov_func->usesFixedSummand() &&
            hyperparameter_objective_mode_ ==
                HyperparameterObjectiveMode::NLML &&
            sexpat_cov_func->getLengthScaleRef().size() ==

@@ -1881,22 +1881,15 @@ public:
     {
         return surfacePriorMeanActive();
     }
-    void setPriorKernel(std::shared_ptr<const KernelOperator> kernel)
-    {
-        prior_kernel_ = std::move(kernel);
-    }
+    /// Fixed-hyperparameter kernel summed into the joint [E; G] covariance
+    /// of training, prediction and the marginal likelihood. It is given in
+    /// physical output units on the moving-atom Cartesian input and follows
+    /// the output normalization like the signal variance. Null detaches it.
+    void setPriorKernel(std::shared_ptr<const KernelOperator> kernel);
     [[nodiscard]] const std::shared_ptr<const KernelOperator>& priorKernel()
         const noexcept
     {
         return prior_kernel_;
-    }
-    void setPriorMergeName(std::string name)
-    {
-        prior_merge_name_ = std::move(name);
-    }
-    [[nodiscard]] const std::string& priorMergeName() const noexcept
-    {
-        return prior_merge_name_;
     }
 
     void setLogTrainingGeometry(bool enabled) noexcept
@@ -4565,7 +4558,6 @@ private:
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
     std::shared_ptr<const priors::SurfacePriorMean> surface_prior_mean_;
     std::shared_ptr<const KernelOperator> prior_kernel_;
-    std::string prior_merge_name_;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
@@ -4757,6 +4749,7 @@ private:
     void clearHssvdBasisState();
     void configureExactCompositeKernel();
     void restoreBaseKernelExecutionConfig();
+    void refreshPriorKernelSummand();
     /// Energy marginal of an active posterior: one batched triangular solve
     /// of the energy columns against the factors already in hand. False asks
     /// the caller for the joint operator.
@@ -4875,6 +4868,7 @@ private:
         bool geodesic_heat = false;
         std::shared_ptr<const geometry::InternalCoordinateChart> chart_identity;
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat_identity;
+        std::shared_ptr<const KernelOperator> additive_identity;
         /// Kernel configuration read by the covariance. Compared with
         /// detail::sameSexpatGeometry, which includes the active type count.
         AtomsConfiguration kernel_geometry{};

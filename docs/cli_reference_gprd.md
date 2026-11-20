@@ -109,7 +109,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-output-scale-floor [<BOOL>]` | bool | `false` | Floor the output standardization scale at the energy the gradient data imply. |
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
-| `--prior-merge <NAME>` | string | `off` | NAME: off (default), physics-lj, physics-eam, physics-morse, physics-zbl, multifidelity-lj, poe, gpoe, bcm, rbcm. |
+| `--prior-merge <NAME>` | string | `off` | NAME: off (default), physics-lj, physics-eam, physics-morse, physics-zbl, `physics:<backend>`. |
 | `--gp-pair-cutoff <ANGSTROM>` | float | `0.0` | Sexpat cutoff radius; zero keeps unbounded pairs. |
 | `--gp-pair-cutoff-width <ANGSTROM>` | float | `0.0` | C2 shell width; zero selects min(1 A, cutoff / 5). |
 | `--gp-learn-noise [<BOOL>]` | bool | `false` | Learn the likelihood noise under the NLML objective. |

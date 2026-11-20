@@ -433,7 +433,7 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
         return reject(std::move(report));
     }
     if (sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel()) {
+        sexpat_cov_func->usesFixedSummand()) {
         report.detail =
             "RFF feature selection requires the Cartesian Sexpat kernel";
         return reject(std::move(report));

@@ -1039,6 +1039,7 @@ test_array = [  #
         'test_jitter_rescue',
         files('gpr/prior/JitterRescueTest.cpp'),
     ],
+    ['test_prior_apply', files('gpr/prior/PriorApplyTest.cpp')],
     [
         'test_kernel_block_audit',
         files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),

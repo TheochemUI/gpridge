@@ -703,7 +703,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         if (use_alpha_k_predict_mean_ && sexpat_cov_func &&
             full_cartesian_training_dimension_ == D &&
             !sexpat_cov_func->usesManifoldChart() &&
-            !sexpat_cov_func->usesGeodesicHeatKernel()) {
+            !sexpat_cov_func->usesFixedSummand()) {
             // R_matrix is the per-observation training matrix with each
             // training POSITION repeated (D + 1) times (one row per
             // energy + per gradient component). Extract the unique

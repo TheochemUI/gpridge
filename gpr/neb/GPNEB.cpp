@@ -11023,7 +11023,7 @@ GPNEBResult runGpOieNeb(
             if (all_local && gp.getRFFFeaturesRequested() <= 0 &&
                 !gp.rffFeatureSelectionAuto() &&
                 !global_kernel.usesManifoldChart() &&
-                !global_kernel.usesGeodesicHeatKernel()) {
+                !global_kernel.usesFixedSummand()) {
                 const int dof =
                     static_cast<int>(path.image(0).positions.size());
                 const int d_rff = session->per_image_knn * (1 + dof);

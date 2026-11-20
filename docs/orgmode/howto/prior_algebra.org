@@ -9,11 +9,13 @@ committee merges over trained =GaussianProcessRegression= models.
 
 In =gprn= and =gprd=, =--prior-merge= defaults to =off= so existing search
 configurations stay unchanged. Setting =--prior-merge= to =physics-lj=,
-=physics-morse=, =physics-zbl=, =physics-eam=, or =multifidelity-lj= subtracts
-the corresponding =rgpot= potential from the training observations and adds it
-back at prediction. Target-oracle counts exclude those prior-surface
-evaluations; prior-surface evaluations are counted separately, always reported,
-and never hidden by an oracle scope.
+=physics-morse=, =physics-zbl=, =physics-eam=, or =physics:<backend>=
+subtracts the corresponding =rgpot= potential from the training observations
+and adds it back at prediction. The expert merges =poe=, =gpoe=, =bcm= and
+=rbcm= combine several models, so they are a =PosteriorCommittee=, not a
+=--prior-merge= name, and the flag rejects them. Target-oracle counts exclude
+those prior-surface evaluations; prior-surface evaluations are counted
+separately, always reported, and never hidden by an oracle scope.
 
 * C
 

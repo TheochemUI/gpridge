@@ -68,6 +68,7 @@ inline const FieldMatrixd& SexpatCF::getLengthScaleRef() const
 inline void SexpatCF::clear()
 {
     clearGeodesicHeatKernel();
+    clearAdditiveKernel();
     initialized = false;
     magnSigma2 = 0.;
     lengthScale.setConstant(0.);

@@ -1538,34 +1538,59 @@ pot::PotentialWrapper PosteriorCommittee::asPotentialWrapper(
         });
 }
 
+std::shared_ptr<const priors::SurfacePriorMean> PriorExpr::surfaceMean(
+    const AtomsConfiguration& atoms) const
+{
+    if (kind_ != Kind::Surface) return nullptr;
+    if (backend_.empty()) return surface_;
+    return priors::PriorMean::rgpot(backend_, atoms, rho_).get();
+}
+
 void PriorExpr::apply(GaussianProcessRegression& gp) const
 {
-    if (kind_ == Kind::Surface) {
-        auto surface = surface_;
-        if (!backend_.empty()) {
-            surface =
-                priors::PriorMean::rgpot(backend_, gp.getAtomsConfig(), rho_)
-                    .get();
-        }
-        gp.setSurfacePriorMean(std::move(surface));
-        gp.setPriorMergeName(backend_.empty() ? "surface" : backend_);
-    } else if (kind_ == Kind::Hierarchical) {
-        gp.setHierarchicalPrior(mu_log_, s2_log_);
-        gp.setPriorMergeName("hierarchical");
-    } else if (kind_ == Kind::ProductOfExperts) {
-        gp.setPriorMergeName("poe");
-    } else if (kind_ == Kind::GeneralizedProductOfExperts) {
-        gp.setPriorMergeName("gpoe");
-    } else if (kind_ == Kind::BayesianCommittee) {
-        gp.setPriorMergeName("bcm");
-    } else if (kind_ == Kind::RobustBayesianCommittee) {
-        gp.setPriorMergeName("rbcm");
-    } else if (kind_ == Kind::Carry) {
-        gp.setPriorMergeName("carry");
-    } else if (kind_ == Kind::MultiFidelity) {
-        gp.setPriorMergeName("multifidelity");
+    switch (kind_) {
+    case Kind::ProductOfExperts:
+    case Kind::GeneralizedProductOfExperts:
+    case Kind::BayesianCommittee:
+    case Kind::RobustBayesianCommittee:
+        throw UnsupportedPriorError(
+            "an expert merge combines several GPs; build a PosteriorCommittee "
+            "or call mergeExperts instead of applying it to one GP");
+    case Kind::MultiFidelity:
+        throw UnsupportedPriorError(
+            "a multi-fidelity prior is fitted as a KennedyOHaganModel, not "
+            "applied to one GP");
+    case Kind::Carry:
+        throw UnsupportedPriorError(
+            "carry needs Prior::carryPosterior().apply(dimer, band)");
+    case Kind::Zero:
+    case Kind::Surface:
+    case Kind::Hierarchical:
+        break;
     }
-    if (kernel_) gp.setPriorKernel(kernel_.get());
+
+    if (kernel_) {
+        const auto dimension = static_cast<Eigen::Index>(
+            3 * gp.getSexpAtCovarianceFunction().getConfInfo().atoms_mov.type.size());
+        if (dimension <= 0) {
+            throw std::invalid_argument(
+                "a prior kernel needs an initialized GP with moving atoms");
+        }
+        const bool fits = kernel_.inputDimension() >= 0
+                              ? kernel_.inputDimension() == dimension
+                              : kernel_.minInputDimension() <= dimension;
+        if (!fits) {
+            throw std::invalid_argument(
+                "prior kernel input dimension differs from the moving-atom "
+                "Cartesian dimension of the GP");
+        }
+    }
+
+    // Applying a prior replaces every part of the previous one.
+    gp.setSurfacePriorMean(surfaceMean(gp.getAtomsConfig()));
+    gp.clearHierarchicalPrior();
+    if (kind_ == Kind::Hierarchical) gp.setHierarchicalPrior(mu_log_, s2_log_);
+    gp.setPriorKernel(kernel_ ? kernel_.get() : nullptr);
 }
 
 void PriorExpr::apply(atmd::AtomicDimer& dimer,
@@ -1576,7 +1601,6 @@ void PriorExpr::apply(atmd::AtomicDimer& dimer,
             "only a carry-posterior prior borrows the band model");
     }
     dimer.attachExternalGP(&band);
-    band.setPriorMergeName("carry");
 }
 
 PriorExpr Prior::zero()
@@ -1701,53 +1725,40 @@ PriorExpr operator+(const PriorExpr& prior, const KernelExpr& kernel)
 {
     if (!kernel) throw std::invalid_argument("prior kernel is empty");
     PriorExpr sum = prior;
-    sum.kernel_ = kernel;
+    sum.kernel_ = prior.kernel_ ? prior.kernel_ + kernel : kernel;
     return sum;
 }
 
 void applyPriorMerge(std::string_view name, GaussianProcessRegression& gp)
 {
-    if (name.empty() || name == "off") return;
+    if (name.empty() || name == "off") {
+        Prior::zero().apply(gp);
+        return;
+    }
     if (name == "physics-lj") {
         Prior::mean(rgpot_lj).apply(gp);
-        gp.setPriorMergeName("physics-lj");
         return;
     }
     if (name == "physics-eam") {
         Prior::mean(rgpot_eam_al).apply(gp);
-        gp.setPriorMergeName("physics-eam");
         return;
     }
     if (name == "physics-morse") {
         Prior::mean(std::string("morse")).apply(gp);
-        gp.setPriorMergeName("physics-morse");
         return;
     }
     if (name == "physics-zbl") {
         Prior::mean(std::string("zbl")).apply(gp);
-        gp.setPriorMergeName("physics-zbl");
         return;
     }
     if (name.rfind("physics:", 0) == 0 && name.size() > 8) {
-        const std::string backend(name.substr(8));
-        Prior::mean(backend).apply(gp);
-        gp.setPriorMergeName(std::string(name));
-        return;
-    }
-    if (name == "multifidelity-lj") {
-        Prior::mean(rgpot_lj).apply(gp);
-        gp.setPriorMergeName("multifidelity-lj");
-        return;
-    }
-    if (name.rfind("multifidelity:", 0) == 0 && name.size() > 14) {
-        const std::string backend(name.substr(14));
-        Prior::mean(backend).apply(gp);
-        gp.setPriorMergeName(std::string(name));
+        Prior::mean(std::string(name.substr(8))).apply(gp);
         return;
     }
     if (name == "poe" || name == "gpoe" || name == "bcm" || name == "rbcm") {
-        gp.setPriorMergeName(std::string(name));
-        return;
+        throw UnsupportedPriorError(
+            "expert merges combine several GPs and are not a prior merge of "
+            "one model");
     }
     if (name == "hierarchical") {
         throw std::invalid_argument(

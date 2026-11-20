@@ -650,6 +650,26 @@ public:
     {
         return geodesic_heat_kernel_ ? geodesic_heat_kernel_->dimensions() : 0;
     }
+    /// Attach a fixed-hyperparameter summand already expressed in the
+    /// training output variance unit. Its input is the moving-atom Cartesian
+    /// vector. An empty kernel detaches it.
+    void setAdditiveKernel(std::shared_ptr<const KernelOperator> kernel);
+    void clearAdditiveKernel() noexcept;
+    [[nodiscard]] const std::shared_ptr<const KernelOperator>& additiveKernel()
+        const noexcept
+    {
+        return additive_kernel_;
+    }
+    [[nodiscard]] bool usesAdditiveKernel() const noexcept
+    {
+        return static_cast<bool>(additive_kernel_);
+    }
+    /// True when a fixed summand (geodesic heat or an additive kernel) joins
+    /// the base covariance. The fused pair-type paths cover the base alone.
+    [[nodiscard]] bool usesFixedSummand() const noexcept
+    {
+        return usesGeodesicHeatKernel() || usesAdditiveKernel();
+    }
     [[nodiscard]] FieldMatrixd geodesicHeatJointEnergyGradientCovariance(
         const Coord& positions) const;
     [[nodiscard]] FieldMatrixd geodesicHeatJointEnergyGradientCrossCovariance(
@@ -688,8 +708,11 @@ public:
     {
         return lengthScale;
     }
-    /// The configured base and optional additive heat component.
+    /// The configured base plus the optional heat and additive summands.
     [[nodiscard]] std::shared_ptr<const KernelOperator> assembledOperator()
+        const;
+    /// Sum of the fixed summands, or null when none is attached.
+    [[nodiscard]] std::shared_ptr<const KernelOperator> fixedSummandOperator()
         const;
 
     inline void clear();
@@ -908,6 +931,7 @@ private:
     aux::Distance dist_calculator_;
     std::shared_ptr<const geometry::InternalCoordinateChart> manifold_chart_;
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> geodesic_heat_kernel_;
+    std::shared_ptr<const KernelOperator> additive_kernel_;
     mutable std::size_t manifold_geometry_rows_evaluated_for_testing_ = 0;
     mutable bool compose_operators_ = true;
 

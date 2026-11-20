@@ -879,7 +879,7 @@ bool GaussianProcessRegression::fittedHyperparameterInformation(
         robust_nu_ > 0.0 || rff_features_requested_ > 0 || rff_auto_ ||
         active_posterior_ ||
         sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        sexpat_cov_func->usesFixedSummand() ||
         model_profile_ != density.model_profile ||
         principled_nugget_ != density.principled_nugget ||
         kappa_max_ != density.kappa_max || !density.kernel ||
