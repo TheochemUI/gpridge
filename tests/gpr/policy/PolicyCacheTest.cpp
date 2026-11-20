@@ -339,20 +339,21 @@ TEST(PolicyCacheTest, SessionPruneAndFreezeMatchesAFreshRefit)
     const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
     const gpr::Observation before = predict(session.gp, pairAt(1.55));
     EvenFreeze policy;
-    gpr::policy::PolicyContext context;
-    context.policy = &policy;
-    context.kind = gpr::policy::SearchKind::Neb;
-    session.policy_context = &context;
-    EXPECT_FALSE(session.refitGP(false));
-    EXPECT_EQ(session.training_obs.R.rows(), 3);
-    EXPECT_EQ(session.image_models[0].selectedIndices().size(), 3u);
-    EXPECT_TRUE(session.image_models[1].selectedIndices().empty());
-    const gpr::Observation after = predict(session.gp, pairAt(1.55));
-    EXPECT_GT(std::abs(after.E(0, 0) - before.E(0, 0)), 0.1);
-    expectImageMaps(session);
-    expectMatchesFresh(session.gp, session.training_obs, params, atoms, theta,
-                       pairAt(1.55));
-    session.policy_context = nullptr;
+    {
+        gpr::neb::ActiveLearningSession::PolicyScope scope(
+            &session, &policy, gpr::policy::SearchKind::Neb);
+        EXPECT_NE(session.activePolicyContext(), nullptr);
+        EXPECT_FALSE(session.refitGP(false));
+        EXPECT_EQ(session.training_obs.R.rows(), 3);
+        EXPECT_EQ(session.image_models[0].selectedIndices().size(), 3u);
+        EXPECT_TRUE(session.image_models[1].selectedIndices().empty());
+        const gpr::Observation after = predict(session.gp, pairAt(1.55));
+        EXPECT_GT(std::abs(after.E(0, 0) - before.E(0, 0)), 0.1);
+        expectImageMaps(session);
+        expectMatchesFresh(session.gp, session.training_obs, params, atoms,
+                           theta, pairAt(1.55));
+    }
+    EXPECT_EQ(session.activePolicyContext(), nullptr);
 }
 
 TEST(PolicyCacheTest, OcinebPruneAndFreezeMatchesAFreshRefit)
@@ -366,30 +367,35 @@ TEST(PolicyCacheTest, OcinebPruneAndFreezeMatchesAFreshRefit)
     const gpr::AtomsConfiguration atoms = twoAtomAtoms();
     const Eigen::VectorXd theta = session.gp.packInlaHyperparameters();
     EvenFreeze policy;
-    gpr::policy::PolicyContext context;
-    context.policy = &policy;
-    context.kind = gpr::policy::SearchKind::OciNeb;
-    session.policy_context = &context;
-    EXPECT_TRUE(session.refitGPIfTrainingChanged(false));
-    EXPECT_LT(session.training_obs.R.rows(), 7);
-    expectImageMaps(session);
-    expectMatchesFresh(session.gp, session.training_obs, params, atoms, theta,
-                       pairAt(1.55));
+    {
+        gpr::neb::ActiveLearningSession::PolicyScope outer_scope(
+            &session, &policy, gpr::policy::SearchKind::OciNeb);
+        const auto* outer_ctx = session.activePolicyContext();
+        ASSERT_NE(outer_ctx, nullptr);
+        EXPECT_TRUE(session.refitGPIfTrainingChanged(false));
+        EXPECT_LT(session.training_obs.R.rows(), 7);
+        expectImageMaps(session);
+        expectMatchesFresh(session.gp, session.training_obs, params, atoms,
+                           theta, pairAt(1.55));
 
-    gpr::neb::GPNEBConfig config = shortNeb(session);
-    config.max_outer_iter = 0;
-    config.training_policy = &policy;
-    config.training_search_kind = gpr::policy::SearchKind::OciNeb;
-    gpr::neb::OCINEBConfig oci;
-    oci.use_mmf = false;
-    const Eigen::VectorXd initial = pairAt(1.3);
-    Eigen::VectorXd final_state = pairAt(1.7);
-    (void)gpr::neb::runOCINEB(ljAt, initial, final_state, 3, config, oci,
-                              session);
-    expectImageMaps(session);
-    expectMatchesFresh(session.gp, session.training_obs, params, atoms, theta,
-                       pairAt(1.55));
-    session.policy_context = nullptr;
+        gpr::neb::GPNEBConfig config = shortNeb(session);
+        config.max_outer_iter = 0;
+        config.training_policy = &policy;
+        config.training_search_kind = gpr::policy::SearchKind::OciNeb;
+        gpr::neb::OCINEBConfig oci;
+        oci.use_mmf = false;
+        const Eigen::VectorXd initial = pairAt(1.3);
+        Eigen::VectorXd final_state = pairAt(1.7);
+        (void)gpr::neb::runOCINEB(ljAt, initial, final_state, 3, config, oci,
+                                  session);
+        // Nested gpNEB scope inside runOCINEB must restore outer_scope's
+        // PolicyContext rather than clobbering it to nullptr.
+        EXPECT_EQ(session.activePolicyContext(), outer_ctx);
+        expectImageMaps(session);
+        expectMatchesFresh(session.gp, session.training_obs, params, atoms,
+                           theta, pairAt(1.55));
+    }
+    EXPECT_EQ(session.activePolicyContext(), nullptr);
 }
 
 TEST(PolicyCacheTest, GpnebPruneAndFreezeMatchesAFreshRefit)
@@ -429,16 +435,13 @@ TEST(PolicyCacheTest, RandomizedPruneAndFreezeMatchesAFreshRefit)
         order.resize(static_cast<std::size_t>(keep_count));
         FixedFreeze policy;
         policy.keep = order;
-        gpr::policy::PolicyContext context;
-        context.policy = &policy;
-        context.kind = gpr::policy::SearchKind::OciNeb;
-        session.policy_context = &context;
+        gpr::neb::ActiveLearningSession::PolicyScope scope(
+            &session, &policy, gpr::policy::SearchKind::OciNeb);
         EXPECT_FALSE(session.refitGP(false)) << draw;
         EXPECT_EQ(session.training_obs.R.rows(), keep_count) << draw;
         expectImageMaps(session);
         expectMatchesFresh(session.gp, session.training_obs, params, atoms,
                            theta, pairAt(1.55));
-        session.policy_context = nullptr;
     }
 }
 
@@ -633,21 +636,25 @@ TEST(PolicyCacheTest, SessionHonoursShouldRebuildFactor)
         RebuildTogglePolicy policy;
         policy.freeze_after_refits = 0;
         policy.rebuild = rebuild_flag;
-        gpr::policy::PolicyContext context;
-        context.policy = &policy;
-        context.kind = gpr::policy::SearchKind::Neb;
-        session.policy_context = &context;
+        {
+            gpr::neb::ActiveLearningSession::PolicyScope scope(
+                &session, &policy, gpr::policy::SearchKind::Neb);
 
-        EXPECT_FALSE(session.refitGP(false));
-        EXPECT_EQ(policy.rebuild_queries, 1);
-        if (rebuild_flag) {
-            EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(), 0u);
-            EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(), 1u);
-        } else {
-            EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(), 1u);
-            EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(), 0u);
+            EXPECT_FALSE(session.refitGP(false));
+            EXPECT_EQ(policy.rebuild_queries, 1);
+            if (rebuild_flag) {
+                EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(),
+                          0u);
+                EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(),
+                          1u);
+            } else {
+                EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(),
+                          1u);
+                EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(),
+                          0u);
+            }
         }
-        session.policy_context = nullptr;
+        EXPECT_EQ(session.activePolicyContext(), nullptr);
     }
 }
 
@@ -1017,4 +1024,44 @@ TEST(PolicyCacheTest, NonSessionGpnebRetainImmediatelyUpdatesGpAndDeduplicates)
     empty_cfg.training_policy = &empty_policy;
     (void)gpr::neb::gpNEB(ljAt, initial, final_state, 3, empty_cfg, nullptr);
     EXPECT_TRUE(empty_policy.checked_empty);
+}
+
+TEST(PolicyCacheTest, PolicyScopeRestoresNestedAndUnwoundContexts)
+{
+    gpr::neb::ActiveLearningSession session;
+    EXPECT_EQ(session.activePolicyContext(), nullptr);
+
+    gpr::policy::DefaultTrainingPolicy outer_policy;
+    gpr::policy::FreezeHyperparametersPolicy inner_policy(1);
+    {
+        gpr::neb::ActiveLearningSession::PolicyScope outer(
+            &session, &outer_policy, gpr::policy::SearchKind::OciNeb);
+        ASSERT_NE(session.activePolicyContext(), nullptr);
+        EXPECT_EQ(session.activePolicyContext()->policy, &outer_policy);
+        EXPECT_EQ(session.activePolicyContext()->kind,
+                  gpr::policy::SearchKind::OciNeb);
+        outer.publishProgress(3, 9, 2, 7);
+        EXPECT_EQ(session.activePolicyContext()->iteration, 3);
+        EXPECT_EQ(session.activePolicyContext()->oracle_calls, 9);
+
+        try {
+            gpr::neb::ActiveLearningSession::PolicyScope inner(
+                &session, &inner_policy, gpr::policy::SearchKind::Neb);
+            ASSERT_NE(session.activePolicyContext(), nullptr);
+            EXPECT_EQ(session.activePolicyContext()->policy, &inner_policy);
+            EXPECT_EQ(session.activePolicyContext()->kind,
+                      gpr::policy::SearchKind::Neb);
+            throw std::runtime_error("unwind nested scope");
+        } catch (const std::runtime_error&) {
+        }
+
+        // Unwinding inner must restore outer's context intact.
+        ASSERT_NE(session.activePolicyContext(), nullptr);
+        EXPECT_EQ(session.activePolicyContext()->policy, &outer_policy);
+        EXPECT_EQ(session.activePolicyContext()->kind,
+                  gpr::policy::SearchKind::OciNeb);
+        EXPECT_EQ(session.activePolicyContext()->iteration, 3);
+        EXPECT_EQ(session.activePolicyContext()->oracle_calls, 9);
+    }
+    EXPECT_EQ(session.activePolicyContext(), nullptr);
 }

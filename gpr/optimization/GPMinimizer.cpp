@@ -40,7 +40,8 @@ void retainRows(const policy::TrainingPolicy& policy,
 {
     const int n = static_cast<int>(positions.size());
     if (n == 0) return;
-    const std::vector<int> keep = policy.retain_training_rows(positions);
+    const std::vector<int> keep =
+        policy::consensusRetainTrainingRows(policy, positions);
     if (policy::indexListIsIdentity(keep, n)) {
         return;
     }
@@ -117,7 +118,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             state.positions = x.data();
             state.n_coords = d;
             state.gp = active_gp;
-            return policy->should_call_oracle(state);
+            return policy::consensusShouldCallOracle(*policy, state);
         };
     const auto admit = [&](const Eigen::VectorXd& x, double energy,
                            const Eigen::VectorXd& gradient, bool engine_would) {
@@ -129,7 +130,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             candidate.energy = energy;
             candidate.gradient = gradient;
             const std::vector<int> indices =
-                policy->select_training_points({candidate}, train_R);
+                policy::consensusSelectTrainingPoints(*policy, {candidate},
+                                                      train_R);
             add = policy::admitsFirstCandidate(indices);
         }
         if (add) {
@@ -254,7 +256,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             state.engine_would_retrain = true;
             state.engine_would_rebuild_factor = true;
             state.gp = policy_gp.get();
-            const bool retrain = policy->should_retrain_hyperparameters(state);
+            const bool retrain =
+                policy::consensusShouldRetrainHyperparameters(*policy, state);
             if (retrain) {
                 if (!created_now) {
                     policy_gp = std::make_unique<GaussianProcessRegression>();
@@ -266,7 +269,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 ++hyperparameter_refits;
                 frozen_theta = policy_gp->packInlaHyperparameters();
             } else {
-                const bool rebuild = policy->should_rebuild_factor(state);
+                const bool rebuild =
+                    policy::consensusShouldRebuildFactor(*policy, state);
                 if (!rebuild &&
                     policy_gp->trainingFactorAppendable(obs.R.rows())) {
                     policy_gp->updateModelWithFullData(obs);

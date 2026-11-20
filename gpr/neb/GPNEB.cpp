@@ -8303,10 +8303,9 @@ int liveOracleCalls(const GPNEBResult& result)
 void noteNebPolicyProgress(ActiveLearningSession* session, int iteration,
                            const GPNEBResult& result, int training_size)
 {
-    if (session == nullptr || session->policy_context == nullptr) return;
-    policy::publishPolicyProgress(session->policy_context, iteration,
-                                  liveOracleCalls(result),
-                                  result.hyperparameter_refits, training_size);
+    if (session == nullptr) return;
+    session->publishPolicyProgress(iteration, liveOracleCalls(result),
+                                   result.hyperparameter_refits, training_size);
 }
 
 double probeEnergyVariance(GaussianProcessRegression& gp,
@@ -8362,7 +8361,7 @@ void filterAcquisitionBatch(
         state.n_coords = static_cast<int>(positions[i].size());
         state.image_index = i < indices.size() ? indices[i] : -1;
         state.gp = &model;
-        if (config.training_policy->should_call_oracle(state))
+        if (policy::consensusShouldCallOracle(*config.training_policy, state))
             keep.push_back(static_cast<int>(i));
     }
     if (keep.size() == positions.size()) return;
@@ -8394,7 +8393,7 @@ bool policyAdmitsRow(const policy::TrainingPolicy& policy,
     for (Eigen::Index row = 0; row < training.R.rows(); ++row)
         current.emplace_back(training.R.row(row).transpose());
     const std::vector<int> indices =
-        policy.select_training_points({candidate}, current);
+        policy::consensusSelectTrainingPoints(policy, {candidate}, current);
     return policy::admitsFirstCandidate(indices);
 }
 
@@ -8412,7 +8411,8 @@ bool retainTrainingObservation(const policy::TrainingPolicy& policy,
     rows.reserve(static_cast<std::size_t>(n));
     for (Eigen::Index row = 0; row < training.R.rows(); ++row)
         rows.emplace_back(training.R.row(row).transpose());
-    const std::vector<int> keep = policy.retain_training_rows(rows);
+    const std::vector<int> keep =
+        policy::consensusRetainTrainingRows(policy, rows);
     const std::vector<int> accepted =
         policy::canonicalizeRetainedIndices(keep, n);
     if (policy::indexListIsIdentity(accepted, n)) return false;
@@ -8461,9 +8461,10 @@ bool optimizeUnlessPolicy(GaussianProcessRegression& gp,
         state.engine_would_retrain = true;
         state.engine_would_rebuild_factor = true;
         state.gp = &gp;
-        if (!config.training_policy->should_retrain_hyperparameters(state)) {
-            const bool rebuild =
-                config.training_policy->should_rebuild_factor(state);
+        if (!policy::consensusShouldRetrainHyperparameters(
+                *config.training_policy, state)) {
+            const bool rebuild = policy::consensusShouldRebuildFactor(
+                *config.training_policy, state);
             gp.clearModeRefitHint();
             if (training.R.rows() == 0) {
                 gp.invalidateTrainingFactorCache();
@@ -9461,29 +9462,6 @@ void resolvePendingFixedPointCampaign(
         }
     }
 }
-struct NebPolicyContextGuard {
-    ActiveLearningSession* session = nullptr;
-    policy::PolicyContext context;
-
-    NebPolicyContextGuard(ActiveLearningSession* owner,
-                          const GPNEBConfig& config)
-    {
-        if (owner == nullptr || config.training_policy == nullptr) return;
-        context.policy = config.training_policy;
-        context.kind = config.training_search_kind;
-        session = owner;
-        session->policy_context = &context;
-    }
-
-    ~NebPolicyContextGuard()
-    {
-        if (session != nullptr) session->policy_context = nullptr;
-    }
-
-    NebPolicyContextGuard(const NebPolicyContextGuard&) = delete;
-    NebPolicyContextGuard& operator=(const NebPolicyContextGuard&) = delete;
-};
-
 // The GP-OIE driver: the outer acquisition loop, the inner GP relaxation, the
 // climbing-image certification and the hook protocol. It shares nothing with
 // the standard and AIE branches beyond the initial path and the values threaded
@@ -9501,7 +9479,8 @@ GPNEBResult runGpOieNeb(
     bool ci_active, double connecting_path_energy_ceiling,
     bool had_preexisting_session_rows)
 {
-    NebPolicyContextGuard policy_guard(session, config);
+    ActiveLearningSession::PolicyScope policy_scope(
+        session, config.training_policy, config.training_search_kind);
     // Routing: if the caller supplied an ActiveLearningSession,
     // use its gp / training_obs / atoms_config (shared across NEB
     // + Dimer phases). Otherwise allocate local stack copies and
@@ -15458,8 +15437,8 @@ GPNEBResult runGpOieNeb(
                         !pruned_in_outer &&
                         !gp.trainingFactorAppendable(training_obs.R.rows());
                     state.gp = &gp;
-                    if (config.training_policy->should_retrain_hyperparameters(
-                            state)) {
+                    if (policy::consensusShouldRetrainHyperparameters(
+                            *config.training_policy, state)) {
                         if (training_obs.R.rows() == 0) {
                             gp.invalidateTrainingFactorCache();
                         } else {
@@ -15471,8 +15450,8 @@ GPNEBResult runGpOieNeb(
                         }
                     } else {
                         const bool rebuild =
-                            config.training_policy->should_rebuild_factor(
-                                state);
+                            policy::consensusShouldRebuildFactor(
+                                *config.training_policy, state);
                         if (training_obs.R.rows() == 0) {
                             gp.invalidateTrainingFactorCache();
                         } else if (!(pruned_in_outer &&

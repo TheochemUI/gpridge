@@ -20,7 +20,12 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
+
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+#include <mpi.h>
+#endif
 
 namespace gpr {
 class GaussianProcessRegression;
@@ -128,8 +133,9 @@ public:
 
 class DefaultTrainingPolicy : public TrainingPolicy { };
 
-/// Progress a long search publishes for the policy. The session holds a
-/// pointer to the caller's instance and clears it before returning.
+/// Progress a long search publishes for the policy. ActiveLearningSession
+/// owns the active context through its RAII PolicyScope guard, restoring
+/// any enclosing scope automatically when a nested phase returns or unwinds.
 struct PolicyContext {
     const TrainingPolicy* policy = nullptr;
     SearchKind kind = SearchKind::Neb;
@@ -141,13 +147,170 @@ struct PolicyContext {
 
 inline void publishPolicyProgress(PolicyContext* context, int iteration,
                                   int oracle_calls, int refits,
-                                  int training_size)
+                                  int training_size) noexcept
 {
     if (context == nullptr) return;
     context->iteration = iteration;
     context->oracle_calls = oracle_calls;
     context->hyperparameter_refits = refits;
     context->training_size = training_size;
+}
+
+namespace detail {
+
+[[nodiscard]] inline bool activeMpiWorld(int& rank, int& nprocs) noexcept
+{
+    rank = 0;
+    nprocs = 1;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0;
+    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
+        return false;
+    int finalized = 0;
+    if (MPI_Finalized(&finalized) != MPI_SUCCESS || finalized) return false;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    return nprocs > 1;
+#else
+    return false;
+#endif
+}
+
+template <typename Fn>
+[[nodiscard]] inline bool consensusBool(Fn&& evaluate_root)
+{
+    int rank = 0;
+    int nprocs = 1;
+    if (!activeMpiWorld(rank, nprocs)) {
+        return evaluate_root();
+    }
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    int header[2] = {0, 0};
+    std::string error_msg;
+    if (rank == 0) {
+        try {
+            header[1] = evaluate_root() ? 1 : 0;
+        } catch (const std::invalid_argument& e) {
+            error_msg = e.what();
+            header[0] = 1;
+            header[1] = static_cast<int>(error_msg.size());
+        } catch (const std::exception& e) {
+            error_msg = e.what();
+            header[0] = 2;
+            header[1] = static_cast<int>(error_msg.size());
+        } catch (...) {
+            error_msg = "TrainingPolicy callback threw a non-std exception";
+            header[0] = 3;
+            header[1] = static_cast<int>(error_msg.size());
+        }
+    }
+    MPI_Bcast(header, 2, MPI_INT, 0, MPI_COMM_WORLD);
+    if (header[0] != 0) {
+        if (header[1] > 0) {
+            if (rank != 0)
+                error_msg.resize(static_cast<std::size_t>(header[1]));
+            MPI_Bcast(error_msg.data(), header[1], MPI_CHAR, 0, MPI_COMM_WORLD);
+        }
+        if (header[0] == 1) throw std::invalid_argument(error_msg);
+        throw std::runtime_error(error_msg);
+    }
+    return header[1] != 0;
+#else
+    return evaluate_root();
+#endif
+}
+
+template <typename Fn>
+[[nodiscard]] inline std::vector<int> consensusIntVector(Fn&& evaluate_root)
+{
+    int rank = 0;
+    int nprocs = 1;
+    if (!activeMpiWorld(rank, nprocs)) {
+        return evaluate_root();
+    }
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    int header[2] = {0, 0};
+    std::vector<int> values;
+    std::string error_msg;
+    if (rank == 0) {
+        try {
+            values = evaluate_root();
+            header[1] = static_cast<int>(values.size());
+        } catch (const std::invalid_argument& e) {
+            error_msg = e.what();
+            header[0] = 1;
+            header[1] = static_cast<int>(error_msg.size());
+        } catch (const std::exception& e) {
+            error_msg = e.what();
+            header[0] = 2;
+            header[1] = static_cast<int>(error_msg.size());
+        } catch (...) {
+            error_msg = "TrainingPolicy callback threw a non-std exception";
+            header[0] = 3;
+            header[1] = static_cast<int>(error_msg.size());
+        }
+    }
+    MPI_Bcast(header, 2, MPI_INT, 0, MPI_COMM_WORLD);
+    if (header[0] != 0) {
+        if (header[1] > 0) {
+            if (rank != 0)
+                error_msg.resize(static_cast<std::size_t>(header[1]));
+            MPI_Bcast(error_msg.data(), header[1], MPI_CHAR, 0, MPI_COMM_WORLD);
+        }
+        if (header[0] == 1) throw std::invalid_argument(error_msg);
+        throw std::runtime_error(error_msg);
+    }
+    if (header[1] > 0) {
+        if (rank != 0) values.resize(static_cast<std::size_t>(header[1]));
+        MPI_Bcast(values.data(), header[1], MPI_INT, 0, MPI_COMM_WORLD);
+    }
+    return values;
+#else
+    return evaluate_root();
+#endif
+}
+
+}  // namespace detail
+
+/// Rank-consistent policy dispatch: rank 0 evaluates the policy hook and
+/// broadcasts the decision across MPI_COMM_WORLD when MPI is active with
+/// multiple ranks, keeping all ranks synchronized before collective GP/oracle
+/// operations. Single-rank and non-MPI builds invoke the policy directly.
+[[nodiscard]] inline bool consensusShouldCallOracle(
+    const TrainingPolicy& policy, const SearchState& state)
+{
+    return detail::consensusBool(
+        [&]() { return policy.should_call_oracle(state); });
+}
+
+[[nodiscard]] inline std::vector<int> consensusSelectTrainingPoints(
+    const TrainingPolicy& policy, const std::vector<CandidatePoint>& candidates,
+    const std::vector<Eigen::VectorXd>& current_set)
+{
+    return detail::consensusIntVector([&]() {
+        return policy.select_training_points(candidates, current_set);
+    });
+}
+
+[[nodiscard]] inline bool consensusShouldRetrainHyperparameters(
+    const TrainingPolicy& policy, const SearchState& state)
+{
+    return detail::consensusBool(
+        [&]() { return policy.should_retrain_hyperparameters(state); });
+}
+
+[[nodiscard]] inline bool consensusShouldRebuildFactor(
+    const TrainingPolicy& policy, const SearchState& state)
+{
+    return detail::consensusBool(
+        [&]() { return policy.should_rebuild_factor(state); });
+}
+
+[[nodiscard]] inline std::vector<int> consensusRetainTrainingRows(
+    const TrainingPolicy& policy, const std::vector<Eigen::VectorXd>& rows)
+{
+    return detail::consensusIntVector(
+        [&]() { return policy.retain_training_rows(rows); });
 }
 
 [[nodiscard]] inline bool admitsFirstCandidate(const std::vector<int>& indices)
