@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import tomllib
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,13 +35,21 @@ SYSTEM_LIBRARY_DIRECTORIES: tuple[str, ...] = (
 
 _LIBRARY_NAME = re.compile(r"^lib(.+?)\.(?:so(?:\..*)?|a|dylib)$")
 _KNOWN_LICENSES = {
-    "Eigen3": "MPL-2.0",
+    "eigen3": "MPL-2.0",
     "eigen": "MPL-2.0",
     "lapack": "BSD-3-Clause",
     "blas": "BSD-3-Clause",
+    "openblas": "BSD-3-Clause",
+    "mpfr": "LGPL-3.0-or-later",
+    "tbb": "Apache-2.0",
+    "libhwy": "Apache-2.0 OR BSD-3-Clause",
+    "highway": "Apache-2.0 OR BSD-3-Clause",
+    "catch2": "BSL-1.0",
+    "gtest": "BSD-3-Clause",
+    "gtest_main": "BSD-3-Clause",
     "benchmark": "Apache-2.0",
     "vesin": "BSD-3-Clause",
-    "ira": "BSD-3-Clause",
+    "ira": "GPL-3.0-or-later AND Apache-2.0",
     "tomlplusplus": "MIT",
     "rgsaddle-headers": "MIT",
     "gpulite": "MIT",
@@ -48,15 +57,15 @@ _KNOWN_LICENSES = {
     "rgsaddle": "MIT",
     "dlpk": "Apache-2.0",
 }
-_STATIC_COMPONENTS = (
-    ("ira", "1.0.0"),
-    ("tomlplusplus", "3.4.0"),
-    ("rgsaddle-headers", "0.1.0"),
-    ("gpulite", "1.1.1"),
-    ("Eigen3", "3.4.0"),
-    ("eindir-core", "0.6.0"),
-    ("rgsaddle", "0.1.0"),
-    ("dlpk", "0.1.5"),
+_STATIC_COMPONENT_METADATA = (
+    ("ira", "ira", ("ira",)),
+    ("tomlplusplus", "tomlplusplus", ("tomlplusplus",)),
+    ("rgsaddle-headers", "rgsaddle-headers", ("rgsaddle-headers", "rgpot")),
+    ("gpulite", "gpulite", ("gpulite", "linkcell")),
+    ("Eigen3", "eigen", ("eigen", "eigen3")),
+    ("eindir-core", "eindir-core", ("anneal-core",)),
+    ("rgsaddle", "rgsaddle", ("anneal-core",)),
+    ("dlpk", "dlpk", ("anneal-core",)),
 )
 
 
@@ -67,11 +76,11 @@ def dependency_license(dependency: dict[str, Any]) -> str:
         if isinstance(value, str) and value.strip():
             return value.strip()
     name = dependency.get("name")
-    if isinstance(name, str) and name in _KNOWN_LICENSES:
-        return _KNOWN_LICENSES[name]
-    # gpridge's vendored Rust and Meson projects declare MIT in their package
-    # metadata. Meson introspection does not currently expose that field.
-    return "MIT"
+    if isinstance(name, str):
+        known = _KNOWN_LICENSES.get(name.rsplit("::", 1)[-1].lower())
+        if known is not None:
+            return known
+    return "NOASSERTION"
 
 
 def canonical(value: Any) -> bytes:
@@ -609,9 +618,10 @@ def collect_components(
             continue
         if not isinstance(version, str) or not version or version.lower() == "unknown":
             continue
-        if (name, version) in seen:
+        key = (name.lower(), version)
+        if key in seen:
             continue
-        seen.add((name, version))
+        seen.add(key)
         in_tree = dependency_is_in_tree(dependency, build_root)
         if in_tree:
             libraries = in_tree_libraries(dependency, build_root, targets)
@@ -650,23 +660,133 @@ def collect_components(
     return components
 
 
-def static_components(source_root: Path, existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Inventory vendored headers and Cargo crates that static archives embed."""
-    if not (source_root / "subprojects").is_dir():
-        return []
-    names = {str(item["name"]).lower() for item in existing}
+def collect_source_components(
+    dependencies: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Dependency metadata for a source distribution, without host artifacts."""
     components: list[dict[str, Any]] = []
-    for name, version in _STATIC_COMPONENTS:
-        if name.lower() in names:
+    seen: set[tuple[str, str]] = set()
+    for dependency in sorted(
+        (item for item in dependencies if isinstance(item, dict)),
+        key=lambda item: str(item.get("name", "")).lower(),
+    ):
+        name = dependency.get("name")
+        version = dependency.get("version")
+        if not isinstance(name, str) or not name:
             continue
+        if not isinstance(version, str) or not version:
+            continue
+        key = (name.lower(), version)
+        if key in seen:
+            continue
+        seen.add(key)
         components.append(
             {
                 "name": name,
                 "version": version,
                 "purl": f"pkg:generic/{name}@{version}",
-                "license": dependency_license({"name": name}),
+                "license": dependency_license(dependency),
                 "files": [],
-                "header_only": True,
+                "header_only": not _has_library_link(dependency),
+            }
+        )
+    return components
+
+
+def _meson_project_metadata(path: Path) -> tuple[str, str] | None:
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    version = re.search(r"\bversion\s*:\s*['\"]([^'\"]+)['\"]", text)
+    license_match = re.search(r"\blicense\s*:\s*['\"]([^'\"]+)['\"]", text)
+    if version is None:
+        return None
+    return version.group(1), license_match.group(1) if license_match else ""
+
+
+def _cargo_package_metadata(root: Path, package: str) -> tuple[str, str] | None:
+    version = ""
+    for lock in (root / package / "Cargo.lock", root / "anneal" / "Cargo.lock"):
+        try:
+            data = tomllib.loads(lock.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        for item in data.get("package", []):
+            if item.get("name") == package and isinstance(item.get("version"), str):
+                version = item["version"]
+                break
+        if version:
+            break
+    if not version:
+        return None
+    license_text = ""
+    for manifest in (
+        root / package / "Cargo.toml",
+        root / "anneal" / "Cargo.toml",
+    ):
+        try:
+            data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        metadata = data.get("package", {})
+        if metadata.get("name") == package:
+            declared = metadata.get("license")
+            if isinstance(declared, str):
+                license_text = declared
+            break
+    return version, license_text
+
+
+def _static_component_metadata(
+    source_root: Path, directory: str, package: str
+) -> tuple[str, str] | None:
+    subprojects = source_root / "subprojects"
+    for meson_file in (
+        subprojects / directory / "meson.build",
+        subprojects / "packagefiles" / directory / "meson.build",
+    ):
+        metadata = _meson_project_metadata(meson_file)
+        if metadata is not None:
+            return metadata
+    return _cargo_package_metadata(subprojects, package)
+
+
+def static_components(
+    source_root: Path,
+    existing: list[dict[str, Any]],
+    dependencies: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Inventory vendored components from their checked-out build metadata."""
+    if not (source_root / "subprojects").is_dir():
+        return []
+    names = {str(item["name"]).lower() for item in existing}
+    active = set(names)
+    active.update(
+        str(item.get("name", "")).lower()
+        for item in dependencies or []
+        if isinstance(item, dict)
+    )
+    header_only = {"eigen3", "gpulite", "rgsaddle-headers", "tomlplusplus"}
+    components: list[dict[str, Any]] = []
+    for name, metadata_name, parents in _STATIC_COMPONENT_METADATA:
+        if name.lower() in names:
+            continue
+        if not active.intersection(parents):
+            continue
+        metadata = _static_component_metadata(source_root, metadata_name, metadata_name)
+        if metadata is None:
+            continue
+        version, declared_license = metadata
+        components.append(
+            {
+                "name": name,
+                "version": version,
+                "purl": f"pkg:generic/{name}@{version}",
+                "license": dependency_license(
+                    {"name": name, "license": declared_license}
+                ),
+                "files": [],
+                "header_only": name.lower() in header_only,
                 "origin": "in-tree",
             }
         )
@@ -692,6 +812,13 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
     if item.get("origin"):
         properties.append(
             {"name": "gpridge:artifact-origin", "value": str(item["origin"])}
+        )
+    if item.get("version_reason"):
+        properties.append(
+            {
+                "name": "gpridge:version-unknown-reason",
+                "value": str(item["version_reason"]),
+            }
         )
     if item.get("files"):
         properties.append(
@@ -807,8 +934,13 @@ def spdx2_document(
         }
         if item.get("sha256"):
             package["checksums"] = _package_checksum(item["sha256"])
+        comments = []
         if item.get("origin"):
-            package["comment"] = f"artifact-origin: {item['origin']}"
+            comments.append(f"artifact-origin: {item['origin']}")
+        if item.get("version_reason"):
+            comments.append(f"version-unknown-reason: {item['version_reason']}")
+        if comments:
+            package["comment"] = "; ".join(comments)
         packages.append(package)
         relationships.append(
             {
@@ -913,6 +1045,10 @@ def spdx3_document(
             "software_packageVersion": item["version"],
             "software_packageUrl": item["purl"],
         }
+        if item.get("version_reason"):
+            package["description"] = (
+                f"Version unknown: {item['version_reason']}"
+            )
         if item.get("sha256"):
             package["verifiedUsing"] = [
                 {
@@ -981,13 +1117,21 @@ def components_from_manifest(
     for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
         name = entry.get("name")
         version = entry.get("version")
+        version_reason = entry.get("version_reason")
         raw_path = entry.get("path")
         if not isinstance(name, str) or not name:
             continue
-        if not isinstance(version, str) or not version or version.lower() == "unknown":
+        if not isinstance(version, str) or not version:
             raise InTreeArtifactMissing(
                 f"in-tree SBOM artifact for {name} has no version. "
                 "Refusing to hash a system library or to omit the hash."
+            )
+        if version.lower() == "unknown" and (
+            not isinstance(version_reason, str) or not version_reason.strip()
+        ):
+            raise InTreeArtifactMissing(
+                f"in-tree SBOM artifact for {name} has an unknown version "
+                "without a reason."
             )
         if not isinstance(raw_path, str) or not raw_path:
             raise InTreeArtifactMissing(
@@ -1006,7 +1150,7 @@ def components_from_manifest(
             "name": name,
             "version": version,
             "purl": f"pkg:generic/{name}@{version}",
-            "license": "MIT",
+            "license": dependency_license({"name": name}),
             "files": [
                 {
                     "path": str(scrubbed),
@@ -1019,6 +1163,8 @@ def components_from_manifest(
             "sha256": digest,
             "origin": "in-tree",
         }
+        if version.lower() == "unknown":
+            component["version_reason"] = version_reason.strip()
         components.append(component)
     return components
 
@@ -1077,6 +1223,11 @@ def main() -> None:
     parser.add_argument("--header", type=Path, required=True)
     parser.add_argument("--depfile", type=Path)
     parser.add_argument("--in-tree-manifest", type=Path)
+    parser.add_argument(
+        "--source-distribution",
+        action="store_true",
+        help="record dependency metadata without host-compiled artifact hashes",
+    )
     args = parser.parse_args()
 
     root = args.source_root.resolve()
@@ -1103,13 +1254,17 @@ def main() -> None:
         read_json(args.meson_info, "intro-compilers.json", {}), root, build_root
     )
     try:
-        components = collect_components(dependencies, root, build_root, targets=targets)
-        if manifest:
-            by_name = {item["name"]: item for item in components}
+        components = (
+            collect_source_components(dependencies)
+            if args.source_distribution
+            else collect_components(dependencies, root, build_root, targets=targets)
+        )
+        if manifest and not args.source_distribution:
+            by_name = {item["name"].lower(): item for item in components}
             for extra in components_from_manifest(manifest, root, build_root):
-                by_name[extra["name"]] = extra
+                by_name[extra["name"].lower()] = extra
             components = [by_name[name] for name in sorted(by_name)]
-        components.extend(static_components(root, components))
+        components.extend(static_components(root, components, dependencies))
         components.sort(key=lambda item: item["name"].lower())
     except InTreeArtifactMissing as exc:
         raise SystemExit(str(exc)) from exc
@@ -1184,11 +1339,15 @@ def main() -> None:
             *tracked_source_files(root),
             *args.meson_info.glob("intro-*.json"),
             *(
-                path
-                for dependency in dependencies
-                for path in _artifact_candidates(
-                    dependency, build_root=build_root, targets=targets
-                )
+                []
+                if args.source_distribution
+                else [
+                    path
+                    for dependency in dependencies
+                    for path in _artifact_candidates(
+                        dependency, build_root=build_root, targets=targets
+                    )
+                ]
             ),
             *(
                 Path(entry["path"])

@@ -59,6 +59,13 @@ def test_all_sbom_modes_configure(tmp_path: Path, mode: str) -> None:
         assert '"name": "gpridge-sbom"' in targets
 
 
+def test_vesin_version_comes_from_dependency_metadata() -> None:
+    build = (ROOT / "meson.build").read_text(encoding="utf-8")
+    assert "_vesin_dep.version()" in build
+    assert "rgpot.wrap has no vesin_version" not in build
+    assert "version_reason" in build
+
+
 def test_develop_sources_and_abi_are_preserved() -> None:
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
     for source in (
@@ -78,29 +85,60 @@ def test_python_modules_and_sboms_are_installed() -> None:
     python_meson = (ROOT / "python" / "meson.build").read_text(encoding="utf-8")
     assert "'gpr_optim/build_info.py'" in python_meson
     assert "'gpr_optim/component_registry.py'" in python_meson
-    assert "install_python_sbom.py" in python_meson
+    assert "'python-package-sbom'" in python_meson
+    assert "python_sbom_dir = py.get_install_dir() / 'gpr_optim' / 'sbom'" in python_meson
+    assert "install_python_sbom.py" not in python_meson
 
 
-def test_python_sbom_install_script(sbom_build: Path, tmp_path: Path) -> None:
-    destination = Path("/usr/lib/python3/dist-packages/gpr_optim/sbom")
+@pytest.mark.slow
+def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path) -> None:
+    wheel_dir = tmp_path / "wheel"
+    wheel_dir.mkdir()
     subprocess.run(
         [
             sys.executable,
-            str(ROOT / "scripts" / "install_python_sbom.py"),
-            str(sbom_build),
-            str(destination),
+            "-m",
+            "pip",
+            "wheel",
+            "--no-build-isolation",
+            "--no-deps",
+            "--wheel-dir",
+            str(wheel_dir),
+            str(ROOT),
         ],
         check=True,
-        env={**os.environ, "DESTDIR": str(tmp_path)},
     )
-    installed = tmp_path / destination.relative_to(destination.anchor)
-    for name in (
-        "gpridge.cdx.json",
-        "gpridge.spdx.json",
-        "gpridge.spdx3.json",
-        "gpridge.sbom.sha256",
-    ):
-        assert (installed / name).read_bytes() == (sbom_build / name).read_bytes()
+    wheel = next(wheel_dir.glob("gpr_optim-*.whl"))
+    site = tmp_path / "site"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--no-deps",
+            "--target",
+            str(site),
+            str(wheel),
+        ],
+        check=True,
+    )
+    code = """
+import hashlib
+from pathlib import Path
+from gpr_optim import build_info
+sbom = Path(build_info.__file__).parent / "sbom"
+digest = hashlib.sha256((sbom / "gpridge.cdx.json").read_bytes()).hexdigest()
+documents, selected = build_info._select_documents(digest)
+assert documents is not None
+assert selected == digest
+"""
+    subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(site)},
+        cwd=tmp_path,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -197,7 +235,12 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
         document["serialNumber"],
     )
     for component in document["components"]:
-        assert component["version"].lower() != "unknown"
+        if component["version"].lower() == "unknown":
+            assert any(
+                item["name"] == "gpridge:version-unknown-reason"
+                and item["value"]
+                for item in component.get("properties") or []
+            )
         assert component["licenses"][0]["expression"]
         artifact = next(
             (
@@ -219,20 +262,23 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
         assert component["hashes"][0]["content"] != hashlib.sha256(identity).hexdigest()
 
 
-def test_full_build_has_all_internal_and_static_components(sbom_dir: Path) -> None:
-    document = json.loads((sbom_dir / "gpridge.cdx.json").read_text())
+def test_build_has_only_available_static_component_metadata(
+    sbom_build: Path,
+) -> None:
+    document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
     components = {item["name"]: item for item in document["components"]}
     expected = {
-        "ira",
-        "tomlplusplus",
         "rgsaddle-headers",
         "gpulite",
-        "Eigen3",
         "eindir-core",
         "rgsaddle",
         "dlpk",
     }
     assert expected <= components.keys()
+    assert "ira" not in components
+    assert components["rgsaddle"]["version"] == "0.3.2"
+    lowered = [name.lower() for name in components]
+    assert len(lowered) == len(set(lowered))
     assert all(item["licenses"][0]["expression"] for item in components.values())
 
 
@@ -572,6 +618,50 @@ def test_header_only_dependency_is_recorded_without_a_hash(tmp_path: Path) -> No
     assert spdx["files"] == []
 
 
+def test_unknown_license_is_not_fabricated_as_mit() -> None:
+    module = _generator_module()
+    assert module.dependency_license({"name": "unmapped"}) == "NOASSERTION"
+    assert (
+        module.dependency_license({"name": "eIgEn3", "version": "3.4.0"})
+        == "MPL-2.0"
+    )
+
+
+def test_static_component_metadata_is_read_from_vendored_projects(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    source = _fake_source(tmp_path)
+    ira = source / "subprojects" / "ira"
+    ira.mkdir(parents=True)
+    (ira / "meson.build").write_text(
+        "project('ira', 'c', version: '2.2.0', "
+        "license: 'GPL-3.0-or-later AND Apache-2.0')\n"
+    )
+    anneal = source / "subprojects" / "anneal"
+    anneal.mkdir()
+    (anneal / "Cargo.lock").write_text(
+        'version = 3\n\n[[package]]\nname = "rgsaddle"\nversion = "0.3.2"\n'
+    )
+    (anneal / "Cargo.toml").write_text(
+        '[package]\nname = "rgsaddle"\nversion = "0.3.2"\nlicense = "MIT"\n'
+    )
+    dependencies = [{"name": "ira"}, {"name": "anneal-core"}]
+    components = {
+        item["name"]: item
+        for item in module.static_components(source, [], dependencies)
+    }
+    assert components["ira"]["version"] == "2.2.0"
+    assert components["ira"]["license"] == "GPL-3.0-or-later AND Apache-2.0"
+    assert components["ira"]["header_only"] is False
+    assert components["rgsaddle"]["version"] == "0.3.2"
+    assert components["rgsaddle"]["license"] == "MIT"
+    assert components["rgsaddle"]["header_only"] is False
+    assert module.static_components(
+        source, [{"name": "IRA", "version": "2.2.0"}], dependencies
+    )[0]["name"] != "ira"
+
+
 def test_lib64_is_searched_for_a_bare_link_name(tmp_path: Path) -> None:
     import importlib.util
 
@@ -813,6 +903,19 @@ def test_stale_sbom_dir_without_a_fallback_names_the_override(
     assert not isinstance(caught.value, ValueError)
 
 
+def test_embedded_digest_requires_installed_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    try:
+        module = _load_build_info()
+        monkeypatch.delenv("GPRIDGE_SBOM_DIR", raising=False)
+        monkeypatch.setattr(module, "sbom_directories", lambda *_a, **_k: [tmp_path])
+        with pytest.raises(module.SbomLookupError, match="no complete installed SBOM"):
+            module._select_documents("0" * 64)
+    finally:
+        sys.path.pop(0)
+
+
 def test_importing_build_info_returns_the_module() -> None:
     import types
 
@@ -837,6 +940,14 @@ def test_extension_exports_build_info_from_the_digest_header() -> None:
     assert "GPR_SOURCE_DATE_EPOCH" in text
     stub = (ROOT / "python" / "gpr_optim" / "_core.pyi").read_text(encoding="utf-8")
     assert "def build_info(" in stub
+
+
+def test_c_library_marker_embeds_digest_and_epoch() -> None:
+    text = (ROOT / "gpr" / "capi" / "gpr_optim_c.cpp").read_text(encoding="utf-8")
+    marker = text[text.index("static const char gpr_sbom_marker[]") :]
+    marker = marker[: marker.index("static const char* volatile")]
+    assert "GPR_SBOM_SHA256=" in marker
+    assert "GPR_SOURCE_DATE_EPOCH=" in marker
 
 
 def _generator_module():
@@ -890,6 +1001,33 @@ def test_missing_in_tree_archive_is_an_error(tmp_path: Path) -> None:
             tmp_path / "build",
             system_dirs=(str(system),),
         )
+
+
+def test_source_distribution_does_not_require_compiled_archives() -> None:
+    module = _generator_module()
+    components = module.collect_source_components(
+        [
+            {
+                "name": "anneal-core",
+                "version": "0.1.0",
+                "type": "internal",
+                "link_args": ["/missing/build/libanneal_core.a"],
+            }
+        ]
+    )
+    assert components == [
+        {
+            "name": "anneal-core",
+            "version": "0.1.0",
+            "purl": "pkg:generic/anneal-core@0.1.0",
+            "license": "NOASSERTION",
+            "files": [],
+            "header_only": False,
+        }
+    ]
+    dist_script = (ROOT / "scripts" / "dist_sbom.py").read_text(encoding="utf-8")
+    assert '"--source-distribution"' in dist_script
+    assert '"--in-tree-manifest"' not in dist_script
 
 
 def test_present_in_tree_library_is_not_replaced_by_the_system_copy(
@@ -968,6 +1106,49 @@ def test_manifest_missing_file_names_the_dependency(tmp_path: Path) -> None:
         )
 
 
+def test_manifest_records_an_unknown_version_with_its_reason(tmp_path: Path) -> None:
+    module = _generator_module()
+    source = _fake_source(tmp_path)
+    build = tmp_path / "build"
+    build.mkdir()
+    library = build / "libvesin.a"
+    library.write_bytes(b"vesin")
+    reason = "vesin_dep.version() did not report a version"
+    components = module.components_from_manifest(
+        [
+            {
+                "name": "vesin",
+                "version": "unknown",
+                "version_reason": reason,
+                "path": str(library),
+            }
+        ],
+        source,
+        build,
+    )
+    assert components[0]["version"] == "unknown"
+    assert components[0]["version_reason"] == reason
+    rendered = module._cyclonedx_component(components[0])
+    assert {
+        "name": "gpridge:version-unknown-reason",
+        "value": reason,
+    } in rendered["properties"]
+
+
+def test_manifest_rejects_an_unexplained_unknown_version(tmp_path: Path) -> None:
+    module = _generator_module()
+    build = tmp_path / "build"
+    build.mkdir()
+    library = build / "libvesin.a"
+    library.write_bytes(b"vesin")
+    with pytest.raises(module.InTreeArtifactMissing, match="without a reason"):
+        module.components_from_manifest(
+            [{"name": "vesin", "version": "unknown", "path": str(library)}],
+            _fake_source(tmp_path),
+            build,
+        )
+
+
 def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> None:
     source = _fake_source(tmp_path)
     build = tmp_path / "build"
@@ -1030,11 +1211,19 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
     assert output.read_bytes() == b"changed"
 
 
+@pytest.mark.slow
 def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
     if shutil.which("meson") is None or shutil.which("ninja") is None:
         pytest.skip("meson and ninja are required")
+    anneal_wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
+    if "revision = 071a501b62988256b8960722010c15ae96886f08" in anneal_wrap:
+        pytest.skip("pinned anneal does not support reproducible Cargo archives")
     jobs = os.cpu_count() or 1
-    epoch = {"SOURCE_DATE_EPOCH": "123456789", **os.environ}
+    epoch = {
+        **os.environ,
+        "SOURCE_DATE_EPOCH": "123456789",
+        "ANNEAL_REPRODUCIBLE_ARCHIVE": "1",
+    }
     digests: list[bytes] = []
     last_build: Path | None = None
     for index in range(5):

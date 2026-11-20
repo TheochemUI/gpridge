@@ -2623,6 +2623,7 @@ if python_for_checks.found()
                 meson.project_source_root() / 'tests' / 'integration' / 'test_build_sbom.py',
                 '-q',
                 '--tb=line',
+                '-m', 'not slow',
             ],
             workdir: meson.project_source_root(),
             timeout: 180,

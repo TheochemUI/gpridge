@@ -1805,27 +1805,24 @@ if sbom_enabled
     sbom_library_specs += rgpot_dep.version() + '@@rgpot@@' + _rgpot_lib.full_path()
     # Vendored vesin is an internal dependency. A system vesin has no
     # in-tree archive and is hashed only if Meson recorded it as external.
-    if rgpot_proj.get_variable('vesin_dep').type_name() == 'internal'
+    _vesin_dep = rgpot_proj.get_variable('vesin_dep')
+    if _vesin_dep.type_name() == 'internal'
         _vesin_lib = rgpot_proj.get_variable('vesin_int')
-        _vesin_version = ''
-        foreach _line : fs.read(meson.project_source_root() / 'subprojects' / 'rgpot.wrap').split('\n')
-            _line = _line.strip()
-            if _line.startswith('# vesin_version =')
-                _vesin_version = _line.split('=')[1].strip()
-            endif
-        endforeach
-        if _vesin_version == ''
-            error('subprojects/rgpot.wrap has no vesin_version')
+        _vesin_version = _vesin_dep.version()
+        _vesin_version_reason = ''
+        if _vesin_version == '' or _vesin_version.to_lower() == 'unknown'
+            _vesin_version = 'unknown'
+            _vesin_version_reason = 'rgpot vesin_dep.version() did not report a version'
         endif
         sbom_library_targets += _vesin_lib
-        sbom_library_specs += _vesin_version + '@@vesin@@' + _vesin_lib.full_path()
+        sbom_library_specs += _vesin_version + '@@vesin@@' + _vesin_lib.full_path() + '@@' + _vesin_version_reason
     endif
     sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
     run_command(
         find_program('python3'),
         '-c',
         'import json, pathlib, sys; out = pathlib.Path(sys.argv[1]); items = []; ' +
-        '[items.append({"version": a, "name": b, "path": c}) for a, b, c in (row.split("@@", 2) for row in sys.argv[2:])]; ' +
+        '[items.append({"version": a, "name": b, "path": c, **({"version_reason": d} if d else {})}) for a, b, c, d in ((row.split("@@", 3) + [""])[:4] for row in sys.argv[2:])]; ' +
         'items.sort(key=lambda item: item["name"]); ' +
         'out.write_text(json.dumps(items) + chr(10), encoding="utf-8")',
         sbom_in_tree_manifest,

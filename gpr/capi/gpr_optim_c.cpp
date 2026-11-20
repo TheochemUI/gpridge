@@ -61,7 +61,9 @@ static thread_local int g_last_status = 0;
 #if defined(__GNUC__) || defined(__clang__)
 [[gnu::used]]
 #endif
-static const char gpr_sbom_marker[] = "GPR_SBOM_SHA256=" GPR_SBOM_SHA256;
+static const char gpr_sbom_marker[] =
+    "GPR_SBOM_SHA256=" GPR_SBOM_SHA256
+    ";GPR_SOURCE_DATE_EPOCH=" GPR_SOURCE_DATE_EPOCH;
 static const char* volatile gpr_sbom_marker_reference = gpr_sbom_marker;
 
 // Consumed by the next NEB search on this thread.
