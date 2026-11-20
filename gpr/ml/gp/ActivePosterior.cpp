@@ -863,6 +863,10 @@ struct GaussianProcessRegression::ActivePosteriorState {
     KernelOperator::MeanFunction residual_mean;
     KernelOperator::CrossCovarianceFunction residual_cross;
     KernelOperator::MeanHessianPreparation residual_hessian;
+    // True when the residual kernel implements a Hessian. A kernel whose
+    // contraction is the unsupported default is not a refusal: the
+    // Cartesian difference of the dispatched mean remains the derivative.
+    bool residual_hessian_analytic = false;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -2403,10 +2407,34 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         state.kernel ? makeKernelMean(state.kernel, state.observations.R,
                                       state.posterior.weights())
                      : KernelOperator::MeanFunction{};
-    state.residual_hessian =
-        state.kernel ? makeKernelMeanHessian(state.kernel, state.observations.R,
-                                             state.posterior.weights())
-                     : KernelOperator::MeanHessianPreparation{};
+    state.residual_hessian = {};
+    state.residual_hessian_analytic = false;
+    if (state.kernel) {
+        const auto& training = state.observations.R;
+        const auto& weights = state.posterior.weights();
+        // prepareMeanHessian / prepareMeanHessianVector return an empty
+        // function when the kernel has no closed form. The virtual
+        // meanHessianVector then distinguishes Pullback-style formulas,
+        // which return a product, from the unsupported default.
+        const bool prepared_hessian = static_cast<bool>(
+            state.kernel->prepareMeanHessian(training, weights));
+        const bool prepared_vector =
+            !prepared_hessian &&
+            static_cast<bool>(
+                state.kernel->prepareMeanHessianVector(training, weights));
+        bool implemented = prepared_hessian || prepared_vector;
+        if (!implemented && training.rows() > 0 && training.cols() > 0 &&
+            weights.size() == training.rows() * (training.cols() + 1)) {
+            Eigen::VectorXd probe;
+            Eigen::VectorXd axis = Eigen::VectorXd::Zero(training.cols());
+            axis(0) = 1.0;
+            implemented = state.kernel->meanHessianVector(
+                training, weights, training.row(0).transpose(), axis, probe);
+        }
+        state.residual_hessian_analytic = implemented;
+        state.residual_hessian =
+            makeKernelMeanHessian(state.kernel, training, weights);
+    }
     state.mean_weights.resize(0);
     state.background_mean = {};
     state.background_hessian = {};
@@ -2480,7 +2508,10 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         auto residual = state.residual_hessian
                             ? state.residual_hessian(R.row(0).transpose())
                             : MeanHessianAction{};
-        if (background && (!state.kernel || residual)) {
+        // A residual kernel with no analytic Hessian is left unprepared,
+        // so the dispatched difference remains the derivative.
+        if (background && (!state.kernel || state.residual_hessian_analytic) &&
+            (!state.kernel || residual)) {
             prepared = [background = std::move(background),
                         residual = std::move(residual),
                         dof = R.cols()](const Eigen::VectorXd& direction,
@@ -2624,9 +2655,13 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 ? state.background_hessian(R.row(0).transpose())
                 : MeanHessianAction{};
         Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
-        const bool exact_ready = static_cast<bool>(state.kernel) ||
-                                 static_cast<bool>(state.residual_hessian) ||
-                                 static_cast<bool>(state.background_hessian);
+        // Only an implemented contraction that then fails is a refusal.
+        // The default kernel Hessian is unsupported, not a failed formula.
+        const bool exact_ready =
+            (!state.kernel || state.residual_hessian_analytic) &&
+            (static_cast<bool>(state.kernel) ||
+             static_cast<bool>(state.residual_hessian) ||
+             static_cast<bool>(state.background_hessian));
         if ((!state.kernel ||
              (residual_action && residual_action(direction, residual))) &&
             background_action && background_action(direction, hessian_vector)) {
