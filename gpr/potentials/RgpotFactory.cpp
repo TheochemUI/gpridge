@@ -871,9 +871,19 @@ std::unique_ptr<rgpot::PotentialBase> makeRgpotMetatomicPotential(
 std::unique_ptr<rgpot::PotentialBase> makeRgpotPotential(
     const RgpotRequest& request)
 {
+    if (request.thread_count < 1)
+        throw std::invalid_argument("rgpot thread count must be at least one");
     Parameters parameters(request);
     configureRgpotRuntime(request);
-    return construct(request, parameters);
+    auto potential = construct(request, parameters);
+    const auto configure_threads = [&]<class Potential>(Potential& instance) {
+        if constexpr (requires {
+                          instance.setThreadCount(request.thread_count);
+                      })
+            instance.setThreadCount(request.thread_count);
+    };
+    configure_threads(*potential);
+    return potential;
 }
 
 }  // namespace pot
