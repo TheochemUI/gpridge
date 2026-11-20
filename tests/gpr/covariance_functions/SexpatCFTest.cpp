@@ -218,7 +218,7 @@ TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
 TEST_F(SexpAtTest, pcLengthScalePriorRejectsInvalidRates)
 {
     sexpat.getLengthScaleRef().resize(2, 1);
-    sexpat.setLengthScale(Eigen::Vector2d::Ones());
+    sexpat.getLengthScaleRef().setOnes();
     EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::VectorXd::Ones(1)),
                  std::invalid_argument);
     EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::VectorXd::Zero(2)),
