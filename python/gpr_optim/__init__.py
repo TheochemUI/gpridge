@@ -145,6 +145,8 @@ try:
         check_abi,
         check_model_package,
         gp_minimize,
+        PolicyCandidate,
+        PolicyState,
         initialize_atoms_config,
         linalg_mode,
         mpi_initialized,
@@ -196,6 +198,13 @@ try:
         make_atoms_configuration,
         neb_oracle_from_calculator,
         path_matrix_from_images,
+    )
+    from gpr_optim.policy import (
+        DefaultPolicy,
+        DistanceDedupPolicy,
+        FreezeHyperparametersPolicy,
+        SizeCapPolicy,
+        VarianceThresholdPolicy,
     )
     from gpr_optim.session import GPNEBSession, map_acquisition
 
@@ -290,6 +299,13 @@ __all__ = [
     "PeriodicBandConfig",
     "PeriodicBandInitial",
     "gp_minimize",
+    "DefaultPolicy",
+    "DistanceDedupPolicy",
+    "FreezeHyperparametersPolicy",
+    "PolicyCandidate",
+    "PolicyState",
+    "SizeCapPolicy",
+    "VarianceThresholdPolicy",
     "neb_request_index_certificate",
     "neb_search_potential",
     "neb_search_gp_potential",
