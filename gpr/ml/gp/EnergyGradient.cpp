@@ -1892,8 +1892,29 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         }
     }
 
+    // Surrogate fits take tr(K^{-1} dK) from a solve, so two factors of one
+    // Gram do not each grow an inverse by cond(K) * eps. That is the
+    // OCINEB curvature. The prior-free marginal-likelihood fit was measured
+    // on the explicit inverse: the solve disagrees by about that cond(K) *
+    // eps, and this fit then stops one step early (27 against the measured
+    // 28). Eigen forms that inverse again for the prior-free fit only.
+    // CHOLMOD's solve already takes the measured number of steps.
+    const bool prior_free_inverse =
+#ifndef GPR_LINALG_CHOLMOD
+        unregularized_marginal_likelihood_ && !use_hssvd_gradient;
+#else
+        false;
+#endif
+    if (prior_free_inverse) {
+        invC = trainingSolver().inverse();
+        if (hasTrainingPermutation())
+            invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+        gradient_replicated_inverse_entries_for_testing_ =
+            static_cast<std::size_t>(invC.size());
+    }
     const EigenMatrix* trace_factor = nullptr;
-    if (!use_hssvd_gradient && L.rows() == y.size() && L.cols() == y.size())
+    if (!prior_free_inverse && !use_hssvd_gradient && L.rows() == y.size() &&
+        L.cols() == y.size())
         trace_factor = &L;
 
     const auto const_start = std::chrono::steady_clock::now();
