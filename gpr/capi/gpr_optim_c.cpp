@@ -1859,7 +1859,7 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
     GPR_CHECK_EXTENT("R", R, R_len, grid);
     GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
     GPR_CHECK_EXTENT("G", G, G_len, grid);
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained || model->model == nullptr)
         return fail(GPR_ERR_NOT_TRAINED,
                     "model not trained; call gpr_model_train first");
@@ -1894,7 +1894,7 @@ int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
     GPR_CHECK_EXTENT("R", R, R_len, grid);
     GPR_CHECK_EXTENT("E", E, E_len, n_rows > 0 ? n_rows : -1);
     GPR_CHECK_EXTENT("G", G, G_len, grid);
-    if (!model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
+    if (const int live = guard_model(__func__, model)) return live;
     if (model->type != GPR_MODEL_GP)
         return fail(GPR_ERR_INVALID_ARG, "row agreement requires a GP model");
     if (!model->trained || model->model == nullptr)

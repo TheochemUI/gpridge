@@ -104,6 +104,16 @@ program rows_agree_test
   if (abs(evidence - 346921.693777999d0) > 1.0d-9 * 346921.693777999d0) &
     error stop 'unexpected energy evidence'
 
+  ! A released model has no handle: both calls are refused with the typed
+  ! error.
+  call model%release()
+  call model%rows_agree(R(1:n_coords), E(1:1), G(1:n_coords), 1, n_coords, &
+      GPR_NORM_L2, verdict, evidence, ierr)
+  if (ierr /= GPR_ERR_NULL_HANDLE) error stop 'released model was judged'
+  call model%train_warm(R(1:n_train * n_coords), E(1:n_train), &
+      G(1:n_train * n_coords), n_train, n_coords, ierr)
+  if (ierr /= GPR_ERR_NULL_HANDLE) error stop 'released model was refitted'
+
 contains
 
   subroutine evaluate(row)

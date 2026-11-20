@@ -1333,6 +1333,69 @@ TEST(CapiRowsAgreeAndWarmRefit, StudentTRowsAreRefused)
     EXPECT_DOUBLE_EQ(evidence, -7.0);
 }
 
+// A handle kept after gpr_model_destroy is refused with the typed error
+// before any field is read, like every other model entry point.
+TEST(CapiRowsAgreeAndWarmRefit, DestroyedModelHandlesAreRefusedNotDereferenced)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    FittedDimerModel fixture;
+    ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    const double* const position = fixture.positions + n_train * n_coords;
+    const double* const energy = fixture.energies + n_train;
+    const double* const gradient = fixture.gradients + n_train * n_coords;
+
+    gpr_model_t const dead = fixture.model;
+    gpr_model_destroy(dead);
+    fixture.model = nullptr;
+
+    int verdict = -7;
+    double evidence = -7.0;
+    EXPECT_EQ(gpr_model_rows_agree_checked(dead, position, n_coords, energy, 1,
+                                           gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_NE(std::string(gpr_last_error())
+                  .find("gpr_model_rows_agree_checked: model handle is not "
+                        "live"),
+              std::string::npos)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, -7);
+    EXPECT_DOUBLE_EQ(evidence, -7.0);
+
+    EXPECT_EQ(
+        gpr_model_train_warm_checked(
+            dead, fixture.positions, n_train * n_coords, fixture.energies,
+            n_train, fixture.gradients, n_train * n_coords, n_train, n_coords),
+        GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_NE(std::string(gpr_last_error())
+                  .find("gpr_model_train_warm_checked: model handle is not "
+                        "live"),
+              std::string::npos)
+        << gpr_last_error();
+
+    // A live model is unaffected.
+    FittedDimerModel live;
+    ASSERT_EQ(live.train_status, GPR_SUCCESS) << gpr_last_error();
+    ASSERT_EQ(
+        gpr_model_rows_agree_checked(
+            live.model, live.positions + n_train * n_coords, n_coords,
+            live.energies + n_train, 1, live.gradients + n_train * n_coords,
+            n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    ASSERT_EQ(
+        gpr_model_train_warm_checked(
+            live.model, live.positions, n_train * n_coords, live.energies,
+            n_train, live.gradients, n_train * n_coords, n_train, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+}
+
 // A dimer config that skipped gpr_dimer_config_defaults() has a zero
 // separation: the two images coincide and no search is defined. The search
 // refuses it before touching the potential.
