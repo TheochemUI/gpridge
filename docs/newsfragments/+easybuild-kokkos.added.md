@@ -5,3 +5,6 @@ installation and writes the Meson native file for `nvcc`.
 `easybuild/kokkos_pic.py` derives the position-independent Kokkos
 easyconfigs that recipe depends on. The ScaLAPACK and Kokkos device
 recipes accept `RUNPATH` in EasyBuild's sanity check.
+The device recipe stops before configuring when the Kokkos module has no
+CUDA device, which is what EasyBuild installs without
+`--cuda-compute-capabilities`.
