@@ -41,7 +41,32 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const Eigen::VectorXd& targets, bool placeholder_targets)
 {
     if (!canUseDevicePosterior() || x.rows() == 0) {
-        if (x.rows() != 0) ++DeviceResidency::host_fallbacks;
+        if (x.rows() != 0) {
+            ++DeviceResidency::host_fallbacks;
+            // The same properties canUseDevicePosterior tests, one count each.
+            using R = DeviceResidency;
+            const auto count = [](bool unsupported, R::Reason reason) {
+                if (unsupported) ++R::fallback_reasons[reason];
+            };
+            count(!sexpat_cov_func, R::NoPairKernel);
+            count(!const_cov_fun, R::NoConstantKernel);
+            count(!lik_gaussian, R::NonGaussianLikelihood);
+            count(static_cast<bool>(atomic_environment_model_),
+                  R::EnvironmentModel);
+            count(use_hssvd_backend_, R::StableBasis);
+            count(use_correction_, R::ResidualCorrection);
+            count(sexpat_cov_func && sexpat_cov_func->usesManifoldChart(),
+                  R::ManifoldChart);
+            count(sexpat_cov_func && sexpat_cov_func->usesGeodesicHeatKernel(),
+                  R::GeodesicHeatKernel);
+            count(hyperparameter_objective_mode_ !=
+                      HyperparameterObjectiveMode::NLML,
+                  R::ObjectiveNotNlml);
+            count(sexpat_cov_func &&
+                      sexpat_cov_func->getLengthScaleRef().size() !=
+                          sexpat_cov_func->getConfInfo().n_pt,
+                  R::LengthScalesNotPerPairType);
+        }
         device_posterior_.reset();
         return std::nullopt;
     }

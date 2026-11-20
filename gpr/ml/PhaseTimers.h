@@ -203,6 +203,35 @@ struct DeviceResidency {
     static inline std::atomic_size_t coefficient_downloads = 0;
     static inline std::atomic_size_t coefficient_download_bytes = 0;
 
+    /// Why a fit fell back: the model properties the device posterior does
+    /// not support. A fit counts once under each property it has.
+    enum Reason {
+        NoPairKernel,
+        NoConstantKernel,
+        NonGaussianLikelihood,
+        EnvironmentModel,
+        StableBasis,
+        ResidualCorrection,
+        ManifoldChart,
+        GeodesicHeatKernel,
+        ObjectiveNotNlml,
+        LengthScalesNotPerPairType,
+        ReasonCount
+    };
+    static inline std::atomic_size_t fallback_reasons[ReasonCount] = {};
+    static constexpr const char* reason_names[ReasonCount] = {
+        "no pair kernel",
+        "no constant kernel",
+        "non-Gaussian likelihood",
+        "environment model",
+        "stable-basis (HS-SVD) backend",
+        "residual correction",
+        "manifold chart",
+        "geodesic heat kernel",
+        "objective other than NLML",
+        "length scales not one per pair type",
+    };
+
     /// One line for the drivers' closing report.
     static std::string report(const char* execution)
     {
@@ -220,7 +249,21 @@ struct DeviceResidency {
                std::to_string(factor_download_bytes.load()) +
                " bytes), coefficient downloads " +
                std::to_string(coefficient_downloads.load()) + " (" +
-               std::to_string(coefficient_download_bytes.load()) + " bytes)";
+               std::to_string(coefficient_download_bytes.load()) + " bytes)" +
+               fallbackReasons();
+    }
+
+    /// The properties behind the fallbacks, or nothing when there were none.
+    static std::string fallbackReasons()
+    {
+        std::string text;
+        for (int r = 0; r < ReasonCount; ++r) {
+            const std::size_t count = fallback_reasons[r].load();
+            if (count == 0) continue;
+            text += text.empty() ? "; fallback reasons: " : ", ";
+            text += std::string(reason_names[r]) + " " + std::to_string(count);
+        }
+        return text;
     }
 };
 
