@@ -737,6 +737,9 @@ TEST(CapiEvidenceCalibrationApi,
         EXPECT_EQ(fit.optimizer_iterations, expected_ml_iterations[pass]);
         EXPECT_EQ(gpr_model_fit_iterations(model),
                   expected_ml_iterations[pass]);
+        int restarts = -1;
+        EXPECT_EQ(gpr_model_fit_restarts(model, &restarts), GPR_SUCCESS);
+        EXPECT_EQ(restarts, 0);
     }
 
     gpr_model_destroy(model);

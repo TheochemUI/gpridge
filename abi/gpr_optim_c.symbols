@@ -33,6 +33,7 @@ gpr_model_config_defaults
 gpr_model_create
 gpr_model_destroy
 gpr_model_fit_iterations
+gpr_model_fit_restarts
 gpr_model_fit_stop_reason
 gpr_model_get_alpha
 gpr_model_get_jitter

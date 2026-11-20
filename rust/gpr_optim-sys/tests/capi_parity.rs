@@ -173,7 +173,20 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     let expected_ml_iters = if map_iters == 18 { 28 } else { 18 };
     assert_eq!(ml.optimizer_iterations, expected_ml_iters);
     assert_eq!(model.fit_iterations(), expected_ml_iters);
+    assert_eq!(model.fit_restarts().expect("fit_restarts"), 0);
     assert_eq!(lengthscales.len(), ml.n_lengthscales as usize);
+    // Fifteen iterations stop the first start short of convergence.
+    let mut restart_cfg = safe::model_config_defaults();
+    restart_cfg.max_iter = 15;
+    restart_cfg.report_level = 0;
+    let mut restart_model =
+        safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    restart_model.init(&restart_cfg, &atoms).expect("restart init");
+    let (ml_restart, _) = restart_model
+        .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
+        .expect("restart train_marginal_likelihood");
+    assert_eq!(restart_model.fit_restarts().expect("fit_restarts"), 1);
+    assert_eq!(ml_restart.optimizer_iterations, restart_model.fit_iterations());
     let held_out = model
         .calibrate_forces(&r[..n_coords], &g[..n_coords], 1, n_coords as i32, 0.8)
         .expect("calibrate_forces");

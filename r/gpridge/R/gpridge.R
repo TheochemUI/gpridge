@@ -707,6 +707,8 @@ model_prediction_factors <- function(model, query, capacity = 1024L) {
 #' @export
 model_fit_iterations <- function(model) .Call("gpridge_model_fit_iterations", model, PACKAGE = "gpridge")
 #' @export
+model_fit_restarts <- function(model) .Call("gpridge_model_fit_restarts", model, PACKAGE = "gpridge")
+#' @export
 model_fit_stop_reason <- function(model) .Call("gpridge_model_fit_stop_reason", model, PACKAGE = "gpridge")
 #' @export
 model_set_rff_features <- function(model, n_features, force_tol_fraction = 0) {

@@ -125,6 +125,7 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     model.train(R, E, G, n_obs, n_coords);
     EXPECT_EQ(model.n_observations(), n_obs);
     EXPECT_GE(model.fit_iterations(), 0);
+    EXPECT_EQ(model.fit_restarts(), 0);
     EXPECT_FALSE(model.fit_stop_reason().empty());
 
     double f_s = 0, s_s = 0, e_s = 0, k_s = 0, h_s = 0;

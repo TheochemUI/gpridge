@@ -22,6 +22,7 @@
 \alias{model_calibrate_loo}
 \alias{model_config_defaults}
 \alias{model_fit_iterations}
+\alias{model_fit_restarts}
 \alias{model_fit_stop_reason}
 \alias{model_jitter}
 \alias{model_n_lengthscales}
@@ -126,6 +127,7 @@ model_predict_hessian_action(model, query, direction, checked = TRUE)
 model_prediction_supported(model, query, checked = TRUE)
 model_prediction_factors(model, query, capacity = 1024L)
 model_fit_iterations(model)
+model_fit_restarts(model)
 model_fit_stop_reason(model)
 model_set_rff_features(model, n_features, force_tol_fraction = 0)
 model_rff_selection(model)
