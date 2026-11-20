@@ -9,6 +9,16 @@
 
 namespace gpr {
 
+namespace {
+/// Add what one device operation moved across the host boundary.
+void accountDeviceTransfers(const linalg::KokkosMolecularStats& before,
+                            const linalg::KokkosMolecularStats& after)
+{
+    DeviceResidency::input_bytes += after.input_bytes - before.input_bytes;
+    DeviceResidency::output_bytes += after.output_bytes - before.output_bytes;
+}
+}  // namespace
+
 bool GaussianProcessRegression::canUseDevicePosterior() const
 {
     return sexpat_cov_func && const_cov_fun && lik_gaussian &&
@@ -31,6 +41,7 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
     const Eigen::VectorXd& targets, bool placeholder_targets)
 {
     if (!canUseDevicePosterior() || x.rows() == 0) {
+        if (x.rows() != 0) ++DeviceResidency::host_fallbacks;
         device_posterior_.reset();
         return std::nullopt;
     }
@@ -69,6 +80,12 @@ std::optional<double> GaussianProcessRegression::conditionDevicePosterior(
         PhaseTimers::cholesky_seconds += factor;
         PhaseTimers::posterior_seconds += solve;
         const auto after = device_posterior_->stats();
+        ++DeviceResidency::conditions;
+        DeviceResidency::factorizations +=
+            after.factorizations - before.factorizations;
+        DeviceResidency::appends += after.appends - before.appends;
+        DeviceResidency::reuses += after.reuses - before.reuses;
+        accountDeviceTransfers(before, after);
         full_cholesky_factorizations_for_testing_ +=
             after.factorizations - before.factorizations;
         incremental_cholesky_updates_for_testing_ +=
@@ -108,8 +125,11 @@ bool GaussianProcessRegression::devicePosteriorGradient(
     Eigen::VectorXd& gradient)
 {
     if (!hasDevicePosterior()) return false;
+    const auto before = device_posterior_->stats();
     gradient = device_posterior_->gradient(
         theta_includes_likelihood_noise_ ? likelihoodNoiseVariance() : 0.0);
+    ++DeviceResidency::gradients;
+    accountDeviceTransfers(before, device_posterior_->stats());
     const FieldMatrixd prior = sexpat_cov_func->calculateLogPriorGradient();
     if (prior.size() > gradient.size())
         throw std::logic_error("kernel prior exceeds device parameter count");
@@ -132,8 +152,11 @@ bool GaussianProcessRegression::predictDevicePosterior(Observation& image,
     Eigen::VectorXd indices, result;
     aux::AuxiliaryFunctionality auxiliary;
     auxiliary.assembleMatrixOfRepetitiveCoordinates(image.R, rows, indices);
+    const auto before = device_posterior_->stats();
     device_posterior_->predict(rows, indices, variance ? nullptr : &result,
                                variance ? &result : nullptr);
+    ++DeviceResidency::predictions;
+    accountDeviceTransfers(before, device_posterior_->stats());
     if (variance) {
         priorFromKernelDiagonal(rows, result);
         result *= hssvd_variance_calibration_factor_;
@@ -164,13 +187,25 @@ void GaussianProcessRegression::refreshDeviceVarianceCalibration()
 
 void GaussianProcessRegression::materializeDeviceFactor() const
 {
-    if (hasDevicePosterior() && L.rows() != device_posterior_->order())
+    if (hasDevicePosterior() && L.rows() != device_posterior_->order()) {
+        const auto before = device_posterior_->stats();
         L = device_posterior_->downloadFactor();
+        ++DeviceResidency::factor_downloads;
+        DeviceResidency::factor_download_bytes +=
+            static_cast<std::size_t>(L.size()) * sizeof(double);
+        accountDeviceTransfers(before, device_posterior_->stats());
+    }
 }
 void GaussianProcessRegression::materializeDeviceAlpha() const
 {
-    if (hasDevicePosterior() && a.size() != device_posterior_->order())
+    if (hasDevicePosterior() && a.size() != device_posterior_->order()) {
+        const auto before = device_posterior_->stats();
         a = device_posterior_->downloadAlpha();
+        ++DeviceResidency::coefficient_downloads;
+        DeviceResidency::coefficient_download_bytes +=
+            static_cast<std::size_t>(a.size()) * sizeof(double);
+        accountDeviceTransfers(before, device_posterior_->stats());
+    }
 }
 
 }  // namespace gpr
