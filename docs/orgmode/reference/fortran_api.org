@@ -673,15 +673,15 @@ subroutine gpmodel_train_warm(self, R, E, G, n_obs, n_coords, ierr)
 
 *** ~%rows_agree~
 
-Judge measured rows (positions, energies and gradients) against the trained posterior. The evidence of every judged row accumulates in the model until the next fit; `evidence_nats` is the running total and `verdict` is one of the GPR_ROWS_* constants. `force_norm` is the gpr_conv_norm_t of the forces.
+Judge measured rows (positions, energies and gradients) against the trained posterior. The evidence of every judged row accumulates in the model until the next fit; `evidence_nats` is the running total and `verdict` is one of the GPR_ROWS_* constants. `force_norm` is the gpr_conv_norm_t of the forces. A refused call leaves `verdict` and `evidence_nats` unwritten.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_rows_agree(self, R, E, G, n_rows, n_coords, force_norm, verdict, evidence_nats, ierr)
   class(GPModel), intent(inout) :: self
   real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
   integer, intent(in) :: n_rows, n_coords, force_norm
-  integer, intent(out) :: verdict
-  real(c_double), intent(out) :: evidence_nats
+  integer :: verdict
+  real(c_double) :: evidence_nats
   integer, intent(out), optional :: ierr
 #+end_src
 
