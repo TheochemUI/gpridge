@@ -2996,6 +2996,72 @@ TEST_F(GaussianProcessRegressionTest, RgminWarmStartTransplantsPairsByDefault)
     EXPECT_GT(model.rgminWarmPairsForTesting(), 0u);
     EXPECT_FALSE(model.failedOptim());
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       EvidenceBudgetDropsTheRecordOnlyForRowsThatAddEvidence)
+{
+    // A call whose rows add evidence to a spent budget drops the curvature
+    // record, so the next fit opens cold. Rows the posterior reproduces add
+    // no evidence: on a spent budget they are contradicted as well, but the
+    // record of a later fit survives them.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    Eigen::VectorXd start = pairLocalTheta();
+    start.tail(start.size() - 1).array() -= 1.0;
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, start);
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_LBFGS);
+    model.optimize(observation);
+    model.optimize(observation);
+    ASSERT_EQ(model.rgminWarmStartsForTesting(), 1u);
+    ASSERT_FALSE(model.failedOptim());
+
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    gpr::Observation reproduced;
+    reproduced.R = observation.R.topRows(1);
+    model.calculatePotentialDispatched(reproduced);
+    reproduced.E.resize(1, 1);
+    gpr::Observation mean = reproduced;
+    model.calculatePotentialDispatched(mean);
+    reproduced.E(0, 0) = mean.E(0, 0);
+    double total = -1.0;
+    EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
+                  reproduced, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, 1.5,
+                  total),
+              Verdict::Contradicted);
+    EXPECT_EQ(total, 1.5);
+    model.optimize(observation);
+    EXPECT_EQ(model.rgminWarmStartsForTesting(), 2u);
+    ASSERT_FALSE(model.failedOptim());
+
+    gpr::Observation contradicting;
+    contradicting.R = observation.R;
+    contradicting.E = observation.E.transpose();
+    contradicting.G = 25.0 * observation.G;
+    total = -1.0;
+    EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
+                  contradicting, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0,
+                  1.5, total),
+              Verdict::Contradicted);
+    EXPECT_GT(total, 1.5);
+    model.optimize(observation);
+    EXPECT_EQ(model.rgminWarmStartsForTesting(), 2u);
+    EXPECT_FALSE(model.failedOptim());
+}
 #endif
 
 #ifdef USE_ANNEAL

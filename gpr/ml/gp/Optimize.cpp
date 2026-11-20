@@ -1718,7 +1718,7 @@ GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
     evidence_total = evidence_spent + force_evidence + energy_evidence;
     if (evidence_total >= 1.0) {
 #ifdef USE_RGMIN
-        forgetRgminSessions();
+        if (force_evidence + energy_evidence > 0.0) forgetRgminSessions();
 #endif
         return MeasuredRowVerdict::Contradicted;
     }

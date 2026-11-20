@@ -1356,9 +1356,10 @@ typedef enum {
  * contradicted rows call for gpr_model_train_warm_checked. Buffers are
  * measured as in the checked calls: R and G hold n_rows * n_coords doubles
  * and E holds n_rows. A NULL or destroyed model is refused with
- * GPR_ERR_NULL_HANDLE before any buffer is examined. In a build with rgmin a
- * call whose own rows contradict the posterior discards the optimizer's
- * curvature record, so the next fit does not reuse it.
+ * GPR_ERR_NULL_HANDLE before any buffer is examined. In a build with rgmin
+ * a call whose own rows add evidence to a running total of one nat or more
+ * discards the optimizer's curvature record, so the next fit does not reuse
+ * it; a call whose rows add none leaves the record alone.
  */
 int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
                                  size_t R_len, const double* E, size_t E_len,
