@@ -38,18 +38,24 @@ void retainRows(const policy::TrainingPolicy& policy,
                 std::vector<double>& energies,
                 std::vector<Eigen::VectorXd>& gradients)
 {
+    const int n = static_cast<int>(positions.size());
+    if (n == 0) return;
     const std::vector<int> keep = policy.retain_training_rows(positions);
-    if (policy::indexListIsIdentity(keep, static_cast<int>(positions.size()))) {
+    if (policy::indexListIsIdentity(keep, n)) {
+        return;
+    }
+    const std::vector<int> accepted =
+        policy::canonicalizeRetainedIndices(keep, n);
+    if (policy::indexListIsIdentity(accepted, n)) {
         return;
     }
     std::vector<Eigen::VectorXd> next_positions;
     std::vector<double> next_energies;
     std::vector<Eigen::VectorXd> next_gradients;
-    next_positions.reserve(keep.size());
-    next_energies.reserve(keep.size());
-    next_gradients.reserve(keep.size());
-    for (const int index: keep) {
-        if (index < 0 || index >= static_cast<int>(positions.size())) continue;
+    next_positions.reserve(accepted.size());
+    next_energies.reserve(accepted.size());
+    next_gradients.reserve(accepted.size());
+    for (const int index: accepted) {
         const std::size_t row = static_cast<std::size_t>(index);
         next_positions.push_back(positions[row]);
         next_energies.push_back(energies[row]);

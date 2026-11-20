@@ -168,6 +168,25 @@ inline void publishPolicyProgress(PolicyContext* context, int iteration,
     return true;
 }
 
+/// Filter out-of-bounds indices and deterministically drop later duplicates,
+/// preserving the order of first appearance in @p keep.
+[[nodiscard]] inline std::vector<int> canonicalizeRetainedIndices(
+    const std::vector<int>& keep, int n)
+{
+    if (n <= 0) return {};
+    const std::size_t max_unique = static_cast<std::size_t>(n);
+    std::vector<int> accepted;
+    accepted.reserve(keep.size() < max_unique ? keep.size() : max_unique);
+    std::vector<char> seen(max_unique, 0);
+    for (const int index: keep) {
+        if (index < 0 || index >= n) continue;
+        if (seen[static_cast<std::size_t>(index)] != 0) continue;
+        seen[static_cast<std::size_t>(index)] = 1;
+        accepted.push_back(index);
+    }
+    return accepted;
+}
+
 [[nodiscard]] inline double squaredDistance(const Eigen::VectorXd& a,
                                             const Eigen::VectorXd& b)
 {
