@@ -215,3 +215,71 @@ def test_a_wrong_return_is_an_argument_error():
 def test_a_policy_without_a_method_is_an_argument_error():
     with pytest.raises(InvalidArgumentError, match="should_call_oracle"):
         gp_minimize(_oracle, _start(), _atoms(), _config(), object())
+
+
+def test_policy_owner_survives_interpreter_shutdown():
+    import subprocess
+    import sys
+
+    released = []
+
+    class LiveProbe:
+        def retain_training_rows(self, rows):
+            return list(range(len(rows)))
+
+        def __del__(self):
+            released.append(1)
+
+    gpr_optim._core._stash_training_policy_for_atexit(LiveProbe())
+    assert released == []
+    gpr_optim._core._stash_training_policy_for_atexit(None)
+    assert released == [1]
+
+    dimer = gpr_optim.AtomicDimer()
+    dimer.set_training_policy(LiveProbe())
+    assert released == [1]
+    dimer.set_training_policy(None)
+    assert released == [1, 1]
+
+    # Case 1: C++ static holder outlives Py_FinalizeEx(); ReleasePythonPolicy
+    # runs at C++ atexit when Py_IsInitialized() == 0 and must not segfault.
+    atexit_code = (
+        "import gpr_optim\n"
+        "class Probe:\n"
+        "    def should_call_oracle(self, state):\n"
+        "        return True\n"
+        "gpr_optim._core._stash_training_policy_for_atexit(Probe())\n"
+        "print('STASHED_OK')\n"
+    )
+    proc_atexit = subprocess.run(
+        [sys.executable, "-c", atexit_code],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc_atexit.returncode == 0, proc_atexit.stderr
+    assert "STASHED_OK" in proc_atexit.stdout
+
+    # Case 2: Module-global AtomicDimer with a reference cycle through its
+    # Python policy is collected during Py_FinalizeEx() teardown.
+    finalizing_code = (
+        "import gpr_optim\n"
+        "class CyclicProbe:\n"
+        "    def __init__(self, dimer):\n"
+        "        self.dimer = dimer\n"
+        "    def retain_training_rows(self, rows):\n"
+        "        return list(range(len(rows)))\n"
+        "GLOBAL_DIMER = gpr_optim.AtomicDimer()\n"
+        "GLOBAL_DIMER.set_training_policy(CyclicProbe(GLOBAL_DIMER))\n"
+        "print('GLOBAL_DIMER_OK')\n"
+    )
+    proc_finalizing = subprocess.run(
+        [sys.executable, "-c", finalizing_code],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc_finalizing.returncode == 0, proc_finalizing.stderr
+    assert "GLOBAL_DIMER_OK" in proc_finalizing.stdout
