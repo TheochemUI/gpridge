@@ -8165,9 +8165,11 @@ TEST_F(GaussianProcessRegressionTest, FitIterationsCountEveryOptimizerRun)
     model.optimize(pairLocalObservation(cfg, 3));
     EXPECT_TRUE(model.failedOptim());
 #ifdef USE_RGMIN
+    // rgmin: 3 SCG steps plus 3 L-BFGS fallback steps.
     EXPECT_TRUE(model.lastScgFallbackUsedForTesting());
     EXPECT_EQ(model.lastFitIterations(), 6);
 #else
+    // Builtin SCG (-Duse_rgmin=disabled): the 3 SCG steps only.
     EXPECT_FALSE(model.lastScgFallbackUsedForTesting());
     EXPECT_EQ(model.lastFitIterations(), 3);
 #endif

@@ -139,6 +139,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     safe::set_library_serial(false).expect("serial off");
 
     assert_eq!(model.n_observations(), n_obs as i32);
+    // MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
     let pins = fit_pins(&model.fit_stop_reason());
     assert_eq!(model.fit_iterations(), pins.map);
 
@@ -190,6 +191,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
         .expect("train_marginal_likelihood");
     assert!(ml.n_lengthscales > 0);
+    // Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
     assert_eq!(ml.optimizer_iterations, pins.marginal_likelihood);
     assert_eq!(model.fit_iterations(), pins.marginal_likelihood);
     assert_eq!(lengthscales.len(), ml.n_lengthscales as usize);

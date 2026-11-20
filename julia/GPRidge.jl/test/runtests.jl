@@ -221,6 +221,7 @@ end
     train_phase_reset()
     model_train(model, positions, energies, gradients)
     set_library_serial(false)
+    # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
     pins = fit_pins(model_fit_stop_reason(model))
     @test model_fit_iterations(model) == pins.map
     @test !isempty(model_fit_stop_reason(model))
@@ -258,6 +259,7 @@ end
 
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
     @test ml.n_lengthscales > 0
+    # Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
     @test ml.optimizer_iterations == pins.marginal_likelihood
     @test model_fit_iterations(model) == pins.marginal_likelihood
     held_out = model_calibrate_forces(
