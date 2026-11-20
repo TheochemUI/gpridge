@@ -6810,10 +6810,9 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                 // radius. Scalar env radius applies across primitives; the
                 // derived radii test each primitive against its own
                 // inter-image spacing.
-                const Eigen::MatrixXd B =
-                    geodesic_.internal_coordinates->jacobian(p);
-                if (B.cols() == s.size() && B.rows() > 0) {
-                    const Eigen::VectorXd ds_int = B * s;
+                const Eigen::VectorXd ds_int =
+                    geodesic_.internal_coordinates->linearizedChange(p, s);
+                if (ds_int.size() > 0) {
                     double worst_ratio = 1.0;
                     for (Eigen::Index k = 0; k < ds_int.size(); ++k) {
                         const double radius =
@@ -6847,6 +6846,10 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                                                          p, s, geodesic_cell);
             }
         }
+    } catch (const gpr::geometry::InternalCoordinateRetractionFailed&) {
+        throw;
+    } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
+        throw;
     } catch (const std::invalid_argument&) {
         return preserve_inactive_images(positions + *effective_step);
     } catch (const std::runtime_error&) {

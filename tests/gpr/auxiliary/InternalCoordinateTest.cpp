@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -952,6 +953,7 @@ TEST(InternalCoordinateTest, RetractionPreservesCartesianStepOutsideAngleChart)
         const auto report = coordinates.retractLinearizedReport(x, step);
         EXPECT_EQ(report.positions, moved);
         EXPECT_TRUE(std::isinf(report.residual));
+        EXPECT_EQ(report.status, gpr::geometry::RetractionStatus::AngleDomain);
     }
 }
 
@@ -1104,6 +1106,196 @@ TEST(InternalCoordinateTest, SortedPrefixGraphsMatchBruteForce)
         EXPECT_EQ(gpr::geometry::relativeNeighborhoodBondGraph(n, x, {}, cell),
                   rng_ref);
     }
+}
+
+gpr::geometry::InternalCoordinateSet::RetractionReport denseRetraction(
+    const gpr::geometry::InternalCoordinateSet& coords,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& step)
+{
+    using gpr::geometry::PrimitiveKind;
+    const Eigen::VectorXd active_step = coords.activeStep(step);
+    const Eigen::MatrixXd anchor = coords.activeJacobian(positions);
+    const Eigen::VectorXd target =
+        coords.values(positions) + anchor * active_step;
+    Eigen::VectorXd x = positions;
+    const auto& columns = coords.activeColumns();
+    for (Eigen::Index col = 0; col < active_step.size(); ++col)
+        x(columns[static_cast<std::size_t>(col)]) +=
+            step(columns[static_cast<std::size_t>(col)]);
+    gpr::geometry::InternalCoordinateSet::RetractionReport report;
+    const double rank_threshold =
+        std::sqrt(std::numeric_limits<double>::epsilon());
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(anchor, Eigen::ComputeThinV);
+    svd.setThreshold(rank_threshold);
+    if (svd.rank() == 0) return report;
+    const Eigen::MatrixXd basis = svd.matrixV().leftCols(svd.rank());
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double residual_tol =
+        eps * std::max(1.0, target.norm()) *
+        std::max<double>(1.0,
+                         static_cast<double>(target.size() + columns.size()));
+    auto residual_of = [&](const Eigen::VectorXd& current) {
+        Eigen::VectorXd residual = target - current;
+        const auto& primitives = coords.primitives();
+        for (Eigen::Index row = 0; row < residual.size(); ++row) {
+            const auto kind = primitives[static_cast<std::size_t>(row)].kind;
+            if (kind == PrimitiveKind::Angle || kind == PrimitiveKind::Dihedral)
+                residual(row) = std::remainder(residual(row), 2.0 * M_PI);
+        }
+        return residual;
+    };
+    Eigen::VectorXd best = x;
+    Eigen::VectorXd current = coords.values(x);
+    double best_residual = residual_of(current).norm();
+    const int max_steps = std::max<int>(1, static_cast<int>(columns.size()));
+    for (int iter = 0; iter < max_steps; ++iter) {
+        report.iterations = iter + 1;
+        const Eigen::VectorXd residual = residual_of(current);
+        if (residual.norm() <= residual_tol) break;
+        const Eigen::MatrixXd J = coords.activeJacobian(x);
+        const Eigen::MatrixXd correction = J * basis;
+        if ((correction.transpose() * residual).norm() <=
+            eps * correction.norm() * residual.norm())
+            break;
+        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(correction);
+        cod.setThreshold(rank_threshold);
+        if (cod.rank() == 0) break;
+        const Eigen::VectorXd delta = basis * cod.solve(residual);
+        if (!delta.allFinite() || delta.norm() == 0.0) break;
+        const double coordinate_scale = std::max(1.0, x.norm());
+        if (delta.norm() <= eps * coordinate_scale) break;
+        const double residual_before = best_residual;
+        bool accepted = false;
+        double alpha = 1.0;
+        for (int ls = 0; ls < std::numeric_limits<double>::digits; ++ls) {
+            if (alpha * delta.norm() <= eps * coordinate_scale) break;
+            Eigen::VectorXd trial = x;
+            for (Eigen::Index col = 0; col < delta.size(); ++col)
+                trial(columns[static_cast<std::size_t>(col)]) +=
+                    alpha * delta(col);
+            if (!trial.allFinite()) {
+                alpha *= 0.5;
+                continue;
+            }
+            Eigen::VectorXd trial_values;
+            try {
+                trial_values = coords.values(trial);
+            } catch (const std::invalid_argument&) {
+                alpha *= 0.5;
+                continue;
+            }
+            const double trial_residual = residual_of(trial_values).norm();
+            if (std::isfinite(trial_residual) &&
+                trial_residual < best_residual) {
+                x = trial;
+                best = trial;
+                best_residual = trial_residual;
+                current = trial_values;
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        if (!accepted || best_residual <= residual_tol) break;
+        if (residual_before - best_residual <= eps * residual_before) break;
+    }
+    report.positions = best;
+    report.residual = best_residual;
+    report.status = gpr::geometry::RetractionStatus::Retracted;
+    return report;
+}
+
+TEST(InternalCoordinateTest, SmallRetractionMatchesDenseFactorization)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const std::vector<char> moving = {1, 1, 0, 1};
+    InternalCoordinateSet coords(
+        4, moving,
+        {PrimitiveInternal::bond(0, 1), PrimitiveInternal::angle(0, 1, 2),
+         PrimitiveInternal::dihedral(0, 1, 2, 3)});
+    const Eigen::VectorXd x = referencePositions();
+    Eigen::VectorXd step(12);
+    step << 0.03, -0.02, 0.04, -0.05, 0.03, -0.02, 0.0, 0.0, 0.0, -0.03, 0.04,
+        0.02;
+    const auto dense = denseRetraction(coords, x, step);
+    const auto sparse = coords.retractLinearizedReport(x, step);
+    ASSERT_EQ(sparse.status, gpr::geometry::RetractionStatus::Retracted);
+    ASSERT_EQ(sparse.positions.size(), dense.positions.size());
+    EXPECT_LT((sparse.positions - dense.positions).norm(), 1.0e-8);
+    EXPECT_TRUE(coords.values(sparse.positions)
+                    .isApprox(coords.values(dense.positions), 1.0e-8));
+}
+
+TEST(InternalCoordinateTest, FailedRetractionDoesNotReturnCartesian)
+{
+    using gpr::geometry::InternalCoordinateSet;
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, 1.2, 0.0, 0.0;
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(6);
+    step(3) = -0.2;
+    const InternalCoordinateSet coords(2, {}, {});
+    const auto report = coords.retractLinearizedReport(x, step);
+    EXPECT_EQ(report.status, gpr::geometry::RetractionStatus::Failed);
+    EXPECT_EQ(report.positions.size(), 0);
+    EXPECT_THROW((void)coords.retractLinearized(x, step), std::runtime_error);
+    EXPECT_THROW((void)gpr::geometry::retractRestrictedStep(coords, x, step),
+                 std::runtime_error);
+}
+
+TEST(InternalCoordinateTest, ThousandDofRetractionStaysWithinBudget)
+{
+    // Periodic FCC supercell, 320 atoms, 960 mobile degrees of freedom.
+    // The Gabriel primitive set is the same redundant bond/angle/dihedral
+    // complex that makes a dense Wilson factorisation stall.
+    const double lattice = 3.92;
+    const int nx = 5, ny = 4, nz = 4;
+    const double basis[4][3] = {
+        {0.0, 0.0, 0.0},
+        {0.5, 0.5, 0.0},
+        {0.5, 0.0, 0.5},
+        {0.0, 0.5, 0.5},
+    };
+    const int n_atoms = nx * ny * nz * 4;
+    Eigen::VectorXd positions(3 * n_atoms);
+    int atom = 0;
+    for (int ix = 0; ix < nx; ++ix) {
+        for (int iy = 0; iy < ny; ++iy) {
+            for (int iz = 0; iz < nz; ++iz) {
+                for (int b = 0; b < 4; ++b, ++atom) {
+                    positions(3 * atom) = (ix + basis[b][0]) * lattice;
+                    positions(3 * atom + 1) = (iy + basis[b][1]) * lattice;
+                    positions(3 * atom + 2) = (iz + basis[b][2]) * lattice;
+                }
+            }
+        }
+    }
+    const std::array<double, 9> cell = {
+        nx * lattice, 0, 0, 0, ny * lattice, 0, 0, 0, nz * lattice};
+    const auto t_topology = std::chrono::steady_clock::now();
+    auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
+        n_atoms, positions, {}, gpr::geometry::BondGraphKind::Gabriel, cell);
+    const double topology_s = std::chrono::duration<double>(
+                                  std::chrono::steady_clock::now() - t_topology)
+                                  .count();
+    ASSERT_EQ(3 * n_atoms, 960);
+    ASSERT_GT(static_cast<int>(primitives.size()), 100000);
+    gpr::geometry::InternalCoordinateSet coords(n_atoms, {},
+                                                std::move(primitives), cell);
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(positions.size());
+    step(0) = 0.02;
+    step(1) = -0.01;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto report = coords.retractLinearizedReport(positions, step);
+    const double retraction_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count();
+    EXPECT_EQ(report.status, gpr::geometry::RetractionStatus::Retracted);
+    EXPECT_TRUE(report.positions.allFinite());
+    EXPECT_EQ(report.positions.size(), positions.size());
+    EXPECT_LT(report.iterations, 40);
+    EXPECT_LT(retraction_s, 20.0);
+    EXPECT_LT(topology_s + retraction_s, 30.0);
 }
 
 }  // namespace

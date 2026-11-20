@@ -24,6 +24,25 @@ public:
     using std::invalid_argument::invalid_argument;
 };
 
+/// The internal-coordinate retraction could not be formed or solved.
+/// Callers must not substitute the Cartesian trial: the failure is the
+/// result.
+class InternalCoordinateRetractionFailed : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+enum class RetractionStatus {
+    /// Gauss-Newton reached a least-squares fixed point, or stopped at the
+    /// best internal-coordinate point the iteration evaluated.
+    Retracted,
+    /// A valence-angle target lies outside [0, pi]. The Cartesian trial is
+    /// retained and the residual is infinite: the target has no inverse.
+    AngleDomain,
+    /// No internal-coordinate step was produced.
+    Failed,
+};
+
 enum class PrimitiveKind {
     Bond,
     Angle,
@@ -157,15 +176,20 @@ public:
         const Eigen::VectorXd& positions) const;
     [[nodiscard]] Eigen::VectorXd activeStep(
         const Eigen::VectorXd& full_step) const;
-    /// Outcome of a linearized retraction: the retracted positions, the
-    /// Gauss-Newton iterations taken, and the final internal-coordinate
-    /// residual norm. An angle target outside [0, pi] retains the Cartesian
-    /// trial and reports an infinite residual because the target has no
-    /// inverse.
+    /// Primitive changes B * direction without forming the dense Wilson
+    /// matrix. Rows are the primitive order of this set.
+    [[nodiscard]] Eigen::VectorXd linearizedChange(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const;
+    /// Outcome of a linearized retraction. ~Failed~ leaves ~positions~
+    /// empty: that is not a Cartesian substitute for the retraction.
+    /// ~AngleDomain~ retains the Cartesian trial and sets ~residual~ to
+    /// infinity because a valence target outside [0, pi] has no inverse.
     struct RetractionReport {
         Eigen::VectorXd positions;
         int iterations = 0;
         double residual = 0.0;
+        RetractionStatus status = RetractionStatus::Failed;
     };
     /// Gauss-Newton retraction onto the linearized internal-coordinate
     /// target. The iteration stops at least-squares stationarity: a step
@@ -173,7 +197,8 @@ public:
     /// residual resolution, both in units of machine epsilon. Redundant
     /// primitives make the linearized target inconsistent, so the residual
     /// floor is generally far above epsilon and only stationarity ends the
-    /// iteration.
+    /// iteration. The anchor row space and each correction are taken from
+    /// the Gram matrix of the sparse Wilson rows, not from a dense SVD.
     [[nodiscard]] RetractionReport retractLinearizedReport(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const;
@@ -181,7 +206,13 @@ public:
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const
     {
-        return retractLinearizedReport(positions, cartesian_step).positions;
+        const RetractionReport report =
+            retractLinearizedReport(positions, cartesian_step);
+        if (report.status == RetractionStatus::Failed) {
+            throw InternalCoordinateRetractionFailed(
+                "internal coordinate retraction failed");
+        }
+        return report.positions;
     }
 
 private:
@@ -210,8 +241,9 @@ private:
     const Eigen::VectorXd& internal_trust_per_primitive = {});
 
 /// MaxInternalStep, then Gauss-Newton retraction onto the linearized
-/// internal-coordinate target. A broken or empty chart returns the
-/// (possibly scaled) Cartesian trial.
+/// internal-coordinate target. A valence target outside the angle chart
+/// returns the scaled Cartesian trial. Any other failure throws
+/// ~InternalCoordinateRetractionFailed~.
 [[nodiscard]] Eigen::VectorXd retractRestrictedStep(
     const InternalCoordinateSet& coordinates, const Eigen::VectorXd& positions,
     const Eigen::VectorXd& cartesian_step,
@@ -328,7 +360,10 @@ private:
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates_;
     Eigen::VectorXd anchor_positions_;
     Eigen::VectorXd anchor_internal_values_;
-    Eigen::MatrixXd normal_operator_;
+    /// Singular values of the anchor Wilson matrix, aligned with the
+    /// columns of ~tangent_basis_~. The left singular vectors are applied
+    /// as B^T without being stored.
+    Eigen::VectorXd singular_values_;
     Eigen::MatrixXd tangent_basis_;
     Eigen::MatrixXd tangent_projector_;
 };
