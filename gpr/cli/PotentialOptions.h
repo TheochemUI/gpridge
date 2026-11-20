@@ -156,6 +156,7 @@ pot::RgpotRequest potentialRequest(const Args& args)
     request.xc = args.nwchem_dft_xc;
     request.molecular_charge = args.nwchem_charge;
     request.multiplicity = args.nwchem_multiplicity;
+    request.thread_count = args.linalg_threads;
     pot::applyRgpotConfig(request);
     return request;
 }

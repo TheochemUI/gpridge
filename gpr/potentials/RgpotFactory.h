@@ -35,6 +35,7 @@ struct RgpotRequest {
     std::string xc;
     int molecular_charge = 0;
     int multiplicity = 1;
+    int thread_count = 1;
 };
 
 struct RgpotBackend {
