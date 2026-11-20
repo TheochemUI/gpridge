@@ -12,6 +12,7 @@
 
 #include <float.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -923,6 +924,130 @@ static void test_loo_calibration(void)
     gpr_atoms_destroy(atoms);
 }
 
+/* gpr_marginal_likelihood_report_t as an ABI 1.13 or 1.14 caller lays it
+ * out. A newer library must not write past it. */
+typedef struct {
+    double objective;
+    double log_determinant;
+    double quadratic;
+    double signal_variance;
+    double noise_variance;
+    int n_lengthscales;
+    int optimizer_iterations;
+} abi_1_14_marginal_likelihood_report_t;
+
+struct abi_1_14_report_caller {
+    abi_1_14_marginal_likelihood_report_t report;
+    unsigned char canary[16];
+};
+
+static void test_marginal_likelihood_restarts(void)
+{
+    enum { N_RESTART_OBS = 5 };
+    double R[N_RESTART_OBS * N_COORDS];
+    double E[N_RESTART_OBS];
+    double G[N_RESTART_OBS * N_COORDS];
+    double lengthscale = -1.0;
+    int i, map_iters, expected_ml_iters, expected_restart_iters, restarts,
+        canary_intact;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    gpr_model_t uninitialized = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t probe_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t normal_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t restart_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_marginal_likelihood_report_t report;
+    struct abi_1_14_report_caller old_caller;
+
+    for (i = 0; i < N_RESTART_OBS; ++i) {
+        double* x = R + i * N_COORDS;
+        memset(x, 0, N_COORDS * sizeof(double));
+        x[3] = 1.0 + 0.12 * i;
+        x[4] = 0.04 * i;
+        CHECK(gpr_potential_lj(x, 2, 1.0, 1.0, &E[i], G + i * N_COORDS) ==
+              GPR_SUCCESS);
+    }
+
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(NULL, &restarts) == GPR_ERR_NULL_HANDLE);
+    CHECK(gpr_model_fit_restarts(uninitialized, &restarts) ==
+          GPR_ERR_INVALID_ARG);
+    CHECK(restarts == -7);
+
+    config.max_iter = 25;
+    config.report_level = 0;
+    CHECK(gpr_model_init(normal_model, &config, atoms) == GPR_SUCCESS);
+    CHECK(gpr_model_fit_restarts(normal_model, NULL) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_model_init(probe_model, &config, atoms) == GPR_SUCCESS);
+    CHECK(gpr_model_train(probe_model, R, E, G, N_RESTART_OBS, N_COORDS) ==
+          GPR_SUCCESS);
+    map_iters = gpr_model_fit_iterations(probe_model);
+    CHECK(map_iters == 18 || map_iters == 14);
+    expected_ml_iters = (map_iters == 18) ? 28 : 18;
+    expected_restart_iters = (map_iters == 18) ? 38 : 23;
+    CHECK(gpr_model_fit_restarts(probe_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 0);
+    memset(&report, 0xa5, sizeof report);
+    CHECK(gpr_model_train_marginal_likelihood_checked(
+              normal_model, R, N_RESTART_OBS * N_COORDS, E, N_RESTART_OBS, G,
+              N_RESTART_OBS * N_COORDS, N_RESTART_OBS, N_COORDS, &report,
+              &lengthscale, 1) == GPR_SUCCESS);
+    CHECK(isfinite(report.objective));
+    CHECK(lengthscale > 0.0);
+    CHECK(report.optimizer_iterations == expected_ml_iters);
+    CHECK(gpr_model_fit_iterations(normal_model) == expected_ml_iters);
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(normal_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 0);
+
+    /* Fifteen iterations stop the first start short of convergence. The
+     * caller was compiled against the 1.14 report, which ends at
+     * optimizer_iterations. */
+    CHECK(sizeof(gpr_marginal_likelihood_report_t) ==
+          sizeof(abi_1_14_marginal_likelihood_report_t));
+    CHECK(offsetof(struct abi_1_14_report_caller, canary) ==
+          sizeof(abi_1_14_marginal_likelihood_report_t));
+    config.max_iter = 15;
+    CHECK(gpr_model_init(restart_model, &config, atoms) == GPR_SUCCESS);
+    memset(&old_caller, 0xa5, sizeof old_caller);
+    lengthscale = -1.0;
+    CHECK(gpr_model_train_marginal_likelihood_checked(
+              restart_model, R, N_RESTART_OBS * N_COORDS, E, N_RESTART_OBS, G,
+              N_RESTART_OBS * N_COORDS, N_RESTART_OBS, N_COORDS,
+              (gpr_marginal_likelihood_report_t*)&old_caller.report,
+              &lengthscale, 1) == GPR_SUCCESS);
+    canary_intact = 1;
+    for (i = 0; i < (int)sizeof old_caller.canary; ++i)
+        canary_intact = canary_intact && old_caller.canary[i] == 0xa5;
+    CHECK(canary_intact);
+    CHECK(isfinite(old_caller.report.objective));
+    CHECK(isfinite(old_caller.report.signal_variance) &&
+          old_caller.report.signal_variance > 0.0);
+    CHECK(isfinite(old_caller.report.noise_variance) &&
+          old_caller.report.noise_variance > 0.0);
+    CHECK(old_caller.report.n_lengthscales == 1);
+    CHECK(lengthscale > 0.0);
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(restart_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 1);
+    CHECK(old_caller.report.optimizer_iterations == expected_restart_iters);
+    CHECK(old_caller.report.optimizer_iterations ==
+          gpr_model_fit_iterations(restart_model));
+
+    /* Any later train resets the count. */
+    CHECK(gpr_model_train(restart_model, R, E, G, N_RESTART_OBS, N_COORDS) ==
+          GPR_SUCCESS);
+    restarts = -7;
+    CHECK(gpr_model_fit_restarts(restart_model, &restarts) == GPR_SUCCESS);
+    CHECK(restarts == 0);
+
+    gpr_model_destroy(restart_model);
+    gpr_model_destroy(normal_model);
+    gpr_model_destroy(probe_model);
+    gpr_model_destroy(uninitialized);
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_atoms_descriptor();
@@ -937,6 +1062,7 @@ int main(void)
     test_gp_mode_needs_gp_entry_point();
     test_defaults_plus_search_runs_gp();
     test_loo_calibration();
+    test_marginal_likelihood_restarts();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

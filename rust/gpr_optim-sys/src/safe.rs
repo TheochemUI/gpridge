@@ -797,6 +797,12 @@ impl Model {
         unsafe { raw::gpr_model_fit_iterations(self.ptr) }
     }
 
+    pub fn fit_restarts(&self) -> Result<i32> {
+        let mut out = 0i32;
+        check(unsafe { raw::gpr_model_fit_restarts(self.ptr, &mut out) })?;
+        Ok(out)
+    }
+
     pub fn fit_stop_reason(&self) -> String {
         unsafe { cstr_to_string(raw::gpr_model_fit_stop_reason(self.ptr)) }
     }
