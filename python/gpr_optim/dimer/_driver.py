@@ -296,15 +296,27 @@ class GPDimer(ObservableDriver):
             PotentialWrapper,
         )
         from gpr_optim._api import default_parameters
+        from gpr_optim._adapters import ase_mic_cell
         from gpr_optim.ase_bridge import make_atoms_configuration
         from gpr_optim._core import canonical_dimer_parameters
 
         n_atoms = len(self.atoms)
+        ase_mic_cell(self.atoms)
         params = default_parameters()
         # default_parameters() leaves the dimer separation, the rotation and
         # translation methods and every tolerance at zero; the search needs
         # the settings gprd runs with.
         params.update(canonical_dimer_parameters(1 if self.verbose else 0))
+        pbc = np.asarray(getattr(self.atoms, "pbc", False), dtype=bool)
+        if pbc.any():
+            cell_obj = self.atoms.cell
+            raw_cell = cell_obj.array if hasattr(cell_obj, "array") else cell_obj
+            params["cell_dimensions"] = (
+                np.asarray(raw_cell, dtype=np.float64).reshape(9).copy()
+            )
+        else:
+            params["cell_dimensions"] = np.zeros(9, dtype=np.float64)
+        params["cell_periodic"] = np.broadcast_to(pbc, (3,)).astype(np.int32).copy()
         params.update(self.parameters)
         if fmax is not None:
             params["T_dimer"] = float(fmax)
@@ -317,6 +329,10 @@ class GPDimer(ObservableDriver):
             for k, v in params.items()
             if k != "report_level" and isinstance(v, (bool, int, float, str))
         }
+        self.cell_dimensions = np.asarray(
+            params["cell_dimensions"], dtype=np.float64
+        ).copy()
+        self.cell_periodic = np.asarray(params["cell_periodic"], dtype=np.int32).copy()
 
         # The dimer's coordinates, observations and orientation cover the
         # moving atoms only; the potential still sees every atom.
@@ -326,9 +342,13 @@ class GPDimer(ObservableDriver):
         cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
         cfg = make_atoms_configuration(
             self.atoms,
-            gp_params={"actdist_fro": params.get("actdist_fro", -1.0)},
+            gp_params={
+                "actdist_fro": params.get("actdist_fro", -1.0),
+                "gp_nonperiodic": bool(params.get("gp_nonperiodic", False)),
+            },
             frozen_indices=frozen.tolist(),
         )
+        self.atoms_config = cfg
         positions_flat = (
             self.atoms.get_positions()[moving].reshape(1, -1).astype(np.float64)
         )
@@ -380,7 +400,7 @@ class GPDimer(ObservableDriver):
             # their input coordinates exactly.
             positions = self.atoms.get_positions()
             positions[moving] = final_coord.reshape(n_moving, 3)
-            self.atoms.set_positions(positions)
+            self.atoms.set_positions(positions, apply_constraint=False)
         elif final_coord.size != 0:
             raise RuntimeError(
                 "AtomicDimer returned a final coordinate vector with "

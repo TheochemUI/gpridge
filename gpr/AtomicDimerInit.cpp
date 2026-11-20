@@ -125,6 +125,10 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     } else {
         gpr::geometry::copyMicLattice(atoms_config.cell,
                                       parameters.cell_dimensions.value);
+        gpr::geometry::zeroOpenAxes(atoms_config.cell,
+                                    {parameters.cell_periodic.value[0] != 0,
+                                     parameters.cell_periodic.value[1] != 0,
+                                     parameters.cell_periodic.value[2] != 0});
     }
 
     // The oracle box stays parameters.cell_dimensions, including a 25 angstrom

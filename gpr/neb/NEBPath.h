@@ -613,6 +613,9 @@ public:
         return posterior_variance_threshold_;
     }
 
+    [[nodiscard]] Eigen::VectorXd segmentDisplacement(
+        const Eigen::VectorXd& from, const Eigen::VectorXd& to) const;
+
 private:
     std::optional<ConvergenceNormType> convergence_force_norm_;
     std::vector<Image> images_;
@@ -638,8 +641,6 @@ private:
     gpr::geometry::PairBox periodic_box_{};
     std::vector<char> moving_atoms_;
 
-    [[nodiscard]] Eigen::VectorXd segmentDisplacement(
-        const Eigen::VectorXd& from, const Eigen::VectorXd& to) const;
     void removeNetTranslation(Eigen::VectorXd& delta) const;
     [[nodiscard]] bool allAtomsFree() const;
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc);

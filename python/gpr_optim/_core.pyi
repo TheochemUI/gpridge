@@ -279,6 +279,8 @@ def neb_linear_path(
     final_state: NDArray[np.float64],
     n_intermediate: int,
     spring_constant: float = 0.1,
+    moving_atoms: Sequence[bool] | None = None,
+    cell: Sequence[float] | None = None,
 ) -> NDArray[np.float64]:
     """Linear path matrix (n_intermediate+2, 3*n_atoms)."""
     ...
@@ -291,6 +293,8 @@ def neb_idpp_path(
     max_iter: int = 200,
     force_tol: float = 0.01,
     step_size: float = 0.1,
+    moving_atoms: Sequence[bool] | None = None,
+    cell: Sequence[float] | None = None,
 ) -> NDArray[np.float64]:
     """Per-image IDPP full path matrix."""
     ...
@@ -304,6 +308,8 @@ def neb_idpp_collective_path(
     max_iter: int = 500,
     force_tol: float = 0.01,
     step_size: float = 0.05,
+    moving_atoms: Sequence[bool] | None = None,
+    cell: Sequence[float] | None = None,
 ) -> NDArray[np.float64]:
     """Collective IDPP full path matrix."""
     ...
@@ -319,6 +325,8 @@ def neb_sidpp_path(
     max_iter: int = 500,
     force_tol: float = 0.01,
     step_size: float = 0.05,
+    moving_atoms: Sequence[bool] | None = None,
+    cell: Sequence[float] | None = None,
 ) -> NDArray[np.float64]:
     """Sequential IDPP full path matrix."""
     ...
@@ -334,6 +342,8 @@ def neb_sidpp_geodesic_path(
     max_iter: int = 500,
     force_tol: float = 0.01,
     step_size: float = 0.05,
+    moving_atoms: Sequence[bool] | None = None,
+    cell: Sequence[float] | None = None,
 ) -> NDArray[np.float64]:
     """Geodesic-SIDPP full path matrix."""
     ...
@@ -367,6 +377,7 @@ class AtomsConfiguration:
     evict_frozen: bool
     nn_frozen: int
     nn_auto: bool
+    cell: list[float]
 
     def __init__(self) -> None: ...
     def clear(self) -> None: ...

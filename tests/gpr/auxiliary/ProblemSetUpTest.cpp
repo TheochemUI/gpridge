@@ -702,5 +702,37 @@ TEST_F(ProblemSetUpTest, RemoveDuplicatesUnsortedOrder)
                 1e-6);  // Only middle atom remains
 }
 
+TEST_F(ProblemSetUpTest, NonPositiveActivationDistanceRegistersFrozenPairtypes)
+{
+    gpr::AtomsConfiguration atoms_conf;
+    atoms_conf.positions.resize(1, 6);
+    atoms_conf.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 2.0;
+    atoms_conf.is_frozen.resize(1, 2);
+    atoms_conf.is_frozen << FROZEN_ATOM, MOVING_ATOM;
+    atoms_conf.type.resize(1, 2);
+    atoms_conf.type << 0, 1;
+    atoms_conf.atoms_mov.resize(1);
+    atoms_conf.atoms_mov.type << 1;
+    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0, {0.0, 0.0, 2.0});
+    atoms_conf.atoms_froz_inactive.resize(1);
+    atoms_conf.atoms_froz_inactive.type << 0;
+    gpr::coord::set(atoms_conf.atoms_froz_inactive.positions, 0, 0,
+                    {0.0, 0.0, 0.0});
+    atoms_conf.pairtype.resize(2, 2);
+    atoms_conf.pairtype.setConstant(EMPTY);
+    atoms_conf.n_pt = 0;
+    setup.setPairtypeForMovingAtoms(atoms_conf.atoms_mov.type, atoms_conf.n_pt,
+                                    atoms_conf.pairtype);
+    ASSERT_EQ(atoms_conf.n_pt, 0);
+
+    EXPECT_TRUE(setup.activateFrozenAtoms(atoms_conf.atoms_mov.positions, -1.0,
+                                          atoms_conf));
+    EXPECT_EQ(atoms_conf.atoms_froz_active.type.size(), 1);
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.size(), 0);
+    EXPECT_EQ(atoms_conf.n_pt, 1);
+    EXPECT_EQ(atoms_conf.pairtype(0, 1), 0);
+    EXPECT_EQ(atoms_conf.pairtype(1, 0), 0);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

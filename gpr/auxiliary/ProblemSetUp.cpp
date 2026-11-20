@@ -360,6 +360,10 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R_given,
             // Activate all inactive frozen atoms
             active_set_changed = true;
             atoms_config.atoms_froz_active = atoms_config.atoms_froz_inactive;
+            activated_atomtypes.assign(
+                atoms_config.atoms_froz_active.type.data(),
+                atoms_config.atoms_froz_active.type.data() +
+                    atoms_config.atoms_froz_active.type.size());
             inactive_atoms->clear();
         }
 

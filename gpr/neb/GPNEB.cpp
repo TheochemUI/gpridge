@@ -2550,10 +2550,10 @@ double chordTangentPerpendicularLeak(const NEBPath& path, int image_idx,
         !std::isfinite(tangential_force)) {
         return 0.0;
     }
-    const Eigen::VectorXd forward =
-        path.image(image_idx + 1).positions - path.image(image_idx).positions;
-    const Eigen::VectorXd backward =
-        path.image(image_idx).positions - path.image(image_idx - 1).positions;
+    const Eigen::VectorXd forward = path.segmentDisplacement(
+        path.image(image_idx).positions, path.image(image_idx + 1).positions);
+    const Eigen::VectorXd backward = path.segmentDisplacement(
+        path.image(image_idx - 1).positions, path.image(image_idx).positions);
     const double nf = forward.norm();
     const double nb = backward.norm();
     if (!(nf > 0.0) || !(nb > 0.0) || forward.size() != backward.size()) {
@@ -2668,7 +2668,9 @@ std::vector<double> chordLeakSpringRestLengths(const NEBPath& path,
     double total_length = 0.0;
     for (int i = 0; i + 1 < n; ++i) {
         d[static_cast<std::size_t>(i)] =
-            (path.image(i + 1).positions - path.image(i).positions).norm();
+            path.segmentDisplacement(path.image(i).positions,
+                                     path.image(i + 1).positions)
+                .norm();
         if (!(d[static_cast<std::size_t>(i)] > 0.0)) return rest;
         total_length += d[static_cast<std::size_t>(i)];
     }
@@ -2730,7 +2732,9 @@ EigenMatrix resamplePathByRestLengths(const NEBPath& path, int n_images_total,
     for (int i = 1; i < n; ++i)
         s[static_cast<std::size_t>(i)] =
             s[static_cast<std::size_t>(i - 1)] +
-            (path.image(i).positions - path.image(i - 1).positions).norm();
+            path.segmentDisplacement(path.image(i - 1).positions,
+                                     path.image(i).positions)
+                .norm();
     std::vector<double> c(static_cast<std::size_t>(n), 0.0);
     const bool use_rest =
         static_cast<int>(rest_lengths.size()) == n - 1 &&
@@ -2774,7 +2778,8 @@ EigenMatrix resamplePathByRestLengths(const NEBPath& path, int n_images_total,
                 : 0.0;
         out.row(k) =
             (path.image(m).positions +
-             alpha * (path.image(m + 1).positions - path.image(m).positions))
+             alpha * path.segmentDisplacement(path.image(m).positions,
+                                              path.image(m + 1).positions))
                 .transpose();
     }
     out.row(0) = path.image(0).positions.transpose();
@@ -2806,11 +2811,12 @@ EigenMatrix insertMidpointsAroundClimbingImage(
         if (i == ci - 1 || i == ci) {
             // `m` points at the fractions k/(m+1) cut the segment into
             // m + 1 pieces; m = 1 is the midpoint.
+            const Eigen::VectorXd seg = path.segmentDisplacement(
+                path.image(i).positions, path.image(i + 1).positions);
             for (int k = 1; k <= m; ++k) {
                 const double t = static_cast<double>(k) / (m + 1.0);
-                out.row(row++) = ((1.0 - t) * path.image(i).positions +
-                                  t * path.image(i + 1).positions)
-                                     .transpose();
+                out.row(row++) =
+                    (path.image(i).positions + t * seg).transpose();
             }
         }
     }
@@ -2818,7 +2824,9 @@ EigenMatrix insertMidpointsAroundClimbingImage(
         rest_lengths->assign(static_cast<std::size_t>(n + added - 1), 0.0);
         for (int i = 0; i + 1 < n + added; ++i)
             (*rest_lengths)[static_cast<std::size_t>(i)] =
-                (out.row(i + 1) - out.row(i)).norm();
+                path.segmentDisplacement(out.row(i).transpose(),
+                                         out.row(i + 1).transpose())
+                    .norm();
     }
     return out;
 }
@@ -17314,7 +17322,8 @@ GPNEBResult runGpOieNeb(
                 double max_seg = 0.0;
                 for (int i = 0; i + 1 < path.numImages(); ++i) {
                     const double seg =
-                        (path.image(i + 1).positions - path.image(i).positions)
+                        path.segmentDisplacement(path.image(i).positions,
+                                                 path.image(i + 1).positions)
                             .norm();
                     if (std::isfinite(seg)) max_seg = std::max(max_seg, seg);
                 }
@@ -20681,8 +20690,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 0; i < n_int; ++i) {
                     forces[i] = path.nebForce(i + 1);
                     // Tangent at image i+1
-                    Eigen::VectorXd tau =
-                        path.image(i + 2).positions - path.image(i).positions;
+                    Eigen::VectorXd tau = path.segmentDisplacement(
+                        path.image(i).positions, path.image(i + 2).positions);
                     double tn = tau.norm();
                     if (tn > 1e-10) tau /= tn;
                     tangents[i] = tau;

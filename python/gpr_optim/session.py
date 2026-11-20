@@ -38,8 +38,10 @@ from typing import Any, List, Optional, Sequence
 
 import numpy as np
 
+from gpr_optim._adapters import ase_mic_cell
 from gpr_optim._observers import ObservableDriver
 from gpr_optim.ase_bridge import (
+    _ase_fix_indices,
     apply_gpneb_result,
     make_atoms_configuration,
     neb_oracle_from_calculator,
@@ -186,6 +188,7 @@ class GPNEBSessionResult:
     elapsed_s: float = float("nan")
     neb_result: Any = None
     oci_result: Any = None
+    prepared: Optional[PreparedGPNEB] = None
 
 
 class GPNEBSession(ObservableDriver):
@@ -496,7 +499,7 @@ class GPNEBSession(ObservableDriver):
             sidpp_alpha=alpha,
         )
         for i, atoms in enumerate(rebuilt):
-            self.images[i].set_positions(atoms.get_positions())
+            self.images[i].set_positions(atoms.get_positions(), apply_constraint=False)
 
     def path_matrix(self) -> np.ndarray:
         """Positions of all images, shape ``(n_images, 3 * n_atoms)``."""
@@ -588,8 +591,20 @@ class GPNEBSession(ObservableDriver):
 
         n_atoms = len(self.images[0])
         template = self.images[0].copy()
+        frozen = np.asarray(_ase_fix_indices(template), dtype=int)
+        moving = np.setdiff1d(np.arange(n_atoms), frozen).astype(int)
+        if moving.size == 0:
+            raise InvalidArgumentError(
+                "every atom of the band is fixed, so the band has nothing to "
+                "move; remove some FixAtoms constraints"
+            )
+        has_frozen = frozen.size > 0
         oracle_fn = neb_oracle_from_calculator(
-            template, self.oracle, gp=self.gp, observers=self.observers
+            template,
+            self.oracle,
+            gp=self.gp,
+            observers=self.observers,
+            moving_indices=moving if has_frozen else None,
         )
 
         cfg = GPNEBConfig()
@@ -613,12 +628,32 @@ class GPNEBSession(ObservableDriver):
         cfg.spring_constant = self.spring_constant
         cfg.climbing_image = self.climb
         cfg.has_initial_path = True
-        cfg.initial_path = self.path_matrix()
+        full_path = self.path_matrix()
+        if has_frozen:
+            moving_cols = (3 * moving[:, None] + np.arange(3)).reshape(-1)
+            cfg.initial_path = np.ascontiguousarray(
+                full_path[:, moving_cols], dtype=np.float64
+            )
+        else:
+            cfg.initial_path = full_path
         cfg.use_idpp = False
         cfg.use_sidpp = self.use_sidpp
         cfg.sidpp_alpha = self.sidpp_alpha
         cfg.use_geometric_spring = self.geometric_spring
-        cfg.n_atoms = n_atoms
+        cfg.n_atoms = int(moving.size) if has_frozen else n_atoms
+        numbers = np.asarray(template.get_atomic_numbers(), dtype=int)
+        if has_frozen:
+            cfg.moving_atoms = [True] * int(moving.size)
+            cfg.atomic_numbers = [int(z) for z in numbers[moving]]
+            cfg.frozen_positions = (
+                np.asarray(template.get_positions(), dtype=np.float64)[frozen]
+                .reshape(-1)
+                .copy()
+            )
+            cfg.frozen_atomic_numbers = [int(z) for z in numbers[frozen]]
+        else:
+            cfg.atomic_numbers = [int(z) for z in numbers]
+        cfg.cell = ase_mic_cell(template)
         cfg.seed = self.seed
         cfg.verbose = self.verbose
         cfg.theta_shift_skip_tol = self.theta_shift_skip_tol
@@ -631,7 +666,19 @@ class GPNEBSession(ObservableDriver):
         self.gp.chain._apply_to_neb_config(cfg)
 
         gp_params = default_gpr_parameters()
-        ac = make_atoms_configuration(template, gp_params=gp_params)
+        pbc = np.asarray(getattr(template, "pbc", False), dtype=bool)
+        if pbc.any():
+            cell_obj = template.cell
+            raw_cell = cell_obj.array if hasattr(cell_obj, "array") else cell_obj
+            gp_params["cell_dimensions"] = (
+                np.asarray(raw_cell, dtype=np.float64).reshape(9).copy()
+            )
+        else:
+            gp_params["cell_dimensions"] = np.zeros(9, dtype=np.float64)
+        gp_params["cell_periodic"] = np.broadcast_to(pbc, (3,)).astype(np.int32).copy()
+        ac = make_atoms_configuration(
+            template, gp_params=gp_params, frozen_indices=frozen.tolist()
+        )
 
         oci_cfg = OCINEBConfig()
         oci_cfg.use_mmf = bool(self.use_mmf)
@@ -643,8 +690,14 @@ class GPNEBSession(ObservableDriver):
         oci_cfg.dimer_variance_tau_abs = self.dimer_variance_tau_abs
         oci_cfg.dimer_imspe_soft_threshold = self.dimer_imspe_soft_threshold
 
-        R0 = self.images[0].get_positions().reshape(-1).astype(np.float64)
-        R1 = self.images[-1].get_positions().reshape(-1).astype(np.float64)
+        r0_pos = np.asarray(self.images[0].get_positions(), dtype=np.float64)
+        r1_pos = np.asarray(self.images[-1].get_positions(), dtype=np.float64)
+        if has_frozen:
+            R0 = r0_pos[moving].reshape(-1).copy()
+            R1 = r1_pos[moving].reshape(-1).copy()
+        else:
+            R0 = r0_pos.reshape(-1).copy()
+            R1 = r1_pos.reshape(-1).copy()
 
         prepared = PreparedGPNEB(
             oracle=oracle_fn,
@@ -767,6 +820,7 @@ class GPNEBSession(ObservableDriver):
             elapsed_s=elapsed,
             neb_result=neb_result,
             oci_result=oci,
+            prepared=prep,
         )
         self.result = summary
         if apply:

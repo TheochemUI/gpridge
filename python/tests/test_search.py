@@ -45,7 +45,11 @@ def lj():
 
 
 def read_con(name):
-    return readcon.read_first_frame(str(EXAMPLES / name)).to_ase()
+    # A .con file has no periodicity flags, so readcon marks all axes periodic;
+    # the LJ pentamer is an isolated cluster in vacuum.
+    atoms = readcon.read_first_frame(str(EXAMPLES / name)).to_ase()
+    atoms.pbc = False
+    return atoms
 
 
 @pytest.fixture(scope="module")
@@ -88,6 +92,64 @@ def near_saddle(reactant, product):
     start = reactant.copy()
     start.positions = 0.6 * reactant.positions + 0.4 * product.positions
     return start
+
+
+class _RawPositionSpy(EMT):
+    """EMT calculator recording the raw ``atoms.positions`` buffer on each call."""
+
+    def __init__(self):
+        super().__init__()
+        self.seen_positions = []
+
+    def calculate(self, atoms=None, properties=None, system_changes=None):
+        target = self.atoms if atoms is None else atoms
+        self.seen_positions.append(np.array(target.positions, copy=True))
+        super().calculate(atoms, properties, system_changes)
+
+
+def _periodic_slab():
+    """Al(100) 3x2x2 slab with an Au hollow adsorbate and partial PBC [T, T, F]."""
+    slab = fcc100("Al", size=(3, 2, 2), vacuum=6.0)
+    add_adsorbate(slab, "Au", 1.9, "hollow")
+    slab.pbc = [True, True, False]
+    slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+    return slab
+
+
+def _cu_2x2_hop():
+    """A relaxed Cu adatom on a frozen Cu(100) 2x2x2 slab, and the same slab
+    with the adatom in the next hollow across the x = 0 boundary."""
+    from ase.optimize import BFGS
+
+    slab = fcc100("Cu", size=(2, 2, 2), vacuum=6.0)
+    add_adsorbate(slab, "Cu", 1.8, "hollow")
+    slab.pbc = [True, True, False]
+    slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+    slab.calc = EMT()
+    BFGS(slab, logfile=None).run(fmax=0.01)
+    slab.calc = None
+    lx = float(slab.cell[0, 0])
+    final = slab.copy()
+    final.positions[-1, 0] = (slab.positions[-1, 0] - 0.5 * lx) % lx
+    return slab, final
+
+
+def _assert_oracle_force_at_saddle(result):
+    """The band of a 2x2 hop stopped on the EMT force at the saddle it returns.
+
+    A fresh EMT call at the saddle gives the adatom force the search recorded
+    there, its norm is the force the band converged on, and it is below fmax.
+    """
+    i = result.saddle_index
+    assert result.convergence_status == "force_tolerance"
+    assert result.measured[i]
+    probe = result.saddle.copy()
+    probe.calc = EMT()
+    oracle = probe.get_forces()[-1]
+    np.testing.assert_allclose(result.forces[i][-1], oracle, rtol=0, atol=1e-12)
+    norm = float(np.linalg.norm(oracle))
+    assert result.raw.neb_result.returned_true_force == pytest.approx(norm, rel=1e-12)
+    assert norm < result.fmax
 
 
 # ---------------------------------------------------------------------------
@@ -807,9 +869,73 @@ class TestNEB:
         # test; from an IDPP band it converges in seconds.
         result = gpr_optim.neb(slab, final, EMT(), path_method="idpp")
         assert result.converged
-        assert result.oracle_calls == 14
+        assert result.oracle_calls == 18
         assert result.barrier == pytest.approx(0.344, abs=0.01)
-        assert result.saddle_index == 4
+        assert result.saddle_index == 5
+
+    def test_frozen_slab(self):
+        slab = _periodic_slab()
+        frozen_ref = slab.positions[:-1].copy()
+        lx = float(slab.cell[0, 0])
+        ly = float(slab.cell[1, 1])
+        spacing = lx / 3.0
+        final = slab.copy()
+        # Adjacent hollow across the x = 0 periodic boundary.
+        final.positions[-1, 0] = (slab.positions[-1, 0] - spacing) % lx
+        spy = _RawPositionSpy()
+        result = gpr_optim.neb(slab, final, spy, n_images=5)
+        assert result.converged
+        assert result.barrier == pytest.approx(0.344, abs=0.02)
+
+        # The path crossed the x = 0 periodic bridge rather than traversing the cell interior.
+        saddle_x = float(result.saddle.positions[-1, 0]) % lx
+        assert min(saddle_x, lx - saddle_x) < 0.15
+
+        # The periodic cell (with open z zeroed) and packed moving count reach the engine.
+        expected_cell = [lx, 0.0, 0.0, 0.0, ly, 0.0, 0.0, 0.0, 0.0]
+        assert result.config.engine["gpneb"]["n_atoms"] == 1
+        assert np.allclose(result.raw.prepared.gpneb_config.cell, expected_cell)
+        assert np.allclose(result.raw.prepared.atoms_config.cell, expected_cell)
+        assert list(result.raw.prepared.gp_params["cell_periodic"]) == [1, 1, 0]
+
+        # Fixed slab atoms stay bitwise unchanged in the engine result, oracle calls, and band
+        # without relying on FixAtoms.adjust_positions.
+        assert spy.seen_positions
+        for pos in spy.seen_positions:
+            assert np.array_equal(pos[:-1], frozen_ref)
+        for frame in result.evaluations:
+            assert np.array_equal(frame.positions[:-1], frozen_ref)
+        for i, img in enumerate(result.images):
+            raw_img = np.asarray(result.raw.neb_result.image_positions(i))
+            assert raw_img.size == 3
+            stripped = img.copy()
+            stripped.set_constraint()
+            assert np.array_equal(stripped.positions[:-1], frozen_ref)
+
+    def test_frozen_2x2_fcc100_slab(self):
+        slab, final = _cu_2x2_hop()
+        frozen_ref = slab.positions[:-1].copy()
+        lx = float(slab.cell[0, 0])
+
+        spy = _RawPositionSpy()
+        result = gpr_optim.neb(slab, final, spy, n_images=5)
+        assert result.converged
+        assert result.oracle_calls == 16
+        assert result.barrier == pytest.approx(0.4324, abs=0.02)
+        _assert_oracle_force_at_saddle(result)
+
+        saddle_x = float(result.saddle.positions[-1, 0]) % lx
+        assert min(saddle_x, lx - saddle_x, abs(saddle_x - 0.5 * lx)) < 0.15
+        for pos in spy.seen_positions:
+            assert np.array_equal(pos[:-1], frozen_ref)
+
+    def test_gprd_zbl_converges_the_frozen_2x2_fcc100_slab(self):
+        slab, final = _cu_2x2_hop()
+        result = gpr_optim.neb(slab, final, EMT(), n_images=5, model_profile="gprd_zbl")
+        assert result.converged
+        assert result.oracle_calls == 12
+        assert result.barrier == pytest.approx(0.4324, abs=0.02)
+        _assert_oracle_force_at_saddle(result)
 
     def test_calculators_are_called_once_per_oracle_call(self, reactant, product):
         calls = []
@@ -921,6 +1047,17 @@ class TestNEBErrors:
         held.set_constraint(FixAtoms([0]))
         with pytest.raises(InvalidArgumentError, match="fixed atom 0"):
             gpr_optim.neb(held, product, lj())
+
+    def test_every_atom_fixed(self, reactant, product):
+        r = reactant.copy()
+        p = reactant.copy()
+        p.positions[-1, 0] += 0.2
+        r.set_constraint(FixAtoms(range(len(r))))
+        p.set_constraint(FixAtoms(range(len(p))))
+        with pytest.raises(
+            InvalidArgumentError, match="every atom of reactant is fixed"
+        ):
+            gpr_optim.neb(r, p, lj())
 
     def test_other_constraints(self, reactant, product):
         held = reactant.copy()
@@ -1173,18 +1310,50 @@ class TestDimer:
         )
 
     def test_frozen_slab(self):
-        slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
-        add_adsorbate(slab, "Au", 1.9, "hollow")
-        slab.pbc = [True, True, False]
-        slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
-        spacing = slab.cell[0, 0] / 2
+        slab = _periodic_slab()
+        frozen_ref = slab.positions[:-1].copy()
+        lx = float(slab.cell[0, 0])
+        ly = float(slab.cell[1, 1])
+        spacing = lx / 3.0
         start = slab.copy()
-        start.positions[-1, 0] += 0.6 * spacing
-        result = gpr_optim.dimer(start, EMT())
-        shift = result.atoms.positions[-1, 0] - slab.positions[-1, 0]
+        # Start near x = lx, pointing across the periodic boundary towards the
+        # hollow at x = spacing / 2; the two bridge Al atoms sit at x = 0 across
+        # the boundary (~2.40 A by minimum image, ~8.58 A unwrapped).
+        start.positions[-1, 0] = lx - 0.12 * spacing
+        spy = _RawPositionSpy()
+        result = gpr_optim.dimer(
+            start, spy, towards=slab, parameters={"actdist_fro": 3.0}
+        )
         assert result.converged
-        assert shift == pytest.approx(spacing / 2, abs=0.05)
-        assert np.array_equal(result.atoms.positions[:-1], start.positions[:-1])
+        saddle_x = float(result.atoms.positions[-1, 0]) % lx
+        assert min(saddle_x, lx - saddle_x) < 0.05
+
+        # The periodic cell (with open z zeroed) reached AtomsConfiguration and AtomicDimer,
+        # activating the two x = 0 bridge Al neighbours across the periodic boundary.
+        ac = gpr_optim.make_atoms_configuration(
+            start,
+            gp_params={"actdist_fro": 3.0},
+            frozen_indices=list(range(len(start) - 1)),
+        )
+        assert ac.nn_frozen == 2
+        expected_cell = [lx, 0.0, 0.0, 0.0, ly, 0.0, 0.0, 0.0, 0.0]
+        assert np.allclose(result.raw.atoms_config.cell, expected_cell)
+        assert result.raw.atoms_config.nn_frozen == 2
+        assert list(result.raw.cell_periodic) == [1, 1, 0]
+        assert np.allclose(
+            np.asarray(result.raw.cell_dimensions).reshape(3, 3)[[0, 1]],
+            slab.cell.array[[0, 1]],
+        )
+
+        # Fixed slab atoms stay bitwise unchanged in every oracle call and on the result.
+        assert spy.seen_positions
+        for pos in spy.seen_positions:
+            assert np.array_equal(pos[:-1], frozen_ref)
+        for frame in result.evaluations:
+            assert np.array_equal(frame.positions[:-1], frozen_ref)
+        stripped = result.atoms.copy()
+        stripped.set_constraint()
+        assert np.array_equal(stripped.positions[:-1], frozen_ref)
         assert np.all(result.forces[:-1] == 0.0)
 
     def test_repr_names_the_outcome(self, near_saddle):
@@ -1397,15 +1566,45 @@ class TestMinimize:
         assert (tmp_path / "min.xyz").exists()
 
     def test_frozen_slab(self):
-        slab = fcc100("Al", size=(2, 2, 2), vacuum=6.0)
-        add_adsorbate(slab, "Au", 1.9, "hollow")
-        slab.pbc = [True, True, False]
-        slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
+        slab = _periodic_slab()
+        frozen_ref = slab.positions[:-1].copy()
+        lx = float(slab.cell[0, 0])
+        ly = float(slab.cell[1, 1])
+        spacing = lx / 3.0
         start = slab.copy()
-        start.positions[-1, 0] += 0.6 * slab.cell[0, 0] / 2
-        result = gpr_optim.minimize(start, EMT())
+        # Start near x = 0 on the side descending across the periodic boundary into
+        # the hollow at x = lx - 0.5 * spacing; two bridge Al neighbours sit across x = 0.
+        start.positions[-1, 0] = (-0.12 * spacing) % lx
+        spy = _RawPositionSpy()
+        result = gpr_optim.minimize(start, spy)
         assert result.converged
-        assert np.array_equal(result.atoms.positions[:-1], start.positions[:-1])
+
+        # Raw engine coordinates and gradients keep fixed slab atoms bitwise unchanged
+        # without relying on Atoms.set_positions / FixAtoms.adjust_positions.
+        raw_final = np.asarray(result.raw.x_final, dtype=float).reshape(-1, 3)
+        raw_grad = np.asarray(result.raw.g_final, dtype=float).reshape(-1, 3)
+        assert np.array_equal(raw_final[:-1], frozen_ref)
+        assert np.all(raw_grad[:-1] == 0.0)
+        assert np.linalg.norm(raw_grad[-1]) < result.fmax
+        assert spy.seen_positions
+        for pos in spy.seen_positions:
+            assert np.array_equal(pos[:-1], frozen_ref)
+        for frame in result.evaluations:
+            assert np.array_equal(frame.positions[:-1], frozen_ref)
+        stripped = result.atoms.copy()
+        stripped.set_constraint()
+        assert np.array_equal(stripped.positions[:-1], frozen_ref)
+        assert np.all(result.forces[:-1] == 0.0)
+
+        # The periodic cell (with open z zeroed) and frozen mask reached AtomsConfiguration.
+        expected_cell = [lx, 0.0, 0.0, 0.0, ly, 0.0, 0.0, 0.0, 0.0]
+        ac = gpr_optim.make_atoms_configuration(start)
+        assert ac.count_moving_atoms() == 1
+        assert np.allclose(ac.cell, expected_cell)
+        target_x = (slab.positions[-1, 0] - spacing) % lx
+        min_x = float(raw_final[-1, 0]) % lx
+        dx = abs(min_x - target_x)
+        assert min(dx, lx - dx) < 0.05
 
     def test_repr(self, near_saddle):
         assert repr(gpr_optim.minimize(near_saddle, lj())).startswith(

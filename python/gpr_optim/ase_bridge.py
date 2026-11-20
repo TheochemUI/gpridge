@@ -23,6 +23,7 @@ from typing import Any, Callable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from gpr_optim._adapters import (
+    ase_mic_cell,
     ase_potential as _ase_potential_fn,
     atoms_config_from_ase,
     observation_from_ase,
@@ -34,6 +35,22 @@ ase_potential = _ase_potential_fn
 
 OracleFn = Callable[[np.ndarray], Tuple[float, np.ndarray]]
 """Signature of an oracle. It takes flat positions and returns the energy and the flat gradient."""
+
+
+def _ase_fix_indices(atoms: Any) -> List[int]:
+    """Sorted ``FixAtoms`` indices on ``atoms`` (empty when none are attached)."""
+    constraints = getattr(atoms, "constraints", ()) or ()
+    if not constraints:
+        return []
+    try:
+        from ase.constraints import FixAtoms
+    except ImportError:
+        return []
+    fixed: set[int] = set()
+    for constraint in constraints:
+        if isinstance(constraint, FixAtoms):
+            fixed.update(int(i) for i in constraint.get_indices())
+    return sorted(fixed)
 
 
 def require_ase():
@@ -126,24 +143,43 @@ def images_from_endpoints(
     n_atoms = len(reactant)
     if len(product) != n_atoms:
         raise ValueError("reactant and product atom counts differ")
+    frozen = set(_ase_fix_indices(reactant))
+    cell = ase_mic_cell(reactant)
+    extra_kw: dict[str, Any] = {}
+    if frozen:
+        extra_kw["moving_atoms"] = [i not in frozen for i in range(n_atoms)]
+    if any(c != 0.0 for c in cell):
+        extra_kw["cell"] = cell
     method = str(path_method).strip().lower().replace("-", "_")
     if method in ("", "idpp"):
         method = "idpp"
     if method == "linear":
-        path = neb_linear_path(R0, R1, n_inter, float(spring_constant))
+        path = neb_linear_path(R0, R1, n_inter, float(spring_constant), **extra_kw)
     elif method == "idpp":
-        path = neb_idpp_path(R0, R1, n_inter, n_atoms)
+        path = neb_idpp_path(R0, R1, n_inter, n_atoms, **extra_kw)
     elif method in ("idpp_collective", "collective_idpp", "s_idpp"):
         path = neb_idpp_collective_path(
-            R0, R1, n_inter, n_atoms, float(spring_constant)
+            R0, R1, n_inter, n_atoms, float(spring_constant), **extra_kw
         )
     elif method == "sidpp":
         path = neb_sidpp_path(
-            R0, R1, n_inter, n_atoms, float(spring_constant), float(sidpp_alpha)
+            R0,
+            R1,
+            n_inter,
+            n_atoms,
+            float(spring_constant),
+            float(sidpp_alpha),
+            **extra_kw,
         )
     elif method in ("sidpp_geodesic", "geodesic_sidpp", "geodesic"):
         path = neb_sidpp_geodesic_path(
-            R0, R1, n_inter, n_atoms, float(spring_constant), float(sidpp_alpha)
+            R0,
+            R1,
+            n_inter,
+            n_atoms,
+            float(spring_constant),
+            float(sidpp_alpha),
+            **extra_kw,
         )
     else:
         raise InvalidArgumentError(
@@ -159,7 +195,7 @@ def images_from_endpoints(
             atoms = product.copy()
         else:
             atoms = reactant.copy()
-        atoms.set_positions(path[i].reshape(n_atoms, 3))
+        atoms.set_positions(path[i].reshape(n_atoms, 3), apply_constraint=False)
         atoms.info["image_index"] = i
         atoms.info["is_endpoint"] = i == 0 or i == path.shape[0] - 1
         images.append(atoms)
@@ -172,6 +208,7 @@ def neb_oracle_from_calculator(
     *,
     gp: Any = None,
     observers: Any = None,
+    moving_indices: Optional[Sequence[int]] = None,
 ) -> OracleFn:
     """Build ``(positions_flat) -> (energy, gradient)`` for ``gp_neb`` / ``run_ocineb``.
 
@@ -181,12 +218,27 @@ def neb_oracle_from_calculator(
     each evaluation is reported to it.
     """
     n_atoms = len(template)
+    base_positions = np.asarray(template.get_positions(), dtype=np.float64).copy()
+    moving = (
+        np.asarray(moving_indices, dtype=int) if moving_indices is not None else None
+    )
+    packed = moving is not None and moving.size < n_atoms
 
     def _oracle(positions_flat):
+        flat = np.asarray(positions_flat, dtype=np.float64).reshape(-1)
         atoms = template.copy()
-        atoms.set_positions(
-            np.asarray(positions_flat, dtype=np.float64).reshape(n_atoms, 3)
-        )
+        if packed and flat.size == 3 * moving.size:
+            full = base_positions.copy()
+            full[moving] = flat.reshape(moving.size, 3)
+            atoms.set_positions(full, apply_constraint=False)
+            pack_grad = True
+        elif flat.size == 3 * n_atoms:
+            atoms.set_positions(flat.reshape(n_atoms, 3), apply_constraint=False)
+            pack_grad = False
+        else:
+            raise ValueError(
+                f"oracle received {flat.size} coordinates for {n_atoms} atoms"
+            )
         atoms.calc = calculator
         energy = float(atoms.get_potential_energy())
         forces = np.asarray(atoms.get_forces(), dtype=np.float64).copy()
@@ -194,7 +246,10 @@ def neb_oracle_from_calculator(
             gp.add_evaluated_observation(atoms, energy, forces)
         if observers is not None:
             observers.notify(atoms, energy, forces)
-        grad = (-forces).reshape(-1).astype(np.float64)
+        if pack_grad:
+            grad = (-forces[moving]).reshape(-1).astype(np.float64)
+        else:
+            grad = (-forces).reshape(-1).astype(np.float64)
         return energy, grad
 
     return _oracle
@@ -215,7 +270,9 @@ def dimer_force_fn_from_calculator(
 
     def _force_callback(positions, atomic_numbers, forces, box):
         local = template.copy()
-        local.set_positions(np.asarray(positions, dtype=np.float64))
+        local.set_positions(
+            np.asarray(positions, dtype=np.float64), apply_constraint=False
+        )
         local.calc = calculator
         energy = float(local.get_potential_energy())
         force_values = np.asarray(local.get_forces(), dtype=np.float64)
@@ -232,10 +289,24 @@ def dimer_force_fn_from_calculator(
 def apply_gpneb_result(images: Sequence[Any], result: Any) -> None:
     """Push ``GPNEBResult`` geometries and energies into ASE images."""
     n = len(images)
+    if n == 0:
+        return
+    n_atoms = len(images[0])
+    frozen = _ase_fix_indices(images[0])
+    moving = np.setdiff1d(np.arange(n_atoms), frozen).astype(int)
     energies = result.image_energies()
     for i in range(n):
-        positions = np.asarray(result.image_positions(i), dtype=np.float64)
-        images[i].set_positions(positions.reshape(-1, 3))
+        positions = np.asarray(result.image_positions(i), dtype=np.float64).reshape(-1)
+        if positions.size == 3 * n_atoms:
+            images[i].set_positions(
+                positions.reshape(n_atoms, 3), apply_constraint=False
+            )
+        elif frozen and positions.size == 3 * moving.size:
+            full = np.asarray(images[i].get_positions(), dtype=np.float64).copy()
+            full[moving] = positions.reshape(moving.size, 3)
+            images[i].set_positions(full, apply_constraint=False)
+        else:
+            images[i].set_positions(positions.reshape(-1, 3))
         images[i].info["energy"] = float(energies[i])
         images[i].info["image_index"] = i
         images[i].info["is_endpoint"] = i == 0 or i == n - 1
@@ -253,7 +324,13 @@ def make_atoms_configuration(
 
     if gp_params is None:
         gp_params = default_gpr_parameters()
+    if frozen_indices is None:
+        detected = _ase_fix_indices(atoms)
+        if detected:
+            frozen_indices = detected
     ac = atoms_config_from_ase(atoms, frozen_indices=frozen_indices)
+    if gp_params.get("gp_nonperiodic", False):
+        ac.cell = [0.0] * 9
     atom_types = atoms.get_atomic_numbers().tolist()
     unique_types = sorted(set(atom_types))
     type_map = {t: i for i, t in enumerate(unique_types)}

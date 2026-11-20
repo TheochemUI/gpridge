@@ -55,7 +55,7 @@ print(band)
 
 #+DOC_OUTPUT:
 #+begin_example
-NEBResult(converged=True, barrier=0.3420 eV, oracle_calls=<n>, images=10, stop_reason='converged')
+NEBResult(converged=True, barrier=0.3426 eV, oracle_calls=<n>, images=10, stop_reason='converged')
 #+end_example
 
 The first nine lines build the system. Everything below the slab is
@@ -122,13 +122,13 @@ slab.pbc = [True, True, False]
 slab.set_constraint(FixAtoms(indices=range(len(slab) - 1)))
 start = slab.copy()
 start.positions[-1, 0] += 0.6 * slab.cell[0, 0] / 2
-saddle = gpr_optim.dimer(start, EMT())
+saddle = gpr_optim.dimer(start, EMT(), fmax=0.01)
 print(saddle)
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-DimerResult(converged=True, energy=3.7276 eV, oracle_calls=<n>, curvature=-0.7383, stop_reason='force_converged')
+DimerResult(converged=True, energy=3.728<s> eV, oracle_calls=<n>, curvature=-<s>, stop_reason='force_converged')
 #+end_example
 
 The initial dimer direction is a random direction over the moving atoms. It
@@ -148,14 +148,16 @@ assert saddle.curvature < 0
 
 #+DOC_OUTPUT:
 #+begin_example
-adatom 1.48 A from the hollow; the bridge is 1.43 A
-energy 3.728 eV, curvature -0.74 eV/A^2
+adatom 1.43 A from the hollow; the bridge is 1.43 A
+energy 3.728 eV, curvature -<s> eV/A^2
 #+end_example
 
-The search stops when the force is below 0.1 eV/Angstrom, the default
-tolerance of the dimer parameters, which =gprd= uses too. At that force the
-adatom is 0.05 Angstrom from the bridge. Pass a smaller =fmax= to stop
-closer to it.
+The search stops when the largest force on a moving atom is below =fmax=,
+here 0.01 eV/Angstrom. Without =fmax= it stops at 0.1 eV/Angstrom, the
+default tolerance of the dimer parameters, which =gprd= uses too. The
+energy changes slowly along the hop near the bridge, so at that force the
+adatom can stop a tenth of an Angstrom from the bridge. At 0.01
+eV/Angstrom it stops within 0.05 Angstrom of it.
 
 - =saddle.atoms= is the saddle geometry with its energy and forces attached.
   =saddle.energy= is the absolute energy in eV, checked against the
@@ -184,7 +186,7 @@ assert abs(refined.energy - saddle.energy) < 0.01
 
 #+DOC_OUTPUT:
 #+begin_example
-DimerResult(converged=True, energy=3.7260 eV, oracle_calls=<n>, curvature=nan, stop_reason='force_converged')
+DimerResult(converged=True, energy=3.7266 eV, oracle_calls=<n>, curvature=nan, stop_reason='force_converged')
 #+end_example
 
 The energies of the two dimer runs agree to within 0.01 eV. The curvature

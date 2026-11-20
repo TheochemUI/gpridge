@@ -678,7 +678,7 @@ class TestDimerFromTheLoader:
         assert by_default.oracle_calls == 8
         assert by_config.energy == pytest.approx(by_argument.energy, abs=1e-9)
         assert by_config.energy == pytest.approx(-7.5361, abs=1e-3)
-        assert by_default.energy == pytest.approx(-8.4963, abs=1e-3)
+        assert by_default.energy == pytest.approx(-8.4940, abs=1e-3)
 
     def test_an_unknown_profile_name_raises(self, near_saddle):
         with pytest.raises(

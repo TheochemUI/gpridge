@@ -686,6 +686,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.log_rank_block_cholesky.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "amsgrad") {
       p.amsgrad.value = cast_param<bool>(key, val_obj, "bool");
+    } else if (key == "gp_nonperiodic") {
+      p.gp_nonperiodic.value = cast_param<bool>(key, val_obj, "bool") ? 1 : 0;
     }
     // string fields
     else if (key == "method_rot") {
@@ -1525,6 +1527,18 @@ NB_MODULE(_core, m) {
               "nn_frozen from the active count and maintain that fixed size. "
               "Set false (with nn_frozen=0) for the pure radius / monotonic "
               "rule. Default true.")
+      .def_prop_rw(
+          "cell",
+          [](const gpr::AtomsConfiguration &self) {
+            std::array<double, 9> out{};
+            std::copy(std::begin(self.cell), std::end(self.cell), out.begin());
+            return out;
+          },
+          [](gpr::AtomsConfiguration &self, const std::array<double, 9> &in) {
+            std::copy(in.begin(), in.end(), std::begin(self.cell));
+          },
+          "Periodic cell as nine row-major numbers (a, b, c); open axes "
+          "carry zero rows.")
       .def("clear", &gpr::AtomsConfiguration::clear, "Reset all fields.")
       .def("count_moving_atoms", &gpr::AtomsConfiguration::countMovingAtoms,
            "Return the number of non-frozen atoms.")
@@ -3559,12 +3573,38 @@ NB_MODULE(_core, m) {
     return M;
   };
 
+  const auto to_moving_mask =
+      [](const std::optional<std::vector<bool>> &moving_atoms)
+      -> std::vector<char> {
+    if (!moving_atoms.has_value())
+      return {};
+    std::vector<char> out(moving_atoms->size());
+    for (std::size_t i = 0; i < moving_atoms->size(); ++i)
+      out[i] = (*moving_atoms)[i] ? 1 : 0;
+    return out;
+  };
+  const auto has_periodic_cell =
+      [](const std::optional<std::array<double, 9>> &cell) -> bool {
+    return cell.has_value() && gpr::geometry::cellIsMicLattice(cell->data());
+  };
+
   m.def(
       "neb_linear_path",
-      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-         int n_intermediate, double spring_constant) -> gpr::EigenMatrix {
+      [to_moving_mask, has_periodic_cell](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, double spring_constant,
+          const std::optional<std::vector<bool>> &moving_atoms,
+          const std::optional<std::array<double, 9>> &cell)
+          -> gpr::EigenMatrix {
         gpr::neb::NEBPath path(initial, final_state, n_intermediate,
                                spring_constant);
+        if (has_periodic_cell(cell))
+          path.setPeriodicCell(*cell);
+        auto mask = to_moving_mask(moving_atoms);
+        if (!mask.empty())
+          path.setMovingAtoms(std::move(mask));
+        if (has_periodic_cell(cell) || moving_atoms.has_value())
+          path.interpolateFromEndpoints();
         const int n = path.numImages();
         const int d = static_cast<int>(initial.size());
         gpr::EigenMatrix M(n, d);
@@ -3573,90 +3613,143 @@ NB_MODULE(_core, m) {
         return M;
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a,
-      "spring_constant"_a = 0.1,
+      "spring_constant"_a = 0.1, "moving_atoms"_a = nb::none(),
+      "cell"_a = nb::none(),
       "Step: linear interpolate n_intermediate images between endpoints.\n"
       "Returns positions matrix shape (n_intermediate+2, 3*n_atoms).");
 
   m.def(
       "neb_idpp_path",
-      [stack_full_path](const Eigen::VectorXd &initial,
-                        const Eigen::VectorXd &final_state, int n_intermediate,
-                        int n_atoms, int max_iter, double force_tol,
-                        double step_size) -> gpr::EigenMatrix {
+      [stack_full_path, to_moving_mask, has_periodic_cell](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, int n_atoms, int max_iter, double force_tol,
+          double step_size,
+          const std::optional<std::vector<bool>> &moving_atoms,
+          const std::optional<std::array<double, 9>> &cell)
+          -> gpr::EigenMatrix {
+        const auto mask = to_moving_mask(moving_atoms);
+        const std::array<double, 9> *cell_ptr =
+            has_periodic_cell(cell) ? &(*cell) : nullptr;
         std::vector<Eigen::VectorXd> mids;
         {
           nb::gil_scoped_release release;
-          mids = gpr::neb::idppInterpolation(initial, final_state,
-                                             n_intermediate, n_atoms, max_iter,
-                                             force_tol, step_size);
+          if (!mask.empty() || cell_ptr != nullptr) {
+            mids = gpr::neb::idppInterpolation(
+                initial, final_state, n_intermediate, n_atoms, mask, max_iter,
+                force_tol, step_size, cell_ptr);
+          } else {
+            mids = gpr::neb::idppInterpolation(initial, final_state,
+                                               n_intermediate, n_atoms,
+                                               max_iter, force_tol, step_size);
+          }
         }
         return stack_full_path(initial, final_state, mids);
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "max_iter"_a = 200, "force_tol"_a = 0.01, "step_size"_a = 0.1,
+      "moving_atoms"_a = nb::none(), "cell"_a = nb::none(),
       "Step: per-image IDPP path (eOn NEBInit.IDPP). Returns full path "
       "matrix.");
 
   m.def(
       "neb_idpp_collective_path",
-      [stack_full_path](
+      [stack_full_path, to_moving_mask, has_periodic_cell](
           const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
           int n_intermediate, int n_atoms, double spring_constant, int max_iter,
-          double force_tol, double step_size) -> gpr::EigenMatrix {
+          double force_tol, double step_size,
+          const std::optional<std::vector<bool>> &moving_atoms,
+          const std::optional<std::array<double, 9>> &cell)
+          -> gpr::EigenMatrix {
+        const auto mask = to_moving_mask(moving_atoms);
+        const std::array<double, 9> *cell_ptr =
+            has_periodic_cell(cell) ? &(*cell) : nullptr;
         std::vector<Eigen::VectorXd> mids;
         {
           nb::gil_scoped_release release;
-          mids = gpr::neb::collectiveIdppInterpolation(
-              initial, final_state, n_intermediate, n_atoms, spring_constant,
-              max_iter, force_tol, step_size);
+          if (!mask.empty() || cell_ptr != nullptr) {
+            mids = gpr::neb::collectiveIdppInterpolation(
+                initial, final_state, n_intermediate, n_atoms, mask,
+                spring_constant, max_iter, force_tol, step_size, cell_ptr);
+          } else {
+            mids = gpr::neb::collectiveIdppInterpolation(
+                initial, final_state, n_intermediate, n_atoms, spring_constant,
+                max_iter, force_tol, step_size);
+          }
         }
         return stack_full_path(initial, final_state, mids);
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "spring_constant"_a = 0.1, "max_iter"_a = 500, "force_tol"_a = 0.01,
-      "step_size"_a = 0.05,
+      "step_size"_a = 0.05, "moving_atoms"_a = nb::none(),
+      "cell"_a = nb::none(),
       "Step: collective IDPP (S-IDPP collective). Full path matrix.");
 
   m.def(
       "neb_sidpp_path",
-      [stack_full_path](const Eigen::VectorXd &initial,
-                        const Eigen::VectorXd &final_state, int n_intermediate,
-                        int n_atoms, double spring_constant, double alpha,
-                        int relax_steps, int max_iter, double force_tol,
-                        double step_size) -> gpr::EigenMatrix {
+      [stack_full_path, to_moving_mask, has_periodic_cell](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, int n_atoms, double spring_constant, double alpha,
+          int relax_steps, int max_iter, double force_tol, double step_size,
+          const std::optional<std::vector<bool>> &moving_atoms,
+          const std::optional<std::array<double, 9>> &cell)
+          -> gpr::EigenMatrix {
+        const auto mask = to_moving_mask(moving_atoms);
+        const std::array<double, 9> *cell_ptr =
+            has_periodic_cell(cell) ? &(*cell) : nullptr;
         std::vector<Eigen::VectorXd> mids;
         {
           nb::gil_scoped_release release;
-          mids = gpr::neb::sidppInterpolation(
-              initial, final_state, n_intermediate, n_atoms, spring_constant,
-              alpha, relax_steps, max_iter, force_tol, step_size);
+          if (!mask.empty() || cell_ptr != nullptr) {
+            mids = gpr::neb::sidppInterpolation(
+                initial, final_state, n_intermediate, n_atoms, mask,
+                spring_constant, alpha, relax_steps, max_iter, force_tol,
+                step_size, cell_ptr);
+          } else {
+            mids = gpr::neb::sidppInterpolation(
+                initial, final_state, n_intermediate, n_atoms, spring_constant,
+                alpha, relax_steps, max_iter, force_tol, step_size);
+          }
         }
         return stack_full_path(initial, final_state, mids);
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
       "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
+      "moving_atoms"_a = nb::none(), "cell"_a = nb::none(),
       "Step: Sequential IDPP path growth (SIDPP). Full path matrix.");
 
   m.def(
       "neb_sidpp_geodesic_path",
-      [stack_full_path](const Eigen::VectorXd &initial,
-                        const Eigen::VectorXd &final_state, int n_intermediate,
-                        int n_atoms, double spring_constant, double alpha,
-                        int relax_steps, int max_iter, double force_tol,
-                        double step_size) -> gpr::EigenMatrix {
+      [stack_full_path, to_moving_mask, has_periodic_cell](
+          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+          int n_intermediate, int n_atoms, double spring_constant, double alpha,
+          int relax_steps, int max_iter, double force_tol, double step_size,
+          const std::optional<std::vector<bool>> &moving_atoms,
+          const std::optional<std::array<double, 9>> &cell)
+          -> gpr::EigenMatrix {
+        const auto mask = to_moving_mask(moving_atoms);
+        const std::array<double, 9> *cell_ptr =
+            has_periodic_cell(cell) ? &(*cell) : nullptr;
         std::vector<Eigen::VectorXd> mids;
         {
           nb::gil_scoped_release release;
-          mids = gpr::neb::geodesicSidppInterpolation(
-              initial, final_state, n_intermediate, n_atoms, spring_constant,
-              alpha, relax_steps, max_iter, force_tol, step_size);
+          if (!mask.empty() || cell_ptr != nullptr) {
+            mids = gpr::neb::geodesicSidppInterpolation(
+                initial, final_state, n_intermediate, n_atoms, mask,
+                spring_constant, alpha, relax_steps, max_iter, force_tol,
+                step_size, cell_ptr);
+          } else {
+            mids = gpr::neb::geodesicSidppInterpolation(
+                initial, final_state, n_intermediate, n_atoms, spring_constant,
+                alpha, relax_steps, max_iter, force_tol, step_size);
+          }
         }
         return stack_full_path(initial, final_state, mids);
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
       "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
       "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
+      "moving_atoms"_a = nb::none(), "cell"_a = nb::none(),
       "Step: Geodesic-SIDPP (inverse-distance targets). Full path matrix.");
 
   nb::enum_<gpr::neb::GPNEBStopReason>(

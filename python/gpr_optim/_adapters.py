@@ -72,6 +72,31 @@ def ase_potential(atoms):
     return _potential
 
 
+def ase_mic_cell(atoms):
+    """Return the 9-element row-major MIC lattice with open axes zeroed."""
+    import numpy as np
+    from gpr_optim.errors import InvalidArgumentError
+
+    pbc = getattr(atoms, "pbc", None)
+    cell_obj = getattr(atoms, "cell", None)
+    if pbc is None or cell_obj is None:
+        return [0.0] * 9
+    periodic = np.asarray(pbc, dtype=bool)
+    if not periodic.any():
+        return [0.0] * 9
+    raw = cell_obj.array if hasattr(cell_obj, "array") else cell_obj
+    rows = np.array(raw, dtype=np.float64, copy=True).reshape(3, 3)
+    if not np.isfinite(rows[periodic]).all() or (
+        np.linalg.matrix_rank(rows[periodic]) != int(periodic.sum())
+    ):
+        raise InvalidArgumentError(
+            "a periodic configuration requires finite, linearly independent "
+            "cell vectors on its periodic axes"
+        )
+    rows[~periodic] = 0.0
+    return [float(x) for x in rows.reshape(9)]
+
+
 def atoms_config_from_ase(atoms, frozen_indices=None):
     """Create an :class:`AtomsConfiguration` from an ASE ``Atoms`` object.
 
@@ -96,6 +121,7 @@ def atoms_config_from_ase(atoms, frozen_indices=None):
     cfg.atomic_nrs = np.array(atoms.get_atomic_numbers(), dtype=np.int32).reshape(1, -1)
     cfg.atomic_masses = np.asarray(atoms.get_masses(), dtype=np.float64)
     cfg.id = np.arange(n, dtype=np.uint32).reshape(1, -1)
+    cfg.cell = ase_mic_cell(atoms)
 
     frozen = np.zeros((1, n), dtype=np.uint8)
     if frozen_indices is not None:

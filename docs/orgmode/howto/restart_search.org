@@ -48,7 +48,7 @@ print(part.converged, part.stop_reason, part.oracle_calls)
 
 #+DOC_OUTPUT:
 #+begin_example
-False oracle_budget 19
+False oracle_budget 20
 #+end_example
 
 =max_oracle_calls= limits the evaluations of the true potential. Pass the

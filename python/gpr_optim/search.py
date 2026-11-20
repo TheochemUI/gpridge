@@ -263,7 +263,16 @@ class NEBResult(SearchResult):
         ``(n_atoms, 3)``: the central difference of its two neighbours."""
         i = min(max(self.saddle_index, 1), len(self.images) - 2)
         pos = self.positions
-        t = pos[i + 1] - pos[i - 1]
+        t = np.array(pos[i + 1] - pos[i - 1], dtype=np.float64)
+        template = self.images[0]
+        if np.any(template.pbc) and np.any(template.cell.array):
+            from ase.geometry import find_mic
+
+            delta, _ = find_mic(t, template.cell, template.pbc)
+            t = np.asarray(delta, dtype=np.float64)
+        fixed = fixed_atom_indices(template)
+        if fixed:
+            t[fixed] = 0.0
         return t / np.linalg.norm(t)
 
     def write(self, path: Any, **kwargs: Any) -> None:
@@ -556,15 +565,15 @@ def _route_options(
 
 
 def _check_fixed_atoms_hold(images: Sequence) -> None:
-    """Raise unless the ``FixAtoms`` atoms of the first image sit still.
-
-    The band moves every atom, and the oracle puts a fixed atom back at its
-    position in the first image. That is a frozen atom only when the other
-    images hold it at the same place.
-    """
+    """Raise unless ``FixAtoms`` leaves moving atoms and holds fixed ones still."""
     fixed = fixed_atom_indices(images[0])
     if not fixed:
         return
+    if len(fixed) >= len(images[0]):
+        raise InvalidArgumentError(
+            "every atom of reactant is fixed, so neb() has nothing to move; "
+            "remove some FixAtoms constraints"
+        )
     reference = np.asarray(images[0].get_positions())[fixed]
     for i, image in enumerate(images[1:], start=1):
         moved = np.flatnonzero(
@@ -643,6 +652,7 @@ def _build_band(
     r = as_atoms(reactant, argument="reactant", species=species, cell=cell, pbc=pbc)
     p = as_atoms(product, argument="product", species=species, cell=cell, pbc=pbc)
     check_same_system([r, p], "endpoint")
+    _check_fixed_atoms_hold([r, p])
     if np.array_equal(r.get_positions(), p.get_positions()):
         raise InvalidArgumentError(
             "reactant and product have identical positions, so there is no "
@@ -920,6 +930,9 @@ def neb(
         _config.apply_attributes(prepared.ocineb_config, base_oci, skip=covered)
         if loaded is not None:
             prepared.gp_params.update(loaded.gp_init)
+            if prepared.gp_params.get("gp_nonperiodic", False):
+                prepared.gpneb_config.cell = [0.0] * 9
+                prepared.atoms_config.cell = [0.0] * 9
         session.compute(fmax, prepared=prepared, apply=True)
     finally:
         session.close()

@@ -51,7 +51,7 @@ print(from_atoms)
 
 #+DOC_OUTPUT:
 #+begin_example
-DimerResult(converged=True, energy=-8.4806 eV, oracle_calls=<n>, curvature=<s>, stop_reason='force_converged')
+DimerResult(converged=True, energy=-8.4807 eV, oracle_calls=<n>, curvature=<s>, stop_reason='force_converged')
 #+end_example
 
 A file name, as a string or a =pathlib.Path=. A file whose first frame
