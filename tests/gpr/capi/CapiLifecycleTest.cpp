@@ -1038,14 +1038,27 @@ TEST(CapiRowsAgreeAndWarmRefit, RefusalsLeaveOutputsAndModelAlone)
                                            gradient, n_coords, 1, n_coords,
                                            GPR_NORM_L2, nullptr, &evidence),
               GPR_ERR_INVALID_ARG);
-    // Forces alone are never judged: a row without its energy is refused, as
-    // is one whose energy is not a number.
+    // Every measured input and oracle output must be finite.
     EXPECT_EQ(gpr_model_rows_agree_checked(model, position, n_coords, nullptr,
                                            0, gradient, n_coords, 1, n_coords,
                                            GPR_NORM_L2, &verdict, &evidence),
               GPR_ERR_INVALID_ARG);
     const double not_a_number = std::numeric_limits<double>::quiet_NaN();
     const double infinite_energy = std::numeric_limits<double>::infinity();
+    double non_finite_position[n_coords];
+    double non_finite_gradient[n_coords];
+    std::copy_n(position, n_coords, non_finite_position);
+    std::copy_n(gradient, n_coords, non_finite_gradient);
+    non_finite_position[0] = not_a_number;
+    non_finite_gradient[n_coords - 1] = infinite_energy;
+    EXPECT_EQ(gpr_model_rows_agree_checked(
+                  model, non_finite_position, n_coords, energy, 1, gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_rows_agree_checked(
+                  model, position, n_coords, energy, 1, non_finite_gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_ERR_INVALID_ARG);
     EXPECT_EQ(gpr_model_rows_agree_checked(
                   model, position, n_coords, &not_a_number, 1, gradient,
                   n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),

@@ -1135,9 +1135,9 @@ typedef enum {
  * error, in the gpr_conv_norm_t given by force_norm, or an energy error that
  * exceeds the posterior standard deviation at the row contributes
  * (e/sd)^2/2 - 1/2 nats of evidence against the posterior. A call never
- * accepts rows by their forces alone: the energy of every row is judged too,
- * and the rows are refused with GPR_ERR_INVALID_ARG when E is NULL or holds a
- * non-finite value.
+ * accepts rows by their forces alone: the energy of every row is judged too.
+ * The rows are refused with GPR_ERR_INVALID_ARG when a required array is NULL
+ * or any position, energy or gradient component is non-finite.
  *
  * The evidence is a budget that accumulates across calls. The model keeps the
  * evidence of every judged row since the last hyperparameter fit, so rows
@@ -1149,12 +1149,12 @@ typedef enum {
  * whether or not the caller appends it. Within the budget each row has a force
  * and an energy error below sqrt(3) posterior standard deviations.
  *
- * This is a refit heuristic. The evidence treats every component as an
- * independent Gaussian surprise: it ignores the covariance between the
- * energy, the forces and the rows, it is not a Bayes factor against an
- * alternative model, and it bounds neither the error of a quantity derived
- * from the posterior (an action or a rate) nor that of the posterior away
- * from the judged rows.
+ * This is a refit heuristic. The evidence treats each row's energy error and
+ * force-norm error as independent Gaussian surprises: it ignores covariance
+ * between those summaries and between rows, it is not a Bayes factor against
+ * an alternative model, and it bounds neither the error of a quantity derived
+ * from the posterior (an action or a rate) nor that of the posterior away from
+ * the judged rows.
  *
  * `verdict` receives a gpr_rows_verdict_t. GPR_ROWS_UNMEASURABLE leaves the
  * total unchanged. `evidence_nats` may be NULL; otherwise it receives the
