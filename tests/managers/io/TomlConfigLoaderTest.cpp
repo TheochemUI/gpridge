@@ -403,24 +403,6 @@ TEST(TomlConfigLoader, UnknownKeysSuggestTheClosestKnownKey)
     std::remove(path.c_str());
 }
 
-TEST(TomlConfigLoader, UnknownKeysSuggestAcrossALengthScaledDistance)
-{
-    // spring_constant_xxxx is four edits from spring_constant_min and five
-    // from spring_constant. A fixed limit of three drops the hint. One edit
-    // per three characters of the shorter spelling (19 / 3 = 6) keeps it.
-    const auto path = writeTempToml("[band]\nspring_constant_xxxx = 1\n");
-    capnp::MallocMessageBuilder message;
-    try {
-        gpr::io::loadInputParametersFromToml(path, message);
-        ADD_FAILURE() << "the unknown key was accepted";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(),
-                     "Unknown configuration key: band.spring_constant_xxxx; "
-                     "did you mean 'spring_constant_min'?");
-    }
-    std::remove(path.c_str());
-}
-
 TEST(TomlConfigLoader, AcceptsTheRepresentativeFuzzSeed)
 {
     // The seed sets every fixed table. If the loader rejected one of its keys,

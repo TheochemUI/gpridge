@@ -11,7 +11,7 @@ test_that("the C error text is the condition message", {
   expect_identical(err$status_name, status_name(err$status))
 })
 
-test_that("a GP mode on a length that is not three times an atom count is the C refusal", {
+test_that("a GP mode on the plain NEB entry is the C refusal", {
   err <- tryCatch(
     neb_search(
       function(x) list(energy = 0, gradient = x),
@@ -23,20 +23,6 @@ test_that("a GP mode on a length that is not three times an atom count is the C 
   expect_match(conditionMessage(err), "gpr_neb_search_gp", fixed = TRUE)
   expect_identical(conditionMessage(err), last_error_message())
   expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
-})
-
-test_that("the default GP mode runs when the length names atoms", {
-  out <- neb_search(
-    function(x) list(energy = sum(x * x) / 2, gradient = x),
-    c(0, 0, 0, 0.4, 0, 0),
-    c(0, 0, 0, 0.6, 0, 0),
-    n_images = 2L,
-    max_outer_iter = 3L,
-    conv_tol = 1
-  )
-  expect_type(out, "list")
-  expect_true(out$n_images >= 2L)
-  expect_true(out$gp_used)
 })
 
 test_that("atoms count moving atoms and pair types", {

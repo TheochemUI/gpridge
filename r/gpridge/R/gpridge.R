@@ -352,10 +352,8 @@ lennard_jones <- function(x, n_atoms, epsilon = 1, sigma = 1) {
 #' Nudged elastic band
 #'
 #' `oracle` is `function(positions)` and returns a list with numeric
-#' `energy` and `gradient`. `mode = "gp_oie"` or `"gp_aie"` runs when the
-#' coordinate length is three times an atom count. A length that is not a
-#' multiple of three is refused by `gpr_neb_search`; that failure is a
-#' `gpridge_error`.
+#' `energy` and `gradient`. `mode = "gp_oie"` or `"gp_aie"` is refused by
+#' the C entry `gpr_neb_search`; that failure is a `gpridge_error`.
 #'
 #' @param oracle R function of the positions.
 #' @param reactant,product Numeric endpoint coordinates of equal length.

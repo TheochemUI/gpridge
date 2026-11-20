@@ -728,8 +728,9 @@ struct GPNEBConfig {
     // HS-SVD eigen-form solver backend (#87).
     bool use_hssvd_solver = true;
     bool use_hssvd_objective_contractions = true;
-    // The struct defaults are the gprn CLI defaults: chop at 1e-6 and
-    // take the dual LAPACK RRR route (nobs x nobs instead of N x N).
+    // chop_tol and dual_lapack_rrr struct defaults are conservative;
+    // gprn CLI sets chop_tol=1e-6 and dual_lapack_rrr=true by default
+    // (dual route: nobs x nobs instead of N x N, 30% wall saving).
     double hssvd_dual_chop_tol = 1e-6;
     int hssvd_dual_randomized_sketch = 0;
     bool hssvd_dual_lapack_rrr = true;

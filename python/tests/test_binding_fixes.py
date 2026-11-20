@@ -418,18 +418,11 @@ def test_gpneb_interpolate_follows_use_idpp():
     np.testing.assert_allclose(
         neb.images[2].get_positions(), _linear_midpoint(), atol=1e-12
     )
-    # An explicit method wins over use_idpp. The crossing endpoints make
-    # an IDPP midpoint different from the linear one.
-    neb.interpolate("idpp")
-    with pytest.raises(AssertionError):
-        np.testing.assert_allclose(
-            neb.images[2].get_positions(), _linear_midpoint(), atol=1e-8
-        )
+    with pytest.raises(ValueError, match="use_idpp=False"):
+        neb.interpolate("idpp")
     neb.use_idpp = True
-    neb.interpolate("linear")
-    np.testing.assert_allclose(
-        neb.images[2].get_positions(), _linear_midpoint(), atol=1e-12
-    )
+    with pytest.raises(ValueError, match="use_idpp=True"):
+        neb.interpolate("linear")
 
 
 # ---------------------------------------------------------------------------

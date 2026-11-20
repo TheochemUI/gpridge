@@ -32,9 +32,6 @@ Header arguments on ``#+begin_src`` lines:
 ``:needs-option NAME``
     Run only when the meson build tree has the option NAME on (``use_capnp``,
     ``use_openmp``): a boolean that is true or a feature that is enabled.
-``:needs-hdf5``
-    Run only when the meson build has ``use_hdf5`` on. The gate that leaves
-    HDF5 off skips the block.
 ``:needs-bin NAME``
     Run only when the executable NAME is found (``gprn`` and ``gprd``
     resolve to the build tree).
@@ -254,8 +251,6 @@ def skip_reason(
     option = a.get("needs-option")
     if option and not build_option_on(build, option):
         return f"needs build option {option}"
-    if "needs-hdf5" in a and not build_option_on(build, "use_hdf5"):
-        return "needs hdf5"
     if a.get("eval", "").lower() in ("no", "never"):
         return f"eval no ({a.get('why', 'no reason')})"
     env_name = a.get("needs-env")
@@ -1060,8 +1055,7 @@ def classify(block: Block) -> str:
         return "data"
     if (
         "needs-env" in a
-        or         "needs-option" in a
-        or "needs-hdf5" in a
+        or "needs-option" in a
         or "needs-bin" in a
         or "needs-build" in a
         or "requires" in a
