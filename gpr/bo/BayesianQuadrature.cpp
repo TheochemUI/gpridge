@@ -71,6 +71,7 @@ struct Posterior {
     double evidence_offset = 0.0;
     Eigen::MatrixXd locations;
     Eigen::VectorXd targets;
+    /// Noise variance of each factored row, the extra noise included.
     Eigen::VectorXd noises;
     std::vector<Eigen::Index> original_to_merged;
     double log_determinant = 0.0;
@@ -921,14 +922,17 @@ public:
                                            HyperMode mode, double extra_noise,
                                            double signal_override = 0.0) const
     {
+        // The extra noise belongs to each observation, so coincident ones are
+        // pooled with it rather than sharing one copy.
+        const Eigen::VectorXd observation_noise = noise.array() + extra_noise;
         const MergedObservations merged =
-            mergeCoincident(points, values, noise, lengthscales);
+            mergeCoincident(points, values, observation_noise, lengthscales);
         const Eigen::MatrixXd& train_points =
             merged.merged ? merged.points : points;
         const Eigen::VectorXd& train_values =
             merged.merged ? merged.values : values;
         const Eigen::VectorXd& train_noise =
-            merged.merged ? merged.noise : noise;
+            merged.merged ? merged.noise : observation_noise;
         const Eigen::Index count = train_points.rows();
         const double average = train_values.mean();
         const double centered_sum =
@@ -964,8 +968,7 @@ public:
         if (marginalize_amplitude) {
             EigenMatrix unit_covariance = correlation;
             unit_covariance.diagonal().array() +=
-                (train_noise.array() + extra_noise) / sample_variance +
-                config_.jitter_sigma2;
+                train_noise.array() / sample_variance + config_.jitter_sigma2;
             const Factorization unit_factorization =
                 factorCovariance(std::move(unit_covariance), config_.kappa_max);
             Eigen::VectorXd unit_residual = train_values;
@@ -1000,8 +1003,8 @@ public:
         const double noise_scale =
             marginalize_amplitude ? signal / sample_variance : 1.0;
         covariance_matrix.diagonal().array() +=
-            noise_scale * (train_noise.array() + extra_noise) +
-            signal * config_.jitter_sigma2 + profiled_nugget;
+            noise_scale * train_noise.array() + signal * config_.jitter_sigma2 +
+            profiled_nugget;
         const Factorization factorization =
             factorCovariance(std::move(covariance_matrix), config_.kappa_max);
         Posterior posterior;
@@ -1112,10 +1115,10 @@ public:
                 -0.5 * (posterior.log_determinant + posterior.quadratic) +
                 prior + std::log(quadrature_weight);
         }
+        posterior.noises = train_noise;
         if (merged.merged) {
             posterior.locations = train_points;
             posterior.targets = train_values;
-            posterior.noises = train_noise;
             posterior.original_to_merged = merged.original_to_merged;
             posterior.evidence_offset = merged.evidence;
             posterior.log_weight += merged.evidence;
@@ -1581,12 +1584,6 @@ public:
         return posterior.targets.size() > 0 ? posterior.targets : values_;
     }
 
-    [[nodiscard]] const Eigen::VectorXd& posteriorNoises(
-        const Posterior& posterior) const
-    {
-        return posterior.noises.size() > 0 ? posterior.noises : noise_;
-    }
-
     [[nodiscard]] Eigen::VectorXd nodeKernelMean(
         const Posterior& posterior, const Eigen::VectorXd& lower,
         const Eigen::VectorXd& upper, const Eigen::MatrixXd& points) const
@@ -1676,7 +1673,6 @@ public:
                       NodeIntegral& node) const
     {
         const Eigen::VectorXd& targets = posteriorTargets(posterior);
-        const Eigen::VectorXd& noises = posteriorNoises(posterior);
         const Eigen::VectorXd whitened_kernel_mean =
             gpr::linalg::forward_solve(posterior.factor, node.kernel_mean);
         node.precision_kernel_mean =
@@ -1718,7 +1714,7 @@ public:
         node.raw_variance = std::max(0.0, node.raw_variance);
         node.aleatoric_variance =
             (node.weights.array().square() * posterior.noise_scale *
-             (noises.array() + posterior.extra_noise_variance))
+             posterior.noises.array())
                 .sum();
         node.variance = posteriorVarianceScale(posterior) * node.raw_variance;
         node.aleatoric_variance =

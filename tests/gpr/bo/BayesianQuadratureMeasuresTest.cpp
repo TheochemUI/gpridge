@@ -568,6 +568,65 @@ TEST(BayesianQuadratureMeasures, CoincidentNoisyObservationsMatchTheMergedPoint)
     EXPECT_GE(integral.variance, 0.0);
 }
 
+TEST(BayesianQuadratureMeasures, CoincidentObservationsEachCarryTheExtraNoise)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.5;
+    config.extra_sigma2 = 0.03;
+    Eigen::MatrixXd duplicated(3, 1);
+    duplicated << 0.2, 0.2, 0.8;
+    Eigen::VectorXd duplicated_values(3);
+    duplicated_values << 1.0, 2.0, 0.5;
+    Eigen::VectorXd duplicated_noise(3);
+    duplicated_noise << 0.04, 0.01, 0.02;
+    gpr::bo::BayesianQuadratureModel merged(config);
+    merged.train(duplicated, duplicated_values, duplicated_noise);
+
+    const double first = 0.04 + config.extra_sigma2;
+    const double second = 0.01 + config.extra_sigma2;
+    const double precision = 1.0 / first + 1.0 / second;
+    Eigen::MatrixXd reduced(2, 1);
+    reduced << 0.2, 0.8;
+    Eigen::VectorXd reduced_values(2);
+    reduced_values << (1.0 / first + 2.0 / second) / precision, 0.5;
+    Eigen::VectorXd reduced_noise(2);
+    reduced_noise << 1.0 / precision, 0.02 + config.extra_sigma2;
+    gpr::bo::BayesianQuadratureConfig reduced_config = config;
+    reduced_config.extra_sigma2 = 0.0;
+    gpr::bo::BayesianQuadratureModel reference(reduced_config);
+    reference.train(reduced, reduced_values, reduced_noise);
+
+    // Both fits factor the same two rows, so they agree to the roundoff of
+    // pooling the values in a different order.
+    const double tolerance = 64.0 * std::numeric_limits<double>::epsilon();
+    Eigen::MatrixXd queries(3, 1);
+    queries << 0.2, 0.5, 0.9;
+    Eigen::VectorXd merged_mean;
+    Eigen::VectorXd merged_variance;
+    Eigen::VectorXd reference_mean;
+    Eigen::VectorXd reference_variance;
+    merged.predict(queries, merged_mean, &merged_variance);
+    reference.predict(queries, reference_mean, &reference_variance);
+    for (Eigen::Index query = 0; query < queries.rows(); ++query) {
+        EXPECT_NEAR(merged_mean[query], reference_mean[query],
+                    tolerance * std::max(1.0, std::abs(reference_mean[query])));
+        EXPECT_NEAR(merged_variance[query], reference_variance[query],
+                    tolerance * reference_variance[query]);
+    }
+    const auto left = merged.integrateReport(Eigen::VectorXd::Constant(1, 0.0),
+                                             Eigen::VectorXd::Constant(1, 1.0));
+    const auto right = reference.integrateReport(
+        Eigen::VectorXd::Constant(1, 0.0), Eigen::VectorXd::Constant(1, 1.0));
+    EXPECT_NEAR(left.mean, right.mean,
+                tolerance * std::max(1.0, std::abs(right.mean)));
+    EXPECT_NEAR(left.variance, right.variance, tolerance * right.variance);
+    EXPECT_NEAR(left.aleatoric_variance, right.aleatoric_variance,
+                tolerance * right.aleatoric_variance);
+}
+
 TEST(BayesianQuadratureMeasures, ArdMarginalUsesTheCentralCompositeOrItsLine)
 {
     gpr::bo::BayesianQuadratureConfig config;
