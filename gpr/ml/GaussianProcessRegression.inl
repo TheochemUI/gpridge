@@ -2232,9 +2232,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 EigenMatrix Cdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
                 EigenMatrix Bdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp parallel if (serial_per_rank)                                    \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                             \
-    shared(Cdl_slots, Bdl_slots, cov_func, invC, b, x, ind_Ddim, uDdim,      \
+#pragma omp parallel if (serial_per_rank)                               \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                        \
+    shared(Cdl_slots, Bdl_slots, cov_func, invC, b, x, ind_Ddim, uDdim, \
                x_loc_0, DKffa, n_hp)
 #endif
                 {

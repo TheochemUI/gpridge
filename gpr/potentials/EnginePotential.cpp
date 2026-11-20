@@ -8,7 +8,7 @@
 #include <link.h>
 
 #include <algorithm>
-#include <cstdlib>
+#include <stdexcept>
 #include <utility>
 
 #if defined(_OPENMP)
@@ -25,14 +25,8 @@ struct ScopedOracleThreads {
 #if defined(_OPENMP)
     int saved_omp = 1;
     bool changed = false;
-    ScopedOracleThreads() : saved_omp(omp_get_max_threads())
+    explicit ScopedOracleThreads(int target) : saved_omp(omp_get_max_threads())
     {
-        int target = 1;
-        if (const char* env = std::getenv("RGPOT_OMP_NUM_THREADS");
-            env != nullptr && env[0] != '\0') {
-            const int parsed = std::atoi(env);
-            if (parsed > 0) target = parsed;
-        }
         if (saved_omp != target) {
             omp_set_num_threads(target);
             changed = true;
@@ -44,6 +38,8 @@ struct ScopedOracleThreads {
     }
     ScopedOracleThreads(const ScopedOracleThreads&) = delete;
     ScopedOracleThreads& operator=(const ScopedOracleThreads&) = delete;
+#else
+    explicit ScopedOracleThreads(int) { }
 #endif
 };
 
@@ -99,8 +95,12 @@ EngineError::EngineError(std::string library, int status,
 
 std::unique_ptr<EnginePotential> EnginePotential::open(
     const std::string& library, const std::vector<unsigned char>& config,
-    std::string& err, bool torch_cuda)
+    std::string& err, bool torch_cuda, int oracle_threads)
 {
+    if (oracle_threads < 1) {
+        err = "engine oracle thread count must be at least 1";
+        return nullptr;
+    }
     if (library.empty()) {
         err = "no engine library for this oracle";
         return nullptr;
@@ -183,6 +183,7 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->model_state_ = dlsym(handle, "rgpot_engine_model_state");
     self->hint_ = dlsym(handle, "rgpot_engine_hint");
     self->abi_version_ = version;
+    self->oracle_threads_ = oracle_threads;
     self->library_ = library;
     self->resolved_path_ = library;
     struct link_map* map = nullptr;
@@ -191,6 +192,14 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         self->resolved_path_ = map->l_name;
     }
     return self;
+}
+
+void EnginePotential::setThreadCount(int threads)
+{
+    if (threads < 1)
+        throw std::invalid_argument(
+            "engine oracle thread count must be at least 1");
+    oracle_threads_ = threads;
 }
 
 EnginePotential::~EnginePotential()
@@ -210,7 +219,7 @@ int EnginePotential::force(long n_atoms, const double* positions,
                            double* forces, double* energy, double* variance)
 {
     if (dead_) return -1;
-    ScopedOracleThreads oracle_threads;
+    ScopedOracleThreads oracle_threads(oracle_threads_);
     const int status = reinterpret_cast<force_fn>(force_)(
         static_cast<RgpotEnginePot*>(pot_), n_atoms, positions, atomic_nrs,
         forces, energy, variance, box, nullptr, nullptr);
@@ -225,7 +234,7 @@ int EnginePotential::forceBatch(long n_systems, long n_atoms,
 {
     if (batch_ == nullptr) return -1;
     if (dead_) return -1;
-    ScopedOracleThreads oracle_threads;
+    ScopedOracleThreads oracle_threads(oracle_threads_);
     const int status = reinterpret_cast<batch_fn>(batch_)(
         static_cast<RgpotEnginePot*>(pot_), n_systems, n_atoms, positions,
         atomic_nrs, forces, energies, variances, boxes, nullptr, nullptr);

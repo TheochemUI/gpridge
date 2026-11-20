@@ -4528,7 +4528,8 @@ static int runGprn(int argc, char** argv)
                                    adaptive_so3_session,
                                    adaptive_so3_transition_enabled,
                                    nwchem_config, oracle_engine, engine_request,
-                                   engine_reported, model_digest, log_rank] {
+                                   engine_reported, model_digest, log_rank,
+                                   oracle_threads = cli.linalg_threads] {
         ::gpr::rgpot_abi::requireCompatibleLibrary();
         if (oracle_engine) {
             // One handle per factory call: the engine ABI makes no
@@ -4545,8 +4546,8 @@ static int runGprn(int argc, char** argv)
             pot::configureRgpotRuntime(native_request);
             std::string engine_error;
             pot::EngineBinding binding;
-            std::shared_ptr<pot::EnginePotential> engine =
-                pot::openEngine(engine_request, engine_error, &binding);
+            std::shared_ptr<pot::EnginePotential> engine = pot::openEngine(
+                engine_request, engine_error, &binding, oracle_threads);
             if (!engine) {
                 std::cerr << "oracle path engine: " << engine_error << "\n";
                 std::exit(1);

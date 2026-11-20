@@ -2154,6 +2154,7 @@ foreach test : test_array
             env: test_env,
             depends: escape_runtime_fixture,
             timeout: 60,
+            is_parallel: false,
         )
         test(
             'test_dimer_weak_continuation_np4',
@@ -2184,6 +2185,7 @@ foreach test : test_array
             env: test_env,
             depends: escape_runtime_fixture,
             timeout: 60,
+            is_parallel: false,
         )
     endif
     if test.get(0) == 'test_conditioned_kernel_projection' and linalg_backend in [

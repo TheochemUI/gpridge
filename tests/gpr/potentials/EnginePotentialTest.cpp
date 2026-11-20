@@ -38,11 +38,11 @@ std::vector<unsigned char> springConfig(double k)
     return bytes;
 }
 
-std::shared_ptr<pot::EnginePotential> openFake(double k)
+std::shared_ptr<pot::EnginePotential> openFake(double k, int threads = 1)
 {
     std::string err;
-    auto engine =
-        pot::EnginePotential::open(fakeLibrary(), springConfig(k), err);
+    auto engine = pot::EnginePotential::open(fakeLibrary(), springConfig(k),
+                                             err, false, threads);
     EXPECT_NE(engine, nullptr) << err;
     return engine;
 }
@@ -179,8 +179,9 @@ TEST(EnginePotential, ModelStateCountsEvaluationsAndHintsAreAccepted)
 TEST(EnginePotential, ForceAndBatchIsolateOracleOpenMpTeamFromLinalgThreads)
 {
     ASSERT_FALSE(fakeLibrary().empty()) << "set GPR_FAKE_ENGINE_LIBRARY";
-    auto engine = openFake(999.0);
+    auto engine = openFake(999.0, 3);
     ASSERT_NE(engine, nullptr);
+    EXPECT_EQ(engine->threadCount(), 3);
     const int saved_linalg = gpr::linalg::configuredLinalgThreads();
     gpr::linalg::configureLinalgThreads(4);
     ASSERT_EQ(omp_get_max_threads(), 4);
@@ -188,15 +189,44 @@ TEST(EnginePotential, ForceAndBatchIsolateOracleOpenMpTeamFromLinalgThreads)
     const double x[6] = {1.0, 0.0, 0.0, 0.0, 2.0, 0.0};
     double f[6] = {};
     double e = 0.0, observed_omp = 0.0;
-    ASSERT_EQ(engine->force(2, x, kZ, kBox.data(), f, &e, &observed_omp), 0);
-    EXPECT_DOUBLE_EQ(observed_omp, 1.0);
-    EXPECT_EQ(omp_get_max_threads(), 4);
+    const char* prior_omp_raw = std::getenv("OMP_NUM_THREADS");
+    const std::string prior_omp =
+        prior_omp_raw != nullptr ? prior_omp_raw : std::string();
+    std::array<unsigned char, sizeof f + sizeof e + sizeof observed_omp>
+        reference{};
+    for (const char* exported: {"1", "2", "4", "8"}) {
+        ASSERT_EQ(setenv("OMP_NUM_THREADS", exported, 1), 0);
+        std::memset(f, 0, sizeof f);
+        e = 0.0;
+        observed_omp = 0.0;
+        ASSERT_EQ(engine->force(2, x, kZ, kBox.data(), f, &e, &observed_omp),
+                  0);
+        EXPECT_DOUBLE_EQ(observed_omp, 3.0);
+        std::array<unsigned char, sizeof f + sizeof e + sizeof observed_omp>
+            bytes{};
+        std::memcpy(bytes.data(), f, sizeof f);
+        std::memcpy(bytes.data() + sizeof f, &e, sizeof e);
+        std::memcpy(bytes.data() + sizeof f + sizeof e, &observed_omp,
+                    sizeof observed_omp);
+        if (exported[0] == '1')
+            reference = bytes;
+        else
+            EXPECT_EQ(bytes, reference);
+        EXPECT_EQ(omp_get_max_threads(), 4);
+    }
+    if (prior_omp_raw != nullptr)
+        setenv("OMP_NUM_THREADS", prior_omp.c_str(), 1);
+    else
+        unsetenv("OMP_NUM_THREADS");
 
     double fb[6] = {}, eb[1] = {}, vb[1] = {};
     ASSERT_EQ(engine->forceBatch(1, 2, x, kZ, kBox.data(), fb, eb, vb), 0);
-    EXPECT_DOUBLE_EQ(vb[0], 1.0);
+    EXPECT_DOUBLE_EQ(vb[0], 3.0);
     EXPECT_EQ(omp_get_max_threads(), 4);
 
+    EXPECT_THROW(engine->setThreadCount(0), std::invalid_argument);
+    engine->setThreadCount(2);
+    EXPECT_EQ(engine->threadCount(), 2);
     gpr::linalg::configureLinalgThreads(saved_linalg);
 }
 #endif
