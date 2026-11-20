@@ -36,6 +36,7 @@
 #include "gpr/neb/OracleStencil.h"
 #include "gpr/neb/VibrationalIndexGate.h"
 #include "gpr/optimization/FragmentRotations.h"
+#include "gpr/optimization/SecantHessian.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
@@ -2654,18 +2655,8 @@ bool fullRawRefinementCandidate(const atmd::AtomicDimer& dimer,
 void bofillUpdate(Eigen::MatrixXd& matrix, const Eigen::VectorXd& s,
                   const Eigen::VectorXd& y)
 {
-    const Eigen::VectorXd residual = y - matrix * s;
-    const double rs = residual.dot(s);
-    const double ss = s.squaredNorm();
-    const double rr = residual.squaredNorm();
-    if (!(ss > 0.0) || !(rr > 0.0)) return;
-    const double phi = rs * rs / (rr * ss);
-    Eigen::MatrixXd update =
-        (1.0 - phi) * ((residual * s.transpose() + s * residual.transpose()) /
-                           ss -
-                       rs / (ss * ss) * s * s.transpose());
-    if (std::abs(rs) > 0.0) update += phi * residual * residual.transpose() / rs;
-    if (update.allFinite()) matrix += 0.5 * (update + update.transpose());
+    (void)gpr::optim::SecantHessian::update(
+        matrix, gpr::optim::SecantHessianMethod::Bofill, s, y);
 }
 
 /// The surrogate's verdict on a converged midpoint, checked by the
