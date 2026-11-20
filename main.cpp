@@ -1247,7 +1247,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("hyperparameter-mode "
                   "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (rgmin needs a "
                   "build that links it; methods: lbfgs bfgs sr1 sr2 steepest "
-                  "adam bb fire fire2 dogleg and the NLCG family)")
+                  "adam bb fire fire2 rfo newton dogleg and the NLCG family)")
             .handler([&](std::string_view value) {
                 args.hyperparameter_mode = value;
             }));
@@ -1781,6 +1781,10 @@ static bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
     }
     if (name == "fire2") {
         out = RGMIN_FIRE2;
+        return true;
+    }
+    if (name == "rfo" || name == "newton") {
+        out = RGMIN_RFO;
         return true;
     }
     if (name == "dogleg") {

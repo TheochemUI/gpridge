@@ -23,6 +23,9 @@
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../gpr/ml/GaussianProcessRegression.h"
+#ifdef USE_RGMIN
+#include "../../gpr/ml/RgminOpt.h"
+#endif
 #include "../../gpr/neb/GPNEB.h"
 #include "../../gpr/neb/OCINEBController.h"
 #include "../../gpr/optimization/StencilIndex.h"
@@ -729,6 +732,30 @@ public:
     using gpr::GaussianProcessRegression::permuteTrainingVector;
 };
 
+#ifdef USE_RGMIN
+std::uint64_t acceptedPathHash(const std::vector<Eigen::VectorXd>& path)
+{
+    std::uint64_t hash = UINT64_C(14695981039346656037);
+    const auto add_bytes = [&](const void* data, std::size_t bytes) {
+        const auto* octets = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < bytes; ++i) {
+            hash ^= octets[i];
+            hash *= UINT64_C(1099511628211);
+        }
+    };
+    const std::uint64_t steps = path.size();
+    add_bytes(&steps, sizeof(steps));
+    for (const auto& point: path) {
+        const std::uint64_t dimensions =
+            static_cast<std::uint64_t>(point.size());
+        add_bytes(&dimensions, sizeof(dimensions));
+        add_bytes(point.data(),
+                  static_cast<std::size_t>(point.size()) * sizeof(double));
+    }
+    return hash;
+}
+#endif
+
 class DistributedObjectiveTest : public ::testing::Test {
 protected:
     void SetUp() override
@@ -741,7 +768,6 @@ protected:
         indices = rows.col(6);
         targets = Eigen::VectorXd::LinSpaced(14, -0.2, 0.3);
 
-        gpr::AtomsConfiguration configuration;
         configuration.atoms_froz_active.positions.resize(1, 26 * 3);
         configuration.atoms_froz_active.type.resize(1, 26);
         configuration.atoms_mov.type.resize(1, 2);
@@ -791,6 +817,7 @@ protected:
     }
 
     DistributedObjectiveModel model;
+    gpr::AtomsConfiguration configuration;
     gpr::EigenMatrix x;
     Eigen::VectorXd indices, targets, theta;
     gpr::TrainingKernelGeometry geometry;
@@ -940,6 +967,22 @@ TEST_F(DistributedObjectiveTest,
               0, MPI_COMM_WORLD);
     EXPECT_EQ(0, std::memcmp(rank_zero.data(), hessian.data(),
                              sizeof(double) * hessian.size()));
+    std::uint64_t hessian_hash = UINT64_C(14695981039346656037);
+    const auto* bytes = reinterpret_cast<const unsigned char*>(hessian.data());
+    for (std::size_t i = 0;
+         i < static_cast<std::size_t>(hessian.size()) * sizeof(double); ++i) {
+        hessian_hash ^= bytes[i];
+        hessian_hash *= UINT64_C(1099511628211);
+    }
+    std::uint64_t minimum_hash = 0, maximum_hash = 0;
+    MPI_Allreduce(&hessian_hash, &minimum_hash, 1, MPI_UINT64_T, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(&hessian_hash, &maximum_hash, 1, MPI_UINT64_T, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_EQ(minimum_hash, maximum_hash);
+    if (model.mpiContext().rank == 0)
+        std::printf("EXACT_HESSIAN_HASH=%016llx\n",
+                    static_cast<unsigned long long>(hessian_hash));
 
     constexpr double step = 1.0e-5;
     for (Eigen::Index column = 0; column < theta.size(); ++column) {
@@ -963,6 +1006,25 @@ TEST_F(DistributedObjectiveTest,
     }
 }
 
+TEST_F(DistributedObjectiveTest,
+       LocalDenseExactHessianRejectsDifferentObjectiveBackends)
+{
+    Eigen::MatrixXd hessian;
+    model.setHyperparameterObjectiveMode(gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_FALSE(model.assembleExactHessianLocalDense(
+        indices, x, targets, static_cast<int>(theta.size()), hessian));
+    model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOCAL_LOO);
+    EXPECT_FALSE(model.assembleExactHessianLocalDense(
+        indices, x, targets, static_cast<int>(theta.size()), hessian));
+    model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::NLML);
+    model.setHssvdBackend(true);
+    EXPECT_FALSE(model.assembleExactHessianLocalDense(
+        indices, x, targets, static_cast<int>(theta.size()), hessian));
+}
+
+#ifdef USE_RGMIN
 TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
 {
     gpr::Observation observation;
@@ -985,23 +1047,8 @@ TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
 
     const auto& path = model.rgminAcceptedPathForTesting();
     ASSERT_GT(path.size(), 1u);
-    std::uint64_t hash = UINT64_C(14695981039346656037);
-    const auto add_bytes = [&](const void* data, std::size_t bytes) {
-        const auto* octets = static_cast<const unsigned char*>(data);
-        for (std::size_t i = 0; i < bytes; ++i) {
-            hash ^= octets[i];
-            hash *= UINT64_C(1099511628211);
-        }
-    };
+    const std::uint64_t hash = acceptedPathHash(path);
     const std::uint64_t steps = path.size();
-    add_bytes(&steps, sizeof(steps));
-    for (const auto& point: path) {
-        const std::uint64_t dimensions =
-            static_cast<std::uint64_t>(point.size());
-        add_bytes(&dimensions, sizeof(dimensions));
-        add_bytes(point.data(),
-                  static_cast<std::size_t>(point.size()) * sizeof(double));
-    }
     std::uint64_t minimum = 0, maximum = 0;
     MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN, MPI_COMM_WORLD);
     MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX, MPI_COMM_WORLD);
@@ -1013,6 +1060,57 @@ TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
                     static_cast<unsigned long long>(hash),
                     static_cast<unsigned long long>(steps));
 }
+
+TEST_F(DistributedObjectiveTest,
+       ConcreteModelOptimizeDispatchesExactRfoThroughProductionWrapper)
+{
+    gpr::GaussianProcessRegression concrete;
+    gpr::GPRSetup parameters;
+    parameters.jitter_sigma2 = 3e-5;
+    concrete.setParameters(parameters);
+    concrete.setKappaMax(1e5);
+    auto& kernel = concrete.getSexpAtCovarianceFunction();
+    kernel.getLengthScaleRef().resize(1, 2);
+    kernel.getLengthScaleRef() << 0.6, 0.9;
+    kernel.setMagnSigma2(1.25);
+    kernel.setConfInfo(configuration);
+    concrete.getLikGaussian().setSigma2(0.02);
+
+    gpr::Observation observation;
+    observation.R = x.topRows(2);
+    observation.E.resize(1, 2);
+    observation.G.resize(2, 6);
+    for (Eigen::Index row = 0; row < 2; ++row) {
+        observation.E(0, row) = targets(row);
+        for (Eigen::Index dimension = 0; dimension < 6; ++dimension)
+            observation.G(row, dimension) = targets(2 + 2 * dimension + row);
+    }
+    concrete.setHssvdBackend(false);
+    concrete.setScalapackBlockSize(4);
+    concrete.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    concrete.setRgminMethod(RGMIN_RFO);
+    concrete.setOptimizationSubsetHistory(0);
+    concrete.optimize(observation);
+
+    EXPECT_FALSE(concrete.failedOptim());
+    EXPECT_EQ(concrete.rgminNewtonRouteForTesting(),
+              static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+    const auto& path = concrete.rgminAcceptedPathForTesting();
+    EXPECT_EQ(path.size(), 9u);
+    EXPECT_EQ(concrete.lastFitIterations(), 8);
+    EXPECT_EQ(concrete.lastFitEvaluationsForTesting(), 18u);
+    const std::uint64_t hash = acceptedPathHash(path);
+    std::uint64_t minimum = 0, maximum = 0;
+    MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_EQ(minimum, maximum);
+    if (concrete.mpiContext().rank == 0)
+        std::printf("CONCRETE_RGMIN_TRAJECTORY_HASH=%016llx STEPS=%llu\n",
+                    static_cast<unsigned long long>(hash),
+                    static_cast<unsigned long long>(path.size()));
+}
+#endif
 
 TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
 {

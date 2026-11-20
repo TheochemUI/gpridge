@@ -43,6 +43,8 @@ public:
         Completed,
         UnavailableHessian,
         IndefiniteAfterTrustShift,
+        InvalidConfiguration,
+        WallClockStopped,
         IterationBudget,
         NotConverged,
         SolverFailure,
@@ -60,7 +62,8 @@ public:
     void setMethod(rgmin::Method m) noexcept
     {
         method = m;
-        exact_newton = method == rgmin::Method::Rfo;
+        exact_newton =
+            method == rgmin::Method::Newton || method == rgmin::Method::Rfo;
     }
     void setMethod(rgmin_method_t m) noexcept
     {
@@ -70,14 +73,14 @@ public:
     {
         return method;
     }
-    /// Opt into exact-Hessian RFO. This is intentionally separate from the C
-    /// ABI method enum: the callback is a C++ GP integration detail.
+    /// Opt into exact-Hessian RFO.
     void setExactNewton(bool enabled) noexcept
     {
         exact_newton = enabled;
         if (enabled)
             method = rgmin::Method::Rfo;
-        else if (method == rgmin::Method::Rfo)
+        else if (method == rgmin::Method::Newton ||
+                 method == rgmin::Method::Rfo)
             method = rgmin::Method::Lbfgs;
     }
     [[nodiscard]] bool usesExactNewton() const noexcept

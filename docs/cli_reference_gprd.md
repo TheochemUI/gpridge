@@ -128,7 +128,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--uncertainty-mode <MODE>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
-| `--hyperparameter-mode <MODE>` | string | unset | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. A build that links rgmin also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure. |
+| `--hyperparameter-mode <MODE>` | string | unset | One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. A build that links rgmin also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 rfo newton dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure. |
 | `--hyperparameter-objective <OBJ>` | string | `nlml` | One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset. |
 | `--variance-accept-tau <TAU>` | float | `0.0` | Absolute variance-acceptance threshold. |
 | `--variance-accept-tau-relative <TAU>` | float | `-1.0` | Relative variance-acceptance threshold; negative keeps the OCINEBConfig default. |

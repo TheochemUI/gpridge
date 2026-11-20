@@ -75,6 +75,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         !intersect(map_cfg.parameter_lower, true) ||
         !intersect(map_cfg.parameter_upper, false)) {
         failedOptim = true;
+        if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
         return;
     }
     const bool inertial =
@@ -86,6 +87,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
     if ((lower.array() > upper.array()).any()) {
         failedOptim = true;
+        if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
         return;
     }
     const bool has_box =
@@ -107,6 +109,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {
         failedOptim = true;
+        if (exact_newton) newton_route = NewtonRoute::SolverFailure;
         return;
     }
 
@@ -129,6 +132,12 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     ctrl.maxmove = maxmove > 0.0 ? maxmove : (inertial ? std::log(2.0) : -1.0);
 
     const auto dim = static_cast<std::size_t>(w.size());
+    if (!map_cfg.active_parameters.empty() &&
+        map_cfg.active_parameters.size() != dim) {
+        failedOptim = true;
+        if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
+        return;
+    }
     // Empty and all-true masks describe the same tangent space. Solver
     // memory depends on that space, independently of how it is specified.
     const std::vector<bool> active_parameters =
@@ -189,6 +198,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (session->set_objective_roundoff(1e-6) != RGMIN_SUCCESS) {
         session.reset();
         failedOptim = true;
+        if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
         return;
     }
     const int highs_status = session->set_highs(true);
@@ -199,6 +209,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         if (highs_status != 0 || box_status != 0) {
             session.reset();
             failedOptim = true;
+            if (exact_newton) newton_route = NewtonRoute::InvalidConfiguration;
             if (settings.common.report_level >= 1) {
                 std::fprintf(stderr,
                              "rgmin MAP optimizer cannot enforce its "
@@ -470,6 +481,7 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         session.reset();
         failedOptim = true;
         exhaustedIterationBudget = false;
+        if (exact_newton) newton_route = NewtonRoute::WallClockStopped;
         return;
     }
     if (ctx.failure.failed()) {

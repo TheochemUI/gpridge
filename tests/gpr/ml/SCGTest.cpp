@@ -9,6 +9,7 @@
 
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
@@ -18,12 +19,11 @@
 #include <type_traits>
 #include <vector>
 
-#include "gpr/linalg/CanonicalEigen.h"
-#include "gpr/ml/gp/StableBasis.h"
-
 #include "../../../gpr/AtomicDimer.h"
 #include "../../../gpr/ml/MapLBFGS.h"
 #include "../../../gpr/ml/ModeRefitPolicy.h"
+#include "gpr/linalg/CanonicalEigen.h"
+#include "gpr/ml/gp/StableBasis.h"
 #ifdef USE_RGMIN
 #include "../../../gpr/ml/RgminOpt.h"
 #include "../../../gpr/ml/RgminScg.h"
@@ -622,6 +622,34 @@ struct LengthscaleSubspaceBowl {
         const Eigen::Vector3d target(0.0, 1.0, 2.0);
         eg.gradient = w - target;
         eg.energy = 0.5 * eg.gradient.squaredNorm();
+    }
+};
+
+struct CoupledLengthscaleSubspaceBowl {
+    Eigen::Matrix2d hessian()
+    {
+        Eigen::Matrix2d value;
+        value << 4.0, 2.0, 2.0, 4.0;
+        return value;
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        eg.gradient = hessian() * w;
+        eg.energy = 0.5 * w.dot(eg.gradient);
+    }
+
+    bool assembleExactHessian(const Eigen::VectorXd&, const gpr::EigenMatrix&,
+                              const Eigen::VectorXd&, int parameters,
+                              Eigen::MatrixXd& result)
+    {
+        if (parameters != 2) return false;
+        result = hessian();
+        return true;
     }
 };
 
@@ -2692,25 +2720,35 @@ TEST_F(SCGTest, RgminExactNewtonRunsTheRealGpObjective)
 
 TEST_F(SCGTest, ModelOptimizeDispatchesExactNewtonWithAndWithoutGeometryCache)
 {
-    for (const bool cache_geometry: {false, true}) {
-        SCOPED_TRACE(cache_geometry);
-        ScgFixtureData data;
-        setupScgFixture(data);
-        data.model.getSexpAtCovarianceFunction().setParameters(
-            data.w_ref + Eigen::VectorXd::Constant(data.w_ref.size(), 1.0e-3));
-        data.model.setUseTrainingGeometryHandle(cache_geometry);
-        data.model.setHyperparameterOptimizationMode(
-            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-        data.model.setRgminMethod(RGMIN_RFO);
-        data.model.setScgMaxIterationsForTesting(20);
-        data.model.setFitTolerancesForTesting(1.0e-8, 1.0e-8);
-        data.model.optimize(makeTwoPointObservation(data.x, data.y));
+    for (const char* spelling: {"RGMIN_RFO", "rfo", "newton"}) {
+        for (const bool cache_geometry: {false, true}) {
+            SCOPED_TRACE(::testing::Message()
+                         << spelling << " cache=" << cache_geometry);
+            ScgFixtureData data;
+            setupScgFixture(data);
+            data.model.getSexpAtCovarianceFunction().setParameters(
+                data.w_ref +
+                Eigen::VectorXd::Constant(data.w_ref.size(), 1.0e-3));
+            data.model.setUseTrainingGeometryHandle(cache_geometry);
+            data.model.setHyperparameterOptimizationMode(
+                gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+            rgmin_method_t method = RGMIN_RFO;
+            if (std::string_view(spelling) != "RGMIN_RFO")
+                ASSERT_TRUE(
+                    funcmin::RgminOpt::methodFromName(spelling, method));
+            ASSERT_EQ(method, RGMIN_RFO);
+            data.model.setRgminMethod(method);
+            data.model.setScgMaxIterationsForTesting(20);
+            data.model.setFitTolerancesForTesting(1.0e-8, 1.0e-8);
+            data.model.optimize(makeTwoPointObservation(data.x, data.y));
 
-        EXPECT_EQ(data.model.rgminNewtonRouteForTesting(),
-                  static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
-        EXPECT_EQ(data.model.lastFitIterations(), 2);
-        EXPECT_EQ(data.model.lastFitEvaluationsForTesting(), 6u);
-        ASSERT_EQ(data.model.rgminAcceptedPathForTesting().size(), 2u);
+            EXPECT_EQ(
+                data.model.rgminNewtonRouteForTesting(),
+                static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+            EXPECT_EQ(data.model.lastFitIterations(), 2);
+            EXPECT_EQ(data.model.lastFitEvaluationsForTesting(), 6u);
+            ASSERT_EQ(data.model.rgminAcceptedPathForTesting().size(), 2u);
+        }
     }
 }
 
@@ -2733,6 +2771,81 @@ TEST_F(SCGTest, ExactNewtonBudgetExhaustionIsNotReportedAsIndefinite)
     EXPECT_TRUE(optimizer.exhaustedIterationBudget);
     EXPECT_EQ(optimizer.newtonRoute(),
               funcmin::RgminOpt::NewtonRoute::IterationBudget);
+}
+
+TEST_F(SCGTest, ExactNewtonDecouplesFrozenParametersFromTheHessian)
+{
+    CoupledLengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 20;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 1.0e-12;
+    settings.common.tolerance_sol = 1.0e-12;
+    funcmin::MapObjectiveConfig config;
+    config.active_parameters = {true, false};
+    funcmin::RgminOpt optimizer;
+    optimizer.setExactNewton(true);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta(2);
+    theta << 3.0, 2.0;
+    const std::uint64_t frozen_bits = std::bit_cast<std::uint64_t>(theta(1));
+    optimizer.optimize(
+        gpr::EigenMatrix::Zero(1, 1), Eigen::VectorXd::Zero(1),
+        Eigen::VectorXd::Zero(1), theta,
+        &CoupledLengthscaleSubspaceBowl::evaluateEnergyAndGradient, objective,
+        0.0, Eigen::VectorXd(), &config);
+
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.newtonRoute(),
+              funcmin::RgminOpt::NewtonRoute::Completed);
+    EXPECT_NEAR(theta(0), -1.0, 1.0e-10);
+    EXPECT_EQ(std::bit_cast<std::uint64_t>(theta(1)), frozen_bits);
+    EXPECT_EQ(optimizer.acceptedSteps(), 3u);
+    EXPECT_EQ(optimizer.logicalObjectiveWork(), 7u);
+    EXPECT_EQ(optimizer.physicalObjectiveWork(), 7u);
+}
+
+TEST_F(SCGTest, ExactNewtonLabelsInvalidActiveMaskConfiguration)
+{
+    CoupledLengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 20;
+    funcmin::MapObjectiveConfig config;
+    config.active_parameters = {true};
+    funcmin::RgminOpt optimizer;
+    optimizer.setExactNewton(true);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::Vector2d(3.0, 2.0);
+    optimizer.optimize(
+        gpr::EigenMatrix::Zero(1, 1), Eigen::VectorXd::Zero(1),
+        Eigen::VectorXd::Zero(1), theta,
+        &CoupledLengthscaleSubspaceBowl::evaluateEnergyAndGradient, objective,
+        0.0, Eigen::VectorXd(), &config);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.newtonRoute(),
+              funcmin::RgminOpt::NewtonRoute::InvalidConfiguration);
+    EXPECT_EQ(optimizer.logicalObjectiveWork(), 0u);
+}
+
+TEST_F(SCGTest, ExactNewtonLabelsWallClockStop)
+{
+    CoupledLengthscaleSubspaceBowl objective;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 20;
+    settings.common.stop_requested = [] { return true; };
+    funcmin::RgminOpt optimizer;
+    optimizer.setExactNewton(true);
+    optimizer.setAlgorithmSettings(settings);
+    Eigen::VectorXd theta = Eigen::Vector2d(3.0, 2.0);
+    optimizer.optimize(
+        gpr::EigenMatrix::Zero(1, 1), Eigen::VectorXd::Zero(1),
+        Eigen::VectorXd::Zero(1), theta,
+        &CoupledLengthscaleSubspaceBowl::evaluateEnergyAndGradient, objective,
+        0.0);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+    EXPECT_EQ(optimizer.newtonRoute(),
+              funcmin::RgminOpt::NewtonRoute::WallClockStopped);
 }
 
 TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)

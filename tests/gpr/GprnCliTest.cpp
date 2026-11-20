@@ -1194,6 +1194,35 @@ TEST(GprnCliTest, ExactRgminModesReachTheNebConfiguration)
         EXPECT_EQ(config.rgmin_method, RGMIN_RFO);
     }
 }
+
+TEST(GprnCliTest, LjPentamerRunsExactRfoThroughTheProductionModel)
+{
+    std::array<char*, 14> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("examples/lj-pentamer/reactant.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("examples/lj-pentamer/product.con"),
+        const_cast<char*>("--potential"),
+        const_cast<char*>("lj"),
+        const_cast<char*>("--nimages"),
+        const_cast<char*>("5"),
+        const_cast<char*>("--max-iterations"),
+        const_cast<char*>("1"),
+        const_cast<char*>("--hyperparameter-mode"),
+        const_cast<char*>("rgmin:rfo"),
+        nullptr,
+    };
+    testing::internal::CaptureStderr();
+    const int status =
+        gprn_main_for_test(static_cast<int>(argv.size()) - 1, argv.data());
+    const std::string errors = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(status, 0) << errors;
+    EXPECT_EQ(errors.find("UnavailableHessian"), std::string::npos) << errors;
+    EXPECT_EQ(errors.find("requires an objective with assembleExactHessian"),
+              std::string::npos)
+        << errors;
+}
 #endif
 
 // An exception that escapes the driver (here the refusal of parallel kernel

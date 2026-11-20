@@ -2095,7 +2095,7 @@ public:
         return rgmin_method_;
     }
     /// Compatibility switch for exact-Newton RFO. Disabling it also returns
-    /// an RFO method selection to L-BFGS.
+    /// a Newton or RFO method selection to L-BFGS.
     void setRgminExactNewton(bool enabled) noexcept;
 #endif
     /// Posterior covariance conditioned on the training configurations

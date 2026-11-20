@@ -889,6 +889,12 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
         return false;
     }
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO ||
+        hyperparameter_objective_mode_ ==
+            HyperparameterObjectiveMode::LOCAL_LOO ||
+        use_hssvd_backend_ || use_correction_) {
+        return false;
+    }
     // The local oracle uses the same pair-distance derivative assembly.
     if (sexpat_cov_func->usesManifoldChart()) return false;
 

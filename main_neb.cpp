@@ -1014,8 +1014,8 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--hyperparameter-mode <mode>",
      "One of map_lbfgs (or lbfgs, bb), scg, inla. A build that links "
      "rgmin also accepts rgmin_scg and rgmin:<method>, where method is "
-     "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or "
-     "an NLCG rule. Default scg for classic profiles, rgmin:lbfgs "
+     "one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 rfo newton "
+     "dogleg or an NLCG rule. Default scg for classic profiles, rgmin:lbfgs "
      "otherwise when rgmin is linked, and inla otherwise."},
     {"GP model", "--rgsaddle-library <FILE>",
      "Path to librgsaddle.so. When set, the converged saddle is tested "

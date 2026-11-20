@@ -228,6 +228,54 @@ TEST_F(SexpAtTest, pcLengthScalePriorRejectsInvalidRates)
     EXPECT_THROW(sexpat.setPcLengthScalePrior(invalid), std::invalid_argument);
 }
 
+TEST_F(SexpAtTest, pcPriorCurvatureRejectsInvalidLengthScale)
+{
+    sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setPcLengthScalePrior(Eigen::VectorXd::Constant(1, 1.7));
+    sexpat.setLengthScale(0.0);
+    EXPECT_THROW(
+        sexpat.calculateDirectionalLogPriorCurvature(Eigen::Vector2d(0.0, 1.0)),
+        std::domain_error);
+}
+
+TEST_F(SexpAtTest, pcPriorSurvivesMalformedHierarchicalPriorShape)
+{
+    sexpat.setModelProfile(gpr::GPModelProfile::EXTENDED);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    sexpat.setLengthScale(0.8);
+    sexpat.setPcLengthScalePrior(Eigen::VectorXd::Constant(1, 1.7));
+    sexpat.setHierarchicalPrior(Eigen::VectorXd::Constant(1, 0.2), 0.5);
+    const double expected = std::log(1.7) - std::log(0.8) - 1.7 / 0.8;
+    EXPECT_NEAR(sexpat.calculateLogPrior(), expected, 1.0e-14);
+    EXPECT_NEAR(sexpat.calculateLogPriorGradient()(0, 1), -1.0 + 1.7 / 0.8,
+                1.0e-14);
+    const Eigen::Vector2d direction(0.0, 0.6);
+    EXPECT_NEAR(sexpat.calculateDirectionalLogPriorCurvature(direction),
+                -1.7 / 0.8 * 0.36, 1.0e-14);
+}
+
+TEST_F(SexpAtTest, classicPriorCurvatureRejectsInvalidActiveParameters)
+{
+    sexpat.setModelProfile(gpr::GPModelProfile::CHEMGP);
+    sexpat.getLengthScaleRef().resize(1, 1);
+    gpr::PriorBase prior;
+    prior.setMu(0.0);
+    prior.setS2(1.0);
+    prior.setNu(20.0);
+    sexpat.setPriorParametersGaussian(prior);
+    sexpat.setPriorParametersSqrtt(prior);
+    const Eigen::Vector2d direction(0.5, 0.6);
+
+    sexpat.setLengthScale(-1.0);
+    EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
+                 std::domain_error);
+    sexpat.setLengthScale(1.0);
+    sexpat.setMagnSigma2(std::numeric_limits<double>::infinity());
+    EXPECT_THROW(sexpat.calculateDirectionalLogPriorCurvature(direction),
+                 std::domain_error);
+}
+
 TEST_F(SexpAtTest, lognormal_magn_prior_matches_formula)
 {
     EXPECT_FALSE(sexpat.useLogNormalMagnPrior());

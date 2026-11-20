@@ -346,7 +346,7 @@ double SexpatCF::calculateLogPrior()
         // no linear-to-log Jacobian terms are added.
         const Eigen::Index expected = 1 + active_lengths.size();
         if (hierarchical_mu_log_.size() != expected) {
-            return 0.0;  // shape mismatch: silently no-op the prior term
+            return pc_log_prior();
         }
         // Each packed parameter has its own variance (the shared one
         // unless the population prior set a pair type's width); a
@@ -479,7 +479,10 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         lpg.resize(1, 1 + num_length_scales);
         const Eigen::Index expected = 1 + num_length_scales;
         lpg.setZero();
-        if (hierarchical_mu_log_.size() != expected) return lpg;
+        if (hierarchical_mu_log_.size() != expected) {
+            add_pc_gradient(lpg);
+            return lpg;
+        }
         const double s2_m = hierarchicalPriorVariance(0);
         if (s2_m > 0.0 && magnSigma2 > 0.0 && std::isfinite(magnSigma2))
             lpg(0, 0) =
@@ -2600,7 +2603,7 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     if (!usesClassicJointEnergyForcePrior(model_profile_)) {
         if (use_hierarchical_prior_) {
             const Eigen::Index expected = 1 + active_lengths.size();
-            if (hierarchical_mu_log_.size() != expected) return 0.0;
+            if (hierarchical_mu_log_.size() != expected) return pc_curvature();
             double curvature = 0.0;
             const double s2_m = hierarchicalPriorVariance(0);
             if (s2_m > 0.0) curvature -= dirs.sigma_dir * dirs.sigma_dir / s2_m;
@@ -2622,6 +2625,17 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
+    const bool lognormal_magn =
+        use_lognormal_magn_prior_ && prior_parameters_lognormal.getS2() > 0.0;
+    const bool sqrtt_magn = !use_lognormal_magn_prior_ &&
+                            prior_sqrtt.getNu() > 0.0 &&
+                            prior_sqrtt.getS2() > 0.0;
+    if ((lognormal_magn || sqrtt_magn) &&
+        (!(magnSigma2 > 0.0) || !std::isfinite(magnSigma2))) {
+        throw std::domain_error(
+            "classic magnitude-prior curvature requires a finite, positive "
+            "magnitude variance");
+    }
     if (use_lognormal_magn_prior_ && prior_parameters_lognormal.getS2() > 0.0 &&
         magnSigma2 > 0.0 && std::isfinite(magnSigma2)) {
         curvature -= dirs.sigma_dir * dirs.sigma_dir /
@@ -2656,7 +2670,15 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             const double dir = expanded_length_direction(dirs.length_dir, i);
             const double value = *(active_lengths.data() + i);
             const double s2_anchor = hierarchicalPriorVariance(i + 1);
-            if (anchors_ready && hierarchicalAnchored(i) && s2_anchor > 0.0) {
+            const bool active_anchor =
+                anchors_ready && hierarchicalAnchored(i) && s2_anchor > 0.0;
+            if ((active_anchor || gauss_s2 > 0.0) &&
+                (!(value > 0.0) || !std::isfinite(value))) {
+                throw std::domain_error(
+                    "classic length-scale-prior curvature requires finite, "
+                    "positive active length scales");
+            }
+            if (active_anchor) {
                 // Log-Gaussian in log space: the curvature along the
                 // direction is -d^2 / s2.
                 curvature -= lengthPriorWeight(i) * dir * dir / s2_anchor;

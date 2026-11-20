@@ -171,9 +171,12 @@ public:
             if (gp.lengthScaleTiesActive(ties.count())) {
                 for (Index_t t = 0; t < ties.count(); ++t) {
                     const Eigen::Index row = 1 + t;
-                    if (row >= parameters) return false;
+                    const Eigen::Index leader = ties.leader[t];
+                    const Eigen::Index column = 1 + leader;
+                    if (row >= parameters || leader < 0 || column >= parameters)
+                        return false;
                     jacobian.row(row).setZero();
-                    jacobian(row, 1 + ties.leader[t]) = 1.0;
+                    jacobian(row, column) = 1.0;
                 }
             }
             hessian = jacobian.transpose() * fine * jacobian;

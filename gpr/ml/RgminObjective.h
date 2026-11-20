@@ -492,8 +492,14 @@ rgmin_status_t rgminHess(void* user, const DLManagedTensorVersioned* x,
         const Eigen::Index p = w.size();
         auto hout = tensorToMatrix(hess_out, p, p);
         hout.setConstant(std::numeric_limits<double>::quiet_NaN());
+        if (!ctx->map_cfg.active_parameters.empty() &&
+            ctx->map_cfg.active_parameters.size() !=
+                static_cast<std::size_t>(p)) {
+            ctx->hessian_failed = true;
+            return RGMIN_INVALID_PARAMETER;
+        }
         const auto& sample = ctx->evalAt(w);
-        if (!sample.retainable() || w.size() != p) {
+        if (!sample.retainable()) {
             ctx->hessian_failed = true;
             return RGMIN_INVALID_PARAMETER;
         }
@@ -521,6 +527,16 @@ rgmin_status_t rgminHess(void* user, const DLManagedTensorVersioned* x,
                 if (!std::isfinite(curvature))
                     return ctx->hessian_failed = true, RGMIN_INVALID_PARAMETER;
                 H(i, i) += curvature;
+            }
+            if (!ctx->map_cfg.active_parameters.empty()) {
+                for (Eigen::Index i = 0; i < p; ++i) {
+                    if (ctx->map_cfg
+                            .active_parameters[static_cast<std::size_t>(i)])
+                        continue;
+                    H.row(i).setZero();
+                    H.col(i).setZero();
+                    H(i, i) = 1.0;
+                }
             }
             hout = H;
             return RGMIN_SUCCESS;

@@ -647,6 +647,13 @@ TEST(RgminOptTest, MethodAndExactNewtonStateCannotBecomeStale)
     EXPECT_FALSE(optimizer.usesExactNewton());
     EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
 
+    optimizer.setMethod(RGMIN_NEWTON);
+    EXPECT_TRUE(optimizer.usesExactNewton());
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Newton);
+    optimizer.setExactNewton(false);
+    EXPECT_FALSE(optimizer.usesExactNewton());
+    EXPECT_EQ(optimizer.getMethod(), rgmin::Method::Lbfgs);
+
     for (const char* name: {"newton", "rfo"}) {
         rgmin_method_t method = RGMIN_LBFGS;
         EXPECT_TRUE(funcmin::RgminOpt::methodFromName(name, method));
