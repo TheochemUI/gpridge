@@ -4579,14 +4579,29 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
             n_atoms, std::move(moving), std::move(primitives), cell);
         const Eigen::VectorXd retracted =
             gpr::geometry::retractRestrictedStep(coords, positions, step);
-        if (retracted.size() != positions.size() || !retracted.allFinite())
+        if (retracted.size() != positions.size() || !retracted.allFinite()) {
+            log_man << "Internal-coordinate retraction failed; the trial "
+                       "was not replaced.\n";
             return false;
+        }
         if ((retracted.array() == positions.array()).all()) return false;
         R_new.row(0) = retracted.transpose();
         return true;
+    } catch (const gpr::geometry::InternalCoordinateRetractionFailed&) {
+        log_man << "Internal-coordinate retraction failed; the trial "
+                   "was not replaced.\n";
+        return false;
+    } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
+        log_man << "Internal-coordinate retraction failed; a primitive is "
+                   "undefined and the trial was not replaced.\n";
+        return false;
     } catch (const std::invalid_argument&) {
+        log_man << "Internal-coordinate retraction failed; the trial "
+                   "was not replaced.\n";
         return false;
     } catch (const std::runtime_error&) {
+        log_man << "Internal-coordinate retraction failed; the trial "
+                   "was not replaced.\n";
         return false;
     }
 }
