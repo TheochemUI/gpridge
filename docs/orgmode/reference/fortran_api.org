@@ -580,6 +580,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
 | ~%noise_floor_report~ | ~gpmodel_noise_floor_report~ |
+| ~%set_prior~ | ~gpmodel_set_prior~ |
+| ~%set_prior_merge~ | ~gpmodel_set_prior_merge~ |
 | ~%model_type~ | ~gpmodel_model_type~ |
 | ~%n_lengthscales~ | ~gpmodel_n_lengthscales~ |
 | ~%get_lengthscales~ | ~gpmodel_get_lengthscales~ |
@@ -869,6 +871,28 @@ Condition-floored noise and certificate gap of the trained model (ABI 1.14).
 subroutine gpmodel_noise_floor_report(self, report, ierr)
   class(GPModel), intent(in) :: self
   type(NoiseFloorReport), intent(out) :: report
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%set_prior~
+
+Replace the prior of an initialized model. Takes effect at the next train.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_prior(self, prior, ierr)
+  class(GPModel), intent(inout) :: self
+  type(PriorHandle), intent(in) :: prior
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%set_prior_merge~
+
+Apply a CLI prior merge name such as "off" or "physics-lj".
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_prior_merge(self, name, ierr)
+  class(GPModel), intent(inout) :: self
+  character(len=*), intent(in) :: name
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -1224,6 +1248,245 @@ subroutine pot_release(self)
   class(PotentialHandle), intent(inout) :: self
 #+end_src
 
+** ~KernelHandle~
+
+Composable energy-gradient kernel (wraps opaque gpr_kernel_t).
+
+| Binding | Implementation |
+|---------+----------------|
+| ~%covariance~ | ~kernel_covariance~ |
+| ~%is_valid~ | ~kernel_is_valid~ |
+| ~%get_handle~ | ~kernel_get_handle~ |
+| ~%release~ | ~kernel_release~ |
+
+*** ~%covariance~
+
+Covariance block between channels of n_left and n_right points, each a row of n_cols values in the flat row-major left and right. out receives the row-major n_left by n_right block. Channel -1 is the energy and d the gradient coordinate d.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine kernel_covariance(self, left, n_left, right, n_right, n_cols, left_channel, right_channel, out, ierr)
+  class(KernelHandle), intent(in) :: self
+  real(c_double), intent(in) :: left(:), right(:)
+  integer, intent(in) :: n_left, n_right, n_cols, left_channel, right_channel
+  real(c_double), intent(inout) :: out(:)
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%is_valid~
+
+#+begin_src fortran :eval no :why declaration-listing
+logical function kernel_is_valid(self)
+  class(KernelHandle), intent(in) :: self
+#+end_src
+
+*** ~%get_handle~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function kernel_get_handle(self)
+  class(KernelHandle), intent(in) :: self
+#+end_src
+
+*** ~%release~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine kernel_release(self)
+  class(KernelHandle), intent(inout) :: self
+#+end_src
+
+** ~PriorHandle~
+
+Prior description (wraps opaque gpr_prior_t).
+
+| Binding | Implementation |
+|---------+----------------|
+| ~%multifidelity_covariance~ | ~prior_multifidelity_covariance~ |
+| ~%is_valid~ | ~prior_is_valid~ |
+| ~%get_handle~ | ~prior_get_handle~ |
+| ~%release~ | ~prior_release~ |
+
+*** ~%multifidelity_covariance~
+
+Covariance block of a multi-fidelity prior between levels 0 (low) and 1 (high); the arrays are as for KernelHandle%covariance.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine prior_multifidelity_covariance(self, left_fidelity, right_fidelity, left, n_left, right, n_right, n_cols, left_channel, right_channel, out, ierr)
+  class(PriorHandle), intent(in) :: self
+  integer, intent(in) :: left_fidelity, right_fidelity
+  real(c_double), intent(in) :: left(:), right(:)
+  integer, intent(in) :: n_left, n_right, n_cols, left_channel, right_channel
+  real(c_double), intent(inout) :: out(:)
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%is_valid~
+
+#+begin_src fortran :eval no :why declaration-listing
+logical function prior_is_valid(self)
+  class(PriorHandle), intent(in) :: self
+#+end_src
+
+*** ~%get_handle~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function prior_get_handle(self)
+  class(PriorHandle), intent(in) :: self
+#+end_src
+
+*** ~%release~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine prior_release(self)
+  class(PriorHandle), intent(inout) :: self
+#+end_src
+
+** ~KOHModel~
+
+Two-level Kennedy-O'Hagan co-kriging model (wraps opaque gpr_koh_t).
+
+| Binding | Implementation |
+|---------+----------------|
+| ~%fit~ | ~koh_fit~ |
+| ~%fit_surface~ | ~koh_fit_surface~ |
+| ~%predict~ | ~koh_predict~ |
+| ~%get_rho~ | ~koh_get_rho~ |
+| ~%is_valid~ | ~koh_is_valid~ |
+| ~%get_handle~ | ~koh_get_handle~ |
+| ~%release~ | ~koh_release~ |
+
+*** ~%fit~
+
+Fit on row-major n by n_dims inputs X and energies E of both levels, with gradients G_low and G_high (both or neither).
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine koh_fit(self, X_low, E_low, n_low, X_high, E_high, n_high, n_dims, optimize, ierr, G_low, G_high)
+  class(KOHModel), intent(inout) :: self
+  real(c_double), intent(in) :: X_low(:), E_low(:), X_high(:), E_high(:)
+  integer, intent(in) :: n_low, n_high, n_dims
+  logical, intent(in) :: optimize
+  integer, intent(out), optional :: ierr
+  real(c_double), intent(in), optional, target :: G_low(:), G_high(:)
+#+end_src
+
+*** ~%fit_surface~
+
+Fit the high level over the surface mean of low_prior, with gradients when G_high is present. atoms is needed for an rgpot prior only.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine koh_fit_surface(self, low_prior, X_high, E_high, n_high, n_dims, optimize, ierr, atoms, G_high)
+  class(KOHModel), intent(inout) :: self
+  type(PriorHandle), intent(in) :: low_prior
+  real(c_double), intent(in) :: X_high(:), E_high(:)
+  integer, intent(in) :: n_high, n_dims
+  logical, intent(in) :: optimize
+  integer, intent(out), optional :: ierr
+  type(AtomsConfig), intent(in), optional :: atoms
+  real(c_double), intent(in), optional, target :: G_high(:)
+#+end_src
+
+*** ~%predict~
+
+High-fidelity posterior at n_queries row-major points, with gradient means and variances when G_mean and G_var are present.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine koh_predict(self, X_queries, n_queries, n_dims, E_mean, E_var, ierr, G_mean, G_var)
+  class(KOHModel), intent(in) :: self
+  real(c_double), intent(in) :: X_queries(:)
+  integer, intent(in) :: n_queries, n_dims
+  real(c_double), intent(inout) :: E_mean(:), E_var(:)
+  integer, intent(out), optional :: ierr
+  real(c_double), intent(inout), optional, target, contiguous :: G_mean(:), G_var(:)
+#+end_src
+
+*** ~%get_rho~
+
+Current scale rho between the levels.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine koh_get_rho(self, rho, ierr)
+  class(KOHModel), intent(in) :: self
+  real(c_double), intent(out) :: rho
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%is_valid~
+
+#+begin_src fortran :eval no :why declaration-listing
+logical function koh_is_valid(self)
+  class(KOHModel), intent(in) :: self
+#+end_src
+
+*** ~%get_handle~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function koh_get_handle(self)
+  class(KOHModel), intent(in) :: self
+#+end_src
+
+*** ~%release~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine koh_release(self)
+  class(KOHModel), intent(inout) :: self
+#+end_src
+
+** ~ExpertCommittee~
+
+Committee of trained models merged by a rule (wraps opaque gpr_committee_t).
+
+| Binding | Implementation |
+|---------+----------------|
+| ~%add_model~ | ~committee_add_model~ |
+| ~%predict~ | ~committee_predict~ |
+| ~%is_valid~ | ~committee_is_valid~ |
+| ~%get_handle~ | ~committee_get_handle~ |
+| ~%release~ | ~committee_release~ |
+
+*** ~%add_model~
+
+Add a trained model; the committee shares it.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine committee_add_model(self, model, ierr)
+  class(ExpertCommittee), intent(inout) :: self
+  type(GPModel), intent(in) :: model
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%predict~
+
+Merged energy, gradient and variances at one configuration of n_dims coordinates. Each gradient component is merged as its own Gaussian.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine committee_predict(self, R_query, n_dims, E, E_var, G, G_var, ierr)
+  class(ExpertCommittee), intent(in) :: self
+  real(c_double), intent(in) :: R_query(:)
+  integer, intent(in) :: n_dims
+  real(c_double), intent(out) :: E, E_var
+  real(c_double), intent(inout) :: G(:), G_var(:)
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%is_valid~
+
+#+begin_src fortran :eval no :why declaration-listing
+logical function committee_is_valid(self)
+  class(ExpertCommittee), intent(in) :: self
+#+end_src
+
+*** ~%get_handle~
+
+#+begin_src fortran :eval no :why declaration-listing
+type(c_ptr) function committee_get_handle(self)
+  class(ExpertCommittee), intent(in) :: self
+#+end_src
+
+*** ~%release~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine committee_release(self)
+  class(ExpertCommittee), intent(inout) :: self
+#+end_src
+
 * Callback interfaces
 
 Abstract interfaces for the procedures a search calls back.
@@ -1267,6 +1530,28 @@ subroutine gpr_force_with_uncertainty_interface(n_atoms, positions, &
   real(c_double), intent(out) :: forces(3 * n_atoms)
   real(c_double), intent(out) :: energy
   type(c_ptr), value :: energy_noise_rms, force_noise_rms, box, user_data
+end subroutine
+#+end_src
+
+** ~gpr_warp_interface~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_warp_interface(x, y, dy, user_data) bind(C)
+  real(c_double), value :: x
+  real(c_double), intent(out) :: y, dy
+  type(c_ptr), value :: user_data
+end subroutine
+#+end_src
+
+** ~gpr_feature_interface~
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_feature_interface(x, n_in, phi, n_feat, jacobian, &
+    user_data) bind(C)
+  integer(c_int), value :: n_in, n_feat
+  real(c_double), intent(in) :: x(n_in)
+  real(c_double), intent(out) :: phi(n_feat), jacobian(n_feat * n_in)
+  type(c_ptr), value :: user_data
 end subroutine
 #+end_src
 
@@ -1729,6 +2014,15 @@ Status of the last failing call on this thread; GPR_SUCCESS after a call that su
 #+begin_src fortran :eval no :why declaration-listing
 function gpr_last_status() result(status)
   integer :: status
+#+end_src
+
+** ~gpr_prior_evaluations~
+
+Prior-surface evaluations, separate from target-oracle evaluations.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_prior_evaluations() result(count)
+  integer(c_long) :: count
 #+end_src
 
 ** ~gpr_backend_name~
@@ -2244,6 +2538,323 @@ function gpr_periodic_band_config_defaults() result(config)
   type(PeriodicBandConfig) :: config
 #+end_src
 
+** ~gpr_kernel_squared_exponential~
+
+Squared-exponential kernel; one length scale is isotropic, size(lengths) fixes the input dimension otherwise.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_squared_exponential(lengths, variance, stat, errmsg) result(self)
+  real(c_double), intent(in) :: lengths(:)
+  real(c_double), intent(in) :: variance
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_matern52~
+
+Matern 5/2 kernel of the scaled radius.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_matern52(lengths, variance, stat, errmsg) result(self)
+  real(c_double), intent(in) :: lengths(:)
+  real(c_double), intent(in) :: variance
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_constant~
+
+Constant kernel; dimension defaults to any (-1).
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_constant(variance, dimension, stat, errmsg) result(self)
+  real(c_double), intent(in) :: variance
+  integer, intent(in), optional :: dimension
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_linear~
+
+Linear kernel sum_d v_d (x_d - c_d)(y_d - c_d); offset defaults to zero.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_linear(variances, offset, stat, errmsg) result(self)
+  real(c_double), intent(in) :: variances(:)
+  real(c_double), intent(in), optional, target :: offset(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_sum~
+
+Sum of two kernels; the result shares both.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_sum(left, right, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: left, right
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_product~
+
+Pointwise product of two kernels; the result shares both.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_product(left, right, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: left, right
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_scale~
+
+scale times kernel.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_scale(scale, kernel, stat, errmsg) result(self)
+  real(c_double), intent(in) :: scale
+  type(KernelHandle), intent(in) :: kernel
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_active_dims~
+
+kernel on the zero-based coordinates dims, as in the C API.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_active_dims(kernel, dims, ambient_dim, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: kernel
+  integer, intent(in) :: dims(:)
+  integer, intent(in), optional :: ambient_dim
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_species_active_dims~
+
+kernel on the moving Cartesian coordinates of one element.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_species_active_dims(kernel, atoms, atomic_number, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: kernel
+  type(AtomsConfig), intent(in) :: atoms
+  integer, intent(in) :: atomic_number
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_warp~
+
+kernel of the componentwise warp w(x_d). warp and user_data must stay valid while the kernel is used.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_warp(kernel, warp, user_data, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: kernel
+  procedure(gpr_warp_interface) :: warp
+  type(c_ptr), intent(in), optional :: user_data
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_change_of_variables~
+
+Pullback of kernel along the feature map. feature and user_data must stay valid while the kernel is used.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_change_of_variables(kernel, n_in, n_feat, feature, user_data, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: kernel
+  integer, intent(in) :: n_in, n_feat
+  procedure(gpr_feature_interface) :: feature
+  type(c_ptr), intent(in), optional :: user_data
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_inverse_distance~
+
+Pullback of kernel along the inverse interatomic distances.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_inverse_distance(kernel, atoms, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: kernel
+  type(AtomsConfig), intent(in) :: atoms
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_invariant_swap~
+
+Reynolds average over the swap of the zero-based coordinates i and j.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_invariant_swap(kernel, i, j, dimension, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: kernel
+  integer, intent(in) :: i, j, dimension
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_kernel_periodize~
+
+Symmetric image sum over n_shifts shift vectors, stored row-major in shifts (n_shifts * dimension values).
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_kernel_periodize(kernel, shifts, n_shifts, dimension, stat, errmsg) result(self)
+  type(KernelHandle), intent(in) :: kernel
+  real(c_double), intent(in) :: shifts(:)
+  integer, intent(in) :: n_shifts, dimension
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KernelHandle) :: self
+#+end_src
+
+** ~gpr_prior_mean_constant~
+
+Prior with a constant mean in energy units.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_prior_mean_constant(value, stat, errmsg) result(self)
+  real(c_double), intent(in) :: value
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PriorHandle) :: self
+#+end_src
+
+** ~gpr_prior_mean_linear~
+
+Prior with the affine mean slope . x + intercept.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_prior_mean_linear(slope, intercept, stat, errmsg) result(self)
+  real(c_double), intent(in) :: slope(:)
+  real(c_double), intent(in) :: intercept
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PriorHandle) :: self
+#+end_src
+
+** ~gpr_prior_mean_rgpot~
+
+Prior mean scale * E of a named rgpot backend.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_prior_mean_rgpot(backend, scale, stat, errmsg) result(self)
+  character(len=*), intent(in) :: backend
+  real(c_double), intent(in) :: scale
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PriorHandle) :: self
+#+end_src
+
+** ~gpr_prior_mean_potential~
+
+Prior mean scale * E of a potential; the prior shares pot.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_prior_mean_potential(pot, atoms, scale, stat, errmsg) result(self)
+  type(PotentialHandle), intent(in) :: pot
+  type(AtomsConfig), intent(in) :: atoms
+  real(c_double), intent(in) :: scale
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PriorHandle) :: self
+#+end_src
+
+** ~gpr_prior_multifidelity~
+
+Kennedy-O'Hagan description f_high = rho f_low + delta.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_prior_multifidelity(rho, low, delta, stat, errmsg) result(self)
+  real(c_double), intent(in) :: rho
+  type(KernelHandle), intent(in) :: low, delta
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PriorHandle) :: self
+#+end_src
+
+** ~gpr_prior_with_kernel~
+
+prior plus a kernel summand, added to any kernel prior carries.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_prior_with_kernel(prior, kernel, stat, errmsg) result(self)
+  type(PriorHandle), intent(in) :: prior
+  type(KernelHandle), intent(in) :: kernel
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(PriorHandle) :: self
+#+end_src
+
+** ~gpr_prior_merge_experts~
+
+Merge Gaussian expert predictions by rule (GPR_EXPERT_*). beta holds the expert weights; without it the rule default applies.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_prior_merge_experts(rule, means, variances, prior_mean, prior_variance, mean_out, variance_out, beta, ierr)
+  integer, intent(in) :: rule
+  real(c_double), intent(in) :: means(:), variances(:)
+  real(c_double), intent(in) :: prior_mean, prior_variance
+  real(c_double), intent(out) :: mean_out, variance_out
+  real(c_double), intent(in), optional, target :: beta(:)
+  integer, intent(out), optional :: ierr
+#+end_src
+
+** ~gpr_prior_learn_expert_weights~
+
+Simplex expert weights from calibration targets. expert_means and expert_variances are row-major n_obs by n_experts.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_prior_learn_expert_weights(targets, expert_means, expert_variances, n_obs, n_experts, weights_out, ierr)
+  real(c_double), intent(in) :: targets(:), expert_means(:), expert_variances(:)
+  integer, intent(in) :: n_obs, n_experts
+  real(c_double), intent(inout) :: weights_out(:)
+  integer, intent(out), optional :: ierr
+#+end_src
+
+** ~gpr_koh_create~
+
+Two-level Kennedy-O'Hagan model with GPR_KOH_KERNEL_* families. The MAP objective regularizes the kernel variances and length scales only.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_koh_create(low_kernel, discrepancy_kernel, ard, learn_rho, learn_noise, rho, low_noise_var, high_noise_var, stat, errmsg) result(self)
+  integer, intent(in) :: low_kernel, discrepancy_kernel
+  logical, intent(in) :: ard, learn_rho, learn_noise
+  real(c_double), intent(in) :: rho, low_noise_var, high_noise_var
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(KOHModel) :: self
+#+end_src
+
+** ~gpr_committee_create~
+
+Committee merging trained models by rule (GPR_EXPERT_*), with optional expert weights.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_committee_create(rule, weights, stat, errmsg) result(self)
+  integer, intent(in) :: rule
+  real(c_double), intent(in), optional, target :: weights(:)
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+  type(ExpertCommittee) :: self
+#+end_src
+
 * Named constants
 
 ** Error codes
@@ -2270,6 +2881,22 @@ function gpr_periodic_band_config_defaults() result(config)
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
 | ~GPR_C_ABI_MINOR~ | 17 |
+
+** Expert merge rules (gpr_expert_merge_t, minor PENDING-RENUMBER)
+
+| Name | Value |
+|------+-------|
+| ~GPR_EXPERT_POE~ | 0 |
+| ~GPR_EXPERT_GPOE~ | 1 |
+| ~GPR_EXPERT_BCM~ | 2 |
+| ~GPR_EXPERT_RBCM~ | 3 |
+
+** Kennedy-O'Hagan kernel families (gpr_koh_kernel_t, minor PENDING-RENUMBER)
+
+| Name | Value |
+|------+-------|
+| ~GPR_KOH_KERNEL_SE~ | 0 |
+| ~GPR_KOH_KERNEL_MATERN52~ | 1 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

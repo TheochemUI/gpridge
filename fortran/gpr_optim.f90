@@ -1249,8 +1249,30 @@ module gpr_optim
     end subroutine
   end interface
 
+  abstract interface
+    !> gpr_warp_fn: the warp y = w(x) of one coordinate and dy = w'(x).
+    subroutine gpr_warp_interface(x, y, dy, user_data) bind(C)
+      import :: c_double, c_ptr
+      real(c_double), value :: x
+      real(c_double), intent(out) :: y, dy
+      type(c_ptr), value :: user_data
+    end subroutine
+
+    !> gpr_feature_fn: n_feat features phi(x) of n_in inputs and their
+    !> row-major n_feat by n_in Jacobian.
+    subroutine gpr_feature_interface(x, n_in, phi, n_feat, jacobian, &
+        user_data) bind(C)
+      import :: c_double, c_int, c_ptr
+      integer(c_int), value :: n_in, n_feat
+      real(c_double), intent(in) :: x(n_in)
+      real(c_double), intent(out) :: phi(n_feat), jacobian(n_feat * n_in)
+      type(c_ptr), value :: user_data
+    end subroutine
+  end interface
+
   public :: gpr_oracle_interface, gpr_force_interface
   public :: gpr_force_with_uncertainty_interface
+  public :: gpr_warp_interface, gpr_feature_interface
 
   ! =====================================================================
   ! C API bindings added in ABI 1.1 (private)
@@ -2007,11 +2029,12 @@ module gpr_optim
       integer(c_int), value :: i, j, dimension
     end function
 
-    type(c_ptr) function c_gpr_kernel_periodize(kernel, shifts, n_shifts, &
-        dimension) bind(C, name='gpr_kernel_periodize')
-      import :: c_ptr, c_int, c_double
+    type(c_ptr) function c_gpr_kernel_periodize(kernel, shifts, shifts_len, &
+        n_shifts, dimension) bind(C, name='gpr_kernel_periodize')
+      import :: c_ptr, c_int, c_double, c_size_t
       type(c_ptr), value :: kernel
       real(c_double), intent(in) :: shifts(*)
+      integer(c_size_t), value :: shifts_len
       integer(c_int), value :: n_shifts, dimension
     end function
 
@@ -2275,6 +2298,8 @@ module gpr_optim
     procedure :: predict_energy_variance_interval => &
         gpmodel_predict_energy_variance_interval
     procedure :: noise_floor_report => gpmodel_noise_floor_report
+    procedure :: set_prior => gpmodel_set_prior
+    procedure :: set_prior_merge => gpmodel_set_prior_merge
     procedure :: model_type => gpmodel_model_type
     procedure :: n_lengthscales => gpmodel_n_lengthscales
     procedure :: get_lengthscales => gpmodel_get_lengthscales
@@ -2347,6 +2372,74 @@ module gpr_optim
   end type
 
   ! =====================================================================
+  ! Kernel, prior, co-kriging and committee handles (ABI 1.15)
+  ! =====================================================================
+
+  !> Composable energy-gradient kernel (wraps opaque gpr_kernel_t)
+  type, public :: KernelHandle
+    private
+    type(c_ptr) :: handle = c_null_ptr
+    integer, pointer :: references => null()
+  contains
+    procedure :: covariance => kernel_covariance
+    procedure :: is_valid => kernel_is_valid
+    procedure :: get_handle => kernel_get_handle
+    procedure :: release => kernel_release
+    procedure, private :: assign => kernel_assign
+    generic, public :: assignment(=) => assign
+    final     :: kernel_finalize
+  end type
+
+  !> Prior description (wraps opaque gpr_prior_t)
+  type, public :: PriorHandle
+    private
+    type(c_ptr) :: handle = c_null_ptr
+    integer, pointer :: references => null()
+  contains
+    procedure :: multifidelity_covariance => prior_multifidelity_covariance
+    procedure :: is_valid => prior_is_valid
+    procedure :: get_handle => prior_get_handle
+    procedure :: release => prior_release
+    procedure, private :: assign => prior_assign
+    generic, public :: assignment(=) => assign
+    final     :: prior_finalize
+  end type
+
+  !> Two-level Kennedy-O'Hagan co-kriging model (wraps opaque gpr_koh_t)
+  type, public :: KOHModel
+    private
+    type(c_ptr) :: handle = c_null_ptr
+    integer, pointer :: references => null()
+  contains
+    procedure :: fit => koh_fit
+    procedure :: fit_surface => koh_fit_surface
+    procedure :: predict => koh_predict
+    procedure :: get_rho => koh_get_rho
+    procedure :: is_valid => koh_is_valid
+    procedure :: get_handle => koh_get_handle
+    procedure :: release => koh_release
+    procedure, private :: assign => koh_assign
+    generic, public :: assignment(=) => assign
+    final     :: koh_finalize
+  end type
+
+  !> Committee of trained models merged by a rule (wraps opaque gpr_committee_t)
+  type, public :: ExpertCommittee
+    private
+    type(c_ptr) :: handle = c_null_ptr
+    integer, pointer :: references => null()
+  contains
+    procedure :: add_model => committee_add_model
+    procedure :: predict => committee_predict
+    procedure :: is_valid => committee_is_valid
+    procedure :: get_handle => committee_get_handle
+    procedure :: release => committee_release
+    procedure, private :: assign => committee_assign
+    generic, public :: assignment(=) => assign
+    final     :: committee_finalize
+  end type
+
+  ! =====================================================================
   ! Public module procedures
   ! =====================================================================
 
@@ -2391,6 +2484,20 @@ module gpr_optim
   public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
   public :: gpr_periodic_band_config_defaults
+
+  ! Kernel and prior algebra, co-kriging and committees
+  public :: gpr_kernel_squared_exponential, gpr_kernel_matern52
+  public :: gpr_kernel_constant, gpr_kernel_linear
+  public :: gpr_kernel_sum, gpr_kernel_product, gpr_kernel_scale
+  public :: gpr_kernel_active_dims, gpr_kernel_species_active_dims
+  public :: gpr_kernel_warp, gpr_kernel_change_of_variables
+  public :: gpr_kernel_inverse_distance, gpr_kernel_invariant_swap
+  public :: gpr_kernel_periodize
+  public :: gpr_prior_mean_constant, gpr_prior_mean_linear
+  public :: gpr_prior_mean_rgpot, gpr_prior_mean_potential
+  public :: gpr_prior_multifidelity, gpr_prior_with_kernel
+  public :: gpr_prior_merge_experts, gpr_prior_learn_expert_weights
+  public :: gpr_koh_create, gpr_committee_create
 
 contains
 
@@ -3503,6 +3610,799 @@ contains
 
   impure elemental subroutine pot_finalize(self)
     type(PotentialHandle), intent(inout) :: self
+    call self%release()
+  end subroutine
+
+  ! ===================================================================
+  ! Kernel, prior, co-kriging and committee handles
+  ! ===================================================================
+
+  !> Take the first reference to a handle a constructor returned, or report
+  !> the status of the constructor that returned none.
+  subroutine adopt_handle(handle, references, stat, errmsg)
+    type(c_ptr), intent(in) :: handle
+    integer, pointer, intent(inout) :: references
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+
+    if (c_associated(handle)) then
+      allocate(references, source=1)
+      call report_status(GPR_SUCCESS, stat, errmsg)
+    else
+      call report_status(failed_status(), stat, errmsg)
+    end if
+  end subroutine
+
+  !> Squared-exponential kernel; one length scale is isotropic, size(lengths)
+  !> fixes the input dimension otherwise.
+  function gpr_kernel_squared_exponential(lengths, variance, &
+      stat, errmsg) result(self)
+    real(c_double), intent(in) :: lengths(:)
+    real(c_double), intent(in) :: variance
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_squared_exponential(lengths, &
+        int(size(lengths), c_int), variance)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Matern 5/2 kernel of the scaled radius.
+  function gpr_kernel_matern52(lengths, variance, stat, errmsg) result(self)
+    real(c_double), intent(in) :: lengths(:)
+    real(c_double), intent(in) :: variance
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_matern52(lengths, int(size(lengths), c_int), &
+        variance)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Constant kernel; dimension defaults to any (-1).
+  function gpr_kernel_constant(variance, dimension, stat, errmsg) result(self)
+    real(c_double), intent(in) :: variance
+    integer, intent(in), optional :: dimension
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_constant(variance, &
+        int(optional_int(dimension, -1), c_int))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Linear kernel sum_d v_d (x_d - c_d)(y_d - c_d); offset defaults to zero.
+  function gpr_kernel_linear(variances, offset, stat, errmsg) result(self)
+    real(c_double), intent(in) :: variances(:)
+    real(c_double), intent(in), optional, target :: offset(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+    real(c_double), allocatable, target :: copy(:)
+    type(c_ptr) :: poff
+
+    poff = c_null_ptr
+    if (present(offset)) then
+      if (size(offset) /= size(variances)) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'linear kernel offset and variances differ in length')
+        return
+      end if
+      copy = offset
+      poff = c_loc(copy)
+    end if
+    self%handle = c_gpr_kernel_linear(variances, poff, &
+        int(size(variances), c_int))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Sum of two kernels; the result shares both.
+  function gpr_kernel_sum(left, right, stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: left, right
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_sum(left%handle, right%handle)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Pointwise product of two kernels; the result shares both.
+  function gpr_kernel_product(left, right, stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: left, right
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_product(left%handle, right%handle)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> scale times kernel.
+  function gpr_kernel_scale(scale, kernel, stat, errmsg) result(self)
+    real(c_double), intent(in) :: scale
+    type(KernelHandle), intent(in) :: kernel
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_scale(scale, kernel%handle)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> kernel on the zero-based coordinates dims, as in the C API.
+  function gpr_kernel_active_dims(kernel, dims, ambient_dim, &
+      stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: kernel
+    integer, intent(in) :: dims(:)
+    integer, intent(in), optional :: ambient_dim
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_active_dims(kernel%handle, int(dims, c_int), &
+        int(size(dims), c_int), int(optional_int(ambient_dim, -1), c_int))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> kernel on the moving Cartesian coordinates of one element.
+  function gpr_kernel_species_active_dims(kernel, atoms, atomic_number, &
+      stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: kernel
+    type(AtomsConfig), intent(in) :: atoms
+    integer, intent(in) :: atomic_number
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_species_active_dims(kernel%handle, &
+        atoms%handle, int(atomic_number, c_int))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> kernel of the componentwise warp w(x_d). warp and user_data must stay
+  !> valid while the kernel is used.
+  function gpr_kernel_warp(kernel, warp, user_data, stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: kernel
+    procedure(gpr_warp_interface) :: warp
+    type(c_ptr), intent(in), optional :: user_data
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_warp(kernel%handle, c_funloc(warp), &
+        optional_ptr(user_data))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Pullback of kernel along the feature map. feature and user_data must
+  !> stay valid while the kernel is used.
+  function gpr_kernel_change_of_variables(kernel, n_in, n_feat, feature, &
+      user_data, stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: kernel
+    integer, intent(in) :: n_in, n_feat
+    procedure(gpr_feature_interface) :: feature
+    type(c_ptr), intent(in), optional :: user_data
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_change_of_variables(kernel%handle, &
+        int(n_in, c_int), int(n_feat, c_int), c_funloc(feature), &
+        optional_ptr(user_data))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Pullback of kernel along the inverse interatomic distances.
+  function gpr_kernel_inverse_distance(kernel, atoms, stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: kernel
+    type(AtomsConfig), intent(in) :: atoms
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_inverse_distance(kernel%handle, atoms%handle)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Reynolds average over the swap of the zero-based coordinates i and j.
+  function gpr_kernel_invariant_swap(kernel, i, j, dimension, &
+      stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: kernel
+    integer, intent(in) :: i, j, dimension
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_invariant_swap(kernel%handle, int(i, c_int), &
+        int(j, c_int), int(dimension, c_int))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Symmetric image sum over n_shifts shift vectors, stored row-major in
+  !> shifts (n_shifts * dimension values).
+  function gpr_kernel_periodize(kernel, shifts, n_shifts, dimension, &
+      stat, errmsg) result(self)
+    type(KernelHandle), intent(in) :: kernel
+    real(c_double), intent(in) :: shifts(:)
+    integer, intent(in) :: n_shifts, dimension
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KernelHandle) :: self
+
+    self%handle = c_gpr_kernel_periodize(kernel%handle, shifts, &
+        size(shifts, kind=c_size_t), int(n_shifts, c_int), &
+        int(dimension, c_int))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Covariance block between channels of n_left and n_right points, each a
+  !> row of n_cols values in the flat row-major left and right. out receives
+  !> the row-major n_left by n_right block. Channel -1 is the energy and d
+  !> the gradient coordinate d.
+  subroutine kernel_covariance(self, left, n_left, right, n_right, n_cols, &
+      left_channel, right_channel, out, ierr)
+    class(KernelHandle), intent(in) :: self
+    real(c_double), intent(in) :: left(:), right(:)
+    integer, intent(in) :: n_left, n_right, n_cols, left_channel, &
+        right_channel
+    real(c_double), intent(inout) :: out(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_kernel_covariance_checked(self%handle, left, &
+        size(left, kind=c_size_t), int(n_left, c_int), right, &
+        size(right, kind=c_size_t), int(n_right, c_int), int(n_cols, c_int), &
+        int(left_channel, c_int), int(right_channel, c_int), out, &
+        size(out, kind=c_size_t))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Prior with a constant mean in energy units.
+  function gpr_prior_mean_constant(value, stat, errmsg) result(self)
+    real(c_double), intent(in) :: value
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PriorHandle) :: self
+
+    self%handle = c_gpr_prior_mean_constant(value)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Prior with the affine mean slope . x + intercept.
+  function gpr_prior_mean_linear(slope, intercept, stat, errmsg) result(self)
+    real(c_double), intent(in) :: slope(:)
+    real(c_double), intent(in) :: intercept
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PriorHandle) :: self
+
+    self%handle = c_gpr_prior_mean_linear(slope, int(size(slope), c_int), &
+        intercept)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Prior mean scale * E of a named rgpot backend.
+  function gpr_prior_mean_rgpot(backend, scale, stat, errmsg) result(self)
+    character(len=*), intent(in) :: backend
+    real(c_double), intent(in) :: scale
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PriorHandle) :: self
+
+    self%handle = c_gpr_prior_mean_rgpot(to_c_string(backend), scale)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Prior mean scale * E of a potential; the prior shares pot.
+  function gpr_prior_mean_potential(pot, atoms, scale, &
+      stat, errmsg) result(self)
+    type(PotentialHandle), intent(in) :: pot
+    type(AtomsConfig), intent(in) :: atoms
+    real(c_double), intent(in) :: scale
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PriorHandle) :: self
+
+    self%handle = c_gpr_prior_mean_potential(pot%handle, atoms%handle, &
+        scale)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Kennedy-O'Hagan description f_high = rho f_low + delta.
+  function gpr_prior_multifidelity(rho, low, delta, stat, errmsg) result(self)
+    real(c_double), intent(in) :: rho
+    type(KernelHandle), intent(in) :: low, delta
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PriorHandle) :: self
+
+    self%handle = c_gpr_prior_multifidelity(rho, low%handle, delta%handle)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> prior plus a kernel summand, added to any kernel prior carries.
+  function gpr_prior_with_kernel(prior, kernel, stat, errmsg) result(self)
+    type(PriorHandle), intent(in) :: prior
+    type(KernelHandle), intent(in) :: kernel
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(PriorHandle) :: self
+
+    self%handle = c_gpr_prior_with_kernel(prior%handle, kernel%handle)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Covariance block of a multi-fidelity prior between levels 0 (low) and
+  !> 1 (high); the arrays are as for KernelHandle%covariance.
+  subroutine prior_multifidelity_covariance(self, left_fidelity, &
+      right_fidelity, left, n_left, right, n_right, n_cols, left_channel, &
+      right_channel, out, ierr)
+    class(PriorHandle), intent(in) :: self
+    integer, intent(in) :: left_fidelity, right_fidelity
+    real(c_double), intent(in) :: left(:), right(:)
+    integer, intent(in) :: n_left, n_right, n_cols, left_channel, &
+        right_channel
+    real(c_double), intent(inout) :: out(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_prior_mf_cov_checked(self%handle, int(left_fidelity, c_int), &
+        int(right_fidelity, c_int), left, size(left, kind=c_size_t), &
+        int(n_left, c_int), right, size(right, kind=c_size_t), &
+        int(n_right, c_int), int(n_cols, c_int), int(left_channel, c_int), &
+        int(right_channel, c_int), out, size(out, kind=c_size_t))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Replace the prior of an initialized model. Takes effect at the next
+  !> train.
+  subroutine gpmodel_set_prior(self, prior, ierr)
+    class(GPModel), intent(inout) :: self
+    type(PriorHandle), intent(in) :: prior
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_prior(self%handle, prior%handle)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Apply a CLI prior merge name such as "off" or "physics-lj".
+  subroutine gpmodel_set_prior_merge(self, name, ierr)
+    class(GPModel), intent(inout) :: self
+    character(len=*), intent(in) :: name
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_prior_merge(self%handle, to_c_string(name))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Merge Gaussian expert predictions by rule (GPR_EXPERT_*). beta holds
+  !> the expert weights; without it the rule default applies.
+  subroutine gpr_prior_merge_experts(rule, means, variances, prior_mean, &
+      prior_variance, mean_out, variance_out, beta, ierr)
+    integer, intent(in) :: rule
+    real(c_double), intent(in) :: means(:), variances(:)
+    real(c_double), intent(in) :: prior_mean, prior_variance
+    real(c_double), intent(out) :: mean_out, variance_out
+    real(c_double), intent(in), optional, target :: beta(:)
+    integer, intent(out), optional :: ierr
+    real(c_double), allocatable, target :: weights(:)
+    type(c_ptr) :: pbeta
+    integer(c_size_t) :: nbeta
+    integer(c_int) :: rc
+
+    pbeta = c_null_ptr
+    nbeta = 0_c_size_t
+    if (present(beta)) then
+      weights = beta
+      pbeta = c_loc(weights)
+      nbeta = size(weights, kind=c_size_t)
+    end if
+    rc = c_gpr_prior_merge_experts_checked(int(rule, c_int), means, &
+        size(means, kind=c_size_t), variances, size(variances, kind=c_size_t), &
+        pbeta, nbeta, int(size(means), c_int), prior_mean, prior_variance, &
+        mean_out, variance_out)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Simplex expert weights from calibration targets. expert_means and
+  !> expert_variances are row-major n_obs by n_experts.
+  subroutine gpr_prior_learn_expert_weights(targets, expert_means, &
+      expert_variances, n_obs, n_experts, weights_out, ierr)
+    real(c_double), intent(in) :: targets(:), expert_means(:), &
+        expert_variances(:)
+    integer, intent(in) :: n_obs, n_experts
+    real(c_double), intent(inout) :: weights_out(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_prior_learn_weights_checked(targets, &
+        size(targets, kind=c_size_t), expert_means, &
+        size(expert_means, kind=c_size_t), expert_variances, &
+        size(expert_variances, kind=c_size_t), int(n_obs, c_int), &
+        int(n_experts, c_int), weights_out, size(weights_out, kind=c_size_t))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Two-level Kennedy-O'Hagan model with GPR_KOH_KERNEL_* families. The MAP
+  !> objective regularizes the kernel variances and length scales only.
+  function gpr_koh_create(low_kernel, discrepancy_kernel, ard, learn_rho, &
+      learn_noise, rho, low_noise_var, high_noise_var, stat, errmsg) &
+      result(self)
+    integer, intent(in) :: low_kernel, discrepancy_kernel
+    logical, intent(in) :: ard, learn_rho, learn_noise
+    real(c_double), intent(in) :: rho, low_noise_var, high_noise_var
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(KOHModel) :: self
+
+    self%handle = c_gpr_koh_create(int(low_kernel, c_int), &
+        int(discrepancy_kernel, c_int), c_flag(ard), c_flag(learn_rho), &
+        c_flag(learn_noise), rho, low_noise_var, high_noise_var)
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Fit on row-major n by n_dims inputs X and energies E of both levels,
+  !> with gradients G_low and G_high (both or neither).
+  subroutine koh_fit(self, X_low, E_low, n_low, X_high, E_high, n_high, &
+      n_dims, optimize, ierr, G_low, G_high)
+    class(KOHModel), intent(inout) :: self
+    real(c_double), intent(in) :: X_low(:), E_low(:), X_high(:), E_high(:)
+    integer, intent(in) :: n_low, n_high, n_dims
+    logical, intent(in) :: optimize
+    integer, intent(out), optional :: ierr
+    real(c_double), intent(in), optional, target :: G_low(:), G_high(:)
+    real(c_double), allocatable, target :: gl(:), gh(:)
+    type(c_ptr) :: pgl, pgh
+    integer(c_size_t) :: ngl, ngh
+    integer(c_int) :: rc
+
+    pgl = c_null_ptr
+    pgh = c_null_ptr
+    ngl = 0_c_size_t
+    ngh = 0_c_size_t
+    if (present(G_low)) then
+      gl = G_low
+      pgl = c_loc(gl)
+      ngl = size(gl, kind=c_size_t)
+    end if
+    if (present(G_high)) then
+      gh = G_high
+      pgh = c_loc(gh)
+      ngh = size(gh, kind=c_size_t)
+    end if
+    rc = c_gpr_koh_fit_checked(self%handle, X_low, size(X_low, kind=c_size_t), &
+        E_low, size(E_low, kind=c_size_t), pgl, ngl, int(n_low, c_int), &
+        X_high, size(X_high, kind=c_size_t), E_high, &
+        size(E_high, kind=c_size_t), pgh, ngh, int(n_high, c_int), &
+        int(n_dims, c_int), c_flag(optimize))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Fit the high level over the surface mean of low_prior, with gradients
+  !> when G_high is present. atoms is needed for an rgpot prior only.
+  subroutine koh_fit_surface(self, low_prior, X_high, E_high, n_high, &
+      n_dims, optimize, ierr, atoms, G_high)
+    class(KOHModel), intent(inout) :: self
+    type(PriorHandle), intent(in) :: low_prior
+    real(c_double), intent(in) :: X_high(:), E_high(:)
+    integer, intent(in) :: n_high, n_dims
+    logical, intent(in) :: optimize
+    integer, intent(out), optional :: ierr
+    type(AtomsConfig), intent(in), optional :: atoms
+    real(c_double), intent(in), optional, target :: G_high(:)
+    real(c_double), allocatable, target :: gh(:)
+    type(c_ptr) :: patoms, pgh
+    integer(c_size_t) :: ngh
+    integer(c_int) :: rc
+
+    patoms = c_null_ptr
+    if (present(atoms)) patoms = atoms%handle
+    pgh = c_null_ptr
+    ngh = 0_c_size_t
+    if (present(G_high)) then
+      gh = G_high
+      pgh = c_loc(gh)
+      ngh = size(gh, kind=c_size_t)
+    end if
+    rc = c_gpr_koh_fit_surface_checked(self%handle, low_prior%handle, &
+        patoms, X_high, size(X_high, kind=c_size_t), E_high, &
+        size(E_high, kind=c_size_t), pgh, ngh, int(n_high, c_int), &
+        int(n_dims, c_int), c_flag(optimize))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> High-fidelity posterior at n_queries row-major points, with gradient
+  !> means and variances when G_mean and G_var are present.
+  subroutine koh_predict(self, X_queries, n_queries, n_dims, E_mean, E_var, &
+      ierr, G_mean, G_var)
+    class(KOHModel), intent(in) :: self
+    real(c_double), intent(in) :: X_queries(:)
+    integer, intent(in) :: n_queries, n_dims
+    real(c_double), intent(inout) :: E_mean(:), E_var(:)
+    integer, intent(out), optional :: ierr
+    real(c_double), intent(inout), optional, target, contiguous :: G_mean(:), &
+        G_var(:)
+    type(c_ptr) :: pgm, pgv
+    integer(c_size_t) :: ngm, ngv
+    integer(c_int) :: rc
+
+    pgm = c_null_ptr
+    pgv = c_null_ptr
+    ngm = 0_c_size_t
+    ngv = 0_c_size_t
+    if (present(G_mean)) then
+      pgm = c_loc(G_mean)
+      ngm = size(G_mean, kind=c_size_t)
+    end if
+    if (present(G_var)) then
+      pgv = c_loc(G_var)
+      ngv = size(G_var, kind=c_size_t)
+    end if
+    rc = c_gpr_koh_predict_checked(self%handle, X_queries, &
+        size(X_queries, kind=c_size_t), int(n_queries, c_int), &
+        int(n_dims, c_int), E_mean, size(E_mean, kind=c_size_t), E_var, &
+        size(E_var, kind=c_size_t), pgm, ngm, pgv, ngv)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Current scale rho between the levels.
+  subroutine koh_get_rho(self, rho, ierr)
+    class(KOHModel), intent(in) :: self
+    real(c_double), intent(out) :: rho
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_koh_get_rho(self%handle, rho)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Committee merging trained models by rule (GPR_EXPERT_*), with optional
+  !> expert weights.
+  function gpr_committee_create(rule, weights, stat, errmsg) result(self)
+    integer, intent(in) :: rule
+    real(c_double), intent(in), optional, target :: weights(:)
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    type(ExpertCommittee) :: self
+    real(c_double), allocatable, target :: copy(:)
+    type(c_ptr) :: pw
+    integer(c_size_t) :: nw
+
+    pw = c_null_ptr
+    nw = 0_c_size_t
+    if (present(weights)) then
+      copy = weights
+      pw = c_loc(copy)
+      nw = size(copy, kind=c_size_t)
+    end if
+    self%handle = c_gpr_committee_create(int(rule, c_int), pw, nw, &
+        int(nw, c_int))
+    call adopt_handle(self%handle, self%references, stat, errmsg)
+  end function
+
+  !> Add a trained model; the committee shares it.
+  subroutine committee_add_model(self, model, ierr)
+    class(ExpertCommittee), intent(inout) :: self
+    type(GPModel), intent(in) :: model
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_committee_add_model(self%handle, model%handle)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Merged energy, gradient and variances at one configuration of n_dims
+  !> coordinates. Each gradient component is merged as its own Gaussian.
+  subroutine committee_predict(self, R_query, n_dims, E, E_var, G, G_var, &
+      ierr)
+    class(ExpertCommittee), intent(in) :: self
+    real(c_double), intent(in) :: R_query(:)
+    integer, intent(in) :: n_dims
+    real(c_double), intent(out) :: E, E_var
+    real(c_double), intent(inout) :: G(:), G_var(:)
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_committee_predict_checked(self%handle, R_query, &
+        size(R_query, kind=c_size_t), int(n_dims, c_int), E, E_var, G, &
+        size(G, kind=c_size_t), G_var, size(G_var, kind=c_size_t))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  integer function optional_int(value, default)
+    integer, intent(in), optional :: value
+    integer, intent(in) :: default
+    optional_int = default
+    if (present(value)) optional_int = value
+  end function
+
+  type(c_ptr) function optional_ptr(value)
+    type(c_ptr), intent(in), optional :: value
+    optional_ptr = c_null_ptr
+    if (present(value)) optional_ptr = value
+  end function
+
+  integer(c_int) function c_flag(value)
+    logical, intent(in) :: value
+    c_flag = 0_c_int
+    if (value) c_flag = 1_c_int
+  end function
+
+  logical function kernel_is_valid(self)
+    class(KernelHandle), intent(in) :: self
+    kernel_is_valid = c_associated(self%handle)
+  end function
+
+  type(c_ptr) function kernel_get_handle(self)
+    class(KernelHandle), intent(in) :: self
+    kernel_get_handle = self%handle
+  end function
+
+  impure elemental subroutine kernel_assign(self, other)
+    class(KernelHandle), intent(inout) :: self
+    type(KernelHandle), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    if (associated(self%references, other%references)) return
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
+  end subroutine
+
+  subroutine kernel_release(self)
+    class(KernelHandle), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_kernel_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine kernel_finalize(self)
+    type(KernelHandle), intent(inout) :: self
+    call self%release()
+  end subroutine
+
+  logical function prior_is_valid(self)
+    class(PriorHandle), intent(in) :: self
+    prior_is_valid = c_associated(self%handle)
+  end function
+
+  type(c_ptr) function prior_get_handle(self)
+    class(PriorHandle), intent(in) :: self
+    prior_get_handle = self%handle
+  end function
+
+  impure elemental subroutine prior_assign(self, other)
+    class(PriorHandle), intent(inout) :: self
+    type(PriorHandle), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    if (associated(self%references, other%references)) return
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
+  end subroutine
+
+  subroutine prior_release(self)
+    class(PriorHandle), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_prior_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine prior_finalize(self)
+    type(PriorHandle), intent(inout) :: self
+    call self%release()
+  end subroutine
+
+  logical function koh_is_valid(self)
+    class(KOHModel), intent(in) :: self
+    koh_is_valid = c_associated(self%handle)
+  end function
+
+  type(c_ptr) function koh_get_handle(self)
+    class(KOHModel), intent(in) :: self
+    koh_get_handle = self%handle
+  end function
+
+  impure elemental subroutine koh_assign(self, other)
+    class(KOHModel), intent(inout) :: self
+    type(KOHModel), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    if (associated(self%references, other%references)) return
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
+  end subroutine
+
+  subroutine koh_release(self)
+    class(KOHModel), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_koh_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine koh_finalize(self)
+    type(KOHModel), intent(inout) :: self
+    call self%release()
+  end subroutine
+
+  logical function committee_is_valid(self)
+    class(ExpertCommittee), intent(in) :: self
+    committee_is_valid = c_associated(self%handle)
+  end function
+
+  type(c_ptr) function committee_get_handle(self)
+    class(ExpertCommittee), intent(in) :: self
+    committee_get_handle = self%handle
+  end function
+
+  impure elemental subroutine committee_assign(self, other)
+    class(ExpertCommittee), intent(inout) :: self
+    type(ExpertCommittee), intent(in) :: other
+    type(c_ptr) :: handle
+    integer, pointer :: references
+
+    if (associated(self%references, other%references)) return
+    handle = other%handle
+    references => other%references
+    if (associated(references)) references = references + 1
+    call self%release()
+    self%handle = handle
+    self%references => references
+  end subroutine
+
+  subroutine committee_release(self)
+    class(ExpertCommittee), intent(inout) :: self
+    if (associated(self%references)) then
+      self%references = self%references - 1
+      if (self%references == 0) then
+        call c_gpr_committee_destroy(self%handle)
+        deallocate(self%references)
+      end if
+    end if
+    self%handle = c_null_ptr
+    nullify(self%references)
+  end subroutine
+
+  impure elemental subroutine committee_finalize(self)
+    type(ExpertCommittee), intent(inout) :: self
     call self%release()
   end subroutine
 

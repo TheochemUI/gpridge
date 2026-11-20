@@ -376,6 +376,15 @@ test(
     env: test_env,
     timeout: 300,
 )
+fortran_prior_algebra_test = executable(
+    'test_fortran_prior_algebra',
+    files('../fortran/gpr_optim.f90', 'fortran/PriorAlgebraTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test('test_fortran_prior_algebra', fortran_prior_algebra_test, env: test_env)
 
 fortran_bq_test = executable(
     'test_fortran_bayesian_quadrature',
