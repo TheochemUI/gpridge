@@ -104,6 +104,7 @@ real(c_double) :: tp_hyperprior_a = 1.0d-20
 real(c_double) :: tp_hyperprior_b = 1.0d-20
 integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG
 #+end_src
 
 ** ~MarginalLikelihoodReport~
@@ -576,6 +577,8 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%fit_iterations~ | ~gpmodel_fit_iterations~ |
 | ~%fit_restarts~ | ~gpmodel_fit_restarts~ |
 | ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
+| ~%set_hyperparameter_optimizer~ | ~gpmodel_set_hyperparameter_optimizer~ |
+| ~%get_hyperparameter_optimizer~ | ~gpmodel_get_hyperparameter_optimizer~ |
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
 | ~%predict_energy_variance_interval~ | ~gpmodel_predict_energy_variance_interval~ |
@@ -823,6 +826,28 @@ Why the last train stopped ("tolerances", "gradient", "budget", ...).
 function gpmodel_fit_stop_reason(self) result(reason)
   class(GPModel), intent(in) :: self
   character(len=:), allocatable :: reason
+#+end_src
+
+*** ~%set_hyperparameter_optimizer~
+
+Select the hyperparameter optimizer used by the next fit.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_set_hyperparameter_optimizer(self, optimizer, ierr)
+  class(GPModel), intent(inout) :: self
+  integer, intent(in) :: optimizer
+  integer, intent(out), optional :: ierr
+#+end_src
+
+*** ~%get_hyperparameter_optimizer~
+
+Read the configured hyperparameter optimizer.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_get_hyperparameter_optimizer(self, optimizer, ierr)
+  class(GPModel), intent(in) :: self
+  integer, intent(out) :: optimizer
+  integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%set_rff_features~
@@ -2310,6 +2335,10 @@ function gpr_periodic_band_config_defaults() result(config)
 |------+-------|
 | ~GPR_OPT_SCG~ | 0 |
 | ~GPR_OPT_FACTORIZED~ | 2 |
+| ~GPR_HYPEROPT_SCG~ | 0 |
+| ~GPR_HYPEROPT_MAP_LBFGS~ | 1 |
+| ~GPR_HYPEROPT_RGMIN_LBFGS~ | 2 |
+| ~GPR_HYPEROPT_RGMIN_RFO~ | 3 |
 
 ** NEB modes (gpr_neb_mode_t)
 
