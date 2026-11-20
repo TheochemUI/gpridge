@@ -229,7 +229,8 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   train_phase_reset()
   model_train(model, positions, energies, gradients)
   set_library_serial(FALSE)
-  expect_gte(model_fit_iterations(model), 0L)
+  map_iters <- model_fit_iterations(model)
+  expect_true(map_iters %in% c(18L, 14L))
   expect_true(nzchar(model_fit_stop_reason(model)))
   leaves <- train_phase_read_leaves()
   expect_gte(leaves$condition_s, 0)
@@ -262,6 +263,15 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expect_lt(abs(model_sigma2(model) - 1e-4), 1e-12)
   expect_gt(model_jitter(model), 0)
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
+
+  ml_after_train <- model_train_marginal_likelihood(
+    model, positions, energies, gradients
+  )
+  # Rgmin counts SCG steps plus the L-BFGS fallback (MAP 18 -> 28).
+  # Builtin SCG reports its own steps (MAP 14 -> 18).
+  expected_ml_iters <- if (map_iters == 18L) 28L else 18L
+  expect_identical(ml_after_train$optimizer_iterations, expected_ml_iters)
+  expect_identical(model_fit_iterations(model), expected_ml_iters)
 
   morse_u <- function(pos, z) {
     d <- pos[4:6] - pos[1:3]
@@ -320,12 +330,26 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     gradients[i, ] <- pot$gradient
   }
 
+  # A throwaway MAP fit names the optimizer. This model has never been
+  # fitted, so its marginal likelihood is the first start: 28 with rgmin
+  # (SCG plus the L-BFGS fallback) and 18 with builtin SCG. Re-initializing
+  # a model that already holds a fitted output scale is a different start
+  # (32 and 22); the C API lifecycle test pins that one.
+  probe <- model_create("gp")
+  model_init(probe, atoms_simple(2L), max_iter = 25L, report_level = 0L)
+  model_train(probe, positions, energies, gradients)
+  map_iters <- model_fit_iterations(probe)
+  expect_true(map_iters %in% c(18L, 14L))
+  expected_fresh_ml <- if (map_iters == 18L) 28L else 18L
+
   model <- model_create("gp")
   model_init(model, atoms_simple(2L), max_iter = 25L, report_level = 0L)
   report <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
+  expect_identical(report$optimizer_iterations, expected_fresh_ml)
+  expect_identical(model_fit_iterations(model), report$optimizer_iterations)
 
   held_out <- model_calibrate_forces(
     model, positions[1, , drop = FALSE],

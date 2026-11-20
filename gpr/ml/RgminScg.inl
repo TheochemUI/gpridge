@@ -24,6 +24,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 {
     failedOptim = false;
     exhaustedIterationBudget = false;
+    completedIterations = 0;
     if (settings.common.stop_requested &&
         settings.common.stop_requested()) {
         failedOptim = true;
@@ -98,6 +99,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
+    completedIterations = static_cast<int>(report.steps);
     if (ctrl.maxiter > 0 && report.steps >= ctrl.maxiter) {
         failedOptim = true;
         exhaustedIterationBudget = true;
