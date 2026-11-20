@@ -393,9 +393,10 @@ its =is_frozen= and =atom_types= arrays belong to the caller.
 with one pair type, and =gpr_atoms_create_simple(n)= creates the handle from it.
 
 A GP model goes through these steps: created, initialised
-(=gpr_model_init=, which can be called again to reconfigure and leaves the
-model untrained), trained (=gpr_model_train=, which replaces the training
-data) and updated (=gpr_model_update=, which appends observations and
+(=gpr_model_init=, which can be called again to reconfigure: the model is
+rebuilt, so it is untrained and fits from the library defaults like a fresh
+one), trained (=gpr_model_train=, which replaces the training data) and
+updated (=gpr_model_update=, which appends observations and
 optimises the hyperparameters again on the whole set; it is not a rank-one
 update of the factorisation). A call out of order returns
 =GPR_ERR_INVALID_ARG= (train before init) or =GPR_ERR_NOT_TRAINED=

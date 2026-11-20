@@ -939,7 +939,9 @@ gpr_model_type_t gpr_model_type(gpr_model_t model);
 
 /**
  * @brief Initialize model with configuration and atom setup.
- * Must be called before train(). Can be called again to reconfigure.
+ * Must be called before train(). Can be called again to reconfigure: the
+ * model is rebuilt, so it is untrained and later fits start from the library
+ * defaults exactly as on a fresh handle.
  */
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
