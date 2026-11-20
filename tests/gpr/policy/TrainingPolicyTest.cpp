@@ -266,4 +266,65 @@ TEST(TrainingPolicyTest, RecipesChangeTheSearch)
     EXPECT_FALSE(same_bits(bare, held));
 }
 
+TEST(TrainingPolicyTest,
+     MinimizerRetainRowsDeduplicatesRepeatedIndicesDeterministically)
+{
+    const std::vector<int> canonical =
+        gpr::policy::canonicalizeRetainedIndices({2, 0, 2, -1, 99, 0, 1, 1}, 3);
+    const std::vector<int> expected_order{2, 0, 1};
+    EXPECT_EQ(canonical, expected_order);
+    const std::vector<int> identity_after_dedup =
+        gpr::policy::canonicalizeRetainedIndices({0, 0, 1, 2, 2}, 3);
+    EXPECT_TRUE(gpr::policy::indexListIsIdentity(identity_after_dedup, 3));
+
+    struct DuplicateIndexPolicy : gpr::policy::TrainingPolicy {
+        mutable std::vector<int> observed_training_sizes;
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            observed_training_sizes.push_back(state.training_size);
+            return state.engine_would_retrain;
+        }
+        std::vector<int> retain_training_rows(
+            const std::vector<Eigen::VectorXd>& rows) const override
+        {
+            if (rows.size() <= 1) return {0, 0, -2, 50};
+            return {1, 0, 1, 0, -5, 999, 1};
+        }
+    };
+
+    struct CleanIndexPolicy : gpr::policy::TrainingPolicy {
+        mutable std::vector<int> observed_training_sizes;
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            observed_training_sizes.push_back(state.training_size);
+            return state.engine_would_retrain;
+        }
+        std::vector<int> retain_training_rows(
+            const std::vector<Eigen::VectorXd>& rows) const override
+        {
+            if (rows.size() <= 1) return {0};
+            return {1, 0};
+        }
+    };
+
+    const auto atoms = two_atoms();
+    auto config = lj_run();
+    config.jitter_sigma2 = 1e-12;
+    const auto x = lj_start();
+
+    DuplicateIndexPolicy dup_policy;
+    CleanIndexPolicy clean_policy;
+    const auto dup_result =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &dup_policy);
+    const auto clean_result =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &clean_policy);
+
+    const std::vector<int> expected_sizes{2, 2, 2};
+    EXPECT_EQ(dup_policy.observed_training_sizes, expected_sizes);
+    EXPECT_EQ(clean_policy.observed_training_sizes, expected_sizes);
+    expect_same_bits(dup_result, clean_result);
+}
+
 }  // namespace
