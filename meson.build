@@ -1533,12 +1533,16 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
-# rgpot_dep carries the OpenMP compile flag from rgpot's internal cell-walk
-# archives. Strip compile_args unless project-level OpenMP is enabled, while
-# preserving rgpot's preprocessor defines and include paths.
+# rgpot_dep carries -fopenmp from the cell-walk OpenMP dependency. The
+# umbrella library links that runtime itself. When this project is not
+# using OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which
+# keeps every non-OpenMP link argument. A missing variable is a configure
+# error. Do not fall back to link_args: false, which would also drop the
+# fast-list archive, -ldl, -pthread and the Fortran runtime, and do not
+# keep link_args from the OpenMP-bearing dependency.
 if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
     rgpot_dep = declare_dependency(
-        dependencies: rgpot_dep.partial_dependency(
+        dependencies: rgpot_proj.get_variable('rgpot_dep_no_openmp').partial_dependency(
             compile_args: false,
             includes: true,
             link_args: true,

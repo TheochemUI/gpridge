@@ -1,0 +1,55 @@
+diff --git a/CppCore/meson.build b/CppCore/meson.build
+index c79a3355..612196a1 100644
+--- a/CppCore/meson.build
++++ b/CppCore/meson.build
+@@ -326,6 +326,11 @@ if not get_option('with_rpc_client_only')
+     # in this archive so a multiply that is not written as mul_add is not fused.
+     _deps += dependency('threads')
+     _nlist_openmp = dependency('openmp', language: 'cpp', required: false)
++    # Captured before the OpenMP edge joins _deps. The archives and the
++    # umbrella still take _deps, so the cell walk stays threaded and
++    # librgpot still links the runtime. Consumers that did not ask for
++    # OpenMP use this list and do not inherit -fopenmp.
++    _deps_before_nlist_openmp = _deps
+     if _nlist_openmp.found()
+         _deps += _nlist_openmp
+     endif
+@@ -695,6 +700,38 @@ if not get_option('with_rpc_client_only')
+         include_directories: _incdirs,
+         compile_args: _args,
+     )
++    # Same consumer surface without the cell-walk OpenMP dependency.
++    # Clang turns a forwarded -fopenmp into -lomp. The length checks refuse
++    # to ship that flag and refuse to drop any other link argument in its
++    # place: the fast-list archive, -ldl, -pthread, and the Fortran runtime
++    # stay on this dependency.
++    _rgpot_consumer_deps_no_openmp = _deps_before_nlist_openmp + [
++        vesin_dep,
++        fastnlist_native_dep,
++    ] + fortran_rt_deps
++    if _rpc_stack
++        _rgpot_consumer_deps_no_openmp += [ptlrpc_hdr_dep]
++    endif
++    if (
++        _nlist_openmp.found()
++        and _deps_sans_core.length() != _deps_before_nlist_openmp.length() + 1
++    )
++        error(
++            'OpenMP was not added to librgpot as one dependency. Refusing to guess which consumer link arguments are the OpenMP flag.',
++        )
++    endif
++    _openmp_edges = _nlist_openmp.found() ? 1 : 0
++    if _rgpot_consumer_deps_no_openmp.length() != _rgpot_consumer_deps.length() - _openmp_edges
++        error(
++            'Removing the OpenMP edge changed the consumer link line by more than that one dependency. Refusing to drop other link arguments.',
++        )
++    endif
++    rgpot_dep_no_openmp = declare_dependency(
++        link_with: rgpot,
++        dependencies: _rgpot_consumer_deps_no_openmp,
++        include_directories: _incdirs,
++        compile_args: _args,
++    )
+
+     # The Fortran kernels must stay invisible outside librgpot: an
+     # exported legacy name is how two potentials used to bind to the same

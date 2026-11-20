@@ -7,5 +7,7 @@ revision = cc16c45c7a9468d3a63ddd690628e58d092451be
 # torch 2.8 constants-blob load, engine ABI 1.5 and the versioned Rust host
 # loader of the earlier pin; aoti-deterministic-export is not in it. Its
 # with_uma option builds the UMA engine against torch alone, which may be a
-# libtorch tree (RGPOT_TORCH_ROOT) where no Python torch exists.
-diff_files = rgpot/aoti-deterministic-export.patch
+# libtorch tree (RGPOT_TORCH_ROOT) where no Python torch exists. The
+# consumer OpenMP split is not an rgpot commit. These two patches apply on
+# this revision and keep -fopenmp off the consumer link line.
+diff_files = rgpot/aoti-deterministic-export.patch, rgpot/consumer-openmp-link.patch, rgpot/consumer-openmp-client.patch
