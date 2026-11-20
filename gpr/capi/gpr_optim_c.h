@@ -1559,7 +1559,8 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
 /**
  * @brief Re-infer the hyperparameters of a trained model with the given
  * treatment, which then becomes the configured treatment.
- * @param report            Optional marginal-likelihood summary (may be NULL).
+ * @param report            Optional marginal-likelihood summary (may be NULL);
+ *                          prior-free, as gpr_marginal_likelihood_report_t.
  * @param lengthscales_out  Optional; receives gpr_bq_n_lengthscales() values
  *                          (lengthscales_len doubles). NULL needs length 0.
  * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_OPTIMIZER when the fit

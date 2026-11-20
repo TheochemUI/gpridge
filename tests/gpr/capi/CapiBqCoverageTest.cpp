@@ -374,6 +374,10 @@ TEST(CapiBqCoverage, AppendAndFitHyperparametersReportTheirResults)
     ASSERT_EQ(gpr_bq_get_magn_sigma2(bq, &signal), GPR_SUCCESS);
     EXPECT_DOUBLE_EQ(report.signal_variance, signal);
     EXPECT_TRUE(std::isfinite(report.objective));
+    EXPECT_NEAR(report.objective,
+                0.5 * (5.0 * std::log(2.0 * std::acos(-1.0)) +
+                       report.log_determinant + report.quadratic),
+                1e-12);
 
     const double unsorted[] = {0.5};
     EXPECT_EQ(gpr_bq_append_checked(bq, unsorted, 1, more_y, 0, more_noise, 1,
