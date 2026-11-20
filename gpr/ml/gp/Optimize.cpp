@@ -88,6 +88,7 @@ std::vector<bool> fullRefitMask(const SexpatCF* kernel,
 struct TrainingGeometryObjective {
     GaussianProcessRegression& gp;
     const TrainingKernelGeometry& geometry;
+    bool rank_consistent_exact;
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
@@ -107,8 +108,16 @@ struct TrainingGeometryObjective {
                 w, geometry, x, x_ind, y, energy_and_gradient);
             return;
         }
-        gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
-                                                 energy_and_gradient);
+        if (rank_consistent_exact) {
+            ++PhaseTimers::objective_count;
+            PhaseTimers::objective_rows += x.rows();
+            PhaseTimers::objective_channels += y.size();
+            gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y,
+                                              energy_and_gradient);
+        } else {
+            gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                     energy_and_gradient);
+        }
     }
 
     double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
@@ -128,7 +137,16 @@ struct TrainingGeometryObjective {
             HyperparameterObjectiveMode::LOCAL_LOO) {
             return gp.evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
         }
-        return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+        if (!rank_consistent_exact)
+            return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+        ++PhaseTimers::objective_count;
+        PhaseTimers::objective_rows += x.rows();
+        PhaseTimers::objective_channels += y.size();
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        EnergyAndGradient local(energy, gradient);
+        gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+        return local.energy;
     }
 
     bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
@@ -143,8 +161,14 @@ struct TrainingGeometryObjective {
                 HyperparameterObjectiveMode::LOCAL_LOO) {
             return false;
         }
-        return gp.evaluateGradientAfterEnergyFromGeometry(w, geometry, x, x_ind,
-                                                          y, gradient);
+        if (!rank_consistent_exact)
+            return gp.evaluateGradientAfterEnergyFromGeometry(
+                w, geometry, x, x_ind, y, gradient);
+        double energy = 0.0;
+        EnergyAndGradient local(energy, gradient);
+        gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+        return std::isfinite(local.energy) && gradient.size() == w.size() &&
+               gradient.allFinite();
     }
 
     bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
@@ -176,7 +200,10 @@ struct TrainingGeometryObjective {
                               const EigenMatrix& x, const Eigen::VectorXd& y,
                               int parameters, Eigen::MatrixXd& hessian)
     {
-        return gp.assembleExactHessian(x_ind, x, y, parameters, hessian);
+        return rank_consistent_exact
+                   ? gp.assembleExactHessianLocalDense(x_ind, x, y, parameters,
+                                                       hessian)
+                   : gp.assembleExactHessian(x_ind, x, y, parameters, hessian);
     }
 };
 
@@ -184,6 +211,7 @@ struct TrainingGeometryObjective {
 struct CanonicalDistributedMapObjective {
     GaussianProcessRegression& gp;
     const TrainingKernelGeometry& geometry;
+    bool rank_consistent_exact;
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
@@ -210,8 +238,15 @@ struct CanonicalDistributedMapObjective {
             gp.evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
                 w, geometry, x, x_ind, y, local);
         } else {
-            gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
-                                                     local);
+            if (rank_consistent_exact) {
+                ++PhaseTimers::objective_count;
+                PhaseTimers::objective_rows += x.rows();
+                PhaseTimers::objective_channels += y.size();
+                gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+            } else {
+                gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind,
+                                                         y, local);
+            }
         }
         energy = local.energy;
         if (local.gradient.size() == w.size()) {
@@ -245,7 +280,18 @@ struct CanonicalDistributedMapObjective {
                    HyperparameterObjectiveMode::LOCAL_LOO) {
             energy = gp.evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
         } else {
-            energy = gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+            if (rank_consistent_exact) {
+                ++PhaseTimers::objective_count;
+                PhaseTimers::objective_rows += x.rows();
+                PhaseTimers::objective_channels += y.size();
+                Eigen::VectorXd gradient;
+                EnergyAndGradient local(energy, gradient);
+                gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+                energy = local.energy;
+            } else {
+                energy =
+                    gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+            }
         }
         MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, process_group.comm);
         return energy;
@@ -265,8 +311,17 @@ struct CanonicalDistributedMapObjective {
         }
 
         const auto process_group = gp.mpiContext();
-        bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
-            w, geometry, x, x_ind, y, gradient);
+        bool ok = false;
+        if (rank_consistent_exact) {
+            double energy = 0.0;
+            EnergyAndGradient local(energy, gradient);
+            gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+            ok = std::isfinite(local.energy) && gradient.size() == w.size() &&
+                 gradient.allFinite();
+        } else {
+            ok = gp.evaluateGradientAfterEnergyFromGeometry(w, geometry, x,
+                                                            x_ind, y, gradient);
+        }
         int ok_int = ok ? 1 : 0;
         if (!ok || gradient.size() != w.size()) {
             gradient = Eigen::VectorXd::Zero(w.size());
@@ -3192,16 +3247,28 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     };
     if (training_geom_ready) {
+        bool rank_consistent_exact = false;
+#ifdef USE_RGMIN
+        rank_consistent_exact = rgmin_exact_newton_;
+#endif
+        const bool local_dense_exact =
+            rank_consistent_exact &&
+            hyperparameter_objective_mode_ ==
+                HyperparameterObjectiveMode::NLML &&
+            !use_hssvd_backend_ && !use_correction_ &&
+            sexpat_cov_func != nullptr && !sexpat_cov_func->usesManifoldChart();
 #ifdef GPR_LINALG_SCALAPACK
         auto& st = backend().distributed();
         st.initialize();
         if (st.nprocs() > 1) {
-            CanonicalDistributedMapObjective objective{*this, training_geom};
+            CanonicalDistributedMapObjective objective{*this, training_geom,
+                                                       rank_consistent_exact};
             optimize_with_ties(objective);
         } else
 #endif
         {
-            TrainingGeometryObjective objective{*this, training_geom};
+            TrainingGeometryObjective objective{*this, training_geom,
+                                                local_dense_exact};
             optimize_with_ties(objective);
         }
     } else {

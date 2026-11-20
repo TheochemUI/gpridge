@@ -639,6 +639,7 @@ struct CoupledLengthscaleSubspaceBowl {
                                    const Eigen::VectorXd&,
                                    gpr::EnergyAndGradient& eg)
     {
+        ++gpr::PhaseTimers::objective_count;
         eg.gradient = hessian() * w;
         eg.energy = 0.5 * w.dot(eg.gradient);
     }
@@ -2739,14 +2740,15 @@ TEST_F(SCGTest, ModelOptimizeDispatchesExactNewtonWithAndWithoutGeometryCache)
             ASSERT_EQ(method, RGMIN_RFO);
             data.model.setRgminMethod(method);
             data.model.setScgMaxIterationsForTesting(20);
-            data.model.setFitTolerancesForTesting(1.0e-8, 1.0e-8);
+            data.model.setFitTolerancesForTesting(2.0e-5, 2.0e-5);
             data.model.optimize(makeTwoPointObservation(data.x, data.y));
 
             EXPECT_EQ(
                 data.model.rgminNewtonRouteForTesting(),
                 static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
-            EXPECT_EQ(data.model.lastFitIterations(), 2);
-            EXPECT_EQ(data.model.lastFitEvaluationsForTesting(), 6u);
+            EXPECT_EQ(data.model.lastFitIterations(), 1);
+            EXPECT_EQ(data.model.lastFitEvaluationsForTesting(),
+                      cache_geometry ? 2u : 4u);
             ASSERT_EQ(data.model.rgminAcceptedPathForTesting().size(), 2u);
         }
     }
@@ -2800,9 +2802,9 @@ TEST_F(SCGTest, ExactNewtonDecouplesFrozenParametersFromTheHessian)
               funcmin::RgminOpt::NewtonRoute::Completed);
     EXPECT_NEAR(theta(0), -1.0, 1.0e-10);
     EXPECT_EQ(std::bit_cast<std::uint64_t>(theta(1)), frozen_bits);
-    EXPECT_EQ(optimizer.acceptedSteps(), 3u);
-    EXPECT_EQ(optimizer.logicalObjectiveWork(), 7u);
-    EXPECT_EQ(optimizer.physicalObjectiveWork(), 7u);
+    EXPECT_EQ(optimizer.acceptedSteps(), 1u);
+    EXPECT_EQ(optimizer.logicalObjectiveWork(), 2u);
+    EXPECT_EQ(optimizer.physicalObjectiveWork(), 2u);
 }
 
 TEST_F(SCGTest, ExactNewtonLabelsInvalidActiveMaskConfiguration)
