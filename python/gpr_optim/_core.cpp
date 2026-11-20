@@ -2658,7 +2658,9 @@ NB_MODULE(_core, m) {
           },
           "Number of kernel lengthscale parameters.")
       .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
-           "Optimizer iterations the last fit ran.")
+           "Optimizer iterations the last fit ran: with rgmin the SCG steps "
+           "plus the L-BFGS fallback steps, with the builtin SCG the SCG "
+           "steps.")
       .def(
           "fit_stop_reason",
           [](const gpr::GaussianProcessRegression &gp) -> std::string {

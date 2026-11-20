@@ -793,6 +793,8 @@ impl Model {
         Ok((energy, scale, mean, kstar, weights))
     }
 
+    /// Optimizer iterations of the last train: with rgmin the SCG steps plus
+    /// the L-BFGS fallback steps, with the builtin SCG the SCG steps only.
     pub fn fit_iterations(&self) -> i32 {
         unsafe { raw::gpr_model_fit_iterations(self.ptr) }
     }

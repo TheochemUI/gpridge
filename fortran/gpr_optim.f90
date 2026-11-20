@@ -2153,7 +2153,9 @@ contains
     call report_status(rc, ierr)
   end subroutine
 
-  !> Optimizer iterations the last train ran, or -1 if missing.
+  !> Optimizer iterations the last train ran, or -1 if missing. With rgmin the
+  !> count is the SCG steps plus the L-BFGS fallback steps; with the builtin SCG
+  !> it is the SCG steps only.
   function gpmodel_fit_iterations(self) result(iters)
     class(GPModel), intent(in) :: self
     integer :: iters
