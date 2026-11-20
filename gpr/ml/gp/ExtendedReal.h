@@ -167,10 +167,20 @@ inline DoubleDouble& operator/=(DoubleDouble& a, DoubleDouble b)
     return a;
 }
 
+// Comparisons follow IEEE binary64: every ordered comparison and == are false
+// when either operand is not a number, and != is true. A double-double is not
+// a number when either limb is a NaN or its low limb is infinite (an
+// overflowed product has hi = inf and lo = NaN). A clean infinity, hi = +-inf
+// with a finite low limb, orders by its high limb, so -inf < 0 < +inf.
+inline bool unordered(DoubleDouble a)
+{
+    return std::isnan(a.hi) || !std::isfinite(a.lo);
+}
+
 inline bool operator==(DoubleDouble a, DoubleDouble b)
 {
-    return a.hi == b.hi && a.lo == b.lo && std::isfinite(a.hi) &&
-           std::isfinite(a.lo) && std::isfinite(b.hi) && std::isfinite(b.lo);
+    if (unordered(a) || unordered(b)) return false;
+    return a.hi == b.hi && (!std::isfinite(a.hi) || a.lo == b.lo);
 }
 
 inline bool operator!=(DoubleDouble a, DoubleDouble b)
@@ -180,10 +190,9 @@ inline bool operator!=(DoubleDouble a, DoubleDouble b)
 
 inline bool operator<(DoubleDouble a, DoubleDouble b)
 {
-    if (!std::isfinite(a.hi) || !std::isfinite(a.lo) || !std::isfinite(b.hi) ||
-        !std::isfinite(b.lo))
-        return false;
-    return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo);
+    if (unordered(a) || unordered(b)) return false;
+    if (a.hi != b.hi) return a.hi < b.hi;
+    return std::isfinite(a.hi) && a.lo < b.lo;
 }
 
 inline bool operator>(DoubleDouble a, DoubleDouble b)
@@ -193,12 +202,12 @@ inline bool operator>(DoubleDouble a, DoubleDouble b)
 
 inline bool operator<=(DoubleDouble a, DoubleDouble b)
 {
-    return !(b < a);
+    return a < b || a == b;
 }
 
 inline bool operator>=(DoubleDouble a, DoubleDouble b)
 {
-    return !(a < b);
+    return b < a || a == b;
 }
 
 inline DoubleDouble abs(DoubleDouble a)
