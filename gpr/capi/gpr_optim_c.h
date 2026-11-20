@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 17
+#define GPR_C_ABI_MINOR 18
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -272,7 +272,7 @@ typedef enum {
 } gpr_distance_metric_t;
 
 /**
- * @brief GP surrogate profile of a NEB band, for
+ * @brief GP surrogate profile of a NEB band (ABI 1.18), for
  * gpr_neb_request_model_profile. The values name gpr::GPModelProfile but
  * are not its integers: zero is the library default. CHEMGP and GPRD_ZBL
  * select the same classic GP; the ZBL prior mean is the separate
@@ -1055,7 +1055,7 @@ int gpr_neb_request_sidpp(int enable);
 
 /**
  * @brief Ask the next NEB search on this thread to fit its GP with a model
- * profile. profile is a gpr_model_profile_t value. A search
+ * profile (ABI 1.18). profile is a gpr_model_profile_t value. A search
  * without a request runs the profile it ran under ABI 1.14, the library
  * default GPR_PROFILE_EXTENDED, so gpr_neb_config_t keeps its ABI 1.14
  * layout. Any other value is GPR_ERR_INVALID_ARG and leaves an earlier

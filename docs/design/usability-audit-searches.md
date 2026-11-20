@@ -97,7 +97,7 @@ gprd --pos start.con --potential lj
 - The C API has every search: `gpr_neb_search_gp`, `gpr_ocineb_search`, `gpr_dimer_search_report`, `gpr_minimize`. A call needs an oracle callback with a `user_data` pointer, a `gpr_atoms_t` descriptor, a `gpr_model_config_t` and a `gpr_neb_config_t` or `gpr_dimer_config_t` (each with a `*_defaults()` function), flat coordinate arrays and the counts. That is about 30 lines with error handling, which is normal for C.
 - The reports are versioned by size, so the caller sets `struct_size`. The C reference documents this.
 - The C++ `gpr::neb::gpNEB` and `runOCINEB` take config structs with C++ initialisers that differ from the CLI defaults.
-- This branch adds `gpr::neb::applyPreset`, which sets the named preset `paper` on a `GPNEBConfig`, and `gpr_neb_request_model_profile`, which sets the profile of the next GP band of a C or Fortran caller and leaves `gpr_neb_config_t` as it was. It changes nothing else here. The C and C++ interfaces are for programs that embed the library, and the gain here is in the Python layer and the documents.
+- This branch adds `gpr::neb::applyPreset`, which sets the named preset `paper` on a `GPNEBConfig`, and `gpr_neb_request_model_profile` (ABI 1.18), which sets the profile of the next GP band of a C or Fortran caller and leaves `gpr_neb_config_t` as it was. It changes nothing else here. The C and C++ interfaces are for programs that embed the library, and the gain here is in the Python layer and the documents.
 
 ## Documentation
 

@@ -864,7 +864,7 @@ band takes its initializer from =gpr_periodic_band_config_t::initial= alone,
 and those searches still consume the request. Values other than 0 or 1 fail
 the request with =GPR_ERR_INVALID_ARG=.
 
-=gpr_neb_request_model_profile(profile)= asks the next NEB
+=gpr_neb_request_model_profile(profile)= (ABI 1.18) asks the next NEB
 search on the calling thread to fit its GP with a surrogate profile:
 =GPR_PROFILE_EXTENDED= (0, the library default), =GPR_PROFILE_CHEMGP= (1)
 or =GPR_PROFILE_GPRD_ZBL= (2), the profile of the published runs. The last
@@ -1083,10 +1083,11 @@ repository:
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
+| 1.18  | =gpr_neb_request_model_profile= and =gpr_model_profile_t=, with the Fortran subroutine and the Julia, R, Rust, C++ and Python =neb_request_model_profile=. The request sets the GP model profile of the next NEB search on the calling thread, which consumes it. A search without a request runs the library default =GPR_PROFILE_EXTENDED=, as under 1.14, and a value outside the enumerators returns =GPR_ERR_INVALID_ARG= and leaves an earlier request in place. No struct layout changed, so a caller built against the 1.14 header runs as before. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 17. The R package and the Rust crate check the
+The Julia package pins minor 18. The R package and the Rust crate check the
 library against the header version they were built with.
 
 ** Building against the library

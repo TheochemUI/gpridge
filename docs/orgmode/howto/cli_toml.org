@@ -52,8 +52,8 @@ fits the hyperparameters of the =extended= profile with L-BFGS, and the
 Python call keeps the SCG of =GPNEBConfig=. On this pentamer, =gprn= with
 the defaults took 37 oracle calls and did not certify the saddle, and the
 command above took 21 and certified it. The C and Fortran NEB searches have
-the same default profile. A call of =gpr_neb_request_model_profile=
-with =GPR_PROFILE_GPRD_ZBL= before a search selects the profile of
+the same default profile. A call of =gpr_neb_request_model_profile= (ABI
+1.18) with =GPR_PROFILE_GPRD_ZBL= before a search selects the profile of
 the paper.
 
 * Run a dimer search
