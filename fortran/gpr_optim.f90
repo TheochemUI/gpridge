@@ -105,7 +105,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
   integer(c_int), parameter, public :: GPR_DIST_EMD        = 2
 
-  ! Scalar GP / Bayesian quadrature (ABI 1.14)
+  ! Scalar GP / Bayesian quadrature (ABI 1.15)
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_SE                 = 0
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_PRODUCT   = 1
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_PRODUCT   = 2
@@ -119,6 +119,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_BQ_MEASURE_LEBESGUE_BOX = 0
   integer(c_int), parameter, public :: GPR_BQ_MEASURE_UNIFORM_BOX = 1
   integer(c_int), parameter, public :: GPR_BQ_MEASURE_GAUSSIAN = 2
+  integer(c_int), parameter, public :: GPR_BQ_BASIS_FOLLOW_CONFIG = -1
   integer(c_int), parameter, public :: GPR_BQ_BASIS_NONE = 0
   integer(c_int), parameter, public :: GPR_BQ_BASIS_CONSTANT = 1
   integer(c_int), parameter, public :: GPR_BQ_BASIS_AFFINE = 2

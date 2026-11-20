@@ -2332,7 +2332,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_DIST_RMSD~ | 1 |
 | ~GPR_DIST_EMD~ | 2 |
 
-** Scalar GP / Bayesian quadrature (ABI 1.14)
+** Scalar GP / Bayesian quadrature (ABI 1.15)
 
 | Name | Value |
 |------+-------|
@@ -2349,6 +2349,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_BQ_MEASURE_LEBESGUE_BOX~ | 0 |
 | ~GPR_BQ_MEASURE_UNIFORM_BOX~ | 1 |
 | ~GPR_BQ_MEASURE_GAUSSIAN~ | 2 |
+| ~GPR_BQ_BASIS_FOLLOW_CONFIG~ | -1 |
 | ~GPR_BQ_BASIS_NONE~ | 0 |
 | ~GPR_BQ_BASIS_CONSTANT~ | 1 |
 | ~GPR_BQ_BASIS_AFFINE~ | 2 |
