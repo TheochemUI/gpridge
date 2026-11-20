@@ -1208,17 +1208,20 @@ int gpr_atoms_n_pairtypes(gpr_atoms_t atoms)
 // Section 6: GP/TP Model
 // ======================================================================
 
+static std::unique_ptr<gpr::GaussianProcessRegression> make_model_instance(
+    gpr_model_type_t type)
+{
+    if (type == GPR_MODEL_TP)
+        return std::make_unique<gpr::StudentTProcessRegression>();
+    return std::make_unique<gpr::GaussianProcessRegression>();
+}
+
 gpr_model_t gpr_model_create(gpr_model_type_t type)
 {
     GPR_TRY
     auto state = std::make_unique<gpr_model_s>();
     state->type = type;
-
-    if (type == GPR_MODEL_TP) {
-        state->model = std::make_unique<gpr::StudentTProcessRegression>();
-    } else {
-        state->model = std::make_unique<gpr::GaussianProcessRegression>();
-    }
+    state->model = make_model_instance(type);
 
     return publish_handle(live_handles().models, std::move(state));
     GPR_CATCH_NULL
@@ -1254,21 +1257,32 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     if (config->optim_alg != GPR_OPT_SCG) return GPR_FAIL(GPR_ERR_INVALID_ARG);
 
     gpr::InputParameters params = make_input_params(config);
-    model->atoms_config = atoms->config;
+
+    // Initialising again reconfigures from the library defaults: the model
+    // is rebuilt rather than reused, because a reused one keeps what its
+    // fits left behind (length scales, output standardisation, optimizer
+    // history), so its next fit would start from there and not from the
+    // state a fresh handle has. The old model stays in place on failure.
+    auto replacement = make_model_instance(model->type);
+    gpr::AtomsConfiguration atoms_config = atoms->config;
 
     // TP-specific: set hyperprior
     if (model->type == GPR_MODEL_TP) {
         auto* tp =
-            dynamic_cast<gpr::StudentTProcessRegression*>(model->model.get());
+            dynamic_cast<gpr::StudentTProcessRegression*>(replacement.get());
         if (tp) {
             tp->setHyperpriorParameters(config->tp_hyperprior_a,
                                         config->tp_hyperprior_b);
         }
     }
 
-    model->model->initialize(params, model->atoms_config);
-    model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
-    model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    replacement->initialize(params, atoms_config);
+    replacement->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
+    replacement->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    model->model = std::move(replacement);
+    model->atoms_config = std::move(atoms_config);
+    model->training_data = gpr::Observation();
+    model->n_coords = 0;
     model->initialized = true;
     model->trained = false;
 
