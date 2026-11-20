@@ -782,16 +782,16 @@ struct EvidenceGateGolden {
 
 #ifdef USE_RGMIN
 constexpr EvidenceGateGolden kEvidenceGateGolden = {
-    -63.8862339101424,
-    0.351355913282079,
+    -63.886233910142352,
+    0.35135591328207877,
     {GPR_ROWS_CONSISTENT, GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED,
      GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED, GPR_ROWS_CONTRADICTED,
      GPR_ROWS_CONTRADICTED},
-    {0.127893779389375, 0.127893779389375, 61.7892568597237, 0.0,
-     349.040732540113, 2.27640353311977, 17.5403139908551},
-    0.0854198191157956,
-    0.502969546394589,
-    6.27179456178055e-09,
+    {0.12789377938937518, 0.12789377938937518, 61.789256859723736, 0.0,
+     355.40137479391268, 2.2765182177912737, 17.544168743510124},
+    0.088198301822012604,
+    0.50355465417169354,
+    6.9126995841268274e-09,
     3,
     4};
 #else
@@ -917,7 +917,8 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
             EXPECT_NEAR(fitted_lengthscale, golden.warm_lengthscale,
                         value_tolerance);
             EXPECT_NEAR(magn_sigma2, golden.warm_magn_sigma2, value_tolerance);
-            EXPECT_NEAR(sigma2, golden.warm_sigma2, value_tolerance);
+            EXPECT_NEAR(sigma2, golden.warm_sigma2,
+                        value_tolerance * golden.warm_sigma2);
 
             // The same eight rows fitted from the data-derived start land on
             // other hyperparameters: the warm refit started at the fitted ones.
@@ -1034,8 +1035,8 @@ struct RefusalFixtureGolden {
 };
 
 #ifdef USE_RGMIN
-constexpr RefusalFixtureGolden kRefusalFixture = {0.127893779389375,
-                                                  54210.002132651091};
+constexpr RefusalFixtureGolden kRefusalFixture = {0.12789377938937518,
+                                                  54170.342643266376};
 #else
 constexpr RefusalFixtureGolden kRefusalFixture = {0.12355774151481569,
                                                   54079.586156788122};

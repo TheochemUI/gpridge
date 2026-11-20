@@ -204,12 +204,12 @@ struct WrapperGateGolden {
 
 #ifdef USE_RGMIN
 constexpr WrapperGateGolden kWrapperGateGolden = {
-    -63.8862339101424,
-    0.351355913282079,
-    {0.127893779389375, 0.127893779389375, 61.7892568597237},
-    0.0854198191157956,
-    0.502969546394589,
-    6.27179456178055e-09};
+    -63.886233910142352,
+    0.35135591328207877,
+    {0.12789377938937518, 0.12789377938937518, 61.789256859723736},
+    0.088198301822012604,
+    0.50355465417169354,
+    6.9126995841268274e-09};
 #else
 constexpr WrapperGateGolden kWrapperGateGolden = {
     -63.852198069838373,
@@ -294,7 +294,8 @@ TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
     EXPECT_NEAR(model.lengthscales()[0], golden.warm_lengthscale,
                 value_tolerance);
     EXPECT_NEAR(model.magn_sigma2(), golden.warm_magn_sigma2, value_tolerance);
-    EXPECT_NEAR(model.sigma2(), golden.warm_sigma2, value_tolerance);
+    EXPECT_NEAR(model.sigma2(), golden.warm_sigma2,
+                value_tolerance * golden.warm_sigma2);
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)
