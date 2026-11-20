@@ -615,6 +615,162 @@ TEST(KernelOperatorTest, DenseSexpatHessianMatchesActionAndAutoDiff)
     EXPECT_FALSE(dense(point.head(6), hessian));
 }
 
+TEST(KernelOperatorTest,
+     SexpatDoubleAndLongDoubleHessiansMatchAcrossAdversarialGeometries)
+{
+    gpr::Coord training(19, 9);
+    for (Eigen::Index row = 0; row < training.rows(); ++row) {
+        training.row(row) = linearReferencePath().row(row % 5);
+        training(row, 0) -= 0.015 * static_cast<double>(row);
+        training(row, 1) += 0.025 * static_cast<double>((row % 4) + 1);
+        training(row, 4) -= 0.018 * static_cast<double>(row % 3);
+        training(row, 5) += 0.012 * static_cast<double>((row + 1) % 5);
+        training(row, 7) -= 0.020 * static_cast<double>(row % 2);
+        training(row, 8) += 0.014 * static_cast<double>(row);
+    }
+    const Eigen::VectorXd weights =
+        Eigen::VectorXd::LinSpaced(19 * 10, -0.85, 1.15);
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+
+    for (const double length: {0.5, 0.04}) {
+        for (const double eta: {1e-2, 1e-8, 1e-14, 0.0}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "length=" << length << " eta=" << eta);
+            Eigen::VectorXd point =
+                training.row(2).transpose() + eta * direction.normalized();
+
+            gpr::SexpatCF primitive_double;
+            primitive_double.setConfInfo(makeTriatomicConfiguration());
+            primitive_double.setMagnSigma2(1.3);
+            primitive_double.setLengthScale(length);
+            EXPECT_EQ(primitive_double.hessianPrecision(),
+                      gpr::Sexpat::HessianPrecision::Double);
+            EXPECT_FALSE(primitive_double.useLongDoubleHessian());
+
+            gpr::SexpatCF primitive_long = primitive_double;
+            primitive_long.setUseLongDoubleHessian(true);
+            EXPECT_EQ(primitive_long.hessianPrecision(),
+                      gpr::Sexpat::HessianPrecision::LongDouble);
+            EXPECT_TRUE(primitive_long.useLongDoubleHessian());
+
+            const gpr::Sexpat kernel_double(primitive_double);
+            const gpr::Sexpat kernel_long(primitive_long);
+            EXPECT_EQ(kernel_double.hessianPrecision(),
+                      gpr::Sexpat::HessianPrecision::Double);
+            EXPECT_EQ(kernel_long.hessianPrecision(),
+                      gpr::Sexpat::HessianPrecision::LongDouble);
+
+            Eigen::MatrixXd hessian_double, hessian_long;
+            ASSERT_TRUE(kernel_double.prepareMeanHessianMatrix(
+                training, weights)(point, hessian_double));
+            ASSERT_TRUE(kernel_long.prepareMeanHessianMatrix(training, weights)(
+                point, hessian_long));
+
+            const auto action_double =
+                kernel_double.prepareMeanHessian(training, weights)(point);
+            const auto action_long =
+                kernel_long.prepareMeanHessian(training, weights)(point);
+            ASSERT_TRUE(action_double);
+            ASSERT_TRUE(action_long);
+
+            Eigen::MatrixXd columns_double(9, 9), columns_long(9, 9);
+            for (Eigen::Index j = 0; j < 9; ++j) {
+                Eigen::VectorXd col_d, col_ld;
+                ASSERT_TRUE(action_double(Eigen::VectorXd::Unit(9, j), col_d));
+                ASSERT_TRUE(action_long(Eigen::VectorXd::Unit(9, j), col_ld));
+                columns_double.col(j) = col_d;
+                columns_long.col(j) = col_ld;
+            }
+
+            const Eigen::MatrixXd expected =
+                inverse_distance_mean_reference::autodiffHessian(
+                    training, weights, 1.3, length, point);
+            const double scale = expected.norm();
+            ASSERT_GT(scale, 0.0);
+
+            EXPECT_LT((hessian_double - columns_double).norm(), 1e-13 * scale);
+            EXPECT_LT((hessian_long - columns_long).norm(), 1e-13 * scale);
+            EXPECT_LT((hessian_double - expected).norm(), 1e-12 * scale);
+            EXPECT_LT((hessian_long - expected).norm(), 1e-12 * scale);
+            EXPECT_LT((hessian_double - hessian_long).norm(), 1e-13 * scale);
+
+            Eigen::VectorXd hvp_double, hvp_long;
+            ASSERT_TRUE(action_double(direction, hvp_double));
+            ASSERT_TRUE(action_long(direction, hvp_long));
+            const Eigen::VectorXd jet =
+                inverse_distance_mean_reference::autodiffHessianVector(
+                    training, weights, 1.3, length, point, direction);
+            EXPECT_LT((hvp_double - jet).norm(), 1e-12 * jet.norm());
+            EXPECT_LT((hvp_long - jet).norm(), 1e-12 * jet.norm());
+            EXPECT_LT((hvp_double - hvp_long).norm(), 1e-13 * jet.norm());
+        }
+    }
+
+    // Sparse cutoff mode also agrees between Double and LongDouble.
+    gpr::AtomsConfiguration cutoff_conf = makeTriatomicConfiguration();
+    cutoff_conf.pair_cutoff = 2.2;
+    cutoff_conf.pair_cutoff_width = 0.4;
+    gpr::SexpatCF cutoff_primitive;
+    cutoff_primitive.setConfInfo(cutoff_conf);
+    cutoff_primitive.setMagnSigma2(1.3);
+    cutoff_primitive.setLengthScale(0.5);
+    const gpr::Sexpat cutoff_double(cutoff_primitive,
+                                    gpr::Sexpat::HessianPrecision::Double);
+    const gpr::Sexpat cutoff_long(cutoff_primitive,
+                                  gpr::Sexpat::HessianPrecision::LongDouble);
+    Eigen::VectorXd query = training.row(3).transpose();
+    query(2) += 0.04;
+    Eigen::MatrixXd cutoff_hess_d, cutoff_hess_ld;
+    ASSERT_TRUE(cutoff_double.prepareMeanHessianMatrix(training, weights)(
+        query, cutoff_hess_d));
+    ASSERT_TRUE(cutoff_long.prepareMeanHessianMatrix(training, weights)(
+        query, cutoff_hess_ld));
+    EXPECT_LT((cutoff_hess_d - cutoff_hess_ld).norm(),
+              1e-14 * cutoff_hess_ld.norm());
+}
+
+TEST(KernelOperatorTest,
+     SexpatHessianRefusesInvalidConfigurationWithoutFallback)
+{
+    const gpr::Coord training = linearReferencePath();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(50, -0.7, 1.1);
+    const Eigen::VectorXd point = training.row(1).transpose();
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(9, -0.4, 0.6);
+    Eigen::VectorXd action;
+
+    for (const auto precision: {gpr::Sexpat::HessianPrecision::Double,
+                                gpr::Sexpat::HessianPrecision::LongDouble}) {
+        gpr::SexpatCF bad_length;
+        bad_length.setConfInfo(makeTriatomicConfiguration());
+        bad_length.setMagnSigma2(1.3);
+        bad_length.setLengthScale(0.0);
+        const gpr::Sexpat kernel_zero_length(bad_length, precision);
+        EXPECT_FALSE(kernel_zero_length.prepareMeanHessian(training, weights));
+        EXPECT_FALSE(
+            kernel_zero_length.prepareMeanHessianMatrix(training, weights));
+        EXPECT_FALSE(kernel_zero_length.meanHessianVector(
+            training, weights, point, direction, action));
+
+        gpr::SexpatCF bad_magn;
+        bad_magn.setConfInfo(makeTriatomicConfiguration());
+        bad_magn.setMagnSigma2(-1.0);
+        bad_magn.setLengthScale(0.5);
+        const gpr::Sexpat kernel_neg_magn(bad_magn, precision);
+        EXPECT_FALSE(kernel_neg_magn.prepareMeanHessian(training, weights));
+        EXPECT_FALSE(
+            kernel_neg_magn.prepareMeanHessianMatrix(training, weights));
+    }
+
+    gpr::SexpatCF valid_primitive;
+    valid_primitive.setConfInfo(makeTriatomicConfiguration());
+    valid_primitive.setMagnSigma2(1.3);
+    valid_primitive.setLengthScale(0.5);
+    const gpr::Sexpat invalid_precision(
+        valid_primitive, static_cast<gpr::Sexpat::HessianPrecision>(99));
+    EXPECT_FALSE(invalid_precision.prepareMeanHessian(training, weights));
+    EXPECT_FALSE(invalid_precision.prepareMeanHessianMatrix(training, weights));
+}
+
 TEST(KernelOperatorTest, SumOfSexpatAndGeodesicHeatIsAdditive)
 {
     const gpr::AtomsConfiguration configuration = makeTriatomicConfiguration();
