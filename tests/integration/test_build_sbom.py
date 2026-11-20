@@ -219,6 +219,24 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
         assert component["hashes"][0]["content"] != hashlib.sha256(identity).hexdigest()
 
 
+def test_full_build_has_all_internal_and_static_components(sbom_dir: Path) -> None:
+    document = json.loads((sbom_dir / "gpridge.cdx.json").read_text())
+    components = {item["name"]: item for item in document["components"]}
+    expected = {
+        "ira",
+        "tomlplusplus",
+        "rgsaddle-headers",
+        "gpulite",
+        "Eigen3",
+        "eindir-core",
+        "rgsaddle",
+        "dlpk",
+    }
+    assert expected <= components.keys()
+    assert len(components) >= 21
+    assert all(item["licenses"][0]["expression"] for item in components.values())
+
+
 def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
     sbom_build: Path, tmp_path: Path
 ) -> None:
@@ -374,6 +392,10 @@ def test_python_fallback_reads_the_primary_digest(
     monkeypatch.setenv("GPRIDGE_SBOM_DIR", str(tmp_path))
     try:
         module = _load_build_info()
+        # The source-tree extension may embed a digest from a different build.
+        # This test exercises the Python-only fallback, not cross-build digest
+        # validation (covered by the preceding test).
+        monkeypatch.setattr(module, "_core_build_info", lambda: None)
         info = module.read_build_info()
     finally:
         sys.path.pop(0)
