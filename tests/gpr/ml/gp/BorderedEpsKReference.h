@@ -87,8 +87,9 @@ inline BorderedWork referenceDirectedLower(BorderedWork value,
 // The bound on an exact Frobenius residual from the computed one, written
 // out again: ||R||_F <= ||M||_F + gamma_m ||A||_F, with A the entrywise sum of
 // absolute values of the terms of each entry and m the operation depth of an
-// entry. Each norm adds its sum-of-squares depth, entries + 2, and the result
-// is pushed one step up.
+// entry. Each norm adds its sum-of-squares depth, entries + 2, the second
+// term adds the m operations that rounded the entries of A, and the result is
+// pushed one step up.
 template <typename Computed, typename AbsTerms>
 BorderedWork referenceResidualBound(const Computed& computed,
                                     const AbsTerms& abs_terms, long long m)
@@ -101,7 +102,7 @@ BorderedWork referenceResidualBound(const Computed& computed,
     const BorderedWork head =
         referenceDirectedUpper(BorderedWork(computed.norm()), norm_ops);
     const BorderedWork tail = referenceDirectedUpper(
-        gamma * BorderedWork(abs_terms.norm()), 3 + norm_ops + 1);
+        gamma * BorderedWork(abs_terms.norm()), 3 + norm_ops + m + 1);
     return referenceDirectedUpper(head + tail, 1);
 }
 

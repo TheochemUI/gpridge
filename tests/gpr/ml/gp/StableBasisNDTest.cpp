@@ -3108,12 +3108,13 @@ TEST_CASE("Gram residual bound is positive where the computed residual cancels",
         computed_residual, abs_terms, entry_ops);
     CHECK(bound > c);
     // Written out: head = 0, tail = gamma_3 (2a + 2b + c) scaled over the
-    // norm depth entries + 2 = 3 and the three operations that form gamma.
+    // three operations that form gamma, the norm depth entries + 2 = 3, the
+    // three operations that rounded the entry of A and the product.
     const Work u = gpr::extended::WorkingPrecision<Work>::unitRoundoff();
     const Work m(3.0);
     const Work gamma = (m * u) / (Work(1) - m * u);
     const Work tail = gpr_test::referenceDirectedUpper(
-        gamma * (Work(2) * a + Work(2) * b + c), 3 + 3 + 1);
+        gamma * (Work(2) * a + Work(2) * b + c), 3 + 3 + entry_ops + 1);
     CHECK(bound == gpr_test::referenceDirectedUpper(Work(0) + tail, 1));
 }
 
