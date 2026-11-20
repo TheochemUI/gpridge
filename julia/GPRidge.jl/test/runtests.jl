@@ -649,6 +649,22 @@ end
     )
 end
 
+@testset "evidence gate refuses a destroyed model" begin
+    model, rows = fitted_dimer_model()
+    row = dimer_row(1.3)
+    GPRidge.destroy!(model)
+    @test_throws ErrorException model_rows_agree(
+        model, reshape(row.position, 1, :), [row.energy],
+        reshape(row.gradient, 1, :),
+    )
+    @test_throws ErrorException model_train_warm(
+        model,
+        permutedims(hcat((r.position for r in rows)...)),
+        [r.energy for r in rows],
+        permutedims(hcat((r.gradient for r in rows)...)),
+    )
+end
+
 @testset "oracle callback errors" begin
     atoms = atoms_simple(2)
 

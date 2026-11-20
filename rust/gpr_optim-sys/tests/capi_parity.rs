@@ -457,3 +457,77 @@ fn rows_agree_judges_the_energy_and_refuses_a_missing_one() {
         gpr::GPR_ERR_INVALID_ARG
     );
 }
+
+// A handle kept after gpr_model_destroy is refused with the typed error
+// before any field is read.
+#[test]
+fn rows_agree_and_train_warm_refuse_a_destroyed_model_handle() {
+    let n_coords = DimerRows::N_COORDS;
+    let mut rows = DimerRows::new();
+    for distance in [0.95, 1.05, 1.2, 1.4, 1.7, 1.3] {
+        rows.evaluate(distance);
+    }
+    unsafe {
+        let atoms = gpr::gpr_atoms_create_simple(2);
+        assert!(!atoms.is_null());
+        let model = gpr::gpr_model_create(gpr::gpr_model_type_t_GPR_MODEL_GP);
+        assert!(!model.is_null());
+        let mut cfg = gpr::gpr_model_config_defaults();
+        cfg.max_iter = 100;
+        cfg.report_level = 0;
+        assert_eq!(gpr::gpr_model_init(model, &cfg, atoms), gpr::GPR_SUCCESS);
+        assert_eq!(
+            gpr::gpr_model_train_checked(
+                model,
+                rows.r.as_ptr(),
+                5 * n_coords,
+                rows.e.as_ptr(),
+                5,
+                rows.g.as_ptr(),
+                5 * n_coords,
+                5,
+                n_coords as i32,
+            ),
+            gpr::GPR_SUCCESS
+        );
+        gpr::gpr_model_destroy(model);
+
+        let (r, e, g) = rows.row(5);
+        let mut verdict: c_int = -7;
+        let mut evidence: c_double = -7.0;
+        assert_eq!(
+            gpr::gpr_model_rows_agree_checked(
+                model,
+                r.as_ptr(),
+                r.len(),
+                e.as_ptr(),
+                e.len(),
+                g.as_ptr(),
+                g.len(),
+                1,
+                n_coords as i32,
+                gpr::gpr_conv_norm_t_GPR_NORM_L2 as c_int,
+                &mut verdict,
+                &mut evidence,
+            ),
+            gpr::GPR_ERR_NULL_HANDLE
+        );
+        assert_eq!(verdict, -7);
+        assert_eq!(evidence, -7.0);
+        assert_eq!(
+            gpr::gpr_model_train_warm_checked(
+                model,
+                rows.r.as_ptr(),
+                5 * n_coords,
+                rows.e.as_ptr(),
+                5,
+                rows.g.as_ptr(),
+                5 * n_coords,
+                5,
+                n_coords as i32,
+            ),
+            gpr::GPR_ERR_NULL_HANDLE
+        );
+        gpr::gpr_atoms_destroy(atoms);
+    }
+}
