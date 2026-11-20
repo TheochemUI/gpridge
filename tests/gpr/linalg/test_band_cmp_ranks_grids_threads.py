@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import filecmp
 import os
 import subprocess
@@ -27,10 +28,21 @@ def main() -> int:
     parser.add_argument("--mpiexec", required=True)
     parser.add_argument("--test-bin", required=True)
     parser.add_argument("--workdir", required=True)
+    parser.add_argument(
+        "--dump-dir",
+        type=Path,
+        help="keep matrix payloads in this directory for cross-build comparison",
+    )
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="gpr_band_cmp_") as tmp:
+    dump_context = (
+        nullcontext(args.dump_dir)
+        if args.dump_dir is not None
+        else tempfile.TemporaryDirectory(prefix="gpr_band_cmp_")
+    )
+    with dump_context as tmp:
         dump_dir = Path(tmp)
+        dump_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env["GPR_DUMP_BAND_CON_DIR"] = str(dump_dir)
 

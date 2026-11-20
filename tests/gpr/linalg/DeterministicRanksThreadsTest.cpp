@@ -981,6 +981,7 @@ TEST(
                             static_cast<std::streamsize>(value.size() *
                                                          sizeof(double)));
                     };
+                    write(got.theta);
                     write(got.factor);
                     write(got.alpha);
                     write(got.prediction);
