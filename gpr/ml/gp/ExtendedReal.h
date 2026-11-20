@@ -571,7 +571,9 @@ Work directedUpperBound(Work value, long long expression_ops)
 //   ||R||_F <= ||M||_F + gamma_m ||A||_F.
 // The second term does not vanish when M cancels to zero, which a bound that
 // scales ||M|| alone cannot repair. Both norms carry their own sum-of-squares
-// depth, entries + 2.
+// depth, entries + 2. The entries of A are themselves sums of m rounded
+// nonnegative terms, so the computed A can lie below the exact one by gamma_m
+// of it: the second term also carries the m operations of its entries.
 template <typename Work, typename ComputedMatrix, typename AbsMatrix>
 Work frobeniusResidualUpperBound(const ComputedMatrix& computed,
                                  const AbsMatrix& abs_terms,
@@ -587,8 +589,8 @@ Work frobeniusResidualUpperBound(const ComputedMatrix& computed,
     const Work abs_norm = abs_terms.norm();
     const Work gamma_entry = (m * u) / (Work(1) - m * u);
     const Work head = directedUpperBound<Work>(computed_norm, norm_ops);
-    const Work tail =
-        directedUpperBound<Work>(gamma_entry * abs_norm, 3 + norm_ops + 1);
+    const Work tail = directedUpperBound<Work>(gamma_entry * abs_norm,
+                                               3 + norm_ops + entry_ops + 1);
     return directedUpperBound<Work>(head + tail, 1);
 }
 
