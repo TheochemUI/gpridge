@@ -876,7 +876,9 @@ TEST(CapiLifecycle, DimerSearchRefusesAZeroSeparation)
 
 // Lennard-Jones geometries trained below the condition floor. The C model
 // and a native model share the simple two-atom configuration, so the
-// native kernel is the one the report's floor and eps_K describe.
+// native kernel is the one the report's floor and eps_K describe. At a
+// spacing of 0.1 the floored noise is 0.55 of the certificate gap, so the
+// refusal does not ride on rounding.
 struct LjSubFloor {
     gpr_atoms_t atoms = nullptr;
     gpr_model_t model = nullptr;
@@ -911,7 +913,7 @@ LjSubFloor trainLjSubFloor()
     double G[n_obs * n_coords];
     for (int i = 0; i < n_obs; ++i) {
         double* x = R + i * n_coords;
-        x[3] = 1.0 + 0.15 * i;
+        x[3] = 1.0 + 0.1 * i;
         x[4] = 0.05 * i;
         if (gpr_potential_lj(x, 2, 1.0, 1.0, &E[i], G + i * n_coords) !=
             GPR_SUCCESS) {

@@ -14,6 +14,9 @@
     defined(EIGEN_USE_MKL_ALL)
 #error "Canonical tile kernels require private, compiled Eigen arithmetic"
 #endif
+#ifdef EIGEN_VECTORIZE
+#error "Canonical tile kernels require scalar Eigen (EIGEN_DONT_VECTORIZE)"
+#endif
 
 namespace gpr::linalg::portable_tiles {
 namespace {

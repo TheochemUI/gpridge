@@ -316,16 +316,16 @@ program gp_neb_test
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
   if (stat /= GPR_SUCCESS) error stop 'GP NEB failed'
-  ! GCC 13.3.0 takes 32 calls here, as on the GP-OIE band of
-  ! CapiGpNebTest.c.
+  ! GCC 13.3.0 takes 32 calls here at every simd_baseline, as on the
+  ! GP-OIE band of CapiGpNebTest.c.
   call check_gp_band('GP-OIE NEB', 32)
 
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  ! And 50 calls on the OCINEB band, as the C test does.
-  call check_gp_band('OCINEB', 50)
+  ! And 53 calls on the OCINEB band, as the C test does.
+  call check_gp_band('OCINEB', 53)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &

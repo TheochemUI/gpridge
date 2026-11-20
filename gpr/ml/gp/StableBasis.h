@@ -1003,8 +1003,8 @@ private:
 };
 
 /// Posterior cross covariance K(q, q') - k*^T (K + sigma2 I)^{-1} k*'
-/// on a stable basis. A negative diagonal no larger than one ulp of the
-/// prior diagonal is the cancelled zero of an in-range query.
+/// on a stable basis. An in-range query cancels to a diagonal a few ulps
+/// of the prior diagonal from zero, the rounding of the basis column norms.
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
     const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,
