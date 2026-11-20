@@ -6,8 +6,9 @@
  * atoms descriptors with frozen atoms and types, the model's full and batch
  * predictions and hyperparameter setters, the TP prefactor, the analytic
  * potentials and their oracle adapters against finite differences, the
- * build introspection queries, the NEB result accessors, and the refusal of
- * a GP mode by the NEB entry points that carry no GP.
+ * build introspection queries, the NEB result accessors, and a GP mode on
+ * the NEB entry points that carry no GP: refused for a length that names no
+ * atoms and run otherwise, the potential entry typing the atoms by element.
  */
 
 #include <float.h>
@@ -859,6 +860,146 @@ static void test_defaults_plus_search_runs_gp(void)
     gpr_neb_result_destroy(result);
 }
 
+#define TRIMER_COORDS 9
+#define TRIMER_IMAGES 3
+/* Each trimer search stops at TRIMER_OUTER outer iterations, after
+ * TRIMER_CALLS force calls: the two endpoints and one image per outer
+ * iteration. */
+#define TRIMER_OUTER 4
+#define TRIMER_CALLS 6
+
+/* Lennard-Jones forces that ignore the elements, so only the atom types of
+ * the GP differ between the searches below. user_data counts the calls. */
+static void trimer_force(long n_atoms, const double* R, const int* atomic_nrs,
+                         double* F, double* energy, double* energy_noise_rms,
+                         const double* box, void* user_data)
+{
+    double g[TRIMER_COORDS];
+    int k;
+    (void)atomic_nrs;
+    (void)box;
+    ++*(int*)user_data;
+    gpr_potential_lj(R, (int)n_atoms, 1.0, 1.0, energy, g);
+    for (k = 0; k < 3 * (int)n_atoms; ++k)
+        F[k] = -g[k];
+    if (energy_noise_rms) *energy_noise_rms = 0.0;
+}
+
+static gpr_neb_t typed_trimer_search(gpr_potential_t pot, const int* types,
+                                     const int* atomic_nrs, const double* box,
+                                     const double* reactant,
+                                     const double* product,
+                                     const gpr_neb_config_t* config)
+{
+    gpr_atoms_config_t atoms_config = gpr_atoms_simple(3);
+    gpr_atoms_t atoms;
+    gpr_neb_t result;
+
+    atoms_config.atom_types = types;
+    atoms_config.atomic_nrs = atomic_nrs;
+    atoms = gpr_atoms_create(&atoms_config);
+    CHECK(atoms != NULL);
+    result =
+        gpr_neb_search_gp_potential(pot, atoms, box, NULL, reactant, product,
+                                    TRIMER_COORDS, TRIMER_IMAGES, config);
+    gpr_atoms_destroy(atoms);
+    return result;
+}
+
+static void check_trimer_search(gpr_neb_t result, int force_calls)
+{
+    gpr_neb_report_t report;
+
+    CHECK(result != NULL);
+    if (!result) return;
+    memset(&report, 0, sizeof report);
+    report.struct_size = sizeof report;
+    CHECK(gpr_neb_result_report(result, &report) == GPR_SUCCESS);
+    CHECK(report.gp_used == 1);
+    CHECK(report.converged == 0);
+    CHECK(report.outer_iterations == TRIMER_OUTER);
+    CHECK(report.oracle_calls == TRIMER_CALLS);
+    CHECK(report.callback_calls == TRIMER_CALLS);
+    CHECK(force_calls == TRIMER_CALLS);
+}
+
+static int same_band(gpr_neb_t a, gpr_neb_t b)
+{
+    double ea[TRIMER_IMAGES + 2], eb[TRIMER_IMAGES + 2];
+    double xa[TRIMER_COORDS], xb[TRIMER_COORDS];
+    int i, k;
+
+    if (gpr_neb_result_n_images(a) != TRIMER_IMAGES + 2 ||
+        gpr_neb_result_n_images(b) != TRIMER_IMAGES + 2)
+        return 0;
+    if (gpr_neb_result_all_energies(a, ea, TRIMER_IMAGES + 2) != GPR_SUCCESS ||
+        gpr_neb_result_all_energies(b, eb, TRIMER_IMAGES + 2) != GPR_SUCCESS)
+        return 0;
+    for (i = 0; i < TRIMER_IMAGES + 2; ++i) {
+        if (ea[i] != eb[i]) return 0;
+        if (gpr_neb_result_image_positions(a, i, xa, TRIMER_COORDS) !=
+                GPR_SUCCESS ||
+            gpr_neb_result_image_positions(b, i, xb, TRIMER_COORDS) !=
+                GPR_SUCCESS)
+            return 0;
+        for (k = 0; k < TRIMER_COORDS; ++k)
+            if (xa[k] != xb[k]) return 0;
+    }
+    return 1;
+}
+
+/* The potential entry types the atoms of its GP search by element, in order
+ * of first appearance, so O, H, O are types 0, 1, 0: the search is the one
+ * over atoms with those types, and not the one over a single type. */
+static void test_potential_search_types_atoms_by_element(void)
+{
+    const int atomic_nrs[3] = {8, 1, 8};
+    const int by_element[3] = {0, 1, 0};
+    const int one_type[3] = {0, 0, 0};
+    const double box[9] = {0.0};
+    const double r_min = pow(2.0, 1.0 / 6.0);
+    double reactant[TRIMER_COORDS] = {0.0};
+    double product[TRIMER_COORDS];
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    gpr_neb_t promoted, typed, untyped;
+    gpr_potential_t pot;
+    int calls = 0;
+
+    /* An equilateral trimer at the pair minimum; the product lifts the
+     * third atom out of the plane and away from the others. */
+    reactant[3] = r_min;
+    reactant[6] = 0.5 * r_min;
+    reactant[7] = 0.5 * sqrt(3.0) * r_min;
+    memcpy(product, reactant, sizeof product);
+    product[7] = 1.6;
+    product[8] = 0.4;
+    config.verbose = 0;
+    config.max_outer_iter = TRIMER_OUTER;
+    pot = gpr_potential_from_force(trimer_force, &calls);
+    CHECK(pot != NULL);
+    if (!pot) return;
+
+    promoted = gpr_neb_search_potential(pot, atomic_nrs, box, reactant, product,
+                                        TRIMER_COORDS, TRIMER_IMAGES, &config);
+    check_trimer_search(promoted, calls);
+    calls = 0;
+    typed = typed_trimer_search(pot, by_element, atomic_nrs, box, reactant,
+                                product, &config);
+    check_trimer_search(typed, calls);
+    calls = 0;
+    untyped = typed_trimer_search(pot, one_type, atomic_nrs, box, reactant,
+                                  product, &config);
+    check_trimer_search(untyped, calls);
+    if (promoted && typed && untyped) {
+        CHECK(same_band(promoted, typed));
+        CHECK(!same_band(untyped, typed));
+    }
+    gpr_neb_result_destroy(untyped);
+    gpr_neb_result_destroy(typed);
+    gpr_neb_result_destroy(promoted);
+    gpr_potential_destroy(pot);
+}
+
 static void test_loo_calibration(void)
 {
     const double sentinel = -7.25;
@@ -936,6 +1077,7 @@ int main(void)
     test_neb_result_accessors();
     test_gp_mode_needs_gp_entry_point();
     test_defaults_plus_search_runs_gp();
+    test_potential_search_types_atoms_by_element();
     test_loo_calibration();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
