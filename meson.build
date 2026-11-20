@@ -1477,6 +1477,20 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+# rgpot_dep carries the OpenMP compile flag from rgpot's internal cell-walk
+# archives. Strip compile_args unless project-level OpenMP is enabled, while
+# preserving rgpot's preprocessor defines and include paths.
+if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
+    rgpot_dep = declare_dependency(
+        dependencies: rgpot_dep.partial_dependency(
+            compile_args: false,
+            includes: true,
+            link_args: true,
+            links: true,
+        ),
+        compile_args: rgpot_proj.get_variable('_args'),
+    )
+endif
 if get_option('do_install')
     # rgpot-lj and the engines under engines/<name>/ are installed by
     # scripts/install_built_engines.py, and only when the build produced
