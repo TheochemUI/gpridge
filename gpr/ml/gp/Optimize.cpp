@@ -4177,6 +4177,15 @@ void GaussianProcessRegression::updateModelWithFullData(
     bool posterior_refreshed = false;
     const auto condition_on_rows = [&]() {
         posterior_refreshed = false;
+        // The subset search's operator is not the posterior. Condition the
+        // full design with the same matrix-free quadrature, and do not
+        // factor it: a short quadrature stays a reported failure.
+        if (objective_backend_override_ == ObjectiveBackend::Krylov) {
+            posterior_refreshed = conditionOperatorPosterior(
+                R_matrix, R_indices, energy_and_gradient);
+            is_decomposed_succesfully = posterior_refreshed;
+            return;
+        }
         if (use_hssvd_backend_) {
             posterior_refreshed = refreshFullDataPosteriorHssvd();
             is_decomposed_succesfully = posterior_refreshed;

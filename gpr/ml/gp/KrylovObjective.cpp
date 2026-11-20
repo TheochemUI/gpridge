@@ -419,98 +419,126 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
     const Eigen::Index n_chan = layout.channelCount();
     std::shared_ptr<const linalg::linop::SymmetricOperator> kernel;
     std::uint64_t kernel_resident = 0;
-    const auto& local =
-        geom != nullptr ? geom->pair_local : pairlocal::Geometry{};
-    bool pair_local = geom != nullptr && geom->shared_coordinates &&
-                      local.valid &&
-                      local.n_conf == geom->num_repetitive_indices &&
-                      geom->n == local.n_conf * (local.dof + 1) &&
-                      geom->uDdim.size() == local.dof && geom->n == n;
-    for (Eigen::Index k = 0; pair_local && k < geom->uDdim.size(); ++k)
-        pair_local = static_cast<Eigen::Index>(geom->uDdim(k)) == k + 1;
-    if (pair_local) {
-        const auto weights = pairlocal::weightsFromLogParameters(
-            sexpat_cov_func->combineParameters(), local.n_pt);
-        pair_local = weights.valid;
+    bool assembled_gram = false;
+    {
+        // The Gram the Cholesky path factors. The quadrature of this
+        // matrix is the objective; a parallel tile operator does not
+        // reproduce that Gram's weights.
+        EigenMatrix assembled;
+        if (evaluateTrainingCovarianceInFactorOrder(x, x_ind, assembled)) {
+            if (jitter_sigma2 > 0.0)
+                assembled.diagonal().array() += jitter_sigma2;
+            const Eigen::VectorXd constant = permuteTrainingVector(
+                detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
+            if (constant.size() == assembled.rows())
+                assembled.noalias() += constant * constant.transpose();
+            state->resident =
+                static_cast<std::uint64_t>(assembled.size()) * sizeof(double);
+            op = std::make_shared<linalg::linop::DenseOperator>(
+                std::move(assembled));
+            assembled_gram = true;
+        }
+    }
+    if (!assembled_gram) {
+        const auto& local =
+            geom != nullptr ? geom->pair_local : pairlocal::Geometry{};
+        bool pair_local = geom != nullptr && geom->shared_coordinates &&
+                          local.valid &&
+                          local.n_conf == geom->num_repetitive_indices &&
+                          geom->n == local.n_conf * (local.dof + 1) &&
+                          geom->uDdim.size() == local.dof && geom->n == n;
+        for (Eigen::Index k = 0; pair_local && k < geom->uDdim.size(); ++k)
+            pair_local = static_cast<Eigen::Index>(geom->uDdim(k)) == k + 1;
         if (pair_local) {
-            auto gram = std::make_shared<PairLocalGramOperator>(local, weights);
+            const auto weights = pairlocal::weightsFromLogParameters(
+                sexpat_cov_func->combineParameters(), local.n_pt);
+            pair_local = weights.valid;
+            if (pair_local) {
+                auto gram =
+                    std::make_shared<PairLocalGramOperator>(local, weights);
+                kernel_resident = gram->residentBytes();
+                kernel = std::move(gram);
+            }
+        }
+        if (!pair_local) {
+            // Chart and non-pair kernels have no tile evaluator. The isotropic
+            // chart at the identity Jacobian is the remaining matrix-free Gram.
+            const Eigen::Index dim =
+                n_chan > 1 ? n_chan - 1 : state->inputs.cols();
+            if (state->inputs.cols() < dim)
+                throw std::logic_error("operator Gram has " +
+                                       std::to_string(state->inputs.cols()) +
+                                       " columns and " + std::to_string(dim) +
+                                       " coordinates");
+            Eigen::MatrixXd points =
+                state->inputs.topRows(n_geom).leftCols(dim);
+            const auto& length_scales = sexpat_cov_func->getLengthScaleRef();
+            Eigen::VectorXd lengths(dim);
+            if (length_scales.size() == 1) {
+                if (!(length_scales.data()[0] > 0.0))
+                    throw std::logic_error("stationary length is not positive");
+                lengths.setConstant(length_scales.data()[0]);
+            } else if (length_scales.size() == dim) {
+                for (Eigen::Index d = 0; d < dim; ++d)
+                    lengths(d) = length_scales.data()[d];
+                if (!(lengths.array() > 0.0).all())
+                    throw std::logic_error("ARD length is not positive");
+            } else {
+                throw std::logic_error(
+                    "stationary Gram takes one length or one per coordinate (" +
+                    std::to_string(dim) +
+                    "); this Sexpat length-scale matrix has " +
+                    std::to_string(length_scales.size()) + " entries");
+            }
+            const auto kind = n_chan > 1
+                                  ? linalg::linop::GramKind::EnergyGradient
+                                  : linalg::linop::GramKind::Scalar;
+            auto gram = std::make_shared<linalg::linop::StationaryGramOperator>(
+                std::move(points), sexpat_cov_func->getMagnSigma2(),
+                std::move(lengths), kind);
             kernel_resident = gram->residentBytes();
             kernel = std::move(gram);
         }
-    }
-    if (!pair_local) {
-        // Chart and non-pair kernels have no tile evaluator. The isotropic
-        // chart at the identity Jacobian is the remaining matrix-free Gram.
-        const Eigen::Index dim = n_chan > 1 ? n_chan - 1 : state->inputs.cols();
-        if (state->inputs.cols() < dim)
-            throw std::logic_error(
-                "operator Gram has " + std::to_string(state->inputs.cols()) +
-                " columns and " + std::to_string(dim) + " coordinates");
-        Eigen::MatrixXd points = state->inputs.topRows(n_geom).leftCols(dim);
-        const auto& length_scales = sexpat_cov_func->getLengthScaleRef();
-        Eigen::VectorXd lengths(dim);
-        if (length_scales.size() == 1) {
-            if (!(length_scales.data()[0] > 0.0))
-                throw std::logic_error("stationary length is not positive");
-            lengths.setConstant(length_scales.data()[0]);
-        } else if (length_scales.size() == dim) {
-            for (Eigen::Index d = 0; d < dim; ++d)
-                lengths(d) = length_scales.data()[d];
-            if (!(lengths.array() > 0.0).all())
-                throw std::logic_error("ARD length is not positive");
-        } else {
-            throw std::logic_error(
-                "stationary Gram takes one length or one per coordinate (" +
-                std::to_string(dim) +
-                "); this Sexpat length-scale matrix has " +
-                std::to_string(length_scales.size()) + " entries");
+        if (state->permuted) {
+            std::vector<Eigen::Index> perm;
+            perm.reserve(state->permutation.perm.size());
+            for (const auto source: state->permutation.perm)
+                perm.push_back(static_cast<Eigen::Index>(source));
+            kernel = std::make_shared<linalg::linop::PermutedOperator>(
+                std::move(kernel), std::move(perm));
         }
-        const auto kind = n_chan > 1 ? linalg::linop::GramKind::EnergyGradient
-                                     : linalg::linop::GramKind::Scalar;
-        auto gram = std::make_shared<linalg::linop::StationaryGramOperator>(
-            std::move(points), sexpat_cov_func->getMagnSigma2(),
-            std::move(lengths), kind);
-        kernel_resident = gram->residentBytes();
-        kernel = std::move(gram);
-    }
-    if (state->permuted) {
-        std::vector<Eigen::Index> perm;
-        perm.reserve(state->permutation.perm.size());
-        for (const auto source: state->permutation.perm)
-            perm.push_back(static_cast<Eigen::Index>(source));
-        kernel = std::make_shared<linalg::linop::PermutedOperator>(
-            std::move(kernel), std::move(perm));
-    }
-    Eigen::VectorXd rank_one;
-    if (state->constant != 0.0) {
-        if (!(state->constant > 0.0))
-            throw std::logic_error(
-                "Kokkos constant kernel is a rank-one update of " +
-                std::to_string(n) + " entries; the constant is " +
-                std::to_string(state->constant));
-        rank_one = Eigen::VectorXd::Zero(n);
-        const double root = std::sqrt(state->constant);
-        for (Eigen::Index i = 0; i < n; ++i) {
-            const Eigen::Index original =
-                state->permuted
-                    ? static_cast<Eigen::Index>(
-                          state->permutation.perm[static_cast<std::size_t>(i)])
-                    : i;
-            if (state->indices(original) == 0.0) rank_one(i) = root;
+        Eigen::VectorXd rank_one;
+        if (state->constant != 0.0) {
+            if (!(state->constant > 0.0))
+                throw std::logic_error(
+                    "Kokkos constant kernel is a rank-one update of " +
+                    std::to_string(n) + " entries; the constant is " +
+                    std::to_string(state->constant));
+            rank_one = Eigen::VectorXd::Zero(n);
+            const double root = std::sqrt(state->constant);
+            for (Eigen::Index i = 0; i < n; ++i) {
+                const Eigen::Index original =
+                    state->permuted
+                        ? static_cast<Eigen::Index>(
+                              state->permutation
+                                  .perm[static_cast<std::size_t>(i)])
+                        : i;
+                if (state->indices(original) == 0.0) rank_one(i) = root;
+            }
         }
+        Eigen::VectorXd shift = *added;
+        if (state->nugget > 0.0) {
+            Eigen::VectorXd kernel_diag = kernel->diagonal();
+            if (rank_one.size() != 0)
+                kernel_diag.array() += rank_one.array().square();
+            shift += state->nugget * kernel_diag;
+        }
+        op = std::make_shared<linalg::linop::ShiftedOperator>(
+            std::move(kernel), std::move(shift), std::move(rank_one));
+        state->resident =
+            kernel_resident +
+            static_cast<std::uint64_t>(added->size()) * sizeof(double);
     }
-    Eigen::VectorXd shift = *added;
-    if (state->nugget > 0.0) {
-        Eigen::VectorXd kernel_diag = kernel->diagonal();
-        if (rank_one.size() != 0)
-            kernel_diag.array() += rank_one.array().square();
-        shift += state->nugget * kernel_diag;
-    }
-    op = std::make_shared<linalg::linop::ShiftedOperator>(
-        std::move(kernel), std::move(shift), std::move(rank_one));
-    state->resident =
-        kernel_resident +
-        static_cast<std::uint64_t>(added->size()) * sizeof(double);
 
     const Eigen::VectorXd y_factor = permuteTrainingVector(y);
     if (krylov) {
@@ -590,6 +618,65 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
                0.5 * solver->inverseQuadratic(y_factor);
     }
     return std::nullopt;
+}
+
+bool GaussianProcessRegression::conditionOperatorPosterior(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y)
+{
+    if (objective_backend_override_ != ObjectiveBackend::Krylov ||
+        x.rows() == 0 || y.size() != x.rows() || x_ind.size() != x.rows() ||
+        sexpat_cov_func == nullptr || lik_gaussian == nullptr)
+        return false;
+    prepareTrainingPermutation(x_ind);
+    EigenMatrix assembled;
+    // The same Gram the Cholesky path factors, in its column order. A
+    // layout that cannot place that Gram has no posterior to solve.
+    if (!evaluateTrainingCovarianceInFactorOrder(x, x_ind, assembled))
+        return false;
+    if (jitter_sigma2 > 0.0) assembled.diagonal().array() += jitter_sigma2;
+    const Eigen::VectorXd constant = permuteTrainingVector(
+        detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
+    if (constant.size() == assembled.rows())
+        assembled.noalias() += constant * constant.transpose();
+    const Eigen::Index n = assembled.rows();
+    // The pivot subtracts this shift. The quadrature solves the assembled
+    // Gram, so the shift only has to be a positive diagonal of that order.
+    const double floor = std::max(1e-12, std::abs(jitter_sigma2));
+    Eigen::VectorXd shift = Eigen::VectorXd::Constant(n, floor);
+    auto op =
+        std::make_shared<linalg::linop::DenseOperator>(std::move(assembled));
+    auto solver =
+        std::make_shared<linalg::linop::KrylovCovarianceSolver>(op, shift);
+    linalg::linop::KrylovTolerances tolerances;
+    tolerances.objective = scg_opt_settings.common.tolerance_func;
+    tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,
+                                   scg_opt_settings.common.tolerance_sol);
+    tolerances.gradient_norm = last_fit_gradient_norm_;
+    tolerances.parameters =
+        static_cast<int>(sexpat_cov_func->combineParameters().size() +
+                         (theta_includes_likelihood_noise_ ? 1 : 0));
+    if (!(tolerances.objective > 0.0)) return false;
+    const Eigen::VectorXd y_factor = permuteTrainingVector(y);
+    const bool ready =
+        solver->prepare(y_factor, /*rank=*/-1, tolerances,
+                        std::numeric_limits<double>::infinity(), kProbeSeed,
+                        /*minimum_probes=*/0);
+    if (!ready || !solver->estimatorReached() || solver->order() != n ||
+        !solver->weights().allFinite())
+        return false;
+    clearTrainingCholeskyFactor();
+    b.resize(0);
+    C.resize(0, 0);
+    a = solver->weights();
+    krylov_objective_.covariance.reset();
+    krylov_objective_.solver = std::move(solver);
+    krylov_objective_.theta = objectiveParameterStamp();
+    krylov_objective_.y = y;
+    tiled_factor_.reset();
+    is_decomposed_succesfully = true;
+    operator_refused_ = false;
+    return a.size() == n;
 }
 
 void GaussianProcessRegression::evaluateKrylovGradient(

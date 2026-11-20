@@ -153,6 +153,13 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior()) return;
 #endif
+    // A factor of this whitened target replaces the alpha the subset
+    // search stored. Without that factor the operator alpha stands:
+    // unwhiten would read the factor the operator path does not keep.
+    if (b.size() > 0 && hasTrainingCholeskyFactor(b.size())) {
+        a = trainingSolver().unwhiten(b);
+        return;
+    }
     if (krylov_objective_.solver &&
         a.size() == krylov_objective_.solver->order())
         return;
@@ -635,6 +642,13 @@ void GaussianProcessRegression::calculateMeanPrediction(
         return;
     }
 #endif
+    // The operator path stores alpha itself. Whitening through L would
+    // read the factor this path does not keep.
+    if (krylov_objective_.solver &&
+        krylov_objective_.solver->order() == y.size()) {
+        b.resize(0);
+        return;
+    }
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);

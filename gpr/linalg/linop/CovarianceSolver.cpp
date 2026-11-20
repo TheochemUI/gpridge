@@ -319,6 +319,9 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         reorthogonalizedLanczos(action, preconditioner_.factor(), y, seed);
     flops_ += quad.flops;
     if (!quad.complete) return false;
+    // The weights, the log-det and the trace probes are the quadrature.
+    // A factor of this temporary action is the dense path, and it is not
+    // formed here. The action itself dies with this frame.
     alpha_ = quad.solution;
     probe_solutions_ = quad.solutions;
     probe_preconditioned_ = quad.probes;

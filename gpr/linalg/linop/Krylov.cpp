@@ -280,6 +280,38 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
     if (K.cols() != n || y.size() != n || n <= 0 ||
         (seed.size() != 0 && seed.rows() != n))
         throw std::invalid_argument("reorthogonalised Lanczos dimension");
+    // The same power-of-two row units the dense factor uses. The Lanczos
+    // matrix is S K S with unit diagonal; the probes are scaled back, so
+    // the stored factorization is still K^{-1} and no factor is kept.
+    Eigen::MatrixXd matrix = K;
+    Eigen::VectorXd target = y;
+    Eigen::MatrixXd start_seed = seed;
+    Eigen::VectorXd row_scale = Eigen::VectorXd::Ones(n);
+    double log_row_scale = 0.0;
+    bool equilibrated = true;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double value = K(i, i);
+        if (!(value > 0.0) || !std::isfinite(value)) {
+            equilibrated = false;
+            break;
+        }
+        const int exponent = std::ilogb(value);
+        const int half = exponent >= 0 ? exponent / 2 : -((-exponent + 1) / 2);
+        row_scale(i) = std::scalbn(1.0, -half);
+        log_row_scale += std::log(row_scale(i));
+    }
+    if (!equilibrated) {
+        row_scale.setOnes();
+        log_row_scale = 0.0;
+    } else {
+        for (Eigen::Index j = 0; j < n; ++j) {
+            const double column_scale = row_scale(j);
+            target(j) *= column_scale;
+            if (start_seed.cols() > 0) start_seed.row(j) *= column_scale;
+            for (Eigen::Index i = 0; i < n; ++i)
+                matrix(i, j) = K(i, j) * row_scale(i) * column_scale;
+        }
+    }
     Eigen::MatrixXd basis(n, n);
     Eigen::VectorXd alpha(n);
     Eigen::VectorXd beta =
@@ -300,8 +332,9 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
         if (need_start) {
             Eigen::VectorXd v;
             if (filled == 0) {
-                v = y;
-                if (seed.cols() > 0) v.noalias() += seed.rowwise().sum();
+                v = target;
+                if (start_seed.cols() > 0)
+                    v.noalias() += start_seed.rowwise().sum();
                 if (!(v.norm() > 0.0)) v = Eigen::VectorXd::Unit(n, 0);
             } else {
                 v = standardNormalProbes(
@@ -324,7 +357,7 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
             need_start = false;
         }
         basis.col(filled) = next;
-        Eigen::VectorXd w = K * basis.col(filled);
+        Eigen::VectorXd w = matrix * basis.col(filled);
         out.flops += 2.0 * static_cast<double>(n) * static_cast<double>(n);
         const double a = basis.col(filled).dot(w);
         alpha(filled) = a;
@@ -350,8 +383,14 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
     }
     out.steps = filled;
     if (filled != n) return out;
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen;
-    eigen.computeFromTridiagonal(alpha, beta, Eigen::ComputeEigenvectors);
+    // A restart writes a zero on the Lanczos subdiagonal, so that
+    // tridiagonal is not the Rayleigh quotient of the whole basis. The
+    // basis spans the scaled matrix, and Q^T (S K S) Q is an orthogonal
+    // similarity of it. Scaling the probes back gives K^{-1}.
+    const Eigen::MatrixXd KQ = matrix * basis;
+    Eigen::MatrixXd rayleigh = basis.transpose() * KQ;
+    rayleigh = 0.5 * (rayleigh + rayleigh.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(rayleigh);
     if (eigen.info() != Eigen::Success) return out;
     Eigen::VectorXd lambda = eigen.eigenvalues();
     const double lambda_max = lambda.cwiseAbs().maxCoeff();
@@ -363,18 +402,33 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
         if (!(lambda(i) > floor)) lambda(i) = floor;
     }
     const Eigen::MatrixXd vectors = basis * eigen.eigenvectors();
-    const Eigen::MatrixXd Kv = K * vectors;
     const double rel =
-        (Kv - vectors * lambda.asDiagonal()).norm() / std::max(1.0, K.norm());
-    out.flops += 4.0 * static_cast<double>(n) * static_cast<double>(n) *
+        (KQ * eigen.eigenvectors() - vectors * lambda.asDiagonal()).norm() /
+        std::max(1.0, matrix.norm());
+    out.flops += 6.0 * static_cast<double>(n) * static_cast<double>(n) *
                  static_cast<double>(n);
     out.residual = rel;
-    out.log_determinant = lambda.array().log().sum();
+    // logdet(K) = logdet(S K S) - 2 sum log S_ii.
+    out.log_determinant = lambda.array().log().sum() - 2.0 * log_row_scale;
     const double scale = std::sqrt(static_cast<double>(n));
-    out.probes = vectors * scale;
-    out.solutions = vectors * (lambda.cwiseInverse().asDiagonal() * scale);
-    out.solution =
-        out.solutions * (out.probes.transpose() * y) / static_cast<double>(n);
+    const double inv_n = 1.0 / static_cast<double>(n);
+    out.probes = row_scale.asDiagonal() * (vectors * scale);
+    out.solutions = row_scale.asDiagonal() *
+                    (vectors * (lambda.cwiseInverse().asDiagonal() * scale));
+    // K^{-1} = S K_s^{-1} S, which is solutions * probes^T / n.
+    out.solution = out.solutions * (out.probes.transpose() * y) * inv_n;
+    double previous_residual = std::numeric_limits<double>::infinity();
+    for (int correction = 0; correction < 8; ++correction) {
+        const Eigen::VectorXd solution_residual = y - K * out.solution;
+        const double norm = solution_residual.norm();
+        const double scale_now = std::max(1.0, K.norm() * out.solution.norm());
+        if (!(norm > 1e-14 * scale_now) || !(norm < 0.5 * previous_residual))
+            break;
+        previous_residual = norm;
+        out.solution.noalias() += out.solutions *
+                                  (out.probes.transpose() * solution_residual) *
+                                  inv_n;
+    }
     out.complete =
         std::isfinite(out.log_determinant) && out.solution.allFinite();
     return out;

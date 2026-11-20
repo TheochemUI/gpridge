@@ -1826,12 +1826,29 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         hssvd_objective_active && !hssvd_objective_trace_via_cholesky_;
 
 #ifndef GPR_LINALG_SCALAPACK
-    const auto& krylov = krylov_objective_.solver;
-    if (!use_hssvd_gradient && krylov &&
-        krylov_objective_.y.size() == y.size() && krylov_objective_.y == y &&
-        krylov_objective_.theta == objectiveParameterStamp()) {
-        evaluateKrylovGradient(x, x_ind, gradient, training_geom);
-        return;
+    // The operator objective does not keep L. A gradient that cannot see
+    // the solve that just ran rebuilds that solve when this call is the
+    // operator backend. Falling through would whiten with an empty factor.
+    // Auto keeps the solver evaluateKrylovObjective already installed.
+    if (!use_hssvd_gradient) {
+        const auto solver_matches = [&]() {
+            const auto& krylov = krylov_objective_.solver;
+            return krylov && krylov->estimatorReached() &&
+                   krylov_objective_.y.size() == y.size() &&
+                   krylov_objective_.y == y &&
+                   krylov_objective_.theta == objectiveParameterStamp();
+        };
+        if (objective_backend_override_ == ObjectiveBackend::Krylov &&
+            !solver_matches())
+            (void)evaluateImplicitTrainingObjective(x, x_ind, y, training_geom);
+        if (solver_matches()) {
+            evaluateKrylovGradient(x, x_ind, gradient, training_geom);
+            return;
+        }
+        if (objective_backend_override_ == ObjectiveBackend::Krylov) {
+            gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+            return;
+        }
     }
     if (!use_hssvd_gradient && L.rows() != y.rows())
         is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);

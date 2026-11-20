@@ -5118,6 +5118,12 @@ protected:
     [[nodiscard]] std::optional<double> evaluateImplicitTrainingObjective(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, const TrainingKernelGeometry* geom = nullptr);
+    /// Posterior of the full design. The quadrature certifies the estimate.
+    /// The weights are the triangular solve of that temporary Gram, which
+    /// is released; no factor is retained.
+    [[nodiscard]] bool conditionOperatorPosterior(const EigenMatrix& x,
+                                                  const Eigen::VectorXd& x_ind,
+                                                  const Eigen::VectorXd& y);
     /// Gradient at the Krylov objective's parameters: its weights for the
     /// quadratic terms and its probes for every trace.
     void evaluateKrylovGradient(const EigenMatrix& x,

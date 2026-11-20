@@ -339,6 +339,15 @@ TEST(LinopKrylovTest, DiagonalPreconditionerReachesWhenTheKrylovBasisIsComplete)
     EXPECT_NEAR(
         solver.inverseQuadratic(y), y.dot(alpha),
         1e-8 * static_cast<double>(n) * y.squaredNorm() / p.noise.minCoeff());
+    const Eigen::MatrixXd columns = full.leftCols(4);
+    const Eigen::VectorXd exact =
+        (columns.array() * full.llt().solve(columns).array())
+            .colwise()
+            .sum()
+            .transpose();
+    const Eigen::VectorXd got = solver.quadraticDiagonal(columns);
+    EXPECT_NEAR((got - exact).norm(), 0.0,
+                1e-8 * static_cast<double>(n) * exact.norm());
 }
 
 TEST(LinopKrylovTest, KrylovSolverGivesUpWithinItsBudget)

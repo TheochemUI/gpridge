@@ -165,10 +165,12 @@ public:
                            Eigen::VectorXd added_diagonal);
 
     /// Pivot to `rank`, then a fully reorthogonalised Lanczos quadrature of
-    /// K whose dimension runs up to the order. At that dimension the
-    /// tridiagonal's eigenvalues are the eigenvalues of K, so the log
-    /// determinant and the trace probes are exact, and the estimate has
-    /// reached `estimatorBudget`. The pivoted-Cholesky rank stays strictly
+    /// K whose dimension runs up to the order. At that dimension the basis
+    /// spans K, so the Rayleigh quotient's eigenvalues are the eigenvalues
+    /// of K, the log determinant and the trace probes are exact, and the
+    /// estimate has reached `estimatorBudget`. A restart writes a zero on
+    /// the Lanczos subdiagonal, so the spectrum is the Rayleigh quotient
+    /// and not that tridiagonal. The pivoted-Cholesky rank stays strictly
     /// below the order: finishing it would be the dense factor. A rank of
     /// -1 grows that preconditioner while its residual trace falls. False
     /// when the budget runs out before the basis is complete.
