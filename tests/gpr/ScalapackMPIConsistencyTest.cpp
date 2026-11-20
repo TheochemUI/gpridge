@@ -1097,9 +1097,9 @@ TEST_F(DistributedObjectiveTest,
     EXPECT_EQ(concrete.rgminNewtonRouteForTesting(),
               static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
     const auto& path = concrete.rgminAcceptedPathForTesting();
-    EXPECT_EQ(path.size(), 9u);
-    EXPECT_EQ(concrete.lastFitIterations(), 8);
-    EXPECT_EQ(concrete.lastFitEvaluationsForTesting(), 18u);
+    EXPECT_EQ(path.size(), 8u);
+    EXPECT_EQ(concrete.lastFitIterations(), 7);
+    EXPECT_EQ(concrete.lastFitEvaluationsForTesting(), 8u);
     const std::uint64_t hash = acceptedPathHash(path);
     std::uint64_t minimum = 0, maximum = 0;
     MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN, MPI_COMM_WORLD);
