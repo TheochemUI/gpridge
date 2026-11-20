@@ -1,8 +1,11 @@
 use gpr_optim_sys::safe::{
     check_abi, learn_expert_weights, merge_experts, model_config_defaults, prior_evaluations,
-    Atoms, ExpertMergeRule, KernelExpr, KohKernel, KohModel, Model, Potential, PriorExpr,
+    Atoms, Committee, ExpertMergeRule, KernelExpr, KohKernel, KohModel, Model, Potential,
+    PriorExpr,
 };
 use gpr_optim_sys as gpr;
+use std::os::raw::{c_int, c_void};
+use std::ptr;
 use std::sync::Mutex;
 
 #[test]
@@ -204,20 +207,187 @@ fn mean_potential_prior_matches_cpp_reference() {
 fn with_kernel_composes_prior_and_kernel() {
     let _guard = PRIOR_TEST_LOCK.lock().unwrap();
     let atoms = Atoms::simple(2).expect("atoms");
-    let kernel = KernelExpr::squared_exponential(&[0.8, 1.1, 0.8, 1.1, 0.8, 1.1], 1.3)
-        .expect("kernel");
-    let prior = PriorExpr::mean_constant(-4.25)
+    let se = KernelExpr::squared_exponential(&[0.8, 1.1, 0.8, 1.1, 0.8, 1.1], 1.3)
+        .expect("se");
+    let lin = KernelExpr::linear(&[0.3; 6], None).expect("linear");
+    let with_se = PriorExpr::mean_constant(-4.25)
         .expect("constant prior")
-        .with_kernel(&kernel)
-        .expect("with kernel");
+        .with_kernel(&se)
+        .expect("with se");
+    let prior = with_se.with_kernel(&lin).expect("with linear");
     let model = fixture_model(&atoms, Some(&prior));
 
     let (energy, gradient) = model.predict(&FIXTURE_QUERY).expect("predict");
-    // The composed prior kernel is stored on the model; the trained
-    // posterior matches the bare constant-mean prior on this fixture.
-    assert!((energy - -0.87040865435168646).abs() < 1e-12, "energy {energy}");
-    assert!((gradient[0] - 1.4084846859597875).abs() < 1e-12);
-    assert!((gradient[3] - -1.4084846859597875).abs() < 1e-12);
+    // The kernel summands enter the trained covariance, so the posterior
+    // moves away from the bare constant-mean value.
+    assert!((energy - -0.87040865435168646).abs() > 1e-3, "energy {energy}");
+    assert!((energy - -0.85619093413502512).abs() < 1e-12, "energy {energy}");
+    assert!((gradient[0] - 1.6728549007147691).abs() < 1e-12);
+    assert!((gradient[3] - -1.6786576542746396).abs() < 1e-12);
+
+    // Composition sums: se + linear differs from se alone.
+    let se_model = fixture_model(&atoms, Some(&with_se));
+    let (se_energy, _) = se_model.predict(&FIXTURE_QUERY).expect("predict se");
+    assert!((energy - se_energy).abs() > 1e-6);
+    assert!((se_energy - -0.86254988899732377).abs() < 1e-12, "se energy {se_energy}");
+}
+
+#[test]
+fn set_prior_merge_rejects_expert_merges() {
+    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let atoms = Atoms::simple(2).expect("atoms");
+    let mut model = fixture_model(&atoms, None);
+    let err = model.set_prior_merge("bcm").expect_err("bcm is a committee rule");
+    assert_eq!(err.status, gpr::GPR_ERR_UNSUPPORTED);
+    let err = model
+        .set_prior_merge("multifidelity-lj")
+        .expect_err("unknown merge name");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+    model.set_prior_merge("off").expect("off clears the prior");
+}
+
+unsafe extern "C" fn identity_warp(x: f64, y: *mut f64, dy: *mut f64, _user: *mut c_void) {
+    *y = x;
+    *dy = 1.0;
+}
+
+unsafe extern "C" fn identity_feature(
+    x: *const f64,
+    n_in: c_int,
+    phi: *mut f64,
+    n_feat: c_int,
+    jacobian: *mut f64,
+    _user: *mut c_void,
+) {
+    let n = n_in as usize;
+    let x = std::slice::from_raw_parts(x, n);
+    let phi = std::slice::from_raw_parts_mut(phi, n_feat as usize);
+    let jac = std::slice::from_raw_parts_mut(jacobian, n_feat as usize * n);
+    phi.copy_from_slice(x);
+    jac.fill(0.0);
+    for i in 0..n {
+        jac[i * n + i] = 1.0;
+    }
+}
+
+#[test]
+fn kernel_transforms_through_c_api() {
+    let left = [0.3, -0.2];
+    let right = [-0.1, 0.4];
+    let se = KernelExpr::squared_exponential(&[0.8, 1.1], 1.3).expect("se");
+    let k = se.covariance(&left, 1, &right, 1, 2, -1, -1).expect("k")[0];
+    let cst = KernelExpr::constant(0.5, 2).expect("constant");
+
+    let total = se.sum(&cst).expect("sum");
+    let k_sum = total.covariance(&left, 1, &right, 1, 2, -1, -1).expect("sum k")[0];
+    assert!((k_sum - (k + 0.5)).abs() < 1e-12);
+    let scaled = se.scale(2.5).expect("scale");
+    let k_scaled = scaled.covariance(&left, 1, &right, 1, 2, 0, 1).expect("scaled k")[0];
+    let k_01 = se.covariance(&left, 1, &right, 1, 2, 0, 1).expect("k01")[0];
+    assert!((k_scaled - 2.5 * k_01).abs() < 1e-12);
+
+    let x1 = KernelExpr::squared_exponential(&[0.8], 1.3).expect("se x1");
+    let active = x1.active_dims(&[0], 2).expect("active dims");
+    let k_active = active.covariance(&left, 1, &right, 1, 2, -1, -1).expect("active k")[0];
+    let expected = 1.3 * (-0.5 * ((left[0] - right[0]) / 0.8f64).powi(2)).exp();
+    assert!((k_active - expected).abs() < 1e-12);
+
+    let warped = unsafe { se.warp_raw(Some(identity_warp), ptr::null_mut()) }.expect("warp");
+    let k_warp = warped.covariance(&left, 1, &right, 1, 2, -1, -1).expect("warp k")[0];
+    assert!((k_warp - k).abs() < 1e-12);
+    let pulled = unsafe { se.change_of_variables_raw(2, 2, Some(identity_feature), ptr::null_mut()) }
+        .expect("change of variables");
+    let k_pull = pulled.covariance(&left, 1, &right, 1, 2, 1, -1).expect("pullback k")[0];
+    let k_10 = se.covariance(&left, 1, &right, 1, 2, 1, -1).expect("k10")[0];
+    assert!((k_pull - k_10).abs() < 1e-12);
+
+    // The swap-invariant energy block ignores the order of x_1 and x_2.
+    let swapped = se.invariant_swap(0, 1, 2).expect("invariant swap");
+    let k_swap = swapped.covariance(&left, 1, &right, 1, 2, -1, -1).expect("swap k")[0];
+    let k_mirror = swapped
+        .covariance(&[left[1], left[0]], 1, &right, 1, 2, -1, -1)
+        .expect("mirror k")[0];
+    assert!((k_swap - k_mirror).abs() < 1e-12);
+
+    let periodic = se
+        .periodize(&[0.0, 0.0, 1.0, 0.0, -1.0, 0.0], 3, 2)
+        .expect("periodize");
+    let k_lr = periodic.covariance(&left, 1, &right, 1, 2, -1, -1).expect("periodic lr")[0];
+    let k_rl = periodic.covariance(&right, 1, &left, 1, 2, -1, -1).expect("periodic rl")[0];
+    assert_eq!(k_lr, k_rl);
+    assert!(se.periodize(&[0.0, 0.0, 1.0], 3, 2).is_err());
+}
+
+#[test]
+fn atom_kernels_through_c_api() {
+    let atomic_nrs = [18, 10];
+    let types = [0, 1];
+    let mut config = unsafe { gpr::gpr_atoms_simple(2) };
+    config.atomic_nrs = atomic_nrs.as_ptr();
+    config.atom_types = types.as_ptr();
+    let atoms = Atoms::create(&config).expect("mixed atoms");
+    let x = [0.1, 0.2, -0.1, 1.2, 0.1, 0.0];
+    let y = [0.3, -0.2, 0.4, 1.0, -0.1, 0.2];
+
+    let neon = KernelExpr::squared_exponential(&[0.8, 1.1, 0.9], 1.3).expect("se3");
+    let species = neon.species_active_dims(&atoms, 10).expect("species");
+    let k_species = species.covariance(&x, 1, &y, 1, 6, -1, -1).expect("species k")[0];
+    let k_neon = neon.covariance(&x[3..], 1, &y[3..], 1, 3, -1, -1).expect("neon k")[0];
+    assert!((k_species - k_neon).abs() < 1e-12);
+
+    // Inverse distances are translation invariant.
+    let feature = KernelExpr::squared_exponential(&[0.5], 1.0).expect("feature se");
+    let inverse = feature.inverse_distance(&atoms).expect("inverse distance");
+    let k_inv = inverse.covariance(&x, 1, &y, 1, 6, -1, -1).expect("inverse k")[0];
+    let shifted: Vec<f64> = x.iter().map(|v| v + 0.37).collect();
+    let k_shift = inverse.covariance(&shifted, 1, &y, 1, 6, -1, -1).expect("shifted k")[0];
+    assert!((k_inv - k_shift).abs() < 1e-12);
+}
+
+#[test]
+fn koh_surface_fit_and_committee_through_c_api() {
+    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let slope = [0.4, -0.3];
+    let surface = PriorExpr::mean_linear(&slope, 0.1).expect("surface");
+    let x_high = [-0.8, -0.6, -0.2, 0.3, 0.1, -0.5, 0.5, 0.2, 0.7, -0.4];
+    let e_high: Vec<f64> = x_high
+        .chunks(2)
+        .map(|x| 1.5 * (slope[0] * x[0] + slope[1] * x[1] + 0.1) + 0.2 * x[0])
+        .collect();
+    let koh = KohModel::new(
+        KohKernel::SquaredExponential,
+        KohKernel::SquaredExponential,
+        false,
+        true,
+        false,
+        1.0,
+        1e-8,
+        1e-8,
+    )
+    .expect("koh");
+    koh.fit_surface_scalar(&surface, None, &x_high, &e_high, 5, 2, true)
+        .expect("fit surface");
+    let (mean, var) = koh.predict_scalar(&x_high, 5, 2).expect("predict");
+    for i in 0..5 {
+        assert!((mean[i] - e_high[i]).abs() < 1e-3, "mean[{i}]");
+        assert!(var[i] >= 0.0);
+    }
+    let se = KernelExpr::squared_exponential(&[0.8, 1.1], 1.0).expect("se");
+    let mf = PriorExpr::multifidelity(0.5, &se, &se).expect("multifidelity");
+    let err = koh
+        .fit_surface_scalar(&mf, None, &x_high, &e_high, 5, 2, false)
+        .expect_err("a multifidelity prior has no surface mean");
+    assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG);
+
+    // One product-of-experts member reproduces its own posterior.
+    let atoms = Atoms::simple(2).expect("atoms");
+    let prior = PriorExpr::mean_constant(-4.25).expect("constant prior");
+    let model = fixture_model(&atoms, Some(&prior));
+    let mut committee = Committee::new(ExpertMergeRule::Poe, None).expect("committee");
+    committee.add_model(&model).expect("add model");
+    let (e, ev, _, _) = committee.predict(&FIXTURE_QUERY).expect("committee predict");
+    assert!((e - -0.87040865435168646).abs() < 1e-12, "committee energy {e}");
+    assert!(ev > 0.0);
 }
 
 #[test]
