@@ -1306,6 +1306,8 @@ public:
         return order;
     }
 
+    /// Optimizer iterations of the last train: with rgmin the SCG steps plus
+    /// the L-BFGS fallback steps, with the builtin SCG the SCG steps only.
     [[nodiscard]] int fit_iterations() const
     {
         return gpr_model_fit_iterations(handle_);

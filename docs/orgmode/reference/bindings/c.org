@@ -320,6 +320,14 @@ d2E/dx2^2 9.668 (H v = Hv checked)
 The library prints a diagnostic line starting with =[hssvd]= on standard
 error during a train; it does not affect the result.
 
+=gpr_model_fit_iterations= returns the optimizer iterations of the last
+train. With rgmin that is the SCG steps plus the L-BFGS fallback steps that
+finish a stalled SCG fit; with the builtin SCG it is the SCG steps only,
+because that build has no fallback. After a restarted marginal-likelihood
+fit the count covers both passes. =gpr_model_fit_stop_reason= names the
+optimizer that ended the fit: "library" or "budget" when the rgmin fallback
+ended it, and "tolerances", "gradient", "budget" or "numerical" when SCG did.
+
 * Marginal likelihood, residual calibration and fixed-parameter appends
 
 ABI 1.13 adds a complete low-level workflow for reproducible GP studies.
@@ -330,7 +338,9 @@ barrier terms; positivity remains the parameter domain, not a tuned prior.
 The report returns the selected objective and its log-determinant and
 quadratic components in physical output coordinates, together with physical
 signal and noise variances, optimizer iteration count and number of length
-scales. The caller supplies the length-scale output buffer and its extent.
+scales. The iteration count is the SCG steps plus the L-BFGS fallback steps
+with rgmin, and the SCG steps only with the builtin SCG. The caller supplies
+the length-scale output buffer and its extent.
 
 =gpr_model_calibrate_forces_checked= takes positions and true held-out energy
 gradients that were not used for training. For each Cartesian force component
