@@ -2983,6 +2983,22 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_link_flags',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_link_flags.py',
+            '--builddir',
+            meson.global_build_root(),
+            '--meson',
+            find_program('meson', required: true).full_path(),
+            '--openmp',
+            get_option('use_openmp') ? 'true' : 'false',
+            '--openmp-local-oracle',
+            get_option('use_openmp_local_oracle') ? 'true' : 'false',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif
 
 if featomic_dep.found()
