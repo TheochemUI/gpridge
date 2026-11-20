@@ -9745,6 +9745,12 @@ void AtomicDimerTest::verifyRefitVerdictUsesTrialCalibration()
                   perturbed(2.0), dimer.convergence_force_norm, nullptr,
                   nullptr, &evidence, 4.0),
               Verdict::Consistent);
+    double budget_total = 0.0;
+    EXPECT_EQ(model->measuredRowsWithinEvidenceBudget(
+                  perturbed(2.0), dimer.convergence_force_norm, 4.0, 0.0,
+                  budget_total),
+              Verdict::Consistent);
+    EXPECT_LT(budget_total, 1e-9);
     // One spread up to the rounding of the scaled spread: (r^2 - 1)/2
     // with r = 1 + O(eps) is O(1e-14) nats, no evidence at the one-nat scale.
     EXPECT_LT(evidence, 1e-9);

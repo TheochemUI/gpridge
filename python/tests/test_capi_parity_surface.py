@@ -423,6 +423,14 @@ def test_core_rows_agree_judges_energy_and_budget_arguments():
     not_finite.E = np.array([[np.nan]])
     with pytest.raises(InvalidArgumentError):
         gp.rows_agree(not_finite)
+    not_finite = _dimer_row(1.3)
+    not_finite.R[0, 0] = np.nan
+    with pytest.raises(InvalidArgumentError):
+        gp.rows_agree(not_finite)
+    not_finite = _dimer_row(1.3)
+    not_finite.G[0, -1] = np.inf
+    with pytest.raises(InvalidArgumentError):
+        gp.rows_agree(not_finite)
     with pytest.raises(InvalidArgumentError):
         gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, -0.5)
     with pytest.raises(NotTrainedError):

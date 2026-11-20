@@ -1614,17 +1614,19 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
 GaussianProcessRegression::MeasuredRowVerdict
 GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
     const Observation& rows, ConvergenceNormType force_norm,
-    double evidence_spent, double& evidence_total)
+    double force_variance_calibration, double evidence_spent,
+    double& evidence_total)
 {
     evidence_total = evidence_spent;
     if (rows.E.rows() != rows.R.rows() || rows.E.cols() != 1 ||
         !rows.E.allFinite() || !std::isfinite(evidence_spent) ||
-        evidence_spent < 0.0)
+        evidence_spent < 0.0 || !std::isfinite(force_variance_calibration) ||
+        force_variance_calibration < 1.0)
         return MeasuredRowVerdict::Unmeasurable;
     double force_evidence = 0.0;
-    if (measuredRowsAgreeWithPosterior(rows, force_norm, nullptr, nullptr,
-                                       &force_evidence) ==
-        MeasuredRowVerdict::Unmeasurable)
+    if (measuredRowsAgreeWithPosterior(
+            rows, force_norm, nullptr, nullptr, &force_evidence,
+            force_variance_calibration) == MeasuredRowVerdict::Unmeasurable)
         return MeasuredRowVerdict::Unmeasurable;
     double energy_evidence = 0.0;
     for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {

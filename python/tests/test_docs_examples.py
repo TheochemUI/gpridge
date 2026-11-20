@@ -87,6 +87,11 @@ def test_c_abi_history_ends_at_the_current_minor():
     assert f"| 1.{header_abi_minor()}  |" in text
 
 
+def test_c_rows_agreement_describes_the_actual_evidence_terms():
+    text = (DOCS / "reference" / "bindings" / "c.org").read_text()
+    assert "each row's energy error and force-norm error" in text
+
+
 def test_termination_reason_table_lists_every_name_the_binding_returns():
     import re
 
