@@ -782,6 +782,11 @@ neb_request_index_certificate <- function(enable, step = 0) {
   invisible(NULL)
 }
 #' @export
+neb_request_sidpp <- function(enable) {
+  .Call("gpridge_neb_request_sidpp", isTRUE(enable), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
 neb_search_potential <- function(pot, atomic_numbers, box, reactant, product, n_images,
                                  mode = NULL, max_outer_iter = NULL, conv_tol = NULL,
                                  verbose = NULL) {

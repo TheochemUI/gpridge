@@ -1391,6 +1391,12 @@ function neb_request_index_certificate(enable::Bool, step::Real=0.0)
     return nothing
 end
 
+function neb_request_sidpp(enable::Bool)
+    check(ccall((:gpr_neb_request_sidpp, lib[]), Cint, (Cint,),
+                Cint(enable ? 1 : 0)))
+    return nothing
+end
+
 function neb_search_potential(pot::Potential, atomic_numbers::AbstractVector{<:Integer},
                               box::AbstractVector{<:Real}, reactant, product;
                               n_images::Integer, mode=nothing, max_outer_iter=nothing,

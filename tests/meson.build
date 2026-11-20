@@ -380,6 +380,8 @@ test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
 foreach _capi_c : [
     ['test_capi_surface', 'capi/CapiSurfaceTest.c'],
     ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
+    ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c'],
+    ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c'],
 ]
     _capi_c_exe = executable(
         _capi_c[0],
@@ -448,6 +450,34 @@ fortran_invalid_band_inputs_test = executable(
 test(
     'test_fortran_invalid_band_inputs',
     fortran_invalid_band_inputs_test,
+    env: test_env,
+)
+
+fortran_neb_sidpp_test = executable(
+    'test_fortran_neb_sidpp',
+    files('../fortran/gpr_optim.f90', 'fortran/NebSidppTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_neb_sidpp',
+    fortran_neb_sidpp_test,
+    env: test_env,
+)
+
+fortran_neb_abi_1_14_caller_test = executable(
+    'test_fortran_neb_abi_1_14_caller',
+    files('fortran/NebAbi114CallerTest.f90'),
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_neb_abi_1_14_caller',
+    fortran_neb_abi_1_14_caller_test,
     env: test_env,
 )
 

@@ -56,11 +56,12 @@ static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
 
 // Consumed by the next NEB search on this thread.
-struct IndexCertificateRequest {
+struct NebRequest {
     bool enable = false;
     double step = 0.0;
+    int use_sidpp = -1;
 };
-static thread_local IndexCertificateRequest g_index_certificate;
+static thread_local NebRequest g_neb_request;
 
 // Never throws: an allocation failure keeps an empty message.
 static void set_error(const char* msg) noexcept
@@ -1051,8 +1052,18 @@ int gpr_neb_request_index_certificate(int enable, double step)
     if (!std::isfinite(step) || step < 0.0)
         return fail(GPR_ERR_INVALID_ARG,
                     "certificate step must be finite and non-negative");
-    g_index_certificate.enable = enable != 0;
-    g_index_certificate.step = step;
+    g_neb_request.enable = enable != 0;
+    g_neb_request.step = step;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_neb_request_sidpp(int enable)
+{
+    if (enable != 0 && enable != 1)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "use_sidpp must be 0 (classic IDPP) or 1 (SIDPP)");
+    g_neb_request.use_sidpp = enable;
     clear_error();
     return GPR_SUCCESS;
 }
@@ -2732,7 +2743,7 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
 // Section 9: NEB Search
 // ======================================================================
 
-static void consume_index_certificate(gpr::neb::GPNEBConfig& neb_cfg);
+static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg);
 
 static void apply_c_neb_config(const gpr_neb_config_t* config,
                                gpr::neb::GPNEBConfig& neb_cfg)
@@ -2803,17 +2814,19 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
     neb_cfg.reparam_period = config->reparam_period;
     neb_cfg.reparam_tol = config->reparam_tol;
-    consume_index_certificate(neb_cfg);
+    consume_neb_request(neb_cfg);
 }
 
-static void consume_index_certificate(gpr::neb::GPNEBConfig& neb_cfg)
+static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
 {
-    if (g_index_certificate.enable) {
+    if (g_neb_request.enable) {
         neb_cfg.force_stop_certificate = true;
-        if (g_index_certificate.step > 0.0)
-            neb_cfg.ci_stencil_step = g_index_certificate.step;
+        if (g_neb_request.step > 0.0)
+            neb_cfg.ci_stencil_step = g_neb_request.step;
     }
-    g_index_certificate = {};
+    if (g_neb_request.use_sidpp >= 0)
+        neb_cfg.use_sidpp = g_neb_request.use_sidpp != 0;
+    g_neb_request = {};
 }
 
 static bool is_gp_neb_mode(int mode)
@@ -3306,7 +3319,7 @@ static gpr_neb_t run_periodic_band(
     gpr::neb::GPNEBConfig neb_cfg = gpr::neb::periodicBandConfig();
     apply_periodic_band_config(band, neb_cfg);
     apply_local_band_config(knobs, neb_cfg);
-    consume_index_certificate(neb_cfg);
+    consume_neb_request(neb_cfg);
     return run_configured_local_band(std::move(full_oracle), atoms, box,
                                      R_initial, R_final, n_coords, n_images,
                                      std::move(neb_cfg), calls);

@@ -864,6 +864,13 @@ gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
 int gpr_neb_request_index_certificate(int enable, double step);
 
 /**
+ * @brief Select the IDPP initializer for the next NEB search on this thread
+ * (ABI 1.15). enable 1 selects SIDPP and enable 0 selects classic IDPP.
+ * SIDPP is the library default. The request is consumed by that search.
+ */
+int gpr_neb_request_sidpp(int enable);
+
+/**
  * @brief Minimizer configuration.
  */
 typedef struct {

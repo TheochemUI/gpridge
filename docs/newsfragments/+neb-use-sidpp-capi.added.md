@@ -1,0 +1,1 @@
+Added the thread-local `gpr_neb_request_sidpp` request, with matching C++, Fortran, Python, Rust, Julia, and R bindings, so the next NEB search can select sequential IDPP (`1`) or classic IDPP (`0`) without changing the released `gpr_neb_config_t` layout. SIDPP remains the library default.
