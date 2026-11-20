@@ -530,6 +530,9 @@ public:
     /// variance is not finite. ~extra_trial_variance_factor~ is an additional
     /// multiplier on top of the reported force variance and must be finite and
     /// at least one. Pass one when the caller has no trial-specific factor.
+    /// With rgmin, a call whose rows add evidence to a total of one nat or
+    /// more discards the optimizer's curvature record; a call whose rows add
+    /// none leaves it alone, even on a budget that is already spent.
     /// A heuristic of independent Gaussian surprises: it ignores covariances
     /// and bounds no quantity derived from the posterior.
     MeasuredRowVerdict measuredRowsWithinEvidenceBudget(
