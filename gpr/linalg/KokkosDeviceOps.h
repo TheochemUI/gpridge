@@ -12,7 +12,9 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
+#include "KokkosAuditedCopy.h"
 #include "KokkosBackend.h"
 #include "KokkosFactor.h"
 
@@ -79,14 +81,14 @@ inline device_matrix_t to_device(host_const_matrix_t h,
                                  const std::string& label)
 {
     device_matrix_t d(std::string(label), h.extent(0), h.extent(1));
-    Kokkos::deep_copy(d, h);
+    audited_deep_copy(d, h, h.size() * sizeof(double), CopyRole::ToExecution);
     return d;
 }
 inline device_vector_t to_device(host_const_vector_t h,
                                  const std::string& label)
 {
     device_vector_t d(std::string(label), h.extent(0));
-    Kokkos::deep_copy(d, h);
+    audited_deep_copy(d, h, h.size() * sizeof(double), CopyRole::ToExecution);
     return d;
 }
 
@@ -95,13 +97,13 @@ inline void to_eigen(const device_matrix_t& d, EigenMatrix& M)
 {
     M.resize(d.extent(0), d.extent(1));
     auto h = wrap(M);
-    Kokkos::deep_copy(h, d);
+    audited_deep_copy(h, d, d.size() * sizeof(double), CopyRole::ToHost);
 }
 inline void to_eigen(const device_vector_t& d, Eigen::VectorXd& v)
 {
     v.resize(d.extent(0));
     auto h = wrap(v);
-    Kokkos::deep_copy(h, d);
+    audited_deep_copy(h, d, d.size() * sizeof(double), CopyRole::ToHost);
 }
 
 template <class ExecutionSpace, class MatrixView>
@@ -134,6 +136,7 @@ void solve_lower(const ExecutionSpace& space, const MatrixView& factor,
     } else
 #endif
     {
+        const KokkosCopyScope kernels(KokkosCopyContext::ThirdParty);
         KokkosBlas::trsm(space, "L", "L", transpose ? "T" : "N", "N", 1.0,
                          factor, rhs);
         space.fence("gpr triangular solve");
@@ -161,6 +164,7 @@ inline void cholesky_inverse_on_device(const device_matrix_t& factor,
 {
     fill_identity(work);
     solve_lower(exec_space{}, factor, work, false);
+    const KokkosCopyScope kernels(KokkosCopyContext::ThirdParty);
     KokkosBlas::gemm("T", "N", 1.0, work, work, 0.0, inverse);
     Kokkos::fence();
 }

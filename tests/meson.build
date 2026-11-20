@@ -782,6 +782,29 @@ test(
     ],
 )
 
+# Every Kokkos copy in the library goes through audited_deep_copy, so the
+# transfer pins cannot read zero for a copy that bypassed the audit. The
+# second test feeds the checker raw copies and requires it to refuse them.
+test(
+    'test_kokkos_deep_copy_audited',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kokkos_deep_copy.py',
+        meson.project_source_root(),
+    ],
+)
+test(
+    'test_kokkos_deep_copy_bypass_caught',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kokkos_deep_copy.py',
+        meson.project_source_root(),
+        '--expect',
+        '3',
+        'tests/data/kokkos_deep_copy_bypass/bypass.cpp',
+    ],
+)
+
 # The declarative catalogue is the cross-surface contract for every TOML
 # option.  Keep it in sync with the canonical Cap'n Proto schema and CLI
 # reference before a binding adds another projection.
@@ -1337,6 +1360,21 @@ if linalg_backend == 'kokkos'
         ],
         env: malloc_perturb_env,
         timeout: 60,
+    )
+    kokkos_resident_operation = executable(
+        'test_kokkos_resident_operation',
+        files('gpr/linalg/KokkosResidentOperationTest.cpp'),
+        dependencies: kokkos_lifetime_deps + [tile_gtest],
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        link_language: 'cpp',
+    )
+    test(
+        'test_kokkos_resident_operation',
+        kokkos_resident_operation,
+        env: test_env,
+        timeout: 300,
     )
 endif
 
