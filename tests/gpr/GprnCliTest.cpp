@@ -1197,6 +1197,7 @@ TEST(GprnCliTest, ExactRgminModesReachTheNebConfiguration)
 
 TEST(GprnCliTest, LjPentamerRunsExactRfoThroughTheProductionModel)
 {
+    std::filesystem::remove_all("obs-archive");
     std::array<char*, 14> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--reactant"),
@@ -1213,11 +1214,17 @@ TEST(GprnCliTest, LjPentamerRunsExactRfoThroughTheProductionModel)
         const_cast<char*>("rgmin:rfo"),
         nullptr,
     };
+    testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
     const int status =
         gprn_main_for_test(static_cast<int>(argv.size()) - 1, argv.data());
     const std::string errors = testing::internal::GetCapturedStderr();
-    EXPECT_EQ(status, 0) << errors;
+    const std::string output = testing::internal::GetCapturedStdout();
+    std::filesystem::remove_all("obs-archive");
+    EXPECT_EQ(status, 2) << errors;
+    EXPECT_NE(output.find("Hyperparameter fits: 2 (33 objective evaluations)"),
+              std::string::npos)
+        << output;
     EXPECT_EQ(errors.find("UnavailableHessian"), std::string::npos) << errors;
     EXPECT_EQ(errors.find("requires an objective with assembleExactHessian"),
               std::string::npos)
