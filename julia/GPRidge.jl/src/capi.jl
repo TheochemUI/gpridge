@@ -1988,7 +1988,7 @@ end
 mutable struct KernelHandle
     ptr::Ptr{Cvoid}
     function KernelHandle(ptr::Ptr{Cvoid})
-        ptr == C_NULL && _throw_last_error()
+        check_ptr(ptr)
         obj = new(ptr)
         finalizer(obj) do k
             k.ptr != C_NULL && ccall((:gpr_kernel_destroy, lib), Cvoid, (Ptr{Cvoid},), k.ptr)
@@ -2001,7 +2001,7 @@ end
 mutable struct PriorHandle
     ptr::Ptr{Cvoid}
     function PriorHandle(ptr::Ptr{Cvoid})
-        ptr == C_NULL && _throw_last_error()
+        check_ptr(ptr)
         obj = new(ptr)
         finalizer(obj) do p
             p.ptr != C_NULL && ccall((:gpr_prior_destroy, lib), Cvoid, (Ptr{Cvoid},), p.ptr)
@@ -2014,7 +2014,7 @@ end
 mutable struct KohHandle
     ptr::Ptr{Cvoid}
     function KohHandle(ptr::Ptr{Cvoid})
-        ptr == C_NULL && _throw_last_error()
+        check_ptr(ptr)
         obj = new(ptr)
         finalizer(obj) do h
             h.ptr != C_NULL && ccall((:gpr_koh_destroy, lib), Cvoid, (Ptr{Cvoid},), h.ptr)
@@ -2027,7 +2027,7 @@ end
 mutable struct CommitteeHandle
     ptr::Ptr{Cvoid}
     function CommitteeHandle(ptr::Ptr{Cvoid})
-        ptr == C_NULL && _throw_last_error()
+        check_ptr(ptr)
         obj = new(ptr)
         finalizer(obj) do c
             c.ptr != C_NULL && ccall((:gpr_committee_destroy, lib), Cvoid, (Ptr{Cvoid},), c.ptr)
@@ -2097,7 +2097,8 @@ kernel_invariant_swap(k::KernelHandle, i::Integer, j::Integer, dim::Integer) =
 function kernel_periodize(k::KernelHandle, shifts::AbstractVector{<:Real}, n_shifts::Integer, dim::Integer)
     s = Vector{Float64}(shifts)
     KernelHandle(ccall((:gpr_kernel_periodize, lib), Ptr{Cvoid},
-                       (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Cint), k.ptr, s, Cint(n_shifts), Cint(dim)))
+                       (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint),
+                       k.ptr, s, Csize_t(length(s)), Cint(n_shifts), Cint(dim)))
 end
 
 function kernel_covariance(k::KernelHandle, left::AbstractVector{<:Real}, n_left::Integer,
