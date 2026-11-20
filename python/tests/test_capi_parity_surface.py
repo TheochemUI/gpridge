@@ -438,7 +438,7 @@ def test_core_rows_agree_judges_energy_and_budget_arguments():
     surprised.G = mean_gradient
     judged = gp.rows_agree(surprised)
     assert judged["verdict"] == gpr_optim.RowsVerdict.Contradicted
-    assert judged["evidence_nats"] == pytest.approx(4999.5, rel=1e-6)
+    assert judged["evidence_nats"] == pytest.approx(4999.5, rel=1e-12)
 
     # The caller's running total is added to the evidence of the rows.
     first = gp.rows_agree(row)

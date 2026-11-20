@@ -1904,6 +1904,8 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
 {
     GPR_TRY
     if (const int live = guard_model(__func__, model)) return live;
+    if (model->type != GPR_MODEL_GP)
+        return fail(GPR_ERR_INVALID_ARG, "warm refit requires a GP model");
     const long long grid = extent_product(n_obs, n_coords);
     GPR_CHECK_EXTENT("R", R, R_len, grid);
     GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);

@@ -229,6 +229,9 @@ TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
     constexpr int n_train = 5;
     constexpr int n_incoming = 3;
     constexpr double value_tolerance = 1.0e-9;
+    // The gate observed no sigma2 spread across GCC 13/15, its BLAS kernels
+    // or Highway setting. Use a tight relative comparison at this scale.
+    constexpr double sigma2_relative_tolerance = 1.0e-12;
     const double distances[n_train + n_incoming] = {0.95, 1.05, 1.2, 1.4,
                                                     1.7,  1.3,  1.5, 0.8};
     const capi::RowsVerdict expected_verdict[n_incoming] = {
@@ -296,7 +299,7 @@ TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
                 value_tolerance);
     EXPECT_NEAR(model.magn_sigma2(), golden.warm_magn_sigma2, value_tolerance);
     EXPECT_NEAR(model.sigma2(), golden.warm_sigma2,
-                value_tolerance * golden.warm_sigma2);
+                sigma2_relative_tolerance * golden.warm_sigma2);
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)

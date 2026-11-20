@@ -145,7 +145,9 @@ program rows_agree_test
       n_coords, GPR_NORM_L2, verdict, evidence, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'shifted rows_agree failed'
   if (verdict /= GPR_ROWS_CONTRADICTED) error stop 'energy surprise accepted'
-  if (abs(evidence - 4999.5d0) > 1.0d-6 * 4999.5d0) &
+  ! Captures through every binding produced 4999.5 to the shown precision;
+  ! keep only a relative allowance for floating-point evaluation noise.
+  if (abs(evidence - 4999.5d0) > 1.0d-12 * 4999.5d0) &
     error stop 'unexpected energy evidence'
 
   ! A released model has no handle: both calls are refused with the typed

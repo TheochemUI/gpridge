@@ -926,6 +926,10 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
     constexpr int n_train = 5;
     constexpr int n_incoming = 7;
     constexpr double value_tolerance = 1.0e-9;
+    // These sigma2 goldens were bit-identical across the gate's GCC 13/15,
+    // BLAS-kernel and Highway configurations. Keep a small relative allowance
+    // for comparison arithmetic, not an absolute window at this scale.
+    constexpr double sigma2_relative_tolerance = 1.0e-12;
     constexpr EvidenceGateGolden golden = kEvidenceGateGolden;
     const double train_distances[n_train] = {0.95, 1.05, 1.2, 1.4, 1.7};
     const double incoming_distances[n_incoming] = {1.3, 1.5, 0.8, 2.5,
@@ -1022,7 +1026,7 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
                         value_tolerance);
             EXPECT_NEAR(magn_sigma2, golden.warm_magn_sigma2, value_tolerance);
             EXPECT_NEAR(sigma2, golden.warm_sigma2,
-                        value_tolerance * golden.warm_sigma2);
+                        sigma2_relative_tolerance * golden.warm_sigma2);
 
             // The same eight rows fitted from the data-derived start land on
             // other hyperparameters: the warm refit started at the fitted ones.
@@ -1360,7 +1364,10 @@ TEST(CapiRowsAgreeAndWarmRefit, EnergySurpriseContradictsWithExactForces)
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
-    EXPECT_NEAR(evidence, 4999.5, 1.0e-6 * 4999.5);
+    // Every captured binding run produced 4999.5 to the shown precision.
+    // Relative tolerance scales this analytic value and still allows only
+    // normal floating-point evaluation noise.
+    EXPECT_NEAR(evidence, 4999.5, 1.0e-12 * 4999.5);
     EXPECT_EQ(gpr_model_n_observations(fixture.model), n_train);
 }
 
@@ -1440,6 +1447,11 @@ TEST(CapiRowsAgreeAndWarmRefit,
                                       n_train * n_coords, n_train, n_coords),
               GPR_SUCCESS)
         << gpr_last_error();
+    gpr_calibration_report_t loo;
+    ASSERT_EQ(gpr_model_calibrate_loo_checked(model, 0.95, &loo), GPR_SUCCESS);
+    EXPECT_GT(loo.calibration_scale, 1.0);
+    EXPECT_NEAR(loo.calibration_scale, 53.299511105549101,
+                1.0e-12 * 53.299511105549101);
 
     double query[n_coords] = {0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.48, 1.22, 0.0};
     double energy = 0.0;
@@ -1609,6 +1621,13 @@ TEST(CapiRowsAgreeAndWarmRefit, StudentTRowsAreRefused)
               GPR_ERR_INVALID_ARG);
     EXPECT_EQ(verdict, -7);
     EXPECT_DOUBLE_EQ(evidence, -7.0);
+    EXPECT_EQ(gpr_model_train_warm_checked(
+                  fixture.model, fixture.positions,
+                  FittedDimerModel::n_train * n_coords, fixture.energies,
+                  FittedDimerModel::n_train, fixture.gradients,
+                  FittedDimerModel::n_train * n_coords,
+                  FittedDimerModel::n_train, n_coords),
+              GPR_ERR_INVALID_ARG);
 }
 
 // A handle kept after gpr_model_destroy is refused with the typed error

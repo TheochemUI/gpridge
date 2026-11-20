@@ -469,7 +469,7 @@ fn rows_agree_judges_the_energy_and_refuses_a_missing_one() {
         .rows_agree(r, &surprised, &mean_gradient, 1, n_coords as i32, norm)
         .expect("rows_agree");
     assert_eq!(agreement.verdict, safe::RowsVerdict::Contradicted);
-    assert!((agreement.evidence_nats - 4999.5).abs() < 1e-6 * 4999.5);
+    assert!((agreement.evidence_nats - 4999.5).abs() < 1e-12 * 4999.5);
     let refused = model.rows_agree(r, &e[..0], g, 1, n_coords as i32, norm);
     assert_eq!(
         refused.expect_err("an absent energy is refused").status,

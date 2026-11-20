@@ -658,7 +658,7 @@ end
         reshape(posterior.gradient, 1, :),
     )
     @test judged.verdict == GPR_ROWS_CONTRADICTED
-    @test isapprox(judged.evidence_nats, 4999.5; rtol=1e-6)
+    @test isapprox(judged.evidence_nats, 4999.5; rtol=1e-12)
     @test_throws ArgumentError model_rows_agree(
         model, reshape(row.position, 1, :), Float64[],
         reshape(row.gradient, 1, :),

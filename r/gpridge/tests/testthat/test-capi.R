@@ -474,7 +474,7 @@ test_that("the evidence gate judges the energy and refuses a missing one", {
     matrix(posterior$gradient, nrow = 1L)
   )
   expect_identical(judged$verdict, consts$GPR_ROWS_CONTRADICTED)
-  expect_equal(judged$evidence_nats, 4999.5, tolerance = 1e-6)
+  expect_lt(abs(judged$evidence_nats - 4999.5), 1e-12 * 4999.5)
   expect_error(
     model_rows_agree(
       fit$model, matrix(row$position, nrow = 1L), numeric(0),
