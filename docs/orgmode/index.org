@@ -187,6 +187,7 @@ Recipes for one task each.
    :caption: How-to: extend
 
    howto/add_uncertainty_arm
+   howto/prior_algebra
 #+end_export
 
 * Explanation

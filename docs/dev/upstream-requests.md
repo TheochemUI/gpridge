@@ -142,3 +142,9 @@ package minted with `OMP_NUM_THREADS=2` made
 `birkholz/10_ene` take 31 to 36 calls. With the patch it takes 35 calls
 on every run. `tests/test_export_aoti_deterministic.py` in the patch
 fails without the change. rgpot has no such fix yet.
+
+`rgpot::PotentialBase::operator()` returns energy and Cartesian forces and
+does not expose a directional second derivative. `SurfacePriorMean::hessianVector`
+evaluates a normalized central difference of the gradient with step
+`cbrt(eps) * max(1, ||x||_inf)`. A public Hessian-vector product on
+`PotentialBase` would replace that finite difference.

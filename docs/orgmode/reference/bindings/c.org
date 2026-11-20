@@ -1034,6 +1034,34 @@ int main(void)
 }
 #+end_src
 
+** Prior algebra, multi-fidelity, and posterior committees
+
+Section 13 (minor PENDING-RENUMBER) builds composed energy-gradient kernels,
+operator prior means, two-level Kennedy-O'Hagan co-kriging models, and
+posterior committees over opaque handles:
+
+- Kernel builders and evaluation: =gpr_kernel_squared_exponential=,
+  =gpr_kernel_matern52=, =gpr_kernel_constant=, =gpr_kernel_linear=,
+  =gpr_kernel_sum=, =gpr_kernel_product=, =gpr_kernel_scale=,
+  =gpr_kernel_active_dims=, =gpr_kernel_species_active_dims=,
+  =gpr_kernel_warp=, =gpr_kernel_change_of_variables=,
+  =gpr_kernel_inverse_distance=, =gpr_kernel_invariant_swap=,
+  =gpr_kernel_periodize=, =gpr_kernel_covariance_checked=, and
+  =gpr_kernel_destroy=.
+- Operator prior means and model installation: =gpr_prior_mean_constant=,
+  =gpr_prior_mean_linear=, =gpr_prior_mean_rgpot=,
+  =gpr_prior_mean_potential=, =gpr_prior_multifidelity=,
+  =gpr_prior_with_kernel=, =gpr_prior_destroy=, =gpr_model_set_prior=,
+  =gpr_model_set_prior_merge=, and
+  =gpr_prior_multifidelity_covariance_checked=.
+- Two-level Kennedy-O'Hagan co-kriging: =gpr_koh_create=, =gpr_koh_destroy=,
+  =gpr_koh_fit_checked=, =gpr_koh_fit_surface_checked=,
+  =gpr_koh_predict_checked=, and =gpr_koh_get_rho=.
+- Expert merges and multi-model committees: =gpr_prior_merge_experts_checked=,
+  =gpr_prior_learn_expert_weights_checked=, =gpr_committee_create=,
+  =gpr_committee_destroy=, =gpr_committee_add_model=, and
+  =gpr_committee_predict_checked=.
+
 ** ABI and versioning
 
 =GPR_C_ABI_MAJOR= and =GPR_C_ABI_MINOR= in the header give the ABI it
@@ -1080,11 +1108,16 @@ repository:
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
+| PENDING-RENUMBER | Prior algebra, multi-fidelity and committee entry points, and =gpr_prior_evaluations= for separately reported prior-surface evaluations. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
 The Julia package pins minor 17. The R package and the Rust crate check the
 library against the header version they were built with.
+
+Prior-surface evaluations are reported separately from target-oracle
+evaluations. Target-oracle counts exclude evaluations of an =rgpot= baseline;
+=gpr_prior_evaluations= returns the separate always-on prior-surface count.
 
 ** Building against the library
 

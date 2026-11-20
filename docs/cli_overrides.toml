@@ -352,6 +352,7 @@ flags = [
   "--gp-output-scale-floor",
   "--gp-zbl-prior-mean",
   "--gp-ff-prior-mean",
+  "--prior-merge",
   "--gp-pair-cutoff",
   "--gp-pair-cutoff-width",
   "--gp-learn-noise",

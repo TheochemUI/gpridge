@@ -1,0 +1,44 @@
+#+TITLE: Composed kernel blocks and multi-fidelity priors
+#+OPTIONS: toc:nil num:nil
+
+A composed energy-gradient kernel is a sum, a product, a nonnegative scale, an
+active-coordinate or per-species mask, a componentwise warp, or a feature
+pullback of kernels whose energy and gradient blocks are already known. The
+product rule and the chain rule determine every first-derivative and mixed
+second-derivative block. Summing one kernel over a coordinate permutation group
+with the same permutation applied to both arguments gives a permutation-invariant
+kernel. Summing over lattice shifts of the second argument gives a periodized
+kernel.
+
+=scripts/derive_composed_kernel_blocks.py= differentiates those composition
+rules symbolically with SymPy and writes the numeric reference checked by
+=tests/gpr/covariance_functions/KernelAlgebraTest.cpp=.
+
+* Autoregressive multi-fidelity co-kriging
+
+Kennedy-O'Hagan two-level co-kriging models the high-fidelity potential as
+\( f_H(x) = \rho f_L(x) + \delta(x) \), where \( f_L \sim \mathcal{GP}(m_L, k_L) \)
+and \( \delta \sim \mathcal{GP}(m_\delta, k_\delta) \) are independent. Because
+spatial differentiation is linear and commutes with the scalar factor \( \rho \),
+the low-high cross-covariance block is \( \rho k_L \) and the high-high block is
+\( \rho^2 k_L + k_\delta \) across energy and every Cartesian gradient channel.
+When \( f_L \) is a deterministic =rgpot= baseline surface, \( (\rho, m_\delta) \)
+has a closed-form generalized-least-squares profile for each discrepancy kernel
+parameter vector \( \theta_\delta \).
+
+* Committee merges of separate posteriors
+
+Given \( M \) Gaussian posteriors \( \mathcal{N}(\mu_m(x_*), \sigma_m^2(x_*)) \)
+sharing prior \( \mathcal{N}(\mu_0(x_*), \sigma_0^2(x_*)) \), the entropy-weighted
+Bayesian committee machine (rBCM, Deisenroth and Ng, 2015) forms precision
+
+\[
+\tau_*(x_*) = \sum_{m=1}^M \beta_m(x_*) \sigma_m^{-2}(x_*) +
+\left(1 - \sum_{m=1}^M \beta_m(x_*)\right) \sigma_0^{-2}(x_*),
+\]
+
+with differential-entropy weights
+\( \beta_m(x_*) = \max(0, \tfrac{1}{2}\log(\sigma_0^2(x_*)/\sigma_m^2(x_*))) \).
+Unit weights \( \beta_m = 1 \) recover the Tresp (2000) Bayesian committee
+machine (BCM). Simplex weights \( \sum_m \beta_m = 1 \) drop the prior
+correction and recover the generalized product of experts (gPoE).

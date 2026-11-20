@@ -18,6 +18,7 @@ once a query geometry leaves every training point behind.
    soft_geodesic_heat_kernel
    riemannian_tangent_projection
    switched_zbl_prior_mean
+   composed_kernel_blocks
 
 .. toctree::
    :maxdepth: 1

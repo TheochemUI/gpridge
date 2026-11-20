@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 285 flags.
+The page lists 286 flags.
 
 ## Build and invoke
 
@@ -205,6 +205,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-model-profile <profile>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-zbl-prior-mean <bool>` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-ff-prior-mean <bool>` | bool | `false` | Use a Morse force-field prior mean for the GP. |
+| `--prior-merge <name>` | string | `off` | Residual prior merge: off, physics-lj, physics-eam, physics-morse, physics-zbl, multifidelity-lj, poe, gpoe, bcm, or rbcm. hierarchical and carry are Prior expressions, not bare names. |
 | `--gp-population-prior <file>` | path | unset | Population prior table of log length scales per element pair. |
 | `--gp-reactive-types <bool>` | bool | `true` | Give atoms whose covalent bond set differs between reactant and product their own reactive atom type, so reactive pairs learn their own length scales. |
 | `--gp-learn-noise <bool>` | bool | `false` | Learn the likelihood noise as a hyperparameter (NLML objective only). |

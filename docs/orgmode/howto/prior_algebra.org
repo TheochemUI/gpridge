@@ -1,0 +1,88 @@
+#+TITLE: How to: Compose GP priors and multi-fidelity merges
+#+OPTIONS: toc:t num:t
+
+* Overview
+
+=KernelAlgebra= and =PriorAlgebra= build composed energy-gradient covariances,
+residual prior means, two-level Kennedy-O'Hagan co-kriging models, and
+committee merges over trained =GaussianProcessRegression= models.
+
+In =gprn= and =gprd=, =--prior-merge= defaults to =off= so existing search
+configurations stay unchanged. Setting =--prior-merge= to =physics-lj=,
+=physics-morse=, =physics-zbl=, =physics-eam=, or =multifidelity-lj= subtracts
+the corresponding =rgpot= potential from the training observations and adds it
+back at prediction. Target-oracle counts exclude those prior-surface
+evaluations; prior-surface evaluations are counted separately, always reported,
+and never hidden by an oracle scope.
+
+* C
+
+The builders in =gpr/capi/gpr_optim_c.h= operate on opaque handles. This
+example evaluates the energy covariance of a product of an anisotropic squared
+exponential and an anisotropic Matern 5/2 kernel against the SymPy reference.
+
+#+begin_src c :expect "product energy 0\.471947685694"
+#include <math.h>
+#include <stdio.h>
+
+#include <gpr/capi/gpr_optim_c.h>
+
+int main(void)
+{
+    const double lengths[2] = {0.8, 1.1};
+    const double left[2] = {0.3, -0.2};
+    const double right[2] = {-0.1, 0.4};
+    double value = 0.0;
+    gpr_kernel_t squared = gpr_kernel_squared_exponential(lengths, 2, 1.3);
+    gpr_kernel_t matern = gpr_kernel_matern52(lengths, 2, 0.7);
+    gpr_kernel_t product = gpr_kernel_product(squared, matern);
+    int status;
+
+    if (!squared || !matern || !product) return 1;
+    status = gpr_kernel_covariance_checked(product, left, 2, 1, right, 2, 1, 2,
+                                           -1, -1, &value, 1);
+    gpr_kernel_destroy(product);
+    gpr_kernel_destroy(matern);
+    gpr_kernel_destroy(squared);
+    if (status != GPR_SUCCESS) return 1;
+    printf("product energy %.12f\n", value);
+    return fabs(value - 0.47194768569433471) < 1e-12 ? 0 : 1;
+}
+#+end_src
+
+* Python
+
+=gpr_optim._core= exposes the same kernel algebra, prior means,
+=KennedyOHaganModel=, and =PosteriorCommittee= classes.
+
+#+begin_src python :expect "0\.471947685694"
+import numpy as np
+from gpr_optim._core import (
+    KennedyOHaganModel,
+    Kernel,
+    KohKernelFamily,
+    bayesian_committee_machine,
+)
+
+lengths = [0.8, 1.1]
+se = Kernel.squared_exponential(lengths, 1.3)
+matern = Kernel.matern52(lengths, 0.7)
+block = (se * matern).covariance(
+    np.array([[0.3, -0.2]]), np.array([[-0.1, 0.4]])
+)
+
+x_low = np.array([[-0.8, -0.5], [-0.2, 0.3], [0.2, -0.4], [0.7, 0.2]])
+e_low = np.sin(2.0 * x_low[:, 0]) + np.cos(x_low[:, 1])
+x_high = x_low[[0, 2, 3]]
+e_high = 1.5 * e_low[[0, 2, 3]] + 0.25
+
+koh = KennedyOHaganModel(
+    low_kernel=KohKernelFamily.SquaredExponential,
+    discrepancy_kernel=KohKernelFamily.Matern52,
+    ard=True,
+)
+koh.fit_scalar(x_low, e_low, x_high, e_high, optimize=True)
+mean_h, var_h = koh.predict_scalar(x_high)
+bcm_mean, bcm_var = bayesian_committee_machine([1.0, 3.0], [0.5, 0.5], 2.0, 1.0)
+print(f"{float(block[0, 0]):.12f} {float(bcm_mean):.3f} {int(np.all(var_h >= 0.0))}")
+#+end_src
