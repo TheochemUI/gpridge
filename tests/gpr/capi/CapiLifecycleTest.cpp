@@ -1255,6 +1255,36 @@ TEST(CapiRowsAgreeAndWarmRefit, RefusalsLeaveOutputsAndModelAlone)
                   model, positions, n_train * n_coords, energies, n_train,
                   gradients, n_train * n_coords, n_train, n_coords + 3),
               GPR_ERR_INVALID_ARG);
+    // A warm refit refuses non-finite rows as the judgement does, before the
+    // optimizer sees them.
+    double fitted_lengthscale = -1.0, fitted_magn_sigma2 = -1.0;
+    ASSERT_EQ(gpr_model_get_lengthscales(model, &fitted_lengthscale),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(model, &fitted_magn_sigma2),
+              GPR_SUCCESS);
+    double warm_positions[n_train * n_coords];
+    double warm_energies[n_train];
+    double warm_gradients[n_train * n_coords];
+    for (int poisoned = 0; poisoned < 3; ++poisoned) {
+        std::copy_n(positions, n_train * n_coords, warm_positions);
+        std::copy_n(energies, n_train, warm_energies);
+        std::copy_n(gradients, n_train * n_coords, warm_gradients);
+        if (poisoned == 0) warm_positions[n_coords + 3] = not_a_number;
+        if (poisoned == 1) warm_energies[n_train - 1] = infinite_energy;
+        if (poisoned == 2) warm_gradients[0] = -infinite_energy;
+        EXPECT_EQ(
+            gpr_model_train_warm_checked(
+                model, warm_positions, n_train * n_coords, warm_energies,
+                n_train, warm_gradients, n_train * n_coords, n_train, n_coords),
+            GPR_ERR_INVALID_ARG)
+            << "poisoned " << poisoned;
+    }
+    double kept_lengthscale = -2.0, kept_magn_sigma2 = -2.0;
+    ASSERT_EQ(gpr_model_get_lengthscales(model, &kept_lengthscale),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(model, &kept_magn_sigma2), GPR_SUCCESS);
+    EXPECT_EQ(kept_lengthscale, fitted_lengthscale);
+    EXPECT_EQ(kept_magn_sigma2, fitted_magn_sigma2);
     EXPECT_EQ(gpr_model_n_observations(model), n_train);
 
     // None of the refusals charged the budget: the first measured judgement
@@ -1623,6 +1653,22 @@ TEST(CapiRowsAgreeAndWarmRefit, DestroyedModelHandlesAreRefusedNotDereferenced)
                         "live"),
               std::string::npos)
         << gpr_last_error();
+
+    // The handle is judged before the buffers: a dead or NULL model with a
+    // short buffer is a handle error, not an extent error.
+    for (gpr_model_t const handle: {dead, gpr_model_t{nullptr}}) {
+        EXPECT_EQ(gpr_model_rows_agree_checked(
+                      handle, position, n_coords - 1, energy, 1, gradient,
+                      n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+                  GPR_ERR_NULL_HANDLE);
+        EXPECT_EQ(gpr_model_train_warm_checked(
+                      handle, fixture.positions, n_train * n_coords - 1,
+                      fixture.energies, n_train, fixture.gradients,
+                      n_train * n_coords, n_train, n_coords),
+                  GPR_ERR_NULL_HANDLE);
+    }
+    EXPECT_EQ(verdict, -7);
+    EXPECT_DOUBLE_EQ(evidence, -7.0);
 
     // A live model is unaffected.
     FittedDimerModel live;

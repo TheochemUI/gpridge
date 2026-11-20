@@ -1303,7 +1303,10 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
  * the dimer's own refit does. Rows that moved the posterior only a little
  * leave the optimum near its start, so the fit takes few objective
  * evaluations; the posterior is rebuilt on every row. GPR_ERR_NOT_TRAINED
- * before a first gpr_model_train.
+ * before a first gpr_model_train. A NULL or destroyed model is refused with
+ * GPR_ERR_NULL_HANDLE before any buffer is examined, and any non-finite
+ * position, energy or gradient component with GPR_ERR_INVALID_ARG; a refused
+ * call leaves the model as it was.
  */
 int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
                                  size_t R_len, const double* E, size_t E_len,
@@ -1352,9 +1355,10 @@ typedef enum {
  * by gpr_model_append_fixed_checked keeps the fitted hyperparameters;
  * contradicted rows call for gpr_model_train_warm_checked. Buffers are
  * measured as in the checked calls: R and G hold n_rows * n_coords doubles
- * and E holds n_rows. In a build with rgmin a call whose own rows contradict
- * the posterior discards the optimizer's curvature record, so the next fit
- * does not reuse it.
+ * and E holds n_rows. A NULL or destroyed model is refused with
+ * GPR_ERR_NULL_HANDLE before any buffer is examined. In a build with rgmin a
+ * call whose own rows contradict the posterior discards the optimizer's
+ * curvature record, so the next fit does not reuse it.
  */
 int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
                                  size_t R_len, const double* E, size_t E_len,

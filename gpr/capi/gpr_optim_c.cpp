@@ -154,9 +154,9 @@ static auto run_search(const OracleFlag& flag, Fn&& fn) -> decltype(fn())
     }
 }
 
-static bool all_finite(const double* values, long count)
+static bool all_finite(const double* values, long long count)
 {
-    for (long i = 0; i < count; ++i)
+    for (long long i = 0; i < count; ++i)
         if (!std::isfinite(values[i])) return false;
     return true;
 }
@@ -1903,16 +1903,19 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
                                  int n_coords)
 {
     GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
     const long long grid = extent_product(n_obs, n_coords);
     GPR_CHECK_EXTENT("R", R, R_len, grid);
     GPR_CHECK_EXTENT("E", E, E_len, n_obs > 0 ? n_obs : -1);
     GPR_CHECK_EXTENT("G", G, G_len, grid);
-    if (const int live = guard_model(__func__, model)) return live;
     if (!model->trained || model->model == nullptr)
         return fail(GPR_ERR_NOT_TRAINED,
                     "model not trained; call gpr_model_train first");
     if (!R || !E || !G || n_obs <= 0 || n_coords != model->n_coords)
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if (!all_finite(R, grid) || !all_finite(E, n_obs) || !all_finite(G, grid))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "positions, energies and gradients must be finite");
 
     gpr::Observation obs;
     obs.R = Eigen::Map<const gpr::FieldMatrixd>(R, n_obs, n_coords);
@@ -1938,11 +1941,11 @@ int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
                                  double* evidence_nats)
 {
     GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
     const long long grid = extent_product(n_rows, n_coords);
     GPR_CHECK_EXTENT("R", R, R_len, grid);
     GPR_CHECK_EXTENT("E", E, E_len, n_rows > 0 ? n_rows : -1);
     GPR_CHECK_EXTENT("G", G, G_len, grid);
-    if (const int live = guard_model(__func__, model)) return live;
     if (model->type != GPR_MODEL_GP)
         return fail(GPR_ERR_INVALID_ARG, "row agreement requires a GP model");
     if (!model->trained || model->model == nullptr)
@@ -1953,8 +1956,7 @@ int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
     if (force_norm != GPR_NORM_L2 && force_norm != GPR_NORM_LINF &&
         force_norm != GPR_NORM_MAX_ATOM)
         return fail(GPR_ERR_INVALID_ARG, "force_norm is not a gpr_conv_norm_t");
-    if (!all_finite(R, static_cast<long>(grid)) || !all_finite(E, n_rows) ||
-        !all_finite(G, static_cast<long>(grid)))
+    if (!all_finite(R, grid) || !all_finite(E, n_rows) || !all_finite(G, grid))
         return fail(
             GPR_ERR_INVALID_ARG,
             "measured positions, energies and gradients must be finite");
