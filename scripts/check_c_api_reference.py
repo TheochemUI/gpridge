@@ -10,8 +10,10 @@ only when all three of these hold:
    five filled cells: purpose, units and extents, ownership and failure.
 3. gpr/capi/gpr_optim_c.h gives its declaration a documentation comment.
 
-The check also reports a row for a name that the symbol list does not hold.
-It reads text files and needs only the standard library.
+The check also reports a row for a name that the symbol list does not hold,
+and a row whose first cell names a function in any other form than
+=gpr_name=, since such a row would escape the one-row count. It reads text
+files and needs only the standard library.
 
     check_c_api_reference.py              check the repository
     check_c_api_reference.py --self-test  run the checks on built-in samples
@@ -52,14 +54,23 @@ def undocumented_in_page(names: list[str], page: str) -> list[str]:
     ]
 
 
+FUNCTION_CELL = re.compile(r"=(gpr_[A-Za-z0-9_]+)=")
+
+
+def table_lines(text: str) -> list[list[str]]:
+    """Cells of every table line."""
+    return [
+        [c.strip() for c in line.strip().strip("|").split("|")]
+        for line in text.splitlines()
+        if line.startswith("|")
+    ]
+
+
 def table_rows(text: str) -> dict[str, list[list[str]]]:
     """Rows of the function tables, keyed by the function name."""
     rows: dict[str, list[list[str]]] = {}
-    for line in text.splitlines():
-        if not line.startswith("|"):
-            continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        match = re.fullmatch(r"=(gpr_[A-Za-z0-9_]+)=", cells[0])
+    for cells in table_lines(text):
+        match = FUNCTION_CELL.fullmatch(cells[0])
         if match:
             rows.setdefault(match.group(1), []).append(cells)
     return rows
@@ -86,6 +97,9 @@ def table_problems(names: list[str], text: str) -> list[str]:
     for name in rows:
         if name not in known:
             problems.append(f"{name}: row for a function that the symbol list lacks")
+    for cells in table_lines(text):
+        if "gpr_" in cells[0] and not FUNCTION_CELL.fullmatch(cells[0]):
+            problems.append(f"{cells[0]}: first cell is not one =function= name")
     return problems
 
 
@@ -180,7 +194,9 @@ SAMPLE_TABLE = """\
 |----------+---------+-------------------+-----------+---------|
 | =gpr_ok= | a | b | c | d |
 | =gpr_plain= | a | b | c | d |
+| =gpr_plain= | a | b | c | d |
 | =gpr_bare= | a | | c | d |
+| =gpr_ok= (ABI 1.0) | a | b | c | d |
 | =gpr_stale= | a | b | c | d |
 """
 
@@ -197,9 +213,11 @@ def self_test() -> int:
         return 1
     got = table_problems(names, SAMPLE_TABLE)
     want = [
+        "gpr_plain: 2 rows in c_functions.org",
         "gpr_bare: empty Units and extents cell",
         "gpr_wrapped: no row in c_functions.org",
         "gpr_stale: row for a function that the symbol list lacks",
+        "=gpr_ok= (ABI 1.0): first cell is not one =function= name",
     ]
     if got != want:
         print(f"table check: got {got}, want {want}")
