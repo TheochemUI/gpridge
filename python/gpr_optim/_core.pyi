@@ -392,13 +392,13 @@ class PriorSqrtt(PriorBase): ...
 class PriorUnif(PriorBase): ...
 class PriorLogUnif(PriorBase): ...
 
-class ExpertMergeRule(enum.Enum):
+class ExpertMergeRule(Enum):
     PoE = 0
     GPoE = 1
     BCM = 2
     RBCM = 3
 
-class KohKernelFamily(enum.Enum):
+class KohKernelFamily(Enum):
     SquaredExponential = 0
     Matern52 = 1
 
@@ -439,9 +439,7 @@ class Kernel:
     @staticmethod
     def constant(variance: float, dimension: int = -1) -> KernelExpr: ...
     @staticmethod
-    def linear(
-        variances: list[float], offset: list[float] = ...
-    ) -> KernelExpr: ...
+    def linear(variances: list[float], offset: list[float] = ...) -> KernelExpr: ...
     @staticmethod
     def active_dims(
         dims: list[int], kernel: KernelExpr, ambient_dimension: int = -1
@@ -475,9 +473,7 @@ class Kernel:
         kernel: KernelExpr, first: int, second: int, dimension: int
     ) -> KernelExpr: ...
     @staticmethod
-    def periodize(
-        kernel: KernelExpr, shifts: list[list[float]]
-    ) -> KernelExpr: ...
+    def periodize(kernel: KernelExpr, shifts: list[list[float]]) -> KernelExpr: ...
 
 class PriorExpr:
     def apply(self, gp: GaussianProcessRegression) -> None: ...
@@ -512,9 +508,7 @@ class Prior:
         pot: PotentialWrapper, atoms: AtomsConfiguration, scale: float = 1.0
     ) -> PriorExpr: ...
     @staticmethod
-    def multifidelity(
-        rho: float, low: KernelExpr, delta: KernelExpr
-    ) -> PriorExpr: ...
+    def multifidelity(rho: float, low: KernelExpr, delta: KernelExpr) -> PriorExpr: ...
     @staticmethod
     def product_of_experts() -> PriorExpr: ...
     @staticmethod
@@ -567,6 +561,15 @@ class KennedyOHaganModel:
         scale: float = 1.0,
         optimize: bool = True,
     ) -> None: ...
+    def fit_surface(
+        self,
+        low_prior: PriorExpr,
+        atoms: AtomsConfiguration,
+        x_high: NDArray[np.float64],
+        e_high: NDArray[np.float64],
+        g_high: NDArray[np.float64] | None = None,
+        optimize: bool = True,
+    ) -> None: ...
     def predict_scalar(
         self, queries: NDArray[np.float64]
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
@@ -589,9 +592,7 @@ class PosteriorCommittee:
     def predict(
         self, positions: NDArray[np.float64]
     ) -> tuple[float, NDArray[np.float64], float, NDArray[np.float64]]: ...
-    def learn_weights(
-        self, calibration_data: Observation
-    ) -> NDArray[np.float64]: ...
+    def learn_weights(self, calibration_data: Observation) -> NDArray[np.float64]: ...
 
 # ---------- Potential plumbing --------------------------------------
 
@@ -1852,18 +1853,15 @@ def potential_leps(
 def product_of_experts(
     means: list[float], variances: list[float]
 ) -> tuple[float, float]: ...
-
 def generalized_product_of_experts(
     means: list[float], variances: list[float], beta: list[float]
 ) -> tuple[float, float]: ...
-
 def bayesian_committee_machine(
     means: list[float],
     variances: list[float],
     prior_mean: float,
     prior_variance: float,
 ) -> tuple[float, float]: ...
-
 def robust_bayesian_committee_machine(
     means: list[float],
     variances: list[float],
@@ -1871,17 +1869,14 @@ def robust_bayesian_committee_machine(
     prior_variance: float,
     beta: list[float] = ...,
 ) -> tuple[float, float]: ...
-
 def learn_expert_weights(
     targets: NDArray[np.float64],
     expert_means: NDArray[np.float64],
     expert_variances: NDArray[np.float64],
     max_iterations: int = 100,
 ) -> NDArray[np.float64]: ...
-
 def prior_evaluations() -> int: ...
 def reset_oracle_evaluations() -> None: ...
-
 def apply_prior_merge(name: str, gp: GaussianProcessRegression) -> None: ...
 
 # ---------- Module-level helpers ------------------------------------

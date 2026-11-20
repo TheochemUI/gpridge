@@ -454,6 +454,9 @@ static void translate_gpridge_exception(const std::exception_ptr &p, void *) {
     throw;
   } catch (const std::range_error &) {
     throw;
+  } catch (const gpr::UnsupportedPriorError &e) {
+    cls = "UnsupportedError";
+    what = e.what();
   } catch (const std::exception &e) {
     cls = "InternalError";
     what = e.what();
@@ -3278,6 +3281,31 @@ NB_MODULE(_core, m) {
           },
           "backend"_a, "atoms"_a, "x_high"_a, "e_high"_a, "scale"_a = 1.0,
           "optimize"_a = true)
+      .def(
+          "fit_surface",
+          [](gpr::KennedyOHaganModel &self, const gpr::PriorExpr &low_prior,
+             const gpr::AtomsConfiguration &atoms,
+             const Eigen::MatrixXd &x_high, const Eigen::VectorXd &e_high,
+             const std::optional<Eigen::MatrixXd> &g_high, bool optimize) {
+            auto surface = low_prior.surfaceMean(atoms);
+            if (!surface)
+              raise_gpridge("InvalidArgumentError",
+                            "prior does not carry a surface mean");
+            if (g_high)
+              self.setSurfaceData(std::move(surface), x_high, e_high, *g_high);
+            else
+              self.setSurfaceScalarData(std::move(surface), x_high, e_high);
+            const bool ok =
+                optimize ? self.optimizeHyperparameters() : self.fit();
+            if (!ok)
+              raise_gpridge("CholeskyError",
+                            "Kennedy-O'Hagan surface conditioning failed");
+          },
+          "low_prior"_a, "atoms"_a, "x_high"_a, "e_high"_a,
+          "g_high"_a = nb::none(), "optimize"_a = true,
+          "Fit the high fidelity over the surface mean of a Surface prior, "
+          "with [E; G] rows when g_high is given (one gradient row per "
+          "point) and energies only otherwise.")
       .def(
           "predict_scalar",
           [](const gpr::KennedyOHaganModel &self,

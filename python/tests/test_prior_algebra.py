@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
 from gpr_optim import default_gpr_parameters
 from gpr_optim._core import (
     AtomsConfiguration,
@@ -15,6 +14,7 @@ from gpr_optim._core import (
     PosteriorCommittee,
     PotentialWrapper,
     Prior,
+    PriorExpr,
     apply_prior_merge,
     bayesian_committee_machine,
     generalized_product_of_experts,
@@ -25,6 +25,7 @@ from gpr_optim._core import (
     reset_oracle_evaluations,
     robust_bayesian_committee_machine,
 )
+from gpr_optim.errors import InvalidArgumentError, UnsupportedError
 
 
 def test_kernel_algebra_sympy_and_composition() -> None:
@@ -150,9 +151,15 @@ FIXTURE_G = np.array(
 )
 FIXTURE_QUERY = np.array([0.0, 0.0, 0.0, 1.18, 0.0, 0.0], dtype=np.float64)
 FIXTURE_FAR_QUERY = np.array([0.0, 0.0, 0.0, 50.0, 0.0, 0.0], dtype=np.float64)
+WITH_KERNEL_ENERGY = -0.85619093413502512
+WITH_KERNEL_GRADIENT0 = 1.6728549007147691
+WITH_KERNEL_GRADIENT3 = -1.6786576542746396
+SE_KERNEL_ENERGY = -0.86254988899732377
 
 
-def _predict(gp: GaussianProcessRegression, query: np.ndarray) -> tuple[float, np.ndarray]:
+def _predict(
+    gp: GaussianProcessRegression, query: np.ndarray
+) -> tuple[float, np.ndarray]:
     energies, gradients = gp.predict(np.asfortranarray(query.reshape(1, -1)))
     return float(np.asarray(energies).reshape(-1)[0]), np.asarray(gradients).reshape(-1)
 
@@ -265,15 +272,38 @@ def test_mean_potential_prior_matches_cpp_reference() -> None:
 
 
 def test_with_kernel_composes_prior_and_kernel() -> None:
-    kernel = Kernel.squared_exponential([0.8, 1.1, 0.8, 1.1, 0.8, 1.1], 1.3)
-    prior = Prior.mean_constant(-4.25).with_kernel(kernel)
+    se = Kernel.squared_exponential([0.8, 1.1, 0.8, 1.1, 0.8, 1.1], 1.3)
+    lin = Kernel.linear([0.3] * 6)
+    with_se = Prior.mean_constant(-4.25).with_kernel(se)
+    prior = with_se.with_kernel(lin)
     gp = _fixture_gp(prior)
     energy, gradient = _predict(gp, FIXTURE_QUERY)
-    # The composed prior kernel is stored on the model; the trained
-    # posterior matches the bare constant-mean prior on this fixture.
-    assert np.isclose(energy, -0.87040865435168646, atol=1e-9)
-    assert np.isclose(gradient[0], 1.4084846859597875, atol=1e-9)
-    assert np.isclose(gradient[3], -1.4084846859597875, atol=1e-9)
+    # The kernel summands enter the trained covariance, so the posterior
+    # moves away from the bare constant-mean value.
+    assert abs(energy - -0.87040865435168646) > 1e-3
+    assert np.isclose(energy, WITH_KERNEL_ENERGY, rtol=0.0, atol=1e-9)
+    assert np.isclose(gradient[0], WITH_KERNEL_GRADIENT0, rtol=0.0, atol=1e-9)
+    assert np.isclose(gradient[3], WITH_KERNEL_GRADIENT3, rtol=0.0, atol=1e-9)
+
+    se_energy, _ = _predict(_fixture_gp(with_se), FIXTURE_QUERY)
+    assert abs(energy - se_energy) > 1e-6
+    assert np.isclose(se_energy, SE_KERNEL_ENERGY, rtol=0.0, atol=1e-9)
+
+
+def test_apply_rejects_multi_model_priors() -> None:
+    gp = GaussianProcessRegression()
+    gp.initialize(default_gpr_parameters(), _fixture_atoms())
+    lengths = [0.8, 1.1]
+    koh = Prior.multifidelity(
+        0.6, Kernel.squared_exponential(lengths, 1.3), Kernel.matern52(lengths, 0.7)
+    )
+    with pytest.raises(UnsupportedError, match="multi-fidelity"):
+        koh.apply(gp)
+    for name in ("poe", "gpoe", "bcm", "rbcm"):
+        with pytest.raises(UnsupportedError, match="expert merges"):
+            apply_prior_merge(name, gp)
+    with pytest.raises(InvalidArgumentError, match="unknown prior merge"):
+        apply_prior_merge("multifidelity-lj", gp)
 
 
 def test_multifidelity_covariance_matches_cpp_reference() -> None:
@@ -325,3 +355,121 @@ def test_prior_destroy_releases_handle() -> None:
     # The library stays sound after the handles are gone.
     mean, variance = product_of_experts([1.0, 3.0], [0.5, 0.5])
     assert np.isclose(mean, 2.0) and np.isclose(variance, 0.25)
+
+
+def test_koh_fit_surface_routes_gradients() -> None:
+    slope = [0.4, -0.3]
+    surface = Prior.mean_linear(slope, 0.1)
+    x_high = np.array(
+        [[-0.8, -0.6], [-0.2, 0.3], [0.1, -0.5], [0.5, 0.2], [0.7, -0.4]],
+        dtype=np.float64,
+    )
+    e_high = 1.5 * (x_high @ np.array(slope) + 0.1) + 0.2 * x_high[:, 0]
+    g_high = np.tile([1.5 * 0.4 + 0.2, 1.5 * -0.3], (5, 1))
+
+    koh = KennedyOHaganModel()
+    koh.fit_surface(surface, _fixture_atoms(), x_high, e_high, g_high)
+    e_mean, e_var, g_mean, _ = koh.predict(x_high)
+    assert np.allclose(e_mean, e_high, atol=1e-3)
+    assert np.allclose(g_mean, g_high, atol=1e-3)
+    assert np.all(e_var >= 0.0)
+
+    lengths = [0.8, 1.1]
+    se = Kernel.squared_exponential(lengths, 1.0)
+    with pytest.raises(InvalidArgumentError, match="surface mean"):
+        koh.fit_surface(
+            Prior.multifidelity(0.5, se, se), _fixture_atoms(), x_high, e_high
+        )
+
+
+def test_prior_algebra_is_reexported() -> None:
+    import gpr_optim
+    from gpr_optim import _core
+
+    for name in (
+        "ExpertMergeRule",
+        "KennedyOHaganModel",
+        "Kernel",
+        "KernelExpr",
+        "KohKernelFamily",
+        "PosteriorCommittee",
+        "Prior",
+        "PriorExpr",
+        "apply_prior_merge",
+        "learn_expert_weights",
+        "product_of_experts",
+    ):
+        assert getattr(gpr_optim, name) is getattr(_core, name)
+        assert name in gpr_optim.__all__
+
+
+def test_kernel_transforms_through_python() -> None:
+    lengths = [0.8, 1.1, 0.9, 0.7, 1.2, 1.0]
+    se = Kernel.squared_exponential(lengths, 1.3)
+    x = np.array([[0.1, 0.2, -0.1, 1.2, 0.1, 0.0]], dtype=np.float64)
+    y = np.array([[0.3, -0.2, 0.4, 1.0, -0.1, 0.2]], dtype=np.float64)
+
+    scaled = se.scale(2.5).covariance(x, y, 0, 3)
+    assert np.isclose(scaled[0, 0], 2.5 * se.covariance(x, y, 0, 3)[0, 0], rtol=1e-15)
+
+    warped = Kernel.warp(lambda t: (t, 1.0), se)
+    assert np.isclose(
+        warped.covariance(x, y, 2, 4)[0, 0], se.covariance(x, y, 2, 4)[0, 0], rtol=1e-14
+    )
+    pulled = Kernel.change_of_variables(lambda v: (v.copy(), np.eye(6)), 6, se)
+    assert np.isclose(
+        pulled.covariance(x, y, 1, -1)[0, 0],
+        se.covariance(x, y, 1, -1)[0, 0],
+        rtol=1e-14,
+    )
+
+    # The energy block of the swap-invariant kernel is unchanged when the
+    # transposed coordinates 0 and 3 of one argument are exchanged.
+    swapped = Kernel.invariant_swap(se, 0, 3, 6)
+    x_swapped = x[:, [3, 1, 2, 0, 4, 5]]
+    assert np.isclose(
+        swapped.covariance(x_swapped, y)[0, 0],
+        swapped.covariance(x, y)[0, 0],
+        rtol=1e-14,
+    )
+
+    # Inverse distances are translation invariant.
+    inverse = Kernel.inverse_distance(
+        _fixture_atoms(), Kernel.squared_exponential([0.5], 1.0)
+    )
+    assert np.isclose(
+        inverse.covariance(x + 0.37, y)[0, 0],
+        inverse.covariance(x, y)[0, 0],
+        rtol=1e-13,
+    )
+
+    atoms = _fixture_atoms()
+    atoms.atomic_nrs = np.array([[18, 10]], dtype=np.int32)
+    initialize_atoms_config(
+        atoms, np.array([0, 0], dtype=np.uint32), atoms.positions, 0.0, 1
+    )
+    neon = Kernel.squared_exponential([0.8, 1.1, 0.9], 1.3)
+    species = Kernel.species_active_dims(atoms, 10, neon)
+    assert np.isclose(
+        species.covariance(x, y)[0, 0],
+        neon.covariance(x[:, 3:], y[:, 3:])[0, 0],
+        rtol=1e-15,
+    )
+
+    periodic = Kernel.periodize(
+        Kernel.squared_exponential([0.4, 0.4], 1.0),
+        [[0.0, 0.0], [1.0, 0.0], [-1.0, 0.0]],
+    )
+    points = np.array([[0.1, 0.2], [0.6, -0.1], [1.05, 0.3], [-0.4, 0.0]])
+    joint = periodic.joint_covariance(points)
+    # The 2-D squared-exponential gradient blocks are themselves symmetric
+    # only to rounding, so symmetry is checked at a few ulps of the largest
+    # entry.
+    ulps = 8.0 * np.finfo(np.float64).eps * np.abs(joint).max()
+    assert np.abs(joint - joint.T).max() <= ulps
+    assert np.linalg.eigvalsh(joint).min() >= -1e-12 * np.abs(joint).max()
+
+
+def test_koh_rho_reports_the_fixed_coefficient() -> None:
+    koh = KennedyOHaganModel(learn_rho=False, rho=0.75)
+    assert koh.rho == 0.75
