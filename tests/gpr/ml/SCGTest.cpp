@@ -1216,6 +1216,7 @@ TEST_F(SCGTest, ConstantKernelLocalHessianMatchesHighPrecisionReference)
     const Eigen::Vector3d theta(-13.613927155640024, -1.9463815018658307,
                                 -3.9978521573986193);
     data.model.setParameters(theta);
+    data.model.setHssvdBackend(false);
     Eigen::MatrixXd hessian;
     ASSERT_TRUE(data.model.assembleExactHessianLocalDense(
         data.x_ind, data.x, data.y, theta.size(), hessian));
