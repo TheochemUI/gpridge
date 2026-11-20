@@ -247,6 +247,48 @@ TEST(CapiBqWrapper, OwnershipAndMovedFromWrapper)
     gpr_bq_destroy(raw);
 }
 
+// The wrapper sizes its output buffers from the counts before the checked
+// call. A negative count must be an invalid argument, not a std::size_t that
+// wraps to a huge allocation.
+TEST(CapiBqWrapper, NegativeCountsAreInvalidArguments)
+{
+    BayesianQuadrature bq = scenario();
+    const std::vector<double> limits{0.5, 1.0};
+    const std::vector<double> candidates{0.1, 0.9};
+    const std::vector<std::pair<const char*, std::function<void()>>> calls{
+        {"n_queries must be non-negative",
+         [&] { (void)bq.predict({0.4}, -1, 1); }},
+        {"n_points must be non-negative",
+         [&] { (void)bq.kernel_mean({0.0}, {1.0}, {0.3}, -1, 1); }},
+        {"n_limits must be non-negative",
+         [&] { (void)bq.integrate_cumulative({0.0}, limits, -2, 1); }},
+        {"n_limits must be non-negative",
+         [&] { (void)bq.sample_cumulative({0.0}, limits, -2, 1, 3, 7); }},
+        {"n_draws must be non-negative",
+         [&] { (void)bq.sample_cumulative({0.0}, limits, 2, 1, -3, 7); }},
+        {"n_candidates must be non-negative",
+         [&] {
+             (void)bq.candidate_variance_reduction({0.0}, {1.0}, candidates, {},
+                                                   -2, 1);
+         }},
+        {"batch_size must be non-negative",
+         [&] {
+             (void)bq.select_batch_candidates({0.0}, {1.0}, candidates, {}, 2,
+                                              1, -1);
+         }},
+    };
+    for (const auto& [message, call]: calls) {
+        try {
+            call();
+            ADD_FAILURE() << "no error for " << message;
+        } catch (const Error& e) {
+            EXPECT_EQ(e.status(), GPR_ERR_INVALID_ARG) << message;
+            EXPECT_STREQ(e.what(), message);
+        }
+    }
+    EXPECT_EQ(bq.n_observations(), 1);
+}
+
 // A cleared vector keeps its allocation, so data() is not NULL even though the
 // buffer is absent. The wrapper must pass NULL with length 0, as the C
 // contract for an optional buffer says.

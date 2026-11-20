@@ -511,8 +511,9 @@ public:
     [[nodiscard]] std::pair<std::vector<double>, std::vector<double>> predict(
         const std::vector<double>& x, int n_queries, int n_dims) const
     {
-        std::vector<double> mean(static_cast<std::size_t>(n_queries));
-        std::vector<double> var(static_cast<std::size_t>(n_queries));
+        const std::size_t rows = output_count(n_queries, "n_queries");
+        std::vector<double> mean(rows);
+        std::vector<double> var(rows);
         check(gpr_bq_predict_batch_checked(handle_, x.data(), x.size(),
                                            mean.data(), mean.size(), var.data(),
                                            var.size(), n_queries, n_dims));
@@ -523,7 +524,7 @@ public:
         const std::vector<double>& lower, const std::vector<double>& upper,
         const std::vector<double>& x, int n_points, int n_dims) const
     {
-        std::vector<double> out(static_cast<std::size_t>(n_points));
+        std::vector<double> out(output_count(n_points, "n_points"));
         check(gpr_bq_kernel_mean_checked(handle_, lower.data(), lower.size(),
                                          upper.data(), upper.size(),
                                          optional_data(x), x.size(), n_points,
@@ -610,9 +611,9 @@ public:
                          const std::vector<double>& upper_limits, int n_limits,
                          int n_dims) const
     {
-        std::vector<double> mean(static_cast<std::size_t>(n_limits));
-        std::vector<double> covariance(static_cast<std::size_t>(n_limits) *
-                                       static_cast<std::size_t>(n_limits));
+        const std::size_t rows = output_count(n_limits, "n_limits");
+        std::vector<double> mean(rows);
+        std::vector<double> covariance(rows * rows);
         check(gpr_bq_integrate_cumulative_checked(
             handle_, lower.data(), lower.size(), upper_limits.data(),
             upper_limits.size(), n_limits, n_dims, mean.data(), mean.size(),
@@ -625,8 +626,8 @@ public:
         const std::vector<double>& upper_limits, int n_limits, int n_dims,
         int n_draws, std::uint64_t seed) const
     {
-        std::vector<double> draws(static_cast<std::size_t>(n_limits) *
-                                  static_cast<std::size_t>(n_draws));
+        std::vector<double> draws(output_count(n_limits, "n_limits") *
+                                  output_count(n_draws, "n_draws"));
         check(gpr_bq_sample_cumulative_checked(
             handle_, lower.data(), lower.size(), upper_limits.data(),
             upper_limits.size(), n_limits, n_dims, n_draws, seed, draws.data(),
@@ -640,7 +641,7 @@ public:
         const std::vector<double>& candidate_noise_var, int n_candidates,
         int n_dims) const
     {
-        std::vector<double> out(static_cast<std::size_t>(n_candidates));
+        std::vector<double> out(output_count(n_candidates, "n_candidates"));
         const double* noise = optional_data(candidate_noise_var);
         check(gpr_bq_candidate_variance_reduction_checked(
             handle_, lower.data(), lower.size(), upper.data(), upper.size(),
@@ -657,8 +658,9 @@ public:
                             const std::vector<double>& candidate_noise_var,
                             int n_candidates, int n_dims, int batch_size) const
     {
-        std::vector<int> indices(static_cast<std::size_t>(batch_size));
-        std::vector<double> reductions(static_cast<std::size_t>(batch_size));
+        const std::size_t size = output_count(batch_size, "batch_size");
+        std::vector<int> indices(size);
+        std::vector<double> reductions(size);
         const double* noise = optional_data(candidate_noise_var);
         check(gpr_bq_select_batch_candidates_checked(
             handle_, lower.data(), lower.size(), upper.data(), upper.size(),
@@ -708,6 +710,17 @@ private:
     {
         if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
         return value;
+    }
+
+    /// Output buffers are sized before the checked call, so a negative count
+    /// is refused here instead of wrapping around in std::size_t.
+    static std::size_t output_count(int count, const char* name)
+    {
+        if (count < 0) {
+            throw Error(GPR_ERR_INVALID_ARG,
+                        std::string(name) + " must be non-negative");
+        }
+        return static_cast<std::size_t>(count);
     }
 
     gpr_bq_t handle_ = nullptr;
