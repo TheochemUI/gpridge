@@ -19,12 +19,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gpr/ParameterDefaults.h"
 #include "gpr/neb/GPNEB.h"
@@ -47,6 +49,43 @@ std::string writeTempToml(const std::string& content)
     std::ofstream out(path);
     out << content;
     out.close();
+    return path;
+}
+
+std::string writeUnifiedMessageWithRootPointers(std::uint16_t pointer_count,
+                                                std::uint16_t schema_version)
+{
+    capnp::MallocMessageBuilder message;
+    message.initRoot<gpr::schema::InputParameters>().setSchemaVersion(
+        schema_version);
+    const auto flat = capnp::messageToFlatArray(message);
+    std::vector<capnp::word> words(flat.begin(), flat.end());
+    constexpr std::size_t segment_table_words = 1;
+    constexpr std::uint64_t pointer_count_mask = 0xffff000000000000ULL;
+    std::uint64_t root_pointer = 0;
+    std::memcpy(&root_pointer, words.data() + segment_table_words,
+                sizeof(root_pointer));
+    root_pointer &= ~pointer_count_mask;
+    root_pointer |= static_cast<std::uint64_t>(pointer_count) << 48;
+    std::memcpy(words.data() + segment_table_words, &root_pointer,
+                sizeof(root_pointer));
+    // Segment table, root pointer, the root's one data word, then pointers.
+    while (words.size() < segment_table_words + 2 + pointer_count)
+        words.push_back(capnp::word{});
+
+    std::uint64_t table = 0;
+    std::memcpy(&table, words.data(), sizeof(table));
+    table &= 0xffffffffULL;
+    table |= static_cast<std::uint64_t>(words.size() - segment_table_words)
+             << 32;
+    std::memcpy(words.data(), &table, sizeof(table));
+
+    const auto path = writeTempToml("");
+    std::ofstream output(path, std::ios::binary);
+    output.write(reinterpret_cast<const char*>(words.data()),
+                 static_cast<std::streamsize>(words.size() *
+                                              sizeof(capnp::word)));
+    EXPECT_TRUE(output);
     return path;
 }
 
@@ -810,6 +849,43 @@ TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
     gpr::io::UnifiedConfigMessage reader(path);
     EXPECT_EQ(reader.reader().getSchemaVersion(), 1);
     std::remove(path.c_str());
+}
+
+TEST(UnifiedConfigMessage, AcceptsHistoricalUnifiedRootPointers)
+{
+    const auto path = writeUnifiedMessageWithRootPointers(22, 2);
+    gpr::io::UnifiedConfigMessage reader(path);
+    EXPECT_EQ(reader.reader().getSchemaVersion(), 2);
+    std::remove(path.c_str());
+}
+
+TEST(UnifiedConfigMessage, ReportsFutureUnifiedSchemaVersion)
+{
+    const auto path = writeUnifiedMessageWithRootPointers(
+        24, gpr::schema::CURRENT_SCHEMA_VERSION + 1);
+    EXPECT_THROW(
+        {
+            gpr::io::UnifiedConfigMessage reader(path);
+            (void)reader;
+        },
+        std::runtime_error);
+    try {
+        gpr::io::UnifiedConfigMessage reader(path);
+        (void)reader;
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("schema version"),
+                  std::string::npos);
+    }
+    std::remove(path.c_str());
+}
+
+TEST(UnifiedConfigMessage, AcceptsShippedHistoricalLegacyDimer)
+{
+    gpr::io::UnifiedConfigMessage reader("bench_data/petmad/d016_params.bin");
+    EXPECT_EQ(reader.reader().getSchemaVersion(),
+              gpr::schema::CURRENT_SCHEMA_VERSION);
+    EXPECT_DOUBLE_EQ(reader.reader().getMethod().getDimer().getActdistFro(),
+                     30.3);
 }
 
 TEST(UnifiedConfigMessage, AcceptsLegacyGprdParamsInputParameters)

@@ -281,15 +281,19 @@ RootShape schemaShape()
     return RootShape{sectionCount(size.data), sectionCount(size.pointers)};
 }
 
-bool equals(const RootShape& lhs, const RootShape& rhs)
+bool isHistoricalLegacyShape(const RootShape& root,
+                             const RootShape& current_legacy)
 {
-    return lhs.data_words == rhs.data_words && lhs.pointers == rhs.pointers;
-}
-
-bool fitsWithin(const RootShape& shape, const RootShape& envelope)
-{
-    return shape.data_words <= envelope.data_words &&
-           shape.pointers <= envelope.pointers;
+    // gprd_params.capnp grew append-only: one data word and five pointers.
+    // Derive both endpoints from the generated current schema so the
+    // compatibility window remains tied to the schema, not literal shapes.
+    constexpr std::size_t historic_data_growth = 1;
+    constexpr std::size_t historic_pointer_growth = 5;
+    return root.data_words >=
+               current_legacy.data_words - historic_data_growth &&
+           root.data_words <= current_legacy.data_words &&
+           root.pointers >= current_legacy.pointers - historic_pointer_growth &&
+           root.pointers <= current_legacy.pointers;
 }
 
 template <typename List>
@@ -304,27 +308,19 @@ void copyFloats(List src, capnp::List<double>::Builder dst)
 bool readerIsLegacyDimer(capnp::MessageReader& reader)
 {
     const auto root = rootShape(reader);
-    const auto unified = schemaShape<gpr::schema::InputParameters>();
     const auto legacy = schemaShape<::InputParameters>();
-    const bool is_unified = equals(root, unified);
-    const bool is_legacy = equals(root, legacy);
-    if (is_unified && is_legacy) {
-        throw std::runtime_error(
-            "Ambiguous Cap'n Proto root shape: the message cannot be "
-            "classified as params.capnp or gprd_params.capnp.");
-    }
-    if (is_unified) return false;
-    if (is_legacy) return true;
+    if (isHistoricalLegacyShape(root, legacy)) return true;
 
-    if (fitsWithin(root, unified) || fitsWithin(root, legacy)) {
-        throw std::runtime_error(
-            "Ambiguous Cap'n Proto root shape: the message does not match "
-            "either InputParameters struct exactly.");
+    // params.capnp roots have always outgrown the legacy root. That includes
+    // v1/v2 files and future writers: let UnifiedConfigMessage inspect their
+    // schemaVersion and report a version diagnostic where appropriate.
+    if (root.pointers > legacy.pointers) {
+        return false;
     }
 
     throw std::runtime_error(
-        "Unsupported Cap'n Proto root shape: expected params.capnp or "
-        "gprd_params.capnp InputParameters.");
+        "Ambiguous Cap'n Proto root shape: the message cannot be classified "
+        "as params.capnp or gprd_params.capnp.");
 }
 
 void overlayLegacyDimerReader(capnp::MessageReader& reader,

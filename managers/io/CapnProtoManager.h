@@ -174,9 +174,10 @@ void loadOciMmfConfigFromCapnp(const std::string& filename,
  * @brief Whether `reader` is a gprd_params.capnp message rather than the
  *        current params.capnp message.
  *
- * The check derives the exact root section sizes from both generated schemas.
- * Any truncated, mismatched or otherwise ambiguous root shape is rejected
- * with a runtime error instead of guessing.
+ * The check derives the legacy compatibility window from the generated
+ * gprd_params schema and recognizes newer params.capnp roots by their larger
+ * pointer section. Other root shapes are rejected with a runtime error rather
+ * than guessed.
  */
 bool readerIsLegacyDimer(capnp::MessageReader& reader);
 
