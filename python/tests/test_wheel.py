@@ -37,7 +37,15 @@ def _require_installed_gpr_optim():
 
 def test_instanton_imports_from_the_installed_package(tmp_path):
     _require_installed_gpr_optim()
-    script = """
+    distribution = importlib.metadata.distribution("gpr_optim")
+    package_root = distribution.locate_file("").resolve()
+    script = f"""
+import site
+import sys
+site.addsitedir(site.getusersitepackages())
+sys.path.remove(site.getusersitepackages())
+sys.path.insert(0, site.getusersitepackages())
+sys.path.insert(0, {str(package_root)!r})
 from importlib import import_module
 
 modules = (

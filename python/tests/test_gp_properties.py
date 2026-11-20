@@ -175,7 +175,19 @@ def test_energy_gradient_matches_central_difference(distance, rows):
     # dropped. h^2/length^2 = eps^(2/3) is far below 1, and doubling
     # that estimate covers the omitted h^4 term.
     truncation = 2.0 * abs(coarse - fine) / 3.0
-    roundoff = _UNIT_ROUNDOFF * (abs(energy_at(half)) + abs(energy_at(-half))) / half
+    plus_energy = energy_at(half)
+    minus_energy = energy_at(-half)
+    # A prediction is itself a conditioned Cholesky solve.  Its derived
+    # absolute error is bounded by _prediction_tolerance; differencing two
+    # such predictions divides their combined error by h.  This is separate
+    # from IEEE subtraction roundoff, which is the usual eps*|E|/h term.
+    prediction_error = _prediction_tolerance(
+        model, max(abs(plus_energy), abs(minus_energy))
+    )
+    roundoff = (
+        _UNIT_ROUNDOFF * (abs(plus_energy) + abs(minus_energy))
+        + 2.0 * prediction_error
+    ) / half
     # predict returns ASE forces. The energy derivative is their negative.
     analytic = -float(forces[0, 0])
     assert abs(analytic - fine) <= truncation + roundoff
