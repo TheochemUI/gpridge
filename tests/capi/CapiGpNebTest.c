@@ -314,11 +314,12 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            /* GCC 13.3.0 takes 50 calls on this band and 32 on the
-             * GP-OIE band above, from every BLAS and LAPACK build. The
-             * floor is the measured count. Three calls is the slack. */
+            /* GCC 13.3.0 takes 53 calls on this band and 32 on the GP-OIE
+             * band above, at every simd_baseline and from every BLAS and
+             * LAPACK build. The floor is the measured count. Three calls
+             * is the slack. */
             {
-                const int kMeasuredOciCalls = 50;
+                const int kMeasuredOciCalls = 53;
                 const int kCallSlack = 3;
                 CHECK(state.calls >= kMeasuredOciCalls);
                 CHECK(state.calls <= kMeasuredOciCalls + kCallSlack);

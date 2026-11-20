@@ -422,10 +422,10 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# GCC 13.3.0 takes 32 GP-OIE calls and 50 OCINEB calls on this band, the
-# band of test_capi_gp_neb. GpNebTest.f90 checks those counts with three
-# calls of slack. The generated module only carries the linear-algebra
-# backend this build selected.
+# GCC 13.3.0 takes 32 GP-OIE calls and 53 OCINEB calls on this band, the
+# band of test_capi_gp_neb, at every simd_baseline. GpNebTest.f90 checks
+# those counts with three calls of slack. The generated module only
+# carries the linear-algebra backend this build selected.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
@@ -2298,10 +2298,6 @@ if get_option('use_highway').allowed() and hwy_dep.found()
     foreach hwy_test : [
         ['test_gradient_hwy', files('gpr/auxiliary/GradientHwyTest.cpp')],
         ['test_distance_hwy', files('gpr/auxiliary/DistanceHwyTest.cpp')],
-        [
-            'test_sexpatcf_hwy',
-            files('gpr/covariance_functions/SexpatCFHwyTest.cpp'),
-        ],
     ]
         test(
             hwy_test.get(0),

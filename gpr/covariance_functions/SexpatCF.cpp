@@ -16,9 +16,6 @@
 #include "../linalg/TileParallel.h"
 #include "../numerics/PortableMath.h"
 #include "KernelOperator.h"
-#ifdef USE_HIGHWAY
-#include "SexpatCFHwy.h"
-#endif
 #if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
 #include <omp.h>
 #endif
@@ -480,19 +477,7 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
                                        dist_field);
 
     // dist_field contains squared distances; apply exp(-0.5 * d_sq)
-    C.resize(dist_field.rows(), dist_field.cols());
-#ifdef USE_HIGHWAY
-    if (dist_field.size() >= 8) {
-        // Highway se_kernel_exp_truncate_sq is called with threshold 0.0
-        // (untruncated).
-        gpr::hwy_kernels::se_kernel_exp_truncate_sq(
-            dist_field.data(), C.data(), magnSigma2, 0.0, dist_field.size());
-    } else {
-#endif
-        C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
-#ifdef USE_HIGHWAY
-    }
-#endif
+    C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
 }
 
 void SexpatCF::setManifoldChart(
@@ -1256,28 +1241,18 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
 
 namespace {
 
-// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. The exponential
-// of a vectorised array rounds the packet body and the scalar tail
-// differently, so an entry would depend on the shape of the block holding it
-// and hence on the process grid. Every entry here goes through the packet
-// path: values move through a fixed-size chunk buffer padded with zeros to a
-// whole number of packets, so the rounding is a function of the value alone.
+// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. Eigen runs on
+// scalars in this library, so each entry rounds as a function of its value
+// alone, whatever the shape of the block holding it and the process grid.
 void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
 {
-    constexpr Eigen::Index kChunk = 2048;  // multiple of the widest packet
-    constexpr Eigen::Index kPacket = 8;
+    constexpr Eigen::Index kChunk = 2048;
     const Eigen::Index chunks = (size + kChunk - 1) / kChunk;
     linalg::parallelFor(chunks, [&](long c) {
         const Eigen::Index begin = c * kChunk;
         const Eigen::Index len = std::min(kChunk, size - begin);
-        const Eigen::Index padded = (len + kPacket - 1) / kPacket * kPacket;
-        alignas(64) double buffer[kChunk];
-        std::copy_n(data + begin, len, buffer);
-        std::fill(buffer + len, buffer + padded, 0.0);
-        Eigen::Map<Eigen::ArrayXd> block(buffer, padded);
-        block = (-0.5 * block).exp();
-        for (Eigen::Index k = 0; k < len; ++k)
-            data[begin + k] = magnitude * buffer[k];
+        Eigen::Map<Eigen::ArrayXd> block(data + begin, len);
+        block = magnitude * (-0.5 * block).exp();
     });
 }
 

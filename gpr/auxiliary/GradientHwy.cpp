@@ -4,26 +4,11 @@
 
 #ifdef USE_HIGHWAY
 
-// FMA is ALLOWED here. Earlier this TU forbade fused multiply-add because a
-// contracted FMA in the AVX2/AVX-512 Highway targets diverges from the
-// -march=nocona scalar path, and the NEB trajectory was FP-hypersensitive (a
-// 1-ULP per-block difference cascaded into a different outer count). That
-// hypersensitivity was a SYMPTOM of unbounded conditioning (jitter=0 + rescue
-// ladder let cond(K) float to 1e6-1e8, so max|alpha|~1e6-1e8 amplified 1 ULP
-// through the gates). With the principled bounded nugget (jitter=1e-4, cond
-// ~1e4, max|alpha|~1e4) the trajectory is robust to the fused-vs-unfused
-// difference -- verified on 01_hcn n8: FMA-on 24 outers / bar 2.1552 vs FMA-off
-// 23 / 2.1556, and 8/18/36 all converge to the ~2.156 eOn reference. So FMA is
-// re-enabled for the SIMD speedup. Define GPR_FORCE_NO_FMA to restore the
-// contract-off pragma if a future bit-identical comparison needs it. See
-// project_kernel_conditioning_diagnosis.
-#ifdef GPR_FORCE_NO_FMA
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#elif defined(__GNUC__)
-#pragma GCC optimize("fp-contract=off")
-#endif
-#endif
+// Every lane of these kernels evaluates the expression of the scalar loops
+// in Gradient.cpp, operation for operation. The library builds with
+// -ffp-contract=off, so no Mul and Add pair fuses into a multiply-add, and
+// the results do not depend on the dispatched target or on whether Highway
+// is built at all.
 
 // clang-format off
 // Highway dynamic-dispatch: foreach_target.h re-includes this TU per
@@ -47,9 +32,7 @@ namespace HWY_NAMESPACE {
 namespace hn = hwy::HWY_NAMESPACE;
 
 // Mirrors the scalar evaluateValueInDerivativeField path: ((-4*l2rec)*val1)*
-// val2 then D += deriv. The compiler may contract these Mul/Add into FMA on
-// the AVX targets (see the FMA note above) -- safe under the bounded-nugget
-// conditioning, which makes the trajectory robust to the 1-ULP difference.
+// val2 then D += deriv, rounding after each operation.
 void AccumulateGradientBlocks(double* HWY_RESTRICT d1_row,
                               double* HWY_RESTRICT d2_row,
                               double* HWY_RESTRICT d12_row,

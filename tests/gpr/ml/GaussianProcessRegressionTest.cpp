@@ -17554,7 +17554,7 @@ TEST_F(GaussianProcessRegressionTest,
     // Outward rounding of eps_K. lambda_min_cert is 0 on this rank-deficient
     // kernel, so the certificate gap is that rounding. The band is the
     // mpmath floor tolerance.
-    const double eps_k = 0x1.628473a1f41d1p-46;
+    const double eps_k = 0x1.5a322acf113e0p-46;
 
     gpr::BorderedNoiseReport trained;
     ASSERT_TRUE(this->tryBorderedNoiseReport(trained));
