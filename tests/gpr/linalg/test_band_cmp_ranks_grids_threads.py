@@ -62,6 +62,10 @@ def main() -> int:
             if not ref.is_file() or ref.stat().st_size == 0:
                 sys.stderr.write(f"missing reference band file: {ref}\n")
                 return 1
+            ref_calls = Path(f"{ref}.calls")
+            if not ref_calls.is_file() or ref_calls.stat().st_size == 0:
+                sys.stderr.write(f"missing reference call count: {ref_calls}\n")
+                return 1
             for np, grid_rows in GRIDS_BY_RANKS.items():
                 for nprow in grid_rows:
                     for thr in THREADS:
@@ -78,6 +82,20 @@ def main() -> int:
                             if not filecmp.cmp(ref, cand, shallow=False):
                                 sys.stderr.write(
                                     f"cmp mismatch for {cell}: {cand.name} != {ref.name}\n"
+                                )
+                                return 1
+                            cand_calls = Path(f"{cand}.calls")
+                            if not cand_calls.is_file():
+                                sys.stderr.write(
+                                    f"missing candidate call count: {cand_calls}\n"
+                                )
+                                return 1
+                            if not filecmp.cmp(
+                                ref_calls, cand_calls, shallow=False
+                            ):
+                                sys.stderr.write(
+                                    f"call-count mismatch for {cell}: "
+                                    f"{cand_calls.name} != {ref_calls.name}\n"
                                 )
                                 return 1
     return 0

@@ -87,11 +87,9 @@ void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
     configured_threads.store(threads, std::memory_order_relaxed);
-    // Canonical kernels lower this to one inside each tile and spend the
-    // requested budget on independent tiles. Outside those scopes the
-    // configured product team remains observable and usable by operations
-    // whose reduction order is fixed by their own implementation.
-    configureProductThreads(threads);
+    // Search products keep one fixed reduction order. The requested budget
+    // is spent by the canonical tile and panel executors instead.
+    configureProductThreads(1);
 #if defined(_OPENMP)
     omp_set_dynamic(0);
     // One active level: an assembly worker must not start another team on

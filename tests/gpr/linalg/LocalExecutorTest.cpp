@@ -61,17 +61,8 @@ TEST(TilePoolTest, DecreasingBudgetsBoundSynchronousAndOverlappedCallbacks)
 
 TEST(LocalExecutorTest, ProductThreadConfigurationHonoursTheRequestedCount)
 {
-    // Canonical kernels lower this team inside their fixed tiles. The
-    // process-wide product setting itself must not silently discard the
-    // caller's budget.
-    using gpr::linalg::DistributedFactorization;
-    const auto mode = gpr::linalg::distributedFactorization();
-    const int original = gpr::linalg::configuredLinalgThreads();
-    gpr::linalg::configureDistributedFactorization(
-        DistributedFactorization::Reproducible);
     for (const int threads: {1, 3, 1}) {
-        gpr::linalg::configureLinalgThreads(threads);
-        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+        gpr::linalg::configureProductThreads(threads);
         EXPECT_EQ(Eigen::nbThreads(), threads);
 #ifdef GPR_HAVE_OPENBLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
@@ -79,14 +70,11 @@ TEST(LocalExecutorTest, ProductThreadConfigurationHonoursTheRequestedCount)
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
     }
-    gpr::linalg::configureLinalgThreads(original);
-    gpr::linalg::configureDistributedFactorization(mode);
+    gpr::linalg::configureProductThreads(1);
 }
 
-TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
+TEST(LocalExecutorTest, LinalgBudgetKeepsCanonicalProductsSingleThreaded)
 {
-    // Library mode exposes the same explicit product team. Deterministic
-    // kernels establish one-thread-per-tile scopes around reductions.
     using gpr::linalg::DistributedFactorization;
     const auto mode = gpr::linalg::distributedFactorization();
     const int original = gpr::linalg::configuredLinalgThreads();
@@ -95,20 +83,19 @@ TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
-        EXPECT_EQ(Eigen::nbThreads(), threads);
+        EXPECT_EQ(Eigen::nbThreads(), 1);
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
     }
-    // Switching modes preserves the configured product budget.
     gpr::linalg::configureLinalgThreads(3);
     gpr::linalg::configureDistributedFactorization(
         DistributedFactorization::Reproducible);
     EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 3);
 #ifdef GPR_HAVE_OPENBLAS
-    EXPECT_EQ(gpr::linalg::blasThreadCount(), 3);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #endif
     gpr::linalg::configureLinalgThreads(original);
     gpr::linalg::configureDistributedFactorization(mode);
@@ -171,7 +158,8 @@ TEST(LocalExecutorTest, BoundsConcurrentCallbacks)
             active.fetch_sub(1);
         });
         EXPECT_EQ(active.load(), 0);
-        EXPECT_GE(peak.load(), 1);
+        EXPECT_GE(peak.load(), threads > 1 ? 2 : 1)
+            << "configured worker team silently ran serially";
         EXPECT_LE(peak.load(), threads);
     }
 }
@@ -235,7 +223,7 @@ TEST(LocalExecutorTest, DriverDefaultKernelThreadsKeepTheLinalgTeam)
         gpr::linalg::configureKernelThreads(1);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 2);
         EXPECT_EQ(LocalExecutor{}.concurrency(), team);
-        EXPECT_EQ(Eigen::nbThreads(), 2);
+        EXPECT_EQ(Eigen::nbThreads(), 1);
     }
     gpr::linalg::configureLinalgThreads(1);
     gpr::linalg::configureKernelThreads(1);

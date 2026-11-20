@@ -54,16 +54,17 @@ parseDistributedFactorization(std::string_view name) noexcept;
 /// Keeping the call inside the library reaches private static BLAS symbols
 /// without exposing them to an oracle's BLAS runtime. The count is a
 /// process-wide run parameter; set it before constructing models. Eigen
-/// and BLAS expose this count outside canonical-kernel scopes. Canonical
-/// products lower their inner product team to one and spend the budget on
-/// independent fixed tiles, preserving their summation order. The count is
-/// also the OpenMP team of kernel and Hessian assembly. The OpenMP runtime
-/// receives the same count, so `OMP_NUM_THREADS` does not fight the team.
+/// and BLAS search products keep one fixed reduction order; canonical tiles
+/// and panels spend the requested budget in parallel without changing their
+/// inner product order. The count is also the OpenMP team of kernel and
+/// Hessian assembly. The OpenMP runtime receives the same count, so
+/// `OMP_NUM_THREADS` does not fight the team.
 void configureLinalgThreads(int threads);
 
 /// Thread count of Eigen and BLAS products alone, leaving
-/// configuredLinalgThreads() unchanged. Canonical kernels use this to enter
-/// and leave their one-thread-per-tile scope.
+/// configuredLinalgThreads() unchanged. This low-level control honours its
+/// argument; callers that require invariant reductions explicitly select one
+/// thread per independently scheduled tile.
 void configureProductThreads(int threads);
 
 /// Threads one rank devotes to independent tile products of the canonical
