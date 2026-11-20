@@ -428,7 +428,7 @@ the boundary and become a status.
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
 | =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed           |
-| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or gave non-finite parameters (=gpr_model_train_marginal_likelihood_checked= only) |
+| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked= only) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
