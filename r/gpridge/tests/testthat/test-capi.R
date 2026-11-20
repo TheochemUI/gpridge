@@ -385,19 +385,25 @@ fitted_dimer_model <- function() {
   list(model = model, rows = rows)
 }
 
+# The fitted hyperparameters, and so the evidence totals, depend on the
+# optimizer of the build (rgmin or the compatibility solver). The verdicts, the
+# laws of the one-nat budget and the call counts do not, and are what these
+# tests assert; the exact totals are pinned per configuration by the C and C++
+# tests.
 test_that("the evidence gate appends and refits with exact counts", {
   consts <- gpr_constants()
   fit <- fitted_dimer_model()
   model <- fit$model
   rows <- fit$rows
   oracle_calls <- length(rows)
+  fitted_lengthscale <- model_lengthscales(model)
   expected_verdict <- c(
     consts$GPR_ROWS_CONSISTENT, consts$GPR_ROWS_CONSISTENT,
     consts$GPR_ROWS_CONTRADICTED
   )
-  expected_evidence <- c(0.127893779389375, 0.127893779389375, 61.7892568597237)
   appends <- 0L
   warm_refits <- 0L
+  previous_total <- 0
   for (k in 1:3) {
     row <- dimer_row(c(1.3, 1.5, 0.8)[k])
     oracle_calls <- oracle_calls + 1L
@@ -407,7 +413,12 @@ test_that("the evidence gate appends and refits with exact counts", {
       matrix(row$gradient, nrow = 1L)
     )
     expect_identical(judged$verdict, expected_verdict[k])
-    expect_equal(judged$evidence_nats, expected_evidence[k], tolerance = 1e-9)
+    expect_identical(
+      judged$verdict == consts$GPR_ROWS_CONTRADICTED,
+      judged$evidence_nats >= 1
+    )
+    expect_gte(judged$evidence_nats, previous_total)
+    previous_total <- judged$evidence_nats
     expect_identical(model_n_observations(model), length(rows) - 1L)
     if (judged$verdict == consts$GPR_ROWS_CONSISTENT) {
       model_append_fixed(
@@ -423,25 +434,33 @@ test_that("the evidence gate appends and refits with exact counts", {
         do.call(rbind, lapply(rows, `[[`, "gradient"))
       )
       warm_refits <- warm_refits + 1L
+      previous_total <- 0
     }
     expect_identical(model_n_observations(model), length(rows))
   }
   expect_identical(appends, 2L)
   expect_identical(warm_refits, 1L)
   expect_identical(oracle_calls, 8L)
-  expect_equal(model_lengthscales(model), 0.0854198191157956, tolerance = 1e-9)
+  refitted_lengthscale <- model_lengthscales(model)
+  expect_true(is.finite(refitted_lengthscale) && refitted_lengthscale > 0)
+  expect_gt(abs(refitted_lengthscale - fitted_lengthscale), 1e-3)
 })
 
+# Exact forces with an energy a hundred posterior spreads off contradict the
+# posterior with exactly (100^2 - 1) / 2 nats, whichever optimizer fitted it.
 test_that("the evidence gate judges the energy and refuses a missing one", {
   consts <- gpr_constants()
   fit <- fitted_dimer_model()
   row <- dimer_row(1.3)
+  posterior <- model_predict_full(fit$model, row$position)
+  expect_gt(posterior$variance, 0)
   judged <- model_rows_agree(
-    fit$model, matrix(row$position, nrow = 1L), row$energy + 5,
-    matrix(row$gradient, nrow = 1L)
+    fit$model, matrix(row$position, nrow = 1L),
+    posterior$energy + 100 * sqrt(posterior$variance),
+    matrix(posterior$gradient, nrow = 1L)
   )
   expect_identical(judged$verdict, consts$GPR_ROWS_CONTRADICTED)
-  expect_equal(judged$evidence_nats, 346921.693777999, tolerance = 1e-9)
+  expect_equal(judged$evidence_nats, 4999.5, tolerance = 1e-6)
   expect_error(
     model_rows_agree(
       fit$model, matrix(row$position, nrow = 1L), numeric(0),

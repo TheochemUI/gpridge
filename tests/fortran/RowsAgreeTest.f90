@@ -5,7 +5,11 @@
 ! forces against a running one-nat budget, appended at fixed hyperparameters
 ! when the posterior explains them and answered by a warm refit when it does
 ! not. Verdicts, running totals and oracle calls are exact properties of this
-! fixed fixture.
+! fixed fixture in the optimizer configuration of the build: the marginal
+! likelihood fit is run by the rgmin L-BFGS or by the compatibility solver of
+! a -Duse_rgmin=disabled build and lands on different hyperparameters. The
+! build passes which one as the only command-line argument, `rgmin` or
+! `compat`; any other value, or none, stops the test.
 
 program rows_agree_test
   use, intrinsic :: iso_c_binding
@@ -20,16 +24,44 @@ program rows_agree_test
       [0.95d0, 1.05d0, 1.2d0, 1.4d0, 1.7d0, 1.3d0, 1.5d0, 0.8d0]
   integer, parameter :: expected_verdict(n_incoming) = &
       [GPR_ROWS_CONSISTENT, GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED]
-  real(c_double), parameter :: expected_evidence(n_incoming) = &
+  real(c_double), parameter :: rgmin_evidence(n_incoming) = &
       [0.127893779389375d0, 0.127893779389375d0, 61.7892568597237d0]
+  real(c_double), parameter :: compat_evidence(n_incoming) = &
+      [0.12355774151481569d0, 0.12355774151481569d0, 61.431833043998495d0]
+  real(c_double), parameter :: rgmin_fit = 0.351355913282079d0
+  real(c_double), parameter :: compat_fit = 0.35205096458692481d0
+  real(c_double), parameter :: rgmin_warm = 0.0854198191157956d0
+  real(c_double), parameter :: compat_warm = 0.060673582744928414d0
 
   type(AtomsConfig) :: atoms
   type(GPModel) :: model
   type(ModelConfig) :: config
   type(MarginalLikelihoodReport) :: fit_report
   real(c_double) :: R(n_total * n_coords), E(n_total), G(n_total * n_coords)
-  real(c_double) :: lengthscale(1), evidence, shifted
+  real(c_double) :: lengthscale(1), evidence
+  real(c_double) :: mean_energy, variance_energy, mean_gradient(n_coords)
+  real(c_double) :: variance_gradient(n_coords)
+  real(c_double) :: expected_evidence(n_incoming)
+  real(c_double) :: expected_fit, expected_warm
+  character(len=16) :: solver
   integer :: ierr, verdict, i, n_rows, appends, warm_refits, oracle_calls
+  integer :: solver_length
+
+  if (command_argument_count() /= 1) &
+    error stop 'expected one argument: rgmin or compat'
+  call get_command_argument(1, solver, solver_length)
+  select case (solver(1:solver_length))
+  case ('rgmin')
+    expected_evidence = rgmin_evidence
+    expected_fit = rgmin_fit
+    expected_warm = rgmin_warm
+  case ('compat')
+    expected_evidence = compat_evidence
+    expected_fit = compat_fit
+    expected_warm = compat_warm
+  case default
+    error stop 'unknown solver configuration: expected rgmin or compat'
+  end select
 
   oracle_calls = 0
   do i = 1, n_train
@@ -45,7 +77,7 @@ program rows_agree_test
   call model%train_marginal_likelihood(R(1:n_train * n_coords), E(1:n_train), &
       G(1:n_train * n_coords), n_train, n_coords, fit_report, lengthscale, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'evidence fit failed'
-  if (abs(lengthscale(1) - 0.351355913282079d0) > 1.0d-9) &
+  if (abs(lengthscale(1) - expected_fit) > 1.0d-9) &
     error stop 'unexpected fitted length scale'
 
   n_rows = n_train
@@ -60,6 +92,8 @@ program rows_agree_test
         GPR_NORM_L2, verdict, evidence, ierr)
     if (ierr /= GPR_SUCCESS) error stop 'rows_agree failed'
     if (verdict /= expected_verdict(i)) error stop 'unexpected verdict'
+    if ((verdict == GPR_ROWS_CONTRADICTED) .neqv. (evidence >= 1.0d0)) &
+      error stop 'verdict does not follow the one-nat budget'
     if (abs(evidence - expected_evidence(i)) > 1.0d-8) &
       error stop 'unexpected running evidence'
     if (model%n_observations() /= n_rows - 1) error stop 'judging kept rows'
@@ -81,7 +115,7 @@ program rows_agree_test
   if (oracle_calls /= n_total) error stop 'unexpected oracle count'
   call model%get_lengthscales(lengthscale, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'get_lengthscales failed'
-  if (abs(lengthscale(1) - 0.0854198191157956d0) > 1.0d-9) &
+  if (abs(lengthscale(1) - expected_warm) > 1.0d-9) &
     error stop 'warm refit hyperparameters changed'
 
   ! Forces alone are not judged: the energy of a row is refused when absent
@@ -95,13 +129,19 @@ program rows_agree_test
   call model%train_marginal_likelihood(R(1:n_train * n_coords), E(1:n_train), &
       G(1:n_train * n_coords), n_train, n_coords, fit_report, lengthscale, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'second evidence fit failed'
-  shifted = E(n_train + 1) + 5.0d0
+  ! Exact forces with an energy a hundred posterior spreads off: the
+  ! evidence is (100**2 - 1) / 2 nats whichever optimizer fitted the model.
+  call model%predict_full(R(n_train * n_coords + 1:(n_train + 1) * n_coords), &
+      mean_energy, mean_gradient, variance_energy, variance_gradient, &
+      n_coords, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'predict_full failed'
+  if (.not. variance_energy > 0.0d0) error stop 'no posterior spread'
   call model%rows_agree(R(n_train * n_coords + 1:(n_train + 1) * n_coords), &
-      [shifted], G(n_train * n_coords + 1:(n_train + 1) * n_coords), 1, &
+      [mean_energy + 100.0d0 * sqrt(variance_energy)], mean_gradient, 1, &
       n_coords, GPR_NORM_L2, verdict, evidence, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'shifted rows_agree failed'
   if (verdict /= GPR_ROWS_CONTRADICTED) error stop 'energy surprise accepted'
-  if (abs(evidence - 346921.693777999d0) > 1.0d-9 * 346921.693777999d0) &
+  if (abs(evidence - 4999.5d0) > 1.0d-6 * 4999.5d0) &
     error stop 'unexpected energy evidence'
 
   ! A released model has no handle: both calls are refused with the typed

@@ -346,7 +346,9 @@ def _dimer_core_gp():
     gp.set_hyperparameters(obs, cfg)
     gp.optimize(obs)
     report = gp.train_marginal_likelihood(obs)
-    assert report["lengthscales"][0] == pytest.approx(0.3513225151141971, rel=1e-5)
+    # Where the fit lands depends on the optimizer of the build (rgmin or the
+    # compatibility solver), so the tests below assert what holds for both.
+    assert np.isfinite(report["lengthscales"][0]) and report["lengthscales"][0] > 0.0
     return gp, obs, cfg
 
 
@@ -371,20 +373,26 @@ def _stack(first, second):
 def test_core_evidence_gate_appends_and_refits_with_exact_counts():
     gp, obs, cfg = _dimer_core_gp()
     oracle_calls = obs.R.shape[0]
+    fitted_lengthscale = gp.get_length_scales()[0]
     expected = [
-        (gpr_optim.RowsVerdict.Consistent, 0.12804211112156394),
-        (gpr_optim.RowsVerdict.Consistent, 0.12804211112156394),
-        (gpr_optim.RowsVerdict.Contradicted, 61.801435390690486),
+        gpr_optim.RowsVerdict.Consistent,
+        gpr_optim.RowsVerdict.Consistent,
+        gpr_optim.RowsVerdict.Contradicted,
     ]
     appends = 0
     warm_refits = 0
     spent = 0.0
-    for (verdict, total), distance in zip(expected, (1.3, 1.5, 0.8)):
+    for verdict, distance in zip(expected, (1.3, 1.5, 0.8)):
         row = _dimer_row(distance)
         oracle_calls += 1
         judged = gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, spent)
         assert judged["verdict"] == verdict
-        assert judged["evidence_nats"] == pytest.approx(total, rel=1e-5)
+        # A row is contradicted exactly when the running total reaches one
+        # nat, and the total only grows until a fit resets it.
+        assert (judged["verdict"] == gpr_optim.RowsVerdict.Contradicted) == (
+            judged["evidence_nats"] >= 1.0
+        )
+        assert judged["evidence_nats"] >= spent
         spent = judged["evidence_nats"]
         if verdict == gpr_optim.RowsVerdict.Consistent:
             obs = gp.append_fixed(obs, row)
@@ -396,22 +404,30 @@ def test_core_evidence_gate_appends_and_refits_with_exact_counts():
             spent = 0.0
         assert obs.R.shape[0] == 5 + appends + warm_refits
     assert (appends, warm_refits, oracle_calls) == (2, 1, 8)
+    refitted = gp.get_length_scales()[0]
+    assert np.isfinite(refitted) and refitted > 0.0
+    assert abs(refitted - fitted_lengthscale) > 1e-3
 
 
 def test_core_rows_agree_judges_energy_and_budget_arguments():
     gp, _, _ = _dimer_core_gp()
     row = _dimer_row(1.3)
 
-    # Exact forces with a wrong energy contradict the posterior.
-    shifted = _dimer_row(1.3)
-    shifted.E = row.E + 5.0
-    judged = gp.rows_agree(shifted)
+    # Exact forces with an energy a hundred posterior spreads off contradict
+    # the posterior with exactly (100^2 - 1) / 2 nats, whichever optimizer
+    # fitted it.
+    mean_energy, mean_gradient, var_energy, _ = gp.predict_full(row.R)
+    assert var_energy[0, 0] > 0.0
+    surprised = _dimer_row(1.3)
+    surprised.E = mean_energy + 100.0 * np.sqrt(var_energy)
+    surprised.G = mean_gradient
+    judged = gp.rows_agree(surprised)
     assert judged["verdict"] == gpr_optim.RowsVerdict.Contradicted
-    assert judged["evidence_nats"] == pytest.approx(346989.4586536116, rel=1e-5)
+    assert judged["evidence_nats"] == pytest.approx(4999.5, rel=1e-6)
 
     # The caller's running total is added to the evidence of the rows.
     first = gp.rows_agree(row)
-    assert first["evidence_nats"] == pytest.approx(0.12804211112156394, rel=1e-5)
+    assert 0.0 < first["evidence_nats"] < 1.0
     second = gp.rows_agree(
         row, gpr_optim.ConvergenceNorm.L2, first["evidence_nats"]
     )
