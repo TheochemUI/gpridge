@@ -291,6 +291,26 @@ end
     @test_throws ErrorException bq_dimension(bq)
 end
 
+# A handle read by handle(bq) is a raw pointer, so the Julia object that owns
+# it must stay reachable until the C call returns, or its finalizer may free
+# the handle first. This checks the source of every wrapper that passes one:
+# structural, because a collection between handle(bq) and the call cannot be
+# provoked on demand.
+@testset "Bayesian quadrature calls keep the handle owner alive" begin
+    source = read(joinpath(dirname(pathof(GPRidge)), "capi.jl"), String)
+    lines = split(source, '\n')
+    calls = [i for i in eachindex(lines)
+             if occursin("ccall((:gpr_bq_", lines[i]) &&
+                !occursin("gpr_bq_config_defaults", lines[i]) &&
+                !occursin("gpr_bq_create", lines[i]) &&
+                !occursin("gpr_bq_destroy", lines[i])]
+    @test length(calls) == 29
+    unprotected = [i for i in calls
+                   if !any(occursin(r"GC\.@preserve[^\n]*\bbq\b", lines[j])
+                           for j in max(1, i - 2):i)]
+    @test isempty(unprotected)
+end
+
 @testset "model" begin
     n_obs = 4
     n_coords = 6
