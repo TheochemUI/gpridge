@@ -620,6 +620,25 @@ test(
     env: test_env,
     timeout: 300,
 )
+example_capi_prior = executable(
+    'example_capi_prior_algebra',
+    files('../examples/capi_prior_algebra.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test(
+    'example_capi_prior_algebra',
+    example_capi_prior,
+    env: test_env,
+    timeout: 60,
+)
 example_fortran_neb = executable(
     'example_fortran_neb_muller_brown',
     files('../fortran/gpr_optim.f90', '../examples/fortran_neb_muller_brown.f90'),
@@ -1005,6 +1024,18 @@ test_array = [  #
     ],
     ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
     [
+        'test_kernel_algebra',
+        files('gpr/covariance_functions/KernelAlgebraTest.cpp'),
+    ],
+    [
+        'test_surface_prior_mean',
+        files('gpr/prior/SurfacePriorMeanTest.cpp'),
+    ],
+    [
+        'test_multifidelity_committee',
+        files('gpr/prior/MultiFidelityAndCommitteeTest.cpp'),
+    ],
+    [
         'test_kernel_block_audit',
         files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),
     ],
@@ -1093,6 +1124,7 @@ test_array = [  #
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
     ['test_capi_neb_request', files('gpr/capi/CapiNebRequestTest.cpp')],
     ['test_capi_cpp_wrapper', files('gpr/capi/CapiCppWrapperTest.cpp')],
+    ['test_capi_prior_algebra', files('gpr/capi/CapiPriorAlgebraTest.cpp')],
     [
         'test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp'),
