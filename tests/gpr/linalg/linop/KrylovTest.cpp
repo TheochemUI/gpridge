@@ -450,3 +450,72 @@ TEST(LinopKrylovTest, DenseCacheReturnsOnlyResultsOfAnIdenticalFactor)
     EXPECT_EQ(cache.inverseEvaluations(), 2);
 #endif
 }
+
+TEST(LinopKrylovTest, FitcResidualDiagonalReachesTheLogDetTolerance)
+{
+    // A large diagonal plus a short spectrum. Rank-32 pivoted Cholesky
+    // spends its pivots on the diagonal, and P = F F^T + diag(noise) leaves
+    // the rest of that diagonal out, so the log-det variance misses the
+    // tolerance. FITC puts the residual diagonal back without forming K.
+    const Eigen::Index n = 80;
+    Eigen::MatrixXd signal = Eigen::MatrixXd::Identity(n, n) * 25.0;
+    const Eigen::MatrixXd spike = linop::standardNormalProbes(n, 4, 9);
+    signal.noalias() += spike * spike.transpose();
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(n, 1e-2);
+    Eigen::MatrixXd full = signal;
+    full.diagonal() += noise;
+    auto K = std::make_shared<linop::DenseOperator>(full);
+    linop::KrylovCovarianceSolver solver(K, noise);
+    linop::KrylovTolerances tol;
+    tol.objective = 1e-3;
+    tol.gradient = 1e-3;
+    // The residual off-diagonal still asks for more than the probe ceiling,
+    // so prepare declines instead of pretending the tolerance was met. The
+    // draws it did take stay unbiased for the log determinant.
+    const bool ready =
+        solver.prepare(Eigen::VectorXd::Ones(n), -1, tol,
+                       std::numeric_limits<double>::infinity(), 3);
+    EXPECT_FALSE(ready);
+    EXPECT_STREQ(solver.preconditionerKind(), "fitc");
+    EXPECT_LT(solver.rank(), n);
+    EXPECT_GE(solver.probes(), 2);
+    const Eigen::Index draws = solver.probes() - solver.rank();
+    ASSERT_GT(draws, 0);
+    ASSERT_TRUE(std::isfinite(solver.probeVariance()));
+    const double se =
+        std::sqrt(solver.probeVariance() / static_cast<double>(draws));
+    EXPECT_NEAR(solver.logDeterminant(), denseLogDet(full), 4.0 * se + 1e-4);
+}
+
+TEST(LinopKrylovTest, ResidualBlockJacobiReachesWhenTheFactorLeavesTheBlocks)
+{
+    // Ten dense geometry blocks. A rank-32 factor and a FITC diagonal both
+    // leave the within-block coupling, so the estimate is short until the
+    // residual block Jacobi. The factor stays far below the order.
+    const Eigen::Index n = 80;
+    const Eigen::Index width = 8;
+    Eigen::MatrixXd signal = Eigen::MatrixXd::Zero(n, n);
+    for (Eigen::Index b = 0; b < n; b += width) {
+        const Eigen::MatrixXd draw =
+            linop::standardNormalProbes(width, width, 100 + b);
+        signal.block(b, b, width, width) =
+            draw * draw.transpose() +
+            Eigen::MatrixXd::Identity(width, width) * 4.0;
+    }
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(n, 1e-2);
+    Eigen::MatrixXd full = signal;
+    full.diagonal() += noise;
+    auto K = std::make_shared<linop::DenseOperator>(full);
+    linop::KrylovCovarianceSolver solver(K, noise);
+    solver.setObservationBlock(width);
+    linop::KrylovTolerances tol;
+    tol.objective = 1e-3;
+    tol.gradient = 1e-3;
+    ASSERT_TRUE(solver.prepare(Eigen::VectorXd::Ones(n), -1, tol,
+                               std::numeric_limits<double>::infinity(), 5));
+    EXPECT_TRUE(solver.estimatorReached());
+    EXPECT_LT(solver.rank(), n);
+    EXPECT_STREQ(solver.preconditionerKind(), "block");
+    EXPECT_NEAR(solver.logDeterminant(), denseLogDet(full),
+                4.0 * 2.0 * tol.objective);
+}

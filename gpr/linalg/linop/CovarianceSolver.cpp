@@ -235,8 +235,10 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
     // Tens of probes. A rank that would finish the factor is refused:
     // completing it is the dense Cholesky, and that switch is the caller's
     // explicit option, not this solver's. The default factor is a short
-    // pivoted Cholesky. Block Jacobi is the rank-zero base, used when the
-    // caller asks for it; growing the pivot replaces that base.
+    // pivoted Cholesky, P = F F^T + diag(s). When that estimate misses the
+    // tolerance, the next rung is the FITC diagonal of the pivot residual,
+    // and the one after that is block Jacobi on the residual's observation
+    // blocks. None of them stores K or finishes the factor.
     constexpr Eigen::Index kProbeCeiling = 32;
     constexpr Eigen::Index kRankCeiling = 32;
     const Eigen::Index rank_limit =
@@ -247,6 +249,24 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
     const auto kernel = std::make_shared<ShiftedOperator>(
         covariance_, Eigen::VectorXd(-added_diagonal_));
     const double logdet_target = 2.0 * tolerances.objective;
+    // Pivot, then FITC, then residual block Jacobi. Explicit ranks stay on
+    // the pivot rung: a caller who asked for a diagonal or a fixed rank
+    // gets that factor, not a quieter substitute.
+    enum class Strength { Pivot, Fitc, Block };
+    Strength strength = Strength::Pivot;
+    auto advance = [&]() -> bool {
+        if (!adaptive) return false;
+        if (strength == Strength::Pivot) {
+            strength = Strength::Fitc;
+            return true;
+        }
+        if (strength == Strength::Fitc && observation_block_ > 1 &&
+            n % observation_block_ == 0) {
+            strength = Strength::Block;
+            return true;
+        }
+        return false;
+    };
 
     for (;;) {
         if (rank_goal == 0 && observation_block_ > 1 &&
@@ -267,14 +287,53 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
             preconditioner_ = PivotedCholeskyPreconditioner(
                 Eigen::MatrixXd(n, 0), added_diagonal_);
             preconditioner_.setBlockJacobi(std::move(blocks));
+            preconditioner_kind_ = "block";
         } else {
             const PartialCholesky pivots = partialPivotedCholesky(
                 *kernel, [&](Eigen::Index r, double, double spent) {
                     return r < rank_goal && flops_ + spent < flop_budget;
                 });
             flops_ += pivots.flops;
+            // FITC puts the pivot residual on the diagonal, so P and K
+            // share a diagonal. The block rung instead keeps that residual
+            // inside the observation blocks, and does not add it twice.
+            Eigen::VectorXd shift = added_diagonal_;
+            if (strength == Strength::Fitc) {
+                const Eigen::VectorXd residual =
+                    pivots.residual_diagonal.cwiseMax(0.0);
+                if (residual.size() == n && residual.allFinite())
+                    shift += residual;
+            }
             preconditioner_ =
-                PivotedCholeskyPreconditioner(pivots.factor, added_diagonal_);
+                PivotedCholeskyPreconditioner(pivots.factor, shift);
+            preconditioner_kind_ =
+                strength == Strength::Fitc ? "fitc" : "pivot";
+            if (strength == Strength::Block && observation_block_ > 1 &&
+                n % observation_block_ == 0) {
+                const Eigen::Index width = observation_block_;
+                const Eigen::Index count = n / width;
+                const Eigen::MatrixXd& factor = pivots.factor;
+                std::vector<Eigen::MatrixXd> blocks;
+                blocks.reserve(static_cast<std::size_t>(count));
+                for (Eigen::Index b = 0; b < count; ++b) {
+                    Eigen::MatrixXd block(width, width);
+                    for (Eigen::Index j = 0; j < width; ++j) {
+                        const Eigen::Index column_index = b * width + j;
+                        Eigen::VectorXd column = kernel->column(column_index);
+                        if (factor.cols() != 0)
+                            column.noalias() -=
+                                factor * factor.row(column_index).transpose();
+                        block.col(j) = column.segment(b * width, width);
+                        block(j, j) += added_diagonal_(column_index);
+                        if (!(block(j, j) > 0.0))
+                            block(j, j) = added_diagonal_(column_index);
+                        flops_ += kernel->applyFlops(1);
+                    }
+                    blocks.push_back(std::move(block));
+                }
+                preconditioner_.setBlockJacobi(std::move(blocks));
+                preconditioner_kind_ = "block";
+            }
         }
         // A short pivot factor grows the rank. It never finishes as a
         // factorization of the whole order.
@@ -291,6 +350,7 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         };
         if (!preconditioner_.valid()) {
             if (grow_rank()) continue;
+            if (advance()) continue;
             return false;
         }
         const double logdet_p = preconditioner_.logDeterminant();
@@ -334,16 +394,20 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
             BatchSolveSettings settings;
             settings.tolerance = Eigen::VectorXd::Constant(B.cols(), residual);
             settings.flop_budget = flop_budget - flops_;
-            // A few dozen steps. Reaching the cap with a live residual
-            // grows the factor; it does not run a basis the size of the
-            // order, which is a factorization.
-            settings.max_iterations = 48;
+            // A few dozen steps on the pivot rung. The stronger rungs get
+            // a longer basis because their residual is what CG is chewing
+            // on, and the cap still stays far below the order.
+            settings.max_iterations = strength == Strength::Pivot ? 48 : 96;
             const BatchSolve solved = batchConjugateGradients(
                 *covariance_, preconditioner_, B, settings);
             flops_ += solved.flops;
             if (!solved.converged) {
                 if (solved.budget_exhausted) return false;
                 if (grow_rank()) {
+                    grow = true;
+                    break;
+                }
+                if (advance()) {
                     grow = true;
                     break;
                 }
@@ -356,17 +420,28 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
             logdet_draws_.resize(l);
             Eigen::VectorXd spread(l);
             Eigen::VectorXd residual_trace(l);
+            bool quadrature_failed = false;
             for (Eigen::Index j = 0; j < l; ++j) {
                 const double q = lanczosLogQuadrature(solved, 1 + m + j);
                 const double q2 =
                     lanczosSquaredLogQuadrature(solved, 1 + m + j);
-                if (!std::isfinite(q) || !std::isfinite(q2)) return false;
+                if (!std::isfinite(q) || !std::isfinite(q2)) {
+                    quadrature_failed = true;
+                    break;
+                }
                 logdet_draws_(j) = logdet_p + q;
                 spread(j) = q2;
                 residual_trace(j) = probe_solutions_.col(k + j).dot(
                                         probe_preconditioned_.col(k + j)) *
                                     static_cast<double>(l) /
                                     static_cast<double>(m);
+            }
+            if (quadrature_failed) {
+                if (advance()) {
+                    grow = true;
+                    break;
+                }
+                return false;
             }
             // One draw of v^T log(P^{-1/2} K P^{-1/2}) v has variance
             // 2 |log(P^{-1/2} K P^{-1/2})|_F^2, which q2 estimates.
@@ -393,7 +468,13 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
                 grow = true;
                 break;
             }
-            if (adaptive && needed > kProbeCeiling) return false;
+            if (adaptive && needed > kProbeCeiling) {
+                if (advance()) {
+                    grow = true;
+                    break;
+                }
+                return false;
+            }
             const double per_probe =
                 solved.flops / static_cast<double>(B.cols());
             if (flops_ + per_probe * static_cast<double>(needed - l) >

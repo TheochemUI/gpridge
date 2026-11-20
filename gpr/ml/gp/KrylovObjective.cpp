@@ -532,11 +532,12 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
         std::fprintf(
             stderr,
             "operator-mbcg order=%lld rank=%lld block=%lld probes=%lld "
-            "grad_variance=%.8g tolerance=%.8g status=%s\n",
+            "grad_variance=%.8g tolerance=%.8g precond=%s status=%s\n",
             static_cast<long long>(n), static_cast<long long>(solver->rank()),
             static_cast<long long>(state->permuted && n_chan > 1 ? n_chan : 0),
             static_cast<long long>(solver->probes()),
-            solver->estimatorVariance(), solver->estimatorTolerance(), status);
+            solver->estimatorVariance(), solver->estimatorTolerance(),
+            solver->preconditionerKind(), status);
         std::fflush(stderr);
         const bool short_estimate = !ready || !solver->estimatorReached();
         if (short_estimate && operator_allow_dense_) {

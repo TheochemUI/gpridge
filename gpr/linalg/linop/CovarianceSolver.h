@@ -160,10 +160,16 @@ public:
         return alpha_;
     }
     /// Contiguous observation block, 0 when the Gram has no geometry blocks.
-    /// A block larger than one selects the block-Jacobi preconditioner.
+    /// The stronger rung uses these as block-Jacobi blocks. The default
+    /// rung is the pivoted Cholesky, not the blocks.
     void setObservationBlock(Eigen::Index block)
     {
         observation_block_ = block > 1 ? block : 0;
+    }
+    /// Which rung produced the factor: "pivot", "fitc", or "block".
+    [[nodiscard]] const char* preconditionerKind() const noexcept
+    {
+        return preconditioner_kind_;
     }
     /// True when the Hutch++ standard error is within the tolerance.
     [[nodiscard]] bool estimatorReached() const noexcept
@@ -234,6 +240,7 @@ private:
     double estimator_tolerance_ = 0.0;
     bool estimator_reached_ = false;
     Eigen::Index observation_block_ = 0;
+    const char* preconditioner_kind_ = "pivot";
     Eigen::Index subspace_columns_ = 0;
     /// Rank of a completed factor when it is not stored as the Woodbury
     /// factor. Negative leaves rank() on the pivoted-Cholesky factor.
