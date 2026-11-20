@@ -1069,3 +1069,85 @@ TEST(EndpointConnectivity, MinimumChecksCostLessThanTheCartesianStencil)
     EXPECT_GT(report.calls_endpoint_check, 0);
     EXPECT_GT(report.calls_end_check, 0);
 }
+
+// A symmetric pseudorotation mode has equal magnitude and opposite sign on two
+// coordinates, so argmax|component| flips forward and reverse on ~1e-4 A
+// saddle perturbations. Both the endpoint-chord projection and the relative
+// 1e-3 tie-breaking fallback must keep forward and reverse on the same basins.
+TEST(EndpointConnectivity, SymmetricSaddlePerturbationKeepsForwardReverseLabels)
+{
+    // Four-atom surface where atoms 0 and 1 form a pinned scaffold and
+    // atoms 2 and 3 move antisymmetrically along z: q = (z2 - z3)/sqrt(2)
+    // is the double-well reaction coordinate with minima at q = -1
+    // (reactant) and q = +1 (product) and saddle at q = 0, while
+    // s = (z2 + z3)/sqrt(2) is harmonic with a cubic coupling s * q^2
+    // that tilts the Hessian at the saddle when s != 0. Because atoms 2
+    // and 3 sit at identical (x, y) = (0, 0), the mode (z2, z3) =
+    // (1, -1)/sqrt(2) has zero net translation and zero net torque around
+    // all three axes, so it is purely vibrational and its two non-zero
+    // components (indices 8 and 11) have identical magnitude at the exact
+    // saddle. A +/-1e-4 A perturbation in z2 or z3 flips which of
+    // |mode(8)| and |mode(11)| is strictly larger.
+    const std::vector<int> numbers{6, 6, 1, 1};
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(4);
+    const auto geometry = [](double z2, double z3) {
+        Eigen::VectorXd x = Eigen::VectorXd::Zero(12);
+        x(0) = 1.5;
+        x(3) = -1.5;
+        x(4) = 1.0;
+        x(8) = z2;
+        x(11) = z3;
+        return x;
+    };
+    const Eigen::VectorXd ref = geometry(0.0, 0.0);
+    const auto surface = [&](const Eigen::VectorXd& x) {
+        constexpr double kPin = 30.0;
+        constexpr double kSoft = 10.0;
+        constexpr double kHeight = 8.0;
+        constexpr double kCoupling = 2.0;
+        const double inv_sqrt2 = 1.0 / std::sqrt(2.0);
+        const double z2 = x(8);
+        const double z3 = x(11);
+        const double q = (z2 - z3) * inv_sqrt2;
+        const double s = (z2 + z3) * inv_sqrt2;
+        const double well = q * q - 1.0;
+        double energy =
+            kHeight * well * well + 0.5 * kSoft * s * s + kCoupling * s * q * q;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(12);
+        for (int idx = 0; idx < 12; ++idx) {
+            if (idx == 8 || idx == 11) continue;
+            const double d = x(idx) - ref(idx);
+            energy += 0.5 * kPin * d * d;
+            gradient(idx) = kPin * d;
+        }
+        const double dE_dq = 4.0 * kHeight * well * q + 2.0 * kCoupling * s * q;
+        const double dE_ds = kSoft * s + kCoupling * q * q;
+        gradient(8) = (dE_dq + dE_ds) * inv_sqrt2;
+        gradient(11) = (-dE_dq + dE_ds) * inv_sqrt2;
+        return std::pair{energy, gradient};
+    };
+
+    const double inv_sqrt2 = 1.0 / std::sqrt(2.0);
+    const Eigen::VectorXd reactant = geometry(-inv_sqrt2, inv_sqrt2);
+    const Eigen::VectorXd product = geometry(inv_sqrt2, -inv_sqrt2);
+    const Eigen::VectorXd saddle_plus = geometry(1e-4, 0.0);
+    const Eigen::VectorXd saddle_minus = geometry(0.0, 1e-4);
+    const double tolerance = 0.01;
+
+    const auto report_plus = gpr::optim::reportEndpointConnectivity(
+        saddle_plus, masses, tolerance, reactant, product, numbers, surface);
+    const auto report_minus = gpr::optim::reportEndpointConnectivity(
+        saddle_minus, masses, tolerance, reactant, product, numbers, surface);
+    ASSERT_TRUE(report_plus.connected)
+        << gpr::optim::formatEndpointConnectivity(report_plus);
+    ASSERT_TRUE(report_minus.connected)
+        << gpr::optim::formatEndpointConnectivity(report_minus);
+    // The raw component magnitudes swap order between the two +/-1e-4 A
+    // perturbations, yet signed_mode keeps the same orientation and the
+    // forward walk lands in the product basin on both perturbations.
+    EXPECT_GT(report_plus.mode.dot(report_minus.mode), 0.9999);
+    EXPECT_LT(report_plus.forward_product, report_plus.forward_reactant);
+    EXPECT_LT(report_minus.forward_product, report_minus.forward_reactant);
+    EXPECT_LT(report_plus.reverse_reactant, report_plus.reverse_product);
+    EXPECT_LT(report_minus.reverse_reactant, report_minus.reverse_product);
+}
