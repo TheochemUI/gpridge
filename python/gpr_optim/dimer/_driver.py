@@ -235,8 +235,8 @@ class GPDimer(ObservableDriver):
 
     def run(
         self,
-        fmax: float = 0.05,
-        steps: int = 200,
+        fmax: Optional[float] = None,
+        steps: Optional[int] = None,
         max_oracle_calls: Optional[int] = None,
         max_wall_seconds: Optional[float] = None,
     ) -> bool:
@@ -250,13 +250,16 @@ class GPDimer(ObservableDriver):
 
         Parameters
         ----------
-        fmax : float, default 0.05
+        fmax : float, optional
             Force criterion in eV/Angstrom: the search stops as converged when
             the norm of the force on the dimer midpoint, the L2 norm unless
-            ``convergence_force_norm`` selects another, is below it.
-        steps : int, default 200
+            ``convergence_force_norm`` selects another, is below it. The
+            default ``None`` keeps ``T_dimer`` of the dimer parameters, 0.1,
+            which ``gprd`` uses too.
+        steps : int, optional
             Limit on the outer relaxation phases, the alternations between the
-            surrogate and the oracle.
+            surrogate and the oracle. The default ``None`` keeps
+            ``num_bigiter`` of the dimer parameters, 300, as in ``gprd``.
         max_oracle_calls : int, optional
             Limit on evaluations of the true potential, the index stencil
             included. The search stops before a call that would exceed it, so
@@ -286,10 +289,12 @@ class GPDimer(ObservableDriver):
         # translation methods and every tolerance at zero; the search needs
         # the settings gprd runs with.
         params.update(canonical_dimer_parameters(1 if self.verbose else 0))
-        params["T_dimer"] = float(fmax)
+        if fmax is not None:
+            params["T_dimer"] = float(fmax)
         if self.convergence_force_norm is not None:
             params["convergence_force_norm"] = self.convergence_force_norm
-        params["num_bigiter"] = int(steps)
+        if steps is not None:
+            params["num_bigiter"] = int(steps)
 
         # The dimer's coordinates, observations and orientation cover the
         # moving atoms only; the potential still sees every atom.

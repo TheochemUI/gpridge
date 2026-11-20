@@ -1,0 +1,1 @@
+`GPDimer.run` without `fmax` and `steps` now keeps the force tolerance `T_dimer` and the outer-iteration limit `num_bigiter` of its dimer parameters, 0.1 eV/Angstrom and 300 for the canonical parameters, which `gprd` uses too. It used to replace them with 0.05 eV/Angstrom and 200. A value that is passed still replaces them.

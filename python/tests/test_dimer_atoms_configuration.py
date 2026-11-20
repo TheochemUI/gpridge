@@ -64,6 +64,36 @@ def test_gp_dimer_forwards_a_model_profile_to_its_gp():
     assert dimer.oracle_calls > 0
 
 
+def test_gp_dimer_run_keeps_the_tolerance_and_limit_of_its_parameters(monkeypatch):
+    from ase.calculators.emt import EMT
+    from gpr_optim import GaussianProcess, _core
+    from gpr_optim.dimer import GPDimer
+
+    real = _core.AtomicDimer
+    seen = []
+
+    class Recording:
+        def __init__(self):
+            self._dimer = real()
+
+        def initialize(self, params, *args):
+            seen.append((params["T_dimer"], params["num_bigiter"]))
+            return self._dimer.initialize(params, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._dimer, name)
+
+    monkeypatch.setattr(_core, "AtomicDimer", Recording)
+    canonical = _core.canonical_dimer_parameters(0)
+    for kwargs in ({}, {"fmax": 0.05, "steps": 7}):
+        gp = GaussianProcess(uncertainty="map")
+        GPDimer(_cu2(), oracle=EMT(), gp=gp, verbose=False).run(
+            max_oracle_calls=2, **kwargs
+        )
+    assert (canonical["T_dimer"], canonical["num_bigiter"]) == (0.1, 300)
+    assert seen == [(0.1, 300), (0.05, 7)]
+
+
 class _DoubleWell:
     """Pair energy a (r - 1)^2 (r - 2)^2: minima at 1 and 2, barrier top at 1.5."""
 
