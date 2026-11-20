@@ -333,6 +333,7 @@ program gp_neb_test
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'GP NEB accepted short arrays'
   if (path%is_valid()) error stop 'failed GP NEB returned a path'
 
+  deallocate(plain_energies)
   print '(a)', 'fortran GP NEB test passed'
 
 contains
