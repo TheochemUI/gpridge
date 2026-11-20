@@ -2865,6 +2865,7 @@ if get_option('do_install')
             'CovarianceEquilibration.h',
             'CusolverBackend.h',
             'DenseFactorOperations.h',
+            'DenseFactorTrace.h',
             'DenseLLTInverse.h',
             'DistributedState.h',
             'EigenBackend.h',
