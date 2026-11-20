@@ -988,10 +988,18 @@ minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
 }
 
 .merge_rules <- c(poe = 0L, gpoe = 1L, bcm = 2L, rbcm = 3L)
+.koh_kernels <- c(se = 0L, matern52 = 1L)
+
+.point_matrix <- function(x, what) {
+  if (!is.matrix(x)) stop(what, " must be a numeric matrix, one point per row")
+  storage.mode(x) <- "double"
+  x
+}
 
 #' Squared-exponential kernel
 #'
-#' @param lengths Numeric lengthscales, one per coordinate.
+#' @param lengths Numeric lengthscales: one for an isotropic kernel, otherwise
+#'   one per coordinate.
 #' @param variance Signal variance.
 #' @return A `gpr_kernel` handle.
 #' @export
@@ -1002,7 +1010,7 @@ kernel_se <- function(lengths, variance) {
 
 #' Matern-5/2 kernel
 #'
-#' @param lengths Numeric lengthscales, one per coordinate.
+#' @param lengths Numeric lengthscales, as for `kernel_se`.
 #' @param variance Signal variance.
 #' @return A `gpr_kernel` handle.
 #' @export
@@ -1011,23 +1019,140 @@ kernel_matern52 <- function(lengths, variance) {
         PACKAGE = "gpridge")
 }
 
+#' Constant kernel
+#'
+#' @param variance Constant covariance.
+#' @param dimension Input dimension, or `-1` for any.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_constant <- function(variance, dimension = -1L) {
+  .Call("gpridge_kernel_constant", as.numeric(variance),
+        as.integer(dimension), PACKAGE = "gpridge")
+}
+
+#' Linear kernel sum_d v_d (x_d - c_d)(y_d - c_d)
+#'
+#' @param variances Nonnegative weights `v_d`.
+#' @param offset Offsets `c_d`, or `NULL` for zero.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_linear <- function(variances, offset = NULL) {
+  .Call("gpridge_kernel_linear", as.numeric(variances), .opt_num(offset),
+        PACKAGE = "gpridge")
+}
+
+#' Sum, product and scale of kernels
+#'
+#' @param left,right,kernel `gpr_kernel` handles. The result shares them.
+#' @param scale Finite nonnegative factor.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_sum <- function(left, right) {
+  .Call("gpridge_kernel_sum", left, right, PACKAGE = "gpridge")
+}
+
+#' @rdname kernel_sum
+#' @export
+kernel_product <- function(left, right) {
+  .Call("gpridge_kernel_product", left, right, PACKAGE = "gpridge")
+}
+
+#' @rdname kernel_sum
+#' @export
+kernel_scale <- function(scale, kernel) {
+  .Call("gpridge_kernel_scale", as.numeric(scale), kernel, PACKAGE = "gpridge")
+}
+
+#' Kernel on selected coordinates
+#'
+#' @param kernel A `gpr_kernel` handle.
+#' @param dims Zero-based coordinate indices, as in the C API.
+#' @param ambient_dim Full input dimension, or `-1`.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_active_dims <- function(kernel, dims, ambient_dim = -1L) {
+  .Call("gpridge_kernel_active_dims", kernel, as.integer(dims),
+        as.integer(ambient_dim), PACKAGE = "gpridge")
+}
+
+#' Kernel on the moving Cartesian coordinates of one element
+#'
+#' @param kernel A `gpr_kernel` handle.
+#' @param atoms A `gpr_atoms` handle.
+#' @param atomic_number Element of the selected atoms.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_species_active_dims <- function(kernel, atoms, atomic_number) {
+  .Call("gpridge_kernel_species_active_dims", kernel, atoms,
+        as.integer(atomic_number), PACKAGE = "gpridge")
+}
+
+#' Identity coordinate warp and identity change of variables
+#'
+#' The R shims pass fixed identity callbacks to `gpr_kernel_warp` and
+#' `gpr_kernel_change_of_variables`; R functions are not called back.
+#'
+#' @param kernel A `gpr_kernel` handle.
+#' @param n_in,n_feat Input and feature dimensions.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_warp_identity <- function(kernel) {
+  .Call("gpridge_kernel_warp_identity", kernel, PACKAGE = "gpridge")
+}
+
+#' @rdname kernel_warp_identity
+#' @export
+kernel_change_of_variables_identity <- function(kernel, n_in, n_feat) {
+  .Call("gpridge_kernel_change_vars_identity", kernel, as.integer(n_in),
+        as.integer(n_feat), PACKAGE = "gpridge")
+}
+
+#' Kernel of the inverse interatomic distances
+#'
+#' @param kernel A `gpr_kernel` handle on the distance features.
+#' @param atoms A `gpr_atoms` handle.
+#' @return A `gpr_kernel` handle on the moving Cartesian coordinates.
+#' @export
+kernel_inverse_distance <- function(kernel, atoms) {
+  .Call("gpridge_kernel_inverse_distance", kernel, atoms, PACKAGE = "gpridge")
+}
+
+#' Kernel invariant under swapping two coordinates
+#'
+#' @param kernel A `gpr_kernel` handle.
+#' @param i,j Zero-based coordinates to swap.
+#' @param dimension Input dimension.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_invariant_swap <- function(kernel, i, j, dimension) {
+  .Call("gpridge_kernel_invariant_swap", kernel, as.integer(i),
+        as.integer(j), as.integer(dimension), PACKAGE = "gpridge")
+}
+
+#' Periodized kernel over a set of shifts
+#'
+#' @param kernel A `gpr_kernel` handle.
+#' @param shifts Numeric matrix with one shift vector per row.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_periodize <- function(kernel, shifts) {
+  .Call("gpridge_kernel_periodize", kernel, .point_matrix(shifts, "shifts"),
+        PACKAGE = "gpridge")
+}
+
 #' Kernel covariance between two point sets
 #'
 #' @param kernel A `gpr_kernel` handle.
-#' @param left,right Numeric coordinate vectors of length `n_left * n_cols`
-#'   and `n_right * n_cols`.
-#' @param n_cols Coordinates per observation.
-#' @param lc,rc Observation channels: `-1` energy, otherwise the gradient
-#'   coordinate index.
-#' @return Numeric `n_left` by `n_right` covariance matrix (column-major
-#'   vector).
+#' @param left,right Numeric matrices with one point per row and the same
+#'   number of columns.
+#' @param lc,rc Observation channels: `-1` energy, otherwise the zero-based
+#'   gradient coordinate.
+#' @return Numeric `nrow(left)` by `nrow(right)` covariance matrix.
 #' @export
-kernel_covariance <- function(kernel, left, right, n_cols, lc = -1L, rc = -1L) {
-  n_left <- length(left) %/% n_cols
-  n_right <- length(right) %/% n_cols
-  .Call("gpridge_kernel_covariance", kernel, as.numeric(left),
-        as.integer(n_left), as.numeric(right), as.integer(n_right),
-        as.integer(n_cols), as.integer(lc), as.integer(rc), PACKAGE = "gpridge")
+kernel_covariance <- function(kernel, left, right, lc = -1L, rc = -1L) {
+  .Call("gpridge_kernel_covariance", kernel, .point_matrix(left, "left"),
+        .point_matrix(right, "right"), as.integer(lc), as.integer(rc),
+        PACKAGE = "gpridge")
 }
 
 #' Constant prior mean expression
@@ -1057,7 +1182,7 @@ prior_mean_linear <- function(slope, intercept) {
 #' @return A `gpr_prior` handle for `model_set_prior`.
 #' @export
 prior_mean_rgpot <- function(backend, scale = 1.0) {
-  .Call("gpridge_prior_mean_rgpot", as.character(backend), as.numeric(scale),
+  .Call("gpridge_prior_mean_rgpot", backend, as.numeric(scale),
         PACKAGE = "gpridge")
 }
 
@@ -1078,28 +1203,29 @@ prior_mean_potential <- function(pot, atoms, scale = 1.0) {
 #' @param rho Autoregressive scale.
 #' @param low_kernel,delta_kernel `gpr_kernel` handles for the low-fidelity
 #'   and discrepancy GPs.
-#' @return A `gpr_prior` handle.
+#' @return A `gpr_prior` handle for `prior_multifidelity_covariance`; fit
+#'   the model itself with `koh_create`.
 #' @export
 prior_multifidelity <- function(rho, low_kernel, delta_kernel) {
   .Call("gpridge_prior_multifidelity", as.numeric(rho), low_kernel,
         delta_kernel, PACKAGE = "gpridge")
 }
 
-#' Prior expression with an explicit prior kernel
+#' Prior expression plus a kernel summand
 #'
 #' @param prior A `gpr_prior` mean expression.
-#' @param kernel A `gpr_kernel` handle used as the prior covariance.
+#' @param kernel A `gpr_kernel` handle on the moving Cartesian coordinates,
+#'   added to any kernel `prior` already carries.
 #' @return A `gpr_prior` handle for `model_set_prior`.
 #' @export
 prior_with_kernel <- function(prior, kernel) {
   .Call("gpridge_prior_with_kernel", prior, kernel, PACKAGE = "gpridge")
 }
 
-#' Attach a prior expression to a model
+#' Replace the prior of a model
 #'
 #' @param model An initialized `gpr_model`.
-#' @param prior A `gpr_prior` handle. The model clones it; the caller keeps
-#'   its own reference.
+#' @param prior A `gpr_prior` handle. The model shares its parts.
 #' @return `model`, invisibly.
 #' @export
 model_set_prior <- function(model, prior) {
@@ -1107,27 +1233,33 @@ model_set_prior <- function(model, prior) {
   invisible(model)
 }
 
+#' Apply a CLI prior merge name to a model
+#'
+#' @param model An initialized `gpr_model`.
+#' @param name `"off"`, `"physics-lj"`, `"physics:<backend>"` and the other
+#'   names of `gpr_model_set_prior_merge`.
+#' @return `model`, invisibly.
+#' @export
+model_set_prior_merge <- function(model, name) {
+  .Call("gpridge_model_set_prior_merge", model, name, PACKAGE = "gpridge")
+  invisible(model)
+}
+
 #' Multifidelity prior covariance between two point sets
 #'
 #' @param prior A `gpr_prior` handle from `prior_multifidelity`.
 #' @param left_fidelity,right_fidelity `0` low, `1` high.
-#' @param left,right Numeric coordinate vectors of length `n_left * n_cols`
-#'   and `n_right * n_cols`.
-#' @param n_cols Coordinates per observation.
-#' @param lc,rc Observation channels: `-1` energy, otherwise the gradient
-#'   coordinate index.
-#' @return Numeric `n_left` by `n_right` covariance matrix (column-major
-#'   vector).
+#' @param left,right Numeric matrices with one point per row.
+#' @param lc,rc Observation channels: `-1` energy, otherwise the zero-based
+#'   gradient coordinate.
+#' @return Numeric `nrow(left)` by `nrow(right)` covariance matrix.
 #' @export
 prior_multifidelity_covariance <- function(prior, left_fidelity, right_fidelity,
-                                           left, right, n_cols, lc = -1L,
-                                           rc = -1L) {
-  n_left <- length(left) %/% n_cols
-  n_right <- length(right) %/% n_cols
+                                           left, right, lc = -1L, rc = -1L) {
   .Call("gpridge_prior_mf_covariance", prior, as.integer(left_fidelity),
-        as.integer(right_fidelity), as.numeric(left), as.integer(n_left),
-        as.numeric(right), as.integer(n_right), as.integer(n_cols),
-        as.integer(lc), as.integer(rc), PACKAGE = "gpridge")
+        as.integer(right_fidelity), .point_matrix(left, "left"),
+        .point_matrix(right, "right"), as.integer(lc), as.integer(rc),
+        PACKAGE = "gpridge")
 }
 
 #' Merge Gaussian experts
@@ -1148,16 +1280,129 @@ prior_merge_experts <- function(rule, means, variances, beta = NULL,
 
 #' Learn simplex expert weights
 #'
-#' @param targets Numeric target observations, length `n_obs`.
-#' @param means,variances Numeric `n_obs` by `n_experts` matrices
-#'   (column-major vectors) of expert predictions.
-#' @param n_obs Number of observations.
-#' @param n_experts Number of experts.
-#' @return Numeric weight vector of length `n_experts`.
+#' @param targets Numeric target observations, one per row of `means`.
+#' @param means,variances Numeric matrices with one row per observation and
+#'   one column per expert.
+#' @return Numeric weight vector, one entry per expert.
 #' @export
-prior_learn_expert_weights <- function(targets, means, variances, n_obs,
-                                       n_experts) {
-  .Call("gpridge_prior_learn_weights", as.numeric(targets), as.numeric(means),
-        as.numeric(variances), as.integer(n_obs), as.integer(n_experts),
+prior_learn_expert_weights <- function(targets, means, variances) {
+  .Call("gpridge_prior_learn_weights", as.numeric(targets),
+        .point_matrix(means, "means"), .point_matrix(variances, "variances"),
+        PACKAGE = "gpridge")
+}
+
+#' Two-level Kennedy-O'Hagan co-kriging model
+#'
+#' The MAP objective regularizes the kernel variances and length scales;
+#' `rho` and the noise variances are not regularized.
+#'
+#' @param low_kernel,discrepancy_kernel `"se"` or `"matern52"`.
+#' @param ard One length scale per coordinate when `TRUE`.
+#' @param learn_rho,learn_noise Learn `rho` and the noise variances.
+#' @param rho Initial scale between the levels.
+#' @param low_noise_var,high_noise_var Initial noise variances.
+#' @return A `gpr_koh` handle.
+#' @export
+koh_create <- function(low_kernel = "se", discrepancy_kernel = "se",
+                       ard = FALSE, learn_rho = TRUE, learn_noise = FALSE,
+                       rho = 1.0, low_noise_var = 1e-8, high_noise_var = 1e-8) {
+  .Call("gpridge_koh_create", .pick(low_kernel, .koh_kernels, "low_kernel"),
+        .pick(discrepancy_kernel, .koh_kernels, "discrepancy_kernel"),
+        as.integer(isTRUE(ard)), as.integer(isTRUE(learn_rho)),
+        as.integer(isTRUE(learn_noise)), as.numeric(rho),
+        as.numeric(low_noise_var), as.numeric(high_noise_var),
+        PACKAGE = "gpridge")
+}
+
+#' Fit a co-kriging model on sampled low and high data
+#'
+#' @param koh A `gpr_koh` handle.
+#' @param x_low,x_high Numeric matrices with one input per row.
+#' @param e_low,e_high Energies, one per row.
+#' @param g_low,g_high Gradient matrices of the input dimensions, both or
+#'   neither `NULL`.
+#' @param optimize Learn the hyperparameters before the fit.
+#' @return `koh`, invisibly.
+#' @export
+koh_fit <- function(koh, x_low, e_low, x_high, e_high, g_low = NULL,
+                    g_high = NULL, optimize = TRUE) {
+  .Call("gpridge_koh_fit", koh, .point_matrix(x_low, "x_low"),
+        as.numeric(e_low),
+        if (is.null(g_low)) NULL else .point_matrix(g_low, "g_low"),
+        .point_matrix(x_high, "x_high"), as.numeric(e_high),
+        if (is.null(g_high)) NULL else .point_matrix(g_high, "g_high"),
+        as.integer(isTRUE(optimize)), PACKAGE = "gpridge")
+  invisible(koh)
+}
+
+#' Fit the high level over the surface mean of a prior
+#'
+#' @param koh A `gpr_koh` handle.
+#' @param prior A `gpr_prior` handle with a surface mean.
+#' @param x_high Numeric matrix with one input per row.
+#' @param e_high Energies, one per row.
+#' @param g_high Gradient matrix of `x_high`'s dimensions, or `NULL`.
+#' @param atoms A `gpr_atoms` handle for an rgpot prior, otherwise `NULL`.
+#' @param optimize Learn the hyperparameters before the fit.
+#' @return `koh`, invisibly.
+#' @export
+koh_fit_surface <- function(koh, prior, x_high, e_high, g_high = NULL,
+                            atoms = NULL, optimize = TRUE) {
+  .Call("gpridge_koh_fit_surface", koh, prior, atoms,
+        .point_matrix(x_high, "x_high"), as.numeric(e_high),
+        if (is.null(g_high)) NULL else .point_matrix(g_high, "g_high"),
+        as.integer(isTRUE(optimize)), PACKAGE = "gpridge")
+  invisible(koh)
+}
+
+#' High-fidelity co-kriging posterior
+#'
+#' @param koh A fitted `gpr_koh` handle.
+#' @param queries Numeric matrix with one point per row.
+#' @return A list with `mean`, `variance`, and `gradient` and
+#'   `gradient_variance` matrices of the shape of `queries`.
+#' @export
+koh_predict <- function(koh, queries) {
+  .Call("gpridge_koh_predict", koh, .point_matrix(queries, "queries"),
+        PACKAGE = "gpridge")
+}
+
+#' Current co-kriging scale rho
+#'
+#' @param koh A `gpr_koh` handle.
+#' @return Numeric scalar.
+#' @export
+koh_rho <- function(koh) {
+  .Call("gpridge_koh_rho", koh, PACKAGE = "gpridge")
+}
+
+#' Committee of trained models
+#'
+#' Each gradient component is merged as its own Gaussian, so the merged
+#' gradient need not be the gradient of the merged energy.
+#'
+#' @param rule One of `"poe"`, `"gpoe"`, `"bcm"`, `"rbcm"`.
+#' @param weights Expert weights, or `NULL`.
+#' @return A `gpr_committee` handle.
+#' @export
+committee_create <- function(rule = "rbcm", weights = NULL) {
+  .Call("gpridge_committee_create", .pick(rule, .merge_rules, "rule"),
+        .opt_num(weights), PACKAGE = "gpridge")
+}
+
+#' @rdname committee_create
+#' @param committee A `gpr_committee` handle.
+#' @param model A trained `gpr_model`; the committee shares it.
+#' @export
+committee_add_model <- function(committee, model) {
+  .Call("gpridge_committee_add_model", committee, model, PACKAGE = "gpridge")
+  invisible(committee)
+}
+
+#' @rdname committee_create
+#' @param query Numeric configuration.
+#' @export
+committee_predict <- function(committee, query) {
+  .Call("gpridge_committee_predict", committee, as.numeric(query),
         PACKAGE = "gpridge")
 }

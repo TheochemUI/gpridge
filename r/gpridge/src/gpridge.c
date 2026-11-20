@@ -3395,16 +3395,60 @@ static void r_feature_trampoline(const double* x, int n_in, double* phi,
     }
 }
 
+static const double* real_vector(SEXP x, const char* what)
+{
+    if (TYPEOF(x) != REALSXP) Rf_error("%s must be a numeric vector", what);
+    if (XLENGTH(x) > INT_MAX) Rf_error("%s is too long", what);
+    return REAL(x);
+}
+
+static const char* single_string(SEXP x, const char* what)
+{
+    if (TYPEOF(x) != STRSXP || XLENGTH(x) != 1 || STRING_ELT(x, 0) == NA_STRING)
+        Rf_error("%s must be a single string", what);
+    return CHAR(STRING_ELT(x, 0));
+}
+
+/* Row-major copy of a numeric matrix, which R stores column-major. */
+static double* matrix_rows(SEXP m, int* nrow, int* ncol, const char* what)
+{
+    double* rows;
+    if (!Rf_isMatrix(m) || TYPEOF(m) != REALSXP)
+        Rf_error("%s must be a numeric matrix", what);
+    *nrow = Rf_nrows(m);
+    *ncol = Rf_ncols(m);
+    if (*nrow <= 0 || *ncol <= 0) Rf_error("%s must be non-empty", what);
+    rows = (double*)R_alloc((size_t)*nrow * (size_t)*ncol, sizeof(double));
+    copy_rows(REAL(m), *nrow, *ncol, rows);
+    return rows;
+}
+
+/* nrow by ncol R matrix of a row-major buffer. */
+static SEXP rows_matrix(const double* rows, int nrow, int ncol)
+{
+    int i, j;
+    SEXP out = PROTECT(Rf_allocMatrix(REALSXP, nrow, ncol));
+    double* col_major = REAL(out);
+    for (i = 0; i < nrow; ++i)
+        for (j = 0; j < ncol; ++j)
+            col_major[i + (size_t)j * (size_t)nrow] =
+                rows[(size_t)i * ncol + j];
+    UNPROTECT(1);
+    return out;
+}
+
 static SEXP gpridge_kernel_se(SEXP lengths, SEXP variance)
 {
+    const double* l = real_vector(lengths, "lengths");
     return wrap_kernel(gpr_kernel_squared_exponential(
-        REAL(lengths), Rf_length(lengths), require_double(variance)));
+        l, Rf_length(lengths), require_double(variance)));
 }
 
 static SEXP gpridge_kernel_matern52(SEXP lengths, SEXP variance)
 {
-    return wrap_kernel(gpr_kernel_matern52(REAL(lengths), Rf_length(lengths),
-                                           require_double(variance)));
+    const double* l = real_vector(lengths, "lengths");
+    return wrap_kernel(
+        gpr_kernel_matern52(l, Rf_length(lengths), require_double(variance)));
 }
 
 static SEXP gpridge_kernel_constant(SEXP variance, SEXP dimension)
@@ -3415,9 +3459,14 @@ static SEXP gpridge_kernel_constant(SEXP variance, SEXP dimension)
 
 static SEXP gpridge_kernel_linear(SEXP variances, SEXP offset)
 {
-    const double* off = (offset == R_NilValue) ? NULL : REAL(offset);
-    return wrap_kernel(
-        gpr_kernel_linear(REAL(variances), off, Rf_length(variances)));
+    const double* v = real_vector(variances, "variances");
+    const double* off = NULL;
+    if (offset != R_NilValue) {
+        off = real_vector(offset, "offset");
+        if (XLENGTH(offset) != XLENGTH(variances))
+            Rf_error("offset must have one entry per variance");
+    }
+    return wrap_kernel(gpr_kernel_linear(v, off, Rf_length(variances)));
 }
 
 static SEXP gpridge_kernel_sum(SEXP left, SEXP right)
@@ -3438,6 +3487,7 @@ static SEXP gpridge_kernel_scale(SEXP scale, SEXP kernel)
 
 static SEXP gpridge_kernel_active_dims(SEXP kernel, SEXP dims, SEXP ambient)
 {
+    if (TYPEOF(dims) != INTSXP) Rf_error("dims must be an integer vector");
     return wrap_kernel(gpr_kernel_active_dims(as_kernel(kernel), INTEGER(dims),
                                               Rf_length(dims),
                                               require_int(ambient)));
@@ -3476,30 +3526,32 @@ static SEXP gpridge_kernel_invariant_swap(SEXP kernel, SEXP i, SEXP j, SEXP dim)
         as_kernel(kernel), require_int(i), require_int(j), require_int(dim)));
 }
 
-static SEXP gpridge_kernel_periodize(SEXP kernel, SEXP shifts, SEXP n_shifts,
-                                     SEXP dim)
+/* shifts is an n_shifts by dimension matrix, one shift per row. */
+static SEXP gpridge_kernel_periodize(SEXP kernel, SEXP shifts)
 {
-    return wrap_kernel(gpr_kernel_periodize(as_kernel(kernel), REAL(shifts),
-                                            require_int(n_shifts),
-                                            require_int(dim)));
+    int n_shifts, dim;
+    const double* rows = matrix_rows(shifts, &n_shifts, &dim, "shifts");
+    return wrap_kernel(gpr_kernel_periodize(as_kernel(kernel), rows,
+                                            (size_t)n_shifts * (size_t)dim,
+                                            n_shifts, dim));
 }
 
-static SEXP gpridge_kernel_covariance(SEXP kernel, SEXP left, SEXP n_left,
-                                      SEXP right, SEXP n_right, SEXP n_cols,
+/* left and right are point matrices, one point per row. */
+static SEXP gpridge_kernel_covariance(SEXP kernel, SEXP left, SEXP right,
                                       SEXP lc, SEXP rc)
 {
-    int nl = require_int(n_left);
-    int nr = require_int(n_right);
-    SEXP out;
-    int status;
-    PROTECT(out = Rf_allocVector(REALSXP, nl * nr));
+    int nl, nr, cl, cr, status;
+    const double* l = matrix_rows(left, &nl, &cl, "left");
+    const double* r = matrix_rows(right, &nr, &cr, "right");
+    double* out;
+    if (cl != cr) Rf_error("left and right must have the same columns");
+    out = (double*)R_alloc((size_t)nl * (size_t)nr, sizeof(double));
     status = gpr_kernel_covariance_checked(
-        as_kernel(kernel), REAL(left), (size_t)Rf_length(left), nl, REAL(right),
-        (size_t)Rf_length(right), nr, require_int(n_cols), require_int(lc),
-        require_int(rc), REAL(out), (size_t)(nl * nr));
-    UNPROTECT(1);
+        as_kernel(kernel), l, (size_t)nl * (size_t)cl, nl, r,
+        (size_t)nr * (size_t)cr, nr, cl, require_int(lc), require_int(rc), out,
+        (size_t)nl * (size_t)nr);
     if (status != GPR_SUCCESS) gpr_r_error(status);
-    return out;
+    return rows_matrix(out, nl, nr);
 }
 
 static SEXP gpridge_prior_mean_constant(SEXP val)
@@ -3509,13 +3561,14 @@ static SEXP gpridge_prior_mean_constant(SEXP val)
 
 static SEXP gpridge_prior_mean_linear(SEXP slope, SEXP intercept)
 {
-    return wrap_prior(gpr_prior_mean_linear(REAL(slope), Rf_length(slope),
-                                            require_double(intercept)));
+    const double* a = real_vector(slope, "slope");
+    return wrap_prior(
+        gpr_prior_mean_linear(a, Rf_length(slope), require_double(intercept)));
 }
 
 static SEXP gpridge_prior_mean_rgpot(SEXP backend, SEXP scale)
 {
-    return wrap_prior(gpr_prior_mean_rgpot(CHAR(STRING_ELT(backend, 0)),
+    return wrap_prior(gpr_prior_mean_rgpot(single_string(backend, "backend"),
                                            require_double(scale)));
 }
 
@@ -3547,41 +3600,44 @@ static SEXP gpridge_model_set_prior(SEXP model, SEXP prior)
 static SEXP gpridge_model_set_prior_merge(SEXP model, SEXP name)
 {
     int status =
-        gpr_model_set_prior_merge(as_model(model), CHAR(STRING_ELT(name, 0)));
+        gpr_model_set_prior_merge(as_model(model), single_string(name, "name"));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
 }
 
 static SEXP gpridge_prior_mf_covariance(SEXP prior, SEXP lf, SEXP rf, SEXP left,
-                                        SEXP n_left, SEXP right, SEXP n_right,
-                                        SEXP n_cols, SEXP lc, SEXP rc)
+                                        SEXP right, SEXP lc, SEXP rc)
 {
-    int nl = require_int(n_left);
-    int nr = require_int(n_right);
-    SEXP out;
-    int status;
-    PROTECT(out = Rf_allocVector(REALSXP, nl * nr));
+    int nl, nr, cl, cr, status;
+    const double* l = matrix_rows(left, &nl, &cl, "left");
+    const double* r = matrix_rows(right, &nr, &cr, "right");
+    double* out;
+    if (cl != cr) Rf_error("left and right must have the same columns");
+    out = (double*)R_alloc((size_t)nl * (size_t)nr, sizeof(double));
     status = gpr_prior_multifidelity_covariance_checked(
-        as_prior(prior), require_int(lf), require_int(rf), REAL(left),
-        (size_t)Rf_length(left), nl, REAL(right), (size_t)Rf_length(right), nr,
-        require_int(n_cols), require_int(lc), require_int(rc), REAL(out),
-        (size_t)(nl * nr));
-    UNPROTECT(1);
+        as_prior(prior), require_int(lf), require_int(rf), l,
+        (size_t)nl * (size_t)cl, nl, r, (size_t)nr * (size_t)cr, nr, cl,
+        require_int(lc), require_int(rc), out, (size_t)nl * (size_t)nr);
     if (status != GPR_SUCCESS) gpr_r_error(status);
-    return out;
+    return rows_matrix(out, nl, nr);
 }
 
 static SEXP gpridge_prior_merge_experts(SEXP rule, SEXP means, SEXP vars,
                                         SEXP beta, SEXP p_mean, SEXP p_var)
 {
     double m = 0.0, v = 0.0;
-    const double* b = (beta == R_NilValue) ? NULL : REAL(beta);
-    size_t b_len = (beta == R_NilValue) ? 0 : (size_t)Rf_length(beta);
+    const double* mu = real_vector(means, "means");
+    const double* s2 = real_vector(vars, "variances");
+    const double* b = (beta == R_NilValue) ? NULL : real_vector(beta, "beta");
+    size_t b_len = (beta == R_NilValue) ? 0 : (size_t)XLENGTH(beta);
     const char* names[2] = {"mean", "variance"};
     SEXP elts[2], out;
-    int status = gpr_prior_merge_experts_checked(
-        require_int(rule), REAL(means), (size_t)Rf_length(means), REAL(vars),
-        (size_t)Rf_length(vars), b, b_len, Rf_length(means),
+    int status;
+    if (XLENGTH(vars) != XLENGTH(means))
+        Rf_error("variances must have one entry per mean");
+    status = gpr_prior_merge_experts_checked(
+        require_int(rule), mu, (size_t)XLENGTH(means), s2,
+        (size_t)XLENGTH(vars), b, b_len, Rf_length(means),
         require_double(p_mean), require_double(p_var), &m, &v);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     PROTECT(elts[0] = scalar_real(m));
@@ -3591,17 +3647,22 @@ static SEXP gpridge_prior_merge_experts(SEXP rule, SEXP means, SEXP vars,
     return out;
 }
 
-static SEXP gpridge_prior_learn_weights(SEXP targets, SEXP means, SEXP vars,
-                                        SEXP n_obs, SEXP n_exp)
+/* means and variances are n_obs by n_experts matrices. */
+static SEXP gpridge_prior_learn_weights(SEXP targets, SEXP means, SEXP vars)
 {
-    int ne = require_int(n_exp);
+    int n_obs, ne, n_obs_v, ne_v, status;
+    const double* t = real_vector(targets, "targets");
+    const double* mu = matrix_rows(means, &n_obs, &ne, "means");
+    const double* s2 = matrix_rows(vars, &n_obs_v, &ne_v, "variances");
     SEXP out;
-    int status;
+    if (n_obs_v != n_obs || ne_v != ne)
+        Rf_error("variances must have the dimensions of means");
+    if (Rf_length(targets) != n_obs)
+        Rf_error("targets must have one entry per row of means");
     PROTECT(out = Rf_allocVector(REALSXP, ne));
     status = gpr_prior_learn_expert_weights_checked(
-        REAL(targets), (size_t)Rf_length(targets), REAL(means),
-        (size_t)Rf_length(means), REAL(vars), (size_t)Rf_length(vars),
-        require_int(n_obs), ne, REAL(out), (size_t)ne);
+        t, (size_t)n_obs, mu, (size_t)n_obs * (size_t)ne, s2,
+        (size_t)n_obs * (size_t)ne, n_obs, ne, REAL(out), (size_t)ne);
     UNPROTECT(1);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return out;
@@ -3616,47 +3677,84 @@ static SEXP gpridge_koh_create(SEXP lk, SEXP dk, SEXP ard, SEXP lr, SEXP ln,
                                    require_double(lnv), require_double(hnv)));
 }
 
-static SEXP gpridge_koh_fit(SEXP koh, SEXP xl, SEXP el, SEXP nl, SEXP xh,
-                            SEXP eh, SEXP nh, SEXP nd, SEXP opt)
+/* Row-major gradients of one level, or NULL when g is NULL. */
+static const double* level_gradients(SEXP g, int n, int n_dims,
+                                     const char* what)
 {
-    int status = gpr_koh_fit_checked(
-        as_koh(koh), REAL(xl), (size_t)Rf_length(xl), REAL(el),
-        (size_t)Rf_length(el), NULL, 0, require_int(nl), REAL(xh),
-        (size_t)Rf_length(xh), REAL(eh), (size_t)Rf_length(eh), NULL, 0,
-        require_int(nh), require_int(nd), require_int(opt));
+    int rows, cols;
+    const double* out;
+    if (g == R_NilValue) return NULL;
+    out = matrix_rows(g, &rows, &cols, what);
+    if (rows != n || cols != n_dims)
+        Rf_error("%s must have the dimensions of the inputs", what);
+    return out;
+}
+
+static SEXP gpridge_koh_fit(SEXP koh, SEXP xl, SEXP el, SEXP gl, SEXP xh,
+                            SEXP eh, SEXP gh, SEXP opt)
+{
+    int nl, nh, dl, dh, status;
+    const double* x_low = matrix_rows(xl, &nl, &dl, "x_low");
+    const double* x_high = matrix_rows(xh, &nh, &dh, "x_high");
+    const double* e_low = real_vector(el, "e_low");
+    const double* e_high = real_vector(eh, "e_high");
+    const double *g_low, *g_high;
+    if (dl != dh) Rf_error("x_low and x_high must have the same columns");
+    if (Rf_length(el) != nl || Rf_length(eh) != nh)
+        Rf_error("energies must have one entry per input row");
+    g_low = level_gradients(gl, nl, dl, "g_low");
+    g_high = level_gradients(gh, nh, dh, "g_high");
+    status = gpr_koh_fit_checked(
+        as_koh(koh), x_low, (size_t)nl * (size_t)dl, e_low, (size_t)nl, g_low,
+        g_low ? (size_t)nl * (size_t)dl : 0, nl, x_high,
+        (size_t)nh * (size_t)dh, e_high, (size_t)nh, g_high,
+        g_high ? (size_t)nh * (size_t)dh : 0, nh, dl, require_int(opt));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
 }
 
 static SEXP gpridge_koh_fit_surface(SEXP koh, SEXP prior, SEXP atoms, SEXP xh,
-                                    SEXP eh, SEXP nh, SEXP nd, SEXP opt)
+                                    SEXP eh, SEXP gh, SEXP opt)
 {
+    int nh, dh, status;
     gpr_atoms_t at = (atoms == R_NilValue) ? NULL : as_atoms(atoms);
-    int status = gpr_koh_fit_surface_checked(
-        as_koh(koh), as_prior(prior), at, REAL(xh), (size_t)Rf_length(xh),
-        REAL(eh), (size_t)Rf_length(eh), NULL, 0, require_int(nh),
-        require_int(nd), require_int(opt));
+    const double* x_high = matrix_rows(xh, &nh, &dh, "x_high");
+    const double* e_high = real_vector(eh, "e_high");
+    const double* g_high;
+    if (Rf_length(eh) != nh)
+        Rf_error("e_high must have one entry per row of x_high");
+    g_high = level_gradients(gh, nh, dh, "g_high");
+    status = gpr_koh_fit_surface_checked(
+        as_koh(koh), as_prior(prior), at, x_high, (size_t)nh * (size_t)dh,
+        e_high, (size_t)nh, g_high, g_high ? (size_t)nh * (size_t)dh : 0, nh,
+        dh, require_int(opt));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
 }
 
-static SEXP gpridge_koh_predict(SEXP koh, SEXP xq, SEXP nq, SEXP nd)
+static SEXP gpridge_koh_predict(SEXP koh, SEXP xq)
 {
-    int n = require_int(nq);
-    const char* names[2] = {"mean", "variance"};
-    SEXP elts[2], out;
-    int status;
+    int n, nd, status;
+    const double* q = matrix_rows(xq, &n, &nd, "queries");
+    double* g_mean = (double*)R_alloc((size_t)n * (size_t)nd, sizeof(double));
+    double* g_var = (double*)R_alloc((size_t)n * (size_t)nd, sizeof(double));
+    const char* names[4] = {"mean", "variance", "gradient",
+                            "gradient_variance"};
+    SEXP elts[4], out;
     PROTECT(elts[0] = Rf_allocVector(REALSXP, n));
     PROTECT(elts[1] = Rf_allocVector(REALSXP, n));
     status = gpr_koh_predict_checked(
-        as_koh(koh), REAL(xq), (size_t)Rf_length(xq), n, require_int(nd),
-        REAL(elts[0]), (size_t)n, REAL(elts[1]), (size_t)n, NULL, 0, NULL, 0);
+        as_koh(koh), q, (size_t)n * (size_t)nd, n, nd, REAL(elts[0]), (size_t)n,
+        REAL(elts[1]), (size_t)n, g_mean, (size_t)n * (size_t)nd, g_var,
+        (size_t)n * (size_t)nd);
     if (status != GPR_SUCCESS) {
         UNPROTECT(2);
         gpr_r_error(status);
     }
-    PROTECT(out = named_list(names, elts, 2));
-    UNPROTECT(3);
+    PROTECT(elts[2] = rows_matrix(g_mean, n, nd));
+    PROTECT(elts[3] = rows_matrix(g_var, n, nd));
+    PROTECT(out = named_list(names, elts, 4));
+    UNPROTECT(5);
     return out;
 }
 
@@ -3670,7 +3768,8 @@ static SEXP gpridge_koh_rho(SEXP koh)
 
 static SEXP gpridge_committee_create(SEXP rule, SEXP weights)
 {
-    const double* w = (weights == R_NilValue) ? NULL : REAL(weights);
+    const double* w =
+        (weights == R_NilValue) ? NULL : real_vector(weights, "weights");
     int nw = (weights == R_NilValue) ? 0 : Rf_length(weights);
     return wrap_committee(
         gpr_committee_create(require_int(rule), w, (size_t)nw, nw));
@@ -3686,6 +3785,7 @@ static SEXP gpridge_committee_add_model(SEXP committee, SEXP model)
 
 static SEXP gpridge_committee_predict(SEXP committee, SEXP rq)
 {
+    const double* r = real_vector(rq, "query");
     int nd = Rf_length(rq);
     double e = 0.0, ev = 0.0;
     const char* names[4] = {"energy", "energy_variance", "gradient",
@@ -3697,8 +3797,8 @@ static SEXP gpridge_committee_predict(SEXP committee, SEXP rq)
     PROTECT(elts[2] = Rf_allocVector(REALSXP, nd));
     PROTECT(elts[3] = Rf_allocVector(REALSXP, nd));
     status = gpr_committee_predict_checked(
-        as_committee(committee), REAL(rq), (size_t)nd, nd, &e, &ev,
-        REAL(elts[2]), (size_t)nd, REAL(elts[3]), (size_t)nd);
+        as_committee(committee), r, (size_t)nd, nd, &e, &ev, REAL(elts[2]),
+        (size_t)nd, REAL(elts[3]), (size_t)nd);
     if (status != GPR_SUCCESS) {
         UNPROTECT(4);
         gpr_r_error(status);
@@ -3859,8 +3959,8 @@ static const R_CallMethodDef CallEntries[] = {
      (DL_FUNC)&gpridge_kernel_inverse_distance, 2},
     {"gpridge_kernel_invariant_swap", (DL_FUNC)&gpridge_kernel_invariant_swap,
      4},
-    {"gpridge_kernel_periodize", (DL_FUNC)&gpridge_kernel_periodize, 4},
-    {"gpridge_kernel_covariance", (DL_FUNC)&gpridge_kernel_covariance, 8},
+    {"gpridge_kernel_periodize", (DL_FUNC)&gpridge_kernel_periodize, 2},
+    {"gpridge_kernel_covariance", (DL_FUNC)&gpridge_kernel_covariance, 5},
     {"gpridge_prior_mean_constant", (DL_FUNC)&gpridge_prior_mean_constant, 1},
     {"gpridge_prior_mean_linear", (DL_FUNC)&gpridge_prior_mean_linear, 2},
     {"gpridge_prior_mean_rgpot", (DL_FUNC)&gpridge_prior_mean_rgpot, 2},
@@ -3870,13 +3970,13 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_set_prior", (DL_FUNC)&gpridge_model_set_prior, 2},
     {"gpridge_model_set_prior_merge", (DL_FUNC)&gpridge_model_set_prior_merge,
      2},
-    {"gpridge_prior_mf_covariance", (DL_FUNC)&gpridge_prior_mf_covariance, 10},
+    {"gpridge_prior_mf_covariance", (DL_FUNC)&gpridge_prior_mf_covariance, 7},
     {"gpridge_prior_merge_experts", (DL_FUNC)&gpridge_prior_merge_experts, 6},
-    {"gpridge_prior_learn_weights", (DL_FUNC)&gpridge_prior_learn_weights, 5},
+    {"gpridge_prior_learn_weights", (DL_FUNC)&gpridge_prior_learn_weights, 3},
     {"gpridge_koh_create", (DL_FUNC)&gpridge_koh_create, 8},
-    {"gpridge_koh_fit", (DL_FUNC)&gpridge_koh_fit, 9},
-    {"gpridge_koh_fit_surface", (DL_FUNC)&gpridge_koh_fit_surface, 8},
-    {"gpridge_koh_predict", (DL_FUNC)&gpridge_koh_predict, 4},
+    {"gpridge_koh_fit", (DL_FUNC)&gpridge_koh_fit, 8},
+    {"gpridge_koh_fit_surface", (DL_FUNC)&gpridge_koh_fit_surface, 7},
+    {"gpridge_koh_predict", (DL_FUNC)&gpridge_koh_predict, 2},
     {"gpridge_koh_rho", (DL_FUNC)&gpridge_koh_rho, 1},
     {"gpridge_committee_create", (DL_FUNC)&gpridge_committee_create, 2},
     {"gpridge_committee_add_model", (DL_FUNC)&gpridge_committee_add_model, 2},
