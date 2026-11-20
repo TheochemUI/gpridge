@@ -1844,7 +1844,8 @@ int gpr_bq_select_batch_candidates_checked(
 /**
  * @brief Closed-form leave-one-out calibration summary at the given central
  * probability in (0, 1). It makes no oracle call and does not change the
- * model.
+ * model. Each observation is predicted from all the others, including any
+ * that coincide with it.
  * @param report One struct written on success.
  */
 int gpr_bq_calibrate_loo_checked(gpr_bq_t bq, double nominal_probability,

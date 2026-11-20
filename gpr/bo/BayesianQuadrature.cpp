@@ -2502,6 +2502,135 @@ public:
         return selection;
     }
 
+    /// Per observation, the other members of its merged cluster pooled as one
+    /// observation: their total precision, zero for an observation alone at
+    /// its location, and their precision-weighted mean.
+    struct ClusterPartners {
+        Eigen::VectorXd precision;
+        Eigen::VectorXd mean;
+    };
+
+    [[nodiscard]] static ClusterPartners clusterPartners(
+        const Posterior& posterior, const Eigen::VectorXd& values,
+        const Eigen::VectorXd& noise)
+    {
+        const Eigen::Index count = values.size();
+        ClusterPartners partners{Eigen::VectorXd::Zero(count),
+                                 Eigen::VectorXd::Zero(count)};
+        if (posterior.original_to_merged.empty()) return partners;
+        std::vector<std::vector<Eigen::Index>> clusters(
+            static_cast<std::size_t>(posterior.targets.size()));
+        for (Eigen::Index observation = 0; observation < count; ++observation) {
+            clusters[static_cast<std::size_t>(
+                         posterior.original_to_merged[static_cast<std::size_t>(
+                             observation)])]
+                .push_back(observation);
+        }
+        const auto precision_of = [&](Eigen::Index observation) {
+            return 1.0 / (noise[observation] + posterior.extra_noise_variance);
+        };
+        // Sums from either side of a member, so that its partners' precision
+        // is never a cluster total minus its own.
+        std::vector<double> precision_before;
+        std::vector<double> weighted_before;
+        for (const std::vector<Eigen::Index>& cluster: clusters) {
+            const std::size_t size = cluster.size();
+            if (size < 2) continue;
+            precision_before.assign(size + 1, 0.0);
+            weighted_before.assign(size + 1, 0.0);
+            for (std::size_t member = 0; member < size; ++member) {
+                const double weight = precision_of(cluster[member]);
+                precision_before[member + 1] =
+                    precision_before[member] + weight;
+                weighted_before[member + 1] =
+                    weighted_before[member] + weight * values[cluster[member]];
+            }
+            double precision_after = 0.0;
+            double weighted_after = 0.0;
+            for (std::size_t member = size; member-- > 0;) {
+                const Eigen::Index observation = cluster[member];
+                const double precision =
+                    precision_before[member] + precision_after;
+                partners.precision[observation] = precision;
+                partners.mean[observation] =
+                    (weighted_before[member] + weighted_after) / precision;
+                const double weight = precision_of(observation);
+                precision_after += weight;
+                weighted_after += weight * values[observation];
+            }
+        }
+        return partners;
+    }
+
+    /// Leave-one-out predictive of one observation under a posterior: the
+    /// mean and precision of the Gaussian conditional at the posterior's
+    /// signal and, for a Student-t posterior, the degrees of freedom and scale
+    /// numerator of the data without it. An observation with coincident
+    /// partners takes only its own precision out of their merged row. The
+    /// partners still inform the prediction, and the row stays one location
+    /// of the amplitude fit.
+    struct LeaveOneOut {
+        double mean = 0.0;
+        double precision = 0.0;
+        double degrees = 0.0;
+        double scale_numerator = 0.0;
+    };
+
+    [[nodiscard]] static LeaveOneOut leaveOneOut(
+        const Posterior& posterior, const ClusterPartners& partners,
+        const Eigen::VectorXd& values, const Eigen::VectorXd& noise,
+        Eigen::Index observation)
+    {
+        const bool merged = !posterior.original_to_merged.empty();
+        const Eigen::Index row =
+            merged
+                ? posterior
+                      .original_to_merged[static_cast<std::size_t>(observation)]
+                : observation;
+        const double row_precision = posterior.loo_precision[row];
+        if (!(row_precision > 0.0)) {
+            throw BayesianQuadratureNumericalError(
+                "leave-one-out precision is not positive");
+        }
+        const double target = merged ? posterior.targets[row] : values[row];
+        const double alpha = posterior.alpha[row];
+        const double signal = posterior.signal_variance;
+        const double unit_alpha = signal * alpha;
+        LeaveOneOut result;
+        result.mean = target - alpha / row_precision;
+        result.precision = row_precision;
+        result.degrees = posterior.tp_degrees - 1.0;
+        result.scale_numerator =
+            posterior.tp_scale_numerator -
+            unit_alpha * unit_alpha / (signal * row_precision);
+        const double rest = partners.precision[observation];
+        if (!(rest > 0.0)) return result;
+
+        // The row is precision-merged, so the unmerged inverse follows from
+        // it by Woodbury: with share = w/(w + rest) of this observation's
+        // precision w, its diagonal entry is share * (rest/s + share * P) and
+        // its weight is (y - fitted) * w/s, for noise scale s and the row's
+        // projected precision P. No term is a difference.
+        const double value = values[observation];
+        const double scale = posterior.noise_scale;
+        const double weight =
+            1.0 / (noise[observation] + posterior.extra_noise_variance);
+        const double share = weight / (weight + rest);
+        const double fitted = target - scale * posterior.noises[row] * alpha;
+        const double row_mean = result.mean;
+        result.precision = share * (rest / scale + share * row_precision);
+        result.mean =
+            value - (value - fitted) * (weight / scale) / result.precision;
+        // The partners' pooled row given the other rows: the row's own
+        // leave-one-out variance plus the noise its partners lack without
+        // this observation, s * share / rest.
+        const double innovation = partners.mean[observation] - row_mean;
+        result.degrees = posterior.tp_degrees;
+        result.scale_numerator += signal * innovation * innovation /
+                                  (1.0 / row_precision + scale * share / rest);
+        return result;
+    }
+
     [[nodiscard]] BayesianQuadratureCalibration calibrateLoo(
         double nominal_probability) const
     {
@@ -2526,6 +2655,11 @@ public:
         long double sum_squared = 0.0L;
         long double log_density = 0.0L;
         int covered = 0;
+        std::vector<ClusterPartners> partners;
+        partners.reserve(posteriors_.size());
+        for (const Posterior& posterior: posteriors_) {
+            partners.push_back(clusterPartners(posterior, values_, noise_));
+        }
         for (Eigen::Index observation = 0; observation < points_.rows();
              ++observation) {
             std::vector<double> node_means;
@@ -2538,35 +2672,19 @@ public:
             log_leave_one_out_weights.reserve(posteriors_.size());
             double maximum_log_weight =
                 -std::numeric_limits<double>::infinity();
-            for (const Posterior& posterior: posteriors_) {
-                const Eigen::Index posterior_observation =
-                    posterior.original_to_merged.empty()
-                        ? observation
-                        : posterior.original_to_merged[static_cast<std::size_t>(
-                              observation)];
-                const Eigen::VectorXd& targets = posteriorTargets(posterior);
-                const double precision =
-                    posterior.loo_precision[posterior_observation];
-                if (!(precision > 0.0)) {
-                    throw BayesianQuadratureNumericalError(
-                        "leave-one-out precision is not positive");
-                }
-                const double node_mean =
-                    targets[posterior_observation] -
-                    posterior.alpha[posterior_observation] / precision;
+            for (std::size_t node = 0; node < posteriors_.size(); ++node) {
+                const Posterior& posterior = posteriors_[node];
+                const LeaveOneOut held_out = leaveOneOut(
+                    posterior, partners[node], values_, noise_, observation);
+                const double node_mean = held_out.mean;
                 const double residual = values_[observation] - node_mean;
-                double node_variance = 1.0 / precision;
+                double node_variance = 1.0 / held_out.precision;
                 double node_log_density = 0.0;
                 if (posterior.student_t) {
                     const double unit_precision =
-                        posterior.signal_variance * precision;
-                    const double unit_alpha =
-                        posterior.signal_variance *
-                        posterior.alpha[posterior_observation];
-                    const double numerator =
-                        posterior.tp_scale_numerator -
-                        unit_alpha * unit_alpha / unit_precision;
-                    const double degrees = posterior.tp_degrees - 1.0;
+                        posterior.signal_variance * held_out.precision;
+                    const double numerator = held_out.scale_numerator;
+                    const double degrees = held_out.degrees;
                     if (!(numerator > 0.0) || !(degrees > 2.0)) {
                         throw std::runtime_error(
                             "Student-t leave-one-out variance is undefined");
