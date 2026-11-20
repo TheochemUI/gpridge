@@ -126,6 +126,7 @@ class NativeRecipeTest(unittest.TestCase):
         self.assertIn("-Dlinalg_backend=scalapack", recipe["configopts"])
         self.assertIn("-Duse_mpi=true", recipe["configopts"])
         self.assertEqual(recipe["versionsuffix"], "-scalapack")
+        self.assertIs(recipe["check_readelf_rpath"], False)
 
     def test_archive_basename_cannot_inject_code(self):
         with self.assertRaisesRegex(ValueError, "basename"):

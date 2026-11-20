@@ -20,6 +20,17 @@ CUDA_VERSIONS = ("12.8.0", "12.9.1")
 # device variant is built with.
 KOKKOS_VERSION = "5.1.1"
 KOKKOS_CUDA_VERSIONS = ("13.3.0",)
+# libgpr_optim.so links the static Kokkos archives, so the recipe depends on
+# their position-independent variants, which kokkos_pic.py derives.
+KOKKOS_SUFFIX = "-pic"
+# OpenMPI's compiler wrapper and the CUDA driver search both request
+# --enable-new-dtags, so those builds carry RUNPATH where EasyBuild's
+# sanity check looks for RPATH. The entries are the same directories.
+RUNPATH_NOTE = (
+    "\n# The link line of this backend requests --enable-new-dtags, so the\n"
+    "# binaries carry RUNPATH with the directories EasyBuild adds as RPATH.\n"
+    "check_readelf_rpath = False\n"
+)
 
 
 def git(repo: Path, *arguments: str) -> bytes:
@@ -168,7 +179,7 @@ def render_recipe(
     for marker, value in replacements.items():
         template = template.replace(marker, value)
     if backend == "kokkos":
-        device = "-CUDA-" + cuda if cuda else ""
+        device = ("-CUDA-" + cuda if cuda else "") + KOKKOS_SUFFIX
         template += (
             "\n# Kokkos selects the execution space; Kokkos Kernels supplies the\n"
             "# dense products and solves of that space.\n"
@@ -193,6 +204,7 @@ def render_recipe(
             "pretestopts = local_cuda_environment + pretestopts\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
         )
+        template += RUNPATH_NOTE
     elif cuda is not None:
         template += (
             f"\ndependencies += [('CUDA', {cuda!r}, '', SYSTEM)]\n"
@@ -203,6 +215,8 @@ def render_recipe(
             "pretestopts = local_cuda_environment + pretestopts\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
         )
+    if backend == "scalapack":
+        template += RUNPATH_NOTE
     if easyblock == "EB_gpridge":
         template = template.replace(
             "easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'"
