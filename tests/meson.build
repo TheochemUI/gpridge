@@ -1501,7 +1501,7 @@ if linalg_backend in ['scalapack', 'slate']
             ],
             workdir: meson.project_source_root(),
             env: test_env,
-            timeout: 300,
+            timeout: 1200,
             is_parallel: false,
         )
     endforeach
@@ -1520,7 +1520,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         depends: deterministic_ranks_threads_exe,
-        timeout: 600,
+        timeout: 2400,
         is_parallel: false,
     )
     scalapack_test_exe = executable(

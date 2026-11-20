@@ -43,7 +43,7 @@ def main() -> int:
                     str(np),
                     "--oversubscribe",
                     args.test_bin,
-                    "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandAndPosteriorBitIdenticalAcrossRanksGridsThreads",
+                    "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandCallsAndHyperparametersBitIdenticalAcrossRanksGridsThreads",
                 ]
                 proc = subprocess.run(
                     cmd,
