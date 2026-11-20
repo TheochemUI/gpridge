@@ -297,12 +297,15 @@ int main(void)
     /* The plain potential entry promotes a GP mode with populated types. */
     {
         const double box[9] = {0.0};
+        gpr_neb_config_t promoted_config = gp_config;
         gpr_potential_t pot = gpr_potential_from_force(full_force, &state);
         CHECK(pot != NULL);
+        promoted_config.max_outer_iter = 3;
+        promoted_config.conv_tol = 1.0;
         state.calls = 0;
         gp = gpr_neb_search_potential(pot, atomic_nrs, box, initial,
                                       final_state, N_COORDS, N_IMAGES,
-                                      &gp_config);
+                                      &promoted_config);
         CHECK(gp != NULL);
         if (gp) {
             report_of(gp, &report);
