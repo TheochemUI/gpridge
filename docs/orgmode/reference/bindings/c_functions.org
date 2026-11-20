@@ -37,7 +37,28 @@ returned =const char*= is static or thread-local; the caller does not free it.
 
 *Failure.* A function that returns =int= as a status returns =GPR_SUCCESS=
 (0) or a negative code. The tables give the codes a function returns for its
-own checks. A =NULL= handle argument returns =GPR_ERR_NULL_HANDLE= directly.
+own checks. =GPR_ERR_NULL_HANDLE= is not "a handle argument is =NULL=".
+
+- =guard_model= returns it for a =NULL= model and for a model that is not
+  live. =gpr_model_predict_energy_variance_interval= and
+  =gpr_model_get_noise_floor_report= return it for a =NULL= model only;
+  they do not test liveness.
+- =gpr_model_init= returns =GPR_ERR_INVALID_ARG= for a =NULL= atoms handle
+  and =GPR_ERR_NULL_HANDLE= when that handle is not live.
+- =guard_neb= returns it for a =NULL= NEB result and for one that is not
+  live. =gpr_neb_result_image_positions=, =gpr_neb_result_image_energy=
+  and =gpr_neb_result_all_energies= also return it when the live result
+  has no path.
+- =gpr_potential_force= and =gpr_potential_force_with_uncertainty= return
+  it for a =NULL= potential and for one that is not live.
+- =reject_dead_atoms= and =reject_dead_potential= return it only for a
+  non-null handle that is not live. A =NULL= atoms or potential argument
+  of a dimer, minimizer or NEB search is =GPR_ERR_INVALID_ARG=, except
+  where a local or periodic band allows a =NULL= atoms handle.
+- An accessor that returns a count, a flag or a rank does not set a
+  status for =NULL=. A handle that is not live sets =GPR_ERR_NULL_HANDLE=
+  and the accessor returns its sentinel. Destroying a handle that is not
+  live returns =GPR_ERR_INVALID_ARG=.
 
 An exception that reaches the common handler (=status_from_exception= in
 =gpr/capi/gpr_optim_c.cpp=) becomes one of these. The handler's order, and
@@ -125,7 +146,7 @@ passes it by pointer; the library reads it during the call.
 | =gpr_model_create= | Create an empty GP (=GPR_MODEL_GP=) or Student-t (=GPR_MODEL_TP=) model. | none | Caller owns the handle and destroys it with =gpr_model_destroy=. | Returns =NULL= on an allocation failure. |
 | =gpr_model_destroy= | Free a model and the data it copied. | none | Takes ownership back. Accepts =NULL=. | Returns nothing. |
 | =gpr_model_type= | Type tag the model was created with. | none | The handle stays with the caller. | Returns the tag; =GPR_MODEL_GP= for =NULL=. |
-| =gpr_model_init= | Configure the model and copy the atoms descriptor. It can be called again to reconfigure, which leaves the model untrained. | one =gpr_model_config_t= | The library copies the atoms descriptor, so the caller may destroy =atoms= afterwards. | =GPR_ERR_INVALID_ARG= for a =NULL= config or atoms handle, or for =GPR_OPT_FACTORIZED=. |
+| =gpr_model_init= | Configure the model and copy the atoms descriptor. It can be called again to reconfigure, which leaves the model untrained. | one =gpr_model_config_t= | The library copies the atoms descriptor, so the caller may destroy =atoms= afterwards. | =GPR_ERR_NULL_HANDLE= for a =NULL= model or a model or atoms handle that is not live; =GPR_ERR_INVALID_ARG= for a =NULL= config or atoms handle, or for =GPR_OPT_FACTORIZED=. |
 | =gpr_model_train= | Fit hyperparameters and the posterior on \(n\) observations. It replaces earlier training data. | =R= and =G= are \(n \times N\), =E= has \(n\) entries; =n_coords= must equal 3 times the moving atom count | The library copies the arrays, so the caller may free them after the call. | =GPR_ERR_INVALID_ARG= before =gpr_model_init=, for a =NULL= array, a non-positive size or an =n_coords= mismatch. |
 | =gpr_model_train_checked= | =gpr_model_train= with the length of each buffer (ABI 1.11). | lengths in doubles: =R_len=, =G_len= at least \(nN\), =E_len= at least \(n\) | As =gpr_model_train=. | =GPR_ERR_INVALID_ARG=, naming the short buffer, before any read. Otherwise as =gpr_model_train=. |
 | =gpr_model_update= | Append observations and optimise the hyperparameters again on the whole set. It is not a rank-one update. | =R_new=, =G_new= are \(n_{new} \times N=, =E_new= has \(n_{new}\) entries | The library copies the arrays. | =GPR_ERR_NOT_TRAINED= before a train; =GPR_ERR_INVALID_ARG= for a =NULL= array, a non-positive size or an =n_coords= mismatch. |
@@ -160,7 +181,7 @@ return =GPR_ERR_INVALID_ARG= for a short buffer before writing.
 | =gpr_model_predict_hessian_action_checked= | =gpr_model_predict_hessian_action= with buffer lengths (ABI 1.12). | =R_len=, =v_len=, =Hv_len= at least \(N\) | As =gpr_model_predict_hessian_action=. | As =gpr_model_predict_hessian_action=, plus the short-buffer rejection. |
 | =gpr_model_prediction_supported= | Whether the query lies inside the kernel support, by the decision the active-learning loops use (ABI 1.12). | =supported= receives 1 or 0 | Caller supplies the =int=. | =GPR_ERR_INVALID_ARG= for a =NULL= pointer or an =n_coords= mismatch. An untrained model reports 0, not an error. |
 | =gpr_model_prediction_supported_checked= | The support query with a buffer length (ABI 1.12). | =R_len= at least \(N\) | As =gpr_model_prediction_supported=. | As =gpr_model_prediction_supported=, plus the short-buffer rejection. |
-| =gpr_model_predict_energy_variance_interval= | Lower and upper endpoints that enclose the energy variance of each query point, from the bordered Schur certificate of an exact-kernel HS-SVD MAP model (ABI 1.14). | queries: \(q \times N\); both outputs: \(q\) values in squared energy unit | Caller supplies both output arrays; neither is written on failure. | =GPR_ERR_NULL_HANDLE=; =GPR_ERR_NOT_TRAINED=; =GPR_ERR_INVALID_ARG= for a =NULL= pointer, a non-positive =n_queries= or an =n_coords= mismatch; =GPR_ERR_UNSUPPORTED= for any other model; =GPR_ERR_CHOLESKY= when \(K + \sigma^2 I\) is not certified positive definite or the upper endpoint is negative. See the exception table in [[file:c.org][the C reference]]. |
+| =gpr_model_predict_energy_variance_interval= | Lower and upper endpoints that enclose the energy variance of each query point, from the bordered Schur certificate of an exact-kernel HS-SVD MAP model (ABI 1.14). | queries: \(q \times N\); both outputs: \(q\) values in squared energy unit | Caller supplies both output arrays; neither is written on failure. | =GPR_ERR_NULL_HANDLE= for a =NULL= model (liveness is not tested); =GPR_ERR_NOT_TRAINED=; =GPR_ERR_INVALID_ARG= for a =NULL= pointer, a non-positive =n_queries= or an =n_coords= mismatch; =GPR_ERR_UNSUPPORTED= for any other model; =GPR_ERR_CHOLESKY= when \(K + \sigma^2 I\) is not certified positive definite or the upper endpoint is negative. See the exception table in [[file:c.org][the C reference]]. |
 | =gpr_model_predict_energy_variance_interval_checked= | =gpr_model_predict_energy_variance_interval= with buffer lengths (ABI 1.14). | =R_len= at least \(qN\); both output lengths at least \(q\) | As =gpr_model_predict_energy_variance_interval=. | As =gpr_model_predict_energy_variance_interval=, plus the short-buffer rejection. |
 
 * Calibration
@@ -182,7 +203,7 @@ return =GPR_ERR_INVALID_ARG= for a short buffer before writing.
 | =gpr_model_get_sigma2= | Physical output-noise variance. | squared output unit | Caller supplies the =double=. | =GPR_ERR_INVALID_ARG= for an uninitialised model or a =NULL= pointer. |
 | =gpr_model_set_sigma2= | Set a positive finite noise variance and refresh the noise-dependent state of a trained model. | squared output unit | none | =GPR_ERR_INVALID_ARG= for an uninitialised model or a value that is not positive and finite. |
 | =gpr_model_get_jitter= | Numerical diagonal jitter variance of an initialised model. | squared output unit | Caller supplies the =double=. | =GPR_ERR_INVALID_ARG= for an uninitialised model or a =NULL= pointer. |
-| =gpr_model_get_noise_floor_report= | The condition-floored noise a trained model inverts, the certificate gap and the noise the variance interval certifies (ABI 1.14). | =gpr_noise_floor_report_t=: noise values in squared output unit | Caller supplies the struct; it is untouched on failure. | =GPR_ERR_NULL_HANDLE=; =GPR_ERR_NOT_TRAINED=; =GPR_ERR_INVALID_ARG= for a =NULL= pointer; =GPR_ERR_UNSUPPORTED= for a model that is not an exact-kernel HS-SVD MAP model; =GPR_ERR_CHOLESKY= when the factor cannot be built. See the exception table in [[file:c.org][the C reference]]. |
+| =gpr_model_get_noise_floor_report= | The condition-floored noise a trained model inverts, the certificate gap and the noise the variance interval certifies (ABI 1.14). | =gpr_noise_floor_report_t=: noise values in squared output unit | Caller supplies the struct; it is untouched on failure. | =GPR_ERR_NULL_HANDLE= for a =NULL= model (liveness is not tested); =GPR_ERR_NOT_TRAINED=; =GPR_ERR_INVALID_ARG= for a =NULL= pointer; =GPR_ERR_UNSUPPORTED= for a model that is not an exact-kernel HS-SVD MAP model; =GPR_ERR_CHOLESKY= when the factor cannot be built. See the exception table in [[file:c.org][the C reference]]. |
 | =gpr_model_get_alpha= | Posterior mean weights \(\alpha\). | =out= needs \(n(1+N)\) doubles; =n= is its capacity | Caller supplies =out=; a buffer that is too small is not written. | =GPR_ERR_NOT_TRAINED=; =GPR_ERR_INVALID_ARG= for a =NULL= pointer or a small capacity. |
 | =gpr_model_tp_prefactor= | Signal-variance prefactor of a Student-t model. | one value | Caller supplies the =double=. | =GPR_ERR_INVALID_ARG= for a GP model or a =NULL= pointer; =GPR_ERR_NOT_TRAINED=. |
 | =gpr_model_set_rff_features= | Set the random-feature count: positive for a fixed count, 0 for off, -1 for held-out selection (ABI 1.9). Selection runs on the next train or update. | =force_tol_fraction= is used for -1 only: 0 derives it from the gradient noise, otherwise it lies in [0, 1) | none | =GPR_ERR_INVALID_ARG= for an uninitialised model, a Student-t model with a nonzero count, a count below -1 or a fraction out of range. |
@@ -195,8 +216,8 @@ return =GPR_ERR_INVALID_ARG= for a short buffer before writing.
 | =gpr_potential_from_force_with_uncertainty= | Wrap a force callback with energy- and force-noise channels as a potential handle. | positions and forces in the units of the callback; the noise channels are standard deviations, the energy noise in eV | The library keeps =fn= and =user_data=, so both must outlive the handle. The caller destroys the handle with =gpr_potential_destroy=. | Returns =NULL= with =GPR_ERR_INVALID_ARG= for a =NULL= callback. |
 | =gpr_potential_from_force= | Wrap a plain =gpr_force_fn= (the dimer callback) as a potential handle (ABI 1.1). | as above; the noise slot may be =NULL= | As above. | As above. |
 | =gpr_potential_destroy= | Free a potential handle. | none | Takes ownership back; =user_data= stays with the caller. Accepts =NULL=. | Returns nothing. |
-| =gpr_potential_force= | Evaluate energy and forces once. | =R=, =F=: 3 times =n_atoms=; =atomic_nrs=: =n_atoms=; =box=: 9 values or =NULL=; the force is minus the gradient | Caller supplies the output arrays; =energy_noise_rms= may be =NULL=. | =GPR_ERR_NULL_HANDLE=; =GPR_ERR_INVALID_ARG= for a bad pointer or size; =GPR_ERR_ORACLE= when the callback fails. |
-| =gpr_potential_force_with_uncertainty= | Evaluate energy, forces and both noise channels. | as =gpr_potential_force=; the noise channels are standard deviations | Both noise outputs may be =NULL=. | As =gpr_potential_force=. |
+| =gpr_potential_force= | Evaluate energy and forces once. | =R=, =F=: 3 times =n_atoms=; =atomic_nrs=: =n_atoms=; =box=: 9 values, required | Caller supplies the output arrays; =energy_noise_rms= may be =NULL=. | =GPR_ERR_NULL_HANDLE= for a =NULL= potential or one that is not live; =GPR_ERR_INVALID_ARG= for a bad pointer or size, including a =NULL= =box=; =GPR_ERR_ORACLE= when the callback fails. |
+| =gpr_potential_force_with_uncertainty= | Evaluate energy, forces and both noise channels. | as =gpr_potential_force=; the noise channels are standard deviations | Both noise outputs may be =NULL=. =box= is required. | As =gpr_potential_force=. |
 
 * Dimer search
 
@@ -210,15 +231,18 @@ return =GPR_ERR_INVALID_ARG= for a short buffer before writing.
 
 The search functions return a result handle. The caller destroys it with
 =gpr_neb_result_destroy=. A search fails with =NULL= and =GPR_ERR_INVALID_ARG=
-for a =NULL= required argument, and the GP modes fail on the entry points
-that carry no atoms handle.
+for a =NULL= required argument. A non-null atoms or potential handle that is
+not live fails with =GPR_ERR_NULL_HANDLE= (=reject_dead_atoms=,
+=reject_dead_potential=). =gpr_neb_search= and =gpr_neb_search_potential= run
+=GPR_NEB_GP_OIE= and =GPR_NEB_GP_AIE= when =n_coords= is a multiple of 3, and
+both reject =GPR_NEB_GP_LOCAL=.
 
 | Function | Purpose | Units and extents | Ownership | Failure |
 |----------+---------+-------------------+-----------+---------|
-| =gpr_neb_search= | NEB without a surrogate (=GPR_NEB_STANDARD=, =AIE=, =OIE=). | endpoints: \(N\) each; =n_images= excludes the two endpoints | The caller owns the result. The oracle and =user_data= are used during the call only. | =NULL= with =GPR_ERR_INVALID_ARG= for a GP or local mode; =GPR_ERR_ORACLE= through =gpr_last_status= when the oracle failed beyond the bound. |
-| =gpr_neb_search_potential= | =gpr_neb_search= over a potential handle. | =atomic_nrs=: \(N/3\); =box=: 9 values or =NULL=; the oracle is energy and gradient equal to minus the force | As =gpr_neb_search=. | As =gpr_neb_search=. |
+| =gpr_neb_search= | NEB. =GPR_NEB_STANDARD=, =AIE= and =OIE= run without a surrogate. =GPR_NEB_GP_OIE= and =GPR_NEB_GP_AIE= (the default) run when =n_coords= is a multiple of 3: the entry builds all-moving atoms with =gpr_atoms_create_simple= and calls =gpr_neb_search_gp=. | endpoints: \(N\) each; =n_images= excludes the two endpoints | The caller owns the result. The oracle and =user_data= are used during the call only. | =NULL= with =GPR_ERR_INVALID_ARG= for a null argument, a non-positive size, a GP mode whose =n_coords= is not a multiple of 3 (=kGpModeWithoutGp=), or =GPR_NEB_GP_LOCAL= (=kLocalModeEntry=); =GPR_ERR_ORACLE= through =gpr_last_status= when the oracle failed beyond the bound. |
+| =gpr_neb_search_potential= | =gpr_neb_search= over a potential handle. A GP mode runs whenever the length check passes: atoms are built from =atomic_nrs=. | =atomic_nrs=: \(N/3\), required; =box=: 9 values, required; =n_coords= a positive multiple of 3; the oracle is energy and gradient equal to minus the force | As =gpr_neb_search=. | =NULL= with =GPR_ERR_INVALID_ARG= for a =NULL= argument (including =box=), a length that is not a positive multiple of 3, or =GPR_NEB_GP_LOCAL= once that length check has passed (=kLocalModeEntry=). A potential that is not live is =GPR_ERR_NULL_HANDLE=. A GP mode is not an error. |
 | =gpr_neb_search_gp= | GP-accelerated NEB (=GPR_NEB_GP_OIE= or =GP_AIE=) (ABI 1.2). | coordinates cover every atom of the handle, =n_coords= is 3 times =n_atoms_total=; frozen atoms keep their initial position | The caller owns the result. =model= may be =NULL= for the =gprn= settings. | =NULL= with =GPR_ERR_INVALID_ARG= for a non-GP mode, a missing atoms handle or an optimiser other than SCG. |
-| =gpr_neb_search_gp_potential= | =gpr_neb_search_gp= over a potential handle (ABI 1.2). | =box= is 9 values or =NULL=; a periodic box sets the minimum-image lattice | As =gpr_neb_search_gp=. | As =gpr_neb_search_gp=, and =GPR_ERR_INVALID_ARG= for a =NULL= potential. |
+| =gpr_neb_search_gp_potential= | =gpr_neb_search_gp= over a potential handle (ABI 1.2). | =box= is 9 values or =NULL=; a periodic box sets the minimum-image lattice | As =gpr_neb_search_gp=. | As =gpr_neb_search_gp=, =GPR_ERR_INVALID_ARG= for a =NULL= potential, and =GPR_ERR_NULL_HANDLE= for an atoms or potential handle that is not live. |
 | =gpr_ocineb_search= | GP-NEB with minimum-mode dimer bursts on the climbing image (ABI 1.2). | as =gpr_neb_search_gp= | As =gpr_neb_search_gp=. =oci= may be =NULL= for the defaults. | As =gpr_neb_search_gp=. |
 | =gpr_neb_search_local= | Local band of mode =GPR_NEB_GP_LOCAL= (ABI 1.6). | lengths in Angstrom; =box=: 9 values or =NULL= | The caller owns the result. =atoms=, =config= and =local= may be =NULL=. | =NULL= with =GPR_ERR_INVALID_ARG= for non-finite endpoints, an atoms handle with no moving atom or a bad size. |
 | =gpr_neb_search_local_potential= | =gpr_neb_search_local= over a potential handle (ABI 1.6). | =atomic_nrs=: \(N/3\) when =atoms= is =NULL= | As =gpr_neb_search_local=. | As =gpr_neb_search_local=. |
@@ -231,17 +255,17 @@ that carry no atoms handle.
 | =gpr_neb_result_barrier= | Highest image energy minus the lower endpoint energy. | the oracle's energy unit | As above. | Returns the value; 0.0 for =NULL=. |
 | =gpr_neb_result_max_energy_image= | Index of the highest-energy image. | zero-based index | As above. | Returns the index; 0 for =NULL=. |
 | =gpr_neb_result_n_images= | Number of images including the endpoints. | images | As above. | Returns the count; 0 for =NULL=. |
-| =gpr_neb_result_image_positions= | Positions of one image. | =out= holds =n_coords= doubles; at most the image length is copied; a band over moving atoms returns the full layout | Caller supplies =out=. | =GPR_ERR_NULL_HANDLE=; =GPR_ERR_INVALID_ARG= for a =NULL= pointer or an index out of range. |
+| =gpr_neb_result_image_positions= | Positions of one image. | =out= holds =n_coords= doubles; at most the image length is copied; a band over moving atoms returns the full layout | Caller supplies =out=. | =GPR_ERR_NULL_HANDLE= for a =NULL= result, a result that is not live, or a live result with no path; =GPR_ERR_INVALID_ARG= for a =NULL= pointer or an index out of range. |
 | =gpr_neb_result_image_energy= | Energy of one image. | one =double= | Caller supplies the =double=. | As =gpr_neb_result_image_positions=. |
-| =gpr_neb_result_all_energies= | Energy of every image. | =out= holds =n_total= doubles; at most =n_images= are written | Caller supplies =out=. | =GPR_ERR_NULL_HANDLE=; =GPR_ERR_INVALID_ARG= for a =NULL= pointer. |
-| =gpr_neb_result_report= | Fill a =gpr_neb_report_t= from any NEB result: convergence, call counts, refits, barriers, dimer accounting, certificate (ABI 1.2). | the report's counts are calls and iterations | Caller sets =report->struct_size= and supplies the struct. | =GPR_ERR_NULL_HANDLE=; =GPR_ERR_INVALID_ARG= for a =NULL= report or an unset =struct_size=. |
+| =gpr_neb_result_all_energies= | Energy of every image. | =out= holds =n_total= doubles; at most =n_images= are written | Caller supplies =out=. | =GPR_ERR_NULL_HANDLE= for a =NULL= result, a result that is not live, or a live result with no path; =GPR_ERR_INVALID_ARG= for a =NULL= pointer. |
+| =gpr_neb_result_report= | Fill a =gpr_neb_report_t= from any NEB result: convergence, call counts, refits, barriers, dimer accounting, certificate (ABI 1.2). | the report's counts are calls and iterations | Caller sets =report->struct_size= and supplies the struct. | =GPR_ERR_NULL_HANDLE= for a =NULL= result or a result that is not live; =GPR_ERR_INVALID_ARG= for a =NULL= report or an unset =struct_size=. |
 | =gpr_neb_result_destroy= | Free a NEB result. | none | Takes ownership back. Accepts =NULL=. | Returns nothing. |
 
 * Minimizer
 
 | Function | Purpose | Units and extents | Ownership | Failure |
 |----------+---------+-------------------+-----------+---------|
-| =gpr_minimize= | GP-accelerated geometry minimisation. The GP gradient only proposes a stop; =converged= is set when the oracle gradient at that point is under =conv_tol=. | =R_init=, =R_final=, =G_final=: \(N\); =E_final= one value; =G_final=, =converged= and =n_oracle_calls= may be =NULL= | Caller supplies every output. The oracle and =user_data= are used during the call only. | =GPR_ERR_INVALID_ARG= for a =NULL= required argument or a non-positive =n_coords=; =GPR_ERR_ORACLE= at the first failed evaluation. |
+| =gpr_minimize= | GP-accelerated geometry minimisation. The GP gradient only proposes a stop; =converged= is set when the oracle gradient at that point is under =conv_tol=. On success =R_final=, =E_final= and =G_final= are always an oracle evaluation: the converged point, or the lowest-energy oracle evaluation when the search did not converge. | =R_init=, =R_final=, =G_final=: \(N\); =E_final= one value; =G_final=, =converged= and =n_oracle_calls= may be =NULL= | Caller supplies every output. The oracle and =user_data= are used during the call only. | =GPR_ERR_INVALID_ARG= for a =NULL= required argument, including a =NULL= atoms handle, or a non-positive =n_coords=; =GPR_ERR_NULL_HANDLE= for an atoms handle that is not live; =GPR_ERR_ORACLE= at the first failed evaluation. |
 
 * Analytical test potentials
 
