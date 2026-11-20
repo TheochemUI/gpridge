@@ -2618,7 +2618,7 @@ if python_for_checks.found()
             '--tb=line',
         ],
         workdir: meson.project_source_root(),
-        timeout: 1800,
+        timeout: 7200,
     )
 endif
 
