@@ -823,12 +823,13 @@ static void test_gp_mode_needs_gp_entry_point(void)
 }
 
 /* gpr_neb_config_defaults() is GPR_NEB_GP_OIE. A one-molecule length
- * must run that mode instead of returning the refusal above. */
+ * must run that mode instead of returning the refusal above. user_data
+ * counts the calls. */
 static void harmonic_oracle(int n_coords, const double* x, double* e, double* g,
                             void* user_data)
 {
     int k;
-    (void)user_data;
+    ++*(int*)user_data;
     *e = 0.0;
     for (k = 0; k < n_coords; ++k) {
         g[k] = x[k];
@@ -843,20 +844,27 @@ static void test_defaults_plus_search_runs_gp(void)
     gpr_neb_config_t config = gpr_neb_config_defaults();
     gpr_neb_report_t report;
     gpr_neb_t result;
+    int calls = 0;
 
     config.verbose = 0;
     config.max_outer_iter = 3;
     config.conv_tol = 1.0;
     CHECK(config.mode == GPR_NEB_GP_OIE);
-    result =
-        gpr_neb_search(harmonic_oracle, NULL, reactant, product, 6, 2, &config);
+    result = gpr_neb_search(harmonic_oracle, &calls, reactant, product, 6, 2,
+                            &config);
     CHECK(result != NULL);
     if (!result) return;
     memset(&report, 0, sizeof report);
     report.struct_size = sizeof report;
     CHECK(gpr_neb_result_report(result, &report) == GPR_SUCCESS);
     CHECK(report.gp_used == 1);
-    CHECK(report.callback_calls > 0);
+    /* Converged after two outer iterations: the two endpoints and one image
+     * per iteration. */
+    CHECK(report.converged == 1);
+    CHECK(report.outer_iterations == 2);
+    CHECK(report.oracle_calls == 4);
+    CHECK(report.callback_calls == 4);
+    CHECK(calls == 4);
     gpr_neb_result_destroy(result);
 }
 
