@@ -1064,51 +1064,63 @@ TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
 TEST_F(DistributedObjectiveTest,
        ConcreteModelOptimizeDispatchesExactRfoThroughProductionWrapper)
 {
-    gpr::GaussianProcessRegression concrete;
-    gpr::GPRSetup parameters;
-    parameters.jitter_sigma2 = 3e-5;
-    concrete.setParameters(parameters);
-    concrete.setKappaMax(1e5);
-    auto& kernel = concrete.getSexpAtCovarianceFunction();
-    kernel.getLengthScaleRef().resize(1, 2);
-    kernel.getLengthScaleRef() << 0.6, 0.9;
-    kernel.setMagnSigma2(1.25);
-    kernel.setConfInfo(configuration);
-    concrete.getLikGaussian().setSigma2(0.02);
+    for (const char* spelling: {"RGMIN_RFO", "rfo", "newton"}) {
+        SCOPED_TRACE(spelling);
+        gpr::GaussianProcessRegression concrete;
+        gpr::GPRSetup parameters;
+        parameters.jitter_sigma2 = 3e-5;
+        concrete.setParameters(parameters);
+        concrete.setKappaMax(1e5);
+        auto& kernel = concrete.getSexpAtCovarianceFunction();
+        kernel.getLengthScaleRef().resize(1, 2);
+        kernel.getLengthScaleRef() << 0.6, 0.9;
+        kernel.setMagnSigma2(1.25);
+        kernel.setConfInfo(configuration);
+        concrete.getLikGaussian().setSigma2(0.02);
 
-    gpr::Observation observation;
-    observation.R = x.topRows(2);
-    observation.E.resize(1, 2);
-    observation.G.resize(2, 6);
-    for (Eigen::Index row = 0; row < 2; ++row) {
-        observation.E(0, row) = targets(row);
-        for (Eigen::Index dimension = 0; dimension < 6; ++dimension)
-            observation.G(row, dimension) = targets(2 + 2 * dimension + row);
+        gpr::Observation observation;
+        observation.R = x.topRows(2);
+        observation.E.resize(1, 2);
+        observation.G.resize(2, 6);
+        for (Eigen::Index row = 0; row < 2; ++row) {
+            observation.E(0, row) = targets(row);
+            for (Eigen::Index dimension = 0; dimension < 6; ++dimension)
+                observation.G(row, dimension) =
+                    targets(2 + 2 * dimension + row);
+        }
+        concrete.setHssvdBackend(false);
+        concrete.setScalapackBlockSize(4);
+        concrete.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        rgmin_method_t method = RGMIN_RFO;
+        if (std::strcmp(spelling, "RGMIN_RFO") != 0) {
+            ASSERT_TRUE(funcmin::RgminOpt::methodFromName(spelling, method));
+        }
+        ASSERT_EQ(method, RGMIN_RFO);
+        concrete.setRgminMethod(method);
+        concrete.setOptimizationSubsetHistory(0);
+        concrete.optimize(observation);
+
+        EXPECT_FALSE(concrete.failedOptim());
+        EXPECT_EQ(concrete.rgminNewtonRouteForTesting(),
+                  static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+        const auto& path = concrete.rgminAcceptedPathForTesting();
+        EXPECT_EQ(path.size(), 8u);
+        EXPECT_EQ(concrete.lastFitIterations(), 7);
+        EXPECT_EQ(concrete.lastFitEvaluationsForTesting(), 8u);
+        const std::uint64_t hash = acceptedPathHash(path);
+        std::uint64_t minimum = 0, maximum = 0;
+        MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN,
+                      MPI_COMM_WORLD);
+        MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX,
+                      MPI_COMM_WORLD);
+        EXPECT_EQ(minimum, maximum);
+        if (concrete.mpiContext().rank == 0 &&
+            std::strcmp(spelling, "RGMIN_RFO") == 0)
+            std::printf("CONCRETE_RGMIN_TRAJECTORY_HASH=%016llx STEPS=%llu\n",
+                        static_cast<unsigned long long>(hash),
+                        static_cast<unsigned long long>(path.size()));
     }
-    concrete.setHssvdBackend(false);
-    concrete.setScalapackBlockSize(4);
-    concrete.setHyperparameterOptimizationMode(
-        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-    concrete.setRgminMethod(RGMIN_RFO);
-    concrete.setOptimizationSubsetHistory(0);
-    concrete.optimize(observation);
-
-    EXPECT_FALSE(concrete.failedOptim());
-    EXPECT_EQ(concrete.rgminNewtonRouteForTesting(),
-              static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
-    const auto& path = concrete.rgminAcceptedPathForTesting();
-    EXPECT_EQ(path.size(), 8u);
-    EXPECT_EQ(concrete.lastFitIterations(), 7);
-    EXPECT_EQ(concrete.lastFitEvaluationsForTesting(), 8u);
-    const std::uint64_t hash = acceptedPathHash(path);
-    std::uint64_t minimum = 0, maximum = 0;
-    MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN, MPI_COMM_WORLD);
-    MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX, MPI_COMM_WORLD);
-    EXPECT_EQ(minimum, maximum);
-    if (concrete.mpiContext().rank == 0)
-        std::printf("CONCRETE_RGMIN_TRAJECTORY_HASH=%016llx STEPS=%llu\n",
-                    static_cast<unsigned long long>(hash),
-                    static_cast<unsigned long long>(path.size()));
 }
 #endif
 
