@@ -294,6 +294,9 @@ TEST(CapiUqDispatch, NativeAndBindingDefaultsMatchOptionCatalogue)
 
     EXPECT_DOUBLE_EQ(native.conv_tol, number("band.converged_force"));
     EXPECT_DOUBLE_EQ(c.conv_tol, number("band.converged_force"));
+    EXPECT_DOUBLE_EQ(dimer.T_dimer, 0.1);
+    EXPECT_EQ(native.model_profile, gpr::GPModelProfile::EXTENDED);
+    EXPECT_EQ(catalogueDefault(catalogue, "gp.model_profile"), "extended");
     EXPECT_EQ(native.max_outer_iter,
               static_cast<int>(number("band.max_iterations")));
     EXPECT_EQ(c.max_outer_iter,

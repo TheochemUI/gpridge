@@ -475,15 +475,28 @@ void populateGp(const toml::table& root,
 {
     const auto* table = tableAt(root, "gp");
     if (!table) return;
-    rejectUnknownKeys(
-        *table,
-        {"gp_sigma2", "jitter_sigma2", "noise_sigma2", "no_output_norm",
-         "zbl_prior_mean", "profile_predict_mean", "profile_energy_split",
-         "profile_gradient_split", "hyperparameter_mode",
-         "hyperparameter_objective", "max_iter", "tol_func", "tol_sol",
-         "ls_prior", "principled_nugget", "kappa_max", "hssvd",
-         "scalapack_block_size", "scalapack_nprow"},
-        "gp");
+    rejectUnknownKeys(*table,
+                      {"gp_sigma2",
+                       "jitter_sigma2",
+                       "noise_sigma2",
+                       "no_output_norm",
+                       "model_profile",
+                       "zbl_prior_mean",
+                       "profile_predict_mean",
+                       "profile_energy_split",
+                       "profile_gradient_split",
+                       "hyperparameter_mode",
+                       "hyperparameter_objective",
+                       "max_iter",
+                       "tol_func",
+                       "tol_sol",
+                       "ls_prior",
+                       "principled_nugget",
+                       "kappa_max",
+                       "hssvd",
+                       "scalapack_block_size",
+                       "scalapack_nprow"},
+                      "gp");
     auto model = params.getGpr();
     setIfPresent<double>(*table, "gp_sigma2",
                          [&](const auto& value) { model.setGpSigma2(value); });
@@ -495,6 +508,9 @@ void populateGp(const toml::table& root,
     });
     setIfPresent<bool>(*table, "no_output_norm", [&](const auto& value) {
         model.setDisableOutputNormalization(value);
+    });
+    setIfPresent<std::string>(*table, "model_profile", [&](const auto& value) {
+        model.setModelProfile(value);
     });
     setIfPresent<bool>(*table, "zbl_prior_mean", [&](const auto& value) {
         model.setUseZblPriorMean(value);

@@ -41,6 +41,10 @@ struct GpInitializationOverrides {
 GpInitializationOverrides readGpInitializationOverrides(
     gpr::schema::InputParameters::Reader params);
 
+/// The GP model profile name of a unified-schema config (capnp or TOML):
+/// the key gp.model_profile, or the schema default (extended) when absent.
+std::string readGpModelProfile(gpr::schema::InputParameters::Reader params);
+
 /// Metatomic oracle knobs read from a unified-schema config (capnp or TOML).
 /// Keeps the schema adapter independent of optional potential dependencies.
 struct MetatomicConfigFields {

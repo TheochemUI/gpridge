@@ -29,6 +29,7 @@ def test_gpneb_defaults_match_option_catalogue():
     config = gpr_optim.GPNEBConfig()
     assert config.mode == gpr_optim.NEBMode.GP_OIE
     assert config.conv_tol == 0.05
+    assert config.model_profile == GPModelProfile.EXTENDED
     assert config.max_outer_iter == 200
     assert config.use_idpp is False
     assert config.use_sidpp is True
@@ -36,6 +37,35 @@ def test_gpneb_defaults_match_option_catalogue():
     assert config.use_adaptive_trust is False
     assert config.hssvd_dual_chop_tol == 1e-6
     assert config.hssvd_dual_lapack_rrr is True
+
+
+def test_paper_preset_is_opt_in_and_changes_no_default():
+    library = gpr_optim.GPNEBConfig()
+    assert library.conv_tol == 0.05
+    assert library.model_profile == GPModelProfile.EXTENDED
+    config = gpr_optim.GPNEBConfig()
+    gpr_optim.apply_search_preset(config, "paper")
+    assert config.conv_tol == 0.0514221
+    assert config.model_profile == GPModelProfile.GPRD_ZBL
+    assert config.max_outer_iter == library.max_outer_iter
+    assert config.spring_constant == library.spring_constant
+    assert gpr_optim.GPNEBConfig().conv_tol == 0.05
+
+
+def test_search_preset_reports_the_paper_settings():
+    paper = gpr_optim.search_preset("paper")
+    assert paper == {
+        "force_tolerance": 0.0514221,
+        "band_model_profile": GPModelProfile.GPRD_ZBL,
+    }
+    assert gpr_optim.DEFAULT_FMAX == paper["force_tolerance"]
+
+
+def test_unknown_search_preset_names_the_known_ones():
+    with pytest.raises(ValueError, match="paper"):
+        gpr_optim.search_preset("published")
+    with pytest.raises(ValueError, match="published"):
+        gpr_optim.apply_search_preset(gpr_optim.GPNEBConfig(), "published")
 
 
 def test_dimer_gp_defaults_match_option_catalogue():

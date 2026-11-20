@@ -2831,6 +2831,7 @@ if get_option('do_install')
             'ObservationArchive.h',
             'OieOracleConsensus.h',
             'OuterIterCompositionTrace.h',
+            'Presets.h',
             'rgsaddle_c_abi.h',
             'Session.h',
         ],

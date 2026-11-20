@@ -26,6 +26,7 @@
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/neb/Presets.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
 
@@ -219,6 +220,52 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params, bool use_prune)
 #endif
 
 // Split from GPNEBTest.cpp for reviewability; behavior unchanged.
+// The library defaults are the measured ones. The paper settings are a named
+// preset that a caller applies, not a default (see Presets.h).
+TEST(GPNEBConfigTest, LibraryDefaultsKeepTheExtendedProfileAndStandardTolerance)
+{
+    const gpr::neb::GPNEBConfig config;
+    EXPECT_DOUBLE_EQ(config.conv_tol, 0.05);
+    EXPECT_EQ(config.model_profile, gpr::GPModelProfile::EXTENDED);
+}
+
+TEST(GPNEBConfigTest, PaperPresetSetsOnlyTheToleranceAndTheProfile)
+{
+    const gpr::neb::GPNEBConfig library;
+    gpr::neb::GPNEBConfig config;
+    gpr::neb::applyPreset(config, "paper");
+    EXPECT_DOUBLE_EQ(config.conv_tol, 0.0514221);
+    EXPECT_EQ(config.model_profile, gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(config.mode, library.mode);
+    EXPECT_EQ(config.max_outer_iter, library.max_outer_iter);
+    EXPECT_EQ(config.use_idpp, library.use_idpp);
+    EXPECT_DOUBLE_EQ(config.spring_constant, library.spring_constant);
+}
+
+TEST(GPNEBConfigTest, PaperToleranceIsOneMilliHartreePerBohrToSevenDigits)
+{
+    constexpr double kHartreeEv = 27.211386245988;
+    constexpr double kBohrAngstrom = 0.529177210903;
+    EXPECT_NEAR(gpr::neb::kPaperPreset.force_tolerance,
+                1.0e-3 * kHartreeEv / kBohrAngstrom, 5.0e-8);
+}
+
+TEST(GPNEBConfigTest, UnknownPresetIsRefusedWithTheKnownNames)
+{
+    gpr::neb::GPNEBConfig config;
+    try {
+        gpr::neb::applyPreset(config, "published");
+        ADD_FAILURE() << "an unknown preset was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("published"),
+                  std::string::npos)
+            << error.what();
+        EXPECT_NE(std::string(error.what()).find("paper"), std::string::npos)
+            << error.what();
+    }
+    EXPECT_DOUBLE_EQ(config.conv_tol, 0.05);
+}
+
 TEST(GPNEBConfigTest, DefaultsUseHssvdStableObjective)
 {
     const gpr::neb::GPNEBConfig cfg;

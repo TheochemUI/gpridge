@@ -1524,6 +1524,20 @@ def canonical_dimer_parameters(report_level: int = 1) -> dict[str, Any]:
     ``report_level`` sets the verbosity of the C++ report.
     """
 
+def search_preset(name: str) -> dict[str, Any]:
+    """The settings of a named preset (``"paper"``).
+
+    The keys are ``force_tolerance`` (eV/Angstrom) and ``band_model_profile``.
+    Raises ``ValueError`` for an unknown name.
+    """
+
+def apply_search_preset(config: GPNEBConfig, name: str) -> None:
+    """Set ``conv_tol`` and ``model_profile`` of ``config`` to those of a preset.
+
+    The library defaults are unchanged; a preset applies only when asked for.
+    Raises ``ValueError`` for an unknown name.
+    """
+
 def _validate_parameters(d: dict[str, Any]) -> None:
     """Validate a parameter dict. Raises ValueError on unknown keys."""
 
