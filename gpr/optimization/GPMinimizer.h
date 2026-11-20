@@ -47,6 +47,7 @@ struct MinimizationConfig {
     int max_training_points = 0;  // 0 = keep all
     int fps_history = 0;          // 0 = no FPS pruning
     double jitter_sigma2 = 1e-6;
+    bool use_hssvd_solver = true;
     bool verbose = true;
     unsigned int seed = 42;
 };

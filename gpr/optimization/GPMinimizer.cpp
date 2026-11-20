@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <random>
 
 #include "../auxiliary/AdditionalFunctionality.h"
@@ -76,6 +77,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     std::vector<Eigen::VectorXd> train_G;
     int hyperparameter_refits = 0;
     Eigen::VectorXd frozen_theta;
+    std::unique_ptr<GaussianProcessRegression> policy_gp;
     GaussianProcessRegression* active_gp = nullptr;
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
@@ -201,8 +203,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         }
 
         // Train GP
-        GaussianProcessRegression gp;
-        active_gp = &gp;
         InputParameters params;
         params.gp_sigma2.value = 1e-8;
         params.jitter_sigma2.value = config.jitter_sigma2;
@@ -218,12 +218,23 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         params.tolerance_sol.value = 1e-4;
         params.report_level.value = config.verbose ? 1 : 0;
 
-        gp.initialize(params, atoms_config);
-        gp.setHyperparameters(obs, atoms_config);
+        GaussianProcessRegression local_gp;
+        GaussianProcessRegression* gp_ptr = &local_gp;
         if (policy == nullptr) {
-            gp.optimize(obs);
+            local_gp.initialize(params, atoms_config);
+            local_gp.setHssvdBackend(config.use_hssvd_solver);
+            local_gp.setHyperparameters(obs, atoms_config);
+            local_gp.optimize(obs);
             ++hyperparameter_refits;
+            active_gp = &local_gp;
         } else {
+            const bool created_now = (policy_gp == nullptr);
+            if (created_now) {
+                policy_gp = std::make_unique<GaussianProcessRegression>();
+                policy_gp->initialize(params, atoms_config);
+                policy_gp->setHssvdBackend(config.use_hssvd_solver);
+                policy_gp->setHyperparameters(obs, atoms_config);
+            }
             policy::SearchState state;
             state.kind = policy::SearchKind::Minimize;
             state.iteration = outer;
@@ -232,23 +243,40 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             state.hyperparameter_refits = hyperparameter_refits;
             state.engine_would_retrain = true;
             state.engine_would_rebuild_factor = true;
-            state.gp = &gp;
+            state.gp = policy_gp.get();
             const bool retrain = policy->should_retrain_hyperparameters(state);
             if (retrain) {
-                gp.optimize(obs);
-                ++hyperparameter_refits;
-                frozen_theta = gp.packInlaHyperparameters();
-            } else {
-                const Eigen::VectorXd seeded = gp.packInlaHyperparameters();
-                if (frozen_theta.size() > 0 &&
-                    frozen_theta.size() == seeded.size()) {
-                    gp.setParameters(frozen_theta);
-                } else {
-                    frozen_theta = seeded;
+                if (!created_now) {
+                    policy_gp = std::make_unique<GaussianProcessRegression>();
+                    policy_gp->initialize(params, atoms_config);
+                    policy_gp->setHssvdBackend(config.use_hssvd_solver);
+                    policy_gp->setHyperparameters(obs, atoms_config);
                 }
-                gp.updateModelWithFullData(obs);
+                policy_gp->optimize(obs);
+                ++hyperparameter_refits;
+                frozen_theta = policy_gp->packInlaHyperparameters();
+            } else {
+                const bool rebuild = policy->should_rebuild_factor(state);
+                if (!rebuild &&
+                    policy_gp->trainingFactorAppendable(obs.R.rows())) {
+                    policy_gp->updateModelWithFullData(obs);
+                } else {
+                    if (rebuild) policy_gp->invalidateTrainingFactorCache();
+                    const Eigen::VectorXd current_theta =
+                        policy_gp->packInlaHyperparameters();
+                    if (frozen_theta.size() > 0 &&
+                        frozen_theta.size() == current_theta.size()) {
+                        policy_gp->setParameters(frozen_theta);
+                    } else {
+                        frozen_theta = current_theta;
+                    }
+                    policy_gp->updateModelWithFullData(obs);
+                }
             }
+            gp_ptr = policy_gp.get();
+            active_gp = gp_ptr;
         }
+        GaussianProcessRegression& gp = *gp_ptr;
 
         // Step on GP surface: predict at current position
         Observation query;

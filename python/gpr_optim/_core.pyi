@@ -1517,6 +1517,7 @@ class MinimizationConfig:
     max_training_points: int
     fps_history: int
     jitter_sigma2: float
+    use_hssvd_solver: bool
     verbose: bool
     seed: int
     def __init__(self) -> None: ...

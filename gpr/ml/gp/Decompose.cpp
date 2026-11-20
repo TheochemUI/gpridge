@@ -196,6 +196,28 @@ void GaussianProcessRegression::clearTrainingCholeskyFactor()
 #endif
 }
 
+void GaussianProcessRegression::invalidateTrainingFactorCache()
+{
+    is_training_cov_matrix_evaluated = false;
+    is_decomposed_succesfully = false;
+    C.resize(0, 0);
+    clearTrainingCholeskyFactor();
+    training_inverse_diagonal_.resize(0);
+    a.resize(0);
+    b.resize(0);
+    serial_factor_signature_.valid = false;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& distributed_state = backend().distributed();
+    if (distributed_state.cached_L_owned_by(this)) {
+        distributed_state.invalidate_L();
+    }
+    distributed_state.invalidate_inv();
+    training_cholesky_is_distributed_ = false;
+    distributed_factor_signature_.valid = false;
+    parked_training_cholesky_.clear();
+#endif
+}
+
 Eigen::VectorXd
 GaussianProcessRegression::solveTrainingCovarianceInFactorLayout(
     const Eigen::VectorXd& rhs) const

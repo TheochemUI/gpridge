@@ -1453,7 +1453,11 @@ struct ActiveLearningSession {
             kernel_requires_refit_ = true;
             return true;
         }
-        if (initialised && gp_model_ready_) conditionGPOnTrainingData();
+        if (initialised && gp_model_ready_) {
+            parkActiveModelBeforeSwitch(-1);
+            gp.invalidateTrainingFactorCache();
+            conditionGPOnTrainingData();
+        }
         return true;
     }
 
@@ -2704,8 +2708,9 @@ struct ActiveLearningSession {
     /// and only the factor is updated.
     bool refitGP(bool reinit_seeds)
     {
+        bool pruned_now = false;
         if (policy_context != nullptr && policy_context->policy != nullptr)
-            retainTrainingRowsForPolicy(*policy_context->policy);
+            pruned_now = retainTrainingRowsForPolicy(*policy_context->policy);
         if (policy_context != nullptr && policy_context->policy != nullptr) {
             policy::SearchState state;
             state.kind = policy_context->kind;
@@ -2719,6 +2724,7 @@ struct ActiveLearningSession {
             const policy::TrainingPolicy* policy = policy_context->policy;
             if (!policy->should_retrain_hyperparameters(state)) {
                 const bool rebuild = policy->should_rebuild_factor(state);
+                gp.clearModeRefitHint();
                 if (!initialised) initialise();
                 if (!rebuild && gp_model_ready_ &&
                     gp.trainingFactorAppendable(training_obs.R.rows())) {
@@ -2726,13 +2732,22 @@ struct ActiveLearningSession {
                     gp.updateModelWithFullData(virtual_obs.R.rows() > 0
                                                    ? composedTrainingObs()
                                                    : training_obs);
-                } else {
+                    conditioned_training_revision_ = training_revision_;
+                    markActiveModel(-1);
+                } else if (!pruned_now || !gp_model_ready_) {
+                    if (rebuild && gp_model_ready_) {
+                        parkActiveModelBeforeSwitch(-1);
+                        gp.invalidateTrainingFactorCache();
+                    }
                     conditionGPOnTrainingData();
+                } else if (rebuild && gp_model_ready_) {
+                    // retainTrainingRowsForPolicy already invalidated and
+                    // rebuilt the factor on the pruned rows.
                 }
                 fitted_training_revision_ = training_revision_;
                 conditioned_training_revision_ = training_revision_;
                 kernel_requires_refit_ = false;
-                gp_model_ready_ = true;
+                gp_model_ready_ = training_obs.R.rows() > 0;
                 return false;
             }
         }
