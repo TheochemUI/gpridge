@@ -416,6 +416,13 @@ pub struct BqCandidateSelection {
 }
 
 /// RAII wrapper for `gpr_bq_t`.
+///
+/// A call that builds a posterior (`train`, `train_bounded`, `append`,
+/// `fit_hyperparameters`, and on a trained model `set_lengthscales`,
+/// `set_magn_sigma2`, `set_extra_sigma2` and `set_basis`) returns an `Error`
+/// whose `status` is `GPR_ERR_CHOLESKY` when the covariance does not factor
+/// and `GPR_ERR_OPTIMIZER` when hyperparameter inference fails; the model
+/// keeps its previous state.
 pub struct BayesianQuadrature {
     ptr: raw::gpr_bq_t,
 }

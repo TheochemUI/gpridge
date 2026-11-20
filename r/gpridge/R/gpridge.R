@@ -479,6 +479,11 @@ bq_create <- function(config = list()) {
 #' `fit_hyperparameters` returns a list whose `failed_trials` entry counts the
 #' optimizer trial points whose posterior could not be built; a fit in which
 #' every trial failed raises `gpridge_error` instead.
+#' An operation that builds a posterior (`train`, `train_bounded`, `append`,
+#' `fit_hyperparameters`, and on a trained model `set_lengthscales`,
+#' `set_magn_sigma2`, `set_extra_sigma2` and `set_basis`) raises `gpridge_error` with `status` `GPR_ERR_CHOLESKY` when
+#' the covariance does not factor and `GPR_ERR_OPTIMIZER` when hyperparameter
+#' inference fails, and leaves the model unchanged.
 #' @param bq A `gpr_bq` handle.
 #' @param operation Operation name.
 #' @param ... Named payload values.

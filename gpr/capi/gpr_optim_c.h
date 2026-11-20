@@ -126,10 +126,21 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * GPR_ERR_CHOLESKY comes back from gpr_model_predict_energy_variance_interval,
  * gpr_model_predict_energy_variance_interval_checked and
  * gpr_model_get_noise_floor_report when the factor or Schur certificate
- * cannot be built. Only gpr_model_train_marginal_likelihood_checked
- * returns GPR_ERR_OPTIMIZER, when the fit throws std::runtime_error (or a
- * class derived from it), or returns a non-finite objective or a wrong
- * number of length scales.
+ * cannot be built. gpr_model_train_marginal_likelihood_checked returns
+ * GPR_ERR_OPTIMIZER when the fit throws std::runtime_error (or a class
+ * derived from it), or returns a non-finite objective or a wrong number of
+ * length scales.
+ *
+ * The gpr_bq_* functions that build a posterior (gpr_bq_train_checked,
+ * gpr_bq_train_bounded_checked, gpr_bq_append_checked and
+ * gpr_bq_fit_hyperparameters_checked, and on a trained model
+ * gpr_bq_set_lengthscales_checked, gpr_bq_set_magn_sigma2,
+ * gpr_bq_set_extra_sigma2 and gpr_bq_set_basis) return GPR_ERR_CHOLESKY when
+ * the covariance does not factor (gpr::bo::BayesianQuadratureCholeskyError)
+ * and GPR_ERR_OPTIMIZER when hyperparameter inference fails (any other
+ * gpr::bo::BayesianQuadratureInferenceError, as when every optimizer trial
+ * failed). The common handler below maps both, and the model keeps its
+ * previous state. No other function returns GPR_ERR_OPTIMIZER.
  *
  * Five functions catch before the common handler below.
  * gpr_model_predict_energy_variance_interval maps std::domain_error to
@@ -165,7 +176,9 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * Any other C++ exception that reaches the boundary of a status function
  * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
  * GPR_ERR_SIZE_LIMIT; std::invalid_argument and std::domain_error ->
- * GPR_ERR_INVALID_ARG; any other std::exception -> GPR_ERR_ORACLE after an
+ * GPR_ERR_INVALID_ARG; gpr::bo::BayesianQuadratureCholeskyError ->
+ * GPR_ERR_CHOLESKY; any other gpr::bo::BayesianQuadratureInferenceError ->
+ * GPR_ERR_OPTIMIZER; any other std::exception -> GPR_ERR_ORACLE after an
  * oracle callback failed in the call, else GPR_ERR_INTERNAL; anything else ->
  * GPR_ERR_INTERNAL.
  */
@@ -1514,9 +1527,13 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  * negative status and leaves its output buffers unwritten on failure. A
  * `_checked` function takes the length of each caller buffer in doubles
  * and returns GPR_ERR_INVALID_ARG for a short one. GPR_ERR_NOT_TRAINED
- * means the call needs observations. GPR_ERR_OPTIMIZER means that
- * hyperparameter inference failed and the model kept its previous state;
- * the library does not substitute another treatment.
+ * means the call needs observations. GPR_ERR_CHOLESKY means that the
+ * covariance is singular or not positive definite at the hyperparameters the
+ * call uses, as when two observations share a location and the noise is zero;
+ * a train, append or set function returns it with the model unchanged.
+ * GPR_ERR_OPTIMIZER means that hyperparameter inference failed (including the
+ * case that every trial point of the optimizer failed) and the model kept its
+ * previous state; the library does not substitute another treatment.
  * @{
  */
 

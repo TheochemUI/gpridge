@@ -16,6 +16,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "gpr/capi/gpr_optim_c.h"
 
@@ -701,6 +702,49 @@ static void test_reference_fit(void)
                                              1) == GPR_ERR_NULL_HANDLE);
 }
 
+static gpr_bq_config_t singular_config(double extra_sigma2)
+{
+    gpr_bq_config_t c = scenario_config();
+    c.magn_sigma2 = 1.0;
+    c.lengthscale = 0.5;
+    c.extra_sigma2 = extra_sigma2;
+    c.jitter_sigma2 = 0.0;
+    c.kappa_max = 1e30;
+    return c;
+}
+
+/* Two observations at one location make the covariance exactly singular. A
+ * factorization failure is GPR_ERR_CHOLESKY (-5), never GPR_ERR_OPTIMIZER,
+ * and the model keeps what it had. */
+static void test_singular_covariance_status(void)
+{
+    const gpr_bq_config_t c = singular_config(0.0);
+    const double x[2] = {0.5, 0.5}, y[2] = {0.0, 1.0}, noise[2] = {0.0, 0.0};
+    const double lo = 0.0, hi = 1.0, one_x = 0.5, one_y = 0.25, one_n = 0.0;
+    gpr_bq_t bq = gpr_bq_create(&c);
+
+    CHECK(GPR_ERR_CHOLESKY == -5);
+    CHECK(gpr_bq_train_checked(bq, x, 2, y, 2, noise, 2, 2, 1) ==
+          GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(strstr(gpr_last_error(), "Cholesky") != NULL);
+    CHECK(gpr_bq_n_observations(bq) == 0);
+    CHECK(gpr_bq_train_bounded_checked(bq, x, 2, y, 2, noise, 2, &lo, 1, &hi, 1,
+                                       2, 1) == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_n_observations(bq) == 0);
+
+    CHECK(gpr_bq_train_checked(bq, &one_x, 1, &one_y, 1, &one_n, 1, 1, 1) ==
+          GPR_SUCCESS);
+    CHECK(gpr_bq_append_checked(bq, &one_x, 1, y + 1, 1, &one_n, 1, 1, 1, 0) ==
+          GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_n_observations(bq) == 1);
+    CHECK(gpr_bq_append_checked(bq, &one_x, 1, y + 1, 1, &one_n, 1, 1, 1, 1) ==
+          GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_n_observations(bq) == 1);
+    gpr_bq_destroy(bq);
+}
+
 int main(void)
 {
     test_queries_and_state();
@@ -714,6 +758,7 @@ int main(void)
     test_reference_loo_and_selection();
     test_reference_training();
     test_reference_fit();
+    test_singular_covariance_status();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }
