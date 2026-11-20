@@ -188,6 +188,12 @@ def _preprocess_free_threaded_module(tmp_path, with_guard):
     import sysconfig
 
     nanobind = pytest.importorskip("nanobind")
+    vendored_nanobind = ROOT / "subprojects" / "nanobind-2.10.2" / "include"
+    nanobind_inc = (
+        str(vendored_nanobind)
+        if vendored_nanobind.is_dir()
+        else nanobind.include_dir()
+    )
     compiler = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
     if compiler is None:
         pytest.skip("no C++ compiler")
@@ -210,7 +216,7 @@ def _preprocess_free_threaded_module(tmp_path, with_guard):
             "-E",
             "-std=c++17",
             f"-I{sysconfig.get_paths()['include']}",
-            f"-I{nanobind.include_dir()}",
+            f"-I{nanobind_inc}",
             f"-I{ROOT / 'python/gpr_optim'}",
             str(probe),
         ],

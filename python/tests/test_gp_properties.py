@@ -175,7 +175,14 @@ def test_energy_gradient_matches_central_difference(distance, rows):
     # dropped. h^2/length^2 = eps^(2/3) is far below 1, and doubling
     # that estimate covers the omitted h^4 term.
     truncation = 2.0 * abs(coarse - fine) / 3.0
-    roundoff = _UNIT_ROUNDOFF * (abs(energy_at(half)) + abs(energy_at(-half))) / half
+    # E(x) = y_mean + y_scale * k(x)^T alpha. Even when k(x)^T alpha is
+    # tiny at the query, each evaluation adds the prior mean (bounded by
+    # the sample energy spread) and subtracts a multi-term inner product.
+    energy_scale = max(
+        abs(energy_at(half)) + abs(energy_at(-half)),
+        float(np.ptp(model._energies)) if model.n_observations > 0 else 0.0,
+    )
+    roundoff = _UNIT_ROUNDOFF * energy_scale / half
     # predict returns ASE forces. The energy derivative is their negative.
     analytic = -float(forces[0, 0])
     assert abs(analytic - fine) <= truncation + roundoff
