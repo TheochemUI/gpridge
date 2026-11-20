@@ -1,0 +1,1 @@
+When a kernel prepares its own exact posterior-mean Hessian, a refusal of that operator at a query is now reported as a failure. Before, the Hessian action, the dispatched Hessian-vector product and the dimer's midpoint Hessian silently replaced it with a finite-difference stencil of the predicted gradient. Kernels without an analytic Hessian contraction still use the stencil.
