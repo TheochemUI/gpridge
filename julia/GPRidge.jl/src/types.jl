@@ -271,6 +271,17 @@ struct BQLooReport
     z_score_count::Csize_t
 end
 
+struct BQFitReport
+    objective::Cdouble
+    log_determinant::Cdouble
+    quadratic::Cdouble
+    signal_variance::Cdouble
+    noise_variance::Cdouble
+    n_lengthscales::Cint
+    optimizer_iterations::Cint
+    failed_trials::Cint
+end
+
 struct NebReport
     struct_size::Csize_t
     converged::Cint
@@ -467,6 +478,11 @@ const _LAYOUT = (
         (:numerical_abs_tolerance, 40), (:loo_predictive_scale, 48),
         (:variance_model, 56), (:measure_mass, 64), (:quadrature_models, 72))),
     (BQLooReport, 80, ((:summary, 0), (:z_score_count, 72))),
+    (BQFitReport, 56, (
+        (:objective, 0), (:log_determinant, 8), (:quadratic, 16),
+        (:signal_variance, 24), (:noise_variance, 32),
+        (:n_lengthscales, 40), (:optimizer_iterations, 44),
+        (:failed_trials, 48))),
     (NebReport, 120, (
         (:struct_size, 0), (:converged, 8), (:convergence_status, 12),
         (:gp_used, 16), (:max_energy_image, 20), (:oracle_calls, 24),

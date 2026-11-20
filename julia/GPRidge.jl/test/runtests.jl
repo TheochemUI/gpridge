@@ -54,7 +54,7 @@ end
 @testset "Bayesian quadrature runtime surface" begin
     public_api = names(GPRidge)
     for name in (
-        :BQConfig, :BQIntegralReport, :BQUncertainty, :BQLooReport,
+        :BQConfig, :BQIntegralReport, :BQUncertainty, :BQLooReport, :BQFitReport,
         :GPR_BQ_KERNEL_SE, :GPR_BQ_HYPER_FIXED, :GPR_BQ_MEASURE_GAUSSIAN,
         :GPR_BQ_BASIS_AFFINE, :bq_set_basis!, :bq_basis,
         :bq_integrate_measure, :bq_integrate_uncertainty,
@@ -247,6 +247,7 @@ end
     @test isapprox(bq_predict(bq, reshape([1.0], 1, 1)).mean[1], 1.0; atol=1e-5, rtol=0.0)
     fit = bq_fit_hyperparameters!(bq, GPR_BQ_HYPER_ML)
     @test fit.report.n_lengthscales == 1
+    @test fit.report.failed_trials == 0
     @test fit.lengthscales == bq_lengthscales(bq)
     @test fit.report.signal_variance == bq_magn_sigma2(bq)
     @test isfinite(fit.report.objective)

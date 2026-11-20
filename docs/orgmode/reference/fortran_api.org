@@ -149,6 +149,23 @@ type(CalibrationReport) :: summary
 integer(c_size_t) :: z_score_count
 #+end_src
 
+** ~BQFitReport~
+
+Result of a Bayesian quadrature hyperparameter fit (ABI 1.15): the MarginalLikelihoodReport fields plus the number of failed trial points.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+real(c_double) :: objective
+real(c_double) :: log_determinant
+real(c_double) :: quadratic
+real(c_double) :: signal_variance
+real(c_double) :: noise_variance
+integer(c_int) :: n_lengthscales
+integer(c_int) :: optimizer_iterations
+integer(c_int) :: failed_trials
+#+end_src
+
 ** ~NEBConfig~
 
 NEB search configuration. Field order matches gpr_neb_config_t; the initializers are gpr_neb_config_defaults(), which NEBConfig() returns.
@@ -1871,7 +1888,7 @@ function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, errmsg) 
 
 ** ~gpr_neb_search~
 
-NEB between R_initial and R_final with n_images intermediate images, without a GP surrogate: config%mode selects standard, AIE or OIE (the GP modes are refused; use gpr_neb_search_gp). On success result holds the path.
+NEB between R_initial and R_final with n_images intermediate images. config%mode selects standard, AIE or OIE without a surrogate. A GP mode runs when the coordinate length is three times an atom count, with every atom moving and the library GP settings. Any other length is refused; use gpr_neb_search_gp to pass atoms and a model. On success result holds the path.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, result, stat, errmsg, user_data)
