@@ -435,6 +435,10 @@ test_that("Bayesian quadrature runs numerically through the R binding", {
   expect_lt(abs(integral$mean - 0.3357620041489735), tolerance)
   expect_lt(abs(integral$variance - 6.6371206824763728e-5), tolerance)
 
+  # A draw comes from one quadrature model, whose integral covariance cancels
+  # to about five digits at the noise above; at a thousand times the noise the
+  # draws agree across SIMD baselines.
+  bq_train(bq, x, y, c(1e-3, 2e-3, 4e-3, 8e-3, 16e-3))
   limits <- matrix(c(0.2, 0.5, 0.8, 1), ncol = 1)
   draws <- bq_call(
     bq, "sample_cumulative", lower = 0, upper_limits = limits,
@@ -443,12 +447,12 @@ test_that("Bayesian quadrature runs numerically through the R binding", {
   expect_identical(dim(draws), c(3L, 4L))
   reference_draws <- matrix(
     c(
-      0.011793572578657029, 0.036262934735942817,
-      0.17268114691429148, 0.33107283105076507,
-      0.0078152101282961579, 0.031999031457987458,
-      0.16181680117922043, 0.33719084200326394,
-      0.0051005035037447726, 0.036773139046359538,
-      0.16950851442775566, 0.32635966793189652
+      0.0015018204749450155, 0.056249355804102341,
+      0.15800544728856231, 0.33069476794457892,
+      0.0060328459035203837, 0.052563530677181176,
+      0.20073496803741442, 0.38084153886485039,
+      0.0083188226043919046, 0.047020890768919618,
+      0.16575933019432729, 0.30772893288564629
     ),
     nrow = 3L, byrow = TRUE
   )

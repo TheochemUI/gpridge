@@ -1159,6 +1159,85 @@ static void test_reductions_carry_the_variance_calibration(void)
     gpr_bq_destroy(bq);
 }
 
+static int compare_doubles(const void* left, const void* right)
+{
+    const double a = *(const double*)left, b = *(const double*)right;
+    return (a > b) - (a < b);
+}
+
+static double student_radial_cdf(double q, double nu)
+{
+    return q <= 0.0 ? 0.0 : 1.0 - pow(1.0 + q / nu, -0.5 * nu);
+}
+
+/* A Student-t fit (TpMarginal, nu = 2 a + n - 1 = 7) draws one chi-squared
+ * scale per row. For two limits the squared Mahalanobis distance D^2 in the
+ * scale matrix Psi = covariance / tp_variance_scale then has
+ * P(D^2 <= q) = 1 - (1 + q / nu)^(-nu / 2). The Kolmogorov-Smirnov distance
+ * of n = 200000 draws must stay below the Dvoretzky-Kiefer-Wolfowitz radius
+ * sqrt(log(2 / alpha) / (2 n)) for alpha = 1e-6, which a correct sampler
+ * exceeds for at most one seed in a million. The Gaussian with the same
+ * covariance, whose D^2 is tp_variance_scale chi2_2, lies more than twice
+ * that radius away. */
+static void test_student_t_draws_share_one_scale(void)
+{
+    enum { kDraws = 200000 };
+    const double y[4] = {0.3, 0.9, 1.1, 0.6}, noise[4] = {0.0, 0.0, 0.0, 0.0};
+    const double lo = 0.0, hi = 1.0, limits[2] = {0.5, 1.0}, nu = 7.0;
+    const double eps = sqrt(log(2.0 / 1e-6) / (2.0 * kDraws));
+    gpr_bq_config_t c = gpr_bq_config_defaults();
+    gpr_bq_integral_report_t report;
+    double means[2], cov[4], l11, l21, l22, distance = 0.0, gap = 0.0;
+    double* draws = (double*)malloc(sizeof(double) * kDraws * 2);
+    double* radii = (double*)malloc(sizeof(double) * kDraws);
+    gpr_bq_t bq;
+    int d;
+
+    CHECK(draws != NULL && radii != NULL);
+    if (draws == NULL || radii == NULL) {
+        free(draws);
+        free(radii);
+        return;
+    }
+    c.hyper_mode = GPR_BQ_HYPER_TP_MARGINAL;
+    bq = gpr_bq_create(&c);
+    CHECK(gpr_bq_train_checked(bq, kCalX, 4, y, 4, noise, 4, 4, 1) ==
+          GPR_SUCCESS);
+    CHECK(gpr_bq_integrate_report_checked(bq, &lo, 1, &hi, 1, 1, &report) ==
+          GPR_SUCCESS);
+    NEAR(report.tp_variance_scale, nu / (nu - 2.0), 1e-15);
+    CHECK(gpr_bq_integrate_cumulative_checked(bq, &lo, 1, limits, 2, 2, 1,
+                                              means, 2, cov, 4) == GPR_SUCCESS);
+    l11 = sqrt(cov[0] / report.tp_variance_scale);
+    l21 = cov[2] / report.tp_variance_scale / l11;
+    l22 = sqrt(cov[3] / report.tp_variance_scale - l21 * l21);
+    CHECK(gpr_bq_sample_cumulative_checked(bq, &lo, 1, limits, 2, 2, 1, kDraws,
+                                           0x7a11, draws,
+                                           kDraws * 2) == GPR_SUCCESS);
+    for (d = 0; d < kDraws; ++d) {
+        const double z1 = (draws[2 * d] - means[0]) / l11;
+        const double z2 = (draws[2 * d + 1] - means[1] - l21 * z1) / l22;
+        radii[d] = z1 * z1 + z2 * z2;
+    }
+    qsort(radii, kDraws, sizeof(double), compare_doubles);
+    for (d = 0; d < kDraws; ++d) {
+        const double f = student_radial_cdf(radii[d], nu);
+        distance = fmax(distance,
+                        fmax((d + 1.0) / kDraws - f, f - (double)d / kDraws));
+    }
+    CHECK(distance < eps);
+    for (d = 0; d <= 6000; ++d) {
+        const double q = d * 0.01;
+        gap =
+            fmax(gap, fabs(student_radial_cdf(q, nu) -
+                           (1.0 - exp(-q / (2.0 * report.tp_variance_scale)))));
+    }
+    CHECK(gap > 2.0 * eps);
+    free(draws);
+    free(radii);
+    gpr_bq_destroy(bq);
+}
+
 int main(void)
 {
     test_queries_and_state();
@@ -1180,6 +1259,7 @@ int main(void)
     test_extra_noise_change_is_all_or_nothing();
     test_asymmetric_covariance_is_refused();
     test_reductions_carry_the_variance_calibration();
+    test_student_t_draws_share_one_scale();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

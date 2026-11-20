@@ -72,13 +72,17 @@ end
     @test isapprox(
         integral.variance, 6.6371206824763728e-5; atol=tolerance, rtol=0.0
     )
+    # A draw comes from one quadrature model, whose integral covariance cancels
+    # to about five digits at the noise above; at a thousand times the noise
+    # the draws agree across SIMD baselines.
+    bq_train!(bq, x, y, [1e-3, 2e-3, 4e-3, 8e-3, 16e-3])
     limits = reshape([0.2, 0.5, 0.8, 1.0], :, 1)
     draws = bq_sample_cumulative(bq, [0.0], limits, 3; seed=UInt64(0x5eed))
     @test size(draws) == (3, 4)
     reference_draws = [
-        0.011793572578657029 0.036262934735942817 0.17268114691429148 0.33107283105076507
-        0.0078152101282961579 0.031999031457987458 0.16181680117922043 0.33719084200326394
-        0.0051005035037447726 0.036773139046359538 0.16950851442775566 0.32635966793189652
+        0.0015018204749450155 0.056249355804102341 0.15800544728856231 0.33069476794457892
+        0.0060328459035203837 0.052563530677181176 0.20073496803741442 0.38084153886485039
+        0.0083188226043919046 0.047020890768919618 0.16575933019432729 0.30772893288564629
     ]
     @test isapprox(draws, reference_draws; atol=tolerance, rtol=0.0)
     candidates = reshape([0.1, 0.4, 0.9], :, 1)

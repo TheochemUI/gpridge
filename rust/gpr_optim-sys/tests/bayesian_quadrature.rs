@@ -78,24 +78,29 @@ fn runtime_integral_and_sample_shape_match_the_c_reference() {
     const TOLERANCE: f64 = 1e-13;
     assert!((integral.mean - 0.3357620041489735).abs() <= TOLERANCE);
     assert!((integral.variance - 6.6371206824763728e-5).abs() <= TOLERANCE);
+    // A draw comes from one quadrature model, whose integral covariance cancels
+    // to about five digits at the noise above; at a thousand times the noise
+    // the draws agree across SIMD baselines.
+    let sampling_noise = [1e-3, 2e-3, 4e-3, 8e-3, 16e-3];
+    bq.train_1d(&x, &y, &sampling_noise).expect("retrain BQ");
     let limits = [0.2, 0.5, 0.8, 1.0];
     let draws = bq
         .sample_cumulative_1d(0.0, &limits, 3, 0x5eed)
         .expect("sample cumulative");
     assert_eq!(draws.len(), 3 * 4);
     let reference = [
-        0.011793572578657029,
-        0.036262934735942817,
-        0.17268114691429148,
-        0.33107283105076507,
-        0.0078152101282961579,
-        0.031999031457987458,
-        0.16181680117922043,
-        0.33719084200326394,
-        0.0051005035037447726,
-        0.036773139046359538,
-        0.16950851442775566,
-        0.32635966793189652,
+        0.0015018204749450155,
+        0.056249355804102341,
+        0.15800544728856231,
+        0.33069476794457892,
+        0.0060328459035203837,
+        0.052563530677181176,
+        0.20073496803741442,
+        0.38084153886485039,
+        0.0083188226043919046,
+        0.047020890768919618,
+        0.16575933019432729,
+        0.30772893288564629,
     ];
     for (actual, expected) in draws.iter().zip(reference) {
         assert!((*actual - expected).abs() <= TOLERANCE);

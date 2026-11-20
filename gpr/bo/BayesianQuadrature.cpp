@@ -313,6 +313,48 @@ public:
         return (static_cast<double>(next() >> 11U) + 0.5) * inverse;
     }
 
+    // Box-Muller, one pair of uniforms for each two entries.
+    void standardNormals(Eigen::VectorXd& normal)
+    {
+        const double two_pi = 2.0 * std::acos(-1.0);
+        for (Eigen::Index index = 0; index < normal.size(); index += 2) {
+            const double radius = std::sqrt(-2.0 * std::log(uniformOpen()));
+            const double angle = two_pi * uniformOpen();
+            normal[index] = radius * std::cos(angle);
+            if (index + 1 < normal.size()) {
+                normal[index + 1] = radius * std::sin(angle);
+            }
+        }
+    }
+
+    // Chi-squared with `degrees` > 0 degrees of freedom, as twice a
+    // Gamma(degrees / 2) variate from Marsaglia and Tsang (2000). A shape
+    // below one uses Gamma(a) = Gamma(a + 1) U^(1 / a).
+    double chiSquared(double degrees)
+    {
+        const double shape = 0.5 * degrees;
+        const double boosted = shape < 1.0 ? shape + 1.0 : shape;
+        const double d = boosted - 1.0 / 3.0;
+        const double c = 1.0 / std::sqrt(9.0 * d);
+        Eigen::VectorXd normal(1);
+        double gamma = 0.0;
+        for (;;) {
+            standardNormals(normal);
+            const double x = normal[0];
+            const double t = 1.0 + c * x;
+            if (t <= 0.0) continue;
+            const double v = t * t * t;
+            const double u = uniformOpen();
+            if (u < 1.0 - 0.0331 * x * x * x * x ||
+                std::log(u) < 0.5 * x * x + d * (1.0 - v + std::log(v))) {
+                gamma = d * v;
+                break;
+            }
+        }
+        if (shape < 1.0) gamma *= std::pow(uniformOpen(), 1.0 / shape);
+        return 2.0 * gamma;
+    }
+
 private:
     std::uint64_t state_;
 };
@@ -1975,7 +2017,18 @@ public:
         return report;
     }
 
-    [[nodiscard]] BayesianQuadratureCumulative integrateCumulative(
+    // One quadrature model of the cumulative integrals: its mean, and its
+    // covariance before the Student-t or leave-one-out factor.
+    struct CumulativeNode {
+        Eigen::VectorXd mean;
+        Eigen::MatrixXd covariance;
+        // Bound on an eigenvalue error of `covariance`: rows times the
+        // roundoff allowance of completeNode for the largest integral, which
+        // bounds the error of every entry.
+        double roundoff = 0.0;
+    };
+
+    [[nodiscard]] std::vector<CumulativeNode> cumulativeNodes(
         const Eigen::VectorXd& lower, const Eigen::MatrixXd& uppers) const
     {
         requireTrained();
@@ -1989,24 +2042,28 @@ public:
             requireBox(lower, Eigen::VectorXd(uppers.row(row)),
                        config_.dimension);
         }
-        BayesianQuadratureCumulative result;
-        result.mean = Eigen::VectorXd::Zero(uppers.rows());
-        result.covariance = Eigen::MatrixXd::Zero(uppers.rows(), uppers.rows());
-        std::vector<Eigen::VectorXd> node_means;
-        node_means.reserve(posteriors_.size());
+        const Eigen::Index rows = uppers.rows();
+        std::vector<CumulativeNode> nodes;
+        nodes.reserve(posteriors_.size());
         for (const Posterior& posterior: posteriors_) {
             std::vector<NodeIntegral> integrals;
-            integrals.reserve(static_cast<std::size_t>(uppers.rows()));
-            Eigen::VectorXd means(uppers.rows());
-            for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
+            integrals.reserve(static_cast<std::size_t>(rows));
+            CumulativeNode node;
+            node.mean.resize(rows);
+            double magnitude = 0.0;
+            for (Eigen::Index row = 0; row < rows; ++row) {
                 integrals.push_back(nodeIntegral(
                     posterior, lower, Eigen::VectorXd(uppers.row(row))));
-                means[row] = integrals.back().mean;
+                const NodeIntegral& integral = integrals.back();
+                node.mean[row] = integral.mean;
+                magnitude = std::max(
+                    magnitude, integral.prior_variance +
+                                   integral.explained_variance +
+                                   std::abs(integral.mean_shift_variance));
             }
-            result.mean += posterior.weight * means;
-            Eigen::MatrixXd covariance(uppers.rows(), uppers.rows());
-            for (Eigen::Index column = 0; column < uppers.rows(); ++column) {
-                for (Eigen::Index row = column; row < uppers.rows(); ++row) {
+            node.covariance.resize(rows, rows);
+            for (Eigen::Index column = 0; column < rows; ++column) {
+                for (Eigen::Index row = column + 1; row < rows; ++row) {
                     const double prior = nodeCrossDouble(
                         posterior, lower, Eigen::VectorXd(uppers.row(row)),
                         Eigen::VectorXd(uppers.row(column)));
@@ -2016,40 +2073,83 @@ public:
                     value += basisCorrection(posterior,
                                              integrals[row].moment_residual,
                                              integrals[column].moment_residual);
-                    value *= posteriorVarianceScale(posterior);
-                    covariance(row, column) = value;
-                    covariance(column, row) = covariance(row, column);
+                    node.covariance(row, column) = value;
+                    node.covariance(column, row) = value;
                 }
+                node.covariance(column, column) =
+                    integrals[static_cast<std::size_t>(column)].raw_variance;
             }
-            for (Eigen::Index row = 0; row < uppers.rows(); ++row) {
-                covariance(row, row) = integrals[row].variance;
-            }
-            result.covariance += posterior.weight * covariance;
-            node_means.push_back(std::move(means));
+            node.roundoff = static_cast<double>(rows) *
+                            kVarianceRoundoffFactor *
+                            std::numeric_limits<double>::epsilon() * magnitude;
+            nodes.push_back(std::move(node));
         }
-        for (std::size_t node = 0; node < posteriors_.size(); ++node) {
-            const Eigen::VectorXd delta = node_means[node] - result.mean;
-            result.covariance.noalias() +=
-                posteriors_[node].weight * (delta * delta.transpose());
-        }
-        result.covariance =
-            0.5 * (result.covariance + result.covariance.transpose());
+        return nodes;
+    }
+
+    // Square-root factor of `scale` times a node covariance. An eigenvalue
+    // below zero by no more than the scaled roundoff allowance is roundoff
+    // and becomes zero; a larger negative one is a numerical failure.
+    [[nodiscard]] static Eigen::MatrixXd nodeFactor(const CumulativeNode& node,
+                                                    double scale)
+    {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
-            result.covariance);
+            scale * node.covariance);
         if (eigensolver.info() != Eigen::Success) {
             throw BayesianQuadratureNumericalError(
                 "cumulative covariance eigensolver failed");
         }
-        const double minimum = eigensolver.eigenvalues().minCoeff();
-        const double scale =
-            std::max(1.0, result.covariance.diagonal().maxCoeff());
-        const double tolerance = kVarianceRoundoffFactor *
-                                 std::numeric_limits<double>::epsilon() * scale;
-        if (minimum < -tolerance) {
-            result.covariance.diagonal().array() += -minimum + tolerance;
-        } else if (minimum < 0.0) {
-            result.covariance.diagonal().array() += -minimum;
+        if (eigensolver.eigenvalues().minCoeff() < -scale * node.roundoff) {
+            throw BayesianQuadratureNumericalError(
+                "cumulative integral covariance is materially indefinite");
         }
+        return eigensolver.eigenvectors() *
+               eigensolver.eigenvalues().cwiseMax(0.0).cwiseSqrt().asDiagonal();
+    }
+
+    [[nodiscard]] BayesianQuadratureCumulative integrateCumulative(
+        const Eigen::VectorXd& lower, const Eigen::MatrixXd& uppers) const
+    {
+        const std::vector<CumulativeNode> nodes =
+            cumulativeNodes(lower, uppers);
+        const Eigen::Index rows = uppers.rows();
+        BayesianQuadratureCumulative result;
+        result.mean = Eigen::VectorXd::Zero(rows);
+        result.covariance = Eigen::MatrixXd::Zero(rows, rows);
+        double roundoff = 0.0;
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            const Posterior& posterior = posteriors_[index];
+            const double scale = posteriorVarianceScale(posterior);
+            (void)nodeFactor(nodes[index], scale);
+            const Eigen::MatrixXd covariance = scale * nodes[index].covariance;
+            result.mean += posterior.weight * nodes[index].mean;
+            result.covariance += posterior.weight * covariance;
+            roundoff += posterior.weight * scale * nodes[index].roundoff;
+        }
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            const Eigen::VectorXd delta = nodes[index].mean - result.mean;
+            result.covariance.noalias() +=
+                posteriors_[index].weight * (delta * delta.transpose());
+        }
+        result.covariance =
+            0.5 * (result.covariance + result.covariance.transpose());
+        roundoff += static_cast<double>(rows) * kVarianceRoundoffFactor *
+                    std::numeric_limits<double>::epsilon() *
+                    result.covariance.diagonal().maxCoeff();
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
+            result.covariance, Eigen::EigenvaluesOnly);
+        if (eigensolver.info() != Eigen::Success) {
+            throw BayesianQuadratureNumericalError(
+                "cumulative covariance eigensolver failed");
+        }
+        // Every node passed its own check, so the mixture can fall below
+        // zero only by roundoff, which the diagonal absorbs.
+        const double minimum = eigensolver.eigenvalues().minCoeff();
+        if (minimum < -roundoff) {
+            throw BayesianQuadratureNumericalError(
+                "cumulative integral covariance is materially indefinite");
+        }
+        if (minimum < 0.0) result.covariance.diagonal().array() -= minimum;
         return result;
     }
 
@@ -2060,36 +2160,45 @@ public:
         if (draws <= 0) {
             throw std::invalid_argument("sample draw count must be positive");
         }
-        const BayesianQuadratureCumulative cumulative =
-            integrateCumulative(lower, uppers);
-        if (cumulative.covariance.cwiseAbs().maxCoeff() == 0.0) {
-            return cumulative.mean.transpose().replicate(draws, 1);
+        const std::vector<CumulativeNode> nodes =
+            cumulativeNodes(lower, uppers);
+        // A Student-t node is factored at its scale matrix and a Gaussian
+        // node at its covariance, so one standard normal vector serves both.
+        std::vector<Eigen::MatrixXd> factors;
+        std::vector<double> cumulative_weights;
+        factors.reserve(nodes.size());
+        cumulative_weights.reserve(nodes.size());
+        double total_weight = 0.0;
+        for (std::size_t index = 0; index < nodes.size(); ++index) {
+            const Posterior& posterior = posteriors_[index];
+            factors.push_back(nodeFactor(
+                nodes[index],
+                posterior.student_t ? 1.0 : posteriorVarianceScale(posterior)));
+            total_weight += posterior.weight;
+            cumulative_weights.push_back(total_weight);
         }
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
-            cumulative.covariance);
-        if (eigensolver.info() != Eigen::Success) {
-            throw BayesianQuadratureNumericalError(
-                "cumulative covariance eigensolver failed while sampling");
-        }
-        const Eigen::VectorXd eigenvalues =
-            eigensolver.eigenvalues().cwiseMax(0.0).cwiseSqrt();
-        const Eigen::MatrixXd factor =
-            eigensolver.eigenvectors() * eigenvalues.asDiagonal();
         SplitMix64 generator(seed);
         Eigen::MatrixXd samples(draws, uppers.rows());
         Eigen::VectorXd normal(uppers.rows());
-        const double two_pi = 2.0 * std::acos(-1.0);
         for (int draw = 0; draw < draws; ++draw) {
-            for (Eigen::Index index = 0; index < normal.size(); index += 2) {
-                const double radius =
-                    std::sqrt(-2.0 * std::log(generator.uniformOpen()));
-                const double angle = two_pi * generator.uniformOpen();
-                normal[index] = radius * std::cos(angle);
-                if (index + 1 < normal.size()) {
-                    normal[index + 1] = radius * std::sin(angle);
+            std::size_t component = 0;
+            if (nodes.size() > 1) {
+                const double target = generator.uniformOpen() * total_weight;
+                while (component + 1 < nodes.size() &&
+                       !(target < cumulative_weights[component])) {
+                    ++component;
                 }
             }
-            samples.row(draw) = (cumulative.mean + factor * normal).transpose();
+            generator.standardNormals(normal);
+            const Posterior& posterior = posteriors_[component];
+            const double radius =
+                posterior.student_t
+                    ? std::sqrt(posterior.tp_degrees /
+                                generator.chiSquared(posterior.tp_degrees))
+                    : 1.0;
+            samples.row(draw) =
+                (nodes[component].mean + radius * (factors[component] * normal))
+                    .transpose();
         }
         return samples;
     }
@@ -2968,6 +3077,31 @@ namespace testing {
 void setHyperparameterTrialFault(HyperparameterTrialFault fault)
 {
     trial_fault_hook() = std::move(fault);
+}
+
+std::vector<CumulativeComponent> cumulativeComponents(
+    const BayesianQuadratureModel& model,
+    const Eigen::Ref<const Eigen::VectorXd>& lower,
+    const Eigen::Ref<const Eigen::MatrixXd>& uppers)
+{
+    const BayesianQuadratureModel::Impl& impl = *model.impl_;
+    const auto nodes = impl.cumulativeNodes(lower, uppers);
+    std::vector<CumulativeComponent> components;
+    components.reserve(nodes.size());
+    for (std::size_t index = 0; index < nodes.size(); ++index) {
+        const Posterior& posterior = impl.posteriors_[index];
+        CumulativeComponent component;
+        component.weight = posterior.weight;
+        component.degrees = posterior.student_t ? posterior.tp_degrees : 0.0;
+        component.mean = nodes[index].mean;
+        component.scale =
+            posterior.student_t
+                ? nodes[index].covariance
+                : Eigen::MatrixXd(posteriorVarianceScale(posterior) *
+                                  nodes[index].covariance);
+        components.push_back(std::move(component));
+    }
+    return components;
 }
 }  // namespace testing
 

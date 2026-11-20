@@ -1786,6 +1786,12 @@ int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
 /**
  * @brief Draw n_draws joint samples of the cumulative integrals,
  * deterministic in `seed`.
+ *
+ * Each draw is from the posterior itself, not a Gaussian with its moments:
+ * it picks a quadrature model by posterior weight, then samples that model,
+ * a multivariate Student-t sharing one chi-squared scale across the row
+ * when the amplitude is marginalized, otherwise a Gaussian with the
+ * leave-one-out factor.
  * @param draws_out n_draws * n_limits row-major (draws_len doubles).
  * @return As gpr_bq_integrate_cumulative_checked; GPR_ERR_INVALID_ARG for a
  *         non-positive n_draws.

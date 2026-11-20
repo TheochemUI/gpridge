@@ -95,16 +95,24 @@ TEST(CapiBq, RuntimeReferenceForLanguageBindings)
     constexpr double tolerance = 1e-13;
     EXPECT_NEAR(mean, 0.3357620041489735, tolerance);
     EXPECT_NEAR(variance, 6.6371206824763728e-05, tolerance);
+    // A draw comes from one quadrature model. At the noise above its integral
+    // covariance cancels to about five digits, and draws move by 2e-13
+    // between SIMD baselines; at a thousand times the noise they agree to
+    // 1e-17.
+    const double sampling_noise[] = {1e-3, 2e-3, 4e-3, 8e-3, 16e-3};
+    ASSERT_EQ(
+        gpr_bq_train_checked(bq, points, 5, values, 5, sampling_noise, 5, 5, 1),
+        GPR_SUCCESS);
     const double limits[] = {0.2, 0.5, 0.8, 1.0};
     double draws[12] = {};
     ASSERT_EQ(gpr_bq_sample_cumulative_checked(bq, &lower, 1, limits, 4, 4, 1,
                                                3, 0x5eed, draws, 12),
               GPR_SUCCESS);
     constexpr double reference[] = {
-        0.011793572578657029, 0.036262934735942817,  0.17268114691429148,
-        0.33107283105076507,  0.0078152101282961579, 0.031999031457987458,
-        0.16181680117922043,  0.33719084200326394,   0.0051005035037447726,
-        0.036773139046359538, 0.16950851442775566,   0.32635966793189652,
+        0.0015018204749450155, 0.056249355804102341,  0.15800544728856231,
+        0.33069476794457892,   0.0060328459035203837, 0.052563530677181176,
+        0.20073496803741442,   0.38084153886485039,   0.0083188226043919046,
+        0.047020890768919618,  0.16575933019432729,   0.30772893288564629,
     };
     for (std::size_t index = 0; index < std::size(reference); ++index)
         EXPECT_NEAR(draws[index], reference[index], tolerance);

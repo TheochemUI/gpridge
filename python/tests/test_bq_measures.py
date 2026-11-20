@@ -141,18 +141,22 @@ def test_runtime_integral_and_sample_shape_match_the_c_reference():
     tolerance = 1e-13
     assert abs(mean - 0.3357620041489735) <= tolerance
     assert abs(variance - 6.6371206824763728e-5) <= tolerance
+    # A draw comes from one quadrature model, whose integral covariance cancels
+    # to about five digits at the noise above; at a thousand times the noise
+    # the draws agree across SIMD baselines.
+    model.train(x, y, np.array([1e-3, 2e-3, 4e-3, 8e-3, 16e-3]))
     draws = model.sample_cumulative(
         np.array([0.0]), np.array([[0.2], [0.5], [0.8], [1.0]]), 3, 0x5EED
     )
     assert draws.shape == (3, 4)
     reference_draws = np.array(
         [
-            [0.011793572578657029, 0.036262934735942817,
-             0.17268114691429148, 0.33107283105076507],
-            [0.0078152101282961579, 0.031999031457987458,
-             0.16181680117922043, 0.33719084200326394],
-            [0.0051005035037447726, 0.036773139046359538,
-             0.16950851442775566, 0.32635966793189652],
+            [0.0015018204749450155, 0.056249355804102341,
+             0.15800544728856231, 0.33069476794457892],
+            [0.0060328459035203837, 0.052563530677181176,
+             0.20073496803741442, 0.38084153886485039],
+            [0.0083188226043919046, 0.047020890768919618,
+             0.16575933019432729, 0.30772893288564629],
         ]
     )
     np.testing.assert_allclose(draws, reference_draws, rtol=0.0, atol=tolerance)

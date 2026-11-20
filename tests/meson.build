@@ -1111,6 +1111,10 @@ test_array = [  #
         'test_bayesian_quadrature_hyper_state',
         files('gpr/bo/BayesianQuadratureHyperStateTest.cpp'),
     ],
+    [
+        'test_bayesian_quadrature_sampling',
+        files('gpr/bo/BayesianQuadratureSamplingTest.cpp'),
+    ],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],

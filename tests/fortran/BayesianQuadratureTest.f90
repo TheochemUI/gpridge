@@ -11,18 +11,18 @@ program bayesian_quadrature_test
   type(c_ptr) :: bq
   integer(c_int) :: status
   integer(c_int) :: basis
-  real(c_double) :: points(5), values(5), noise(5)
+  real(c_double) :: points(5), values(5), noise(5), sampling_noise(5)
   real(c_double) :: lower(1), upper(1), limits(4)
   real(c_double) :: integral_mean, integral_variance, measure_mass, empty(1)
   real(c_double) :: draws(12)
   real(c_double), parameter :: tolerance = 1e-13_c_double
   real(c_double), parameter :: reference_draws(12) = [ &
-      0.011793572578657029_c_double, 0.036262934735942817_c_double, &
-      0.17268114691429148_c_double, 0.33107283105076507_c_double, &
-      0.0078152101282961579_c_double, 0.031999031457987458_c_double, &
-      0.16181680117922043_c_double, 0.33719084200326394_c_double, &
-      0.0051005035037447726_c_double, 0.036773139046359538_c_double, &
-      0.16950851442775566_c_double, 0.32635966793189652_c_double]
+      0.0015018204749450155_c_double, 0.056249355804102341_c_double, &
+      0.15800544728856231_c_double, 0.33069476794457892_c_double, &
+      0.0060328459035203837_c_double, 0.052563530677181176_c_double, &
+      0.20073496803741442_c_double, 0.38084153886485039_c_double, &
+      0.0083188226043919046_c_double, 0.047020890768919618_c_double, &
+      0.16575933019432729_c_double, 0.30772893288564629_c_double]
   type(BQUncertainty) :: uncertainty
 
   points = [0.0_c_double, 0.2_c_double, 0.5_c_double, 0.75_c_double, 1.0_c_double]
@@ -64,6 +64,16 @@ program bayesian_quadrature_test
       bq, GPR_BQ_MEASURE_LEBESGUE_BOX, lower, 1_c_size_t, upper, &
       1_c_size_t, empty, 0_c_size_t, empty, 0_c_size_t, 1_c_int, uncertainty)
   if (status /= GPR_SUCCESS) error stop "BQ uncertainty report failed"
+  ! A draw comes from one quadrature model, whose integral covariance cancels
+  ! to about five digits at the noise above; at a thousand times the noise the
+  ! draws agree across SIMD baselines.
+  sampling_noise = [1e-3_c_double, 2e-3_c_double, 4e-3_c_double, 8e-3_c_double, &
+      16e-3_c_double]
+  status = c_gpr_bq_train_checked( &
+      bq, points, size(points, kind=c_size_t), values, &
+      size(values, kind=c_size_t), sampling_noise, &
+      size(sampling_noise, kind=c_size_t), 5_c_int, 1_c_int)
+  if (status /= GPR_SUCCESS) error stop "BQ retraining failed"
   status = c_gpr_bq_sample_cumulative_checked( &
       bq, lower, 1_c_size_t, limits, size(limits, kind=c_size_t), &
       4_c_int, 1_c_int, 3_c_int, int(z'5eed', c_int64_t), draws, &

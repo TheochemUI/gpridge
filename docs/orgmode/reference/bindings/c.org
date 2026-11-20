@@ -73,7 +73,11 @@ chooses another kernel or a diagonal covariance. The reported numerical
 tolerance includes the error of the Matern scale mixture.
 =gpr_bq_integrate_cumulative_checked= computes correlated cumulative
 integrals, and =gpr_bq_sample_cumulative_checked= draws from that joint
-posterior.
+posterior. A draw picks a quadrature model by its posterior weight and
+samples it: a multivariate Student-t with one chi-squared scale per draw
+when the amplitude is marginalized, otherwise a Gaussian. The draws
+therefore keep the Student-t tails and the length-scale mixture rather than
+those of a Gaussian with the same mean and covariance.
 
 Active quadrature can rank points with
 =gpr_bq_candidate_variance_reduction_checked= or greedily choose a batch with

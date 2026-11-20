@@ -189,6 +189,8 @@ struct BayesianQuadratureSelection {
     Eigen::VectorXd reductions;
 };
 
+class BayesianQuadratureModel;
+
 namespace testing {
 /// Test-only fault injection: `fault(trial)` returns true to make the
 /// `trial`-th (0-based) objective evaluation of a hyperparameter optimization
@@ -196,6 +198,23 @@ namespace testing {
 /// empty function removes it.
 using HyperparameterTrialFault = std::function<bool(int trial)>;
 void setHyperparameterTrialFault(HyperparameterTrialFault fault);
+
+/// One quadrature model of the joint posterior of cumulative integrals.
+/// With `degrees` > 0 it is a multivariate Student-t with that many degrees
+/// of freedom and scale matrix `scale`; with `degrees` == 0 it is Gaussian
+/// with covariance `scale`.
+struct CumulativeComponent {
+    double weight = 0.0;
+    double degrees = 0.0;
+    Eigen::VectorXd mean;
+    Eigen::MatrixXd scale;
+};
+
+/// Test-only view of the mixture that sampleCumulative draws from.
+std::vector<CumulativeComponent> cumulativeComponents(
+    const BayesianQuadratureModel& model,
+    const Eigen::Ref<const Eigen::VectorXd>& lower,
+    const Eigen::Ref<const Eigen::MatrixXd>& uppers);
 }  // namespace testing
 
 class BayesianQuadratureModel {
@@ -285,6 +304,19 @@ public:
     [[nodiscard]] BayesianQuadratureCumulative integrateCumulative(
         const Eigen::Ref<const Eigen::VectorXd>& lower,
         const Eigen::Ref<const Eigen::MatrixXd>& uppers) const;
+    /**
+     * @brief Seeded draws from the joint posterior of the cumulative
+     * integrals, one row per draw.
+     *
+     * Each draw picks a quadrature model with its posterior weight and then
+     * samples that model: a multivariate Student-t with one chi-squared
+     * scale shared by the row when the amplitude is marginalized, otherwise
+     * a Gaussian with the leave-one-out factor. The draws have the mean and
+     * covariance of integrateCumulative when every Student-t model has at
+     * least three degrees of freedom; below that the reported covariance
+     * uses the bounded factor nu / max(1, nu - 2) and the draws keep the
+     * Student-t tails.
+     */
     [[nodiscard]] Eigen::MatrixXd sampleCumulative(
         const Eigen::Ref<const Eigen::VectorXd>& lower,
         const Eigen::Ref<const Eigen::MatrixXd>& uppers, int draws,
@@ -304,6 +336,12 @@ public:
         double nominal_probability) const;
 
 private:
+    friend std::vector<testing::CumulativeComponent>
+    testing::cumulativeComponents(
+        const BayesianQuadratureModel& model,
+        const Eigen::Ref<const Eigen::VectorXd>& lower,
+        const Eigen::Ref<const Eigen::MatrixXd>& uppers);
+
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
