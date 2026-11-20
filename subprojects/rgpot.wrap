@@ -1,7 +1,9 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = fca10042c9345dbaeafdd150bfa0deb22f43a0d2
-# develop merge of OmniPotentRPC/rgpot#365 (feat/engine-abi-stamp-r2):
+revision = 39de3cde166be91a322be17a231936eb0768b431
+# fix/aoti-blob-torch28-on-fca10042: the develop merge of
+# OmniPotentRPC/rgpot#365 (feat/engine-abi-stamp-r2) plus the constants-blob
+# load that compiles against torch 2.8, the torch of the scalapack lock:
 # engine ABI 1.4, the versioned Rust host loader, and complete ABI-stamp
 # test coverage. This revision exports the stamp. uma-batched-caps,
 # meson-eigen-fallback, in-tree-prefix-include and fortran-kinds-order
