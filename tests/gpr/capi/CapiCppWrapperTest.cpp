@@ -124,9 +124,16 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     capi::train_phase_reset();
     model.train(R, E, G, n_obs, n_coords);
     EXPECT_EQ(model.n_observations(), n_obs);
-    EXPECT_GE(model.fit_iterations(), 0);
+#ifdef USE_RGMIN
+    // rgmin: 18 SCG plus L-BFGS fallback steps, ended by the library.
+    EXPECT_EQ(model.fit_iterations(), 18);
+    EXPECT_EQ(model.fit_stop_reason(), "library");
+#else
+    // Builtin SCG (-Duse_rgmin=disabled): 14 SCG steps, ended on tolerances.
+    EXPECT_EQ(model.fit_iterations(), 14);
+    EXPECT_EQ(model.fit_stop_reason(), "tolerances");
+#endif
     EXPECT_EQ(model.fit_restarts(), 0);
-    EXPECT_FALSE(model.fit_stop_reason().empty());
 
     double f_s = 0, s_s = 0, e_s = 0, k_s = 0, h_s = 0;
     capi::train_phase_read(&f_s, &s_s, &e_s, &k_s, &h_s);
