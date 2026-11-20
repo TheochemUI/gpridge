@@ -324,8 +324,8 @@ program gp_neb_test
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  ! And 53 calls on the OCINEB band, as the C test does.
-  call check_gp_band('OCINEB', 53)
+  ! And 50 calls on the OCINEB band, as the C test does.
+  call check_gp_band('OCINEB', 50)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &

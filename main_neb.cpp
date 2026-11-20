@@ -841,7 +841,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--linalg-mode <reproducible|library>",
      "Distributed factorization: reproducible runs the tile-ordered kernels "
      "(same bits at every rank and thread count), library calls the "
-     "ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain "
+     "ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's own "
+     "solver in reproducible mode and the linked LAPACK, ScaLAPACK or "
+     "cuSOLVER in library mode. In-process Eigen and BLAS products remain "
      "single-threaded in both modes. Default reproducible."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "
@@ -994,7 +996,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",

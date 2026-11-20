@@ -24,6 +24,7 @@
 #include "../../linalg/BackendContext.h"
 #include "../../linalg/CanonicalEigen.h"
 #include "../../linalg/CusolverEigh.h"
+#include "../../linalg/LinalgThreads.h"
 #include "../../linalg/TeamEigen.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
@@ -500,13 +501,70 @@ private:
     LapackRrrLib() = default;
 };
 
+/// Eigenpairs from Eigen's own tridiagonal QR iteration. Nothing in it calls
+/// BLAS or LAPACK, so the bits do not depend on the linked library, the CPU
+/// kernels it selects or the rank count. LAPACK's dsyevr returns a valid
+/// decomposition that differs from library to library in the last bits, and
+/// a GP band search takes a different number of oracle calls from each.
+/// Canonicalization then fixes the sign and the order of the near ties.
+bool deterministicAllEigenpairs(const Eigen::MatrixXd& sym,
+                                Eigen::VectorXd& evals, Eigen::MatrixXd& evecs)
+{
+    if (sym.rows() != sym.cols()) return false;
+    if (sym.rows() == 0) {
+        evals.resize(0);
+        evecs.resize(0, 0);
+        return true;
+    }
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver =
+        timedSymmetricEigen(sym);
+    if (solver.info() != Eigen::Success) return false;
+    evals = solver.eigenvalues();
+    evecs = solver.eigenvectors();
+    gpr::linalg::canonicalizeEigenpairs(evals, evecs);
+    return true;
+}
+
+/// Reproducible mode computes the stable basis with Eigen at every rank
+/// count. cuSOLVER runs at one rank only, and the linked LAPACK, pdsyev and
+/// pdgemm each round by their own blocking, so none of them is asked. Library
+/// mode asks for all of them.
+bool reproducibleBasis() noexcept
+{
+    return linalg::distributedFactorization() ==
+           linalg::DistributedFactorization::Reproducible;
+}
+
+/// The pairs of an ascending decomposition with eigenvalue > min_eval: the
+/// half-open (vl, vu] range of LAPACK dsyevr with range='V'.
+void selectEigenpairsAbove(const Eigen::VectorXd& all_evals,
+                           const Eigen::MatrixXd& all_evecs, double min_eval,
+                           Eigen::VectorXd& evals, Eigen::MatrixXd& evecs)
+{
+    Eigen::Index keep = 0;
+    for (Eigen::Index i = 0; i < all_evals.size(); ++i)
+        if (all_evals(i) > min_eval) ++keep;
+    evals.resize(keep);
+    evecs.resize(all_evecs.rows(), keep);
+    Eigen::Index c = 0;
+    for (Eigen::Index i = 0; i < all_evals.size(); ++i) {
+        if (all_evals(i) > min_eval) {
+            evals(c) = all_evals(i);
+            evecs.col(c) = all_evecs.col(i);
+            ++c;
+        }
+    }
+}
+
 // Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
-// the per-outer HS-SVD bottleneck. Tries the dlopen'd cuSOLVER
+// the per-outer HS-SVD bottleneck. Reproducible mode runs Eigen's solver and
+// reports its failure to the caller. Library mode tries the dlopen'd cuSOLVER
 // syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then LAPACK
-// MRRR, then the Eigen caller-side fallback. All three return the same
-// ascending all-eigenpairs decomposition. LapackRrrLib canonicalizes the
-// sign and the near-tie order, so a reconstruction and a mode that follows
-// one column do not depend on which LAPACK was linked.
+// MRRR, then Eigen's solver (teamDivideConquerEigen). All of them return the
+// same ascending all-eigenpairs decomposition.
+// LapackRrrLib canonicalizes the sign and the near-tie order, so a
+// reconstruction and a mode that follows one column do not depend on which
+// LAPACK was linked.
 
 namespace {
 // Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
@@ -519,7 +577,8 @@ bool gpuEighUsableInProcess(const linalg::MpiContext& process_group) noexcept
 linalg::CusolverEighLib* availableGpuEigensolver(
     const linalg::MpiContext& process_group)
 {
-    if (!gpuEighUsableInProcess(process_group)) return nullptr;
+    if (reproducibleBasis() || !gpuEighUsableInProcess(process_group))
+        return nullptr;
     auto& cusolver = linalg::CusolverEighLib::instance();
     return cusolver.available() ? &cusolver : nullptr;
 }
@@ -550,7 +609,8 @@ linalg::CusolverEighLib* availableGpuEigensolver(
 /// ranks buy is real though: pdsyev at n=4400 is 8.2 s on one, 5.8 on
 /// four and 4.0 on eight, so above a rank it beats the serial 8.4 s.
 /// Hence the gate is back on nprocs, which is what it was measuring all
-/// along.
+/// along. Reproducible mode keeps the serial solve at every rank count,
+/// since the pdsyev bits follow the process grid.
 bool dispatchAllEigenpairs(linalg::BackendContext& context,
                            const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
@@ -559,7 +619,7 @@ bool dispatchAllEigenpairs(linalg::BackendContext& context,
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = context.distributed();
     st.initialize();
-    if (st.nprocs() > 1 &&
+    if (!reproducibleBasis() && st.nprocs() > 1 &&
         sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         context.distributed_symmetric_eigen(sym, evals_asc, evecs_asc,
                                             driver_name)) {
@@ -582,6 +642,11 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
                                           eigen_start)
                 .count();
     };
+    if (reproducibleBasis()) {
+        const bool solved = deterministicAllEigenpairs(sym, evals, evecs);
+        if (solved && driver_name != nullptr) *driver_name = "eigen_qr";
+        return solved;
+    }
     auto* cusolver = availableGpuEigensolver(process_group);
     if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) {
         if (driver_name != nullptr) *driver_name = "cusolver_syevd";
@@ -589,7 +654,7 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         return true;
     }
     // MRRR (dsyevr) on the OpenBLAS team for this process. That count is
-    // the requested team. dsyevd remains the fallback.
+    // the requested team. Eigen's solver remains the fallback.
     const bool valid =
         LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
     if (valid) {
@@ -606,36 +671,30 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
     return false;
 }
 
-// Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the
-// full spectrum, so this matches the LAPACK dsyevr range='V' half-open (vl, vu]
-// semantics by filtering the full ascending decomposition with the same strict
-// lower bound. Falls back to MRRR range='V' when the GPU path is unavailable.
+// Eigenpairs with eigenvalue > min_eval, ascending. Eigen's solver and cuSOLVER
+// syevd compute the full spectrum, so this matches the LAPACK dsyevr range='V'
+// half-open (vl, vu] semantics by filtering the full ascending decomposition
+// with the same strict lower bound. Library mode falls back to MRRR range='V'
+// when the GPU path is unavailable.
 bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
                          const Eigen::MatrixXd& sym, double min_eval,
                          Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
                          const char** driver_name = nullptr)
 {
+    Eigen::VectorXd all_evals;
+    Eigen::MatrixXd all_evecs;
+    if (reproducibleBasis()) {
+        if (!deterministicAllEigenpairs(sym, all_evals, all_evecs))
+            return false;
+        selectEigenpairsAbove(all_evals, all_evecs, min_eval, evals, evecs);
+        if (driver_name != nullptr) *driver_name = "eigen_qr";
+        return true;
+    }
     auto* cusolver = availableGpuEigensolver(process_group);
-    if (cusolver) {
-        Eigen::VectorXd all_evals;
-        Eigen::MatrixXd all_evecs;
-        if (cusolver->allEigenpairs(sym, all_evals, all_evecs)) {
-            Eigen::Index keep = 0;
-            for (Eigen::Index i = 0; i < all_evals.size(); ++i)
-                if (all_evals(i) > min_eval) ++keep;
-            evals.resize(keep);
-            evecs.resize(all_evecs.rows(), keep);
-            Eigen::Index c = 0;
-            for (Eigen::Index i = 0; i < all_evals.size(); ++i) {
-                if (all_evals(i) > min_eval) {
-                    evals(c) = all_evals(i);
-                    evecs.col(c) = all_evecs.col(i);
-                    ++c;
-                }
-            }
-            if (driver_name != nullptr) *driver_name = "cusolver_syevd";
-            return true;
-        }
+    if (cusolver && cusolver->allEigenpairs(sym, all_evals, all_evecs)) {
+        selectEigenpairsAbove(all_evals, all_evecs, min_eval, evals, evecs);
+        if (driver_name != nullptr) *driver_name = "cusolver_syevd";
+        return true;
     }
     const bool valid =
         LapackRrrLib::instance().eigenpairsAbove(sym, min_eval, evals, evecs);
@@ -1758,14 +1817,18 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     P.block(n_old, r_old + q, n_new, n_new).setIdentity();
     // Near-full rank makes this an O(n^3) product every append. Disjoint
     // output columns distribute the work while retaining a replicated basis.
+    // Reproducible mode keeps the whole product on each rank: Eigen blocks a
+    // column slice differently from the full product, so the bits of a
+    // distributed product would follow the rank count.
     {
         const Eigen::MatrixXd Zr = Z.leftCols(rank_);
         bool multiplied = false;
 #ifdef GPR_LINALG_SCALAPACK
         auto& state = backend().distributed();
         state.initialize();
-        if (state.nprocs() > 1 && std::min({P.rows(), P.cols(), Zr.cols()}) >=
-                                      gpr::linalg::kMinDistributedGemmOrder) {
+        if (!reproducibleBasis() && state.nprocs() > 1 &&
+            std::min({P.rows(), P.cols(), Zr.cols()}) >=
+                gpr::linalg::kMinDistributedGemmOrder) {
             multiplied = backend().distributed_gemm_nn(P, Zr, Psi_);
         }
 #endif

@@ -33,8 +33,13 @@ conditions the whole energy and gradient system. With noise variance
 
 Here \(r\) is the number of kept modes. The matrix \(K\) is never formed, so
 no jitter rescue is needed. The production route is the dual form. It
-eigendecomposes the \(n_{obs} \times n_{obs}\) kernel with LAPACK =dsyevr=, and
-it drops spectrum below a chop tolerance of 1e-6. (Sources: =gpr/ml/gp/StableBasis.h=;
+eigendecomposes the \(n_{obs} \times n_{obs}\) kernel with Eigen's own symmetric
+solver in the default =reproducible= linalg mode, so the result does not depend on
+the BLAS or LAPACK build or on the rank count. In =library= mode it uses LAPACK
+=dsyevr= (cuSOLVER at one rank when a GPU is present, ScaLAPACK =pdsyev= from
+order 512 across ranks), which is faster at large order but takes different last
+bits (and so, on a band search, a different number of oracle calls) from each
+library. It drops spectrum below a chop tolerance of 1e-6. (Sources: =gpr/ml/gp/StableBasis.h=;
 commits =34930aee1=, =b0e69c294=, =2937db94f=.)
 
 * Switches
