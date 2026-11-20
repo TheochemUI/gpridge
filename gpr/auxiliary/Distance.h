@@ -339,7 +339,8 @@ public:
      * @brief Like dist_at_cached but returns SQUARED distances (skips final
      * sqrt).
      *
-     * Use with se_kernel_exp_truncate_sq to avoid the sqrt + square roundtrip.
+     * The SexpatCF covariance kernels take these to avoid the sqrt + square
+     * roundtrip.
      */
     void dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::AtomsConfiguration& conf_info,

@@ -2416,9 +2416,13 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     const double ulp =
         std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
     // The query is a retained basis column, so the exact posterior diagonal
-    // is zero. Preserve the floating-point result instead of snapping it.
+    // is zero. The computed one is about the prior times 1 - |psi_0|^4, and
+    // the squared norm of a computed column of n entries rounds to within
+    // about n eps / 2 of one, so the diagonal stays within n ulps of the
+    // prior. Here the norm rounds above one: preserve the negative
+    // floating-point result instead of snapping it.
     CHECK(posterior(0, 0) < 0.0);
-    CHECK(posterior(0, 0) >= -ulp);
+    CHECK(posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp);
 }
 
 TEST_CASE("Bordered variance enclosure uses an extended working type",

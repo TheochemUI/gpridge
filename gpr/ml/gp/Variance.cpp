@@ -127,8 +127,8 @@ bool subtractStableBasisProjectedCrossCovariance(
     // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R.
     // The products are double GEMMs. A second projection puts an in-range
     // query in the complement, so w_c does not turn one product rounding
-    // into a variance. A diagonal that is then negative by at most the
-    // prior's own ulp is the cancelled zero.
+    // into a variance. What an in-range query then leaves on the diagonal
+    // is the rounding of the basis column norms, a few ulps of the prior.
     const auto project = [&](const EigenMatrix& cross, Eigen::Index queries) {
         EigenMatrix contrasts = cross;
         const bool centered = queries > 1 && cross.cols() % queries == 0;
