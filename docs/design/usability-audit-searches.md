@@ -88,7 +88,7 @@ gprd --pos start.con --potential lj
 
 - Only `gprn` reads TOML, and only in a build with `-Duse_capnp=true`. The default of that option is false, so the common build prints `--config requires a build with use_capnp=true`.
 - `gprd` has no TOML reader. `gprd --config` takes a binary Cap'n Proto file or a text file of `key = value` lines.
-- No key sets the model profile. A TOML run still needs `--gp-model-profile gprd_zbl` on the command line to match the paper.
+- At the time of the audit no key set the model profile. `gp.model_profile` now does, and the named preset `paper` bundles it with the paper tolerance.
 - `[band] converged_force` and `[run] converged_force` are two keys for one setting.
 - Python has no TOML reader, so one file cannot drive both interfaces.
 
