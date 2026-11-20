@@ -38,6 +38,7 @@
 #include "BorderedCertificateEnvelope.h"
 #include "BorderedVarianceExactFixture.h"
 #include "gpr/linalg/CanonicalEigen.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
 #include "gpr/ml/gp/StableBasis.h"
@@ -4612,4 +4613,71 @@ TEST_CASE("Design variance forms the cross covariance in the working type",
     // variances the basis returns.
     CHECK(differing >= 1);
     CHECK(observable >= 1);
+}
+
+TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
+          "[hssvd][dual][lapack][determinism]")
+{
+    constexpr Eigen::Index n = 40;
+    std::mt19937 rng(2718);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < n; ++j)
+            Z(i, j) = nd(rng);
+    Eigen::VectorXd spectrum(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        spectrum(i) = std::pow(0.7, static_cast<double>(i));
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd Q = qr.householderQ();
+    const Eigen::MatrixXd K = Q * spectrum.asDiagonal() * Q.transpose();
+
+    struct RestoreMode {
+        gpr::linalg::DistributedFactorization mode =
+            gpr::linalg::distributedFactorization();
+        ~RestoreMode()
+        {
+            gpr::linalg::configureDistributedFactorization(mode);
+        }
+    } restore;
+    struct Factored {
+        std::string driver;
+        Eigen::VectorXd singular_values;
+    };
+    const auto factorize = [&](gpr::linalg::DistributedFactorization mode,
+                               bool value_range) {
+        gpr::linalg::configureDistributedFactorization(mode);
+        gpr::StableBasisND basis;
+        REQUIRE(basis.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-13,
+                                               /*sv_abs_tol=*/1.0e-10,
+                                               /*sv_chop_tol=*/0.0,
+                                               value_range));
+        return Factored{basis.lastKernelFactorizeDriver(),
+                        basis.singularValues().head(basis.rank())};
+    };
+
+    // The full spectrum comes from fastAllEigenpairs, the value range from
+    // fastEigenpairsAbove. Reproducible mode has its own branch in each.
+    for (const bool value_range: {false, true}) {
+        CAPTURE(value_range);
+        using gpr::linalg::DistributedFactorization;
+        const Factored reproducible =
+            factorize(DistributedFactorization::Reproducible, value_range);
+        const Factored repeated =
+            factorize(DistributedFactorization::Reproducible, value_range);
+        const Factored library =
+            factorize(DistributedFactorization::Library, value_range);
+
+        CHECK(reproducible.driver == "eigen_qr");
+        CHECK(repeated.driver == "eigen_qr");
+        CHECK(library.driver == "dsyevr");
+        CHECK(reproducible.singular_values == repeated.singular_values);
+        REQUIRE(reproducible.singular_values.size() ==
+                library.singular_values.size());
+        REQUIRE(reproducible.singular_values.size() > 0);
+        const double scale = reproducible.singular_values(0);
+        for (Eigen::Index i = 0; i < reproducible.singular_values.size(); ++i)
+            CHECK(std::abs(reproducible.singular_values(i) -
+                           library.singular_values(i)) <= 1.0e-12 * scale);
+    }
 }

@@ -51,6 +51,11 @@ endif
 if compiler_runtime_dir != ''
     test_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
 endif
+
+# A -O0 build, such as the coverage job's, runs Eigen unoptimized: the tests
+# dominated by its products and eigensolves take minutes there, not seconds.
+unoptimized_build = get_option('optimization') in ['0', 'plain']
+
 pair_directional_test = executable(
     'test_pair_local_directional',
     'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
@@ -478,7 +483,7 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# GCC 13.3.0 takes 32 GP-OIE calls and 53 OCINEB calls on this band, the
+# GCC 13.3.0 takes 32 GP-OIE calls and 50 OCINEB calls on this band, the
 # band of test_capi_gp_neb. GpNebTest.f90 checks those counts with three
 # calls of slack. The generated module only carries the linear-algebra
 # backend this build selected.
@@ -2615,6 +2620,7 @@ if catch2_dep.found()
         ),
         workdir: meson.project_source_root(),
         env: test_env,
+        timeout: unoptimized_build ? 600 : 30,
     )
     test(
         'test_lowrank_solve',
@@ -2629,6 +2635,7 @@ if catch2_dep.found()
         ),
         workdir: meson.project_source_root(),
         env: test_env,
+        timeout: 30,
     )
 endif
 
