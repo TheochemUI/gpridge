@@ -670,3 +670,71 @@ TEST(CapiBqCoverage, AFitFailureKeepsItsStatusInsteadOfBecomingOptimizer)
               GPR_SUCCESS);
     gpr_bq_destroy(bq);
 }
+
+// The cumulative outputs are row-major and written through Eigen's index
+// type. A non-square draw matrix would expose a transposed or truncated copy.
+TEST(CapiBqCoverage, CumulativeOutputsAreRowMajorAndMatchTheModel)
+{
+    gpr_bq_config_t config = gpr_bq_config_defaults();
+    config.dimension = 1;
+    config.hyper_mode = GPR_BQ_HYPER_FIXED;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.4;
+    config.use_prior_mean = 0;
+    gpr_bq_t bq = gpr_bq_create(&config);
+    const double x[] = {0.0, 0.25, 0.5, 0.75, 1.0};
+    const double y[] = {-0.6, -0.1, 0.4, 0.9, 1.4};
+    const double noise[] = {1e-3, 1e-3, 1e-3, 1e-3, 1e-3};
+    ASSERT_EQ(gpr_bq_train_checked(bq, x, 5, y, 5, noise, 5, 5, 1),
+              GPR_SUCCESS);
+
+    gpr::bo::BayesianQuadratureConfig model_config;
+    model_config.dimension = 1;
+    model_config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    model_config.magn_sigma2 = 1.0;
+    model_config.lengthscale = 0.4;
+    model_config.use_prior_mean = false;
+    gpr::bo::BayesianQuadratureModel model(model_config);
+    Eigen::MatrixXd points(5, 1);
+    points << 0.0, 0.25, 0.5, 0.75, 1.0;
+    Eigen::VectorXd values(5);
+    values << -0.6, -0.1, 0.4, 0.9, 1.4;
+    model.train(points, values, Eigen::VectorXd::Constant(5, 1e-3));
+
+    const double lower[] = {0.0};
+    const double limits[] = {0.3, 0.6, 0.9};
+    Eigen::VectorXd lower_vector(1);
+    lower_vector << 0.0;
+    Eigen::MatrixXd limit_matrix(3, 1);
+    limit_matrix << 0.3, 0.6, 0.9;
+
+    double mean[3] = {};
+    double covariance[9] = {};
+    ASSERT_EQ(gpr_bq_integrate_cumulative_checked(bq, lower, 1, limits, 3, 3, 1,
+                                                  mean, 3, covariance, 9),
+              GPR_SUCCESS);
+    const auto cumulative =
+        model.integrateCumulative(lower_vector, limit_matrix);
+    for (int row = 0; row < 3; ++row) {
+        EXPECT_EQ(mean[row], cumulative.mean[row]);
+        for (int column = 0; column < 3; ++column) {
+            EXPECT_EQ(covariance[row * 3 + column],
+                      cumulative.covariance(row, column));
+        }
+    }
+
+    double draws[6] = {};
+    ASSERT_EQ(gpr_bq_sample_cumulative_checked(bq, lower, 1, limits, 3, 3, 1, 2,
+                                               17, draws, 6),
+              GPR_SUCCESS);
+    const Eigen::MatrixXd samples =
+        model.sampleCumulative(lower_vector, limit_matrix, 2, 17);
+    ASSERT_EQ(samples.rows(), 2);
+    ASSERT_EQ(samples.cols(), 3);
+    for (int draw = 0; draw < 2; ++draw) {
+        for (int limit = 0; limit < 3; ++limit) {
+            EXPECT_EQ(draws[draw * 3 + limit], samples(draw, limit));
+        }
+    }
+    gpr_bq_destroy(bq);
+}
