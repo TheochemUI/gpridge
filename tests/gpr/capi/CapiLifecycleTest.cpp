@@ -864,29 +864,74 @@ struct CountingDimerOracle {
 
 }  // namespace
 
+// What the marginal-likelihood fit of the five-row dimer fixture produces
+// depends on the optimizer that runs it: the rgmin L-BFGS, or the compatibility
+// solver of a -Duse_rgmin=disabled build. Each configuration pins its own
+// exact values, taken from a run of that configuration; the laws that hold in
+// both are asserted separately and never relaxed.
+struct EvidenceGateGolden {
+    double fit_objective;
+    double fit_lengthscale;
+    int verdict[7];
+    // The running total since the last fit: an append keeps it, a warm refit
+    // resets it.
+    double evidence[7];
+    // The hyperparameters after the first warm refit.
+    double warm_lengthscale;
+    double warm_magn_sigma2;
+    double warm_sigma2;
+    int appends;
+    int warm_refits;
+};
+
+#ifdef USE_RGMIN
+constexpr EvidenceGateGolden kEvidenceGateGolden = {
+    -63.8862339101424,
+    0.351355913282079,
+    {GPR_ROWS_CONSISTENT, GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED,
+     GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED, GPR_ROWS_CONTRADICTED,
+     GPR_ROWS_CONTRADICTED},
+    {0.127893779389375, 0.127893779389375, 61.7892568597237, 0.0,
+     349.040732540113, 2.27640353311977, 17.5403139908551},
+    0.0854198191157956,
+    0.502969546394589,
+    6.27179456178055e-09,
+    3,
+    4};
+#else
+constexpr EvidenceGateGolden kEvidenceGateGolden = {
+    -63.852198069838373,
+    0.35205096458692481,
+    {GPR_ROWS_CONSISTENT, GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED,
+     GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED, GPR_ROWS_CONSISTENT,
+     GPR_ROWS_CONTRADICTED},
+    {0.12355774151481569, 0.12355774151481569, 61.431833043998495, 0.0,
+     304.94665948299513, 0.13387891479028169, 1.7230007330818338},
+    0.060673582744928414,
+    0.50424828495584673,
+    3.789690485835498e-07,
+    4,
+    3};
+#endif
+
 // The evidence gate: rows the fitted posterior explains are appended at the
 // fitted hyperparameters, and rows it contradicts trigger one warm refit.
 // Every verdict, running evidence total, call count and fitted
 // hyperparameter below is an exact property of this fixed fixture (single
-// oracle, seven incoming rows), not a bound.
+// oracle, seven incoming rows) in the optimizer configuration of the build,
+// not a bound.
 TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
 {
     constexpr int n_coords = 6;
     constexpr int n_train = 5;
     constexpr int n_incoming = 7;
     constexpr double value_tolerance = 1.0e-9;
+    constexpr EvidenceGateGolden golden = kEvidenceGateGolden;
     const double train_distances[n_train] = {0.95, 1.05, 1.2, 1.4, 1.7};
     const double incoming_distances[n_incoming] = {1.3, 1.5, 0.8, 2.5,
                                                    0.7, 1.1, 3.0};
-    const int expected_verdict[n_incoming] = {
-        GPR_ROWS_CONSISTENT,  GPR_ROWS_CONSISTENT,   GPR_ROWS_CONTRADICTED,
-        GPR_ROWS_CONSISTENT,  GPR_ROWS_CONTRADICTED, GPR_ROWS_CONTRADICTED,
-        GPR_ROWS_CONTRADICTED};
-    // The running total since the last fit: an append keeps it (row 1), a
-    // warm refit resets it (row 3).
-    const double expected_evidence[n_incoming] = {
-        0.127893779389375, 0.127893779389375, 61.7892568597237, 0.0,
-        349.040732540113,  2.27640353311977,  17.5403139908551};
+    const int* const expected_verdict = golden.verdict;
+    const double* const expected_evidence = golden.evidence;
 
     CountingDimerOracle oracle;
     double positions[(n_train + n_incoming) * n_coords] = {};
@@ -913,13 +958,14 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
             n_train * n_coords, n_train, n_coords, &fit, &lengthscale, 1),
         GPR_SUCCESS)
         << gpr_last_error();
-    EXPECT_NEAR(fit.objective, -63.8862339101424, value_tolerance);
-    EXPECT_NEAR(lengthscale, 0.351355913282079, value_tolerance);
+    EXPECT_NEAR(fit.objective, golden.fit_objective, value_tolerance);
+    EXPECT_NEAR(lengthscale, golden.fit_lengthscale, value_tolerance);
 
     int n_rows = n_train;
     int appends = 0;
     int warm_refits = 0;
     int judged = 0;
+    double previous_total = 0.0;
     for (int incoming = 0; incoming < n_incoming; ++incoming) {
         double* const position = positions + n_rows * n_coords;
         double* const gradient = gradients + n_rows * n_coords;
@@ -936,6 +982,13 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
         EXPECT_EQ(verdict, expected_verdict[incoming]) << "row " << incoming;
         EXPECT_NEAR(evidence, expected_evidence[incoming], 1.0e-8)
             << "row " << incoming;
+        // Laws of the gate that hold for every optimizer: a row is
+        // contradicted exactly when the running total reaches one nat, and
+        // the total only grows until a fit resets it.
+        EXPECT_EQ(verdict == GPR_ROWS_CONTRADICTED, evidence >= 1.0)
+            << "row " << incoming;
+        EXPECT_GE(evidence, previous_total) << "row " << incoming;
+        previous_total = evidence;
         EXPECT_EQ(gpr_model_n_observations(model), n_rows)
             << "judging must not change the rows";
 
@@ -954,6 +1007,7 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
                       GPR_SUCCESS)
                 << gpr_last_error();
             ++warm_refits;
+            previous_total = 0.0;
         }
         EXPECT_EQ(gpr_model_n_observations(model), n_rows);
 
@@ -964,10 +1018,10 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
             ASSERT_EQ(gpr_model_get_magn_sigma2(model, &magn_sigma2),
                       GPR_SUCCESS);
             ASSERT_EQ(gpr_model_get_sigma2(model, &sigma2), GPR_SUCCESS);
-            EXPECT_NEAR(fitted_lengthscale, 0.0854198191157956,
+            EXPECT_NEAR(fitted_lengthscale, golden.warm_lengthscale,
                         value_tolerance);
-            EXPECT_NEAR(magn_sigma2, 0.502969546394589, value_tolerance);
-            EXPECT_NEAR(sigma2, 6.27179456178055e-09, value_tolerance);
+            EXPECT_NEAR(magn_sigma2, golden.warm_magn_sigma2, value_tolerance);
+            EXPECT_NEAR(sigma2, golden.warm_sigma2, value_tolerance);
 
             // The same eight rows fitted from the data-derived start land on
             // other hyperparameters: the warm refit started at the fitted ones.
@@ -994,8 +1048,9 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceGateAppendsAndRefitsExactly)
     }
 
     EXPECT_EQ(judged, 7);
-    EXPECT_EQ(appends, 3);
-    EXPECT_EQ(warm_refits, 4);
+    EXPECT_EQ(appends, golden.appends);
+    EXPECT_EQ(warm_refits, golden.warm_refits);
+    EXPECT_EQ(appends + warm_refits, n_incoming);
     EXPECT_EQ(oracle.calls, n_train + n_incoming);
     EXPECT_EQ(gpr_model_n_observations(model), n_train + n_incoming);
 
@@ -1072,6 +1127,23 @@ void energy_surprise_row(gpr_model_t model, const double* position,
 }
 
 }  // namespace
+
+// The posterior of the fixture depends on the optimizer that fitted it (see
+// EvidenceGateGolden): one pin per configuration.
+struct RefusalFixtureGolden {
+    // Evidence of the sixth dimer row against the fitted posterior.
+    double single_row_evidence;
+    // Evidence of the same row when every force component is 25 off.
+    double shifted_gradient_evidence;
+};
+
+#ifdef USE_RGMIN
+constexpr RefusalFixtureGolden kRefusalFixture = {0.127893779389375,
+                                                  54210.002132651091};
+#else
+constexpr RefusalFixtureGolden kRefusalFixture = {0.12355774151481569,
+                                                  54079.586156788122};
+#endif
 
 // Argument and state errors leave outputs and the model untouched.
 TEST(CapiRowsAgreeAndWarmRefit, RefusalsLeaveOutputsAndModelAlone)
@@ -1200,8 +1272,8 @@ TEST(CapiRowsAgreeAndWarmRefit, RefusalsLeaveOutputsAndModelAlone)
                                            GPR_NORM_L2, &verdict, &evidence),
               GPR_SUCCESS)
         << gpr_last_error();
-    // The unreported call above was charged too: 0.127893779389375 nat each.
-    EXPECT_NEAR(evidence, 2.0 * 0.127893779389375, 1.0e-9);
+    // The unreported call above was charged too: the same nat total each.
+    EXPECT_NEAR(evidence, 2.0 * kRefusalFixture.single_row_evidence, 1.0e-9);
 
     ASSERT_EQ(gpr_model_train_warm_checked(
                   model, positions, n_train * n_coords, energies, n_train,
@@ -1217,7 +1289,7 @@ TEST(CapiRowsAgreeAndWarmRefit, RefusalsLeaveOutputsAndModelAlone)
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
-    EXPECT_NEAR(evidence, 54210.002132651091, 1.0e-6);
+    EXPECT_NEAR(evidence, kRefusalFixture.shifted_gradient_evidence, 1.0e-6);
     EXPECT_EQ(gpr_model_n_observations(model), n_train);
 }
 

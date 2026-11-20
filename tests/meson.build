@@ -360,7 +360,13 @@ fortran_rows_agree_test = executable(
     link_language: 'fortran',
     build_rpath: env_libdir,
 )
-test('test_fortran_rows_agree', fortran_rows_agree_test, env: test_env)
+# The fixture's fitted values are exact per optimizer configuration.
+test(
+    'test_fortran_rows_agree',
+    fortran_rows_agree_test,
+    args: ['-DUSE_RGMIN' in gpr_optim_args ? 'rgmin' : 'compat'],
+    env: test_env,
+)
 
 fortran_search_test = executable(
     'test_fortran_search',

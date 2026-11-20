@@ -191,6 +191,36 @@ TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)
     EXPECT_EQ(static_cast<int>(model.alpha(cap).size()), cap);
 }
 
+// The marginal-likelihood fit of the dimer fixture depends on the optimizer
+// that runs it, the rgmin L-BFGS or the compatibility solver of a
+// -Duse_rgmin=disabled build. Each configuration pins its own exact values.
+struct WrapperGateGolden {
+    double fit_objective;
+    double fit_lengthscale;
+    double evidence[3];
+    double warm_lengthscale;
+    double warm_magn_sigma2;
+    double warm_sigma2;
+};
+
+#ifdef USE_RGMIN
+constexpr WrapperGateGolden kWrapperGateGolden = {
+    -63.8862339101424,
+    0.351355913282079,
+    {0.127893779389375, 0.127893779389375, 61.7892568597237},
+    0.0854198191157956,
+    0.502969546394589,
+    6.27179456178055e-09};
+#else
+constexpr WrapperGateGolden kWrapperGateGolden = {
+    -63.852198069838373,
+    0.35205096458692481,
+    {0.12355774151481569, 0.12355774151481569, 61.431833043998495},
+    0.060673582744928414,
+    0.50424828495584673,
+    3.789690485835498e-07};
+#endif
+
 // The evidence gate through the wrapper: the verdict and evidence of each
 // incoming row, one append and one warm refit, and the oracle calls paid.
 TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
@@ -205,8 +235,8 @@ TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
         capi::RowsVerdict::Consistent, capi::RowsVerdict::Consistent,
         capi::RowsVerdict::Contradicted};
     // The running total since the last fit: the append of row 1 keeps it.
-    const double expected_evidence[n_incoming] = {
-        0.127893779389375, 0.127893779389375, 61.7892568597237};
+    constexpr WrapperGateGolden golden = kWrapperGateGolden;
+    const double* const expected_evidence = golden.evidence;
 
     int oracle_calls = 0;
     std::vector<double> R, E, G;
@@ -229,9 +259,9 @@ TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
     model.init(cfg, atoms);
     const auto [report, lengthscales] =
         model.train_marginal_likelihood(R, E, G, n_train, n_coords);
-    EXPECT_NEAR(report.objective, -63.8862339101424, value_tolerance);
+    EXPECT_NEAR(report.objective, golden.fit_objective, value_tolerance);
     ASSERT_EQ(lengthscales.size(), 1u);
-    EXPECT_NEAR(lengthscales[0], 0.351355913282079, value_tolerance);
+    EXPECT_NEAR(lengthscales[0], golden.fit_lengthscale, value_tolerance);
 
     int n_rows = n_train;
     int appends = 0;
@@ -244,6 +274,8 @@ TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
         const capi::RowsAgreement agreement = model.rows_agree(
             row_R, {E.back()}, row_G, 1, n_coords, capi::ConvNorm::L2);
         EXPECT_EQ(agreement.verdict, expected_verdict[incoming]);
+        EXPECT_EQ(agreement.verdict == capi::RowsVerdict::Contradicted,
+                  agreement.evidence_nats >= 1.0);
         EXPECT_NEAR(agreement.evidence_nats, expected_evidence[incoming],
                     value_tolerance);
         EXPECT_EQ(model.n_observations(), n_rows);
@@ -260,9 +292,10 @@ TEST(CapiCppWrapper, RowsAgreeAppendAndWarmRefit)
     EXPECT_EQ(appends, 2);
     EXPECT_EQ(warm_refits, 1);
     EXPECT_EQ(oracle_calls, n_train + n_incoming);
-    EXPECT_NEAR(model.lengthscales()[0], 0.0854198191157956, value_tolerance);
-    EXPECT_NEAR(model.magn_sigma2(), 0.502969546394589, value_tolerance);
-    EXPECT_NEAR(model.sigma2(), 6.27179456178055e-09, value_tolerance);
+    EXPECT_NEAR(model.lengthscales()[0], golden.warm_lengthscale,
+                value_tolerance);
+    EXPECT_NEAR(model.magn_sigma2(), golden.warm_magn_sigma2, value_tolerance);
+    EXPECT_NEAR(model.sigma2(), golden.warm_sigma2, value_tolerance);
 }
 
 TEST(CapiCppWrapper, PotentialWithUncertaintyAndUncertifiedDimerStop)
