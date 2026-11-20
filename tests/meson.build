@@ -3095,6 +3095,14 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    test(
+        'test_prior_symbol_callers',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_prior_symbol_callers.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
 endif
 
 if featomic_dep.found()
