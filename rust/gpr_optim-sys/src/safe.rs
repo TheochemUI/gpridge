@@ -263,6 +263,39 @@ impl BqHyperMode {
     }
 }
 
+/// Bayes-Sard mean model of a Bayesian quadrature handle. `FollowConfig` keeps
+/// the `use_prior_mean` switch: constant when set, none otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BqBasis {
+    FollowConfig,
+    None,
+    Constant,
+    Affine,
+}
+
+impl BqBasis {
+    fn as_raw(self) -> i32 {
+        match self {
+            Self::FollowConfig => raw::gpr_bq_basis_t_GPR_BQ_BASIS_FOLLOW_CONFIG as i32,
+            Self::None => raw::gpr_bq_basis_t_GPR_BQ_BASIS_NONE as i32,
+            Self::Constant => raw::gpr_bq_basis_t_GPR_BQ_BASIS_CONSTANT as i32,
+            Self::Affine => raw::gpr_bq_basis_t_GPR_BQ_BASIS_AFFINE as i32,
+        }
+    }
+
+    fn from_raw(value: i32) -> Result<Self> {
+        match value {
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_FOLLOW_CONFIG as i32 => {
+                Ok(Self::FollowConfig)
+            }
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_NONE as i32 => Ok(Self::None),
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_CONSTANT as i32 => Ok(Self::Constant),
+            v if v == raw::gpr_bq_basis_t_GPR_BQ_BASIS_AFFINE as i32 => Ok(Self::Affine),
+            other => Err(invalid_arg(&format!("unknown BQ basis value {other}"))),
+        }
+    }
+}
+
 /// Safe, owned form of `gpr_bq_config_t`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BqConfig {
@@ -784,14 +817,14 @@ impl BayesianQuadrature {
         Ok(report)
     }
 
-    pub fn set_basis(&self, basis: i32) -> Result<()> {
-        check(unsafe { raw::gpr_bq_set_basis(self.ptr, basis) })
+    pub fn set_basis(&self, basis: BqBasis) -> Result<()> {
+        check(unsafe { raw::gpr_bq_set_basis(self.ptr, basis.as_raw()) })
     }
 
-    pub fn basis(&self) -> Result<i32> {
+    pub fn basis(&self) -> Result<BqBasis> {
         let mut basis = 0;
         check(unsafe { raw::gpr_bq_get_basis(self.ptr, &mut basis) })?;
-        Ok(basis)
+        BqBasis::from_raw(basis)
     }
 
     pub fn integrate_measure(

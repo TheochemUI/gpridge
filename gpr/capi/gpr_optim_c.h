@@ -291,10 +291,12 @@ typedef enum {
 } gpr_bq_measure_kind_t;
 
 /**
- * @brief Bayes-Sard basis. The historical default is the constant basis
- * through `use_prior_mean` and is not one of these values.
+ * @brief Bayes-Sard basis. GPR_BQ_BASIS_FOLLOW_CONFIG, the state of a new
+ * handle and of gpr_bq_set_basis(bq, -1), keeps the historical switch
+ * `use_prior_mean`: the constant basis when it is set, no basis otherwise.
  */
 typedef enum {
+    GPR_BQ_BASIS_FOLLOW_CONFIG = -1,
     GPR_BQ_BASIS_NONE = 0,
     GPR_BQ_BASIS_CONSTANT = 1,
     GPR_BQ_BASIS_AFFINE = 2
@@ -1445,7 +1447,7 @@ typedef struct gpr_noise_floor_report {
 
 /**
  * @brief Report the condition-floored noise and certificate gap of a trained
- * model (ABI 1.15).
+ * model (ABI 1.14).
  *
  * Requires the model the interval supports: a trained exact-kernel HS-SVD MAP
  * model. Other models return GPR_ERR_UNSUPPORTED and leave *out untouched; a
@@ -1736,16 +1738,19 @@ int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
                                          gpr_bq_uncertainty_t* report);
 
 /**
- * @brief Select the Bayes-Sard mean model: a gpr_bq_basis_t value, or -1 to
- * follow the configuration (`use_prior_mean`: constant when set, none
- * otherwise). A trained model is rebuilt with the new basis.
+ * @brief Select the Bayes-Sard mean model with a gpr_bq_basis_t value;
+ * GPR_BQ_BASIS_FOLLOW_CONFIG (-1) follows the configuration (`use_prior_mean`:
+ * constant when set, none otherwise). A trained model is rebuilt with the new
+ * basis.
  * @return GPR_ERR_INVALID_ARG for another value, or when the observations
  *         cannot determine the basis (the model is unchanged).
  */
 int gpr_bq_set_basis(gpr_bq_t bq, int basis);
 
-/** @brief Active basis selection (-1 follows the configuration), written to
- * *basis_out. */
+/**
+ * @brief Active basis selection, a gpr_bq_basis_t value written to *basis_out
+ * (GPR_BQ_BASIS_FOLLOW_CONFIG until a basis is set).
+ */
 int gpr_bq_get_basis(gpr_bq_t bq, int* basis_out);
 
 /**
