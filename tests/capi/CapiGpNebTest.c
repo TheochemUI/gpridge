@@ -187,9 +187,11 @@ int main(void)
     gpr_neb_config_t gp_config = band_config(GPR_NEB_GP_OIE);
     gpr_neb_report_t report;
     gpr_neb_t plain, gp;
+    int atomic_nrs[N_ATOMS];
     int plain_calls, gp_oie_calls, imax;
 
     CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
+    for (int i = 0; i < N_ATOMS; ++i) atomic_nrs[i] = 29;
 
     layer_positions(state.layer);
     g_layer_energy = 0.0;
@@ -287,6 +289,25 @@ int main(void)
             CHECK(state.calls == 32);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
+            gpr_neb_result_destroy(gp);
+        }
+        gpr_potential_destroy(pot);
+    }
+
+    /* The plain potential entry promotes a GP mode with populated types. */
+    {
+        const double box[9] = {0.0};
+        gpr_potential_t pot = gpr_potential_from_force(full_force, &state);
+        CHECK(pot != NULL);
+        state.calls = 0;
+        gp = gpr_neb_search_potential(pot, atomic_nrs, box, initial,
+                                      final_state, N_COORDS, N_IMAGES,
+                                      &gp_config);
+        CHECK(gp != NULL);
+        if (gp) {
+            report_of(gp, &report);
+            CHECK(report.gp_used == 1);
+            CHECK(report.callback_calls == state.calls);
             gpr_neb_result_destroy(gp);
         }
         gpr_potential_destroy(pot);

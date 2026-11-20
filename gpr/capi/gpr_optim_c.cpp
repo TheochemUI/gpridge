@@ -2938,8 +2938,10 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
     }
     if (is_gp_neb_mode(config->mode)) {
         const int n_atoms = n_coords / 3;
+        std::vector<int> atom_types(n_atoms, 0);
         gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_atoms);
         atoms_cfg.atomic_nrs = atomic_nrs;
+        atoms_cfg.atom_types = atom_types.data();
         gpr_atoms_t atoms = gpr_atoms_create(&atoms_cfg);
         if (!atoms) return nullptr;
         gpr_neb_t result =
