@@ -66,6 +66,8 @@ def pic_variant(text: str, cuda_arch: str | None = None) -> str:
             raise ValueError("a Kokkos architecture is written in capitals")
         if _CONFIGOPTS.search(text):
             raise ValueError("the easyconfig already sets configopts")
+        if re.search(r"^postinstallcmds\b", text, re.M):
+            raise ValueError("the easyconfig already sets postinstallcmds")
 
     # Other packages keep the suffix they were installed with; only the
     # Kokkos dependency follows this recipe to its -pic installation.
@@ -115,6 +117,15 @@ def pic_variant(text: str, cuda_arch: str | None = None) -> str:
             f"    '-DKokkos_ARCH_{cuda_arch}=ON',\n"
             "    '-DKokkos_CUDA_DIR=$EBROOTCUDA',\n"
             "])\n"
+            "\n# A CUDA build records its C++ compiler for the builds of its\n"
+            "# consumers. Under EasyBuild that is an RPATH wrapper in the\n"
+            "# temporary directory of this build, which a later build does not\n"
+            "# have; the compiler on PATH of that build is its own wrapper.\n"
+            "postinstallcmds = [\n"
+            "    \"sed -i 's#/[^ ;]*/rpath_wrappers/gxx_wrapper/g++#g++#g' \"\n"
+            "    \"%(installdir)s/lib*/cmake/Kokkos/KokkosConfigCommon.cmake \"\n"
+            "    \"%(installdir)s/bin/kokkos_launch_compiler\",\n"
+            "]\n"
         )
     return text
 
