@@ -480,6 +480,63 @@ TEST(HssvdCholeskyAgreement, DimerCurvatureDifferentiatesTheMixtureMean)
     }
 }
 
+TEST(HssvdCholeskyAgreement, LaplaceMeanHessianDoesNotDifferenceThePotential)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        auto cfg = twoAtomConfig();
+        gpr::GaussianProcessRegression gp;
+        configure(gp, trainingSet(), cfg, hssvd);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        const auto query = queryAt(2.5);
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+        direction(3) = 1.0;
+        gpr::Observation warm;
+        warm.R = query;
+        gp.calculatePotentialDispatched(warm);
+        const auto calls = gp.getNumberOfPotentialCalls();
+        auto hessian = gp.prepareMeanHessian(query);
+        Eigen::VectorXd action;
+        ASSERT_TRUE(hessian(direction, action));
+        EXPECT_EQ(gp.getNumberOfPotentialCalls(), calls);
+    }
+}
+
+TEST(HssvdCholeskyAgreement, LaplaceMeanHessianMatchesRichardson)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        auto cfg = twoAtomConfig();
+        gpr::GaussianProcessRegression gp;
+        configure(gp, trainingSet(), cfg, hssvd);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        const auto query = queryAt(2.5);
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+        direction(3) = 1.0;
+        auto hessian = gp.prepareMeanHessian(query);
+        Eigen::VectorXd action;
+        ASSERT_TRUE(hessian(direction, action));
+        auto central = [&](double step) {
+            gpr::Observation plus;
+            gpr::Observation minus;
+            plus.R = query;
+            minus.R = query;
+            plus.R.row(0) += step * direction.transpose();
+            minus.R.row(0) -= step * direction.transpose();
+            gp.calculatePotentialDispatched(plus);
+            gp.calculatePotentialDispatched(minus);
+            return ((plus.G.row(0) - minus.G.row(0)) / (2.0 * step))
+                .transpose()
+                .eval();
+        };
+        constexpr double step = 1e-3;
+        const Eigen::VectorXd richardson =
+            (4.0 * central(step / 2.0) - central(step)) / 3.0;
+        EXPECT_LE((action - richardson).norm(),
+                  1e-8 * std::max(1.0, richardson.norm()));
+    }
+}
+
 TEST(HssvdCholeskyAgreement, IntegratedVarianceFallbackKeepsOutputUnits)
 {
     auto cfg = twoAtomConfig();

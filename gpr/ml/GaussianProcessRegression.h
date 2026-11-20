@@ -1202,12 +1202,22 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
-    /// Differentiate the physical posterior mean. Uses analytic HSSVD
-    /// curvature where available and a fourth-order Cartesian stencil for
-    /// composed means without a matching analytic Hessian contraction.
+    /// Differentiate the physical posterior mean. Analytic contractions
+    /// cover the HSSVD, pair-kernel, feature, and Laplace-mixture means.
+    /// A prepared contraction that refuses is a failure. The Cartesian
+    /// stencil remains only for means that have no exact contraction.
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector);
+    enum class MixtureMeanHessianStatus { NotApplicable, Refused, Computed };
+    /// Weighted sum of exact pair-kernel Hessian-vector products at the
+    /// cached Laplace factors. NotApplicable when the predictive mean is
+    /// not that mixture. Refused when the mixture is the mean and a factor
+    /// contraction fails.
+    [[nodiscard]] MixtureMeanHessianStatus
+    calculateLaplaceMixtureMeanHessianVector(const Coord& R,
+                                             const Eigen::VectorXd& direction,
+                                             Eigen::VectorXd& hessian_vector);
     using MeanHessianAction =
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     /// Linear action at one geometry for a rotation or contour solve. The

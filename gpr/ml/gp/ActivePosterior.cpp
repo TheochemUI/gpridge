@@ -2553,7 +2553,8 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
         if (direction.size() != R.cols() || !direction.allFinite())
             return false;
-        if (prepared && prepared(direction, action)) return true;
+        // A prepared exact action that refuses is not replaced by a stencil.
+        if (prepared) return prepared(direction, action);
         return calculateMeanHessianVectorDispatched(R, direction, action);
     };
 }
@@ -2562,6 +2563,16 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
+    // The Laplace predictive mean is the factor mixture, including when an
+    // HSSVD factor of the MAP mean is also available.
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        uncertainty_mode_ == UncertaintyMode::LAPLACE) {
+        const auto mixture = calculateLaplaceMixtureMeanHessianVector(
+            R, direction, hessian_vector);
+        if (mixture == MixtureMeanHessianStatus::Computed)
+            return hessian_vector.allFinite();
+        if (mixture == MixtureMeanHessianStatus::Refused) return false;
+    }
     if (!atomic_environment_model_ && !active_posterior_ &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return true;
@@ -2588,17 +2599,17 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         const Eigen::Index count = a.size() / (R.cols() + 1);
         const Coord training = R_matrix.topRows(count).leftCols(R.cols());
         const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
-        if (sexpat_cov_func->meanHessianVector(training, weights,
-                                               R.row(0).transpose(), direction,
-                                               hessian_vector)) {
-            if (ffPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
-            else if (zblPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
-            return hessian_vector.allFinite();
-        }
+        if (!sexpat_cov_func->meanHessianVector(training, weights,
+                                                R.row(0).transpose(), direction,
+                                                hessian_vector))
+            return false;
+        if (ffPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                ff_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (zblPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        return hessian_vector.allFinite();
     }
     if (!atomic_environment_model_ && active_posterior_ &&
         active_posterior_->mean_weights.size() > 0) {
@@ -2613,6 +2624,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 ? state.background_hessian(R.row(0).transpose())
                 : MeanHessianAction{};
         Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
+        const bool exact_ready = static_cast<bool>(state.kernel) ||
+                                 static_cast<bool>(state.residual_hessian) ||
+                                 static_cast<bool>(state.background_hessian);
         if ((!state.kernel ||
              (residual_action && residual_action(direction, residual))) &&
             background_action && background_action(direction, hessian_vector)) {
@@ -2625,6 +2639,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                     zbl_prior_mean_->hessianPairs(R.row(0)), direction);
             return hessian_vector.allFinite();
         }
+        if (exact_ready) return false;
     }
     // calculatePotentialDispatched returns the random-feature mean on these
     // arms; its Hessian is exact in the features and the descriptor.

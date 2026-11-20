@@ -1150,4 +1150,84 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     image1.G = variance_out.G;
 }
 
+GaussianProcessRegression::MixtureMeanHessianStatus
+GaussianProcessRegression::calculateLaplaceMixtureMeanHessianVector(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector)
+{
+    hessian_vector.resize(0);
+    const Eigen::Index dof = R.cols();
+    if (uncertainty_mode_ != UncertaintyMode::LAPLACE ||
+        atomic_environment_model_ || active_posterior_ ||
+        sexpat_cov_func == nullptr || R.rows() != 1 ||
+        direction.size() != dof || dof <= 0 || !R.allFinite() ||
+        !direction.allFinite() || !use_alpha_k_laplace_mean_ ||
+        full_cartesian_training_dimension_ != dof || R_matrix.cols() < dof ||
+        R_matrix.rows() % (dof + 1) != 0)
+        return MixtureMeanHessianStatus::NotApplicable;
+    if (!ensureLaplacePosterior() || !laplace_posterior_ ||
+        !laplace_posterior_->valid)
+        return MixtureMeanHessianStatus::NotApplicable;
+
+    const LaplacePosteriorState& state = *laplace_posterior_;
+    const Eigen::Index n = R_matrix.rows() / (dof + 1);
+    if (n <= 0) return MixtureMeanHessianStatus::NotApplicable;
+    const Coord training = R_matrix.topRows(n).leftCols(dof);
+    const Eigen::VectorXd position = R.row(0).transpose();
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
+
+    Eigen::VectorXd sum = Eigen::VectorXd::Zero(dof);
+    int local_status = 0;
+    const int mpi_size = state.signature.mpi_size;
+    const int mpi_rank = state.signature.mpi_rank;
+    for (std::size_t k = 0; k < state.factors.size(); ++k) {
+        const auto& factor = state.factors[k];
+        if (!factor.valid || !(factor.weight > 0.0)) continue;
+        if (mpi_size > 1 && static_cast<int>(k % static_cast<std::size_t>(
+                                                     mpi_size)) != mpi_rank)
+            continue;
+        if (factor.alpha.size() != R_matrix.rows() || factor.theta.size() < 2) {
+            local_status = 2;
+            break;
+        }
+        guard.applyTheta(factor.theta);
+        Eigen::VectorXd action;
+        if (!sexpat_cov_func->meanHessianVector(training, factor.alpha,
+                                                position, direction, action) ||
+            action.size() != dof || !action.allFinite()) {
+            local_status = 2;
+            break;
+        }
+        sum.noalias() += factor.weight * action;
+        local_status = 1;
+    }
+
+    int status = local_status;
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_size > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, &status, 1, MPI_INT, MPI_MAX,
+                      mpiContext().comm);
+    }
+#endif
+    if (status >= 2) return MixtureMeanHessianStatus::Refused;
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_size > 1) {
+        if (sum.size() > std::numeric_limits<int>::max())
+            return MixtureMeanHessianStatus::Refused;
+        backend().ordered_sum_bcast(sum.data(), static_cast<int>(sum.size()));
+    }
+#endif
+    if (std::isfinite(y_scale_)) sum *= y_scale_;
+    hessian_vector = std::move(sum);
+    if (ffPriorMeanActive())
+        hessian_vector += priors::applyPriorHessianPairs(
+            ff_prior_mean_->hessianPairs(R.row(0)), direction);
+    else if (zblPriorMeanActive())
+        hessian_vector += priors::applyPriorHessianPairs(
+            zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+    if (!hessian_vector.allFinite()) return MixtureMeanHessianStatus::Refused;
+    return MixtureMeanHessianStatus::Computed;
+}
+
 }  // namespace gpr
