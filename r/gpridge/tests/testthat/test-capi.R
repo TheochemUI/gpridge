@@ -330,15 +330,17 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     gradients[i, ] <- pot$gradient
   }
 
-  # A throwaway MAP fit names the optimizer. The fresh model below
-  # never trains MAP, and its marginal likelihood is the re-init start:
-  # 32 with rgmin (SCG plus the L-BFGS fallback), 22 with builtin SCG.
+  # A throwaway MAP fit names the optimizer. This model has never been
+  # fitted, so its marginal likelihood is the first start: 28 with rgmin
+  # (SCG plus the L-BFGS fallback) and 18 with builtin SCG. Re-initializing
+  # a model that already holds a fitted output scale is a different start
+  # (32 and 22); the C API lifecycle test pins that one.
   probe <- model_create("gp")
   model_init(probe, atoms_simple(2L), max_iter = 25L, report_level = 0L)
   model_train(probe, positions, energies, gradients)
   map_iters <- model_fit_iterations(probe)
   expect_true(map_iters %in% c(18L, 14L))
-  expected_fresh_ml <- if (map_iters == 18L) 32L else 22L
+  expected_fresh_ml <- if (map_iters == 18L) 28L else 18L
 
   model <- model_create("gp")
   model_init(model, atoms_simple(2L), max_iter = 25L, report_level = 0L)
