@@ -143,11 +143,11 @@ TEST(CapiLifecycle, HyperparameterOptimizerConfigSetterAndGetterAgree)
               GPR_SUCCESS);
     EXPECT_EQ(selected, GPR_HYPEROPT_MAP_LBFGS);
 
-    gpr_model_config_t config = gpr_model_config_defaults();
+    gpr_model_config_v15_t config = gpr_model_config_v15_defaults();
     EXPECT_EQ(config.hyperparameter_optimizer, GPR_HYPEROPT_SCG);
 #ifdef USE_RGMIN
     config.hyperparameter_optimizer = GPR_HYPEROPT_RGMIN_RFO;
-    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_init_v15(model, &config, atoms), GPR_SUCCESS);
     ASSERT_EQ(gpr_model_get_hyperparameter_optimizer(model, &selected),
               GPR_SUCCESS);
     EXPECT_EQ(selected, GPR_HYPEROPT_RGMIN_RFO);

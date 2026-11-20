@@ -479,12 +479,26 @@ typedef struct {
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
-    gpr_hyperparameter_optimizer_t
-        hyperparameter_optimizer; /**< Direct-fit optimizer. Default: SCG */
 } gpr_model_config_t;
 
 /** @brief Library defaults of every gpr_model_config_t field. */
 gpr_model_config_t gpr_model_config_defaults(void);
+
+/**
+ * @brief ABI 1.15 model configuration extension.
+ *
+ * A new structure is used instead of extending gpr_model_config_t in place:
+ * callers compiled against ABI 1.14 pass the shorter legacy structure to
+ * gpr_model_init, so reading an appended member there would be out of bounds.
+ */
+typedef struct {
+    gpr_model_config_t base; /**< ABI 1.14 model configuration. */
+    gpr_hyperparameter_optimizer_t
+        hyperparameter_optimizer; /**< Direct-fit optimizer. Default: SCG */
+} gpr_model_config_v15_t;
+
+/** @brief Library defaults of every gpr_model_config_v15_t field. */
+gpr_model_config_v15_t gpr_model_config_v15_defaults(void);
 
 /** @brief Prior-free marginal-likelihood fit result (ABI 1.13).
  *
@@ -1148,6 +1162,10 @@ int gpr_model_get_hyperparameter_optimizer(
  */
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
+
+/** @brief Initialize a model with the ABI 1.15 extended configuration. */
+int gpr_model_init_v15(gpr_model_t model, const gpr_model_config_v15_t* config,
+                       gpr_atoms_t atoms);
 
 /**
  * @brief Train the model on observations.

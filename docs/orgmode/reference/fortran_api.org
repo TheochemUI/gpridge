@@ -104,8 +104,12 @@ real(c_double) :: tp_hyperprior_a = 1.0d-20
 real(c_double) :: tp_hyperprior_b = 1.0d-20
 integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
-integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG
 #+end_src
+
+=ModelConfigV15= is the ABI 1.15 extension used when the optimizer must be
+selected during initialization. It contains =type(ModelConfig) :: base= and
+=integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG=. Keeping this
+as a separate interoperable type preserves the ABI 1.14 =ModelConfig= layout.
 
 ** ~MarginalLikelihoodReport~
 

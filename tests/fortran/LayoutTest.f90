@@ -94,7 +94,7 @@ program layout_test
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
   call compare('gpr_model_config_t', 1_c_int, c_sizeof(model), &
-      offset_of(c_loc(model), c_loc(model%hyperparameter_optimizer)))
+      offset_of(c_loc(model), c_loc(model%use_ff_prior_mean)))
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
       offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
@@ -162,10 +162,6 @@ program layout_test
       call drift('ModelConfig%use_zbl_prior_mean')
   if (model%use_ff_prior_mean /= library_model%use_ff_prior_mean) &
       call drift('ModelConfig%use_ff_prior_mean')
-  if (model%hyperparameter_optimizer /= &
-      library_model%hyperparameter_optimizer) &
-      call drift('ModelConfig%hyperparameter_optimizer')
-
   ! NEBConfig: the initializers against gpr_neb_config_defaults().
   library_neb = gpr_neb_config_defaults()
   if (neb%mode /= library_neb%mode) &

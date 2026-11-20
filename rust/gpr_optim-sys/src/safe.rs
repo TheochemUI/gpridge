@@ -155,6 +155,10 @@ pub fn model_config_defaults() -> raw::gpr_model_config_t {
     unsafe { raw::gpr_model_config_defaults() }
 }
 
+pub fn model_config_v15_defaults() -> raw::gpr_model_config_v15_t {
+    unsafe { raw::gpr_model_config_v15_defaults() }
+}
+
 pub fn dimer_config_defaults() -> raw::gpr_dimer_config_t {
     unsafe { raw::gpr_dimer_config_defaults() }
 }
@@ -1374,6 +1378,10 @@ impl Model {
 
     pub fn init(&mut self, config: &raw::gpr_model_config_t, atoms: &Atoms) -> Result<()> {
         check(unsafe { raw::gpr_model_init(self.ptr, config, atoms.as_ptr()) })
+    }
+
+    pub fn init_v15(&mut self, config: &raw::gpr_model_config_v15_t, atoms: &Atoms) -> Result<()> {
+        check(unsafe { raw::gpr_model_init_v15(self.ptr, config, atoms.as_ptr()) })
     }
 
     pub fn train(

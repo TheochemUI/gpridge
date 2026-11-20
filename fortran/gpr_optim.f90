@@ -275,6 +275,14 @@ module gpr_optim
       type(c_ptr), value :: atoms
     end function
 
+    integer(c_int) function c_gpr_model_init_v15(model, config, atoms) &
+        bind(C, name='gpr_model_init_v15')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      type(*), intent(in) :: config  ! gpr_model_config_v15_t
+      type(c_ptr), value :: atoms
+    end function
+
     ! Extent-checked entry points (ABI 1.11): every buffer comes with its
     ! length in doubles, and the C layer refuses a call that would pass it.
     integer(c_int) function c_gpr_model_train_checked(model, R, R_len, E, &
@@ -835,6 +843,11 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+  end type
+
+  !> ABI 1.15 extension of gpr_model_config_t.
+  type, public, bind(C) :: ModelConfigV15
+    type(ModelConfig) :: base
     integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG
   end type
 
@@ -1480,6 +1493,11 @@ module gpr_optim
       import :: ModelConfig
     end function
 
+    type(ModelConfigV15) function c_gpr_model_config_v15_defaults() &
+        bind(C, name='gpr_model_config_v15_defaults')
+      import :: ModelConfigV15
+    end function
+
     type(NEBConfig) function c_gpr_neb_config_defaults() &
         bind(C, name='gpr_neb_config_defaults')
       import :: NEBConfig
@@ -2092,6 +2110,7 @@ module gpr_optim
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
+  public :: gpr_model_config_v15_defaults
   public :: gpr_neb_config_defaults, gpr_minimize_config_defaults
   public :: gpr_ocineb_config_defaults, gpr_local_band_config_defaults
   public :: gpr_periodic_band_config_defaults
@@ -3310,6 +3329,12 @@ contains
   function gpr_model_config_defaults() result(config)
     type(ModelConfig) :: config
     config = c_gpr_model_config_defaults()
+  end function
+
+  !> gpr_model_config_v15_defaults() of the loaded library.
+  function gpr_model_config_v15_defaults() result(config)
+    type(ModelConfigV15) :: config
+    config = c_gpr_model_config_v15_defaults()
   end function
 
   !> gpr_neb_config_defaults() of the loaded library.

@@ -62,6 +62,7 @@ gpr_model_append_fixed_checked
 gpr_model_calibrate_forces_checked
 gpr_model_calibrate_loo_checked
 gpr_model_config_defaults
+gpr_model_config_v15_defaults
 gpr_model_create
 gpr_model_destroy
 gpr_model_fit_iterations
@@ -75,6 +76,7 @@ gpr_model_get_noise_floor_report
 gpr_model_get_rff_selection
 gpr_model_get_sigma2
 gpr_model_init
+gpr_model_init_v15
 gpr_model_n_lengthscales
 gpr_model_n_observations
 gpr_model_predict

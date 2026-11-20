@@ -443,17 +443,28 @@ end
 
 function model_init(model::Model, atoms::Atoms; max_iter=nothing,
                     report_level=nothing, hyperparameter_optimizer=nothing)
-    cfg = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
-    max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
-    report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
-    hyperparameter_optimizer === nothing ||
-        (cfg = with(cfg;
-                    hyperparameter_optimizer=Cint(hyperparameter_optimizer)))
-    pref = Ref(cfg)
-    status = GC.@preserve pref begin
-        ccall((:gpr_model_init, lib[]), Cint,
-              (Ptr{Cvoid}, Ptr{ModelConfig}, Ptr{Cvoid}),
-              handle(model), Base.unsafe_convert(Ptr{ModelConfig}, pref), handle(atoms))
+    base = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
+    max_iter === nothing || (base = with(base; max_iter=Cint(max_iter)))
+    report_level === nothing ||
+        (base = with(base; report_level=Cint(report_level)))
+    if hyperparameter_optimizer === nothing
+        pref = Ref(base)
+        status = GC.@preserve pref begin
+            ccall((:gpr_model_init, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{ModelConfig}, Ptr{Cvoid}), handle(model),
+                  Base.unsafe_convert(Ptr{ModelConfig}, pref), handle(atoms))
+        end
+    else
+        cfg = ccall((:gpr_model_config_v15_defaults, lib[]),
+                    ModelConfigV15, ())
+        cfg = with(cfg; base=base,
+                   hyperparameter_optimizer=Cint(hyperparameter_optimizer))
+        pref = Ref(cfg)
+        status = GC.@preserve pref begin
+            ccall((:gpr_model_init_v15, lib[]), Cint,
+                  (Ptr{Cvoid}, Ptr{ModelConfigV15}, Ptr{Cvoid}), handle(model),
+                  Base.unsafe_convert(Ptr{ModelConfigV15}, pref), handle(atoms))
+        end
     end
     check(status)
     return model

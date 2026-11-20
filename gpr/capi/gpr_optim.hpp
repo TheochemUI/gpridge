@@ -180,6 +180,7 @@ enum class NebStatus : int {
 
 using AtomsConfig = gpr_atoms_config_t;
 using ModelConfig = gpr_model_config_t;
+using ModelConfigV15 = gpr_model_config_v15_t;
 using DimerConfig = gpr_dimer_config_t;
 using NebConfig = gpr_neb_config_t;
 using LocalBandConfig = gpr_local_band_config_t;
@@ -301,6 +302,11 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
 [[nodiscard]] inline BqConfig bq_config_defaults()
 {
     return gpr_bq_config_defaults();
+}
+
+[[nodiscard]] inline ModelConfigV15 model_config_v15_defaults()
+{
+    return gpr_model_config_v15_defaults();
 }
 
 [[nodiscard]] inline DimerConfig dimer_config_defaults()
@@ -990,6 +996,11 @@ public:
     void init(const ModelConfig& config, const Atoms& atoms)
     {
         check(gpr_model_init(handle_, &config, atoms.handle()));
+    }
+
+    void init(const ModelConfigV15& config, const Atoms& atoms)
+    {
+        check(gpr_model_init_v15(handle_, &config, atoms.handle()));
     }
 
     void train(const double* R, std::size_t R_len, const double* E,

@@ -223,6 +223,7 @@ def check_fortran(spec: dict) -> dict:
     struct_map = {
         "gpr_atoms_config_t": "AtomsDescriptor",
         "gpr_model_config_t": "ModelConfig",
+        "gpr_model_config_v15_t": "ModelConfigV15",
         "gpr_marginal_likelihood_report_t": "MarginalLikelihoodReport",
         "gpr_calibration_report_t": "CalibrationReport",
         "gpr_dimer_config_t": "DimerConfig",
@@ -389,6 +390,7 @@ def check_julia(spec: dict) -> dict:
     struct_map = {
         "gpr_atoms_config_t": "AtomsConfig",
         "gpr_model_config_t": "ModelConfig",
+        "gpr_model_config_v15_t": "ModelConfigV15",
         "gpr_marginal_likelihood_report_t": "MarginalLikelihoodReport",
         "gpr_calibration_report_t": "CalibrationReport",
         "gpr_dimer_config_t": "DimerConfig",
@@ -648,10 +650,12 @@ def check_python(spec: dict) -> dict:
         "gpr_atoms_n_moving": ("core_cls", "_core", "AtomsConfiguration.count_moving_atoms", (), "int", ()),
         "gpr_atoms_n_pairtypes": ("core_cls", "_core", "AtomsConfiguration.n_pairtypes", (), "int", ()),
         "gpr_model_config_defaults": ("pkg_fn", "_api", "default_gpr_parameters", (), "", ()),
+        "gpr_model_config_v15_defaults": ("pkg_fn", "_api", "default_gpr_parameters", (), "", ()),
         "gpr_model_create": ("core_cls", "_core", "GaussianProcessRegression.__init__", (), "None", ()),
         "gpr_model_destroy": ("core_cls", "_core", "GaussianProcessRegression.__init__", (), "None", ()),
         "gpr_model_type": ("core_cls", "_core", "StudentTProcessRegression.get_tp_prefactor", (), "float", ()),
         "gpr_model_init": ("core_cls", "_core", "GaussianProcessRegression.initialize", ("parameters", "atoms_config"), "None", ()),
+        "gpr_model_init_v15": ("core_cls", "_core", "GaussianProcessRegression.initialize", ("parameters", "atoms_config"), "None", ()),
         "gpr_model_train": ("core_cls", "_core", "GaussianProcessRegression.optimize", ("observations",), "None", ()),
         "gpr_model_train_checked": ("core_cls", "_core", "GaussianProcessRegression.optimize", ("observations",), "None", ()),
         "gpr_model_train_marginal_likelihood_checked": ("core_cls", "_core", "GaussianProcessRegression.train_marginal_likelihood", ("observations",), "dict[", ("InvalidArgumentError",)),
@@ -1086,6 +1090,9 @@ def check_python(spec: dict) -> dict:
             "tp_hyperprior_b": "get_hyperprior_b",
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+        },
+        "gpr_model_config_v15_t": {
+            "base": "initialize",
             "hyperparameter_optimizer": "set_hyperparameter_optimizer",
         },
         "gpr_dimer_config_t": {

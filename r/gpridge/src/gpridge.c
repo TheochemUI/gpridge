@@ -1163,15 +1163,21 @@ static SEXP gpridge_model_create(SEXP type)
 static SEXP gpridge_model_init(SEXP model, SEXP atoms, SEXP max_iter,
                                SEXP report_level, SEXP hyperparameter_optimizer)
 {
-    gpr_model_config_t cfg = gpr_model_config_defaults();
+    gpr_model_config_t legacy = gpr_model_config_defaults();
     int status;
-    if (max_iter != R_NilValue) cfg.max_iter = require_int(max_iter);
-    if (report_level != R_NilValue) cfg.report_level = require_int(report_level);
-    if (hyperparameter_optimizer != R_NilValue)
+    if (max_iter != R_NilValue) legacy.max_iter = require_int(max_iter);
+    if (report_level != R_NilValue)
+        legacy.report_level = require_int(report_level);
+    if (hyperparameter_optimizer != R_NilValue) {
+        gpr_model_config_v15_t cfg = gpr_model_config_v15_defaults();
+        cfg.base = legacy;
         cfg.hyperparameter_optimizer =
             (gpr_hyperparameter_optimizer_t)require_int(
                 hyperparameter_optimizer);
-    status = gpr_model_init(as_model(model), &cfg, as_atoms(atoms));
+        status = gpr_model_init_v15(as_model(model), &cfg, as_atoms(atoms));
+    } else {
+        status = gpr_model_init(as_model(model), &legacy, as_atoms(atoms));
+    }
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
 }

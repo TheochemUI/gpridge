@@ -743,6 +743,13 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    return c;
+}
+
+gpr_model_config_v15_t gpr_model_config_v15_defaults(void)
+{
+    gpr_model_config_v15_t c;
+    c.base = gpr_model_config_defaults();
     c.hyperparameter_optimizer = GPR_HYPEROPT_SCG;
     return c;
 }
@@ -1245,7 +1252,7 @@ gpr_model_type_t gpr_model_type(gpr_model_t model)
     return model->type;
 }
 
-static int configure_hyperparameter_optimizer(
+static int configure_optimizer_instance(
     gpr::GaussianProcessRegression& model,
     gpr_hyperparameter_optimizer_t optimizer)
 {
@@ -1279,8 +1286,7 @@ static int configure_hyperparameter_optimizer(
 static int configure_hyperparameter_optimizer(
     gpr_model_t model, gpr_hyperparameter_optimizer_t optimizer)
 {
-    const int status =
-        configure_hyperparameter_optimizer(*model->model, optimizer);
+    const int status = configure_optimizer_instance(*model->model, optimizer);
     if (status == GPR_SUCCESS) model->hyperparameter_optimizer = optimizer;
     return status;
 }
@@ -1305,11 +1311,10 @@ int gpr_model_get_hyperparameter_optimizer(
     GPR_CATCH
 }
 
-int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
-                   gpr_atoms_t atoms)
+static int initialize_model(gpr_model_t model, const gpr_model_config_t* config,
+                            gpr_atoms_t atoms,
+                            gpr_hyperparameter_optimizer_t optimizer)
 {
-    GPR_TRY
-    if (const int live = guard_model(__func__, model)) return live;
     if (!config || !atoms) return GPR_FAIL(GPR_ERR_INVALID_ARG);
     if (!handle_is_live(live_handles().atoms, atoms)) {
         return fail(GPR_ERR_NULL_HANDLE,
@@ -1343,11 +1348,11 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     replacement->initialize(params, atoms_config);
     replacement->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     replacement->setUseFFPriorMean(config->use_ff_prior_mean != 0);
-    if (const int status = configure_hyperparameter_optimizer(
-            *replacement, config->hyperparameter_optimizer))
+    if (const int status =
+            configure_optimizer_instance(*replacement, optimizer))
         return status;
     model->model = std::move(replacement);
-    model->hyperparameter_optimizer = config->hyperparameter_optimizer;
+    model->hyperparameter_optimizer = optimizer;
     model->atoms_config = std::move(atoms_config);
     model->training_data = gpr::Observation();
     model->n_coords = 0;
@@ -1355,6 +1360,26 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->trained = false;
 
     return GPR_SUCCESS;
+}
+
+int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
+                   gpr_atoms_t atoms)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    return initialize_model(model, config, atoms,
+                            model->hyperparameter_optimizer);
+    GPR_CATCH
+}
+
+int gpr_model_init_v15(gpr_model_t model, const gpr_model_config_v15_t* config,
+                       gpr_atoms_t atoms)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!config) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    return initialize_model(model, &config->base, atoms,
+                            config->hyperparameter_optimizer);
     GPR_CATCH
 }
 
