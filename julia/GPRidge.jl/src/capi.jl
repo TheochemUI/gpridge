@@ -968,13 +968,13 @@ function model_predict_energy_variance_interval(model::Model, queries::AbstractM
     lower = Vector{Float64}(undef, nq)
     upper = Vector{Float64}(undef, nq)
     status = if checked
-        ccall((:gpr_model_predict_energy_variance_interval_checked, lib[]), Cint,
+        ccall((:gpr_model_predict_energy_variance_interval_checked, lib), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint,
                Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
               handle(model), flat_q, Csize_t(length(flat_q)), Cint(nq), Cint(ncoord),
               lower, Csize_t(nq), upper, Csize_t(nq))
     else
-        ccall((:gpr_model_predict_energy_variance_interval, lib[]), Cint,
+        ccall((:gpr_model_predict_energy_variance_interval, lib), Cint,
               (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Cint, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(model), flat_q, Cint(nq), Cint(ncoord), lower, upper)
     end
@@ -985,7 +985,7 @@ end
 function model_noise_floor_report(model::Model)
     out = Ref(zero_struct(NoiseFloorReport))
     status = GC.@preserve out begin
-        ccall((:gpr_model_get_noise_floor_report, lib[]), Cint,
+        ccall((:gpr_model_get_noise_floor_report, lib), Cint,
               (Ptr{Cvoid}, Ptr{NoiseFloorReport}),
               handle(model), Base.unsafe_convert(Ptr{NoiseFloorReport}, out))
     end
