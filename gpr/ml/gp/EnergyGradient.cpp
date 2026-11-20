@@ -772,8 +772,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     backend(), C, constant_update, L);
 #endif
 #ifdef GPR_LINALG_KOKKOS
+            // On host execution memory L already lives where the later
+            // solves run, so a resident copy would only duplicate it.
             resident_training_factor_.reset();
-            if (chol_ok) retainTrainingCholeskyFactor();
+            if (chol_ok && !linalg::kokkosHostExecutionMemory())
+                retainTrainingCholeskyFactor();
 #endif
             double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
 #ifdef GPR_LINALG_SCALAPACK
