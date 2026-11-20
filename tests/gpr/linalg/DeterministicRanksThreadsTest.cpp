@@ -319,6 +319,11 @@ void expectBitIdenticalBytes(const double* actual, const double* expected,
 
 struct CellSnapshot {
     Eigen::VectorXd theta;
+    Eigen::MatrixXd factor;
+    Eigen::VectorXd alpha;
+    Eigen::MatrixXd prediction;
+    Eigen::VectorXd spectral_alpha;
+    Eigen::MatrixXd spectral_prediction;
     std::string band_con;
     int oracle_calls = 0;
 };
@@ -367,6 +372,63 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 
     CellSnapshot snap;
     snap.theta = gp.fittedKernelParameters();
+    snap.spectral_alpha = gp.getAlpha();
+    gpr::Observation query;
+    query.R.resize(3, train.R.cols());
+    query.R.row(0) = train.R.row(0);
+    query.R.row(1) = 0.37 * train.R.row(0) + 0.63 * train.R.row(n_train - 1);
+    query.R.row(2) = train.R.row(n_train - 1);
+    gp.calculatePotential(query);
+    snap.spectral_prediction.resize(query.R.rows(), 1 + query.G.cols());
+    snap.spectral_prediction.col(0) = query.E.transpose();
+    snap.spectral_prediction.rightCols(query.G.cols()) = query.G;
+
+    constexpr int posterior_order = 130;
+    gpr::EigenMatrix covariance(posterior_order, posterior_order);
+    for (int j = 0; j < posterior_order; ++j) {
+        for (int i = 0; i < posterior_order; ++i) {
+            covariance(i, j) = 1.0 / static_cast<double>(1 + std::abs(i - j));
+        }
+        covariance(j, j) += posterior_order;
+    }
+    Eigen::VectorXd targets(posterior_order);
+    for (int i = 0; i < posterior_order; ++i)
+        targets(i) = std::sin(0.17 * (i + 1)) + 0.01 * i;
+    gpr::EigenMatrix dense_factor;
+#ifdef GPR_LINALG_SCALAPACK
+    auto& posterior_state = gpr::linalg::DistributedState::instance();
+    if (!gpr::linalg::cholesky(covariance, dense_factor, posterior_state))
+        throw std::runtime_error("canonical posterior Cholesky failed");
+    snap.alpha = gpr::linalg::back_solve(
+        dense_factor,
+        gpr::linalg::forward_solve(dense_factor, targets, posterior_state),
+        posterior_state);
+    {
+        if (posterior_state.has_cached_L()) {
+            snap.factor = posterior_state.gather(
+                posterior_state.cached_L(), posterior_state.cached_L_desc(),
+                posterior_state.cached_n(), posterior_state.cached_n());
+            snap.factor.template triangularView<Eigen::StrictlyUpper>()
+                .setZero();
+        } else {
+            snap.factor = dense_factor;
+        }
+    }
+#else
+    if (!gpr::linalg::cholesky(covariance, dense_factor))
+        throw std::runtime_error("canonical posterior Cholesky failed");
+    snap.factor = dense_factor;
+    snap.alpha = gpr::linalg::back_solve(
+        dense_factor, gpr::linalg::forward_solve(dense_factor, targets));
+#endif
+    snap.prediction.resize(3, 1);
+    for (int query_index = 0; query_index < 3; ++query_index) {
+        gpr::linalg::CompensatedSum prediction;
+        for (int i = 0; i < posterior_order; ++i)
+            prediction.addProduct(std::cos(0.07 * (query_index + 1) * (i + 1)),
+                                  snap.alpha(i));
+        snap.prediction(query_index, 0) = prediction.value();
+    }
 
 #ifdef GPR_LINALG_SCALAPACK
     int world_size = 1;
@@ -849,6 +911,27 @@ TEST(
                 expectBitIdenticalBytes(
                     got.theta.data(), ref.theta.data(),
                     static_cast<std::size_t>(ref.theta.size()), "theta " + tag);
+                expectBitIdenticalBytes(
+                    got.factor.data(), ref.factor.data(),
+                    static_cast<std::size_t>(ref.factor.size()),
+                    "factor " + tag);
+                ASSERT_GT(got.factor.size(), 0) << tag;
+                expectBitIdenticalBytes(
+                    got.alpha.data(), ref.alpha.data(),
+                    static_cast<std::size_t>(ref.alpha.size()), "alpha " + tag);
+                expectBitIdenticalBytes(
+                    got.prediction.data(), ref.prediction.data(),
+                    static_cast<std::size_t>(ref.prediction.size()),
+                    "prediction " + tag);
+                expectBitIdenticalBytes(
+                    got.spectral_alpha.data(), ref.spectral_alpha.data(),
+                    static_cast<std::size_t>(ref.spectral_alpha.size()),
+                    "spectral alpha " + tag);
+                expectBitIdenticalBytes(
+                    got.spectral_prediction.data(),
+                    ref.spectral_prediction.data(),
+                    static_cast<std::size_t>(ref.spectral_prediction.size()),
+                    "spectral prediction " + tag);
 
                 ASSERT_FALSE(got.band_con.empty()) << tag;
                 EXPECT_EQ(got.oracle_calls, ref.oracle_calls)
@@ -880,6 +963,29 @@ TEST(
                     ASSERT_TRUE(static_cast<bool>(calls))
                         << out_path << ".calls";
                     calls << got.oracle_calls << '\n';
+                    std::ofstream posterior(out_path + ".posterior",
+                                            std::ios::binary);
+                    ASSERT_TRUE(static_cast<bool>(posterior))
+                        << out_path << ".posterior";
+                    const auto write = [&](const auto& value) {
+                        const std::uint64_t rows =
+                            static_cast<std::uint64_t>(value.rows());
+                        const std::uint64_t cols =
+                            static_cast<std::uint64_t>(value.cols());
+                        posterior.write(reinterpret_cast<const char*>(&rows),
+                                        sizeof(rows));
+                        posterior.write(reinterpret_cast<const char*>(&cols),
+                                        sizeof(cols));
+                        posterior.write(
+                            reinterpret_cast<const char*>(value.data()),
+                            static_cast<std::streamsize>(value.size() *
+                                                         sizeof(double)));
+                    };
+                    write(got.factor);
+                    write(got.alpha);
+                    write(got.prediction);
+                    write(got.spectral_alpha);
+                    write(got.spectral_prediction);
                 }
             }
         }
