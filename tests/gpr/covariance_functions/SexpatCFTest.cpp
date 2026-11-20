@@ -209,6 +209,9 @@ TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
         EXPECT_EQ(candidate.calculateLogPrior(),
                   -std::numeric_limits<double>::infinity());
         EXPECT_TRUE(candidate.calculateLogPriorGradient().allFinite());
+        Eigen::Vector2d direction(0.0, 1.0);
+        EXPECT_THROW(candidate.calculateDirectionalLogPriorCurvature(direction),
+                     std::domain_error);
     }
 }
 

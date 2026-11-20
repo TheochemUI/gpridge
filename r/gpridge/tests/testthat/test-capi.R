@@ -88,7 +88,14 @@ test_that("a GP trained on Lennard-Jones dimers predicts", {
   }
   atoms <- atoms_simple(2L)
   model <- model_create("gp")
-  model_init(model, atoms, max_iter = 200L, report_level = 0L)
+  model_init(
+    model, atoms, max_iter = 200L, report_level = 0L,
+    hyperparameter_optimizer = "scg"
+  )
+  expect_identical(model_get_hyperparameter_optimizer(model), "scg")
+  model_set_hyperparameter_optimizer(model, "map_lbfgs")
+  expect_identical(model_get_hyperparameter_optimizer(model), "map_lbfgs")
+  model_set_hyperparameter_optimizer(model, "scg")
   model_train(model, positions, energies, gradients)
   expect_identical(model_n_observations(model), n_obs)
   expect_gt(length(model_lengthscales(model)), 0L)

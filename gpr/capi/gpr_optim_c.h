@@ -232,6 +232,14 @@ typedef enum {
                                 with GPR_ERR_INVALID_ARG. */
 } gpr_optim_alg_t;
 
+/** @brief Hyperparameter optimizer selected for direct model fits. */
+typedef enum {
+    GPR_HYPEROPT_SCG = 0,         /**< Native scaled conjugate gradient */
+    GPR_HYPEROPT_MAP_LBFGS = 1,   /**< Native MAP L-BFGS */
+    GPR_HYPEROPT_RGMIN_LBFGS = 2, /**< rgmin L-BFGS */
+    GPR_HYPEROPT_RGMIN_RFO = 3    /**< rgmin RFO with the exact Hessian */
+} gpr_hyperparameter_optimizer_t;
+
 /** @brief NEB evaluation mode. */
 typedef enum {
     GPR_NEB_STANDARD = 0, /**< All images, no GP acceleration */
@@ -471,6 +479,8 @@ typedef struct {
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
+    gpr_hyperparameter_optimizer_t
+        hyperparameter_optimizer; /**< Direct-fit optimizer. Default: SCG */
 } gpr_model_config_t;
 
 /** @brief Library defaults of every gpr_model_config_t field. */
@@ -1117,6 +1127,18 @@ void gpr_model_destroy(gpr_model_t model);
 
 /** @brief Query model type. */
 gpr_model_type_t gpr_model_type(gpr_model_t model);
+
+/**
+ * @brief Select the optimizer used by the next direct model fit.
+ *
+ * The rgmin choices return GPR_ERR_UNSUPPORTED when rgmin is not linked.
+ */
+int gpr_model_set_hyperparameter_optimizer(
+    gpr_model_t model, gpr_hyperparameter_optimizer_t optimizer);
+
+/** @brief Read the configured direct-fit optimizer. */
+int gpr_model_get_hyperparameter_optimizer(
+    gpr_model_t model, gpr_hyperparameter_optimizer_t* optimizer);
 
 /**
  * @brief Initialize model with configuration and atom setup.

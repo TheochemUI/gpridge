@@ -340,7 +340,13 @@ end
     end
     atoms = atoms_simple(2)
     model = model_create(GPR_MODEL_GP)
-    model_init(model, atoms; max_iter=200, report_level=0)
+    model_init(model, atoms; max_iter=200, report_level=0,
+               hyperparameter_optimizer=GPR_HYPEROPT_SCG)
+    @test model_get_hyperparameter_optimizer(model) == GPR_HYPEROPT_SCG
+    model_set_hyperparameter_optimizer(model, GPR_HYPEROPT_MAP_LBFGS)
+    @test model_get_hyperparameter_optimizer(model) ==
+          GPR_HYPEROPT_MAP_LBFGS
+    model_set_hyperparameter_optimizer(model, GPR_HYPEROPT_SCG)
     model_train(model, positions, energies, gradients)
     @test model_n_observations(model) == n_obs
     @test length(model_lengthscales(model)) > 0

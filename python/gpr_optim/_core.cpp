@@ -1351,6 +1351,14 @@ NB_MODULE(_core, m) {
       .value("INLA", gpr::HyperparameterOptimizationMode::INLA)
       .value("MAP_LBFGS", gpr::HyperparameterOptimizationMode::MAP_LBFGS);
 
+  nb::enum_<gpr_hyperparameter_optimizer_t>(
+      m, "HyperparameterOptimizer", nb::is_arithmetic(),
+      "Optimizer choices shared with the direct-model C API.")
+      .value("SCG", GPR_HYPEROPT_SCG)
+      .value("MAP_LBFGS", GPR_HYPEROPT_MAP_LBFGS)
+      .value("RGMIN_LBFGS", GPR_HYPEROPT_RGMIN_LBFGS)
+      .value("RGMIN_RFO", GPR_HYPEROPT_RGMIN_RFO);
+
   nb::enum_<gpr::HyperparameterObjectiveMode>(
       m, "HyperparameterObjectiveMode", nb::is_arithmetic(),
       "Hyperparameter objective used to score theta.")
@@ -2874,7 +2882,63 @@ NB_MODULE(_core, m) {
           "prediction.")
       .def("set_hyperparameter_optimization_mode",
            &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
-           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.");
+           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.")
+      .def(
+          "set_hyperparameter_optimizer",
+          [](gpr::GaussianProcessRegression &gp,
+             gpr_hyperparameter_optimizer_t optimizer) {
+            switch (optimizer) {
+            case GPR_HYPEROPT_SCG:
+              gp.setHyperparameterOptimizationMode(
+                  gpr::HyperparameterOptimizationMode::SCG);
+              return;
+            case GPR_HYPEROPT_MAP_LBFGS:
+              gp.setHyperparameterOptimizationMode(
+                  gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+              return;
+#ifdef USE_RGMIN
+            case GPR_HYPEROPT_RGMIN_LBFGS:
+            case GPR_HYPEROPT_RGMIN_RFO:
+              gp.setRgminMethod(optimizer == GPR_HYPEROPT_RGMIN_RFO
+                                    ? RGMIN_RFO
+                                    : RGMIN_LBFGS);
+              gp.setHyperparameterOptimizationMode(
+                  gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+              return;
+#else
+              case GPR_HYPEROPT_RGMIN_LBFGS:
+              case GPR_HYPEROPT_RGMIN_RFO:
+                raise_gpridge("UnsupportedError",
+                              "this library was built without rgmin support");
+                return;
+#endif
+            }
+            raise_gpridge("InvalidArgumentError",
+                          "unknown hyperparameter optimizer");
+          },
+          "optimizer"_a)
+      .def("get_hyperparameter_optimizer",
+           [](const gpr::GaussianProcessRegression &gp) {
+             switch (gp.hyperparameterOptimizationMode()) {
+             case gpr::HyperparameterOptimizationMode::SCG:
+               return GPR_HYPEROPT_SCG;
+             case gpr::HyperparameterOptimizationMode::MAP_LBFGS:
+               return GPR_HYPEROPT_MAP_LBFGS;
+#ifdef USE_RGMIN
+             case gpr::HyperparameterOptimizationMode::RGMIN_OPT:
+               return gp.rgminMethod() == RGMIN_RFO ? GPR_HYPEROPT_RGMIN_RFO
+                                                    : GPR_HYPEROPT_RGMIN_LBFGS;
+             case gpr::HyperparameterOptimizationMode::RGMIN_SCG:
+               return GPR_HYPEROPT_SCG;
+#endif
+             case gpr::HyperparameterOptimizationMode::INLA:
+               raise_gpridge("UnsupportedError",
+                             "INLA has no direct-model C API optimizer value");
+             }
+             raise_gpridge("InternalError",
+                           "unknown hyperparameter optimization mode");
+             return GPR_HYPEROPT_SCG;
+           });
 
   // --- Student-t Process Regression ---
   nb::class_<gpr::StudentTProcessRegression, gpr::GaussianProcessRegression>(

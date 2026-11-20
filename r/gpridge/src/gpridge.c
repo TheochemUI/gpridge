@@ -1161,15 +1161,38 @@ static SEXP gpridge_model_create(SEXP type)
 }
 
 static SEXP gpridge_model_init(SEXP model, SEXP atoms, SEXP max_iter,
-                               SEXP report_level)
+                               SEXP report_level, SEXP hyperparameter_optimizer)
 {
     gpr_model_config_t cfg = gpr_model_config_defaults();
     int status;
     if (max_iter != R_NilValue) cfg.max_iter = require_int(max_iter);
     if (report_level != R_NilValue) cfg.report_level = require_int(report_level);
+    if (hyperparameter_optimizer != R_NilValue)
+        cfg.hyperparameter_optimizer =
+            (gpr_hyperparameter_optimizer_t)require_int(
+                hyperparameter_optimizer);
     status = gpr_model_init(as_model(model), &cfg, as_atoms(atoms));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
+}
+
+static SEXP gpridge_model_set_hyperparameter_optimizer(SEXP model,
+                                                       SEXP optimizer)
+{
+    int status = gpr_model_set_hyperparameter_optimizer(
+        as_model(model),
+        (gpr_hyperparameter_optimizer_t)require_int(optimizer));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_get_hyperparameter_optimizer(SEXP model)
+{
+    gpr_hyperparameter_optimizer_t optimizer = GPR_HYPEROPT_SCG;
+    int status =
+        gpr_model_get_hyperparameter_optimizer(as_model(model), &optimizer);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return scalar_int((int)optimizer);
 }
 
 static SEXP gpridge_model_train(SEXP model, SEXP positions, SEXP energies,
@@ -3299,7 +3322,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_atoms_n_pairtypes", (DL_FUNC)&gpridge_atoms_n_pairtypes, 1},
     {"gpridge_model_create", (DL_FUNC)&gpridge_model_create, 1},
     {"gpridge_model_type", (DL_FUNC)&gpridge_model_type, 1},
-    {"gpridge_model_init", (DL_FUNC)&gpridge_model_init, 4},
+    {"gpridge_model_init", (DL_FUNC)&gpridge_model_init, 5},
+    {"gpridge_model_set_hyperparameter_optimizer",
+     (DL_FUNC)&gpridge_model_set_hyperparameter_optimizer, 2},
+    {"gpridge_model_get_hyperparameter_optimizer",
+     (DL_FUNC)&gpridge_model_get_hyperparameter_optimizer, 1},
     {"gpridge_model_train", (DL_FUNC)&gpridge_model_train, 5},
     {"gpridge_model_train_marginal_likelihood",
      (DL_FUNC)&gpridge_model_train_marginal_likelihood, 4},

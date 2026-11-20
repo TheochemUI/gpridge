@@ -19,6 +19,7 @@ from gpr_optim import (
     GPModelProfile,
     HyperparameterObjectiveMode,
     HyperparameterOptimizationMode,
+    HyperparameterOptimizer,
     production_baker_gpneb_config,
     production_baker_high_level_kwargs,
     production_baker_nimages,
@@ -57,6 +58,17 @@ def test_hyperparameter_enums_include_c_plus_plus_values():
     assert hasattr(HyperparameterObjectiveMode, "NLML")
     assert hasattr(HyperparameterObjectiveMode, "LOO")
     assert hasattr(HyperparameterObjectiveMode, "LOCAL_LOO")
+    assert hasattr(HyperparameterOptimizer, "RGMIN_RFO")
+
+
+def test_direct_model_hyperparameter_optimizer_round_trip():
+    model = gpr_optim.GaussianProcessRegression()
+    assert model.get_hyperparameter_optimizer() == HyperparameterOptimizer.SCG
+    model.set_hyperparameter_optimizer(HyperparameterOptimizer.MAP_LBFGS)
+    assert (
+        model.get_hyperparameter_optimizer()
+        == HyperparameterOptimizer.MAP_LBFGS
+    )
 
 
 def test_gp_model_profile_enum():

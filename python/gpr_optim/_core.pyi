@@ -50,6 +50,12 @@ class HyperparameterOptimizationMode(IntEnum):
     INLA = 1
     MAP_LBFGS = 2
 
+class HyperparameterOptimizer(IntEnum):
+    SCG = 0
+    MAP_LBFGS = 1
+    RGMIN_LBFGS = 2
+    RGMIN_RFO = 3
+
 class HyperparameterObjectiveMode(IntEnum):
     NLML = 0
     LOO = 1
@@ -680,6 +686,10 @@ class GaussianProcessRegression:
     def set_hyperparameter_optimization_mode(
         self, mode: HyperparameterOptimizationMode
     ) -> None: ...
+    def set_hyperparameter_optimizer(
+        self, optimizer: HyperparameterOptimizer
+    ) -> None: ...
+    def get_hyperparameter_optimizer(self) -> HyperparameterOptimizer: ...
     def set_sigma2(
         self, sigma2: float, observations: Observation | None = None
     ) -> None: ...

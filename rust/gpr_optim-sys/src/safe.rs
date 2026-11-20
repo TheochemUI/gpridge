@@ -1791,6 +1791,28 @@ impl Model {
         unsafe { cstr_to_string(raw::gpr_model_fit_stop_reason(self.ptr)) }
     }
 
+    pub fn set_hyperparameter_optimizer(
+        &mut self,
+        optimizer: raw::gpr_hyperparameter_optimizer_t,
+    ) -> Result<()> {
+        check(unsafe {
+            raw::gpr_model_set_hyperparameter_optimizer(self.ptr, optimizer)
+        })
+    }
+
+    pub fn hyperparameter_optimizer(
+        &self,
+    ) -> Result<raw::gpr_hyperparameter_optimizer_t> {
+        let mut optimizer = raw::GPR_HYPEROPT_SCG;
+        check(unsafe {
+            raw::gpr_model_get_hyperparameter_optimizer(
+                self.ptr,
+                &mut optimizer,
+            )
+        })?;
+        Ok(optimizer)
+    }
+
     pub fn n_lengthscales(&self) -> i32 {
         unsafe { raw::gpr_model_n_lengthscales(self.ptr) }
     }

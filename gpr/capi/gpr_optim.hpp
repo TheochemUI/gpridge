@@ -124,6 +124,13 @@ enum class BqBasis : int {
     Affine = GPR_BQ_BASIS_AFFINE,
 };
 
+enum class HyperparameterOptimizer : int {
+    Scg = GPR_HYPEROPT_SCG,
+    MapLbfgs = GPR_HYPEROPT_MAP_LBFGS,
+    RgminLbfgs = GPR_HYPEROPT_RGMIN_LBFGS,
+    RgminRfo = GPR_HYPEROPT_RGMIN_RFO,
+};
+
 enum class UncertaintyMode : int {
     Map = GPR_UQ_MAP,
     Bma = GPR_UQ_BMA,
@@ -1323,6 +1330,19 @@ public:
     [[nodiscard]] std::string fit_stop_reason() const
     {
         return gpr_model_fit_stop_reason(handle_);
+    }
+
+    void set_hyperparameter_optimizer(HyperparameterOptimizer optimizer)
+    {
+        check(gpr_model_set_hyperparameter_optimizer(
+            handle_, static_cast<gpr_hyperparameter_optimizer_t>(optimizer)));
+    }
+
+    [[nodiscard]] HyperparameterOptimizer hyperparameter_optimizer() const
+    {
+        gpr_hyperparameter_optimizer_t optimizer = GPR_HYPEROPT_SCG;
+        check(gpr_model_get_hyperparameter_optimizer(handle_, &optimizer));
+        return static_cast<HyperparameterOptimizer>(optimizer);
     }
 
     [[nodiscard]] int n_lengthscales() const

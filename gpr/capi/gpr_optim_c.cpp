@@ -212,6 +212,7 @@ static int status_from_exception() noexcept
 struct gpr_model_s {
     gpr_model_type_t type;
     std::unique_ptr<gpr::GaussianProcessRegression> model;
+    gpr_hyperparameter_optimizer_t hyperparameter_optimizer = GPR_HYPEROPT_SCG;
     gpr::AtomsConfiguration atoms_config;
     gpr::Observation training_data;
     bool initialized = false;
@@ -742,6 +743,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.hyperparameter_optimizer = GPR_HYPEROPT_SCG;
     return c;
 }
 
@@ -1243,6 +1245,66 @@ gpr_model_type_t gpr_model_type(gpr_model_t model)
     return model->type;
 }
 
+static int configure_hyperparameter_optimizer(
+    gpr::GaussianProcessRegression& model,
+    gpr_hyperparameter_optimizer_t optimizer)
+{
+    switch (optimizer) {
+        case GPR_HYPEROPT_SCG:
+            model.setHyperparameterOptimizationMode(
+                gpr::HyperparameterOptimizationMode::SCG);
+            break;
+        case GPR_HYPEROPT_MAP_LBFGS:
+            model.setHyperparameterOptimizationMode(
+                gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+            break;
+        case GPR_HYPEROPT_RGMIN_LBFGS:
+        case GPR_HYPEROPT_RGMIN_RFO:
+#ifdef USE_RGMIN
+            model.setRgminMethod(
+                optimizer == GPR_HYPEROPT_RGMIN_RFO ? RGMIN_RFO : RGMIN_LBFGS);
+            model.setHyperparameterOptimizationMode(
+                gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+            break;
+#else
+            return fail(GPR_ERR_UNSUPPORTED,
+                        "this library was built without rgmin support");
+#endif
+        default:
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    return GPR_SUCCESS;
+}
+
+static int configure_hyperparameter_optimizer(
+    gpr_model_t model, gpr_hyperparameter_optimizer_t optimizer)
+{
+    const int status =
+        configure_hyperparameter_optimizer(*model->model, optimizer);
+    if (status == GPR_SUCCESS) model->hyperparameter_optimizer = optimizer;
+    return status;
+}
+
+int gpr_model_set_hyperparameter_optimizer(
+    gpr_model_t model, gpr_hyperparameter_optimizer_t optimizer)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    return configure_hyperparameter_optimizer(model, optimizer);
+    GPR_CATCH
+}
+
+int gpr_model_get_hyperparameter_optimizer(
+    gpr_model_t model, gpr_hyperparameter_optimizer_t* optimizer)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (optimizer == nullptr) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *optimizer = model->hyperparameter_optimizer;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms)
 {
@@ -1281,7 +1343,11 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     replacement->initialize(params, atoms_config);
     replacement->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     replacement->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    if (const int status = configure_hyperparameter_optimizer(
+            *replacement, config->hyperparameter_optimizer))
+        return status;
     model->model = std::move(replacement);
+    model->hyperparameter_optimizer = config->hyperparameter_optimizer;
     model->atoms_config = std::move(atoms_config);
     model->training_data = gpr::Observation();
     model->n_coords = 0;

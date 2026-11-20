@@ -42,6 +42,10 @@ const GPR_BQ_BASIS_AFFINE = Cint(2)
 # Optimization algorithms (gpr_optim_alg_t)
 const GPR_OPT_SCG = Cint(0)
 const GPR_OPT_FACTORIZED = Cint(2)
+const GPR_HYPEROPT_SCG = Cint(0)
+const GPR_HYPEROPT_MAP_LBFGS = Cint(1)
+const GPR_HYPEROPT_RGMIN_LBFGS = Cint(2)
+const GPR_HYPEROPT_RGMIN_RFO = Cint(3)
 
 # NEB modes (gpr_neb_mode_t)
 const NEB_STANDARD = Cint(0)
@@ -424,10 +428,27 @@ function model_create(type::Integer=GPR_MODEL_GP)
     return Model(ptr)
 end
 
-function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing)
+function model_set_hyperparameter_optimizer(model::Model, optimizer::Integer)
+    check(ccall((:gpr_model_set_hyperparameter_optimizer, lib[]), Cint,
+                (Ptr{Cvoid}, Cint), handle(model), Cint(optimizer)))
+    return model
+end
+
+function model_get_hyperparameter_optimizer(model::Model)
+    optimizer = Ref{Cint}(GPR_HYPEROPT_SCG)
+    check(ccall((:gpr_model_get_hyperparameter_optimizer, lib[]), Cint,
+                (Ptr{Cvoid}, Ref{Cint}), handle(model), optimizer))
+    return optimizer[]
+end
+
+function model_init(model::Model, atoms::Atoms; max_iter=nothing,
+                    report_level=nothing, hyperparameter_optimizer=nothing)
     cfg = ccall((:gpr_model_config_defaults, lib[]), ModelConfig, ())
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
+    hyperparameter_optimizer === nothing ||
+        (cfg = with(cfg;
+                    hyperparameter_optimizer=Cint(hyperparameter_optimizer)))
     pref = Ref(cfg)
     status = GC.@preserve pref begin
         ccall((:gpr_model_init, lib[]), Cint,

@@ -2584,8 +2584,15 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             const double rho = *(active_lengths.data() + i);
             const double lambda = pc_lambda_(i);
             const double d = expanded_length_direction(dirs.length_dir, i);
-            if (rho > 0.0 && std::isfinite(rho) && lambda > 0.0)
-                curvature -= lengthPriorWeight(i) * lambda * d * d / rho;
+            if (!(rho > 0.0) || !std::isfinite(rho))
+                throw std::domain_error(
+                    "PC length-scale prior curvature requires finite, "
+                    "positive active length scales");
+            if (!(lambda > 0.0) || !std::isfinite(lambda))
+                throw std::logic_error(
+                    "PC length-scale prior curvature requires finite, "
+                    "positive rates");
+            curvature -= lengthPriorWeight(i) * lambda * d * d / rho;
         }
         return curvature;
     };

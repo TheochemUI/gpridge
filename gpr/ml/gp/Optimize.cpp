@@ -171,6 +171,13 @@ struct TrainingGeometryObjective {
         return gp.evaluateNlmlHessianVector(x_ind, x, y, direction, product,
                                             &geometry);
     }
+
+    bool assembleExactHessian(const Eigen::VectorXd& x_ind,
+                              const EigenMatrix& x, const Eigen::VectorXd& y,
+                              int parameters, Eigen::MatrixXd& hessian)
+    {
+        return gp.assembleExactHessian(x_ind, x, y, parameters, hessian);
+    }
 };
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -3446,6 +3453,18 @@ GaussianProcessRegression::rgminAcceptedPathForTesting() const noexcept
     const auto* optimizer =
         std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer);
     return optimizer == nullptr ? empty : optimizer->acceptedPathForTesting();
+}
+
+int GaussianProcessRegression::rgminNewtonRouteForTesting() const noexcept
+{
+    if (optimizer_state_ == nullptr)
+        return static_cast<int>(funcmin::RgminOpt::NewtonRoute::NotSelected);
+    const auto* optimizer =
+        std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer);
+    const auto route = optimizer == nullptr
+                           ? funcmin::RgminOpt::NewtonRoute::NotSelected
+                           : optimizer->newtonRoute();
+    return static_cast<int>(route);
 }
 
 void GaussianProcessRegression::forgetRgminSessions() noexcept

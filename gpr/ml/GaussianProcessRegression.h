@@ -2080,11 +2080,20 @@ public:
     /// default cannot silently undo a run's configured mode.
     void setHyperparameterOptimizationMode(
         HyperparameterOptimizationMode mode) noexcept;
+    [[nodiscard]] HyperparameterOptimizationMode
+    hyperparameterOptimizationMode() const noexcept
+    {
+        return hyperparameter_optimization_mode_;
+    }
 #ifdef USE_RGMIN
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
     /// of configuration does not matter.
     void setRgminMethod(rgmin_method_t m) noexcept;
+    [[nodiscard]] rgmin_method_t rgminMethod() const noexcept
+    {
+        return rgmin_method_;
+    }
     /// Compatibility switch for exact-Newton RFO. Disabling it also returns
     /// an RFO method selection to L-BFGS.
     void setRgminExactNewton(bool enabled) noexcept;
@@ -2206,6 +2215,8 @@ public:
     /// Accepted parameter path of the most recent rgmin fit.
     [[nodiscard]] const std::vector<Eigen::VectorXd>&
     rgminAcceptedPathForTesting() const noexcept;
+    /// Exact-Newton dispatch outcome of the most recent rgmin fit.
+    [[nodiscard]] int rgminNewtonRouteForTesting() const noexcept;
     /// Transplant the previous fit's record into the next fit (default
     /// true). The record is the accepted steps of the last converged fit
     /// as curvature pairs, taken only when the move they propose for the

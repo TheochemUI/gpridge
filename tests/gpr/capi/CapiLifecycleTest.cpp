@@ -119,6 +119,47 @@ TEST(CapiLifecycle, ModelInitRejectsUnimplementedOptimizer)
     gpr_atoms_destroy(atoms);
 }
 
+TEST(CapiLifecycle, HyperparameterOptimizerConfigSetterAndGetterAgree)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+
+    gpr_hyperparameter_optimizer_t selected = GPR_HYPEROPT_RGMIN_RFO;
+    ASSERT_EQ(gpr_model_get_hyperparameter_optimizer(model, &selected),
+              GPR_SUCCESS);
+    EXPECT_EQ(selected, GPR_HYPEROPT_SCG);
+    EXPECT_EQ(
+        gpr_model_set_hyperparameter_optimizer(model, GPR_HYPEROPT_MAP_LBFGS),
+        GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hyperparameter_optimizer(model, &selected),
+              GPR_SUCCESS);
+    EXPECT_EQ(selected, GPR_HYPEROPT_MAP_LBFGS);
+    EXPECT_EQ(gpr_model_set_hyperparameter_optimizer(
+                  model, static_cast<gpr_hyperparameter_optimizer_t>(99)),
+              GPR_ERR_INVALID_ARG);
+    ASSERT_EQ(gpr_model_get_hyperparameter_optimizer(model, &selected),
+              GPR_SUCCESS);
+    EXPECT_EQ(selected, GPR_HYPEROPT_MAP_LBFGS);
+
+    gpr_model_config_t config = gpr_model_config_defaults();
+    EXPECT_EQ(config.hyperparameter_optimizer, GPR_HYPEROPT_SCG);
+#ifdef USE_RGMIN
+    config.hyperparameter_optimizer = GPR_HYPEROPT_RGMIN_RFO;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_hyperparameter_optimizer(model, &selected),
+              GPR_SUCCESS);
+    EXPECT_EQ(selected, GPR_HYPEROPT_RGMIN_RFO);
+#else
+    EXPECT_EQ(
+        gpr_model_set_hyperparameter_optimizer(model, GPR_HYPEROPT_RGMIN_RFO),
+        GPR_ERR_UNSUPPORTED);
+#endif
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST(CapiLifecycle, TrainingRejectsNonAtomicCoordinateDimensions)
 {
     gpr_atoms_t atoms = gpr_atoms_create_simple(1);

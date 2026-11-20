@@ -29,6 +29,7 @@ struct ModelConfig
     tp_hyperprior_b::Cdouble
     use_zbl_prior_mean::Cint
     use_ff_prior_mean::Cint
+    hyperparameter_optimizer::Cint
 end
 
 struct NebConfig
@@ -384,12 +385,13 @@ const _LAYOUT = (
     (AtomsConfig, 48, (
         (:n_atoms_total, 0), (:is_frozen, 8), (:atom_types, 16),
         (:atomic_nrs, 24), (:positions, 32), (:actdist_fro, 40))),
-    (ModelConfig, 112, (
+    (ModelConfig, 120, (
         (:sigma2, 0), (:jitter_sigma2, 8), (:magn_sigma2, 16),
         (:const_sigma2, 24), (:prior_mu, 32), (:prior_nu, 40), (:prior_s2, 48),
         (:optim_alg, 56), (:max_iter, 60), (:tol_func, 64), (:tol_sol, 72),
         (:report_level, 80), (:tp_hyperprior_a, 88), (:tp_hyperprior_b, 96),
-        (:use_zbl_prior_mean, 104), (:use_ff_prior_mean, 108))),
+        (:use_zbl_prior_mean, 104), (:use_ff_prior_mean, 108),
+        (:hyperparameter_optimizer, 112))),
     (NebConfig, 280, (
         (:mode, 0), (:conv_tol, 8), (:max_outer_iter, 16), (:max_inner_iter, 20),
         (:inner_step_size, 24), (:spring_constant, 32), (:climbing_image, 40),

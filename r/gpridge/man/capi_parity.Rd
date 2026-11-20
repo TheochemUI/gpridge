@@ -24,6 +24,7 @@
 \alias{model_fit_iterations}
 \alias{model_fit_restarts}
 \alias{model_fit_stop_reason}
+\alias{model_get_hyperparameter_optimizer}
 \alias{model_jitter}
 \alias{model_n_lengthscales}
 \alias{model_noise_floor_report}
@@ -37,6 +38,7 @@
 \alias{model_rff_selection}
 \alias{model_set_lengthscales}
 \alias{model_set_magn_sigma2}
+\alias{model_set_hyperparameter_optimizer}
 \alias{model_set_rff_features}
 \alias{model_set_sigma2}
 \alias{model_sigma2}
@@ -130,6 +132,8 @@ model_prediction_factors(model, query, capacity = 1024L)
 model_fit_iterations(model)
 model_fit_restarts(model)
 model_fit_stop_reason(model)
+model_get_hyperparameter_optimizer(model)
+model_set_hyperparameter_optimizer(model, optimizer)
 model_set_rff_features(model, n_features, force_tol_fraction = 0)
 model_rff_selection(model)
 model_n_lengthscales(model)

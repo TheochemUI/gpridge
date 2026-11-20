@@ -526,11 +526,14 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         std::isfinite(report.value) && std::isfinite(report.grad_norm) &&
         (report.grad_norm <= ctrl.gtol || step_converged || box_stationary);
     failedOptim = !converged;
-    if (exact_newton)
-        newton_route = converged ? NewtonRoute::Completed
-                                 : NewtonRoute::IndefiniteAfterTrustShift;
     exhaustedIterationBudget = !converged && ctrl.max_iterations > 0 &&
                                report.steps >= ctrl.max_iterations;
+    if (exact_newton) {
+        newton_route =
+            converged ? NewtonRoute::Completed
+                      : (exhaustedIterationBudget ? NewtonRoute::IterationBudget
+                                                  : NewtonRoute::NotConverged);
+    }
     // A fit that did not converge leaves no memory the next fit trusts.
     if (failedOptim) {
         session.reset();

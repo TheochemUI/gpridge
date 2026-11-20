@@ -2690,6 +2690,51 @@ TEST_F(SCGTest, RgminExactNewtonRunsTheRealGpObjective)
     EXPECT_EQ(optimizer.physicalObjectiveWork(), 6u);
 }
 
+TEST_F(SCGTest, ModelOptimizeDispatchesExactNewtonWithAndWithoutGeometryCache)
+{
+    for (const bool cache_geometry: {false, true}) {
+        SCOPED_TRACE(cache_geometry);
+        ScgFixtureData data;
+        setupScgFixture(data);
+        data.model.getSexpAtCovarianceFunction().setParameters(
+            data.w_ref + Eigen::VectorXd::Constant(data.w_ref.size(), 1.0e-3));
+        data.model.setUseTrainingGeometryHandle(cache_geometry);
+        data.model.setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        data.model.setRgminMethod(RGMIN_RFO);
+        data.model.setScgMaxIterationsForTesting(20);
+        data.model.setFitTolerancesForTesting(1.0e-8, 1.0e-8);
+        data.model.optimize(makeTwoPointObservation(data.x, data.y));
+
+        EXPECT_EQ(data.model.rgminNewtonRouteForTesting(),
+                  static_cast<int>(funcmin::RgminOpt::NewtonRoute::Completed));
+        EXPECT_EQ(data.model.lastFitIterations(), 2);
+        EXPECT_EQ(data.model.lastFitEvaluationsForTesting(), 6u);
+        ASSERT_EQ(data.model.rgminAcceptedPathForTesting().size(), 2u);
+    }
+}
+
+TEST_F(SCGTest, ExactNewtonBudgetExhaustionIsNotReportedAsIndefinite)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.w = data.w_ref + Eigen::VectorXd::Constant(data.w_ref.size(), 1.0e-3);
+    data.settings.common.max_iter = 1;
+    data.settings.common.tolerance_func = 1.0e-12;
+    data.settings.common.tolerance_sol = 1.0e-12;
+    funcmin::RgminOpt optimizer;
+    optimizer.setExactNewton(true);
+    optimizer.setAlgorithmSettings(data.settings);
+    optimizer.optimize(
+        data.x, data.x_ind, data.y, data.w,
+        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient, data.model,
+        0.0);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_TRUE(optimizer.exhaustedIterationBudget);
+    EXPECT_EQ(optimizer.newtonRoute(),
+              funcmin::RgminOpt::NewtonRoute::IterationBudget);
+}
+
 TEST_F(SCGTest, RgminMapStepRequiresObjectiveDecrease)
 {
     struct ScaledBowl {

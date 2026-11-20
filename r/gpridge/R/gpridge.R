@@ -23,6 +23,9 @@ NULL
 )
 .model_types <- c(gp = 0L, tp = 1L)
 .norms <- c(l2 = 0L, linf = 1L, max_atom = 2L)
+.hyperparameter_optimizers <- c(
+  scg = 0L, map_lbfgs = 1L, rgmin_lbfgs = 2L, rgmin_rfo = 3L
+)
 
 .pick <- function(value, table, what) {
   if (is.null(value)) return(NULL)
@@ -226,13 +229,50 @@ model_create <- function(type = c("gp", "tp")) {
 #' @param atoms A `gpr_atoms` handle.
 #' @param max_iter Optimizer iteration budget, or `NULL` for the library default.
 #' @param report_level `0` silent, `1` summary, `2` verbose, or `NULL`.
+#' @param hyperparameter_optimizer One of `"scg"`, `"map_lbfgs"`,
+#'   `"rgmin_lbfgs"`, or `"rgmin_rfo"`; `NULL` keeps the library default.
 #' @return `model`, invisibly.
 #' @export
-model_init <- function(model, atoms, max_iter = NULL, report_level = NULL) {
+model_init <- function(model, atoms, max_iter = NULL, report_level = NULL,
+                       hyperparameter_optimizer = NULL) {
   .Call(
     "gpridge_model_init", model, atoms,
-    .opt_int(max_iter), .opt_int(report_level), PACKAGE = "gpridge")
+    .opt_int(max_iter), .opt_int(report_level),
+    .pick(hyperparameter_optimizer, .hyperparameter_optimizers,
+          "hyperparameter_optimizer"),
+    PACKAGE = "gpridge")
   invisible(model)
+}
+
+#' Select the optimizer used by the next model fit
+#'
+#' @param model A `gpr_model` handle.
+#' @param optimizer One of `"scg"`, `"map_lbfgs"`, `"rgmin_lbfgs"`, or
+#'   `"rgmin_rfo"`.
+#' @return `model`, invisibly.
+#' @export
+model_set_hyperparameter_optimizer <- function(model, optimizer) {
+  .Call(
+    "gpridge_model_set_hyperparameter_optimizer", model,
+    .pick(optimizer, .hyperparameter_optimizers, "optimizer"),
+    PACKAGE = "gpridge"
+  )
+  invisible(model)
+}
+
+#' Read the configured model-fit optimizer
+#'
+#' @param model A `gpr_model` handle.
+#' @return The configured optimizer name.
+#' @export
+model_get_hyperparameter_optimizer <- function(model) {
+  value <- .Call(
+    "gpridge_model_get_hyperparameter_optimizer", model,
+    PACKAGE = "gpridge"
+  )
+  names(.hyperparameter_optimizers)[
+    match(as.integer(value), unname(.hyperparameter_optimizers))
+  ]
 }
 
 #' Train on energies and gradients
@@ -574,6 +614,10 @@ gpr_constants <- function() {
     GPR_ERR_INTERNAL = -99L,
     GPR_OPT_SCG = 0L,
     GPR_OPT_FACTORIZED = 2L,
+    GPR_HYPEROPT_SCG = 0L,
+    GPR_HYPEROPT_MAP_LBFGS = 1L,
+    GPR_HYPEROPT_RGMIN_LBFGS = 2L,
+    GPR_HYPEROPT_RGMIN_RFO = 3L,
     GPR_NEB_STANDARD = 0L,
     GPR_NEB_AIE = 1L,
     GPR_NEB_OIE = 2L,

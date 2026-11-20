@@ -92,7 +92,7 @@ program capi_parity_test
   real(c_double) :: f_out(n_coords), e_out, en_rms, fn_rms
   real(c_double) :: r_sad(n_coords), e_sad, orient(n_coords), r_init(n_coords)
   integer(c_int) :: z(2)
-  integer :: i, j, ierr, order, iters, expected_iters
+  integer :: i, j, ierr, order, iters, expected_iters, selected_optimizer
   character(len=:), allocatable :: reason
 
   call gpr_check_abi()
@@ -119,6 +119,17 @@ program capi_parity_test
   model = GPModel(GPR_MODEL_GP)
   call model%init(mcfg, atoms, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'model init failed'
+  call model%get_hyperparameter_optimizer(selected_optimizer, ierr)
+  if (ierr /= GPR_SUCCESS .or. selected_optimizer /= GPR_HYPEROPT_SCG) &
+      error stop 'default hyperparameter optimizer mismatch'
+  call model%set_hyperparameter_optimizer(GPR_HYPEROPT_MAP_LBFGS, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'set hyperparameter optimizer failed'
+  call model%get_hyperparameter_optimizer(selected_optimizer, ierr)
+  if (ierr /= GPR_SUCCESS .or. &
+      selected_optimizer /= GPR_HYPEROPT_MAP_LBFGS) &
+      error stop 'hyperparameter optimizer round trip failed'
+  call model%set_hyperparameter_optimizer(GPR_HYPEROPT_SCG, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'restore default optimizer failed'
 
   call gpr_set_library_serial(.true.)
   call gpr_train_phase_reset()

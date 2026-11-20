@@ -43,6 +43,8 @@ public:
         Completed,
         UnavailableHessian,
         IndefiniteAfterTrustShift,
+        IterationBudget,
+        NotConverged,
         SolverFailure,
     };
 

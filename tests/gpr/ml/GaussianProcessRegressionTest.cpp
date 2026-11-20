@@ -13040,6 +13040,15 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(std::isfinite(e0));
     ASSERT_EQ(g0.size(), w0.size());
     ASSERT_EQ(w0.size(), 2);
+    double malformed_curvature = 0.0;
+    EXPECT_FALSE(this->evaluateDirectionalCurvature(
+        this->R_indices, this->R_matrix, y, Eigen::VectorXd::Constant(1, 0.6),
+        malformed_curvature, nullptr));
+    EXPECT_TRUE(std::isnan(malformed_curvature));
+    EXPECT_FALSE(this->evaluateDirectionalCurvature(
+        this->R_indices, this->R_matrix, y, Eigen::VectorXd::Constant(3, 0.6),
+        malformed_curvature, nullptr));
+    EXPECT_TRUE(std::isnan(malformed_curvature));
     Eigen::VectorXd p(2);
     p << 0.6, -0.8;
     double curvature = std::numeric_limits<double>::quiet_NaN();

@@ -78,7 +78,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_ATOMS_CONFIG:
             return offsetof(gpr_atoms_config_t, actdist_fro);
         case LAYOUT_MODEL_CONFIG:
-            return offsetof(gpr_model_config_t, use_ff_prior_mean);
+            return offsetof(gpr_model_config_t, hyperparameter_optimizer);
         case LAYOUT_DIMER_CONFIG:
             return offsetof(gpr_dimer_config_t, use_ff_prior_mean);
         case LAYOUT_NEB_CONFIG:

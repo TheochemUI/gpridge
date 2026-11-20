@@ -61,6 +61,10 @@ module gpr_optim
   ! Optimization algorithms
   integer(c_int), parameter, public :: GPR_OPT_SCG        = 0
   integer(c_int), parameter, public :: GPR_OPT_FACTORIZED = 2
+  integer(c_int), parameter, public :: GPR_HYPEROPT_SCG = 0
+  integer(c_int), parameter, public :: GPR_HYPEROPT_MAP_LBFGS = 1
+  integer(c_int), parameter, public :: GPR_HYPEROPT_RGMIN_LBFGS = 2
+  integer(c_int), parameter, public :: GPR_HYPEROPT_RGMIN_RFO = 3
 
   ! NEB modes (gpr_neb_mode_t)
   integer(c_int), parameter, public :: GPR_NEB_STANDARD = 0
@@ -248,6 +252,20 @@ module gpr_optim
       import :: c_ptr
       type(c_ptr), value :: model
     end subroutine
+
+    integer(c_int) function c_gpr_model_set_hyperparameter_optimizer( &
+        model, optimizer) bind(C, name='gpr_model_set_hyperparameter_optimizer')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), value :: optimizer
+    end function
+
+    integer(c_int) function c_gpr_model_get_hyperparameter_optimizer( &
+        model, optimizer) bind(C, name='gpr_model_get_hyperparameter_optimizer')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int), intent(out) :: optimizer
+    end function
 
     integer(c_int) function c_gpr_model_init(model, config, atoms) &
         bind(C, name='gpr_model_init')
@@ -817,6 +835,7 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -1951,6 +1970,10 @@ module gpr_optim
     procedure :: fit_iterations => gpmodel_fit_iterations
     procedure :: fit_restarts => gpmodel_fit_restarts
     procedure :: fit_stop_reason => gpmodel_fit_stop_reason
+    procedure :: set_hyperparameter_optimizer => &
+        gpmodel_set_hyperparameter_optimizer
+    procedure :: get_hyperparameter_optimizer => &
+        gpmodel_get_hyperparameter_optimizer
     procedure :: set_rff_features => gpmodel_set_rff_features
     procedure :: get_rff_selection => gpmodel_get_rff_selection
     procedure :: predict_energy_variance_interval => &
@@ -2569,6 +2592,31 @@ contains
     character(len=:), allocatable :: reason
     reason = from_c_string(c_gpr_model_fit_stop_reason(self%handle))
   end function
+
+  !> Select the hyperparameter optimizer used by the next fit.
+  subroutine gpmodel_set_hyperparameter_optimizer(self, optimizer, ierr)
+    class(GPModel), intent(inout) :: self
+    integer, intent(in) :: optimizer
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_hyperparameter_optimizer( &
+        self%handle, int(optimizer, c_int))
+    call report_status(rc, ierr)
+  end subroutine
+
+  !> Read the configured hyperparameter optimizer.
+  subroutine gpmodel_get_hyperparameter_optimizer(self, optimizer, ierr)
+    class(GPModel), intent(in) :: self
+    integer, intent(out) :: optimizer
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: selected, rc
+
+    selected = GPR_HYPEROPT_SCG
+    rc = c_gpr_model_get_hyperparameter_optimizer(self%handle, selected)
+    optimizer = int(selected)
+    call report_status(rc, ierr)
+  end subroutine
 
   !> Configure the random-feature count or automatic held-out selection (-1).
   subroutine gpmodel_set_rff_features(self, n_features, force_tol_fraction, &
