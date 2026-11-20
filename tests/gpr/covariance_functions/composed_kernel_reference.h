@@ -74,17 +74,17 @@ inline constexpr double k_pullback_eg1 = -0.9576524727651482;
 inline constexpr double k_pullback_gg01 = 0.87070320014262803;
 inline constexpr double k_pullback_gg00 = 1.4196065650063638;
 // invariant
-inline constexpr double k_invariant_ee = 1.9071795866539416;
-inline constexpr double k_invariant_ge0 = -0.92155787738423511;
-inline constexpr double k_invariant_eg1 = -1.3513529323558207;
-inline constexpr double k_invariant_gg01 = 0.59106805371506455;
-inline constexpr double k_invariant_gg00 = 1.8173191570456817;
+inline constexpr double k_invariant_ee = 1.1190770070726577;
+inline constexpr double k_invariant_ge0 = -0.153670596395583;
+inline constexpr double k_invariant_eg1 = -0.41455710603943097;
+inline constexpr double k_invariant_gg01 = 0.90492194852269447;
+inline constexpr double k_invariant_gg00 = 0.44603585705055815;
 // period
-inline constexpr double k_period_ee = 2.6952498933279139;
-inline constexpr double k_period_ge0 = -1.2809384064556812;
-inline constexpr double k_period_eg1 = -1.3364875504105358;
-inline constexpr double k_period_gg01 = 0.63517606931686676;
-inline constexpr double k_period_gg00 = 2.621372395009312;
+inline constexpr double k_period_ee = 2.4890350542187862;
+inline constexpr double k_period_ge0 = -0.97233015081342633;
+inline constexpr double k_period_eg1 = -1.2342322582903071;
+inline constexpr double k_period_gg01 = 0.48214718222153374;
+inline constexpr double k_period_gg00 = 2.0662090091437166;
 // koh_lh
 inline constexpr double k_koh_lh_ee = 0.59320117384984905;
 inline constexpr double k_koh_lh_ge0 = -0.37075073365615568;

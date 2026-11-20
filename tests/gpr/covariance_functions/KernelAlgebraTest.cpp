@@ -486,10 +486,20 @@ TEST(KernelAlgebra, AlgebraicRingIdentitiesWarpCompositionAndGramPSD)
                          0.0);
     }
 
-    // Joint [E; G] Gram matrices are symmetric positive semidefinite.
+    // Joint [E; G] Gram matrices are symmetric positive semidefinite,
+    // including group averages and periodizations of nonstationary kernels.
+    const auto invariant_k1 =
+        k1 * gpr::Kernel::invariant(gpr::InvariantGroup::swap(0, 2, 3));
+    const auto periodized_warp =
+        nested_warp *
+        gpr::Kernel::periodize(
+            {Eigen::VectorXd::Zero(3),
+             (Eigen::VectorXd(3) << 0.7, 0.0, -0.2).finished(),
+             (Eigen::VectorXd(3) << -0.4, 0.3, 0.0).finished()});
     for (const auto& expr:
          {k1, k2, k3, k1 + k2, k1 * k2,
-          k1 * (k2 + k3) + gpr::Kernel::constant(0.4), nested_warp}) {
+          k1 * (k2 + k3) + gpr::Kernel::constant(0.4), nested_warp,
+          invariant_k1, periodized_warp}) {
         expectPositiveSemidefinite(expr, pts);
     }
     expectPositiveSemidefinite(oxygen_only, tri_pts);
@@ -504,4 +514,189 @@ TEST(KernelAlgebra, InternalCoordinatePullbackAgreesWithTheChart)
     const auto pulled = gpr::Kernel::internalCoordinates(chart, se);
     expectSymPyBlocks(pulled, k_se_ee, k_se_ge0, k_se_eg1, k_se_gg01,
                       k_se_gg00);
+}
+
+namespace {
+
+Eigen::MatrixXd permuted(const Eigen::MatrixXd& rows,
+                         const std::vector<Eigen::Index>& sigma)
+{
+    Eigen::MatrixXd out(rows.rows(), rows.cols());
+    for (Eigen::Index i = 0; i < rows.cols(); ++i) {
+        out.col(i) = rows.col(sigma[static_cast<std::size_t>(i)]);
+    }
+    return out;
+}
+
+}  // namespace
+
+// k_G(x, y) = |G|^-2 sum_{g,h} k(g x, h y) is invariant under the group action
+// on either argument alone. A diagonal sum over g only is invariant under the
+// simultaneous action and collapses to |G| k for an isotropic k.
+TEST(KernelAlgebra, InvariantKernelIsTheReynoldsAverageInEachArgument)
+{
+    const auto iso = gpr::Kernel::squaredExponential(gpr::Ard::isotropic(1.0));
+    const auto swapped =
+        iso * gpr::Kernel::invariant(gpr::InvariantGroup::swap(0, 1, 2));
+    const double same = swapped.get()->covarianceBlock(
+        row2(1.0, 0.0), row2(1.0, 0.0), -1, -1)(0, 0);
+    const double mirrored = swapped.get()->covarianceBlock(
+        row2(0.0, 1.0), row2(1.0, 0.0), -1, -1)(0, 0);
+    EXPECT_NEAR(same, mirrored, symPyTolerance(same));
+    // (k(0) + k(sqrt 2)) / 2 for the unit squared exponential.
+    EXPECT_NEAR(same, 0.5 * (1.0 + std::exp(-1.0)), symPyTolerance(1.0));
+
+    const std::vector<std::vector<Eigen::Index>> cycle = {
+        {0, 1, 2}, {1, 2, 0}, {2, 0, 1}};
+    const gpr::InvariantGroup group(cycle);
+    const auto base = gpr::Kernel::matern52(gpr::Ard::anisotropic(
+        (Eigen::VectorXd(3) << 0.7, 1.2, 0.9).finished(), 1.1));
+    const auto kernel = gpr::Kernel::invariant(group, base);
+    Eigen::MatrixXd x(1, 3);
+    Eigen::MatrixXd y(1, 3);
+    x << 0.3, -0.4, 0.8;
+    y << -0.2, 0.5, 0.1;
+
+    double reynolds = 0.0;
+    for (const auto& g: cycle) {
+        for (const auto& h: cycle) {
+            reynolds += base.get()->covarianceBlock(permuted(x, g),
+                                                    permuted(y, h), -1, -1)(
+                0, 0);
+        }
+    }
+    reynolds /= 9.0;
+    const double energy = kernel.get()->covarianceBlock(x, y, -1, -1)(0, 0);
+    EXPECT_NEAR(energy, reynolds, symPyTolerance(reynolds));
+
+    for (const auto& sigma: cycle) {
+        const Eigen::MatrixXd gx = permuted(x, sigma);
+        const Eigen::MatrixXd gy = permuted(y, sigma);
+        const double tol = symPyTolerance(energy);
+        EXPECT_NEAR(kernel.get()->covarianceBlock(gx, y, -1, -1)(0, 0), energy,
+                    tol);
+        EXPECT_NEAR(kernel.get()->covarianceBlock(x, gy, -1, -1)(0, 0), energy,
+                    tol);
+        // f(g x) = f(x) gives d f / d x_{sigma(p)} at x = d f / d x_p at g x.
+        for (Eigen::Index p = 0; p < 3; ++p) {
+            const Eigen::Index c = sigma[static_cast<std::size_t>(p)];
+            const double at_x =
+                kernel.get()->covarianceBlock(x, y, c, -1)(0, 0);
+            const double at_gx =
+                kernel.get()->covarianceBlock(gx, y, p, -1)(0, 0);
+            EXPECT_NEAR(at_gx, at_x, symPyTolerance(at_x)) << "channel " << p;
+            for (Eigen::Index q = 0; q < 3; ++q) {
+                const Eigen::Index d = sigma[static_cast<std::size_t>(q)];
+                const double gg_x =
+                    kernel.get()->covarianceBlock(x, y, c, d)(0, 0);
+                const double gg_g =
+                    kernel.get()->covarianceBlock(gx, gy, p, q)(0, 0);
+                EXPECT_NEAR(gg_g, gg_x, symPyTolerance(gg_x));
+            }
+        }
+    }
+}
+
+// A one-sided image sum over S = {-1, 0, 1} of a unit squared exponential with
+// length 0.2 on X = {0, 1, 2} has Gram [[1,1,0],[1,1,1],[0,1,1]] up to
+// exp(-12.5) and eigenvalue 1 - sqrt(2). The double sum over S is a Gram matrix
+// of image-summed features and stays positive semidefinite.
+TEST(KernelAlgebra, PeriodizationIsPositiveSemidefiniteAndSymmetric)
+{
+    const auto se = gpr::Kernel::squaredExponential(gpr::Ard::isotropic(0.2));
+    const std::vector<Eigen::VectorXd> shifts = {
+        Eigen::VectorXd::Constant(1, -1.0), Eigen::VectorXd::Zero(1),
+        Eigen::VectorXd::Constant(1, 1.0)};
+    const auto periodic = gpr::Kernel::periodize(shifts, se);
+    Eigen::MatrixXd x(3, 1);
+    x << 0.0, 1.0, 2.0;
+
+    const Eigen::MatrixXd energy = periodic.get()->covarianceBlock(x, x, -1, -1);
+    EXPECT_EQ((energy - energy.transpose()).cwiseAbs().maxCoeff(), 0.0);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(energy);
+    ASSERT_EQ(eig.info(), Eigen::Success);
+    EXPECT_GE(eig.eigenvalues().minCoeff(),
+              -gammaBound(energy.rows() * 8) *
+                  eig.eigenvalues().cwiseAbs().maxCoeff());
+    // Each image pair (s, t) with x_i + s = x_j + t contributes one; the
+    // remaining pairs are at least one length 0.2 apart in units of 1.
+    Eigen::MatrixXd counts(3, 3);
+    counts << 3.0, 2.0, 1.0, 2.0, 3.0, 2.0, 1.0, 2.0, 3.0;
+    const double far = std::exp(-0.5 * 25.0);
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        for (Eigen::Index j = 0; j < 3; ++j) {
+            EXPECT_NEAR(energy(i, j), counts(i, j) / 3.0, 6.0 * far)
+                << "entry " << i << "," << j;
+        }
+    }
+    expectPositiveSemidefinite(periodic, x);
+
+    // A nonstationary inner kernel gives a symmetric Gram matrix as well.
+    const auto warped = gpr::Kernel::warp(
+        [](double v, double& w, double& dw) {
+            w = v + 0.2 * v * v * v;
+            dw = 1.0 + 0.6 * v * v;
+        },
+        gpr::Kernel::squaredExponential(gpr::Ard::isotropic(0.8)));
+    const auto warped_periodic = gpr::Kernel::periodize(shifts, warped);
+    Eigen::MatrixXd y(4, 1);
+    y << -0.3, 0.1, 0.45, 0.9;
+    const Eigen::MatrixXd joint =
+        warped_periodic.get()->jointEnergyGradientCovariance(y);
+    EXPECT_EQ((joint - joint.transpose()).cwiseAbs().maxCoeff(), 0.0);
+    expectPositiveSemidefinite(warped_periodic, y);
+}
+
+// Squared distances overflow once |x - y| / l exceeds 1.3e154. Each block is
+// a polynomial in z = (x - y) / l times exp(-r^2/2) or exp(-sqrt(5) r), so the
+// value is exactly zero in double precision there and must not become NaN.
+TEST(KernelAlgebra, RadialBlocksStayExactAtExtremeSeparation)
+{
+    for (const bool matern: {false, true}) {
+        for (const auto& [separation, length]:
+             {std::pair{1e160, 1.0}, std::pair{1.0, 1e-160},
+              std::pair{1e300, 1e-10}}) {
+            const auto ard = gpr::Ard::isotropic(length, 1.3);
+            const auto kernel = matern ? gpr::Kernel::matern52(ard)
+                                       : gpr::Kernel::squaredExponential(ard);
+            const Eigen::MatrixXd joint =
+                kernel.get()->jointEnergyGradientCrossCovariance(
+                    row2(0.0, 0.0), row2(separation, 0.0));
+            ASSERT_TRUE(joint.allFinite())
+                << (matern ? "matern" : "se") << " at " << separation << "/"
+                << length;
+            EXPECT_EQ(joint.cwiseAbs().maxCoeff(), 0.0);
+        }
+    }
+
+    // Away from overflow the blocks keep their scaling in the length:
+    // K_EE is invariant under (x, l) -> (s x, s l), K_GE scales as 1/s and
+    // K_GG as 1/s^2, here with s = 1e-100 where 1/l^2 alone would overflow.
+    for (const bool matern: {false, true}) {
+        const auto unit = matern
+                              ? gpr::Kernel::matern52(gpr::Ard::isotropic(0.9))
+                              : gpr::Kernel::squaredExponential(
+                                    gpr::Ard::isotropic(0.9));
+        const double s = 1e-100;
+        const auto tiny = matern ? gpr::Kernel::matern52(
+                                       gpr::Ard::isotropic(0.9 * s))
+                                 : gpr::Kernel::squaredExponential(
+                                       gpr::Ard::isotropic(0.9 * s));
+        const Eigen::MatrixXd a = row2(0.4, -0.7);
+        const Eigen::MatrixXd b = row2(-1.1, 0.6);
+        for (Eigen::Index lc = -1; lc < 2; ++lc) {
+            for (Eigen::Index rc = -1; rc < 2; ++rc) {
+                const double reference =
+                    unit.get()->covarianceBlock(a, b, lc, rc)(0, 0);
+                const double powers =
+                    (lc >= 0 ? 1.0 / s : 1.0) * (rc >= 0 ? 1.0 / s : 1.0);
+                const double scaled =
+                    tiny.get()->covarianceBlock(s * a, s * b, lc, rc)(0, 0);
+                ASSERT_TRUE(std::isfinite(scaled));
+                EXPECT_NEAR(scaled / powers, reference,
+                            gammaBound(64) * std::abs(reference))
+                    << "channels " << lc << "," << rc;
+            }
+        }
+    }
 }

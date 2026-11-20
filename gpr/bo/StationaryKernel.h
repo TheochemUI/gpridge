@@ -167,6 +167,10 @@ public:
 
     double operator()(double squared_distance) const
     {
+        // An overflowed squared distance is beyond every representable
+        // correlation; the product form would evaluate Inf * 0.
+        if (squared_distance == std::numeric_limits<double>::infinity())
+            return 0.0;
         const double radius = std::sqrt(std::max(0.0, squared_distance));
         const double root_five = std::sqrt(5.0);
         const double polynomial =
@@ -179,6 +183,8 @@ public:
     [[nodiscard]] double derivative(double squared_distance) const
     {
         requireNonnegative(squared_distance);
+        if (squared_distance == std::numeric_limits<double>::infinity())
+            return 0.0;
         const double radius = std::sqrt(squared_distance);
         const double root_five = std::sqrt(5.0);
         return variance_ * (-5.0 / 6.0) * (1.0 + root_five * radius) *
@@ -200,7 +206,7 @@ public:
 private:
     void requireNonnegative(double squared_distance) const
     {
-        if (!(squared_distance >= 0.0) || !std::isfinite(squared_distance)) {
+        if (!(squared_distance >= 0.0)) {
             throw std::invalid_argument(
                 "matern derivative needs a nonnegative squared distance");
         }

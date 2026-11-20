@@ -8,8 +8,8 @@
 Differentiates the composition rules evaluated by KernelAlgebra:
 squared exponential, Matern 5/2, constant, linear, sum, product, scale,
 active coordinates (leading and trailing), per-species coordinate masks,
-scalar warps and composed warps, linear pullbacks, permutation group sums,
-periodizations, and Kennedy-O'Hagan autoregressive blocks.
+scalar warps and composed warps, linear pullbacks, Reynolds averages over
+permutation groups, symmetric periodizations, and Kennedy-O'Hagan autoregressive blocks.
 
 Emits the numeric reference included by KernelAlgebraTest.cpp and refuses a
 stale header when invoked without --write.
@@ -72,6 +72,28 @@ def _radial_kernel(radial, x0, x1, y0, y1) -> sp.Expr:
     return radial(_q(x0 - y0, x1 - y1))
 
 
+def _reynolds(radial, x0, x1, y0, y1) -> sp.Expr:
+    """|G|^-2 sum_{g,h} k(g x, h y) for G = {identity, swap(0, 1)}."""
+    lefts = ((x0, x1), (x1, x0))
+    rights = ((y0, y1), (y1, y0))
+    total = sum(
+        _radial_kernel(radial, a0, a1, b0, b1) for a0, a1 in lefts for b0, b1 in rights
+    )
+    return total / 4
+
+
+def _period(radial, x0, x1, y0, y1, warp=None) -> sp.Expr:
+    """|S|^-1 sum_{s,t} k(x + s, y + t) for S = {0, +SHIFT, -SHIFT} on axis 0."""
+    shifts = (0, SHIFT, -SHIFT)
+    warp = warp or (lambda t: t)
+    total = sum(
+        _radial_kernel(radial, warp(x0 + s), warp(x1), warp(y0 + t), warp(y1))
+        for s in shifts
+        for t in shifts
+    )
+    return total / len(shifts)
+
+
 def _warp(t: sp.Expr) -> sp.Expr:
     return t + WARP_A * t**3
 
@@ -101,9 +123,7 @@ def derive_rules() -> None:
         )
     )
     _zero(sp.diff(SCALE * f(t, s), t) - SCALE * f(t, s).diff(t))
-    _zero(
-        sp.diff(f(t, s) + g(t, s), t, s) - (f(t, s).diff(t, s) + g(t, s).diff(t, s))
-    )
+    _zero(sp.diff(f(t, s) + g(t, s), t, s) - (f(t, s).diff(t, s) + g(t, s).diff(t, s)))
     # Distributivity of product over sum at mixed second-derivative level.
     _zero(
         sp.diff(f(t, s) * (g(t, s) + h(t, s)), t, s)
@@ -148,19 +168,21 @@ def derive_rules() -> None:
     if sp.diff(active_1, x0) != 0 or sp.diff(active_1, y0) != 0:
         raise AssertionError("inactive leading coordinate leaked into active_1")
 
-    invariant = se + _radial_kernel(_se, x1, x0, y1, y0)
-    swapped = {x0: x1, x1: x0, y0: y1, y1: y0}
-    if sp.expand(invariant - invariant.subs(swapped, simultaneous=True)) != 0:
-        raise AssertionError("permutation sum is not invariant")
+    invariant = _reynolds(_se, x0, x1, y0, y1)
+    for swapped in ({x0: x1, x1: x0}, {y0: y1, y1: y0}):
+        if sp.expand(invariant - invariant.subs(swapped, simultaneous=True)) != 0:
+            raise AssertionError("Reynolds average is not invariant in one argument")
 
-    period = (
-        se
-        + _radial_kernel(_se, x0, x1, y0 + SHIFT, y1)
-        + _radial_kernel(_se, x0, x1, y0 - SHIFT, y1)
-    )
+    period = _period(_se, x0, x1, y0, y1)
     reflected = period.subs({x0: y0, x1: y1, y0: x0, y1: x1}, simultaneous=True)
     if sp.expand(reflected - period) != 0:
-        raise AssertionError("periodization of the stationary kernel is not symmetric")
+        raise AssertionError("periodization is not symmetric")
+    warped_period = _period(
+        lambda q: _se(q), x0, x1, y0, y1, warp=lambda t: t + WARP_A * t**3
+    )
+    reflected = warped_period.subs({x0: y0, x1: y1, y0: x0, y1: x1}, simultaneous=True)
+    if sp.expand(reflected - warped_period) != 0:
+        raise AssertionError("periodization of a warped kernel is not symmetric")
 
     print(
         "composed kernel blocks: se, matern, constant, linear, sum, product, "
@@ -207,12 +229,8 @@ def reference_header() -> str:
         a00 * y0 + a01 * y1,
         a10 * y0 + a11 * y1,
     )
-    invariant = se + _radial_kernel(_se, x1, x0, y1, y0)
-    period = (
-        se
-        + _radial_kernel(_se, x0, x1, y0 + SHIFT, y1)
-        + _radial_kernel(_se, x0, x1, y0 - SHIFT, y1)
-    )
+    invariant = _reynolds(_se, x0, x1, y0, y1)
+    period = _period(_se, x0, x1, y0, y1)
     hh = RHO**2 * se + matern
     lh = RHO * se
 

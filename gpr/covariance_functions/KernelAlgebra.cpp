@@ -6,14 +6,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "../auxiliary/InverseDistanceDescriptor.h"
-#include "../bo/StationaryKernel.h"
 #include "../prior/PriorPairFrame.h"
+#include "RadialProfile.h"
 
 namespace gpr {
 namespace {
@@ -82,22 +83,6 @@ CombinedDimension combineDimensions(const KernelExpr& left,
             "composed kernel dimension is smaller than active indices");
     }
     return {exact, exact >= 0 ? exact : min_req};
-}
-
-void radialDerivatives(bool matern, double variance, double squared,
-                       double& value, double& first, double& second)
-{
-    if (matern) {
-        const bo::Matern52 radial(variance);
-        value = radial(squared);
-        first = radial.derivative(squared);
-        second = radial.secondDerivative(squared);
-        return;
-    }
-    const bo::SquaredExponential radial(variance);
-    value = radial(squared);
-    first = radial.derivative(squared);
-    second = radial.secondDerivative(squared);
 }
 
 class RadialKernel final : public KernelOperator {
@@ -169,32 +154,30 @@ private:
                                Eigen::Index right_channel) const
     {
         const Eigen::Index n = left.size();
-        const Eigen::VectorXd delta = left - right;
-        double squared = 0.0;
+        Eigen::VectorXd z(n);
         for (Eigen::Index axis = 0; axis < n; ++axis) {
-            const double scaled = delta[axis] / length(axis);
-            squared += scaled * scaled;
+            z[axis] = (left[axis] - right[axis]) / length(axis);
         }
-        double value = 0.0;
-        double first = 0.0;
-        double second = 0.0;
-        radialDerivatives(matern_, variance_, squared, value, first, second);
-        const auto dq_left = [&](Eigen::Index axis) {
-            return 2.0 * delta[axis] / (length(axis) * length(axis));
-        };
-        if (left_channel < 0 && right_channel < 0) return value;
+        const double r = radial::scaledNorm(z);
+        // Beyond the largest double every block entry is exactly zero; see
+        // radial::evaluate.
+        if (!(r < std::numeric_limits<double>::infinity())) return 0.0;
+        const radial::Profile p = radial::evaluate(
+            matern_ ? radial::Family::Matern52
+                    : radial::Family::SquaredExponential,
+            variance_, r);
+        // dq/dx_a = 2 z_a / l_a. The profile multiplies z before any
+        // division by a length scale.
+        if (left_channel < 0 && right_channel < 0) return p.f0;
         if (left_channel >= 0 && right_channel < 0) {
-            return first * dq_left(left_channel);
+            return 2.0 * (p.f1 * z[left_channel]) / length(left_channel);
         }
         if (left_channel < 0 && right_channel >= 0) {
-            return first * (-dq_left(right_channel));
+            return -2.0 * (p.f1 * z[right_channel]) / length(right_channel);
         }
-        const double mixed =
-            (left_channel == right_channel)
-                ? -2.0 / (length(left_channel) * length(left_channel))
-                : 0.0;
-        return second * dq_left(left_channel) * (-dq_left(right_channel)) +
-               first * mixed;
+        double numerator = -4.0 * ((p.f2 * z[left_channel]) * z[right_channel]);
+        if (left_channel == right_channel) numerator -= 2.0 * p.f1;
+        return numerator / length(left_channel) / length(right_channel);
     }
 
     bool matern_ = false;
@@ -702,21 +685,38 @@ public:
                          "invariant right positions");
         const Eigen::Index n = group_.dimension();
         requireChannelRange(left_channel, right_channel, n, "invariant");
+        // Reynolds average k_G(x, y) = |G|^-2 sum_{g,h} k(g x, h y). Each
+        // operand is permuted by its own group element, so k_G(g x, y) =
+        // k_G(x, y) for every g, and k_G is positive semidefinite whenever k
+        // is. The gradient channel c of g x reads channel sigma_g^-1(c) of k.
+        const Eigen::Index order = group_.order();
+        std::vector<Eigen::MatrixXd> left_images;
+        std::vector<Eigen::MatrixXd> right_images;
+        left_images.reserve(static_cast<std::size_t>(order));
+        right_images.reserve(static_cast<std::size_t>(order));
+        for (Eigen::Index g = 0; g < order; ++g) {
+            left_images.push_back(permuteRows(left, group_.permutation(g)));
+            right_images.push_back(permuteRows(right, group_.permutation(g)));
+        }
         Eigen::MatrixXd block =
             Eigen::MatrixXd::Zero(left.rows(), right.rows());
-        for (Eigen::Index g = 0; g < group_.order(); ++g) {
-            const auto& sigma = group_.permutation(g);
+        for (Eigen::Index g = 0; g < order; ++g) {
             const Eigen::Index left_src =
-                left_channel < 0 ? Eigen::Index{-1}
-                                 : sourceChannel(sigma, left_channel);
-            const Eigen::Index right_src =
-                right_channel < 0 ? Eigen::Index{-1}
-                                  : sourceChannel(sigma, right_channel);
-            block += kernel_->covarianceBlock(permuteRows(left, sigma),
-                                              permuteRows(right, sigma),
-                                              left_src, right_src);
+                left_channel < 0
+                    ? Eigen::Index{-1}
+                    : sourceChannel(group_.permutation(g), left_channel);
+            for (Eigen::Index h = 0; h < order; ++h) {
+                const Eigen::Index right_src =
+                    right_channel < 0
+                        ? Eigen::Index{-1}
+                        : sourceChannel(group_.permutation(h), right_channel);
+                block += kernel_->covarianceBlock(
+                    left_images[static_cast<std::size_t>(g)],
+                    right_images[static_cast<std::size_t>(h)], left_src,
+                    right_src);
+            }
         }
-        return block;
+        return block / static_cast<double>(order * order);
     }
 
 private:
@@ -756,15 +756,38 @@ public:
         requirePositions(left, dimension_, dimension_, "period left positions");
         requirePositions(right, dimension_, dimension_,
                          "period right positions");
+        // |S|^-1 sum_{s,t in S} k(x + s, y + t) is the inner product of the
+        // image sums of the feature map of k, hence symmetric and positive
+        // semidefinite for any finite S and any PSD k, stationary or not.
+        // The weight keeps the k(x, y) term of a stationary k at one when S
+        // contains the zero shift.
+        // The pairs (s, t) and (t, s) are added together, so swapping the
+        // arguments sums the same terms in the same order and the Gram
+        // matrix is exactly as symmetric as the blocks of k.
+        const auto images = [this](const Eigen::MatrixXd& points) {
+            std::vector<Eigen::MatrixXd> moved(shifts_.size(), points);
+            for (std::size_t s = 0; s < shifts_.size(); ++s) {
+                moved[s].rowwise() += shifts_[s].transpose();
+            }
+            return moved;
+        };
+        const auto left_images = images(left);
+        const auto right_images = images(right);
         Eigen::MatrixXd block =
             Eigen::MatrixXd::Zero(left.rows(), right.rows());
-        for (const auto& shift: shifts_) {
-            Eigen::MatrixXd moved = right;
-            moved.rowwise() += shift.transpose();
-            block += kernel_->covarianceBlock(left, moved, left_channel,
-                                              right_channel);
+        for (std::size_t s = 0; s < shifts_.size(); ++s) {
+            block += kernel_->covarianceBlock(left_images[s], right_images[s],
+                                              left_channel, right_channel);
+            for (std::size_t t = s + 1; t < shifts_.size(); ++t) {
+                block += kernel_->covarianceBlock(left_images[s],
+                                                  right_images[t],
+                                                  left_channel, right_channel) +
+                         kernel_->covarianceBlock(left_images[t],
+                                                  right_images[s],
+                                                  left_channel, right_channel);
+            }
         }
-        return block;
+        return block / static_cast<double>(shifts_.size());
     }
 
 private:
@@ -1112,6 +1135,12 @@ KernelExpr operator*(const KernelExpr& left, const KernelExpr& right)
     const auto dim = combineDimensions(left, right);
     return KernelExpr(std::make_shared<ProductKernel>(left.get(), right.get()),
                       dim.exact, dim.min_dim);
+}
+
+std::shared_ptr<const KernelOperator> scaledKernelOperator(
+    double scale, std::shared_ptr<const KernelOperator> kernel)
+{
+    return std::make_shared<ScaleKernel>(scale, std::move(kernel));
 }
 
 KernelExpr operator*(double scale, const KernelExpr& kernel)

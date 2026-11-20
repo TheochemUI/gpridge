@@ -5,10 +5,32 @@ A composed energy-gradient kernel is a sum, a product, a nonnegative scale, an
 active-coordinate or per-species mask, a componentwise warp, or a feature
 pullback of kernels whose energy and gradient blocks are already known. The
 product rule and the chain rule determine every first-derivative and mixed
-second-derivative block. Summing one kernel over a coordinate permutation group
-with the same permutation applied to both arguments gives a permutation-invariant
-kernel. Summing over lattice shifts of the second argument gives a periodized
-kernel.
+second-derivative block.
+
+For a finite coordinate permutation group \( G \) the invariant kernel is the
+Reynolds double sum
+
+\[
+k_G(x, y) = \frac{1}{|G|^2} \sum_{g \in G} \sum_{h \in G} k(g x, h y),
+\]
+
+which satisfies \( k_G(g x, y) = k_G(x, y) \) for every \( g \in G \) and is
+positive semidefinite whenever \( k \) is, since it is the inner product of
+the group-averaged feature maps. The gradient channel \( c \) of \( g x \)
+reads channel \( \sigma_g^{-1}(c) \) of \( k \).
+
+For a finite shift set \( S \) the periodized kernel is the image double sum
+
+\[
+k_S(x, y) = \frac{1}{|S|} \sum_{s \in S} \sum_{t \in S} k(x + s, y + t).
+\]
+
+It is the inner product of the image sums of the feature map of \( k \), so it
+is symmetric and positive semidefinite for any finite \( S \) and any positive
+semidefinite \( k \), stationary or not. A truncated one-sided sum
+\( \sum_s k(x, y + s) \) has neither property. The weight \( 1/|S| \) keeps
+the \( k(x, y) \) term of a stationary \( k \) at one when \( S \) contains
+the zero shift.
 
 =scripts/derive_composed_kernel_blocks.py= differentiates those composition
 rules symbolically with SymPy and writes the numeric reference checked by

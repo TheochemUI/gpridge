@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "gpr/bo/StationaryKernel.h"
@@ -49,4 +50,20 @@ TEST(RadialDerivative, UsesRightHandMaternDerivatives)
     const double value = radial(q);
     EXPECT_GT(std::abs(radial.derivative(q) / value + 0.5), 1e-3);
     EXPECT_GT(std::abs(radial.secondDerivative(q) / value - 0.25), 1e-3);
+}
+
+// A squared distance that overflowed to +Inf is past every representable
+// correlation: value and derivatives are exactly zero, not Inf * 0 = NaN.
+TEST(RadialDerivative, OverflowedSquaredDistanceGivesExactZero)
+{
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    const gpr::bo::Matern52 matern(2.0);
+    EXPECT_EQ(matern(inf), 0.0);
+    EXPECT_EQ(matern.derivative(inf), 0.0);
+    EXPECT_EQ(matern.secondDerivative(inf), 0.0);
+    EXPECT_THROW(matern.derivative(std::nan("")), std::invalid_argument);
+    const gpr::bo::SquaredExponential se(2.0);
+    EXPECT_EQ(se(inf), 0.0);
+    EXPECT_EQ(se.derivative(inf), 0.0);
+    EXPECT_EQ(se.secondDerivative(inf), 0.0);
 }

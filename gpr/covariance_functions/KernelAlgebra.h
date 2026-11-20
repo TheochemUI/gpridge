@@ -178,6 +178,9 @@ struct Kernel {
                                    const KernelExpr& right);
 [[nodiscard]] KernelExpr operator*(const KernelExpr& left,
                                    const KernelExpr& right);
+/// Operator-level scale for callers that hold a KernelOperator.
+[[nodiscard]] std::shared_ptr<const KernelOperator> scaledKernelOperator(
+    double scale, std::shared_ptr<const KernelOperator> kernel);
 [[nodiscard]] KernelExpr operator*(double scale, const KernelExpr& kernel);
 [[nodiscard]] KernelExpr operator*(const KernelExpr& kernel, double scale);
 [[nodiscard]] KernelExpr operator*(const KernelExpr& kernel,
