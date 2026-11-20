@@ -225,11 +225,21 @@ def _preprocess_free_threaded_module(tmp_path, with_guard):
 def test_a_free_threaded_build_would_not_declare_the_gil_unnecessary(tmp_path):
     assert (ROOT / "python/gpr_optim/nb_module_gil.h").is_file()
     plain = _preprocess_free_threaded_module(tmp_path, with_guard=False)
-    assert "PROBE_GIL_NOT_USED" in plain, "the probe no longer sees the declaration"
     guarded = _preprocess_free_threaded_module(tmp_path, with_guard=True)
-    assert "nanobind_probe_slots" in guarded
-    assert "PROBE_GIL_NOT_USED" not in guarded
-    assert "PROBE_SLOT_GIL" not in guarded
+    nanobind = pytest.importorskip("nanobind")
+    major = int(nanobind.__version__.split(".", 1)[0])
+    if major >= 3:
+        # nanobind 3 moved the free-threaded slot to its compiled runtime.
+        # NB_MODULE itself no longer expands Py_MOD_GIL_NOT_USED, regardless
+        # of whether NB_FREE_THREADED is defined.  The guard is deliberately
+        # a no-op for this ABI and both preprocessing modes must agree.
+        assert "PROBE_GIL_NOT_USED" not in plain
+        assert "PROBE_GIL_NOT_USED" not in guarded
+    else:
+        assert "PROBE_GIL_NOT_USED" in plain
+        assert "nanobind_probe_slots" in guarded
+        assert "PROBE_GIL_NOT_USED" not in guarded
+        assert "PROBE_SLOT_GIL" not in guarded
 
 
 # ---------------------------------------------------------------------------
