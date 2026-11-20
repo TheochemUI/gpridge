@@ -2419,6 +2419,12 @@ if get_option('do_install')
     )
 endif
 
+# libquadmath is linked only for targets that call it. __float128
+# arithmetic is a compiler builtin and is not on this list. The
+# introspection test reads the same names and rejects every other
+# -lquadmath, including the old name-comparison hits.
+quadmath_link_targets = []
+
 if get_option('with_tests')
     subdir('tests')
     if conda_prefix != ''

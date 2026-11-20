@@ -1961,6 +1961,7 @@ foreach test : test_array
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_args: test.get(0) in quadmath_link_targets ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
@@ -2996,6 +2997,10 @@ if python_for_checks.found()
             get_option('use_openmp') ? 'true' : 'false',
             '--openmp-local-oracle',
             get_option('use_openmp_local_oracle') ? 'true' : 'false',
+            '--source-root',
+            meson.project_source_root(),
+            '--quadmath-users',
+            ','.join(quadmath_link_targets),
         ],
         workdir: meson.project_source_root(),
     )
