@@ -1413,11 +1413,13 @@ def minimize(
 
     Parameters
     ----------
-    start : ase.Atoms, str, os.PathLike or numpy.ndarray
+    start : ase.Atoms, str, os.PathLike, numpy.ndarray or MinimizeResult
         Starting geometry: ``Atoms``, a structure file, or an array of
-        positions in Angstrom with ``species``.
+        positions in Angstrom with ``species``. A :class:`MinimizeResult`
+        continues from its final geometry, with its calculator and its GP.
     calculator : ase.calculators.calculator.Calculator, optional
-        The oracle. The default is the calculator attached to ``start``.
+        The oracle. The default is the calculator attached to ``start``, or
+        that of a :class:`MinimizeResult`.
     fmax : float, optional
         Force tolerance in eV/Angstrom on the norm of the whole force
         vector. The default is ``MinimizationConfig.conv_tol``, 0.005.
@@ -1475,6 +1477,10 @@ def minimize(
         raise InvalidArgumentError(
             f"max_oracle_calls must be a positive integer; got {max_oracle_calls!r}"
         )
+    if isinstance(start, MinimizeResult):
+        calculator = calculator if calculator is not None else start.calculator
+        gp = gp if gp is not None else start.gp
+        start = start.atoms
     calculator = calculator if calculator is not None else _geometry_calc(start)
     atoms = as_atoms(start, argument="start", species=species, cell=cell, pbc=pbc)
     calculator = _resolve_calculator(calculator, [], "minimize()")

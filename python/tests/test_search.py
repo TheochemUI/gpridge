@@ -1209,6 +1209,35 @@ class TestMinimize:
         assert check.get_potential_energy() == pytest.approx(result.energy)
         assert np.allclose(check.get_forces(), result.forces)
 
+    def test_continue_from_a_result(self, near_saddle):
+        first = gpr_optim.minimize(near_saddle, lj())
+        second = gpr_optim.minimize(first)
+        assert isinstance(second, gpr_optim.MinimizeResult)
+        assert second.converged
+        assert second.gp is first.gp
+        assert second.calculator is first.calculator
+        assert np.allclose(second.evaluations[0].positions, first.atoms.positions)
+        assert first.oracle_calls == 21
+        assert second.oracle_calls == 5
+        assert second.gp.n_observations == first.oracle_calls + second.oracle_calls
+
+    def test_a_result_start_takes_another_calculator(self, near_saddle):
+        first = gpr_optim.minimize(near_saddle, lj())
+        other = LennardJones(epsilon=1.0, sigma=1.0, rc=29.0, smooth=False)
+        second = gpr_optim.minimize(first, other)
+        assert second.calculator is other
+        assert second.gp is first.gp
+
+    def test_a_result_start_takes_another_gp(self, near_saddle):
+        first = gpr_optim.minimize(near_saddle, lj())
+        fresh = gpr_optim.GaussianProcess()
+        second = gpr_optim.minimize(first, gp=fresh)
+        assert second.gp is fresh
+
+    def test_other_results_are_not_a_minimize_start(self, band):
+        with pytest.raises(InvalidArgumentError, match="start"):
+            gpr_optim.minimize(band)
+
     def test_con_path(self):
         result = gpr_optim.minimize(EXAMPLES / "reactant.con", lj())
         assert result.converged
