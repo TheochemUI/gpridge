@@ -2202,9 +2202,10 @@ NB_MODULE(_core, m) {
                             "model not trained; call optimize() first");
             if (rows.R.rows() <= 0 ||
                 rows.R.cols() != self.fullFitCoordinateCount() ||
-                rows.E.rows() != rows.R.rows() || rows.E.cols() != 1 ||
-                !rows.E.allFinite() || rows.G.rows() != rows.R.rows() ||
-                rows.G.cols() != rows.R.cols() ||
+                !rows.R.allFinite() || rows.E.rows() != rows.R.rows() ||
+                rows.E.cols() != 1 || !rows.E.allFinite() ||
+                rows.G.rows() != rows.R.rows() ||
+                rows.G.cols() != rows.R.cols() || !rows.G.allFinite() ||
                 !std::isfinite(evidence_spent) || evidence_spent < 0.0) {
               raise_gpridge("InvalidArgumentError",
                             "rows must be non-empty with the fitted "
@@ -2216,7 +2217,8 @@ NB_MODULE(_core, m) {
             {
               nb::gil_scoped_release release;
               verdict = self.measuredRowsWithinEvidenceBudget(
-                  rows, force_norm, evidence_spent, evidence_nats);
+                  rows, force_norm, self.reportedVarianceCalibrationFactor(),
+                  evidence_spent, evidence_nats);
             }
             nb::dict out;
             out["verdict"] = verdict;
