@@ -319,7 +319,10 @@ class TestDimerFromTheLoader:
         result = gpr_optim.dimer(
             near_saddle, lj(), config={"band": {}}, max_oracle_calls=6
         )
-        assert result.config.engine["parameters"]["T_dimer"] == search.DEFAULT_FMAX
+        default = _core.canonical_dimer_parameters(0)["T_dimer"]
+        assert default == 0.1
+        assert result.config.engine["parameters"]["T_dimer"] == default
+        assert result.fmax == default
         assert result.config.arguments["steps"] == 300
 
     def test_keyword_arguments_beat_the_configuration(self, near_saddle):
