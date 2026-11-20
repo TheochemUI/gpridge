@@ -864,6 +864,23 @@ band takes its initializer from =gpr_periodic_band_config_t::initial= alone,
 and those searches still consume the request. Values other than 0 or 1 fail
 the request with =GPR_ERR_INVALID_ARG=.
 
+=gpr_neb_request_model_profile(profile)= asks the next NEB
+search on the calling thread to fit its GP with a surrogate profile:
+=GPR_PROFILE_EXTENDED= (0, the library default), =GPR_PROFILE_CHEMGP= (1)
+or =GPR_PROFILE_GPRD_ZBL= (2), the profile of the published runs. The last
+two select the same classic GP (raw targets and the NLML objective), and
+the ZBL prior mean stays the separate =use_zbl_prior_mean= field of
+=gpr_neb_config_t=. Any other value returns =GPR_ERR_INVALID_ARG= and keeps
+an earlier request. The next search consumes the request, as it does the
+certificate request of =gpr_neb_request_index_certificate=, whatever its
+mode. =GPR_NEB_GP_OIE=, =GPR_NEB_GP_AIE= and =gpr_ocineb_search= fit their
+GP with the profile. The local and periodic bands fit a local Cartesian GP
+that has no profile, and the other modes have no GP. A search without a
+request runs the default profile, so =gpr_neb_config_t= keeps its ABI 1.14
+layout, and a program built against the 1.14 header runs as before,
+whatever the padding of its struct holds. The Fortran module has the same
+call.
+
 =gpr_neb_search_gp_potential= takes a potential handle and an optional
 box; a periodic box also sets the band's and the kernel's minimum-image
 lattice. =gpr_ocineb_search= runs the same band with the minimum-mode dimer

@@ -76,6 +76,12 @@ const GPR_NORM_L2 = NORM_L2
 const GPR_NORM_LINF = NORM_LINF
 const GPR_NORM_MAX_ATOM = NORM_MAX_ATOM
 
+# GP surrogate profiles of a NEB band (gpr_model_profile_t), for
+# neb_request_model_profile
+const GPR_PROFILE_EXTENDED = Cint(0)
+const GPR_PROFILE_CHEMGP = Cint(1)
+const GPR_PROFILE_GPRD_ZBL = Cint(2)
+
 # Distance metrics (gpr_distance_metric_t)
 const GPR_DIST_MAX_1D_LOG = Cint(0)
 const GPR_DIST_RMSD = Cint(1)
@@ -1723,6 +1729,12 @@ end
 function neb_request_sidpp(enable::Bool)
     check(ccall((:gpr_neb_request_sidpp, lib[]), Cint, (Cint,),
                 Cint(enable ? 1 : 0)))
+    return nothing
+end
+
+function neb_request_model_profile(profile::Integer)
+    check(ccall((:gpr_neb_request_model_profile, lib[]), Cint,
+                (Cint,), Cint(profile)))
     return nothing
 end
 

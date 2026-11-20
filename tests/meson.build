@@ -503,6 +503,63 @@ foreach _capi_c : [
     endif
 endforeach
 
+# Oracle calls of the GP-OIE adatom band of CapiNebModelProfileTest.c and
+# NebModelProfileTest.f90, with no profile requested (extended) and with a
+# classic profile requested (classic). Both tests run the band of the GP-NEB
+# tests above in the reproducible linalg mode, as those tests do, so the C
+# and Fortran counts agree and are exact. A serial Eigen build takes them
+# against OpenBLAS 0.3.26 and 0.3.33 on every kernel set and against
+# reference LAPACK and BLAS 3.12, and a debug build with coverage takes the
+# same. -1 marks a configuration without a measured count: the tests then
+# check convergence, the barrier and the runs that must agree.
+neb_model_profile_pins = {
+    'c_extended': -1,
+    'c_classic': -1,
+    'fortran_extended': -1,
+    'fortran_classic': -1,
+}
+if linalg_backend == 'eigen' and not get_option('use_openmp')
+    neb_model_profile_pins = {
+        'c_extended': 18,
+        'c_classic': 12,
+        'fortran_extended': 18,
+        'fortran_classic': 12,
+    }
+endif
+
+# gpr_neb_request_model_profile, and a caller built against ABI 1.14 that
+# leaves the padding of gpr_neb_config_t nonzero.
+foreach _capi_c : [
+    ['test_capi_neb_model_profile', 'capi/CapiNebModelProfileTest.c'],
+    ['test_capi_neb_model_profile_caller', 'capi/CapiNebModelProfileCallerTest.c'],
+]
+    _capi_c_exe = executable(
+        _capi_c[0],
+        files(_capi_c[1], 'capi/adatom_band.c'),
+        dependencies: gpr_optim_dep.partial_dependency(
+            includes: true,
+            links: true,
+            link_args: true,
+        ),
+        c_args: [
+            '-Wall',
+            '-Wextra',
+            '-Wpedantic',
+            '-Werror',
+            '-DGPR_TEST_PROFILE_EXTENDED_CALLS=@0@'.format(
+                neb_model_profile_pins['c_extended'],
+            ),
+            '-DGPR_TEST_PROFILE_CLASSIC_CALLS=@0@'.format(
+                neb_model_profile_pins['c_classic'],
+            ),
+        ],
+        override_options: ['c_std=c99'],
+        link_language: 'cpp',
+        build_rpath: env_libdir,
+    )
+    test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+endforeach
+
 # The Fortran bind(C) types against the C structs, as the C compiler lays
 # them out, and the configuration constructors against the library.
 fortran_layout_test = executable(
@@ -625,6 +682,31 @@ test(
     'test_fortran_neb_abi_1_14_caller',
     fortran_neb_abi_1_14_caller_test,
     env: test_env,
+)
+
+neb_model_profile_contract = configure_file(
+    input: 'fortran/NebModelProfileContract.f90.in',
+    output: 'neb_model_profile_contract.f90',
+    configuration: {
+        'EXTENDED_CALLS': neb_model_profile_pins['fortran_extended'],
+        'CLASSIC_CALLS': neb_model_profile_pins['fortran_classic'],
+    },
+)
+
+fortran_neb_model_profile_test = executable(
+    'test_fortran_neb_model_profile',
+    files('../fortran/gpr_optim.f90', 'fortran/NebModelProfileTest.f90') + [
+        neb_model_profile_contract,
+    ],
+    dependencies: gpr_optim_dep.partial_dependency(links: true, link_args: true),
+    link_language: 'fortran',
+    build_rpath: env_libdir,
+)
+test(
+    'test_fortran_neb_model_profile',
+    fortran_neb_model_profile_test,
+    env: test_env,
+    timeout: 600,
 )
 
 # Consumers of the installed library: the C examples, a C++ translation

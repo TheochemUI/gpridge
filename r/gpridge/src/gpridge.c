@@ -2486,6 +2486,13 @@ static SEXP gpridge_neb_request_sidpp(SEXP enable)
     return R_NilValue;
 }
 
+static SEXP gpridge_neb_request_model_profile(SEXP profile)
+{
+    int status = gpr_neb_request_model_profile(require_int(profile));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_neb_search_potential(SEXP pot, SEXP atomic_numbers,
                                          SEXP box, SEXP reactant, SEXP product,
                                          SEXP n_images, SEXP mode,
@@ -3360,6 +3367,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_neb_request_index_certificate",
      (DL_FUNC)&gpridge_neb_request_index_certificate, 2},
     {"gpridge_neb_request_sidpp", (DL_FUNC)&gpridge_neb_request_sidpp, 1},
+    {"gpridge_neb_request_model_profile",
+     (DL_FUNC)&gpridge_neb_request_model_profile, 1},
     {"gpridge_neb_search", (DL_FUNC)&gpridge_neb_search, 8},
     {"gpridge_neb_search_potential", (DL_FUNC)&gpridge_neb_search_potential,
      10},

@@ -90,6 +90,12 @@ enum class DistanceMetric : int {
     Emd = GPR_DIST_EMD,
 };
 
+enum class ModelProfile : int {
+    Extended = GPR_PROFILE_EXTENDED,
+    ChemGp = GPR_PROFILE_CHEMGP,
+    GprdZbl = GPR_PROFILE_GPRD_ZBL,
+};
+
 enum class ModelType : int {
     Gp = GPR_MODEL_GP,
     Tp = GPR_MODEL_TP,
@@ -1594,6 +1600,11 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
 inline void neb_request_sidpp(bool enable)
 {
     check(gpr_neb_request_sidpp(enable ? 1 : 0));
+}
+
+inline void neb_request_model_profile(ModelProfile profile)
+{
+    check(gpr_neb_request_model_profile(static_cast<int>(profile)));
 }
 
 [[nodiscard]] inline NebResult neb_search(gpr_oracle_fn oracle, void* user_data,

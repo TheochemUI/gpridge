@@ -1184,6 +1184,26 @@ static gpr_neb_config_t to_c_neb_config(const gpr::neb::GPNEBConfig &cfg) {
   return c;
 }
 
+// gpr_neb_config_t has no model profile: the next C NEB search on this
+// thread takes it from a request.
+static void request_c_model_profile(gpr::GPModelProfile profile) {
+  int c_profile = GPR_PROFILE_EXTENDED;
+  switch (profile) {
+  case gpr::GPModelProfile::CHEMGP:
+    c_profile = GPR_PROFILE_CHEMGP;
+    break;
+  case gpr::GPModelProfile::GPRD_ZBL:
+    c_profile = GPR_PROFILE_GPRD_ZBL;
+    break;
+  case gpr::GPModelProfile::EXTENDED:
+    c_profile = GPR_PROFILE_EXTENDED;
+    break;
+  }
+  const int rc = gpr_neb_request_model_profile(c_profile);
+  if (rc != GPR_SUCCESS)
+    raise_for_c_status(rc);
+}
+
 static CAtomsPtr make_c_atoms_from_config(const gpr::AtomsConfiguration &cfg) {
   const Eigen::Index n_pos = cfg.positions.size();
   const Eigen::Index n_froz = cfg.is_frozen.size();
@@ -3852,6 +3872,17 @@ NB_MODULE(_core, m) {
       "On the periodic band searches a nonzero step takes precedence over\n"
       "LocalBandConfig.certificate_step.");
 
+  m.def("neb_request_model_profile", &request_c_model_profile, "profile"_a,
+        "Request that the next C NEB search on this thread fit its GP with\n"
+        "this profile. The searches here that take a GPNEBConfig request\n"
+        "its model_profile themselves, which replaces this request. gp_neb\n"
+        "and run_ocineb take theirs from GPNEBConfig and discard a pending\n"
+        "request.");
+
+  m.def(
+      "_model_profile_request_pending",
+      []() { return gpr::capi::detail::model_profile_request_pending(); },
+      "True when this thread has a model-profile request pending; for tests.");
   m.def(
       "neb_request_sidpp",
       [](bool enable) {
@@ -3891,6 +3922,7 @@ NB_MODULE(_core, m) {
         if (!cpot)
           raise_for_c_status(gpr_last_status());
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
+        request_c_model_profile(config.model_profile);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
@@ -3951,6 +3983,7 @@ NB_MODULE(_core, m) {
         if (!cpot)
           raise_for_c_status(gpr_last_status());
         const gpr_neb_config_t c_cfg = to_c_neb_config(config);
+        request_c_model_profile(config.model_profile);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
@@ -3992,9 +4025,11 @@ NB_MODULE(_core, m) {
         }
         gpr_neb_config_t c_cfg = gpr_neb_config_defaults();
         const gpr_neb_config_t *cfg_ptr = nullptr;
+        std::optional<gpr::GPModelProfile> profile;
         if (!config.is_none()) {
-          c_cfg =
-              to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
+          const auto &native = nb::cast<const gpr::neb::GPNEBConfig &>(config);
+          c_cfg = to_c_neb_config(native);
+          profile = native.model_profile;
           cfg_ptr = &c_cfg;
         }
         gpr_local_band_config_t c_loc = gpr_local_band_config_defaults();
@@ -4004,6 +4039,8 @@ NB_MODULE(_core, m) {
           loc_ptr = &c_loc;
         }
         PyCOracleCtx ctx{std::move(py_oracle), nullptr, {}};
+        if (profile)
+          request_c_model_profile(*profile);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
@@ -4055,9 +4092,11 @@ NB_MODULE(_core, m) {
         }
         gpr_neb_config_t c_cfg = gpr_neb_config_defaults();
         const gpr_neb_config_t *cfg_ptr = nullptr;
+        std::optional<gpr::GPModelProfile> profile;
         if (!config.is_none()) {
-          c_cfg =
-              to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
+          const auto &native = nb::cast<const gpr::neb::GPNEBConfig &>(config);
+          c_cfg = to_c_neb_config(native);
+          profile = native.model_profile;
           cfg_ptr = &c_cfg;
         }
         gpr_local_band_config_t c_loc = gpr_local_band_config_defaults();
@@ -4072,6 +4111,8 @@ NB_MODULE(_core, m) {
                            &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
+        if (profile)
+          request_c_model_profile(*profile);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
@@ -4263,9 +4304,9 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &final_state, int n_images,
          gpr::neb::GPNEBConfig config, nb::object gp_params,
          nb::object atoms_config, nb::object policy) -> gpr::neb::GPNEBResult {
-        // The settings come from `config`. A SIDPP request left pending by
-        // neb_request_sidpp belongs to a C-API search and must not reach the
-        // next one.
+        // The settings come from `config`. A SIDPP or model-profile request
+        // left pending by neb_request_sidpp or neb_request_model_profile
+        // belongs to a C-API search and must not reach the next one.
         const gpr::capi::detail::NebRequestScope request_scope;
         // Synthesize gp_setup callback when params + atoms_config
         // are supplied; required for the GP-OIE branch to build its

@@ -97,7 +97,7 @@ gprd --pos start.con --potential lj
 - The C API has every search: `gpr_neb_search_gp`, `gpr_ocineb_search`, `gpr_dimer_search_report`, `gpr_minimize`. A call needs an oracle callback with a `user_data` pointer, a `gpr_atoms_t` descriptor, a `gpr_model_config_t` and a `gpr_neb_config_t` or `gpr_dimer_config_t` (each with a `*_defaults()` function), flat coordinate arrays and the counts. That is about 30 lines with error handling, which is normal for C.
 - The reports are versioned by size, so the caller sets `struct_size`. The C reference documents this.
 - The C++ `gpr::neb::gpNEB` and `runOCINEB` take config structs with C++ initialisers that differ from the CLI defaults.
-- This branch adds `gpr::neb::applyPreset`, which sets the named preset `paper` on a `GPNEBConfig`, and changes nothing else here. The C and C++ interfaces are for programs that embed the library, and the gain here is in the Python layer and the documents.
+- This branch adds `gpr::neb::applyPreset`, which sets the named preset `paper` on a `GPNEBConfig`, and `gpr_neb_request_model_profile`, which sets the profile of the next GP band of a C or Fortran caller and leaves `gpr_neb_config_t` as it was. It changes nothing else here. The C and C++ interfaces are for programs that embed the library, and the gain here is in the Python layer and the documents.
 
 ## Documentation
 
@@ -136,7 +136,7 @@ Three pages cover the new calls: a Python quickstart, a how-to for starting poin
 
 ## What is left
 
-- The paper values are not a default anywhere. Making them the library default would change the numerics of every run and every test baseline, so the branch keeps the library defaults in every interface. A Python run asks for them with `preset="paper"`, and a `gprn` run passes the two flags or sets `band.converged_force` and `gp.model_profile`.
+- The paper values are not a default anywhere. Making them the library default would change the numerics of every run and every test baseline, so the branch keeps the library defaults in every interface. A Python run asks for them with `preset="paper"`, a `gprn` run passes the two flags or sets `band.converged_force` and `gp.model_profile`, and a C or Fortran caller sets `conv_tol` and calls `gpr_neb_request_model_profile`.
 - `config=` with a file or a mapping needs the loader of `gprn` and `gprd`, which a build has only with `-Duse_capnp=true`. That option is off by default, and the default build raises `UnsupportedError` for a file or a mapping.
 - A continued `neb` rebuilds the surrogate. The band engine does not read observations from a Python `GaussianProcess`. The shared `gp` collects the observations, and `dimer` uses them. Seeding the band engine would be a change in C++.
 - The NEB result carries surrogate energies for unmeasured images. A final pass that measures every image would make the band energies exact at a cost of `n_images` calls. `neb` does not do it, because the call count is the quantity the search minimises.

@@ -2174,6 +2174,10 @@ pub fn neb_request_sidpp(enable: bool) -> Result<()> {
     check(unsafe { raw::gpr_neb_request_sidpp(if enable { 1 } else { 0 }) })
 }
 
+pub fn neb_request_model_profile(profile: raw::gpr_model_profile_t) -> Result<()> {
+    check(unsafe { raw::gpr_neb_request_model_profile(profile as c_int) })
+}
+
 pub fn dimer_search_report(
     pot: &Potential,
     atoms: &Atoms,

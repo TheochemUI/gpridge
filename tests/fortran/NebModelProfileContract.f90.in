@@ -1,0 +1,12 @@
+! SPDX-License-Identifier: MIT
+! Copyright (c) gpridge developers
+!
+! Oracle calls of the GP-OIE adatom band of NebModelProfileTest.f90 under
+! the default and the classic profiles, from tests/meson.build. -1 leaves a
+! count unchecked.
+
+module neb_model_profile_contract
+  implicit none
+  integer, parameter :: extended_calls = @EXTENDED_CALLS@
+  integer, parameter :: classic_calls = @CLASSIC_CALLS@
+end module neb_model_profile_contract

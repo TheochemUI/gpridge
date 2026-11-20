@@ -2110,6 +2110,17 @@ subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+** ~gpr_neb_request_model_profile~
+
+Ask the next band search on this thread to fit its GP with a model profile, one of the GPR_PROFILE_* constants. A search without a request runs GPR_PROFILE_EXTENDED, the library default.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_model_profile(profile, stat, errmsg)
+  integer(c_int), intent(in) :: profile
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_neb_search_gp~
 
 GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold every atom of atoms (3*n_atoms values); frozen atoms stay put and the oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
@@ -2363,6 +2374,14 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_HOPT_INLA~ | 1 |
 | ~GPR_HOBJ_NLML~ | 0 |
 | ~GPR_HOBJ_LOO~ | 1 |
+
+** GP surrogate profile of a NEB band (gpr_model_profile_t)
+
+| Name | Value |
+|------+-------|
+| ~GPR_PROFILE_EXTENDED~ | 0 |
+| ~GPR_PROFILE_CHEMGP~ | 1 |
+| ~GPR_PROFILE_GPRD_ZBL~ | 2 |
 
 ** Trust distance metric (gpr_distance_metric_t)
 

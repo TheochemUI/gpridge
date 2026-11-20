@@ -2,12 +2,13 @@
 # Copyright (c) gpridge developers
 # See LICENSE for details.
 
-"""The per-thread SIDPP request must not outlive the Python NEB searches.
+"""The per-thread NEB requests must not outlive the Python NEB searches.
 
 ``neb_request_sidpp`` sets a request that the next C API NEB search on the
-thread consumes. ``gp_neb`` and ``run_ocineb`` take their settings from
-``GPNEBConfig`` and never read it, so they clear it: a request set before them
-must not reach the search that follows.
+thread consumes, and so does ``neb_request_model_profile``. ``gp_neb`` and
+``run_ocineb`` take their settings from ``GPNEBConfig`` and never read either,
+so they clear both: a request set before them must not reach the search that
+follows.
 """
 
 from __future__ import annotations
@@ -129,3 +130,12 @@ def test_python_neb_clears_the_sidpp_request(python_search):
     core.neb_request_sidpp(False)
     python_search()
     assert np.array_equal(_initial_band(), sidpp)
+
+
+@pytest.mark.parametrize("python_search", PYTHON_SEARCHES)
+def test_python_neb_clears_the_model_profile_request(python_search):
+    assert not core._model_profile_request_pending()
+    core.neb_request_model_profile(core.GPModelProfile.GPRD_ZBL)
+    assert core._model_profile_request_pending()
+    python_search()
+    assert not core._model_profile_request_pending()

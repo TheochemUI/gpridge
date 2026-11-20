@@ -100,6 +100,11 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_HOBJ_NLML = 0
   integer(c_int), parameter, public :: GPR_HOBJ_LOO  = 1
 
+  ! GP surrogate profile of a NEB band (gpr_model_profile_t)
+  integer(c_int), parameter, public :: GPR_PROFILE_EXTENDED = 0
+  integer(c_int), parameter, public :: GPR_PROFILE_CHEMGP   = 1
+  integer(c_int), parameter, public :: GPR_PROFILE_GPRD_ZBL = 2
+
   ! Trust distance metric (gpr_distance_metric_t)
   integer(c_int), parameter, public :: GPR_DIST_MAX_1D_LOG = 0
   integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
@@ -1368,6 +1373,12 @@ module gpr_optim
       integer(c_int), value :: enable
     end function
 
+    integer(c_int) function c_gpr_neb_request_model_profile(profile) &
+        bind(C, name='gpr_neb_request_model_profile')
+      import :: c_int
+      integer(c_int), value :: profile
+    end function
+
     type(c_ptr) function c_gpr_neb_search_local(oracle, user_data, atoms, &
         box, R_i, R_f, n_coords, n_images, config, local) &
         bind(C, name='gpr_neb_search_local')
@@ -2066,6 +2077,7 @@ module gpr_optim
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
   public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
   public :: gpr_neb_request_index_certificate, gpr_neb_request_sidpp
+  public :: gpr_neb_request_model_profile
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
@@ -3664,6 +3676,16 @@ contains
     flag = 0
     if (enable) flag = 1
     call report_status(c_gpr_neb_request_sidpp(flag), stat, errmsg)
+  end subroutine
+
+  !> Ask the next band search on this thread to fit its GP with a model
+  !> profile, one of the GPR_PROFILE_* constants. A search without a request
+  !> runs GPR_PROFILE_EXTENDED, the library default.
+  subroutine gpr_neb_request_model_profile(profile, stat, errmsg)
+    integer(c_int), intent(in) :: profile
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_neb_request_model_profile(profile), stat, errmsg)
   end subroutine
 
   function gpr_local_band_config_defaults() result(config)

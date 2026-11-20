@@ -271,6 +271,22 @@ typedef enum {
     GPR_DIST_EMD = 2
 } gpr_distance_metric_t;
 
+/**
+ * @brief GP surrogate profile of a NEB band, for
+ * gpr_neb_request_model_profile. The values name gpr::GPModelProfile but
+ * are not its integers: zero is the library default. CHEMGP and GPRD_ZBL
+ * select the same classic GP; the ZBL prior mean is the separate
+ * use_zbl_prior_mean field of gpr_neb_config_t.
+ */
+typedef enum {
+    GPR_PROFILE_EXTENDED = 0, /**< Library default. The other GP fields
+                                   apply as set. */
+    GPR_PROFILE_CHEMGP = 1,   /**< Classic joint energy-force GP: raw
+                                   targets and the NLML objective. */
+    GPR_PROFILE_GPRD_ZBL = 2  /**< The classic GP under the name of the
+                                   published runs. */
+} gpr_model_profile_t;
+
 /** @brief Model type tag. */
 typedef enum {
     GPR_MODEL_GP = 0, /**< Gaussian Process */
@@ -1036,6 +1052,20 @@ int gpr_neb_request_index_certificate(int enable, double step);
  * still consume the request.
  */
 int gpr_neb_request_sidpp(int enable);
+
+/**
+ * @brief Ask the next NEB search on this thread to fit its GP with a model
+ * profile. profile is a gpr_model_profile_t value. A search
+ * without a request runs the profile it ran under ABI 1.14, the library
+ * default GPR_PROFILE_EXTENDED, so gpr_neb_config_t keeps its ABI 1.14
+ * layout. Any other value is GPR_ERR_INVALID_ARG and leaves an earlier
+ * request in place. The request is consumed by that search, as the
+ * certificate request of gpr_neb_request_index_certificate is, whatever
+ * its mode. GPR_NEB_GP_OIE, GPR_NEB_GP_AIE and gpr_ocineb_search fit their
+ * GP with the profile. The local and periodic bands fit a local Cartesian
+ * GP that has no profile, and the other modes have no GP.
+ */
+int gpr_neb_request_model_profile(int profile);
 
 /**
  * @brief Minimizer configuration.

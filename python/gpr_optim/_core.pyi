@@ -1230,6 +1230,12 @@ def neb_request_sidpp(enable: bool) -> None:
     they discard a pending SIDPP request."""
     ...
 
+def neb_request_model_profile(profile: GPModelProfile) -> None:
+    """Request that the next C NEB search on this thread fit its GP with this
+    profile. The searches here that take a GPNEBConfig request its
+    model_profile themselves, which replaces this request."""
+    ...
+
 def neb_search_potential(
     potential: PotentialWrapper,
     atomic_numbers: NDArray[np.int32],

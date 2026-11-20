@@ -242,8 +242,12 @@ TEST(CapiCppWrapper, MinimizeAndNebOnLj)
     EXPECT_GT(n_calls, 0);
     EXPECT_LE(n_calls, 30);
 
-    // Local band with index certificate requested.
+    // Local band with index certificate and the default profile requested.
     capi::neb_request_index_certificate(true, 0.0);
+    EXPECT_THROW(capi::neb_request_model_profile(
+                     static_cast<capi::ModelProfile>(GPR_PROFILE_GPRD_ZBL + 1)),
+                 capi::Error);
+    capi::neb_request_model_profile(capi::ModelProfile::Extended);
     const std::vector<double> r1 = {0.0, 0.0, 0.0, 1.05, 0.0, 0.0};
     auto ncfg = capi::neb_config_defaults();
     ncfg.verbose = 0;

@@ -16,6 +16,7 @@ import gpr_optim
 from gpr_optim import (
     GPNEB,
     GPDimer,
+    GPModelProfile,
     GPNEBConfig,
     GPNEBStopReason,
     GaussianProcess,
@@ -32,6 +33,7 @@ from gpr_optim import (
     mpi_world_rank,
     mpi_world_size,
     neb_request_index_certificate,
+    neb_request_model_profile,
     neb_search_gp_potential,
     neb_search_local,
     neb_search_local_potential,
@@ -698,3 +700,71 @@ def test_marginal_likelihood_optimizer_restarts():
     facade_report = facade_gp.train_marginal_likelihood()
     assert facade_gp.fit_restarts == 1
     assert facade_report["optimizer_iterations"] == facade_gp.fit_iterations
+
+
+def _adatom_band():
+    """The adatom hop of CapiGpNebTest.c: endpoints, rgpot callable, atoms."""
+    spacing = 1.122462048309373
+    layer = np.array(
+        [[i * spacing, j * spacing, 0.0] for j in range(4) for i in range(5)]
+    ).reshape(-1)
+    layer_energy, _ = potential_lj(layer, 20)
+
+    def energy(x):
+        e, g = potential_lj(np.asarray(x, dtype=np.float64), 21)
+        return e - layer_energy, np.asarray(g)
+
+    hollow = np.array([1.5 * spacing, 1.5 * spacing, 0.8])
+    for _ in range(40000):
+        _, g = energy(np.concatenate([layer, hollow]))
+        if g[60:] @ g[60:] < 1e-20:
+            break
+        hollow -= 0.004 * g[60:]
+    r0 = np.concatenate([layer, hollow])
+    r1 = np.concatenate([layer, [4.0 * spacing - hollow[0], hollow[1], hollow[2]]])
+
+    def rgpot(positions, atomic_numbers, cell):
+        e, g = energy(np.asarray(positions).reshape(-1))
+        return float(e), (-g).reshape(-1, 3), 0.0, 0.0
+
+    atoms = gpr_optim.AtomsConfiguration()
+    atoms.positions = r0.reshape(1, -1)
+    atoms.is_frozen = np.array([[1] * 20 + [0]], dtype=np.uint8)
+    atoms.id = np.arange(21, dtype=np.uint32).reshape(1, -1)
+    atoms.atomic_nrs = np.full((1, 21), 18, dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        atoms, np.zeros(21, dtype=np.uint32), np.array([[1.35, 0.0, 0.0]]), -1.0, 1
+    )
+    return r0, r1, gpr_optim.from_rgpot(rgpot), atoms
+
+
+def test_neb_request_model_profile_and_the_profile_of_a_bridged_config():
+    for profile in GPModelProfile:
+        assert neb_request_model_profile(profile) is None
+    for bad in (99, "gprd_zbl"):
+        with pytest.raises(TypeError):
+            neb_request_model_profile(bad)
+
+    r0, r1, pot, atoms = _adatom_band()
+
+    def band(profile):
+        cfg = GPNEBConfig()
+        cfg.mode = NEBMode.GP_OIE
+        cfg.verbose = False
+        cfg.use_idpp = False
+        cfg.climbing_image = True
+        cfg.conv_tol = 0.05
+        cfg.max_outer_iter = 150
+        cfg.model_profile = profile
+        res = neb_search_gp_potential(pot, atoms, r0, r1, 5, cfg)
+        assert res.converged
+        return res.oracle_calls, res.barrier_energy
+
+    # The bridge requests the profile of its config, which replaces a
+    # pending request.
+    extended = band(GPModelProfile.EXTENDED)
+    classic = band(GPModelProfile.GPRD_ZBL)
+    assert classic != extended
+    assert band(GPModelProfile.CHEMGP) == classic
+    neb_request_model_profile(GPModelProfile.GPRD_ZBL)
+    assert band(GPModelProfile.EXTENDED) == extended

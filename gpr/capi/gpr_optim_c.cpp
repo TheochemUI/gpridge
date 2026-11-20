@@ -57,17 +57,31 @@
 static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
 
-// Consumed by the next NEB search on this thread.
+// Consumed by the next NEB search on this thread. Without a model profile
+// request the search keeps the profile of its native configuration.
 struct NebRequest {
     bool enable = false;
     double step = 0.0;
     int use_sidpp = -1;
+    bool has_model_profile = false;
+    gpr::GPModelProfile model_profile = gpr::GPModelProfile::EXTENDED;
 };
 static thread_local NebRequest g_neb_request;
 
 void gpr::capi::detail::clear_sidpp_request() noexcept
 {
     g_neb_request.use_sidpp = -1;
+}
+
+bool gpr::capi::detail::model_profile_request_pending() noexcept
+{
+    return g_neb_request.has_model_profile;
+}
+
+void gpr::capi::detail::clear_model_profile_request() noexcept
+{
+    g_neb_request.has_model_profile = false;
+    g_neb_request.model_profile = gpr::GPModelProfile::EXTENDED;
 }
 
 using gpr::capi::detail::NebRequestScope;
@@ -1091,6 +1105,33 @@ int gpr_neb_request_sidpp(int enable)
         return fail(GPR_ERR_INVALID_ARG,
                     "use_sidpp must be 0 (classic IDPP) or 1 (SIDPP)");
     g_neb_request.use_sidpp = enable;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_neb_request_model_profile(int profile)
+{
+    gpr::GPModelProfile native = gpr::GPModelProfile::EXTENDED;
+    switch (profile) {
+        case GPR_PROFILE_EXTENDED:
+            native = gpr::GPModelProfile::EXTENDED;
+            break;
+        case GPR_PROFILE_CHEMGP:
+            native = gpr::GPModelProfile::CHEMGP;
+            break;
+        case GPR_PROFILE_GPRD_ZBL:
+            native = gpr::GPModelProfile::GPRD_ZBL;
+            break;
+        default: {
+            const std::string message =
+                "model profile " + std::to_string(profile) +
+                " is not a gpr_model_profile_t: pass GPR_PROFILE_EXTENDED, "
+                "GPR_PROFILE_CHEMGP or GPR_PROFILE_GPRD_ZBL";
+            return fail(GPR_ERR_INVALID_ARG, message.c_str());
+        }
+    }
+    g_neb_request.has_model_profile = true;
+    g_neb_request.model_profile = native;
     clear_error();
     return GPR_SUCCESS;
 }
@@ -3735,10 +3776,17 @@ static void apply_sidpp_request(gpr::neb::GPNEBConfig& neb_cfg)
         neb_cfg.use_sidpp = g_neb_request.use_sidpp != 0;
 }
 
+static void apply_model_profile_request(gpr::neb::GPNEBConfig& neb_cfg)
+{
+    if (g_neb_request.has_model_profile)
+        neb_cfg.model_profile = g_neb_request.model_profile;
+}
+
 static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
 {
     apply_certificate_request(neb_cfg);
     apply_sidpp_request(neb_cfg);
+    apply_model_profile_request(neb_cfg);
     g_neb_request = {};
 }
 
@@ -4244,6 +4292,7 @@ static gpr_neb_t run_periodic_band(
     /* band.initial alone chooses the initializer, so the SIDPP request is
      * dropped unread. The certificate request goes last so that its step
      * wins over knobs.certificate_step. */
+    apply_model_profile_request(neb_cfg);
     apply_certificate_request(neb_cfg);
     g_neb_request = {};
     return run_configured_local_band(std::move(full_oracle), atoms, box,
