@@ -1,10 +1,9 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 0fdb413a30b7070eefe5fa6d09e9fbf686342079
-# Unmerged feat/engine-abi-stamp-r2 (OmniPotentRPC/rgpot#365): engine
-# ABI 1.4, the versioned Rust host loader, and complete ABI-stamp test
-# coverage. This revision already exports the stamp. uma-batched-caps,
+revision = fca10042c9345dbaeafdd150bfa0deb22f43a0d2
+# develop merge of OmniPotentRPC/rgpot#365 (feat/engine-abi-stamp-r2):
+# engine ABI 1.4, the versioned Rust host loader, and complete ABI-stamp
+# test coverage. This revision exports the stamp. uma-batched-caps,
 # meson-eigen-fallback, in-tree-prefix-include and fortran-kinds-order
-# are in this revision; aoti-deterministic-export is not. Replace this
-# pin with the merge commit once the branch lands.
+# are in this revision; aoti-deterministic-export is not.
 diff_files = rgpot/aoti-deterministic-export.patch
