@@ -4,17 +4,169 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <limits>
+#include <stdexcept>
 
 namespace gpr::optim {
 
-enum class SecantHessianMethod { Bofill };
+enum class SecantHessianMethod { BFGS, SR1, Bofill };
 
-/// Apply the measured P-RFO walk's existing Bofill/Powell symmetric
-/// Broyden direct-Hessian update to caller-owned state.
+struct SecantHessianConfig {
+    SecantHessianMethod method = SecantHessianMethod::Bofill;
+    bool consistency_check = false;
+    bool quadratic_prior_mean = false;
+    bool seed_curvature = false;
+    double consistency_relative_tolerance = 0.25;
+    double finite_difference_step = 1.0e-3;
+
+    [[nodiscard]] bool enabled() const noexcept
+    {
+        return consistency_check || quadratic_prior_mean || seed_curvature;
+    }
+};
+
+struct SecantConsistency {
+    bool available = false;
+    bool trusted = false;
+    double relative_error = std::numeric_limits<double>::infinity();
+    Eigen::VectorXd direction;
+};
+
+/// Dense symmetric Hessian estimate carried by consecutive true gradients.
+///
+/// The first usable pair supplies the isotropic BFGS scale. SR1 and Bofill
+/// start from zero, which is already a valid symmetric prior. Failed updates
+/// are reported to the caller; methods are never substituted silently.
 class SecantHessian {
 public:
-    static bool update(Eigen::MatrixXd& matrix, SecantHessianMethod,
+    explicit SecantHessian(
+        SecantHessianMethod method = SecantHessianMethod::Bofill)
+        : method_(method)
+    {
+    }
+
+    void reset()
+    {
+        hessian_.resize(0, 0);
+        previous_position_.resize(0);
+        previous_gradient_.resize(0);
+        last_step_.resize(0);
+        last_gradient_change_.resize(0);
+        pairs_ = 0;
+    }
+
+    [[nodiscard]] bool observe(const Eigen::VectorXd& position,
+                               const Eigen::VectorXd& gradient)
+    {
+        if (position.size() == 0 || gradient.size() != position.size() ||
+            !position.allFinite() || !gradient.allFinite())
+            throw std::invalid_argument(
+                "secant observation requires finite matching position and "
+                "gradient");
+        if (previous_position_.size() == 0) {
+            previous_position_ = position;
+            previous_gradient_ = gradient;
+            hessian_ = Eigen::MatrixXd::Zero(position.size(), position.size());
+            return false;
+        }
+        if (position.size() != previous_position_.size())
+            throw std::invalid_argument("secant observation dimension changed");
+
+        const Eigen::VectorXd step = position - previous_position_;
+        const Eigen::VectorXd gradient_change = gradient - previous_gradient_;
+        previous_position_ = position;
+        previous_gradient_ = gradient;
+        if (!(step.squaredNorm() > 0.0) || !step.allFinite() ||
+            !gradient_change.allFinite())
+            return false;
+
+        if (method_ == SecantHessianMethod::BFGS && pairs_ == 0) {
+            const double ss = step.squaredNorm();
+            const double ys = gradient_change.dot(step);
+            if (!(ys > 0.0) || !std::isfinite(ys)) return false;
+            hessian_.diagonal().setConstant(ys / ss);
+        }
+
+        Eigen::MatrixXd candidate = hessian_;
+        const bool updated = update(candidate, method_, step, gradient_change);
+        if (!updated || !candidate.allFinite()) return false;
+        hessian_ = (0.5 * (candidate + candidate.transpose())).eval();
+        last_step_ = step;
+        last_gradient_change_ = gradient_change;
+        ++pairs_;
+        return true;
+    }
+
+    [[nodiscard]] bool available() const noexcept
+    {
+        return pairs_ > 0 && hessian_.rows() > 0;
+    }
+    [[nodiscard]] std::size_t pairs() const noexcept
+    {
+        return pairs_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& hessian() const noexcept
+    {
+        return hessian_;
+    }
+    [[nodiscard]] const Eigen::VectorXd& referencePosition() const noexcept
+    {
+        return previous_position_;
+    }
+    [[nodiscard]] const Eigen::VectorXd& referenceGradient() const noexcept
+    {
+        return previous_gradient_;
+    }
+    [[nodiscard]] const Eigen::VectorXd& lastDirection() const noexcept
+    {
+        return last_step_;
+    }
+
+    [[nodiscard]] SecantConsistency consistency(
+        const Eigen::VectorXd& posterior_action,
+        double relative_tolerance) const
+    {
+        SecantConsistency result;
+        if (!available() || last_step_.size() == 0 ||
+            posterior_action.size() != last_step_.size() ||
+            !posterior_action.allFinite() || !(relative_tolerance >= 0.0) ||
+            !std::isfinite(relative_tolerance))
+            return result;
+        const double length = last_step_.norm();
+        if (!(length > 0.0) || !std::isfinite(length)) return result;
+        result.direction = last_step_ / length;
+        const Eigen::VectorXd measured = last_gradient_change_ / length;
+        const double scale = std::max({measured.norm(), posterior_action.norm(),
+                                       std::numeric_limits<double>::min()});
+        result.relative_error = (posterior_action - measured).norm() / scale;
+        result.available = std::isfinite(result.relative_error);
+        result.trusted =
+            result.available && result.relative_error <= relative_tolerance;
+        return result;
+    }
+
+    [[nodiscard]] double meanEnergy(const Eigen::VectorXd& position,
+                                    double reference_energy) const
+    {
+        requireMeanPoint(position, reference_energy);
+        const Eigen::VectorXd displacement = position - previous_position_;
+        return reference_energy + previous_gradient_.dot(displacement) +
+               0.5 * displacement.dot(hessian_ * displacement);
+    }
+
+    [[nodiscard]] Eigen::VectorXd meanGradient(
+        const Eigen::VectorXd& position) const
+    {
+        requireMeanPoint(position, 0.0);
+        return previous_gradient_ + hessian_ * (position - previous_position_);
+    }
+
+    /// Apply one named direct-Hessian update to caller-owned state.
+    /// False means that method's own denominator/curvature condition failed.
+    static bool update(Eigen::MatrixXd& matrix, SecantHessianMethod method,
                        const Eigen::VectorXd& step,
                        const Eigen::VectorXd& gradient_change)
     {
@@ -23,11 +175,58 @@ public:
             gradient_change.size() != matrix.rows() || !matrix.allFinite() ||
             !step.allFinite() || !gradient_change.allFinite())
             return false;
+        switch (method) {
+            case SecantHessianMethod::BFGS:
+                return updateBfgs(matrix, step, gradient_change);
+            case SecantHessianMethod::SR1:
+                return updateSr1(matrix, step, gradient_change);
+            case SecantHessianMethod::Bofill:
+                return updateBofill(matrix, step, gradient_change);
+        }
+        return false;
+    }
+
+private:
+    static bool updateBfgs(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
+                           const Eigen::VectorXd& gradient_change)
+    {
+        const double ys = gradient_change.dot(step);
+        const Eigen::VectorXd action = matrix * step;
+        const double sBs = step.dot(action);
+        if (!(ys > 0.0) || !(sBs > 0.0) || !std::isfinite(ys) ||
+            !std::isfinite(sBs))
+            return false;
+        matrix += gradient_change * gradient_change.transpose() / ys -
+                  action * action.transpose() / sBs;
+        return true;
+    }
+
+    static bool updateSr1(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
+                          const Eigen::VectorXd& gradient_change)
+    {
+        const Eigen::VectorXd residual = gradient_change - matrix * step;
+        const double denominator = residual.dot(step);
+        const double resolution =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            residual.norm() * step.norm();
+        if (!(std::abs(denominator) > resolution) ||
+            !std::isfinite(denominator))
+            return false;
+        matrix += residual * residual.transpose() / denominator;
+        return true;
+    }
+
+    // Murtagh-Sargent/Powell symmetric Broyden interpolation used by the
+    // measured P-RFO walk in AtomicDimer.
+    static bool updateBofill(Eigen::MatrixXd& matrix,
+                             const Eigen::VectorXd& step,
+                             const Eigen::VectorXd& gradient_change)
+    {
         const Eigen::VectorXd residual = gradient_change - matrix * step;
         const double rs = residual.dot(step);
         const double ss = step.squaredNorm();
         const double rr = residual.squaredNorm();
-        if (!(ss > 0.0) || !(rr > 0.0)) return false;
+        if (!(ss > 0.0) || !(rr > 0.0) || !std::isfinite(rs)) return false;
         const double phi = rs * rs / (rr * ss);
         Eigen::MatrixXd update =
             (1.0 - phi) *
@@ -39,6 +238,22 @@ public:
         matrix += 0.5 * (update + update.transpose());
         return true;
     }
+
+    void requireMeanPoint(const Eigen::VectorXd& position, double energy) const
+    {
+        if (!available() || position.size() != hessian_.rows() ||
+            !position.allFinite() || !std::isfinite(energy))
+            throw std::logic_error(
+                "quadratic secant mean requires an available matching model");
+    }
+
+    SecantHessianMethod method_;
+    Eigen::MatrixXd hessian_;
+    Eigen::VectorXd previous_position_;
+    Eigen::VectorXd previous_gradient_;
+    Eigen::VectorXd last_step_;
+    Eigen::VectorXd last_gradient_change_;
+    std::size_t pairs_ = 0;
 };
 
 }  // namespace gpr::optim
