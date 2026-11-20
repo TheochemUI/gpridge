@@ -904,7 +904,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     const gpr::neb::GPNEBConfig native;
     gpr_neb_config_t c;
     c.mode = GPR_NEB_GP_OIE;
-    c.conv_tol = 0.05;    /* eV/A; standard NEB tolerance */
+    c.conv_tol = 0.05; /* eV/A; standard NEB tolerance */
     c.max_outer_iter = 200;
     c.max_inner_iter = 100;
     c.inner_step_size = 0.01;
