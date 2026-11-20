@@ -1076,7 +1076,10 @@ public:
                     maximum =
                         std::max(maximum, sorted[index] - sorted[index - 1]);
                 }
-                fill_distances[dim] = maximum;
+                fill_distances[dim] =
+                    maximum > 0.0
+                        ? maximum
+                        : std::sqrt(std::numeric_limits<double>::epsilon());
             }
             if (has_bounds_) {
                 Eigen::VectorXd unused_separations(config_.dimension);
