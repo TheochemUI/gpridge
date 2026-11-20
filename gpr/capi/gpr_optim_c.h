@@ -142,6 +142,25 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * std::bad_alloc. No other exception maps to GPR_ERR_UNSUPPORTED, and none
  * maps to GPR_ERR_NULL_HANDLE, GPR_ERR_NOT_TRAINED or GPR_ERR_ABI.
  *
+ * GPR_ERR_NULL_HANDLE is not "a pointer argument was NULL". guard_model
+ * returns it for a NULL model and for a model that is not live. The two
+ * exceptions are gpr_model_predict_energy_variance_interval and
+ * gpr_model_get_noise_floor_report, which return it for a NULL model and
+ * do not test liveness. guard_neb returns it for a NULL NEB result and
+ * for one that is not live (gpr_neb_result_report and the three image
+ * readers). Those readers also return it when the live result has no
+ * path. gpr_potential_force and gpr_potential_force_with_uncertainty
+ * return it for a NULL potential and for one that is not live.
+ * reject_dead_atoms and reject_dead_potential return it only for a
+ * non-null handle that is not live; a NULL atoms or potential argument
+ * of a search is then GPR_ERR_INVALID_ARG, except where a local or
+ * periodic band allows a NULL atoms handle. gpr_model_init returns it
+ * for an atoms handle that is not live, and GPR_ERR_INVALID_ARG for a
+ * NULL atoms handle. usable_or_null leaves the status alone for NULL and
+ * sets GPR_ERR_NULL_HANDLE for a handle that is not live; the accessor
+ * then returns its sentinel. Destroying a handle that is not live
+ * returns GPR_ERR_INVALID_ARG.
+ *
  * Any other C++ exception that reaches the boundary of a status function
  * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
  * GPR_ERR_SIZE_LIMIT; std::invalid_argument and std::domain_error ->
@@ -657,12 +676,17 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * fields act in the GP modes GPR_NEB_GP_OIE and GPR_NEB_GP_AIE, which run
  * through gpr_neb_search_gp, gpr_neb_search_gp_potential and
  * gpr_ocineb_search (ABI 1.2): those entry points carry the atoms and the
- * GP settings the surrogate is built from. gpr_neb_search and
- * gpr_neb_search_potential run a GP mode when n_coords is 3 times an atom
- * count, with every atom moving and the gprn GP settings. A length that
- * does not name atoms is refused with GPR_ERR_INVALID_ARG. n_atoms is
- * ignored by the GP entry points, which take the atom count from the
- * atoms handle or from n_coords.
+ * GP settings the surrogate is built from. gpr_neb_search runs
+ * GPR_NEB_GP_OIE and GPR_NEB_GP_AIE when n_coords is a multiple of 3, by
+ * building all-moving atoms with gpr_atoms_create_simple and calling
+ * gpr_neb_search_gp. It returns NULL with GPR_ERR_INVALID_ARG and the
+ * message kGpModeWithoutGp only when a GP mode has n_coords % 3 != 0.
+ * gpr_neb_search_potential requires a positive multiple of 3 for every
+ * mode, then runs a GP mode with atoms built from atomic_nrs. Both
+ * return NULL with GPR_ERR_INVALID_ARG and the message kLocalModeEntry
+ * for GPR_NEB_GP_LOCAL (the potential entry checks the length first).
+ * n_atoms is ignored by the GP entry points, which take the atom count
+ * from the atoms handle or from n_coords.
  */
 typedef struct {
     gpr_neb_mode_t mode;      /**< Evaluation mode. Default: GPR_NEB_GP_OIE */
@@ -744,8 +768,9 @@ gpr_neb_config_t gpr_neb_config_defaults(void);
  * Start from gpr_local_band_config_defaults(). Lengths are Angstrom.
  * force_stop_certificate asks for the band index certificate;
  * certificate_step is the stencil displacement, and 0 keeps the library
- * step. gpr_neb_search_local is the entry point: gpr_neb_search rejects
- * GPR_NEB_GP_LOCAL.
+ * step. gpr_neb_search_local is the entry point: gpr_neb_search and
+ * gpr_neb_search_potential reject GPR_NEB_GP_LOCAL with
+ * GPR_ERR_INVALID_ARG (kLocalModeEntry).
  */
 typedef struct {
     double fraction; /**< Endpoint-displacement fraction. Default: 0.1 */
@@ -1581,11 +1606,15 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
 /**
  * @brief NEB path optimization. GPR_NEB_STANDARD, GPR_NEB_AIE and
  * GPR_NEB_OIE run without a surrogate. GPR_NEB_GP_OIE and GPR_NEB_GP_AIE,
- * including the value from gpr_neb_config_defaults, run the GP band when
- * n_coords is 3 times an atom count: every atom moves and the model is
- * the gprn NEB default. Any other length returns NULL with
- * GPR_ERR_INVALID_ARG. gpr_neb_search_gp is the entry that takes an atoms
- * handle and a model config.
+ * including the value from gpr_neb_config_defaults, run when n_coords is
+ * a multiple of 3: the call builds all-moving atoms with
+ * gpr_atoms_create_simple and continues in gpr_neb_search_gp, using the
+ * gprn NEB model. A GP mode whose n_coords is not a multiple of 3
+ * returns NULL with GPR_ERR_INVALID_ARG (kGpModeWithoutGp). That is the
+ * only GP-mode rejection. GPR_NEB_GP_LOCAL returns NULL with
+ * GPR_ERR_INVALID_ARG (kLocalModeEntry) at any length.
+ * gpr_neb_search_gp is the entry that takes an atoms handle and a model
+ * config.
  *
  * Returns a result handle (NULL on failure). Caller must destroy
  * with gpr_neb_result_destroy().
@@ -1663,9 +1692,16 @@ gpr_neb_t gpr_neb_search_periodic_potential(
     const gpr_local_band_config_t* local);
 
 /**
- * @brief Same as gpr_neb_search, but evaluates a PotentialWrapper handle. A GP
- * mode returns NULL with GPR_ERR_INVALID_ARG; gpr_neb_search_gp_potential
- * runs it.
+ * @brief gpr_neb_search over a PotentialWrapper. n_coords must be a
+ * positive multiple of 3, and atomic_nrs, box, both endpoints and config
+ * must be non-NULL. A GP mode then builds atoms from atomic_nrs
+ * (gpr_atoms_simple with those numbers) and continues in
+ * gpr_neb_search_gp_potential; being a GP mode is not an error. A length
+ * that is not a multiple of 3 fails that check for every mode, including
+ * GPR_NEB_GP_LOCAL. A local mode that passes the length check returns
+ * NULL with GPR_ERR_INVALID_ARG (kLocalModeEntry). A NULL potential is
+ * GPR_ERR_INVALID_ARG; a potential that is not live is
+ * GPR_ERR_NULL_HANDLE.
  *
  * Use this to attach an rgpot-backed PES wrapped with
  * gpr_potential_from_force_with_uncertainty. atomic_nrs has length
