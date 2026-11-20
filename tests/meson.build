@@ -37,6 +37,11 @@ endif
 if compiler_runtime_dir != ''
     test_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
 endif
+
+# A -O0 build, such as the coverage job's, runs Eigen unoptimized: the tests
+# dominated by its products and eigensolves take minutes there, not seconds.
+unoptimized_build = get_option('optimization') in ['0', 'plain']
+
 pair_directional_test = executable(
     'test_pair_local_directional',
     'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
@@ -417,7 +422,7 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# GCC 13.3.0 takes 32 GP-OIE calls and 53 OCINEB calls on this band, the
+# GCC 13.3.0 takes 32 GP-OIE calls and 50 OCINEB calls on this band, the
 # band of test_capi_gp_neb. GpNebTest.f90 checks those counts with three
 # calls of slack. The generated module only carries the linear-algebra
 # backend this build selected.
@@ -2377,8 +2382,12 @@ catch2_dep = dependency(
 )
 if catch2_dep.found()
     foreach c2 : [
-        ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
-        ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp')],
+        [
+            'test_stable_basis_nd',
+            files('gpr/ml/gp/StableBasisNDTest.cpp'),
+            unoptimized_build ? 600 : 30,
+        ],
+        ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp'), 30],
     ]
         test(
             c2.get(0),
@@ -2393,6 +2402,7 @@ if catch2_dep.found()
             ),
             workdir: meson.project_source_root(),
             env: test_env,
+            timeout: c2.get(2),
         )
     endforeach
 endif

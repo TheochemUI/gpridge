@@ -88,7 +88,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
-| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. In-process Eigen and BLAS products remain single-threaded in both modes. |
+| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's own solver in reproducible mode and the linked LAPACK, ScaLAPACK or cuSOLVER in library mode. In-process Eigen and BLAS products remain single-threaded in both modes. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. |
 | `--environment-gpu-library <PATH>` | path | unset | stdpar GPU library for environment GP fitting and prediction. |
