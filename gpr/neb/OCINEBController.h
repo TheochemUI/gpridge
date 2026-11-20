@@ -1501,6 +1501,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                        const OCINEBConfig& oci_config,
                        ActiveLearningSession& session);
 
+/// Measured min-mode curvature of the latest helped burst in this process.
+/// Quiet NaN until a burst converges to a saddle.
+double testingHelpedModeCurvature();
+
 /// runOCINEB with certificate-driven band refinement (GPNEBConfig::
 /// band_refinement_max, band_certificate_force_scale,
 /// first_attempt_wall_seconds). The first attempt uses @p session; each
