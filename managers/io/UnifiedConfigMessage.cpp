@@ -4,6 +4,8 @@
 
 #include "UnifiedConfigMessage.h"
 
+#include "CapnProtoManager.h"
+
 #ifdef USE_CAPNP
 #include <capnp/serialize.h>
 #include <fcntl.h>
@@ -206,6 +208,15 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
         static_cast<const capnp::word*>(storage.mapped),
         storage.size / sizeof(capnp::word));
     storage.message = std::make_unique<capnp::FlatArrayMessageReader>(words);
+    if (readerIsLegacyDimer(*storage.message)) {
+        toml_message_ = std::make_unique<capnp::MallocMessageBuilder>();
+        auto root = toml_message_->initRoot<gpr::schema::InputParameters>();
+        initializeDimerDefaults(root);
+        overlayLegacyDimerReader(*storage.message, root);
+        root.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
+        binary_.reset();
+        return;
+    }
     const auto version =
         storage.message->getRoot<gpr::schema::InputParameters>()
             .getSchemaVersion();

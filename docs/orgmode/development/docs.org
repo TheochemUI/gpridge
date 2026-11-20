@@ -175,6 +175,8 @@ arguments are:
 | =:needs-bin NAME= | Run only when the program is found; =gprn= and =gprd= resolve to the build tree. |
 | =:expect REGEX= | The standard output must match the regular expression. |
 | =:needs-option NAME= | Run only when the meson build has the option on, for example =use_capnp=. |
+| =:needs-hdf5= | Run only when the meson build has =use_hdf5= on. |
+| =:needs-build= | Skip the block when no build tree was passed, including under =--strict=. |
 | =:file NAME= | Write the block to =NAME= in the scratch directory so a later block can read it. |
 
 A =#+DOC_OUTPUT:= line directly before a =#+begin_example= block states what
