@@ -1606,7 +1606,10 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
  * @param lengthscales_out  Optional; receives gpr_bq_n_lengthscales() values
  *                          (lengthscales_len doubles). NULL needs length 0.
  * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_OPTIMIZER when the fit
- *         does not produce a finite posterior (the model is unchanged).
+ *         does not produce a finite posterior (the model is unchanged);
+ *         GPR_ERR_CHOLESKY for a covariance that does not factor at fixed
+ *         hyperparameters; GPR_ERR_ALLOC and GPR_ERR_SIZE_LIMIT keep their own
+ *         status instead of becoming GPR_ERR_OPTIMIZER.
  */
 int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
                                        gpr_bq_fit_report_t* report,

@@ -10,6 +10,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -628,5 +630,43 @@ TEST(CapiBqCoverage, FailedTrialsAreReportedAndAnAllFailedFitIsAnError)
                                                  scale, 1),
               GPR_SUCCESS);
     EXPECT_EQ(report.failed_trials, 0);
+    gpr_bq_destroy(bq);
+}
+
+TEST(CapiBqCoverage, AFitFailureKeepsItsStatusInsteadOfBecomingOptimizer)
+{
+    gpr_bq_t bq = trainedMarginalLikelihoodHandle();
+    double scale[1] = {};
+    double before[1] = {};
+    ASSERT_EQ(gpr_bq_get_lengthscales_checked(bq, before, 1), GPR_SUCCESS);
+
+    {
+        const FaultScope scope([](int) -> bool { throw std::bad_alloc(); });
+        EXPECT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML,
+                                                     nullptr, scale, 1),
+                  GPR_ERR_ALLOC);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_ALLOC);
+    }
+    {
+        const FaultScope scope(
+            [](int) -> bool { throw std::length_error("too long"); });
+        EXPECT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML,
+                                                     nullptr, scale, 1),
+                  GPR_ERR_SIZE_LIMIT);
+        EXPECT_STREQ(gpr_last_error(), "too long");
+    }
+    {
+        const FaultScope scope(
+            [](int) -> bool { throw std::runtime_error("internal fault"); });
+        EXPECT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML,
+                                                     nullptr, scale, 1),
+                  GPR_ERR_INTERNAL);
+    }
+    double after[1] = {};
+    ASSERT_EQ(gpr_bq_get_lengthscales_checked(bq, after, 1), GPR_SUCCESS);
+    EXPECT_DOUBLE_EQ(before[0], after[0]);
+    EXPECT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML, nullptr,
+                                                 scale, 1),
+              GPR_SUCCESS);
     gpr_bq_destroy(bq);
 }
