@@ -396,8 +396,15 @@ double roundUpToDouble(Work value)
 // fma remainder for a quotient), and steps one binary64 in the direction the
 // error points when it is nonzero. The result is the correctly directed
 // rounding of the exact value, so it is a rigorous bound and does not depend
-// on the thread, the rank count or the rounding mode of the caller. Needs
-// IEEE binary64 and no -ffast-math, as the rest of this header does.
+// on the thread, the rank count or the rounding mode of the caller. A product
+// or quotient below kUnderflowGuard is the one exception: it steps outward
+// unconditionally, so it is a bound at most one binary64 looser. No bound
+// crosses zero: the exact product or quotient has the sign of the operands,
+// so the lower bound of a positive one is at least +0 and the upper bound of
+// a negative one at most -0. A finite exact value whose rounding overflowed
+// is bounded toward zero by the largest finite binary64, not by the
+// infinity. A NaN operand, 0 * inf and inf - inf give NaN. Needs IEEE
+// binary64 and no -ffast-math, as the rest of this header does.
 namespace directed {
 
 inline double stepUp(double x)
@@ -414,10 +421,20 @@ inline double stepDown(double x)
 // or quotient that small is rounded outward unconditionally.
 inline constexpr double kUnderflowGuard = 0x1p-960;
 
+// The rounded result of two finite operands is infinite: the exact value is
+// finite and beyond the largest binary64.
+inline bool finiteOverflow(double a, double b, double rounded)
+{
+    return std::isinf(rounded) && std::isfinite(a) && std::isfinite(b);
+}
+
 inline double addUp(double a, double b)
 {
     const double s = a + b;
-    if (!std::isfinite(s)) return s;
+    if (!std::isfinite(s))
+        return finiteOverflow(a, b, s) && s < 0.0
+                   ? std::numeric_limits<double>::lowest()
+                   : s;
     const double bb = s - a;
     const double err = (a - (s - bb)) + (b - bb);
     return err > 0.0 ? stepUp(s) : s;
@@ -426,7 +443,10 @@ inline double addUp(double a, double b)
 inline double addDown(double a, double b)
 {
     const double s = a + b;
-    if (!std::isfinite(s)) return s;
+    if (!std::isfinite(s))
+        return finiteOverflow(a, b, s) && s > 0.0
+                   ? std::numeric_limits<double>::max()
+                   : s;
     const double bb = s - a;
     const double err = (a - (s - bb)) + (b - bb);
     return err < 0.0 ? stepDown(s) : s;
@@ -445,27 +465,48 @@ inline double subDown(double a, double b)
 inline double mulUp(double a, double b)
 {
     const double p = a * b;
-    if (!std::isfinite(p)) return p;
+    if (!std::isfinite(p))
+        return finiteOverflow(a, b, p) && p < 0.0
+                   ? std::numeric_limits<double>::lowest()
+                   : p;
+    if (a == 0.0 || b == 0.0) return 0.0;
     if (std::fabs(p) < kUnderflowGuard)
-        return p == 0.0 && (a == 0.0 || b == 0.0) ? 0.0 : stepUp(p);
+        return p == 0.0 && std::signbit(a) != std::signbit(b) ? -0.0
+                                                              : stepUp(p);
     return std::fma(a, b, -p) > 0.0 ? stepUp(p) : p;
 }
 
 inline double mulDown(double a, double b)
 {
     const double p = a * b;
-    if (!std::isfinite(p)) return p;
+    if (!std::isfinite(p))
+        return finiteOverflow(a, b, p) && p > 0.0
+                   ? std::numeric_limits<double>::max()
+                   : p;
+    if (a == 0.0 || b == 0.0) return 0.0;
     if (std::fabs(p) < kUnderflowGuard)
-        return p == 0.0 && (a == 0.0 || b == 0.0) ? 0.0 : stepDown(p);
+        return p == 0.0 && std::signbit(a) == std::signbit(b) ? 0.0
+                                                              : stepDown(p);
     return std::fma(a, b, -p) < 0.0 ? stepDown(p) : p;
 }
 
-// Quotient rounded up. The divisor is nonzero.
+// Quotient rounded up. The divisor is nonzero. The fma remainder a - q b is
+// exact when |a| >= kUnderflowGuard; below it the remainder can underflow to
+// zero and hide a quotient that rounded down, so a small dividend is scaled
+// with its divisor by 2^200 first, which is exact and keeps the quotient.
 inline double divUp(double a, double b)
 {
+    if (a != 0.0 && std::fabs(a) < kUnderflowGuard && std::fabs(b) < 0x1p+800)
+        return divUp(a * 0x1p+200, b * 0x1p+200);
     const double q = a / b;
-    if (!std::isfinite(q)) return q;
-    if (std::fabs(q) < kUnderflowGuard) return a == 0.0 ? 0.0 : stepUp(q);
+    if (!std::isfinite(q))
+        return finiteOverflow(a, b, q) && b != 0.0 && q < 0.0
+                   ? std::numeric_limits<double>::lowest()
+                   : q;
+    if (a == 0.0 || std::isinf(b)) return q;
+    if (std::fabs(q) < kUnderflowGuard)
+        return q == 0.0 && std::signbit(a) != std::signbit(b) ? -0.0
+                                                              : stepUp(q);
     const double remainder = std::fma(-q, b, a);
     const bool exact_above = (remainder > 0.0) == (b > 0.0) && remainder != 0.0;
     return exact_above ? stepUp(q) : q;
@@ -614,46 +655,14 @@ double scaledUpperBound(double value, const VarianceScaleEnclosure<Work>& scale)
 }
 
 // The exact product a * b of two binary64 values, as the nearest binary64
-// not above and not below it. The product error is formed with fma, so the
-// bounds are exact where the error is representable. Where the product is
-// near the subnormal range the error is not, and both bounds step outward.
+// not above and not below it (directed::mulDown and mulUp). The bounds are
+// exact where the fma error is representable; near the subnormal range both
+// step outward without crossing zero. A NaN operand and 0 * inf have no
+// product, and both bounds are NaN.
 inline void outwardProduct(double a, double b, double& down, double& up)
 {
-    const double inf = std::numeric_limits<double>::infinity();
-    if (a == 0.0 || b == 0.0) {
-        down = 0.0;
-        up = 0.0;
-        return;
-    }
-    const double product = a * b;
-    if (!std::isfinite(product)) {
-        // Overflow of finite operands has the largest finite value below it.
-        const bool overflow = std::isfinite(a) && std::isfinite(b);
-        down = (overflow && product > 0.0) ? std::numeric_limits<double>::max()
-                                           : product;
-        up = (overflow && product < 0.0) ? std::numeric_limits<double>::lowest()
-                                         : product;
-        return;
-    }
-    if (std::abs(product) < std::ldexp(1.0, -960)) {
-        // The error is not representable here, so step one binary64 outward
-        // from the rounded product, but never across zero: the exact product
-        // has the sign of the operands, so an underflowed product of two
-        // positive numbers has a lower bound of 0 rather than -DBL_TRUE_MIN,
-        // and a negative one an upper bound of 0 rather than +DBL_TRUE_MIN.
-        const bool negative = std::signbit(a) != std::signbit(b);
-        down = std::nextafter(product, -inf);
-        up = std::nextafter(product, inf);
-        if (negative) {
-            if (up > 0.0) up = 0.0;
-        } else {
-            if (down < 0.0) down = 0.0;
-        }
-        return;
-    }
-    const double error = std::fma(a, b, -product);
-    down = error < 0.0 ? std::nextafter(product, -inf) : product;
-    up = error > 0.0 ? std::nextafter(product, inf) : product;
+    down = directed::mulDown(a, b);
+    up = directed::mulUp(a, b);
 }
 
 }  // namespace extended
