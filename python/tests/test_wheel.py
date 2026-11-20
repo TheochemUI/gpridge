@@ -85,12 +85,16 @@ def test_core_imports_and_versions_agree():
 def test_engine_library_loads():
     path = engine_module._default_library_path()
     if not os.environ.get("GPR_ENGINE_LIBRARY"):
+        _require_installed_gpr_optim()
         # An installed wheel resolves the copy inside the package.
         assert os.path.dirname(path) == engine_module._PACKAGE_DIR
     ctypes.CDLL(path)
 
 
 def test_engine_answers_a_cold_query_from_the_oracle():
+    if not os.environ.get("GPR_ENGINE_LIBRARY"):
+        _require_installed_gpr_optim()
+
     def morse(positions, atomic_numbers, box):
         d = positions[1] - positions[0]
         r = float(np.linalg.norm(d))

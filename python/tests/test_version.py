@@ -37,8 +37,12 @@ def test_version_matches_meson_and_the_installed_metadata():
     assert project.get("dynamic") == ["version"]
     assert "version" not in project
     assert gpr_optim.__version__ == version
-    assert metadata.version("gpr_optim") == version
     assert "__version__" in gpr_optim.__all__
+    try:
+        installed = metadata.version("gpr_optim")
+    except metadata.PackageNotFoundError:
+        pytest.skip("gpr_optim is not installed")
+    assert installed == version
 
 
 def test_without_core_the_metadata_version_is_used(monkeypatch):
