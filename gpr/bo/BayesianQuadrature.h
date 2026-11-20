@@ -35,6 +35,17 @@ public:
     using BayesianQuadratureInferenceError::BayesianQuadratureInferenceError;
 };
 
+/// The covariance matrix did not factor: it is singular or not positive
+/// definite at the stored hyperparameters. The C API reports it as
+/// GPR_ERR_CHOLESKY wherever a fixed covariance is factored, and the
+/// hyperparameter optimizer counts it as a failed trial like any other
+/// BayesianQuadratureNumericalError.
+class BayesianQuadratureCholeskyError
+    : public BayesianQuadratureNumericalError {
+public:
+    using BayesianQuadratureNumericalError::BayesianQuadratureNumericalError;
+};
+
 enum class BayesianQuadratureKernel {
     SquaredExponential,
     Matern32Product,
