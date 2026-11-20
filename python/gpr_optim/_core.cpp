@@ -4463,6 +4463,8 @@ NB_MODULE(_core, m) {
               &gpr::optim::MinimizationConfig::max_training_points)
       .def_rw("fps_history", &gpr::optim::MinimizationConfig::fps_history)
       .def_rw("jitter_sigma2", &gpr::optim::MinimizationConfig::jitter_sigma2)
+      .def_rw("use_hssvd_solver",
+              &gpr::optim::MinimizationConfig::use_hssvd_solver)
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
       .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
 

@@ -940,8 +940,7 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     // measurement batch: it is not an index into all_obs.
     if (pruned && gpr_model != nullptr && all_obs.R.rows() > 0 &&
         gpr_model->hasBeenOptimized()) {
-        const Eigen::VectorXd theta = gpr_model->packInlaHyperparameters();
-        if (theta.size() > 0) gpr_model->setParameters(theta);
+        gpr_model->invalidateTrainingFactorCache();
         gpr_model->updateModelWithFullData(all_obs);
         optimized_all_obs_revision_ = all_obs_revision_;
     }
@@ -984,8 +983,9 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
     const Eigen::VectorXd theta_before = gpr_model->fittedKernelParameters();
     const double noise_before = gpr_model->likelihoodNoiseVariance();
     // Null path: reseed, then the stationarity refresh, then optimize.
-    // A policy snapshots theta first so a freeze can put that theta back
-    // onto a factor of the rows that remain.
+    // A policy consults should_retrain_hyperparameters before reseeding so a
+    // freeze keeps the existing theta and output transform intact and can
+    // either extend or rebuild the factor according to should_rebuild_factor.
     if (training_policy_ == nullptr) {
         gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
                                       reinitialize, reinitialize);
@@ -996,34 +996,46 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
             !refreshGPRModelFixedThetaIfObjectiveStationary();
         if (engine_optimizes) optimizeGPRModel();
     } else {
-        const Eigen::VectorXd policy_theta =
-            gpr_model->packInlaHyperparameters();
-        const double policy_noise = gpr_model->likelihoodNoiseVariance();
-        gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
-                                      reinitialize, reinitialize);
-        const bool engine_optimizes =
-            measured_trial_rejected ||
-            gpr_model->hasPendingActivePosteriorRefit() ||
-            gpr_model->hasPendingResidualModelRefit() || !restricted_refit ||
-            !refreshGPRModelFixedThetaIfObjectiveStationary();
-        if (engine_optimizes) {
-            gpr::policy::SearchState state;
-            state.kind = gpr::policy::SearchKind::Dimer;
-            state.oracle_calls = static_cast<int>(getNumEvaluations());
-            state.training_size = static_cast<int>(all_obs.R.rows());
-            state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
-            state.engine_would_retrain = true;
-            state.engine_would_rebuild_factor = true;
-            state.gp = gpr_model;
-            if (training_policy_->should_retrain_hyperparameters(state)) {
-                optimizeGPRModel();
-            } else if (all_obs.R.rows() > 0) {
-                if (policy_theta.size() > 0)
-                    gpr_model->setParameters(policy_theta);
-                if (policy_noise > 0.0) {
-                    (void)gpr_model->setLikelihoodNoiseVariance(policy_noise,
-                                                                &all_obs);
-                } else {
+        const bool unseeded = !gpr_model->isDecomposedSuccessfully() &&
+                              !gpr_model->hasBeenOptimized();
+        if (unseeded && all_obs.R.rows() > 0) {
+            gpr_model->setHyperparameters(all_obs, atoms_config, reinitialize,
+                                          reinitialize, reinitialize);
+        }
+        gpr::policy::SearchState state;
+        state.kind = gpr::policy::SearchKind::Dimer;
+        state.oracle_calls = static_cast<int>(getNumEvaluations());
+        state.training_size = static_cast<int>(all_obs.R.rows());
+        state.hyperparameter_refits = static_cast<int>(gp_optimize_calls_);
+        state.engine_would_retrain = true;
+        state.engine_would_rebuild_factor = true;
+        state.gp = gpr_model;
+        if (training_policy_->should_retrain_hyperparameters(state)) {
+            if (!unseeded) {
+                gpr_model->setHyperparameters(all_obs, atoms_config,
+                                              reinitialize, reinitialize,
+                                              reinitialize);
+            }
+            const bool engine_optimizes =
+                measured_trial_rejected ||
+                gpr_model->hasPendingActivePosteriorRefit() ||
+                gpr_model->hasPendingResidualModelRefit() ||
+                !restricted_refit ||
+                !refreshGPRModelFixedThetaIfObjectiveStationary();
+            if (engine_optimizes) optimizeGPRModel();
+        } else {
+            const bool rebuild = training_policy_->should_rebuild_factor(state);
+            gpr_model->clearModeRefitHint();
+            if (all_obs.R.rows() == 0) {
+                gpr_model->invalidateTrainingFactorCache();
+            } else {
+                const bool own_model = !uses_external_gp_;
+                if (!rebuild && own_model && !gpr_model->hasActivePosterior() &&
+                    gpr_model->trainingFactorAppendable(all_obs.R.rows())) {
+                    gpr_model->updateModelWithFullData(all_obs);
+                    ++fixed_theta_refresh_calls_;
+                } else if (!pruned || !gpr_model->isDecomposedSuccessfully()) {
+                    if (rebuild) gpr_model->invalidateTrainingFactorCache();
                     gpr_model->updateModelWithFullData(all_obs);
                 }
                 markGPRModelOptimizedForObservedData();

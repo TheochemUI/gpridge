@@ -8444,6 +8444,11 @@ bool optimizeUnlessPolicy(GaussianProcessRegression& gp,
                           const GPNEBResult& result)
 {
     if (config.training_policy != nullptr) {
+        const bool unseeded =
+            !gp.isDecomposedSuccessfully() && !gp.hasBeenOptimized();
+        if (unseeded && training.R.rows() > 0) {
+            gp.setHyperparameters(training, atoms, reinit, reinit, reinit);
+        }
         policy::SearchState state;
         state.kind = config.training_search_kind;
         state.iteration = iteration;
@@ -8454,19 +8459,26 @@ bool optimizeUnlessPolicy(GaussianProcessRegression& gp,
         state.engine_would_rebuild_factor = true;
         state.gp = &gp;
         if (!config.training_policy->should_retrain_hyperparameters(state)) {
-            // setHyperparameters would reseed. Keep the theta the policy
-            // just read and factor the rows that remain. A prune is not
-            // a suffix, so the append path is not used here.
-            const Eigen::VectorXd theta = gp.packInlaHyperparameters();
-            const double noise = gp.likelihoodNoiseVariance();
-            if (theta.size() > 0) gp.setParameters(theta);
-            if (training.R.rows() > 0 && noise > 0.0) {
-                (void)gp.setLikelihoodNoiseVariance(noise, training);
-            } else if (training.R.rows() > 0) {
-                gp.updateModelWithFullData(training);
+            const bool rebuild =
+                config.training_policy->should_rebuild_factor(state);
+            gp.clearModeRefitHint();
+            if (training.R.rows() == 0) {
+                gp.invalidateTrainingFactorCache();
+                return false;
             }
+            if (!rebuild && gp.trainingFactorAppendable(training.R.rows())) {
+                gp.updateModelWithFullData(training);
+                return false;
+            }
+            if (rebuild) gp.invalidateTrainingFactorCache();
+            gp.updateModelWithFullData(training);
             return false;
         }
+        if (!unseeded) {
+            gp.setHyperparameters(training, atoms, reinit, reinit, reinit);
+        }
+        gp.optimize(training);
+        return true;
     }
     gp.setHyperparameters(training, atoms, reinit, reinit, reinit);
     gp.optimize(training);

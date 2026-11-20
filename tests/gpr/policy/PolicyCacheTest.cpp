@@ -16,6 +16,7 @@
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
+#include "gpr/optimization/GPMinimizer.h"
 #include "gpr/policy/TrainingPolicy.h"
 #include "gpr/potentials/AnalyticalPotentials.h"
 
@@ -266,6 +267,7 @@ namespace gpr::tests {
 class PolicyCacheTest : public ::testing::Test {
 public:
     static void pruneAndFreezeDimer();
+    static void dimerHonoursShouldRebuildFactorAndPreservesTheta();
 };
 
 void PolicyCacheTest::pruneAndFreezeDimer()
@@ -436,5 +438,279 @@ TEST(PolicyCacheTest, RandomizedPruneAndFreezeMatchesAFreshRefit)
         expectMatchesFresh(session.gp, session.training_obs, params, atoms,
                            theta, pairAt(1.55));
         session.policy_context = nullptr;
+    }
+}
+
+namespace {
+
+struct RebuildTogglePolicy : gpr::policy::TrainingPolicy {
+    int freeze_after_refits = 0;
+    bool rebuild = true;
+    mutable int rebuild_queries = 0;
+    mutable std::size_t observed_incremental = 0;
+    mutable std::size_t observed_full = 0;
+
+    bool should_retrain_hyperparameters(
+        const gpr::policy::SearchState& state) const override
+    {
+        if (state.gp != nullptr && rebuild_queries > 0) {
+            observed_incremental =
+                state.gp->incrementalCholeskyUpdatesForTesting();
+            observed_full = state.gp->fullCholeskyFactorizationsForTesting();
+        }
+        if (state.hyperparameter_refits < freeze_after_refits) {
+            return true;
+        }
+        return false;
+    }
+
+    bool should_rebuild_factor(
+        const gpr::policy::SearchState& state) const override
+    {
+        if (rebuild_queries == 0 && state.gp != nullptr) {
+            state.gp->resetIncrementalCholeskyCountersForTesting();
+        }
+        ++rebuild_queries;
+        return rebuild;
+    }
+
+    bool should_call_oracle(
+        const gpr::policy::SearchState& state) const override
+    {
+        if (state.gp != nullptr && rebuild_queries > 0) {
+            observed_incremental =
+                state.gp->incrementalCholeskyUpdatesForTesting();
+            observed_full = state.gp->fullCholeskyFactorizationsForTesting();
+        }
+        return state.engine_would_call_oracle;
+    }
+};
+
+}  // namespace
+
+namespace gpr::tests {
+
+void PolicyCacheTest::dimerHonoursShouldRebuildFactorAndPreservesTheta()
+{
+    for (const bool rebuild_flag: {false, true}) {
+        atmd::AtomicDimer dimer;
+        const gpr::InputParameters params = twoAtomParams();
+        dimer.atoms_config = twoAtomAtoms();
+        dimer.gpr_model->initialize(params, dimer.atoms_config);
+        dimer.gpr_model->setHssvdBackend(false);
+        constexpr int n_init = 4;
+        dimer.all_obs.R.resize(n_init, 6);
+        dimer.all_obs.E.resize(n_init, 1);
+        dimer.all_obs.G.resize(n_init, 6);
+        for (int i = 0; i < n_init; ++i) {
+            const Eigen::VectorXd x = pairAt(1.25 + 0.08 * i);
+            const auto [energy, gradient] = ljAt(x);
+            dimer.all_obs.R.row(i) = x.transpose();
+            dimer.all_obs.E(i, 0) = energy;
+            dimer.all_obs.G.row(i) = gradient.transpose();
+        }
+        dimer.N_obs_init = n_init;
+        dimer.stop_citeria_dimer.force = 0.05;
+        dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config);
+        dimer.gpr_model->optimize(dimer.all_obs);
+        dimer.applyLikelihoodNoiseFloorAfterRefit();
+        dimer.markGPRModelOptimizedForObservedData();
+
+        // Enable stationarity skip as well to verify a freeze never leaves
+        // a reseeded theta or altered output normalization behind.
+        dimer.gpr_model->setObjectiveStationaritySkipAuto(true);
+        dimer.gpr_model->setLaplaceSkipScgThreshold(1e12);
+
+        const Eigen::VectorXd theta_before =
+            dimer.gpr_model->packInlaHyperparameters();
+        const double noise_before = dimer.gpr_model->likelihoodNoiseVariance();
+        const double mean_before = dimer.gpr_model->outputMean();
+        const double scale_before = dimer.gpr_model->outputScale();
+
+        // Append one new row so the cached 4-row factor is a strict prefix.
+        const Eigen::VectorXd extra = pairAt(1.25 + 0.08 * n_init);
+        const auto [e_extra, g_extra] = ljAt(extra);
+        dimer.all_obs.R.conservativeResize(n_init + 1, 6);
+        dimer.all_obs.E.conservativeResize(n_init + 1, 1);
+        dimer.all_obs.G.conservativeResize(n_init + 1, 6);
+        dimer.all_obs.R.row(n_init) = extra.transpose();
+        dimer.all_obs.E(n_init, 0) = e_extra;
+        dimer.all_obs.G.row(n_init) = g_extra.transpose();
+
+        RebuildTogglePolicy policy;
+        policy.freeze_after_refits = 0;
+        policy.rebuild = rebuild_flag;
+        dimer.setTrainingPolicy(&policy);
+
+        gpr::Observation witness;
+        witness.R = dimer.all_obs.R.row(0);
+        witness.E = dimer.all_obs.E.row(0);
+        witness.G = dimer.all_obs.G.row(0);
+        gpr::Coord axis = gpr::Coord::Zero(1, 6);
+        axis(0, 3) = 1.0;
+
+        // Pass reinitialize=true and restricted_refit candidates: freeze must
+        // still keep theta_before and output transform bit-for-bit intact.
+        dimer.refitGPRModel(true, witness, axis);
+        EXPECT_EQ(policy.rebuild_queries, 1);
+        if (rebuild_flag) {
+            EXPECT_EQ(dimer.gpr_model->incrementalCholeskyUpdatesForTesting(),
+                      0u);
+            EXPECT_EQ(dimer.gpr_model->fullCholeskyFactorizationsForTesting(),
+                      1u);
+        } else {
+            EXPECT_EQ(dimer.gpr_model->incrementalCholeskyUpdatesForTesting(),
+                      1u);
+            EXPECT_EQ(dimer.gpr_model->fullCholeskyFactorizationsForTesting(),
+                      0u);
+        }
+        const Eigen::VectorXd theta_after =
+            dimer.gpr_model->packInlaHyperparameters();
+        ASSERT_EQ(theta_after.size(), theta_before.size());
+        EXPECT_EQ(0, std::memcmp(theta_after.data(), theta_before.data(),
+                                 sizeof(double) * static_cast<std::size_t>(
+                                                      theta_before.size())));
+        EXPECT_DOUBLE_EQ(dimer.gpr_model->likelihoodNoiseVariance(),
+                         noise_before);
+        EXPECT_DOUBLE_EQ(dimer.gpr_model->outputMean(), mean_before);
+        EXPECT_DOUBLE_EQ(dimer.gpr_model->outputScale(), scale_before);
+
+        // Also check restricted_refit=true (reinitialize=false) with
+        // stationarity skip active.
+        const Eigen::VectorXd extra2 = pairAt(1.25 + 0.08 * (n_init + 1));
+        const auto [e_extra2, g_extra2] = ljAt(extra2);
+        dimer.all_obs.R.conservativeResize(n_init + 2, 6);
+        dimer.all_obs.E.conservativeResize(n_init + 2, 1);
+        dimer.all_obs.G.conservativeResize(n_init + 2, 6);
+        dimer.all_obs.R.row(n_init + 1) = extra2.transpose();
+        dimer.all_obs.E(n_init + 1, 0) = e_extra2;
+        dimer.all_obs.G.row(n_init + 1) = g_extra2.transpose();
+        dimer.refitGPRModel(false, witness, axis);
+        EXPECT_EQ(policy.rebuild_queries, 2);
+        const Eigen::VectorXd theta_after2 =
+            dimer.gpr_model->packInlaHyperparameters();
+        EXPECT_EQ(0, std::memcmp(theta_after2.data(), theta_before.data(),
+                                 sizeof(double) * static_cast<std::size_t>(
+                                                      theta_before.size())));
+        EXPECT_DOUBLE_EQ(dimer.gpr_model->outputMean(), mean_before);
+        EXPECT_DOUBLE_EQ(dimer.gpr_model->outputScale(), scale_before);
+        dimer.setTrainingPolicy(nullptr);
+    }
+}
+
+}  // namespace gpr::tests
+
+TEST(PolicyCacheTest, DimerHonoursShouldRebuildFactorAndPreservesTheta)
+{
+    gpr::tests::PolicyCacheTest::
+        dimerHonoursShouldRebuildFactorAndPreservesTheta();
+}
+
+TEST(PolicyCacheTest, SessionHonoursShouldRebuildFactor)
+{
+    for (const bool rebuild_flag: {false, true}) {
+        gpr::neb::ActiveLearningSession session;
+        const gpr::InputParameters params = twoAtomParams();
+        const gpr::AtomsConfiguration atoms = twoAtomAtoms();
+        session.gp_setup = [params, atoms](gpr::InputParameters& out_params,
+                                           gpr::AtomsConfiguration& out_atoms) {
+            out_params = params;
+            out_atoms = atoms;
+        };
+        session.initialise();
+        session.gp.setHssvdBackend(false);
+        for (int i = 0; i < 4; ++i) {
+            const Eigen::VectorXd x = pairAt(1.25 + 0.08 * i);
+            const auto [e, g] = ljAt(x);
+            session.appendObservation(x, e, g);
+        }
+        session.refitGP(true);
+        const Eigen::VectorXd extra = pairAt(1.25 + 0.08 * 4);
+        const auto [energy, gradient] = ljAt(extra);
+        session.appendObservation(extra, energy, gradient);
+
+        RebuildTogglePolicy policy;
+        policy.freeze_after_refits = 0;
+        policy.rebuild = rebuild_flag;
+        gpr::policy::PolicyContext context;
+        context.policy = &policy;
+        context.kind = gpr::policy::SearchKind::Neb;
+        session.policy_context = &context;
+
+        EXPECT_FALSE(session.refitGP(false));
+        EXPECT_EQ(policy.rebuild_queries, 1);
+        if (rebuild_flag) {
+            EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(), 0u);
+            EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(), 1u);
+        } else {
+            EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(), 1u);
+            EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(), 0u);
+        }
+        session.policy_context = nullptr;
+    }
+}
+
+TEST(PolicyCacheTest, MinimizerHonoursShouldRebuildFactor)
+{
+    const gpr::AtomsConfiguration atoms = twoAtomAtoms();
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 3;
+    config.max_oracle_calls = 10;
+    config.gp_train_iter = 4;
+    config.n_initial_perturb = 1;
+    config.trust_radius = 1e-4;
+    config.max_move = 0.05;
+    config.conv_tol = 1e-8;
+    config.use_hssvd_solver = false;
+    config.verbose = false;
+    config.seed = 42;
+    const Eigen::VectorXd start = pairAt(1.4);
+
+    for (const bool rebuild_flag: {false, true}) {
+        RebuildTogglePolicy policy;
+        policy.freeze_after_refits = 1;
+        policy.rebuild = rebuild_flag;
+        const auto res =
+            gpr::optim::gp_minimize(ljAt, start, atoms, config, &policy);
+        EXPECT_TRUE(std::isfinite(res.e_final));
+        EXPECT_EQ(policy.rebuild_queries, 2);
+        if (rebuild_flag) {
+            EXPECT_EQ(policy.observed_incremental, 0u);
+            EXPECT_EQ(policy.observed_full, 2u);
+        } else {
+            EXPECT_EQ(policy.observed_incremental, 2u);
+            EXPECT_EQ(policy.observed_full, 0u);
+        }
+    }
+}
+
+TEST(PolicyCacheTest, NonSessionGpnebHonoursShouldRebuildFactor)
+{
+    gpr::neb::ActiveLearningSession template_session;
+    prepareSession(template_session, 2, false);
+    for (const bool rebuild_flag: {false, true}) {
+        gpr::neb::GPNEBConfig config = shortNeb(template_session);
+        config.attach_manifold_chart = false;
+        config.use_hssvd_solver = false;
+        config.principled_nugget = false;
+        config.conv_tol = 1e-12;
+        config.max_outer_iter = 2;
+        RebuildTogglePolicy policy;
+        policy.freeze_after_refits = 1;
+        policy.rebuild = rebuild_flag;
+        config.training_policy = &policy;
+        const Eigen::VectorXd initial = pairAt(1.3);
+        const Eigen::VectorXd final_state = pairAt(1.7);
+        const auto res =
+            gpr::neb::gpNEB(ljAt, initial, final_state, 3, config, nullptr);
+        EXPECT_EQ(res.hyperparameter_refits, 1);
+        EXPECT_EQ(policy.rebuild_queries, 2);
+        if (rebuild_flag) {
+            EXPECT_EQ(policy.observed_incremental, 0u);
+            EXPECT_EQ(policy.observed_full, 1u);
+        } else {
+            EXPECT_EQ(policy.observed_incremental, 1u);
+            EXPECT_EQ(policy.observed_full, 0u);
+        }
     }
 }
