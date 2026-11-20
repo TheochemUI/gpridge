@@ -168,9 +168,11 @@ departure of the retained row from unit norm.
 
 Scaling to physical units is done outward in the working type. The scale
 $y^2 c$ is enclosed with one working step on each side, each endpoint takes
-the enclosing end of the scale and is rounded outward to binary64, and the
-noise report decides =certified= from the scaled endpoints. The noise report
-uses the same enclosure, calibration included, and not a binary64
-$y \cdot y$. A scaled product beyond binary64 is bounded by $+\infty$ above
+the enclosing end of the scale and is rounded outward to binary64. The noise
+report uses the same enclosure with $c = 1$, not a binary64 $y \cdot y$, and
+decides =certified= from the scaled endpoints: its values are in the units of
+=gpr_model_get_sigma2=, and the LOO calibration $c$ rescales predicted
+variance, never the noise or the certificate gap. A scaled product beyond
+binary64 is bounded by $+\infty$ above
 and the largest finite value below. A NaN, or a double-double with a
 non-finite low limb, has no bound and raises an error.

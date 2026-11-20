@@ -17563,9 +17563,8 @@ TEST_F(GaussianProcessRegressionTest,
             this->hssvdBasisForTesting().borderedAssemblyErrorForTesting());
     ASSERT_LT(eps_k_reference.rank, this->hssvdBasisForTesting().numObs());
     ASSERT_EQ(eps_k_reference.lambda_min_cert, gpr_test::BorderedWork(0));
-    const double expected_gap = gpr_test::referenceCertificateGap(
-        eps_k_reference, this->outputScale(),
-        this->hssvdVarianceCalibrationFactorForTesting());
+    const double expected_gap =
+        gpr_test::referenceCertificateGap(eps_k_reference, this->outputScale());
 
     gpr::BorderedNoiseReport trained;
     ASSERT_TRUE(this->tryBorderedNoiseReport(trained));
@@ -17834,27 +17833,30 @@ TEST_F(HssvdVarianceCancellationTest,
     ASSERT_NE(y_scale, 1.0);
     ASSERT_TRUE(std::isfinite(y_scale));
 
-    // The report scales by the outward enclosure of y_scale^2 * calibration
-    // in the working type, the one the energy gate uses, and not by the
-    // binary64 product y_scale * y_scale, which can lie on either side of the
-    // exact square. floored and requested are rounded down through the lower
-    // end and the gap up through the upper end, so the certificate is the
-    // strict comparison of the reported endpoints.
+    // The report is in the units of gpr_model_get_sigma2, y_scale^2 times the
+    // training noise. It scales by the outward enclosure of y_scale^2 in the
+    // working type and not by the binary64 product y_scale * y_scale, which
+    // can lie on either side of the exact square. floored and requested are
+    // rounded down through the lower end and the gap up through the upper
+    // end, so the certificate is the strict comparison of the reported
+    // endpoints. The LOO calibration rescales predicted variance only, so the
+    // report is the same for every calibration.
     const gpr::StableBasisND& basis = this->hssvdBasisForTesting();
-    gpr::BorderedNoiseReport unit_report;
-    double unit_floored = 0.0;
-    double unit_gap = 0.0;
-    for (const double calibration: {1.0, 2.0, 1.375, 0.8125}) {
-        SCOPED_TRACE(testing::Message() << "calibration " << calibration);
-        this->setHssvdVarianceCalibrationFactorForTesting(calibration);
-        const auto scale =
-            gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(
-                y_scale, calibration);
-        ASSERT_TRUE(scale.valid);
-        for (const double noise:
-             {2.0e-5, 1.0e-4, 3.3e-4, 7.1e-4, 1.3e-3, 4.9e-3, 1.1e-2, 3.7e-2}) {
-            SCOPED_TRACE(testing::Message() << "likelihood noise " << noise);
-            this->getLikGaussian().setSigma2(noise);
+    const auto scale =
+        gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(
+            y_scale, 1.0);
+    ASSERT_TRUE(scale.valid);
+    const double eps = std::numeric_limits<double>::epsilon();
+    for (const double noise:
+         {2.0e-5, 1.0e-4, 3.3e-4, 7.1e-4, 1.3e-3, 4.9e-3, 1.1e-2, 3.7e-2}) {
+        SCOPED_TRACE(testing::Message() << "likelihood noise " << noise);
+        this->getLikGaussian().setSigma2(noise);
+        this->setHssvdVarianceCalibrationFactorForTesting(1.0);
+        gpr::BorderedNoiseReport unit_report;
+        ASSERT_TRUE(this->tryBorderedNoiseReport(unit_report));
+        for (const double calibration: {1.0, 2.0, 1.375, 0.8125}) {
+            SCOPED_TRACE(testing::Message() << "calibration " << calibration);
+            this->setHssvdVarianceCalibrationFactorForTesting(calibration);
             gpr::BorderedNoiseReport report;
             ASSERT_TRUE(this->tryBorderedNoiseReport(report));
             const gpr::BorderedNoiseReport training = basis.borderedNoiseReport(
@@ -17871,19 +17873,18 @@ TEST_F(HssvdVarianceCancellationTest,
             EXPECT_EQ(report.certified,
                       report.floored > report.certificate_gap);
             EXPECT_GE(report.floored, report.requested);
-            if (calibration == 1.0 && noise == 2.0e-5) {
-                unit_report = report;
-                unit_floored = report.floored;
-                unit_gap = report.certificate_gap;
-            }
-            if (calibration == 2.0 && noise == 2.0e-5) {
-                // A factor of two scales every endpoint exactly, so the
-                // calibration is in the report: the same noise, twice the
-                // scale, twice the floored noise and twice the gap.
-                EXPECT_EQ(report.floored, 2.0 * unit_floored);
-                EXPECT_EQ(report.certificate_gap, 2.0 * unit_gap);
-                EXPECT_EQ(report.certified, unit_report.certified);
-            }
+            EXPECT_EQ(report.floored, unit_report.floored);
+            EXPECT_EQ(report.requested, unit_report.requested);
+            EXPECT_EQ(report.certificate_gap, unit_report.certificate_gap);
+            EXPECT_EQ(report.certified, unit_report.certified);
+            // requested is the noise gpr_model_get_sigma2 reports, rounded
+            // down from the exact product instead of to nearest through the
+            // binary64 square, so the two agree to a few units in the last
+            // place and never by the factor of the calibration.
+            const double physical =
+                this->getPhysicalTotalDiagonalRegularization();
+            EXPECT_LE(std::abs(report.requested - physical),
+                      4.0 * eps * physical);
         }
     }
     this->setHssvdVarianceCalibrationFactorForTesting(1.0);
