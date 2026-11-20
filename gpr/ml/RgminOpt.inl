@@ -316,8 +316,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ctx.pinAt(Eigen::Map<const Eigen::VectorXd>(wbuf.data(), w.size()));
             report =
                 exact_newton
-                    ? session->step_hess_fg(&rgminEvalGrad<Ctx>, &rgminHess<Ctx>,
-                                            &ctx, xt.get())
+                    ? session->step_hess_fg(&rgminEvalGrad<Ctx>,
+                                            &rgminHess<Ctx>, &ctx, xt.get())
                     : session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx,
                                     xt.get());
             last_steps = report.steps;
