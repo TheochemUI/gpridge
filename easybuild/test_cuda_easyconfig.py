@@ -71,8 +71,9 @@ class KokkosRecipeTest(unittest.TestCase):
     def test_host_recipe_uses_the_matching_kokkos_pair(self):
         values = self.recipe()
         self.assertEqual(values["versionsuffix"], "-kokkos")
-        self.assertIn(("Kokkos", "5.1.1", ""), values["dependencies"])
-        self.assertIn(("Kokkos-Kernels", "5.1.1", ""), values["dependencies"])
+        self.assertIn(("Kokkos", "5.1.1", "-pic"), values["dependencies"])
+        self.assertIn(("Kokkos-Kernels", "5.1.1", "-pic"), values["dependencies"])
+        self.assertNotIn("check_readelf_rpath", values)
         self.assertIn("-Dlinalg_backend=kokkos", values["configopts"])
         self.assertIn("-Duse_mpi=false", values["configopts"])
         self.assertNotIn("native-file", values["configopts"])
@@ -83,7 +84,10 @@ class KokkosRecipeTest(unittest.TestCase):
         self.assertEqual(values["versionsuffix"], "-kokkos-CUDA-13.3.0")
         self.assertIn(("CUDA", "13.3.0", "", values["SYSTEM"]), values["dependencies"])
         for name in ("Kokkos", "Kokkos-Kernels"):
-            self.assertIn((name, "5.1.1", "-CUDA-13.3.0"), values["dependencies"])
+            self.assertIn(
+                (name, "5.1.1", "-CUDA-13.3.0-pic"), values["dependencies"]
+            )
+        self.assertIs(values["check_readelf_rpath"], False)
 
     def test_device_recipe_writes_the_native_file_it_configures_with(self):
         values = self.recipe("13.3.0")

@@ -135,10 +135,23 @@ does not accept licenses or change global EasyBuild settings.
 
 ** The Kokkos recipes
 
-=--backend kokkos= builds the portable backend against the =Kokkos= and
-=Kokkos-Kernels= 5.1.1 modules of the =foss/2026.1= generation. Without
-=--cuda= the recipe uses their host installation and takes the version
-suffix =-kokkos=:
+=--backend kokkos= builds the portable backend against =Kokkos= and
+=Kokkos-Kernels= 5.1.1 of the =foss/2026.1= generation. The easyconfigs
+of that generation install static archives compiled without =-fPIC=,
+which =libgpr_optim.so= cannot link. =easybuild/kokkos_pic.py= derives a
+position-independent variant of each, with the version suffix =-pic=,
+and the GPRidge recipe depends on those variants. Write them beside the
+GPRidge recipe and name that directory in =--robot=:
+
+#+begin_src bash :eval no :why needs-easybuild-easyconfigs
+python3 easybuild/kokkos_pic.py --output-dir "$gpr_sources" \
+    "$easyconfigs/k/Kokkos/Kokkos-5.1.1-GCC-15.2.0.eb" \
+    "$easyconfigs/k/Kokkos-Kernels/Kokkos-Kernels-5.1.1-foss-2026.1.eb"
+#+end_src
+
+Use the =-CUDA-13.3.0= easyconfigs of both packages for a device build.
+Without =--cuda= the GPRidge recipe uses the host installation and takes
+the version suffix =-kokkos=:
 
 #+begin_src bash :eval no :why needs-release-tag-in-clone
 python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
@@ -161,6 +174,13 @@ compiler as host compiler, and passes it to =meson setup=. The Kokkos
 module must export exactly one CUDA architecture. Build and test it
 inside a GPU allocation on the node type that will run it. The
 [[file:kokkos.org][Kokkos guide]] describes the backend and its checks.
+
+The ScaLAPACK recipe and the Kokkos device recipe set
+=check_readelf_rpath = False=. OpenMPI's compiler wrapper, and the link
+line that lets a GPU node's driver take precedence over the toolkit
+stubs, both request =--enable-new-dtags=. Their binaries then carry
+=RUNPATH= with the directories EasyBuild adds, where its sanity check
+expects =RPATH=.
 
 ** Verified native installation
 

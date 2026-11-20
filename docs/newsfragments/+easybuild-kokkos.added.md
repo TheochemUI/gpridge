@@ -2,3 +2,6 @@
 the portable Kokkos backend against the `Kokkos` and `Kokkos-Kernels`
 5.1.1 modules of `foss/2026.1`. `--cuda 13.3.0` selects their device
 installation and writes the Meson native file for `nvcc`.
+`easybuild/kokkos_pic.py` derives the position-independent Kokkos
+easyconfigs that recipe depends on. The ScaLAPACK and Kokkos device
+recipes accept `RUNPATH` in EasyBuild's sanity check.
