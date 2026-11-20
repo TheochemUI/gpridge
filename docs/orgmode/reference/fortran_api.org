@@ -578,15 +578,15 @@ subroutine gpmodel_train_warm(self, R, E, G, n_obs, n_coords, ierr)
 
 *** ~%rows_agree~
 
-Judge measured rows (positions, energies and gradients) against the trained posterior. The evidence of every judged row accumulates in the model until the next fit; `evidence_nats` is the running total and `verdict` is one of the GPR_ROWS_* constants. `force_norm` is the gpr_conv_norm_t of the forces.
+Judge measured rows (positions, energies and gradients) against the trained posterior. The evidence of every judged row accumulates in the model until the next fit; `evidence_nats` is the running total and `verdict` is one of the GPR_ROWS_* constants. `force_norm` is the gpr_conv_norm_t of the forces. A refused call leaves `verdict` and `evidence_nats` unwritten.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpmodel_rows_agree(self, R, E, G, n_rows, n_coords, force_norm, verdict, evidence_nats, ierr)
   class(GPModel), intent(inout) :: self
   real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
   integer, intent(in) :: n_rows, n_coords, force_norm
-  integer, intent(out) :: verdict
-  real(c_double), intent(out) :: evidence_nats
+  integer :: verdict
+  real(c_double) :: evidence_nats
   integer, intent(out), optional :: ierr
 #+end_src
 
@@ -1523,7 +1523,7 @@ function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, errmsg) 
 
 ** ~gpr_neb_search~
 
-NEB between R_initial and R_final with n_images intermediate images, without a GP surrogate: config%mode selects standard, AIE or OIE (the GP modes are refused; use gpr_neb_search_gp). On success result holds the path.
+NEB between R_initial and R_final with n_images intermediate images. config%mode selects standard, AIE or OIE without a surrogate. A GP mode runs when the coordinate length is three times an atom count, with every atom moving and the library GP settings. Any other length is refused; use gpr_neb_search_gp to pass atoms and a model. On success result holds the path.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, result, stat, errmsg, user_data)

@@ -1955,31 +1955,38 @@ contains
     rc = c_gpr_model_train_warm_checked(self%handle, &
         R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
         G, size(G, kind=c_size_t), int(n_obs, c_int), int(n_coords, c_int))
-    if (present(ierr)) ierr = int(rc)
+    call report_status(rc, ierr)
   end subroutine
 
   !> Judge measured rows (positions, energies and gradients) against the
   !> trained posterior. The evidence of every judged row accumulates in the
   !> model until the next fit; `evidence_nats` is the running total and
   !> `verdict` is one of the GPR_ROWS_* constants. `force_norm` is the
-  !> gpr_conv_norm_t of the forces.
+  !> gpr_conv_norm_t of the forces. A refused call leaves `verdict` and
+  !> `evidence_nats` unwritten.
   subroutine gpmodel_rows_agree(self, R, E, G, n_rows, n_coords, force_norm, &
       verdict, evidence_nats, ierr)
     class(GPModel), intent(inout) :: self
     real(c_double), intent(in), contiguous :: R(:), E(:), G(:)
     integer, intent(in) :: n_rows, n_coords, force_norm
-    integer, intent(out) :: verdict
-    real(c_double), intent(out) :: evidence_nats
+    integer :: verdict
+    real(c_double) :: evidence_nats
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc, v
+    real(c_double) :: nats
 
+    v = GPR_ROWS_UNMEASURABLE
+    nats = 0.0_c_double
     rc = c_gpr_model_rows_agree_checked(self%handle, &
         R, size(R, kind=c_size_t), E, size(E, kind=c_size_t), &
         G, size(G, kind=c_size_t), &
         int(n_rows, c_int), int(n_coords, c_int), int(force_norm, c_int), &
-        v, evidence_nats)
-    verdict = int(v)
-    if (present(ierr)) ierr = int(rc)
+        v, nats)
+    if (rc == GPR_SUCCESS) then
+      verdict = int(v)
+      evidence_nats = nats
+    end if
+    call report_status(rc, ierr)
   end subroutine
 
   !> Calibrate latent force marginals against held-out true gradients.

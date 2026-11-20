@@ -120,9 +120,13 @@ program rows_agree_test
 
   ! Forces alone are not judged: the energy of a row is refused when absent
   ! and judged when it is wrong although the forces are exact.
+  verdict = 777
+  evidence = -7.0d0
   call model%rows_agree(R(1:n_coords), E(1:0), G(1:n_coords), 1, n_coords, &
       GPR_NORM_L2, verdict, evidence, ierr)
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'missing energy accepted'
+  if (verdict /= 777 .or. evidence /= -7.0d0) &
+    error stop 'refused judgement wrote its outputs'
 
   model = GPModel(GPR_MODEL_GP)
   call model%init(config, atoms, ierr)
@@ -145,11 +149,15 @@ program rows_agree_test
     error stop 'unexpected energy evidence'
 
   ! A released model has no handle: both calls are refused with the typed
-  ! error.
+  ! error, and the refused judgement leaves its outputs unwritten.
   call model%release()
+  verdict = 777
+  evidence = -7.0d0
   call model%rows_agree(R(1:n_coords), E(1:1), G(1:n_coords), 1, n_coords, &
       GPR_NORM_L2, verdict, evidence, ierr)
   if (ierr /= GPR_ERR_NULL_HANDLE) error stop 'released model was judged'
+  if (verdict /= 777) error stop 'refused judgement wrote the verdict'
+  if (evidence /= -7.0d0) error stop 'refused judgement wrote the evidence'
   call model%train_warm(R(1:n_train * n_coords), E(1:n_train), &
       G(1:n_train * n_coords), n_train, n_coords, ierr)
   if (ierr /= GPR_ERR_NULL_HANDLE) error stop 'released model was refitted'
