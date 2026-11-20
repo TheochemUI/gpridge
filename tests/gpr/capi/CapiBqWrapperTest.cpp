@@ -246,3 +246,49 @@ TEST(CapiBqWrapper, OwnershipAndMovedFromWrapper)
     EXPECT_EQ(gpr_bq_dimension(raw), 1);
     gpr_bq_destroy(raw);
 }
+
+// A cleared vector keeps its allocation, so data() is not NULL even though the
+// buffer is absent. The wrapper must pass NULL with length 0, as the C
+// contract for an optional buffer says.
+TEST(CapiBqWrapper, AClearedVectorIsAnAbsentOptionalBuffer)
+{
+    const std::vector<double> x = {0.2, 0.5, 0.8};
+    const std::vector<double> y = {1.0, 1.4, 1.1};
+    std::vector<double> cleared = {1e-3, 2e-3, 3e-3};
+    cleared.clear();
+    ASSERT_NE(cleared.data(), nullptr);
+    ASSERT_EQ(cleared.size(), 0u);
+
+    BayesianQuadrature never_allocated =
+        BayesianQuadrature::create(scenarioConfig());
+    never_allocated.train(x, y, {}, 3, 1);
+    BayesianQuadrature trained = BayesianQuadrature::create(scenarioConfig());
+    trained.train(x, y, cleared, 3, 1);
+    EXPECT_EQ(trained.n_observations(), 3);
+    EXPECT_EQ(trained.predict({0.4}, 1, 1),
+              never_allocated.predict({0.4}, 1, 1));
+
+    BayesianQuadrature bounded = BayesianQuadrature::create(scenarioConfig());
+    bounded.train_bounded(x, y, cleared, {0.0}, {1.0}, 3, 1);
+    EXPECT_EQ(bounded.n_observations(), 3);
+
+    BayesianQuadrature grown = BayesianQuadrature::create(scenarioConfig());
+    grown.train({0.2, 0.5}, {1.0, 1.4}, cleared, 2, 1);
+    grown.append({0.8}, {1.1}, cleared, 1, 1, false);
+    EXPECT_EQ(grown.n_observations(), 3);
+    EXPECT_EQ(grown.predict({0.4}, 1, 1), never_allocated.predict({0.4}, 1, 1));
+
+    std::vector<double> no_points = {0.3};
+    no_points.clear();
+    ASSERT_NE(no_points.data(), nullptr);
+    EXPECT_EQ(trained.kernel_mean({0.0}, {1.0}, no_points, 3, 1),
+              trained.kernel_mean({0.0}, {1.0}, {}, 3, 1));
+
+    std::vector<double> no_noise = {0.5};
+    no_noise.clear();
+    const std::vector<double> candidates = {0.1, 0.9};
+    EXPECT_EQ(trained.candidate_variance_reduction({0.0}, {1.0}, candidates,
+                                                   no_noise, 2, 1),
+              trained.candidate_variance_reduction({0.0}, {1.0}, candidates, {},
+                                                   2, 1));
+}

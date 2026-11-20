@@ -439,8 +439,8 @@ public:
                const std::vector<double>& noise_var, int n_obs, int n_dims)
     {
         check(gpr_bq_train_checked(handle_, x.data(), x.size(), y.data(),
-                                   y.size(), noise_var.data(), noise_var.size(),
-                                   n_obs, n_dims));
+                                   y.size(), optional_data(noise_var),
+                                   noise_var.size(), n_obs, n_dims));
     }
 
     void train_bounded(const std::vector<double>& x,
@@ -450,18 +450,19 @@ public:
                        const std::vector<double>& upper, int n_obs, int n_dims)
     {
         check(gpr_bq_train_bounded_checked(
-            handle_, x.data(), x.size(), y.data(), y.size(), noise_var.data(),
-            noise_var.size(), lower.data(), lower.size(), upper.data(),
-            upper.size(), n_obs, n_dims));
+            handle_, x.data(), x.size(), y.data(), y.size(),
+            optional_data(noise_var), noise_var.size(), lower.data(),
+            lower.size(), upper.data(), upper.size(), n_obs, n_dims));
     }
 
     void append(const std::vector<double>& x, const std::vector<double>& y,
                 const std::vector<double>& noise_var, int n_new, int n_dims,
                 bool refit)
     {
-        check(gpr_bq_append_checked(
-            handle_, x.data(), x.size(), y.data(), y.size(), noise_var.data(),
-            noise_var.size(), n_new, n_dims, refit ? 1 : 0));
+        check(gpr_bq_append_checked(handle_, x.data(), x.size(), y.data(),
+                                    y.size(), optional_data(noise_var),
+                                    noise_var.size(), n_new, n_dims,
+                                    refit ? 1 : 0));
     }
 
     [[nodiscard]] std::pair<BqFitReport, std::vector<double>>
@@ -523,9 +524,10 @@ public:
         const std::vector<double>& x, int n_points, int n_dims) const
     {
         std::vector<double> out(static_cast<std::size_t>(n_points));
-        check(gpr_bq_kernel_mean_checked(
-            handle_, lower.data(), lower.size(), upper.data(), upper.size(),
-            x.data(), x.size(), n_points, n_dims, out.data(), out.size()));
+        check(gpr_bq_kernel_mean_checked(handle_, lower.data(), lower.size(),
+                                         upper.data(), upper.size(),
+                                         optional_data(x), x.size(), n_points,
+                                         n_dims, out.data(), out.size()));
         return out;
     }
 
@@ -639,8 +641,7 @@ public:
         int n_dims) const
     {
         std::vector<double> out(static_cast<std::size_t>(n_candidates));
-        const double* noise =
-            candidate_noise_var.empty() ? nullptr : candidate_noise_var.data();
+        const double* noise = optional_data(candidate_noise_var);
         check(gpr_bq_candidate_variance_reduction_checked(
             handle_, lower.data(), lower.size(), upper.data(), upper.size(),
             candidates.data(), candidates.size(), noise,
@@ -658,8 +659,7 @@ public:
     {
         std::vector<int> indices(static_cast<std::size_t>(batch_size));
         std::vector<double> reductions(static_cast<std::size_t>(batch_size));
-        const double* noise =
-            candidate_noise_var.empty() ? nullptr : candidate_noise_var.data();
+        const double* noise = optional_data(candidate_noise_var);
         check(gpr_bq_select_batch_candidates_checked(
             handle_, lower.data(), lower.size(), upper.data(), upper.size(),
             candidates.data(), candidates.size(), noise,
@@ -688,6 +688,13 @@ public:
     }
 
 private:
+    /// An absent optional buffer is NULL with length 0. A cleared vector keeps
+    /// its allocation, so its data() is not NULL.
+    static const double* optional_data(const std::vector<double>& values)
+    {
+        return values.empty() ? nullptr : values.data();
+    }
+
     gpr_bq_t require_handle() const
     {
         if (!handle_) {
