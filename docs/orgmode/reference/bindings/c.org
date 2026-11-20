@@ -465,7 +465,8 @@ Which pointer produces it depends on the family.
   =usable_or_null=. A =NULL= handle does not set a status; the function
   returns its sentinel (0, -1, ="missing"= or =GPR_MODEL_GP=). A handle
   that is not live sets =GPR_ERR_NULL_HANDLE= and returns that sentinel.
-- Destroying a handle that is not live returns =GPR_ERR_INVALID_ARG=.
+- The destroy calls return nothing. Destroying a handle that is not live
+  frees nothing and sets =GPR_ERR_INVALID_ARG= in =gpr_last_status()=.
   Destroying =NULL= is a no-op.
 
 =GPR_ERR_NOT_CONVERGED= is defined so that a caller can switch on it;
