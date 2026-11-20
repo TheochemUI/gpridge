@@ -349,7 +349,9 @@ public:
         double signal_variance = std::numeric_limits<double>::quiet_NaN();
         double noise_variance = std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd length_scales;
+        /// Optimizer iterations summed over the first pass and the restart.
         int iterations = 0;
+        int optimizer_restarts = 0;
     };
 
     /// Componentwise held-out force calibration in physical units.
@@ -2386,6 +2388,11 @@ public:
     {
         return last_fit_iterations_;
     }
+    /// Restarts of the last fit; only a marginal-likelihood fit restarts.
+    [[nodiscard]] int lastFitRestarts() const noexcept
+    {
+        return last_fit_restarts_;
+    }
     [[nodiscard]] const char* lastFitStopReason() const noexcept
     {
         return last_fit_stop_reason_;
@@ -4053,6 +4060,7 @@ private:
     };
 
     int last_fit_iterations_ = 0;
+    int last_fit_restarts_ = 0;
     const char* last_fit_stop_reason_ = "unset";
     bool last_scg_fallback_used_ = false;
     /// SCG stopped on its step and objective-change test with the MAP

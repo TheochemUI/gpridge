@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -476,6 +477,7 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     native_model.setHyperparameters(native_observation, native_atoms);
     const auto native_fit =
         native_model.optimizeMarginalLikelihood(native_observation);
+    EXPECT_EQ(native_fit.optimizer_restarts, 0);
     Eigen::MatrixXd covariance;
     native_model.evaluateTrainingCovarianceMatrix(
         native_model.getRMatrix(), native_model.getRIndices(), covariance,
@@ -739,6 +741,99 @@ TEST(CapiEvidenceCalibrationApi,
 
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
+}
+
+// A restart that reseeds goes through setHyperparameters, which installs the
+// length-scale prior a MAP fit uses when the model asks for one. The
+// marginal-likelihood fit must leave the kernel's priors as it set them.
+TEST(CapiEvidenceCalibrationApi, MarginalLikelihoodRestartKeepsThePriorState)
+{
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    double positions[n_train * n_coords] = {};
+    double energies[n_train] = {};
+    double gradients[n_train * n_coords] = {};
+    for (int row = 0; row < n_train; ++row) {
+        positions[row * n_coords + 3] = 1.0 + 0.12 * row;
+        positions[row * n_coords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * n_coords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * n_coords);
+    }
+    const gpr_model_config_t config = gpr_model_config_defaults();
+    gpr::AtomsConfiguration atoms;
+    atoms.n_pt = 1;
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype.setZero();
+    atoms.atoms_mov.type.resize(1, 2);
+    atoms.atoms_mov.type.setZero();
+    atoms.is_frozen.resize(1, 2);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.atomicNrs.resize(1, 2);
+    atoms.atomicNrs.setOnes();
+    atoms.id.resize(1, 2);
+    atoms.id << 0, 1;
+    gpr::InputParameters params;
+    params.gp_sigma2.value = config.sigma2;
+    params.sigma2.value = config.sigma2;
+    params.jitter_sigma2.value = config.jitter_sigma2;
+    params.magnSigma2.value = config.magn_sigma2;
+    params.constSigma2.value = config.const_sigma2;
+    params.prior_mu.value = config.prior_mu;
+    params.prior_nu.value = config.prior_nu;
+    params.prior_s2.value = config.prior_s2;
+    params.max_iter.value = 15;
+    params.tolerance_func.value = config.tol_func;
+    params.tolerance_sol.value = config.tol_sol;
+    params.report_level.value = 0;
+    params.optimization_alg.value = "SCG_opt";
+    gpr::Observation observation;
+    observation.R =
+        Eigen::Map<const gpr::FieldMatrixd>(positions, n_train, n_coords);
+    observation.E = Eigen::Map<const gpr::FieldMatrixd>(energies, n_train, 1);
+    observation.G =
+        Eigen::Map<const gpr::FieldMatrixd>(gradients, n_train, n_coords);
+    const auto expect_prior_free = [](const gpr::SexpatCF& kernel) {
+        EXPECT_FALSE(kernel.hasHierarchicalPrior());
+        EXPECT_EQ(kernel.hierarchicalPriorMu().size(), 0);
+        EXPECT_FALSE(kernel.hasPcLengthScalePrior());
+    };
+
+    // A deadline that has already passed stops the first start before it
+    // improves on its seed, so the restart reseeds the scales. It stops the
+    // restart too, and the fit fails after counting it.
+    {
+        gpr::GaussianProcessRegression model;
+        model.initialize(params, atoms);
+        model.setUseLsPrior(true);
+        model.setHyperparameters(observation, atoms);
+        ASSERT_TRUE(model.getSexpAtCovarianceFunction().hasHierarchicalPrior());
+        const auto start = gpr::WallClockLimit::Clock::now();
+        auto clock_reads = std::make_shared<int>(0);
+        model.setWallClockLimit(std::make_shared<const gpr::WallClockLimit>(
+            1.0, [clock_reads, start] {
+                return (*clock_reads)++ == 0 ? start
+                                             : start + std::chrono::hours(1);
+            }));
+        EXPECT_THROW(model.optimizeMarginalLikelihood(observation),
+                     std::runtime_error);
+        EXPECT_EQ(model.lastFitRestarts(), 1);
+        expect_prior_free(model.getSexpAtCovarianceFunction());
+        EXPECT_TRUE(model.getUseLsPrior());
+    }
+
+    // Fifteen iterations stop the first start short of convergence after it
+    // improved, so the restart continues from that iterate and converges.
+    {
+        gpr::GaussianProcessRegression model;
+        model.initialize(params, atoms);
+        model.setUseLsPrior(true);
+        model.setHyperparameters(observation, atoms);
+        const auto fit = model.optimizeMarginalLikelihood(observation);
+        EXPECT_EQ(fit.optimizer_restarts, 1);
+        EXPECT_EQ(model.lastFitRestarts(), 1);
+        EXPECT_EQ(fit.iterations, model.lastFitIterations());
+        expect_prior_free(model.getSexpAtCovarianceFunction());
+    }
 }
 
 // A dimer config that skipped gpr_dimer_config_defaults() has a zero
