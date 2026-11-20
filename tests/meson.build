@@ -894,6 +894,13 @@ test_array = [  #
         'test_derivative_provider',
         files('gpr/derivatives/DerivativeProviderTest.cpp'),
     ],
+    [
+        'test_radial_mean_derivatives',
+        files(
+            'gpr/derivatives/RadialMeanDerivativesTest.cpp',
+            'gpr/derivatives/RadialMeanProductionParityTest.cpp',
+        ),
+    ],
     ['test_seed_kernel_domain', files('managers/io/SeedKernelDomainTest.cpp')],
     ['test_log_manager', files('managers/io/LogManagerTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
@@ -2878,6 +2885,17 @@ if python_for_checks.found()
             workdir: meson.project_source_root(),
         )
     endif
+    # Exit 77 (skip) when sympy is not importable.
+    test(
+        'test_radial_kernel_jets_codegen',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'codegen' / 'radial_kernel_jets.py',
+            '--check',
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 300,
+    )
     test(
         'test_single_source_tree',
         python_for_checks,
