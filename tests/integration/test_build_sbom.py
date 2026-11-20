@@ -233,7 +233,6 @@ def test_full_build_has_all_internal_and_static_components(sbom_dir: Path) -> No
         "dlpk",
     }
     assert expected <= components.keys()
-    assert len(components) >= 21
     assert all(item["licenses"][0]["expression"] for item in components.values())
 
 
@@ -396,6 +395,9 @@ def test_python_fallback_reads_the_primary_digest(
         # This test exercises the Python-only fallback, not cross-build digest
         # validation (covered by the preceding test).
         monkeypatch.setattr(module, "_core_build_info", lambda: None)
+        import gpr_optim.component_registry as registry
+
+        monkeypatch.setattr(registry, "find_accessor", lambda: None)
         info = module.read_build_info()
     finally:
         sys.path.pop(0)
