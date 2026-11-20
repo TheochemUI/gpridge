@@ -399,6 +399,7 @@ def _dimer_from_loader(raw: dict, base: dict | None) -> LoadedConfig:
         "fmax": float(parameters["T_dimer"]),
         "steps": int(parameters["num_bigiter"]),
         "convergence_force_norm": int(parameters["convergence_force_norm"]),
+        "model_profile": str(raw["model_profile"]),
     }
     return LoadedConfig("dimer", values=values, parameters=parameters, base=base)
 

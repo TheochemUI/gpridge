@@ -213,7 +213,8 @@ only, and a record of a =dimer= run passed to =neb=, fail the same way.
 These keys of a file are read and not used by the one-call functions: the
 =run= table (=reactant=, =product=, =con_output=), =potential= and the other
 =oracle= keys. You pass the structures and the calculator in the call. The
-=model_profile= of the =gp= table applies to =neb= and not to =dimer=.
+=model_profile= of the =gp= table applies to both =neb= and =dimer=; an
+unknown profile name raises =InvalidArgumentError= in either.
 
 * Repeat a run from its record
 

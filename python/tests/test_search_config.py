@@ -337,14 +337,77 @@ class TestDimerFromTheLoader:
         assert result.config.engine["parameters"]["num_bigiter"] == 11
         assert result.config.engine["parameters"]["convergence_force_norm"] == 1
 
-    def test_the_model_profile_of_the_file_is_the_bands(self, near_saddle):
+    def test_the_model_profile_of_a_mapping_reaches_the_dimer(self, near_saddle):
         result = gpr_optim.dimer(
             near_saddle,
             lj(),
             config={"gp": {"model_profile": "chemgp"}},
             max_oracle_calls=6,
         )
-        assert result.config.arguments["model_profile"] is None
+        assert result.config.arguments["model_profile"] == "chemgp"
+        assert result.raw.model_profile == "chemgp"
+
+    def test_the_model_profile_of_a_file_reaches_the_dimer(self, tmp_path, near_saddle):
+        path = tmp_path / "dimer.toml"
+        path.write_text('[gp]\nmodel_profile = "gprd_zbl"\n')
+        result = gpr_optim.dimer(near_saddle, lj(), config=path, max_oracle_calls=6)
+        assert result.config.arguments["model_profile"] == "gprd_zbl"
+        assert result.raw.model_profile == "gprd_zbl"
+
+    def test_a_key_left_out_takes_the_schema_profile(self, near_saddle):
+        result = gpr_optim.dimer(
+            near_saddle, lj(), config={"gp": {"gp_sigma2": 3e-4}}, max_oracle_calls=6
+        )
+        assert result.config.arguments["model_profile"] == "extended"
+
+    def test_the_profile_argument_beats_the_configuration(self, near_saddle):
+        result = gpr_optim.dimer(
+            near_saddle,
+            lj(),
+            config={"gp": {"model_profile": "chemgp"}},
+            model_profile="gprd_zbl",
+            max_oracle_calls=6,
+        )
+        assert result.config.arguments["model_profile"] == "gprd_zbl"
+        assert result.raw.model_profile == "gprd_zbl"
+
+    def test_a_mapping_profile_runs_as_the_profile_argument_does(self, near_saddle):
+        by_config = gpr_optim.dimer(
+            near_saddle,
+            lj(),
+            config={"gp": {"model_profile": "gprd_zbl"}},
+            max_oracle_calls=8,
+        )
+        by_argument = gpr_optim.dimer(
+            near_saddle, lj(), model_profile="gprd_zbl", max_oracle_calls=8
+        )
+        by_default = gpr_optim.dimer(near_saddle, lj(), max_oracle_calls=8)
+        # Eight is the budget, which the search spends and never exceeds. The
+        # two profiles end on different midpoints, so a profile that the
+        # configuration dropped would give the energy of the default run.
+        assert by_config.oracle_calls == by_argument.oracle_calls == 8
+        assert by_default.oracle_calls == 8
+        assert by_config.energy == pytest.approx(by_argument.energy, abs=1e-9)
+        assert by_config.energy == pytest.approx(-7.5361, abs=1e-3)
+        assert by_default.energy == pytest.approx(-8.4963, abs=1e-3)
+
+    def test_an_unknown_profile_name_raises(self, near_saddle):
+        with pytest.raises(InvalidArgumentError, match="gprd_zbl, chemgp, extended"):
+            gpr_optim.dimer(
+                near_saddle,
+                lj(),
+                config={"gp": {"model_profile": "typo"}},
+                max_oracle_calls=6,
+            )
+
+    def test_a_misspelled_profile_key_raises(self, near_saddle):
+        with pytest.raises(InvalidArgumentError, match="model_profile"):
+            gpr_optim.dimer(
+                near_saddle,
+                lj(),
+                config={"gp": {"model_profil": "gprd_zbl"}},
+                max_oracle_calls=6,
+            )
 
     def test_a_file_with_unknown_keys_raises(self, near_saddle):
         with pytest.raises(InvalidArgumentError, match="gp_sigma2"):

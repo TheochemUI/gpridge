@@ -51,7 +51,7 @@ from gpr_optim._inputs import (
     positions_of,
     read_frames_with_results,
 )
-from gpr_optim.baker_board import PUBLICATION_MODEL_PROFILE
+from gpr_optim.baker_board import PUBLICATION_MODEL_PROFILE, resolve_model_profile
 from gpr_optim.errors import InvalidArgumentError
 
 DEFAULT_FMAX = 0.0514221
@@ -1109,9 +1109,11 @@ def dimer(
         result. A keyword argument that you pass beats the configuration, and
         the configuration beats the defaults above. A key that the
         configuration leaves out takes the schema default, as in ``gprd``. The
-        configuration sets the GP and the dimer parameters. The model profile
-        stays ``model_profile``: ``gprd`` runs ``extended``, and the profile
-        key of the file is the band's. A file or a mapping needs a build with
+        configuration sets the GP, the model profile (``gp.model_profile``) and
+        the dimer parameters. A key that the reader does not know, and a
+        profile name that is not one of ``gprd_zbl``, ``chemgp`` and
+        ``extended``, raise :class:`~gpr_optim.errors.InvalidArgumentError`. A
+        file or a mapping needs a build with
         Cap'n Proto support. The result records the settings it ran with in
         ``result.config``. See :mod:`gpr_optim._config`.
     **options
@@ -1135,6 +1137,10 @@ def dimer(
     steps = _check_steps(_pick("steps", steps, loaded))
     seed = _pick("seed", seed, loaded)
     model_profile = _pick("model_profile", model_profile, loaded)
+    try:
+        resolve_model_profile(model_profile)
+    except ValueError as error:
+        raise InvalidArgumentError(str(error)) from None
     max_oracle_calls = _pick("max_oracle_calls", max_oracle_calls, loaded)
     max_wall_seconds = _pick("max_wall_seconds", max_wall_seconds, loaded)
     if loaded is not None and "convergence_force_norm" in loaded.values:
