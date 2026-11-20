@@ -433,6 +433,11 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
 {
     if (!theta_includes_likelihood_noise_ || alpha.size() == 0) return;
 
+        // A dense factor takes the rank-local Eigen trace below, so this
+        // flag only selects the collective cache trace.
+#if !defined(GPR_LINALG_SCALAPACK)
+    (void)use_solve_based_trace;
+#endif
     const double noise = likelihoodNoiseVariance();
     if (!(noise > 0.0)) return;
 
@@ -457,35 +462,28 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
                hutch_trace_W_->cols() > 0) {
         trace_inv = (hutch_trace_W_->array() * hutch_trace_Z_->array()).sum() /
                     static_cast<double>(hutch_trace_W_->cols());
-    } else if (use_solve_based_trace) {
-#ifdef GPR_LINALG_SCALAPACK
-        // Inverse from the factor and an exact sum of its diagonal: the
-        // same formula at every rank count, at a third of the cost of
-        // substitutions on the n columns of the identity.
+    } else if (L_factor.rows() == alpha.size() &&
+               L_factor.cols() == alpha.size() && L_factor.size() != 0) {
+        // A dense factor is rank-local. Eigen's triangular solve does
+        // not scatter it into DistributedState::cache_L. The ScaLAPACK
+        // and SLATE solves do, and they are collective across ranks that
+        // may be holding different SVGD particles.
+        trace_inv = linalg::dense_factor_inverse_trace(L_factor);
+#if defined(GPR_LINALG_SCALAPACK)
+    } else if (use_solve_based_trace && L_factor.size() == 0) {
+        // The distributed factor lives in the process cache. Every rank
+        // enters this collective together; a dense rank-local factor
+        // must not.
         trace_inv =
             backend().trace_inverse(L_factor, static_cast<int>(alpha.size()));
-#else
-        if (L_factor.rows() == alpha.size() &&
-            L_factor.cols() == alpha.size()) {
-            // tr(K^{-1}) = ||L^{-1}||_F^2. The identity solve is the
-            // diagonal of K^{-1} without the Gram of that triangle.
-            trace_inv =
-                linalg::forward_solve_mat(
-                    L_factor, EigenMatrix::Identity(alpha.size(), alpha.size()))
-                    .squaredNorm();
-        }
 #endif
-    } else if (L_factor.rows() == alpha.size() &&
-               L_factor.cols() == alpha.size() && alpha.size() > 0) {
-        trace_inv =
-            linalg::forward_solve_mat(
-                L_factor, EigenMatrix::Identity(alpha.size(), alpha.size()))
-                .squaredNorm();
 #ifndef GPR_LINALG_CHOLMOD
     } else if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
         trace_inv = invC.trace();
 #else
+    } else {
         (void)invC;
+        (void)use_solve_based_trace;
 #endif
     }
     if (!std::isfinite(trace_inv)) return;

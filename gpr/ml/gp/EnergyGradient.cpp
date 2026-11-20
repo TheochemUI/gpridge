@@ -339,6 +339,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         gpr::field::appendRows(gprior, gprior_lik);
     }
 
+    // matrix_llt is this rank's Eigen LLT. The noise trace has to stay
+    // on that dense factor. A collective trace_inverse would write it
+    // over the shared distributed factor cache.
     appendLikelihoodNoiseGradient(alpha_local, no_inverse, matrix_llt,
                                   /*use_solve_based_trace=*/true, gdata,
                                   gprior);

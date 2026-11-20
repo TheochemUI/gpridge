@@ -255,6 +255,33 @@ TEST(EigenBackendTest, CholeskyInverse)
     }
 }
 
+TEST(EigenBackendTest, RankLocalDenseFactorTraceUsesEigen)
+{
+    // The SVGD particle gradient holds a dense LLT on this rank.
+    // trace_solve_product and dense_factor_inverse_trace solve that
+    // factor with Eigen. They must not call the backend solve: under
+    // ScaLAPACK that solve scatters the factor into the distributed
+    // cache.
+    const gpr::EigenMatrix covariance = make_spd_3x3();
+    const Eigen::LLT<gpr::EigenMatrix> factor(covariance);
+    ASSERT_EQ(factor.info(), Eigen::Success);
+    const gpr::EigenMatrix lower = factor.matrixL();
+    ASSERT_GT(lower.size(), 0);
+    gpr::EigenMatrix derivative(3, 3);
+    derivative << 0.4, 0.1, 0.0, 0.1, -0.2, 0.05, 0.0, 0.05, 0.3;
+
+    const double traced = gpr::linalg::trace_solve_product(lower, derivative);
+    const double reference = (covariance.inverse() * derivative).trace();
+    EXPECT_NEAR(traced, reference, 1e-10);
+
+    const double inverse_trace = gpr::linalg::dense_factor_inverse_trace(lower);
+    EXPECT_NEAR(inverse_trace, covariance.inverse().trace(), 1e-10);
+    const gpr::EigenMatrix identity = gpr::EigenMatrix::Identity(3, 3);
+    EXPECT_DOUBLE_EQ(
+        inverse_trace,
+        lower.triangularView<Eigen::Lower>().solve(identity).squaredNorm());
+}
+
 TEST(EigenBackendTest, TraceProduct)
 {
     gpr::EigenMatrix A(2, 2);
