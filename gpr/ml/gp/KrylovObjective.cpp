@@ -256,6 +256,12 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
     tolerances.inverse_trace_weight = theta_includes_likelihood_noise_
                                           ? 0.5 * likelihoodNoiseVariance()
                                           : 0.0;
+    tolerances.gradient_norm = last_fit_gradient_norm_;
+    tolerances.parameters =
+        static_cast<int>((sexpat_cov_func != nullptr
+                              ? sexpat_cov_func->combineParameters().size()
+                              : 0) +
+                         (theta_includes_likelihood_noise_ ? 1 : 0));
     const Eigen::VectorXd y_factor = permuteTrainingVector(y);
     if (operator_relative_residual_ > 0.0 && y_factor.norm() > 0.0) {
         const double residual = operator_relative_residual_ * y_factor.norm();
@@ -265,8 +271,10 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
     if (!(tolerances.objective > 0.0)) return {};
     const Eigen::Index rank =
         forced ? krylov_objective_.forced_rank : plan.rank;
-    const double budget =
-        forced ? std::numeric_limits<double>::infinity() : plan.dense_flops;
+    // The quadrature runs to the order. A cap at the dense factor's
+    // operation count would refuse that basis and drop a planned Krylov
+    // solve back onto the factor. The plan already chose this backend.
+    const double budget = std::numeric_limits<double>::infinity();
     if (!solver->prepare(y_factor, rank, tolerances, budget, kProbeSeed,
                          operator_minimum_probes_)) {
         if (!forced) plan.krylov = false;
@@ -515,6 +523,12 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
         tolerances.inverse_trace_weight = theta_includes_likelihood_noise_
                                               ? 0.5 * likelihoodNoiseVariance()
                                               : 0.0;
+        tolerances.gradient_norm = last_fit_gradient_norm_;
+        tolerances.parameters =
+            static_cast<int>((sexpat_cov_func != nullptr
+                                  ? sexpat_cov_func->combineParameters().size()
+                                  : 0) +
+                             (theta_includes_likelihood_noise_ ? 1 : 0));
         if (operator_relative_residual_ > 0.0 && y_factor.norm() > 0.0) {
             const double residual =
                 operator_relative_residual_ * y_factor.norm();

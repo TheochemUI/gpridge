@@ -270,6 +270,116 @@ double conjugateGradientIterations(double kappa, double tolerance)
                     std::ceil(0.5 * std::sqrt(kappa) * std::log(2.0 / tolerance)));
 }
 
+ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
+                                                   const Eigen::MatrixXd& seed,
+                                                   const Eigen::VectorXd& y,
+                                                   std::uint64_t seed_bits)
+{
+    ReorthogonalizedQuadrature out;
+    const Eigen::Index n = K.rows();
+    if (K.cols() != n || y.size() != n || n <= 0 ||
+        (seed.size() != 0 && seed.rows() != n))
+        throw std::invalid_argument("reorthogonalised Lanczos dimension");
+    Eigen::MatrixXd basis(n, n);
+    Eigen::VectorXd alpha(n);
+    Eigen::VectorXd beta =
+        Eigen::VectorXd::Zero(std::max(n - 1, Eigen::Index{0}));
+    Eigen::VectorXd next;
+    bool need_start = true;
+    Eigen::Index filled = 0;
+    const double span_floor = std::sqrt(static_cast<double>(n)) *
+                              std::numeric_limits<double>::epsilon();
+    auto orthogonalize = [&](Eigen::VectorXd& v) {
+        for (int pass = 0; pass < 2; ++pass) {
+            if (filled == 0) break;
+            v.noalias() -= basis.leftCols(filled) *
+                           (basis.leftCols(filled).transpose() * v);
+        }
+    };
+    while (filled < n) {
+        if (need_start) {
+            Eigen::VectorXd v;
+            if (filled == 0) {
+                v = y;
+                if (seed.cols() > 0) v.noalias() += seed.rowwise().sum();
+                if (!(v.norm() > 0.0)) v = Eigen::VectorXd::Unit(n, 0);
+            } else {
+                v = standardNormalProbes(
+                    n, 1, seed_bits + static_cast<std::uint64_t>(filled));
+            }
+            orthogonalize(v);
+            if (!(v.norm() > span_floor)) {
+                bool found = false;
+                for (Eigen::Index axis = 0; axis < n; ++axis) {
+                    v = Eigen::VectorXd::Unit(n, axis);
+                    orthogonalize(v);
+                    if (v.norm() > span_floor) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) break;
+            }
+            next = v / v.norm();
+            need_start = false;
+        }
+        basis.col(filled) = next;
+        Eigen::VectorXd w = K * basis.col(filled);
+        out.flops += 2.0 * static_cast<double>(n) * static_cast<double>(n);
+        const double a = basis.col(filled).dot(w);
+        alpha(filled) = a;
+        for (int pass = 0; pass < 2; ++pass)
+            w.noalias() -= basis.leftCols(filled + 1) *
+                           (basis.leftCols(filled + 1).transpose() * w);
+        out.flops +=
+            8.0 * static_cast<double>(n) * static_cast<double>(filled + 1);
+        const double b = w.norm();
+        const double scale = std::max(1.0, std::abs(a));
+        const bool exhausted =
+            filled + 1 == n || !(b > std::numeric_limits<double>::epsilon() *
+                                         scale * static_cast<double>(n));
+        if (exhausted) {
+            if (filled + 1 < n) beta(filled) = 0.0;
+            ++filled;
+            need_start = true;
+            continue;
+        }
+        beta(filled) = b;
+        next = w / b;
+        ++filled;
+    }
+    out.steps = filled;
+    if (filled != n) return out;
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen;
+    eigen.computeFromTridiagonal(alpha, beta, Eigen::ComputeEigenvectors);
+    if (eigen.info() != Eigen::Success) return out;
+    Eigen::VectorXd lambda = eigen.eigenvalues();
+    const double lambda_max = lambda.cwiseAbs().maxCoeff();
+    const double floor = std::max(lambda_max, 1.0) *
+                         std::numeric_limits<double>::epsilon() *
+                         static_cast<double>(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        if (lambda(i) < -floor) return out;
+        if (!(lambda(i) > floor)) lambda(i) = floor;
+    }
+    const Eigen::MatrixXd vectors = basis * eigen.eigenvectors();
+    const Eigen::MatrixXd Kv = K * vectors;
+    const double rel =
+        (Kv - vectors * lambda.asDiagonal()).norm() / std::max(1.0, K.norm());
+    out.flops += 4.0 * static_cast<double>(n) * static_cast<double>(n) *
+                 static_cast<double>(n);
+    out.residual = rel;
+    out.log_determinant = lambda.array().log().sum();
+    const double scale = std::sqrt(static_cast<double>(n));
+    out.probes = vectors * scale;
+    out.solutions = vectors * (lambda.cwiseInverse().asDiagonal() * scale);
+    out.solution =
+        out.solutions * (out.probes.transpose() * y) / static_cast<double>(n);
+    out.complete =
+        std::isfinite(out.log_determinant) && out.solution.allFinite();
+    return out;
+}
+
 LanczosVarianceCache::LanczosVarianceCache(const SymmetricOperator& K,
                                            const Eigen::VectorXd& start)
     : K_(K)

@@ -168,7 +168,7 @@ TEST(ObjectiveBackend, AdaptiveRankStaysMatrixFree)
         gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -1);
     const Evaluation got = evaluate(adaptive);
     // The Gram and its factor stay unstored. A finite energy is a reached
-    // Hutch++ estimate; a non-finite one is the reported short status.
+    // Lanczos quadrature; a non-finite one is the reported short status.
     EXPECT_EQ(adaptive.gp.C.size(), 0);
     EXPECT_EQ(adaptive.gp.L.size(), 0);
     EXPECT_EQ(adaptive.gp.lastObjectiveBackend(),

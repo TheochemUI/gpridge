@@ -118,7 +118,43 @@ struct KrylovTolerances {
     /// Coefficient of tr(K^{-1}) in the gradient (the likelihood-noise
     /// component carries half the noise variance); zero when absent.
     double inverse_trace_weight = 0.0;
+    /// ||g|| from the previous evaluation. NaN on the first one.
+    double gradient_norm = std::numeric_limits<double>::quiet_NaN();
+    /// Number of parameters in g. The per-component budget divides by
+    /// the square root of this.
+    int parameters = 1;
 };
+
+/// Absolute gap the quadrature may leave in the log determinant, and in
+/// each trace the gradient differentiates that log determinant into.
+///
+/// The MAP step stops when ||g|| <= tau, with
+/// tau = min(tolerance_func, tolerance_sol). A component is
+/// g_j = 1/2 tr(K^{-1} dK_j) - 1/2 alpha^T dK_j alpha, so an error eps
+/// in the trace moves g_j by eps/2. Requiring
+/// ||delta g|| <= rho * max(||g||, tau) with rho = 1/10 keeps the
+/// stop test on the same side of tau outside that neighbourhood, and
+/// keeps an L-BFGS step that is proportional to g pointing the same way
+/// while ||g|| > tau. Spread evenly over `parameters` components, the
+/// trace error, and the log-det remainder that differentiates into it,
+/// is at most 2 * rho * max(||g||, tau) / sqrt(parameters). The first
+/// evaluation has no ||g|| and uses tau. A constant log-det offset does
+/// not move g; a parameter-dependent quadrature error does.
+[[nodiscard]] inline double estimatorBudget(double objective_tolerance,
+                                            double gradient_tolerance,
+                                            double gradient_norm,
+                                            int parameters)
+{
+    const double tau = gradient_tolerance > 0.0
+                           ? std::min(objective_tolerance, gradient_tolerance)
+                           : objective_tolerance;
+    const double scale =
+        std::isfinite(gradient_norm) ? std::max(gradient_norm, tau) : tau;
+    constexpr double rho = 0.1;
+    const double spread =
+        std::sqrt(static_cast<double>(std::max(parameters, 1)));
+    return 2.0 * rho * scale / spread;
+}
 
 class KrylovCovarianceSolver final : public CovarianceSolver {
 public:
@@ -128,13 +164,16 @@ public:
     KrylovCovarianceSolver(std::shared_ptr<const SymmetricOperator> covariance,
                            Eigen::VectorXd added_diagonal);
 
-    /// Pivot to `rank`, solve for y and enough probes that the log det and
-    /// trace estimates meet `tolerances`, within `flop_budget`. A rank of
-    /// -1 grows the pivoted Cholesky until the measured variance of
-    /// log(P^{-1} K) needs only tens of probes. False when the budget runs
-    /// out first; the dense backend should answer then.
-    /// `minimum_probes` of zero keeps the tolerance-driven count, which starts
-    /// at two draws because a sample variance needs two.
+    /// Pivot to `rank`, then a fully reorthogonalised Lanczos quadrature of
+    /// K whose dimension runs up to the order. At that dimension the
+    /// tridiagonal's eigenvalues are the eigenvalues of K, so the log
+    /// determinant and the trace probes are exact, and the estimate has
+    /// reached `estimatorBudget`. The pivoted-Cholesky rank stays strictly
+    /// below the order: finishing it would be the dense factor. A rank of
+    /// -1 grows that preconditioner while its residual trace falls. False
+    /// when the budget runs out before the basis is complete.
+    /// `minimum_probes` is accepted for the call and does not cap the
+    /// Krylov dimension.
     [[nodiscard]] bool prepare(const Eigen::VectorXd& y, Eigen::Index rank,
                                const KrylovTolerances& tolerances,
                                double flop_budget, std::uint64_t seed,

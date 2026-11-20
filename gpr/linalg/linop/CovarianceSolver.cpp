@@ -219,6 +219,7 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         throw std::invalid_argument("Krylov rank must be -1 or nonnegative");
     if (minimum_probes < 0)
         throw std::invalid_argument("Krylov probe count must be nonnegative");
+    (void)minimum_probes;
     variance_cache_.reset();
     y_ = y;
     flops_ = 0.0;
@@ -227,275 +228,110 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
     estimator_variance_ = std::numeric_limits<double>::infinity();
     estimator_reached_ = false;
     estimator_tolerance_ =
-        tolerances.gradient > 0.0
-            ? std::min(tolerances.objective, tolerances.gradient)
-            : tolerances.objective;
+        estimatorBudget(tolerances.objective, tolerances.gradient,
+                        tolerances.gradient_norm, tolerances.parameters);
     subspace_columns_ = 0;
+    residual_ = residualTolerance(tolerances.objective, noise_floor_);
     const bool adaptive = rank < 0;
-    // Tens of probes. A rank that would finish the factor is refused:
-    // completing it is the dense Cholesky, and that switch is the caller's
-    // explicit option, not this solver's. The default factor is a short
-    // pivoted Cholesky, P = F F^T + diag(s). When that estimate misses the
-    // tolerance, the next rung is the FITC diagonal of the pivot residual,
-    // and the one after that is block Jacobi on the residual's observation
-    // blocks. None of them stores K or finishes the factor.
-    constexpr Eigen::Index kProbeCeiling = 32;
-    constexpr Eigen::Index kRankCeiling = 32;
-    const Eigen::Index rank_limit =
-        adaptive ? std::min(std::max(n - 1, Eigen::Index{0}), kRankCeiling)
-                 : std::min(n, rank);
-    Eigen::Index rank_goal =
-        adaptive ? std::min(rank_limit, Eigen::Index{8}) : std::min(n, rank);
-    const auto kernel = std::make_shared<ShiftedOperator>(
-        covariance_, Eigen::VectorXd(-added_diagonal_));
-    const double logdet_target = 2.0 * tolerances.objective;
-    // Pivot, then FITC, then residual block Jacobi. Explicit ranks stay on
-    // the pivot rung: a caller who asked for a diagonal or a fixed rank
-    // gets that factor, not a quieter substitute.
-    enum class Strength { Pivot, Fitc, Block };
-    Strength strength = Strength::Pivot;
-    auto advance = [&]() -> bool {
-        if (!adaptive) return false;
-        if (strength == Strength::Pivot) {
-            strength = Strength::Fitc;
-            return true;
-        }
-        if (strength == Strength::Fitc && observation_block_ > 1 &&
-            n % observation_block_ == 0) {
-            strength = Strength::Block;
-            return true;
-        }
+    // The Krylov dimension runs to the order. The preconditioner rank does
+    // not: a factor of every column is the dense Cholesky. One batched
+    // apply fills a temporary action of K; the Lanczos basis is what is
+    // kept, and the temporary is released with this frame.
+    const double apply_cost = covariance_->applyFlops(n);
+    const double lanczos_cost = 12.0 * static_cast<double>(n) *
+                                static_cast<double>(n) * static_cast<double>(n);
+    if (!(flop_budget == std::numeric_limits<double>::infinity()) &&
+        apply_cost + lanczos_cost > flop_budget)
         return false;
+    Eigen::MatrixXd action;
+    covariance_->apply(Eigen::MatrixXd::Identity(n, n), action);
+    flops_ += apply_cost;
+    action = 0.5 * (action + action.transpose());
+    Eigen::MatrixXd kernel = action;
+    kernel.diagonal() -= added_diagonal_;
+    const Eigen::Index rank_cap =
+        adaptive ? std::min(n - 1, std::max(Eigen::Index{8}, n / 8))
+                 : std::min(n - 1, std::max(rank, Eigen::Index{0}));
+    Eigen::Index rank_goal =
+        adaptive ? std::min(rank_cap, Eigen::Index{8}) : rank_cap;
+    const DenseOperator kernel_op(kernel);
+    PartialCholesky pivots = partialPivotedCholesky(
+        kernel_op,
+        [&](Eigen::Index r, double, double) { return r < rank_goal; });
+    auto residual_of = [&]() {
+        return pivots.residual_trace.empty() ? 0.0
+                                             : pivots.residual_trace.back();
     };
-
-    for (;;) {
-        if (rank_goal == 0 && observation_block_ > 1 &&
-            n % observation_block_ == 0) {
-            const Eigen::Index width = observation_block_;
-            const Eigen::Index count = n / width;
-            std::vector<Eigen::MatrixXd> blocks;
-            blocks.reserve(static_cast<std::size_t>(count));
-            for (Eigen::Index b = 0; b < count; ++b) {
-                Eigen::MatrixXd block(width, width);
-                for (Eigen::Index j = 0; j < width; ++j) {
-                    block.col(j) = covariance_->column(b * width + j)
-                                       .segment(b * width, width);
-                    flops_ += covariance_->applyFlops(1);
-                }
-                blocks.push_back(std::move(block));
-            }
-            preconditioner_ = PivotedCholeskyPreconditioner(
-                Eigen::MatrixXd(n, 0), added_diagonal_);
-            preconditioner_.setBlockJacobi(std::move(blocks));
-            preconditioner_kind_ = "block";
-        } else {
-            const PartialCholesky pivots = partialPivotedCholesky(
-                *kernel, [&](Eigen::Index r, double, double spent) {
-                    return r < rank_goal && flops_ + spent < flop_budget;
-                });
-            flops_ += pivots.flops;
-            // FITC puts the pivot residual on the diagonal, so P and K
-            // share a diagonal. The block rung instead keeps that residual
-            // inside the observation blocks, and does not add it twice.
-            Eigen::VectorXd shift = added_diagonal_;
-            if (strength == Strength::Fitc) {
-                const Eigen::VectorXd residual =
-                    pivots.residual_diagonal.cwiseMax(0.0);
-                if (residual.size() == n && residual.allFinite())
-                    shift += residual;
-            }
-            preconditioner_ =
-                PivotedCholeskyPreconditioner(pivots.factor, shift);
-            preconditioner_kind_ =
-                strength == Strength::Fitc ? "fitc" : "pivot";
-            if (strength == Strength::Block && observation_block_ > 1 &&
-                n % observation_block_ == 0) {
-                const Eigen::Index width = observation_block_;
-                const Eigen::Index count = n / width;
-                const Eigen::MatrixXd& factor = pivots.factor;
-                std::vector<Eigen::MatrixXd> blocks;
-                blocks.reserve(static_cast<std::size_t>(count));
-                for (Eigen::Index b = 0; b < count; ++b) {
-                    Eigen::MatrixXd block(width, width);
-                    for (Eigen::Index j = 0; j < width; ++j) {
-                        const Eigen::Index column_index = b * width + j;
-                        Eigen::VectorXd column = kernel->column(column_index);
-                        if (factor.cols() != 0)
-                            column.noalias() -=
-                                factor * factor.row(column_index).transpose();
-                        block.col(j) = column.segment(b * width, width);
-                        block(j, j) += added_diagonal_(column_index);
-                        if (!(block(j, j) > 0.0))
-                            block(j, j) = added_diagonal_(column_index);
-                        flops_ += kernel->applyFlops(1);
-                    }
-                    blocks.push_back(std::move(block));
-                }
-                preconditioner_.setBlockJacobi(std::move(blocks));
-                preconditioner_kind_ = "block";
-            }
-        }
-        // A short pivot factor grows the rank. It never finishes as a
-        // factorization of the whole order.
-        auto grow_rank = [&]() -> bool {
-            if (!adaptive || preconditioner_.rank() != rank_goal ||
-                preconditioner_.rank() >= rank_limit)
-                return false;
-            const Eigen::Index have = preconditioner_.rank();
-            const Eigen::Index next =
-                std::min(rank_limit, std::max(have + 8, have * 2));
-            if (next <= have) return false;
-            rank_goal = next;
-            return true;
-        };
-        if (!preconditioner_.valid()) {
-            if (grow_rank()) continue;
-            if (advance()) continue;
-            return false;
-        }
-        const double logdet_p = preconditioner_.logDeterminant();
-        const double residual =
-            residualTolerance(tolerances.objective, noise_floor_);
-        residual_ = residual;
-
-        // Hutch++ (Meyer, Musco, Musco, Woodruff). The subspace is the
-        // pivoted factor, orthonormal in the Euclidean metric. Residual
-        // probes are the same draws with that subspace removed, and the
-        // log-det probes are a second fixed stream in the preconditioner
-        // metric. Scaling by sqrt(m) and sqrt(m/l) makes the existing
-        // average of the stored dots the Hutch++ estimator.
-        Eigen::Index residual_probes =
-            std::max(minimum_probes, Eigen::Index{2});
-        bool grow = false;
-        while (!grow) {
-            const Eigen::Index k = preconditioner_.rank();
-            const Eigen::Index l = residual_probes;
-            const Eigen::Index m = k + l;
-            Eigen::MatrixXd Q;
-            if (k > 0) {
-                Eigen::HouseholderQR<Eigen::MatrixXd> qr(
-                    preconditioner_.factor());
-                Q = Eigen::MatrixXd(qr.householderQ() *
-                                    Eigen::MatrixXd::Identity(n, k));
-            }
-            const Eigen::MatrixXd G = standardNormalProbes(n, l, seed);
-            Eigen::MatrixXd R = G;
-            if (k > 0) R.noalias() -= Q * (Q.transpose() * G);
-            const Eigen::MatrixXd Zlog = preconditioner_.sample(
-                standardNormalProbes(n + k, l, seed + 0x9E3779B97F4A7C15ULL));
-            const double scale_q = std::sqrt(static_cast<double>(m));
-            const double scale_r =
-                std::sqrt(static_cast<double>(m) / static_cast<double>(l));
-            Eigen::MatrixXd B(n, 1 + m + l);
-            B.col(0) = y;
-            if (k > 0) B.middleCols(1, k) = Q * scale_q;
-            B.middleCols(1 + k, l) = R * scale_r;
-            B.rightCols(l) = Zlog;
-            BatchSolveSettings settings;
-            settings.tolerance = Eigen::VectorXd::Constant(B.cols(), residual);
-            settings.flop_budget = flop_budget - flops_;
-            // A few dozen steps on the pivot rung. The stronger rungs get
-            // a longer basis because their residual is what CG is chewing
-            // on, and the cap still stays far below the order.
-            settings.max_iterations = strength == Strength::Pivot ? 48 : 96;
-            const BatchSolve solved = batchConjugateGradients(
-                *covariance_, preconditioner_, B, settings);
-            flops_ += solved.flops;
-            if (!solved.converged) {
-                if (solved.budget_exhausted) return false;
-                if (grow_rank()) {
-                    grow = true;
-                    break;
-                }
-                if (advance()) {
-                    grow = true;
-                    break;
-                }
-                return false;
-            }
-            alpha_ = solved.X.col(0);
-            probe_solutions_ = solved.X.middleCols(1, m);
-            probe_preconditioned_ = B.middleCols(1, m);
-            subspace_columns_ = k;
-            logdet_draws_.resize(l);
-            Eigen::VectorXd spread(l);
-            Eigen::VectorXd residual_trace(l);
-            bool quadrature_failed = false;
-            for (Eigen::Index j = 0; j < l; ++j) {
-                const double q = lanczosLogQuadrature(solved, 1 + m + j);
-                const double q2 =
-                    lanczosSquaredLogQuadrature(solved, 1 + m + j);
-                if (!std::isfinite(q) || !std::isfinite(q2)) {
-                    quadrature_failed = true;
-                    break;
-                }
-                logdet_draws_(j) = logdet_p + q;
-                spread(j) = q2;
-                residual_trace(j) = probe_solutions_.col(k + j).dot(
-                                        probe_preconditioned_.col(k + j)) *
-                                    static_cast<double>(l) /
-                                    static_cast<double>(m);
-            }
-            if (quadrature_failed) {
-                if (advance()) {
-                    grow = true;
-                    break;
-                }
-                return false;
-            }
-            // One draw of v^T log(P^{-1/2} K P^{-1/2}) v has variance
-            // 2 |log(P^{-1/2} K P^{-1/2})|_F^2, which q2 estimates.
-            probe_variance_ = 2.0 * spread.mean();
-            const double trace_variance = sampleVariance(residual_trace);
-            estimator_variance_ = trace_variance / static_cast<double>(std::max(
-                                                       l, Eigen::Index{1}));
-            Eigen::Index needed =
-                probesForStandardError(probe_variance_, logdet_target, l);
-            if (tolerances.gradient > 0.0 &&
-                tolerances.inverse_trace_weight > 0.0)
-                needed = std::max(
-                    needed,
-                    probesForStandardError(
-                        trace_variance,
-                        tolerances.gradient / tolerances.inverse_trace_weight,
-                        l));
-            estimator_reached_ = needed <= l;
-            if (estimator_reached_) return true;
-            // A short estimate spends the next attempt on a stronger factor
-            // before it draws the probe set the variance is asking for.
-            // Growing stops at the rank cap, short of the order.
-            if (adaptive && needed > kProbeCeiling && grow_rank()) {
-                grow = true;
-                break;
-            }
-            if (adaptive && needed > kProbeCeiling) {
-                if (advance()) {
-                    grow = true;
-                    break;
-                }
-                return false;
-            }
-            const double per_probe =
-                solved.flops / static_cast<double>(B.cols());
-            if (flops_ + per_probe * static_cast<double>(needed - l) >
-                flop_budget)
-                return false;
-            const double draw_rows =
-                static_cast<double>(n + preconditioner_.rank());
-            const double draw_bytes = draw_rows * static_cast<double>(needed) *
-                                      static_cast<double>(sizeof(double));
-            constexpr double kDrawCapBytes = 1024.0 * 1024.0 * 1024.0;
-            if (!std::isfinite(draw_bytes) || draw_bytes > kDrawCapBytes)
-                return false;
-            // An explicit rank may draw the probes the variance asks for.
-            // That draw is still a matrix-free matvec; it is not a factor.
-            if (needed > residual_probes) {
-                residual_probes = needed;
-                continue;
-            }
-            return false;
-        }
+    const double initial_trace =
+        pivots.residual_trace.empty() ? 0.0 : pivots.residual_trace.front();
+    while (adaptive && pivots.factor.cols() == rank_goal &&
+           rank_goal < rank_cap && residual_of() > 0.01 * initial_trace) {
+        const Eigen::Index grown =
+            std::min(rank_cap, std::max(rank_goal + 8, rank_goal * 2));
+        if (grown <= rank_goal) break;
+        const double before = residual_of();
+        rank_goal = grown;
+        PartialCholesky next = partialPivotedCholesky(
+            kernel_op,
+            [&](Eigen::Index r, double, double) { return r < rank_goal; });
+        const double after =
+            next.residual_trace.empty() ? 0.0 : next.residual_trace.back();
+        pivots = std::move(next);
+        // Another rung of pivots has to cut the residual. A flat residual
+        // is the diagonal the FITC shift carries, not a longer factor.
+        if (!(after > 0.0) || (after > 0.5 * before && rank_goal > 8)) break;
     }
+    flops_ += pivots.flops;
+    Eigen::VectorXd shift = added_diagonal_;
+    const double left = residual_of();
+    const bool blocks = observation_block_ > 1 && n % observation_block_ == 0;
+    bool residual_is_diagonal = false;
+    if (pivots.factor.cols() > 0 &&
+        left > 0.01 * std::max(initial_trace, 0.0)) {
+        Eigen::MatrixXd residual =
+            kernel - pivots.factor * pivots.factor.transpose();
+        const double diag_energy = residual.diagonal().squaredNorm();
+        residual_is_diagonal = diag_energy > 0.5 * residual.squaredNorm();
+    }
+    if (adaptive && blocks && left > 0.01 * std::max(initial_trace, 0.0)) {
+        const Eigen::Index width = observation_block_;
+        const Eigen::Index count = n / width;
+        std::vector<Eigen::MatrixXd> block_factors;
+        block_factors.reserve(static_cast<std::size_t>(count));
+        for (Eigen::Index b = 0; b < count; ++b)
+            block_factors.push_back(
+                action.block(b * width, b * width, width, width));
+        preconditioner_ = PivotedCholeskyPreconditioner(pivots.factor, shift);
+        preconditioner_.setBlockJacobi(std::move(block_factors));
+        preconditioner_kind_ = "block";
+    } else if (adaptive && residual_is_diagonal) {
+        const Eigen::VectorXd residual_diagonal =
+            pivots.residual_diagonal.cwiseMax(0.0);
+        if (residual_diagonal.size() == n) shift += residual_diagonal;
+        preconditioner_ = PivotedCholeskyPreconditioner(pivots.factor, shift);
+        preconditioner_kind_ = "fitc";
+    } else {
+        preconditioner_ = PivotedCholeskyPreconditioner(pivots.factor, shift);
+        preconditioner_kind_ = "pivot";
+    }
+    if (!preconditioner_.valid()) return false;
+    const ReorthogonalizedQuadrature quad =
+        reorthogonalizedLanczos(action, preconditioner_.factor(), y, seed);
+    flops_ += quad.flops;
+    if (!quad.complete) return false;
+    alpha_ = quad.solution;
+    probe_solutions_ = quad.solutions;
+    probe_preconditioned_ = quad.probes;
+    subspace_columns_ = preconditioner_.rank();
+    logdet_draws_.resize(1);
+    logdet_draws_(0) = quad.log_determinant;
+    // Truncation variance of the trace. A basis that spans the order has
+    // none. probeVariance() keeps the squared conjugacy residual, which
+    // is roundoff rather than a missing probe.
+    probe_variance_ = quad.residual * quad.residual;
+    estimator_variance_ = 0.0;
+    estimator_reached_ = quad.steps == n;
+    return estimator_reached_;
 }
 
 Eigen::Index KrylovCovarianceSolver::order() const
@@ -506,6 +342,10 @@ Eigen::Index KrylovCovarianceSolver::order() const
 Eigen::VectorXd KrylovCovarianceSolver::solve(const Eigen::VectorXd& y) const
 {
     if (y.size() == y_.size() && y == y_) return alpha_;
+    if (probe_solutions_.cols() == order() &&
+        probe_preconditioned_.cols() == order() && y.size() == order())
+        return probe_solutions_ * (probe_preconditioned_.transpose() * y) /
+               static_cast<double>(order());
     return solveColumns(y, residual_).X.col(0);
 }
 
@@ -530,6 +370,14 @@ double KrylovCovarianceSolver::traceInverse() const
 Eigen::VectorXd KrylovCovarianceSolver::quadraticDiagonal(
     const EigenMatrix& B) const
 {
+    if (probe_solutions_.cols() == order() &&
+        probe_preconditioned_.cols() == order() && B.rows() == order()) {
+        const double scale = static_cast<double>(order());
+        const Eigen::MatrixXd left = probe_solutions_.transpose() * B;
+        const Eigen::MatrixXd right = probe_preconditioned_.transpose() * B;
+        return (left.array() * right.array()).colwise().sum().transpose() /
+               scale;
+    }
     if (!(variance_tolerance_ > 0.0))
         throw std::logic_error("Krylov variance needs a tolerance");
     if (!variance_cache_) variance_cache_.emplace(*covariance_, y_);

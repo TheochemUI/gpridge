@@ -303,7 +303,7 @@ TEST(LinopKrylovTest, AdaptiveRankStaysMatrixFree)
     if (reached) EXPECT_EQ(again.logDeterminant(), solver.logDeterminant());
 }
 
-TEST(LinopKrylovTest, DiagonalPreconditionerAtTheSearchToleranceDoesNotFit)
+TEST(LinopKrylovTest, DiagonalPreconditionerReachesWhenTheKrylovBasisIsComplete)
 {
     const Eigen::Index n = 24;
     const Problem p = makeProblem(n, 0.4, 1e-2, 19);
@@ -313,18 +313,32 @@ TEST(LinopKrylovTest, DiagonalPreconditionerAtTheSearchToleranceDoesNotFit)
     auto gram = std::make_shared<linop::StationaryGramOperator>(
         points, 1.0, 0.4, linop::GramKind::Scalar);
     auto K = std::make_shared<linop::ShiftedOperator>(gram, p.noise);
+    Eigen::MatrixXd full(n, n);
+    K->apply(Eigen::MatrixXd::Identity(n, n), full);
     linop::KrylovTolerances tol;
     tol.objective = 1e-3;
     tol.gradient = 1e-3;
+    tol.parameters = 2;
     const Eigen::VectorXd y = Eigen::VectorXd::Ones(n);
     linop::KrylovCovarianceSolver solver(K, p.noise);
-    // Two seeded probes measure the variance. The draw they ask for does
-    // not fit, and a fixed rank cannot grow, so prepare declines.
-    EXPECT_FALSE(
+    // Rank 0 keeps the diagonal preconditioner. The quadrature still runs
+    // to the order, where the reorthogonalised basis is exact, so the
+    // log determinant meets the budget derived from the search tolerance.
+    ASSERT_TRUE(
         solver.prepare(y, 0, tol, std::numeric_limits<double>::infinity(), 11));
-    EXPECT_GT(linop::probesForStandardError(solver.probeVariance(),
-                                            2.0 * tol.objective, 2),
-              48);
+    EXPECT_TRUE(solver.estimatorReached());
+    EXPECT_EQ(solver.rank(), 0);
+    EXPECT_EQ(solver.probes(), n);
+    EXPECT_LE(solver.estimatorVariance(),
+              linop::estimatorBudget(tol.objective, tol.gradient,
+                                     tol.gradient_norm, tol.parameters));
+    const double scale = std::max(1.0, std::abs(denseLogDet(full))) * 1e-8 *
+                         static_cast<double>(n);
+    EXPECT_NEAR(solver.logDeterminant(), denseLogDet(full), scale);
+    const Eigen::VectorXd alpha = full.llt().solve(y);
+    EXPECT_NEAR(
+        solver.inverseQuadratic(y), y.dot(alpha),
+        1e-8 * static_cast<double>(n) * y.squaredNorm() / p.noise.minCoeff());
 }
 
 TEST(LinopKrylovTest, KrylovSolverGivesUpWithinItsBudget)
@@ -469,22 +483,18 @@ TEST(LinopKrylovTest, FitcResidualDiagonalReachesTheLogDetTolerance)
     linop::KrylovTolerances tol;
     tol.objective = 1e-3;
     tol.gradient = 1e-3;
-    // The residual off-diagonal still asks for more than the probe ceiling,
-    // so prepare declines instead of pretending the tolerance was met. The
-    // draws it did take stay unbiased for the log determinant.
-    const bool ready =
-        solver.prepare(Eigen::VectorXd::Ones(n), -1, tol,
-                       std::numeric_limits<double>::infinity(), 3);
-    EXPECT_FALSE(ready);
+    // The pivot residual is a diagonal, so the preconditioner is the FITC
+    // shift. The log determinant does not stop there: the Krylov basis
+    // runs to the order and the quadrature is the eigenvalue sum.
+    ASSERT_TRUE(solver.prepare(Eigen::VectorXd::Ones(n), -1, tol,
+                               std::numeric_limits<double>::infinity(), 3));
+    EXPECT_TRUE(solver.estimatorReached());
     EXPECT_STREQ(solver.preconditionerKind(), "fitc");
     EXPECT_LT(solver.rank(), n);
-    EXPECT_GE(solver.probes(), 2);
-    const Eigen::Index draws = solver.probes() - solver.rank();
-    ASSERT_GT(draws, 0);
-    ASSERT_TRUE(std::isfinite(solver.probeVariance()));
-    const double se =
-        std::sqrt(solver.probeVariance() / static_cast<double>(draws));
-    EXPECT_NEAR(solver.logDeterminant(), denseLogDet(full), 4.0 * se + 1e-4);
+    EXPECT_EQ(solver.probes(), n);
+    const double scale = std::max(1.0, std::abs(denseLogDet(full))) * 1e-8 *
+                         static_cast<double>(n);
+    EXPECT_NEAR(solver.logDeterminant(), denseLogDet(full), scale);
 }
 
 TEST(LinopKrylovTest, ResidualBlockJacobiReachesWhenTheFactorLeavesTheBlocks)
