@@ -206,8 +206,12 @@ print(toward_product.converged)
 True
 #+end_example
 
-The final direction is =result.mode=, an array of shape =(n_atoms, 3)=. Pass
-it as =mode= to a later search to start along the same direction.
+The direction where the search stopped is =result.mode=, an array of shape
+=(n_atoms, 3)=. For a converged search it lies along the softest mode at the
+saddle. The direction where it started is =result.initial_mode=. Pass either
+as =mode= to a later search to start along it. When the search stops before
+its first rotation, as a dimer started from a converged band does, the two
+are equal.
 
 * Start the dimer from a band
 

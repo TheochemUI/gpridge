@@ -164,7 +164,8 @@ closer to it.
   search stopped on the starting forces before it rotated the dimer.
 - =saddle.certified= is true when a finite-difference stencil at the stop
   found exactly one negative mode.
-- =saddle.mode= is the final dimer direction, shape =(n_atoms, 3)=.
+- =saddle.mode= is the dimer direction when the search stopped, shape
+  =(n_atoms, 3)=. =saddle.initial_mode= is the direction it started with.
 
 * Step 4: the dimer from the band
 

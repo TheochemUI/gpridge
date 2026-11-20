@@ -69,7 +69,8 @@ True True
 
 The count of =full.oracle_calls= starts again at zero. The surrogate holds
 the observations of both runs. The continued search starts with a new dimer
-direction. Pass =mode=, for example =mode=part.mode=, to keep the old one.
+direction. Pass =mode=, for example =mode=part.mode=, to start along the
+direction where the first search stopped.
 
 * Continue a band
 

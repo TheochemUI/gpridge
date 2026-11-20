@@ -1624,3 +1624,47 @@ def test_gpdimer_run_rejects_wrong_final_gradient_width(monkeypatch):
         RuntimeError, match="final gradient with 2 entries for 1 moving atoms"
     ):
         dimer.run(fmax=0.1, steps=1)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_run_rejects_wrong_final_orientation_width(monkeypatch):
+    import gpr_optim._core as core
+    from ase import Atoms
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    class _BadOrientationCoreDimer(_FinishedCoreDimer):
+        def get_final_orientation(self):
+            return np.array([1.0, 2.0])
+
+    monkeypatch.setattr(core, "AtomicDimer", _BadOrientationCoreDimer)
+
+    atoms = Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10])
+    dimer = GPDimer(atoms, oracle=object(), gp=GaussianProcess())
+
+    with pytest.raises(
+        RuntimeError, match="final orientation with 2 entries for 1 moving atoms"
+    ):
+        dimer.run(fmax=0.1, steps=1)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_run_keeps_the_start_orientation_before_a_rotation(monkeypatch):
+    import gpr_optim._core as core
+    from ase import Atoms
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    class _UnrotatedCoreDimer(_FinishedCoreDimer):
+        def get_final_orientation(self):
+            return np.zeros(0)
+
+        def get_converged(self):
+            return True
+
+    monkeypatch.setattr(core, "AtomicDimer", _UnrotatedCoreDimer)
+
+    atoms = Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10])
+    dimer = GPDimer(atoms, oracle=object(), gp=GaussianProcess())
+    dimer.run(fmax=0.1, steps=1)
+    np.testing.assert_array_equal(dimer.final_orient, dimer.orient)
