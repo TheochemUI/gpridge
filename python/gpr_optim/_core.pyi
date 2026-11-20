@@ -1100,6 +1100,10 @@ def neb_request_index_certificate(enable: bool, step: float = 0.0) -> None:
     """Request that the next NEB search on this thread certify the stopped band."""
     ...
 
+def neb_request_sidpp(enable: bool) -> None:
+    """Select SIDPP or classic IDPP for the next NEB search on this thread."""
+    ...
+
 def neb_search_potential(
     potential: PotentialWrapper,
     atomic_numbers: NDArray[np.int32],

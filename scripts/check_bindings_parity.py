@@ -696,6 +696,7 @@ def check_python(spec: dict) -> dict:
         "gpr_local_band_config_defaults": ("core_cls", "_core", "LocalBandConfig.__init__", (), "None", ()),
         "gpr_periodic_band_config_defaults": ("core_cls", "_core", "PeriodicBandConfig.__init__", (), "None", ()),
         "gpr_neb_request_index_certificate": ("core_fn", "_core", "neb_request_index_certificate", ("enable", "step"), "None", ("InvalidArgumentError",)),
+        "gpr_neb_request_sidpp": ("core_fn", "_core", "neb_request_sidpp", ("enable",), "None", ()),
         "gpr_neb_search": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
         "gpr_neb_search_potential": ("core_fn", "_core", "neb_search_potential", ("potential", "atomic_numbers", "box", "initial", "final_state", "n_images", "config"), "GPNEBResult", ()),
         "gpr_neb_search_gp": ("core_fn", "_core", "gp_neb", ("oracle", "initial", "final_state", "n_images", "config", "gp_params", "atoms_config"), "GPNEBResult", ()),

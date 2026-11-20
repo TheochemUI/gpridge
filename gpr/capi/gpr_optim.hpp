@@ -1181,6 +1181,11 @@ inline void neb_request_index_certificate(bool enable, double step = 0.0)
     check(gpr_neb_request_index_certificate(enable ? 1 : 0, step));
 }
 
+inline void neb_request_sidpp(bool enable)
+{
+    check(gpr_neb_request_sidpp(enable ? 1 : 0));
+}
+
 [[nodiscard]] inline NebResult neb_search(gpr_oracle_fn oracle, void* user_data,
                                           const double* R_initial,
                                           const double* R_final, int n_coords,
