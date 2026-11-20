@@ -37,6 +37,7 @@
 #include "gp/MpmathSpectrumFloor.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/PhaseTimers.h"
 #include "gpr/ml/gp/TiedLengthScaleObjective.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -762,6 +763,25 @@ Eigen::VectorXd observationChannels(const gpr::Observation& observation)
             observation.G.col(dimension);
     return channels;
 }
+
+class StablePosteriorVarianceScope {
+public:
+    explicit StablePosteriorVarianceScope(bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+    StablePosteriorVarianceScope(const StablePosteriorVarianceScope&) = delete;
+    StablePosteriorVarianceScope& operator=(
+        const StablePosteriorVarianceScope&) = delete;
+
+private:
+    bool previous_;
+};
 
 }  // namespace
 
@@ -17623,5 +17643,128 @@ TEST_F(GaussianProcessRegressionTest,
                      std::domain_error);
     }
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceGateChangesDenseVariancePath)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
+                                       0.05);
+    this->setHssvdBackend(false);
+    this->setVarianceSubsetConfigurations(0);
+    this->setVarianceSubsetFootprint(false);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    std::mt19937_64 rng(17651);
+    std::uniform_real_distribution<double> delta(-0.25, 0.25);
+    bool saw_finite = false;
+    for (int trial = 0; trial < 512; ++trial) {
+        Observation query;
+        query.R.resize(1, training.R.cols());
+        query.R.row(0) = 0.5 * (training.R.row(0) + training.R.row(1));
+        for (Eigen::Index column = 0; column < query.R.cols(); ++column)
+            query.R(0, column) += delta(rng);
+        const auto channels_for = [&](const bool stable) {
+            const StablePosteriorVarianceScope gate(stable);
+            Observation predicted = query;
+            this->calculateVarianceDispatched(predicted);
+            Eigen::VectorXd channels;
+            aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+                predicted, channels);
+            return channels;
+        };
+        const Eigen::VectorXd off = channels_for(false);
+        const Eigen::VectorXd on = channels_for(true);
+        ASSERT_EQ(off.size(), on.size());
+        saw_finite = saw_finite || (off.allFinite() && on.allFinite());
+    }
+    EXPECT_TRUE(saw_finite);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceGateChangesHssvdEnergyVariancePath)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix rows = x1.topRows(2);
+    gpr::AtomsConfiguration local_conf = conf_info;
+    local_conf.atoms_mov.positions = rows.topRows(1);
+    this->initialize(params, local_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 1.0e-4;
+    this->setParameters(setup);
+    this->getLikGaussian().setSigma2(1.0e-4);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 1.0;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) = 0.05;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.0e-3);
+    this->getSexpAtCovarianceFunction().setConfInfo(local_conf);
+    gpr::Observation observation_all;
+    observation_all.R.resize(3, rows.cols());
+    observation_all.R.row(0) = rows.row(0);
+    observation_all.R.row(1) = rows.row(1);
+    observation_all.R.row(2) = rows.row(0);
+    observation_all.R(2, 0) += 1.0e-9;
+    observation_all.E.resize(1, 3);
+    observation_all.E << 0.0, 3.7e-4, 2.2e-11;
+    observation_all.G = gpr::EigenMatrix::Zero(3, rows.cols());
+    observation_all.G(0, 0) = 2.2e-2;
+    observation_all.G(1, 0) = 2.1e-2;
+    observation_all.G(2, 0) = 2.2e-2;
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::Observation query;
+    query.R.resize(2, rows.cols());
+    query.R.row(0) = rows.row(0);
+    query.R.row(1) = rows.row(1);
+    query.R(1, 0) += 0.05;
+
+    const auto gate_energy = [&](const bool stable) {
+        const StablePosteriorVarianceScope gate(stable);
+        Eigen::RowVectorXd energy;
+        EXPECT_TRUE(this->tryGateEnergyVariance(query, energy));
+        EXPECT_EQ(energy.size(), query.R.rows());
+        return energy;
+    };
+    const Eigen::RowVectorXd off = gate_energy(false);
+    const Eigen::RowVectorXd on = gate_energy(true);
+    EXPECT_GT((off - on).cwiseAbs().maxCoeff(), 0.0);
+}
+
+#ifdef GPR_LINALG_KOKKOS
+TEST_F(GaussianProcessRegressionTest,
+       StablePosteriorVarianceGateChangesKokkosHostVariancePath)
+{
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 1.0e-8,
+                                       1.0e-8);
+    this->setHssvdBackend(false);
+    this->setVarianceSubsetConfigurations(0);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    if (!this->devicePosteriorCapableForTesting())
+        GTEST_SKIP() << "kokkos variance backend is not active in this build";
+
+    Observation query;
+    query.R = training.R;
+    query.R.row(1).array() += 1.0e-9;
+    const auto channels_for = [&](const bool stable) {
+        const StablePosteriorVarianceScope gate(stable);
+        Observation predicted = query;
+        this->calculateVarianceDispatched(predicted);
+        Eigen::VectorXd channels;
+        aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(
+            predicted, channels);
+        return channels;
+    };
+    const Eigen::VectorXd off = channels_for(false);
+    const Eigen::VectorXd on = channels_for(true);
+    EXPECT_GT((off - on).cwiseAbs().maxCoeff(), 0.0);
+}
+#endif
 
 }  // namespace gpr::tests

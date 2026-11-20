@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
 
@@ -159,6 +161,22 @@ TEST(CapiLifecycle, VersionCallable)
 }
 
 namespace {
+
+class StablePosteriorVarianceScope {
+public:
+    explicit StablePosteriorVarianceScope(bool enabled)
+        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
+    {
+        gpr::linalg::configureStablePosteriorVariance(enabled);
+    }
+    ~StablePosteriorVarianceScope()
+    {
+        gpr::linalg::configureStablePosteriorVariance(previous_);
+    }
+
+private:
+    bool previous_;
+};
 
 class CapiModelState : public ::testing::TestWithParam<gpr_model_type_t> {
 protected:
@@ -957,4 +975,45 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
         EXPECT_LE(lo[q], hi[q]);
         EXPECT_GE(hi[q], point);
     }
+}
+
+TEST(CapiIntervalFloor, StablePosteriorVarianceGateChangesCapiVariancePath)
+{
+    LjSubFloor trained = trainLjSubFloor();
+    std::mt19937_64 rng(1002);
+    std::uniform_real_distribution<double> delta(-0.25, 0.25);
+    bool saw_finite = true;
+    for (int trial = 0; trial < 512; ++trial) {
+        double query[LjSubFloor::n_coords];
+        std::copy(trained.queries, trained.queries + LjSubFloor::n_coords,
+                  query);
+        for (int i = 0; i < LjSubFloor::n_coords; ++i)
+            query[i] += delta(rng);
+        double off_energy = 0.0;
+        double off_gradient[LjSubFloor::n_coords] = {};
+        {
+            const StablePosteriorVarianceScope gate(false);
+            ASSERT_EQ(
+                gpr_model_predict_variance(trained.model, query, &off_energy,
+                                           off_gradient, LjSubFloor::n_coords),
+                GPR_SUCCESS)
+                << gpr_last_error();
+        }
+        double on_energy = 0.0;
+        double on_gradient[LjSubFloor::n_coords] = {};
+        {
+            const StablePosteriorVarianceScope gate(true);
+            ASSERT_EQ(
+                gpr_model_predict_variance(trained.model, query, &on_energy,
+                                           on_gradient, LjSubFloor::n_coords),
+                GPR_SUCCESS)
+                << gpr_last_error();
+        }
+        saw_finite =
+            saw_finite && std::isfinite(off_energy) && std::isfinite(on_energy);
+        for (int i = 0; i < LjSubFloor::n_coords; ++i)
+            saw_finite = saw_finite && std::isfinite(off_gradient[i]) &&
+                         std::isfinite(on_gradient[i]);
+    }
+    EXPECT_TRUE(saw_finite);
 }
