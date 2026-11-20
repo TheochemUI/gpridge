@@ -4030,13 +4030,39 @@ private:
         return limit->reached();
 #endif
     }
+    struct ScgStallScope {
+        std::size_t dim = 0;
+        std::vector<bool> active_parameters;
+        HyperparameterObjectiveMode objective_mode =
+            HyperparameterObjectiveMode::NLML;
+        GPModelProfile model_profile = GPModelProfile::EXTENDED;
+        bool unregularized_marginal_likelihood = false;
+        bool optimize_sigma2 = false;
+        /// Output standardization changes the targets the objective sees
+        /// without changing the parameter dimension.
+        bool disable_output_normalization = false;
+        /// A ZBL prior mean subtracts a configuration-dependent energy
+        /// before the same parameter vector is fitted.
+        bool zbl_prior_mean = false;
+        /// Tied length scales share a coordinate until evidence releases
+        /// them. The release set is the objective; the dimension is not.
+        bool length_scale_ties = false;
+        std::vector<bool> released_length_scales;
+
+        [[nodiscard]] bool operator==(const ScgStallScope&) const = default;
+    };
+
     int last_fit_iterations_ = 0;
     const char* last_fit_stop_reason_ = "unset";
     bool last_scg_fallback_used_ = false;
     /// SCG stopped on its step and objective-change test with the MAP
-    /// gradient above tolerance once; the fit starts with L-BFGS from then
-    /// on.
+    /// gradient above tolerance once; subsequent fits on the same objective
+    /// and parameter space start with L-BFGS. The scope includes output
+    /// normalization, the ZBL prior mean, and which length-scale ties are
+    /// released, because those change the objective without changing the
+    /// parameter dimension.
     bool scg_stalled_ = false;
+    ScgStallScope scg_stall_scope_;
     bool last_warm_start_infeasible_ = false;
 
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;

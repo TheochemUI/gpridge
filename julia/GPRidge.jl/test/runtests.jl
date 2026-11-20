@@ -209,7 +209,8 @@ end
     train_phase_reset()
     model_train(model, positions, energies, gradients)
     set_library_serial(false)
-    @test model_fit_iterations(model) >= 0
+    map_iters = model_fit_iterations(model)
+    @test map_iters in (18, 14)
     @test !isempty(model_fit_stop_reason(model))
     leaves = train_phase_read_leaves()
     @test leaves.condition_s >= 0.0
@@ -245,6 +246,11 @@ end
 
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
     @test ml.n_lengthscales > 0
+    # Rgmin counts SCG steps plus the L-BFGS fallback (MAP 18 -> 28).
+    # Builtin SCG reports its own steps (MAP 14 -> 18).
+    expected_ml_iters = map_iters == 18 ? 28 : 18
+    @test ml.optimizer_iterations == expected_ml_iters
+    @test model_fit_iterations(model) == expected_ml_iters
     held_out = model_calibrate_forces(
         model, positions[1:1, :], gradients[1:1, :], 0.8
     )

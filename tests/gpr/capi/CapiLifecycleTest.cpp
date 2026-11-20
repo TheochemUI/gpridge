@@ -672,6 +672,75 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     gpr_atoms_destroy(atoms);
 }
 
+TEST(CapiEvidenceCalibrationApi,
+     MarginalLikelihoodConvergesAfterMapTrainUnderDefaultNoise)
+{
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+#ifdef USE_RGMIN
+    // Rgmin SCG hands a stalled step to L-BFGS, and the reported count is
+    // the SCG steps plus that fallback. Pass 0 follows MAP and set_sigma2.
+    // Pass 1 follows gpr_model_init, which writes the configured variances
+    // (const_sigma2 defaults to 0) onto a model that still holds the
+    // previous output scale. That is initialization, and the two starts
+    // take different numbers of steps.
+    constexpr int expected_map_iterations = 18;
+    constexpr int expected_ml_iterations[2] = {28, 32};
+#else
+    // Builtin SCG has no fallback, so these are its own steps.
+    constexpr int expected_map_iterations = 14;
+    constexpr int expected_ml_iterations[2] = {18, 22};
+#endif
+    double positions[n_train * n_coords] = {};
+    double energies[n_train] = {};
+    double gradients[n_train * n_coords] = {};
+    for (int row = 0; row < n_train; ++row) {
+        positions[row * n_coords + 3] = 1.0 + 0.12 * row;
+        positions[row * n_coords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * n_coords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * n_coords);
+    }
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients, n_train,
+                              n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(gpr_model_fit_iterations(model), expected_map_iterations);
+    ASSERT_EQ(gpr_model_set_sigma2(model, 1.0e-4), GPR_SUCCESS);
+
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass == 1) {
+            ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+        }
+        gpr_marginal_likelihood_report_t fit = {};
+        double lengthscale = -1.0;
+        ASSERT_EQ(gpr_model_train_marginal_likelihood_checked(
+                      model, positions, n_train * n_coords, energies, n_train,
+                      gradients, n_train * n_coords, n_train, n_coords, &fit,
+                      &lengthscale, 1),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_TRUE(std::isfinite(fit.objective));
+        EXPECT_GT(lengthscale, 0.0);
+        EXPECT_EQ(fit.n_lengthscales, 1);
+        EXPECT_EQ(fit.optimizer_iterations, expected_ml_iterations[pass]);
+        EXPECT_EQ(gpr_model_fit_iterations(model),
+                  expected_ml_iterations[pass]);
+    }
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 // A dimer config that skipped gpr_dimer_config_defaults() has a zero
 // separation: the two images coincide and no search is defined. The search
 // refuses it before touching the potential.

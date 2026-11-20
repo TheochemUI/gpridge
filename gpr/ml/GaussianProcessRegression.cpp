@@ -157,6 +157,8 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
     HyperparameterOptimizationMode mode) noexcept
 {
     hyperparameter_optimization_mode_ = mode;
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
     optimization_alg =
         mode == HyperparameterOptimizationMode::INLA ? INLA_opt : SCG_opt;
 #ifdef USE_RGMIN
@@ -881,6 +883,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
     ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 
+#ifdef USE_RGMIN
+    forgetRgminSessions();
+#endif
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
     initialized_ = true;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
