@@ -5,6 +5,12 @@
 #ifndef GPR_OPTIMIZATION_RGMIN_STEP_H_
 #define GPR_OPTIMIZATION_RGMIN_STEP_H_
 
+namespace gpr {
+namespace optim {
+class RgminStep;
+}
+}  // namespace gpr
+
 #ifdef USE_RGMIN
 
 #include <rgmin.h>

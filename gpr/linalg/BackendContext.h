@@ -10,8 +10,10 @@
 #include "Backend.h"
 #include "CholeskyUpdate.h"
 #include "EnvironmentGpuExecutor.h"
+#include "KokkosWorkspace.h"
 #include "LocalExecutor.h"
 #include "MpiCommunicator.h"
+#include "gpr/PublicLayout.h"
 
 namespace gpr::linalg {
 
@@ -26,6 +28,8 @@ public:
     BackendContext() = default;
     explicit BackendContext(
         std::shared_ptr<const MpiCommunicator> communication);
+    friend PublicLayoutBytes gpr::libraryPublicLayout();
+    friend PublicLayoutBytes gpr::consumerPublicLayout();
     BackendContext(const BackendContext&) = delete;
     BackendContext& operator=(const BackendContext&) = delete;
 
@@ -355,9 +359,10 @@ public:
 #endif
 
 private:
-#ifdef GPR_LINALG_KOKKOS
+    // Present in every build. The execution-space state stays behind
+    // KokkosWorkspace::impl_ and is created only by a Kokkos call, so a
+    // consumer compiled without GPR_LINALG_KOKKOS matches this layout.
     KokkosWorkspace kokkos_;
-#endif
     LocalExecutor local_;
     std::shared_ptr<const EnvironmentGpuExecutor> environment_gpu_ =
         configuredEnvironmentGpu();

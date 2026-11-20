@@ -36,6 +36,7 @@
 #include "covariance_functions/ConstantCF.h"
 #include "covariance_functions/SexpatCF.h"
 #include "gpr/Enums.h"
+#include "gpr/PublicLayout.h"
 #include "gpr/policy/TrainingPolicy.h"
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ScaleFreeTrustRegion.h"
@@ -44,11 +45,13 @@
 #include "neb/RgSellaSaddle.h"
 #include "neb/RgsaddleClient.h"
 #include "optimization/CoordinateResolution.h"
-#include "optimization/StencilIndex.h"
-#ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
-#endif
+#include "optimization/StencilIndex.h"
 #include "potentials/PotentialWrapper.h"
+
+namespace readcon_db {
+class Corpus;
+}
 
 namespace gpr {
 namespace tests {
@@ -658,6 +661,8 @@ public:
     friend class gpr::tests::AtomicDimerTest;
     friend class gpr::tests::MeasuredRefinementTerminalTest;
     friend class gpr::tests::PolicyCacheTest;
+    friend gpr::PublicLayoutBytes gpr::libraryPublicLayout();
+    friend gpr::PublicLayoutBytes gpr::consumerPublicLayout();
 
     /* *********************************** */
     /* *** Initializers and executers **** */
@@ -1687,11 +1692,11 @@ private:
         std::numeric_limits<double>::infinity();
     std::uint64_t all_obs_revision_ = 0;
     std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
-#ifdef USE_READCON_DB
+    // Present in every build. A build without readcon-db leaves the corpus
+    // empty; the pointer and string do not depend on USE_READCON_DB.
     gpr::neb::ObservationArchive* observation_archive_ = nullptr;
     std::unique_ptr<readcon_db::Corpus> trace_corpus_;
     std::string trace_con_path_;
-#endif
 
     /**
      * Final results
@@ -2043,9 +2048,9 @@ private:
     double kappa_dimer_beta_ = 0.0;
     bool kappa_dimer_refining_ = false;
     std::unique_ptr<gpr::neb::RgsaddleClient> kappa_dimer_client_;
-#ifdef USE_RGMIN
-    gpr::optim::RgminStep rgmin_trans_;
-#endif
+    // Owned session when this build links rgmin; empty otherwise. A pointer
+    // keeps AtomicDimer the same size with and without USE_RGMIN.
+    std::unique_ptr<gpr::optim::RgminStep> rgmin_trans_;
     HssvdModeSelectionPolicy hssvd_mode_selection_policy_ =
         HssvdModeSelectionPolicy::LowestCurvature;
     double accurate_potential_seconds_ = 0.0;
@@ -2501,7 +2506,7 @@ public:
     {
         use_rgmin_translation_ = enabled;
 #ifdef USE_RGMIN
-        if (!enabled) rgmin_trans_.forget();
+        if (!enabled && rgmin_trans_) rgmin_trans_->forget();
 #endif
     }
     [[nodiscard]] bool usesRgminTranslation() const noexcept

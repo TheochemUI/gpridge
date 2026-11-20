@@ -11255,8 +11255,8 @@ void AtomicDimerTest::verifyTerminalCertificateKeepsConfiguredTranslation()
     configured.setProjectRotations(true);
     configured.setUseRgminTranslation(true);
 #ifdef USE_RGMIN
-    dimer.rgmin_trans_.forget();
-    configured.bindRgminTranslation(&dimer.rgmin_trans_);
+    if (dimer.rgmin_trans_) dimer.rgmin_trans_->forget();
+    configured.bindRgminTranslation(dimer.rgmin_trans_.get());
 #endif
     gpr::LBFGSInfo expected_history;
     gpr::Coord expected;

@@ -1,6 +1,28 @@
 test_args = gpr_optim_args
 test_deps = gpr_optim_deps
 
+# Same include paths and architecture flags as the library, and none of its
+# -D configuration macros. Eigen alignment follows -march; the public class
+# layout must not follow GPR_LINALG_KOKKOS / USE_RGMIN / the other macros.
+public_layout_args = [
+    '-include',
+    meson.current_source_dir() / 'gpr/public_layout_strip.h',
+]
+foreach _layout_arg : gpr_optim_args
+    if _layout_arg.startswith('-march=') or _layout_arg.startswith('-m')
+        public_layout_args += _layout_arg
+    endif
+endforeach
+public_layout_consumer = executable(
+    'test_public_layout_consumer',
+    'gpr/PublicLayoutConsumerTest.cpp',
+    include_directories: gpr_optim_incdirs,
+    cpp_args: public_layout_args,
+    link_with: libgpr_optim,
+    dependencies: gpr_optim_deps,
+    link_language: 'cpp',
+)
+
 # Set up test environment so transitive shared library deps (e.g. HDF5 from
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
 # propagate to libraries it loads, so we need LD_LIBRARY_PATH.
@@ -42,6 +64,13 @@ endif
 # dominated by its products and eigensolves take minutes there, not seconds.
 unoptimized_build = get_option('optimization') in ['0', 'plain']
 
+test(
+    'test_public_layout_consumer',
+    public_layout_consumer,
+    suite: 'gp',
+    env: test_env,
+    timeout: 60,
+)
 pair_directional_test = executable(
     'test_pair_local_directional',
     'gpr/covariance_functions/PairLocalDirectionalTest.cpp',
