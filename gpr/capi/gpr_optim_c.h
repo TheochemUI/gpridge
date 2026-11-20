@@ -1638,7 +1638,10 @@ int gpr_bq_get_extra_sigma2(gpr_bq_t bq, double* out);
 /**
  * @brief Set the extra observation-noise variance. A trained model is refit
  * with its configured hyperparameter treatment.
- * @return GPR_ERR_INVALID_ARG unless `value` is non-negative and finite.
+ * @return GPR_ERR_INVALID_ARG unless `value` is non-negative and finite;
+ *         another negative status when the refit fails, such as
+ *         GPR_ERR_CHOLESKY for a covariance that no longer factors. A failed
+ *         call leaves the stored value and the posterior unchanged.
  */
 int gpr_bq_set_extra_sigma2(gpr_bq_t bq, double value);
 
