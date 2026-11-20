@@ -106,10 +106,16 @@ integer(c_int) :: use_zbl_prior_mean = 0
 integer(c_int) :: use_ff_prior_mean = 0
 #+end_src
 
-=ModelConfigV15= is the ABI 1.15 extension used when the optimizer must be
-selected during initialization. It contains =type(ModelConfig) :: base= and
-=integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG=. Keeping this
-as a separate interoperable type preserves the ABI 1.14 =ModelConfig= layout.
+** ~ModelConfigV15~
+
+ABI 1.15 extension of gpr_model_config_t.
+
+=bind(C)=; the components follow the C struct in field order.
+
+#+begin_src fortran :eval no :why declaration-listing
+type(ModelConfig) :: base
+integer(c_int) :: hyperparameter_optimizer = GPR_HYPEROPT_SCG
+#+end_src
 
 ** ~MarginalLikelihoodReport~
 
@@ -2230,6 +2236,15 @@ gpr_model_config_defaults() of the loaded library.
 #+begin_src fortran :eval no :why declaration-listing
 function gpr_model_config_defaults() result(config)
   type(ModelConfig) :: config
+#+end_src
+
+** ~gpr_model_config_v15_defaults~
+
+gpr_model_config_v15_defaults() of the loaded library.
+
+#+begin_src fortran :eval no :why declaration-listing
+function gpr_model_config_v15_defaults() result(config)
+  type(ModelConfigV15) :: config
 #+end_src
 
 ** ~gpr_neb_config_defaults~
