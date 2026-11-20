@@ -185,6 +185,7 @@ using NoiseFloorReport = gpr_noise_floor_report_t;
 using BqConfig = gpr_bq_config_t;
 using BqIntegralReport = gpr_bq_integral_report_t;
 using BqLooReport = gpr_bq_loo_report_t;
+using BqFitReport = gpr_bq_fit_report_t;
 using DimerReport = gpr_dimer_report_t;
 using NebReport = gpr_neb_report_t;
 using OcinebConfig = gpr_ocineb_config_t;
@@ -463,11 +464,11 @@ public:
             noise_var.size(), n_new, n_dims, refit ? 1 : 0));
     }
 
-    [[nodiscard]] std::pair<MarginalLikelihoodReport, std::vector<double>>
+    [[nodiscard]] std::pair<BqFitReport, std::vector<double>>
     fit_hyperparameters(BqHyperMode mode)
     {
         std::vector<double> scales(static_cast<std::size_t>(n_lengthscales()));
-        MarginalLikelihoodReport report{};
+        BqFitReport report{};
         check(gpr_bq_fit_hyperparameters_checked(
             handle_, static_cast<gpr_bq_hyper_mode_t>(mode), &report,
             scales.data(), scales.size()));

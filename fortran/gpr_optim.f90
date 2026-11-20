@@ -848,6 +848,19 @@ module gpr_optim
     integer(c_size_t) :: z_score_count
   end type
 
+  !> Result of a Bayesian quadrature hyperparameter fit (ABI 1.15): the
+  !> MarginalLikelihoodReport fields plus the number of failed trial points.
+  type, public, bind(C) :: BQFitReport
+    real(c_double) :: objective
+    real(c_double) :: log_determinant
+    real(c_double) :: quadratic
+    real(c_double) :: signal_variance
+    real(c_double) :: noise_variance
+    integer(c_int) :: n_lengthscales
+    integer(c_int) :: optimizer_iterations
+    integer(c_int) :: failed_trials
+  end type
+
   !> NEB search configuration. Field order matches gpr_neb_config_t;
   !> the initializers are gpr_neb_config_defaults(), which NEBConfig()
   !> returns.

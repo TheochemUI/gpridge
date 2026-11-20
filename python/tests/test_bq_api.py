@@ -204,6 +204,7 @@ def test_append_and_fit_hyperparameters_report_their_results():
     assert mean == pytest.approx(1.0, abs=1e-5)
     report = model.fit_hyperparameters(gpr_optim.BQHyperMode.ML)
     assert report["n_lengthscales"] == 1
+    assert report["failed_trials"] == 0
     assert report["lengthscales"] == model.lengthscales
     assert report["signal_variance"] == model.magn_sigma2
     assert np.isfinite(report["objective"])

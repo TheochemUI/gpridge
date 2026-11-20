@@ -582,6 +582,31 @@ typedef struct {
 } gpr_bq_loo_report_t;
 
 /**
+ * @brief Result of a Bayesian quadrature hyperparameter fit (ABI 1.15).
+ *
+ * The first seven fields are those of gpr_marginal_likelihood_report_t, in the
+ * same order and meaning: `objective` is prior-free,
+ * (n*log(2*pi) + log_determinant + quadratic)/2, and `optimizer_iterations`
+ * counts objective evaluations. `failed_trials` counts the trial points of the
+ * optimization whose posterior could not be built (a covariance that did not
+ * factor, or a non-positive leave-one-out precision). Each scored as an
+ * infinite objective so the optimizer backed away. A fit in which every trial
+ * failed is an error (GPR_ERR_OPTIMIZER), never a report. The value is 0 for
+ * a treatment without an optimizer (Fixed, or a marginalization that only
+ * evaluates a grid).
+ */
+typedef struct {
+    double objective;
+    double log_determinant;
+    double quadratic;
+    double signal_variance;
+    double noise_variance;
+    int n_lengthscales;
+    int optimizer_iterations;
+    int failed_trials;
+} gpr_bq_fit_report_t;
+
+/**
  * @brief Dimer search configuration.
  */
 typedef struct {
@@ -1587,15 +1612,15 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
 /**
  * @brief Re-infer the hyperparameters of a trained model with the given
  * treatment, which then becomes the configured treatment.
- * @param report            Optional marginal-likelihood summary (may be NULL);
- *                          prior-free, as gpr_marginal_likelihood_report_t.
+ * @param report            Optional fit report (may be NULL); see
+ *                          gpr_bq_fit_report_t, including failed_trials.
  * @param lengthscales_out  Optional; receives gpr_bq_n_lengthscales() values
  *                          (lengthscales_len doubles). NULL needs length 0.
  * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_OPTIMIZER when the fit
  *         does not produce a finite posterior (the model is unchanged).
  */
 int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
-                                       gpr_marginal_likelihood_report_t* report,
+                                       gpr_bq_fit_report_t* report,
                                        double* lengthscales_out,
                                        size_t lengthscales_len);
 

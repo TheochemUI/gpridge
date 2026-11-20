@@ -4771,7 +4771,7 @@ NB_MODULE(_core, m) {
       .def(
           "fit_hyperparameters",
           [](PyBayesianQuadrature &self, gpr_bq_hyper_mode_t mode) {
-            gpr_marginal_likelihood_report_t report{};
+            gpr_bq_fit_report_t report{};
             const int n = gpr_bq_n_lengthscales(self.ptr);
             std::vector<double> scales(static_cast<size_t>(std::max(0, n)));
             raise_for_c_status(gpr_bq_fit_hyperparameters_checked(
@@ -4784,6 +4784,7 @@ NB_MODULE(_core, m) {
             out["noise_variance"] = report.noise_variance;
             out["n_lengthscales"] = report.n_lengthscales;
             out["optimizer_iterations"] = report.optimizer_iterations;
+            out["failed_trials"] = report.failed_trials;
             out["lengthscales"] = scales;
             return out;
           },

@@ -240,6 +240,7 @@ fn append_and_fit_hyperparameters_report_their_results() {
     assert!((predict(&bq, 1.0).0 - 1.0).abs() < 1e-5);
     let (report, fitted) = bq.fit_hyperparameters(BqHyperMode::MarginalLikelihood).unwrap();
     assert_eq!(report.n_lengthscales, 1);
+    assert_eq!(report.failed_trials, 0);
     assert_eq!(fitted, bq.lengthscales().unwrap());
     assert_eq!(report.signal_variance, bq.magn_sigma2().unwrap());
     assert!(report.objective.is_finite());

@@ -240,6 +240,7 @@ def check_fortran(spec: dict) -> dict:
         "gpr_bq_integral_report_t": "BQIntegralReport",
         "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
+        "gpr_bq_fit_report_t": "BQFitReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -405,6 +406,7 @@ def check_julia(spec: dict) -> dict:
         "gpr_bq_integral_report_t": "BQIntegralReport",
         "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
+        "gpr_bq_fit_report_t": "BQFitReport",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -1192,6 +1194,16 @@ def check_python(spec: dict) -> dict:
         "gpr_bq_loo_report_t": {
             "summary": "calibrate_loo_scores",
             "z_score_count": "calibrate_loo_scores",
+        },
+        "gpr_bq_fit_report_t": {
+            "objective": "fit_hyperparameters",
+            "log_determinant": "fit_hyperparameters",
+            "quadratic": "fit_hyperparameters",
+            "signal_variance": "fit_hyperparameters",
+            "noise_variance": "fit_hyperparameters",
+            "n_lengthscales": "fit_hyperparameters",
+            "optimizer_iterations": "fit_hyperparameters",
+            "failed_trials": "fit_hyperparameters",
         },
     }
     py_all_symbols = (
