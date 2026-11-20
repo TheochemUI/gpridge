@@ -67,6 +67,33 @@ inline int kokkosSolverExtent(std::size_t extent)
 }
 }  // namespace detail
 
+struct KokkosTransferDirectionStats {
+    std::size_t calls = 0;
+    std::size_t bytes = 0;
+};
+
+/// Every wrapped deep_copy and create_mirror. `boundary_to_execution` and
+/// `boundary_to_host` are the logical host/execution crossings. On a
+/// host-memory backend those crossings are also recorded as mirror copies,
+/// with the same call and byte totals the device backend records as H2D/D2H.
+struct KokkosTransferAuditStats {
+    KokkosTransferDirectionStats host_to_device;
+    KokkosTransferDirectionStats device_to_host;
+    KokkosTransferDirectionStats device_to_device;
+    KokkosTransferDirectionStats host_to_host;
+    KokkosTransferDirectionStats boundary_to_execution;
+    KokkosTransferDirectionStats boundary_to_host;
+    std::size_t mirror_create_calls = 0;
+    std::size_t mirror_create_bytes = 0;
+    /// Largest single logical crossing. A resident operation's largest
+    /// crossing is a packed input or a requested output, never a factor.
+    std::size_t max_boundary_to_execution = 0;
+    std::size_t max_boundary_to_host = 0;
+};
+
+void resetKokkosTransferAuditStats() noexcept;
+[[nodiscard]] KokkosTransferAuditStats kokkosTransferAuditStats() noexcept;
+
 /// Immutable physical factor, copied once into owned execution-space storage.
 /// The source matrix may change or be destroyed without changing this factor.
 /// Queries upload their right-hand sides and return only their results; they

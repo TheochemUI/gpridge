@@ -10,6 +10,7 @@
 #include <string>
 #include <type_traits>
 
+#include "KokkosAuditedCopy.h"
 #include "KokkosBackend.h"
 
 #if defined(KOKKOS_ENABLE_CUDA)
@@ -128,8 +129,12 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
                              info.data()),
             "cusolverDnDpotrf");
         space.fence("gpr CUDA Cholesky");
-        const auto status =
-            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, info);
+        int status_value = 0;
+        const Kokkos::View<int, Kokkos::HostSpace,
+                           Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+            status(&status_value);
+        ::gpr::linalg::detail::audited_deep_copy(
+            status, info, sizeof(int), ::gpr::linalg::detail::CopyRole::ToHost);
         if (status() < 0)
             throw std::runtime_error("cuSOLVER rejected a Cholesky argument");
         return status() == 0;
@@ -152,8 +157,13 @@ bool kokkosFactorLower(const ExecutionSpace& space, MatrixView& matrix)
                                             matrix.data(), lda, info.data()),
                            "rocsolver_dpotrf");
         space.fence("gpr HIP Cholesky");
-        const auto status =
-            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, info);
+        rocblas_int status_value = 0;
+        const Kokkos::View<rocblas_int, Kokkos::HostSpace,
+                           Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+            status(&status_value);
+        ::gpr::linalg::detail::audited_deep_copy(
+            status, info, sizeof(rocblas_int),
+            ::gpr::linalg::detail::CopyRole::ToHost);
         if (status() < 0)
             throw std::runtime_error("rocSOLVER rejected a Cholesky argument");
         return status() == 0;

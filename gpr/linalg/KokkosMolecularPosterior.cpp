@@ -340,10 +340,14 @@ struct KokkosMolecularPosterior::Impl {
             s(p) = ph(p).second;
             t(p) = ph(p).type;
         }
-        Kokkos::deep_copy(exec, pairs, ph);
-        Kokkos::deep_copy(exec, first, f);
-        Kokkos::deep_copy(exec, second, s);
-        Kokkos::deep_copy(exec, pair_type, t);
+        detail::audited_deep_copy(exec, pairs, ph,
+                                  detail::CopyRole::ToExecution);
+        detail::audited_deep_copy(exec, first, f,
+                                  detail::CopyRole::ToExecution);
+        detail::audited_deep_copy(exec, second, s,
+                                  detail::CopyRole::ToExecution);
+        detail::audited_deep_copy(exec, pair_type, t,
+                                  detail::CopyRole::ToExecution);
         exec.fence("gpr upload fixed pair vocabulary");
         stats.input_bytes +=
             vocabulary.size() * (sizeof(Pair) + 3 * sizeof(int));
@@ -354,7 +358,9 @@ struct KokkosMolecularPosterior::Impl {
     V::matrix upload(const EigenMatrix& host, const char* label)
     {
         V::matrix result(std::string(label), host.rows(), host.cols());
-        Kokkos::deep_copy(exec, result, detail::wrap(host));
+        detail::audited_deep_copy(exec, result, detail::wrap(host),
+                                  host.size() * sizeof(double),
+                                  detail::CopyRole::ToExecution);
         exec.fence("gpr molecular matrix input");
         stats.input_bytes += host.size() * sizeof(double);
         return result;
@@ -362,7 +368,9 @@ struct KokkosMolecularPosterior::Impl {
     V::vector upload(const Eigen::VectorXd& host, const char* label)
     {
         V::vector result(std::string(label), host.size());
-        Kokkos::deep_copy(exec, result, detail::wrap(host));
+        detail::audited_deep_copy(exec, result, detail::wrap(host),
+                                  host.size() * sizeof(double),
+                                  detail::CopyRole::ToExecution);
         exec.fence("gpr molecular vector input");
         stats.input_bytes += host.size() * sizeof(double);
         return result;
@@ -406,8 +414,10 @@ struct KokkosMolecularPosterior::Impl {
             ch(r) = channels(r);
             map(r) = mapping[r];
         }
-        Kokkos::deep_copy(exec, out.channel, ch);
-        Kokkos::deep_copy(exec, out.geometry, map);
+        detail::audited_deep_copy(exec, out.channel, ch,
+                                  detail::CopyRole::ToExecution);
+        detail::audited_deep_copy(exec, out.geometry, map,
+                                  detail::CopyRole::ToExecution);
         stats.input_bytes += 2 * input.rows() * sizeof(int);
         out.q = V::matrix("gpr inverse distances", positions.size(),
                           pairs.extent(0));
@@ -428,7 +438,11 @@ struct KokkosMolecularPosterior::Impl {
             DescriptorKernel{xyz, q, spatial, vocabulary, fixed, periodic, nm,
                              R, shell, invalid});
         int status = 0;
-        Kokkos::deep_copy(exec, status, invalid);
+        Kokkos::View<int, Kokkos::HostSpace,
+                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+            host_status(&status);
+        detail::audited_deep_copy(exec, host_status, invalid,
+                                  detail::CopyRole::ToHost);
         exec.fence("gpr molecular descriptor validation");
         stats.output_bytes += sizeof(int);
         if (status)
