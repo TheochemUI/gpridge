@@ -1497,6 +1497,8 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  * GPR_ERR_OPTIMIZER means that hyperparameter inference failed (including the
  * case that every trial point of the optimizer failed) and the model kept its
  * previous state; the library does not substitute another treatment.
+ * GPR_ERR_ALLOC from a function that changes the handle also leaves the model
+ * in its previous state.
  * @{
  */
 

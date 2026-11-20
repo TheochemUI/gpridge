@@ -1192,6 +1192,19 @@ test_array = [  #
         files('gpr/potentials/EnginePotentialTest.cpp'),
     ],
 ]
+# The allocation test replaces malloc, which needs glibc's __libc_malloc and
+# cannot coexist with a sanitizer's allocator.
+if (
+    cpp_compiler.has_function('__libc_malloc')
+    and get_option('b_sanitize') == 'none'
+)
+    test_array += [
+        [
+            'test_bayesian_quadrature_allocation',
+            files('gpr/bo/BayesianQuadratureAllocationTest.cpp'),
+        ],
+    ]
+endif
 if linalg_backend == 'kokkos'
     test_array += [
         ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],

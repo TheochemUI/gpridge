@@ -13,6 +13,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "gpr/bo/BayesianQuadratureMoments.h"
@@ -424,6 +425,8 @@ public:
     void configure(const BayesianQuadratureConfig& config)
     {
         validateConfig(config);
+        Eigen::VectorXd lengthscales = Eigen::VectorXd::Constant(
+            config.ard ? config.dimension : 1, config.lengthscale);
         config_ = config;
         points_.resize(0, config.dimension);
         values_.resize(0);
@@ -433,8 +436,7 @@ public:
         bound_upper_.resize(0);
         posteriors_.clear();
         fixed_lengthscales_.resize(0);
-        current_lengthscales_ = Eigen::VectorXd::Constant(
-            config.ard ? config.dimension : 1, config.lengthscale);
+        current_lengthscales_ = std::move(lengthscales);
         signal_variance_ = config.magn_sigma2;
         last_optimizer_evaluations_ = 0;
     }
@@ -502,16 +504,11 @@ public:
         Eigen::VectorXd upper;
     };
 
-    [[nodiscard]] BoundState captureBounds() const
+    void swapBounds(BoundState& state) noexcept
     {
-        return {has_bounds_, bound_lower_, bound_upper_};
-    }
-
-    void restoreBounds(const BoundState& state)
-    {
-        has_bounds_ = state.set;
-        bound_lower_ = state.lower;
-        bound_upper_ = state.upper;
+        std::swap(has_bounds_, state.set);
+        std::swap(bound_lower_, state.lower);
+        std::swap(bound_upper_, state.upper);
     }
 
     void train(const Eigen::Ref<const Eigen::MatrixXd>& points,
@@ -519,23 +516,7 @@ public:
                const Eigen::Ref<const Eigen::VectorXd>& noise)
     {
         validateTraining(points, values, noise);
-        const BoundState saved = captureBounds();
-        has_bounds_ = false;
-        try {
-            Eigen::MatrixXd new_points = points;
-            Eigen::VectorXd new_values = values;
-            Eigen::VectorXd new_noise = noise;
-            const auto new_posteriors = buildPosteriors(
-                new_points, new_values, new_noise, config_.hyper_mode);
-            points_ = std::move(new_points);
-            values_ = std::move(new_values);
-            noise_ = std::move(new_noise);
-            posteriors_ = new_posteriors;
-            updateCurrentParameters();
-        } catch (...) {
-            restoreBounds(saved);
-            throw;
-        }
+        replaceTraining(points, values, noise, BoundState{});
     }
 
     void trainBounded(const Eigen::Ref<const Eigen::MatrixXd>& points,
@@ -546,23 +527,29 @@ public:
     {
         validateTraining(points, values, noise);
         validateBounds(lower, upper, points);
-        const BoundState saved = captureBounds();
-        has_bounds_ = true;
-        bound_lower_ = lower;
-        bound_upper_ = upper;
+        replaceTraining(points, values, noise, BoundState{true, lower, upper});
+    }
+
+    /// The fit reads the stored box, so the new one is swapped in for it and
+    /// swapped back out if the fit throws.
+    void replaceTraining(const Eigen::Ref<const Eigen::MatrixXd>& points,
+                         const Eigen::Ref<const Eigen::VectorXd>& values,
+                         const Eigen::Ref<const Eigen::VectorXd>& noise,
+                         BoundState bounds)
+    {
+        Eigen::MatrixXd new_points = points;
+        Eigen::VectorXd new_values = values;
+        Eigen::VectorXd new_noise = noise;
+        swapBounds(bounds);
         try {
-            Eigen::MatrixXd new_points = points;
-            Eigen::VectorXd new_values = values;
-            Eigen::VectorXd new_noise = noise;
-            const auto new_posteriors = buildPosteriors(
-                new_points, new_values, new_noise, config_.hyper_mode);
+            Fit fit = fitPosteriors(new_points, new_values, new_noise,
+                                    config_.hyper_mode);
             points_ = std::move(new_points);
             values_ = std::move(new_values);
             noise_ = std::move(new_noise);
-            posteriors_ = new_posteriors;
-            updateCurrentParameters();
+            commit(std::move(fit));
         } catch (...) {
-            restoreBounds(saved);
+            swapBounds(bounds);
             throw;
         }
     }
@@ -1141,11 +1128,29 @@ public:
         double signal_variance = 0.0;
         double extra_noise = 0.0;
         int evaluations = 0;
+        int failed_trials = 0;
     };
+
+    /// Everything a refit changes. fitPosteriors computes it without writing
+    /// to the model and commit installs it with moves, so a refit either
+    /// fails with the model untouched or applies whole.
+    struct Fit {
+        std::vector<Posterior> posteriors;
+        Eigen::VectorXd lengthscales;
+        double signal_variance = 0.0;
+        double extra_noise = 0.0;
+        int optimizer_evaluations = 0;
+        int failed_trials = 0;
+    };
+    static_assert(std::is_nothrow_move_assignable_v<std::vector<Posterior>> &&
+                      std::is_nothrow_move_assignable_v<Eigen::MatrixXd> &&
+                      std::is_nothrow_move_assignable_v<Eigen::VectorXd> &&
+                      std::is_nothrow_swappable_v<Eigen::VectorXd>,
+                  "a refit must be installed and undone without throwing");
 
     [[nodiscard]] OptimizedHyperparameters optimizeHyperparameters(
         const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
-        const Eigen::VectorXd& noise, HyperMode mode)
+        const Eigen::VectorXd& noise, HyperMode mode) const
     {
         const int lengthscale_count = config_.ard ? config_.dimension : 1;
         const DomainGeometry domain = trainingGeometry(points);
@@ -1259,7 +1264,6 @@ public:
         optimizer.optimize(points, Eigen::VectorXd{}, values, parameters,
                            &NumericalFuncminObjective::evaluate, objective, 0.0,
                            Eigen::VectorXd{}, &objective_config);
-        last_failed_trials_ = failed_trials;
         if (trial_count > 0 && failed_trials == trial_count) {
             throw BayesianQuadratureInferenceError(
                 "every hyperparameter trial point failed (" + first_failure +
@@ -1283,16 +1287,18 @@ public:
         result.extra_noise = fit_extra ? std::exp(parameters[extra_index])
                                        : config_.extra_sigma2;
         result.evaluations = objective.evaluations;
+        result.failed_trials = failed_trials;
         return result;
     }
 
     [[nodiscard]] std::vector<Posterior> lengthscaleCentralComposite(
         const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
-        const Eigen::VectorXd& noise)
+        const Eigen::VectorXd& noise, Fit& fit) const
     {
         const OptimizedHyperparameters map = optimizeHyperparameters(
             points, values, noise, HyperMode::Marginalized);
-        last_optimizer_evaluations_ = map.evaluations;
+        fit.optimizer_evaluations = map.evaluations;
+        fit.failed_trials = map.failed_trials;
         const int parameter_count = config_.dimension;
         const Eigen::VectorXd theta = map.lengthscales.array().log();
         const auto objective = [&](const Eigen::VectorXd& theta_value) {
@@ -1458,11 +1464,42 @@ public:
         return candidates;
     }
 
+    [[nodiscard]] Fit fitPosteriors(const Eigen::MatrixXd& points,
+                                    const Eigen::VectorXd& values,
+                                    const Eigen::VectorXd& noise,
+                                    HyperMode mode) const
+    {
+        Fit fit;
+        fit.extra_noise = config_.extra_sigma2;
+        fit.posteriors = buildPosteriors(points, values, noise, mode, fit);
+        fit.lengthscales =
+            Eigen::VectorXd::Zero(config_.ard ? config_.dimension : 1);
+        for (const Posterior& posterior: fit.posteriors) {
+            if (config_.ard) {
+                fit.lengthscales += posterior.weight * posterior.lengthscales;
+            } else {
+                fit.lengthscales[0] +=
+                    posterior.weight * posterior.lengthscales[0];
+            }
+            fit.signal_variance += posterior.weight * posterior.signal_variance;
+        }
+        return fit;
+    }
+
+    void commit(Fit&& fit) noexcept
+    {
+        posteriors_ = std::move(fit.posteriors);
+        current_lengthscales_ = std::move(fit.lengthscales);
+        signal_variance_ = fit.signal_variance;
+        config_.extra_sigma2 = fit.extra_noise;
+        last_optimizer_evaluations_ = fit.optimizer_evaluations;
+        last_failed_trials_ = fit.failed_trials;
+    }
+
     [[nodiscard]] std::vector<Posterior> buildPosteriors(
         const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
-        const Eigen::VectorXd& noise, HyperMode mode)
+        const Eigen::VectorXd& noise, HyperMode mode, Fit& fit) const
     {
-        last_failed_trials_ = 0;
         if (mode != HyperMode::Marginalized && mode != HyperMode::Fixed) {
             const OptimizedHyperparameters optimized =
                 optimizeHyperparameters(points, values, noise, mode);
@@ -1470,14 +1507,15 @@ public:
                 points, values, noise, optimized.lengthscales, 1.0, mode,
                 optimized.extra_noise, optimized.signal_variance);
             posterior.weight = 1.0;
-            config_.extra_sigma2 = optimized.extra_noise;
-            last_optimizer_evaluations_ = optimized.evaluations;
+            fit.extra_noise = optimized.extra_noise;
+            fit.optimizer_evaluations = optimized.evaluations;
+            fit.failed_trials = optimized.failed_trials;
             return {std::move(posterior)};
         }
         if (mode == HyperMode::Marginalized && config_.ard &&
             config_.dimension > 1) {
             std::vector<Posterior> composite =
-                lengthscaleCentralComposite(points, values, noise);
+                lengthscaleCentralComposite(points, values, noise, fit);
             const double maximum =
                 std::max_element(
                     composite.begin(), composite.end(),
@@ -1506,7 +1544,6 @@ public:
                 quadrature_weights[static_cast<Eigen::Index>(index)], mode,
                 config_.extra_sigma2));
         }
-        last_optimizer_evaluations_ = 0;
         if (candidates.size() == 1) {
             candidates.front().weight = 1.0;
             return candidates;
@@ -1530,23 +1567,6 @@ public:
             posterior.weight = static_cast<double>(posterior.weight / total);
         }
         return candidates;
-    }
-
-    void updateCurrentParameters()
-    {
-        current_lengthscales_ =
-            Eigen::VectorXd::Zero(config_.ard ? config_.dimension : 1);
-        signal_variance_ = 0.0;
-        for (const Posterior& posterior: posteriors_) {
-            if (config_.ard) {
-                current_lengthscales_ +=
-                    posterior.weight * posterior.lengthscales;
-            } else {
-                current_lengthscales_[0] +=
-                    posterior.weight * posterior.lengthscales[0];
-            }
-            signal_variance_ += posterior.weight * posterior.signal_variance;
-        }
     }
 
     [[nodiscard]] const Eigen::MatrixXd& posteriorLocations(
@@ -2729,41 +2749,40 @@ void BayesianQuadratureModel::append(
     const HyperMode mode = refit ? impl_->config_.hyper_mode : HyperMode::Fixed;
     const double saved_lengthscale = impl_->config_.lengthscale;
     const double saved_signal = impl_->config_.magn_sigma2;
-    const Eigen::VectorXd saved_fixed_lengthscales = impl_->fixed_lengthscales_;
+    Eigen::VectorXd fixed_lengthscales;
     if (!refit) {
+        fixed_lengthscales =
+            impl_->expandedLengthscales(impl_->current_lengthscales_);
         impl_->config_.lengthscale = impl_->current_lengthscales_[0];
         impl_->config_.magn_sigma2 = impl_->signal_variance_;
-        impl_->fixed_lengthscales_ =
-            impl_->expandedLengthscales(impl_->current_lengthscales_);
+        std::swap(impl_->fixed_lengthscales_, fixed_lengthscales);
     }
+    const auto restore = [&]() noexcept {
+        impl_->config_.lengthscale = saved_lengthscale;
+        impl_->config_.magn_sigma2 = saved_signal;
+        if (!refit) std::swap(impl_->fixed_lengthscales_, fixed_lengthscales);
+    };
     try {
-        const auto posteriors = impl_->buildPosteriors(
-            combined_points, combined_values, combined_noise, mode);
+        auto fit = impl_->fitPosteriors(combined_points, combined_values,
+                                        combined_noise, mode);
         impl_->points_ = std::move(combined_points);
         impl_->values_ = std::move(combined_values);
         impl_->noise_ = std::move(combined_noise);
-        impl_->posteriors_ = posteriors;
-        impl_->updateCurrentParameters();
+        impl_->commit(std::move(fit));
     } catch (...) {
-        impl_->config_.lengthscale = saved_lengthscale;
-        impl_->config_.magn_sigma2 = saved_signal;
-        impl_->fixed_lengthscales_ = saved_fixed_lengthscales;
+        restore();
         throw;
     }
-    impl_->config_.lengthscale = saved_lengthscale;
-    impl_->config_.magn_sigma2 = saved_signal;
-    impl_->fixed_lengthscales_ = saved_fixed_lengthscales;
+    restore();
 }
 
 BayesianQuadratureFitReport BayesianQuadratureModel::fitHyperparameters(
     BayesianQuadratureHyperMode mode)
 {
     impl_->requireTrained();
-    const auto posteriors = impl_->buildPosteriors(
-        impl_->points_, impl_->values_, impl_->noise_, mode);
-    impl_->posteriors_ = posteriors;
+    impl_->commit(impl_->fitPosteriors(impl_->points_, impl_->values_,
+                                       impl_->noise_, mode));
     impl_->config_.hyper_mode = mode;
-    impl_->updateCurrentParameters();
     BayesianQuadratureFitReport report;
     for (const Posterior& posterior: impl_->posteriors_) {
         report.log_determinant += posterior.weight * posterior.log_determinant;
@@ -2792,21 +2811,21 @@ void BayesianQuadratureModel::setLengthscales(
         (values.array() <= 0.0).any()) {
         throw std::invalid_argument("BQ lengthscales are invalid");
     }
-    const Eigen::VectorXd saved_current = impl_->current_lengthscales_;
-    const Eigen::VectorXd saved_fixed = impl_->fixed_lengthscales_;
+    Eigen::VectorXd current = values;
+    Eigen::VectorXd fixed = impl_->expandedLengthscales(values);
     const double saved_lengthscale = impl_->config_.lengthscale;
     const double saved_signal = impl_->config_.magn_sigma2;
     const HyperMode saved_mode = impl_->config_.hyper_mode;
-    impl_->current_lengthscales_ = values;
-    impl_->fixed_lengthscales_ = impl_->expandedLengthscales(values);
+    std::swap(impl_->current_lengthscales_, current);
+    std::swap(impl_->fixed_lengthscales_, fixed);
     impl_->config_.lengthscale = values[0];
     if (!trained()) return;
     impl_->config_.magn_sigma2 = impl_->signal_variance_;
     try {
         fitHyperparameters(HyperMode::Fixed);
     } catch (...) {
-        impl_->current_lengthscales_ = saved_current;
-        impl_->fixed_lengthscales_ = saved_fixed;
+        std::swap(impl_->current_lengthscales_, current);
+        std::swap(impl_->fixed_lengthscales_, fixed);
         impl_->config_.lengthscale = saved_lengthscale;
         impl_->config_.magn_sigma2 = saved_signal;
         impl_->config_.hyper_mode = saved_mode;
@@ -2836,11 +2855,9 @@ void BayesianQuadratureModel::setBasis(BayesianQuadratureBasis basis)
     impl_->config_.basis = basis;
     if (!trained()) return;
     try {
-        const auto posteriors =
-            impl_->buildPosteriors(impl_->points_, impl_->values_,
-                                   impl_->noise_, impl_->config_.hyper_mode);
-        impl_->posteriors_ = posteriors;
-        impl_->updateCurrentParameters();
+        impl_->commit(impl_->fitPosteriors(impl_->points_, impl_->values_,
+                                           impl_->noise_,
+                                           impl_->config_.hyper_mode));
     } catch (...) {
         impl_->config_.basis = previous;
         throw;
@@ -2854,19 +2871,21 @@ void BayesianQuadratureModel::setSignalVariance(double value)
     }
     const double saved_variance = impl_->signal_variance_;
     const double saved_config = impl_->config_.magn_sigma2;
-    const Eigen::VectorXd saved_fixed = impl_->fixed_lengthscales_;
     const HyperMode saved_mode = impl_->config_.hyper_mode;
+    Eigen::VectorXd fixed;
+    if (trained()) {
+        fixed = impl_->expandedLengthscales(impl_->current_lengthscales_);
+    }
     impl_->signal_variance_ = value;
     impl_->config_.magn_sigma2 = value;
     if (!trained()) return;
-    impl_->fixed_lengthscales_ =
-        impl_->expandedLengthscales(impl_->current_lengthscales_);
+    std::swap(impl_->fixed_lengthscales_, fixed);
     try {
         fitHyperparameters(HyperMode::Fixed);
     } catch (...) {
         impl_->signal_variance_ = saved_variance;
         impl_->config_.magn_sigma2 = saved_config;
-        impl_->fixed_lengthscales_ = saved_fixed;
+        std::swap(impl_->fixed_lengthscales_, fixed);
         impl_->config_.hyper_mode = saved_mode;
         throw;
     }

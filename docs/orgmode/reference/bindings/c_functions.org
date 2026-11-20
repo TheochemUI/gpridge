@@ -211,7 +211,7 @@ return =GPR_ERR_INVALID_ARG= for a short buffer before writing.
 
 * Scalar GP and Bayesian quadrature
 
-A handle has one writer at a time. The functions that change it are =gpr_bq_reset=, the train, append and fit functions, every =set= function and =gpr_bq_destroy=; none of them may overlap another call on the same handle, and the library takes no lock on the handle. Distinct handles may be used from different threads. A destroyed handle gives =GPR_ERR_NULL_HANDLE= from a status function and 0 from a query function; a second =gpr_bq_destroy= sets =GPR_ERR_INVALID_ARG=. A function that fails leaves its output buffers unwritten. =GPR_ERR_OPTIMIZER= means that hyperparameter inference failed and the model kept its previous state; the library does not substitute another treatment.
+A handle has one writer at a time. The functions that change it are =gpr_bq_reset=, the train, append and fit functions, every =set= function and =gpr_bq_destroy=; none of them may overlap another call on the same handle, and the library takes no lock on the handle. Distinct handles may be used from different threads. A destroyed handle gives =GPR_ERR_NULL_HANDLE= from a status function and 0 from a query function; a second =gpr_bq_destroy= sets =GPR_ERR_INVALID_ARG=. A function that fails leaves its output buffers unwritten. =GPR_ERR_OPTIMIZER= means that hyperparameter inference failed and the model kept its previous state; the library does not substitute another treatment. =GPR_ERR_ALLOC= from a function that changes the handle also leaves the model in its previous state.
 
 | Function | Purpose | Units and extents | Ownership | Failure |
 |----------+---------+-------------------+-----------+---------|
