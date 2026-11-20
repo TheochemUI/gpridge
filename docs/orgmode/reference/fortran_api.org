@@ -52,6 +52,7 @@ real(c_double) :: signal_variance
 real(c_double) :: noise_variance
 integer(c_int) :: n_lengthscales
 integer(c_int) :: optimizer_iterations
+integer(c_int) :: optimizer_restarts
 #+end_src
 
 ** ~CalibrationReport~
