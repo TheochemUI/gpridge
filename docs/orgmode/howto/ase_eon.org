@@ -88,7 +88,7 @@ write("reactant.con", reactant)
 write("product.con", product)
 #+end_src
 
-#+begin_src bash :needs-build
+#+begin_src bash :needs-build :needs-bin gprn
 gprn --reactant reactant.con --product product.con \
      --potential lj --nimages 7 --gp-model-profile gprd_zbl \
      --gp-nonperiodic true --gp-observation-archive off \
@@ -112,7 +112,7 @@ so read the band with readcon, either directly or through the
 =band.con.rcidx= and, from =gprn=, =band.con.corpus= beside it. This page
 did not look up what they hold.
 
-#+begin_src python :requires readcon :needs-build
+#+begin_src python :requires readcon :needs-build :needs-bin gprn
 import os
 import sys
 
@@ -139,14 +139,14 @@ for name, frame in (("reactant.con", band[0]), ("product.con", band[-1])):
     assert from_input.pbc.all() and from_band.pbc.all()
     assert np.abs(from_input.positions - from_band.positions).max() < 1e-5
 print("input and band endpoints agree; pbc", from_input.pbc)
-print(f"barrier from the band file: {energies.max() - energies[0]:.6f} eV")
+print(f"barrier from the band file: {energies.max() - energies[0]:.4f} eV")
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
 9 frames: reactant ... climbing ... product
 input and band endpoints agree; pbc [ True  True  True]
-barrier from the band file: 0.623237 eV
+barrier from the band file: 0.6232 eV
 #+end_example
 
 * Search with an ASE calculator as the oracle
@@ -159,7 +159,7 @@ counts the evaluations. The call sets the model profile =gprd_zbl=, as
 the CLI call did, and the endpoints are made an isolated cluster with
 =pbc = False=.
 
-#+begin_src python :requires readcon :needs-build
+#+begin_src python :requires readcon :needs-build :needs-bin gprn
 import readcon
 from ase.calculators.lj import LennardJones
 from gpr_optim import GPNEB, GaussianProcess
@@ -179,13 +179,17 @@ class CountingLJ(LennardJones):
         super().calculate(atoms, properties, system_changes)
 
 
+reactant_atoms = isolated("reactant.con")
+product_atoms = isolated("product.con")
+fmax = 0.05  # eV/Angstrom, the default --converged-force
+
 neb = GPNEB.from_endpoints(
-    isolated("reactant.con"), isolated("product.con"), 7,
+    reactant_atoms, product_atoms, 7,
     oracle=CountingLJ(sigma=1.0, epsilon=1.0, rc=None),
     gp=GaussianProcess(uncertainty="map"), path_method="idpp",
     model_profile="gprd_zbl", verbose=False,
 )
-converged = neb.run(fmax=0.0514, steps=100)
+converged = neb.run(fmax=fmax, steps=100)
 # 0.001 eV is the agreement window asserted below. The oracle count is
 # printed and not checked: the same endpoints have taken 21 and 13 calls.
 print(converged, f"{neb.barrier_eV:.3f} eV")
@@ -206,7 +210,7 @@ checked = [offset[role][0] for role in ("reactant", "climbing", "product")]
 others = offset["intermediate"]
 # ASE shifts each pair by 4*eps*((sigma/rc)^12 - (sigma/rc)^6) with rc = 3*sigma.
 pair_shift = abs(4.0 * ((1.0 / 3.0) ** 12 - (1.0 / 3.0) ** 6))
-n_pairs = 10
+n_pairs = len(reactant_atoms) * (len(reactant_atoms) - 1) // 2
 offset_eV = n_pairs * pair_shift
 print("ASE minus gprn, reactant/climbing/product:", " ".join(f"{d:.4f}" for d in checked), "eV")
 print(f"ASE minus gprn, the other 6 frames: {min(others):.4f} to {max(others):.4f} eV")
@@ -218,16 +222,17 @@ assert pair_shift < span < n_pairs * 1.0
 #+DOC_OUTPUT:
 #+begin_example
 True 0.623 eV
+oracle calls <n>
 ASE minus gprn, reactant/climbing/product: <p> <p> <p> eV
 ASE minus gprn, the other 6 frames: <p> to <p> eV
 #+end_example
 
 The barrier is printed to 0.001 eV, the window the block asserts against
 the barrier read from the gprn band. Six decimals are not stable across
-builds: the run that first listed this page printed 0.623250 eV and the
-standard pixi env prints 0.623228 eV. The oracle count is not listed.
-The CLI run above used 17 evaluations, and Python has used 21 and 13 on
-these endpoints; the two calls do not set every option alike.
+builds: the band file has given 0.623250 eV and 0.623228 eV, so the
+listing above prints four. The oracle count is not checked. The CLI run
+above used 17 evaluations, and Python has used 21 and 13 on these
+endpoints; the two calls do not set every option alike.
 =neb.oracle_calls= is the count the driver reports and
 =CountingLJ.calls= is the count of calculator evaluations; the block
 asserts they are equal. =GPNEB.write_con= writes the band with readcon,
@@ -236,20 +241,19 @@ as =gprn --write-con= does.
 The block also compares the energies in =band.con= with ASE's own
 =LennardJones= on the same geometries. Two things follow.
 
-- The absolute values differ by a constant of 0.0548 eV on the reactant,
-  the climbing image and the product. ASE's =LennardJones= with
+- The absolute values differ by a constant shift of about 0.0548 eV on the
+  reactant, the climbing image and the product. ASE's =LennardJones= with
   =rc=None= uses a cutoff of 3 \(\sigma\) and shifts every pair energy by
-  \(4\epsilon[(\sigma/r_c)^{12} - (\sigma/r_c)^{6}]\), which is -0.00548 eV per
-  pair for these parameters. The five-atom cluster has 10 pairs, which
-  gives 0.0548 eV, so =gprn='s =lj= energies behave as an unshifted sum
+  \(4\epsilon[(\sigma/r_c)^{12} - (\sigma/r_c)^{6}]\), about -0.00548 eV per
+  pair for these parameters. The five-atom cluster has 10 pairs, giving
+  10 pair shifts, so =gprn='s =lj= energies behave as an unshifted sum
   on these frames. Compare energy differences, such as the barrier, and
   not absolute energies.
 - The other six frames differ from ASE by 0.06 to 0.31 eV, which is not
   a constant, and the largest force stored with each of them differs
   from ASE's as well. The run made 17 oracle calls for nine images, so
-  not every image was evaluated. The page did not trace where =gprn=
-  takes those frame energies from, so treat only the three frames that
-  agree as oracle values.
+  not every image was evaluated. Treat only the three frames that match
+  the pair-shift offset as oracle values.
 
 * Use the learning engine as an ASE calculator
 
@@ -574,7 +578,7 @@ mentions eOn. This page did not compare =gprn= with eOn's NEB on any
 system, so read the table as a map of names and defaults and not as a
 claim that the two programs follow the same path.
 
-#+begin_src bash :needs-build
+#+begin_src bash :needs-build :needs-bin gprn
 gprn --help > gprn_help.txt
 for flag in --spring-constant --ci-activation-tol --ci-activation-factor --sidpp --neb-eon-inner-mode; do
   grep -E -e "^ +$flag " gprn_help.txt | grep -q eOn

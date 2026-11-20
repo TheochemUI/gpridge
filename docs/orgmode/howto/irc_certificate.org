@@ -57,7 +57,7 @@ test -s reactant.con -a -s product.con
 Run the band. The IRC certificate is on by default, so no extra flag is
 needed. The run takes about 15 s on one core.
 
-#+begin_src bash :expect "Certified: yes"
+#+begin_src bash :needs-bin gprn :expect "Certified: yes"
 gprn --reactant reactant.con --product product.con \
      --potential lj --nimages 7 --gp-model-profile gprd_zbl \
      --output neb.h5 > gprn.log 2>&1
@@ -90,7 +90,7 @@ The log carries the walk's result in four places.
 The pentamer's five atoms are neon, an element the bond-graph table has
 no radius for, so the bond graphs are empty and the geometric balls decide:
 
-#+begin_src bash :expect "ball=yes graph=na"
+#+begin_src bash :needs-bin gprn :expect "ball=yes graph=na"
 grep -o 'ball=[a-z]* graph=[a-z]*' gprn.log
 grep -q 'negative=1 unresolved=0' gprn.log
 #+end_src
@@ -115,7 +115,7 @@ the kick length in Angstrom, and both walk ends with their energies in
 eV, maximum atomic forces in eV/Angstrom, step counts and oracle-call
 counts. Coordinates are in Angstrom.
 
-#+begin_src python
+#+begin_src python :needs-bin gprn
 from pathlib import Path
 
 record = {}
@@ -124,14 +124,28 @@ for line in Path("obs-archive/irc_certificate.txt").read_text().splitlines():
     record[key] = values
 
 tolerance = 0.05  # eV/Angstrom, the default --converged-force
+kick = float(record["kick"][0])
 n_atoms = int(record["n_atoms"][0])
 assert record["irc-certificate"] == ["1"]
 for key in ("saddle", "mode", "forward", "reverse"):
     assert len(record[key]) == 3 * n_atoms
 for side in ("forward", "reverse"):
     force = float(record[f"{side}_force"][0])
+    steps = int(record[f"{side}_steps"][0])
+    calls = int(record[f"{side}_calls"][0])
     assert force < tolerance, (side, force)
-barrier = float(record["forward_energy"][0]) - float(record["reactant_energy"][0])
+    assert 0 < steps <= calls, (side, steps, calls)
+# The sign of the saddle unit mode is arbitrary, so compare the unordered
+# pair of walk-end energies with the two relaxed endpoints within the
+# convergence-derived energy scale n_atoms * tolerance * kick.
+walk_energies = sorted(float(record[f"{s}_energy"][0]) for s in ("forward", "reverse"))
+end_energies = sorted(float(record[f"{s}_energy"][0]) for s in ("reactant", "product"))
+energy_tol = n_atoms * tolerance * kick
+for w_e, ref_e in zip(walk_energies, end_energies):
+    assert abs(w_e - ref_e) < energy_tol, (w_e, ref_e, energy_tol)
+fwd = [float(x) for x in record["forward"]]
+rev = [float(x) for x in record["reverse"]]
+assert sum((a - b) ** 2 for a, b in zip(fwd, rev)) ** 0.5 > kick
 print(f"forward end: {int(record['forward_steps'][0])} steps, "
       f"{int(record['forward_calls'][0])} oracle calls")
 print(f"reverse end: {int(record['reverse_steps'][0])} steps, "
@@ -144,15 +158,16 @@ forward end: <n> steps, <n> oracle calls
 reverse end: <n> steps, <n> oracle calls
 #+end_example
 
-The step and oracle counts move with the compiler. This GCC 13 run took
-20 steps and 46 calls on the forward end, where an earlier listing had
-32 and 66. The block asserts the forces, not the counts, and the listing
-records them as integers. The forward end follows the positive
-direction of the recorded mode and
-the reverse end the negative one. The record stores atomic numbers, not
-element symbols. To look at a walk end, build a structure from it:
+The sign of the saddle's unit mode is arbitrary: negating =mode= swaps
+which endpoint is reached by the =forward= walk (positive =mode=) versus
+the =reverse= walk (negative =mode=), and swaps their step and oracle-call
+counts. Step and oracle counts also vary across compilers and instruction
+sets, so the block compares the two walk ends without assuming an
+orientation and matches integer placeholders in the listing. The record
+stores atomic numbers, not element symbols. To look at a walk end, build
+a structure from it:
 
-#+begin_src python :requires ase
+#+begin_src python :requires ase :needs-bin gprn
 from pathlib import Path
 
 from ase import Atoms
