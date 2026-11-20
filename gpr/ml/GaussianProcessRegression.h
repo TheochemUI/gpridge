@@ -2085,6 +2085,9 @@ public:
     /// the next mode selection as well as the live optimizer, so order
     /// of configuration does not matter.
     void setRgminMethod(rgmin_method_t m) noexcept;
+    /// Compatibility switch for exact-Newton RFO. Disabling it also returns
+    /// an RFO method selection to L-BFGS.
+    void setRgminExactNewton(bool enabled) noexcept;
 #endif
     /// Posterior covariance conditioned on the training configurations
     /// nearest the query only (all channels of the `m` nearest in the
@@ -2200,6 +2203,9 @@ public:
     [[nodiscard]] std::size_t rgminWarmStartsForTesting() const noexcept;
     /// Curvature pairs the last rgmin fit transplanted from that record.
     [[nodiscard]] std::size_t rgminWarmPairsForTesting() const noexcept;
+    /// Accepted parameter path of the most recent rgmin fit.
+    [[nodiscard]] const std::vector<Eigen::VectorXd>&
+    rgminAcceptedPathForTesting() const noexcept;
     /// Transplant the previous fit's record into the next fit (default
     /// true). The record is the accepted steps of the last converged fit
     /// as curvature pairs, taken only when the move they propose for the
@@ -4938,6 +4944,7 @@ private:
 #ifdef USE_RGMIN
     rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
     bool rgmin_method_set_ = false;
+    bool rgmin_exact_newton_ = false;
 #endif
     int variance_subset_configurations_ = 0;
     std::uint64_t variance_subset_epoch_ = 0;

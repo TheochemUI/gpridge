@@ -3438,6 +3438,16 @@ std::size_t GaussianProcessRegression::rgminWarmPairsForTesting() const noexcept
     return pairs;
 }
 
+const std::vector<Eigen::VectorXd>&
+GaussianProcessRegression::rgminAcceptedPathForTesting() const noexcept
+{
+    static const std::vector<Eigen::VectorXd> empty;
+    if (optimizer_state_ == nullptr) return empty;
+    const auto* optimizer =
+        std::get_if<funcmin::RgminOpt>(&optimizer_state_->optimizer);
+    return optimizer == nullptr ? empty : optimizer->acceptedPathForTesting();
+}
+
 void GaussianProcessRegression::forgetRgminSessions() noexcept
 {
     scg_stalled_ = false;

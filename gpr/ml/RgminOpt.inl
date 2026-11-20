@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 
 #include "RgminObjective.h"
@@ -33,6 +34,8 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     logical_objective_work = 0;
     physical_objective_work = 0;
     last_steps = 0;
+    accepted_path.clear();
+    accepted_path.push_back(w);
     if constexpr (!requires(ClassName& objective, Eigen::MatrixXd& hessian) {
                       objective.assembleExactHessian(
                           x_ind, x, y, static_cast<int>(w.size()), hessian);
@@ -318,6 +321,13 @@ void RgminOpt::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                     : session->step(&rgminEval<Ctx>, &rgminGrad<Ctx>, &ctx,
                                     xt.get());
             last_steps = report.steps;
+            const Eigen::Map<const Eigen::VectorXd> accepted(
+                wbuf.data(), static_cast<Eigen::Index>(wbuf.size()));
+            if (accepted_path.back().size() != accepted.size() ||
+                std::memcmp(accepted_path.back().data(), accepted.data(),
+                            static_cast<std::size_t>(accepted.size()) *
+                                sizeof(double)) != 0)
+                accepted_path.emplace_back(accepted);
             if (bound_first_step && iteration == 0)
                 session->set_maxmove(maxmove > 0.0 ? maxmove : 0.0);
             if (ctx.failure.failed() || ctx.hessian_failed) break;

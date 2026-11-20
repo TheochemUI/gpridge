@@ -242,6 +242,14 @@ public:
     {
         return last_steps;
     }
+    /// Bit-exact accepted parameter path of the most recent fit, including
+    /// its initial point. Exposed for deterministic distributed regression
+    /// tests.
+    [[nodiscard]] const std::vector<Eigen::VectorXd>& acceptedPathForTesting()
+        const noexcept
+    {
+        return accepted_path;
+    }
 
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
@@ -282,6 +290,7 @@ private:
     std::size_t last_steps = 0;
     std::size_t logical_objective_work = 0;
     std::size_t physical_objective_work = 0;
+    std::vector<Eigen::VectorXd> accepted_path;
 };
 
 }  // namespace funcmin

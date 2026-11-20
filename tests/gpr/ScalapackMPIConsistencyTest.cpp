@@ -14,6 +14,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 
@@ -960,6 +961,57 @@ TEST_F(DistributedObjectiveTest,
                   2.0e-3 * scale)
             << column;
     }
+}
+
+TEST_F(DistributedObjectiveTest, ExactRfoAcceptedPathIsBitIdentical)
+{
+    gpr::Observation observation;
+    observation.R = x.topRows(2);
+    observation.E.resize(1, 2);
+    observation.G.resize(2, 6);
+    for (Eigen::Index row = 0; row < 2; ++row) {
+        observation.E(0, row) = targets(row);
+        for (Eigen::Index dimension = 0; dimension < 6; ++dimension)
+            observation.G(row, dimension) = targets(2 + 2 * dimension + row);
+    }
+    model.setHssvdBackend(false);
+    model.backend().distributed().configure(4, 0);
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    model.setRgminMethod(RGMIN_RFO);
+    model.setOptimizationSubsetHistory(0);
+    model.optimize(observation);
+    ASSERT_FALSE(model.failedOptim());
+
+    const auto& path = model.rgminAcceptedPathForTesting();
+    ASSERT_GT(path.size(), 1u);
+    std::uint64_t hash = UINT64_C(14695981039346656037);
+    const auto add_bytes = [&](const void* data, std::size_t bytes) {
+        const auto* octets = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < bytes; ++i) {
+            hash ^= octets[i];
+            hash *= UINT64_C(1099511628211);
+        }
+    };
+    const std::uint64_t steps = path.size();
+    add_bytes(&steps, sizeof(steps));
+    for (const auto& point: path) {
+        const std::uint64_t dimensions =
+            static_cast<std::uint64_t>(point.size());
+        add_bytes(&dimensions, sizeof(dimensions));
+        add_bytes(point.data(),
+                  static_cast<std::size_t>(point.size()) * sizeof(double));
+    }
+    std::uint64_t minimum = 0, maximum = 0;
+    MPI_Allreduce(&hash, &minimum, 1, MPI_UINT64_T, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&hash, &maximum, 1, MPI_UINT64_T, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_EQ(minimum, maximum);
+    EXPECT_EQ(steps, 9u);
+    EXPECT_EQ(hash, UINT64_C(0x055f02fbb34052bb));
+    if (model.mpiContext().rank == 0)
+        std::printf("RGMIN_TRAJECTORY_HASH=%016llx STEPS=%llu\n",
+                    static_cast<unsigned long long>(hash),
+                    static_cast<unsigned long long>(steps));
 }
 
 TEST_F(DistributedObjectiveTest, OneInvalidRankRejectsTheCollectiveObjective)
