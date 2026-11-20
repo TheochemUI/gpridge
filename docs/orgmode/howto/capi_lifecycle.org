@@ -23,7 +23,12 @@ A model passes through four states.
 | updated      | =gpr_model_update=, =gpr_model_append_fixed_checked= | the same as trained           |
 
 A prediction before training returns =GPR_ERR_NOT_TRAINED=. Training before
-=gpr_model_init= returns =GPR_ERR_INVALID_ARG=. A =NULL= handle returns
+=gpr_model_init= returns =GPR_ERR_INVALID_ARG=. A =NULL= model handle, and a
+model handle that is not live, returns =GPR_ERR_NULL_HANDLE= from the status
+calls (=guard_model=). =gpr_model_predict_energy_variance_interval= and
+=gpr_model_get_noise_floor_report= return that code for a =NULL= model and do
+not test liveness. A =NULL= atoms argument of =gpr_model_init= returns
+=GPR_ERR_INVALID_ARG=; an atoms handle that is not live returns
 =GPR_ERR_NULL_HANDLE=. Constructors return =NULL= and leave the
 reason in =gpr_last_error_message()=.
 
@@ -192,11 +197,11 @@ The codes this program met are the ones to handle first.
 
 | Code                    | Meaning in this lifecycle                                           |
 |-------------------------+---------------------------------------------------------------------|
-| =GPR_ERR_NULL_HANDLE=   | The model handle is =NULL=.                                         |
+| =GPR_ERR_NULL_HANDLE=   | A =NULL= model handle, or a model handle that is not live, on a status call (=guard_model=). The energy-variance interval and the noise-floor report return it for a =NULL= model only. A =NULL= atoms handle in =gpr_model_init= is =GPR_ERR_INVALID_ARG=; an atoms handle that is not live is =GPR_ERR_NULL_HANDLE=. |
 | =GPR_ERR_NOT_TRAINED=   | A prediction, update or calibration before =gpr_model_train=.       |
 | =GPR_ERR_INVALID_ARG=   | A bad pointer, a short buffer, a non-positive noise or a wrong =n_coords=. |
 | =GPR_ERR_UNSUPPORTED=   | =gpr_model_append_fixed_checked= could not extend the factor.       |
-| =GPR_ERR_CHOLESKY=      | Reserved. The library does not return it today.                     |
+| =GPR_ERR_CHOLESKY=      | =gpr_model_predict_energy_variance_interval= returns it for a =std::domain_error= from =tryGateEnergyVarianceInterval=, and =gpr_model_get_noise_floor_report= returns it for a =std::runtime_error= from =tryBorderedNoiseReport=. The checked interval calls the first. |
 
 =gpr_status_name= returns a static string for each code and never returns
 =NULL=. =gpr_last_error_message()= returns the text of the last failure on

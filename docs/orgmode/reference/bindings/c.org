@@ -423,12 +423,12 @@ the boundary and become a status.
 | Status                  | Value | Meaning                                                   |
 |-------------------------+-------+-----------------------------------------------------------|
 | =GPR_SUCCESS=           | 0     | The call succeeded                                        |
-| =GPR_ERR_NULL_HANDLE=   | -1    | A handle argument is =NULL=                               |
+| =GPR_ERR_NULL_HANDLE=   | -1    | A NULL or dead model or NEB-result handle, a dead atoms or potential handle, a NULL potential in the two force evaluators, or a NEB result with no path. A required NULL atoms or potential argument of a search is =GPR_ERR_INVALID_ARG=. |
 | =GPR_ERR_INVALID_ARG=   | -2    | A pointer, size or value is out of range                  |
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
 | =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed           |
-| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw or gave non-finite parameters (=gpr_model_train_marginal_likelihood_checked= only) |
+| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked= only) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
@@ -436,11 +436,128 @@ the boundary and become a status.
 | =GPR_ERR_ABI=           | -11   | Header and library ABI versions disagree                  |
 | =GPR_ERR_INTERNAL=      | -99   | Any other failure; the message names it                   |
 
+=GPR_ERR_NULL_HANDLE= is a direct return, never an exception mapping.
+Which pointer produces it depends on the family.
+
+- Model status calls go through =guard_model=, which returns
+  =GPR_ERR_NULL_HANDLE= for a =NULL= model and for a model that is not
+  in the live set. =gpr_model_predict_energy_variance_interval= and
+  =gpr_model_get_noise_floor_report= are the exception: each returns
+  =GPR_ERR_NULL_HANDLE= for a =NULL= model and does not test liveness.
+- =gpr_model_init= returns =GPR_ERR_INVALID_ARG= for a =NULL= atoms
+  handle and =GPR_ERR_NULL_HANDLE= when the atoms handle is not live.
+- =guard_neb= returns =GPR_ERR_NULL_HANDLE= for a =NULL= NEB result and
+  for one that is not live. =gpr_neb_result_report= uses it.
+  =gpr_neb_result_image_positions=, =gpr_neb_result_image_energy= and
+  =gpr_neb_result_all_energies= use it and also return
+  =GPR_ERR_NULL_HANDLE= when the live result has no path.
+- =gpr_potential_force= and =gpr_potential_force_with_uncertainty=
+  return =GPR_ERR_NULL_HANDLE= for a =NULL= potential and for one that
+  is not live.
+- =reject_dead_atoms= and =reject_dead_potential= return
+  =GPR_ERR_NULL_HANDLE= only for a non-null handle that is not live. A
+  =NULL= atoms or potential argument is left to the caller. Where that
+  argument is required, the dimer, minimizer and NEB searches then return
+  =GPR_ERR_INVALID_ARG=. =gpr_neb_search_local=, =gpr_neb_search_periodic=
+  and their potential variants allow a =NULL= atoms handle (every
+  coordinate moves).
+- The accessors that return a count, a flag or a rank use
+  =usable_or_null=. A =NULL= handle does not set a status; the function
+  returns its sentinel (0, -1, ="missing"= or =GPR_MODEL_GP=). A handle
+  that is not live sets =GPR_ERR_NULL_HANDLE= and returns that sentinel.
+- Destroying a handle that is not live returns =GPR_ERR_INVALID_ARG=.
+  Destroying =NULL= is a no-op.
+
 =GPR_ERR_NOT_CONVERGED= is defined so that a caller can switch on it;
 the library never returns it today. =gpr_status_name(status)= gives the
 name of a code. =gpr_last_error_copy(buf, n)= copies the message into a
 caller buffer with =snprintf= semantics: the copy is terminated when
 =n > 0=, and a return value of at least =n= means it was cut.
+
+*Exceptions.* A function that returns a status, and a constructor that
+returns =NULL=, runs inside one handler that turns a C++ exception into a
+status (=status_from_exception= in =gpr/capi/gpr_optim_c.cpp=). The
+handler tries the types in the order below and the first match wins. The
+message is the exception's =what()= string, except for =std::bad_alloc= and a
+non-standard exception, whose messages are fixed.
+
+| Exception thrown                         | Status                | Message                        |
+|------------------------------------------+-----------------------+--------------------------------|
+| =std::bad_alloc=                         | =GPR_ERR_ALLOC=       | =memory allocation failed=     |
+| =std::length_error=                      | =GPR_ERR_SIZE_LIMIT=  | =what()=                       |
+| =std::invalid_argument=                  | =GPR_ERR_INVALID_ARG= | =what()=                       |
+| =std::domain_error=                      | =GPR_ERR_INVALID_ARG= | =what()=                       |
+| any other =std::exception=, after an oracle callback failed during the call | =GPR_ERR_ORACLE= | =what()= |
+| any other =std::exception=, with no oracle failure | =GPR_ERR_INTERNAL= | =what()=                |
+| anything not derived from =std::exception= | =GPR_ERR_INTERNAL=  | =unknown C++ exception=        |
+
+"Any other =std::exception=" includes =std::runtime_error=,
+=std::out_of_range=, =std::logic_error= and every other class not listed
+above. No exception maps to =GPR_ERR_NULL_HANDLE=, =GPR_ERR_NOT_TRAINED= or
+=GPR_ERR_ABI=; the functions return those directly after their own checks.
+=GPR_ERR_UNSUPPORTED= is also a direct return everywhere except in the two
+functions listed below, which turn a caught exception into it. An oracle
+failure is a C callback that writes a non-finite value. The adapter throws a
+=std::runtime_error= and sets a flag (=throw_oracle_failure=).
+When an exception leaves a search that ran with that flag set, the search
+wrapper marks the calling thread (=run_search=), and
+the handler then reports any =std::exception= that is not one of the first
+four rows as =GPR_ERR_ORACLE= (the =std::exception= clause of
+=status_from_exception=).
+
+Five status functions have a =try= block of their own ahead of the common
+handler. Each catches the types in its row, in the order shown, and returns
+the status with the exception's =what()= as the message. An exception that
+it does not catch, including one that is not derived from =std::exception=,
+leaves the block and reaches the common handler, so it follows the table
+above. None of the five consults the oracle mark: a fit, a factor, a library
+load or a package check does not run through the search wrapper.
+
+| Function (the =catch= that returns the status) | Catches | Status |
+|-----------------------------------------+---------+--------|
+| =gpr_model_predict_energy_variance_interval=, its =catch (const std::domain_error&)=; the =_checked= variant calls it | =std::domain_error= | =GPR_ERR_CHOLESKY= |
+| =gpr_model_predict_energy_variance_interval= | any other =std::exception=, including =std::bad_alloc=, =std::length_error= and =std::invalid_argument= | =GPR_ERR_INTERNAL= |
+| =gpr_model_train_marginal_likelihood_checked=, its =catch (const std::runtime_error&)= around =optimizeMarginalLikelihood= | =std::runtime_error= and every class derived from it | =GPR_ERR_OPTIMIZER= |
+| =gpr_model_get_noise_floor_report=, its =catch (const std::runtime_error&)= around =tryBorderedNoiseReport= | =std::runtime_error= and every class derived from it | =GPR_ERR_CHOLESKY= |
+| =gpr_set_training_product= catch block | =std::invalid_argument=, =std::length_error= and =std::bad_alloc=: rethrown to the common handler, which gives =GPR_ERR_INVALID_ARG=, =GPR_ERR_SIZE_LIMIT= and =GPR_ERR_ALLOC= | as the table above |
+| =gpr_set_training_product= | any other =std::exception=, including =std::runtime_error=, =std::domain_error= and =std::out_of_range= | =GPR_ERR_UNSUPPORTED= |
+| =gpr_check_model_package= catch block | =std::bad_alloc=: rethrown to the common handler | =GPR_ERR_ALLOC= |
+| =gpr_check_model_package= | any other =std::exception=, including =std::invalid_argument= and =std::length_error= | =GPR_ERR_UNSUPPORTED= |
+
+Four details of the table. First, the interval function's =try= block
+covers only the call to =tryGateEnergyVarianceInterval=,
+and a =std::bad_alloc= thrown inside
+it is caught by the =std::exception= clause and gives =GPR_ERR_INTERNAL=,
+not =GPR_ERR_ALLOC=. Second, the noise-floor function catches only
+=std::runtime_error=, so a =std::domain_error= thrown there (a
+=std::logic_error=, not a =std::runtime_error=) reaches the common handler
+and gives =GPR_ERR_INVALID_ARG=; the interval function maps the same type to
+=GPR_ERR_CHOLESKY=. Third, =gpr_check_model_package= sends
+=std::invalid_argument= and =std::length_error= to =GPR_ERR_UNSUPPORTED=,
+where =gpr_set_training_product= rethrows them. Fourth, the other
+=GPR_ERR_UNSUPPORTED= returns of the interval and noise-floor functions
+(the =GPR_ERR_UNSUPPORTED= returns before those catches) are direct returns for a model
+without the HS-SVD MAP factor, not caught exceptions.
+
+For =gpr_model_train_marginal_likelihood_checked=, the =try= block holds the
+hyperparameter setup and the marginal-likelihood fit. A fit that returns
+without throwing but with a non-finite objective, or with a different number
+of length scales than the model has, also returns =GPR_ERR_OPTIMIZER=
+(the check of =fitted.objective= and =fitted.length_scales= after
+=optimizeMarginalLikelihood=). Every other exception from that fit
+falls through to the table above: =std::bad_alloc= gives =GPR_ERR_ALLOC=,
+=std::length_error= gives =GPR_ERR_SIZE_LIMIT=, =std::invalid_argument= and
+=std::domain_error= give =GPR_ERR_INVALID_ARG=, and the other
+=std::logic_error= classes and non-standard exceptions give
+=GPR_ERR_INTERNAL=. A fit never gives =GPR_ERR_ORACLE=. No other function
+returns =GPR_ERR_OPTIMIZER=.
+
+Three other places in the file catch an exception without turning it into a
+status. =run_search= sets the oracle mark
+and rethrows. =set_error= keeps an empty
+message when the copy of the message itself fails to allocate.
+=gpr_model_n_lengthscales= returns a
+count, not a status, and returns 0 for any exception.
 
 The program below runs each of these on the library. It asserts what it
 prints.
@@ -564,11 +681,15 @@ force and the energy. =gpr_potential_force_with_uncertainty= does the same
 and also returns =energy_noise_rms= and =force_noise_rms=; either may be
 =NULL=.
 
-=gpr_minimize= decides convergence from the gradient the GP predicts at
-the current position. =R_final= can be a point the oracle has not
-evaluated, and =E_final= and =G_final= are then GP predictions there.
-Evaluate =R_final= once with the oracle before relying on the converged
-flag, the energy or the gradient.
+=gpr_minimize= uses the gradient the GP predicts only to propose a stop.
+=converged= is set when the oracle gradient at that position is under
+=conv_tol=. On success =R_final=, =E_final= and =G_final= are always an
+oracle evaluation: the converged point, or the lowest-energy oracle
+evaluation when the search did not converge. The C entry calls
+=gpr::optim::gp_minimize= with no training policy, so the initial point
+is measured before any surrogate step, and a point is measured before it
+is reported. =G_final=, =converged= and =n_oracle_calls= may be =NULL=;
+=R_final= and =E_final= may not.
 
 ** Reports
 
@@ -604,22 +725,28 @@ ABI 1.6, the index certificate (=certified=, =index=, =n_certificate_calls=).
 
 ** GP-accelerated NEB and OCINEB
 
-=gpr_neb_search= and =gpr_neb_search_potential= run the bands that need no
-surrogate (=GPR_NEB_STANDARD=, =GPR_NEB_AIE=, =GPR_NEB_OIE=). They also run
-=GPR_NEB_GP_OIE= and =GPR_NEB_GP_AIE=, including the value from
-=gpr_neb_config_defaults=, when =n_coords= is three times an atom count.
-Every atom moves and the model is the =gprn= NEB default. A length that
-is not a multiple of three returns =NULL= with =GPR_ERR_INVALID_ARG=.
+=gpr_neb_search= and =gpr_neb_search_potential= run =GPR_NEB_STANDARD=,
+=GPR_NEB_AIE= and =GPR_NEB_OIE= without a surrogate. =GPR_NEB_GP_OIE= and
+=GPR_NEB_GP_AIE=, including the mode from =gpr_neb_config_defaults=, run
+when =n_coords= is a multiple of 3. =gpr_neb_search= builds all-moving
+atoms with =gpr_atoms_create_simple= and calls =gpr_neb_search_gp=, using
+the =gprn= GP settings. It rejects a GP mode only when =n_coords= is not
+a multiple of 3, returning =NULL= with =GPR_ERR_INVALID_ARG= and the
+message =kGpModeWithoutGp=. =gpr_neb_search_potential= requires a positive
+multiple of 3 for every mode, and a non-null =box= and =atomic_nrs=; a GP
+mode then builds atoms from =atomic_nrs= and calls
+=gpr_neb_search_gp_potential=. Both reject =GPR_NEB_GP_LOCAL= with
+=GPR_ERR_INVALID_ARG= and the message =kLocalModeEntry=. On the potential
+entry the length check runs first, so a local mode whose length is not a
+multiple of 3 fails that check instead.
+=GPR_NEB_STANDARD=, =GPR_NEB_AIE= and =GPR_NEB_OIE= on =gpr_neb_search=
+accept any positive =n_coords=, including a length that is not a multiple
+of three. The plain entries used to refuse every GP mode. Passing
+=GPR_NEB_GP_OIE= with a multiple of three now runs the search. That change
+added no C symbol and no struct field, so it did not itself raise the ABI
+minor.
 =gpr_neb_search_gp= is the entry that takes an atoms handle and a
-=gpr_model_config_t= when some atoms are frozen or the model is not the
-default:
-
-No C symbol was added and no struct changed size, so the minor stays
-1.13. The plain entry used to refuse every GP mode, so a caller that
-passed =GPR_NEB_GP_OIE= and a multiple of three now runs a search where
-it used to get an error. Whether that behavior change should itself be
-a minor bump is a question for the ABI owner; this note does not claim
-one.
+=gpr_model_config_t=:
 
 #+begin_src c :eval no :why fragment
 int is_frozen[N] = {1, 1, /* ... */ 0};     /* the last atom moves */
@@ -750,6 +877,11 @@ set them before a search starts.
 path of a library implementing the v1 training-product ABI. A malformed
 specification is =GPR_ERR_INVALID_ARG=; a library or provider that cannot
 load is =GPR_ERR_UNSUPPORTED=, and the previous selection stays.
+The program below asserts the =GPR_ERR_UNSUPPORTED= of a library that
+cannot load, and the =GPR_ERR_INVALID_ARG= of an unreadable package path,
+which =gpr_check_model_package= returns before its =try= block. The
+exceptions each function maps to =GPR_ERR_UNSUPPORTED= are in the table
+under Exceptions above.
 =gpr_backend_name=, =gpr_mpi_*= and =gpr_omp_max_threads= describe the
 build and the process.
 
@@ -785,6 +917,16 @@ int main(void)
     assert(gpr_set_training_product("") == GPR_SUCCESS);
     assert(gpr_training_product_configured() == 0);
     assert(gpr_set_training_product("scheme2:fp99") == GPR_ERR_INVALID_ARG);
+    /* A library that cannot load throws std::runtime_error, which
+       gpr_set_training_product maps to GPR_ERR_UNSUPPORTED. */
+    assert(gpr_set_training_product("/nonexistent/libproduct.so") ==
+           GPR_ERR_UNSUPPORTED);
+    assert(gpr_last_error_message()[0] != '\0');
+    assert(gpr_training_product_configured() == 0); /* unchanged */
+    /* An unreadable package path is a direct return before the try block. */
+    assert(gpr_check_model_package("/nonexistent/model.pt2") ==
+           GPR_ERR_INVALID_ARG);
+    assert(gpr_check_model_package(NULL) == GPR_ERR_INVALID_ARG);
     printf("backend %s, mode %s\n", gpr_backend_name(), gpr_linalg_mode());
     return 0;
 }
@@ -820,7 +962,7 @@ repository:
 | Minor | Added                                                                       |
 |-------+-----------------------------------------------------------------------------|
 | 1.1   | The Section 12 runtime calls, =gpr_dimer_search_report= and its report, the NEB convergence status, =gpr_potential_from_force=, =gpr_last_status=, =gpr_last_error_copy=, =gpr_status_name=, =gpr_abi_check= and four status codes (=GPR_ERR_SIZE_LIMIT=, =GPR_ERR_ORACLE=, =GPR_ERR_UNSUPPORTED=, =GPR_ERR_ABI=). No existing declaration changed. |
-| 1.2   | =gpr_neb_search_gp=, =gpr_neb_search_gp_potential=, =gpr_ocineb_search=, =gpr_ocineb_config_defaults=, =gpr_neb_result_report= and their structs. The non-GP NEB entry points refuse the GP modes, which ABI 1.1 ran without a surrogate. |
+| 1.2   | =gpr_neb_search_gp=, =gpr_neb_search_gp_potential=, =gpr_ocineb_search=, =gpr_ocineb_config_defaults=, =gpr_neb_result_report= and their structs. ABI 1.1 ran every mode without a surrogate. =gpr_neb_search= and =gpr_neb_search_potential= now run =GPR_NEB_GP_OIE= and =GPR_NEB_GP_AIE= when =n_coords= is a multiple of 3, and both still reject =GPR_NEB_GP_LOCAL=. |
 | 1.3   | =gpr_train_phase_reset=, =gpr_train_phase_read=                            |
 | 1.4   | =gpr_train_phase_read_leaves=, =gpr_set_library_serial=                    |
 | 1.5   | The certificate fields of =gpr_dimer_report_t=: =certificate_step=, =n_certificate_calls=, =certified= |
