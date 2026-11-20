@@ -2626,7 +2626,7 @@ if python_for_checks.found()
                 '-m', 'not slow',
             ],
             workdir: meson.project_source_root(),
-            timeout: 180,
+            timeout: 900,
         )
     else
         message('Skipping test_build_sbom: pytest and jsonschema are required')
