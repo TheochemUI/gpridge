@@ -21,6 +21,11 @@ number of threads and MPI ranks. Builds that differ only in
 runs unvectorized, nothing contracts into a fused multiply-add, and the
 Highway kernels round as the scalar loops do. Other differences between
 builds, two machines or two rank counts can still change the result.
+=test_capi_gp_neb= prints a digest of every oracle evaluation of its GP
+bands, and the correctness workflow builds it at =x86-64-v2=,
+=x86-64-v3= and =native=, and with Highway, then compares those digests
+with a build at the compiler default
+(=scripts/check_gp_neb_invariance.py=).
 
 | Output                                 | Repeats | Compare with                                  |
 |----------------------------------------+---------+-----------------------------------------------|
