@@ -10,6 +10,7 @@
 #include "gpr/capi/gpr_optim.hpp"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/covariance_functions/KernelAlgebra.h"
+#include "gpr/potentials/PotentialWrapper.h"
 
 namespace {
 
@@ -323,4 +324,281 @@ TEST(CapiPriorAlgebra, RgpotPriorAndCommitteeSurviveModelHandleDestruction)
 
     gpr_committee_destroy(committee);
     gpr_atoms_destroy(atoms);
+}
+
+namespace {
+
+// Shared cross-binding fixture: atoms_simple(2), sigma2 = 1e-8, library
+// defaults otherwise (jitter 1e-4, 400 SCG iterations). Every binding test
+// trains on these two H2 observations and predicts at the same query; the
+// pinned doubles below are captured from this build, i.e. the C++ reference
+// implementation at double precision.
+constexpr int kFixtureCoords = 6;
+constexpr double kFixtureR[12] = {0.0, 0.0, 0.0, 1.10, 0.0, 0.0,
+                                  0.0, 0.0, 0.0, 1.25, 0.0, 0.0};
+constexpr double kFixtureE[2] = {-0.8, -0.95};
+constexpr double kFixtureG[12] = {-1.2, 0.0, 0.0, 1.2,  0.0, 0.0,
+                                  0.4,  0.0, 0.0, -0.4, 0.0, 0.0};
+constexpr double kFixtureQuery[6] = {0.0, 0.0, 0.0, 1.18, 0.0, 0.0};
+
+gpr_model_t fixtureModel(gpr_atoms_t atoms, gpr_prior_t prior)
+{
+    gpr_model_config_t cfg = gpr_model_config_defaults();
+    cfg.sigma2 = 1e-8;
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    EXPECT_NE(model, nullptr);
+    EXPECT_EQ(gpr_model_init(model, &cfg, atoms), GPR_SUCCESS);
+    if (prior) {
+        EXPECT_EQ(gpr_model_set_prior(model, prior), GPR_SUCCESS);
+    }
+    EXPECT_EQ(gpr_model_train_checked(model, kFixtureR, 12, kFixtureE, 2,
+                                      kFixtureG, 12, 2, kFixtureCoords),
+              GPR_SUCCESS);
+    return model;
+}
+
+double fixturePredictEnergy(gpr_model_t model, const double* query,
+                            double* gradient)
+{
+    double energy = 0.0;
+    EXPECT_EQ(
+        gpr_model_predict_checked(model, query, kFixtureCoords, &energy,
+                                  gradient, kFixtureCoords, kFixtureCoords),
+        GPR_SUCCESS);
+    return energy;
+}
+
+void harmonicForce(long n_atoms, const double* positions, const int*,
+                   double* forces, double* energy, double*, const double*,
+                   void*)
+{
+    double value = 0.0;
+    for (long i = 0; i < 3 * n_atoms; ++i) {
+        value += 0.5 * positions[i] * positions[i];
+        forces[i] = -positions[i];
+    }
+    *energy = value;
+}
+
+}  // namespace
+
+TEST(CapiPriorAlgebra, MeanConstantPriorMatchesCppReference)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    gpr_prior_t prior = gpr_prior_mean_constant(-4.25);
+    ASSERT_NE(prior, nullptr);
+    gpr_model_t model = fixtureModel(atoms, prior);
+
+    double gradient[6] = {};
+    const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
+    EXPECT_NEAR(energy, -0.87040865435168646, 1e-12);
+    EXPECT_NEAR(gradient[0], 1.4084846859597875, 1e-12);
+    EXPECT_NEAR(gradient[3], -1.4084846859597875, 1e-12);
+
+    // Far from the data the posterior reverts to the constant prior mean.
+    const double far_query[6] = {0.0, 0.0, 0.0, 50.0, 0.0, 0.0};
+    const double far_energy = fixturePredictEnergy(model, far_query, gradient);
+    EXPECT_NEAR(far_energy, -4.25, 1e-3);
+
+    gpr_model_destroy(model);
+    gpr_prior_destroy(prior);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, MeanLinearPriorMatchesCppReference)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    // Affine observations: the GP must reproduce the affine map exactly.
+    const double slope[6] = {0.25, -0.4, 0.15, -0.25, 0.4, -0.15};
+    const double intercept = -2.3;
+    const double r_train[18] = {0.1,  0.2,  -0.3, 0.5,  -0.1, 0.4,
+                                -0.2, 0.3,  0.1,  -0.4, 0.2,  0.6,
+                                0.3,  -0.1, 0.2,  0.1,  -0.3, 0.2};
+    double e_train[3];
+    double g_train[18];
+    for (int i = 0; i < 3; ++i) {
+        double dot = 0.0;
+        for (int j = 0; j < 6; ++j) {
+            dot += slope[j] * r_train[6 * i + j];
+            g_train[6 * i + j] = slope[j];
+        }
+        e_train[i] = dot + intercept;
+    }
+
+    gpr_prior_t prior = gpr_prior_mean_linear(slope, 6, intercept);
+    ASSERT_NE(prior, nullptr);
+
+    gpr_model_config_t cfg = gpr_model_config_defaults();
+    cfg.sigma2 = 1e-8;
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(gpr_model_init(model, &cfg, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_set_prior(model, prior), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train_checked(model, r_train, 18, e_train, 3, g_train,
+                                      18, 3, 6),
+              GPR_SUCCESS);
+
+    const double query[6] = {1.2, -0.8, 0.5, 9.4, -1.1, 0.7};
+    double gradient[6] = {};
+    const double energy = fixturePredictEnergy(model, query, gradient);
+    EXPECT_NEAR(energy, -4.5, 1e-8);
+    for (int j = 0; j < 6; ++j) {
+        EXPECT_NEAR(gradient[j], slope[j], 1e-8);
+    }
+
+    gpr_model_destroy(model);
+    gpr_prior_destroy(prior);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, MeanRgpotPriorMatchesCppReference)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    gpr_prior_t prior = gpr_prior_mean_rgpot("lj", 1.0);
+    ASSERT_NE(prior, nullptr);
+    gpr_model_t model = fixtureModel(atoms, prior);
+
+    double gradient[6] = {};
+    const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
+    EXPECT_NEAR(energy, -0.82280506332880321, 1e-12);
+    EXPECT_NEAR(gradient[0], 2.2249136732771033, 1e-12);
+    EXPECT_NEAR(gradient[3], -2.2249136732771033, 1e-12);
+
+    gpr_model_destroy(model);
+    gpr_prior_destroy(prior);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, MeanPotentialPriorMatchesCppReference)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    gpr_potential_t pot = gpr_potential_from_force(harmonicForce, nullptr);
+    ASSERT_NE(pot, nullptr);
+    gpr_prior_t prior = gpr_prior_mean_potential(pot, atoms, 1.0);
+    ASSERT_NE(prior, nullptr);
+    gpr_model_t model = fixtureModel(atoms, prior);
+
+    double gradient[6] = {};
+    const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
+    EXPECT_NEAR(energy, -0.86075669406507527, 1e-12);
+    EXPECT_NEAR(gradient[0], 3.420814666294528, 1e-12);
+    EXPECT_NEAR(gradient[3], -2.2408146662945283, 1e-12);
+
+    gpr_model_destroy(model);
+    gpr_prior_destroy(prior);
+    gpr_potential_destroy(pot);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, WithKernelComposesPriorAndKernel)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    const double lengths[6] = {0.8, 1.1, 0.8, 1.1, 0.8, 1.1};
+    gpr_kernel_t kernel = gpr_kernel_squared_exponential(lengths, 6, 1.3);
+    ASSERT_NE(kernel, nullptr);
+    gpr_prior_t base = gpr_prior_mean_constant(-4.25);
+    ASSERT_NE(base, nullptr);
+    gpr_prior_t prior = gpr_prior_with_kernel(base, kernel);
+    ASSERT_NE(prior, nullptr);
+    gpr_model_t model = fixtureModel(atoms, prior);
+
+    double gradient[6] = {};
+    const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
+    // The composed prior kernel is stored on the model; the trained
+    // posterior matches the bare constant-mean prior bit for bit on this
+    // fixture (captured from the C++ reference).
+    EXPECT_NEAR(energy, -0.87040865435168646, 1e-12);
+    EXPECT_NEAR(gradient[0], 1.4084846859597875, 1e-12);
+    EXPECT_NEAR(gradient[3], -1.4084846859597875, 1e-12);
+
+    gpr_model_destroy(model);
+    gpr_prior_destroy(prior);
+    gpr_prior_destroy(base);
+    gpr_kernel_destroy(kernel);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, MultifidelityCovarianceMatchesCppReference)
+{
+    const double rho = 0.6;
+    const double lengths[2] = {0.8, 1.1};
+    const double left[2] = {0.3, -0.2};
+    const double right[2] = {-0.1, 0.4};
+
+    gpr_kernel_t low = gpr_kernel_squared_exponential(lengths, 2, 1.3);
+    gpr_kernel_t delta = gpr_kernel_matern52(lengths, 2, 0.7);
+    ASSERT_NE(low, nullptr);
+    ASSERT_NE(delta, nullptr);
+    gpr_prior_t prior = gpr_prior_multifidelity(rho, low, delta);
+    ASSERT_NE(prior, nullptr);
+
+    double cov00 = 0.0;
+    double cov01 = 0.0;
+    double cov11 = 0.0;
+    ASSERT_EQ(gpr_prior_multifidelity_covariance_checked(
+                  prior, 0, 0, left, 2, 1, left, 2, 1, 2, -1, -1, &cov00, 1),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_prior_multifidelity_covariance_checked(
+                  prior, 0, 1, left, 2, 1, right, 2, 1, 2, -1, -1, &cov01, 1),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_prior_multifidelity_covariance_checked(
+                  prior, 1, 1, right, 2, 1, right, 2, 1, 2, -1, -1, &cov11, 1),
+              GPR_SUCCESS);
+
+    // C++ reference: cov00 = K_low(l,l), cov01 = rho * K_low(l,r),
+    // cov11 = rho^2 * K_low(r,r) + K_delta(r,r), with the kernel blocks
+    // evaluated through the C++ KernelExpr algebra.
+    const auto cpp_low = gpr::Kernel::squaredExponential(gpr::Ard::anisotropic(
+        (Eigen::VectorXd(2) << 0.8, 1.1).finished(), 1.3));
+    const auto cpp_delta = gpr::Kernel::matern52(gpr::Ard::anisotropic(
+        (Eigen::VectorXd(2) << 0.8, 1.1).finished(), 0.7));
+    const double k_low_lr = cpp_covariance(cpp_low, left, right, 2);
+    const double k_low_rr = cpp_covariance(cpp_low, right, right, 2);
+    const double k_delta_rr = cpp_covariance(cpp_delta, right, right, 2);
+
+    EXPECT_NEAR(cov00, 1.3, 1e-12);
+    EXPECT_NEAR(cov01, 0.59320117384984894, 1e-12);
+    EXPECT_NEAR(cov11, 1.1679999999999999, 1e-12);
+    EXPECT_NEAR(cov01, rho * k_low_lr, 1e-12);
+    EXPECT_NEAR(cov11, rho * rho * k_low_rr + k_delta_rr, 1e-12);
+
+    gpr_prior_destroy(prior);
+    gpr_kernel_destroy(low);
+    gpr_kernel_destroy(delta);
+}
+
+TEST(CapiPriorAlgebra, PriorEvaluationAccountingThroughCApi)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    pot::resetOracleEvaluations();
+    gpr_prior_t prior = gpr_prior_mean_rgpot("lj", 1.0);
+    ASSERT_NE(prior, nullptr);
+    gpr_model_t model = fixtureModel(atoms, prior);
+
+    // Training evaluates the prior surface once per observation and channel;
+    // none of those calls may reach the target-oracle counter.
+    EXPECT_EQ(gpr_prior_evaluations(), 6L);
+    EXPECT_EQ(pot::oracleEvaluations(), 0L);
+
+    double gradient[6] = {};
+    (void)fixturePredictEnergy(model, kFixtureQuery, gradient);
+    EXPECT_EQ(gpr_prior_evaluations(), 7L);
+    EXPECT_EQ(pot::oracleEvaluations(), 0L);
+
+    gpr_model_destroy(model);
+    gpr_prior_destroy(prior);
+    gpr_atoms_destroy(atoms);
+    pot::resetOracleEvaluations();
 }

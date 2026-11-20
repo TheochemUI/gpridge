@@ -2140,6 +2140,11 @@ inline std::vector<double> learn_expert_weights(
     return weights;
 }
 
+[[nodiscard]] inline long long prior_evaluations() noexcept
+{
+    return gpr_prior_evaluations();
+}
+
 class KohHandle {
 public:
     KohHandle(KohKernel low, KohKernel delta, bool ard = false,

@@ -986,3 +986,178 @@ minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
         .opt_num(conv_tol), .opt_int(max_iter), .opt_int(max_oracle_calls),
         .opt_int(verbose), PACKAGE = "gpridge")
 }
+
+.merge_rules <- c(poe = 0L, gpoe = 1L, bcm = 2L, rbcm = 3L)
+
+#' Squared-exponential kernel
+#'
+#' @param lengths Numeric lengthscales, one per coordinate.
+#' @param variance Signal variance.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_se <- function(lengths, variance) {
+  .Call("gpridge_kernel_se", as.numeric(lengths), as.numeric(variance),
+        PACKAGE = "gpridge")
+}
+
+#' Matern-5/2 kernel
+#'
+#' @param lengths Numeric lengthscales, one per coordinate.
+#' @param variance Signal variance.
+#' @return A `gpr_kernel` handle.
+#' @export
+kernel_matern52 <- function(lengths, variance) {
+  .Call("gpridge_kernel_matern52", as.numeric(lengths), as.numeric(variance),
+        PACKAGE = "gpridge")
+}
+
+#' Kernel covariance between two point sets
+#'
+#' @param kernel A `gpr_kernel` handle.
+#' @param left,right Numeric coordinate vectors of length `n_left * n_cols`
+#'   and `n_right * n_cols`.
+#' @param n_cols Coordinates per observation.
+#' @param lc,rc Observation channels: `-1` energy, otherwise the gradient
+#'   coordinate index.
+#' @return Numeric `n_left` by `n_right` covariance matrix (column-major
+#'   vector).
+#' @export
+kernel_covariance <- function(kernel, left, right, n_cols, lc = -1L, rc = -1L) {
+  n_left <- length(left) %/% n_cols
+  n_right <- length(right) %/% n_cols
+  .Call("gpridge_kernel_covariance", kernel, as.numeric(left),
+        as.integer(n_left), as.numeric(right), as.integer(n_right),
+        as.integer(n_cols), as.integer(lc), as.integer(rc), PACKAGE = "gpridge")
+}
+
+#' Constant prior mean expression
+#'
+#' @param value Constant mean.
+#' @return A `gpr_prior` handle for `model_set_prior`.
+#' @export
+prior_mean_constant <- function(value) {
+  .Call("gpridge_prior_mean_constant", as.numeric(value), PACKAGE = "gpridge")
+}
+
+#' Linear prior mean expression
+#'
+#' @param slope Numeric slope, one entry per coordinate.
+#' @param intercept Scalar intercept.
+#' @return A `gpr_prior` handle for `model_set_prior`.
+#' @export
+prior_mean_linear <- function(slope, intercept) {
+  .Call("gpridge_prior_mean_linear", as.numeric(slope), as.numeric(intercept),
+        PACKAGE = "gpridge")
+}
+
+#' Canonical rgpot-surface prior mean expression
+#'
+#' @param backend Canonical rgpot backend name (for example `"lj"`).
+#' @param scale Mean scale factor.
+#' @return A `gpr_prior` handle for `model_set_prior`.
+#' @export
+prior_mean_rgpot <- function(backend, scale = 1.0) {
+  .Call("gpridge_prior_mean_rgpot", as.character(backend), as.numeric(scale),
+        PACKAGE = "gpridge")
+}
+
+#' Callback-potential prior mean expression
+#'
+#' @param pot A `gpr_potential` handle from `potential_from_force`.
+#' @param atoms A `gpr_atoms` handle for the potential.
+#' @param scale Mean scale factor.
+#' @return A `gpr_prior` handle for `model_set_prior`.
+#' @export
+prior_mean_potential <- function(pot, atoms, scale = 1.0) {
+  .Call("gpridge_prior_mean_potential", pot, atoms, as.numeric(scale),
+        PACKAGE = "gpridge")
+}
+
+#' Kennedy-O'Hagan multifidelity prior expression
+#'
+#' @param rho Autoregressive scale.
+#' @param low_kernel,delta_kernel `gpr_kernel` handles for the low-fidelity
+#'   and discrepancy GPs.
+#' @return A `gpr_prior` handle.
+#' @export
+prior_multifidelity <- function(rho, low_kernel, delta_kernel) {
+  .Call("gpridge_prior_multifidelity", as.numeric(rho), low_kernel,
+        delta_kernel, PACKAGE = "gpridge")
+}
+
+#' Prior expression with an explicit prior kernel
+#'
+#' @param prior A `gpr_prior` mean expression.
+#' @param kernel A `gpr_kernel` handle used as the prior covariance.
+#' @return A `gpr_prior` handle for `model_set_prior`.
+#' @export
+prior_with_kernel <- function(prior, kernel) {
+  .Call("gpridge_prior_with_kernel", prior, kernel, PACKAGE = "gpridge")
+}
+
+#' Attach a prior expression to a model
+#'
+#' @param model An initialized `gpr_model`.
+#' @param prior A `gpr_prior` handle. The model clones it; the caller keeps
+#'   its own reference.
+#' @return `model`, invisibly.
+#' @export
+model_set_prior <- function(model, prior) {
+  .Call("gpridge_model_set_prior", model, prior, PACKAGE = "gpridge")
+  invisible(model)
+}
+
+#' Multifidelity prior covariance between two point sets
+#'
+#' @param prior A `gpr_prior` handle from `prior_multifidelity`.
+#' @param left_fidelity,right_fidelity `0` low, `1` high.
+#' @param left,right Numeric coordinate vectors of length `n_left * n_cols`
+#'   and `n_right * n_cols`.
+#' @param n_cols Coordinates per observation.
+#' @param lc,rc Observation channels: `-1` energy, otherwise the gradient
+#'   coordinate index.
+#' @return Numeric `n_left` by `n_right` covariance matrix (column-major
+#'   vector).
+#' @export
+prior_multifidelity_covariance <- function(prior, left_fidelity, right_fidelity,
+                                           left, right, n_cols, lc = -1L,
+                                           rc = -1L) {
+  n_left <- length(left) %/% n_cols
+  n_right <- length(right) %/% n_cols
+  .Call("gpridge_prior_mf_covariance", prior, as.integer(left_fidelity),
+        as.integer(right_fidelity), as.numeric(left), as.integer(n_left),
+        as.numeric(right), as.integer(n_right), as.integer(n_cols),
+        as.integer(lc), as.integer(rc), PACKAGE = "gpridge")
+}
+
+#' Merge Gaussian experts
+#'
+#' @param rule One of `"poe"`, `"gpoe"`, `"bcm"`, `"rbcm"`.
+#' @param means,variances Numeric expert means and variances, equal lengths.
+#' @param beta Numeric expert weights or `NULL` for the rule default.
+#' @param prior_mean,prior_variance Prior Gaussian for BCM-family rules.
+#' @return A list with `mean` and `variance`.
+#' @export
+prior_merge_experts <- function(rule, means, variances, beta = NULL,
+                                prior_mean = 0, prior_variance = 1) {
+  .Call("gpridge_prior_merge_experts",
+        .pick(rule, .merge_rules, "rule"), as.numeric(means),
+        as.numeric(variances), .opt_num(beta), as.numeric(prior_mean),
+        as.numeric(prior_variance), PACKAGE = "gpridge")
+}
+
+#' Learn simplex expert weights
+#'
+#' @param targets Numeric target observations, length `n_obs`.
+#' @param means,variances Numeric `n_obs` by `n_experts` matrices
+#'   (column-major vectors) of expert predictions.
+#' @param n_obs Number of observations.
+#' @param n_experts Number of experts.
+#' @return Numeric weight vector of length `n_experts`.
+#' @export
+prior_learn_expert_weights <- function(targets, means, variances, n_obs,
+                                       n_experts) {
+  .Call("gpridge_prior_learn_weights", as.numeric(targets), as.numeric(means),
+        as.numeric(variances), as.integer(n_obs), as.integer(n_experts),
+        PACKAGE = "gpridge")
+}

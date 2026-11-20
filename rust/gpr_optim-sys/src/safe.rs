@@ -3070,8 +3070,14 @@ pub fn learn_expert_weights(
             out.as_mut_ptr(),
             out.len(),
         )
-    })?;
+    }        )?;
     Ok(out)
+}
+
+/// Total prior-surface evaluations, counted separately from target-oracle
+/// calls (gpr_prior_evaluations).
+pub fn prior_evaluations() -> i64 {
+    unsafe { raw::gpr_prior_evaluations() as i64 }
 }
 
 pub struct KohModel {

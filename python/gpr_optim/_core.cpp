@@ -5532,6 +5532,14 @@ NB_MODULE(_core, m) {
       "targets"_a, "expert_means"_a, "expert_variances"_a,
       "max_iterations"_a = 100);
 
+  m.def("prior_evaluations", &pot::priorEvaluations,
+        "Total prior-surface evaluations, kept separate from target-oracle "
+        "calls (pot::priorEvaluations; the C API gpr_prior_evaluations).");
+
+  m.def("reset_oracle_evaluations", &pot::resetOracleEvaluations,
+        "Reset the oracle and prior-surface evaluation counters "
+        "(pot::resetOracleEvaluations).");
+
   m.def(
       "apply_prior_merge",
       [](const std::string &name, gpr::GaussianProcessRegression &gp) {

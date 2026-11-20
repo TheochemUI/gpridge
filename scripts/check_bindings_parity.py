@@ -765,6 +765,7 @@ def check_python(spec: dict) -> dict:
         "gpr_prior_multifidelity_covariance_checked": ("core_cls", "_core", "PriorExpr.multifidelity_covariance", ("left_fidelity", "right_fidelity", "left", "right", "left_channel", "right_channel"), "NDArray[np.float64]", ()),
         "gpr_prior_merge_experts_checked": ("core_fn", "_core", "robust_bayesian_committee_machine", ("means", "variances", "prior_mean", "prior_variance", "beta"), "tuple[float, float]", ()),
         "gpr_prior_learn_expert_weights_checked": ("core_fn", "_core", "learn_expert_weights", ("targets", "expert_means", "expert_variances", "max_iterations"), "NDArray[np.float64]", ()),
+        "gpr_prior_evaluations": ("core_fn", "_core", "prior_evaluations", (), "int", ()),
         "gpr_koh_create": ("core_cls", "_core", "KennedyOHaganModel.__init__", ("low_kernel", "discrepancy_kernel", "ard", "learn_rho", "learn_noise", "rho", "low_noise_variance", "high_noise_variance"), "None", ()),
         "gpr_koh_destroy": ("core_cls", "_core", "KennedyOHaganModel.__init__", (), "None", ()),
         "gpr_koh_fit_checked": ("core_cls", "_core", "KennedyOHaganModel.fit", ("x_low", "e_low", "g_low", "x_high", "e_high", "g_high", "optimize"), "None", ("CholeskyError",)),

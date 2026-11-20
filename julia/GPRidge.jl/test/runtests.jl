@@ -448,6 +448,8 @@ end
     @test !isempty(version())
 end
 
+include("prior_algebra.jl")
+
 @testset "ABI 1.13 parity: HVP, support, RFF, uncertainty, certificate, minimize" begin
     maj, min = abi_version()
     @test maj == GPR_C_ABI_MAJOR
