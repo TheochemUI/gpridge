@@ -229,3 +229,29 @@ TEST(BayesianQuadratureHyperState, SingularCovarianceThrowsTheCholeskyError)
                  gpr::bo::BayesianQuadratureCholeskyError);
     EXPECT_FALSE(model.trained());
 }
+
+TEST(BayesianQuadratureHyperState, AFailedExtraNoiseChangeKeepsTheValueAndFit)
+{
+    BayesianQuadratureModel model(singularFixedConfig(0.01));
+    model.train(coincidentPoints(), coincidentValues(),
+                Eigen::VectorXd::Zero(2));
+    Eigen::MatrixXd query(1, 1);
+    query << 0.4;
+    Eigen::VectorXd mean_before, variance_before;
+    model.predict(query, mean_before, &variance_before);
+    const Eigen::VectorXd lengthscales_before = model.lengthscales();
+    const double signal_before = model.signalVariance();
+
+    EXPECT_THROW(model.setExtraNoiseVariance(0.0),
+                 gpr::bo::BayesianQuadratureCholeskyError);
+    EXPECT_EQ(model.extraNoiseVariance(), 0.01);
+    EXPECT_EQ(model.lengthscales(), lengthscales_before);
+    EXPECT_EQ(model.signalVariance(), signal_before);
+    Eigen::VectorXd mean_after, variance_after;
+    model.predict(query, mean_after, &variance_after);
+    EXPECT_EQ(mean_after[0], mean_before[0]);
+    EXPECT_EQ(variance_after[0], variance_before[0]);
+
+    model.setExtraNoiseVariance(0.02);
+    EXPECT_EQ(model.extraNoiseVariance(), 0.02);
+}

@@ -2828,8 +2828,15 @@ void BayesianQuadratureModel::setExtraNoiseVariance(double value)
         throw std::invalid_argument(
             "BQ extra noise variance must be non-negative");
     }
+    const double saved_extra = impl_->config_.extra_sigma2;
     impl_->config_.extra_sigma2 = value;
-    if (trained()) fitHyperparameters(impl_->config_.hyper_mode);
+    if (!trained()) return;
+    try {
+        fitHyperparameters(impl_->config_.hyper_mode);
+    } catch (...) {
+        impl_->config_.extra_sigma2 = saved_extra;
+        throw;
+    }
 }
 
 void BayesianQuadratureModel::predict(
