@@ -745,6 +745,115 @@ static void test_singular_covariance_status(void)
     gpr_bq_destroy(bq);
 }
 
+/* Every separation below is at least 64 length scales, so the covariance is
+ * exactly the identity and the affine basis Gram matrix is diag(4, 2, 3). The
+ * observation at (0, 1.5) alone fixes the x2 coefficient: its leave-one-out
+ * precision 1 - (1/4 + 2.25/3) is exactly zero. That numerical failure is
+ * GPR_ERR_CHOLESKY (-5), like a covariance that does not factor, never
+ * GPR_ERR_OPTIMIZER, and the model keeps what it had. */
+static void test_numerical_failure_status(void)
+{
+    gpr_bq_config_t c = scenario_config();
+    const double x[8] = {-1.0, -0.5, 1.0, -0.5, 0.0, 1.5, 0.0, -0.5};
+    const double y[4] = {0.25, 2.0, -0.5, 1.0};
+    const double lo[2] = {-1.0, -0.5}, hi[2] = {1.0, 1.5};
+    int basis = -2;
+    gpr_bq_t bq;
+
+    c.dimension = 2;
+    c.magn_sigma2 = 1.0;
+    c.lengthscale = 1.0 / 64.0;
+    c.jitter_sigma2 = 0.0;
+    bq = gpr_bq_create(&c);
+    CHECK(gpr_bq_set_basis(bq, GPR_BQ_BASIS_AFFINE) == GPR_SUCCESS);
+    CHECK(gpr_bq_train_checked(bq, x, 8, y, 4, NULL, 0, 4, 2) ==
+          GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(strstr(gpr_last_error(), "leave-one-out precision") != NULL);
+    CHECK(gpr_bq_n_observations(bq) == 0);
+    CHECK(gpr_bq_train_bounded_checked(bq, x, 8, y, 4, NULL, 0, lo, 2, hi, 2, 4,
+                                       2) == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_n_observations(bq) == 0);
+
+    /* Three observations determine the basis with no score left over; the
+     * fourth, on the line through the first two, leaves (0, 1.5) alone. */
+    CHECK(gpr_bq_train_checked(bq, x, 6, y, 3, NULL, 0, 3, 2) == GPR_SUCCESS);
+    CHECK(gpr_bq_append_checked(bq, x + 6, 2, y + 3, 1, NULL, 0, 1, 2, 0) ==
+          GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_n_observations(bq) == 3);
+
+    CHECK(gpr_bq_set_basis(bq, GPR_BQ_BASIS_CONSTANT) == GPR_SUCCESS);
+    CHECK(gpr_bq_train_checked(bq, x, 8, y, 4, NULL, 0, 4, 2) == GPR_SUCCESS);
+    CHECK(gpr_bq_set_basis(bq, GPR_BQ_BASIS_AFFINE) == GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_get_basis(bq, &basis) == GPR_SUCCESS);
+    CHECK(basis == GPR_BQ_BASIS_CONSTANT);
+    gpr_bq_destroy(bq);
+}
+
+/* A diagonal that overflows to infinity stops the covariance eigensolver.
+ * That is a numerical failure at fixed hyperparameters, so train and the
+ * setters that refit return GPR_ERR_CHOLESKY and keep the model. */
+static void test_overflowing_covariance_status(void)
+{
+    gpr_bq_config_t c = scenario_config();
+    const double x[3] = {0.0, 0.5, 1.0}, y[3] = {0.0, 1.0, 0.5};
+    const double huge_noise[3] = {1e308, 1e308, 1e308};
+    double value = -1.0;
+    gpr_bq_t bq;
+
+    c.lengthscale = 0.3;
+    c.magn_sigma2 = 1.5e308;
+    bq = gpr_bq_create(&c);
+    CHECK(gpr_bq_train_checked(bq, x, 3, y, 3, huge_noise, 3, 3, 1) ==
+          GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(strstr(gpr_last_error(), "eigensolver") != NULL);
+    CHECK(gpr_bq_n_observations(bq) == 0);
+    gpr_bq_destroy(bq);
+
+    c.magn_sigma2 = 1e307;
+    c.extra_sigma2 = 1e307;
+    bq = gpr_bq_create(&c);
+    CHECK(gpr_bq_train_checked(bq, x, 3, y, 3, NULL, 0, 3, 1) == GPR_SUCCESS);
+    CHECK(gpr_bq_set_extra_sigma2(bq, 1.7e308) == GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_get_extra_sigma2(bq, &value) == GPR_SUCCESS);
+    CHECK(value == 1e307);
+    CHECK(gpr_bq_set_magn_sigma2(bq, 1.7e308) == GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_get_magn_sigma2(bq, &value) == GPR_SUCCESS);
+    CHECK(value == 1e307);
+    CHECK(gpr_bq_n_observations(bq) == 3);
+    gpr_bq_destroy(bq);
+}
+
+/* Every observation shares x2, so no affine basis is determined. Isotropic
+ * and ARD marginalization both report the invalid argument it is; neither
+ * turns it into an optimizer failure. */
+static void test_undetermined_basis_status(void)
+{
+    gpr_bq_config_t c = gpr_bq_config_defaults();
+    const double x[8] = {0.0, 0.5, 0.5, 0.5, 1.0, 0.5, 0.25, 0.5};
+    const double y[4] = {0.0, 0.3, 1.0, 0.1};
+    int ard;
+
+    c.dimension = 2;
+    for (ard = 0; ard <= 1; ++ard) {
+        gpr_bq_t bq;
+        c.ard = ard;
+        bq = gpr_bq_create(&c);
+        CHECK(gpr_bq_set_basis(bq, GPR_BQ_BASIS_AFFINE) == GPR_SUCCESS);
+        CHECK(gpr_bq_train_checked(bq, x, 8, y, 4, NULL, 0, 4, 2) ==
+              GPR_ERR_INVALID_ARG);
+        CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
+        CHECK(strstr(gpr_last_error(), "rank deficient") != NULL);
+        CHECK(gpr_bq_n_observations(bq) == 0);
+        gpr_bq_destroy(bq);
+    }
+}
+
 /* A refused extra-noise change leaves the stored value and the posterior as
  * they were. */
 static void test_extra_noise_change_is_all_or_nothing(void)
@@ -836,6 +945,9 @@ int main(void)
     test_reference_training();
     test_reference_fit();
     test_singular_covariance_status();
+    test_numerical_failure_status();
+    test_overflowing_covariance_status();
+    test_undetermined_basis_status();
     test_extra_noise_change_is_all_or_nothing();
     test_asymmetric_covariance_is_refused();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);

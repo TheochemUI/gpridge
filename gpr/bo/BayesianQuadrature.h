@@ -25,10 +25,12 @@ public:
 };
 
 /// A posterior could not be built at one hyperparameter vector: the
-/// covariance did not factor, or a leave-one-out precision was not positive.
-/// The hyperparameter optimizer scores such a trial point as infinite and
-/// counts it in `BayesianQuadratureFitReport::failed_trials`; it throws a
-/// plain `BayesianQuadratureInferenceError` when every trial point failed.
+/// covariance did not factor, or a leave-one-out precision was not positive,
+/// or a posterior integral covariance lost its definiteness to roundoff. The
+/// C API reports it as GPR_ERR_CHOLESKY. The hyperparameter optimizer scores
+/// such a trial point as infinite and counts it in
+/// `BayesianQuadratureFitReport::failed_trials`; it throws a plain
+/// `BayesianQuadratureInferenceError` when every trial point failed.
 class BayesianQuadratureNumericalError
     : public BayesianQuadratureInferenceError {
 public:
@@ -37,9 +39,8 @@ public:
 
 /// The covariance matrix did not factor: it is singular or not positive
 /// definite at the stored hyperparameters. The C API reports it as
-/// GPR_ERR_CHOLESKY wherever a fixed covariance is factored, and the
-/// hyperparameter optimizer counts it as a failed trial like any other
-/// BayesianQuadratureNumericalError.
+/// GPR_ERR_CHOLESKY like any other BayesianQuadratureNumericalError, and the
+/// hyperparameter optimizer counts it as a failed trial.
 class BayesianQuadratureCholeskyError
     : public BayesianQuadratureNumericalError {
 public:

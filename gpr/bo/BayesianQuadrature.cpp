@@ -1331,7 +1331,8 @@ public:
         };
         const double map_objective = objective(theta);
         if (!std::isfinite(map_objective)) {
-            throw std::runtime_error("lengthscale mode has no finite density");
+            throw BayesianQuadratureInferenceError(
+                "lengthscale mode has no finite density");
         }
         const double difference_step =
             std::sqrt(std::numeric_limits<double>::epsilon());
@@ -1347,7 +1348,8 @@ public:
             const double backward_value = objective(backward);
             if (!std::isfinite(forward_value) ||
                 !std::isfinite(backward_value)) {
-                throw std::runtime_error("lengthscale curvature is not finite");
+                throw BayesianQuadratureInferenceError(
+                    "lengthscale curvature is not finite");
             }
             hessian(row, row) =
                 (forward_value - 2.0 * map_objective + backward_value) /
@@ -1371,7 +1373,7 @@ public:
                     objective(plus_plus) - objective(plus_minus) -
                     objective(minus_plus) + objective(minus_minus);
                 if (!std::isfinite(mixed)) {
-                    throw std::runtime_error(
+                    throw BayesianQuadratureInferenceError(
                         "lengthscale curvature is not finite");
                 }
                 hessian(row, column) = mixed / (4.0 * row_step * column_step);
@@ -1380,13 +1382,23 @@ public:
         }
         gpr::LaplaceINLA approximation;
         approximation.setTheta0(theta);
-        approximation.setHessian(hessian);
+        try {
+            approximation.setHessian(hessian);
+        } catch (const std::runtime_error& error) {
+            // setHessian throws std::runtime_error only for a curvature that
+            // is not finite, does not diagonalize, or has no positive
+            // direction; its std::invalid_argument stays a programming error.
+            throw BayesianQuadratureInferenceError(
+                std::string("ARD length-scale curvature is unusable: ") +
+                error.what());
+        }
         approximation.buildGrid(-1.0, false);
         const std::vector<Eigen::VectorXd>& grid = approximation.gridPoints();
         const Eigen::VectorXd& grid_weights = approximation.gridWeights();
         if (grid.empty() ||
             grid_weights.size() != static_cast<Eigen::Index>(grid.size())) {
-            throw std::runtime_error("central composite grid is empty");
+            throw BayesianQuadratureInferenceError(
+                "central composite grid is empty");
         }
         const Eigen::MatrixXd precision = approximation.precisionMatrix();
         std::vector<Posterior> candidates;
@@ -1412,7 +1424,8 @@ public:
             candidates.push_back(std::move(posterior));
         }
         if (candidates.empty()) {
-            throw std::runtime_error("central composite grid has no density");
+            throw BayesianQuadratureInferenceError(
+                "central composite grid has no density");
         }
         const std::vector<double> weights =
             gpr::laplace::selfNormalisedWeights(log_weights);
@@ -1457,7 +1470,8 @@ public:
                 line.push_back(std::move(posterior));
             }
             if (line.empty()) {
-                throw std::runtime_error("lengthscale line has no density");
+                throw BayesianQuadratureInferenceError(
+                    "lengthscale line has no density");
             }
             return line;
         }
@@ -1482,18 +1496,8 @@ public:
         }
         if (mode == HyperMode::Marginalized && config_.ard &&
             config_.dimension > 1) {
-            std::vector<Posterior> composite;
-            try {
-                composite = lengthscaleCentralComposite(points, values, noise);
-            } catch (const BayesianQuadratureInferenceError&) {
-                throw;
-            } catch (const std::bad_alloc&) {
-                throw;
-            } catch (const std::exception& error) {
-                throw BayesianQuadratureInferenceError(
-                    std::string("ARD length-scale marginalization failed: ") +
-                    error.what());
-            }
+            std::vector<Posterior> composite =
+                lengthscaleCentralComposite(points, values, noise);
             const double maximum =
                 std::max_element(
                     composite.begin(), composite.end(),
@@ -1708,7 +1712,7 @@ public:
                                 (node.prior_variance + node.explained_variance +
                                  std::abs(node.mean_shift_variance));
         if (node.raw_variance < -roundoff) {
-            throw std::runtime_error(
+            throw BayesianQuadratureNumericalError(
                 "posterior integral variance is materially negative");
         }
         node.raw_variance = std::max(0.0, node.raw_variance);
@@ -2102,7 +2106,7 @@ public:
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
             result.covariance);
         if (eigensolver.info() != Eigen::Success) {
-            throw std::runtime_error(
+            throw BayesianQuadratureNumericalError(
                 "cumulative covariance eigensolver failed");
         }
         const double minimum = eigensolver.eigenvalues().minCoeff();
@@ -2133,7 +2137,7 @@ public:
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigensolver(
             cumulative.covariance);
         if (eigensolver.info() != Eigen::Success) {
-            throw std::runtime_error(
+            throw BayesianQuadratureNumericalError(
                 "cumulative covariance eigensolver failed while sampling");
         }
         const Eigen::VectorXd eigenvalues =
@@ -2482,7 +2486,7 @@ public:
                 const double precision =
                     posterior.loo_precision[posterior_observation];
                 if (!(precision > 0.0)) {
-                    throw std::runtime_error(
+                    throw BayesianQuadratureNumericalError(
                         "leave-one-out precision is not positive");
                 }
                 const double node_mean =

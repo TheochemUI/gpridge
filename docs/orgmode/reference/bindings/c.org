@@ -90,7 +90,10 @@ different threads. A destroyed handle gives =GPR_ERR_NULL_HANDLE= from a
 status function and 0 from a query function; a second =gpr_bq_destroy= sets
 =GPR_ERR_INVALID_ARG= in =gpr_last_status=. When hyperparameter inference
 fails, the call returns =GPR_ERR_OPTIMIZER= and the model keeps its previous
-state. No other treatment is substituted.
+state. No other treatment is substituted. A posterior that cannot be built
+at fixed hyperparameters returns =GPR_ERR_CHOLESKY= instead: a covariance
+that does not factor, an observation with no positive leave-one-out
+precision, or an integral covariance that roundoff leaves indefinite.
 
 * Example: a Muller-Brown band in C
 

@@ -165,7 +165,7 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_INVALID_ARG, e.what());
     } catch (const std::domain_error& e) {
         return fail(GPR_ERR_INVALID_ARG, e.what());
-    } catch (const gpr::bo::BayesianQuadratureCholeskyError& e) {
+    } catch (const gpr::bo::BayesianQuadratureNumericalError& e) {
         return fail(GPR_ERR_CHOLESKY, e.what());
     } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
         return fail(GPR_ERR_OPTIMIZER, e.what());
