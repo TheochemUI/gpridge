@@ -745,6 +745,41 @@ static void test_singular_covariance_status(void)
     gpr_bq_destroy(bq);
 }
 
+/* A refused extra-noise change leaves the stored value and the posterior as
+ * they were. */
+static void test_extra_noise_change_is_all_or_nothing(void)
+{
+    const gpr_bq_config_t c = singular_config(0.01);
+    const double x[2] = {0.5, 0.5}, y[2] = {0.0, 1.0}, noise[2] = {0.0, 0.0};
+    const double lo = 0.0, hi = 1.0, query = 0.4;
+    double extra = -1.0, mean_before, var_before, mean_after, var_after;
+    double integral_before[2], integral_after[2];
+    gpr_bq_t bq = gpr_bq_create(&c);
+
+    CHECK(gpr_bq_train_checked(bq, x, 2, y, 2, noise, 2, 2, 1) == GPR_SUCCESS);
+    predict_at(bq, query, &mean_before, &var_before);
+    CHECK(gpr_bq_integrate_checked(bq, &lo, 1, &hi, 1, 1, integral_before,
+                                   integral_before + 1) == GPR_SUCCESS);
+
+    CHECK(gpr_bq_set_extra_sigma2(bq, 0.0) == GPR_ERR_CHOLESKY);
+    CHECK(gpr_last_status() == GPR_ERR_CHOLESKY);
+    CHECK(gpr_bq_get_extra_sigma2(bq, &extra) == GPR_SUCCESS);
+    CHECK(extra == 0.01);
+    predict_at(bq, query, &mean_after, &var_after);
+    CHECK(mean_after == mean_before);
+    CHECK(var_after == var_before);
+    CHECK(gpr_bq_integrate_checked(bq, &lo, 1, &hi, 1, 1, integral_after,
+                                   integral_after + 1) == GPR_SUCCESS);
+    CHECK(integral_after[0] == integral_before[0]);
+    CHECK(integral_after[1] == integral_before[1]);
+    CHECK(gpr_bq_n_observations(bq) == 2);
+
+    CHECK(gpr_bq_set_extra_sigma2(bq, 0.02) == GPR_SUCCESS);
+    CHECK(gpr_bq_get_extra_sigma2(bq, &extra) == GPR_SUCCESS);
+    CHECK(extra == 0.02);
+    gpr_bq_destroy(bq);
+}
+
 int main(void)
 {
     test_queries_and_state();
@@ -759,6 +794,7 @@ int main(void)
     test_reference_training();
     test_reference_fit();
     test_singular_covariance_status();
+    test_extra_noise_change_is_all_or_nothing();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }
