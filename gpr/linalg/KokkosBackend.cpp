@@ -3,6 +3,7 @@
 
 #include "KokkosBackend.h"
 
+#include <Eigen/Cholesky>
 #include <KokkosBlas3_gemm.hpp>
 #include <KokkosBlas3_trsm.hpp>
 #include <Kokkos_Core.hpp>
@@ -15,12 +16,15 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "CovarianceEquilibration.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosFactor.h"
+#include "LinalgThreads.h"
 #include "TeamFactor.h"
+#include "TrainingCholesky.h"
 
 namespace gpr {
 namespace linalg {
@@ -164,12 +168,29 @@ detail::KokkosCopyScope::~KokkosCopyScope()
     copy_context = previous_;
 }
 
-bool cholesky(const EigenMatrix& C, EigenMatrix& L)
+bool kokkosHostExecutionMemory() noexcept
 {
-    if (C.rows() != C.cols()) return false;
-    CovarianceEquilibration scaling;
-    if (!scaling.compute(C.diagonal())) return false;
+    return std::is_same_v<Kokkos::DefaultExecutionSpace::memory_space,
+                          Kokkos::HostSpace>;
+}
+
+namespace {
+
+void requireKokkosRuntime()
+{
+    // A host Eigen factor does not touch a Kokkos view, so a process that
+    // never started the runtime, and one that already finalized it, would
+    // otherwise keep factoring. ensure_kokkos() starts the runtime on first
+    // use and throws std::logic_error once it has been finalized, the same
+    // contract as a view allocation.
     detail::ensure_kokkos();
+}
+
+// Device memory: the factor and the solves run in execution memory, and the
+// Eigen result is downloaded once at the end.
+bool deviceCholesky(const EigenMatrix& C,
+                    const CovarianceEquilibration& scaling, EigenMatrix& L)
+{
     KernelWall wall(KernelWall::Kind::Factor);
     const int n =
         detail::kokkosSolverExtent(static_cast<std::size_t>(C.rows()));
@@ -192,23 +213,95 @@ bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     return true;
 }
 
+EigenMatrix deviceTriangularSolve(const EigenMatrix& L, const EigenMatrix& B,
+                                  bool transpose)
+{
+    KernelWall wall(KernelWall::Kind::Solve);
+    auto d_L = detail::to_device(detail::wrap(L), "trsm_L");
+    auto d_X = detail::to_device(detail::wrap(B), "trsm_X");
+    detail::solve_lower(detail::exec_space{}, d_L, d_X, transpose);
+    EigenMatrix X;
+    detail::to_eigen(d_X, X);
+    return X;
+}
+
+EigenMatrix deviceCholeskyInverse(const EigenMatrix& L)
+{
+    KernelWall wall(KernelWall::Kind::Solve);
+    const int n =
+        detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
+    auto d_L = detail::to_device(detail::wrap(L), "chinv_L");
+    detail::device_matrix_t d_I("I", n, n);
+    detail::device_matrix_t d_invC("invC", n, n);
+    detail::cholesky_inverse_on_device(d_L, d_I, d_invC);
+    EigenMatrix invC;
+    detail::to_eigen(d_invC, invC);
+    return invC;
+}
+
+}  // namespace
+
+bool cholesky(const EigenMatrix& C, EigenMatrix& L)
+{
+    if (C.rows() != C.cols()) return false;
+    requireKokkosRuntime();
+    detail::kokkosSolverExtent(static_cast<std::size_t>(C.rows()));
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
+    if (!kokkosHostExecutionMemory()) return deviceCholesky(C, scaling, L);
+    // Host execution memory: the matrix is already where the factor runs,
+    // so the Eigen backend's equilibrated factor runs in place.
+    KernelWall wall(KernelWall::Kind::Factor);
+    if (trainingCholeskySelected(C.rows())) {
+        EigenMatrix lower = EigenMatrix::NullaryExpr(
+            C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+                return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+            });
+        if (!trainingCholeskyLower(lower)) return false;
+        scaling.restoreFactor(lower);
+        L = std::move(lower);
+        return true;
+    }
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        EigenMatrix lower = EigenMatrix::NullaryExpr(
+            C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+                return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+            });
+        if (!teamCholeskyLower(lower)) return false;
+        scaling.restoreFactor(lower);
+        L = std::move(lower);
+        return true;
+    }
+#endif
+    Eigen::LLT<EigenMatrix> llt;
+    llt.compute(EigenMatrix::NullaryExpr(
+        C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
+            return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
+        }));
+    if (llt.info() != Eigen::Success) return false;
+    L = llt.matrixL();
+    scaling.restoreFactor(L);
+    return L.allFinite();
+}
+
 EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
     if (L.rows() != L.cols() || B.rows() != L.rows())
         throw std::invalid_argument(
             "Kokkos triangular solve has incompatible shapes");
     if (L.rows() == 0 || B.cols() == 0) return EigenMatrix(L.rows(), B.cols());
+    requireKokkosRuntime();
+    if (!kokkosHostExecutionMemory()) return deviceTriangularSolve(L, B, false);
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        EigenMatrix X = B;
+        teamSolveLower(L, true, X);
+        return X;
+    }
+#endif
     KernelWall wall(KernelWall::Kind::Solve);
-    detail::ensure_kokkos();
-    auto d_L = detail::to_device(detail::wrap(L), "trsm_L");
-    auto d_X = detail::to_device(detail::wrap(B), "trsm_X");
-
-    // Solve L X = B  (Left, Lower, NoTrans, NonUnit)
-    detail::solve_lower(detail::exec_space{}, d_L, d_X, false);
-
-    EigenMatrix X;
-    detail::to_eigen(d_X, X);
-    return X;
+    return L.template triangularView<Eigen::Lower>().solve(B);
 }
 
 EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
@@ -217,31 +310,61 @@ EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
         throw std::invalid_argument(
             "Kokkos triangular solve has incompatible shapes");
     if (L.rows() == 0 || B.cols() == 0) return EigenMatrix(L.rows(), B.cols());
+    requireKokkosRuntime();
+    if (!kokkosHostExecutionMemory()) return deviceTriangularSolve(L, B, true);
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        EigenMatrix X = B;
+        teamSolveLower(L, false, X);
+        return X;
+    }
+#endif
     KernelWall wall(KernelWall::Kind::Solve);
-    detail::ensure_kokkos();
-    auto d_L = detail::to_device(detail::wrap(L), "trsm_t_L");
-    auto d_X = detail::to_device(detail::wrap(B), "trsm_t_X");
-
-    // Solve L^T X = B  (Left, Lower, Trans, NonUnit)
-    detail::solve_lower(detail::exec_space{}, d_L, d_X, true);
-
-    EigenMatrix X;
-    detail::to_eigen(d_X, X);
-    return X;
+    return L.transpose().template triangularView<Eigen::Upper>().solve(B);
 }
 
+// On host execution memory a vector takes the matrix-vector sweep, as the
+// Eigen backend does, so a vector solve has the Eigen backend's bits.
 Eigen::VectorXd forward_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
 {
-    const EigenMatrix rhs = b;
-    const EigenMatrix solved = forward_solve_mat(L, rhs);
-    return solved.col(0);
+    if (L.rows() != L.cols() || b.size() != L.rows())
+        throw std::invalid_argument(
+            "Kokkos triangular solve has incompatible shapes");
+    requireKokkosRuntime();
+    if (!kokkosHostExecutionMemory() || L.rows() == 0) {
+        const EigenMatrix rhs = b;
+        return forward_solve_mat(L, rhs).col(0);
+    }
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        Eigen::VectorXd x = b;
+        teamSolveLowerVector(L, true, x);
+        return x;
+    }
+#endif
+    KernelWall wall(KernelWall::Kind::Solve);
+    return L.template triangularView<Eigen::Lower>().solve(b);
 }
 
 Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
 {
-    const EigenMatrix rhs = b;
-    const EigenMatrix solved = back_solve_mat(L, rhs);
-    return solved.col(0);
+    if (L.rows() != L.cols() || b.size() != L.rows())
+        throw std::invalid_argument(
+            "Kokkos triangular solve has incompatible shapes");
+    requireKokkosRuntime();
+    if (!kokkosHostExecutionMemory() || L.rows() == 0) {
+        const EigenMatrix rhs = b;
+        return back_solve_mat(L, rhs).col(0);
+    }
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        Eigen::VectorXd x = b;
+        teamSolveLowerVector(L, false, x);
+        return x;
+    }
+#endif
+    KernelWall wall(KernelWall::Kind::Solve);
+    return L.transpose().template triangularView<Eigen::Upper>().solve(b);
 }
 
 Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
@@ -256,20 +379,24 @@ EigenMatrix cholesky_inverse(const EigenMatrix& L)
     if (L.rows() != L.cols())
         throw std::invalid_argument("Kokkos inverse requires a square factor");
     if (L.rows() == 0) return EigenMatrix(0, 0);
+    requireKokkosRuntime();
+    if (!kokkosHostExecutionMemory()) return deviceCholeskyInverse(L);
+    detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
+    EigenMatrix L_inv;
+#if defined(USE_OPENMP)
+    if (!librarySerialKernels()) {
+        L_inv = EigenMatrix::Identity(L.rows(), L.cols());
+        teamSolveLower(L, true, L_inv);
+        EigenMatrix invC(L.rows(), L.cols());
+        teamSymmetricGram(L_inv.data(), L_inv.outerStride(), invC.data(),
+                          invC.outerStride(), L_inv.rows());
+        return invC;
+    }
+#endif
     KernelWall wall(KernelWall::Kind::Solve);
-    detail::ensure_kokkos();
-    const int n =
-        detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
-
-    auto d_L = detail::to_device(detail::wrap(L), "chinv_L");
-
-    detail::device_matrix_t d_I("I", n, n);
-    detail::device_matrix_t d_invC("invC", n, n);
-    detail::cholesky_inverse_on_device(d_L, d_I, d_invC);
-
-    EigenMatrix invC;
-    detail::to_eigen(d_invC, invC);
-    return invC;
+    L_inv = L.template triangularView<Eigen::Lower>().solve(
+        EigenMatrix::Identity(L.rows(), L.cols()));
+    return L_inv.transpose() * L_inv;
 }
 
 double trace_product(const EigenMatrix& A, const EigenMatrix& B)

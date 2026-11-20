@@ -421,8 +421,12 @@ test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
 # one rank included. The two orders round differently and the OCINEB bands
 # part. A backend without a measured count takes the Eigen counts, and its
 # GP-NEB tests fail until its own count is measured and added here.
+#
+# Kokkos counts are measured on the Serial and OpenMP host spaces, where the
+# factor and solves run the Eigen kernels in place and give the Eigen bits.
 gp_neb_pins = {
     'eigen': {'gp_oie': 32, 'ocineb': 53},
+    'kokkos': {'gp_oie': 32, 'ocineb': 53},
     'scalapack': {'gp_oie': 32, 'ocineb': 46},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])

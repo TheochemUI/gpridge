@@ -67,4 +67,9 @@ private:
     mutable std::once_flag impl_once_;
 };
 
+/// True when the Kokkos execution memory is the host. A non-Kokkos build
+/// does not call this. Host memory is already the execution space, so a
+/// factor that lives in an Eigen matrix does not cross a boundary.
+[[nodiscard]] bool kokkosHostExecutionMemory() noexcept;
+
 }  // namespace gpr::linalg

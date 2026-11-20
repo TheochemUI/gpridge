@@ -22,6 +22,8 @@
 #include "gpr/linalg/KokkosMolecularPosterior.h"
 #include "gpr/linalg/KokkosWorkspace.h"
 #include "gpr/ml/gp/StableBasis.h"
+#include "gpr/optimization/GPMinimizer.h"
+#include "gpr/potentials/AnalyticalPotentials.h"
 #include "structures/Structures.h"
 
 namespace {
@@ -388,6 +390,95 @@ TEST(KokkosResidentOperation, RepeatsAreBitIdentical)
     }
 }
 
+void ljOracle(int n_coords, const double* positions, double* energy,
+              double* gradient, void*)
+{
+    const std::vector<double> coords(positions, positions + n_coords);
+    const auto [value, force] =
+        gpr::potentials::lj_energy_gradient(coords, 1.0, 1.0);
+    *energy = value;
+    std::copy(force.begin(), force.end(), gradient);
+}
+
+// The default search, with HS-SVD on: the configuration the library ships.
+TEST(KokkosResidentOperation, HssvdSearchLoopStaysInExecutionMemory)
+{
+    const double reactant[6] = {0.0, 0.0, 0.0, 1.05, 0.0, 0.0};
+    const double product[6] = {0.0, 0.0, 0.0, 2.20, 0.0, 0.0};
+    auto* atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    auto model = gpr_model_config_defaults();
+    model.max_iter = 2;
+    auto neb = gpr_neb_config_defaults();
+    neb.mode = GPR_NEB_GP_OIE;
+    neb.max_outer_iter = 2;
+    neb.conv_tol = 10.0;
+    neb.verbose = 0;
+    neb.climbing_image = 0;
+    neb.use_idpp = 0;
+    resetKokkosTransferAuditStats();
+    auto* band = gpr_neb_search_gp(ljOracle, nullptr, atoms, &model, reactant,
+                                   product, 6, 1, &neb);
+    ASSERT_NE(band, nullptr) << gpr_last_error();
+    gpr_neb_report_t report{};
+    report.struct_size = sizeof(report);
+    EXPECT_EQ(gpr_neb_result_report(band, &report), 0);
+    EXPECT_GT(report.oracle_calls, 0);
+    const auto audit = kokkosTransferAuditStats();
+    // One geometry's training kernel is 7x7 doubles. A download of that
+    // square is the factor leaving execution memory.
+    EXPECT_LT(audit.max_boundary_to_host, 7u * 7u * sizeof(double));
+    EXPECT_LT(audit.max_boundary_to_execution, 7u * 7u * sizeof(double));
+    if (hostMemory()) {
+        EXPECT_EQ(audit.device_to_host.calls, 0u);
+        EXPECT_EQ(audit.host_to_device.calls, 0u);
+    }
+    gpr_neb_result_destroy(band);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(KokkosResidentOperation, HssvdMinimizeDoesNotDownloadTheFactor)
+{
+    gpr::AtomsConfiguration atoms;
+    atoms.atoms_mov.type.resize(1, 2);
+    atoms.atoms_mov.type.setConstant(0);
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype(0, 0) = 0;
+    atoms.n_pt = 1;
+    Eigen::VectorXd start(6);
+    start << 0.0, 0.0, 0.0, 1.3, 0.05, -0.02;
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 2;
+    config.max_oracle_calls = 6;
+    config.gp_train_iter = 4;
+    config.n_initial_perturb = 1;
+    config.conv_tol = 1e-2;
+    config.verbose = false;
+    config.seed = 1;
+    const auto oracle = [](const Eigen::VectorXd& x) {
+        const std::vector<double> coords(x.data(), x.data() + x.size());
+        const auto [energy, gradient] =
+            gpr::potentials::lj_energy_gradient(coords, 1.0, 1.0);
+        return std::pair<double, Eigen::VectorXd>{
+            energy, Eigen::Map<const Eigen::VectorXd>(gradient.data(),
+                                                      gradient.size())};
+    };
+    resetKokkosTransferAuditStats();
+    const auto result = gpr::optim::gp_minimize(oracle, start, atoms, config);
+    const auto audit = kokkosTransferAuditStats();
+    EXPECT_GT(result.oracle_calls, 0);
+    EXPECT_TRUE(std::isfinite(result.e_final));
+    // The HS-SVD objective factors the host matrix in place. A square
+    // download would be the training kernel or its factor leaving
+    // execution memory.
+    EXPECT_LT(audit.max_boundary_to_host, 7u * 7u * sizeof(double));
+    EXPECT_LT(audit.max_boundary_to_execution, 7u * 7u * sizeof(double));
+    if (hostMemory()) {
+        EXPECT_EQ(audit.device_to_host.calls, 0u);
+        EXPECT_EQ(audit.host_to_device.calls, 0u);
+    }
+}
+
 // The stable basis is Eigen arithmetic on the host kernel matrix: the
 // factorization, the solves on the retained basis and the rank update copy
 // nothing through Kokkos, in either linalg mode.
@@ -437,6 +528,85 @@ TEST(KokkosResidentOperation, HssvdBasisMakesNoKokkosCopy)
         expectNoCopy(selected);
     }
     ASSERT_EQ(gpr_set_linalg_mode(mode.c_str()), 0);
+}
+
+// The production Hessian-vector product is prepareMeanHessian, reached
+// from gpr_model_predict_hessian_action. The audit window is that call
+// alone, after the model has been trained with HS-SVD left on.
+TEST(KokkosResidentOperation, HssvdHessianVectorRecordsItsTransfers)
+{
+    constexpr int n_obs = 4;
+    constexpr int n_coords = 6;
+    double positions[n_obs * n_coords];
+    double energies[n_obs];
+    double gradients[n_obs * n_coords];
+    for (int i = 0; i < n_obs; ++i) {
+        double* row = positions + i * n_coords;
+        std::fill(row, row + n_coords, 0.0);
+        row[3] = 1.0 + 0.15 * i;
+        row[4] = 0.05 * i;
+        ASSERT_EQ(gpr_potential_lj(row, 2, 1.0, 1.0, &energies[i],
+                                   gradients + i * n_coords),
+                  0);
+    }
+    auto* atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    auto config = gpr_model_config_defaults();
+    config.max_iter = 40;
+    auto* model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), 0);
+    ASSERT_EQ(
+        gpr_model_train(model, positions, energies, gradients, n_obs, n_coords),
+        0);
+
+    const double query[n_coords] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    const double direction[n_coords] = {0.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    constexpr double step = 1e-5;
+    double plus[n_coords], minus[n_coords], g_plus[n_coords], g_minus[n_coords];
+    double energy = 0.0;
+    for (int i = 0; i < n_coords; ++i) {
+        plus[i] = query[i] + step * direction[i];
+        minus[i] = query[i] - step * direction[i];
+    }
+    ASSERT_EQ(gpr_model_predict(model, plus, &energy, g_plus, n_coords), 0);
+    ASSERT_EQ(gpr_model_predict(model, minus, &energy, g_minus, n_coords), 0);
+
+    double product[n_coords];
+    resetKokkosTransferAuditStats();
+    ASSERT_EQ(gpr_model_predict_hessian_action(model, query, direction, product,
+                                               n_coords),
+              0);
+    const auto audit = kokkosTransferAuditStats();
+    double residual = 0.0;
+    for (int i = 0; i < n_coords; ++i) {
+        const double reference = (g_plus[i] - g_minus[i]) / (2.0 * step);
+        const double error = product[i] - reference;
+        residual += error * error;
+        EXPECT_TRUE(std::isfinite(product[i]));
+    }
+    EXPECT_LT(std::sqrt(residual), 1e-4);
+
+    // The product contracts the basis Eigen already holds, so this call
+    // adds no copy. A square download would be the training factor leaving
+    // that basis.
+    EXPECT_EQ(audit.boundary_to_execution.calls, 0u);
+    EXPECT_EQ(audit.boundary_to_execution.bytes, 0u);
+    EXPECT_EQ(audit.boundary_to_host.calls, 0u);
+    EXPECT_EQ(audit.boundary_to_host.bytes, 0u);
+    EXPECT_EQ(audit.max_boundary_to_execution, 0u);
+    EXPECT_EQ(audit.max_boundary_to_host, 0u);
+    if (hostMemory()) {
+        EXPECT_EQ(audit.host_to_device.calls, 0u);
+        EXPECT_EQ(audit.device_to_host.calls, 0u);
+        EXPECT_EQ(audit.device_to_device.calls, 0u);
+        EXPECT_EQ(audit.host_to_host.calls, 0u);
+        EXPECT_EQ(audit.host_to_host.bytes, 0u);
+        EXPECT_EQ(audit.mirror_create_calls, 0u);
+        EXPECT_EQ(audit.mirror_create_bytes, 0u);
+    }
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
 }
 
 namespace {
