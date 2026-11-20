@@ -27,6 +27,7 @@
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
+#include "gpr/policy/TrainingPolicy.h"
 
 namespace gpr {
 namespace optim {
@@ -81,10 +82,24 @@ using OracleFn = std::function<std::pair<double, Eigen::VectorXd>(
  * @param atoms_config Atomic configuration for GP kernel
  * @param config Minimization parameters
  * @return MinimizationResult
+ *
+ * The four-argument overload is the original symbol. A defaulted fifth
+ * parameter would change that mangled name, so the policy is a separate
+ * overload and is not defaulted.
  */
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
                                const MinimizationConfig& config = {});
+
+/**
+ * @brief GP-accelerated geometry minimization with a training policy.
+ *
+ * @param policy Training policy. Null keeps the engine's decisions.
+ */
+MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
+                               const AtomsConfiguration& atoms_config,
+                               const MinimizationConfig& config,
+                               const policy::TrainingPolicy* policy);
 
 }  // namespace optim
 }  // namespace gpr

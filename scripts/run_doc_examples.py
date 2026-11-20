@@ -32,9 +32,16 @@ Header arguments on ``#+begin_src`` lines:
 ``:needs-option NAME``
     Run only when the meson build tree has the option NAME on (``use_capnp``,
     ``use_openmp``): a boolean that is true or a feature that is enabled.
+``:needs-hdf5``
+    Run only when the meson build has ``use_hdf5`` on. The gate that leaves
+    HDF5 off skips the block.
 ``:needs-bin NAME``
     Run only when the executable NAME is found (``gprn`` and ``gprd``
     resolve to the build tree).
+``:needs-build``
+    Run only when a build tree was passed. Without one the block is
+    skipped, including under ``--strict``. Use it for a page whose
+    later blocks read files or libraries that only a build produces.
 ``:file NAME``
     Write the block to NAME in the scratch directory instead of running it,
     so that a later block can read it. Used for TOML and other data files.
@@ -247,6 +254,8 @@ def skip_reason(
     option = a.get("needs-option")
     if option and not build_option_on(build, option):
         return f"needs build option {option}"
+    if "needs-hdf5" in a and not build_option_on(build, "use_hdf5"):
+        return "needs hdf5"
     if a.get("eval", "").lower() in ("no", "never"):
         return f"eval no ({a.get('why', 'no reason')})"
     env_name = a.get("needs-env")
@@ -260,6 +269,8 @@ def skip_reason(
     binary = a.get("needs-bin") or FOREIGN_TOOL.get(block.kind)
     if binary and find_binary(binary, bindirs) is None:
         return f"needs binary {binary}"
+    if "needs-build" in a and build is None:
+        return "no build tree"
     return None
 
 
@@ -1049,8 +1060,10 @@ def classify(block: Block) -> str:
         return "data"
     if (
         "needs-env" in a
-        or "needs-option" in a
+        or         "needs-option" in a
+        or "needs-hdf5" in a
         or "needs-bin" in a
+        or "needs-build" in a
         or "requires" in a
         or block.kind in FOREIGN_TOOL
     ):

@@ -2744,12 +2744,11 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_triplet = (config->use_triplet != 0);
     neb_cfg.seed = config->seed;
     neb_cfg.verbose = (config->verbose != 0);
-    /* Layered-chain knobs require a GP setup callback. The high-level C NEB
-     * entry point has no GP setup hook, so GP_AIE / GP_OIE route through the
-     * acquisition branch without an internal GP. The cast from the plain C
-     * enums to the C++ scoped enums relies on the value layouts being
-     * identical, which is enforced by the comments next to the enum decls in
-     * this header. */
+    /* A GP mode on the high-level entry is handled before this copy: the
+     * caller builds an all-moving atoms handle and calls the GP entry.
+     * The cast from the plain C enums to the C++ scoped enums relies on
+     * the value layouts being identical, which is enforced by the comments
+     * next to the enum decls in this header. */
     neb_cfg.uncertainty_mode =
         static_cast<gpr::UncertaintyMode>(config->uncertainty_mode);
     neb_cfg.use_psis_laplace = (config->use_psis_laplace != 0);
@@ -2884,8 +2883,21 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
         return nullptr;
     }
     if (is_gp_neb_mode(config->mode)) {
-        (void)fail(GPR_ERR_INVALID_ARG, kGpModeWithoutGp);
-        return nullptr;
+        /* The default config is GPR_NEB_GP_OIE. A length that names atoms
+         * runs that mode with every atom moving and the gprn GP settings.
+         * A length that is not 3 times an atom count still has no atoms
+         * to build the kernel on. */
+        if (n_coords % 3 != 0) {
+            (void)fail(GPR_ERR_INVALID_ARG, kGpModeWithoutGp);
+            return nullptr;
+        }
+        gpr_atoms_t atoms = gpr_atoms_create_simple(n_coords / 3);
+        if (!atoms) return nullptr;
+        gpr_neb_t result =
+            gpr_neb_search_gp(oracle, user_data, atoms, nullptr, R_initial,
+                              R_final, n_coords, n_images, config);
+        gpr_atoms_destroy(atoms);
+        return result;
     }
     if (is_local_neb_mode(config->mode)) {
         (void)fail(GPR_ERR_INVALID_ARG, kLocalModeEntry);
@@ -2924,8 +2936,16 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
         return nullptr;
     }
     if (is_gp_neb_mode(config->mode)) {
-        (void)fail(GPR_ERR_INVALID_ARG, kGpModeWithoutGp);
-        return nullptr;
+        const int n_atoms = n_coords / 3;
+        gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_atoms);
+        atoms_cfg.atomic_nrs = atomic_nrs;
+        gpr_atoms_t atoms = gpr_atoms_create(&atoms_cfg);
+        if (!atoms) return nullptr;
+        gpr_neb_t result =
+            gpr_neb_search_gp_potential(pot, atoms, box, nullptr, R_initial,
+                                        R_final, n_coords, n_images, config);
+        gpr_atoms_destroy(atoms);
+        return result;
     }
     if (is_local_neb_mode(config->mode)) {
         (void)fail(GPR_ERR_INVALID_ARG, kLocalModeEntry);

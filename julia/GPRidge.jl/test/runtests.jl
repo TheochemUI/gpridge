@@ -24,6 +24,17 @@ using GPRidge
     @test occursin("gpr_neb_search_gp", err.message)
     @test err.message == last_error_message()
     @test err.status_name == "GPR_ERR_INVALID_ARG"
+
+    out = neb_search(
+        x -> (sum(x .* x) / 2, x),
+        [0.0, 0.0, 0.0, 0.4, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.6, 0.0, 0.0];
+        n_images=2,
+        max_outer_iter=3,
+        conv_tol=1.0,
+    )
+    @test out.n_images >= 2
+    @test out.gp_used
 end
 
 @testset "atoms" begin
