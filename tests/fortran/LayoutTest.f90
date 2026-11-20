@@ -89,6 +89,7 @@ program layout_test
   type(MarginalLikelihoodReport), target :: marginal_report
   type(CalibrationReport), target :: calibration_report
   type(NoiseFloorReport), target :: noise_floor
+  type(BQFitReport), target :: bq_fit_report
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -122,6 +123,8 @@ program layout_test
       c_loc(calibration_report%mean_log_predictive_density)))
   call compare('gpr_noise_floor_report_t', 14_c_int, c_sizeof(noise_floor), &
       offset_of(c_loc(noise_floor), c_loc(noise_floor%certified)))
+  call compare('gpr_bq_fit_report_t', 15_c_int, c_sizeof(bq_fit_report), &
+      offset_of(c_loc(bq_fit_report), c_loc(bq_fit_report%failed_trials)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

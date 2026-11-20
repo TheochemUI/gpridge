@@ -2365,7 +2365,7 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
 }
 
 int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
-                                       gpr_marginal_likelihood_report_t* report,
+                                       gpr_bq_fit_report_t* report,
                                        double* lengthscales_out,
                                        size_t lengthscales_len)
 {
@@ -2396,6 +2396,7 @@ int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
         report->noise_variance = fitted.noise_variance;
         report->n_lengthscales = count;
         report->optimizer_iterations = fitted.optimizer_iterations;
+        report->failed_trials = fitted.failed_trials;
     }
     if (lengthscales_out != nullptr) {
         std::copy(lengthscales.data(), lengthscales.data() + count,

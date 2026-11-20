@@ -10,8 +10,11 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include "gpr/bo/BayesianQuadrature.h"
 #include "gpr/capi/gpr_optim_c.h"
 
 namespace {
@@ -361,12 +364,14 @@ TEST(CapiBqCoverage, AppendAndFitHyperparametersReportTheirResults)
     predictAt(bq, 1.0, &mean, &variance);
     EXPECT_NEAR(mean, 1.0, 1e-5);
 
-    gpr_marginal_likelihood_report_t report{};
+    gpr_bq_fit_report_t report{};
+    report.failed_trials = -1;
     double fitted[1] = {};
     ASSERT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML, &report,
                                                  fitted, 1),
               GPR_SUCCESS);
     EXPECT_EQ(report.n_lengthscales, 1);
+    EXPECT_EQ(report.failed_trials, 0);
     double stored[1] = {};
     ASSERT_EQ(gpr_bq_get_lengthscales_checked(bq, stored, 1), GPR_SUCCESS);
     EXPECT_DOUBLE_EQ(fitted[0], stored[0]);
@@ -545,5 +550,83 @@ TEST(CapiBqCoverage, DenseProductMaternGaussianInThreeDimensionsIsUnsupported)
                   bq, GPR_BQ_MEASURE_GAUSSIAN, lower, 3, upper, 3, mean_in, 3,
                   covariance, 9, 3, &mean, &variance, &mass),
               GPR_SUCCESS);
+    gpr_bq_destroy(bq);
+}
+
+namespace {
+
+class FaultScope {
+public:
+    explicit FaultScope(gpr::bo::testing::HyperparameterTrialFault fault)
+    {
+        gpr::bo::testing::setHyperparameterTrialFault(std::move(fault));
+    }
+    ~FaultScope()
+    {
+        gpr::bo::testing::setHyperparameterTrialFault({});
+    }
+    FaultScope(const FaultScope&) = delete;
+    FaultScope& operator=(const FaultScope&) = delete;
+};
+
+gpr_bq_t trainedMarginalLikelihoodHandle()
+{
+    gpr_bq_config_t config = gpr_bq_config_defaults();
+    config.dimension = 1;
+    config.hyper_mode = GPR_BQ_HYPER_ML;
+    gpr_bq_t bq = gpr_bq_create(&config);
+    const double x[] = {0.0, 0.25, 0.5, 0.75, 1.0};
+    const double y[] = {-0.6, -0.1, 0.4, 0.9, 1.4};
+    const double noise[] = {1e-3, 1e-3, 1e-3, 1e-3, 1e-3};
+    EXPECT_EQ(gpr_bq_train_checked(bq, x, 5, y, 5, noise, 5, 5, 1),
+              GPR_SUCCESS);
+    return bq;
+}
+
+}  // namespace
+
+TEST(CapiBqCoverage, FailedTrialsAreReportedAndAnAllFailedFitIsAnError)
+{
+    gpr_bq_t bq = trainedMarginalLikelihoodHandle();
+    double scale[1] = {};
+
+    gpr_bq_fit_report_t report{};
+    report.failed_trials = -1;
+    ASSERT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML, &report,
+                                                 scale, 1),
+              GPR_SUCCESS);
+    EXPECT_EQ(report.failed_trials, 0);
+    EXPECT_GT(report.optimizer_iterations, 10);
+
+    {
+        const FaultScope scope([](int trial) { return trial == 10; });
+        report.failed_trials = -1;
+        ASSERT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML,
+                                                     &report, scale, 1),
+                  GPR_SUCCESS);
+        EXPECT_EQ(report.failed_trials, 1);
+        EXPECT_GT(report.optimizer_iterations, 10);
+    }
+
+    double before[1] = {};
+    ASSERT_EQ(gpr_bq_get_lengthscales_checked(bq, before, 1), GPR_SUCCESS);
+    {
+        const FaultScope scope([](int) { return true; });
+        report.failed_trials = -1;
+        EXPECT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML,
+                                                     &report, scale, 1),
+                  GPR_ERR_OPTIMIZER);
+        EXPECT_EQ(report.failed_trials, -1);
+        EXPECT_NE(std::string(gpr_last_error()).find("every hyperparameter"),
+                  std::string::npos)
+            << gpr_last_error();
+    }
+    double after[1] = {};
+    ASSERT_EQ(gpr_bq_get_lengthscales_checked(bq, after, 1), GPR_SUCCESS);
+    EXPECT_DOUBLE_EQ(before[0], after[0]);
+    EXPECT_EQ(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML, &report,
+                                                 scale, 1),
+              GPR_SUCCESS);
+    EXPECT_EQ(report.failed_trials, 0);
     gpr_bq_destroy(bq);
 }
