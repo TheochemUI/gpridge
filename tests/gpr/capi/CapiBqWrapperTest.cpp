@@ -247,6 +247,29 @@ TEST(CapiBqWrapper, OwnershipAndMovedFromWrapper)
     gpr_bq_destroy(raw);
 }
 
+// The C count queries return 0 both for an empty model and for a destroyed
+// handle, and only the second leaves a failure in the status.
+TEST(CapiBqWrapper, CountsTellAnEmptyModelFromADestroyedHandle)
+{
+    BayesianQuadrature empty = BayesianQuadrature::create(scenarioConfig());
+    EXPECT_EQ(statusOf([&] { (void)empty.predict({0.4}, 1, 1); }),
+              GPR_ERR_NOT_TRAINED);
+    EXPECT_EQ(empty.n_observations(), 0);
+
+    const BqConfig config = scenarioConfig();
+    gpr_bq_t raw = gpr_bq_create(&config);
+    ASSERT_NE(raw, nullptr);
+    BayesianQuadrature borrowed(raw, gpr::capi::borrow);
+    EXPECT_EQ(borrowed.n_observations(), 0);
+    gpr_bq_destroy(raw);
+    EXPECT_EQ(statusOf([&] { (void)borrowed.dimension(); }),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(statusOf([&] { (void)borrowed.n_observations(); }),
+              GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(statusOf([&] { (void)borrowed.n_lengthscales(); }),
+              GPR_ERR_NULL_HANDLE);
+}
+
 // The wrapper sizes its output buffers from the counts before the checked
 // call. A negative count must be an invalid argument, not a std::size_t that
 // wraps to a huge allocation.

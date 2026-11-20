@@ -1480,7 +1480,8 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  * handles may run on different threads at once. A destroyed handle is
  * refused: a second gpr_bq_destroy sets GPR_ERR_INVALID_ARG in
  * gpr_last_status(), and any other call returns GPR_ERR_NULL_HANDLE (the
- * query functions return 0).
+ * query functions return 0 and set it in gpr_last_status(), which a query
+ * on a live handle resets to GPR_SUCCESS).
  *
  * Failure. Every function that returns int returns GPR_SUCCESS (0) or a
  * negative status and leaves its output buffers unwritten on failure. A

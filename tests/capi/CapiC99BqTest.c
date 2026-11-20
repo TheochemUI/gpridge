@@ -1238,6 +1238,32 @@ static void test_student_t_draws_share_one_scale(void)
     gpr_bq_destroy(bq);
 }
 
+/* A count query on a live handle succeeds, so it resets the status that a
+ * failed call left. Only a destroyed handle leaves a failure with its 0,
+ * which is how a caller tells it from an empty model. */
+static void test_count_queries_report_their_status(void)
+{
+    const gpr_bq_config_t c = scenario_config();
+    const double q = 0.4;
+    double mean = 0.0, var = 0.0;
+    gpr_bq_t bq = gpr_bq_create(&c);
+    CHECK(bq != NULL);
+
+    CHECK(gpr_bq_predict_batch_checked(bq, &q, 1, &mean, 1, &var, 1, 1, 1) ==
+          GPR_ERR_NOT_TRAINED);
+    CHECK(gpr_bq_n_observations(bq) == 0);
+    CHECK(gpr_last_status() == GPR_SUCCESS);
+    CHECK(gpr_bq_predict_batch_checked(bq, &q, 1, &mean, 1, &var, 1, 1, 1) ==
+          GPR_ERR_NOT_TRAINED);
+    CHECK(gpr_bq_dimension(bq) == 1);
+    CHECK(gpr_last_status() == GPR_SUCCESS);
+    CHECK(gpr_bq_predict_batch_checked(bq, &q, 1, &mean, 1, &var, 1, 1, 1) ==
+          GPR_ERR_NOT_TRAINED);
+    CHECK(gpr_bq_n_lengthscales(bq) == 1);
+    CHECK(gpr_last_status() == GPR_SUCCESS);
+    gpr_bq_destroy(bq);
+}
+
 int main(void)
 {
     test_queries_and_state();
@@ -1260,6 +1286,7 @@ int main(void)
     test_asymmetric_covariance_is_refused();
     test_reductions_carry_the_variance_calibration();
     test_student_t_draws_share_one_scale();
+    test_count_queries_report_their_status();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

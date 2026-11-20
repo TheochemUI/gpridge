@@ -95,8 +95,9 @@ train, append and fit functions, every =set= function and =gpr_bq_destroy=. A
 writer must not overlap any other call on the same handle, because the
 library takes no lock on the handle. Calls on distinct handles may run on
 different threads. A destroyed handle gives =GPR_ERR_NULL_HANDLE= from a
-status function and 0 from a query function; a second =gpr_bq_destroy= sets
-=GPR_ERR_INVALID_ARG= in =gpr_last_status=. When hyperparameter inference
+status function, and 0 from a query function with =GPR_ERR_NULL_HANDLE= in
+=gpr_last_status=, which a query on a live handle resets to =GPR_SUCCESS=. A
+second =gpr_bq_destroy= sets =GPR_ERR_INVALID_ARG= in =gpr_last_status=. When hyperparameter inference
 fails, the call returns =GPR_ERR_OPTIMIZER= and the model keeps its previous
 state. No other treatment is substituted. A posterior that cannot be built
 at fixed hyperparameters returns =GPR_ERR_CHOLESKY= instead: a covariance

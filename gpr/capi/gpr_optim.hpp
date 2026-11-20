@@ -421,7 +421,8 @@ public:
     }
 
     /// Each query throws Error with Status::NullHandle on a moved-from or
-    /// released wrapper, where the C query would return an indistinguishable 0.
+    /// released wrapper, where the C query would return an indistinguishable 0,
+    /// and on a borrowed handle that its owner has destroyed.
     [[nodiscard]] int dimension() const
     {
         return checked_count(gpr_bq_dimension(require_handle()));
@@ -706,9 +707,13 @@ private:
         return handle_;
     }
 
+    /// A query returns 0 both for an empty model and for a handle that is no
+    /// longer live; only the second leaves a failure in gpr_last_status().
     static int checked_count(int value)
     {
-        if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
+        if (value < 0 || (value == 0 && gpr_last_status() != GPR_SUCCESS)) {
+            throw Error(gpr_last_status(), gpr_last_error_message());
+        }
         return value;
     }
 

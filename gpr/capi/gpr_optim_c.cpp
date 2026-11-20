@@ -2226,18 +2226,21 @@ int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config)
 int gpr_bq_dimension(gpr_bq_t bq)
 {
     if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    clear_error();
     return bq->model->dimension();
 }
 
 int gpr_bq_n_observations(gpr_bq_t bq)
 {
     if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    clear_error();
     return bq->model->observationCount();
 }
 
 int gpr_bq_n_lengthscales(gpr_bq_t bq)
 {
     if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    clear_error();
     return bq->model->lengthscaleCount();
 }
 

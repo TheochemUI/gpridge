@@ -446,8 +446,11 @@ TEST(CapiBqCoverage, DestroyedHandlesReturnTheStatusOtherHandlesReturn)
     EXPECT_NE(gpr_last_error()[0], '\0');
 
     EXPECT_EQ(gpr_bq_dimension(bq), 0);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
     EXPECT_EQ(gpr_bq_n_observations(bq), 0);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
     EXPECT_EQ(gpr_bq_n_lengthscales(bq), 0);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
 
     const double lower = 0.0;
     const double upper = 1.0;
