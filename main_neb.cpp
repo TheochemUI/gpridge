@@ -1248,9 +1248,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "An explicit positive --nn-frozen takes precedence."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
      "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
-     "unbounded inverse distances for a molecule and, in a periodic "
-     "cell, cuts at half the shortest lattice-row spacing, past which "
-     "the minimum image changes. Default 0."},
+     "unbounded inverse distances for a molecule. In a periodic cell zero "
+     "cuts at max(r, min(6 A, 2.5 r)), with r half the shortest "
+     "lattice-row spacing, and each pair feature sums its lattice images "
+     "inside the cutoff. Default 0."},
     {"GP model", "--gp-pair-cutoff-width <angstrom>",
      "C2 switching-shell width. Zero selects min(1 A, cutoff / 5). "
      "Default 0."},

@@ -53,6 +53,9 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
     std::copy_n(configuration.cell, 9, cell.begin());
     const geometry::PairBox box(cell);
     const std::array<bool, 3> periodic = box.periodicAxes();
+    if (configuration.pair_cutoff > 0.0 && box.periodic())
+        geometry::PeriodicLattice(cell).requireImageBudget(
+            configuration.pair_cutoff);
     std::vector<double> points(3 * (moving + frozen));
     std::copy_n(configuration.atoms_froz_active.positions.data(), 3 * frozen,
                 points.data() + 3 * moving);
@@ -119,8 +122,15 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
         std::copy_n(positions.data() + row * positions.cols(), positions.cols(),
                     points.data());
-        std::vector<std::pair<Eigen::Index, Eigen::Index>> pairs;
+        auto& features = result[row];
         if (configuration.pair_cutoff > 0.0) {
+            struct ShiftedPairEntry {
+                Eigen::Index first;
+                Eigen::Index second;
+                Eigen::Index type;
+                Eigen::Vector3d displacement;
+            };
+            std::vector<ShiftedPairEntry> entries;
             for (const auto& neighbor: geometry::cutoffNeighbors(
                      points.data(), moving + frozen, cell, periodic,
                      configuration.pair_cutoff)) {
@@ -129,40 +139,101 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
                 const auto second = static_cast<Eigen::Index>(
                     std::max(neighbor.first, neighbor.second));
                 if (first == second || first >= moving) continue;
-                pairs.emplace_back(first, second);
+                const auto first_type = configuration.atoms_mov.type(first);
+                const auto second_type =
+                    second < moving
+                        ? configuration.atoms_mov.type(second)
+                        : configuration.atoms_froz_active.type(second - moving);
+                const Eigen::Index type =
+                    configuration.pairtype(first_type, second_type);
+                if (type < 0 || type >= configuration.n_pt) continue;
+                // cutoffNeighbors reports x_{neighbor.second} -
+                // x_{neighbor.first} + shift * cell; flip when
+                // neighbor.first == first so displacement points from second
+                // to first (x_first - x_second).
+                const int shift_sign =
+                    neighbor.first < neighbor.second ? -1 : 1;
+                Eigen::Vector3d disp(
+                    points[3 * first + 0] - points[3 * second + 0],
+                    points[3 * first + 1] - points[3 * second + 1],
+                    points[3 * first + 2] - points[3 * second + 2]);
+                for (int axis = 0; axis < 3; ++axis) {
+                    const double s =
+                        static_cast<double>(shift_sign * neighbor.shift[axis]);
+                    if (s == 0.0) continue;
+                    disp.x() += s * cell[3 * axis + 0];
+                    disp.y() += s * cell[3 * axis + 1];
+                    disp.z() += s * cell[3 * axis + 2];
+                }
+                entries.push_back({first, second, type, disp});
             }
-            std::sort(pairs.begin(), pairs.end());
-            pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+            std::sort(entries.begin(), entries.end(),
+                      [](const ShiftedPairEntry& a, const ShiftedPairEntry& b) {
+                          if (a.first != b.first) return a.first < b.first;
+                          if (a.second != b.second) return a.second < b.second;
+                          if (a.displacement.x() != b.displacement.x())
+                              return a.displacement.x() < b.displacement.x();
+                          if (a.displacement.y() != b.displacement.y())
+                              return a.displacement.y() < b.displacement.y();
+                          return a.displacement.z() < b.displacement.z();
+                      });
+            features.reserve(entries.size() + linear_features.size());
+            for (std::size_t idx = 0; idx < entries.size();) {
+                const Eigen::Index first = entries[idx].first;
+                const Eigen::Index second = entries[idx].second;
+                const Eigen::Index type = entries[idx].type;
+                double sum_value = 0.0;
+                Eigen::Vector3d sum_gradient = Eigen::Vector3d::Zero();
+                Eigen::Matrix3d sum_hessian = Eigen::Matrix3d::Zero();
+                bool any_inside = false;
+                for (; idx < entries.size() && entries[idx].first == first &&
+                       entries[idx].second == second;
+                     ++idx) {
+                    const Eigen::Vector3d& displacement =
+                        entries[idx].displacement;
+                    const double radius = displacement.norm();
+                    if (radius >= configuration.pair_cutoff) continue;
+                    const auto radial = cutoff(radius);
+                    const Eigen::Vector3d direction = displacement / radius;
+                    sum_value += radial.value;
+                    sum_gradient += radial.first * direction;
+                    sum_hessian +=
+                        (radial.second - radial.first / radius) * direction *
+                            direction.transpose() +
+                        (radial.first / radius) * Eigen::Matrix3d::Identity();
+                    any_inside = true;
+                }
+                if (any_inside) {
+                    features.push_back({first, second, type, sum_value,
+                                        sum_gradient, sum_hessian});
+                }
+            }
         } else {
-            pairs = fixed_pairs;
-        }
-        auto& features = result[row];
-        features.reserve(pairs.size() + linear_features.size());
-        for (const auto& [first, second]: pairs) {
-            const auto first_type = configuration.atoms_mov.type(first);
-            const auto second_type =
-                second < moving
-                    ? configuration.atoms_mov.type(second)
-                    : configuration.atoms_froz_active.type(second - moving);
-            const Eigen::Index type =
-                configuration.pairtype(first_type, second_type);
-            if (type < 0 || type >= configuration.n_pt) continue;
-            Eigen::Vector3d displacement;
-            box.displacement(points.data() + 3 * second,
-                             points.data() + 3 * first, displacement.data());
-            const double radius = displacement.norm();
-            if (configuration.pair_cutoff > 0.0 &&
-                radius >= configuration.pair_cutoff)
-                continue;
-            const auto radial = cutoff(radius);
-            const Eigen::Vector3d direction = displacement / radius;
-            const Eigen::Vector3d gradient = radial.first * direction;
-            const Eigen::Matrix3d hessian =
-                (radial.second - radial.first / radius) * direction *
-                    direction.transpose() +
-                (radial.first / radius) * Eigen::Matrix3d::Identity();
-            features.push_back(
-                {first, second, type, radial.value, gradient, hessian});
+            features.reserve(fixed_pairs.size() + linear_features.size());
+            for (const auto& [first, second]: fixed_pairs) {
+                const auto first_type = configuration.atoms_mov.type(first);
+                const auto second_type =
+                    second < moving
+                        ? configuration.atoms_mov.type(second)
+                        : configuration.atoms_froz_active.type(second - moving);
+                const Eigen::Index type =
+                    configuration.pairtype(first_type, second_type);
+                if (type < 0 || type >= configuration.n_pt) continue;
+                Eigen::Vector3d displacement;
+                box.displacement(points.data() + 3 * second,
+                                 points.data() + 3 * first,
+                                 displacement.data());
+                const double radius = displacement.norm();
+                const auto radial = cutoff(radius);
+                const Eigen::Vector3d direction = displacement / radius;
+                const Eigen::Vector3d gradient = radial.first * direction;
+                const Eigen::Matrix3d hessian =
+                    (radial.second - radial.first / radius) * direction *
+                        direction.transpose() +
+                    (radial.first / radius) * Eigen::Matrix3d::Identity();
+                features.push_back(
+                    {first, second, type, radial.value, gradient, hessian});
+            }
         }
         for (auto feature: linear_features) {
             Eigen::Vector3d offset;

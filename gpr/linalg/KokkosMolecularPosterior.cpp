@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../structures/Structures.h"
+#include "../auxiliary/PeriodicImageBudget.h"
 #include "KokkosDensePosterior.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosJointKernel.h"
@@ -27,6 +28,7 @@ using Spatial = Kokkos::View<double***, Kokkos::LayoutLeft, V::memory_space>;
 
 struct Cell {
     int rank = 0;
+    double min_height = std::numeric_limits<double>::infinity();
     double basis[3][3]{}, dual[3][3]{}, dual_norm[3]{};
 
     explicit Cell(const double* cell)
@@ -53,13 +55,16 @@ struct Cell {
                  .isApprox(Eigen::MatrixXd::Identity(rank, rank), 1e-10))
             throw std::invalid_argument(
                 "periodic dual is numerically singular");
+        double max_dual_norm = 0.0;
         for (int r = 0; r < rank; ++r) {
             dual_norm[r] = inverse.row(r).norm();
+            max_dual_norm = std::max(max_dual_norm, dual_norm[r]);
             for (int d = 0; d < 3; ++d) {
                 basis[r][d] = matrix(d, r);
                 dual[r][d] = inverse(r, d);
             }
         }
+        if (max_dual_norm > 0.0) min_height = 1.0 / max_dual_norm;
     }
 
     // The dual bounds every lattice coefficient of a shorter displacement,
@@ -133,12 +138,14 @@ struct DescriptorKernel {
     KOKKOS_INLINE_FUNCTION void operator()(const int row, const int p) const
     {
         const auto pair = vocabulary(p);
-        double dr[3];
-        for (int d = 0; d < 3; ++d)
-            dr[d] = xyz(row, 3 * pair.first + d) -
-                    (pair.linear        ? pair.centre[d]
-                     : pair.second < nm ? xyz(row, 3 * pair.second + d)
-                                        : fixed(pair.second - nm, d));
+        double raw_dr[3], dr[3];
+        for (int d = 0; d < 3; ++d) {
+            raw_dr[d] = xyz(row, 3 * pair.first + d) -
+                        (pair.linear        ? pair.centre[d]
+                         : pair.second < nm ? xyz(row, 3 * pair.second + d)
+                                            : fixed(pair.second - nm, d));
+            dr[d] = raw_dr[d];
+        }
         bool ok = periodic.wrap(dr);
         double r2 = 0;
         for (int d = 0; d < 3; ++d)
@@ -159,12 +166,75 @@ struct DescriptorKernel {
             q(row, p) = value;
             return;
         }
-        const double r = Kokkos::sqrt(r2), inverse = 1 / r;
+        if (R > 0 && r2 >= R * R) {
+            q(row, p) = 0;
+            for (int d = 0; d < 3; ++d)
+                spatial(row, p, d) = 0;
+            return;
+        }
+        const double r = Kokkos::sqrt(r2);
+        if (R > 0 && periodic.rank > 0 && r + R > periodic.min_height) {
+            double fractional[3]{};
+            long long lo[3]{}, hi[3]{};
+            for (int axis = 0; axis < periodic.rank; ++axis) {
+                for (int d = 0; d < 3; ++d)
+                    fractional[axis] += periodic.dual[axis][d] * raw_dr[d];
+                const double bound = R * periodic.dual_norm[axis];
+                const double pad = 32 * std::numeric_limits<double>::epsilon() *
+                                   (1 + Kokkos::abs(fractional[axis]) + bound);
+                const double a = Kokkos::ceil(fractional[axis] - bound - pad);
+                const double b = Kokkos::floor(fractional[axis] + bound + pad);
+                if (!Kokkos::isfinite(a) || !Kokkos::isfinite(b) || a < -9e18 ||
+                    b > 9e18) {
+                    Kokkos::atomic_exchange(&invalid(), 1);
+                    q(row, p) = 0;
+                    for (int d = 0; d < 3; ++d)
+                        spatial(row, p, d) = 0;
+                    return;
+                }
+                lo[axis] = static_cast<long long>(a);
+                hi[axis] = static_cast<long long>(b);
+            }
+            const double R2 = R * R;
+            double total_value = 0;
+            double total_spatial[3]{};
+            for (long long i = lo[0]; i <= hi[0]; ++i)
+                for (long long j = lo[1]; j <= hi[1]; ++j)
+                    for (long long k = lo[2]; k <= hi[2]; ++k) {
+                        const long long shifts[3]{i, j, k};
+                        double cand[3]{raw_dr[0], raw_dr[1], raw_dr[2]};
+                        for (int axis = 0; axis < periodic.rank; ++axis)
+                            for (int d = 0; d < 3; ++d)
+                                cand[d] -=
+                                    shifts[axis] * periodic.basis[axis][d];
+                        const double norm2 = cand[0] * cand[0] +
+                                             cand[1] * cand[1] +
+                                             cand[2] * cand[2];
+                        if (!(norm2 > 0.0) || norm2 >= R2) continue;
+                        const double rc = Kokkos::sqrt(norm2);
+                        const double inv_rc = 1 / rc;
+                        double val = inv_rc, slp = -inv_rc * inv_rc;
+                        if (rc > R - shell) {
+                            const double u = (R - rc) / shell, v = 1 - u;
+                            const double sw =
+                                u * u * u *
+                                Kokkos::fma(v, Kokkos::fma(6.0, v, 3.0), 1.0);
+                            const double ds = -30 * u * u * v * v / shell;
+                            val = sw * inv_rc;
+                            slp = (ds - sw * inv_rc) * inv_rc;
+                        }
+                        total_value += val;
+                        for (int d = 0; d < 3; ++d)
+                            total_spatial[d] += slp * cand[d] * inv_rc;
+                    }
+            q(row, p) = total_value;
+            for (int d = 0; d < 3; ++d)
+                spatial(row, p, d) = total_spatial[d];
+            return;
+        }
+        const double inverse = 1 / r;
         double value = inverse, slope = -inverse * inverse;
-        if (R > 0 && r >= R) {
-            value = 0;
-            slope = 0;
-        } else if (R > 0 && r > R - shell) {
+        if (R > 0 && r > R - shell) {
             const double u = (R - r) / shell, v = 1 - u;
             const double sw =
                 u * u * u * Kokkos::fma(v, Kokkos::fma(6.0, v, 3.0), 1.0);
@@ -278,6 +348,10 @@ struct KokkosMolecularPosterior::Impl {
             if (width >= cutoff)
                 throw std::invalid_argument(
                     "cutoff shell must be smaller than its radius");
+            // The descriptor kernel cannot throw, so the host refuses the
+            // cutoff before any launch.
+            geometry::requirePeriodicImageBudget(cell.rank, cell.dual_norm,
+                                                 cutoff);
         }
         const int n_frozen = conf.atoms_froz_active.type.size();
         if (conf.atoms_froz_active.positions.size() != 3 * n_frozen ||

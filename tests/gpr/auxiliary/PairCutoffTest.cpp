@@ -3,18 +3,22 @@
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
-
 #include <linkcell.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
 #include "gpr/auxiliary/CutoffNeighbors.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/InverseDistanceDescriptor.h"
+#include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
@@ -853,6 +857,430 @@ TEST(PairCutoffTest, FittedCartesianHessiansDifferentiateCutoffPredictions)
             prepared, Eigen::MatrixXd::Identity(6, 6), hessian));
         EXPECT_LT((hessian * direction - expected).norm(), tolerance);
     }
+}
+
+TEST(PairCutoffTest,
+     PeriodicCutoffBeyondUniqueImageRadiusIsSmoothAndMatchesAllBackends)
+{
+    // Narrow 2D periodic cell: Lx = Ly = 4.0 A (uniqueImageRadius = 2.0 A),
+    // open z, and pair_cutoff = 5.0 A > uniqueImageRadius. One moving atom
+    // moves across the Wigner-Seitz boundary x = Lx / 2 = 2.0 A past a frozen
+    // substrate atom at the origin.
+    gpr::AtomsConfiguration conf;
+    conf.cell[0] = 4.0;
+    conf.cell[4] = 4.0;
+    conf.pair_cutoff = 5.0;
+    conf.pair_cutoff_width = 1.0;
+    conf.n_pt = 1;
+    conf.pairtype.resize(1, 1);
+    conf.pairtype.setZero();
+    conf.atoms_mov.resize(1);
+    conf.atoms_mov.type.setZero();
+    conf.atoms_mov.positions << 1.8, 0.3, 1.5;
+    conf.atoms_froz_active.resize(1);
+    conf.atoms_froz_active.type.setZero();
+    conf.atoms_froz_active.positions << 0.0, 0.0, 0.0;
+
+    // 1. C^2 smoothness across the Wigner-Seitz face x = 2.0 A and exact
+    // invariance under periodic coordinate wrapping.
+    constexpr double h = 1e-6;
+    for (const double x0: {1.999, 2.0, 2.001}) {
+        SCOPED_TRACE(x0);
+        gpr::Coord center(1, 3);
+        center << x0, 0.35, 1.4;
+        const auto feat = gpr::cutoffPairFeatures(center, conf).at(0);
+        ASSERT_EQ(feat.size(), 1U);
+
+        // Wrapping the moving atom by (-2 * Lx, +3 * Ly, 0) leaves value,
+        // gradient, and Hessian unchanged.
+        gpr::Coord wrapped = center;
+        wrapped(0, 0) -= 8.0;
+        wrapped(0, 1) += 12.0;
+        const auto feat_wrapped = gpr::cutoffPairFeatures(wrapped, conf).at(0);
+        ASSERT_EQ(feat_wrapped.size(), 1U);
+        EXPECT_NEAR(feat[0].value, feat_wrapped[0].value, 1e-13);
+        EXPECT_LT((feat[0].gradient - feat_wrapped[0].gradient).norm(), 1e-13);
+        EXPECT_LT((feat[0].hessian - feat_wrapped[0].hessian).norm(), 1e-13);
+
+        Eigen::Vector3d fd_grad = Eigen::Vector3d::Zero();
+        Eigen::Matrix3d fd_hess = Eigen::Matrix3d::Zero();
+        for (int d = 0; d < 3; ++d) {
+            gpr::Coord plus = center, minus = center;
+            plus(0, d) += h;
+            minus(0, d) -= h;
+            const auto fp = gpr::cutoffPairFeatures(plus, conf).at(0).at(0);
+            const auto fm = gpr::cutoffPairFeatures(minus, conf).at(0).at(0);
+            fd_grad(d) = (fp.value - fm.value) / (2.0 * h);
+            fd_hess.col(d) = (fp.gradient - fm.gradient) / (2.0 * h);
+        }
+        EXPECT_LT((feat[0].gradient - fd_grad).norm(), 1e-8);
+        EXPECT_LT((feat[0].hessian - fd_hess).norm(), 1e-7);
+    }
+
+    // At the exact symmetry plane (x = 2.0, y = 0.0), opposing +-x and +-y
+    // images cancel in the x/y gradient while curvature stays nonzero.
+    gpr::Coord sym(1, 3);
+    sym << 2.0, 0.0, 1.4;
+    const auto sym_feat = gpr::cutoffPairFeatures(sym, conf).at(0).at(0);
+    EXPECT_NEAR(sym_feat.gradient.x(), 0.0, 1e-14);
+    EXPECT_NEAR(sym_feat.gradient.y(), 0.0, 1e-14);
+    EXPECT_GT(std::abs(sym_feat.hessian(0, 0)), 1e-3);
+
+    // 2. Across the boundary SexpatOperator (PairCutoff) and the
+    // PairLocalKernel tiles give the same joint covariance, and the direct
+    // and HSSVD posteriors the same prediction. HSSVD never takes the Kokkos
+    // device posterior, so KokkosMolecularPosterior is compared here only in
+    // a Kokkos build whose direct posterior takes it.
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(conf);
+    primitive.setMagnSigma2(1.1);
+    primitive.getLengthScaleRef().resize(1, 1);
+    primitive.getLengthScaleRef().setConstant(0.8);
+    gpr::Sexpat kernel(primitive);
+
+    gpr::Coord rows(3, 3);
+    rows << 1.85, 0.25, 1.45, 2.00, 0.30, 1.40, 2.15, 0.35, 1.38;
+    const Eigen::MatrixXd joint = kernel.jointEnergyGradientCovariance(rows);
+
+    gpr::pairlocal::Geometry pl_geom;
+    ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, rows, pl_geom));
+    Eigen::VectorXd theta(2);
+    theta << std::log(1.1), std::log(0.8);
+    const auto weights = gpr::pairlocal::weightsFromLogParameters(theta, 1);
+    ASSERT_TRUE(weights.valid);
+    gpr::pairlocal::TileEvaluator tiles(pl_geom, weights);
+    Eigen::MatrixXd tiled_joint(12, 12), block;
+    // Reorder tiled [E, G] blocks into channel-grouped [E_all, Gx, Gy, Gz].
+    for (Eigen::Index i = 0; i < 3; ++i) {
+        for (Eigen::Index j = 0; j < 3; ++j) {
+            tiles.prepare(i, j);
+            tiles.tile(0, block);
+            tiled_joint(i, j) = block(0, 0);
+            for (Eigen::Index d = 0; d < 3; ++d) {
+                tiled_joint(i, 3 + 3 * d + j) = block(0, 1 + d);
+                tiled_joint(3 + 3 * d + i, j) = block(1 + d, 0);
+                for (Eigen::Index e = 0; e < 3; ++e) {
+                    tiled_joint(3 + 3 * d + i, 3 + 3 * e + j) =
+                        block(1 + d, 1 + e);
+                }
+            }
+        }
+    }
+    EXPECT_LT((joint - tiled_joint).cwiseAbs().maxCoeff(), 1e-12);
+
+    gpr::Observation train;
+    train.R = rows.topRows(2);
+    train.E.resize(2, 1);
+    train.E << 0.42, 0.51;
+    train.G.resize(2, 3);
+    train.G << 0.12, -0.04, 0.08, 0.01, -0.03, 0.07;
+
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-6;
+    params.jitter_sigma2.value = 1e-8;
+
+    gpr::GaussianProcessRegression gp_default, gp_hssvd;
+    gp_default.initialize(params, conf);
+    gp_default.setDisableOutputNormalization(true);
+    gp_default.setHyperparameters(train, conf);
+    gp_default.getSexpAtCovarianceFunction().setMagnSigma2(1.1);
+    gp_default.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
+        0.8);
+    gp_default.updateModelWithFullData(train);
+
+    gp_hssvd.initialize(params, conf);
+    gp_hssvd.setHssvdBackend(true);
+    gp_hssvd.setDisableOutputNormalization(true);
+    gp_hssvd.setHyperparameters(train, conf);
+    gp_hssvd.getSexpAtCovarianceFunction().setMagnSigma2(1.1);
+    gp_hssvd.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(0.8);
+    gp_hssvd.updateModelWithFullData(train);
+
+    gpr::Observation q_def, q_hssvd;
+    q_def.R = rows.bottomRows(1);
+    q_hssvd.R = rows.bottomRows(1);
+    gp_default.calculatePotentialDispatched(q_def);
+    gp_hssvd.calculatePotentialDispatched(q_hssvd);
+    EXPECT_NEAR(q_def.E(0, 0), q_hssvd.E(0, 0), 1e-10);
+    EXPECT_LT((q_def.G - q_hssvd.G).norm(), 1e-10);
+}
+
+TEST(PairCutoffTest, NarrowFcc100SlabRetainsFullMovingForceGramRankAcrossBand)
+{
+    // 2x2x2 Cu fcc(100) slab (a = 3.61 A, d_NN = a / sqrt(2) = 2.552655 A,
+    // Lx = Ly = 2 * d_NN = 5.105311 A, open z) with 8 frozen substrate atoms
+    // and 1 moving Cu adatom hopping from fourfold hollow across the twofold
+    // bridge site.
+    const double a = 3.61;
+    const double d_nn = a / std::sqrt(2.0);
+    const double lx = 2.0 * d_nn;
+    const double z_bot = 6.0;
+    const double z_top = z_bot + 0.5 * a;
+    const double z_ads = z_top + 1.8;
+
+    gpr::AtomsConfiguration base;
+    base.cell[0] = lx;
+    base.cell[4] = lx;
+    base.n_pt = 1;
+    base.pairtype.resize(1, 1);
+    base.pairtype.setZero();
+    base.atoms_mov.resize(1);
+    base.atoms_mov.type.setZero();
+    base.atoms_froz_active.resize(8);
+    base.atoms_froz_active.type.setZero();
+    const double sub[8][3] = {
+        {0.5 * d_nn, 0.5 * d_nn, z_bot},
+        {1.5 * d_nn, 0.5 * d_nn, z_bot},
+        {0.5 * d_nn, 1.5 * d_nn, z_bot},
+        {1.5 * d_nn, 1.5 * d_nn, z_bot},
+        {0.0, 0.0, z_top},
+        {d_nn, 0.0, z_top},
+        {0.0, d_nn, z_top},
+        {d_nn, d_nn, z_top},
+    };
+    for (int i = 0; i < 8; ++i) {
+        for (int d = 0; d < 3; ++d) {
+            base.atoms_froz_active.positions(0, 3 * i + d) = sub[i][d];
+        }
+    }
+
+    const double r_unique = gpr::geometry::uniqueImageRadius(base.cell);
+    ASSERT_NEAR(r_unique, d_nn, 1e-12);
+
+    const std::array<Eigen::Vector3d, 3> path_sites = {
+        Eigen::Vector3d(0.5 * d_nn, 0.5 * d_nn, z_ads),   // hollow
+        Eigen::Vector3d(0.75 * d_nn, 0.5 * d_nn, z_ads),  // quarter-path
+        Eigen::Vector3d(d_nn, 0.5 * d_nn, z_ads),         // bridge saddle
+    };
+
+    const auto gram_eigs = [&](double cutoff, double width,
+                               const Eigen::Vector3d& pos) -> Eigen::Vector3d {
+        auto conf = base;
+        conf.pair_cutoff = cutoff;
+        conf.pair_cutoff_width = width;
+        conf.atoms_mov.positions = pos.transpose();
+        gpr::Coord x(1, 3);
+        x = pos.transpose();
+        Eigen::VectorXd phi;
+        gpr::EigenMatrix j_phi;
+        gpr::InverseDistanceDescriptor::computeWithJacobian(x, conf, phi,
+                                                            j_phi);
+        const Eigen::Matrix3d gram = j_phi.transpose() * j_phi;
+        Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> eig(gram);
+        return eig.eigenvalues();
+    };
+
+    // Single-image uniqueImageRadius cutoff loses x-force span (rank 2) at
+    // quarter-path and bridge because only 2 coplanar neighbours lie inside
+    // r_unique = d_NN.
+    for (std::size_t idx: {1U, 2U}) {
+        const Eigen::Vector3d eigs = gram_eigs(r_unique, 0.0, path_sites[idx]);
+        EXPECT_LT(eigs(0), 1e-14 * eigs(2));
+        EXPECT_GT(eigs(1), 1.0);
+    }
+
+    // The lattice-summed 6.0 A cutoff, which bandPairCutoff gives this cell
+    // (GPNEBConfigTest checks it), keeps full rank 3 and condition number
+    // < 10 across every site.
+    for (const auto& site: path_sites) {
+        const Eigen::Vector3d eigs = gram_eigs(6.0, 1.0, site);
+        EXPECT_GT(eigs(0), 0.04);
+        const double cond = eigs(2) / eigs(0);
+        EXPECT_LT(cond, 10.0);
+    }
+
+    // Even at an atop site (rank 1 under uniqueImageRadius because only the
+    // single atom directly underneath lies inside d_NN), the 6.0 A lattice sum
+    // retains full rank 3.
+    const Eigen::Vector3d atop(0.0, 0.0, z_ads);
+    const Eigen::Vector3d atop_before = gram_eigs(r_unique, 0.0, atop);
+    EXPECT_LT(atop_before(1), 1e-14 * atop_before(2));
+    const Eigen::Vector3d atop_after = gram_eigs(6.0, 1.0, atop);
+    EXPECT_GT(atop_after(0), 0.01);
+    EXPECT_LT(atop_after(2) / atop_after(0), 25.0);
+}
+
+// A wire, a skewed slab, a slab periodic along its first and third rows, and
+// a triclinic bulk cell, every height between 2.6 and 3.1 A.
+const std::array<std::array<double, 9>, 4> kSkewCells{{
+    {2.6, 0.5, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+    {3.0, 0.0, 0.0, 1.1, 2.6, 0.0, 0.0, 0.0, 0.0},
+    {3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8, 0.0, 2.7},
+    {3.1, 0.0, 0.0, 0.9, 2.8, 0.0, 0.6, -0.7, 2.9},
+}};
+const std::array<int, 4> kSkewRanks{1, 2, 2, 3};
+
+// Every image of q - p strictly inside the cutoff, from lattice shifts of up
+// to 12 along each periodic row, which covers the cells above.
+std::vector<Eigen::Vector3d> bruteForceImages(const std::array<double, 9>& cell,
+                                              const Eigen::Vector3d& p,
+                                              const Eigen::Vector3d& q,
+                                              double cutoff)
+{
+    std::vector<Eigen::Vector3d> rows;
+    for (int r = 0; r < 3; ++r) {
+        const Eigen::Vector3d row(cell[3 * r], cell[3 * r + 1],
+                                  cell[3 * r + 2]);
+        if (row.squaredNorm() > 0.0) rows.push_back(row);
+    }
+    int span[3]{};
+    for (std::size_t r = 0; r < rows.size(); ++r)
+        span[r] = 12;
+    std::vector<Eigen::Vector3d> images;
+    for (int i = -span[0]; i <= span[0]; ++i)
+        for (int j = -span[1]; j <= span[1]; ++j)
+            for (int k = -span[2]; k <= span[2]; ++k) {
+                const int shift[3]{i, j, k};
+                Eigen::Vector3d image = q - p;
+                for (std::size_t r = 0; r < rows.size(); ++r)
+                    image -= shift[r] * rows[r];
+                const double norm2 = image.squaredNorm();
+                if (norm2 > 0.0 && norm2 < cutoff * cutoff)
+                    images.push_back(image);
+            }
+    return images;
+}
+
+TEST(PeriodicLatticeTest, ImagesMatchBruteForceOnWireSkewSlabAndTriclinicCells)
+{
+    const double cutoff = 6.0;
+    for (std::size_t c = 0; c < kSkewCells.size(); ++c) {
+        SCOPED_TRACE(c);
+        const auto& cell = kSkewCells[c];
+        const gpr::geometry::PeriodicLattice lattice(cell);
+        EXPECT_EQ(lattice.rank(), kSkewRanks[c]);
+        EXPECT_NEAR(lattice.minHeight(),
+                    2.0 * gpr::geometry::uniqueImageRadius(cell), 1e-12);
+        const Eigen::Vector3d a(cell[0], cell[1], cell[2]);
+        const Eigen::Vector3d p(0.3, -0.2, 0.1);
+        const Eigen::Vector3d q(1.7, 2.9, -0.4);
+        // The same atom, a partner, and that partner seven rows away.
+        for (const Eigen::Vector3d& partner:
+             {Eigen::Vector3d(p), Eigen::Vector3d(q),
+              Eigen::Vector3d(q + 7.0 * a)}) {
+            std::vector<Eigen::Vector3d> found;
+            ASSERT_TRUE(lattice.forEachWithinCutoff(
+                p, partner, cutoff,
+                [&](const Eigen::Vector3d& image, double r) {
+                    EXPECT_DOUBLE_EQ(r, image.norm());
+                    found.push_back(image);
+                }));
+            const auto expected = bruteForceImages(cell, p, partner, cutoff);
+            EXPECT_GT(expected.size(), 1U);
+            ASSERT_EQ(found.size(), expected.size());
+            for (const auto& image: expected)
+                EXPECT_TRUE(std::any_of(found.begin(), found.end(),
+                                        [&](const Eigen::Vector3d& other) {
+                                            return (other - image).norm() <
+                                                   1e-12;
+                                        }))
+                    << image.transpose();
+        }
+    }
+}
+
+TEST(PeriodicLatticeTest, PairCutoffAndPairLocalFeaturesAgreeOnSkewCells)
+{
+    for (std::size_t c = 0; c < kSkewCells.size(); ++c) {
+        SCOPED_TRACE(c);
+        gpr::AtomsConfiguration conf;
+        std::copy(kSkewCells[c].begin(), kSkewCells[c].end(), conf.cell);
+        conf.pair_cutoff = 5.0;
+        conf.pair_cutoff_width = 1.0;
+        conf.n_pt = 1;
+        conf.pairtype.resize(1, 1);
+        conf.pairtype.setZero();
+        conf.atoms_mov.resize(1);
+        conf.atoms_mov.type.setZero();
+        conf.atoms_mov.positions << 0.4, 0.3, 1.2;
+        conf.atoms_froz_active.resize(2);
+        conf.atoms_froz_active.type.setZero();
+        conf.atoms_froz_active.positions << 0.0, 0.0, 0.0, 1.4, 1.1, 0.2;
+        gpr::Coord rows(2, 3);
+        rows << 0.4, 0.3, 1.2, 1.9, -0.6, 1.0;
+
+        // radialPairFeatures sums the images that linkcell lists, and
+        // PairLocalKernel the images of PeriodicLattice.
+        const auto features = gpr::cutoffPairFeatures(rows, conf);
+        gpr::pairlocal::Geometry geometry;
+        ASSERT_TRUE(gpr::pairlocal::buildGeometry(conf, rows, geometry));
+        ASSERT_EQ(geometry.pairs.size(), 2U);
+        for (Eigen::Index row = 0; row < rows.rows(); ++row) {
+            ASSERT_EQ(features[row].size(), 2U);
+            for (std::size_t f = 0; f < geometry.pairs.size(); ++f) {
+                const auto& pair = geometry.pairs[f];
+                // Frozen atom i is -1 - i here and moving + i in PairCutoff.
+                ASSERT_LT(pair.second, 0);
+                const Eigen::Index second = 1 + (-1 - pair.second);
+                const auto match =
+                    std::find_if(features[row].begin(), features[row].end(),
+                                 [&](const gpr::CutoffPairFeature& feature) {
+                                     return feature.first == pair.first &&
+                                            feature.second == second;
+                                 });
+                ASSERT_NE(match, features[row].end());
+                const auto index = static_cast<Eigen::Index>(f);
+                EXPECT_NEAR(geometry.q(row, index), match->value, 1e-12);
+                EXPECT_LT(
+                    (geometry.grad.block(row, 3 * index, 1, 3).transpose() -
+                     match->gradient)
+                        .norm(),
+                    1e-12);
+            }
+        }
+    }
+}
+
+TEST(PeriodicLatticeTest, ImageSumRefusesACutoffFarBeyondTheCell)
+{
+    // A unit cube visits (floor(2 R) + 2)^3 shifts per pair.
+    const double unit[3]{1.0, 1.0, 1.0};
+    EXPECT_EQ(gpr::geometry::periodicImageShifts(3, unit, 49.9),
+              101.0 * 101.0 * 101.0);
+    EXPECT_NO_THROW(gpr::geometry::requirePeriodicImageBudget(3, unit, 49.9));
+    EXPECT_THROW(gpr::geometry::requirePeriodicImageBudget(3, unit, 50.0),
+                 std::invalid_argument);
+    EXPECT_NO_THROW(gpr::geometry::requirePeriodicImageBudget(0, unit, 1e30));
+
+    const auto expect_refused = [](const auto& call) {
+        try {
+            call();
+            ADD_FAILURE() << "the cutoff was not refused";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find("lattice images per pair"),
+                      std::string::npos)
+                << error.what();
+        }
+    };
+    const std::array<double, 9> cube{1.0, 0.0, 0.0, 0.0, 1.0,
+                                     0.0, 0.0, 0.0, 1.0};
+    const gpr::geometry::PeriodicLattice lattice(cube);
+    expect_refused([&] {
+        (void)lattice.forEachWithinCutoff(
+            Eigen::Vector3d::Zero(), Eigen::Vector3d(0.3, 0.2, 0.1), 50.0,
+            [](const Eigen::Vector3d&, double) {});
+    });
+
+    // A 0.5 A cube under a 30 A cutoff needs 122^3 shifts per pair.
+    gpr::AtomsConfiguration conf;
+    conf.cell[0] = conf.cell[4] = conf.cell[8] = 0.5;
+    conf.pair_cutoff = 30.0;
+    conf.pair_cutoff_width = 1.0;
+    conf.n_pt = 1;
+    conf.pairtype.resize(1, 1);
+    conf.pairtype.setZero();
+    conf.atoms_mov.resize(1);
+    conf.atoms_mov.type.setZero();
+    conf.atoms_mov.positions << 0.1, 0.2, 0.3;
+    conf.atoms_froz_active.resize(1);
+    conf.atoms_froz_active.type.setZero();
+    conf.atoms_froz_active.positions << 0.0, 0.0, 0.0;
+    gpr::Coord x(1, 3);
+    x << 0.1, 0.2, 0.3;
+    expect_refused([&] { (void)gpr::cutoffPairFeatures(x, conf); });
+    gpr::pairlocal::Geometry geometry;
+    expect_refused(
+        [&] { (void)gpr::pairlocal::buildGeometry(conf, x, geometry); });
 }
 
 }  // namespace

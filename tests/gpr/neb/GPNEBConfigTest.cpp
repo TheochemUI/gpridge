@@ -615,3 +615,31 @@ TEST(GPNEBConfigTest, ModesWithoutAGpRunWithoutGpSetup)
     config.max_outer_iter = 2;
     EXPECT_NO_THROW(gpr::neb::gpNEB(mb_oracle, reactant, product, 5, config));
 }
+
+TEST(GPNEBConfigTest, BandPairCutoffKeepsARequestAndOtherwiseSumsImagesToSixA)
+{
+    using gpr::neb::detail::bandPairCutoff;
+    gpr::neb::GPNEBConfig config;
+    EXPECT_EQ(bandPairCutoff(config), 0.0);
+
+    // 2x2 Cu fcc(100): rows of 2 d_NN = 5.105 A and a unique-image radius of
+    // d_NN = 2.553 A, so the band sums the images inside 6 A.
+    const double d_nn = 3.61 / std::sqrt(2.0);
+    config.cell = {2.0 * d_nn, 0.0, 0.0, 0.0, 2.0 * d_nn, 0.0, 0.0, 0.0, 0.0};
+    EXPECT_NEAR(bandPairCutoff(config), 6.0, 1e-12);
+    config.pair_cutoff = 4.2;
+    EXPECT_EQ(bandPairCutoff(config), 4.2);
+    config.pair_cutoff = 9.0;
+    EXPECT_EQ(bandPairCutoff(config), 9.0);
+    config.pair_cutoff = 0.0;
+
+    // A 2 A cube has a radius of 1 A, and 2.5 A is below 6 A.
+    config.cell = {2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0};
+    EXPECT_NEAR(bandPairCutoff(config), 2.5, 1e-12);
+    // A 20 A cube keeps its 10 A radius, which is past 6 A.
+    config.cell = {20.0, 0.0, 0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 20.0};
+    EXPECT_NEAR(bandPairCutoff(config), 10.0, 1e-12);
+    // The 25 A vacuum box is not a lattice.
+    config.cell = {25.0, 0.0, 0.0, 0.0, 25.0, 0.0, 0.0, 0.0, 25.0};
+    EXPECT_EQ(bandPairCutoff(config), 0.0);
+}

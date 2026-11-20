@@ -260,7 +260,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--nn-frozen <N>` | int | `0` | Keep N frozen atoms nearest to any moving atom in the band, at least three that do not lie on one line. Zero seeds the count from the initial activation radius. |
 | `--radius-only` | flag | off | Use monotonic radius activation instead of a radius-seeded nearest neighbour count. |
 | `--evict-frozen` | flag | off | Return frozen atoms outside the activation radius to the inactive set. An explicit positive `--nn-frozen` takes precedence. |
-| `--gp-pair-cutoff <angstrom>` | float | `0.0` | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. |
+| `--gp-pair-cutoff <angstrom>` | float | `0.0` | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule. In a periodic cell zero cuts at max(r, min(6 A, 2.5 r)), with r half the shortest lattice-row spacing, and each pair feature sums its lattice images inside the cutoff. |
 | `--gp-pair-cutoff-width <angstrom>` | float | `0.0` | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). |
 | `--gp-hssvd-objective-contractions <bool>` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <tol>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |

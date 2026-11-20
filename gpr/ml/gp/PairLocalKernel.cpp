@@ -96,6 +96,7 @@ bool buildGeometry(const AtomsConfiguration& configuration,
     if (n_pairs == 0) return false;
 
     const geometry::PairBox box(configuration.cell);
+    const geometry::PeriodicLattice lattice(configuration.cell);
     const PairCutoff cutoff(configuration.pair_cutoff,
                             configuration.pair_cutoff_width);
     geometry.q.resize(n_conf, n_pairs);
@@ -120,10 +121,34 @@ bool buildGeometry(const AtomsConfiguration& configuration,
             const double r = delta.norm();
             if (!(r > 0.0) || !std::isfinite(r)) return false;
             if (configuration.pair_cutoff > 0.0) {
-                const auto radial = cutoff(r);
-                geometry.q(c, f) = radial.value;
-                geometry.grad.block(c, 3 * f, 1, 3) =
-                    (radial.first * (delta / r)).transpose();
+                if (r >= configuration.pair_cutoff) {
+                    geometry.q(c, f) = 0.0;
+                    geometry.grad.block(c, 3 * f, 1, 3).setZero();
+                } else if (lattice.rank() == 0 ||
+                           r + configuration.pair_cutoff <=
+                               lattice.minHeight()) {
+                    const auto radial = cutoff(r);
+                    geometry.q(c, f) = radial.value;
+                    geometry.grad.block(c, 3 * f, 1, 3) =
+                        (radial.first * (delta / r)).transpose();
+                } else {
+                    double total_q = 0.0;
+                    Eigen::Vector3d total_grad = Eigen::Vector3d::Zero();
+                    if (!lattice.forEachWithinCutoff(
+                            xb, xa, configuration.pair_cutoff,
+                            [&](const Eigen::Vector3d& img_delta,
+                                double img_r) {
+                                const auto radial = cutoff(img_r);
+                                total_q += radial.value;
+                                total_grad +=
+                                    radial.first * (img_delta / img_r);
+                            })) {
+                        return false;
+                    }
+                    geometry.q(c, f) = total_q;
+                    geometry.grad.block(c, 3 * f, 1, 3) =
+                        total_grad.transpose();
+                }
             } else {
                 const double inv_r = 1.0 / r;
                 geometry.q(c, f) = inv_r;

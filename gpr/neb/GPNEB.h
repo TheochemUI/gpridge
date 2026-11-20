@@ -1237,6 +1237,14 @@ std::vector<Eigen::Index> selectLocalPolishDofs(
 
 class BandRelaxationEngine;
 
+/// Pair cutoff of the band GP, in Angstrom. A positive config.pair_cutoff is
+/// kept. Without one a molecule keeps unbounded features (zero), and a
+/// periodic cell whose unique-image radius uniqueImageRadius(config.cell) is
+/// r cuts at max(r, min(6, 2.5 r)). The kernel sums every lattice image
+/// inside the cutoff, so a narrow surface cell such as 2x2 fcc(100) keeps the
+/// second and third neighbour shells that a cutoff of r leaves out.
+[[nodiscard]] double bandPairCutoff(const GPNEBConfig& config);
+
 /// Evaluate one root-selected position once and share its energy and gradient.
 /// Every participating rank receives an oracle refusal or session restart.
 [[nodiscard]] std::pair<double, Eigen::VectorXd> evaluateOieOraclePosition(

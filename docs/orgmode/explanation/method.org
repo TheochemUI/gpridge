@@ -79,8 +79,10 @@ distances. For atom pair \(f=(a,b)\) the feature is
 \(\phi_f(x)=1/r_{ab}(x)\), with \(r_{ab}\) in Å, optionally multiplied by a
 \(C^2\) quintic switch that reaches zero at a pair cutoff
 (=--gp-pair-cutoff=, default 0 Å; for a molecule that keeps the unswitched
-feature, and in a periodic cell it cuts at half the shortest lattice-row
-spacing). Then
+feature). In a periodic cell the switched feature sums over every lattice
+image of the pair inside the cutoff, and the default cutoff there is
+\(\max(r_u, \min(6\,\text{Å}, 2.5\,r_u))\), with \(r_u\) half the shortest
+lattice-row spacing. Then
 
 \[
 k(x,y)=\sigma_m^2\exp\!\left(-\sum_f

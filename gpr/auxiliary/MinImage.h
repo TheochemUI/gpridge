@@ -15,6 +15,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "PeriodicImageBudget.h"
+
 namespace gpr {
 namespace geometry {
 
@@ -252,6 +254,138 @@ private:
     std::array<bool, 3> axes_{};
     mi_cell box_{};
     mi_pbc_cell partial_box_{};
+};
+
+/// Periodic lattice basis and pseudoinverse dual for enumerating every
+/// lattice-shifted displacement strictly inside a cutoff radius R.
+///
+/// Built from the nonzero rows of an ASE row-major 3x3 cell (wire, slab, or
+/// bulk). For any displacement raw = q - p and integer shift s in Z^rank,
+/// |u_r . raw - s_r| = |u_r . (raw - B s)| <= ||u_r|| * R bounds every shift
+/// inside R, and ||B s|| >= min_r (1 / ||u_r||) = minHeight() for all s != 0,
+/// so whenever r_min + R <= minHeight() the minimum image is unique inside R.
+/// forEachWithinCutoff throws std::invalid_argument for a cutoff whose shifts
+/// exceed kMaxPeriodicImageShifts.
+class PeriodicLattice {
+public:
+    PeriodicLattice() = default;
+
+    explicit PeriodicLattice(const double cell[9])
+    {
+        reset(cell);
+    }
+
+    explicit PeriodicLattice(const std::array<double, 9>& cell)
+    {
+        reset(cell.data());
+    }
+
+    void reset(const double cell[9])
+    {
+        rank_ = 0;
+        min_height_ = std::numeric_limits<double>::infinity();
+        Eigen::Matrix<double, 3, Eigen::Dynamic> matrix(3, 0);
+        for (int row = 0; row < 3; ++row) {
+            const Eigen::Vector3d vector(cell[3 * row], cell[3 * row + 1],
+                                         cell[3 * row + 2]);
+            if (!vector.allFinite())
+                throw std::invalid_argument("cell must be finite");
+            if (vector.squaredNorm() == 0.0) continue;
+            matrix.conservativeResize(3, rank_ + 1);
+            matrix.col(rank_++) = vector;
+        }
+        if (rank_ == 0) return;
+        const Eigen::MatrixXd gram = matrix.transpose() * matrix;
+        const Eigen::LDLT<Eigen::MatrixXd> factor(gram);
+        if (factor.info() != Eigen::Success || !factor.isPositive())
+            throw std::invalid_argument(
+                "periodic basis must have independent vectors");
+        const Eigen::MatrixXd inverse = factor.solve(matrix.transpose());
+        if (!inverse.allFinite() ||
+            !(inverse * matrix)
+                 .isApprox(Eigen::MatrixXd::Identity(rank_, rank_), 1e-10))
+            throw std::invalid_argument(
+                "periodic dual is numerically singular");
+        double max_dual_norm = 0.0;
+        for (int r = 0; r < rank_; ++r) {
+            dual_norm_[r] = inverse.row(r).norm();
+            max_dual_norm = std::max(max_dual_norm, dual_norm_[r]);
+            for (int d = 0; d < 3; ++d) {
+                basis_[r][d] = matrix(d, r);
+                dual_[r][d] = inverse(r, d);
+            }
+        }
+        if (max_dual_norm > 0.0) min_height_ = 1.0 / max_dual_norm;
+    }
+
+    [[nodiscard]] int rank() const noexcept
+    {
+        return rank_;
+    }
+
+    [[nodiscard]] double minHeight() const noexcept
+    {
+        return min_height_;
+    }
+
+    /// See requirePeriodicImageBudget.
+    void requireImageBudget(double cutoff) const
+    {
+        requirePeriodicImageBudget(rank_, dual_norm_, cutoff);
+    }
+
+    template <typename Fn>
+    [[nodiscard]] bool forEachWithinCutoff(const Eigen::Vector3d& p,
+                                           const Eigen::Vector3d& q,
+                                           double cutoff, Fn&& fn) const
+    {
+        const Eigen::Vector3d raw = q - p;
+        if (rank_ == 0) {
+            const double r2 = raw.squaredNorm();
+            if (r2 > 0.0 && r2 < cutoff * cutoff) fn(raw, std::sqrt(r2));
+            return true;
+        }
+        requireImageBudget(cutoff);
+        double fractional[3]{};
+        long long lo[3]{}, hi[3]{};
+        for (int r = 0; r < rank_; ++r) {
+            fractional[r] = dual_[r][0] * raw.x() + dual_[r][1] * raw.y() +
+                            dual_[r][2] * raw.z();
+            const double bound = cutoff * dual_norm_[r];
+            const double pad = 32.0 * std::numeric_limits<double>::epsilon() *
+                               (1.0 + std::abs(fractional[r]) + bound);
+            const double a = std::ceil(fractional[r] - bound - pad);
+            const double b = std::floor(fractional[r] + bound + pad);
+            if (!std::isfinite(a) || !std::isfinite(b) || a < -9e18 || b > 9e18)
+                return false;
+            lo[r] = static_cast<long long>(a);
+            hi[r] = static_cast<long long>(b);
+        }
+        const double cutoff2 = cutoff * cutoff;
+        for (long long i = lo[0]; i <= hi[0]; ++i)
+            for (long long j = lo[1]; j <= hi[1]; ++j)
+                for (long long k = lo[2]; k <= hi[2]; ++k) {
+                    const long long shifts[3]{i, j, k};
+                    Eigen::Vector3d cand = raw;
+                    for (int r = 0; r < rank_; ++r) {
+                        const double s = static_cast<double>(shifts[r]);
+                        cand.x() -= s * basis_[r][0];
+                        cand.y() -= s * basis_[r][1];
+                        cand.z() -= s * basis_[r][2];
+                    }
+                    const double norm2 = cand.squaredNorm();
+                    if (norm2 > 0.0 && norm2 < cutoff2)
+                        fn(cand, std::sqrt(norm2));
+                }
+        return true;
+    }
+
+private:
+    int rank_ = 0;
+    double min_height_ = std::numeric_limits<double>::infinity();
+    double basis_[3][3]{};
+    double dual_[3][3]{};
+    double dual_norm_[3]{};
 };
 
 /// Per-atom displacement of a flat xyzxyz vector. A null box, or a box

@@ -2876,6 +2876,7 @@ if get_option('do_install')
             'MatrixComparison.h',
             'MinImage.h',
             'PairCutoff.h',
+            'PeriodicImageBudget.h',
             'ProblemSetUp.h',
             'ProblemSetUp.inl',
         ],
