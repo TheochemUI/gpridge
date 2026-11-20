@@ -2383,6 +2383,55 @@ test(
     timeout: 180,
 )
 
+py_meson_runner = meson.project_source_root() / 'scripts/run_python_with_build_package.py'
+if get_option('with_python')
+    test(
+        'test_training_policy_python',
+        py,
+        args: [
+            py_meson_runner,
+            '--build-dir',
+            meson.project_build_root(),
+            '--source-dir',
+            meson.project_source_root(),
+            '--require-extension',
+            '--',
+            '@PYTHON@',
+            '-m',
+            'pytest',
+            meson.project_source_root() / 'python/tests/test_training_policy.py',
+        ],
+        depends: [libgpr_optim, gpr_py_core],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 180,
+    )
+else
+    py3_prog = find_program('python3', required: false)
+    if py3_prog.found()
+        test(
+            'test_training_policy_python',
+            py3_prog,
+            args: [
+                py_meson_runner,
+                '--build-dir',
+                meson.project_build_root(),
+                '--source-dir',
+                meson.project_source_root(),
+                '--',
+                '@PYTHON@',
+                '-m',
+                'pytest',
+                meson.project_source_root() / 'python/tests/test_training_policy.py',
+            ],
+            depends: [libgpr_optim],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endif
+endif
+
 nlml_hvp_test = executable(
     'test_nlml_hessian_vector',
     files('gpr/ml/NlmlHessianVectorTest.cpp'),
