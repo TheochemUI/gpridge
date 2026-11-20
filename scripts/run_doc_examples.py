@@ -553,6 +553,19 @@ class Session:
             raise RuntimeError(f"pkg-config gpr_optim failed: {r.stderr}")
         return r.stdout
 
+    @staticmethod
+    def with_sanitizer_preload(env: dict[str, str]) -> dict[str, str]:
+        run_env = dict(env)
+        sanitizer_preload = run_env.get("GPR_SANITIZER_PRELOAD", "").strip()
+        if sanitizer_preload:
+            existing = run_env.get("LD_PRELOAD", "").strip()
+            run_env["LD_PRELOAD"] = (
+                f"{sanitizer_preload}{os.pathsep}{existing}"
+                if existing
+                else sanitizer_preload
+            )
+        return run_env
+
     def run_file(self, b: Block) -> tuple[bool, str]:
         target = (self.workdir / b.args["file"]).resolve()
         if self.workdir.resolve() not in target.parents:
@@ -563,6 +576,8 @@ class Session:
 
     def run_foreign(self, b: Block, index: int) -> tuple[bool, str]:
         """R, Julia and Rust blocks, with the toolchain of the host."""
+        base_env = dict(self.env)
+        run_env = self.with_sanitizer_preload(base_env)
         if b.kind == "r":
             src = self.workdir / f"doc_block_{index}.R"
             src.write_text(b.body)
@@ -584,18 +599,30 @@ class Session:
                 f'[package]\nname = "doc_block_{index}"\nversion = "0.0.0"\n'
                 f'edition = "2021"\n\n[workspace]\n\n{deps}'
             )
-            env = dict(self.env)
+            env = dict(base_env)
             if self.pc_dir is None and self.build is not None:
                 env["GPR_OPTIM_LIBDIR"] = str(self.build)
                 env["GPR_OPTIM_INCLUDE"] = str(ROOT)
-            cmd = ["cargo", "run", "--quiet", "--manifest-path", str(crate / "Cargo.toml")]
+            cmd = ["cargo", "build", "--quiet", "--manifest-path", str(crate / "Cargo.toml")]
             r = subprocess.run(
                 cmd, cwd=self.workdir, env=env, capture_output=True, text=True,
                 timeout=900,
             )
+            if r.returncode != 0:
+                return False, r.stdout + r.stderr
+            exe = crate / "target" / "debug" / f"doc_block_{index}"
+            run_env = self.with_sanitizer_preload(env)
+            r = subprocess.run(
+                [str(exe)],
+                cwd=self.workdir,
+                env=run_env,
+                capture_output=True,
+                text=True,
+                timeout=900,
+            )
             return r.returncode == 0, r.stdout + r.stderr
         r = subprocess.run(
-            cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True,
+            cmd, cwd=self.workdir, env=run_env, capture_output=True, text=True,
             timeout=900,
         )
         return r.returncode == 0, r.stdout + r.stderr
@@ -668,10 +695,14 @@ class Session:
             return False, "compile failed:\n" + " ".join(
                 cmd
             ) + "\n" + r.stdout + r.stderr
+        # Sanitized shared libraries may depend on runtime symbols when the doc
+        # program itself is not built with sanitizer flags. Shell blocks that
+        # run sanitized gprn/gprd keep their own launcher environment.
+        run_env = self.with_sanitizer_preload(self.env)
         r = subprocess.run(
             [str(exe)],
             cwd=self.workdir,
-            env=self.env,
+            env=run_env,
             capture_output=True,
             text=True,
             timeout=600,

@@ -2371,7 +2371,9 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
         gpr::neb::NEBPath path(positionAtDistance(1.0), positionAtDistance(1.0),
                                1, 0.0);
         path.image(1).positions = positionAtDistance(0.5);
-        const auto [energy, gradient] = surface(path.image(1).positions);
+        const auto sampled = surface(path.image(1).positions);
+        const double energy = sampled.first;
+        const Eigen::VectorXd gradient = sampled.second;
         path.image(1).energy = energy;
         path.image(1).gradient = gradient;
         path.image(1).evaluated = true;

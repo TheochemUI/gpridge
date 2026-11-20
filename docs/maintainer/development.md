@@ -22,6 +22,22 @@ pixi run meson test -C builddir --list
 CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir test_capi_abi_symbols --print-errorlogs
 ```
 
+### Sanitizer + fuzzing matrix
+
+```bash :eval no :why full sanitizer matrix runs as a dedicated CI workflow job
+CC=clang CXX=clang++ FUZZ_SECONDS=60 scripts/run_sanitizer_matrix.sh
+```
+
+The script configures ASan+UBSan and, when supported by the toolchain, TSan
+and/or MSan. For each configured sanitizer build it runs the full Meson suite
+and then the C API executables (`test_capi_c99`, `test_capi_surface`,
+`test_capi_gp_neb`, `test_capi_periodic_band`). It then fuzzes each parser,
+checked C API harness, and the `.con` structure parser for `FUZZ_SECONDS` per
+target.
+
+`ASAN_DETECT_LEAKS` defaults to `1` in this matrix. For focused UB/OOB triage
+without dependency leak noise, run with `ASAN_DETECT_LEAKS=0`.
+
 ### Python bindings and pytest
 
 ```bash :eval no :why builds the Python package and runs its whole pytest suite

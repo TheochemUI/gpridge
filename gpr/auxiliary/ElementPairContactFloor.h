@@ -142,7 +142,9 @@ public:
                     it->second = std::min(it->second, r);
             }
         }
-        for (const auto& [key, contact]: shortest) {
+        for (const auto& shortest_entry: shortest) {
+            const std::pair<int, int>& key = shortest_entry.first;
+            const double contact = shortest_entry.second;
             const double covalent_sum =
                 priors::ZBLPriorMean::covalentRadius(key.first) +
                 priors::ZBLPriorMean::covalentRadius(key.second);

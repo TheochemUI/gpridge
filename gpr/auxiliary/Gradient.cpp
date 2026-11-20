@@ -59,7 +59,9 @@ void calculateCutoffDerivativeFields(
             options & (flags[field] << 4) ? configuration.n_pt : 0,
             gpr::FieldMatrixd::Zero(x1.rows(), x2.rows()));
     }
-    for (const auto& [first, second]: dimensions) {
+    for (const auto& dimension_pair: dimensions) {
+        const Eigen::Index first = dimension_pair.first;
+        const Eigen::Index second = dimension_pair.second;
         if (first < 0 || second < 0 || first >= coordinates ||
             second >= coordinates)
             throw std::invalid_argument(

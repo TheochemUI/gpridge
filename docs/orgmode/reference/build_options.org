@@ -123,5 +123,5 @@ the [[file:cli_reference.org][command-line reference]] and in
 | =with_drivers= | feature | =auto=    | Build and install =gprd= and =gprn=. =auto= is on for a top-level build and off when gpridge is a subproject. =with_tests=true= needs the drivers and rejects =disabled=. |
 | =with_python=  | boolean | =false=   | Build the Python bindings.                                                                                                  |
 | =with_tests=   | boolean | =false=   | Build the test suite.                                                                                                       |
-| =with_fuzzers= | boolean | =false=   | Build the libFuzzer targets =fuzz_toml_config= and =fuzz_binary_config=. Needs Clang, =use_capnp=true= and =with_tests=true=. |
+| =with_fuzzers= | boolean | =false=   | Build the libFuzzer targets for configuration parsing (=fuzz_toml_config=, =fuzz_binary_config=), checked C API entry points (=fuzz_capi_*_checked=) and =.con= structure parsing (=fuzz_structure_con= when =use_readcon=true=). Needs Clang, =use_capnp=true= and =with_tests=true=. |
 | =do_install=   | boolean | =true=    | Install the built library.                                                                                                  |
