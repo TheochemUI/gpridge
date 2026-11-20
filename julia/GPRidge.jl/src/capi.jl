@@ -843,12 +843,14 @@ function model_train_warm(model::Model, positions::AbstractMatrix{<:Real},
     length(energies) == nobs ||
         throw(ArgumentError("energies must have one value per observation"))
     flat_e = Vector{Float64}(energies)
-    status = ccall((:gpr_model_train_warm_checked, lib[]), Cint,
-                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
-                    Ptr{Cdouble}, Csize_t, Cint, Cint),
-                   handle(model), flat_r, Csize_t(length(flat_r)),
-                   flat_e, Csize_t(length(flat_e)),
-                   flat_g, Csize_t(length(flat_g)), Cint(nobs), Cint(ncoord))
+    status = GC.@preserve model begin
+        ccall((:gpr_model_train_warm_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+               Ptr{Cdouble}, Csize_t, Cint, Cint),
+              handle(model), flat_r, Csize_t(length(flat_r)),
+              flat_e, Csize_t(length(flat_e)),
+              flat_g, Csize_t(length(flat_g)), Cint(nobs), Cint(ncoord))
+    end
     check(status)
     return model
 end
@@ -866,14 +868,16 @@ function model_rows_agree(model::Model, positions::AbstractMatrix{<:Real},
     flat_e = Vector{Float64}(energies)
     verdict = Ref{Cint}(GPR_ROWS_UNMEASURABLE)
     evidence_nats = Ref{Cdouble}(0.0)
-    status = ccall((:gpr_model_rows_agree_checked, lib[]), Cint,
-                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
-                    Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Ptr{Cint},
-                    Ptr{Cdouble}),
-                   handle(model), flat_r, Csize_t(length(flat_r)),
-                   flat_e, Csize_t(length(flat_e)),
-                   flat_g, Csize_t(length(flat_g)), Cint(nrows), Cint(ncoord),
-                   Cint(force_norm), verdict, evidence_nats)
+    status = GC.@preserve model begin
+        ccall((:gpr_model_rows_agree_checked, lib[]), Cint,
+              (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+               Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Ptr{Cint},
+               Ptr{Cdouble}),
+              handle(model), flat_r, Csize_t(length(flat_r)),
+              flat_e, Csize_t(length(flat_e)),
+              flat_g, Csize_t(length(flat_g)), Cint(nrows), Cint(ncoord),
+              Cint(force_norm), verdict, evidence_nats)
+    end
     check(status)
     return (verdict=verdict[], evidence_nats=evidence_nats[])
 end
