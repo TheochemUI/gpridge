@@ -39,8 +39,13 @@ handle, =gpr_bq_reset= reconfigures it, and =gpr_bq_destroy= releases it.
 Training uses =gpr_bq_train_checked=, which infers the integration box from
 the training extrema, or =gpr_bq_train_bounded_checked=, which stores an
 explicit box that refits and appended rows keep. =gpr_bq_append_checked=
-appends rows and optionally refits. =gpr_bq_fit_hyperparameters_checked= returns the standard
-marginal-likelihood report and fitted length scales. Length scales are read
+appends rows and optionally refits. =gpr_bq_fit_hyperparameters_checked= fills =gpr_bq_fit_report_t=, the
+marginal-likelihood fields plus =failed_trials=, and returns the fitted length
+scales. =failed_trials= counts the optimizer trial points whose posterior could
+not be built (a covariance that did not factor, or a non-positive leave-one-out
+precision); each scored as an infinite objective. It is 0 for an ordinary fit,
+and a fit in which every trial failed returns =GPR_ERR_OPTIMIZER= instead of a
+report. Length scales are read
 and changed with =gpr_bq_get_lengthscales_checked= and
 =gpr_bq_set_lengthscales_checked=. The signal variance accessors are
 =gpr_bq_get_magn_sigma2= and =gpr_bq_set_magn_sigma2=; the additional nugget

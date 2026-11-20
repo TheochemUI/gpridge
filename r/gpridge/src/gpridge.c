@@ -2923,7 +2923,7 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         return ext;
     }
     if (!strcmp(op, "fit_hyperparameters")) {
-        gpr_marginal_likelihood_report_t r;
+        gpr_bq_fit_report_t r;
         const char* names[] = {"objective",
                                "log_determinant",
                                "quadratic",
@@ -2931,8 +2931,9 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
                                "noise_variance",
                                "n_lengthscales",
                                "optimizer_iterations",
+                               "failed_trials",
                                "lengthscales"};
-        SEXP values[8], lengthscales;
+        SEXP values[9], lengthscales;
         n = gpr_bq_n_lengthscales(q);
         PROTECT(lengthscales = Rf_allocVector(REALSXP, n));
         status = gpr_bq_fit_hyperparameters_checked(
@@ -2946,9 +2947,10 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         PROTECT(values[4] = scalar_real(r.noise_variance));
         PROTECT(values[5] = scalar_int(r.n_lengthscales));
         PROTECT(values[6] = scalar_int(r.optimizer_iterations));
-        values[7] = lengthscales;
-        PROTECT(out = named_list(names, values, 8));
-        UNPROTECT(9);
+        PROTECT(values[7] = scalar_int(r.failed_trials));
+        values[8] = lengthscales;
+        PROTECT(out = named_list(names, values, 9));
+        UNPROTECT(10);
         return out;
     }
     if (!strcmp(op, "predict")) {

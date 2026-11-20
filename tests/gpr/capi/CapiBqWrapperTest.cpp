@@ -168,6 +168,7 @@ TEST(CapiBqWrapper, BasisMeasuresAndFitting)
     EXPECT_EQ(grown.lengthscales(), std::vector<double>{0.4});
     auto fitted = grown.fit_hyperparameters(BqHyperMode::Ml);
     EXPECT_EQ(fitted.first.n_lengthscales, 1);
+    EXPECT_EQ(fitted.first.failed_trials, 0);
     EXPECT_EQ(fitted.second, grown.lengthscales());
     EXPECT_EQ(fitted.first.signal_variance, grown.magn_sigma2());
 }

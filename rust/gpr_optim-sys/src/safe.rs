@@ -195,6 +195,10 @@ pub fn marginal_likelihood_report_default() -> raw::gpr_marginal_likelihood_repo
     unsafe { std::mem::zeroed() }
 }
 
+pub fn bq_fit_report_default() -> raw::gpr_bq_fit_report_t {
+    unsafe { std::mem::zeroed() }
+}
+
 pub fn calibration_report_default() -> raw::gpr_calibration_report_t {
     unsafe { std::mem::zeroed() }
 }
@@ -615,9 +619,9 @@ impl BayesianQuadrature {
     pub fn fit_hyperparameters(
         &mut self,
         mode: BqHyperMode,
-    ) -> Result<(raw::gpr_marginal_likelihood_report_t, Vec<f64>)> {
+    ) -> Result<(raw::gpr_bq_fit_report_t, Vec<f64>)> {
         let count = dim_to_usize(self.n_lengthscales(), "n_lengthscales")?;
-        let mut report = marginal_likelihood_report_default();
+        let mut report = bq_fit_report_default();
         let mut lengthscales = vec![0.0; count];
         check(unsafe {
             raw::gpr_bq_fit_hyperparameters_checked(

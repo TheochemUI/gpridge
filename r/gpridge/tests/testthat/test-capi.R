@@ -448,7 +448,7 @@ test_that("Bayesian quadrature runs numerically through the R binding", {
     c(
       "objective", "log_determinant", "quadratic", "signal_variance",
       "noise_variance", "n_lengthscales", "optimizer_iterations",
-      "lengthscales"
+      "failed_trials", "lengthscales"
     )
   )
   calibration <- bq_call(
@@ -640,6 +640,7 @@ test_that("Bayesian quadrature append and fit report their results", {
   expect_lt(abs(bq_predict(bq, matrix(1, ncol = 1))$mean - 1), 1e-5)
   fit <- bq_call(bq, "fit_hyperparameters", mode = 1L)
   expect_identical(fit$n_lengthscales, 1L)
+  expect_identical(fit$failed_trials, 0L)
   expect_identical(fit$lengthscales, bq_call(bq, "lengthscales"))
   expect_identical(fit$signal_variance, bq_call(bq, "magn_sigma2"))
   expect_true(is.finite(fit$objective))

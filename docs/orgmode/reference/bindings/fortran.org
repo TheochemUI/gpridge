@@ -134,6 +134,11 @@ C functions of ABI 1.11 through 1.13, so the check lives in the C layer. A secti
 =query(7:12)= is accepted, and a non-contiguous section is copied by the
 compiler. =NEBResult%energies= returns an allocatable array.
 
+=BQFitReport= is the interoperable copy of =gpr_bq_fit_report_t=, the
+=MarginalLikelihoodReport= fields plus =failed_trials=; pass it to
+=c_gpr_bq_fit_hyperparameters_checked=, whose report argument is untyped, and
+never a =MarginalLikelihoodReport=, which is smaller.
+
 =MarginalLikelihoodReport= and =CalibrationReport= are interoperable
 copies of the C reports. The former returns the prior-free Gaussian negative
 log marginal likelihood and its components in physical output coordinates,
