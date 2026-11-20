@@ -52,7 +52,7 @@ void affine_feature(const double* input, int n_in, double* output, int n_out,
 TEST(CapiPriorAlgebra, AbiVersionAndCheckedKernelAlgebra)
 {
     EXPECT_EQ(GPR_C_ABI_MAJOR, 1);
-    EXPECT_EQ(GPR_C_ABI_MINOR, 14);
+    EXPECT_EQ(GPR_C_ABI_MINOR, 17);
     EXPECT_EQ(GPR_ABI_CHECK(), GPR_SUCCESS);
 
     const double lengths[2] = {0.8, 1.1};
