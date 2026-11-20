@@ -95,6 +95,12 @@ def main() -> int:
         # develop eb357630 descends from e75577bd and still ships
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "eb3576308e9d31df8ebfc573c206ebe3da69805d",
+        # Unmerged engine ABI stamp head, based on d92589ed, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "0fdb413a30b7070eefe5fa6d09e9fbf686342079",
+        # develop merge of rgpot#365 (b900d3fe + 0fdb413a), retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "fca10042c9345dbaeafdd150bfa0deb22f43a0d2",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

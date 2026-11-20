@@ -1667,6 +1667,75 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+engine_abi_stamp_test = executable(
+    'test_engine_abi_stamp',
+    'gpr/potentials/EngineAbiStampTest.cpp',
+    dependencies: [
+        rgpot_dep,
+        cpp_compiler.find_library('dl', required: false),
+    ],
+    cpp_args: test_args,
+)
+engine_abi_stamp_paths = []
+foreach engine : engine_abi_stamp_libraries
+    engine_abi_stamp_paths += engine.full_path()
+endforeach
+test(
+    'test_engine_abi_stamp',
+    engine_abi_stamp_test,
+    args: engine_abi_stamp_paths,
+    depends: engine_abi_stamp_libraries,
+    env: test_env,
+)
+test(
+    'test_all_engine_abi_stamps',
+    find_program('python3'),
+    args: [
+        files('gpr/potentials/check_engine_abi_stamps.py'),
+        meson.project_build_root(),
+        find_program('nm').full_path(),
+    ],
+    depends: engine_abi_stamp_libraries,
+    env: test_env,
+)
+if not is_disabler(cpmd_engine_lib)
+    rgpot_host_loader_manifest = meson.project_source_root() / 'subprojects/rgpot/rgpot-core/Cargo.toml'
+    rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
+    rgpot_host_loader_env = environment(test_thread_env)
+    rgpot_host_loader_env.set(
+        'CARGO_TARGET_DIR',
+        meson.project_build_root() / 'rgpot-host-loader-target',
+    )
+    rgpot_host_loader_env.set(
+        'RGPOT_TEST_ENGINE',
+        cpmd_engine_lib.full_path(),
+    )
+    # rgpot marks the test #[ignore], so only --ignored runs it.
+    test(
+        'test_cpmd_rgpot_host_loader',
+        find_program('python3'),
+        args: [
+            files('gpr/potentials/run_one_cargo_test.py'),
+            rgpot_host_loader_test,
+            find_program('cargo').full_path(),
+            'test',
+            '--locked',
+            '--manifest-path',
+            rgpot_host_loader_manifest,
+            '--features',
+            'engine',
+            '--test',
+            'engine',
+            rgpot_host_loader_test,
+            '--',
+            '--exact',
+            '--ignored',
+        ],
+        depends: cpmd_engine_lib,
+        env: rgpot_host_loader_env,
+        timeout: 300,
+    )
+endif
 rgsaddle_abi_fixtures = []
 foreach abi_minor : [13, 14]
     abi_fixture = shared_library(
