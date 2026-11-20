@@ -61,6 +61,7 @@
 #include "gpr/prior/PriorSqrtt.h"
 #include "gpr/prior/PriorT.h"
 #include "gpr/prior/PriorUnif.h"
+#include "gpr_sbom_digest.h"
 #include "rgpot/Potential.hpp"
 #include "structures/Structures.h"
 
@@ -4501,6 +4502,16 @@ NB_MODULE(_core, m) {
       "enabled"_a,
       "Select Eigen serial factor/solves (True) or OpenMP panel kernels "
       "(False).");
+  m.def(
+      "build_info",
+      []() {
+        nb::dict info;
+        info["sbom_sha256"] = GPR_SBOM_SHA256;
+        info["source_date_epoch"] = GPR_SOURCE_DATE_EPOCH;
+        info["version"] = gpr_version();
+        return info;
+      },
+      "Digest and SOURCE_DATE_EPOCH compiled from gpr_sbom_digest.h.");
   m.def(
       "version_components",
       []() {

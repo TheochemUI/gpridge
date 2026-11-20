@@ -5,8 +5,9 @@ nanobind_dep = dependency('nanobind')
 py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
+    gpr_sbom_digest_h,
     dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps],
-    cpp_args: gpr_optim_args,
+    cpp_args: gpr_optim_args + ['-I' + meson.project_build_root()],
     install: true,
     subdir: 'gpr_optim',
     # libgpr_canonical_tiles sits next to _core in a wheel (meson.build).
