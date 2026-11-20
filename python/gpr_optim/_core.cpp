@@ -2518,6 +2518,34 @@ NB_MODULE(_core, m) {
       .def("set_use_ff_prior_mean",
            &gpr::GaussianProcessRegression::setUseFFPriorMean, "use"_a,
            "Subtract the Teng Morse force-field prior mean from the targets.")
+      .def(
+          "set_linear_solver",
+          [](gpr::GaussianProcessRegression &gp, int solver,
+             double relative_residual, int preconditioner_rank, int probes,
+             int factor_storage, double factor_memory_budget, int allow_dense) {
+            using Solver = gpr::GaussianProcessRegression::LinearSolver;
+            using Storage = gpr::GaussianProcessRegression::FactorStorage;
+            if ((solver != 0 && solver != 1) ||
+                (factor_storage != 0 && factor_storage != 1) ||
+                (allow_dense != 0 && allow_dense != 1))
+              throw std::invalid_argument(
+                  "linear solver, factor storage and allow_dense are 0 or 1");
+            gp.setLinearSolver(
+                solver == 1 ? Solver::Operator : Solver::DenseCholesky,
+                relative_residual, preconditioner_rank, probes,
+                factor_storage == 1 ? Storage::Tiled : Storage::InCore,
+                factor_memory_budget, allow_dense != 0);
+          },
+          "solver"_a, "relative_residual"_a, "preconditioner_rank"_a,
+          "probes"_a, "factor_storage"_a, "factor_memory_budget"_a,
+          "allow_dense"_a,
+          "Select dense Cholesky (0) or matrix-free operator Krylov (1).")
+      .def(
+          "linear_solver",
+          [](const gpr::GaussianProcessRegression &gp) {
+            return static_cast<int>(gp.linearSolver());
+          },
+          "The selected solver: 0 dense Cholesky, 1 operator Krylov.")
       .def("get_use_ff_prior_mean",
            &gpr::GaussianProcessRegression::getUseFFPriorMean)
       .def(

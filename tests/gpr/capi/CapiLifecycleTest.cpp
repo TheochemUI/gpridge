@@ -119,6 +119,37 @@ TEST(CapiLifecycle, ModelInitRejectsUnimplementedOptimizer)
     gpr_atoms_destroy(atoms);
 }
 
+TEST(CapiLifecycle, LinearSolverSelectionAndInitReset)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(gpr_model_set_linear_solver(model, 1, 0.0, 0, 0, 0, 0.0, 0),
+              GPR_ERR_INVALID_ARG);
+    const gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_linear_solver(model), 0);
+
+    ASSERT_EQ(gpr_model_set_linear_solver(model, 1, 1e-8, 4, 8, 1, 1 << 20, 1),
+              GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_linear_solver(model), 1);
+    EXPECT_EQ(gpr_model_set_linear_solver(model, 2, 0.0, 0, 0, 0, 0.0, 0),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_linear_solver(model, 1, 0.0, 0, 0, 2, 0.0, 0),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_linear_solver(model, 1, 0.0, 0, 0, 0, 0.0, 2),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_linear_solver(model), 1);
+
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_linear_solver(model), 0);
+    EXPECT_EQ(gpr_model_linear_solver(nullptr), -1);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST(CapiLifecycle, TrainingRejectsNonAtomicCoordinateDimensions)
 {
     gpr_atoms_t atoms = gpr_atoms_create_simple(1);

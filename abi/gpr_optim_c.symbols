@@ -75,6 +75,8 @@ gpr_model_get_noise_floor_report
 gpr_model_get_rff_selection
 gpr_model_get_sigma2
 gpr_model_init
+gpr_model_linear_solver
+gpr_model_set_linear_solver
 gpr_model_n_lengthscales
 gpr_model_n_observations
 gpr_model_predict

@@ -1367,6 +1367,21 @@ public:
         check(gpr_model_set_sigma2(handle_, value));
     }
 
+    void set_linear_solver(int solver, double relative_residual,
+                           int preconditioner_rank, int probes,
+                           int factor_storage, double factor_memory_budget,
+                           int allow_dense)
+    {
+        check(gpr_model_set_linear_solver(
+            handle_, solver, relative_residual, preconditioner_rank, probes,
+            factor_storage, factor_memory_budget, allow_dense));
+    }
+
+    [[nodiscard]] int linear_solver() const
+    {
+        return gpr_model_linear_solver(handle_);
+    }
+
     void set_rff_features(int n_features, double force_tol_fraction = 0.0)
     {
         check(gpr_model_set_rff_features(handle_, n_features,

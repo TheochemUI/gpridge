@@ -1193,6 +1193,8 @@ test_array = [  #
     ['test_mpi_communicator', files('gpr/linalg/MpiCommunicatorTest.cpp')],
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
+    ['test_linop_algebra', files('gpr/linalg/linop/AlgebraTest.cpp')],
+    ['test_linop_memory', files('gpr/linalg/linop/MemoryTest.cpp')],
     [
         'test_environment_kernel_work',
         files('gpr/covariance_functions/EnvironmentKernelWorkTest.cpp'),
@@ -1223,6 +1225,10 @@ test_array = [  #
 ]
 if linalg_backend == 'kokkos'
     test_array += [
+        [
+            'test_linop_device_residency',
+            files('gpr/linalg/linop/DeviceResidencyTest.cpp'),
+        ],
         ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],
         ['test_kokkos_resident', files('gpr/linalg/KokkosResidentTest.cpp')],
         [

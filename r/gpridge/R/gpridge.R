@@ -850,6 +850,22 @@ model_set_sigma2 <- function(model, value) {
 }
 #' @export
 model_jitter <- function(model) .Call("gpridge_model_jitter", model, PACKAGE = "gpridge")
+
+model_set_linear_solver <- function(model, solver, relative_residual = 0,
+                                    preconditioner_rank = 0L, probes = 0L,
+                                    factor_storage = 0L,
+                                    factor_memory_budget = 0,
+                                    allow_dense = 0L) {
+  .Call("gpridge_model_set_linear_solver", model, as.integer(solver),
+        as.numeric(relative_residual), as.integer(preconditioner_rank),
+        as.integer(probes), as.integer(factor_storage),
+        as.numeric(factor_memory_budget), as.integer(allow_dense),
+        PACKAGE = "gpridge")
+}
+
+model_linear_solver <- function(model) {
+  .Call("gpridge_model_linear_solver", model, PACKAGE = "gpridge")
+}
 #' @export
 model_alpha <- function(model, capacity) {
   .Call("gpridge_model_alpha", model, as.integer(capacity), PACKAGE = "gpridge")

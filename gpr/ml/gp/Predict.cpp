@@ -153,6 +153,10 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 #ifdef GPR_LINALG_KOKKOS
     if (hasDevicePosterior()) return;
 #endif
+    if (krylov_objective_.solver &&
+        a.size() == krylov_objective_.solver->order())
+        return;
+    if (tiled_factor_ && a.size() == tiled_factor_->order()) return;
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
     a = trainingSolver().unwhiten(b);
@@ -169,6 +173,15 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction(
         return;
     }
 #endif
+    if (krylov_objective_.solver &&
+        krylov_objective_.solver->order() == y.size()) {
+        a = krylov_objective_.solver->solve(permuteTrainingVector(y));
+        return;
+    }
+    if (tiled_factor_ && tiled_factor_->order() == y.size()) {
+        a = tiled_factor_->solve(permuteTrainingVector(y));
+        return;
+    }
     if (use_precision_) {
         const EigenMatrix precision = trainingSolver().inverse();
         a.noalias() = precision * permuteTrainingVector(y);
@@ -505,9 +518,29 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
         return training_inverse_diagonal_;
     }
 #endif
-    if (training_inverse_diagonal_.size() == a.size() ||
-        !hasTrainingCholeskyFactor(a.size()))
+    if (training_inverse_diagonal_.size() == a.size())
         return training_inverse_diagonal_;
+    if (!hasTrainingCholeskyFactor(a.size())) {
+        const Eigen::Index n = a.size();
+        const auto fill = [&](const linalg::linop::CovarianceSolver& solver) {
+            Eigen::VectorXd diagonal(n);
+            constexpr Eigen::Index batch = 8;
+            for (Eigen::Index column = 0; column < n; column += batch) {
+                const Eigen::Index count = std::min(batch, n - column);
+                EigenMatrix basis = EigenMatrix::Zero(n, count);
+                for (Eigen::Index k = 0; k < count; ++k)
+                    basis(column + k, k) = 1.0;
+                diagonal.segment(column, count) =
+                    solver.quadraticDiagonal(basis);
+            }
+            training_inverse_diagonal_ = std::move(diagonal);
+        };
+        if (krylov_objective_.solver && krylov_objective_.solver->order() == n)
+            fill(*krylov_objective_.solver);
+        else if (tiled_factor_ && tiled_factor_->order() == n)
+            fill(*tiled_factor_);
+        return training_inverse_diagonal_;
+    }
 #ifdef GPR_LINALG_SCALAPACK
     if (training_cholesky_is_distributed_) {
         training_inverse_diagonal_ =

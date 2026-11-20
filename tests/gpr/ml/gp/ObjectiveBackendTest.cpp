@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 #include "../../../../gpr/auxiliary/AdditionalFunctionality.h"
@@ -155,8 +156,27 @@ TEST(ObjectiveBackend, DefaultKeepsTheDenseObjective)
     }
     EXPECT_THROW(
         f.gp.setObjectiveBackend(
-            gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -1),
+            gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -2),
         std::invalid_argument);
+}
+
+TEST(ObjectiveBackend, AdaptiveRankStaysMatrixFree)
+{
+    Fixture adaptive;
+    buildFixture(adaptive, 1e-2, 1e-3);
+    adaptive.gp.setObjectiveBackendForTesting(
+        gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -1);
+    const Evaluation got = evaluate(adaptive);
+    // The Gram and its factor stay unstored. A finite energy is a reached
+    // Hutch++ estimate; a non-finite one is the reported short status.
+    EXPECT_EQ(adaptive.gp.C.size(), 0);
+    EXPECT_EQ(adaptive.gp.L.size(), 0);
+    EXPECT_EQ(adaptive.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
+    if (std::isfinite(got.energy)) {
+        EXPECT_GT(got.gradient.size(), 0);
+        EXPECT_TRUE(got.gradient.allFinite());
+    }
 }
 
 TEST(ObjectiveBackend, DenseObjectiveIsItsFactorsLogDetAndQuadratic)
@@ -239,6 +259,26 @@ TEST(ObjectiveBackend,
         EXPECT_NEAR(e.gradient(j), reference.gradient(j),
                     1e-2 * std::abs(reference.gradient(j)) + 5.0 * tolerance)
             << j;
+}
+
+TEST(ObjectiveBackend, ExplicitKrylovDoesNotStoreTheGram)
+{
+    Fixture f;
+    buildFixture(f, 1e-2, 1e-2);
+    f.gp.setObjectiveBackendForTesting(
+        gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, 8);
+    const Evaluation result = evaluate(f);
+    EXPECT_TRUE(std::isfinite(result.energy));
+#ifndef GPR_LINALG_SCALAPACK
+    EXPECT_EQ(f.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
+    EXPECT_EQ(f.gp.C.size(), 0);
+    EXPECT_EQ(f.gp.L.size(), 0);
+    EXPECT_GT(f.gp.matrixFreeResidentBytes(), 0u);
+    EXPECT_LE(
+        f.gp.matrixFreeResidentBytes(),
+        (1ull << 20) + static_cast<std::uint64_t>(f.x.size()) * 8u + 4096u);
+#endif
 }
 
 TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)

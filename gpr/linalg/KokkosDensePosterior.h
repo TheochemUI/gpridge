@@ -17,14 +17,9 @@
 #include <vector>
 
 #include "KokkosPow2Scale.h"
+#include "KokkosTransferCounters.h"
 
 namespace gpr::linalg::detail {
-
-struct TransferCounters {
-    std::size_t bulk_host_to_device = 0;
-    std::size_t bulk_device_to_host = 0;
-    std::size_t scalar_device_to_host_bytes = 0;
-};
 
 template <class ExecutionSpace, class Scalar = double>
 /// @brief Dense conditioning and prediction with device-owned intermediates.

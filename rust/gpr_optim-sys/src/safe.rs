@@ -1376,6 +1376,34 @@ impl Model {
         check(unsafe { raw::gpr_model_init(self.ptr, config, atoms.as_ptr()) })
     }
 
+    pub fn set_linear_solver(
+        &mut self,
+        solver: i32,
+        relative_residual: f64,
+        preconditioner_rank: i32,
+        probes: i32,
+        factor_storage: i32,
+        factor_memory_budget: f64,
+        allow_dense: i32,
+    ) -> Result<()> {
+        check(unsafe {
+            raw::gpr_model_set_linear_solver(
+                self.ptr,
+                solver,
+                relative_residual,
+                preconditioner_rank,
+                probes,
+                factor_storage,
+                factor_memory_budget,
+                allow_dense,
+            )
+        })
+    }
+
+    pub fn linear_solver(&self) -> i32 {
+        unsafe { raw::gpr_model_linear_solver(self.ptr) }
+    }
+
     pub fn train(
         &mut self,
         r: &[f64],

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <string>
 
 #include "../../../../gpr/linalg/BackendContext.h"
 #include "../../../../gpr/linalg/linop/CostModel.h"
@@ -16,6 +17,7 @@
 #include "../../../../gpr/linalg/linop/Krylov.h"
 #include "../../../../gpr/linalg/linop/Operator.h"
 #include "../../../../gpr/linalg/linop/Preconditioner.h"
+#include "../../../../gpr/linalg/linop/StationaryGram.h"
 
 namespace linop = gpr::linalg::linop;
 
@@ -255,6 +257,74 @@ TEST(LinopKrylovTest, KrylovSolverMeetsTheObjectiveTolerance)
     EXPECT_NEAR(solver.traceInverse(), trace,
                 4.0 * tol.gradient / tol.inverse_trace_weight);
     EXPECT_GE(solver.probes(), 2);
+}
+
+TEST(LinopKrylovTest, AdaptiveRankStaysMatrixFree)
+{
+    const Eigen::Index n = 40;
+    const Problem p = makeProblem(n, 0.5, 1e-2, 71);
+    const Eigen::MatrixXd points =
+        4.0 * 0.5 *
+        (linop::standardNormalProbes(n, 3, 71).array().tanh() + 1.0);
+    auto gram = std::make_shared<linop::StationaryGramOperator>(
+        points, 1.0, 0.5, linop::GramKind::Scalar);
+    auto K = std::make_shared<linop::ShiftedOperator>(gram, p.noise);
+    Eigen::MatrixXd full(n, n);
+    K->apply(Eigen::MatrixXd::Identity(n, n), full);
+    linop::KrylovTolerances tol;
+    tol.objective = 1e-3;
+    tol.gradient = 1e-3;
+    const Eigen::VectorXd y = Eigen::VectorXd::Ones(n);
+    linop::KrylovCovarianceSolver solver(K, p.noise);
+    const bool reached =
+        solver.prepare(y, -1, tol, std::numeric_limits<double>::infinity(), 1);
+    // The adaptive rank stops short of the order. Completing it would be
+    // the dense factor, and that switch is not this solver's.
+    EXPECT_LT(solver.rank(), n);
+    EXPECT_GE(solver.probes(), 2);
+    if (reached) {
+        EXPECT_TRUE(solver.estimatorReached());
+        const double se = std::sqrt(std::max(solver.estimatorVariance(), 0.0));
+        EXPECT_LE(se, solver.estimatorTolerance() + 1e-12);
+        EXPECT_NEAR(solver.logDeterminant(), denseLogDet(full),
+                    4.0 * 2.0 * tol.objective + 4.0 * se);
+    } else {
+        EXPECT_FALSE(solver.estimatorReached());
+        EXPECT_TRUE(std::isfinite(solver.probeVariance()) ||
+                    solver.probeVariance() ==
+                        std::numeric_limits<double>::infinity());
+    }
+    linop::KrylovCovarianceSolver again(K, p.noise);
+    EXPECT_EQ(
+        again.prepare(y, -1, tol, std::numeric_limits<double>::infinity(), 1),
+        reached);
+    EXPECT_EQ(again.probes(), solver.probes());
+    EXPECT_EQ(again.rank(), solver.rank());
+    if (reached) EXPECT_EQ(again.logDeterminant(), solver.logDeterminant());
+}
+
+TEST(LinopKrylovTest, DiagonalPreconditionerAtTheSearchToleranceDoesNotFit)
+{
+    const Eigen::Index n = 24;
+    const Problem p = makeProblem(n, 0.4, 1e-2, 19);
+    const Eigen::MatrixXd points =
+        4.0 * 0.5 *
+        (linop::standardNormalProbes(n, 3, 19).array().tanh() + 1.0);
+    auto gram = std::make_shared<linop::StationaryGramOperator>(
+        points, 1.0, 0.4, linop::GramKind::Scalar);
+    auto K = std::make_shared<linop::ShiftedOperator>(gram, p.noise);
+    linop::KrylovTolerances tol;
+    tol.objective = 1e-3;
+    tol.gradient = 1e-3;
+    const Eigen::VectorXd y = Eigen::VectorXd::Ones(n);
+    linop::KrylovCovarianceSolver solver(K, p.noise);
+    // Two seeded probes measure the variance. The draw they ask for does
+    // not fit, and a fixed rank cannot grow, so prepare declines.
+    EXPECT_FALSE(
+        solver.prepare(y, 0, tol, std::numeric_limits<double>::infinity(), 11));
+    EXPECT_GT(linop::probesForStandardError(solver.probeVariance(),
+                                            2.0 * tol.objective, 2),
+              48);
 }
 
 TEST(LinopKrylovTest, KrylovSolverGivesUpWithinItsBudget)

@@ -2393,19 +2393,67 @@ public:
     /// residual of the last dense factor at this training order, the noise
     /// floor and the fit tolerances, undercuts the dense factor.
     enum class ObjectiveBackend { Auto, Dense, Krylov };
-    /// Select the objective backend. Dense is the default; Auto and Krylov
-    /// opt into approximate objectives on a dense training covariance.
-    /// Krylov pivots its preconditioner to `rank`.
+    /// Dense Cholesky is the default and stays bit-identical. Operator is
+    /// preconditioned Krylov on a tiled matvec and does not store the Gram.
+    enum class LinearSolver { DenseCholesky = 0, Operator = 1 };
+    /// In-core keeps the dense factor. Tiled writes a panel Cholesky of the
+    /// implicit Gram; the packed factor is not allocated.
+    enum class FactorStorage { InCore = 0, Tiled = 1 };
+    /// Select the objective backend. Dense is the default. Auto plans from a
+    /// dense factor. Krylov, including the explicit operator solver, pivots
+    /// its preconditioner to `rank`. Zero is the diagonal preconditioner.
+    /// -1 is adaptive and stays matrix-free: the rank and the Hutch++ probe
+    /// count grow until the tolerance, and stop short of a dense factor.
     void setObjectiveBackend(ObjectiveBackend backend, Eigen::Index rank = 0)
     {
-        if (rank < 0)
-            throw std::invalid_argument("Krylov rank must be nonnegative");
+        if (rank < -1)
+            throw std::invalid_argument(
+                "Krylov rank must be -1 or nonnegative");
         objective_backend_override_ = backend;
         krylov_objective_.forced_rank = rank;
         krylov_objective_.plan = {};
         krylov_objective_.solver.reset();
         krylov_objective_.covariance.reset();
         last_objective_theta_.resize(0);
+    }
+    /// `relative_residual` of zero derives the CG residual from the fit
+    /// tolerance. `probes` of zero keeps the tolerance-driven probe count.
+    /// `memory_budget` of zero with in-core storage leaves the factor in
+    /// memory; with tiled storage it selects the default panel budget.
+    /// `allow_dense` is the only switch that may replace a short matrix-free
+    /// estimate with the dense factor. It is off unless the caller sets it.
+    void setLinearSolver(LinearSolver solver, double relative_residual,
+                         Eigen::Index preconditioner_rank, Eigen::Index probes,
+                         FactorStorage storage, double memory_budget,
+                         bool allow_dense = false)
+    {
+        if (!(relative_residual >= 0.0) || preconditioner_rank < 0 ||
+            probes < 0 || !(memory_budget >= 0.0))
+            throw std::invalid_argument(
+                "linear solver settings must be nonnegative");
+        if (solver == LinearSolver::Operator)
+            setObjectiveBackend(ObjectiveBackend::Krylov,
+                                preconditioner_rank == 0 ? Eigen::Index{-1}
+                                                         : preconditioner_rank);
+        else if (solver == LinearSolver::DenseCholesky)
+            setObjectiveBackend(ObjectiveBackend::Dense, 0);
+        else
+            throw std::invalid_argument("unknown linear solver");
+        linear_solver_ = solver;
+        operator_relative_residual_ = relative_residual;
+        operator_minimum_probes_ = probes;
+        operator_allow_dense_ = allow_dense;
+        factor_storage_ = storage;
+        factor_memory_budget_ = memory_budget;
+    }
+    [[nodiscard]] LinearSolver linearSolver() const noexcept
+    {
+        return linear_solver_;
+    }
+    /// Bytes the explicit operator path held for one Gram tile and the inputs.
+    [[nodiscard]] std::uint64_t matrixFreeResidentBytes() const noexcept
+    {
+        return matrix_free_resident_bytes_;
     }
     void setObjectiveBackendForTesting(ObjectiveBackend backend,
                                        Eigen::Index rank = 0)
@@ -5044,6 +5092,15 @@ protected:
     };
     KrylovObjectiveState krylov_objective_;
     ObjectiveBackend objective_backend_override_ = ObjectiveBackend::Dense;
+    LinearSolver linear_solver_ = LinearSolver::DenseCholesky;
+    FactorStorage factor_storage_ = FactorStorage::InCore;
+    double operator_relative_residual_ = 0.0;
+    Eigen::Index operator_minimum_probes_ = 0;
+    bool operator_allow_dense_ = false;
+    bool operator_refused_ = false;
+    double factor_memory_budget_ = 0.0;
+    std::uint64_t matrix_free_resident_bytes_ = 0;
+    std::shared_ptr<linalg::linop::CovarianceSolver> tiled_factor_;
     /// Update the plan from the dense factor just formed at this order.
     void planObjectiveBackend(const EigenMatrix& x, const Eigen::VectorXd& y);
     [[nodiscard]] std::optional<Eigen::VectorXd> krylovAddedDiagonal(
@@ -5053,6 +5110,14 @@ protected:
     [[nodiscard]] std::optional<double> evaluateKrylovObjective(
         const Eigen::VectorXd& constant_update, const EigenMatrix& x,
         const Eigen::VectorXd& y);
+    /// Explicit Krylov, or the tiled exact factor of the same Gram the dense
+    /// path factors. Empty when the selection is the in-core dense default,
+    /// or when the layout cannot be applied as tiles. `geom` is the geometry
+    /// the caller is about to assemble; the tiled factor uses it so the
+    /// nugget, the noise and the constant rank-one update match that assembly.
+    [[nodiscard]] std::optional<double> evaluateImplicitTrainingObjective(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, const TrainingKernelGeometry* geom = nullptr);
     /// Gradient at the Krylov objective's parameters: its weights for the
     /// quadratic terms and its probes for every trace.
     void evaluateKrylovGradient(const EigenMatrix& x,

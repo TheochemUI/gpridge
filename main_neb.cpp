@@ -503,6 +503,11 @@ struct CliArgs {
     bool use_hssvd_solver = true;        // --gp-hssvd
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
+    // Empty leaves the dense Cholesky path. "operator" selects Krylov and
+    // "tiled" selects the panel factor. Either one is an explicit choice.
+    std::string linear_solver;
+    std::string factor_storage;
+    bool operator_allow_dense = false;
     // Spectrum-rank truncation: the fixture kernel carries 99.9
     // percent of its energy in rank 40 of 215, so chopping the
     // dual basis at 1e-6 keeps trajectories bit-identical while
@@ -994,7 +999,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -1131,6 +1137,22 @@ constexpr FlagDoc kFlagDocs[] = {
      "false."},
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
+    {"GP model", "--linear-solver <dense|operator>",
+     "Training linear solver. dense is the default Cholesky path and is "
+     "also what an omitted flag selects. operator selects batched "
+     "conjugate gradients with a pivoted-Cholesky preconditioner and a "
+     "Hutch++ trace. The Gram is never stored. A short estimate is "
+     "reported and the cell stops; it does not become a dense factor. "
+     "It also needs --gp-hssvd false."},
+    {"GP model", "--operator-allow-dense <bool>",
+     "When the matrix-free estimate misses its tolerance, log a warning "
+     "and use the dense factor. Default false. Off, the miss is a "
+     "reported status and the dense factor is not formed."},
+    {"GP model", "--factor-storage <incore|tiled>",
+     "Where a dense factor lives. incore is the default and is also what "
+     "an omitted flag selects. tiled writes Cholesky panels of the same "
+     "Gram the dense path factors, principled nugget included. The "
+     "operator solver ignores this choice."},
     {"GP model", "--gp-nonperiodic <bool>",
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
@@ -2304,6 +2326,9 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-outer-budget-per-image", a.gp_outer_budget_per_image);
     doubleOpt("--gp-variance-spread-factor", a.gp_variance_spread_factor);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
+    strOpt("--linear-solver", a.linear_solver);
+    strOpt("--factor-storage", a.factor_storage);
+    boolOpt("--operator-allow-dense", a.operator_allow_dense);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
     doubleOpt("--gp-hssvd-dual-chop-tol", a.hssvd_dual_chop_tol);
@@ -3930,6 +3955,27 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     }
     config.local_tier_classic = cli.gp_local_tier;
     config.use_hssvd_solver = cli.use_hssvd_solver;
+    if (cli.linear_solver.empty())
+        config.linear_solver = -1;
+    else if (cli.linear_solver == "dense")
+        config.linear_solver = 0;
+    else if (cli.linear_solver == "operator")
+        config.linear_solver = 1;
+    else {
+        std::cerr << "--linear-solver must be dense or operator\n";
+        std::exit(1);
+    }
+    if (cli.factor_storage.empty())
+        config.factor_storage = -1;
+    else if (cli.factor_storage == "incore")
+        config.factor_storage = 0;
+    else if (cli.factor_storage == "tiled")
+        config.factor_storage = 1;
+    else {
+        std::cerr << "--factor-storage must be incore or tiled\n";
+        std::exit(1);
+    }
+    config.operator_allow_dense = cli.operator_allow_dense ? 1 : 0;
     config.use_hssvd_objective_contractions =
         cli.use_hssvd_objective_contractions;
     config.hssvd_dual_chop_tol = cli.hssvd_dual_chop_tol;

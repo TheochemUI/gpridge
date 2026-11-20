@@ -129,11 +129,16 @@ public:
                            Eigen::VectorXd added_diagonal);
 
     /// Pivot to `rank`, solve for y and enough probes that the log det and
-    /// trace estimates meet `tolerances`, within `flop_budget`. False when
-    /// the budget runs out first; the dense backend should answer then.
+    /// trace estimates meet `tolerances`, within `flop_budget`. A rank of
+    /// -1 grows the pivoted Cholesky until the measured variance of
+    /// log(P^{-1} K) needs only tens of probes. False when the budget runs
+    /// out first; the dense backend should answer then.
+    /// `minimum_probes` of zero keeps the tolerance-driven count, which starts
+    /// at two draws because a sample variance needs two.
     [[nodiscard]] bool prepare(const Eigen::VectorXd& y, Eigen::Index rank,
                                const KrylovTolerances& tolerances,
-                               double flop_budget, std::uint64_t seed);
+                               double flop_budget, std::uint64_t seed,
+                               Eigen::Index minimum_probes = 0);
 
     [[nodiscard]] Eigen::Index order() const override;
     [[nodiscard]] Eigen::VectorXd solve(const Eigen::VectorXd& y) const override;
@@ -154,8 +159,29 @@ public:
     {
         return alpha_;
     }
-    /// W = K^{-1} Z and P^{-1} Z for probes Z ~ N(0, P), so that
-    /// E[sum_j W_j^T M (P^{-1} Z)_j] / m = tr(K^{-1} M).
+    /// Contiguous observation block, 0 when the Gram has no geometry blocks.
+    /// A block larger than one selects the block-Jacobi preconditioner.
+    void setObservationBlock(Eigen::Index block)
+    {
+        observation_block_ = block > 1 ? block : 0;
+    }
+    /// True when the Hutch++ standard error is within the tolerance.
+    [[nodiscard]] bool estimatorReached() const noexcept
+    {
+        return estimator_reached_;
+    }
+    /// Variance of the gradient trace estimator, after Hutch++.
+    [[nodiscard]] double estimatorVariance() const noexcept
+    {
+        return estimator_variance_;
+    }
+    /// Absolute tolerance that variance was compared with.
+    [[nodiscard]] double estimatorTolerance() const noexcept
+    {
+        return estimator_tolerance_;
+    }
+    /// W = K^{-1} Z for the Hutch++ probes Z. The mean of w_j^T M z_j is
+    /// the Hutch++ estimate of tr(K^{-1} M).
     [[nodiscard]] const Eigen::MatrixXd& probeSolutions() const noexcept
     {
         return probe_solutions_;
@@ -170,9 +196,15 @@ public:
     {
         return probe_solutions_.cols();
     }
+    /// One-draw variance of the preconditioned log determinant, the
+    /// quantity the probe count was derived from.
+    [[nodiscard]] double probeVariance() const noexcept
+    {
+        return probe_variance_;
+    }
     [[nodiscard]] Eigen::Index rank() const noexcept
     {
-        return preconditioner_.rank();
+        return factor_rank_ >= 0 ? factor_rank_ : preconditioner_.rank();
     }
     [[nodiscard]] double noiseFloor() const noexcept { return noise_floor_; }
     /// Absolute residual each column is solved to: y^T K^{-1} y then errs by
@@ -197,6 +229,17 @@ private:
     Eigen::VectorXd logdet_draws_;
     double residual_ = 0.0;
     double flops_ = 0.0;
+    double probe_variance_ = 0.0;
+    double estimator_variance_ = 0.0;
+    double estimator_tolerance_ = 0.0;
+    bool estimator_reached_ = false;
+    Eigen::Index observation_block_ = 0;
+    Eigen::Index subspace_columns_ = 0;
+    /// Rank of a completed factor when it is not stored as the Woodbury
+    /// factor. Negative leaves rank() on the pivoted-Cholesky factor.
+    /// The matrix-free path leaves this negative: a full factor is not a
+    /// silent substitute for the estimator.
+    Eigen::Index factor_rank_ = -1;
     double variance_tolerance_ = 0.0;
     mutable std::optional<LanczosVarianceCache> variance_cache_;
 };

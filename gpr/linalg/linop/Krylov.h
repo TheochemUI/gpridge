@@ -14,6 +14,7 @@
 
 #include <Eigen/Core>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "Operator.h"
@@ -26,6 +27,9 @@ struct BatchSolveSettings {
     Eigen::VectorXd tolerance;
     /// Operations after which the solve gives up unconverged.
     double flop_budget = 0.0;
+    /// Stop after this many steps even when the residual and the budget
+    /// allow more. The default is the order, which is CG's exact limit.
+    Eigen::Index max_iterations = std::numeric_limits<Eigen::Index>::max();
 };
 
 struct BatchSolve {
@@ -40,6 +44,12 @@ struct BatchSolve {
     int iterations = 0;
     double flops = 0.0;
     bool converged = false;
+    /// The flop budget stopped the solve before the residual tolerance.
+    bool budget_exhausted = false;
+    /// Log and squared-log quadratures already reduced on device. Empty on
+    /// the host path, which builds them from `step` and `update`.
+    std::vector<double> device_log;
+    std::vector<double> device_log_squared;
 };
 
 /// Preconditioned CG on K X = B, all columns advanced by one block apply per

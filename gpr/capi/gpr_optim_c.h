@@ -1119,6 +1119,29 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
 
 /**
+ * @brief Select the training-covariance solver.
+ *
+ * `solver` is 0 for dense Cholesky and 1 for operator Krylov.
+ * `factor_storage` is 0 for an in-core factor and 1 for a tiled factor
+ * whose resident set is bounded by `factor_memory_budget` bytes (0 selects
+ * the default panel). A relative residual of 0 derives the CG stopping
+ * tolerance from the fit. A probe count of 0 is tolerance-driven. A
+ * preconditioner rank of 0 is adaptive and stays matrix-free: it does not
+ * complete to a dense factor. `allow_dense` of 0 leaves a short estimate
+ * as an error; 1 logs a warning and uses the dense factor. The model must
+ * be initialized; gpr_model_init restores dense Cholesky with an in-core
+ * factor. Returns GPR_SUCCESS, or a status from gpr_status_t.
+ */
+int gpr_model_set_linear_solver(gpr_model_t model, int solver,
+                                double relative_residual,
+                                int preconditioner_rank, int probes,
+                                int factor_storage, double factor_memory_budget,
+                                int allow_dense);
+
+/** @brief 0 dense Cholesky, 1 operator Krylov. -1 when `model` is NULL. */
+int gpr_model_linear_solver(gpr_model_t model);
+
+/**
  * @brief Train the model on observations.
  *
  * @param model    Initialized model handle

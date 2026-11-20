@@ -249,6 +249,25 @@ module gpr_optim
       type(c_ptr), value :: model
     end subroutine
 
+    integer(c_int) function c_gpr_model_set_linear_solver(model, solver, &
+        relative_residual, preconditioner_rank, probes, factor_storage, &
+        factor_memory_budget, allow_dense) &
+        bind(C, name='gpr_model_set_linear_solver')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: model
+      integer(c_int), value :: solver
+      real(c_double), value :: relative_residual
+      integer(c_int), value :: preconditioner_rank, probes, factor_storage
+      real(c_double), value :: factor_memory_budget
+      integer(c_int), value :: allow_dense
+    end function
+
+    integer(c_int) function c_gpr_model_linear_solver(model) &
+        bind(C, name='gpr_model_linear_solver')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+    end function
+
     integer(c_int) function c_gpr_model_init(model, config, atoms) &
         bind(C, name='gpr_model_init')
       import :: c_ptr, c_int
@@ -1965,6 +1984,8 @@ module gpr_optim
     procedure :: get_sigma2 => gpmodel_get_sigma2
     procedure :: set_sigma2 => gpmodel_set_sigma2
     procedure :: get_jitter => gpmodel_get_jitter
+    procedure :: set_linear_solver => gpmodel_set_linear_solver
+    procedure :: linear_solver => gpmodel_linear_solver
     procedure :: get_alpha => gpmodel_get_alpha
     procedure :: n_observations => gpmodel_n_observations
     procedure :: tp_prefactor => gpmodel_tp_prefactor
@@ -2675,6 +2696,32 @@ contains
     rc = c_gpr_model_get_sigma2(self%handle, val)
     if (present(ierr)) ierr = int(rc)
   end subroutine
+
+  !> Training-covariance solver. solver 0 is dense Cholesky, 1 is operator Krylov.
+  subroutine gpmodel_set_linear_solver(self, solver, relative_residual, &
+      preconditioner_rank, probes, factor_storage, factor_memory_budget, &
+      allow_dense, ierr)
+    class(GPModel), intent(in) :: self
+    integer, intent(in) :: solver, preconditioner_rank, probes, factor_storage
+    integer, intent(in) :: allow_dense
+    real(c_double), intent(in) :: relative_residual, factor_memory_budget
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_linear_solver(self%handle, int(solver, c_int), &
+        relative_residual, int(preconditioner_rank, c_int), &
+        int(probes, c_int), int(factor_storage, c_int), factor_memory_budget, &
+        int(allow_dense, c_int))
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> 0 dense Cholesky, 1 operator Krylov.
+  function gpmodel_linear_solver(self) result(solver)
+    class(GPModel), intent(in) :: self
+    integer :: solver
+
+    solver = int(c_gpr_model_linear_solver(self%handle))
+  end function
 
   !> Configured numerical diagonal jitter variance.
   ! INTENT(INOUT) preserves the caller value when C rejects the handle.

@@ -758,6 +758,21 @@ class GaussianProcessRegression:
     def set_use_ff_prior_mean(self, use: bool) -> None:
         """Subtract the Teng Morse force-field prior mean from the targets."""
         ...
+    def set_linear_solver(
+        self,
+        solver: int,
+        relative_residual: float,
+        preconditioner_rank: int,
+        probes: int,
+        factor_storage: int,
+        factor_memory_budget: float,
+        allow_dense: int,
+    ) -> None:
+        """Select dense Cholesky (0) or matrix-free operator Krylov (1)."""
+        ...
+    def linear_solver(self) -> int:
+        """The selected solver: 0 dense Cholesky, 1 operator Krylov."""
+        ...
     def set_use_zbl_prior_mean(self, use: bool) -> None:
         """Subtract the ZBL repulsive prior mean from the targets."""
         ...

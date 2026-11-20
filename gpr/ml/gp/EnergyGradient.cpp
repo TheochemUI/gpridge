@@ -13,6 +13,7 @@
 #include "../../linalg/ExactSum.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
+#include "../../linalg/linop/Krylov.h"
 #include "../../numerics/PortableMath.h"
 #include "../GaussianProcessRegression.h"
 #include "../HyperparameterDomain.h"
@@ -30,6 +31,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <memory>
@@ -663,6 +665,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 .count();
         };
 
+#ifndef GPR_LINALG_SCALAPACK
+    if (const auto implicit =
+            evaluateImplicitTrainingObjective(x, x_ind, y, &geom)) {
+        double eprior = 0.0;
+        if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
+        if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
+        if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+        is_training_cov_matrix_evaluated = true;
+        return *implicit + eprior;
+    }
+#endif
     // Geometry-driven training-cov assembly. Same algebraic K(theta) as
     // evaluateTrainingCovarianceMatrix, but the per-block geometric work
     // (dist_at + per-pair derivatives) was paid once in
@@ -931,6 +944,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     krylov_objective_.solver.reset();
     krylov_objective_.covariance.reset();
+    tiled_factor_.reset();
 #ifndef GPR_LINALG_SCALAPACK
     if (const auto krylov_data =
             evaluateKrylovObjective(constant_update, x, y)) {
@@ -1780,6 +1794,10 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // covariance metrix here. However, we keep it hear guarded by an
     // if-statement for sake of unit tests. Otherwise, the matrix C will not be
     // allocated.
+    if (operator_refused_) {
+        gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+        return;
+    }
     if (!is_training_cov_matrix_evaluated) {
         prepareTrainingPermutation(x_ind);
         evaluateTrainingCovarianceMatrix(x, x_ind, C);

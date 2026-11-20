@@ -1879,6 +1879,27 @@ static SEXP gpridge_model_set_sigma2(SEXP model, SEXP value)
     return R_NilValue;
 }
 
+static SEXP gpridge_model_set_linear_solver(SEXP model, SEXP solver,
+                                            SEXP relative_residual,
+                                            SEXP preconditioner_rank,
+                                            SEXP probes, SEXP factor_storage,
+                                            SEXP factor_memory_budget,
+                                            SEXP allow_dense)
+{
+    int status = gpr_model_set_linear_solver(
+        as_model(model), require_int(solver), require_double(relative_residual),
+        require_int(preconditioner_rank), require_int(probes),
+        require_int(factor_storage), require_double(factor_memory_budget),
+        require_int(allow_dense));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_linear_solver(SEXP model)
+{
+    return scalar_int(gpr_model_linear_solver(as_model(model)));
+}
+
 static SEXP gpridge_model_jitter(SEXP model)
 {
     double value = 0.0;
@@ -3343,6 +3364,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_sigma2", (DL_FUNC)&gpridge_model_sigma2, 1},
     {"gpridge_model_set_sigma2", (DL_FUNC)&gpridge_model_set_sigma2, 2},
     {"gpridge_model_jitter", (DL_FUNC)&gpridge_model_jitter, 1},
+    {"gpridge_model_set_linear_solver",
+     (DL_FUNC)&gpridge_model_set_linear_solver, 8},
+    {"gpridge_model_linear_solver", (DL_FUNC)&gpridge_model_linear_solver, 1},
     {"gpridge_model_alpha", (DL_FUNC)&gpridge_model_alpha, 2},
     {"gpridge_model_tp_prefactor", (DL_FUNC)&gpridge_model_tp_prefactor, 1},
     {"gpridge_potential_from_force", (DL_FUNC)&gpridge_potential_from_force, 1},

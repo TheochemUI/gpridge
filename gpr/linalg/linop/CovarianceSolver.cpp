@@ -4,6 +4,9 @@
 
 #include "CovarianceSolver.h"
 
+#include <Eigen/Cholesky>
+#include <Eigen/QR>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -206,96 +209,212 @@ double KrylovCovarianceSolver::residualTolerance(double objective_tolerance,
 bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
                                      Eigen::Index rank,
                                      const KrylovTolerances& tolerances,
-                                     double flop_budget, std::uint64_t seed)
+                                     double flop_budget, std::uint64_t seed,
+                                     Eigen::Index minimum_probes)
 {
     const Eigen::Index n = order();
     if (y.size() != n || !(tolerances.objective > 0.0))
         throw std::invalid_argument("invalid Krylov objective request");
+    if (rank < -1)
+        throw std::invalid_argument("Krylov rank must be -1 or nonnegative");
+    if (minimum_probes < 0)
+        throw std::invalid_argument("Krylov probe count must be nonnegative");
     variance_cache_.reset();
     y_ = y;
     flops_ = 0.0;
+    factor_rank_ = -1;
+    probe_variance_ = std::numeric_limits<double>::infinity();
+    estimator_variance_ = std::numeric_limits<double>::infinity();
+    estimator_reached_ = false;
+    estimator_tolerance_ =
+        tolerances.gradient > 0.0
+            ? std::min(tolerances.objective, tolerances.gradient)
+            : tolerances.objective;
+    subspace_columns_ = 0;
+    const bool adaptive = rank < 0;
+    // Tens of probes. A rank that would finish the factor is refused:
+    // completing it is the dense Cholesky, and that switch is the caller's
+    // explicit option, not this solver's. The default factor is a short
+    // pivoted Cholesky. Block Jacobi is the rank-zero base, used when the
+    // caller asks for it; growing the pivot replaces that base.
+    constexpr Eigen::Index kProbeCeiling = 32;
+    constexpr Eigen::Index kRankCeiling = 32;
+    const Eigen::Index rank_limit =
+        adaptive ? std::min(std::max(n - 1, Eigen::Index{0}), kRankCeiling)
+                 : std::min(n, rank);
+    Eigen::Index rank_goal =
+        adaptive ? std::min(rank_limit, Eigen::Index{8}) : std::min(n, rank);
     const auto kernel = std::make_shared<ShiftedOperator>(
         covariance_, Eigen::VectorXd(-added_diagonal_));
-    const PartialCholesky pivots = partialPivotedCholesky(
-        *kernel, [&](Eigen::Index r, double, double spent) {
-            return r < rank && spent < flop_budget;
-        });
-    flops_ += pivots.flops;
-    preconditioner_ =
-        PivotedCholeskyPreconditioner(pivots.factor, added_diagonal_);
-    if (!preconditioner_.valid()) return false;
-    const double logdet_p = preconditioner_.logDeterminant();
-    const double residual =
-        residualTolerance(tolerances.objective, noise_floor_);
-    residual_ = residual;
+    const double logdet_target = 2.0 * tolerances.objective;
 
-    probe_solutions_.resize(n, 0);
-    probe_preconditioned_.resize(n, 0);
-    logdet_draws_.resize(0);
-    Eigen::VectorXd trace_draws(0);
-    Eigen::VectorXd spread_draws(0);
-    // Two draws are the fewest from which a sample variance follows.
-    Eigen::Index wanted = 2;
-    bool first = true;
-    std::uint64_t batch = 0;
-    while (probes() < wanted) {
-        const Eigen::Index extra = wanted - probes();
-        const Eigen::MatrixXd Z = preconditioner_.sample(standardNormalProbes(
-            n + preconditioner_.rank(), extra, seed + batch++));
-        const Eigen::Index offset = first ? 1 : 0;
-        Eigen::MatrixXd B(n, offset + extra);
-        if (first) B.col(0) = y;
-        B.rightCols(extra) = Z;
-        BatchSolveSettings settings;
-        settings.tolerance = Eigen::VectorXd::Constant(B.cols(), residual);
-        settings.flop_budget = flop_budget - flops_;
-        const BatchSolve solved =
-            batchConjugateGradients(*covariance_, preconditioner_, B, settings);
-        flops_ += solved.flops;
-        if (!solved.converged) return false;
-        if (first) alpha_ = solved.X.col(0);
-        first = false;
-        const Eigen::MatrixXd Zp = preconditioner_.solve(Z);
-        flops_ += preconditioner_.solveFlops(extra);
-        const Eigen::Index old = probes();
-        probe_solutions_.conservativeResize(n, old + extra);
-        probe_preconditioned_.conservativeResize(n, old + extra);
-        probe_solutions_.rightCols(extra) = solved.X.rightCols(extra);
-        probe_preconditioned_.rightCols(extra) = Zp;
-        logdet_draws_.conservativeResize(old + extra);
-        trace_draws.conservativeResize(old + extra);
-        spread_draws.conservativeResize(old + extra);
-        for (Eigen::Index j = 0; j < extra; ++j) {
-            const double q = lanczosLogQuadrature(solved, offset + j);
-            const double q2 = lanczosSquaredLogQuadrature(solved, offset + j);
-            if (!std::isfinite(q) || !std::isfinite(q2)) return false;
-            logdet_draws_(old + j) = logdet_p + q;
-            spread_draws(old + j) = q2;
-            trace_draws(old + j) = solved.X.col(offset + j).dot(Zp.col(j));
+    for (;;) {
+        if (rank_goal == 0 && observation_block_ > 1 &&
+            n % observation_block_ == 0) {
+            const Eigen::Index width = observation_block_;
+            const Eigen::Index count = n / width;
+            std::vector<Eigen::MatrixXd> blocks;
+            blocks.reserve(static_cast<std::size_t>(count));
+            for (Eigen::Index b = 0; b < count; ++b) {
+                Eigen::MatrixXd block(width, width);
+                for (Eigen::Index j = 0; j < width; ++j) {
+                    block.col(j) = covariance_->column(b * width + j)
+                                       .segment(b * width, width);
+                    flops_ += covariance_->applyFlops(1);
+                }
+                blocks.push_back(std::move(block));
+            }
+            preconditioner_ = PivotedCholeskyPreconditioner(
+                Eigen::MatrixXd(n, 0), added_diagonal_);
+            preconditioner_.setBlockJacobi(std::move(blocks));
+        } else {
+            const PartialCholesky pivots = partialPivotedCholesky(
+                *kernel, [&](Eigen::Index r, double, double spent) {
+                    return r < rank_goal && flops_ + spent < flop_budget;
+                });
+            flops_ += pivots.flops;
+            preconditioner_ =
+                PivotedCholeskyPreconditioner(pivots.factor, added_diagonal_);
         }
-        // The objective carries half the log determinant. One Gaussian draw
-        // of v^T log(A) v has variance 2 |log A|_F^2.
-        Eigen::Index needed = probesForStandardError(
-            2.0 * spread_draws.mean(), 2.0 * tolerances.objective, probes());
-        // The trace draws have no such closed form; their sample variance
-        // is read only once the log det has asked for its probes.
-        if (needed == probes() && tolerances.gradient > 0.0 &&
-            tolerances.inverse_trace_weight > 0.0)
-            needed = std::max(needed, probesForStandardError(
-                                          sampleVariance(trace_draws),
-                                          tolerances.gradient /
-                                              tolerances.inverse_trace_weight,
-                                          probes()));
-        if (needed > probes()) {
+        // A short pivot factor grows the rank. It never finishes as a
+        // factorization of the whole order.
+        auto grow_rank = [&]() -> bool {
+            if (!adaptive || preconditioner_.rank() != rank_goal ||
+                preconditioner_.rank() >= rank_limit)
+                return false;
+            const Eigen::Index have = preconditioner_.rank();
+            const Eigen::Index next =
+                std::min(rank_limit, std::max(have + 8, have * 2));
+            if (next <= have) return false;
+            rank_goal = next;
+            return true;
+        };
+        if (!preconditioner_.valid()) {
+            if (grow_rank()) continue;
+            return false;
+        }
+        const double logdet_p = preconditioner_.logDeterminant();
+        const double residual =
+            residualTolerance(tolerances.objective, noise_floor_);
+        residual_ = residual;
+
+        // Hutch++ (Meyer, Musco, Musco, Woodruff). The subspace is the
+        // pivoted factor, orthonormal in the Euclidean metric. Residual
+        // probes are the same draws with that subspace removed, and the
+        // log-det probes are a second fixed stream in the preconditioner
+        // metric. Scaling by sqrt(m) and sqrt(m/l) makes the existing
+        // average of the stored dots the Hutch++ estimator.
+        Eigen::Index residual_probes =
+            std::max(minimum_probes, Eigen::Index{2});
+        bool grow = false;
+        while (!grow) {
+            const Eigen::Index k = preconditioner_.rank();
+            const Eigen::Index l = residual_probes;
+            const Eigen::Index m = k + l;
+            Eigen::MatrixXd Q;
+            if (k > 0) {
+                Eigen::HouseholderQR<Eigen::MatrixXd> qr(
+                    preconditioner_.factor());
+                Q = Eigen::MatrixXd(qr.householderQ() *
+                                    Eigen::MatrixXd::Identity(n, k));
+            }
+            const Eigen::MatrixXd G = standardNormalProbes(n, l, seed);
+            Eigen::MatrixXd R = G;
+            if (k > 0) R.noalias() -= Q * (Q.transpose() * G);
+            const Eigen::MatrixXd Zlog = preconditioner_.sample(
+                standardNormalProbes(n + k, l, seed + 0x9E3779B97F4A7C15ULL));
+            const double scale_q = std::sqrt(static_cast<double>(m));
+            const double scale_r =
+                std::sqrt(static_cast<double>(m) / static_cast<double>(l));
+            Eigen::MatrixXd B(n, 1 + m + l);
+            B.col(0) = y;
+            if (k > 0) B.middleCols(1, k) = Q * scale_q;
+            B.middleCols(1 + k, l) = R * scale_r;
+            B.rightCols(l) = Zlog;
+            BatchSolveSettings settings;
+            settings.tolerance = Eigen::VectorXd::Constant(B.cols(), residual);
+            settings.flop_budget = flop_budget - flops_;
+            // A few dozen steps. Reaching the cap with a live residual
+            // grows the factor; it does not run a basis the size of the
+            // order, which is a factorization.
+            settings.max_iterations = 48;
+            const BatchSolve solved = batchConjugateGradients(
+                *covariance_, preconditioner_, B, settings);
+            flops_ += solved.flops;
+            if (!solved.converged) {
+                if (solved.budget_exhausted) return false;
+                if (grow_rank()) {
+                    grow = true;
+                    break;
+                }
+                return false;
+            }
+            alpha_ = solved.X.col(0);
+            probe_solutions_ = solved.X.middleCols(1, m);
+            probe_preconditioned_ = B.middleCols(1, m);
+            subspace_columns_ = k;
+            logdet_draws_.resize(l);
+            Eigen::VectorXd spread(l);
+            Eigen::VectorXd residual_trace(l);
+            for (Eigen::Index j = 0; j < l; ++j) {
+                const double q = lanczosLogQuadrature(solved, 1 + m + j);
+                const double q2 =
+                    lanczosSquaredLogQuadrature(solved, 1 + m + j);
+                if (!std::isfinite(q) || !std::isfinite(q2)) return false;
+                logdet_draws_(j) = logdet_p + q;
+                spread(j) = q2;
+                residual_trace(j) = probe_solutions_.col(k + j).dot(
+                                        probe_preconditioned_.col(k + j)) *
+                                    static_cast<double>(l) /
+                                    static_cast<double>(m);
+            }
+            // One draw of v^T log(P^{-1/2} K P^{-1/2}) v has variance
+            // 2 |log(P^{-1/2} K P^{-1/2})|_F^2, which q2 estimates.
+            probe_variance_ = 2.0 * spread.mean();
+            const double trace_variance = sampleVariance(residual_trace);
+            estimator_variance_ = trace_variance / static_cast<double>(std::max(
+                                                       l, Eigen::Index{1}));
+            Eigen::Index needed =
+                probesForStandardError(probe_variance_, logdet_target, l);
+            if (tolerances.gradient > 0.0 &&
+                tolerances.inverse_trace_weight > 0.0)
+                needed = std::max(
+                    needed,
+                    probesForStandardError(
+                        trace_variance,
+                        tolerances.gradient / tolerances.inverse_trace_weight,
+                        l));
+            estimator_reached_ = needed <= l;
+            if (estimator_reached_) return true;
+            // A short estimate spends the next attempt on a stronger factor
+            // before it draws the probe set the variance is asking for.
+            // Growing stops at the rank cap, short of the order.
+            if (adaptive && needed > kProbeCeiling && grow_rank()) {
+                grow = true;
+                break;
+            }
+            if (adaptive && needed > kProbeCeiling) return false;
             const double per_probe =
                 solved.flops / static_cast<double>(B.cols());
-            if (flops_ + per_probe * static_cast<double>(needed - probes()) >
+            if (flops_ + per_probe * static_cast<double>(needed - l) >
                 flop_budget)
                 return false;
+            const double draw_rows =
+                static_cast<double>(n + preconditioner_.rank());
+            const double draw_bytes = draw_rows * static_cast<double>(needed) *
+                                      static_cast<double>(sizeof(double));
+            constexpr double kDrawCapBytes = 1024.0 * 1024.0 * 1024.0;
+            if (!std::isfinite(draw_bytes) || draw_bytes > kDrawCapBytes)
+                return false;
+            // An explicit rank may draw the probes the variance asks for.
+            // That draw is still a matrix-free matvec; it is not a factor.
+            if (needed > residual_probes) {
+                residual_probes = needed;
+                continue;
+            }
+            return false;
         }
-        wanted = needed;
     }
-    return true;
 }
 
 Eigen::Index KrylovCovarianceSolver::order() const

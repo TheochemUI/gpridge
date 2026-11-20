@@ -6,10 +6,13 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
+
+#include "DeviceAlgebra.h"
 
 namespace gpr::linalg::linop {
 
@@ -30,11 +33,20 @@ double unitOpen(std::uint64_t bits)
 
 }  // namespace
 
+#if defined(GPR_LINALG_KOKKOS)
+BatchSolve batchConjugateGradientsOnDevice(
+    const SymmetricOperator& K, const PivotedCholeskyPreconditioner& P,
+    const Eigen::MatrixXd& B, const BatchSolveSettings& settings);
+#endif
+
 BatchSolve batchConjugateGradients(const SymmetricOperator& K,
                                    const PivotedCholeskyPreconditioner& P,
                                    const Eigen::MatrixXd& B,
                                    const BatchSolveSettings& settings)
 {
+#if defined(GPR_LINALG_KOKKOS)
+    return batchConjugateGradientsOnDevice(K, P, B, settings);
+#else
     const Eigen::Index n = B.rows(), m = B.cols();
     if (K.order() != n || P.order() != n || settings.tolerance.size() != m)
         throw std::invalid_argument("batch CG dimension mismatch");
@@ -63,7 +75,17 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
             out.converged = true;
             break;
         }
-        if (out.flops + per_iteration > settings.flop_budget) break;
+        // CG is exact in at most n steps. Past that the step list is no
+        // longer a Lanczos basis and the quadrature matrix is the wrong size.
+        // A caller can stop sooner: a short basis is the quadrature, and a
+        // residual that is still large says the preconditioner needs rank.
+        const Eigen::Index step_cap =
+            std::min(n, std::max(Eigen::Index{0}, settings.max_iterations));
+        if (out.iterations >= step_cap) break;
+        if (out.flops + per_iteration > settings.flop_budget) {
+            out.budget_exhausted = true;
+            break;
+        }
         K.apply(D, KD);
         out.flops += per_iteration;
         ++out.iterations;
@@ -101,6 +123,7 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
         if (!(out.residual_norm(j) <= settings.tolerance(j)))
             out.converged = false;
     return out;
+#endif
 }
 
 namespace {
@@ -122,14 +145,59 @@ double lanczosQuadrature(const BatchSolve& solve, Eigen::Index column, F f)
         if (i + 1 < k) off(i) = std::sqrt(b[u]) / a[u];
     }
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen;
-    eigen.computeFromTridiagonal(diagonal, off, Eigen::ComputeEigenvectors);
-    if (eigen.info() != Eigen::Success ||
-        !(eigen.eigenvalues().array() > 0.0).all())
-        return std::numeric_limits<double>::quiet_NaN();
-    const Eigen::VectorXd first = eigen.eigenvectors().row(0).transpose();
+    // The quadrature needs the squared first row of the eigenvectors, the
+    // Gauss weights. Forming the whole eigenvector matrix is only cheap
+    // while the Lanczos basis stays short; past that, eigenvalues and the
+    // three-term recurrence give the same weights.
+    constexpr Eigen::Index kExplicitEigenvectors = 256;
+    Eigen::VectorXd weights(k);
+    if (k <= kExplicitEigenvectors) {
+        eigen.computeFromTridiagonal(diagonal, off, Eigen::ComputeEigenvectors);
+        if (eigen.info() != Eigen::Success ||
+            !(eigen.eigenvalues().array() > 0.0).all())
+            return std::numeric_limits<double>::quiet_NaN();
+        weights = eigen.eigenvectors().row(0).transpose().cwiseAbs2();
+    } else {
+        eigen.computeFromTridiagonal(diagonal, off, Eigen::EigenvaluesOnly);
+        if (eigen.info() != Eigen::Success ||
+            !(eigen.eigenvalues().array() > 0.0).all())
+            return std::numeric_limits<double>::quiet_NaN();
+        for (Eigen::Index i = 0; i < k; ++i) {
+            long double prev = 0.0L;
+            long double curr = 1.0L;
+            long double mass = 1.0L;
+            const long double lambda = eigen.eigenvalues()(i);
+            bool split = false;
+            for (Eigen::Index j = 0; j + 1 < k; ++j) {
+                const long double beta = off(j);
+                if (!(fabsl(beta) > 0.0L)) {
+                    split = true;
+                    break;
+                }
+                const long double left =
+                    j == 0 ? 0.0L : static_cast<long double>(off(j - 1)) * prev;
+                const long double next =
+                    ((lambda - static_cast<long double>(diagonal(j))) * curr -
+                     left) /
+                    beta;
+                prev = curr;
+                curr = next;
+                mass += curr * curr;
+                if (mass > 1.0e300L) {
+                    mass *= 1.0e-300L;
+                    prev *= 1.0e-150L;
+                    curr *= 1.0e-150L;
+                }
+            }
+            if (split || !(mass > 0.0L) ||
+                !std::isfinite(static_cast<double>(mass)))
+                return std::numeric_limits<double>::quiet_NaN();
+            weights(i) = static_cast<double>(1.0L / mass);
+        }
+    }
     double sum = 0.0;
     for (Eigen::Index i = 0; i < k; ++i)
-        sum += first(i) * first(i) * f(eigen.eigenvalues()(i));
+        sum += weights(i) * f(eigen.eigenvalues()(i));
     return solve.initial_norm(column) * sum;
 }
 
@@ -137,12 +205,19 @@ double lanczosQuadrature(const BatchSolve& solve, Eigen::Index column, F f)
 
 double lanczosLogQuadrature(const BatchSolve& solve, Eigen::Index column)
 {
+    const auto s = static_cast<std::size_t>(column);
+    if (s < solve.device_log.size() && std::isfinite(solve.device_log[s]))
+        return solve.device_log[s];
     return lanczosQuadrature(solve, column,
                              [](double x) { return std::log(x); });
 }
 
 double lanczosSquaredLogQuadrature(const BatchSolve& solve, Eigen::Index column)
 {
+    const auto s = static_cast<std::size_t>(column);
+    if (s < solve.device_log_squared.size() &&
+        std::isfinite(solve.device_log_squared[s]))
+        return solve.device_log_squared[s];
     return lanczosQuadrature(solve, column, [](double x) {
         const double l = std::log(x);
         return l * l;

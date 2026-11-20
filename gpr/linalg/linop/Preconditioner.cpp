@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "DeviceAlgebra.h"
+
 namespace gpr::linalg::linop {
 
 double pivotFlops(double column_flops, Eigen::Index order, Eigen::Index rank)
@@ -21,6 +23,11 @@ PartialCholesky partialPivotedCholesky(
     const std::function<bool(Eigen::Index, double, double)>& keep_going)
 {
     const Eigen::Index n = kernel.order();
+#if defined(GPR_LINALG_KOKKOS)
+    PartialCholesky on_device;
+    if (kokkosPartialPivotedCholesky(kernel, keep_going, on_device))
+        return on_device;
+#endif
     PartialCholesky result;
     result.residual_diagonal = kernel.diagonal();
     result.residual_trace.push_back(result.residual_diagonal.sum());
@@ -75,6 +82,12 @@ PivotedCholeskyPreconditioner::PivotedCholeskyPreconditioner(
             "pivoted-Cholesky preconditioner needs a positive shift");
     inv_shift_ = shift_.cwiseInverse();
     const Eigen::Index r = factor_.cols();
+    // A rank of zero is the diagonal preconditioner P = diag(shift). An empty
+    // factor has no capacitance matrix to factor.
+    if (r == 0) {
+        valid_ = true;
+        return;
+    }
     Eigen::MatrixXd capacitance = Eigen::MatrixXd::Identity(r, r);
     capacitance.noalias() +=
         factor_.transpose() * inv_shift_.asDiagonal() * factor_;
@@ -82,21 +95,91 @@ PivotedCholeskyPreconditioner::PivotedCholeskyPreconditioner(
     valid_ = capacitance_.info() == Eigen::Success;
 }
 
+void PivotedCholeskyPreconditioner::setBlockJacobi(
+    std::vector<Eigen::MatrixXd> blocks)
+{
+    block_factors_.clear();
+    block_starts_.clear();
+    block_logdet_ = 0.0;
+    if (blocks.empty()) return;
+    Eigen::Index cursor = 0;
+    block_factors_.reserve(blocks.size());
+    block_starts_.reserve(blocks.size());
+    for (auto& block: blocks) {
+        if (block.rows() != block.cols() || block.rows() <= 0)
+            throw std::invalid_argument(
+                "block-Jacobi blocks must be square and nonempty");
+        block = 0.5 * (block + block.transpose());
+        Eigen::LLT<Eigen::MatrixXd> llt(block);
+        if (llt.info() != Eigen::Success) {
+            block_factors_.clear();
+            block_starts_.clear();
+            block_logdet_ = 0.0;
+            valid_ = false;
+            return;
+        }
+        block_logdet_ += 2.0 * llt.matrixLLT().diagonal().array().log().sum();
+        block_starts_.push_back(cursor);
+        cursor += block.rows();
+        block_factors_.push_back(std::move(llt));
+    }
+    if (cursor != shift_.size()) {
+        block_factors_.clear();
+        block_starts_.clear();
+        block_logdet_ = 0.0;
+        throw std::invalid_argument(
+            "block-Jacobi blocks must partition the preconditioner order");
+    }
+    // The low-rank capacitance was built with the diagonal shift. Rebuild
+    // it against the block inverse so Woodbury matches P = B + F F^T.
+    const Eigen::Index r = factor_.cols();
+    if (r == 0) return;
+    Eigen::MatrixXd applied = applyBlock(factor_, true);
+    Eigen::MatrixXd capacitance = Eigen::MatrixXd::Identity(r, r);
+    capacitance.noalias() += factor_.transpose() * applied;
+    capacitance_.compute(capacitance);
+    valid_ = capacitance_.info() == Eigen::Success;
+}
+
+Eigen::MatrixXd PivotedCholeskyPreconditioner::applyBlock(
+    const Eigen::MatrixXd& X, bool inverse) const
+{
+    Eigen::MatrixXd Y = Eigen::MatrixXd::Zero(X.rows(), X.cols());
+    for (std::size_t b = 0; b < block_factors_.size(); ++b) {
+        const Eigen::Index start = block_starts_[b];
+        const Eigen::Index width = block_factors_[b].rows();
+        const auto rows = X.middleRows(start, width);
+        if (inverse)
+            Y.middleRows(start, width) = block_factors_[b].solve(rows);
+        else
+            Y.middleRows(start, width) =
+                block_factors_[b].reconstructedMatrix() * rows;
+    }
+    return Y;
+}
+
 Eigen::MatrixXd PivotedCholeskyPreconditioner::solve(
     const Eigen::MatrixXd& X) const
 {
-    Eigen::MatrixXd scaled = inv_shift_.asDiagonal() * X;
+    Eigen::MatrixXd scaled = block_factors_.empty()
+                                 ? Eigen::MatrixXd(inv_shift_.asDiagonal() * X)
+                                 : applyBlock(X, true);
     if (factor_.cols() == 0) return scaled;
     const Eigen::MatrixXd inner =
         capacitance_.solve(factor_.transpose() * scaled);
-    scaled.noalias() -= inv_shift_.asDiagonal() * (factor_ * inner);
+    if (block_factors_.empty())
+        scaled.noalias() -= inv_shift_.asDiagonal() * (factor_ * inner);
+    else
+        scaled.noalias() -= applyBlock(factor_ * inner, true);
     return scaled;
 }
 
 Eigen::MatrixXd PivotedCholeskyPreconditioner::apply(
     const Eigen::MatrixXd& X) const
 {
-    Eigen::MatrixXd Y = shift_.asDiagonal() * X;
+    Eigen::MatrixXd Y = block_factors_.empty()
+                            ? Eigen::MatrixXd(shift_.asDiagonal() * X)
+                            : applyBlock(X, false);
     if (factor_.cols() != 0)
         Y.noalias() += factor_ * (factor_.transpose() * X);
     return Y;
@@ -104,7 +187,8 @@ Eigen::MatrixXd PivotedCholeskyPreconditioner::apply(
 
 double PivotedCholeskyPreconditioner::logDeterminant() const
 {
-    double logdet = shift_.array().log().sum();
+    double logdet =
+        block_factors_.empty() ? shift_.array().log().sum() : block_logdet_;
     if (factor_.cols() != 0)
         logdet += 2.0 * capacitance_.matrixLLT()
                             .diagonal()
@@ -120,7 +204,18 @@ Eigen::MatrixXd PivotedCholeskyPreconditioner::sample(
     const Eigen::Index n = order(), r = rank();
     if (G.rows() != n + r)
         throw std::invalid_argument("preconditioner sample needs n + r rows");
-    Eigen::MatrixXd Z = shift_.cwiseSqrt().asDiagonal() * G.topRows(n);
+    Eigen::MatrixXd Z(n, G.cols());
+    if (block_factors_.empty()) {
+        Z = shift_.cwiseSqrt().asDiagonal() * G.topRows(n);
+    } else {
+        Z.setZero();
+        for (std::size_t b = 0; b < block_factors_.size(); ++b) {
+            const Eigen::Index start = block_starts_[b];
+            const Eigen::Index width = block_factors_[b].rows();
+            Z.middleRows(start, width) =
+                block_factors_[b].matrixL() * G.middleRows(start, width);
+        }
+    }
     if (r != 0) Z.noalias() += factor_ * G.bottomRows(r);
     return Z;
 }

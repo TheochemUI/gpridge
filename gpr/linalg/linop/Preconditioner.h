@@ -54,9 +54,32 @@ public:
 
     [[nodiscard]] Eigen::Index order() const noexcept { return shift_.size(); }
     [[nodiscard]] Eigen::Index rank() const noexcept { return factor_.cols(); }
+    [[nodiscard]] const Eigen::VectorXd& shift() const noexcept
+    {
+        return shift_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& factor() const noexcept
+    {
+        return factor_;
+    }
+    [[nodiscard]] const Eigen::LLT<Eigen::MatrixXd>& capacitance()
+        const noexcept
+    {
+        return capacitance_;
+    }
     [[nodiscard]] bool valid() const noexcept { return valid_; }
 
-    /// P^{-1} X by Woodbury.
+    /// Block-Jacobi base. `blocks` partition the order, each the matching
+    /// diagonal block of K. The low-rank term stays as it was. An empty
+    /// list restores the diagonal shift.
+    void setBlockJacobi(std::vector<Eigen::MatrixXd> blocks);
+    [[nodiscard]] bool blockJacobi() const noexcept
+    {
+        return !block_factors_.empty();
+    }
+
+    /// P^{-1} X by Woodbury, with the block-Jacobi inverse in place of the
+    /// diagonal when that base is set.
     [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const;
     /// P X.
     [[nodiscard]] Eigen::MatrixXd apply(const Eigen::MatrixXd& X) const;
@@ -67,10 +90,15 @@ public:
     [[nodiscard]] double solveFlops(Eigen::Index rhs) const;
 
 private:
+    Eigen::MatrixXd applyBlock(const Eigen::MatrixXd& X, bool inverse) const;
+
     Eigen::MatrixXd factor_;
     Eigen::VectorXd shift_;
     Eigen::VectorXd inv_shift_;
     Eigen::LLT<Eigen::MatrixXd> capacitance_;
+    std::vector<Eigen::LLT<Eigen::MatrixXd>> block_factors_;
+    std::vector<Eigen::Index> block_starts_;
+    double block_logdet_ = 0.0;
     bool valid_ = false;
 };
 

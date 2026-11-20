@@ -1223,6 +1223,20 @@ struct GPNEBConfig {
     const policy::TrainingPolicy* training_policy = nullptr;
     /// Label published to the policy. runOCINEB sets OciNeb.
     policy::SearchKind training_search_kind = policy::SearchKind::Neb;
+
+    /// -1 leaves the model's default. 0 is dense Cholesky, 1 is the
+    /// operator Krylov solver. Set only from an explicit command-line
+    /// choice so an unset search stays on the dense path. These fields
+    /// stay at the end of the struct: inserting them earlier makes this
+    /// compiler drop gp_setup when it copies the config.
+    int linear_solver = -1;
+    /// -1 leaves the factor in core. 0 is in-core, 1 is the tiled panel
+    /// factor. Ignored while the operator solver is selected.
+    int factor_storage = -1;
+    /// 0 keeps a short matrix-free estimate as a reported miss. 1 is the
+    /// only switch that may then use the dense factor, and only after a
+    /// warning. Off unless the caller sets it.
+    int operator_allow_dense = 0;
 };
 
 namespace detail {

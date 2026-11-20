@@ -8644,6 +8644,17 @@ void applyConfigToGP(const GPNEBConfig& config,
                        effective_objective_requires_hssvd);
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
                                      effective_objective_requires_hssvd);
+    if (config.linear_solver >= 0 || config.factor_storage >= 0) {
+        using Solver = gpr::GaussianProcessRegression::LinearSolver;
+        using Storage = gpr::GaussianProcessRegression::FactorStorage;
+        const int solver = config.linear_solver < 0 ? 0 : config.linear_solver;
+        const int storage =
+            config.factor_storage < 0 ? 0 : config.factor_storage;
+        gp.setLinearSolver(
+            solver == 1 ? Solver::Operator : Solver::DenseCholesky, 0.0, 0, 0,
+            storage == 1 ? Storage::Tiled : Storage::InCore, 0.0,
+            config.operator_allow_dense != 0);
+    }
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
 }
 
