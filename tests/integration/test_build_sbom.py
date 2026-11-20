@@ -198,7 +198,7 @@ def test_cyclonedx_identity_and_artifact_hashes(sbom_dir: Path) -> None:
     )
     for component in document["components"]:
         assert component["version"].lower() != "unknown"
-        assert component.get("licenses") is None
+        assert component["licenses"][0]["expression"]
         artifact = next(
             (
                 item["value"]
@@ -272,6 +272,20 @@ def test_documents_do_not_leak_host_paths_or_over_scrub_usernames(
     assert "/srv/<user>/cache" in rendered
     assert "banner" in rendered
     assert "annotation" in rendered
+
+
+def test_scrub_replaces_a_nested_build_root_before_its_source_root(
+    tmp_path: Path,
+) -> None:
+    module = _generator_module()
+    source = tmp_path / "source"
+    build = source / "build"
+    source.mkdir()
+    build.mkdir()
+    assert module.scrub(str(build / "libfoo.a"), source, build) == "/build/libfoo.a"
+    assert module.scrub(str(source / "builds" / "libfoo.a"), source, build) == (
+        "/source/builds/libfoo.a"
+    )
 
 
 @pytest.fixture(scope="module")
@@ -928,6 +942,57 @@ def test_manifest_missing_file_names_the_dependency(tmp_path: Path) -> None:
             _fake_source(tmp_path),
             tmp_path / "build",
         )
+
+
+def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> None:
+    source = _fake_source(tmp_path)
+    build = tmp_path / "build"
+    info = _write_info(build, [])
+    library = build / "libmanifest.a"
+    library.write_bytes(b"manifest-library")
+    manifest = build / "sbom-in-tree-libraries.json"
+    manifest.write_text(
+        json.dumps(
+            [{"name": "manifest-lib", "version": "1.2.3", "path": str(library)}]
+        )
+    )
+    output = tmp_path / "out"
+    output.mkdir()
+    subprocess.run(
+        [
+            sys.executable,
+            str(GENERATOR),
+            "--source-root",
+            str(source),
+            "--meson-info",
+            str(info),
+            "--name",
+            "fixture",
+            "--version",
+            "1",
+            "--cdx",
+            str(output / "gpridge.cdx.json"),
+            "--spdx",
+            str(output / "gpridge.spdx.json"),
+            "--spdx3",
+            str(output / "gpridge.spdx3.json"),
+            "--sha",
+            str(output / "gpridge.sbom.sha256"),
+            "--header",
+            str(output / "gpr_sbom_digest.h"),
+            "--in-tree-manifest",
+            str(manifest),
+        ],
+        check=True,
+    )
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
+    assert {item["name"] for item in cdx["components"]} == {"manifest-lib"}
+    assert "manifest-lib" in {item["name"] for item in spdx["packages"]}
+    assert "manifest-lib" in {
+        item["name"] for item in spdx3["@graph"] if "name" in item
+    }
 
 
 def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
