@@ -146,7 +146,11 @@ assert selected == digest
     subprocess.run(
         [sys.executable, "-c", code],
         check=True,
-        env={**os.environ, "PYTHONPATH": str(site)},
+        env={
+            **os.environ,
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONPATH": str(site),
+        },
         cwd=tmp_path,
     )
 
