@@ -359,17 +359,17 @@ end
 
 function bq_reset!(bq::BayesianQuadrature, config::BQConfig=bq_config_defaults())
     ref = Ref(config)
-    check(GC.@preserve ref ccall((:gpr_bq_reset, lib), Cint,
+    check(GC.@preserve ref bq ccall((:gpr_bq_reset, lib), Cint,
                                  (Ptr{Cvoid}, Ptr{BQConfig}), handle(bq), ref))
     return bq
 end
 
 bq_dimension(bq::BayesianQuadrature) =
-    Int(ccall((:gpr_bq_dimension, lib), Cint, (Ptr{Cvoid},), handle(bq)))
+    GC.@preserve bq Int(ccall((:gpr_bq_dimension, lib), Cint, (Ptr{Cvoid},), handle(bq)))
 bq_n_observations(bq::BayesianQuadrature) =
-    Int(ccall((:gpr_bq_n_observations, lib), Cint, (Ptr{Cvoid},), handle(bq)))
+    GC.@preserve bq Int(ccall((:gpr_bq_n_observations, lib), Cint, (Ptr{Cvoid},), handle(bq)))
 bq_n_lengthscales(bq::BayesianQuadrature) =
-    Int(ccall((:gpr_bq_n_lengthscales, lib), Cint, (Ptr{Cvoid},), handle(bq)))
+    GC.@preserve bq Int(ccall((:gpr_bq_n_lengthscales, lib), Cint, (Ptr{Cvoid},), handle(bq)))
 
 function _ints(values, n::Int, what::AbstractString)
     values === nothing && return nothing
@@ -453,7 +453,7 @@ function bq_train!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
                    y::AbstractVector{<:Real}, noise_var::AbstractVector{<:Real})
     flat, n, d = row_major(X)
     values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
-    check(ccall((:gpr_bq_train_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_train_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Ptr{Cdouble}, Csize_t, Cint, Cint),
                 handle(bq), flat, length(flat), values, length(values),
@@ -469,7 +469,7 @@ function bq_train_bounded!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
     flat, n, d = row_major(X)
     values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
     lo = Vector{Float64}(lower); hi = Vector{Float64}(upper)
-    check(ccall((:gpr_bq_train_bounded_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_train_bounded_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
                  Csize_t, Cint, Cint),
@@ -483,7 +483,7 @@ function bq_append!(bq::BayesianQuadrature, X::AbstractMatrix{<:Real},
                     refit::Bool=false)
     flat, n, d = row_major(X)
     values = Vector{Float64}(y); noise = Vector{Float64}(noise_var)
-    check(ccall((:gpr_bq_append_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_append_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Ptr{Cdouble}, Csize_t, Cint, Cint, Cint),
                 handle(bq), flat, length(flat), values, length(values),
@@ -495,7 +495,7 @@ function bq_fit_hyperparameters!(bq::BayesianQuadrature, mode::Integer)
     n = bq_n_lengthscales(bq)
     report = Ref(zero_struct(BQFitReport))
     scales = Vector{Float64}(undef, n)
-    check(ccall((:gpr_bq_fit_hyperparameters_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_fit_hyperparameters_checked, lib), Cint,
                 (Ptr{Cvoid}, Cint, Ptr{BQFitReport}, Ptr{Cdouble}, Csize_t),
                 handle(bq), mode, report, scales, length(scales)))
     return (report=report[], lengthscales=scales)
@@ -503,38 +503,38 @@ end
 
 function bq_lengthscales(bq::BayesianQuadrature)
     out = Vector{Float64}(undef, bq_n_lengthscales(bq))
-    check(ccall((:gpr_bq_get_lengthscales_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_get_lengthscales_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
     return out
 end
 
 function bq_set_lengthscales!(bq::BayesianQuadrature, values)
     out = Vector{Float64}(values)
-    check(ccall((:gpr_bq_set_lengthscales_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_set_lengthscales_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t), handle(bq), out, length(out)))
     return bq
 end
 
 function bq_magn_sigma2(bq::BayesianQuadrature)
     out = Ref{Cdouble}(0)
-    check(ccall((:gpr_bq_get_magn_sigma2, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_get_magn_sigma2, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
     return out[]
 end
 function bq_extra_sigma2(bq::BayesianQuadrature)
     out = Ref{Cdouble}(0)
-    check(ccall((:gpr_bq_get_extra_sigma2, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_get_extra_sigma2, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}), handle(bq), out))
     return out[]
 end
 
 function bq_set_magn_sigma2!(bq::BayesianQuadrature, value::Real)
-    check(ccall((:gpr_bq_set_magn_sigma2, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_set_magn_sigma2, lib), Cint,
                 (Ptr{Cvoid}, Cdouble), handle(bq), value))
     return bq
 end
 function bq_set_extra_sigma2!(bq::BayesianQuadrature, value::Real)
-    check(ccall((:gpr_bq_set_extra_sigma2, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_set_extra_sigma2, lib), Cint,
                 (Ptr{Cvoid}, Cdouble), handle(bq), value))
     return bq
 end
@@ -542,7 +542,7 @@ end
 function bq_predict(bq::BayesianQuadrature, X::AbstractMatrix{<:Real})
     flat, n, d = row_major(X)
     mean = Vector{Float64}(undef, n); variance = similar(mean)
-    check(ccall((:gpr_bq_predict_batch_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_predict_batch_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Ptr{Cdouble}, Csize_t, Cint, Cint),
                 handle(bq), flat, length(flat), mean, length(mean),
@@ -560,7 +560,7 @@ function bq_kernel_mean(bq::BayesianQuadrature, lower, upper, X::AbstractMatrix{
     lo, hi, d = _bq_bounds(lower, upper); flat, n, xd = row_major(X)
     d == xd || throw(ArgumentError("bounds do not match X"))
     z = Vector{Float64}(undef, n)
-    check(ccall((:gpr_bq_kernel_mean_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_kernel_mean_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t),
                 handle(bq), lo, length(lo), hi, length(hi), flat, length(flat),
@@ -570,7 +570,7 @@ end
 
 function bq_kernel_double_integral(bq::BayesianQuadrature, lower, upper)
     lo, hi, d = _bq_bounds(lower, upper); out = Ref{Cdouble}(0)
-    check(ccall((:gpr_bq_kernel_double_integral_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_kernel_double_integral_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Cint, Ptr{Cdouble}),
                 handle(bq), lo, length(lo), hi, length(hi), d, out))
@@ -578,14 +578,14 @@ function bq_kernel_double_integral(bq::BayesianQuadrature, lower, upper)
 end
 
 function bq_set_basis!(bq::BayesianQuadrature, basis::Integer)
-    check(ccall((:gpr_bq_set_basis, lib), Cint, (Ptr{Cvoid}, Cint),
+    GC.@preserve bq check(ccall((:gpr_bq_set_basis, lib), Cint, (Ptr{Cvoid}, Cint),
                 handle(bq), Cint(basis)))
     return bq
 end
 
 function bq_basis(bq::BayesianQuadrature)
     out = Ref{Cint}(0)
-    check(ccall((:gpr_bq_get_basis, lib), Cint, (Ptr{Cvoid}, Ptr{Cint}),
+    GC.@preserve bq check(ccall((:gpr_bq_get_basis, lib), Cint, (Ptr{Cvoid}, Ptr{Cint}),
                 handle(bq), out))
     return out[]
 end
@@ -595,7 +595,7 @@ function bq_integrate_measure(bq::BayesianQuadrature, kind::Integer, lower, uppe
     mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
     d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
     integral = Ref{Cdouble}(0); variance = Ref{Cdouble}(0); mass = Ref{Cdouble}(0)
-    check(ccall((:gpr_bq_integrate_measure_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_measure_checked, lib), Cint,
                 (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
                  Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
@@ -609,7 +609,7 @@ function bq_integrate_uncertainty(bq::BayesianQuadrature, kind::Integer, lower, 
     mu = collect(Cdouble, vec(mean)); cov = collect(Cdouble, vec(covariance))
     d = kind == GPR_BQ_MEASURE_GAUSSIAN ? length(mu) : length(lo)
     report = Ref(zero_struct(BQUncertainty))
-    check(ccall((:gpr_bq_integrate_uncertainty_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_uncertainty_checked, lib), Cint,
                 (Ptr{Cvoid}, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Ptr{BQUncertainty}),
                 handle(bq), Cint(kind), lo, length(lo), hi, length(hi),
@@ -620,7 +620,7 @@ end
 function bq_integrate(bq::BayesianQuadrature, lower, upper)
     lo, hi, d = _bq_bounds(lower, upper)
     mean = Ref{Cdouble}(0); variance = Ref{Cdouble}(0)
-    check(ccall((:gpr_bq_integrate_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Cint, Ptr{Cdouble}, Ptr{Cdouble}),
                 handle(bq), lo, length(lo), hi, length(hi), d, mean, variance))
@@ -629,7 +629,7 @@ end
 
 function bq_integrate_report(bq::BayesianQuadrature, lower, upper)
     lo, hi, d = _bq_bounds(lower, upper); report = Ref(zero_struct(BQIntegralReport))
-    check(ccall((:gpr_bq_integrate_report_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_report_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Cint, Ptr{BQIntegralReport}),
                 handle(bq), lo, length(lo), hi, length(hi), d, report))
@@ -639,7 +639,7 @@ end
 function bq_integrate_cumulative(bq::BayesianQuadrature, lower, upper_limits::AbstractMatrix{<:Real})
     lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
     mean = Vector{Float64}(undef, n); covariance = Vector{Float64}(undef, n*n)
-    check(ccall((:gpr_bq_integrate_cumulative_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_integrate_cumulative_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
                  Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
                 handle(bq), lo, length(lo), upper, length(upper), n, d,
@@ -652,7 +652,7 @@ function bq_sample_cumulative(bq::BayesianQuadrature, lower,
                               seed::UInt64=0)
     lo = Vector{Float64}(lower); upper, n, d = row_major(upper_limits)
     draws = Vector{Float64}(undef, n * n_draws)
-    check(ccall((:gpr_bq_sample_cumulative_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_sample_cumulative_checked, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                  Cint, Cint, Cint, UInt64, Ptr{Cdouble}, Csize_t),
                 handle(bq), lo, length(lo), upper, length(upper), n, d,
@@ -673,7 +673,7 @@ function bq_candidate_variance_reduction(bq::BayesianQuadrature, lower, upper,
     lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
     out = Vector{Float64}(undef, n)
     noise_ptr = isempty(nv) ? Ptr{Cdouble}(C_NULL) : pointer(nv)
-    GC.@preserve nv begin
+    GC.@preserve nv bq begin
         check(ccall((:gpr_bq_candidate_variance_reduction_checked, lib), Cint,
                     (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                      Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
@@ -690,7 +690,7 @@ function bq_select_batch_candidates(bq::BayesianQuadrature, lower, upper,
     lo, hi, X, nv, n, d = _bq_candidates(bq, lower, upper, candidates, noise)
     selected = Vector{Cint}(undef, batch_size); reductions = Vector{Float64}(undef, batch_size)
     noise_ptr = isempty(nv) ? Ptr{Cdouble}(C_NULL) : pointer(nv)
-    GC.@preserve nv begin
+    GC.@preserve nv bq begin
         check(ccall((:gpr_bq_select_batch_candidates_checked, lib), Cint,
                     (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
                      Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint,
@@ -704,7 +704,7 @@ end
 
 function bq_calibrate_loo(bq::BayesianQuadrature, probability::Real)
     report = Ref(zero_struct(CalibrationReport))
-    check(ccall((:gpr_bq_calibrate_loo_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_calibrate_loo_checked, lib), Cint,
                 (Ptr{Cvoid}, Cdouble, Ptr{CalibrationReport}),
                 handle(bq), probability, report))
     return report[]
@@ -713,7 +713,7 @@ end
 function bq_calibrate_loo_scores(bq::BayesianQuadrature, probability::Real)
     scores = Vector{Float64}(undef, bq_n_observations(bq))
     report = Ref(zero_struct(BQLooReport))
-    check(ccall((:gpr_bq_calibrate_loo_scores_checked, lib), Cint,
+    GC.@preserve bq check(ccall((:gpr_bq_calibrate_loo_scores_checked, lib), Cint,
                 (Ptr{Cvoid}, Cdouble, Ptr{BQLooReport}, Ptr{Cdouble}, Csize_t),
                 handle(bq), probability, report, scores, length(scores)))
     return (report=report[], z_scores=scores[1:Int(report[].z_score_count)])
