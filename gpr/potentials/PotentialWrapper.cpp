@@ -14,12 +14,14 @@ namespace pot {
 
 namespace {
 std::atomic<long> oracle_evaluations{0};
+std::atomic<long> prior_evaluations{0};
 thread_local int oracle_evaluation_depth = 0;
 }  // namespace
 
 void resetOracleEvaluations() noexcept
 {
     oracle_evaluations.store(0, std::memory_order_relaxed);
+    prior_evaluations.store(0, std::memory_order_relaxed);
 }
 
 long oracleEvaluations() noexcept
@@ -37,6 +39,21 @@ void pushOracleEvaluations(long evaluations) noexcept
 void popOracleEvaluations() noexcept
 {
     if (oracle_evaluation_depth > 0) --oracle_evaluation_depth;
+}
+
+void resetPriorEvaluations() noexcept
+{
+    prior_evaluations.store(0, std::memory_order_relaxed);
+}
+
+long priorEvaluations() noexcept
+{
+    return prior_evaluations.load(std::memory_order_relaxed);
+}
+
+void recordPriorEvaluation() noexcept
+{
+    prior_evaluations.fetch_add(1, std::memory_order_relaxed);
 }
 
 namespace {

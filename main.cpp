@@ -40,6 +40,7 @@
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/EngineRegistry.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "gpr/prior/PriorAlgebra.h"
 #include "managers/MpiLifetime.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/ReadConLoader.h"
@@ -637,6 +638,7 @@ struct CliArgs {
     bool output_scale_floor = false;   // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;    // --gp-ff-prior-mean
+    std::string prior_merge = "off";   // --prior-merge
     bool learn_noise = false;          // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;            // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
@@ -1580,6 +1582,14 @@ CliArgs parseCli(int argc, char** argv)
                        args.use_ff_prior_mean =
                            !v || parseCliBool("--gp-ff-prior-mean", *v);
                    }));
+    parser.add(Option("--prior-merge")
+                   .argName("NAME")
+                   .help("prior-merge NAME: off (default), physics-lj, "
+                         "physics-eam, physics-morse, physics-zbl, "
+                         "multifidelity-lj, poe, gpoe, bcm, rbcm")
+                   .handler([&](std::string_view value) {
+                       args.prior_merge = std::string(value);
+                   }));
     parser.add(Option("--gp-pair-cutoff")
                    .argName("ANGSTROM")
                    .help("Sexpat cutoff radius; zero keeps unbounded pairs")
@@ -1965,6 +1975,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
     gp->setUseFFPriorMean(cli.use_ff_prior_mean);
+    gpr::applyPriorMerge(cli.prior_merge, *gp);
     gp->setUseLsPrior(cli.ls_prior);
     gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);
     if (!cli.gp_population_prior.empty()) {
@@ -2382,6 +2393,7 @@ int fitSeededObservations(atmd::AtomicDimer& dimer,
                << ",\n  \"full_data_requested\": "
                << (full_data ? "true" : "false")
                << ",\n  \"oracle_calls\": " << dimer.getTotalForceCalls()
+               << ",\n  \"prior_evaluations\": " << pot::priorEvaluations()
                << ",\n  \"observations\": " << observations.R.rows()
                << ",\n  \"optimizer_failed\": "
                << (gp->failedOptim() ? "true" : "false")
@@ -2457,6 +2469,8 @@ void reportDimerSearch(const atmd::AtomicDimer& atomic_dimer,
             std::cout, atomic_dimer.getFinalEnergy() + zero,
             atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
+        std::cout << "Prior-surface evaluations: " << pot::priorEvaluations()
+                  << "\n";
         if (atomic_dimer.getRelaxationTerminationReason() ==
             atmd::DimerRelaxationTerminationReason::WallClockLimit)
             std::cout << "wall-clock limit reached\n";

@@ -2646,19 +2646,32 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         }
     }
     if (prepared && add_physical_prior) {
-        const auto prior_pairs =
-            ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
-            : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
-                                   : std::vector<priors::PriorHessianPair>{};
-        if (!prior_pairs.empty())
-            prepared = [mean = std::move(prepared), prior_pairs](
-                           const Eigen::VectorXd& direction,
-                           Eigen::VectorXd& action) {
+        if (surfacePriorMeanActive()) {
+            const Eigen::VectorXd position = R.row(0).transpose();
+            prepared = [mean = std::move(prepared),
+                        surface = surface_prior_mean_,
+                        position](const Eigen::VectorXd& direction,
+                                  Eigen::VectorXd& action) {
                 if (!mean(direction, action)) return false;
-                action +=
-                    priors::applyPriorHessianPairs(prior_pairs, direction);
+                action += surface->hessianVector(position, direction);
                 return action.allFinite();
             };
+        } else {
+            const auto prior_pairs =
+                ffPriorMeanActive() ? ff_prior_mean_->hessianPairs(R.row(0))
+                : zblPriorMeanActive()
+                    ? zbl_prior_mean_->hessianPairs(R.row(0))
+                    : std::vector<priors::PriorHessianPair>{};
+            if (!prior_pairs.empty())
+                prepared = [mean = std::move(prepared), prior_pairs](
+                               const Eigen::VectorXd& direction,
+                               Eigen::VectorXd& action) {
+                    if (!mean(direction, action)) return false;
+                    action +=
+                        priors::applyPriorHessianPairs(prior_pairs, direction);
+                    return action.allFinite();
+                };
+        }
     }
     if (!prepared) {
         auto hessian = std::make_shared<PreparedHssvdHessianVector>();
@@ -2705,7 +2718,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (rff_standardized_targets_ && std::isfinite(y_scale_) &&
             y_scale_ > 0.0)
             hessian_vector *= y_scale_;
-        if (ffPriorMeanActive())
+        if (surfacePriorMeanActive())
+            hessian_vector += surface_prior_mean_->hessianVector(
+                R.row(0).transpose(), direction);
+        else if (ffPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
@@ -2762,7 +2778,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                                                 R.row(0).transpose(), direction,
                                                 hessian_vector))
             return false;
-        if (ffPriorMeanActive())
+        if (surfacePriorMeanActive())
+            hessian_vector += surface_prior_mean_->hessianVector(
+                R.row(0).transpose(), direction);
+        else if (ffPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
@@ -2805,7 +2824,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (residual_ready && background_action &&
             background_action(direction, hessian_vector)) {
             hessian_vector += residual;
-            if (ffPriorMeanActive())
+            if (surfacePriorMeanActive())
+                hessian_vector += surface_prior_mean_->hessianVector(
+                    R.row(0).transpose(), direction);
+            else if (ffPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(
                     ff_prior_mean_->hessianPairs(R.row(0)), direction);
             else if (zblPriorMeanActive())

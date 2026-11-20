@@ -525,6 +525,7 @@ struct CliArgs {
     bool output_scale_floor = false;     // --gp-output-scale-floor
     bool use_zbl_prior_mean = false;     // --gp-zbl-prior-mean
     bool use_ff_prior_mean = false;      // --gp-ff-prior-mean
+    std::string prior_merge = "off";     // --prior-merge
     bool gp_learn_noise = false;         // --gp-learn-noise (NLML only)
     double gp_robust_nu = 0.0;           // --gp-robust-nu (0 = Gaussian)
     bool gp_fit_step_stop = true;        // --gp-fit-step-stop
@@ -1052,6 +1053,11 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",
      "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--prior-merge <name>",
+     "Residual prior merge: off, physics-lj, physics-eam, "
+     "physics-morse, physics-zbl, multifidelity-lj, poe, gpoe, bcm, or "
+     "rbcm. hierarchical and carry are Prior expressions, not bare names. "
+     "Default off."},
     {"GP model", "--gp-population-prior <file>",
      "Population prior table of log length scales per element pair."},
     {"GP model", "--gp-reactive-types <bool>",
@@ -2286,6 +2292,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-pair-cutoff-width", a.gp_pair_cutoff_width);
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
+    strOpt("--prior-merge", a.prior_merge);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
     boolOpt("--gp-fit-step-stop", a.gp_fit_step_stop);
@@ -2729,6 +2736,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("output_scale_floor", bstr(a.output_scale_floor));
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
+    add("prior_merge", a.prior_merge.empty() ? "off" : a.prior_merge.c_str());
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_robust_nu", dstr(a.gp_robust_nu));
     add("gp_fit_step_stop", bstr(a.gp_fit_step_stop));
@@ -3946,6 +3954,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.output_scale_floor = cli.output_scale_floor;
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.prior_merge = cli.prior_merge;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;
     config.fit_step_stop = cli.gp_fit_step_stop;
@@ -5573,6 +5582,8 @@ static int runGprn(int argc, char** argv)
                   << ", transition=" << oracle_summary.transition << ")\n";
         std::cout << "Oracle calls (with validation): " << total_oracle
                   << "  (validation=" << oracle_summary.validation << ")\n";
+        std::cout << "Prior-surface evaluations: " << pot::priorEvaluations()
+                  << "\n";
         std::cout << "GP hyperparameter refits: "
                   << oracle_summary.hyperparameter_refits
                   << "  (fixed-theta posterior refreshes="

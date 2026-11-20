@@ -268,7 +268,8 @@ GaussianProcessRegression::setLikelihoodNoiseVariance(
     updateModelWithFullData(*full_observation);
     if (rebuild_layered_rff && !rff_replaces_exact_ &&
         is_decomposed_succesfully && rff_features_requested_ > 0 &&
-        full_observation->E.size() > 0 && !zblPriorMeanActive()) {
+        full_observation->E.size() > 0 && !zblPriorMeanActive() &&
+        !ffPriorMeanActive() && !surfacePriorMeanActive()) {
         buildRFFModel(*full_observation, rff_features_requested_);
     }
     return LikelihoodNoiseVarianceUpdate::Rebuilt;
@@ -417,7 +418,7 @@ Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
     Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
     if (!theta_includes_likelihood_noise_) return theta;
 
-    const double noise = likelihoodNoiseVariance();
+    const double noise = likelihoodNoiseVariance() + active_rescue_jitter_;
     if (!(noise > 0.0)) return {};
 
     Eigen::VectorXd packed(theta.size() + 1);
@@ -691,10 +692,23 @@ void GaussianProcessRegression::configureFFPriorMean(
     }
 }
 
+void GaussianProcessRegression::setSurfacePriorMean(
+    std::shared_ptr<const priors::SurfacePriorMean> mean)
+{
+    surface_prior_mean_ = std::move(mean);
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
 void GaussianProcessRegression::subtractPriorMeanFromTargets(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
+    if (surfacePriorMeanActive()) {
+        surface_prior_mean_->subtractFromTargets(positions, energy_count,
+                                                 targets);
+        return;
+    }
     if (ffPriorMeanActive()) {
         ff_prior_mean_->subtractFromTargets(positions, energy_count, targets);
         return;
@@ -706,6 +720,10 @@ void GaussianProcessRegression::subtractPriorMeanFromTargets(
 void GaussianProcessRegression::addPriorMeanToObservation(
     Observation& observation) const
 {
+    if (surfacePriorMeanActive()) {
+        surface_prior_mean_->addToObservation(observation);
+        return;
+    }
     if (ffPriorMeanActive()) {
         ff_prior_mean_->addToObservation(observation);
         return;
@@ -720,6 +738,12 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
 {
     energy = 0.0;
     gradient = Eigen::VectorXd::Zero(positions.size());
+    if (surfacePriorMeanActive()) {
+        Eigen::VectorXd prior_gradient;
+        surface_prior_mean_->evaluate(positions, energy, prior_gradient);
+        if (prior_gradient.size() == gradient.size()) gradient = prior_gradient;
+        return;
+    }
     if (ffPriorMeanActive()) {
         const auto evaluation = ff_prior_mean_->evaluate(positions.transpose());
         energy = evaluation.energy;
@@ -752,12 +776,21 @@ void GaussianProcessRegression::residualEnergyStatistics(
     double sum = 0.0;
     double sumsq = 0.0;
     maximum = -std::numeric_limits<double>::infinity();
-    const bool subtract_ff = ffPriorMeanActive() && observation.R.rows() == n;
-    const bool subtract_zbl =
-        !subtract_ff && zblPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_surface =
+        surfacePriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_ff =
+        !subtract_surface && ffPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_zbl = !subtract_surface && !subtract_ff &&
+                              zblPriorMeanActive() && observation.R.rows() == n;
     for (Eigen::Index i = 0; i < n; ++i) {
         double energy = observation.E(i);
-        if (subtract_ff)
+        if (subtract_surface) {
+            double prior_energy = 0.0;
+            Eigen::VectorXd prior_gradient;
+            surface_prior_mean_->evaluate(observation.R.row(i).transpose(),
+                                          prior_energy, prior_gradient);
+            energy -= prior_energy;
+        } else if (subtract_ff)
             energy -= ff_prior_mean_->energy(observation.R.row(i));
         else if (subtract_zbl)
             energy -= zbl_prior_mean_->energy(observation.R.row(i));
@@ -1087,11 +1120,18 @@ void GaussianProcessRegression::setHyperparameters(
     if (needs_output_statistics && has_energy) {
         double max_y = 0.0;
         residualEnergyStatistics(all_obs, mean_y, target_variance, max_y);
-        if (prior_mean_statistic_ == PriorMeanStatistic::Maximum &&
-            std::isfinite(max_y))
+        if (surfacePriorMeanActive() &&
+            surface_prior_mean_->fixesEnergyOrigin()) {
+            target_variance = std::max(target_variance, mean_y * mean_y);
+            mean_y = 0.0;
+        } else if (prior_mean_statistic_ == PriorMeanStatistic::Maximum &&
+                   std::isfinite(max_y)) {
             mean_y = max_y;
+        }
     }
-    if (needs_output_statistics && has_energy && all_obs.E.size() > 1) {
+    if (needs_output_statistics && has_energy &&
+        (all_obs.E.size() > 1 || (surfacePriorMeanActive() &&
+                                  surface_prior_mean_->fixesEnergyOrigin()))) {
         if (std::isfinite(target_variance) && target_variance > 0.0)
             sigma_E = std::sqrt(target_variance);
     }
@@ -1421,6 +1461,7 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     stamp.model_profile = model_profile_;
     stamp.zbl_mean = use_zbl_prior_mean_;
     stamp.ff_mean = use_ff_prior_mean_;
+    stamp.surface_mean = surface_prior_mean_;
     stamp.sigma2_value = sigma2;
     stamp.likelihood_sigma2 = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     stamp.jitter_sigma2_value = jitter_sigma2;

@@ -559,6 +559,11 @@ struct GPNEBConfig {
     bool use_zbl_prior_mean = false;
     // Teng/Bao Morse force-field prior mean. Default off.
     bool use_ff_prior_mean = false;
+    /// Empty leaves the published prior. physics-lj, physics-eam,
+    /// physics-morse, physics-zbl, physics:<backend>, and multifidelity-lj
+    /// install a residual rgpot mean. poe, gpoe, bcm, and rbcm record an
+    /// expert merge mode.
+    std::string prior_merge;
     // Learn the likelihood noise sigma2 as an SCG hyperparameter
     // (Empirical Bayes on the joint [E,F] misfit scale). Honored under
     // the NLML objective; the noise floor still applies after each

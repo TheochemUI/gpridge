@@ -2,19 +2,20 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-#include "BandStall.h"
 #include "GPNEB.h"
-#include "SubstrateFactor.h"
-#include "VibrationalIndexGate.h"
 
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/PairDistanceDomain.h"
-#include "../numerics/DecisionBand.h"
 #include "../ml/PhaseTimers.h"
+#include "../numerics/DecisionBand.h"
+#include "BandStall.h"
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
+#include "SubstrateFactor.h"
+#include "VibrationalIndexGate.h"
 #include "gpr/potentials/OracleBatch.h"
+#include "gpr/prior/PriorAlgebra.h"
 #include "oie/AcquisitionPolicy.h"
 #ifdef USE_RGMIN
 #include "RgFireEngine.h"
@@ -8598,6 +8599,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
+    gpr::applyPriorMerge(config.prior_merge, gp);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
     if (!config.gp_population_prior.empty()) {

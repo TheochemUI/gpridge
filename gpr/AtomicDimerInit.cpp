@@ -18,6 +18,7 @@
 #include "AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/MinImage.h"
+#include "gpr/prior/PriorAlgebra.h"
 
 namespace atmd {
 
@@ -169,6 +170,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         gpr_model->setModelProfile(self_owned_model_profile_);
         gpr_model->setUseZBLPriorMean(self_owned_use_zbl_prior_mean_);
         gpr_model->setUseFFPriorMean(self_owned_use_ff_prior_mean_);
+        gpr::applyPriorMerge(self_owned_prior_merge_, *gpr_model);
         // The self-owned surrogate fits exact NLML with SCG. A covering
         // derivative layout, cutoff 0 included, uses the pair tiles. An
         // attached session GP keeps the owner's switch.

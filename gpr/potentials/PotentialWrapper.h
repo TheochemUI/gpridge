@@ -40,6 +40,12 @@ void resetOracleEvaluations() noexcept;
 void pushOracleEvaluations(long evaluations) noexcept;
 void popOracleEvaluations() noexcept;
 
+/// Prior-surface evaluations are accounted separately from target-oracle
+/// evaluations. They are always counted, including inside an oracle scope.
+void resetPriorEvaluations() noexcept;
+[[nodiscard]] long priorEvaluations() noexcept;
+void recordPriorEvaluation() noexcept;
+
 struct OracleEvaluationScope {
     explicit OracleEvaluationScope(long evaluations)
     {

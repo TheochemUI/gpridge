@@ -1086,7 +1086,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
         return false;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto add_physical_prior = [&]() {
-        if (ffPriorMeanActive())
+        if (surfacePriorMeanActive())
+            hessian_vector += surface_prior_mean_->hessianVector(
+                R.row(0).transpose(), direction);
+        else if (ffPriorMeanActive())
             hessian_vector += priors::MorsePriorMean::applyHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
@@ -1447,7 +1450,9 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
-    if (ffPriorMeanActive())
+    if (surfacePriorMeanActive()) {
+        // Surface Hessian-vector product is evaluated directly per direction.
+    } else if (ffPriorMeanActive())
         prepared.prior_hessian_pairs = ff_prior_mean_->hessianPairs(R.row(0));
     else if (zblPriorMeanActive())
         prepared.prior_hessian_pairs = zbl_prior_mean_->hessianPairs(R.row(0));
@@ -1656,7 +1661,12 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
             HJ_direction.transpose() * prepared.desc_grad.transpose();
     }
     hessian_block = cartesian * prepared.y_scale;
-    if (!prepared.prior_hessian_pairs.empty())
+    if (surfacePriorMeanActive()) {
+        for (Eigen::Index column = 0; column < directions.cols(); ++column) {
+            hessian_block.col(column) += surface_prior_mean_->hessianVector(
+                prepared.R.row(0).transpose(), directions.col(column));
+        }
+    } else if (!prepared.prior_hessian_pairs.empty())
         hessian_block += priors::applyPriorHessianPairs(
             prepared.prior_hessian_pairs, directions);
     return hessian_block.allFinite();
@@ -3201,7 +3211,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         return timedFactor(matrix);
     };
     if (detail::factorCovarianceOrSymmetricPart(C, factor_covariance)) {
+        active_rescue_jitter_ = 0.0;
         C.noalias() += constant_update * constant_update.transpose();
+        is_training_cov_matrix_evaluated = true;
         record_serial_signature();
         return true;
     }
@@ -3218,12 +3230,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                      static_cast<long long>(C.rows()), attempt, rescue_jitter);
         assemble_regularized_C(rescue_jitter);
         if (timedFactor(C)) {
+            active_rescue_jitter_ = rescue_jitter;
             C.noalias() += constant_update * constant_update.transpose();
+            is_training_cov_matrix_evaluated = true;
             invalidate_serial_signature();
             return true;
         }
         rescue_jitter *= 10.0;
     }
+    active_rescue_jitter_ = 0.0;
     invalidate_serial_signature();
     return false;
 #endif

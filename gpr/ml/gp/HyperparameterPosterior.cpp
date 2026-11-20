@@ -58,6 +58,7 @@ struct GaussianProcessRegression::HyperparameterPosterior::State {
     double jitter_variance = 0.0;
     bool zbl_mean = false;
     bool ff_mean = false;
+    std::shared_ptr<const priors::SurfacePriorMean> surface_mean;
     bool learns_likelihood_noise = false;
     std::shared_ptr<const geometry::InternalCoordinateChart> chart;
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
@@ -118,6 +119,7 @@ GaussianProcessRegression::currentHyperparameterPosterior() const
     state->jitter_variance = jitter_sigma2;
     state->zbl_mean = use_zbl_prior_mean_;
     state->ff_mean = use_ff_prior_mean_;
+    state->surface_mean = surface_prior_mean_;
     state->learns_likelihood_noise = theta_includes_likelihood_noise_;
     state->chart = sexpat_cov_func->manifoldChart();
     state->heat = sexpat_cov_func->geodesicHeatKernel();
@@ -152,6 +154,7 @@ bool GaussianProcessRegression::hyperparameterPosteriorCompatible(
         source.profile != model_profile_ ||
         source.zbl_mean != use_zbl_prior_mean_ ||
         source.ff_mean != use_ff_prior_mean_ ||
+        source.surface_mean != surface_prior_mean_ ||
         source.learns_likelihood_noise != theta_includes_likelihood_noise_ ||
         source.chart != sexpat_cov_func->manifoldChart() ||
         source.heat != sexpat_cov_func->geodesicHeatKernel() ||

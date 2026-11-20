@@ -2898,6 +2898,7 @@ void OCINEBController::runBurstOnTruePotential(
     dimer.setSelfOwnedModelProfile(neb_config.model_profile);
     dimer.setSelfOwnedUseZblPriorMean(neb_config.use_zbl_prior_mean);
     dimer.setSelfOwnedUseFfPriorMean(neb_config.use_ff_prior_mean);
+    dimer.setSelfOwnedPriorMerge(neb_config.prior_merge);
     dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
                      session.atoms_config);
     if (energy_noise_rms != nullptr) {

@@ -44,6 +44,7 @@
 #include "../observation_models/LikGaussian.h"
 #include "../prior/MorsePriorMean.h"
 #include "../prior/PopulationPrior.h"
+#include "../prior/SurfacePriorMean.h"
 #include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "ModeRefitPolicy.h"
@@ -1864,6 +1865,38 @@ public:
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {
         return use_ff_prior_mean_;
+    }
+
+    /// Operator prior mean subtracted from training targets and added back at
+    /// prediction. Takes precedence over Morse and ZBL so surfaces do not
+    /// stack.
+    void setSurfacePriorMean(
+        std::shared_ptr<const priors::SurfacePriorMean> mean);
+    [[nodiscard]] const std::shared_ptr<const priors::SurfacePriorMean>&
+    surfacePriorMean() const noexcept
+    {
+        return surface_prior_mean_;
+    }
+    [[nodiscard]] bool getUseSurfacePriorMean() const noexcept
+    {
+        return surfacePriorMeanActive();
+    }
+    void setPriorKernel(std::shared_ptr<const KernelOperator> kernel)
+    {
+        prior_kernel_ = std::move(kernel);
+    }
+    [[nodiscard]] const std::shared_ptr<const KernelOperator>& priorKernel()
+        const noexcept
+    {
+        return prior_kernel_;
+    }
+    void setPriorMergeName(std::string name)
+    {
+        prior_merge_name_ = std::move(name);
+    }
+    [[nodiscard]] const std::string& priorMergeName() const noexcept
+    {
+        return prior_merge_name_;
     }
 
     void setLogTrainingGeometry(bool enabled) noexcept
@@ -3878,6 +3911,8 @@ private:
     std::uint64_t atomic_environment_noise_revision_ = 0;
     bool atomic_environment_zbl_mean_ = false;
     bool atomic_environment_ff_mean_ = false;
+    std::shared_ptr<const priors::SurfacePriorMean>
+        atomic_environment_surface_mean_;
     PriorMeanStatistic atomic_environment_prior_mean_statistic_ =
         PriorMeanStatistic::Mean;
     void fitAtomicEnvironmentModel(const Observation& observations,
@@ -4528,6 +4563,9 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    std::shared_ptr<const priors::SurfacePriorMean> surface_prior_mean_;
+    std::shared_ptr<const KernelOperator> prior_kernel_;
+    std::string prior_merge_name_;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
@@ -4539,10 +4577,16 @@ private:
     {
         return use_ff_prior_mean_ && ff_prior_mean_ && ff_prior_mean_->active();
     }
-    /// Morse/FF takes precedence so both-on does not stack nuclear + chemical.
+    [[nodiscard]] bool surfacePriorMeanActive() const noexcept
+    {
+        return surface_prior_mean_ && surface_prior_mean_->active();
+    }
+    /// Surface/Morse/ZBL precedence avoids stacking multiple physical
+    /// baselines.
     [[nodiscard]] bool priorMeanActive() const noexcept
     {
-        return ffPriorMeanActive() || zblPriorMeanActive();
+        return surfacePriorMeanActive() || ffPriorMeanActive() ||
+               zblPriorMeanActive();
     }
     void subtractPriorMeanFromTargets(const Coord& positions,
                                       Eigen::Index energy_count,
@@ -4845,6 +4889,8 @@ private:
     // variance in standardized GP training-target units.
     double sigma2;
     double jitter_sigma2;
+    // Extra diagonal jitter used by the active Cholesky rescue factor.
+    double active_rescue_jitter_ = 0.0;
     // Data-driven descriptor-space length-scale seed recorded by
     // setHyperparameters when it seeds the SExp length scale. The value is
     // the mean per-pairtype standard deviation of the inverse-distance
