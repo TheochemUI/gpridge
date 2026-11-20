@@ -2950,10 +2950,20 @@ TEST_CASE("Bordered noise report decides certification after scaling",
     const double gap = zero.certificate_gap;
     REQUIRE(gap > 0.0);
     // The gap is eps_K rounded outward. eps_K is the assembly bound 2 eta plus
-    // the residual bounds, each positive, so the gap lies above the two steps
-    // over 2 eta that the exact-zero residuals used to give.
+    // the residual bounds, each positive. With the x87 long double the
+    // residual bounds (about 1e-19 relative) put the gap above the two steps
+    // over 2 eta that the exact-zero residuals gave; with double-double they
+    // are about 1e-32, below binary64, and the gap is those two steps
+    // exactly.
+    const double two_steps =
+        std::nextafter(std::nextafter(2.0 * eta, 1.0), 1.0);
+#ifdef GPR_FORCE_DOUBLE_DOUBLE
+    REQUIRE(gap == 0x1.0000000000002p-19);
+    REQUIRE(gap == two_steps);
+#else
     REQUIRE(gap == 0x1.0000000005c02p-19);
-    REQUIRE(gap > std::nextafter(std::nextafter(2.0 * eta, 1.0), 1.0));
+    REQUIRE(gap > two_steps);
+#endif
     const double floored = std::nextafter(gap, 2.0 * gap);
     const auto trained = basis.borderedNoiseReport(floored);
     REQUIRE(trained.floored == floored);
@@ -3254,13 +3264,19 @@ TEST_CASE("Latent variance floor separates roundoff from real negativity",
     CHECK(totals.uncertified == 1);
     CHECK(totals.passed_through == 0);
 
-    // The bound of a real training row, pinned per row. It is the same
-    // binary64 with the x87 long double and with double-double as the working
-    // type, because the two differ far below the final round-up to binary64.
+    // The bound of a real training row, pinned per row. The x87 long double
+    // and double-double working types give the same binary64 for every row
+    // but one: row 6 lies within a double-double rounding of a binary64 step,
+    // so it is one step lower with double-double.
+#ifdef GPR_FORCE_DOUBLE_DOUBLE
+    constexpr double kLatentRow6 = 0x1.92a85519efa69p-70;
+#else
+    constexpr double kLatentRow6 = 0x1.92a85519efa6ap-70;
+#endif
     const double kLatentBounds[] = {
         0x1.92a892f124aafp-70, 0x1.92a871c24cdecp-70, 0x1.92a85747b7821p-70,
         0x1.92a85b1ed9ec3p-70, 0x1.92a86d9850f41p-70, 0x1.92a868ad2a5ccp-70,
-        0x1.92a85519efa6ap-70, 0x1.92a855a8b0d76p-70, 0x1.92a86fa180fe5p-70,
+        kLatentRow6,           0x1.92a855a8b0d76p-70, 0x1.92a86fa180fe5p-70,
         0x1.92a88f5912bdfp-70};
     Eigen::MatrixXd X(10, 2);
     for (int i = 0; i < 10; ++i) {
@@ -3689,7 +3705,7 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
 // the variance at the size of the final rounding. The design variance forms
 // it in the working type, and is pinned against an independent evaluation in
 // the working type; the same evaluation with k* rounded to binary64 first
-// differs, which is what the pin protects.
+// differs in the working-type value, which is what the pin protects.
 TEST_CASE("Design variance forms the cross covariance in the working type",
           "[hssvd][variance][enclosure]")
 {
@@ -3729,8 +3745,9 @@ TEST_CASE("Design variance forms the cross covariance in the working type",
                             .template triangularView<Eigen::Upper>();
     const Eigen::MatrixXd Kstar_double = A_E * design.transpose();
 
-    const auto evaluate = [&](bool double_cross) {
+    const auto evaluate = [&](bool double_cross, std::vector<Work>& unrounded) {
         Eigen::VectorXd out(A_E.rows());
+        unrounded.assign(static_cast<std::size_t>(A_E.rows()), Work(0));
         for (Eigen::Index i = 0; i < A_E.rows(); ++i) {
             const WVector a = A_E.row(i).transpose().cast<Work>();
             WVector ks =
@@ -3744,19 +3761,27 @@ TEST_CASE("Design variance forms the cross covariance in the working type",
             const WVector residual = a - A_ext.transpose() * ks;
             const Work value =
                 residual.squaredNorm() + sigma2_ext * ks.squaredNorm();
+            unrounded[static_cast<std::size_t>(i)] = value;
             out(i) = gpr::extended::roundUpToDouble(value);
         }
         return out;
     };
-    const Eigen::VectorXd expected = evaluate(false);
-    const Eigen::VectorXd rounded = evaluate(true);
+    std::vector<Work> expected_work;
+    std::vector<Work> rounded_work;
+    const Eigen::VectorXd expected = evaluate(false, expected_work);
+    const Eigen::VectorXd rounded = evaluate(true, rounded_work);
     const Eigen::VectorXd actual =
         basis.rangeVarianceFromDesignForTesting(A_E, sigma2);
     int differing = 0;
     for (Eigen::Index i = 0; i < expected.size(); ++i) {
         INFO("row " << i);
         CHECK(actual(i) == expected(i));
-        if (rounded(i) != expected(i)) ++differing;
+        if (rounded_work[static_cast<std::size_t>(i)] !=
+            expected_work[static_cast<std::size_t>(i)])
+            ++differing;
     }
+    // The working-type values differ where k* is rounded to binary64 first;
+    // the binary64 results can still coincide when the final round-up hides
+    // the difference, as it does for double-double.
     CHECK(differing >= 1);
 }
