@@ -154,3 +154,12 @@ if linalg_backend == 'kokkos'
         link_language: 'cpp', install: false,
     )
 endif
+
+executable(
+    'bench_radial_mean_derivatives',
+    'bench_radial_mean_derivatives.cpp',
+    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
