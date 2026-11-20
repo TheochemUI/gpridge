@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <cmath>
 #include <cstdint>
@@ -10,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -188,7 +190,14 @@ Coordinates of Component 2
 
 std::string writeBaker02Con(const char* filename, const char* content)
 {
-    const std::string path = std::string(::testing::TempDir()) + "/" + filename;
+    std::string pattern =
+        std::string(::testing::TempDir()) + "/" + filename + "-XXXXXX.con";
+    std::vector<char> writable(pattern.begin(), pattern.end());
+    writable.push_back('\0');
+    const int fd = mkstemps(writable.data(), 4);
+    if (fd < 0) throw std::runtime_error("could not create Baker fixture");
+    close(fd);
+    const std::string path(writable.data());
     std::ofstream out(path);
     out << content;
     return path;
