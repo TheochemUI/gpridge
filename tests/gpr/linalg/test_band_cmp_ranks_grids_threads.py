@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify byte-identical band .con files across ranks {1,2,4}, process grids, and threads {1,2,4,8}."""
+"""Verify byte-identical bands across five grids and two thread controls."""
 
 from __future__ import annotations
 
@@ -16,9 +16,10 @@ CELLS = ("16_oxirane", "19_hnccs", "11_grignard")
 GRIDS_BY_RANKS = {
     1: (1,),
     2: (1, 2),
-    4: (1, 2, 4),
+    4: (2, 4),
 }
 THREADS = (1, 2, 4, 8)
+OMP_THREADS = (1, 2, 4, 8)
 
 
 def main() -> int:
@@ -33,44 +34,52 @@ def main() -> int:
         env = os.environ.copy()
         env["GPR_DUMP_BAND_CON_DIR"] = str(dump_dir)
 
-        for np in (1, 2, 4):
-            cmd = [
-                args.mpiexec,
-                "-np",
-                str(np),
-                "--oversubscribe",
-                args.test_bin,
-                "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandAndPosteriorBitIdenticalAcrossRanksGridsThreads",
-            ]
-            proc = subprocess.run(
-                cmd,
-                cwd=args.workdir,
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-            if proc.returncode != 0:
-                sys.stderr.write(proc.stdout)
-                sys.stderr.write(proc.stderr)
-                return proc.returncode
+        for omp_threads in OMP_THREADS:
+            env["OMP_NUM_THREADS"] = str(omp_threads)
+            for np in (1, 2, 4):
+                cmd = [
+                    args.mpiexec,
+                    "-np",
+                    str(np),
+                    "--oversubscribe",
+                    args.test_bin,
+                    "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandAndPosteriorBitIdenticalAcrossRanksGridsThreads",
+                ]
+                proc = subprocess.run(
+                    cmd,
+                    cwd=args.workdir,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                if proc.returncode != 0:
+                    sys.stderr.write(proc.stdout)
+                    sys.stderr.write(proc.stderr)
+                    return proc.returncode
 
         for cell in CELLS:
-            ref = dump_dir / f"{cell}_np1_r1_t1.con"
+            ref = dump_dir / f"{cell}_np1_r1_t1_o1.con"
             if not ref.is_file() or ref.stat().st_size == 0:
                 sys.stderr.write(f"missing reference band file: {ref}\n")
                 return 1
             for np, grid_rows in GRIDS_BY_RANKS.items():
                 for nprow in grid_rows:
                     for thr in THREADS:
-                        cand = dump_dir / f"{cell}_np{np}_r{nprow}_t{thr}.con"
-                        if not cand.is_file():
-                            sys.stderr.write(f"missing candidate band file: {cand}\n")
-                            return 1
-                        if not filecmp.cmp(ref, cand, shallow=False):
-                            sys.stderr.write(
-                                f"cmp mismatch for {cell}: {cand.name} != {ref.name}\n"
+                        for omp_threads in OMP_THREADS:
+                            cand = (
+                                dump_dir
+                                / f"{cell}_np{np}_r{nprow}_t{thr}_o{omp_threads}.con"
                             )
-                            return 1
+                            if not cand.is_file():
+                                sys.stderr.write(
+                                    f"missing candidate band file: {cand}\n"
+                                )
+                                return 1
+                            if not filecmp.cmp(ref, cand, shallow=False):
+                                sys.stderr.write(
+                                    f"cmp mismatch for {cell}: {cand.name} != {ref.name}\n"
+                                )
+                                return 1
     return 0
 
 

@@ -132,6 +132,7 @@ private:
     void* destroy_ = nullptr;
     void* model_state_ = nullptr;
     void* hint_ = nullptr;
+    void* set_num_threads_ = nullptr;
     int abi_version_ = 0;
     int oracle_threads_ = 1;
     bool dead_ = false;
