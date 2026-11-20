@@ -30,13 +30,19 @@
 #include "ArrowheadSpectrum.h"
 #include "ExtendedReal.h"
 
-// Eigen 3.4's lapacke.h does not declare the Fortran dsyevr_ entry. Keep
-// the declaration when EIGEN_USE_LAPACKE selects that header.
+// Eigen 3.4's lapacke.h does not declare the Fortran dsyevr_ entry. The
+// stdpar backend includes the system lapack.h, which does, and on this
+// platform that declaration carries the hidden Fortran string lengths.
+// A second declaration conflicts, so the local one is only for builds
+// that have not included lapack.h.
+#ifndef LAPACK_dsyevr
 extern "C" {
 void dsyevr_(char*, char*, char*, int*, double*, int*, double*, double*, int*,
              int*, double*, int*, double*, double*, int*, int*, double*, int*,
              int*, int*, int*);
 }
+#define LAPACK_dsyevr(...) ::dsyevr_(__VA_ARGS__)
+#endif
 
 namespace {
 
@@ -409,11 +415,6 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 
 class LapackRrrLib {
 public:
-    using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              int*, int*, int*);
-
     static LapackRrrLib& instance()
     {
         static LapackRrrLib lib;
@@ -422,7 +423,7 @@ public:
 
     bool available() const noexcept
     {
-        return dsyevr_fn_ != nullptr;
+        return true;
     }
 
     bool allEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
@@ -511,10 +512,10 @@ private:
         int info = 0;
         double work_query = 0.0;
         int iwork_query = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), &work_query, &lwork,
-                   &iwork_query, &liwork, &info);
+        LAPACK_dsyevr(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
+                      &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
+                      evecs.data(), &ldz, isuppz.data(), &work_query, &lwork,
+                      &iwork_query, &liwork, &info);
         if (info != 0) return false;
 
         lwork = std::max(1, static_cast<int>(std::ceil(work_query)));
@@ -524,17 +525,15 @@ private:
         a = sym;
         info = 0;
         m = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), work.data(), &lwork,
-                   iwork.data(), &liwork, &info);
+        LAPACK_dsyevr(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
+                      &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
+                      evecs.data(), &ldz, isuppz.data(), work.data(), &lwork,
+                      iwork.data(), &liwork, &info);
         if (info != 0 || m < 0 || m > n) return false;
         if (m > 0)
             gpr::linalg::canonicalizeEigenpairs(evals.head(m), evecs.leftCols(m));
         return true;
     }
-
-    dsyevr_t dsyevr_fn_ = &::dsyevr_;
 
     LapackRrrLib() = default;
 };
