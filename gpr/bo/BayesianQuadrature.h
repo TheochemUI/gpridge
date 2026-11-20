@@ -7,6 +7,7 @@
 
 #include <Eigen/Dense>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -21,6 +22,17 @@ namespace gpr::bo {
 class BayesianQuadratureInferenceError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
+};
+
+/// A posterior could not be built at one hyperparameter vector: the
+/// covariance did not factor, or a leave-one-out precision was not positive.
+/// The hyperparameter optimizer scores such a trial point as infinite and
+/// counts it in `BayesianQuadratureFitReport::failed_trials`; it throws a
+/// plain `BayesianQuadratureInferenceError` when every trial point failed.
+class BayesianQuadratureNumericalError
+    : public BayesianQuadratureInferenceError {
+public:
+    using BayesianQuadratureInferenceError::BayesianQuadratureInferenceError;
 };
 
 enum class BayesianQuadratureKernel {
@@ -155,12 +167,24 @@ struct BayesianQuadratureFitReport {
     double signal_variance = 0.0;
     double noise_variance = 0.0;
     int optimizer_iterations = 0;
+    /// Trial points of the last hyperparameter optimization whose posterior
+    /// could not be built (see BayesianQuadratureNumericalError).
+    int failed_trials = 0;
 };
 
 struct BayesianQuadratureSelection {
     std::vector<int> indices;
     Eigen::VectorXd reductions;
 };
+
+namespace testing {
+/// Test-only fault injection: `fault(trial)` returns true to make the
+/// `trial`-th (0-based) objective evaluation of a hyperparameter optimization
+/// fail with a BayesianQuadratureNumericalError. The hook is per thread; an
+/// empty function removes it.
+using HyperparameterTrialFault = std::function<bool(int trial)>;
+void setHyperparameterTrialFault(HyperparameterTrialFault fault);
+}  // namespace testing
 
 class BayesianQuadratureModel {
 public:
