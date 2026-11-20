@@ -646,6 +646,8 @@ class Session:
             elif b.kind == "cpp":
                 flags = ["-I", str(ROOT), "-I", str(ROOT / "include"), "-I", str(libdir)]
                 flags += build_cxx_flags(libdir)
+                if "-DGPR_USE_STDPAR" in flags:
+                    link.append("-ltbb")
             else:
                 flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
                 fsrc = ROOT / "fortran" / "gpr_optim.f90"
