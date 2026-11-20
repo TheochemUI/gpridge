@@ -1,0 +1,1 @@
+The meson test `docs_fortran_reference` runs `scripts/gen_fortran_reference.py --check`, and `scripts/check_c_api_reference.py` also reports a function-table row whose first cell names a function in another form than `=gpr_name=`, which the one-row count would miss.
