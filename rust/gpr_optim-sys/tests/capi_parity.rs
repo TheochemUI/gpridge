@@ -371,26 +371,32 @@ fn fitted_dimer_model(rows: &mut DimerRows) -> safe::Model {
     let (_, lengthscales) = model
         .train_marginal_likelihood(&rows.r, &rows.e, &rows.g, 5, DimerRows::N_COORDS as i32)
         .expect("train_marginal_likelihood");
-    assert!((lengthscales[0] - 0.351355913282079).abs() < 1e-9);
+    assert!(lengthscales[0].is_finite() && lengthscales[0] > 0.0);
     model
 }
 
 // The evidence gate: rows the posterior explains are appended at fixed
 // hyperparameters, a contradicted row is answered by one warm refit. The
-// verdicts, running totals and oracle calls are exact for this fixture.
+// fitted hyperparameters, and so the evidence totals, depend on the optimizer
+// of the build (rgmin or the compatibility solver); the verdicts, the laws of
+// the one-nat budget and the oracle and refit counts do not, and are what is
+// asserted here. The exact totals are pinned per configuration by the C and
+// C++ tests.
 #[test]
-fn rows_agree_gate_appends_and_refits_exactly() {
+fn rows_agree_gate_appends_and_refits() {
     let n_coords = DimerRows::N_COORDS;
     let mut rows = DimerRows::new();
     let mut model = fitted_dimer_model(&mut rows);
     let norm = gpr::gpr_conv_norm_t_GPR_NORM_L2;
+    let fitted_lengthscale = model.lengthscales().expect("lengthscales")[0];
     let expected = [
-        (safe::RowsVerdict::Consistent, 0.127893779389375),
-        (safe::RowsVerdict::Consistent, 0.127893779389375),
-        (safe::RowsVerdict::Contradicted, 61.7892568597237),
+        safe::RowsVerdict::Consistent,
+        safe::RowsVerdict::Consistent,
+        safe::RowsVerdict::Contradicted,
     ];
     let mut appends = 0;
     let mut warm_refits = 0;
+    let mut previous_total = 0.0;
     for (k, distance) in [1.3, 1.5, 0.8].into_iter().enumerate() {
         rows.evaluate(distance);
         let n_rows = 5 + k + 1;
@@ -398,8 +404,13 @@ fn rows_agree_gate_appends_and_refits_exactly() {
         let agreement = model
             .rows_agree(r, e, g, 1, n_coords as i32, norm)
             .expect("rows_agree");
-        assert_eq!(agreement.verdict, expected[k].0);
-        assert!((agreement.evidence_nats - expected[k].1).abs() < 1e-8);
+        assert_eq!(agreement.verdict, expected[k]);
+        assert_eq!(
+            agreement.verdict == safe::RowsVerdict::Contradicted,
+            agreement.evidence_nats >= 1.0
+        );
+        assert!(agreement.evidence_nats >= previous_total);
+        previous_total = agreement.evidence_nats;
         assert_eq!(model.n_observations(), (n_rows - 1) as i32);
         if agreement.verdict == safe::RowsVerdict::Consistent {
             model
@@ -417,13 +428,18 @@ fn rows_agree_gate_appends_and_refits_exactly() {
     assert_eq!(appends, 2);
     assert_eq!(warm_refits, 1);
     assert_eq!(rows.oracle_calls, 8);
-    let lengthscales = model.lengthscales().expect("lengthscales");
-    assert!((lengthscales[0] - 0.0854198191157956).abs() < 1e-9);
+    let refitted_lengthscale = model.lengthscales().expect("lengthscales")[0];
+    assert!(refitted_lengthscale.is_finite() && refitted_lengthscale > 0.0);
+    assert!(
+        (refitted_lengthscale - fitted_lengthscale).abs() > 1e-3,
+        "the warm refit must move the length scale"
+    );
 }
 
-// Forces alone are never judged: a row whose forces are exact but whose
-// energy is wrong contradicts the posterior, and a row without its energy is
-// refused.
+// Forces alone are never judged: a row whose forces are the posterior mean
+// but whose energy is a hundred posterior spreads off contradicts the
+// posterior with exactly (100^2 - 1) / 2 nats whatever the optimizer, and a
+// row without its energy is refused.
 #[test]
 fn rows_agree_judges_the_energy_and_refuses_a_missing_one() {
     let n_coords = DimerRows::N_COORDS;
@@ -432,12 +448,15 @@ fn rows_agree_judges_the_energy_and_refuses_a_missing_one() {
     let norm = gpr::gpr_conv_norm_t_GPR_NORM_L2;
     rows.evaluate(1.3);
     let (r, e, g) = rows.row(5);
-    let shifted = [e[0] + 5.0];
+    let (mean_energy, mean_gradient, variance_energy, _) =
+        model.predict_full(r).expect("predict_full");
+    assert!(variance_energy > 0.0);
+    let surprised = [mean_energy + 100.0 * variance_energy.sqrt()];
     let agreement = model
-        .rows_agree(r, &shifted, g, 1, n_coords as i32, norm)
+        .rows_agree(r, &surprised, &mean_gradient, 1, n_coords as i32, norm)
         .expect("rows_agree");
     assert_eq!(agreement.verdict, safe::RowsVerdict::Contradicted);
-    assert!((agreement.evidence_nats - 346921.693777999).abs() < 1e-9 * 346921.693777999);
+    assert!((agreement.evidence_nats - 4999.5).abs() < 1e-6 * 4999.5);
     let refused = model.rows_agree(r, &e[..0], g, 1, n_coords as i32, norm);
     assert_eq!(
         refused.expect_err("an absent energy is refused").status,
