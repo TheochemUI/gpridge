@@ -94,14 +94,21 @@ def main(argv: list[str]) -> int:
             (path for name, path in libraries.items() if name.startswith("libopenblas")),
             None,
         )
-        if foreign or not _host_libdir(libmpi) or openblas is None or not _host_libdir(openblas):
+        if (
+            foreign
+            or not _host_libdir(libmpi)
+            or (openblas is not None and not _host_libdir(openblas))
+        ):
             print(
                 f"{binary}: system resolution rpath={entries} mpi={libmpi} "
                 f"openblas={openblas}",
                 file=sys.stderr,
             )
             return 1
-        print(f"{binary}: system MPI/OpenBLAS -> {libmpi}, {openblas}")
+        print(
+            f"{binary}: system MPI -> {libmpi}; "
+            f"OpenBLAS -> {openblas or 'static-or-not-needed'}"
+        )
         return 0
     if not host_entries:
         print(f"{binary}: RPATH/RUNPATH has no host /usr/lib")

@@ -53,7 +53,10 @@ int atomicNumberFromSymbol(const std::string& sym)
         {"Zn", 30}, {"Br", 35}, {"Pd", 46}, {"I", 53},  {"Pt", 78}, {"Au", 79},
     };
     const auto it = kTable.find(sym);
-    return it != kTable.end() ? it->second : 6;
+    if (it == kTable.end())
+        throw std::invalid_argument("unsupported element symbol in fixture: " +
+                                    sym);
+    return it->second;
 }
 
 std::string symbolFromAtomicNumber(int z)
@@ -65,7 +68,10 @@ std::string symbolFromAtomicNumber(int z)
         {30, "Zn"}, {35, "Br"}, {46, "Pd"}, {53, "I"},  {78, "Pt"}, {79, "Au"},
     };
     const auto it = kRev.find(z);
-    return it != kRev.end() ? it->second : "C";
+    if (it == kRev.end())
+        throw std::invalid_argument("unsupported atomic number in fixture: " +
+                                    std::to_string(z));
+    return it->second;
 }
 
 struct CellEndpoints {
