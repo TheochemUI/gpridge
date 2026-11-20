@@ -5866,9 +5866,9 @@ double AtomicDimer::performSurrogateRotation(gpr::Observation& middle_point,
             std::abs(norm_product - alignment) <= orientation_tol)
             cached_hssvd_curvature = hssvd_ritz_curvature;
     }
-    curvature = calculateCurvature(
-        orient, approx_obs, use_hssvd_analytic_curvature_ && hssvd_mode_ready,
-        cached_hssvd_curvature);
+    curvature =
+        calculateCurvature(orient, approx_obs, use_hssvd_analytic_curvature_,
+                           cached_hssvd_curvature);
 
     return curvature;
 }
