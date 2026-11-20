@@ -504,6 +504,14 @@ elif linalg_backend == 'kokkos'
                 if simd_baseline != '' and simd_arg in gpr_optim_args
                     gpr_optim_cuda_args += ['-Xcompiler=' + simd_arg]
                 endif
+                # A Kokkos installation with both OpenMP and CUDA refuses a
+                # translation unit compiled without OpenMP. Its CMake target
+                # carries the flag in a generator expression Meson does not
+                # evaluate, so the device units name it and link the runtime.
+                if 'OPENMP' in kokkos_devices
+                    gpr_optim_cuda_args += ['-Xcompiler=-fopenmp']
+                    kokkos_deps += dependency('openmp', language: 'cpp')
+                endif
                 kokkos_deps += dependency(
                     'CUDAToolkit',
                     method: 'cmake',
