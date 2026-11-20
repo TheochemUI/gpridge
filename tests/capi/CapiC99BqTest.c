@@ -780,6 +780,48 @@ static void test_extra_noise_change_is_all_or_nothing(void)
     gpr_bq_destroy(bq);
 }
 
+/* The covariance is read through one triangle, so an asymmetric matrix is
+ * refused rather than integrated as a different one. */
+static void test_asymmetric_covariance_is_refused(void)
+{
+    gpr_bq_config_t c = scenario_config();
+    gpr_bq_uncertainty_t uncertainty;
+    const double x[8] = {0.15, 0.2, 0.25, 0.85, 0.75, 0.25, 0.9, 0.8};
+    const double y[4] = {0.2, 1.1, -0.3, 0.7};
+    const double noise[4] = {1e-5, 1e-5, 1e-5, 1e-5};
+    const double lo[2] = {0.0, 0.0}, hi[2] = {1.0, 1.0}, mu[2] = {0.5, 0.5};
+    const double symmetric[4] = {0.05, 0.0, 0.0, 0.05};
+    const double skewed[4] = {0.05, 0.9, 0.0, 0.05};
+    double m = -1.0, v = -1.0, mass = -1.0, kept;
+    gpr_bq_t bq;
+
+    c.dimension = 2;
+    c.magn_sigma2 = 1.0;
+    c.lengthscale = 0.45;
+    bq = gpr_bq_create(&c);
+    CHECK(gpr_bq_train_checked(bq, x, 8, y, 4, noise, 4, 4, 2) == GPR_SUCCESS);
+    CHECK(gpr_bq_integrate_measure_checked(bq, GPR_BQ_MEASURE_GAUSSIAN, lo, 2,
+                                           hi, 2, mu, 2, symmetric, 4, 2, &m,
+                                           &v, &mass) == GPR_SUCCESS);
+    kept = m;
+    m = v = mass = -1.0;
+    CHECK(gpr_bq_integrate_measure_checked(bq, GPR_BQ_MEASURE_GAUSSIAN, lo, 2,
+                                           hi, 2, mu, 2, skewed, 4, 2, &m, &v,
+                                           &mass) == GPR_ERR_INVALID_ARG);
+    CHECK(strstr(gpr_last_error(), "not symmetric") != NULL);
+    CHECK(m == -1.0 && v == -1.0 && mass == -1.0);
+    uncertainty.mean = -1.0;
+    CHECK(gpr_bq_integrate_uncertainty_checked(
+              bq, GPR_BQ_MEASURE_GAUSSIAN, lo, 2, hi, 2, mu, 2, skewed, 4, 2,
+              &uncertainty) == GPR_ERR_INVALID_ARG);
+    CHECK(uncertainty.mean == -1.0);
+    CHECK(gpr_bq_integrate_measure_checked(bq, GPR_BQ_MEASURE_GAUSSIAN, lo, 2,
+                                           hi, 2, mu, 2, symmetric, 4, 2, &m,
+                                           &v, &mass) == GPR_SUCCESS);
+    CHECK(m == kept);
+    gpr_bq_destroy(bq);
+}
+
 int main(void)
 {
     test_queries_and_state();
@@ -795,6 +837,7 @@ int main(void)
     test_reference_fit();
     test_singular_covariance_status();
     test_extra_noise_change_is_all_or_nothing();
+    test_asymmetric_covariance_is_refused();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

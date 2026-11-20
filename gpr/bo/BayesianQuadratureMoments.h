@@ -286,10 +286,29 @@ inline double maternMixtureBoxCross(const MaternMixture& rule,
     return static_cast<double>(sum);
 }
 
+/// A covariance is read through its lower triangle by the Cholesky factor, so
+/// an asymmetric matrix would be integrated as a different, symmetric one.
+/// Reject it instead. The tolerance is roundoff of the matrix's own scale.
+inline void requireSymmetricCovariance(const Eigen::MatrixXd& covariance)
+{
+    if (covariance.rows() != covariance.cols()) {
+        throw std::invalid_argument(
+            "Gaussian measure covariance is not square");
+    }
+    const double scale = covariance.cwiseAbs().maxCoeff();
+    const double asymmetry =
+        (covariance - covariance.transpose()).cwiseAbs().maxCoeff();
+    if (!(asymmetry <= 1e-12 * scale)) {
+        throw std::invalid_argument(
+            "Gaussian measure covariance is not symmetric");
+    }
+}
+
 inline double squaredExponentialGaussianMean(
     const Eigen::VectorXd& point, const Eigen::VectorXd& mean,
     const Eigen::MatrixXd& covariance, const Eigen::VectorXd& lengthscales)
 {
+    requireSymmetricCovariance(covariance);
     const Eigen::Index dimension = lengthscales.size();
     Eigen::MatrixXd shifted = covariance;
     double log_det_length = 0.0;
@@ -312,6 +331,7 @@ inline double squaredExponentialGaussianMean(
 inline double squaredExponentialGaussianDouble(
     const Eigen::MatrixXd& covariance, const Eigen::VectorXd& lengthscales)
 {
+    requireSymmetricCovariance(covariance);
     const Eigen::Index dimension = lengthscales.size();
     Eigen::MatrixXd shifted = 2.0 * covariance;
     double log_det_length = 0.0;
