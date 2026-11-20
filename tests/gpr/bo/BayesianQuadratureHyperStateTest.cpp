@@ -255,3 +255,66 @@ TEST(BayesianQuadratureHyperState, AFailedExtraNoiseChangeKeepsTheValueAndFit)
     model.setExtraNoiseVariance(0.02);
     EXPECT_EQ(model.extraNoiseVariance(), 0.02);
 }
+
+namespace {
+
+BayesianQuadratureConfig singlePointConfig(BayesianQuadratureHyperMode mode)
+{
+    BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = mode;
+    return config;
+}
+
+}  // namespace
+
+TEST(BayesianQuadratureHyperState, OneUnboundedPointFitsInEveryPriorMode)
+{
+    const BayesianQuadratureHyperMode modes[] = {
+        BayesianQuadratureHyperMode::MarginalLikelihood,
+        BayesianQuadratureHyperMode::Map,
+        BayesianQuadratureHyperMode::TpMarginal,
+        BayesianQuadratureHyperMode::Marginalized,
+    };
+    Eigen::MatrixXd point(1, 1);
+    point << 0.5;
+    Eigen::VectorXd value(1);
+    value << 1.0;
+    for (const BayesianQuadratureHyperMode mode: modes) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        BayesianQuadratureModel model(singlePointConfig(mode));
+        ASSERT_NO_THROW(model.train(point, value, Eigen::VectorXd::Zero(1)));
+        ASSERT_TRUE(model.trained());
+        const Eigen::VectorXd scales = model.lengthscales();
+        ASSERT_EQ(scales.size(), 1);
+        EXPECT_TRUE(std::isfinite(scales[0]));
+        EXPECT_GT(scales[0], 0.0);
+        Eigen::VectorXd mean;
+        Eigen::VectorXd variance;
+        model.predict(point, mean, &variance);
+        EXPECT_NEAR(mean[0], 1.0, 1e-9);
+        EXPECT_TRUE(std::isfinite(variance[0]));
+        EXPECT_GE(variance[0], 0.0);
+    }
+}
+
+TEST(BayesianQuadratureHyperState, CoincidentUnboundedPointsFitInEveryPriorMode)
+{
+    const BayesianQuadratureHyperMode modes[] = {
+        BayesianQuadratureHyperMode::Map,
+        BayesianQuadratureHyperMode::TpMarginal,
+        BayesianQuadratureHyperMode::Marginalized,
+    };
+    Eigen::MatrixXd points(2, 1);
+    points << 0.25, 0.25;
+    Eigen::VectorXd values(2);
+    values << 0.9, 1.1;
+    for (const BayesianQuadratureHyperMode mode: modes) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        BayesianQuadratureModel model(singlePointConfig(mode));
+        ASSERT_NO_THROW(
+            model.train(points, values, Eigen::VectorXd::Constant(2, 1e-2)));
+        EXPECT_TRUE(std::isfinite(model.lengthscales()[0]));
+        EXPECT_GT(model.lengthscales()[0], 0.0);
+    }
+}
