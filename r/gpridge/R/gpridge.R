@@ -460,9 +460,22 @@ dimer_search <- function(force, atoms, positions, orientation,
 
 #' Bayesian quadrature model (ABI 1.15)
 #'
-#' `config` is a named list using fields of `gpr_bq_config_t`.
-#' @param config Named configuration overrides.
-#' @return A managed `gpr_bq` handle.
+#' Calls `gpr_bq_create`. `config` is a named list of `gpr_bq_config_t`
+#' fields: `dimension`, `kernel` (a `GPR_BQ_KERNEL_*` value of
+#' [gpr_constants()]), `ard`, `hyper_mode` (a `GPR_BQ_HYPER_*` value),
+#' `magn_sigma2`, `lengthscale`, `extra_sigma2`, `optimize_extra_sigma2`,
+#' `jitter_sigma2`, `kappa_max`, `use_prior_mean`, `ls_prior_mu`,
+#' `ls_prior_s2`, `ls_prior_nu`, `tp_hyperprior_a`, `tp_hyperprior_b`,
+#' `quad_nodes`, `gl_max_panels`, `max_iter`, `tol_func`, `tol_sol`,
+#' `report_level` and `interpolate_candidate_noise`. A field that is left
+#' out keeps its value from `gpr_bq_config_defaults()`, and a name outside
+#' this list is not read.
+#'
+#' @param config Named list of configuration overrides.
+#' @return A `gpr_bq` handle. Its finalizer calls `gpr_bq_destroy`. An
+#'   invalid configuration raises `gpridge_error` with status
+#'   `GPR_ERR_INVALID_ARG`, and a kernel and option combination that this
+#'   build lacks raises it with `GPR_ERR_UNSUPPORTED`.
 #' @export
 bq_create <- function(config = list()) {
   .Call("gpridge_bq_create", config, PACKAGE = "gpridge")
@@ -470,19 +483,79 @@ bq_create <- function(config = list()) {
 
 #' Invoke a Bayesian quadrature operation
 #'
-#' This complete low-level surface accepts the operation names `reset`,
-#' `dimension`, `n_observations`, `n_lengthscales`, `train`, `append`,
-#' `fit_hyperparameters`, `lengthscales`, `set_lengthscales`, and
-#' `train_bounded`. Signal and noise variance getters and setters, `predict`,
-#' kernel integrals, cumulative
-#' integrals and samples, candidate selection, and LOO calibration.
-#' `fit_hyperparameters` returns a list whose `failed_trials` entry counts the
-#' optimizer trial points whose posterior could not be built; a fit in which
-#' every trial failed raises `gpridge_error` instead.
+#' The complete low-level surface over the `gpr_bq_*` functions of the C
+#' API, which the other `bq_` functions call.
+#'
+#' `...` holds the named arguments of the operation and is passed without
+#' coercion: matrices hold one point per row, vectors are numeric, `lower`,
+#' `upper` and `mean` have `dimension` entries and `covariance` has
+#' `dimension^2`. A failed C call raises `gpridge_error` with the C status,
+#' and a box, measure or basis argument of the wrong type or length raises it
+#' with `GPR_ERR_INVALID_ARG`. The operations, with their arguments and
+#' results:
+#'
+#' \describe{
+#'   \item{`reset`}{Configuration fields as in [bq_create()]. Drops every
+#'     observation and the stored box, and returns `bq`.}
+#'   \item{`dimension`, `n_observations`, `n_lengthscales`}{No arguments;
+#'     one integer.}
+#'   \item{`train`, `train_bounded`, `append`}{As [bq_train()] and
+#'     [bq_train_bounded()]: `x`, `y`, `noise_var`, with `lower` and `upper`
+#'     for `train_bounded`. `append` adds rows to a trained model and takes
+#'     `refit`, `TRUE` to infer the hyperparameters again. Return `bq`.}
+#'   \item{`fit_hyperparameters`}{`mode`, a `GPR_BQ_HYPER_*` value, which
+#'     becomes the configured treatment. A list of `objective`,
+#'     `log_determinant`, `quadratic`, `signal_variance`, `noise_variance`,
+#'     `n_lengthscales`, `optimizer_iterations`, `failed_trials` and
+#'     `lengthscales`. `failed_trials` counts the optimizer trial points
+#'     whose posterior could not be built; a fit in which every trial failed
+#'     raises `gpridge_error` instead.}
+#'   \item{`lengthscales`, `magn_sigma2`, `extra_sigma2`}{No arguments; the
+#'     current length scales, signal variance or extra noise variance.}
+#'   \item{`set_lengthscales`, `set_magn_sigma2`, `set_extra_sigma2`}{`values`
+#'     (one per length scale) or `value`. A trained model is refit; a refit
+#'     that fails leaves the model and the stored value unchanged. Return
+#'     `bq`.}
+#'   \item{`get_basis`, `set_basis`}{The active `GPR_BQ_BASIS_*` value, and
+#'     [bq_set_basis()] through `basis`, which returns 0.}
+#'   \item{`predict`}{As [bq_predict()].}
+#'   \item{`kernel_mean`}{`lower`, `upper` and `x`: the integral of
+#'     `k(t, x_i)` over the box for each row `x_i`.}
+#'   \item{`kernel_double_integral`}{`lower` and `upper`: the integral of `k`
+#'     over the box in both arguments.}
+#'   \item{`integrate`, `integrate_report`}{As [bq_integrate()] without and
+#'     with `report`.}
+#'   \item{`integrate_measure`, `integrate_uncertainty`}{As
+#'     [bq_integrate_measure()] and [bq_integrate_uncertainty()]; `kind` is
+#'     one integer.}
+#'   \item{`integrate_cumulative`}{`lower` and `upper_limits`, a matrix of
+#'     nested upper corners. The joint posterior of the integrals from
+#'     `lower` to each row: a list of `mean` and the `covariance` matrix.}
+#'   \item{`sample_cumulative`}{As `integrate_cumulative`, plus `n_draws` and
+#'     `seed`. A matrix with one joint draw per row and one column per upper
+#'     limit, deterministic in `seed`. Each draw picks a quadrature model by
+#'     its posterior weight and samples it, a Student-t with one shared
+#'     scale when the amplitude is marginalized.}
+#'   \item{`candidate_variance_reduction`}{`lower`, `upper`, `candidates` (a
+#'     matrix) and `noise_var` (one variance per candidate, or `NULL` for the
+#'     configured candidate noise). The reduction of the integral variance
+#'     that one more observation at each candidate brings, scaled as the
+#'     variance of [bq_integrate()].}
+#'   \item{`select_batch_candidates`}{As `candidate_variance_reduction`, plus
+#'     `batch_size`. A greedy batch, each choice conditioned on the earlier
+#'     ones: a list of zero-based `indices` into the candidate rows and the
+#'     `reductions` of each step.}
+#'   \item{`calibrate_loo`, `calibrate_loo_scores`}{`nominal_probability`,
+#'     a central probability in (0, 1). The closed-form leave-one-out
+#'     calibration summary, a list with the fields of
+#'     `gpr_calibration_report_t`. `calibrate_loo_scores` returns it as
+#'     `report` with `z_scores`, one per observation, each predicted from all
+#'     the other observations, coincident ones included.}
+#' }
 #' @param bq A `gpr_bq` handle.
 #' @param operation Operation name.
-#' @param ... Named payload values.
-#' @return The operation result.
+#' @param ... Named arguments of the operation.
+#' @return The result of the operation, listed above.
 #' @export
 bq_call <- function(bq, operation, ...) {
   .Call("gpridge_bq_call", bq, as.character(operation), list(...),
@@ -490,6 +563,19 @@ bq_call <- function(bq, operation, ...) {
 }
 
 #' Train a Bayesian quadrature model
+#'
+#' Calls `gpr_bq_train_checked`, which replaces the observations and infers
+#' the integration box from the training extrema. The hyperparameters are
+#' then inferred with the configured treatment.
+#'
+#' @param bq A `gpr_bq` handle.
+#' @param x Numeric matrix, one observation per row and `dimension` columns.
+#'   A vector is one column.
+#' @param y Numeric vector, one value per row of `x`.
+#' @param noise_var Numeric vector, the non-negative noise variance of each
+#'   observation.
+#' @return `bq`, invisibly. A failed fit raises `gpridge_error` and leaves
+#'   the model unchanged.
 #' @export
 bq_train <- function(bq, x, y, noise_var) {
   bq_call(bq, "train", x = as.matrix(x), y = as.numeric(y),
@@ -499,9 +585,15 @@ bq_train <- function(bq, x, y, noise_var) {
 
 #' Train a Bayesian quadrature model on an explicit box
 #'
-#' `lower` and `upper` are finite, `lower < upper` in every coordinate, and
-#' every training row lies in the closed box. The stored box is used when
-#' length scales are fitted.
+#' Calls `gpr_bq_train_bounded_checked`. `lower` and `upper` are finite,
+#' `lower < upper` in every coordinate, and every training row lies in the
+#' closed box. The stored box is used when length scales are fitted, and
+#' rows appended later must lie in it.
+#'
+#' @inheritParams bq_train
+#' @param lower,upper Numeric vectors of `dimension` box corners.
+#' @return `bq`, invisibly. A failed fit raises `gpridge_error` and leaves
+#'   the model unchanged.
 #' @export
 bq_train_bounded <- function(bq, x, y, noise_var, lower, upper) {
   bq_call(bq, "train_bounded", x = as.matrix(x), y = as.numeric(y),
@@ -511,10 +603,31 @@ bq_train_bounded <- function(bq, x, y, noise_var, lower, upper) {
 }
 
 #' Predict scalar GP means and variances
+#'
+#' Calls `gpr_bq_predict_batch_checked`.
+#'
+#' @param bq A trained `gpr_bq` handle.
+#' @param x Numeric matrix, one query per row and `dimension` columns. A
+#'   vector is one column.
+#' @return A list of the posterior `mean` and `variance` at each query. The
+#'   variances are of the latent function, without observation noise.
 #' @export
 bq_predict <- function(bq, x) bq_call(bq, "predict", x = as.matrix(x))
 
 #' Integrate the scalar GP over a box
+#'
+#' Calls `gpr_bq_integrate_checked`, or `gpr_bq_integrate_report_checked`
+#' when `report` is `TRUE`.
+#'
+#' @param bq A trained `gpr_bq` handle.
+#' @param lower,upper Numeric vectors of `dimension` box corners.
+#' @param report `TRUE` to return the decomposition of the variance.
+#' @return A list of the integral `mean` and `variance`. With `report`, the
+#'   list has the fields of `gpr_bq_integral_report_t`: `mean`, `variance`,
+#'   `std_dev`, `prior_integral_variance`, `explained_variance`,
+#'   `mean_shift_variance`, `aleatoric_variance`, `epistemic_variance`,
+#'   `hyperparameter_variance`, `loo_calibration_scale`, `tp_variance_scale`,
+#'   `condition_number`, `effective_nugget` and `quadrature_models`.
 #' @export
 bq_integrate <- function(bq, lower, upper, report = FALSE) {
   bq_call(bq, if (isTRUE(report)) "integrate_report" else "integrate",
@@ -522,6 +635,21 @@ bq_integrate <- function(bq, lower, upper, report = FALSE) {
 }
 
 #' Integrate under a Lebesgue box, a uniform box, or a Gaussian measure
+#'
+#' Calls `gpr_bq_integrate_measure_checked`. A box measure reads `lower` and
+#' `upper`; a Gaussian reads `mean` and `covariance`. The arguments that the
+#' measure does not read may have any length.
+#'
+#' @param bq A trained `gpr_bq` handle.
+#' @param kind `GPR_BQ_MEASURE_LEBESGUE_BOX`, `GPR_BQ_MEASURE_UNIFORM_BOX` or
+#'   `GPR_BQ_MEASURE_GAUSSIAN` of [gpr_constants()].
+#' @param lower,upper Numeric vectors of `dimension` box corners.
+#' @param mean Numeric vector of `dimension` entries.
+#' @param covariance Symmetric positive definite matrix, or its
+#'   `dimension^2` entries.
+#' @return A list of the integral `mean`, its `variance`, and the
+#'   `measure_mass`: the box volume, or one for the uniform and Gaussian
+#'   measures.
 #' @export
 bq_integrate_measure <- function(bq, kind, lower = numeric(), upper = numeric(),
                                  mean = numeric(), covariance = numeric()) {
@@ -531,6 +659,16 @@ bq_integrate_measure <- function(bq, kind, lower = numeric(), upper = numeric(),
 }
 
 #' Split integral uncertainty by source
+#'
+#' Calls `gpr_bq_integrate_uncertainty_checked`, with the measure arguments
+#' of [bq_integrate_measure()].
+#'
+#' @inheritParams bq_integrate_measure
+#' @return A list with the fields of `gpr_bq_uncertainty_t`: `mean`,
+#'   `variance`, `gp_variance`, `observation_noise_variance`,
+#'   `hyperparameter_variance`, `numerical_abs_tolerance`,
+#'   `loo_predictive_scale`, `variance_model`, `measure_mass` and
+#'   `quadrature_models`.
 #' @export
 bq_integrate_uncertainty <- function(bq, kind, lower = numeric(),
                                      upper = numeric(), mean = numeric(),
@@ -541,6 +679,16 @@ bq_integrate_uncertainty <- function(bq, kind, lower = numeric(),
 }
 
 #' Select a Bayes-Sard basis
+#'
+#' Calls `gpr_bq_set_basis`. A trained model is rebuilt with the new basis.
+#'
+#' @param bq A `gpr_bq` handle.
+#' @param basis `GPR_BQ_BASIS_NONE`, `GPR_BQ_BASIS_CONSTANT` or
+#'   `GPR_BQ_BASIS_AFFINE` of [gpr_constants()], or
+#'   `GPR_BQ_BASIS_FOLLOW_CONFIG` to follow `use_prior_mean`.
+#' @return `bq`, invisibly. A basis that the observations cannot determine
+#'   raises `gpridge_error` with status `GPR_ERR_INVALID_ARG` and leaves the
+#'   model unchanged.
 #' @export
 bq_set_basis <- function(bq, basis) {
   bq_call(bq, "set_basis", basis = as.integer(basis))
