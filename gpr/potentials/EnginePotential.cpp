@@ -55,6 +55,7 @@ using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*, const int*,
 using state_fn = unsigned long long (*)(const RgpotEnginePot*);
 using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
                         std::size_t);
+using set_num_threads_fn = int (*)(RgpotEnginePot*, int, int);
 
 /// Directory of the libtorch_cpu the loader brought in with @p handle,
 /// or empty when the engine does not use torch.
@@ -182,6 +183,7 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->destroy_ = reinterpret_cast<void*>(destroy);
     self->model_state_ = dlsym(handle, "rgpot_engine_model_state");
     self->hint_ = dlsym(handle, "rgpot_engine_hint");
+    self->set_num_threads_ = dlsym(handle, "rgpot_engine_set_num_threads");
     self->abi_version_ = version;
     self->oracle_threads_ = oracle_threads;
     self->library_ = library;
@@ -191,6 +193,12 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         map->l_name != nullptr && map->l_name[0] != '\0') {
         self->resolved_path_ = map->l_name;
     }
+    try {
+        self->setThreadCount(oracle_threads);
+    } catch (const std::exception& exception) {
+        err = library + ": " + exception.what();
+        return nullptr;
+    }
     return self;
 }
 
@@ -199,6 +207,15 @@ void EnginePotential::setThreadCount(int threads)
     if (threads < 1)
         throw std::invalid_argument(
             "engine oracle thread count must be at least 1");
+    if (set_num_threads_ != nullptr) {
+        const int status = reinterpret_cast<set_num_threads_fn>(
+            set_num_threads_)(static_cast<RgpotEnginePot*>(pot_), threads, 1);
+        // Status 3 is the documented "no tensor runtime" response. The
+        // OpenMP scope still controls a classical engine.
+        if (status != 0 && status != 3)
+            throw std::runtime_error(
+                "engine rejected its explicit thread count");
+    }
     oracle_threads_ = threads;
 }
 

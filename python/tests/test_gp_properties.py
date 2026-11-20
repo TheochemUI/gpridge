@@ -175,7 +175,18 @@ def test_energy_gradient_matches_central_difference(distance, rows):
     # dropped. h^2/length^2 = eps^(2/3) is far below 1, and doubling
     # that estimate covers the omitted h^4 term.
     truncation = 2.0 * abs(coarse - fine) / 3.0
-    roundoff = _UNIT_ROUNDOFF * (abs(energy_at(half)) + abs(energy_at(-half))) / half
+    energy_plus = energy_at(half)
+    energy_minus = energy_at(-half)
+    # Near a stationary point the two predicted energies can both be tiny
+    # although their kernel-weight dot products contain terms on the fitted
+    # signal scale. The forward-error bound for the subtraction must use
+    # that pre-cancellation scale, not only the rounded outputs.
+    signal_scale = np.sqrt(max(float(model._gp.get_magn_sigma2()), 0.0))
+    roundoff = (
+        _UNIT_ROUNDOFF
+        * (abs(energy_plus) + abs(energy_minus) + 2.0 * signal_scale)
+        / half
+    )
     # predict returns ASE forces. The energy derivative is their negative.
     analytic = -float(forces[0, 0])
     assert abs(analytic - fine) <= truncation + roundoff

@@ -708,6 +708,9 @@ TEST(DeterministicRanksThreadsTest,
     for (int j = 0; j < n_gemm; ++j)
         for (int i = 0; i < k_gemm; ++i)
             B(i, j) = std::cos(0.02 * (i + 1) - 0.04 * (j + 1));
+    const gpr::EigenMatrix symmetric =
+        A.leftCols(32).transpose() * A.leftCols(32) +
+        gpr::EigenMatrix::Identity(32, 32);
 
     constexpr int nobs = 48, nmodes = 210;
     gpr::EigenMatrix Design(nobs, nmodes);
@@ -753,6 +756,20 @@ TEST(DeterministicRanksThreadsTest,
             expectBitIdenticalBytes(C_out.data(), ref_C.data(),
                                     static_cast<std::size_t>(C_out.size()),
                                     "distributed_gemm_nn " + tag);
+            if (np > 1) {
+                Eigen::VectorXd evals;
+                gpr::EigenMatrix evecs;
+                const char* driver = nullptr;
+                ASSERT_TRUE(gpr::linalg::distributed_symmetric_eigen(
+                    symmetric, evals, evecs, &driver, st));
+                ASSERT_NE(driver, nullptr);
+                EXPECT_EQ(std::string(driver).find("serial"), std::string::npos)
+                    << "multi-rank eigensolve used a serial fallback: "
+                    << driver;
+                EXPECT_LT(
+                    (symmetric * evecs - evecs * evals.asDiagonal()).norm(),
+                    1e-10 * symmetric.norm());
+            }
 
             gpr::EigenMatrix U_out, V_out;
             Eigen::VectorXd S_out;
@@ -805,6 +822,9 @@ TEST(DeterministicRanksThreadsTest,
     const std::vector<int> grid_rows = {1};
 #endif
     const char* dump_dir = std::getenv("GPR_DUMP_BAND_CON_DIR");
+    const char* omp_threads = std::getenv("OMP_NUM_THREADS");
+    const std::string omp_label =
+        omp_threads != nullptr && omp_threads[0] != '\0' ? omp_threads : "1";
 
     for (const auto& spec: cases) {
         SCOPED_TRACE(spec.name);
@@ -864,7 +884,7 @@ TEST(DeterministicRanksThreadsTest,
                     const std::string out_path =
                         std::string(dump_dir) + "/" + spec.name + "_np" +
                         std::to_string(np) + "_r" + std::to_string(nprow) +
-                        "_t" + std::to_string(thr) + ".con";
+                        "_t" + std::to_string(thr) + "_o" + omp_label + ".con";
                     std::ofstream out(out_path, std::ios::binary);
                     ASSERT_TRUE(static_cast<bool>(out)) << out_path;
                     out.write(got.band_con.data(), static_cast<std::streamsize>(

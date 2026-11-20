@@ -201,7 +201,7 @@ TEST(EnginePotential, ForceAndBatchIsolateOracleOpenMpTeamFromLinalgThreads)
         observed_omp = 0.0;
         ASSERT_EQ(engine->force(2, x, kZ, kBox.data(), f, &e, &observed_omp),
                   0);
-        EXPECT_DOUBLE_EQ(observed_omp, 3.0);
+        EXPECT_DOUBLE_EQ(observed_omp, 33.0);
         std::array<unsigned char, sizeof f + sizeof e + sizeof observed_omp>
             bytes{};
         std::memcpy(bytes.data(), f, sizeof f);
@@ -221,7 +221,7 @@ TEST(EnginePotential, ForceAndBatchIsolateOracleOpenMpTeamFromLinalgThreads)
 
     double fb[6] = {}, eb[1] = {}, vb[1] = {};
     ASSERT_EQ(engine->forceBatch(1, 2, x, kZ, kBox.data(), fb, eb, vb), 0);
-    EXPECT_DOUBLE_EQ(vb[0], 3.0);
+    EXPECT_DOUBLE_EQ(vb[0], 33.0);
     EXPECT_EQ(omp_get_max_threads(), 4);
 
     EXPECT_THROW(engine->setThreadCount(0), std::invalid_argument);
