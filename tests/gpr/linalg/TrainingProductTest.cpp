@@ -6,8 +6,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
-#include <quadmath.h>
 
+#include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/TrainingCholesky.h"
 #include "../../../gpr/linalg/TrainingProduct.h"
 #include "../../../gpr/ml/gp/StableBasis.h"
@@ -59,20 +59,16 @@ TEST_F(TrainingProductTest, RectangularTransposesAndStridedOutputs)
             EXPECT_EQ(output.bottomRows(5).maxCoeff(), 19.0);
             for (int j = 0; j < n; ++j) {
                 for (int i = 0; i < m; ++i) {
-                    __float128 reference = 0, magnitude = 0;
+                    gpr::linalg::CompensatedSum reference, magnitude;
                     for (int p = 0; p < k; ++p) {
-                        const __float128 value =
-                            static_cast<__float128>(ta ? a(p, i) : a(i, p)) *
-                            static_cast<__float128>(tb ? b(j, p) : b(p, j));
-                        reference += value;
-                        // A conditional negation of __float128 is miscompiled
-                        // to the signed term here, which makes the bound
-                        // negative and fails an exact product.
-                        magnitude += fabsq(value);
+                        const double left = ta ? a(p, i) : a(i, p);
+                        const double right = tb ? b(j, p) : b(p, j);
+                        reference.addProduct(left, right);
+                        magnitude.addProduct(std::fabs(left), std::fabs(right));
                     }
-                    EXPECT_NEAR(c(i, j), static_cast<double>(reference),
+                    EXPECT_NEAR(c(i, j), reference.value(),
                                 16 * std::numeric_limits<double>::epsilon() *
-                                    static_cast<double>(magnitude));
+                                    magnitude.value());
                 }
             }
         }
