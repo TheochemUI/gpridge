@@ -466,6 +466,18 @@ elif linalg_backend == 'kokkos'
         cmake: 'KokkosKernels_TPLS',
         default_value: '',
     ).split(';')
+    # Kokkos Kernels 5.1 does not export KokkosKernels_TPLS. Its installed
+    # configuration header names the same libraries, so a vendor BLAS that
+    # the variable does not list is looked up there.
+    foreach vendor_blas : ['CUBLAS', 'ROCBLAS']
+        if vendor_blas not in kokkos_tpls and cpp_compiler.has_header_symbol(
+            'KokkosKernels_config.h',
+            'KOKKOSKERNELS_ENABLE_TPL_' + vendor_blas,
+            dependencies: kokkos_kernels_dep.partial_dependency(includes: true),
+        )
+            kokkos_tpls += vendor_blas
+        endif
+    endforeach
     kokkos_cuda = 'CUDA' in kokkos_devices
     foreach device : ['CUDA', 'HIP', 'SYCL']
         if device in kokkos_devices
