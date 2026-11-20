@@ -1849,6 +1849,7 @@ public:
             !measure.mean.allFinite() || !measure.covariance.allFinite()) {
             throw std::invalid_argument("Gaussian measure is invalid");
         }
+        requireSymmetricCovariance(measure.covariance);
         Eigen::LLT<Eigen::MatrixXd> covariance_factor(measure.covariance);
         if (covariance_factor.info() != Eigen::Success) {
             throw std::invalid_argument(
