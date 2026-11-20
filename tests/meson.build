@@ -2819,6 +2819,41 @@ if get_option('with_fuzzers')
             link_language: 'cpp',
         )
     endif
+
+    foreach checked_fuzzer : [
+        ['fuzz_capi_train_checked', '0'],
+        ['fuzz_capi_update_checked', '1'],
+        ['fuzz_capi_predict_checked', '2'],
+        ['fuzz_capi_predict_variance_checked', '3'],
+        ['fuzz_capi_predict_full_checked', '4'],
+        ['fuzz_capi_predict_batch_checked', '5'],
+        ['fuzz_capi_predict_hessian_action_checked', '6'],
+        ['fuzz_capi_prediction_supported_checked', '7'],
+    ]
+        executable(
+            checked_fuzzer[0],
+            sources: [files('fuzz/CapiCheckedFuzz.cpp')],
+            dependencies: [gpr_optim_dep],
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args + [
+                '-DGPR_FUZZ_CAPI_TARGET=' + checked_fuzzer[1],
+            ],
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endforeach
+
+    if get_option('use_readcon')
+        executable(
+            'fuzz_structure_con',
+            sources: [files('fuzz/StructureParserFuzz.cpp')],
+            dependencies: [gpr_optim_dep],
+            include_directories: gpr_optim_incdirs,
+            cpp_args: fuzzer_cpp_args,
+            link_args: fuzzer_link_args,
+            link_language: 'cpp',
+        )
+    endif
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by
