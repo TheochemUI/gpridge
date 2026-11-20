@@ -9487,7 +9487,8 @@ GPNEBResult runGpOieNeb(
     std::vector<double>& anchor_true_force_profile,
     double anchor_true_max_force,
     const std::vector<Eigen::VectorXd>& ceiling_witness_positions,
-    bool ci_active, double connecting_path_energy_ceiling)
+    bool ci_active, double connecting_path_energy_ceiling,
+    bool had_preexisting_session_rows)
 {
     NebPolicyContextGuard policy_guard(session, config);
     // Routing: if the caller supplied an ActiveLearningSession,
@@ -10010,6 +10011,11 @@ GPNEBResult runGpOieNeb(
                               static_cast<int>(training_obs.R.rows()));
     bool initial_hyperparameters_refit = true;
     if (session) {
+        if (config.training_policy != nullptr &&
+            !had_preexisting_session_rows) {
+            session->markCurrentTrainingRevisionRetainedByPolicy(
+                config.training_policy);
+        }
         initial_hyperparameters_refit = session->refitGP(cold_start);
         // Amplitude is owned by the hyperparameter objective; early
         // training sets can have near-duplicate energies, so a MAD clamp
@@ -15144,6 +15150,16 @@ GPNEBResult runGpOieNeb(
                         fixed_image, recovery_growth_trial.positions,
                         recovery_growth_trial.energy,
                         recovery_growth_trial.gradient);
+                    if (config.training_policy != nullptr) {
+                        if (!oracle_positions_batch.empty()) {
+                            session
+                                ->markCurrentTrainingRevisionRetainedByPolicy(
+                                    config.training_policy);
+                        } else {
+                            retainTrainingObservation(*config.training_policy,
+                                                      training_obs, session);
+                        }
+                    }
                 }
                 (void)recovery_stencil_anchor.reanchor(path, fixed_image_lease);
                 band_stepper.reset();
@@ -19839,6 +19855,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
     bool ci_active = false;
+    const bool had_preexisting_session_rows =
+        session != nullptr && session->training_obs.R.rows() > 0;
 
     try {
     // Evaluate endpoints (always needed) - parallelized to avoid
@@ -20076,11 +20094,11 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         return finished;
     }
     if (isGpOieMode(config.mode) && config.gp_setup) {
-        return runGpOieNeb(oracle, config, session, path_ptr, path, result,
-                           oracle_force_progress, anchor_positions,
-                           anchor_true_force_profile, anchor_true_max_force,
-                           ceiling_witness_positions, ci_active,
-                           connecting_path_energy_ceiling);
+        return runGpOieNeb(
+            oracle, config, session, path_ptr, path, result,
+            oracle_force_progress, anchor_positions, anchor_true_force_profile,
+            anchor_true_max_force, ceiling_witness_positions, ci_active,
+            connecting_path_energy_ceiling, had_preexisting_session_rows);
     }
     // ------------------------------------------------------------------
     // Standard / AIE / OIE branches.

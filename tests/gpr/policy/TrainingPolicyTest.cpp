@@ -327,4 +327,50 @@ TEST(TrainingPolicyTest,
     expect_same_bits(dup_result, clean_result);
 }
 
+TEST(TrainingPolicyTest, MinimizerCallsRetainOncePerOuterStep)
+{
+    struct DropOneNonIdempotentPolicy : gpr::policy::TrainingPolicy {
+        mutable int retain_calls = 0;
+        mutable std::vector<int> outer_sizes;
+
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            outer_sizes.push_back(state.training_size);
+            return state.engine_would_retrain;
+        }
+
+        std::vector<int> retain_training_rows(
+            const std::vector<Eigen::VectorXd>& rows) const override
+        {
+            ++retain_calls;
+            const int n = static_cast<int>(rows.size());
+            const int keep_n = n > 2 ? n - 1 : n;
+            std::vector<int> keep(static_cast<std::size_t>(keep_n));
+            for (int i = 0; i < keep_n; ++i)
+                keep[static_cast<std::size_t>(i)] = i;
+            return keep;
+        }
+    };
+
+    const auto atoms = two_atoms();
+    auto config = short_run();
+    config.max_iter = 3;
+    config.max_oracle_calls = 12;
+    config.n_initial_perturb = 2;
+    config.trust_radius = 1e-4;
+    config.conv_tol = 1e-12;
+    const auto x = lj_start();
+
+    DropOneNonIdempotentPolicy policy;
+    const auto res =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &policy);
+    EXPECT_TRUE(std::isfinite(res.e_final));
+    // 1 retain call after initial design (3 -> 2), plus 1 call after each of
+    // the 3 outer steps (3 -> 2 each time) = 4 exact calls.
+    EXPECT_EQ(policy.retain_calls, 4);
+    const std::vector<int> expected_outer_sizes{2, 2, 2};
+    EXPECT_EQ(policy.outer_sizes, expected_outer_sizes);
+}
+
 }  // namespace

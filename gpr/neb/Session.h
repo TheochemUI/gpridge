@@ -1397,6 +1397,13 @@ struct ActiveLearningSession {
         recordTrainingMutation();
     }
 
+    void markCurrentTrainingRevisionRetainedByPolicy(
+        const policy::TrainingPolicy* policy) noexcept
+    {
+        policy_retained_owner_ = policy;
+        policy_retained_training_revision_ = training_revision_;
+    }
+
     /// Apply ~policy.retain_training_rows~. An identity list does nothing.
     /// Any other list rebuilds the training set, the multiplicity, every
     /// image index map, and the factor at the current hyperparameters.
@@ -1404,13 +1411,19 @@ struct ActiveLearningSession {
     bool retainTrainingRowsForPolicy(const policy::TrainingPolicy& policy)
     {
         const int n = static_cast<int>(training_obs.R.rows());
-        if (n == 0) return false;
+        if (n == 0) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
         std::vector<Eigen::VectorXd> rows;
         rows.reserve(static_cast<std::size_t>(n));
         for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row)
             rows.emplace_back(training_obs.R.row(row).transpose());
         const std::vector<int> keep = policy.retain_training_rows(rows);
-        if (policy::indexListIsIdentity(keep, n)) return false;
+        if (policy::indexListIsIdentity(keep, n)) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
 
         std::vector<int> old_to_new(static_cast<std::size_t>(n), -1);
         std::vector<int> accepted;
@@ -1440,13 +1453,17 @@ struct ActiveLearningSession {
                     : 1;
             next_multiplicity.push_back(count);
         }
-        if (policy::indexListIsIdentity(accepted, n)) return false;
+        if (policy::indexListIsIdentity(accepted, n)) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
 
         training_obs = std::move(next);
         training_multiplicity = std::move(next_multiplicity);
         for (auto& model: image_models)
             model.remapGlobalRows(old_to_new, training_obs);
         recordTrainingMutation();
+        markCurrentTrainingRevisionRetainedByPolicy(&policy);
         acquired_evidence_nats_ = 0.0;
         if (training_obs.R.rows() == 0) {
             gp_model_ready_ = false;
@@ -2709,8 +2726,11 @@ struct ActiveLearningSession {
     bool refitGP(bool reinit_seeds)
     {
         bool pruned_now = false;
-        if (policy_context != nullptr && policy_context->policy != nullptr)
+        if (policy_context != nullptr && policy_context->policy != nullptr &&
+            (policy_retained_owner_ != policy_context->policy ||
+             policy_retained_training_revision_ != training_revision_)) {
             pruned_now = retainTrainingRowsForPolicy(*policy_context->policy);
+        }
         if (policy_context != nullptr && policy_context->policy != nullptr) {
             policy::SearchState state;
             state.kind = policy_context->kind;
@@ -3079,6 +3099,9 @@ private:
         std::numeric_limits<std::uint64_t>::max();
     std::uint64_t fitted_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t policy_retained_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    const policy::TrainingPolicy* policy_retained_owner_ = nullptr;
     mutable std::uint64_t global_surrogate_revision_ = 0;
     mutable std::uint64_t global_surrogate_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();

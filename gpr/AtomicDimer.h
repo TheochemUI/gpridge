@@ -2537,6 +2537,9 @@ private:
     VarianceGateConfig variance_gate_{};
     const gpr::policy::TrainingPolicy* training_policy_ = nullptr;
     std::shared_ptr<const gpr::policy::TrainingPolicy> training_policy_owner_;
+    std::uint64_t policy_retained_all_obs_revision_ =
+        kUnoptimizedObservationRevision;
+    const gpr::policy::TrainingPolicy* policy_retained_owner_ = nullptr;
     bool policy_admission_passthrough_ = false;
     std::vector<DimerPhaseRecord> phase_history_;
     DimerSurrogateActionCertificate first_surrogate_action_;
