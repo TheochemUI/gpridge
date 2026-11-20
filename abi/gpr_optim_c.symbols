@@ -174,6 +174,7 @@ gpr_potential_lj
 gpr_periodic_band_config_defaults
 gpr_potential_muller_brown
 gpr_prior_destroy
+gpr_prior_evaluations
 gpr_prior_learn_expert_weights_checked
 gpr_prior_mean_constant
 gpr_prior_mean_linear

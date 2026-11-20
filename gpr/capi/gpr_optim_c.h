@@ -153,8 +153,11 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * any std::exception to GPR_ERR_UNSUPPORTED except std::invalid_argument,
  * std::length_error and std::bad_alloc, which it passes to the handler.
  * gpr_check_model_package does the same except that it passes only
- * std::bad_alloc. No other exception maps to GPR_ERR_UNSUPPORTED, and none
- * maps to GPR_ERR_NULL_HANDLE, GPR_ERR_NOT_TRAINED or GPR_ERR_ABI.
+ * std::bad_alloc. gpr_model_set_prior and gpr_model_set_prior_merge return
+ * GPR_ERR_UNSUPPORTED for a multi-fidelity prior or an expert-merge rule,
+ * which a single model cannot hold. No other exception maps to
+ * GPR_ERR_UNSUPPORTED, and none maps to GPR_ERR_NULL_HANDLE,
+ * GPR_ERR_NOT_TRAINED or GPR_ERR_ABI.
  *
  * GPR_ERR_NULL_HANDLE is not "a pointer argument was NULL". guard_model
  * returns it for a NULL model and for a model that is not live. The two
@@ -172,8 +175,10 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * for an atoms handle that is not live, and GPR_ERR_INVALID_ARG for a
  * NULL atoms handle. usable_or_null leaves the status alone for NULL and
  * sets GPR_ERR_NULL_HANDLE for a handle that is not live; the accessor
- * then returns its sentinel. Destroying a handle that is not live
- * returns GPR_ERR_INVALID_ARG.
+ * then returns its sentinel. The kernel, prior, Kennedy-O'Hagan and
+ * committee functions return it for a non-null handle of those kinds that
+ * is not live. Destroying a handle that is not live returns
+ * GPR_ERR_INVALID_ARG.
  *
  * Any other C++ exception that reaches the boundary of a status function
  * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
@@ -2715,32 +2720,137 @@ typedef void (*gpr_warp_fn)(double x, double* y, double* dy, void* user);
 typedef void (*gpr_feature_fn)(const double* x, int n_in, double* phi,
                                int n_feat, double* jacobian, void* user);
 
+/**
+ * @brief Squared-exponential kernel variance * exp(-|(x - y) / l|^2 / 2).
+ * @param lengths n positive length scales; one entry is isotropic in any
+ *        dimension, n entries fix the dimension to n.
+ * @return New kernel handle, or NULL with GPR_ERR_INVALID_ARG for a missing
+ *         or nonpositive length scale or variance.
+ */
 gpr_kernel_t gpr_kernel_squared_exponential(const double* lengths, int n,
                                             double variance);
+/**
+ * @brief Matern 5/2 kernel of the scaled radius |(x - y) / l|.
+ * @param lengths As for gpr_kernel_squared_exponential.
+ * @return New kernel handle, or NULL with GPR_ERR_INVALID_ARG.
+ */
 gpr_kernel_t gpr_kernel_matern52(const double* lengths, int n, double variance);
+/**
+ * @brief Constant kernel k(x, y) = variance; its gradient blocks are zero.
+ * @param dimension Input dimension, or -1 for any dimension.
+ * @return New kernel handle, or NULL with GPR_ERR_INVALID_ARG for a negative
+ *         or non-finite variance.
+ */
 gpr_kernel_t gpr_kernel_constant(double variance, int dimension);
+/**
+ * @brief Linear kernel sum_d v_d (x_d - c_d)(y_d - c_d).
+ * @param variances n nonnegative weights v_d.
+ * @param offset n offsets c_d, or NULL for zero.
+ * @return New kernel handle, or NULL with GPR_ERR_INVALID_ARG.
+ */
 gpr_kernel_t gpr_kernel_linear(const double* variances, const double* offset,
                                int n);
+/**
+ * @brief Sum of two kernels. The result shares both operands; the caller
+ *        still destroys left and right.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE for a NULL or
+ *         destroyed operand and GPR_ERR_INVALID_ARG for unequal dimensions.
+ */
 gpr_kernel_t gpr_kernel_sum(gpr_kernel_t left, gpr_kernel_t right);
+/**
+ * @brief Pointwise product of two kernels with product-rule gradient blocks.
+ * @return New kernel handle, or NULL as for gpr_kernel_sum.
+ */
 gpr_kernel_t gpr_kernel_product(gpr_kernel_t left, gpr_kernel_t right);
+/**
+ * @brief scale * kernel for a finite nonnegative scale.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE or
+ *         GPR_ERR_INVALID_ARG.
+ */
 gpr_kernel_t gpr_kernel_scale(double scale, gpr_kernel_t kernel);
+/**
+ * @brief Kernel evaluated on the listed coordinates only. Gradient blocks of
+ *        the other coordinates are zero.
+ * @param dims n_dims zero-based coordinate indices.
+ * @param ambient_dim Full input dimension, or -1 to leave it open.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE or
+ *         GPR_ERR_INVALID_ARG for an empty or out-of-range index list.
+ */
 gpr_kernel_t gpr_kernel_active_dims(gpr_kernel_t kernel, const int* dims,
                                     int n_dims, int ambient_dim);
+/**
+ * @brief Kernel on the moving Cartesian coordinates of one element.
+ * @param atoms Configuration that defines the moving atoms; read at the call.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE for a NULL or
+ *         destroyed handle and GPR_ERR_INVALID_ARG when no moving atom has
+ *         atomic_number.
+ */
 gpr_kernel_t gpr_kernel_species_active_dims(gpr_kernel_t kernel,
                                             gpr_atoms_t atoms,
                                             int atomic_number);
+/**
+ * @brief Kernel of the warped coordinates w(x_d), applied componentwise.
+ * @param warp Called with each coordinate; writes w and dw/dx. warp and user
+ *        must stay valid while the kernel or anything built from it is used.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE or
+ *         GPR_ERR_INVALID_ARG for a NULL callback.
+ */
 gpr_kernel_t gpr_kernel_warp(gpr_kernel_t kernel, gpr_warp_fn warp, void* user);
+/**
+ * @brief Pullback of feature_kernel along phi: R^n_in -> R^n_feat.
+ * @param feature Writes phi and its row-major n_feat by n_in Jacobian. feature
+ *        and user must stay valid while the kernel is used.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE or
+ *         GPR_ERR_INVALID_ARG for a NULL callback or nonpositive extent.
+ */
 gpr_kernel_t gpr_kernel_change_of_variables(gpr_kernel_t feature_kernel,
                                             int n_in, int n_feat,
                                             gpr_feature_fn feature, void* user);
+/**
+ * @brief Pullback of feature_kernel along the inverse interatomic distances
+ *        of the configuration, on the moving-atom Cartesian vector.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE for a NULL or
+ *         destroyed handle and GPR_ERR_INVALID_ARG for fewer than two
+ *         moving atoms.
+ */
 gpr_kernel_t gpr_kernel_inverse_distance(gpr_kernel_t feature_kernel,
                                          gpr_atoms_t atoms);
+/**
+ * @brief Reynolds average |G|^-2 sum_{g,h} k(g x, h y) over the group that
+ *        swaps coordinates i and j; invariant in each argument and PSD.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE or
+ *         GPR_ERR_INVALID_ARG for an index outside [0, dimension).
+ */
 gpr_kernel_t gpr_kernel_invariant_swap(gpr_kernel_t kernel, int i, int j,
                                        int dimension);
+/**
+ * @brief Symmetric image sum |S|^-1 sum_{s,t in S} k(x + s, y + t); PSD for
+ *        any shift set.
+ * @param shifts Row-major n_shifts by dimension shift vectors.
+ * @param shifts_len Entries in shifts; must equal n_shifts * dimension.
+ * @return New kernel handle, or NULL with GPR_ERR_NULL_HANDLE,
+ *         GPR_ERR_INVALID_ARG for a length mismatch or nonpositive extent,
+ *         and GPR_ERR_SIZE_LIMIT when the extent overflows.
+ */
 gpr_kernel_t gpr_kernel_periodize(gpr_kernel_t kernel, const double* shifts,
-                                  int n_shifts, int dimension);
+                                  size_t shifts_len, int n_shifts,
+                                  int dimension);
+/**
+ * @brief Release a kernel handle. NULL is ignored; a second destroy sets
+ *        GPR_ERR_INVALID_ARG and does not touch freed memory.
+ */
 void gpr_kernel_destroy(gpr_kernel_t kernel);
 
+/**
+ * @brief One covariance block between channels of two point sets.
+ * @param left,right Row-major n_left (n_right) by n_cols points.
+ * @param left_channel,right_channel -1 for energy, d for gradient
+ *        coordinate d.
+ * @param out Row-major n_left by n_right block of out_len >= n_left * n_right.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE for a NULL or destroyed kernel or
+ *         NULL output; GPR_ERR_INVALID_ARG for a bad shape, short buffer or
+ *         channel; GPR_ERR_SIZE_LIMIT when an extent overflows.
+ */
 int gpr_kernel_covariance_checked(gpr_kernel_t kernel, const double* left,
                                   size_t left_len, int n_left,
                                   const double* right, size_t right_len,
@@ -2748,26 +2858,101 @@ int gpr_kernel_covariance_checked(gpr_kernel_t kernel, const double* left,
                                   int right_channel, double* out,
                                   size_t out_len);
 
+/**
+ * @brief Prior with the constant mean value, in energy units.
+ * @return New prior handle, or NULL with GPR_ERR_INVALID_ARG for a
+ *         non-finite value.
+ */
 gpr_prior_t gpr_prior_mean_constant(double value);
+/**
+ * @brief Prior with the affine mean slope . x + intercept on the
+ *        moving-atom Cartesian vector.
+ * @param slope n_dims entries, energy per length.
+ * @return New prior handle, or NULL with GPR_ERR_INVALID_ARG.
+ */
 gpr_prior_t gpr_prior_mean_linear(const double* slope, int n_dims,
                                   double intercept);
+/**
+ * @brief Prior mean scale * E_backend from a named rgpot backend, bound to
+ *        the model configuration when applied.
+ * @return New prior handle, or NULL with GPR_ERR_INVALID_ARG for an empty
+ *         name or non-finite scale.
+ */
 gpr_prior_t gpr_prior_mean_rgpot(const char* backend, double scale);
+/**
+ * @brief Prior mean scale * E_pot. The prior shares pot; atoms is read at
+ *        the call.
+ * @return New prior handle, or NULL with GPR_ERR_NULL_HANDLE for a NULL or
+ *         destroyed handle.
+ */
 gpr_prior_t gpr_prior_mean_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                      double scale);
+/**
+ * @brief Kennedy-O'Hagan description f_high = rho f_low + delta with kernels
+ *        low and delta, for gpr_prior_multifidelity_covariance_checked.
+ *        Applying it to one model returns GPR_ERR_UNSUPPORTED; fit it with
+ *        the gpr_koh_* functions.
+ * @return New prior handle, or NULL with GPR_ERR_NULL_HANDLE or
+ *         GPR_ERR_INVALID_ARG.
+ */
 gpr_prior_t gpr_prior_multifidelity(double rho, gpr_kernel_t low,
                                     gpr_kernel_t delta);
+/**
+ * @brief prior plus a fixed-hyperparameter kernel summand. The kernel adds to
+ *        any kernel prior already carries. Its input is the moving-atom
+ *        Cartesian vector and its variance is in squared energy units.
+ * @return New prior handle, or NULL with GPR_ERR_NULL_HANDLE for a NULL or
+ *         destroyed handle.
+ */
 gpr_prior_t gpr_prior_with_kernel(gpr_prior_t prior, gpr_kernel_t kernel);
+/**
+ * @brief Release a prior handle. NULL is ignored; a second destroy sets
+ *        GPR_ERR_INVALID_ARG and does not touch freed memory.
+ */
 void gpr_prior_destroy(gpr_prior_t prior);
 
+/**
+ * @brief Replace the prior of an initialized model: its mean, hierarchical
+ *        length-scale prior and kernel summand become those of prior, and
+ *        the parts prior lacks are cleared. Takes effect at the next train.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE for a NULL or destroyed handle;
+ *         GPR_ERR_INVALID_ARG for an uninitialized model or a kernel whose
+ *         dimension is not 3 * moving atoms; GPR_ERR_UNSUPPORTED for expert
+ *         merge, multi-fidelity and carry priors, which need several models.
+ */
 int gpr_model_set_prior(gpr_model_t model, gpr_prior_t prior);
+/**
+ * @brief Apply a CLI prior merge name: "off" or "" clears the prior;
+ *        physics-lj, physics-eam, physics-morse, physics-zbl and
+ *        physics:<backend> install that residual mean.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE for a NULL or destroyed model;
+ *         GPR_ERR_UNSUPPORTED for poe, gpoe, bcm and rbcm;
+ *         GPR_ERR_INVALID_ARG for any other name.
+ */
 int gpr_model_set_prior_merge(gpr_model_t model, const char* name);
 
+/**
+ * @brief Covariance block of a multi-fidelity prior between two levels.
+ * @param left_fidelity,right_fidelity 0 for low, 1 for high.
+ * @param left,right,out As for gpr_kernel_covariance_checked.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a prior
+ *         that is not multi-fidelity, a bad level, shape or buffer.
+ */
 int gpr_prior_multifidelity_covariance_checked(
     gpr_prior_t prior, int left_fidelity, int right_fidelity,
     const double* left, size_t left_len, int n_left, const double* right,
     size_t right_len, int n_right, int n_cols, int left_channel,
     int right_channel, double* out, size_t out_len);
 
+/**
+ * @brief Merge n Gaussian expert predictions of one quantity by rule.
+ * @param means,variances n entries each; variances positive.
+ * @param beta n expert weights, or NULL for the rule default (GPoE uses
+ *        differential-entropy weights).
+ * @param prior_mean,prior_variance Prior that BCM and rBCM correct for.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE for a NULL output;
+ *         GPR_ERR_INVALID_ARG for a short array, unknown rule or bad value.
+ */
 int gpr_prior_merge_experts_checked(int rule, const double* means,
                                     size_t means_len, const double* variances,
                                     size_t variances_len, const double* beta,
@@ -2775,20 +2960,53 @@ int gpr_prior_merge_experts_checked(int rule, const double* means,
                                     double prior_variance, double* mean_out,
                                     double* variance_out);
 
+/**
+ * @brief Simplex expert weights that maximize the mixture log predictive
+ *        density of the calibration targets.
+ * @param expert_means,expert_variances Row-major n_obs by n_experts.
+ * @param weights_out n_experts weights summing to one.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE for a NULL output;
+ *         GPR_ERR_INVALID_ARG for a bad count or short buffer.
+ */
 int gpr_prior_learn_expert_weights_checked(
     const double* targets, size_t targets_len, const double* expert_means,
     size_t means_len, const double* expert_variances, size_t vars_len,
     int n_obs, int n_experts, double* weights_out, size_t weights_len);
 
 /** @brief Total prior-surface evaluations, separate from target-oracle calls.
+ *
+ * Counts every evaluation of an rgpot or potential-handle prior mean in the
+ * process. Never fails and leaves the status unchanged.
  */
 long gpr_prior_evaluations(void);
 
+/**
+ * @brief Two-level Kennedy-O'Hagan co-kriging model.
+ * @param low_kernel,discrepancy_kernel gpr_koh_kernel_t values.
+ * @param ard Nonzero for one length scale per input coordinate.
+ * @param learn_rho,learn_noise Nonzero to learn rho and the noise variances.
+ * @param low_noise_var,high_noise_var Initial noise variances, squared
+ *        energy units.
+ * @return New handle, or NULL with GPR_ERR_INVALID_ARG.
+ */
 gpr_koh_t gpr_koh_create(int low_kernel, int discrepancy_kernel, int ard,
                          int learn_rho, int learn_noise, double rho,
                          double low_noise_var, double high_noise_var);
+/**
+ * @brief Release a co-kriging handle. NULL is ignored; a second destroy sets
+ *        GPR_ERR_INVALID_ARG and does not touch freed memory.
+ */
 void gpr_koh_destroy(gpr_koh_t koh);
 
+/**
+ * @brief Set sampled low and high data and fit the model.
+ * @param X_low,X_high Row-major n by n_dims inputs.
+ * @param E_low,E_high n energies.
+ * @param G_low,G_high Row-major n by n_dims gradients, both or neither NULL.
+ * @param optimize_hyperparameters Nonzero to learn the hyperparameters first.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a bad
+ *         count, shape or buffer; GPR_ERR_CHOLESKY when conditioning fails.
+ */
 int gpr_koh_fit_checked(gpr_koh_t koh, const double* X_low, size_t X_low_len,
                         const double* E_low, size_t E_low_len,
                         const double* G_low, size_t G_low_len, int n_low,
@@ -2797,6 +3015,13 @@ int gpr_koh_fit_checked(gpr_koh_t koh, const double* X_low, size_t X_low_len,
                         const double* G_high, size_t G_high_len, int n_high,
                         int n_dims, int optimize_hyperparameters);
 
+/**
+ * @brief Fit with the low level given by the surface mean of low_prior.
+ * @param atoms Configuration for an rgpot low_prior; may be NULL otherwise.
+ * @param G_high Row-major n_high by n_dims gradients, or NULL for energies.
+ * @return As for gpr_koh_fit_checked, plus GPR_ERR_INVALID_ARG when
+ *         low_prior carries no surface mean.
+ */
 int gpr_koh_fit_surface_checked(gpr_koh_t koh, gpr_prior_t low_prior,
                                 gpr_atoms_t atoms, const double* X_high,
                                 size_t X_high_len, const double* E_high,
@@ -2804,6 +3029,14 @@ int gpr_koh_fit_surface_checked(gpr_koh_t koh, gpr_prior_t low_prior,
                                 size_t G_high_len, int n_high, int n_dims,
                                 int optimize_hyperparameters);
 
+/**
+ * @brief High-fidelity posterior at n_queries points.
+ * @param X_queries Row-major n_queries by n_dims.
+ * @param E_mean_out,E_var_out n_queries entries.
+ * @param G_mean_out,G_var_out Row-major n_queries by n_dims, or NULL.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED before a
+ *         fit; GPR_ERR_INVALID_ARG for a bad shape or short buffer.
+ */
 int gpr_koh_predict_checked(gpr_koh_t koh, const double* X_queries,
                             size_t X_len, int n_queries, int n_dims,
                             double* E_mean_out, size_t E_mean_len,
@@ -2811,12 +3044,40 @@ int gpr_koh_predict_checked(gpr_koh_t koh, const double* X_queries,
                             double* G_mean_out, size_t G_mean_len,
                             double* G_var_out, size_t G_var_len);
 
+/**
+ * @brief Current scale rho between the levels.
+ * @return GPR_SUCCESS or GPR_ERR_NULL_HANDLE.
+ */
 int gpr_koh_get_rho(gpr_koh_t koh, double* rho_out);
 
+/**
+ * @brief Committee that merges the predictions of trained models by rule.
+ * @param weights n_weights expert weights, or NULL with n_weights 0.
+ * @return New handle, or NULL with GPR_ERR_INVALID_ARG.
+ */
 gpr_committee_t gpr_committee_create(int rule, const double* weights,
                                      size_t weights_len, int n_weights);
+/**
+ * @brief Release a committee handle. NULL is ignored; a second destroy sets
+ *        GPR_ERR_INVALID_ARG and does not touch freed memory.
+ */
 void gpr_committee_destroy(gpr_committee_t committee);
+/**
+ * @brief Add a trained model. The committee shares it, so the caller may
+ *        destroy the model handle afterwards.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE for a NULL or destroyed handle;
+ *         GPR_ERR_NOT_TRAINED for an untrained model.
+ */
 int gpr_committee_add_model(gpr_committee_t committee, gpr_model_t model);
+/**
+ * @brief Merged energy, gradient and their variances at one configuration.
+ *        Each gradient component is merged as its own Gaussian, so the merged
+ *        gradient need not be the gradient of the merged energy.
+ * @param R_query n_dims moving-atom coordinates.
+ * @param G_out,G_var_out n_dims entries, or NULL.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for a bad
+ *         dimension or short buffer.
+ */
 int gpr_committee_predict_checked(gpr_committee_t committee,
                                   const double* R_query, size_t R_len,
                                   int n_dims, double* E_out, double* E_var_out,

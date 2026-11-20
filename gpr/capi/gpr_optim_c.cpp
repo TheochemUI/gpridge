@@ -180,6 +180,8 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_CHOLESKY, e.what());
     } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
         return fail(GPR_ERR_OPTIMIZER, e.what());
+    } catch (const gpr::UnsupportedPriorError& e) {
+        return fail(GPR_ERR_UNSUPPORTED, e.what());
     } catch (const std::exception& e) {
         return fail(g_oracle_failed ? GPR_ERR_ORACLE : GPR_ERR_INTERNAL,
                     e.what());
@@ -307,6 +309,10 @@ struct LiveHandles {
     std::unordered_set<gpr_potential_s*> potentials;
     std::unordered_set<gpr_neb_s*> neb;
     std::unordered_set<gpr_bq_s*> bq;
+    std::unordered_set<gpr_kernel_s*> kernels;
+    std::unordered_set<gpr_prior_s*> priors;
+    std::unordered_set<gpr_koh_s*> kohs;
+    std::unordered_set<gpr_committee_s*> committees;
 };
 
 static LiveHandles& live_handles()
@@ -396,6 +402,17 @@ static int reject_dead_potential(const char* function, gpr_potential_t pot)
         return GPR_SUCCESS;
     const std::string message =
         std::string(function) + ": potential handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+// Null is left to the caller's existing check, as for atoms and potentials.
+template <class T>
+static int reject_dead(const char* function, const char* kind,
+                       const std::unordered_set<T*>& table, T* pointer)
+{
+    if (!pointer || handle_is_live(table, pointer)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": " + kind + " handle is not live";
     return fail(GPR_ERR_NULL_HANDLE, message.c_str());
 }
 
@@ -5137,6 +5154,42 @@ struct gpr_committee_s {
     }
 };
 
+static gpr_kernel_t publish_kernel(gpr::KernelExpr expr)
+{
+    return publish_handle(live_handles().kernels,
+                          std::make_unique<gpr_kernel_s>(
+                              gpr_kernel_s{std::move(expr)}));
+}
+
+static gpr_prior_t publish_prior(gpr_prior_s prior)
+{
+    return publish_handle(live_handles().priors,
+                          std::make_unique<gpr_prior_s>(std::move(prior)));
+}
+
+static int reject_dead_kernel(const char* function, gpr_kernel_t kernel)
+{
+    return reject_dead(function, "kernel", live_handles().kernels, kernel);
+}
+
+static int reject_dead_prior(const char* function, gpr_prior_t prior)
+{
+    return reject_dead(function, "prior", live_handles().priors, prior);
+}
+
+// Product of two nonnegative extents, or std::length_error (reported as
+// GPR_ERR_SIZE_LIMIT) when it does not fit an Eigen index.
+static size_t checked_extent(size_t rows, size_t cols, const char* name)
+{
+    constexpr size_t limit =
+        static_cast<size_t>(std::numeric_limits<Eigen::Index>::max());
+    if (cols != 0 && rows > limit / cols) {
+        throw std::length_error(std::string(name) +
+                                " extent overflows the index range");
+    }
+    return rows * cols;
+}
+
 static gpr::Ard ard_from_c(const double* lengths, int n, double variance)
 {
     if (!lengths || n <= 0) {
@@ -5155,8 +5208,8 @@ static Eigen::MatrixXd checked_rows_from_c(const double* data, size_t data_len,
     if (n_rows < 0 || n_cols <= 0) {
         throw std::invalid_argument(std::string(name) + " shape is invalid");
     }
-    const size_t needed =
-        static_cast<size_t>(n_rows) * static_cast<size_t>(n_cols);
+    const size_t needed = checked_extent(static_cast<size_t>(n_rows),
+                                         static_cast<size_t>(n_cols), name);
     if (needed > 0 && (!data || data_len < needed)) {
         throw std::invalid_argument(std::string(name) +
                                     " buffer is null or undersized");
@@ -5222,23 +5275,21 @@ gpr_kernel_t gpr_kernel_squared_exponential(const double* lengths, int n,
                                             double variance)
 {
     GPR_TRY
-    return new gpr_kernel_s{
-        gpr::Kernel::squaredExponential(ard_from_c(lengths, n, variance))};
+    return publish_kernel(gpr::Kernel::squaredExponential(ard_from_c(lengths, n, variance)));
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_matern52(const double* lengths, int n, double variance)
 {
     GPR_TRY
-    return new gpr_kernel_s{
-        gpr::Kernel::matern52(ard_from_c(lengths, n, variance))};
+    return publish_kernel(gpr::Kernel::matern52(ard_from_c(lengths, n, variance)));
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_constant(double variance, int dimension)
 {
     GPR_TRY
-    return new gpr_kernel_s{gpr::Kernel::constant(variance, dimension)};
+    return publish_kernel(gpr::Kernel::constant(variance, dimension));
     GPR_CATCH_NULL
 }
 
@@ -5259,41 +5310,45 @@ gpr_kernel_t gpr_kernel_linear(const double* variances, const double* offset,
         for (int i = 0; i < n; ++i)
             off[i] = offset[i];
     }
-    return new gpr_kernel_s{
-        gpr::Kernel::linear(std::move(vars), std::move(off))};
+    return publish_kernel(gpr::Kernel::linear(std::move(vars), std::move(off)));
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_sum(gpr_kernel_t left, gpr_kernel_t right)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, left) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_kernel(__func__, right) != GPR_SUCCESS) return nullptr;
     if (!left || !right) {
         fail(GPR_ERR_NULL_HANDLE, "kernel sum needs two kernels");
         return nullptr;
     }
-    return new gpr_kernel_s{left->expr + right->expr};
+    return publish_kernel(left->expr + right->expr);
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_product(gpr_kernel_t left, gpr_kernel_t right)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, left) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_kernel(__func__, right) != GPR_SUCCESS) return nullptr;
     if (!left || !right) {
         fail(GPR_ERR_NULL_HANDLE, "kernel product needs two kernels");
         return nullptr;
     }
-    return new gpr_kernel_s{left->expr * right->expr};
+    return publish_kernel(left->expr * right->expr);
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_scale(double scale, gpr_kernel_t kernel)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, kernel) != GPR_SUCCESS) return nullptr;
     if (!kernel) {
         fail(GPR_ERR_NULL_HANDLE, "scaled kernel is null");
         return nullptr;
     }
-    return new gpr_kernel_s{scale * kernel->expr};
+    return publish_kernel(scale * kernel->expr);
     GPR_CATCH_NULL
 }
 
@@ -5301,6 +5356,7 @@ gpr_kernel_t gpr_kernel_active_dims(gpr_kernel_t kernel, const int* dims,
                                     int n_dims, int ambient_dim)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, kernel) != GPR_SUCCESS) return nullptr;
     if (!kernel) {
         fail(GPR_ERR_NULL_HANDLE, "active-dimension kernel is null");
         return nullptr;
@@ -5312,8 +5368,7 @@ gpr_kernel_t gpr_kernel_active_dims(gpr_kernel_t kernel, const int* dims,
     std::vector<Eigen::Index> active(static_cast<size_t>(n_dims));
     for (int i = 0; i < n_dims; ++i)
         active[static_cast<size_t>(i)] = dims[i];
-    return new gpr_kernel_s{
-        gpr::Kernel::activeDims(std::move(active), kernel->expr, ambient_dim)};
+    return publish_kernel(gpr::Kernel::activeDims(std::move(active), kernel->expr, ambient_dim));
     GPR_CATCH_NULL
 }
 
@@ -5322,18 +5377,21 @@ gpr_kernel_t gpr_kernel_species_active_dims(gpr_kernel_t kernel,
                                             int atomic_number)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, kernel) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!kernel || !atoms) {
         fail(GPR_ERR_NULL_HANDLE, "species kernel or atoms handle is null");
         return nullptr;
     }
-    return new gpr_kernel_s{gpr::Kernel::speciesActiveDims(
-        atoms->config, atomic_number, kernel->expr)};
+    return publish_kernel(gpr::Kernel::speciesActiveDims(
+        atoms->config, atomic_number, kernel->expr));
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_warp(gpr_kernel_t kernel, gpr_warp_fn warp, void* user)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, kernel) != GPR_SUCCESS) return nullptr;
     if (!kernel) {
         fail(GPR_ERR_NULL_HANDLE, "warp kernel is null");
         return nullptr;
@@ -5342,11 +5400,11 @@ gpr_kernel_t gpr_kernel_warp(gpr_kernel_t kernel, gpr_warp_fn warp, void* user)
         fail(GPR_ERR_INVALID_ARG, "warp callback is null");
         return nullptr;
     }
-    return new gpr_kernel_s{gpr::Kernel::warp(
+    return publish_kernel(gpr::Kernel::warp(
         [warp, user](double value, double& warped, double& derivative) {
             warp(value, &warped, &derivative, user);
         },
-        kernel->expr)};
+        kernel->expr));
     GPR_CATCH_NULL
 }
 
@@ -5355,6 +5413,7 @@ gpr_kernel_t gpr_kernel_change_of_variables(gpr_kernel_t feature_kernel,
                                             gpr_feature_fn feature, void* user)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, feature_kernel) != GPR_SUCCESS) return nullptr;
     if (!feature_kernel) {
         fail(GPR_ERR_NULL_HANDLE, "feature kernel is null");
         return nullptr;
@@ -5373,8 +5432,8 @@ gpr_kernel_t gpr_kernel_change_of_variables(gpr_kernel_t feature_kernel,
                 n_feat, raw.data(), user);
         jacobian = raw;
     };
-    return new gpr_kernel_s{gpr::Kernel::changeOfVariables(
-        std::move(map), n_in, feature_kernel->expr)};
+    return publish_kernel(gpr::Kernel::changeOfVariables(
+        std::move(map), n_in, feature_kernel->expr));
     GPR_CATCH_NULL
 }
 
@@ -5382,12 +5441,13 @@ gpr_kernel_t gpr_kernel_inverse_distance(gpr_kernel_t feature_kernel,
                                          gpr_atoms_t atoms)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, feature_kernel) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!feature_kernel || !atoms) {
         fail(GPR_ERR_NULL_HANDLE, "inverse-distance kernel is missing");
         return nullptr;
     }
-    return new gpr_kernel_s{
-        gpr::Kernel::inverseDistance(atoms->config, feature_kernel->expr)};
+    return publish_kernel(gpr::Kernel::inverseDistance(atoms->config, feature_kernel->expr));
     GPR_CATCH_NULL
 }
 
@@ -5395,20 +5455,22 @@ gpr_kernel_t gpr_kernel_invariant_swap(gpr_kernel_t kernel, int i, int j,
                                        int dimension)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, kernel) != GPR_SUCCESS) return nullptr;
     if (!kernel) {
         fail(GPR_ERR_NULL_HANDLE, "invariant kernel is null");
         return nullptr;
     }
-    return new gpr_kernel_s{
-        kernel->expr *
-        gpr::Kernel::invariant(gpr::InvariantGroup::swap(i, j, dimension))};
+    return publish_kernel(kernel->expr *
+        gpr::Kernel::invariant(gpr::InvariantGroup::swap(i, j, dimension)));
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_periodize(gpr_kernel_t kernel, const double* shifts,
-                                  int n_shifts, int dimension)
+                                  size_t shifts_len, int n_shifts,
+                                  int dimension)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, kernel) != GPR_SUCCESS) return nullptr;
     if (!kernel) {
         fail(GPR_ERR_NULL_HANDLE, "periodized kernel is null");
         return nullptr;
@@ -5417,19 +5479,29 @@ gpr_kernel_t gpr_kernel_periodize(gpr_kernel_t kernel, const double* shifts,
         fail(GPR_ERR_INVALID_ARG, "periodization is incomplete");
         return nullptr;
     }
-    std::vector<Eigen::VectorXd> group(static_cast<size_t>(n_shifts));
-    for (int s = 0; s < n_shifts; ++s) {
-        group[static_cast<size_t>(s)] = Eigen::Map<const Eigen::VectorXd>(
-            shifts + s * dimension, dimension);
+    const size_t width = static_cast<size_t>(dimension);
+    const size_t needed =
+        checked_extent(static_cast<size_t>(n_shifts), width, "shifts");
+    if (shifts_len != needed) {
+        fail(GPR_ERR_INVALID_ARG,
+             "shifts length must equal n_shifts * dimension");
+        return nullptr;
     }
-    return new gpr_kernel_s{kernel->expr *
-                            gpr::Kernel::periodize(std::move(group))};
+    std::vector<Eigen::VectorXd> group(static_cast<size_t>(n_shifts));
+    for (size_t s = 0; s < group.size(); ++s) {
+        group[s] = Eigen::Map<const Eigen::VectorXd>(shifts + s * width,
+                                                     dimension);
+    }
+    return publish_kernel(kernel->expr *
+                          gpr::Kernel::periodize(std::move(group)));
     GPR_CATCH_NULL
 }
 
 void gpr_kernel_destroy(gpr_kernel_t kernel)
 {
-    delete kernel;
+    if (!kernel) return;
+    destroy_retired(__func__, "kernel", kernel,
+                    retire_handle(live_handles().kernels, kernel));
 }
 
 int gpr_kernel_covariance_checked(gpr_kernel_t kernel, const double* left,
@@ -5440,11 +5512,12 @@ int gpr_kernel_covariance_checked(gpr_kernel_t kernel, const double* left,
                                   size_t out_len)
 {
     GPR_TRY
+    if (const int dead = reject_dead_kernel(__func__, kernel)) return dead;
     if (!kernel) return fail(GPR_ERR_NULL_HANDLE, "kernel is null");
     if (n_left < 0 || n_right < 0 || n_cols <= 0)
         return fail(GPR_ERR_INVALID_ARG, "kernel covariance shape is invalid");
-    const size_t needed =
-        static_cast<size_t>(n_left) * static_cast<size_t>(n_right);
+    const size_t needed = checked_extent(
+        static_cast<size_t>(n_left), static_cast<size_t>(n_right), "out");
     if (needed > 0 && !out)
         return fail(GPR_ERR_NULL_HANDLE,
                     "kernel covariance output buffer is null");
@@ -5469,7 +5542,7 @@ gpr_prior_t gpr_prior_mean_constant(double value)
 {
     GPR_TRY
     auto surf = gpr::priors::PriorMean::constant(value).get();
-    return new gpr_prior_s{gpr::Prior::mean(surf), surf, {}, 1.0};
+    return publish_prior(gpr_prior_s{gpr::Prior::mean(surf), surf, {}, 1.0});
     GPR_CATCH_NULL
 }
 
@@ -5485,7 +5558,7 @@ gpr_prior_t gpr_prior_mean_linear(const double* slope, int n_dims,
     for (int i = 0; i < n_dims; ++i)
         s[i] = slope[i];
     auto surf = gpr::priors::PriorMean::linear(std::move(s), intercept).get();
-    return new gpr_prior_s{gpr::Prior::mean(surf), surf, {}, 1.0};
+    return publish_prior(gpr_prior_s{gpr::Prior::mean(surf), surf, {}, 1.0});
     GPR_CATCH_NULL
 }
 
@@ -5497,7 +5570,7 @@ gpr_prior_t gpr_prior_mean_rgpot(const char* backend, double scale)
         return nullptr;
     }
     const std::string name(backend);
-    return new gpr_prior_s{gpr::Prior::mean(name, scale), nullptr, name, scale};
+    return publish_prior(gpr_prior_s{gpr::Prior::mean(name, scale), nullptr, name, scale});
     GPR_CATCH_NULL
 }
 
@@ -5505,6 +5578,8 @@ gpr_prior_t gpr_prior_mean_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                      double scale)
 {
     GPR_TRY
+    if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!pot || !atoms) {
         fail(GPR_ERR_NULL_HANDLE, "potential or atoms handle is null");
         return nullptr;
@@ -5512,7 +5587,7 @@ gpr_prior_t gpr_prior_mean_potential(gpr_potential_t pot, gpr_atoms_t atoms,
     auto surf =
         gpr::priors::PriorMean::potential(pot->wrapper, atoms->config, scale)
             .get();
-    return new gpr_prior_s{gpr::Prior::mean(surf), surf, {}, scale};
+    return publish_prior(gpr_prior_s{gpr::Prior::mean(surf), surf, {}, scale});
     GPR_CATCH_NULL
 }
 
@@ -5520,39 +5595,46 @@ gpr_prior_t gpr_prior_multifidelity(double rho, gpr_kernel_t low,
                                     gpr_kernel_t delta)
 {
     GPR_TRY
+    if (reject_dead_kernel(__func__, low) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_kernel(__func__, delta) != GPR_SUCCESS) return nullptr;
     if (!low || !delta) {
         fail(GPR_ERR_NULL_HANDLE, "multi-fidelity kernels are null");
         return nullptr;
     }
-    return new gpr_prior_s{
-        gpr::Prior::multifidelity(rho, low->expr, delta->expr),
+    return publish_prior(gpr_prior_s{gpr::Prior::multifidelity(rho, low->expr, delta->expr),
         nullptr,
         {},
-        rho};
+        rho});
     GPR_CATCH_NULL
 }
 
 gpr_prior_t gpr_prior_with_kernel(gpr_prior_t prior, gpr_kernel_t kernel)
 {
     GPR_TRY
+    if (reject_dead_prior(__func__, prior) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_kernel(__func__, kernel) != GPR_SUCCESS) return nullptr;
     if (!prior || !kernel) {
         fail(GPR_ERR_NULL_HANDLE, "prior or kernel is null");
         return nullptr;
     }
-    return new gpr_prior_s{prior->expr + kernel->expr, prior->surface,
-                           prior->rgpot_backend, prior->rgpot_scale};
+    return publish_prior(gpr_prior_s{prior->expr + kernel->expr, prior->surface,
+                           prior->rgpot_backend, prior->rgpot_scale});
     GPR_CATCH_NULL
 }
 
 void gpr_prior_destroy(gpr_prior_t prior)
 {
-    delete prior;
+    if (!prior) return;
+    destroy_retired(__func__, "prior", prior,
+                    retire_handle(live_handles().priors, prior));
 }
 
 int gpr_model_set_prior(gpr_model_t model, gpr_prior_t prior)
 {
     GPR_TRY
-    if (!model || !model->model || !prior)
+    if (const int live = guard_model(__func__, model)) return live;
+    if (const int dead = reject_dead_prior(__func__, prior)) return dead;
+    if (!model->model || !prior)
         return fail(GPR_ERR_NULL_HANDLE, "model or prior is null");
     if (!model->initialized)
         return fail(GPR_ERR_INVALID_ARG, "model is not initialized");
@@ -5564,8 +5646,8 @@ int gpr_model_set_prior(gpr_model_t model, gpr_prior_t prior)
 int gpr_model_set_prior_merge(gpr_model_t model, const char* name)
 {
     GPR_TRY
-    if (!model || !model->model)
-        return fail(GPR_ERR_NULL_HANDLE, "model is null");
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->model) return fail(GPR_ERR_NULL_HANDLE, "model is null");
     gpr::applyPriorMerge(name ? name : "", *model->model);
     return GPR_SUCCESS;
     GPR_CATCH
@@ -5578,6 +5660,7 @@ int gpr_prior_multifidelity_covariance_checked(
     int right_channel, double* out, size_t out_len)
 {
     GPR_TRY
+    if (const int dead = reject_dead_prior(__func__, prior)) return dead;
     if (!prior) return fail(GPR_ERR_NULL_HANDLE, "prior is null");
     const gpr::KennedyOHagan* koh = prior->expr.multiFidelity();
     if (!koh) return fail(GPR_ERR_INVALID_ARG, "prior is not multi-fidelity");
@@ -5587,8 +5670,8 @@ int gpr_prior_multifidelity_covariance_checked(
     }
     if (n_left < 0 || n_right < 0 || n_cols <= 0)
         return fail(GPR_ERR_INVALID_ARG, "covariance shape is invalid");
-    const size_t needed =
-        static_cast<size_t>(n_left) * static_cast<size_t>(n_right);
+    const size_t needed = checked_extent(
+        static_cast<size_t>(n_left), static_cast<size_t>(n_right), "out");
     if (needed > 0 && !out)
         return fail(GPR_ERR_NULL_HANDLE, "output buffer is null");
     if (needed > 0 && out_len < needed)
@@ -5708,13 +5791,16 @@ gpr_koh_t gpr_koh_create(int low_kernel, int discrepancy_kernel, int ard,
     cfg.rho = rho;
     cfg.low_noise_variance = low_noise_var;
     cfg.high_noise_variance = high_noise_var;
-    return new gpr_koh_s(cfg);
+    return publish_handle(live_handles().kohs,
+                          std::make_unique<gpr_koh_s>(cfg));
     GPR_CATCH_NULL
 }
 
 void gpr_koh_destroy(gpr_koh_t koh)
 {
-    delete koh;
+    if (!koh) return;
+    destroy_retired(__func__, "koh", koh,
+                    retire_handle(live_handles().kohs, koh));
 }
 
 int gpr_koh_fit_checked(gpr_koh_t koh, const double* X_low, size_t X_low_len,
@@ -5726,6 +5812,8 @@ int gpr_koh_fit_checked(gpr_koh_t koh, const double* X_low, size_t X_low_len,
                         int n_dims, int optimize_hyperparameters)
 {
     GPR_TRY
+    if (const int dead = reject_dead(__func__, "koh", live_handles().kohs, koh))
+        return dead;
     if (!koh) return fail(GPR_ERR_NULL_HANDLE, "koh handle is null");
     if (n_low <= 0 || n_high <= 0 || n_dims <= 0)
         return fail(GPR_ERR_INVALID_ARG, "koh observation counts invalid");
@@ -5765,6 +5853,10 @@ int gpr_koh_fit_surface_checked(gpr_koh_t koh, gpr_prior_t low_prior,
                                 int optimize_hyperparameters)
 {
     GPR_TRY
+    if (const int dead = reject_dead(__func__, "koh", live_handles().kohs, koh))
+        return dead;
+    if (const int dead = reject_dead_prior(__func__, low_prior)) return dead;
+    if (const int dead = reject_dead_atoms(__func__, atoms)) return dead;
     if (!koh || !low_prior)
         return fail(GPR_ERR_NULL_HANDLE, "koh or low_prior handle is null");
     if (n_high <= 0 || n_dims <= 0)
@@ -5811,13 +5903,15 @@ int gpr_koh_predict_checked(gpr_koh_t koh, const double* X_queries,
                             double* G_var_out, size_t G_var_len)
 {
     GPR_TRY
+    if (const int dead = reject_dead(__func__, "koh", live_handles().kohs, koh))
+        return dead;
     if (!koh) return fail(GPR_ERR_NULL_HANDLE, "koh handle is null");
     if (!koh->model.fitted())
         return fail(GPR_ERR_NOT_TRAINED, "koh model is not fitted");
     if (n_queries < 0 || n_dims <= 0)
         return fail(GPR_ERR_INVALID_ARG, "koh query shape is invalid");
     const size_t nq = static_cast<size_t>(n_queries);
-    const size_t nqd = nq * static_cast<size_t>(n_dims);
+    const size_t nqd = checked_extent(nq, static_cast<size_t>(n_dims), "G_out");
     if (nq > 0 && (!E_mean_out || !E_var_out)) {
         return fail(GPR_ERR_NULL_HANDLE, "koh energy output buffer is null");
     }
@@ -5862,6 +5956,8 @@ int gpr_koh_predict_checked(gpr_koh_t koh, const double* X_queries,
 int gpr_koh_get_rho(gpr_koh_t koh, double* rho_out)
 {
     GPR_TRY
+    if (const int dead = reject_dead(__func__, "koh", live_handles().kohs, koh))
+        return dead;
     if (!koh || !rho_out)
         return fail(GPR_ERR_NULL_HANDLE, "koh handle or output is null");
     *rho_out = koh->model.rho();
@@ -5881,19 +5977,27 @@ gpr_committee_t gpr_committee_create(int rule, const double* weights,
     }
     std::vector<double> w;
     if (n_weights > 0) w.assign(weights, weights + n_weights);
-    return new gpr_committee_s(parse_merge_rule(rule), std::move(w));
+    return publish_handle(live_handles().committees,
+                          std::make_unique<gpr_committee_s>(
+                              parse_merge_rule(rule), std::move(w)));
     GPR_CATCH_NULL
 }
 
 void gpr_committee_destroy(gpr_committee_t committee)
 {
-    delete committee;
+    if (!committee) return;
+    destroy_retired(__func__, "committee", committee,
+                    retire_handle(live_handles().committees, committee));
 }
 
 int gpr_committee_add_model(gpr_committee_t committee, gpr_model_t model)
 {
     GPR_TRY
-    if (!committee || !model || !model->model)
+    if (const int dead = reject_dead(__func__, "committee",
+                                     live_handles().committees, committee))
+        return dead;
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!committee || !model->model)
         return fail(GPR_ERR_NULL_HANDLE, "committee or model is null");
     if (!model->trained)
         return fail(GPR_ERR_NOT_TRAINED, "expert model is not trained");
@@ -5909,6 +6013,9 @@ int gpr_committee_predict_checked(gpr_committee_t committee,
                                   double* G_var_out, size_t G_var_len)
 {
     GPR_TRY
+    if (const int dead = reject_dead(__func__, "committee",
+                                     live_handles().committees, committee))
+        return dead;
     if (!committee || !E_out || !E_var_out)
         return fail(GPR_ERR_NULL_HANDLE, "committee or energy output is null");
     if (n_dims <= 0)

@@ -97,7 +97,7 @@ TEST(CapiPriorAlgebra, NullArraysUseNullHandleStatus)
     ASSERT_NE(kernel, nullptr);
     EXPECT_EQ(gpr_kernel_active_dims(kernel, nullptr, 1, 1), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
-    EXPECT_EQ(gpr_kernel_periodize(kernel, nullptr, 1, 1), nullptr);
+    EXPECT_EQ(gpr_kernel_periodize(kernel, nullptr, 0, 1, 1), nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
     EXPECT_EQ(gpr_kernel_covariance_checked(kernel, values, 1, 1, values, 1, 1,
                                             1, -1, -1, nullptr, 1),
@@ -135,7 +135,7 @@ TEST(CapiPriorAlgebra, KernelBuildersMatchCppValues)
     gpr_kernel_t active_dims =
         gpr_kernel_active_dims(active_base, active, 1, 2);
     gpr_kernel_t invariant = gpr_kernel_invariant_swap(se, 0, 1, 2);
-    gpr_kernel_t periodized = gpr_kernel_periodize(se, shifts, 3, 2);
+    gpr_kernel_t periodized = gpr_kernel_periodize(se, shifts, 6, 3, 2);
     gpr_kernel_t changed =
         gpr_kernel_change_of_variables(se, 2, 2, affine_feature, nullptr);
     ASSERT_NE(linear, nullptr);
@@ -334,6 +334,10 @@ namespace {
 // pinned doubles below are captured from this build, i.e. the C++ reference
 // implementation at double precision.
 constexpr int kFixtureCoords = 6;
+constexpr double kWithKernelEnergy = -0.85619093413502512;
+constexpr double kWithKernelGradient0 = 1.6728549007147691;
+constexpr double kWithKernelGradient3 = -1.6786576542746396;
+constexpr double kSeKernelEnergy = -0.86254988899732377;
 constexpr double kFixtureR[12] = {0.0, 0.0, 0.0, 1.10, 0.0, 0.0,
                                   0.0, 0.0, 0.0, 1.25, 0.0, 0.0};
 constexpr double kFixtureE[2] = {-0.8, -0.95};
@@ -504,28 +508,244 @@ TEST(CapiPriorAlgebra, WithKernelComposesPriorAndKernel)
     ASSERT_NE(atoms, nullptr);
 
     const double lengths[6] = {0.8, 1.1, 0.8, 1.1, 0.8, 1.1};
-    gpr_kernel_t kernel = gpr_kernel_squared_exponential(lengths, 6, 1.3);
-    ASSERT_NE(kernel, nullptr);
+    const double slopes[6] = {0.3, 0.3, 0.3, 0.3, 0.3, 0.3};
+    gpr_kernel_t se = gpr_kernel_squared_exponential(lengths, 6, 1.3);
+    gpr_kernel_t lin = gpr_kernel_linear(slopes, nullptr, 6);
+    ASSERT_NE(se, nullptr);
+    ASSERT_NE(lin, nullptr);
     gpr_prior_t base = gpr_prior_mean_constant(-4.25);
     ASSERT_NE(base, nullptr);
-    gpr_prior_t prior = gpr_prior_with_kernel(base, kernel);
+    gpr_prior_t with_se = gpr_prior_with_kernel(base, se);
+    ASSERT_NE(with_se, nullptr);
+    gpr_prior_t prior = gpr_prior_with_kernel(with_se, lin);
     ASSERT_NE(prior, nullptr);
     gpr_model_t model = fixtureModel(atoms, prior);
 
     double gradient[6] = {};
     const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
-    // The composed prior kernel is stored on the model; the trained
-    // posterior matches the bare constant-mean prior bit for bit on this
-    // fixture (captured from the C++ reference).
-    EXPECT_NEAR(energy, -0.87040865435168646, 1e-12);
-    EXPECT_NEAR(gradient[0], 1.4084846859597875, 1e-12);
-    EXPECT_NEAR(gradient[3], -1.4084846859597875, 1e-12);
+    // The kernel summands enter the trained covariance: the posterior moves
+    // away from the bare constant-mean value -0.87040865435168646 of
+    // MeanConstantPriorMatchesCppReference.
+    EXPECT_GT(std::abs(energy - (-0.87040865435168646)), 1e-3);
+    EXPECT_NEAR(energy, kWithKernelEnergy, 1e-12);
+    EXPECT_NEAR(gradient[0], kWithKernelGradient0, 1e-12);
+    EXPECT_NEAR(gradient[3], kWithKernelGradient3, 1e-12);
 
+    // Composition sums: the model with se + lin differs from se alone.
+    gpr_model_t se_model = fixtureModel(atoms, with_se);
+    double se_gradient[6] = {};
+    const double se_energy =
+        fixturePredictEnergy(se_model, kFixtureQuery, se_gradient);
+    EXPECT_GT(std::abs(energy - se_energy), 1e-6);
+    EXPECT_NEAR(se_energy, kSeKernelEnergy, 1e-12);
+
+    gpr_model_destroy(se_model);
     gpr_model_destroy(model);
     gpr_prior_destroy(prior);
+    gpr_prior_destroy(with_se);
     gpr_prior_destroy(base);
-    gpr_kernel_destroy(kernel);
+    gpr_kernel_destroy(lin);
+    gpr_kernel_destroy(se);
     gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, SetPriorRejectsMultiModelPriorsAndClearsOnOff)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_config_t cfg = gpr_model_config_defaults();
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(gpr_model_init(model, &cfg, atoms), GPR_SUCCESS);
+
+    const double lengths[2] = {0.8, 1.1};
+    gpr_kernel_t low = gpr_kernel_squared_exponential(lengths, 2, 1.3);
+    gpr_kernel_t delta = gpr_kernel_matern52(lengths, 2, 0.7);
+    gpr_prior_t koh = gpr_prior_multifidelity(0.6, low, delta);
+    ASSERT_NE(koh, nullptr);
+    EXPECT_EQ(gpr_model_set_prior(model, koh), GPR_ERR_UNSUPPORTED);
+    for (const char* name: {"poe", "gpoe", "bcm", "rbcm"}) {
+        EXPECT_EQ(gpr_model_set_prior_merge(model, name), GPR_ERR_UNSUPPORTED)
+            << name;
+    }
+    EXPECT_EQ(gpr_model_set_prior_merge(model, "multifidelity-lj"),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_set_prior_merge(model, "off"), GPR_SUCCESS);
+
+    // A kernel on 2 coordinates does not fit the 6 Cartesian coordinates.
+    gpr_prior_t base = gpr_prior_mean_constant(-1.0);
+    gpr_prior_t mismatched = gpr_prior_with_kernel(base, low);
+    ASSERT_NE(mismatched, nullptr);
+    EXPECT_EQ(gpr_model_set_prior(model, mismatched), GPR_ERR_INVALID_ARG);
+
+    gpr_prior_destroy(mismatched);
+    gpr_prior_destroy(base);
+    gpr_prior_destroy(koh);
+    gpr_kernel_destroy(delta);
+    gpr_kernel_destroy(low);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, DestroyedHandlesAreRejectedWithoutDereference)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    const double lengths[2] = {0.8, 1.1};
+
+    gpr_kernel_t kernel = gpr_kernel_squared_exponential(lengths, 2, 1.3);
+    ASSERT_NE(kernel, nullptr);
+    gpr_kernel_t other = gpr_kernel_constant(0.5, 2);
+    ASSERT_NE(other, nullptr);
+    gpr_kernel_destroy(kernel);
+    gpr_kernel_destroy(kernel);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_kernel_sum(kernel, other), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_kernel_scale(2.0, kernel), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    const double point[2] = {0.1, 0.2};
+    double value = 0.0;
+    EXPECT_EQ(gpr_kernel_covariance_checked(kernel, point, 2, 1, point, 2, 1, 2,
+                                            -1, -1, &value, 1),
+              GPR_ERR_NULL_HANDLE);
+
+    // Both priors exist before either is destroyed, so the allocator cannot
+    // hand the destroyed address back to live_prior.
+    gpr_prior_t live_prior = gpr_prior_mean_constant(-1.0);
+    ASSERT_NE(live_prior, nullptr);
+    gpr_prior_t prior = gpr_prior_mean_constant(-1.0);
+    ASSERT_NE(prior, nullptr);
+    gpr_prior_destroy(prior);
+    gpr_prior_destroy(prior);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_prior_with_kernel(prior, other), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+
+    gpr_model_config_t cfg = gpr_model_config_defaults();
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    ASSERT_EQ(gpr_model_init(model, &cfg, atoms), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_set_prior(model, prior), GPR_ERR_NULL_HANDLE);
+    gpr_model_destroy(model);
+    EXPECT_EQ(gpr_model_set_prior(model, live_prior), GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_set_prior_merge(model, "off"), GPR_ERR_NULL_HANDLE);
+
+    gpr_committee_t committee =
+        gpr_committee_create(GPR_EXPERT_RBCM, nullptr, 0, 0);
+    ASSERT_NE(committee, nullptr);
+    EXPECT_EQ(gpr_committee_add_model(committee, model), GPR_ERR_NULL_HANDLE);
+    gpr_committee_destroy(committee);
+    gpr_committee_destroy(committee);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    double e = 0.0;
+    double ev = 0.0;
+    const double query[6] = {};
+    EXPECT_EQ(gpr_committee_predict_checked(committee, query, 6, 6, &e, &ev,
+                                            nullptr, 0, nullptr, 0),
+              GPR_ERR_NULL_HANDLE);
+
+    gpr_koh_t koh = gpr_koh_create(GPR_KOH_KERNEL_SE, GPR_KOH_KERNEL_SE, 0, 1,
+                                   0, 1.0, 1e-8, 1e-8);
+    ASSERT_NE(koh, nullptr);
+    gpr_koh_destroy(koh);
+    gpr_koh_destroy(koh);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    double rho = 0.0;
+    EXPECT_EQ(gpr_koh_get_rho(koh, &rho), GPR_ERR_NULL_HANDLE);
+
+    gpr_atoms_t dead_atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(dead_atoms, nullptr);
+    gpr_atoms_destroy(dead_atoms);
+    EXPECT_EQ(gpr_kernel_inverse_distance(other, dead_atoms), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_kernel_species_active_dims(other, dead_atoms, 1), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+
+    gpr_prior_destroy(live_prior);
+    gpr_kernel_destroy(other);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiPriorAlgebra, PeriodizeChecksTheShiftBufferLength)
+{
+    const double lengths[2] = {0.8, 1.1};
+    const double shifts[6] = {0.0, 0.0, 0.5, 0.0, -0.5, 0.0};
+    gpr_kernel_t se = gpr_kernel_squared_exponential(lengths, 2, 1.3);
+    ASSERT_NE(se, nullptr);
+    EXPECT_EQ(gpr_kernel_periodize(se, shifts, 5, 3, 2), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_kernel_periodize(se, shifts, 7, 3, 2), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_kernel_periodize(se, shifts, 6, 3, 0), nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    gpr_kernel_t periodized = gpr_kernel_periodize(se, shifts, 6, 3, 2);
+    ASSERT_NE(periodized, nullptr);
+    gpr_kernel_destroy(periodized);
+
+    double value = 0.0;
+    const double point[2] = {0.1, 0.2};
+    EXPECT_EQ(gpr_kernel_covariance_checked(se, point, 2, 1, point, 2, 1, 2,
+                                            -1, -1, &value, 0),
+              GPR_ERR_INVALID_ARG);
+    gpr_kernel_destroy(se);
+}
+
+TEST(CapiPriorAlgebra, KennedyOHaganSurfaceFitThroughCApi)
+{
+    // High fidelity 1.5 s(x) + 0.2 x_0 over the linear surface
+    // s(x) = 0.4 x_0 - 0.3 x_1 + 0.1.
+    const double slope[2] = {0.4, -0.3};
+    gpr_prior_t surface = gpr_prior_mean_linear(slope, 2, 0.1);
+    ASSERT_NE(surface, nullptr);
+    const double x_high[10] = {-0.8, -0.6, -0.2, 0.3, 0.1,
+                               -0.5, 0.5,  0.2,  0.7, -0.4};
+    double e_high[5];
+    double g_high[10];
+    for (int i = 0; i < 5; ++i) {
+        const double x0 = x_high[2 * i];
+        const double x1 = x_high[2 * i + 1];
+        e_high[i] = 1.5 * (0.4 * x0 - 0.3 * x1 + 0.1) + 0.2 * x0;
+        g_high[2 * i] = 1.5 * 0.4 + 0.2;
+        g_high[2 * i + 1] = 1.5 * -0.3;
+    }
+
+    gpr_koh_t koh = gpr_koh_create(GPR_KOH_KERNEL_SE, GPR_KOH_KERNEL_SE, 0, 1,
+                                   0, 1.0, 1e-8, 1e-8);
+    ASSERT_NE(koh, nullptr);
+    ASSERT_EQ(gpr_koh_fit_surface_checked(koh, surface, nullptr, x_high, 10,
+                                          e_high, 5, g_high, 10, 5, 2, 1),
+              GPR_SUCCESS);
+    double e_mean[5] = {};
+    double e_var[5] = {};
+    double g_mean[10] = {};
+    ASSERT_EQ(gpr_koh_predict_checked(koh, x_high, 10, 5, 2, e_mean, 5, e_var,
+                                      5, g_mean, 10, nullptr, 0),
+              GPR_SUCCESS);
+    for (int i = 0; i < 5; ++i) {
+        EXPECT_NEAR(e_mean[i], e_high[i], 1e-3) << i;
+        EXPECT_NEAR(g_mean[2 * i], g_high[2 * i], 1e-3) << i;
+        EXPECT_NEAR(g_mean[2 * i + 1], g_high[2 * i + 1], 1e-3) << i;
+    }
+
+    // A prior without a surface mean, or an rgpot surface without atoms.
+    gpr_prior_t bare = gpr_prior_mean_rgpot("lj", 1.0);
+    ASSERT_NE(bare, nullptr);
+    EXPECT_EQ(gpr_koh_fit_surface_checked(koh, bare, nullptr, x_high, 10,
+                                          e_high, 5, nullptr, 0, 5, 2, 0),
+              GPR_ERR_NULL_HANDLE);
+    const double lengths[2] = {0.8, 1.1};
+    gpr_kernel_t se = gpr_kernel_squared_exponential(lengths, 2, 1.0);
+    gpr_prior_t koh_prior = gpr_prior_multifidelity(0.5, se, se);
+    EXPECT_EQ(gpr_koh_fit_surface_checked(koh, koh_prior, nullptr, x_high, 10,
+                                          e_high, 5, nullptr, 0, 5, 2, 0),
+              GPR_ERR_INVALID_ARG);
+
+    gpr_prior_destroy(koh_prior);
+    gpr_kernel_destroy(se);
+    gpr_prior_destroy(bare);
+    gpr_koh_destroy(koh);
+    gpr_prior_destroy(surface);
 }
 
 TEST(CapiPriorAlgebra, MultifidelityCovarianceMatchesCppReference)

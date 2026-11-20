@@ -1978,7 +1978,8 @@ public:
         int n_shifts, int dimension)
     {
         return KernelHandle(gpr_kernel_periodize(inner.raw(), shifts.data(),
-                                                 n_shifts, dimension));
+                                                 shifts.size(), n_shifts,
+                                                 dimension));
     }
 
     [[nodiscard]] std::vector<double> covariance(

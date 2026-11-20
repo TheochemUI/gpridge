@@ -2855,11 +2855,11 @@ impl KernelExpr {
         let needed = (n_shifts as usize)
             .checked_mul(dimension as usize)
             .ok_or_else(|| invalid_arg("shifts shape overflows"))?;
-        if shifts.len() < needed {
-            return Err(invalid_arg("shifts buffer is undersized"));
+        if shifts.len() != needed {
+            return Err(invalid_arg("shifts length must equal n_shifts * dimension"));
         }
         Self::from_raw(unsafe {
-            raw::gpr_kernel_periodize(self.ptr, shifts.as_ptr(), n_shifts, dimension)
+            raw::gpr_kernel_periodize(self.ptr, shifts.as_ptr(), shifts.len(), n_shifts, dimension)
         })
     }
 
