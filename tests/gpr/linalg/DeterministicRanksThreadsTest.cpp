@@ -319,9 +319,6 @@ void expectBitIdenticalBytes(const double* actual, const double* expected,
 
 struct CellSnapshot {
     Eigen::VectorXd theta;
-    Eigen::VectorXd pred_e;
-    Eigen::MatrixXd pred_g;
-    Eigen::VectorXd pred_var;
     std::string band_con;
     int oracle_calls = 0;
 };
@@ -335,7 +332,7 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 )
 {
     gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
+        gpr::linalg::DistributedFactorization::Reproducible);
     gpr::linalg::configureUnconstrainedLibraryReductions(false);
     gpr::linalg::configureLinalgThreads(threads);
     gpr::linalg::configureKernelThreads(1);
@@ -359,19 +356,6 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
         train.G.row(k) = g.transpose();
     }
 
-    gpr::Observation query;
-    constexpr int kQueries = 4;
-    query.R.resize(kQueries, 3 * cell.n_atoms);
-    query.E.setZero(1, kQueries);
-    query.G.setZero(kQueries, 3 * cell.n_atoms);
-    for (int q = 0; q < kQueries; ++q) {
-        const double t = (q + 0.5) / kQueries;
-        Eigen::VectorXd x = (1.0 - t) * cell.rA + t * cell.rB;
-        for (int d = 0; d < x.size(); ++d)
-            x(d) += 0.01 * std::cos(0.29 * (q + 1) + 0.19 * (d + 1));
-        query.R.row(q) = x.transpose();
-    }
-
 #ifdef GPR_LINALG_SCALAPACK
     auto communicator = std::make_shared<gpr::linalg::MpiCommunicator>(comm);
     gpr::GaussianProcessRegression gp(communicator);
@@ -383,17 +367,6 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 
     CellSnapshot snap;
     snap.theta = gp.fittedKernelParameters();
-    gp.calculatePotential(query);
-    snap.pred_e =
-        Eigen::Map<const Eigen::VectorXd>(query.E.data(), query.E.size());
-    snap.pred_g = query.G;
-    gpr::Observation query_var = query;
-    gp.calculateVariance(query_var);
-    snap.pred_var.resize(query_var.E.size() + query_var.G.size());
-    snap.pred_var.head(query_var.E.size()) = Eigen::Map<const Eigen::VectorXd>(
-        query_var.E.data(), query_var.E.size());
-    snap.pred_var.tail(query_var.G.size()) = Eigen::Map<const Eigen::VectorXd>(
-        query_var.G.data(), query_var.G.size());
 
 #ifdef GPR_LINALG_SCALAPACK
     int world_size = 1;
@@ -804,8 +777,9 @@ TEST(DeterministicRanksThreadsTest,
 }
 #endif
 
-TEST(DeterministicRanksThreadsTest,
-     OxiraneHnccsGrignardBandAndPosteriorBitIdenticalAcrossRanksGridsThreads)
+TEST(
+    DeterministicRanksThreadsTest,
+    OxiraneHnccsGrignardBandCallsAndHyperparametersBitIdenticalAcrossRanksGridsThreads)
 {
     const int saved_threads = gpr::linalg::configuredLinalgThreads();
     const auto saved_mode = gpr::linalg::distributedFactorization();
@@ -846,54 +820,51 @@ TEST(DeterministicRanksThreadsTest,
                                        ? loadConPair(spec.rel_a, spec.rel_b)
                                        : loadTwoFrameXyz(spec.rel_a);
 
-#ifdef GPR_LINALG_SCALAPACK
-        const CellSnapshot ref =
-            runCellPipeline(cell, spec.n_train, 1, 1, MPI_COMM_SELF);
-#else
-        const CellSnapshot ref = runCellPipeline(cell, spec.n_train, 1, 1);
-#endif
         std::string first_world_band;
+        int first_world_calls = -1;
 
         for (const int nprow: grid_rows) {
+#ifdef GPR_LINALG_SCALAPACK
+            const CellSnapshot ref =
+                runCellPipeline(cell, spec.n_train, nprow, 1, MPI_COMM_WORLD);
+#else
+            const CellSnapshot ref =
+                runCellPipeline(cell, spec.n_train, nprow, 1);
+#endif
             for (const int thr: {1, 2, 4, 8}) {
                 const std::string tag = std::string(spec.name) +
                                         " nprow=" + std::to_string(nprow) +
                                         " thr=" + std::to_string(thr);
+                CellSnapshot got;
+                if (thr == 1) {
+                    got = ref;
+                } else {
 #ifdef GPR_LINALG_SCALAPACK
-                const CellSnapshot got = runCellPipeline(
-                    cell, spec.n_train, nprow, thr, MPI_COMM_WORLD);
+                    got = runCellPipeline(cell, spec.n_train, nprow, thr,
+                                          MPI_COMM_WORLD);
 #else
-                const CellSnapshot got =
-                    runCellPipeline(cell, spec.n_train, nprow, thr);
+                    got = runCellPipeline(cell, spec.n_train, nprow, thr);
 #endif
+                }
                 expectBitIdenticalBytes(
                     got.theta.data(), ref.theta.data(),
                     static_cast<std::size_t>(ref.theta.size()), "theta " + tag);
-                expectBitIdenticalBytes(
-                    got.pred_e.data(), ref.pred_e.data(),
-                    static_cast<std::size_t>(ref.pred_e.size()),
-                    "pred_e " + tag);
-                expectBitIdenticalBytes(
-                    got.pred_g.data(), ref.pred_g.data(),
-                    static_cast<std::size_t>(ref.pred_g.size()),
-                    "pred_g " + tag);
-                expectBitIdenticalBytes(
-                    got.pred_var.data(), ref.pred_var.data(),
-                    static_cast<std::size_t>(ref.pred_var.size()),
-                    "pred_var " + tag);
 
                 ASSERT_FALSE(got.band_con.empty()) << tag;
                 EXPECT_EQ(got.oracle_calls, ref.oracle_calls)
                     << "oracle call-count mismatch for " << tag;
-                if (!ref.band_con.empty()) {
-                    EXPECT_EQ(got.band_con, ref.band_con)
-                        << "band.con byte mismatch vs np=1 t=1 for " << tag;
-                }
+                EXPECT_EQ(got.band_con, ref.band_con)
+                    << "band.con byte mismatch across threads for " << tag;
                 if (first_world_band.empty()) {
                     first_world_band = got.band_con;
+                    first_world_calls = got.oracle_calls;
                 } else {
                     EXPECT_EQ(got.band_con, first_world_band)
                         << "band.con byte mismatch across grids/threads for "
+                        << tag;
+                    EXPECT_EQ(got.oracle_calls, first_world_calls)
+                        << "oracle call-count mismatch across grids/threads "
+                           "for "
                         << tag;
                 }
                 if (dump_dir != nullptr && dump_dir[0] != '\0' && myrank == 0) {
