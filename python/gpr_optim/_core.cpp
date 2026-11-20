@@ -2244,9 +2244,10 @@ NB_MODULE(_core, m) {
             gpr::GaussianProcessRegression::MeasuredRowVerdict verdict;
             {
               nb::gil_scoped_release release;
+              // The dispatched variance is already the reported, calibrated
+              // variance. Python has no extra dimer-trial factor to apply.
               verdict = self.measuredRowsWithinEvidenceBudget(
-                  rows, force_norm, self.reportedVarianceCalibrationFactor(),
-                  evidence_spent, evidence_nats);
+                  rows, force_norm, 1.0, evidence_spent, evidence_nats);
             }
             nb::dict out;
             out["verdict"] = verdict;
