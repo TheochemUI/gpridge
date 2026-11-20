@@ -652,6 +652,9 @@ else:
     raise AssertionError("a NaN endpoint did not stop the band")
 
 gpr_optim.set_linalg_mode("library")
+assert gpr_optim.backend_name() in {
+    "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
+}
 print(gpr_optim.linalg_mode(), gpr_optim.backend_name())
 gpr_optim.set_linalg_mode("reproducible")
 assert gpr_optim.linalg_mode() == "reproducible"
@@ -677,7 +680,7 @@ assert line.split()[-1] == "status=verified"
 InternalError - the oracle failed at image 3 of the initial band
 FloatingPointError: surface unavailable
 the oracle failed at a band endpoint (the given reactant or product): oracle returned a non-finite energy or force
-library eigen
+library <reason>
 refused: unknown Scheme II engine quad
 refused: linalg threads must be at least 1
 status=verified
