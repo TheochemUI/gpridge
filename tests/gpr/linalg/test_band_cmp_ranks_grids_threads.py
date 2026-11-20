@@ -66,6 +66,12 @@ def main() -> int:
             if not ref_calls.is_file() or ref_calls.stat().st_size == 0:
                 sys.stderr.write(f"missing reference call count: {ref_calls}\n")
                 return 1
+            ref_posterior = Path(f"{ref}.posterior")
+            if not ref_posterior.is_file() or ref_posterior.stat().st_size == 0:
+                sys.stderr.write(
+                    f"missing reference posterior: {ref_posterior}\n"
+                )
+                return 1
             for np, grid_rows in GRIDS_BY_RANKS.items():
                 for nprow in grid_rows:
                     for thr in THREADS:
@@ -96,6 +102,22 @@ def main() -> int:
                                 sys.stderr.write(
                                     f"call-count mismatch for {cell}: "
                                     f"{cand_calls.name} != {ref_calls.name}\n"
+                                )
+                                return 1
+                            cand_posterior = Path(f"{cand}.posterior")
+                            if not cand_posterior.is_file():
+                                sys.stderr.write(
+                                    f"missing candidate posterior: "
+                                    f"{cand_posterior}\n"
+                                )
+                                return 1
+                            if not filecmp.cmp(
+                                ref_posterior, cand_posterior, shallow=False
+                            ):
+                                sys.stderr.write(
+                                    f"posterior mismatch for {cell}: "
+                                    f"{cand_posterior.name} != "
+                                    f"{ref_posterior.name}\n"
                                 )
                                 return 1
     return 0
