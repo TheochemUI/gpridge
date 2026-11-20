@@ -2596,6 +2596,16 @@ if get_option('with_tests')
             args: [c_reference_check, '--self-test'],
             suite: 'docs',
         )
+        # The generated Fortran page matches fortran/gpr_optim.f90.
+        test(
+            'docs_fortran_reference',
+            find_program('python3'),
+            args: [
+                meson.project_source_root() / 'scripts/gen_fortran_reference.py',
+                '--check',
+            ],
+            suite: 'docs',
+        )
         # Every gpr_bq_* function is called by a test in C and in each
         # binding that wraps it.
         test(
