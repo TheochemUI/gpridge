@@ -1821,6 +1821,21 @@ public:
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
     }
+    /// Quadratic mean carried by an accepted true-force secant. It replaces
+    /// another physical prior; stacking the two is refused.
+    void setSecantQuadraticPrior(const Eigen::VectorXd& position,
+                                 const Eigen::VectorXd& gradient,
+                                 const Eigen::MatrixXd& hessian,
+                                 double reference_energy);
+    void clearSecantQuadraticPrior() noexcept;
+    [[nodiscard]] int secantQuadraticPriorUses() const noexcept
+    {
+        return secant_quadratic_prior_uses_;
+    }
+    [[nodiscard]] bool secantQuadraticPriorActive() const noexcept
+    {
+        return secant_quadratic_prior_active_;
+    }
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {
         return use_ff_prior_mean_;
@@ -4324,6 +4339,16 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    bool secant_quadratic_prior_active_ = false;
+    Eigen::VectorXd secant_reference_position_;
+    Eigen::VectorXd secant_reference_gradient_;
+    Eigen::MatrixXd secant_hessian_;
+    double secant_reference_energy_ = 0.0;
+    mutable int secant_quadratic_prior_uses_ = 0;
+    void applySecantQuadraticPrior(const Coord& positions,
+                                   Eigen::Index energy_count,
+                                   Eigen::VectorXd& targets) const;
+    void addSecantQuadraticPrior(Observation& observation) const;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept

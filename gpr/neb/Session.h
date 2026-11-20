@@ -48,7 +48,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
-#include "gpr/optimization/SecantHessian.h"
+#include "gpr/optimization/SecantCurvature.h"
 #include "gpr/policy/TrainingPolicy.h"
 #include "structures/Structures.h"
 
@@ -237,6 +237,72 @@ struct ActiveLearningSession {
         secant_config_ = config;
         global_secant_ = optim::SecantHessian(config.method);
         image_secants_.clear();
+        secant_counts_ = {};
+        secant_pairs_checked_ = 0;
+        if (!config.quadratic_prior_mean) gp.clearSecantQuadraticPrior();
+        // Rows already retained were measured before this configuration
+        // existed. Replay them in acquisition order so the first fit sees
+        // the same true-force secant later acquisitions extend.
+        if (!config.enabled()) return;
+        for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row) {
+            if (row >= training_obs.E.rows() || training_obs.E.cols() < 1 ||
+                row >= training_obs.G.rows() ||
+                training_obs.G.cols() != training_obs.R.cols())
+                throw std::logic_error(
+                    "secant replay is missing a retained true force");
+            optim::recordSecantObservation(
+                global_secant_, training_obs.R.row(row).transpose(),
+                training_obs.G.row(row).transpose(), training_obs.E(row, 0),
+                secant_counts_);
+        }
+    }
+
+    /// Compare the fitted GP Hessian action with the latest true-force
+    /// secant. A disagreement buys one forward force probe. `measure`
+    /// evaluates that probe and retains it.
+    template <class Measure>
+    bool purchaseSecantConsistencyProbe(Measure&& measure)
+    {
+        if (!secant_config_.consistency_check) return false;
+        if (!global_secant_.available() ||
+            global_secant_.pairs() <= secant_pairs_checked_)
+            return false;
+        const double length = global_secant_.lastDirection().norm();
+        if (!(length > 0.0) || !std::isfinite(length))
+            throw std::runtime_error(
+                "secant consistency requested but the latest step is "
+                "degenerate");
+        const Eigen::VectorXd direction =
+            global_secant_.lastDirection() / length;
+        gpr::Coord at_reference(1, direction.size());
+        at_reference.row(0) = global_secant_.referencePosition().transpose();
+        Eigen::VectorXd posterior_action;
+        if (!gp.calculateMeanHessianVectorDispatched(at_reference, direction,
+                                                     posterior_action))
+            throw std::runtime_error(
+                "secant consistency requested but GP Hessian action is "
+                "unavailable");
+        if (secant_config_.quadratic_prior_mean)
+            posterior_action += global_secant_.hessian() * direction;
+        const optim::SecantConsistency consistency = global_secant_.consistency(
+            posterior_action, secant_config_.consistency_relative_tolerance);
+        if (!consistency.available)
+            throw std::runtime_error(
+                "secant consistency requested but comparison is invalid");
+        secant_pairs_checked_ = global_secant_.pairs();
+        if (consistency.trusted) return false;
+        ++secant_counts_.consistency_rejections;
+        if (secant_counts_.hvp_calls != 0) return false;
+        if (!(secant_config_.finite_difference_step > 0.0) ||
+            !std::isfinite(secant_config_.finite_difference_step))
+            throw std::invalid_argument(
+                "secant finite-difference step must be positive");
+        const Eigen::VectorXd probe =
+            global_secant_.referencePosition() +
+            secant_config_.finite_difference_step * consistency.direction;
+        std::forward<Measure>(measure)(probe);
+        ++secant_counts_.hvp_calls;
+        return true;
     }
 
     [[nodiscard]] const optim::SecantHessian& globalSecantHessian()
@@ -252,6 +318,32 @@ struct ActiveLearningSession {
             image_idx >= static_cast<int>(image_secants_.size()))
             return nullptr;
         return &image_secants_[static_cast<std::size_t>(image_idx)];
+    }
+
+    /// True-force secant only. Training retention is unchanged.
+    void noteTrueForceSecant(int image_idx, const Eigen::VectorXd& positions,
+                             double energy, const Eigen::VectorXd& gradient)
+    {
+        observeSecant(image_idx, positions, gradient, energy);
+    }
+
+    [[nodiscard]] optim::SecantCurvatureCounts secantCounts() const
+    {
+        optim::SecantCurvatureCounts counts = secant_counts_;
+        counts.quadratic_mean_uses += gp.secantQuadraticPriorUses();
+        return counts;
+    }
+
+    /// A dimer that owns its surrogate passes its full counts. A dimer
+    /// leasing this session's GP passes the ledger only; the shared GP's
+    /// quadratic-mean uses are already on `gp`.
+    void addSecantCounts(const optim::SecantCurvatureCounts& extra)
+    {
+        secant_counts_.pairs_accepted += extra.pairs_accepted;
+        secant_counts_.pairs_rejected += extra.pairs_rejected;
+        secant_counts_.hvp_calls += extra.hvp_calls;
+        secant_counts_.consistency_rejections += extra.consistency_rejections;
+        secant_counts_.quadratic_mean_uses += extra.quadratic_mean_uses;
     }
 
     /// Conditioning-only virtual observations (Riihimaki-Vehtari style
@@ -1340,7 +1432,7 @@ struct ActiveLearningSession {
                            ObservationRetention retention =
                                ObservationRetention::RecordAcquisition)
     {
-        observeSecant(-1, positions, gradient);
+        observeSecant(-1, positions, gradient, energy);
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
         if (observation_archive_ &&
@@ -1583,7 +1675,7 @@ struct ActiveLearningSession {
                            ObservationRetention retention =
                                ObservationRetention::RecordAcquisition)
     {
-        observeSecant(image_idx, positions, gradient);
+        observeSecant(image_idx, positions, gradient, energy);
 #ifdef USE_READCON_DB
         if (observation_archive_ &&
             retention == ObservationRetention::RecordAcquisition)
@@ -2730,6 +2822,7 @@ struct ActiveLearningSession {
     /// and only the factor is updated.
     bool refitGP(bool reinit_seeds)
     {
+        syncSecantQuadraticPrior();
         if (policy_context != nullptr && policy_context->policy != nullptr)
             retainTrainingRowsForPolicy(*policy_context->policy);
         if (policy_context != nullptr && policy_context->policy != nullptr) {
@@ -3011,6 +3104,7 @@ struct ActiveLearningSession {
     /// can distinguish posterior conditioning from hyperparameter fitting.
     void conditionGPOnTrainingData()
     {
+        syncSecantQuadraticPrior();
         if (!initialised || training_obs.R.rows() == 0) return;
         // Refactorizing the same measured rows does not change p(theta | D).
         // Preserve its existing measure while rebuilding conditional factors;
@@ -3040,22 +3134,43 @@ struct ActiveLearningSession {
 
 private:
     void observeSecant(int image_idx, const Eigen::VectorXd& positions,
-                       const Eigen::VectorXd& gradient)
+                       const Eigen::VectorXd& gradient, double energy)
     {
         if (!secant_config_.enabled()) return;
-        if (image_idx < 0) {
-            (void)global_secant_.observe(positions, gradient);
-            return;
-        }
+        const auto record = [&](optim::SecantHessian& secant) {
+            optim::recordSecantObservation(secant, positions, gradient, energy,
+                                           secant_counts_);
+        };
+        // The global secant is the chronological true-force stream the band
+        // GP mean and the consistency probe read. An image secant is that
+        // image's own stream, which seeds its climbing direction.
+        record(global_secant_);
+        if (image_idx < 0) return;
         const auto slot = static_cast<std::size_t>(image_idx);
         while (image_secants_.size() <= slot)
             image_secants_.emplace_back(secant_config_.method);
-        (void)image_secants_[slot].observe(positions, gradient);
+        record(image_secants_[slot]);
+    }
+
+    void syncSecantQuadraticPrior()
+    {
+        if (!secant_config_.quadratic_prior_mean) return;
+        if (!global_secant_.available() ||
+            !global_secant_.hasReferenceEnergy()) {
+            gp.clearSecantQuadraticPrior();
+            return;
+        }
+        gp.setSecantQuadraticPrior(global_secant_.referencePosition(),
+                                   global_secant_.referenceGradient(),
+                                   global_secant_.hessian(),
+                                   global_secant_.referenceEnergy());
     }
 
     optim::SecantHessianConfig secant_config_;
     optim::SecantHessian global_secant_;
     std::vector<optim::SecantHessian> image_secants_;
+    optim::SecantCurvatureCounts secant_counts_;
+    std::size_t secant_pairs_checked_ = 0;
 
     void mergeRepeatedObservation(int row, double energy,
                                   const Eigen::VectorXd& gradient)

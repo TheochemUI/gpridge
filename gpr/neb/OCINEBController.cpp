@@ -32,6 +32,7 @@
 #include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/neb/oie/AcquisitionPolicy.h"
+#include "gpr/optimization/SecantCurvature.h"
 
 namespace gpr {
 namespace neb {
@@ -2822,7 +2823,9 @@ void OCINEBController::runBurstUnderSessionModelLease(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+    dimer.setSecantHessianConfig(neb_config.secant_hessian);
     dimer.execute(potential);
+    session.addSecantCounts(dimer.secantLedger());
 
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
@@ -2926,7 +2929,9 @@ void OCINEBController::runBurstOnTruePotential(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+    dimer.setSecantHessianConfig(neb_config.secant_hessian);
     dimer.execute(potential);
+    session.addSecantCounts(dimer.secantCounts());
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
 
@@ -3287,15 +3292,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     Eigen::VectorXd curvature_seed = initialMode;
     if (neb_config.secant_hessian.seed_curvature) {
         const auto* secant = session.imageSecantHessian(ci_image_idx);
-        if (secant != nullptr && secant->available()) {
-            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-                secant->hessian());
-            if (spectrum.info() != Eigen::Success ||
-                !spectrum.eigenvalues().allFinite())
-                throw std::runtime_error("secant dimer seed eigensolve failed");
-            curvature_seed = spectrum.eigenvectors().col(0);
-            if (curvature_seed.dot(initialMode) < 0.0) curvature_seed *= -1.0;
-        }
+        if (secant != nullptr && secant->available())
+            curvature_seed = optim::secantLowestMode(*secant, initialMode);
     }
     // A dimer whose oracle failed past its consecutive-failure bound (or at
     // its start) ends the climbing-image refinement, not the band: the
@@ -4977,7 +4975,9 @@ IndexEscapeResult runIndexEscapeGpDimer(
     dimer.setObservationArchive(session.observationArchive());
 #endif
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+    dimer.setSecantHessianConfig(neb_config.secant_hessian);
     dimer.execute(potential);
+    session.addSecantCounts(dimer.secantLedger());
 
     out.oracle_calls = static_cast<int>(dimer.getTotalForceCalls());
     out.phases = static_cast<int>(dimer.getPhaseHistory().size());

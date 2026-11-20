@@ -780,8 +780,150 @@ void AtomicDimer::updateVarianceSubsetFootprint(const std::vector<bool>& pool,
     gpr_model->setVarianceSubsetConfigurationIds(std::move(ids));
 }
 
+void AtomicDimer::setSecantHessianConfig(
+    const gpr::optim::SecantHessianConfig& config)
+{
+    secant_config_ = config;
+    secant_hessian_ = gpr::optim::SecantHessian(config.method);
+    secant_counts_ = {};
+    secant_pairs_checked_ = 0;
+    if (gpr_model != nullptr && !config.quadratic_prior_mean)
+        gpr_model->clearSecantQuadraticPrior();
+    if (!config.enabled()) return;
+    for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row) {
+        if (row >= all_obs.E.rows() || all_obs.E.cols() < 1 ||
+            row >= all_obs.G.rows() || all_obs.G.cols() != all_obs.R.cols())
+            throw std::logic_error(
+                "secant replay is missing a retained true force");
+        gpr::optim::recordSecantObservation(
+            secant_hessian_, all_obs.R.row(row).transpose(),
+            all_obs.G.row(row).transpose(), all_obs.E(row, 0), secant_counts_);
+    }
+}
+
+gpr::optim::SecantCurvatureCounts AtomicDimer::secantCounts() const
+{
+    gpr::optim::SecantCurvatureCounts counts = secant_counts_;
+    if (gpr_model != nullptr)
+        counts.quadratic_mean_uses += gpr_model->secantQuadraticPriorUses();
+    return counts;
+}
+
+void AtomicDimer::syncSecantQuadraticPrior()
+{
+    if (!secant_config_.quadratic_prior_mean || gpr_model == nullptr) return;
+    if (!secant_hessian_.available() || !secant_hessian_.hasReferenceEnergy()) {
+        gpr_model->clearSecantQuadraticPrior();
+        return;
+    }
+    gpr_model->setSecantQuadraticPrior(secant_hessian_.referencePosition(),
+                                       secant_hessian_.referenceGradient(),
+                                       secant_hessian_.hessian(),
+                                       secant_hessian_.referenceEnergy());
+}
+
+void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation)
+{
+    if (!secant_config_.enabled()) return;
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        if (row >= observation.E.rows() || observation.E.cols() < 1 ||
+            row >= observation.G.rows() ||
+            observation.G.cols() != observation.R.cols())
+            throw std::logic_error(
+                "secant observation is missing a true force");
+        gpr::optim::recordSecantObservation(
+            secant_hessian_, observation.R.row(row).transpose(),
+            observation.G.row(row).transpose(), observation.E(row, 0),
+            secant_counts_);
+    }
+}
+
+void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
+{
+    if (!secant_config_.consistency_check || secant_probe_in_progress_) return;
+    if (!secant_hessian_.available() ||
+        secant_hessian_.pairs() <= secant_pairs_checked_ ||
+        gpr_model == nullptr)
+        return;
+    const double length = secant_hessian_.lastDirection().norm();
+    if (!(length > 0.0) || !std::isfinite(length))
+        throw std::runtime_error(
+            "secant consistency requested but the latest step is degenerate");
+    const Eigen::VectorXd direction = secant_hessian_.lastDirection() / length;
+    gpr::Coord at_reference(1, direction.size());
+    at_reference.row(0) = secant_hessian_.referencePosition().transpose();
+    Eigen::VectorXd posterior_action;
+    if (!gpr_model->isDecomposedSuccessfully() &&
+        !gpr_model->hasActivePosterior())
+        return;
+    if (!gpr_model->calculateMeanHessianVectorDispatched(
+            at_reference, direction, posterior_action))
+        throw std::runtime_error(
+            "secant consistency requested but GP Hessian action is "
+            "unavailable");
+    if (secant_config_.quadratic_prior_mean)
+        posterior_action += secant_hessian_.hessian() * direction;
+    const gpr::optim::SecantConsistency consistency =
+        secant_hessian_.consistency(
+            posterior_action, secant_config_.consistency_relative_tolerance);
+    if (!consistency.available)
+        throw std::runtime_error(
+            "secant consistency requested but comparison is invalid");
+    secant_pairs_checked_ = secant_hessian_.pairs();
+    if (consistency.trusted) return;
+    ++secant_counts_.consistency_rejections;
+    if (secant_counts_.hvp_calls != 0) return;
+    if (!(secant_config_.finite_difference_step > 0.0) ||
+        !std::isfinite(secant_config_.finite_difference_step))
+        throw std::invalid_argument(
+            "secant finite-difference step must be positive");
+    gpr::Observation probe;
+    probe.R.resize(1, direction.size());
+    probe.R.row(0) =
+        (secant_hessian_.referencePosition() +
+         secant_config_.finite_difference_step * consistency.direction)
+            .transpose();
+    secant_probe_in_progress_ = true;
+    AccurateObservationResult measured{false, false};
+    try {
+        measured = evaluateAccurateObservation(probe, potential, true);
+    } catch (...) {
+        secant_probe_in_progress_ = false;
+        throw;
+    }
+    secant_probe_in_progress_ = false;
+    if (!measured.measured || !probe.E.allFinite() || !probe.G.allFinite())
+        throw std::runtime_error(
+            "secant consistency probe did not return a finite true force");
+    ++secant_counts_.hvp_calls;
+    if (!measured.appended)
+        throw std::runtime_error("secant consistency probe was not retained");
+    optimizeGPRModel();
+}
+
+void AtomicDimer::seedOrientationFromSecant(gpr::Coord& orient) const
+{
+    if (!secant_hessian_.available())
+        throw std::logic_error(
+            "secant curvature seed requested but no pair has been accepted");
+    if (orient.rows() < 1 || orient.cols() == 0)
+        throw std::logic_error(
+            "secant curvature seed requested but the dimer has no orientation");
+    const double length = orient.row(0).norm();
+    if (!(length > 0.0) || !std::isfinite(length))
+        throw std::runtime_error(
+            "secant curvature seed orientation is degenerate");
+    const Eigen::VectorXd mode = gpr::optim::secantLowestMode(
+        secant_hessian_, orient.row(0).transpose());
+    if (mode.size() != orient.cols())
+        throw std::logic_error(
+            "secant curvature seed does not match the dimer orientation");
+    orient.row(0) = (mode * length).transpose();
+}
+
 void AtomicDimer::optimizeGPRModel()
 {
+    syncSecantQuadraticPrior();
 #ifdef USE_RGMIN
     // The previous fit's curvature pairs are the opening Hessian when the
     // new rows stay inside the trust. Measured contradictions drop the
@@ -934,6 +1076,7 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
                                 const gpr::Coord& mode,
                                 bool measured_trial_rejected)
 {
+    syncSecantQuadraticPrior();
     const bool pruned =
         training_policy_ != nullptr && policyRetainObservations();
     // A prune drops rows the current factor still describes. Rebuild at
@@ -2761,6 +2904,15 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // current geometry, so the rotation a long walk accumulates against a
     // basis fixed at the start does not appear as a flat mode.
     Eigen::MatrixXd model = cartesian_model.cwiseProduct(inverse_mass_weight);
+    if (secant_config_.seed_curvature) {
+        if (!secant_hessian_.available() ||
+            secant_hessian_.hessian().rows() != model.rows())
+            throw std::logic_error(
+                "secant curvature seed requested but no matching pair has "
+                "been accepted");
+        gpr::optim::seedHessianOnSecantRange(
+            model, secant_hessian_.hessian().cwiseProduct(inverse_mass_weight));
+    }
     // Probes stay out of the training set; every rank uses the root's
     // measurement, so every rank takes the same steps.
     const auto probe = [&](const Eigen::VectorXd& position,
@@ -6423,6 +6575,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     bool observations_changed = (E_zero_level.array() != 0.0).any();
     problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
     problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+    recordTrueForceSecant(middle_point);
 
     bool retained_seed = false;
     if (all_obs.R.cols() == middle_point.R.cols() &&
@@ -7230,6 +7383,7 @@ bool AtomicDimer::evaluateAccurateProbe(
     if (raw_observation != nullptr) *raw_observation = obs;
     aux::ProblemSetUp problem_setup;
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    recordTrueForceSecant(obs);
     return obs.E.allFinite() && obs.G.allFinite();
 }
 
@@ -7332,6 +7486,7 @@ AtomicDimer::AccurateObservationResult AtomicDimer::evaluateAccurateObservation(
         ++accurate_potential_calls_;
     }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    recordTrueForceSecant(obs);
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         retainStructuralObservation(obs);
@@ -7542,6 +7697,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Index_t num_es1 = 0;
     double curvature = 0.;
 
+    if (secant_config_.consistency_check) purchaseSecantConsistency(potential);
+    if (secant_config_.seed_curvature) seedOrientationFromSecant(orient);
     orient_init_gpr = orient;
     gpr::Coord alignment_reference = orient_init_gpr;
     converged_above_energy_ceiling_ = false;
@@ -7900,6 +8057,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             !hasOptimizedCurrentObservedData()) {
             refitGPRModel(reinitialize_hyperparameters, refit_oracle_midpoint,
                           orient, measured_trial_refit_pending);
+            if (secant_config_.consistency_check)
+                purchaseSecantConsistency(potential);
             measured_trial_refit_pending = false;
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
@@ -8575,6 +8734,18 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 << max_iter_new_pairs.outer << ") reached.\n";
     }
     totalIterations = outer_iter + 1;
+
+    // A requested comparison that the search never formed is not a result.
+    // Deferral while the posterior is still missing is retried here; a model
+    // that still cannot act with its Hessian throws rather than returning.
+    if (secant_config_.consistency_check && secant_hessian_.available() &&
+        secant_pairs_checked_ == 0) {
+        purchaseSecantConsistency(potential);
+        if (secant_pairs_checked_ == 0)
+            throw std::runtime_error(
+                "secant consistency requested but GP Hessian action is "
+                "unavailable");
+    }
 
     return {curvature, orient};
 }
