@@ -846,3 +846,175 @@ void PolicyCacheTest::dimerCallsRetainOncePerObservationRevision()
 }
 
 }  // namespace gpr::tests
+
+TEST(PolicyCacheTest, NonSessionGpnebRetainImmediatelyUpdatesGpAndDeduplicates)
+{
+    const gpr::InputParameters params = twoAtomParams();
+    const gpr::AtomsConfiguration atoms = twoAtomAtoms();
+    gpr::neb::ActiveLearningSession template_session;
+    template_session.gp_setup = [params, atoms](
+                                    gpr::InputParameters& out_params,
+                                    gpr::AtomsConfiguration& out_atoms) {
+        out_params = params;
+        out_atoms = atoms;
+    };
+
+    const Eigen::VectorXd initial = pairAt(1.3);
+    const Eigen::VectorXd final_state = pairAt(1.7);
+
+    auto run_with_keep = [&](bool with_duplicates, bool& checked_pre_refit) {
+        int call_index = 0;
+        std::vector<Eigen::VectorXd> measured_r;
+        std::vector<double> measured_e;
+        std::vector<Eigen::VectorXd> measured_g;
+
+        auto poisoned_oracle = [&](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+            ++call_index;
+            auto [e, g] = ljAt(x);
+            if (call_index == 3) {
+                // First interior measurement (outer 0): inject a huge spike
+                // so a stale pre-prune factor is unmistakable.
+                e = 50.0;
+                g.setZero();
+                g(0) = -10.0;
+                g(3) = 10.0;
+            }
+            measured_r.push_back(x);
+            measured_e.push_back(e);
+            measured_g.push_back(g);
+            return {e, g};
+        };
+
+        struct ImmediateCheckPolicy : gpr::policy::TrainingPolicy {
+            bool duplicates = false;
+            const gpr::InputParameters* params_ptr = nullptr;
+            const gpr::AtomsConfiguration* atoms_ptr = nullptr;
+            const std::vector<Eigen::VectorXd>* r_log = nullptr;
+            const std::vector<double>* e_log = nullptr;
+            const std::vector<Eigen::VectorXd>* g_log = nullptr;
+            mutable bool* checked = nullptr;
+
+            std::vector<int> retain_training_rows(
+                const std::vector<Eigen::VectorXd>& rows) const override
+            {
+                if (rows.size() <= 3) return {0, 1, 2};
+                if (duplicates) return {0, 1, 3, 1, -4, 99, 0};
+                return {0, 1, 3};
+            }
+
+            bool should_retrain_hyperparameters(
+                const gpr::policy::SearchState& state) const override
+            {
+                if (state.iteration == 0 && state.oracle_calls == 2) {
+                    return true;
+                }
+                if (state.iteration == 0) {
+                    // Train on {r0, r1, r2_poisoned} at the end of outer 0.
+                    return true;
+                }
+                if (state.iteration == 1 && state.gp != nullptr) {
+                    // Called inside optimizeUnlessPolicy BEFORE any refit or
+                    // conditioning in optimizeUnlessPolicy runs: state.gp must
+                    // ALREADY reflect the pruned {0, 1, 3} rows from
+                    // retainTrainingObservation.
+                    EXPECT_EQ(state.training_size, 3);
+                    EXPECT_TRUE(state.gp->isDecomposedSuccessfully());
+                    if (r_log->size() >= 4 &&
+                        state.gp->isDecomposedSuccessfully()) {
+                        gpr::Observation retained;
+                        retained.R.resize(3, 6);
+                        retained.E.resize(3, 1);
+                        retained.G.resize(3, 6);
+                        const int indices[3] = {0, 1, 3};
+                        for (int out = 0; out < 3; ++out) {
+                            const std::size_t idx =
+                                static_cast<std::size_t>(indices[out]);
+                            retained.R.row(out) = (*r_log)[idx].transpose();
+                            retained.E(out, 0) = (*e_log)[idx];
+                            retained.G.row(out) = (*g_log)[idx].transpose();
+                        }
+
+                        auto* live_gp =
+                            const_cast<gpr::GaussianProcessRegression*>(
+                                state.gp);
+                        const Eigen::VectorXd dropped_pos = (*r_log)[2];
+                        expectMatchesFresh(
+                            *live_gp, retained, *params_ptr, *atoms_ptr,
+                            live_gp->packInlaHyperparameters(), dropped_pos);
+                        const gpr::Observation live_at_dropped =
+                            predict(*live_gp, dropped_pos);
+                        EXPECT_LT(std::abs(live_at_dropped.E(0, 0)), 5.0);
+                        *checked = true;
+                    }
+                    return false;
+                }
+                return false;
+            }
+        };
+
+        gpr::neb::GPNEBConfig cfg = shortNeb(template_session);
+        cfg.use_hssvd_solver = false;
+        cfg.conv_tol = 1e-12;
+        cfg.max_outer_iter = 2;
+        ImmediateCheckPolicy policy;
+        policy.duplicates = with_duplicates;
+        policy.params_ptr = &params;
+        policy.atoms_ptr = &atoms;
+        policy.r_log = &measured_r;
+        policy.e_log = &measured_e;
+        policy.g_log = &measured_g;
+        policy.checked = &checked_pre_refit;
+        cfg.training_policy = &policy;
+        return gpr::neb::gpNEB(poisoned_oracle, initial, final_state, 3, cfg,
+                               nullptr);
+    };
+
+    bool checked_dup = false;
+    bool checked_clean = false;
+    const auto dup_res = run_with_keep(true, checked_dup);
+    const auto clean_res = run_with_keep(false, checked_clean);
+    EXPECT_TRUE(checked_dup);
+    EXPECT_TRUE(checked_clean);
+    ASSERT_NE(dup_res.path, nullptr);
+    ASSERT_NE(clean_res.path, nullptr);
+    ASSERT_EQ(dup_res.path->numImages(), clean_res.path->numImages());
+    EXPECT_EQ(dup_res.oracle_calls, clean_res.oracle_calls);
+    for (int i = 0; i < dup_res.path->numImages(); ++i) {
+        const auto& a = dup_res.path->image(i);
+        const auto& b = clean_res.path->image(i);
+        EXPECT_EQ(0, std::memcmp(&a.energy, &b.energy, sizeof(double)));
+        ASSERT_EQ(a.positions.size(), b.positions.size());
+        EXPECT_EQ(0, std::memcmp(a.positions.data(), b.positions.data(),
+                                 sizeof(double) * static_cast<std::size_t>(
+                                                      a.positions.size())));
+    }
+
+    // Pruning all rows in non-session gpNEB must immediately invalidate the
+    // stale factor cache without crashing.
+    struct EmptyRetainPolicy : gpr::policy::TrainingPolicy {
+        mutable bool checked_empty = false;
+        std::vector<int> retain_training_rows(
+            const std::vector<Eigen::VectorXd>&) const override
+        {
+            return {};
+        }
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.iteration == 0 && state.oracle_calls == 2) return true;
+            if (state.gp != nullptr && state.training_size == 0) {
+                EXPECT_FALSE(state.gp->isDecomposedSuccessfully());
+                checked_empty = true;
+            }
+            return false;
+        }
+    } empty_policy;
+    gpr::neb::GPNEBConfig empty_cfg = shortNeb(template_session);
+    empty_cfg.use_hssvd_solver = false;
+    empty_cfg.conv_tol = 1e-12;
+    empty_cfg.max_outer_iter = 1;
+    empty_cfg.training_policy = &empty_policy;
+    (void)gpr::neb::gpNEB(ljAt, initial, final_state, 3, empty_cfg, nullptr);
+    EXPECT_TRUE(empty_policy.checked_empty);
+}
