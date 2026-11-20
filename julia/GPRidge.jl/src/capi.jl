@@ -493,10 +493,10 @@ end
 
 function bq_fit_hyperparameters!(bq::BayesianQuadrature, mode::Integer)
     n = bq_n_lengthscales(bq)
-    report = Ref(zero_struct(MarginalLikelihoodReport))
+    report = Ref(zero_struct(BQFitReport))
     scales = Vector{Float64}(undef, n)
     check(ccall((:gpr_bq_fit_hyperparameters_checked, lib), Cint,
-                (Ptr{Cvoid}, Cint, Ptr{MarginalLikelihoodReport}, Ptr{Cdouble}, Csize_t),
+                (Ptr{Cvoid}, Cint, Ptr{BQFitReport}, Ptr{Cdouble}, Csize_t),
                 handle(bq), mode, report, scales, length(scales)))
     return (report=report[], lengthscales=scales)
 end

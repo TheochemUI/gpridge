@@ -188,7 +188,7 @@ static void test_training_and_fit(void)
 {
     gpr_bq_config_t c = scenario_config();
     gpr_bq_t grown, bounded;
-    gpr_marginal_likelihood_report_t report;
+    gpr_bq_fit_report_t report;
     const double x0[3] = {0.0, 0.3, 0.6}, y0[3] = {0.0, 0.09, 0.36};
     const double x1[2] = {0.9, 1.0}, y1[2] = {0.81, 1.0};
     const double tiny[3] = {1e-8, 1e-8, 1e-8};
@@ -210,6 +210,7 @@ static void test_training_and_fit(void)
     CHECK(gpr_bq_fit_hyperparameters_checked(grown, GPR_BQ_HYPER_ML, &report,
                                              &fitted, 1) == GPR_SUCCESS);
     CHECK(report.n_lengthscales == 1);
+    CHECK(report.failed_trials == 0);
     CHECK(gpr_bq_get_lengthscales_checked(grown, &stored, 1) == GPR_SUCCESS &&
           stored == fitted);
     CHECK(gpr_bq_get_magn_sigma2(grown, &signal) == GPR_SUCCESS &&
@@ -668,7 +669,7 @@ static void test_reference_fit(void)
     const double logdet_ref = -14.61020319316335;
     const double quad_ref = 4.77411961135588;
     const double two_pi = 6.283185307179586476925286766559;
-    gpr_marginal_likelihood_report_t report;
+    gpr_bq_fit_report_t report;
     gpr_bq_t bq = five();
     double fitted, stored, lengthscales[2];
 
@@ -684,7 +685,9 @@ static void test_reference_fit(void)
     NEAR(report.signal_variance, 2.0, 1e-12);
     NEAR(report.noise_variance, 0.0, 1e-12);
     CHECK(report.n_lengthscales == 1);
+    CHECK(report.failed_trials == 0);
     CHECK(report.optimizer_iterations > 0);
+    CHECK(report.failed_trials == 0);
     CHECK(gpr_bq_get_lengthscales_checked(bq, &stored, 1) == GPR_SUCCESS &&
           stored == fitted);
     CHECK(gpr_bq_fit_hyperparameters_checked(bq, GPR_BQ_HYPER_ML, NULL, NULL,

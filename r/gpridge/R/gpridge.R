@@ -476,6 +476,9 @@ bq_create <- function(config = list()) {
 #' `train_bounded`. Signal and noise variance getters and setters, `predict`,
 #' kernel integrals, cumulative
 #' integrals and samples, candidate selection, and LOO calibration.
+#' `fit_hyperparameters` returns a list whose `failed_trials` entry counts the
+#' optimizer trial points whose posterior could not be built; a fit in which
+#' every trial failed raises `gpridge_error` instead.
 #' @param bq A `gpr_bq` handle.
 #' @param operation Operation name.
 #' @param ... Named payload values.

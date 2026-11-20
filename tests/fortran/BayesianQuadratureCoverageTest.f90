@@ -292,7 +292,7 @@ contains
 
   subroutine check_fit(handle)
     type(c_ptr), intent(in) :: handle
-    type(MarginalLikelihoodReport) :: report
+    type(BQFitReport) :: report
     real(c_double) :: fitted(1), stored(1), signal, m(1), v(1)
     integer(c_int) :: s
     s = c_gpr_bq_get_lengthscales_checked(handle, stored, one)
@@ -302,6 +302,7 @@ contains
     s = c_gpr_bq_fit_hyperparameters_checked(handle, GPR_BQ_HYPER_ML, report, &
         fitted, one)
     call require(s == GPR_SUCCESS .and. report%n_lengthscales == 1, "fit")
+    call require(report%failed_trials == 0, "an ordinary fit has no failed trials")
     s = c_gpr_bq_get_lengthscales_checked(handle, stored, one)
     call exact(fitted(1), stored(1), "fit scale stored")
     s = c_gpr_bq_get_magn_sigma2(handle, signal)
