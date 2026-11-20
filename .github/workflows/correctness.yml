@@ -11,9 +11,9 @@ jobs:
     env:
       ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-      # A short smoke run per parser; longer runs use the same targets and
-      # corpora, see docs/orgmode/development/correctness.org.
-      FUZZ_SECONDS: "60"
+      # Keep CI fuzzing bounded but long enough to exercise sanitizer paths
+      # on each parser corpus target.
+      FUZZ_SECONDS: "300"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -90,7 +90,7 @@ jobs:
     env:
       CC: clang
       CXX: clang++
-      FUZZ_SECONDS: "30"
+      FUZZ_SECONDS: "300"
       OPTIONAL_SANITIZERS: "thread"
       ASAN_DETECT_LEAKS: "1"
     steps:
