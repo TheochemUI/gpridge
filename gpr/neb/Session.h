@@ -1419,24 +1419,22 @@ struct ActiveLearningSession {
         rows.reserve(static_cast<std::size_t>(n));
         for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row)
             rows.emplace_back(training_obs.R.row(row).transpose());
-        const std::vector<int> keep = policy.retain_training_rows(rows);
-        if (policy::indexListIsIdentity(keep, n)) {
+        const std::vector<int> keep =
+            policy::consensusRetainTrainingRows(policy, rows);
+        const std::vector<int> accepted =
+            policy::canonicalizeRetainedIndices(keep, n);
+        if (policy::indexListIsIdentity(accepted, n)) {
             markCurrentTrainingRevisionRetainedByPolicy(&policy);
             return false;
         }
 
         std::vector<int> old_to_new(static_cast<std::size_t>(n), -1);
-        std::vector<int> accepted;
-        accepted.reserve(keep.size());
         gpr::Observation next;
         std::vector<int> next_multiplicity;
-        next_multiplicity.reserve(keep.size());
-        for (const int index: keep) {
-            if (index < 0 || index >= n) continue;
-            if (old_to_new[static_cast<std::size_t>(index)] >= 0) continue;
-            const int neu = static_cast<int>(accepted.size());
-            old_to_new[static_cast<std::size_t>(index)] = neu;
-            accepted.push_back(index);
+        next_multiplicity.reserve(accepted.size());
+        for (std::size_t pos = 0; pos < accepted.size(); ++pos) {
+            const int index = accepted[pos];
+            old_to_new[static_cast<std::size_t>(index)] = static_cast<int>(pos);
             const Eigen::Index row = index;
             const double energy =
                 row < training_obs.E.rows() ? training_obs.E(row, 0) : 0.0;
@@ -2726,24 +2724,27 @@ struct ActiveLearningSession {
     bool refitGP(bool reinit_seeds)
     {
         bool pruned_now = false;
-        if (policy_context != nullptr && policy_context->policy != nullptr &&
-            (policy_retained_owner_ != policy_context->policy ||
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr &&
+            (policy_retained_owner_ != policy_context_->policy ||
              policy_retained_training_revision_ != training_revision_)) {
-            pruned_now = retainTrainingRowsForPolicy(*policy_context->policy);
+            pruned_now = retainTrainingRowsForPolicy(*policy_context_->policy);
         }
-        if (policy_context != nullptr && policy_context->policy != nullptr) {
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr) {
             policy::SearchState state;
-            state.kind = policy_context->kind;
-            state.iteration = policy_context->iteration;
-            state.oracle_calls = policy_context->oracle_calls;
+            state.kind = policy_context_->kind;
+            state.iteration = policy_context_->iteration;
+            state.oracle_calls = policy_context_->oracle_calls;
             state.training_size = static_cast<int>(training_obs.R.rows());
-            state.hyperparameter_refits = policy_context->hyperparameter_refits;
+            state.hyperparameter_refits =
+                policy_context_->hyperparameter_refits;
             state.engine_would_retrain = true;
             state.engine_would_rebuild_factor = true;
             state.gp = &gp;
-            const policy::TrainingPolicy* policy = policy_context->policy;
-            if (!policy->should_retrain_hyperparameters(state)) {
-                const bool rebuild = policy->should_rebuild_factor(state);
+            const policy::TrainingPolicy* policy = policy_context_->policy;
+            if (!policy::consensusShouldRetrainHyperparameters(*policy,
+                                                               state)) {
+                const bool rebuild =
+                    policy::consensusShouldRebuildFactor(*policy, state);
                 gp.clearModeRefitHint();
                 if (!initialised) initialise();
                 if (!rebuild && gp_model_ready_ &&
@@ -2833,9 +2834,68 @@ struct ActiveLearningSession {
         return true;
     }
 
-    /// Set by gpNEB for the duration of the call. Null leaves refitGP
-    /// on the engine's own hyperparameter decision.
-    policy::PolicyContext* policy_context = nullptr;
+    /// RAII guard binding a TrainingPolicy and SearchKind to an
+    /// ActiveLearningSession for the duration of a search phase and
+    /// restoring any enclosing PolicyContext on scope exit.
+    class PolicyScope {
+    public:
+        PolicyScope(ActiveLearningSession* session,
+                    const policy::TrainingPolicy* policy,
+                    policy::SearchKind kind = policy::SearchKind::Neb)
+        {
+            if (session == nullptr || policy == nullptr) return;
+            session_ = session;
+            previous_ = std::move(session_->policy_context_);
+            auto ctx = std::make_shared<policy::PolicyContext>();
+            ctx->policy = policy;
+            ctx->kind = kind;
+            session_->policy_context_ = std::move(ctx);
+        }
+
+        ~PolicyScope() noexcept
+        {
+            if (session_ != nullptr) {
+                session_->policy_context_ = std::move(previous_);
+            }
+        }
+
+        PolicyScope(const PolicyScope&) = delete;
+        PolicyScope& operator=(const PolicyScope&) = delete;
+
+        PolicyScope(PolicyScope&& other) noexcept
+            : session_(other.session_), previous_(std::move(other.previous_))
+        {
+            other.session_ = nullptr;
+        }
+
+        PolicyScope& operator=(PolicyScope&&) = delete;
+
+        void publishProgress(int iteration, int oracle_calls, int refits,
+                             int training_size) noexcept
+        {
+            if (session_ != nullptr) {
+                session_->publishPolicyProgress(iteration, oracle_calls, refits,
+                                                training_size);
+            }
+        }
+
+    private:
+        ActiveLearningSession* session_ = nullptr;
+        std::shared_ptr<policy::PolicyContext> previous_;
+    };
+
+    [[nodiscard]] const policy::PolicyContext* activePolicyContext()
+        const noexcept
+    {
+        return policy_context_.get();
+    }
+
+    void publishPolicyProgress(int iteration, int oracle_calls, int refits,
+                               int training_size) noexcept
+    {
+        policy::publishPolicyProgress(policy_context_.get(), iteration,
+                                      oracle_calls, refits, training_size);
+    }
 
     /// A covariance refresh can condition the current theta on new rows, but
     /// only ~refitGP~ calibrates theta against those rows. This predicate keeps
@@ -2918,6 +2978,39 @@ struct ActiveLearningSession {
                 growth >= refit_training_revisions_) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
+            }
+        }
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr) {
+            bool pruned_now = false;
+            if (policy_retained_owner_ != policy_context_->policy ||
+                policy_retained_training_revision_ != training_revision_) {
+                pruned_now =
+                    retainTrainingRowsForPolicy(*policy_context_->policy);
+            }
+            if (training_obs.R.rows() == 0) return;
+            policy::SearchState state;
+            state.kind = policy_context_->kind;
+            state.iteration = policy_context_->iteration;
+            state.oracle_calls = policy_context_->oracle_calls;
+            state.training_size = static_cast<int>(training_obs.R.rows());
+            state.hyperparameter_refits =
+                policy_context_->hyperparameter_refits;
+            state.engine_would_retrain = false;
+            state.engine_would_rebuild_factor =
+                !pruned_now &&
+                !gp.trainingFactorAppendable(training_obs.R.rows());
+            state.gp = &gp;
+            const policy::TrainingPolicy* policy = policy_context_->policy;
+            if (policy::consensusShouldRetrainHyperparameters(*policy, state)) {
+                refitGP(/*reinit_seeds=*/false);
+                return;
+            }
+            const bool rebuild =
+                policy::consensusShouldRebuildFactor(*policy, state);
+            if (pruned_now && gp_model_ready_) return;
+            if (rebuild && gp_model_ready_) {
+                parkActiveModelBeforeSwitch(-1);
+                gp.invalidateTrainingFactorCache();
             }
         }
         conditionGPOnTrainingData();
@@ -3102,6 +3195,7 @@ private:
     std::uint64_t policy_retained_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
     const policy::TrainingPolicy* policy_retained_owner_ = nullptr;
+    std::shared_ptr<policy::PolicyContext> policy_context_;
     mutable std::uint64_t global_surrogate_revision_ = 0;
     mutable std::uint64_t global_surrogate_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();

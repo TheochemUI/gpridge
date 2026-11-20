@@ -1789,6 +1789,43 @@ if linalg_backend in ['scalapack', 'slate']
             is_parallel: false,
         )
     endforeach
+
+    policy_mpi_test_exe = executable(
+        'test_training_policy_mpi',
+        sources: files('gpr/policy/PolicyMpiTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4']
+        test(
+            'test_training_policy_mpi_np' + ranks,
+            mpiexec,
+            args: ['-np', ranks, '--oversubscribe', policy_mpi_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endforeach
+    policy_mpi_py = find_program('python3', required: false)
+    if policy_mpi_py.found()
+        test(
+            'test_training_policy_mpi_cross_ranks',
+            policy_mpi_py,
+            args: [
+                meson.project_source_root() / 'scripts/verify_mpi_policy_bit_identity.py',
+                mpiexec.full_path(),
+                policy_mpi_test_exe.full_path(),
+            ],
+            depends: [policy_mpi_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 240,
+            is_parallel: false,
+        )
+    endif
 endif
 
 executable(

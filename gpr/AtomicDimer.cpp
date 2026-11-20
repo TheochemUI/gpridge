@@ -755,10 +755,12 @@ void AtomicDimer::synchronizeObservedData()
         // A broadcast preserves the root's evidence and fitted state. Only
         // a training-data mutation invalidates the posterior it supports.
         std::uint64_t revisions[] = {all_obs_revision_,
-                                     optimized_all_obs_revision_};
-        MPI_Bcast(revisions, 2, MPI_UINT64_T, 0, MPI_COMM_WORLD);
+                                     optimized_all_obs_revision_,
+                                     policy_retained_all_obs_revision_};
+        MPI_Bcast(revisions, 3, MPI_UINT64_T, 0, MPI_COMM_WORLD);
         all_obs_revision_ = revisions[0];
         optimized_all_obs_revision_ = revisions[1];
+        policy_retained_all_obs_revision_ = revisions[2];
     }
 #endif
 }
@@ -871,7 +873,7 @@ bool AtomicDimer::policySuppressesAccurateCall(const gpr::Observation& obs,
     state.positions = positions.data();
     state.n_coords = static_cast<int>(positions.size());
     state.gp = gpr_model;
-    return !training_policy_->should_call_oracle(state);
+    return !gpr::policy::consensusShouldCallOracle(*training_policy_, state);
 }
 
 bool AtomicDimer::policyRetainObservations()
@@ -886,7 +888,8 @@ bool AtomicDimer::policyRetainObservations()
     rows.reserve(static_cast<std::size_t>(n));
     for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
         rows.emplace_back(all_obs.R.row(row).transpose());
-    const std::vector<int> keep = training_policy_->retain_training_rows(rows);
+    const std::vector<int> keep =
+        gpr::policy::consensusRetainTrainingRows(*training_policy_, rows);
     const std::vector<int> accepted =
         gpr::policy::canonicalizeRetainedIndices(keep, n);
     if (gpr::policy::indexListIsIdentity(accepted, n)) {
@@ -1012,7 +1015,8 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
         state.engine_would_retrain = true;
         state.engine_would_rebuild_factor = true;
         state.gp = gpr_model;
-        if (training_policy_->should_retrain_hyperparameters(state)) {
+        if (gpr::policy::consensusShouldRetrainHyperparameters(
+                *training_policy_, state)) {
             if (!unseeded) {
                 gpr_model->setHyperparameters(all_obs, atoms_config,
                                               reinitialize, reinitialize,
@@ -1026,7 +1030,8 @@ void AtomicDimer::refitGPRModel(bool reinitialize,
                 !refreshGPRModelFixedThetaIfObjectiveStationary();
             if (engine_optimizes) optimizeGPRModel();
         } else {
-            const bool rebuild = training_policy_->should_rebuild_factor(state);
+            const bool rebuild = gpr::policy::consensusShouldRebuildFactor(
+                *training_policy_, state);
             gpr_model->clearModeRefitHint();
             if (all_obs.R.rows() == 0) {
                 gpr_model->invalidateTrainingFactorCache();
@@ -6985,7 +6990,8 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
             current.emplace_back(all_obs.R.row(row).transpose());
         const std::vector<int> indices =
-            training_policy_->select_training_points(candidates, current);
+            gpr::policy::consensusSelectTrainingPoints(*training_policy_,
+                                                       candidates, current);
         if (!gpr::policy::indexListIsIdentity(
                 indices, static_cast<int>(candidates.size()))) {
             if (indices.empty()) return false;
