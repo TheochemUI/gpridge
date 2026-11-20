@@ -318,3 +318,34 @@ TEST(BayesianQuadratureHyperState, CoincidentUnboundedPointsFitInEveryPriorMode)
         EXPECT_GT(model.lengthscales()[0], 0.0);
     }
 }
+
+TEST(BayesianQuadratureHyperState, ArdMarginalizedFitReportsItsOwnIterations)
+{
+    const Eigen::MatrixXd points = designPoints();
+    const Eigen::VectorXd values = anisotropicValues(points);
+    const Eigen::VectorXd noise =
+        Eigen::VectorXd::Constant(points.rows(), 1e-6);
+
+    BayesianQuadratureModel reference(
+        ardConfig(BayesianQuadratureHyperMode::Marginalized));
+    reference.train(points, values, noise);
+    const int alone =
+        reference.fitHyperparameters(BayesianQuadratureHyperMode::Marginalized)
+            .optimizer_iterations;
+
+    BayesianQuadratureModel model(
+        ardConfig(BayesianQuadratureHyperMode::Marginalized));
+    model.train(points, values, noise);
+    const int ml =
+        model
+            .fitHyperparameters(BayesianQuadratureHyperMode::MarginalLikelihood)
+            .optimizer_iterations;
+    ASSERT_GT(ml, 0);
+    ASSERT_GT(alone, 0);
+    ASSERT_NE(ml, alone)
+        << "the two fits must differ for a stale count to show";
+    const int after_ml =
+        model.fitHyperparameters(BayesianQuadratureHyperMode::Marginalized)
+            .optimizer_iterations;
+    EXPECT_EQ(after_ml, alone);
+}
