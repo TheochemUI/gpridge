@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) gpridge developers
+# See LICENSE for details.
+
+"""Training-policy recipes and callback failures."""
+
+import gpr_optim
+import numpy as np
+import pytest
+from gpr_optim import (
+    DefaultPolicy,
+    DistanceDedupPolicy,
+    FreezeHyperparametersPolicy,
+    InvalidArgumentError,
+    MinimizationConfig,
+    SizeCapPolicy,
+    VarianceThresholdPolicy,
+    gp_minimize,
+    initialize_atoms_config,
+    potential_lj,
+)
+from gpr_optim.policy import farthest_point_indices
+
+
+def _atoms():
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 6))
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    initialize_atoms_config(
+        cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+    return cfg
+
+
+def _config():
+    config = MinimizationConfig()
+    config.verbose = False
+    config.max_iter = 2
+    config.max_oracle_calls = 8
+    config.gp_train_iter = 4
+    config.n_initial_perturb = 1
+    config.trust_radius = 1e-4
+    config.max_move = 0.05
+    config.conv_tol = 1e-8
+    config.seed = 42
+    return config
+
+
+def _start():
+    return np.array([0.0, 0.0, 0.0, 1.2, 0.0, 0.0])
+
+
+def _oracle(positions):
+    return potential_lj(positions, 2)
+
+
+def _f64(value):
+    return np.float64(value).tobytes()
+
+
+def _same(left, right):
+    return (
+        left.oracle_calls == right.oracle_calls
+        and left.converged == right.converged
+        and left.total_iterations == right.total_iterations
+        and _f64(left.e_final) == _f64(right.e_final)
+        and np.asarray(left.x_final).tobytes() == np.asarray(right.x_final).tobytes()
+        and np.asarray(left.g_final).tobytes() == np.asarray(right.g_final).tobytes()
+        and np.asarray(left.energy_trajectory, dtype=np.float64).tobytes()
+        == np.asarray(right.energy_trajectory, dtype=np.float64).tobytes()
+    )
+
+
+def test_farthest_point_order_and_ties():
+    rows = [np.array([0.0]), np.array([0.2]), np.array([1.0]), np.array([1.0])]
+    assert farthest_point_indices(rows, 2) == [0, 2]
+    assert SizeCapPolicy(2).retain_training_rows(rows) == [0, 2]
+
+
+def test_distance_keeps_a_point_at_the_boundary():
+    policy = DistanceDedupPolicy(0.5)
+    selected = policy.select_training_points(
+        [{"positions": np.array([0.25])}, {"positions": np.array([0.5])}],
+        [np.array([0.0])],
+    )
+    assert selected == [1]
+
+
+def test_default_policy_matches_no_policy():
+    atoms = _atoms()
+    config = _config()
+    start = _start()
+    bare = gp_minimize(_oracle, start, atoms, config)
+    explicit = gp_minimize(_oracle, start, atoms, config, DefaultPolicy())
+    assert _same(bare, explicit)
+    assert bare.oracle_calls > 0
+    assert np.isfinite(bare.e_final)
+
+
+def test_recipes_change_the_minimizer():
+    atoms = _atoms()
+    config = _config()
+    start = _start()
+    bare = gp_minimize(_oracle, start, atoms, config)
+
+    capped = gp_minimize(_oracle, start, atoms, config, SizeCapPolicy(1))
+    assert np.isfinite(capped.e_final)
+    assert not _same(bare, capped)
+
+    deduped = gp_minimize(
+        _oracle, start, atoms, config, DistanceDedupPolicy(10.0)
+    )
+    assert np.isfinite(deduped.e_final)
+    assert not _same(bare, deduped)
+
+    gated = gp_minimize(
+        _oracle, start, atoms, config, VarianceThresholdPolicy(1.0e6)
+    )
+    assert gated.oracle_calls < bare.oracle_calls
+
+    class CountingFreeze(FreezeHyperparametersPolicy):
+        def __init__(self):
+            super().__init__(0)
+            self.asked = 0
+            self.allowed = 0
+
+        def should_retrain_hyperparameters(self, state):
+            self.asked += 1
+            answer = super().should_retrain_hyperparameters(state)
+            self.allowed += int(answer)
+            return answer
+
+    counter = CountingFreeze()
+    frozen = gp_minimize(_oracle, start, atoms, config, counter)
+    assert counter.asked > 0
+    assert counter.allowed == 0
+    assert np.isfinite(frozen.e_final)
+
+
+def test_policy_owner_is_dropped_without_the_gil():
+    import threading
+
+    errors = []
+
+    def worker():
+        released = []
+
+        class Probe:
+            def retain_training_rows(self, rows):
+                return list(range(len(rows)))
+
+            def __del__(self):
+                released.append(object())
+
+        try:
+            dimer = gpr_optim.AtomicDimer()
+            dimer.set_training_policy(Probe())
+            gpr_optim._core._drop_training_policy_without_gil(dimer)
+            if not released:
+                errors.append("owner was not destroyed")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(repr(exc))
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+
+
+def test_callbacks_that_allocate_do_not_crash():
+    released = []
+
+    class Box:
+        def __del__(self):
+            released.append(1)
+
+    def oracle(positions):
+        Box()
+        return _oracle(positions)
+
+    class Policy(DefaultPolicy):
+        def should_call_oracle(self, state):
+            Box()
+            return bool(state.engine_would_call_oracle)
+
+    result = gp_minimize(oracle, _start(), _atoms(), _config(), Policy())
+    assert result.oracle_calls > 0
+    assert released
+
+
+def test_a_raising_callback_is_an_argument_error():
+    class Policy:
+        def should_call_oracle(self, state):
+            del state
+            raise RuntimeError("no oracle")
+
+    with pytest.raises(InvalidArgumentError, match="no oracle"):
+        gp_minimize(_oracle, _start(), _atoms(), _config(), Policy())
+
+
+def test_a_wrong_return_is_an_argument_error():
+    class Policy:
+        def should_call_oracle(self, state):
+            del state
+            return "yes"
+
+    with pytest.raises(InvalidArgumentError, match="bool"):
+        gp_minimize(_oracle, _start(), _atoms(), _config(), Policy())
+
+
+def test_a_policy_without_a_method_is_an_argument_error():
+    with pytest.raises(InvalidArgumentError, match="should_call_oracle"):
+        gp_minimize(_oracle, _start(), _atoms(), _config(), object())

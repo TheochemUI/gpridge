@@ -36,6 +36,7 @@
 #include "covariance_functions/ConstantCF.h"
 #include "covariance_functions/SexpatCF.h"
 #include "gpr/Enums.h"
+#include "gpr/policy/TrainingPolicy.h"
 #include "ml/GaussianProcessRegression.h"
 #include "ml/ScaleFreeTrustRegion.h"
 #include "ml/TrustRadius.h"
@@ -53,6 +54,7 @@ namespace gpr {
 namespace tests {
 class AtomicDimerTest;
 class MeasuredRefinementTerminalTest;
+class PolicyCacheTest;
 }  // namespace tests
 }  // namespace gpr
 
@@ -655,6 +657,7 @@ public:
 
     friend class gpr::tests::AtomicDimerTest;
     friend class gpr::tests::MeasuredRefinementTerminalTest;
+    friend class gpr::tests::PolicyCacheTest;
 
     /* *********************************** */
     /* *** Initializers and executers **** */
@@ -715,6 +718,11 @@ public:
         if (gpr_model != nullptr)
             gpr_model->setWallClockLimit(wall_clock_limit_);
     }
+    /// Not owned. The pointer must outlive execute(). Null is the engine.
+    void setTrainingPolicy(const gpr::policy::TrainingPolicy* policy);
+    /// Keeps a Python adapter alive for execute(), which releases the GIL.
+    void setTrainingPolicy(
+        std::shared_ptr<const gpr::policy::TrainingPolicy> policy);
     [[nodiscard]] bool wallClockLimitReached() const
     {
         return wall_clock_limit_ && wall_clock_limit_->reached();
@@ -2527,6 +2535,9 @@ private:
     bool project_measured_rotations_ = true;
     std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
+    const gpr::policy::TrainingPolicy* training_policy_ = nullptr;
+    std::shared_ptr<const gpr::policy::TrainingPolicy> training_policy_owner_;
+    bool policy_admission_passthrough_ = false;
     std::vector<DimerPhaseRecord> phase_history_;
     DimerSurrogateActionCertificate first_surrogate_action_;
     DimerRelaxationTerminationReason relaxation_termination_reason_ =
@@ -2676,6 +2687,9 @@ private:
     // IMSPE stencil says an EMD-near row still reduces posterior
     // uncertainty by more than the observation-noise floor.
     bool appendObservationIfInformative(const gpr::Observation& obs);
+    bool policySuppressesAccurateCall(const gpr::Observation& obs,
+                                      DimerOracleProbeRole role);
+    bool policyRetainObservations();
     bool coalesceObservationIntoNearestEmdRepresentative(
         const gpr::Observation& obs);
     // Append an accurate midpoint witness only when its true force is
