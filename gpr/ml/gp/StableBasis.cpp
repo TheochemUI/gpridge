@@ -4368,7 +4368,7 @@ namespace {
 std::atomic<long long> g_schur_floored{0};
 std::atomic<long long> g_schur_proven_negative{0};
 std::atomic<long long> g_schur_uncertified{0};
-std::atomic<long long> g_schur_passed_through{0};
+std::atomic<long long> g_schur_raised{0};
 
 void recordSchurFloor(const StableBasisND::SchurFloorReport& report) noexcept
 {
@@ -4380,9 +4380,8 @@ void recordSchurFloor(const StableBasisND::SchurFloorReport& report) noexcept
     if (report.uncertified)
         g_schur_uncertified.fetch_add(report.uncertified,
                                       std::memory_order_relaxed);
-    if (report.passed_through)
-        g_schur_passed_through.fetch_add(report.passed_through,
-                                         std::memory_order_relaxed);
+    if (report.raised)
+        g_schur_raised.fetch_add(report.raised, std::memory_order_relaxed);
 }
 
 }  // namespace
@@ -4424,8 +4423,7 @@ StableBasisND::SchurFloorReport StableBasisND::schurFloorTotals() noexcept
     totals.proven_negative =
         g_schur_proven_negative.load(std::memory_order_relaxed);
     totals.uncertified = g_schur_uncertified.load(std::memory_order_relaxed);
-    totals.passed_through =
-        g_schur_passed_through.load(std::memory_order_relaxed);
+    totals.raised = g_schur_raised.load(std::memory_order_relaxed);
     return totals;
 }
 
@@ -4434,7 +4432,7 @@ void StableBasisND::resetSchurFloorTotals() noexcept
     g_schur_floored.store(0, std::memory_order_relaxed);
     g_schur_proven_negative.store(0, std::memory_order_relaxed);
     g_schur_uncertified.store(0, std::memory_order_relaxed);
-    g_schur_passed_through.store(0, std::memory_order_relaxed);
+    g_schur_raised.store(0, std::memory_order_relaxed);
 }
 
 StableBasisND::SchurFloorReport StableBasisND::floorCertifiedSchurDiagonal(
@@ -4494,10 +4492,10 @@ StableBasisND::SchurFloorReport StableBasisND::floorCertifiedSchurDiagonal(
                 entry = 0.0;
                 ++report.floored;
             } else {
-                // The enclosure is wholly positive. The computed value is
-                // not roundoff of a value that can be zero, and the floor
-                // does not rewrite it.
-                ++report.passed_through;
+                // The enclosure is wholly positive: binary64 cancellation put
+                // the computed value below a true value of at least lower.
+                entry = intervals[k].lower;
+                ++report.raised;
             }
         }
     }
@@ -4557,11 +4555,12 @@ double StableBasisND::trainingRowLatentErrorBound(
 double StableBasisND::floorLatentVariance(double latent, double error_bound,
                                           SchurFloorReport* report) noexcept
 {
-    if (!(latent < 0.0)) return latent;
+    if (latent >= 0.0) return latent;
     const double inf = std::numeric_limits<double>::infinity();
     SchurFloorReport local;
     double result = inf;
-    if (!std::isfinite(latent) || !std::isfinite(error_bound))
+    if (!std::isfinite(latent) || !std::isfinite(error_bound) ||
+        !(error_bound >= 0.0))
         ++local.uncertified;
     else if (latent + error_bound >= 0.0) {
         ++local.floored;

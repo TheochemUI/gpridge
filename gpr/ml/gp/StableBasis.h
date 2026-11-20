@@ -508,23 +508,24 @@ public:
         /// not certifiable or M is not certified positive definite. Set to
         /// +inf.
         Eigen::Index uncertified = 0;
-        /// Negative entries whose enclosure lies entirely above 0. The floor
-        /// applies only where the enclosure contains zero, so these are left
-        /// as computed.
-        Eigen::Index passed_through = 0;
+        /// Negative entries whose enclosure lies entirely above 0: the true
+        /// value is at least the lower endpoint, and the computed value fell
+        /// below it by binary64 cancellation. Set to the lower endpoint.
+        Eigen::Index raised = 0;
     };
     /// Process-wide totals of SchurFloorReport over every call.
     [[nodiscard]] static SchurFloorReport schurFloorTotals() noexcept;
     static void resetSchurFloorTotals() noexcept;
     /// `value(j)` is a computed Schur diagonal
     ///   prior(j) - cross_j^T (K + sigma2 I)^(-1) cross_j.
-    /// Nonnegative finite entries are untouched. A negative entry is floored
-    /// to 0 only where the outward-rounded bordered enclosure of that same
-    /// quantity contains zero (lower <= 0 <= upper). Where the enclosure is
-    /// entirely negative the entry becomes +inf and counts as proven
-    /// negative. Where it is entirely positive the entry is left as
-    /// computed and counts as passed through. Without an enclosure it
-    /// becomes +inf and counts as uncertified.
+    /// Nonnegative entries are untouched; no entry is left negative or NaN.
+    /// A negative entry is replaced by the smallest nonnegative value of the
+    /// outward-rounded bordered enclosure of that same quantity: 0 where the
+    /// enclosure contains zero (lower <= 0 <= upper, counted as floored), and
+    /// the lower endpoint where it is entirely positive (counted as raised).
+    /// Where the enclosure is entirely negative the entry becomes +inf and
+    /// counts as proven negative. A NaN or -inf entry, and a negative one
+    /// without an enclosure, becomes +inf and counts as uncertified.
     /// `skip`, when given, has one flag per entry. A flagged entry has already
     /// been replaced by another certified formula (the latent training-row
     /// variance), so it is neither floored nor counted: the counts describe
@@ -540,9 +541,12 @@ public:
     /// variance assumes. Infinite when it cannot be bounded.
     [[nodiscard]] double trainingRowLatentErrorBound(Eigen::Index row,
                                                      double sigma2) const;
-    /// Floors a computed latent variance. A negative value whose error bound
-    /// reaches 0 is roundoff and becomes 0. One whose bound stays negative
-    /// is proven negative and becomes +inf.
+    /// Floors a computed latent variance. A nonnegative value, +inf included,
+    /// is returned as is. A negative value whose error bound reaches 0 is
+    /// roundoff and becomes 0. One whose bound stays negative is proven
+    /// negative and becomes +inf. A NaN or -inf value, or a negative one whose
+    /// bound is NaN, infinite or negative, has no certificate: it becomes +inf
+    /// and counts as uncertified.
     static double floorLatentVariance(double latent, double error_bound,
                                       SchurFloorReport* report) noexcept;
     /// Whether this factorization retained the exact assembled kernel needed

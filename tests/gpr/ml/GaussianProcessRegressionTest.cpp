@@ -17926,9 +17926,12 @@ TEST_F(HssvdVarianceCancellationTest,
             }
         }
         // 2. The covariance is the PSD kernel's own bordered Schur diagonal,
-        //    so no enclosure lies below 0 and none lies wholly above it.
+        //    so no enclosure lies below 0. One can lie wholly above it, when
+        //    the true value is below the binary64 rounding of the Schur
+        //    diagonal but above the working-precision width of the
+        //    enclosure; that entry is raised to the lower endpoint, which
+        //    item 1 covers.
         EXPECT_EQ(totals.proven_negative, 0);
-        EXPECT_EQ(totals.passed_through, 0);
         // 3. A floored entry is exactly 0 and an uncertified one +inf, in the
         //    output too: the entries that floored cannot be fewer than zero
         //    ones, and likewise for infinite ones.
@@ -17944,7 +17947,7 @@ TEST_F(HssvdVarianceCancellationTest,
         }
         // 4. Every entry the floor touched is one of the 35 channels of the
         //    prediction (5 energy and 30 gradient), counted once.
-        EXPECT_LE(totals.floored + totals.uncertified, 35);
+        EXPECT_LE(totals.floored + totals.uncertified + totals.raised, 35);
         EXPECT_LE(zeros + infinities, 35);
         // 5. Where the noise-free bordered factor certifies M at the noise the
         //    prediction used, no entry can be uncertified: the interval is
@@ -17968,7 +17971,7 @@ TEST_F(HssvdVarianceCancellationTest,
 // any more, so the certified floor must not run on it or count it. With every
 // query a training configuration the formula replaces every channel, and the
 // floor has nothing left to certify: with a positive noise the formula
-// applies and no entry is floored, uncertified or passed through, whatever the
+// applies and no entry is floored, uncertified or raised, whatever the
 // LAPACK made of the cancelling kernel (a zero noise leaves the formula
 // undefined, so it is not claimed there). Run before the
 // formula, the floor counted the Schur values it was about to discard.
@@ -17995,7 +17998,7 @@ TEST_F(HssvdVarianceCancellationTest,
         if (scenario.likelihood_noise + scenario.jitter > 0.0) {
             EXPECT_EQ(totals.floored, 0);
             EXPECT_EQ(totals.uncertified, 0);
-            EXPECT_EQ(totals.passed_through, 0);
+            EXPECT_EQ(totals.raised, 0);
             EXPECT_EQ(totals.proven_negative, 0);
         }
         for (const Eigen::MatrixXd* channel:
