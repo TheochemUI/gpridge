@@ -682,17 +682,20 @@ bool GaussianProcessRegression::tryBorderedNoiseReport(
     BorderedNoiseReport& report) const
 {
     if (!canCertifyEnergyVarianceInterval()) return false;
-    // The output scale stays in the working type, as in the energy gate: the
-    // report is decided from the enclosure of y_scale^2 * calibration, never
-    // from a binary64 y_scale * y_scale, and an enclosure that is not
-    // positive and finite certifies nothing.
+    // The report is in gpr_model_get_sigma2 units: y_scale^2 only, with the
+    // same fallback to 1 as outputVarianceScaleSquared. The LOO calibration
+    // rescales predicted variance, never the noise or the certificate gap.
+    // The scale stays in the working type, as in the energy gate: the report
+    // is decided from the enclosure of y_scale^2, never from a binary64
+    // y_scale * y_scale, and an enclosure that is not positive and finite
+    // certifies nothing.
+    const double y_scale = outputVarianceScaleSquared() == 1.0 ? 1.0 : y_scale_;
     if (!gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(
-             y_scale_, hssvd_variance_calibration_factor_)
+             y_scale, 1.0)
              .valid)
         return false;
-    report = hssvd_basis_.borderedNoiseReport(
-        totalPosteriorNoiseVariance(), y_scale_,
-        hssvd_variance_calibration_factor_);
+    report = hssvd_basis_.borderedNoiseReport(totalPosteriorNoiseVariance(),
+                                              y_scale, 1.0);
     return true;
 }
 
