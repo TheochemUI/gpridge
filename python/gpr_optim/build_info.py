@@ -18,7 +18,6 @@ import hashlib
 import json
 import os
 import sys
-from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -31,24 +30,6 @@ _SBOM_NAMES = (
 
 class SbomLookupError(RuntimeError):
     """An installed SBOM is missing or does not match the library digest."""
-
-
-def _runtime_dependency_versions() -> Any | None:
-    """The other agent's function, looked up by name. No signature is invented."""
-    modules = []
-    with suppress(ImportError):
-        from gpr_optim import provenance
-
-        modules.append(provenance)
-    with suppress(ImportError):
-        from gpr_optim import _core as core
-
-        modules.append(core)
-    for module in modules:
-        function = getattr(module, "runtime_dependency_versions", None)
-        if callable(function):
-            return function()
-    return None
 
 
 def _core_build_info() -> dict[str, str] | None:
@@ -188,13 +169,12 @@ def _select_documents(
 def read_build_info() -> dict[str, Any]:
     """Version, SBOM digest, and the dependency list.
 
-    ``source`` is ``config-provenance`` when ``component_registry`` answered,
-    and ``runtime`` when only ``runtime_dependency_versions`` answered.
-    Until either exists, ``source`` is ``gpridge-internal-fallback`` and the
-    dependency list is the CycloneDX components. ``gpr_optim._core.build_info``
-    supplies the digest compiled from ``gpr_sbom_digest.h`` when that
-    function exists. The registry answer replaces the dependency list; the
-    SBOM is not parsed into a second inventory.
+    ``source`` is ``config-provenance`` when ``component_registry`` answered.
+    Otherwise it is ``gpridge-internal-fallback`` and the dependency list is
+    the CycloneDX components. ``gpr_optim._core.build_info`` supplies the
+    digest compiled from ``gpr_sbom_digest.h`` when that function exists. The
+    registry answer replaces the dependency list; the SBOM is not parsed into
+    a second inventory.
     """
     from gpr_optim.component_registry import dependencies_from_record, find_accessor
 
@@ -216,13 +196,6 @@ def read_build_info() -> dict[str, Any]:
     if accessor is not None:
         dependencies = dependencies_from_record(accessor())
         source = "config-provenance"
-    else:
-        runtime = _runtime_dependency_versions()
-        if runtime is not None:
-            dependencies = (
-                runtime if isinstance(runtime, dict) else {"runtime": runtime}
-            )
-            source = "runtime"
     return {
         "version": version,
         "sbom_sha256": digest,
