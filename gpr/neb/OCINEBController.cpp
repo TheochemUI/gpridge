@@ -3284,6 +3284,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         &session.atoms_config);
     const bool lease_session_gp =
         has_gp && !trap_detected && !reject_latched_here;
+    Eigen::VectorXd curvature_seed = initialMode;
+    if (neb_config.secant_hessian.seed_curvature) {
+        const auto* secant = session.imageSecantHessian(ci_image_idx);
+        if (secant != nullptr && secant->available()) {
+            const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+                secant->hessian());
+            if (spectrum.info() != Eigen::Success ||
+                !spectrum.eigenvalues().allFinite())
+                throw std::runtime_error("secant dimer seed eigensolve failed");
+            curvature_seed = spectrum.eigenvectors().col(0);
+            if (curvature_seed.dot(initialMode) < 0.0) curvature_seed *= -1.0;
+        }
+    }
     // A dimer whose oracle failed past its consecutive-failure bound (or at
     // its start) ends the climbing-image refinement, not the band: the
     // burst is reported failed, the climbing image keeps its measured
@@ -3291,12 +3304,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     try {
         if (lease_session_gp) {
             runBurstUnderSessionModelLease(ci_image_idx, oracle, neb_config,
-                                           session, initialMode, middle_point,
-                                           dimer, per_image_ready, result,
-                                           staged_dimer_observations);
+                                           session, curvature_seed,
+                                           middle_point, dimer, per_image_ready,
+                                           result, staged_dimer_observations);
         } else {
             runBurstOnTruePotential(oracle, neb_config, session, trap_detected,
-                                    initialMode, middle_point, dimer,
+                                    curvature_seed, middle_point, dimer,
                                     pre_neb_force, has_gp, result,
                                     staged_dimer_observations);
         }

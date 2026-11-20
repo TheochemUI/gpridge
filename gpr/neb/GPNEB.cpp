@@ -20860,6 +20860,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBConfig cfg = config;
+    if (session != nullptr) session->setSecantHessianConfig(cfg.secant_hessian);
     if (cfg.wall_clock_limit) {
         auto unguarded_oracle = std::move(oracle);
         const auto limit = cfg.wall_clock_limit;
