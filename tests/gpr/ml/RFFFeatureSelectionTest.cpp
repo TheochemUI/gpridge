@@ -746,3 +746,47 @@ TEST(RFFFeatureSelection,
         }
     }
 }
+TEST(RFFFeatureSelection, MeanHessianVectorIsExactAndMakesNoPredictions)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    gpr::GaussianProcessRegression model;
+    prepare(model, conf);
+    model.enableRFFFeatureSelection(0.0);
+    const gpr::Observation obs = harmonicPair(64);
+    model.updateModelWithFullData(obs);
+    ASSERT_GT(model.getRFFFeatures(), 0);
+
+    gpr::Coord query = obs.R.topRows(1);
+    query(0, 3) += 0.031;
+    query(0, 4) -= 0.017;
+    const auto action = model.prepareMeanHessian(query);
+    ASSERT_TRUE(static_cast<bool>(action));
+    Eigen::VectorXd u(6), v(6);
+    u << 0.3, -0.2, 0.5, 0.9, -0.4, 0.1;
+    v << -0.6, 0.1, 0.2, 0.4, 0.7, -0.3;
+    Eigen::VectorXd hu, hv;
+    // A finite-difference action evaluates four mean predictions.
+    const auto calls = model.getNumberOfPotentialCalls();
+    ASSERT_TRUE(action(u, hu));
+    ASSERT_TRUE(action(v, hv));
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+
+    const double scale = hu.cwiseAbs().maxCoeff() * v.cwiseAbs().maxCoeff();
+    EXPECT_LE(std::abs(v.dot(hu) - u.dot(hv)), 1e-14 * scale);
+
+    // Richardson-extrapolated central difference of the predicted gradient.
+    const auto gradient_at = [&](double t) {
+        gpr::Observation image;
+        image.R = query + t * v.transpose();
+        model.calculatePotentialDispatched(image);
+        return Eigen::VectorXd(image.G.row(0).transpose());
+    };
+    const auto central = [&](double h) {
+        return Eigen::VectorXd((gradient_at(h) - gradient_at(-h)) / (2.0 * h));
+    };
+    constexpr double h = 1e-3;
+    const Eigen::VectorXd richardson =
+        (4.0 * central(0.5 * h) - central(h)) / 3.0;
+    EXPECT_LE((hv - richardson).cwiseAbs().maxCoeff(),
+              1e-8 * hv.cwiseAbs().maxCoeff());
+}

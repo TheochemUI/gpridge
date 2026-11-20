@@ -433,6 +433,34 @@ void RFFModel::calculatePotential(Observation& image) const
     }
 }
 
+bool RFFModel::meanHessianVector(const Eigen::VectorXd& x,
+                                 const Eigen::VectorXd& v,
+                                 Eigen::VectorXd& action) const
+{
+    action.resize(0);
+    if (!built_ || x.size() == 0 || v.size() != x.size()) return false;
+    Coord xi(1, x.size());
+    xi.row(0) = x.transpose();
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi, H_phi_direction;
+    InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+        xi, conf_info_, v, phi, J_phi, H_phi_direction, far_field_radius_);
+    if (phi.size() != W_.cols()) return false;
+    // m = c alpha^T cos(u), u = W phi + b, so with s = alpha o sin(u):
+    // H v = J^T W^T (-c alpha o cos(u) o (W J v)) + (D_v J)^T W^T (-c s).
+    const Eigen::Index D_rff = W_.rows();
+    const auto alpha_cos = alpha_.head(D_rff);
+    const Eigen::VectorXd u = W_ * phi + b_;
+    const Eigen::VectorXd curvature =
+        (-c_ * alpha_cos.array() * u.array().cos() * (W_ * (J_phi * v)).array())
+            .matrix();
+    const Eigen::VectorXd slope =
+        (-c_ * alpha_cos.array() * u.array().sin()).matrix();
+    action = J_phi.transpose() * (W_.transpose() * curvature) +
+             H_phi_direction.transpose() * (W_.transpose() * slope);
+    return action.allFinite();
+}
+
 void RFFModel::calculateVariance(Observation& image) const
 {
     Eigen::Index N_test = image.R.rows();
