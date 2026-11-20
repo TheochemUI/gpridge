@@ -2670,6 +2670,161 @@ int gpr_check_model_package(const char* path);
 
 /** @} */
 
+/* ======================================================================
+ * Section 13: Prior and Kernel Algebra, Multi-Fidelity, and Committees
+ *             (ABI 1.15)
+ *
+ * Opaque handles for composed energy-gradient kernels, residual prior means,
+ * two-level Kennedy-O'Hagan co-kriging models, and multi-model GP posterior
+ * committees. Builders copy their array inputs; the caller destroys every
+ * handle. Warp and feature callbacks must stay valid while evaluated.
+ * ====================================================================== */
+
+/**
+ * @defgroup gpr_capi_prior_algebra Prior algebra and multi-fidelity (ABI 1.15)
+ * @ingroup gpr_capi
+ * @{
+ */
+
+typedef struct gpr_kernel_s* gpr_kernel_t;
+typedef struct gpr_prior_s* gpr_prior_t;
+typedef struct gpr_koh_s* gpr_koh_t;
+typedef struct gpr_committee_s* gpr_committee_t;
+
+/** @brief Expert posterior combination rule (ABI 1.15). */
+typedef enum {
+    GPR_EXPERT_POE = 0,
+    GPR_EXPERT_GPOE = 1,
+    GPR_EXPERT_BCM = 2,
+    GPR_EXPERT_RBCM = 3
+} gpr_expert_merge_t;
+
+/** @brief Radial family for Kennedy-O'Hagan co-kriging levels (ABI 1.15). */
+typedef enum {
+    GPR_KOH_KERNEL_SE = 0,
+    GPR_KOH_KERNEL_MATERN52 = 1
+} gpr_koh_kernel_t;
+
+/** @brief Componentwise coordinate warp callback writing y and dy/dx. */
+typedef void (*gpr_warp_fn)(double x, double* y, double* dy, void* user);
+
+/**
+ * @brief Feature pullback callback. phi has n_feat entries; jacobian is
+ * row-major n_feat by n_in.
+ */
+typedef void (*gpr_feature_fn)(const double* x, int n_in, double* phi,
+                               int n_feat, double* jacobian, void* user);
+
+gpr_kernel_t gpr_kernel_squared_exponential(const double* lengths, int n,
+                                            double variance);
+gpr_kernel_t gpr_kernel_matern52(const double* lengths, int n, double variance);
+gpr_kernel_t gpr_kernel_constant(double variance, int dimension);
+gpr_kernel_t gpr_kernel_linear(const double* variances, const double* offset,
+                               int n);
+gpr_kernel_t gpr_kernel_sum(gpr_kernel_t left, gpr_kernel_t right);
+gpr_kernel_t gpr_kernel_product(gpr_kernel_t left, gpr_kernel_t right);
+gpr_kernel_t gpr_kernel_scale(double scale, gpr_kernel_t kernel);
+gpr_kernel_t gpr_kernel_active_dims(gpr_kernel_t kernel, const int* dims,
+                                    int n_dims, int ambient_dim);
+gpr_kernel_t gpr_kernel_species_active_dims(gpr_kernel_t kernel,
+                                            gpr_atoms_t atoms,
+                                            int atomic_number);
+gpr_kernel_t gpr_kernel_warp(gpr_kernel_t kernel, gpr_warp_fn warp, void* user);
+gpr_kernel_t gpr_kernel_change_of_variables(gpr_kernel_t feature_kernel,
+                                            int n_in, int n_feat,
+                                            gpr_feature_fn feature, void* user);
+gpr_kernel_t gpr_kernel_inverse_distance(gpr_kernel_t feature_kernel,
+                                         gpr_atoms_t atoms);
+gpr_kernel_t gpr_kernel_invariant_swap(gpr_kernel_t kernel, int i, int j,
+                                       int dimension);
+gpr_kernel_t gpr_kernel_periodize(gpr_kernel_t kernel, const double* shifts,
+                                  int n_shifts, int dimension);
+void gpr_kernel_destroy(gpr_kernel_t kernel);
+
+int gpr_kernel_covariance_checked(gpr_kernel_t kernel, const double* left,
+                                  size_t left_len, int n_left,
+                                  const double* right, size_t right_len,
+                                  int n_right, int n_cols, int left_channel,
+                                  int right_channel, double* out,
+                                  size_t out_len);
+
+gpr_prior_t gpr_prior_mean_constant(double value);
+gpr_prior_t gpr_prior_mean_linear(const double* slope, int n_dims,
+                                  double intercept);
+gpr_prior_t gpr_prior_mean_rgpot(const char* backend, double scale);
+gpr_prior_t gpr_prior_mean_potential(gpr_potential_t pot, gpr_atoms_t atoms,
+                                     double scale);
+gpr_prior_t gpr_prior_multifidelity(double rho, gpr_kernel_t low,
+                                    gpr_kernel_t delta);
+gpr_prior_t gpr_prior_with_kernel(gpr_prior_t prior, gpr_kernel_t kernel);
+void gpr_prior_destroy(gpr_prior_t prior);
+
+int gpr_model_set_prior(gpr_model_t model, gpr_prior_t prior);
+int gpr_model_set_prior_merge(gpr_model_t model, const char* name);
+
+int gpr_prior_multifidelity_covariance_checked(
+    gpr_prior_t prior, int left_fidelity, int right_fidelity,
+    const double* left, size_t left_len, int n_left, const double* right,
+    size_t right_len, int n_right, int n_cols, int left_channel,
+    int right_channel, double* out, size_t out_len);
+
+int gpr_prior_merge_experts_checked(int rule, const double* means,
+                                    size_t means_len, const double* variances,
+                                    size_t variances_len, const double* beta,
+                                    size_t beta_len, int n, double prior_mean,
+                                    double prior_variance, double* mean_out,
+                                    double* variance_out);
+
+int gpr_prior_learn_expert_weights_checked(
+    const double* targets, size_t targets_len, const double* expert_means,
+    size_t means_len, const double* expert_variances, size_t vars_len,
+    int n_obs, int n_experts, double* weights_out, size_t weights_len);
+
+/** @brief Total prior-surface evaluations, separate from target-oracle calls.
+ */
+long gpr_prior_evaluations(void);
+
+gpr_koh_t gpr_koh_create(int low_kernel, int discrepancy_kernel, int ard,
+                         int learn_rho, int learn_noise, double rho,
+                         double low_noise_var, double high_noise_var);
+void gpr_koh_destroy(gpr_koh_t koh);
+
+int gpr_koh_fit_checked(gpr_koh_t koh, const double* X_low, size_t X_low_len,
+                        const double* E_low, size_t E_low_len,
+                        const double* G_low, size_t G_low_len, int n_low,
+                        const double* X_high, size_t X_high_len,
+                        const double* E_high, size_t E_high_len,
+                        const double* G_high, size_t G_high_len, int n_high,
+                        int n_dims, int optimize_hyperparameters);
+
+int gpr_koh_fit_surface_checked(gpr_koh_t koh, gpr_prior_t low_prior,
+                                gpr_atoms_t atoms, const double* X_high,
+                                size_t X_high_len, const double* E_high,
+                                size_t E_high_len, const double* G_high,
+                                size_t G_high_len, int n_high, int n_dims,
+                                int optimize_hyperparameters);
+
+int gpr_koh_predict_checked(gpr_koh_t koh, const double* X_queries,
+                            size_t X_len, int n_queries, int n_dims,
+                            double* E_mean_out, size_t E_mean_len,
+                            double* E_var_out, size_t E_var_len,
+                            double* G_mean_out, size_t G_mean_len,
+                            double* G_var_out, size_t G_var_len);
+
+int gpr_koh_get_rho(gpr_koh_t koh, double* rho_out);
+
+gpr_committee_t gpr_committee_create(int rule, const double* weights,
+                                     size_t weights_len, int n_weights);
+void gpr_committee_destroy(gpr_committee_t committee);
+int gpr_committee_add_model(gpr_committee_t committee, gpr_model_t model);
+int gpr_committee_predict_checked(gpr_committee_t committee,
+                                  const double* R_query, size_t R_len,
+                                  int n_dims, double* E_out, double* E_var_out,
+                                  double* G_out, size_t G_len,
+                                  double* G_var_out, size_t G_var_len);
+
+/** @} */
+
 #ifdef __cplusplus
 }
 #endif

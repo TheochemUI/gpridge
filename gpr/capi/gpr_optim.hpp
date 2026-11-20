@@ -1855,6 +1855,395 @@ inline void train_phase_read_leaves(double* setup_s, double* descriptor_s,
                                 energy_s, schedule_s);
 }
 
+enum class ExpertMerge : int {
+    PoE = GPR_EXPERT_POE,
+    GPoE = GPR_EXPERT_GPOE,
+    BCM = GPR_EXPERT_BCM,
+    RBCM = GPR_EXPERT_RBCM,
+};
+
+enum class KohKernel : int {
+    SquaredExponential = GPR_KOH_KERNEL_SE,
+    Matern52 = GPR_KOH_KERNEL_MATERN52,
+};
+
+class KernelHandle {
+public:
+    KernelHandle() = default;
+    explicit KernelHandle(gpr_kernel_t handle) : handle_(handle)
+    {
+        if (!handle_) throw Error(last_status(), last_error_message());
+    }
+    ~KernelHandle()
+    {
+        gpr_kernel_destroy(handle_);
+    }
+    KernelHandle(const KernelHandle&) = delete;
+    KernelHandle& operator=(const KernelHandle&) = delete;
+    KernelHandle(KernelHandle&& other) noexcept : handle_(other.handle_)
+    {
+        other.handle_ = nullptr;
+    }
+    KernelHandle& operator=(KernelHandle&& other) noexcept
+    {
+        if (this != &other) {
+            gpr_kernel_destroy(handle_);
+            handle_ = other.handle_;
+            other.handle_ = nullptr;
+        }
+        return *this;
+    }
+
+    [[nodiscard]] gpr_kernel_t raw() const noexcept
+    {
+        return handle_;
+    }
+
+    [[nodiscard]] static KernelHandle squared_exponential(
+        const std::vector<double>& lengths, double variance = 1.0)
+    {
+        return KernelHandle(gpr_kernel_squared_exponential(
+            lengths.data(), static_cast<int>(lengths.size()), variance));
+    }
+
+    [[nodiscard]] static KernelHandle matern52(
+        const std::vector<double>& lengths, double variance = 1.0)
+    {
+        return KernelHandle(gpr_kernel_matern52(
+            lengths.data(), static_cast<int>(lengths.size()), variance));
+    }
+
+    [[nodiscard]] static KernelHandle constant(double variance,
+                                               int dimension = -1)
+    {
+        return KernelHandle(gpr_kernel_constant(variance, dimension));
+    }
+
+    [[nodiscard]] static KernelHandle linear(
+        const std::vector<double>& variances,
+        const std::vector<double>& offset = {})
+    {
+        return KernelHandle(gpr_kernel_linear(
+            variances.data(), offset.empty() ? nullptr : offset.data(),
+            static_cast<int>(variances.size())));
+    }
+
+    [[nodiscard]] static KernelHandle active_dims(KernelHandle&& inner,
+                                                  const std::vector<int>& dims,
+                                                  int ambient_dim = -1)
+    {
+        return KernelHandle(
+            gpr_kernel_active_dims(inner.raw(), dims.data(),
+                                   static_cast<int>(dims.size()), ambient_dim));
+    }
+
+    [[nodiscard]] static KernelHandle species_active_dims(
+        const KernelHandle& inner, gpr_atoms_t atoms, int atomic_number)
+    {
+        return KernelHandle(
+            gpr_kernel_species_active_dims(inner.raw(), atoms, atomic_number));
+    }
+
+    [[nodiscard]] static KernelHandle warp(const KernelHandle& inner,
+                                           gpr_warp_fn fn, void* user = nullptr)
+    {
+        return KernelHandle(gpr_kernel_warp(inner.raw(), fn, user));
+    }
+
+    [[nodiscard]] static KernelHandle change_of_variables(
+        const KernelHandle& feature_kernel, int n_in, int n_feat,
+        gpr_feature_fn fn, void* user = nullptr)
+    {
+        return KernelHandle(gpr_kernel_change_of_variables(
+            feature_kernel.raw(), n_in, n_feat, fn, user));
+    }
+
+    [[nodiscard]] static KernelHandle inverse_distance(
+        const KernelHandle& feature_kernel, gpr_atoms_t atoms)
+    {
+        return KernelHandle(
+            gpr_kernel_inverse_distance(feature_kernel.raw(), atoms));
+    }
+
+    [[nodiscard]] static KernelHandle invariant_swap(const KernelHandle& inner,
+                                                     int i, int j,
+                                                     int dimension)
+    {
+        return KernelHandle(
+            gpr_kernel_invariant_swap(inner.raw(), i, j, dimension));
+    }
+
+    [[nodiscard]] static KernelHandle periodize(
+        const KernelHandle& inner, const std::vector<double>& shifts,
+        int n_shifts, int dimension)
+    {
+        return KernelHandle(gpr_kernel_periodize(inner.raw(), shifts.data(),
+                                                 n_shifts, dimension));
+    }
+
+    [[nodiscard]] std::vector<double> covariance(
+        const std::vector<double>& left, int n_left,
+        const std::vector<double>& right, int n_right, int n_cols,
+        int left_channel = -1, int right_channel = -1) const
+    {
+        std::vector<double> out(static_cast<std::size_t>(n_left) *
+                                    static_cast<std::size_t>(n_right),
+                                0.0);
+        check(gpr_kernel_covariance_checked(
+            handle_, left.data(), left.size(), n_left, right.data(),
+            right.size(), n_right, n_cols, left_channel, right_channel,
+            out.data(), out.size()));
+        return out;
+    }
+
+    friend KernelHandle operator+(const KernelHandle& a, const KernelHandle& b)
+    {
+        return KernelHandle(gpr_kernel_sum(a.raw(), b.raw()));
+    }
+
+    friend KernelHandle operator*(const KernelHandle& a, const KernelHandle& b)
+    {
+        return KernelHandle(gpr_kernel_product(a.raw(), b.raw()));
+    }
+
+    friend KernelHandle operator*(double scale, const KernelHandle& k)
+    {
+        return KernelHandle(gpr_kernel_scale(scale, k.raw()));
+    }
+
+private:
+    gpr_kernel_t handle_ = nullptr;
+};
+
+class PriorHandle {
+public:
+    PriorHandle() = default;
+    explicit PriorHandle(gpr_prior_t handle) : handle_(handle)
+    {
+        if (!handle_) throw Error(last_status(), last_error_message());
+    }
+    ~PriorHandle()
+    {
+        gpr_prior_destroy(handle_);
+    }
+    PriorHandle(const PriorHandle&) = delete;
+    PriorHandle& operator=(const PriorHandle&) = delete;
+    PriorHandle(PriorHandle&& other) noexcept : handle_(other.handle_)
+    {
+        other.handle_ = nullptr;
+    }
+    PriorHandle& operator=(PriorHandle&& other) noexcept
+    {
+        if (this != &other) {
+            gpr_prior_destroy(handle_);
+            handle_ = other.handle_;
+            other.handle_ = nullptr;
+        }
+        return *this;
+    }
+
+    [[nodiscard]] gpr_prior_t raw() const noexcept
+    {
+        return handle_;
+    }
+
+    [[nodiscard]] static PriorHandle mean_constant(double value)
+    {
+        return PriorHandle(gpr_prior_mean_constant(value));
+    }
+
+    [[nodiscard]] static PriorHandle mean_linear(
+        const std::vector<double>& slope, double intercept = 0.0)
+    {
+        return PriorHandle(gpr_prior_mean_linear(
+            slope.data(), static_cast<int>(slope.size()), intercept));
+    }
+
+    [[nodiscard]] static PriorHandle mean_rgpot(const std::string& backend,
+                                                double scale = 1.0)
+    {
+        return PriorHandle(gpr_prior_mean_rgpot(backend.c_str(), scale));
+    }
+
+    [[nodiscard]] static PriorHandle mean_potential(gpr_potential_t pot,
+                                                    gpr_atoms_t atoms,
+                                                    double scale = 1.0)
+    {
+        return PriorHandle(gpr_prior_mean_potential(pot, atoms, scale));
+    }
+
+    [[nodiscard]] static PriorHandle multifidelity(double rho,
+                                                   const KernelHandle& low,
+                                                   const KernelHandle& delta)
+    {
+        return PriorHandle(
+            gpr_prior_multifidelity(rho, low.raw(), delta.raw()));
+    }
+
+    [[nodiscard]] PriorHandle with_kernel(const KernelHandle& kernel) const
+    {
+        return PriorHandle(gpr_prior_with_kernel(handle_, kernel.raw()));
+    }
+
+    [[nodiscard]] std::vector<double> multifidelity_covariance(
+        int left_fidelity, int right_fidelity, const std::vector<double>& left,
+        int n_left, const std::vector<double>& right, int n_right, int n_cols,
+        int left_channel = -1, int right_channel = -1) const
+    {
+        std::vector<double> out(static_cast<std::size_t>(n_left) *
+                                    static_cast<std::size_t>(n_right),
+                                0.0);
+        check(gpr_prior_multifidelity_covariance_checked(
+            handle_, left_fidelity, right_fidelity, left.data(), left.size(),
+            n_left, right.data(), right.size(), n_right, n_cols, left_channel,
+            right_channel, out.data(), out.size()));
+        return out;
+    }
+
+private:
+    gpr_prior_t handle_ = nullptr;
+};
+
+inline void model_set_prior(gpr_model_t model, const PriorHandle& prior)
+{
+    check(gpr_model_set_prior(model, prior.raw()));
+}
+
+inline void model_set_prior_merge(gpr_model_t model, const std::string& name)
+{
+    check(gpr_model_set_prior_merge(model, name.c_str()));
+}
+
+inline std::pair<double, double> merge_experts(
+    ExpertMerge rule, const std::vector<double>& means,
+    const std::vector<double>& variances, const std::vector<double>& beta = {},
+    double prior_mean = 0.0, double prior_variance = 1.0)
+{
+    double m = 0.0;
+    double v = 0.0;
+    check(gpr_prior_merge_experts_checked(
+        static_cast<int>(rule), means.data(), means.size(), variances.data(),
+        variances.size(), beta.empty() ? nullptr : beta.data(), beta.size(),
+        static_cast<int>(means.size()), prior_mean, prior_variance, &m, &v));
+    return {m, v};
+}
+
+inline std::vector<double> learn_expert_weights(
+    const std::vector<double>& targets, const std::vector<double>& expert_means,
+    const std::vector<double>& expert_variances, int n_obs, int n_experts)
+{
+    std::vector<double> weights(static_cast<std::size_t>(n_experts), 0.0);
+    check(gpr_prior_learn_expert_weights_checked(
+        targets.data(), targets.size(), expert_means.data(),
+        expert_means.size(), expert_variances.data(), expert_variances.size(),
+        n_obs, n_experts, weights.data(), weights.size()));
+    return weights;
+}
+
+class KohHandle {
+public:
+    KohHandle(KohKernel low, KohKernel delta, bool ard = false,
+              bool learn_rho = true, bool learn_noise = false, double rho = 1.0,
+              double low_noise = 1e-8, double high_noise = 1e-8)
+        : handle_(gpr_koh_create(static_cast<int>(low), static_cast<int>(delta),
+                                 ard ? 1 : 0, learn_rho ? 1 : 0,
+                                 learn_noise ? 1 : 0, rho, low_noise,
+                                 high_noise))
+    {
+        if (!handle_) throw Error(last_status(), last_error_message());
+    }
+    ~KohHandle()
+    {
+        gpr_koh_destroy(handle_);
+    }
+    KohHandle(const KohHandle&) = delete;
+    KohHandle& operator=(const KohHandle&) = delete;
+
+    void fit_scalar(const std::vector<double>& x_low,
+                    const std::vector<double>& e_low, int n_low,
+                    const std::vector<double>& x_high,
+                    const std::vector<double>& e_high, int n_high, int n_dims,
+                    bool optimize = true)
+    {
+        check(gpr_koh_fit_checked(
+            handle_, x_low.data(), x_low.size(), e_low.data(), e_low.size(),
+            nullptr, 0, n_low, x_high.data(), x_high.size(), e_high.data(),
+            e_high.size(), nullptr, 0, n_high, n_dims, optimize ? 1 : 0));
+    }
+
+    void fit_surface_scalar(const PriorHandle& low_prior, gpr_atoms_t atoms,
+                            const std::vector<double>& x_high,
+                            const std::vector<double>& e_high, int n_high,
+                            int n_dims, bool optimize = true)
+    {
+        check(gpr_koh_fit_surface_checked(handle_, low_prior.raw(), atoms,
+                                          x_high.data(), x_high.size(),
+                                          e_high.data(), e_high.size(), nullptr,
+                                          0, n_high, n_dims, optimize ? 1 : 0));
+    }
+
+    [[nodiscard]] std::pair<std::vector<double>, std::vector<double>>
+    predict_scalar(const std::vector<double>& queries, int n_queries,
+                   int n_dims) const
+    {
+        std::vector<double> mean(static_cast<std::size_t>(n_queries), 0.0);
+        std::vector<double> var(static_cast<std::size_t>(n_queries), 0.0);
+        check(gpr_koh_predict_checked(handle_, queries.data(), queries.size(),
+                                      n_queries, n_dims, mean.data(),
+                                      mean.size(), var.data(), var.size(),
+                                      nullptr, 0, nullptr, 0));
+        return {std::move(mean), std::move(var)};
+    }
+
+    [[nodiscard]] double rho() const
+    {
+        double r = 0.0;
+        check(gpr_koh_get_rho(handle_, &r));
+        return r;
+    }
+
+private:
+    gpr_koh_t handle_ = nullptr;
+};
+
+class CommitteeHandle {
+public:
+    explicit CommitteeHandle(ExpertMerge rule = ExpertMerge::RBCM,
+                             const std::vector<double>& weights = {})
+        : handle_(gpr_committee_create(
+              static_cast<int>(rule),
+              weights.empty() ? nullptr : weights.data(), weights.size(),
+              static_cast<int>(weights.size())))
+    {
+        if (!handle_) throw Error(last_status(), last_error_message());
+    }
+    ~CommitteeHandle()
+    {
+        gpr_committee_destroy(handle_);
+    }
+    CommitteeHandle(const CommitteeHandle&) = delete;
+    CommitteeHandle& operator=(const CommitteeHandle&) = delete;
+
+    void add_model(gpr_model_t model)
+    {
+        check(gpr_committee_add_model(handle_, model));
+    }
+
+    void predict(const std::vector<double>& query, double& e, double& e_var,
+                 std::vector<double>& g, std::vector<double>& g_var) const
+    {
+        const int n_dims = static_cast<int>(query.size());
+        g.resize(query.size());
+        g_var.resize(query.size());
+        check(gpr_committee_predict_checked(
+            handle_, query.data(), query.size(), n_dims, &e, &e_var, g.data(),
+            g.size(), g_var.data(), g_var.size()));
+    }
+
+private:
+    gpr_committee_t handle_ = nullptr;
+};
+
 }  // namespace capi
 }  // namespace gpr
 

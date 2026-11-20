@@ -34,6 +34,7 @@
 #include "../ParameterDefaults.h"
 #include "../auxiliary/MinImage.h"
 #include "../bo/BayesianQuadrature.h"
+#include "../covariance_functions/KernelAlgebra.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TeamFactor.h"
 #include "../linalg/TrainingProduct.h"
@@ -48,6 +49,7 @@
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
 #include "../potentials/PotentialWrapper.h"
+#include "../prior/PriorAlgebra.h"
 #include "neb_request.hpp"
 
 // ---------------------------------------------------------------------------
@@ -211,7 +213,7 @@ static int status_from_exception() noexcept
 
 struct gpr_model_s {
     gpr_model_type_t type;
-    std::unique_ptr<gpr::GaussianProcessRegression> model;
+    std::shared_ptr<gpr::GaussianProcessRegression> model;
     gpr::AtomsConfiguration atoms_config;
     gpr::Observation training_data;
     bool initialized = false;
@@ -5110,4 +5112,827 @@ int gpr_check_model_package(const char* path)
     return GPR_SUCCESS;
     GPR_CATCH
 }
+
+struct gpr_kernel_s {
+    gpr::KernelExpr expr;
+};
+
+struct gpr_prior_s {
+    gpr::PriorExpr expr;
+    std::shared_ptr<const gpr::priors::SurfacePriorMean> surface;
+    std::string rgpot_backend;
+    double rgpot_scale = 1.0;
+};
+
+struct gpr_koh_s {
+    gpr::KennedyOHaganModel model;
+    explicit gpr_koh_s(gpr::KennedyOHaganConfig cfg) : model(cfg) { }
+};
+
+struct gpr_committee_s {
+    gpr::PosteriorCommittee committee;
+    explicit gpr_committee_s(gpr::ExpertMergeRule r, std::vector<double> w)
+        : committee(r, std::move(w))
+    {
+    }
+};
+
+static gpr::Ard ard_from_c(const double* lengths, int n, double variance)
+{
+    if (!lengths || n <= 0) {
+        throw std::invalid_argument("length scales are missing");
+    }
+    Eigen::VectorXd scale(n);
+    for (int i = 0; i < n; ++i)
+        scale[i] = lengths[i];
+    return gpr::Ard::anisotropic(std::move(scale), variance);
+}
+
+static Eigen::MatrixXd checked_rows_from_c(const double* data, size_t data_len,
+                                           int n_rows, int n_cols,
+                                           const char* name)
+{
+    if (n_rows < 0 || n_cols <= 0) {
+        throw std::invalid_argument(std::string(name) + " shape is invalid");
+    }
+    const size_t needed =
+        static_cast<size_t>(n_rows) * static_cast<size_t>(n_cols);
+    if (needed > 0 && (!data || data_len < needed)) {
+        throw std::invalid_argument(std::string(name) +
+                                    " buffer is null or undersized");
+    }
+    Eigen::MatrixXd out(n_rows, n_cols);
+    for (int r = 0; r < n_rows; ++r) {
+        for (int c = 0; c < n_cols; ++c) {
+            out(r, c) =
+                data[static_cast<size_t>(r) * static_cast<size_t>(n_cols) +
+                     static_cast<size_t>(c)];
+        }
+    }
+    return out;
+}
+
+static Eigen::VectorXd checked_vec_from_c(const double* data, size_t data_len,
+                                          int n, const char* name)
+{
+    if (n < 0) {
+        throw std::invalid_argument(std::string(name) + " length is negative");
+    }
+    const size_t needed = static_cast<size_t>(n);
+    if (needed > 0 && (!data || data_len < needed)) {
+        throw std::invalid_argument(std::string(name) +
+                                    " buffer is null or undersized");
+    }
+    Eigen::VectorXd out(n);
+    for (int i = 0; i < n; ++i)
+        out[i] = data[i];
+    return out;
+}
+
+static gpr::ExpertMergeRule parse_merge_rule(int rule)
+{
+    switch (rule) {
+        case GPR_EXPERT_POE:
+            return gpr::ExpertMergeRule::PoE;
+        case GPR_EXPERT_GPOE:
+            return gpr::ExpertMergeRule::GPoE;
+        case GPR_EXPERT_BCM:
+            return gpr::ExpertMergeRule::BCM;
+        case GPR_EXPERT_RBCM:
+            return gpr::ExpertMergeRule::RBCM;
+        default:
+            throw std::invalid_argument("unknown expert merge rule");
+    }
+}
+
+static gpr::KohKernelFamily parse_koh_kernel(int k)
+{
+    switch (k) {
+        case GPR_KOH_KERNEL_SE:
+            return gpr::KohKernelFamily::SquaredExponential;
+        case GPR_KOH_KERNEL_MATERN52:
+            return gpr::KohKernelFamily::Matern52;
+        default:
+            throw std::invalid_argument(
+                "unknown Kennedy-O'Hagan kernel family");
+    }
+}
+
+gpr_kernel_t gpr_kernel_squared_exponential(const double* lengths, int n,
+                                            double variance)
+{
+    GPR_TRY
+    return new gpr_kernel_s{
+        gpr::Kernel::squaredExponential(ard_from_c(lengths, n, variance))};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_matern52(const double* lengths, int n, double variance)
+{
+    GPR_TRY
+    return new gpr_kernel_s{
+        gpr::Kernel::matern52(ard_from_c(lengths, n, variance))};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_constant(double variance, int dimension)
+{
+    GPR_TRY
+    return new gpr_kernel_s{gpr::Kernel::constant(variance, dimension)};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_linear(const double* variances, const double* offset,
+                               int n)
+{
+    GPR_TRY
+    if (!variances || n <= 0) {
+        fail(GPR_ERR_INVALID_ARG, "linear kernel variances are missing");
+        return nullptr;
+    }
+    Eigen::VectorXd vars(n);
+    for (int i = 0; i < n; ++i)
+        vars[i] = variances[i];
+    Eigen::VectorXd off;
+    if (offset) {
+        off.resize(n);
+        for (int i = 0; i < n; ++i)
+            off[i] = offset[i];
+    }
+    return new gpr_kernel_s{
+        gpr::Kernel::linear(std::move(vars), std::move(off))};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_sum(gpr_kernel_t left, gpr_kernel_t right)
+{
+    GPR_TRY
+    if (!left || !right) {
+        fail(GPR_ERR_NULL_HANDLE, "kernel sum needs two kernels");
+        return nullptr;
+    }
+    return new gpr_kernel_s{left->expr + right->expr};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_product(gpr_kernel_t left, gpr_kernel_t right)
+{
+    GPR_TRY
+    if (!left || !right) {
+        fail(GPR_ERR_NULL_HANDLE, "kernel product needs two kernels");
+        return nullptr;
+    }
+    return new gpr_kernel_s{left->expr * right->expr};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_scale(double scale, gpr_kernel_t kernel)
+{
+    GPR_TRY
+    if (!kernel) {
+        fail(GPR_ERR_NULL_HANDLE, "scaled kernel is null");
+        return nullptr;
+    }
+    return new gpr_kernel_s{scale * kernel->expr};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_active_dims(gpr_kernel_t kernel, const int* dims,
+                                    int n_dims, int ambient_dim)
+{
+    GPR_TRY
+    if (!kernel) {
+        fail(GPR_ERR_NULL_HANDLE, "active-dimension kernel is null");
+        return nullptr;
+    }
+    if (!dims || n_dims <= 0) {
+        fail(GPR_ERR_INVALID_ARG, "active dimensions are missing");
+        return nullptr;
+    }
+    std::vector<Eigen::Index> active(static_cast<size_t>(n_dims));
+    for (int i = 0; i < n_dims; ++i)
+        active[static_cast<size_t>(i)] = dims[i];
+    return new gpr_kernel_s{
+        gpr::Kernel::activeDims(std::move(active), kernel->expr, ambient_dim)};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_species_active_dims(gpr_kernel_t kernel,
+                                            gpr_atoms_t atoms,
+                                            int atomic_number)
+{
+    GPR_TRY
+    if (!kernel || !atoms) {
+        fail(GPR_ERR_NULL_HANDLE, "species kernel or atoms handle is null");
+        return nullptr;
+    }
+    return new gpr_kernel_s{gpr::Kernel::speciesActiveDims(
+        atoms->config, atomic_number, kernel->expr)};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_warp(gpr_kernel_t kernel, gpr_warp_fn warp, void* user)
+{
+    GPR_TRY
+    if (!kernel) {
+        fail(GPR_ERR_NULL_HANDLE, "warp kernel is null");
+        return nullptr;
+    }
+    if (!warp) {
+        fail(GPR_ERR_INVALID_ARG, "warp callback is null");
+        return nullptr;
+    }
+    return new gpr_kernel_s{gpr::Kernel::warp(
+        [warp, user](double value, double& warped, double& derivative) {
+            warp(value, &warped, &derivative, user);
+        },
+        kernel->expr)};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_change_of_variables(gpr_kernel_t feature_kernel,
+                                            int n_in, int n_feat,
+                                            gpr_feature_fn feature, void* user)
+{
+    GPR_TRY
+    if (!feature_kernel) {
+        fail(GPR_ERR_NULL_HANDLE, "feature kernel is null");
+        return nullptr;
+    }
+    if (!feature || n_in <= 0 || n_feat <= 0) {
+        fail(GPR_ERR_INVALID_ARG, "change of variables is incomplete");
+        return nullptr;
+    }
+    auto map = [feature, user, n_feat](const Eigen::VectorXd& input,
+                                       Eigen::VectorXd& value,
+                                       Eigen::MatrixXd& jacobian) {
+        value.resize(n_feat);
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+            raw(n_feat, input.size());
+        feature(input.data(), static_cast<int>(input.size()), value.data(),
+                n_feat, raw.data(), user);
+        jacobian = raw;
+    };
+    return new gpr_kernel_s{gpr::Kernel::changeOfVariables(
+        std::move(map), n_in, feature_kernel->expr)};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_inverse_distance(gpr_kernel_t feature_kernel,
+                                         gpr_atoms_t atoms)
+{
+    GPR_TRY
+    if (!feature_kernel || !atoms) {
+        fail(GPR_ERR_NULL_HANDLE, "inverse-distance kernel is missing");
+        return nullptr;
+    }
+    return new gpr_kernel_s{
+        gpr::Kernel::inverseDistance(atoms->config, feature_kernel->expr)};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_invariant_swap(gpr_kernel_t kernel, int i, int j,
+                                       int dimension)
+{
+    GPR_TRY
+    if (!kernel) {
+        fail(GPR_ERR_NULL_HANDLE, "invariant kernel is null");
+        return nullptr;
+    }
+    return new gpr_kernel_s{
+        kernel->expr *
+        gpr::Kernel::invariant(gpr::InvariantGroup::swap(i, j, dimension))};
+    GPR_CATCH_NULL
+}
+
+gpr_kernel_t gpr_kernel_periodize(gpr_kernel_t kernel, const double* shifts,
+                                  int n_shifts, int dimension)
+{
+    GPR_TRY
+    if (!kernel) {
+        fail(GPR_ERR_NULL_HANDLE, "periodized kernel is null");
+        return nullptr;
+    }
+    if (!shifts || n_shifts <= 0 || dimension <= 0) {
+        fail(GPR_ERR_INVALID_ARG, "periodization is incomplete");
+        return nullptr;
+    }
+    std::vector<Eigen::VectorXd> group(static_cast<size_t>(n_shifts));
+    for (int s = 0; s < n_shifts; ++s) {
+        group[static_cast<size_t>(s)] = Eigen::Map<const Eigen::VectorXd>(
+            shifts + s * dimension, dimension);
+    }
+    return new gpr_kernel_s{kernel->expr *
+                            gpr::Kernel::periodize(std::move(group))};
+    GPR_CATCH_NULL
+}
+
+void gpr_kernel_destroy(gpr_kernel_t kernel)
+{
+    delete kernel;
+}
+
+int gpr_kernel_covariance_checked(gpr_kernel_t kernel, const double* left,
+                                  size_t left_len, int n_left,
+                                  const double* right, size_t right_len,
+                                  int n_right, int n_cols, int left_channel,
+                                  int right_channel, double* out,
+                                  size_t out_len)
+{
+    GPR_TRY
+    if (!kernel) return fail(GPR_ERR_NULL_HANDLE, "kernel is null");
+    if (n_left < 0 || n_right < 0 || n_cols <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "kernel covariance shape is invalid");
+    const size_t needed =
+        static_cast<size_t>(n_left) * static_cast<size_t>(n_right);
+    if (needed > 0 && !out)
+        return fail(GPR_ERR_NULL_HANDLE,
+                    "kernel covariance output buffer is null");
+    if (needed > 0 && out_len < needed)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "kernel covariance output buffer is undersized");
+    const Eigen::MatrixXd block = kernel->expr.get()->covarianceBlock(
+        checked_rows_from_c(left, left_len, n_left, n_cols, "left"),
+        checked_rows_from_c(right, right_len, n_right, n_cols, "right"),
+        left_channel, right_channel);
+    for (int row = 0; row < n_left; ++row) {
+        for (int col = 0; col < n_right; ++col) {
+            out[static_cast<size_t>(row) * static_cast<size_t>(n_right) +
+                static_cast<size_t>(col)] = block(row, col);
+        }
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+gpr_prior_t gpr_prior_mean_constant(double value)
+{
+    GPR_TRY
+    auto surf = gpr::priors::PriorMean::constant(value).get();
+    return new gpr_prior_s{gpr::Prior::mean(surf), surf, {}, 1.0};
+    GPR_CATCH_NULL
+}
+
+gpr_prior_t gpr_prior_mean_linear(const double* slope, int n_dims,
+                                  double intercept)
+{
+    GPR_TRY
+    if (!slope || n_dims <= 0) {
+        fail(GPR_ERR_INVALID_ARG, "linear prior slope is missing");
+        return nullptr;
+    }
+    Eigen::VectorXd s(n_dims);
+    for (int i = 0; i < n_dims; ++i)
+        s[i] = slope[i];
+    auto surf = gpr::priors::PriorMean::linear(std::move(s), intercept).get();
+    return new gpr_prior_s{gpr::Prior::mean(surf), surf, {}, 1.0};
+    GPR_CATCH_NULL
+}
+
+gpr_prior_t gpr_prior_mean_rgpot(const char* backend, double scale)
+{
+    GPR_TRY
+    if (!backend || !*backend) {
+        fail(GPR_ERR_INVALID_ARG, "rgpot backend name is empty");
+        return nullptr;
+    }
+    const std::string name(backend);
+    return new gpr_prior_s{gpr::Prior::mean(name, scale), nullptr, name, scale};
+    GPR_CATCH_NULL
+}
+
+gpr_prior_t gpr_prior_mean_potential(gpr_potential_t pot, gpr_atoms_t atoms,
+                                     double scale)
+{
+    GPR_TRY
+    if (!pot || !atoms) {
+        fail(GPR_ERR_NULL_HANDLE, "potential or atoms handle is null");
+        return nullptr;
+    }
+    auto surf =
+        gpr::priors::PriorMean::potential(pot->wrapper, atoms->config, scale)
+            .get();
+    return new gpr_prior_s{gpr::Prior::mean(surf), surf, {}, scale};
+    GPR_CATCH_NULL
+}
+
+gpr_prior_t gpr_prior_multifidelity(double rho, gpr_kernel_t low,
+                                    gpr_kernel_t delta)
+{
+    GPR_TRY
+    if (!low || !delta) {
+        fail(GPR_ERR_NULL_HANDLE, "multi-fidelity kernels are null");
+        return nullptr;
+    }
+    return new gpr_prior_s{
+        gpr::Prior::multifidelity(rho, low->expr, delta->expr),
+        nullptr,
+        {},
+        rho};
+    GPR_CATCH_NULL
+}
+
+gpr_prior_t gpr_prior_with_kernel(gpr_prior_t prior, gpr_kernel_t kernel)
+{
+    GPR_TRY
+    if (!prior || !kernel) {
+        fail(GPR_ERR_NULL_HANDLE, "prior or kernel is null");
+        return nullptr;
+    }
+    return new gpr_prior_s{prior->expr + kernel->expr, prior->surface,
+                           prior->rgpot_backend, prior->rgpot_scale};
+    GPR_CATCH_NULL
+}
+
+void gpr_prior_destroy(gpr_prior_t prior)
+{
+    delete prior;
+}
+
+int gpr_model_set_prior(gpr_model_t model, gpr_prior_t prior)
+{
+    GPR_TRY
+    if (!model || !model->model || !prior)
+        return fail(GPR_ERR_NULL_HANDLE, "model or prior is null");
+    if (!model->initialized)
+        return fail(GPR_ERR_INVALID_ARG, "model is not initialized");
+    prior->expr.apply(*model->model);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_set_prior_merge(gpr_model_t model, const char* name)
+{
+    GPR_TRY
+    if (!model || !model->model)
+        return fail(GPR_ERR_NULL_HANDLE, "model is null");
+    gpr::applyPriorMerge(name ? name : "", *model->model);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_prior_multifidelity_covariance_checked(
+    gpr_prior_t prior, int left_fidelity, int right_fidelity,
+    const double* left, size_t left_len, int n_left, const double* right,
+    size_t right_len, int n_right, int n_cols, int left_channel,
+    int right_channel, double* out, size_t out_len)
+{
+    GPR_TRY
+    if (!prior) return fail(GPR_ERR_NULL_HANDLE, "prior is null");
+    const gpr::KennedyOHagan* koh = prior->expr.multiFidelity();
+    if (!koh) return fail(GPR_ERR_INVALID_ARG, "prior is not multi-fidelity");
+    if (left_fidelity < 0 || left_fidelity > 1 || right_fidelity < 0 ||
+        right_fidelity > 1) {
+        return fail(GPR_ERR_INVALID_ARG, "fidelity must be 0 or 1");
+    }
+    if (n_left < 0 || n_right < 0 || n_cols <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "covariance shape is invalid");
+    const size_t needed =
+        static_cast<size_t>(n_left) * static_cast<size_t>(n_right);
+    if (needed > 0 && !out)
+        return fail(GPR_ERR_NULL_HANDLE, "output buffer is null");
+    if (needed > 0 && out_len < needed)
+        return fail(GPR_ERR_INVALID_ARG, "output buffer is undersized");
+    const auto fidelity = [](int bit) {
+        return bit == 0 ? gpr::KennedyOHagan::Fidelity::Low
+                        : gpr::KennedyOHagan::Fidelity::High;
+    };
+    const Eigen::MatrixXd block = koh->covarianceBlock(
+        fidelity(left_fidelity), fidelity(right_fidelity),
+        checked_rows_from_c(left, left_len, n_left, n_cols, "left"),
+        checked_rows_from_c(right, right_len, n_right, n_cols, "right"),
+        left_channel, right_channel);
+    for (int row = 0; row < n_left; ++row) {
+        for (int col = 0; col < n_right; ++col) {
+            out[static_cast<size_t>(row) * static_cast<size_t>(n_right) +
+                static_cast<size_t>(col)] = block(row, col);
+        }
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_prior_merge_experts_checked(int rule, const double* means,
+                                    size_t means_len, const double* variances,
+                                    size_t variances_len, const double* beta,
+                                    size_t beta_len, int n, double prior_mean,
+                                    double prior_variance, double* mean_out,
+                                    double* variance_out)
+{
+    GPR_TRY
+    if (!mean_out || !variance_out)
+        return fail(GPR_ERR_NULL_HANDLE, "expert merge output pointer is null");
+    if (n <= 0 || !means || means_len < static_cast<size_t>(n) || !variances ||
+        variances_len < static_cast<size_t>(n)) {
+        return fail(GPR_ERR_INVALID_ARG, "expert merge arrays are undersized");
+    }
+    if (beta && beta_len < static_cast<size_t>(n)) {
+        return fail(GPR_ERR_INVALID_ARG, "expert weights buffer is undersized");
+    }
+    std::vector<gpr::GaussianExpert> experts(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        experts[static_cast<size_t>(i)] = {means[i], variances[i]};
+    }
+    std::vector<double> weights;
+    if (beta) weights.assign(beta, beta + n);
+
+    const gpr::ExpertMergeRule parsed = parse_merge_rule(rule);
+    gpr::ExpertPrediction pred{};
+    switch (parsed) {
+        case gpr::ExpertMergeRule::PoE:
+            pred = gpr::productOfExperts(experts);
+            break;
+        case gpr::ExpertMergeRule::GPoE:
+            if (weights.empty()) {
+                weights = gpr::differentialEntropyWeights(experts,
+                                                          prior_variance, true);
+            }
+            pred = gpr::generalizedProductOfExperts(experts, weights);
+            break;
+        case gpr::ExpertMergeRule::BCM:
+            pred = gpr::bayesianCommitteeMachine(experts,
+                                                 {prior_mean, prior_variance});
+            break;
+        case gpr::ExpertMergeRule::RBCM:
+            pred = gpr::robustBayesianCommitteeMachine(
+                experts, {prior_mean, prior_variance}, weights);
+            break;
+    }
+    *mean_out = pred.mean;
+    *variance_out = pred.variance;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_prior_learn_expert_weights_checked(
+    const double* targets, size_t targets_len, const double* expert_means,
+    size_t means_len, const double* expert_variances, size_t vars_len,
+    int n_obs, int n_experts, double* weights_out, size_t weights_len)
+{
+    GPR_TRY
+    if (n_obs <= 0 || n_experts <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "expert calibration counts invalid");
+    if (!weights_out)
+        return fail(GPR_ERR_NULL_HANDLE, "weights output buffer is null");
+    if (weights_len < static_cast<size_t>(n_experts))
+        return fail(GPR_ERR_INVALID_ARG, "weights output buffer is undersized");
+    const Eigen::VectorXd y =
+        checked_vec_from_c(targets, targets_len, n_obs, "targets");
+    const Eigen::MatrixXd m = checked_rows_from_c(
+        expert_means, means_len, n_obs, n_experts, "expert_means");
+    const Eigen::MatrixXd v = checked_rows_from_c(
+        expert_variances, vars_len, n_obs, n_experts, "expert_variances");
+    const Eigen::VectorXd w = gpr::learnExpertWeights(y, m, v);
+    for (int j = 0; j < n_experts; ++j)
+        weights_out[j] = w[j];
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+long gpr_prior_evaluations(void)
+{
+    return pot::priorEvaluations();
+}
+
+gpr_koh_t gpr_koh_create(int low_kernel, int discrepancy_kernel, int ard,
+                         int learn_rho, int learn_noise, double rho,
+                         double low_noise_var, double high_noise_var)
+{
+    GPR_TRY
+    gpr::KennedyOHaganConfig cfg;
+    cfg.low_kernel = parse_koh_kernel(low_kernel);
+    cfg.discrepancy_kernel = parse_koh_kernel(discrepancy_kernel);
+    cfg.ard = (ard != 0);
+    cfg.learn_rho = (learn_rho != 0);
+    cfg.learn_noise = (learn_noise != 0);
+    cfg.rho = rho;
+    cfg.low_noise_variance = low_noise_var;
+    cfg.high_noise_variance = high_noise_var;
+    return new gpr_koh_s(cfg);
+    GPR_CATCH_NULL
+}
+
+void gpr_koh_destroy(gpr_koh_t koh)
+{
+    delete koh;
+}
+
+int gpr_koh_fit_checked(gpr_koh_t koh, const double* X_low, size_t X_low_len,
+                        const double* E_low, size_t E_low_len,
+                        const double* G_low, size_t G_low_len, int n_low,
+                        const double* X_high, size_t X_high_len,
+                        const double* E_high, size_t E_high_len,
+                        const double* G_high, size_t G_high_len, int n_high,
+                        int n_dims, int optimize_hyperparameters)
+{
+    GPR_TRY
+    if (!koh) return fail(GPR_ERR_NULL_HANDLE, "koh handle is null");
+    if (n_low <= 0 || n_high <= 0 || n_dims <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "koh observation counts invalid");
+    if ((G_low == nullptr) != (G_high == nullptr))
+        return fail(GPR_ERR_INVALID_ARG,
+                    "low and high gradient arrays must both be given or null");
+    const Eigen::MatrixXd xl =
+        checked_rows_from_c(X_low, X_low_len, n_low, n_dims, "X_low");
+    const Eigen::VectorXd el =
+        checked_vec_from_c(E_low, E_low_len, n_low, "E_low");
+    const Eigen::MatrixXd xh =
+        checked_rows_from_c(X_high, X_high_len, n_high, n_dims, "X_high");
+    const Eigen::VectorXd eh =
+        checked_vec_from_c(E_high, E_high_len, n_high, "E_high");
+    if (G_low && G_high) {
+        const Eigen::MatrixXd gl =
+            checked_rows_from_c(G_low, G_low_len, n_low, n_dims, "G_low");
+        const Eigen::MatrixXd gh =
+            checked_rows_from_c(G_high, G_high_len, n_high, n_dims, "G_high");
+        koh->model.setData(xl, el, gl, xh, eh, gh);
+    } else {
+        koh->model.setScalarData(xl, el, xh, eh);
+    }
+    const bool ok = optimize_hyperparameters != 0
+                        ? koh->model.optimizeHyperparameters()
+                        : koh->model.fit();
+    return ok ? GPR_SUCCESS
+              : fail(GPR_ERR_CHOLESKY, "Kennedy-O'Hagan conditioning failed");
+    GPR_CATCH
+}
+
+int gpr_koh_fit_surface_checked(gpr_koh_t koh, gpr_prior_t low_prior,
+                                gpr_atoms_t atoms, const double* X_high,
+                                size_t X_high_len, const double* E_high,
+                                size_t E_high_len, const double* G_high,
+                                size_t G_high_len, int n_high, int n_dims,
+                                int optimize_hyperparameters)
+{
+    GPR_TRY
+    if (!koh || !low_prior)
+        return fail(GPR_ERR_NULL_HANDLE, "koh or low_prior handle is null");
+    if (n_high <= 0 || n_dims <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "koh high observation counts invalid");
+    auto surface = low_prior->surface;
+    if (!surface && !low_prior->rgpot_backend.empty()) {
+        if (!atoms) {
+            return fail(GPR_ERR_NULL_HANDLE,
+                        "rgpot surface prior requires an atoms handle");
+        }
+        surface =
+            gpr::priors::PriorMean::rgpot(low_prior->rgpot_backend,
+                                          atoms->config, low_prior->rgpot_scale)
+                .get();
+    }
+    if (!surface)
+        return fail(GPR_ERR_INVALID_ARG, "prior does not carry a surface mean");
+
+    const Eigen::MatrixXd xh =
+        checked_rows_from_c(X_high, X_high_len, n_high, n_dims, "X_high");
+    const Eigen::VectorXd eh =
+        checked_vec_from_c(E_high, E_high_len, n_high, "E_high");
+    if (G_high) {
+        const Eigen::MatrixXd gh =
+            checked_rows_from_c(G_high, G_high_len, n_high, n_dims, "G_high");
+        koh->model.setSurfaceData(std::move(surface), xh, eh, gh);
+    } else {
+        koh->model.setSurfaceScalarData(std::move(surface), xh, eh);
+    }
+    const bool ok = optimize_hyperparameters != 0
+                        ? koh->model.optimizeHyperparameters()
+                        : koh->model.fit();
+    return ok ? GPR_SUCCESS
+              : fail(GPR_ERR_CHOLESKY,
+                     "Kennedy-O'Hagan surface conditioning failed");
+    GPR_CATCH
+}
+
+int gpr_koh_predict_checked(gpr_koh_t koh, const double* X_queries,
+                            size_t X_len, int n_queries, int n_dims,
+                            double* E_mean_out, size_t E_mean_len,
+                            double* E_var_out, size_t E_var_len,
+                            double* G_mean_out, size_t G_mean_len,
+                            double* G_var_out, size_t G_var_len)
+{
+    GPR_TRY
+    if (!koh) return fail(GPR_ERR_NULL_HANDLE, "koh handle is null");
+    if (!koh->model.fitted())
+        return fail(GPR_ERR_NOT_TRAINED, "koh model is not fitted");
+    if (n_queries < 0 || n_dims <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "koh query shape is invalid");
+    const size_t nq = static_cast<size_t>(n_queries);
+    const size_t nqd = nq * static_cast<size_t>(n_dims);
+    if (nq > 0 && (!E_mean_out || !E_var_out)) {
+        return fail(GPR_ERR_NULL_HANDLE, "koh energy output buffer is null");
+    }
+    if (nq > 0 && (E_mean_len < nq || E_var_len < nq)) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "koh energy output buffer is undersized");
+    }
+    if (G_mean_out && G_mean_len < nqd)
+        return fail(GPR_ERR_INVALID_ARG, "koh G_mean_out buffer undersized");
+    if (G_var_out && G_var_len < nqd)
+        return fail(GPR_ERR_INVALID_ARG, "koh G_var_out buffer undersized");
+
+    const Eigen::MatrixXd xq =
+        checked_rows_from_c(X_queries, X_len, n_queries, n_dims, "X_queries");
+    Eigen::VectorXd em;
+    Eigen::VectorXd ev;
+    Eigen::MatrixXd gm;
+    Eigen::MatrixXd gv;
+    koh->model.predict(xq, em, ev, gm, gv);
+
+    for (int i = 0; i < n_queries; ++i) {
+        E_mean_out[i] = em[i];
+        E_var_out[i] = ev[i];
+    }
+    if (G_mean_out) {
+        for (int i = 0; i < n_queries; ++i)
+            for (int d = 0; d < n_dims; ++d)
+                G_mean_out[static_cast<size_t>(i) *
+                               static_cast<size_t>(n_dims) +
+                           static_cast<size_t>(d)] = gm(i, d);
+    }
+    if (G_var_out) {
+        for (int i = 0; i < n_queries; ++i)
+            for (int d = 0; d < n_dims; ++d)
+                G_var_out[static_cast<size_t>(i) * static_cast<size_t>(n_dims) +
+                          static_cast<size_t>(d)] = gv(i, d);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_koh_get_rho(gpr_koh_t koh, double* rho_out)
+{
+    GPR_TRY
+    if (!koh || !rho_out)
+        return fail(GPR_ERR_NULL_HANDLE, "koh handle or output is null");
+    *rho_out = koh->model.rho();
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+gpr_committee_t gpr_committee_create(int rule, const double* weights,
+                                     size_t weights_len, int n_weights)
+{
+    GPR_TRY
+    if (n_weights < 0 ||
+        (n_weights > 0 &&
+         (!weights || weights_len < static_cast<size_t>(n_weights)))) {
+        fail(GPR_ERR_INVALID_ARG, "committee weights buffer is invalid");
+        return nullptr;
+    }
+    std::vector<double> w;
+    if (n_weights > 0) w.assign(weights, weights + n_weights);
+    return new gpr_committee_s(parse_merge_rule(rule), std::move(w));
+    GPR_CATCH_NULL
+}
+
+void gpr_committee_destroy(gpr_committee_t committee)
+{
+    delete committee;
+}
+
+int gpr_committee_add_model(gpr_committee_t committee, gpr_model_t model)
+{
+    GPR_TRY
+    if (!committee || !model || !model->model)
+        return fail(GPR_ERR_NULL_HANDLE, "committee or model is null");
+    if (!model->trained)
+        return fail(GPR_ERR_NOT_TRAINED, "expert model is not trained");
+    committee->committee.addExpert(model->model);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_committee_predict_checked(gpr_committee_t committee,
+                                  const double* R_query, size_t R_len,
+                                  int n_dims, double* E_out, double* E_var_out,
+                                  double* G_out, size_t G_len,
+                                  double* G_var_out, size_t G_var_len)
+{
+    GPR_TRY
+    if (!committee || !E_out || !E_var_out)
+        return fail(GPR_ERR_NULL_HANDLE, "committee or energy output is null");
+    if (n_dims <= 0)
+        return fail(GPR_ERR_INVALID_ARG, "query dimension must be positive");
+    const size_t nd = static_cast<size_t>(n_dims);
+    if (G_out && G_len < nd)
+        return fail(GPR_ERR_INVALID_ARG, "G_out buffer is undersized");
+    if (G_var_out && G_var_len < nd)
+        return fail(GPR_ERR_INVALID_ARG, "G_var_out buffer is undersized");
+    const Eigen::VectorXd rq =
+        checked_vec_from_c(R_query, R_len, n_dims, "R_query");
+    Eigen::VectorXd grad;
+    Eigen::VectorXd grad_var;
+    committee->committee.predict(rq, *E_out, grad, *E_var_out, grad_var);
+    if (G_out) {
+        for (int d = 0; d < n_dims; ++d)
+            G_out[d] = grad[d];
+    }
+    if (G_var_out) {
+        for (int d = 0; d < n_dims; ++d)
+            G_var_out[d] = grad_var[d];
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 }  // extern "C"
