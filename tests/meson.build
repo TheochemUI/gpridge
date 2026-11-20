@@ -2446,7 +2446,7 @@ if get_option('use_capnp')
         'test_gen_capnp_params',
         find_program('python3'),
         args: [
-            '-m', 'pytest',
+            '-m', 'pytest', '--noconftest',
             meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
         ],
         workdir: meson.project_source_root(),
@@ -2456,7 +2456,7 @@ if get_option('use_capnp')
         'test_write_capnp_params_from_toml',
         find_program('python3'),
         args: [
-            '-m', 'pytest',
+            '-m', 'pytest', '--noconftest',
             meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
         ],
         workdir: meson.project_source_root(),
