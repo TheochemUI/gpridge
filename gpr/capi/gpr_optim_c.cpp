@@ -165,6 +165,8 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_INVALID_ARG, e.what());
     } catch (const std::domain_error& e) {
         return fail(GPR_ERR_INVALID_ARG, e.what());
+    } catch (const gpr::bo::BayesianQuadratureCholeskyError& e) {
+        return fail(GPR_ERR_CHOLESKY, e.what());
     } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
         return fail(GPR_ERR_OPTIMIZER, e.what());
     } catch (const std::exception& e) {
@@ -2255,17 +2257,8 @@ int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
             return GPR_FAIL(GPR_ERR_INVALID_ARG);
         }
     }
-    try {
-        bq->model->train(bq_matrix(X, n_obs, n_dims),
-                         Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise);
-    } catch (const gpr::bo::BayesianQuadratureInferenceError&) {
-        throw;
-    } catch (const std::runtime_error& error) {
-        if (std::string(error.what()).find("Cholesky") != std::string::npos) {
-            return fail(GPR_ERR_CHOLESKY, error.what());
-        }
-        throw;
-    }
+    bq->model->train(bq_matrix(X, n_obs, n_dims),
+                     Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -2303,19 +2296,10 @@ int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
             return GPR_FAIL(GPR_ERR_INVALID_ARG);
         }
     }
-    try {
-        bq->model->train(bq_matrix(X, n_obs, n_dims),
-                         Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise,
-                         Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
-                         Eigen::Map<const Eigen::VectorXd>(upper, n_dims));
-    } catch (const gpr::bo::BayesianQuadratureInferenceError&) {
-        throw;
-    } catch (const std::runtime_error& error) {
-        if (std::string(error.what()).find("Cholesky") != std::string::npos) {
-            return fail(GPR_ERR_CHOLESKY, error.what());
-        }
-        throw;
-    }
+    bq->model->train(bq_matrix(X, n_obs, n_dims),
+                     Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise,
+                     Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+                     Eigen::Map<const Eigen::VectorXd>(upper, n_dims));
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -2348,18 +2332,9 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
             return GPR_FAIL(GPR_ERR_INVALID_ARG);
         }
     }
-    try {
-        bq->model->append(bq_matrix(X_new, n_new, n_dims),
-                          Eigen::Map<const Eigen::VectorXd>(y_new, n_new),
-                          noise, refit != 0);
-    } catch (const gpr::bo::BayesianQuadratureInferenceError&) {
-        throw;
-    } catch (const std::runtime_error& error) {
-        if (std::string(error.what()).find("Cholesky") != std::string::npos) {
-            return fail(GPR_ERR_CHOLESKY, error.what());
-        }
-        throw;
-    }
+    bq->model->append(bq_matrix(X_new, n_new, n_dims),
+                      Eigen::Map<const Eigen::VectorXd>(y_new, n_new), noise,
+                      refit != 0);
     return GPR_SUCCESS;
     GPR_CATCH
 }

@@ -1486,9 +1486,13 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  * negative status and leaves its output buffers unwritten on failure. A
  * `_checked` function takes the length of each caller buffer in doubles
  * and returns GPR_ERR_INVALID_ARG for a short one. GPR_ERR_NOT_TRAINED
- * means the call needs observations. GPR_ERR_OPTIMIZER means that
- * hyperparameter inference failed and the model kept its previous state;
- * the library does not substitute another treatment.
+ * means the call needs observations. GPR_ERR_CHOLESKY means that the
+ * covariance is singular or not positive definite at the hyperparameters the
+ * call uses, as when two observations share a location and the noise is zero;
+ * a train, append or set function returns it with the model unchanged.
+ * GPR_ERR_OPTIMIZER means that hyperparameter inference failed (including the
+ * case that every trial point of the optimizer failed) and the model kept its
+ * previous state; the library does not substitute another treatment.
  * @{
  */
 
