@@ -1738,6 +1738,80 @@ if sbom_enabled
         'meson_options.txt',
         'pyproject.toml',
     )
+    # libgpr_optim compiles the digest header this target writes, so the
+    # generator would otherwise race the libraries it hashes. depends: is
+    # the link_with / cargo target for each in-tree library. A missing
+    # file is an error in the generator; it does not hash a system copy.
+    sbom_library_targets = []
+    sbom_library_specs = []
+    sbom_library_targets += libgpr_canonical_tiles
+    sbom_library_specs += meson.project_version() + '@@gpr_canonical_tiles@@' + libgpr_canonical_tiles.full_path()
+    _core_math_lib = core_math_project.get_variable('core_math_lib')
+    _core_math_version = ''
+    foreach _line : fs.read(meson.project_source_root() / 'subprojects' / 'core-math.wrap').split('\n')
+        if _line.startswith('revision =')
+            _core_math_version = _line.split('=')[1].strip()
+        endif
+    endforeach
+    if _core_math_version == ''
+        error('subprojects/core-math.wrap has no revision')
+    endif
+    sbom_library_targets += _core_math_lib
+    sbom_library_specs += _core_math_version + '@@core-math@@' + _core_math_lib.full_path()
+    if minimage_dep.type_name() == 'internal'
+        _minimage_lib = subproject('minimage').get_variable('minimage_cargo')[1]
+        sbom_library_targets += _minimage_lib
+        sbom_library_specs += minimage_dep.version() + '@@minimage@@' + _minimage_lib.full_path()
+    endif
+    if linkcell_dep.type_name() == 'internal'
+        _linkcell_lib = subproject('linkcell').get_variable('linkcell_cargo')[1]
+        sbom_library_targets += _linkcell_lib
+        sbom_library_specs += linkcell_dep.version() + '@@linkcell@@' + _linkcell_lib.full_path()
+    endif
+    if get_option('use_readcon') and is_variable('readcon_proj')
+        _readcon_cargo = readcon_proj.get_variable('readcon_cargo')
+        _readcon_lib = get_option('default_library') == 'static' ? _readcon_cargo[1] : _readcon_cargo[0]
+        sbom_library_targets += _readcon_lib
+        sbom_library_specs += readcon_dep.version() + '@@readcon-core@@' + _readcon_lib.full_path()
+    endif
+    if use_readcon_db and readcon_db_dep.type_name() == 'internal'
+        _readcon_db_cargo = subproject('readcon-db').get_variable('readcon_cargo')
+        _readcon_db_lib = get_option('default_library') == 'static' ? _readcon_db_cargo[1] : _readcon_db_cargo[0]
+        sbom_library_targets += _readcon_db_lib
+        sbom_library_specs += readcon_db_dep.version() + '@@readcon-db@@' + _readcon_db_lib.full_path()
+    endif
+    if is_variable('rgmin_dep') and rgmin_dep.found() and rgmin_dep.type_name() == 'internal'
+        _rgmin_lib = subproject('rgmin').get_variable('rgmin_cargo')[1]
+        sbom_library_targets += _rgmin_lib
+        sbom_library_specs += rgmin_dep.version() + '@@rgmin@@' + _rgmin_lib.full_path()
+    endif
+    if is_variable('anneal_project')
+        _anneal_lib = anneal_project.get_variable('anneal_cargo')
+        sbom_library_targets += _anneal_lib
+        sbom_library_specs += anneal_dep.version() + '@@anneal-core@@' + _anneal_lib.full_path()
+    endif
+    _rgpot_lib = rgpot_proj.get_variable('rgpot')
+    sbom_library_targets += _rgpot_lib
+    sbom_library_specs += rgpot_dep.version() + '@@rgpot@@' + _rgpot_lib.full_path()
+    # Vendored vesin is an internal dependency. A system vesin has no
+    # in-tree archive and is hashed only if Meson recorded it as external.
+    if rgpot_proj.get_variable('vesin_dep').type_name() == 'internal'
+        _vesin_lib = rgpot_proj.get_variable('vesin_int')
+        sbom_library_targets += _vesin_lib
+        sbom_library_specs += rgpot_dep.version() + '@@vesin@@' + _vesin_lib.full_path()
+    endif
+    sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
+    run_command(
+        find_program('python3'),
+        '-c',
+        'import json, pathlib, sys; out = pathlib.Path(sys.argv[1]); items = []; ' +
+        '[items.append({"version": a, "name": b, "path": c}) for a, b, c in (row.split("@@", 2) for row in sys.argv[2:])]; ' +
+        'items.sort(key=lambda item: item["name"]); ' +
+        'out.write_text(json.dumps(items) + chr(10), encoding="utf-8")',
+        sbom_in_tree_manifest,
+        sbom_library_specs,
+        check: true,
+    )
     gpr_sbom_gen = custom_target(
         'gpridge-sbom',
         input: sbom_inputs,
@@ -1749,6 +1823,7 @@ if sbom_enabled
             'gpr_sbom_digest.h',
         ],
         depfile: 'gpridge-sbom.d',
+        depends: sbom_library_targets,
         command: [
             find_program('python3'),
             '@INPUT0@',
@@ -1763,6 +1838,7 @@ if sbom_enabled
             '--sha', '@OUTPUT3@',
             '--header', '@OUTPUT4@',
             '--depfile', '@DEPFILE@',
+            '--in-tree-manifest', sbom_in_tree_manifest,
         ],
         install: true,
         install_dir: [

@@ -56,7 +56,13 @@ commit.
 Each dependency is hashed from the library that matches its name, or from the
 first =-l= argument when the name does not match. Every other resolved
 library is its own SPDX file. A header-only dependency is recorded with no
-file hash. SPDX 2.3 =fileName= values are relative paths. The SPDX 3
+file hash. A library this build produces (a subproject or a wrap fallback)
+is hashed from that file. The SBOM target depends on those library targets.
+If the file is missing, generation stops and names the dependency. It does
+not hash a system library of the same name, and it does not leave the hash
+out. A library Meson resolved as an external system library may be hashed
+from the system path. =gpridge:artifact-origin= is =in-tree= or =system=.
+SPDX 2.3 =fileName= values are relative paths. The SPDX 3
 =createdBy= IRI is the =SoftwareAgent= element =https://gpridge.org/tool/gpridge-sbom=
 in the same document.
 
