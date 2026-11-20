@@ -2890,9 +2890,13 @@ TEST_CASE("Variance scale enclosure rounds outward in every working type",
     using gpr::extended::DoubleDouble;
     // The double-double instance is the path a platform whose long double is
     // binary64 takes. The product it forms is exact, so the endpoint depends
-    // only on the outward step and not on a native extended type.
+    // only on the outward step and not on a native extended type. The long
+    // double instance needs the extra significand bits: where long double is
+    // binary64 it is not a working type and the pins below 2^-52 do not
+    // hold.
     checkVarianceScaleRoundsOutward<DoubleDouble>();
-    checkVarianceScaleRoundsOutward<long double>();
+    if constexpr (gpr::extended::nativeLongDoubleIsExtended())
+        checkVarianceScaleRoundsOutward<long double>();
     checkVarianceScaleRoundsOutward<gpr::extended::WorkingReal>();
 }
 
@@ -2955,16 +2959,25 @@ TEST_CASE("Bordered noise report decides certification after scaling",
     // residual bounds (about 1e-19 relative) put the gap above the two steps
     // over 2 eta that the exact-zero residuals gave; with double-double they
     // are about 1e-32, below binary64, and the gap is those two steps
-    // exactly.
+    // exactly. The pin follows the working type the build selected, which is
+    // double-double wherever long double is binary64, not only under
+    // GPR_FORCE_DOUBLE_DOUBLE. No pin is derived for a binary128 long double;
+    // its residual bounds are below the x87 ones, so the gap lies between the
+    // two steps and the x87 value.
+    using Work = gpr::extended::WorkingReal;
     const double two_steps =
         std::nextafter(std::nextafter(2.0 * eta, 1.0), 1.0);
-#ifdef GPR_FORCE_DOUBLE_DOUBLE
-    REQUIRE(gap == 0x1.0000000000002p-19);
-    REQUIRE(gap == two_steps);
-#else
-    REQUIRE(gap == 0x1.0000000005c02p-19);
-    REQUIRE(gap > two_steps);
-#endif
+    constexpr double kX87Gap = 0x1.0000000005c02p-19;
+    if constexpr (std::is_same_v<Work, gpr::extended::DoubleDouble>) {
+        REQUIRE(gap == 0x1.0000000000002p-19);
+        REQUIRE(gap == two_steps);
+    } else if constexpr (std::numeric_limits<Work>::digits == 64) {
+        REQUIRE(gap == kX87Gap);
+        REQUIRE(gap > two_steps);
+    } else {
+        REQUIRE(gap >= two_steps);
+        REQUIRE(gap <= kX87Gap);
+    }
     const double floored = std::nextafter(gap, 2.0 * gap);
     const auto trained = basis.borderedNoiseReport(floored);
     REQUIRE(trained.floored == floored);
@@ -3325,12 +3338,18 @@ TEST_CASE("Latent variance floor separates roundoff from real negativity",
     // The bound of a real training row, pinned per row. The x87 long double
     // and double-double working types give the same binary64 for every row
     // but one: row 6 lies within a double-double rounding of a binary64 step,
-    // so it is one step lower with double-double.
-#ifdef GPR_FORCE_DOUBLE_DOUBLE
-    constexpr double kLatentRow6 = 0x1.92a85519efa69p-70;
-#else
-    constexpr double kLatentRow6 = 0x1.92a85519efa6ap-70;
-#endif
+    // so it is one step lower with double-double. The pin follows the working
+    // type the build selected; a binary128 long double has no derived pin for
+    // row 6 and must give one of the two.
+    using Work = gpr::extended::WorkingReal;
+    constexpr bool kDoubleDoubleWork =
+        std::is_same_v<Work, gpr::extended::DoubleDouble>;
+    constexpr bool kPinnedWork =
+        kDoubleDoubleWork || std::numeric_limits<Work>::digits == 64;
+    constexpr double kLatentRow6DoubleDouble = 0x1.92a85519efa69p-70;
+    constexpr double kLatentRow6X87 = 0x1.92a85519efa6ap-70;
+    constexpr double kLatentRow6 =
+        kDoubleDoubleWork ? kLatentRow6DoubleDouble : kLatentRow6X87;
     const double kLatentBounds[] = {
         0x1.92a892f124aafp-70, 0x1.92a871c24cdecp-70, 0x1.92a85747b7821p-70,
         0x1.92a85b1ed9ec3p-70, 0x1.92a86d9850f41p-70, 0x1.92a868ad2a5ccp-70,
@@ -3347,7 +3366,11 @@ TEST_CASE("Latent variance floor separates roundoff from real negativity",
     for (Eigen::Index row = 0; row < X.rows(); ++row) {
         const double bound = cart.trainingRowLatentErrorBound(row, 1e-6);
         INFO("row = " << row);
-        CHECK(bound == kLatentBounds[row]);
+        if (row == 6 && !kPinnedWork)
+            CHECK(
+                (bound == kLatentRow6DoubleDouble || bound == kLatentRow6X87));
+        else
+            CHECK(bound == kLatentBounds[row]);
     }
     CHECK(cart.trainingRowLatentErrorBound(-1, 1e-6) == inf);
     CHECK(cart.trainingRowLatentErrorBound(X.rows(), 1e-6) == inf);
@@ -3786,8 +3809,18 @@ TEST_CASE("Rounding a non-number to binary64 fails explicitly",
     // A clean infinity is a bound: +inf above anything, -inf below.
     CHECK(roundUpToDouble<DoubleDouble>(DoubleDouble(inf)) == inf);
     CHECK(roundDownToDouble<DoubleDouble>(DoubleDouble(-inf)) == -inf);
-    CHECK(roundUpToDouble<long double>(
-              std::numeric_limits<long double>::max()) == inf);
+    // A long double beyond binary64 rounds up to +inf and down to DBL_MAX.
+    // Where long double has the exponent range of double its largest value
+    // is DBL_MAX itself.
+    if constexpr (std::numeric_limits<long double>::max_exponent >
+                  std::numeric_limits<double>::max_exponent) {
+        CHECK(roundUpToDouble<long double>(
+                  std::numeric_limits<long double>::max()) == inf);
+    } else {
+        CHECK(roundUpToDouble<long double>(
+                  std::numeric_limits<long double>::max()) ==
+              std::numeric_limits<double>::max());
+    }
     CHECK(roundDownToDouble<long double>(
               std::numeric_limits<long double>::max()) ==
           std::numeric_limits<double>::max());
