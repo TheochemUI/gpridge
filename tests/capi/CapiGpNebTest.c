@@ -314,16 +314,11 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(report.callback_calls >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            /* clang 18 and GCC 13.3.0 both take 53 calls on this band
-             * and 32 on the GP-OIE band above. The compilers agree, so
-             * the floor is the measured count. Three calls is the slack. */
-            {
-                const int kMeasuredOciCalls = 53;
-                const int kCallSlack = 3;
-                CHECK(state.calls >= kMeasuredOciCalls);
-                CHECK(state.calls <= kMeasuredOciCalls + kCallSlack);
-                CHECK(gp_oie_calls == 32);
-            }
+            /* GCC 13.3 and Clang 18.1.3 both take 53 oracle calls on the
+             * Eigen factor and on the CHOLMOD factor, and 32 on the GP-OIE
+             * band above. The count is the measured value, with no slack. */
+            CHECK(state.calls == 53);
+            CHECK(gp_oie_calls == 32);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);

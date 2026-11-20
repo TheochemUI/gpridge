@@ -36,6 +36,19 @@
 namespace gpr {
 namespace neb {
 
+namespace {
+double& helpedModeCurvatureSlot()
+{
+    static double value = std::numeric_limits<double>::quiet_NaN();
+    return value;
+}
+}  // namespace
+
+double testingHelpedModeCurvature()
+{
+    return helpedModeCurvatureSlot();
+}
+
 namespace detail {
 
 struct OracleNoiseUpdatePause {
@@ -3472,6 +3485,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // not on a force gate the band recompute never clears.
         result.min_mode_angle_certified = dimerAngleCertified;
         result.final_mode_curvature = dimer.getLatestModeCurvature();
+        helpedModeCurvatureSlot() = result.final_mode_curvature;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
