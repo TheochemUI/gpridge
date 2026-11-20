@@ -2565,9 +2565,10 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     auto final_coord = dimer.getFinalCoordOfMidPoint();
     *E_saddle = dimer.getFinalEnergy();
 
-    // Map moving coords back to full coords
+    // Map moving coords back to full coords while preserving the frozen atoms
+    // at their caller-provided positions.
     if (R_saddle) {
-        // Start from initial positions
+        // Start from the input geometry so frozen atoms stay unchanged.
         std::memcpy(R_saddle, R_init, 3 * n_total * sizeof(double));
         // Overwrite moving atoms
         int idx = 0;
