@@ -303,6 +303,18 @@ foreach _eigen_type : [
 endforeach
 gpr_optim_args += eigen_policy_args
 
+# gpr/linalg/ScalarGebpKernel.h runs the double kernel of scalar Eigen's
+# products and blocked solves four columns to a vector, with the bits of
+# Eigen's kernel. It specializes an Eigen template, which must precede every
+# instantiation, so it is forced ahead of each translation unit.
+# scalar_eigen_args leave it out for the reference build of its test.
+scalar_eigen_args = gpr_optim_args
+scalar_gebp_args = [
+    '-include',
+    meson.project_source_root() / 'gpr' / 'linalg' / 'ScalarGebpKernel.h',
+]
+gpr_optim_args += scalar_gebp_args
+
 featomic_dep = dependency(
     'featomic',
     method: 'cmake',

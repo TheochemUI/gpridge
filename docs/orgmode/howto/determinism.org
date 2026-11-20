@@ -19,7 +19,10 @@ Repeatability here means the same inputs, the same flags and the same
 number of threads and MPI ranks. Builds that differ only in
 =simd_baseline= or =use_highway= repeat each other bit for bit: Eigen
 runs unvectorized, nothing contracts into a fused multiply-add, and the
-Highway kernels round as the scalar loops do. Other differences between
+Highway kernels round as the scalar loops do. The one vectorized Eigen
+kernel, the double matrix-product kernel of =gpr/linalg/ScalarGebpKernel.h=,
+holds only independent entries in one vector and adds each in the order
+of the scalar kernel, so it returns the scalar bits. Other differences between
 builds, two machines or two rank counts can still change the result.
 =test_capi_gp_neb= prints a digest of every oracle evaluation of its GP
 bands, and the correctness workflow builds it at =x86-64-v2=,
