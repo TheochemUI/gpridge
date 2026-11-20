@@ -210,7 +210,7 @@ def main() -> int:
     parser.add_argument("--includedir")
     parser.add_argument("--version")
     parser.add_argument("--abi-major", default="1")
-    parser.add_argument("--abi-minor", default="14")
+    parser.add_argument("--abi-minor", default="15")
     parser.add_argument("--sanitize", default="none")
     parser.add_argument("--cxx-runtime", default="stdc++")
     parser.add_argument("--config", help="path of gpr_optimConfig.cmake")
