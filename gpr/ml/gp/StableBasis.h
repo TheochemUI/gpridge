@@ -1003,8 +1003,10 @@ private:
 };
 
 /// Posterior cross covariance K(q, q') - k*^T (K + sigma2 I)^{-1} k*'
-/// on a stable basis. A negative diagonal no larger than one ulp of the
-/// prior diagonal is the cancelled zero of an in-range query.
+/// on a stable basis. For a self-covariance (&Kstar == &Kright and not a
+/// contracted mean), a negative diagonal cancellation residue is bounded by
+/// 2 * eps * local_scale; cross-covariances and contracted means are left
+/// unclamped.
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
     const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,
