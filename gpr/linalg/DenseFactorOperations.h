@@ -14,16 +14,17 @@ namespace gpr::linalg {
 
 // Every operation uses the supplied physical factor. Factorization workspaces
 // have no role in solving a system or forming its inverse.
-// Under OpenMP the substitutions are the fixed-order team kernels: one
-// right-hand side per thread, and a single side splits independent rows.
-// The operation order on each entry matches a team of one.
+// Under OpenMP the substitutions are the team kernels. A vector takes
+// Eigen's matrix-vector sweep and a matrix takes the blocked kernel, as in a
+// serial build, so a vector solve has the same bits in both builds. The
+// operation order on each entry matches a team of one.
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
 #if defined(USE_OPENMP)
     if (!librarySerialKernels()) {
         Eigen::VectorXd x = b;
-        teamSolveLower(L, true, x);
+        teamSolveLowerVector(L, true, x);
         return x;
     }
     const auto solve_start = std::chrono::steady_clock::now();
@@ -44,7 +45,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
 #if defined(USE_OPENMP)
     if (!librarySerialKernels()) {
         Eigen::VectorXd x = b;
-        teamSolveLower(L, false, x);
+        teamSolveLowerVector(L, false, x);
         return x;
     }
     const auto solve_start = std::chrono::steady_clock::now();
