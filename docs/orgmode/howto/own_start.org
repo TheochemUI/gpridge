@@ -191,7 +191,7 @@ print(along_path)
 
 #+DOC_OUTPUT:
 #+begin_example
-DimerResult(converged=True, energy=-8.4806 eV, oracle_calls=<n>, curvature=<s>, stop_reason='force_converged')
+DimerResult(converged=True, energy=-8.4807 eV, oracle_calls=<n>, curvature=<s>, stop_reason='force_converged')
 #+end_example
 
 =towards= takes a geometry (=Atoms=, file or array) and uses the displacement
