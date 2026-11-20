@@ -1400,9 +1400,9 @@ TEST(AtomicInducingPosteriorTest,
     for (const int threads: {1, 4}) {
         SCOPED_TRACE(threads);
         gpr::linalg::configureLinalgThreads(threads);
-        EXPECT_EQ(Eigen::nbThreads(), 1);
+        EXPECT_EQ(Eigen::nbThreads(), threads);
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #endif
         const auto actual = distributed.evaluate(theta);
         EXPECT_EQ(std::memcmp(&expected.value, &actual.value, sizeof(double)),

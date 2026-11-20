@@ -523,10 +523,10 @@ inline bool distributed_thin_svd(
     return true;
 }
 
-// PDSYEV/PDSYEVR (and SLATE heev) lose to a rank-0 LAPACK eigensolve
-// below this order: the tridiagonal reduction is all latency. Hermes
-// dimers sit at n ~ 30-400; the paper 24-atom cells reach n ~ 3000.
-inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 512;
+// Every multi-rank eigensolve must enter a collective driver. A size floor
+// used to turn the common dimer orders into a rank-0 serial fallback, hiding
+// both regressions and process-grid dependence.
+inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 1;
 
 inline bool distributed_symmetric_eigen(
     const EigenMatrix& A, Eigen::VectorXd& eigenvalues,
@@ -621,13 +621,21 @@ inline bool distributed_symmetric_eigen(
     };
 
     const char* selected_driver = nullptr;
-    if (pdsyevd_symmetric_eigen()) {
+#ifdef GPR_LINALG_SLATE
+    if (!unconstrainedLibraryReductions()) {
+        Aloc = Aloc_input;
+        if (slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(), descZ,
+                                      Wvec, st))
+            selected_driver = "slate_heev_canonical";
+    }
+#endif
+    if (selected_driver == nullptr && pdsyevd_symmetric_eigen()) {
         selected_driver = "pdsyevd";
-    } else if (pdsyevr_symmetric_eigen()) {
+    } else if (selected_driver == nullptr && pdsyevr_symmetric_eigen()) {
         selected_driver = "pdsyevr";
     }
 #ifdef GPR_LINALG_SLATE
-    if (selected_driver == nullptr && st.nprow() == st.npcol()) {
+    if (selected_driver == nullptr) {
         Aloc = Aloc_input;
         if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
                                        descZ, Wvec, st)) {

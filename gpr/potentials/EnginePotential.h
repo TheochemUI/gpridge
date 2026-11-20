@@ -59,7 +59,7 @@ public:
     ///     only, and the CUDA hooks register when libtorch_cuda is loaded.
     static std::unique_ptr<EnginePotential> open(
         const std::string& library, const std::vector<unsigned char>& config,
-        std::string& err, bool torch_cuda = false);
+        std::string& err, bool torch_cuda = false, int oracle_threads = 1);
 
     ~EnginePotential();
     EnginePotential(const EnginePotential&) = delete;
@@ -94,6 +94,12 @@ public:
     {
         return abi_version_;
     }
+    /// OpenMP team requested explicitly by the host for every engine call.
+    [[nodiscard]] int threadCount() const noexcept
+    {
+        return oracle_threads_;
+    }
+    void setThreadCount(int threads);
     [[nodiscard]] const std::string& library() const noexcept
     {
         return library_;
@@ -127,6 +133,7 @@ private:
     void* model_state_ = nullptr;
     void* hint_ = nullptr;
     int abi_version_ = 0;
+    int oracle_threads_ = 1;
     bool dead_ = false;
     std::string library_;
     std::string resolved_path_;

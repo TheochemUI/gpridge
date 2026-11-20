@@ -86,17 +86,12 @@ int configuredLinalgThreads() noexcept
 void configureLinalgThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    // Eigen picks its GEMM and TRSM blocking from the thread count, which
-    // changes the summation order inside a product. A threaded OpenBLAS
-    // GEMM does the same. Either one moves a band or saddle search onto a
-    // different oracle-call count, so products stay single threaded under
-    // both selections. The requested count is still recorded; reproducible
-    // mode spends it on independent tiles.
-    Eigen::setNbThreads(1);
-#ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(1);
-#endif
     configured_threads.store(threads, std::memory_order_relaxed);
+    // Canonical kernels lower this to one inside each tile and spend the
+    // requested budget on independent tiles. Outside those scopes the
+    // configured product team remains observable and usable by operations
+    // whose reduction order is fixed by their own implementation.
+    configureProductThreads(threads);
 #if defined(_OPENMP)
     omp_set_dynamic(0);
     // One active level: an assembly worker must not start another team on
@@ -109,13 +104,10 @@ void configureLinalgThreads(int threads)
 
 void configureProductThreads(int threads)
 {
-    // A restore of the configured count used to hand that count back to
-    // BLAS. Products stay at one thread so the restore cannot reintroduce
-    // a thread-count-dependent reduction.
-    (void)threads;
-    Eigen::setNbThreads(1);
+    if (threads < 1) threads = 1;
+    Eigen::setNbThreads(threads);
 #ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(1);
+    openblas_set_num_threads(threads);
 #endif
 }
 

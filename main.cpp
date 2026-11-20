@@ -3617,8 +3617,8 @@ static int runGprd(int argc, char** argv)
             pot::configureRgpotRuntime(native_request);
             std::string engine_error;
             pot::EngineBinding binding;
-            std::shared_ptr<pot::EnginePotential> engine =
-                pot::openEngine(request, engine_error, &binding);
+            std::shared_ptr<pot::EnginePotential> engine = pot::openEngine(
+                request, engine_error, &binding, cli.linalg_threads);
             if (!engine) {
                 std::cerr << "Error: oracle path engine: " << engine_error
                           << "\n";

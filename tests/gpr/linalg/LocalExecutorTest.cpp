@@ -59,11 +59,11 @@ TEST(TilePoolTest, DecreasingBudgetsBoundSynchronousAndOverlappedCallbacks)
     }
 }
 
-TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
+TEST(LocalExecutorTest, ProductThreadConfigurationHonoursTheRequestedCount)
 {
-    // Products inside a tile run at one BLAS thread whatever the configured
-    // thread count, so a tile's rounding does not depend on it; the
-    // configured threads run independent tiles.
+    // Canonical kernels lower this team inside their fixed tiles. The
+    // process-wide product setting itself must not silently discard the
+    // caller's budget.
     using gpr::linalg::DistributedFactorization;
     const auto mode = gpr::linalg::distributedFactorization();
     const int original = gpr::linalg::configuredLinalgThreads();
@@ -72,8 +72,9 @@ TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+        EXPECT_EQ(Eigen::nbThreads(), threads);
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
@@ -84,9 +85,8 @@ TEST(LocalExecutorTest, ReproducibleModeLeavesTheLibraryBlasSingleThreaded)
 
 TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
 {
-    // The configured count is recorded, but a product stays on one BLAS
-    // thread. A threaded reduction would make the same search report a
-    // different oracle-call count at two thread settings.
+    // Library mode exposes the same explicit product team. Deterministic
+    // kernels establish one-thread-per-tile scopes around reductions.
     using gpr::linalg::DistributedFactorization;
     const auto mode = gpr::linalg::distributedFactorization();
     const int original = gpr::linalg::configuredLinalgThreads();
@@ -95,21 +95,20 @@ TEST(LocalExecutorTest, LibraryModeHandsTheThreadCountToTheLibraryBlas)
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
-        EXPECT_EQ(Eigen::nbThreads(), 1);
+        EXPECT_EQ(Eigen::nbThreads(), threads);
 #ifdef GPR_HAVE_OPENBLAS
-        EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+        EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #else
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 0);
 #endif
     }
-    // Returning to the reproducible mode drops the BLAS back to one thread
-    // at the configured count.
+    // Switching modes preserves the configured product budget.
     gpr::linalg::configureLinalgThreads(3);
     gpr::linalg::configureDistributedFactorization(
         DistributedFactorization::Reproducible);
     EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 3);
 #ifdef GPR_HAVE_OPENBLAS
-    EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), 3);
 #endif
     gpr::linalg::configureLinalgThreads(original);
     gpr::linalg::configureDistributedFactorization(mode);
@@ -236,7 +235,7 @@ TEST(LocalExecutorTest, DriverDefaultKernelThreadsKeepTheLinalgTeam)
         gpr::linalg::configureKernelThreads(1);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 2);
         EXPECT_EQ(LocalExecutor{}.concurrency(), team);
-        EXPECT_EQ(Eigen::nbThreads(), 1);
+        EXPECT_EQ(Eigen::nbThreads(), 2);
     }
     gpr::linalg::configureLinalgThreads(1);
     gpr::linalg::configureKernelThreads(1);
