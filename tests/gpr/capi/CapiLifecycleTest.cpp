@@ -715,6 +715,9 @@ TEST(CapiEvidenceCalibrationApi,
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(gpr_model_fit_iterations(model), expected_map_iterations);
+#ifdef USE_RGMIN
+    EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
+#endif
     ASSERT_EQ(gpr_model_set_sigma2(model, 1.0e-4), GPR_SUCCESS);
 
     for (int pass = 0; pass < 2; ++pass) {
@@ -735,6 +738,9 @@ TEST(CapiEvidenceCalibrationApi,
         EXPECT_EQ(fit.optimizer_iterations, expected_ml_iterations[pass]);
         EXPECT_EQ(gpr_model_fit_iterations(model),
                   expected_ml_iterations[pass]);
+#ifdef USE_RGMIN
+        EXPECT_STREQ(gpr_model_fit_stop_reason(model), "library");
+#endif
     }
 
     gpr_model_destroy(model);
