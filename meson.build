@@ -2764,6 +2764,46 @@ if get_option('with_tests')
             args: [meson.project_source_root() / 'scripts/check_bq_test_coverage.py'],
             suite: 'docs',
         )
+        if get_option('with_python')
+            pytest_probe = run_command(
+                py,
+                '-c',
+                'import pytest',
+                check: false,
+            )
+            if pytest_probe.returncode() == 0
+                py_search_env = test_env
+                py_search_env.prepend(
+                    'PYTHONPATH',
+                    meson.project_source_root() / 'python',
+                )
+                py_search_env.set(
+                    'GPR_PYTHON_BUILD_DIR',
+                    meson.project_build_root() / 'python',
+                )
+                # A serial GCC 13.3.0 build on one core runs these in 79 s
+                # and 292 s.
+                foreach _py_test : [
+                    ['test_python_search', 'test_search.py', 300],
+                    ['test_python_search_config', 'test_search_config.py', 1200],
+                ]
+                    test(
+                        _py_test[0],
+                        py,
+                        args: [
+                            '-c',
+                            'import sys, pytest; rc = pytest.main([sys.argv[1], "-q"]); sys.exit(77 if rc == 5 else rc)',
+                            meson.project_source_root() / 'python' / 'tests' / _py_test[1],
+                        ],
+                        env: py_search_env,
+                        depends: [python_core_ext, libgpr_engine],
+                        workdir: meson.project_source_root(),
+                        suite: 'python',
+                        timeout: _py_test[2],
+                    )
+                endforeach
+            endif
+        endif
     endif
 
     run_command(

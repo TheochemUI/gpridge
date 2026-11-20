@@ -73,7 +73,7 @@ if get_option('use_capnp')
     python_capnp_link += [capnp_fileloader]
 endif
 
-py.extension_module(
+python_core_ext = py.extension_module(
     '_core',
     python_core_sources,
     dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps] + python_capnp_deps,

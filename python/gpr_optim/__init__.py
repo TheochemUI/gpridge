@@ -73,6 +73,8 @@ who need direct C++ access; see the ``_core`` module.
 # build a nanobind extension to import it. Hold the failure instead of
 # raising it at import, and re-raise the original on first use of a name
 # that needed it, so a genuinely broken build still says why.
+import os as _os
+
 from gpr_optim._version import resolve_version as _resolve_version
 from gpr_optim.errors import (
     ABIError,
@@ -93,6 +95,10 @@ from gpr_optim.errors import (
 )
 
 __version__ = _resolve_version()
+
+if _build_ext_dir := _os.environ.get("GPR_PYTHON_BUILD_DIR"):
+    __path__.append(_build_ext_dir)
+del _os
 
 _core_import_error = None
 try:
