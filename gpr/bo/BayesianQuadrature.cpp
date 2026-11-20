@@ -152,7 +152,7 @@ Factorization factorCovariance(EigenMatrix covariance, double kappa_max)
     Eigen::SelfAdjointEigenSolver<EigenMatrix> eigensolver(
         covariance, Eigen::EigenvaluesOnly);
     if (eigensolver.info() != Eigen::Success) {
-        throw std::runtime_error("covariance eigensolver failed");
+        throw BayesianQuadratureNumericalError("covariance eigensolver failed");
     }
     const Eigen::Index order = covariance.rows();
     const double smallest = eigensolver.eigenvalues()[0];
@@ -167,7 +167,8 @@ Factorization factorCovariance(EigenMatrix covariance, double kappa_max)
     covariance.diagonal().array() += nugget;
     EigenMatrix factor;
     if (!gpr::linalg::cholesky(covariance, factor)) {
-        throw std::runtime_error("covariance Cholesky factorization failed");
+        throw BayesianQuadratureNumericalError(
+            "covariance Cholesky factorization failed");
     }
     return {std::move(factor),
             (largest + nugget) /
@@ -306,6 +307,12 @@ public:
 private:
     std::uint64_t state_;
 };
+
+testing::HyperparameterTrialFault& trial_fault_hook()
+{
+    thread_local testing::HyperparameterTrialFault hook;
+    return hook;
+}
 
 class NumericalFuncminObjective {
 public:
@@ -1029,7 +1036,7 @@ public:
         for (Eigen::Index i = 0; posterior.loo_defined && i < count; ++i) {
             const double precision = posterior.loo_precision[i];
             if (!(precision > 0.0)) {
-                throw std::runtime_error(
+                throw BayesianQuadratureNumericalError(
                     "leave-one-out precision is not positive");
             }
             double variance = 1.0 / precision;
@@ -1227,8 +1234,16 @@ public:
             parameter_upper[extra_index] = std::log(maximum_variance);
         }
 
+        int trial_count = 0;
+        int failed_trials = 0;
+        std::string first_failure;
         NumericalFuncminObjective objective([&](const Eigen::VectorXd& trial) {
+            const int trial_index = trial_count++;
             try {
+                if (trial_fault_hook() && trial_fault_hook()(trial_index)) {
+                    throw BayesianQuadratureNumericalError(
+                        "injected hyperparameter trial failure");
+                }
                 Eigen::VectorXd lengthscales(config_.dimension);
                 if (config_.ard) {
                     lengthscales = trial.head(lengthscale_count).array().exp();
@@ -1242,7 +1257,10 @@ public:
                 return -buildPosterior(points, values, noise, lengthscales, 1.0,
                                        mode, extra, signal)
                             .log_weight;
-            } catch (const std::exception&) {
+            } catch (const BayesianQuadratureNumericalError& error) {
+                if (failed_trials++ == 0) {
+                    first_failure = error.what();
+                }
                 return std::numeric_limits<double>::infinity();
             }
         });
@@ -1261,6 +1279,12 @@ public:
         optimizer.optimize(points, Eigen::VectorXd{}, values, parameters,
                            &NumericalFuncminObjective::evaluate, objective, 0.0,
                            Eigen::VectorXd{}, &objective_config);
+        last_failed_trials_ = failed_trials;
+        if (trial_count > 0 && failed_trials == trial_count) {
+            throw BayesianQuadratureInferenceError(
+                "every hyperparameter trial point failed (" + first_failure +
+                ")");
+        }
         if (optimizer.failedOptim || !parameters.allFinite()) {
             throw BayesianQuadratureInferenceError(
                 "Bayesian quadrature hyperparameter optimization failed");
@@ -1440,6 +1464,7 @@ public:
         const Eigen::MatrixXd& points, const Eigen::VectorXd& values,
         const Eigen::VectorXd& noise, HyperMode mode)
     {
+        last_failed_trials_ = 0;
         if (mode != HyperMode::Marginalized && mode != HyperMode::Fixed) {
             const OptimizedHyperparameters optimized =
                 optimizeHyperparameters(points, values, noise, mode);
@@ -2570,6 +2595,7 @@ public:
     Eigen::VectorXd fixed_lengthscales_;
     double signal_variance_ = 0.0;
     int last_optimizer_evaluations_ = 0;
+    int last_failed_trials_ = 0;
 };
 
 BayesianQuadratureModel::BayesianQuadratureModel(
@@ -2694,6 +2720,7 @@ BayesianQuadratureFitReport BayesianQuadratureModel::fitHyperparameters(
                               report.log_determinant + report.quadratic);
     report.noise_variance = impl_->config_.extra_sigma2;
     report.optimizer_iterations = impl_->last_optimizer_evaluations_;
+    report.failed_trials = impl_->last_failed_trials_;
     return report;
 }
 
@@ -2983,5 +3010,12 @@ BayesianQuadratureCalibration BayesianQuadratureModel::calibrateLoo(
 {
     return impl_->calibrateLoo(nominal_probability);
 }
+
+namespace testing {
+void setHyperparameterTrialFault(HyperparameterTrialFault fault)
+{
+    trial_fault_hook() = std::move(fault);
+}
+}  // namespace testing
 
 }  // namespace gpr::bo
