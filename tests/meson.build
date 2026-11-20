@@ -1059,6 +1059,7 @@ test_array = [  #
     ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    ['test_ocineb_curvature', files('gpr/capi/OcinebCurvatureTest.cpp')],
     [
         'test_capi_fuzz_regression',
         files('gpr/capi/CapiFuzzRegressionTest.cpp'),
