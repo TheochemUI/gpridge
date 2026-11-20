@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+#include "gpr/optimization/GPMinimizer.h"
+#include "gpr/policy/TrainingPolicy.h"
+#include "gpr/potentials/AnalyticalPotentials.h"
+
+namespace {
+
+gpr::AtomsConfiguration two_atoms()
+{
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+    return atoms_config;
+}
+
+gpr::optim::MinimizationConfig short_run()
+{
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 2;
+    config.max_oracle_calls = 8;
+    config.gp_train_iter = 4;
+    config.n_initial_perturb = 1;
+    config.trust_radius = 1e-4;
+    config.max_move = 0.05;
+    config.conv_tol = 1e-8;
+    config.verbose = false;
+    config.seed = 42;
+    return config;
+}
+
+gpr::optim::MinimizationConfig lj_run()
+{
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 3;
+    config.max_oracle_calls = 12;
+    config.gp_train_iter = 8;
+    config.n_initial_perturb = 2;
+    config.trust_radius = 0.25;
+    config.max_move = 0.2;
+    config.conv_tol = 1e-6;
+    config.verbose = false;
+    config.seed = 7;
+    return config;
+}
+
+std::pair<double, Eigen::VectorXd> lj_oracle(const Eigen::VectorXd& x)
+{
+    const std::vector<double> coords(x.data(), x.data() + x.size());
+    const auto [energy, gradient] =
+        gpr::potentials::lj_energy_gradient(coords, 1.0, 1.0);
+    return {energy, Eigen::Map<const Eigen::VectorXd>(gradient.data(),
+                                                      gradient.size())};
+}
+
+Eigen::VectorXd lj_start()
+{
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+    return x;
+}
+
+auto separated_oracle =
+    [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+    Eigen::VectorXd centre(6);
+    centre << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    const Eigen::VectorXd d = x - centre;
+    return {0.5 * d.squaredNorm(), d};
+};
+
+Eigen::VectorXd start_at()
+{
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    return x;
+}
+
+void expect_same_bits(const gpr::optim::MinimizationResult& left,
+                      const gpr::optim::MinimizationResult& right)
+{
+    EXPECT_EQ(left.converged, right.converged);
+    EXPECT_EQ(left.oracle_calls, right.oracle_calls);
+    EXPECT_EQ(left.total_iterations, right.total_iterations);
+    ASSERT_EQ(left.x_final.size(), right.x_final.size());
+    ASSERT_EQ(left.g_final.size(), right.g_final.size());
+    EXPECT_EQ(0, std::memcmp(&left.e_final, &right.e_final, sizeof(double)));
+    EXPECT_EQ(0, std::memcmp(left.x_final.data(), right.x_final.data(),
+                             sizeof(double) * left.x_final.size()));
+    EXPECT_EQ(0, std::memcmp(left.g_final.data(), right.g_final.data(),
+                             sizeof(double) * left.g_final.size()));
+    ASSERT_EQ(left.energy_trajectory.size(), right.energy_trajectory.size());
+    if (!left.energy_trajectory.empty()) {
+        EXPECT_EQ(0,
+                  std::memcmp(left.energy_trajectory.data(),
+                              right.energy_trajectory.data(),
+                              sizeof(double) * left.energy_trajectory.size()));
+    }
+}
+
+bool same_bits(const gpr::optim::MinimizationResult& left,
+               const gpr::optim::MinimizationResult& right)
+{
+    if (left.converged != right.converged) return false;
+    if (left.oracle_calls != right.oracle_calls) return false;
+    if (left.total_iterations != right.total_iterations) return false;
+    if (left.x_final.size() != right.x_final.size()) return false;
+    if (left.g_final.size() != right.g_final.size()) return false;
+    if (std::memcmp(&left.e_final, &right.e_final, sizeof(double)) != 0)
+        return false;
+    if (std::memcmp(left.x_final.data(), right.x_final.data(),
+                    sizeof(double) * left.x_final.size()) != 0)
+        return false;
+    if (std::memcmp(left.g_final.data(), right.g_final.data(),
+                    sizeof(double) * left.g_final.size()) != 0)
+        return false;
+    if (left.energy_trajectory.size() != right.energy_trajectory.size())
+        return false;
+    if (left.energy_trajectory.empty()) return true;
+    return std::memcmp(left.energy_trajectory.data(),
+                       right.energy_trajectory.data(),
+                       sizeof(double) * left.energy_trajectory.size()) == 0;
+}
+
+gpr::policy::SearchState would_call(double variance, int oracle_calls)
+{
+    gpr::policy::SearchState state;
+    state.engine_would_call_oracle = true;
+    state.engine_would_retrain = true;
+    state.posterior_variance = variance;
+    state.oracle_calls = oracle_calls;
+    return state;
+}
+
+TEST(TrainingPolicyTest, FarthestPointKeepsTheFirstRowAndBreaksTiesByIndex)
+{
+    std::vector<Eigen::VectorXd> rows(4, Eigen::VectorXd::Zero(1));
+    rows[0] << 0.0;
+    rows[1] << 0.2;
+    rows[2] << 1.0;
+    rows[3] << 1.0;
+    const std::vector<int> kept = gpr::policy::farthestPointIndices(rows, 2);
+    ASSERT_EQ(kept.size(), 2u);
+    EXPECT_EQ(kept[0], 0);
+    EXPECT_EQ(kept[1], 2);
+}
+
+TEST(TrainingPolicyTest, DistanceDedupDropsAStrictlyCloserCandidate)
+{
+    gpr::policy::DistanceDedupPolicy policy(0.5);
+    gpr::policy::CandidatePoint near;
+    near.positions = Eigen::VectorXd::Zero(1);
+    near.positions << 0.25;
+    gpr::policy::CandidatePoint far;
+    far.positions = Eigen::VectorXd::Zero(1);
+    far.positions << 0.5;
+    std::vector<Eigen::VectorXd> current{Eigen::VectorXd::Zero(1)};
+    const std::vector<int> kept =
+        policy.select_training_points({near, far}, current);
+    ASSERT_EQ(kept.size(), 1u);
+    EXPECT_EQ(kept[0], 1);
+}
+
+TEST(TrainingPolicyTest, VarianceThresholdDefersWhenThePosteriorIsMissing)
+{
+    gpr::policy::VarianceThresholdPolicy policy(1.0);
+    EXPECT_TRUE(policy.should_call_oracle(
+        would_call(std::numeric_limits<double>::quiet_NaN(), 0)));
+    EXPECT_FALSE(policy.should_call_oracle(would_call(1.0, 1)));
+    EXPECT_TRUE(policy.should_call_oracle(would_call(1.0 + 1e-12, 1)));
+    gpr::policy::SearchState declined = would_call(10.0, 1);
+    declined.engine_would_call_oracle = false;
+    EXPECT_FALSE(policy.should_call_oracle(declined));
+}
+
+TEST(TrainingPolicyTest, FreezeStopsAtTheNamedOracleCount)
+{
+    gpr::policy::FreezeHyperparametersPolicy policy(2);
+    EXPECT_TRUE(policy.should_retrain_hyperparameters(would_call(0.0, 1)));
+    EXPECT_FALSE(policy.should_retrain_hyperparameters(would_call(0.0, 2)));
+    gpr::policy::SearchState declined = would_call(0.0, 0);
+    declined.engine_would_retrain = false;
+    EXPECT_FALSE(policy.should_retrain_hyperparameters(declined));
+}
+
+TEST(TrainingPolicyTest, DefaultPolicyMatchesTheNullPointer)
+{
+    const auto atoms = two_atoms();
+    const auto config = short_run();
+    const auto x = start_at();
+    const auto bare =
+        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, nullptr);
+    const auto four_argument =
+        gpr::optim::gp_minimize(separated_oracle, x, atoms, config);
+    gpr::policy::DefaultTrainingPolicy defaults;
+    const auto explicit_default =
+        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, &defaults);
+    const auto repeated =
+        gpr::optim::gp_minimize(separated_oracle, x, atoms, config, nullptr);
+    expect_same_bits(bare, four_argument);
+    expect_same_bits(bare, explicit_default);
+    expect_same_bits(bare, repeated);
+    EXPECT_GT(bare.oracle_calls, 0);
+    EXPECT_TRUE(std::isfinite(bare.e_final));
+}
+
+TEST(TrainingPolicyTest, RecipesChangeTheSearch)
+{
+    // A quadratic well in absolute coordinates has no pair-distance
+    // feature, so freezing theta leaves the search bitwise identical.
+    // The Lennard-Jones pair is the feature the kernel uses.
+    const auto atoms = two_atoms();
+    const auto config = lj_run();
+    const auto x = lj_start();
+    const auto bare =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, nullptr);
+
+    gpr::policy::SizeCapPolicy cap(1);
+    const auto capped =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &cap);
+    EXPECT_TRUE(std::isfinite(capped.e_final));
+    EXPECT_FALSE(same_bits(bare, capped));
+
+    gpr::policy::DistanceDedupPolicy dedup(10.0);
+    const auto deduped =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &dedup);
+    EXPECT_TRUE(std::isfinite(deduped.e_final));
+    EXPECT_FALSE(same_bits(bare, deduped));
+
+    gpr::policy::VarianceThresholdPolicy gate(1.0e6);
+    const auto gated =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &gate);
+    EXPECT_LT(gated.oracle_calls, bare.oracle_calls);
+
+    struct CountingFreeze : gpr::policy::FreezeHyperparametersPolicy {
+        CountingFreeze() : FreezeHyperparametersPolicy(0) { }
+        mutable int asked = 0;
+        mutable int allowed = 0;
+        bool should_retrain_hyperparameters(
+            const gpr::policy::SearchState& state) const override
+        {
+            ++asked;
+            const bool answer =
+                FreezeHyperparametersPolicy::should_retrain_hyperparameters(
+                    state);
+            if (answer) ++allowed;
+            return answer;
+        }
+    } frozen;
+    const auto held =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &frozen);
+    EXPECT_GT(frozen.asked, 0);
+    EXPECT_EQ(frozen.allowed, 0);
+    EXPECT_TRUE(std::isfinite(held.e_final));
+    EXPECT_FALSE(same_bits(bare, held));
+}
+
+}  // namespace

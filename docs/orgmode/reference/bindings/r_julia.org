@@ -87,11 +87,13 @@ R names the NEB modes as strings: ="standard"=, ="aie"=, ="oie"=, ="gp_aie"=,
 norm of the periodic band is ="l2"=, ="linf"= or ="max_atom"= in R and
 =NORM_L2=, =NORM_LINF= or =NORM_MAX_ATOM= in Julia.
 
-=neb_search= refuses the GP modes. The C entry point returns
-=GPR_ERR_INVALID_ARG= with a message that names the entry point to use
-(=gpr_neb_search_gp= for =gp_aie= and =gp_oie=, =gpr_neb_search_local= for
-=gp_local=), and the binding raises it as a =gpridge_error= (R) or a
-=GPRidgeError= (Julia). Run a local band with =neb_search_local=.
+=neb_search= runs =gp_aie= and =gp_oie= when the coordinate length is
+three times an atom count. Every atom moves and the model is the library
+default. A length that is not a multiple of three is refused: the C entry
+returns =GPR_ERR_INVALID_ARG= with a message that names
+=gpr_neb_search_gp=, and the binding raises it as a =gpridge_error= (R) or
+a =GPRidgeError= (Julia). =gp_local= is refused the same way and names
+=gpr_neb_search_local=. Run a local band with =neb_search_local=.
 
 The three band functions return the same fields: =converged=,
 =convergence_status=, =n_images= (endpoints included), =energies=,

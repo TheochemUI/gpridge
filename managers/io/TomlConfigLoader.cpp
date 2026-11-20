@@ -84,8 +84,17 @@ void rejectUnknownKeys(const toml::table& table,
             [&](const auto& left, const auto& right) {
                 return editDistance(key, left) < editDistance(key, right);
             });
+        // One edit per three characters of the shorter spelling, and at
+        // least one so a single-character typo on a short key still matches.
+        const std::size_t shorter =
+            closest == allowed.end()
+                ? 0
+                : std::min(key.size(), std::string(*closest).size());
+        const std::size_t suggestion_limit =
+            std::max<std::size_t>(1, shorter / 3);
         const auto hint =
-            closest != allowed.end() && editDistance(key, *closest) <= 3
+            closest != allowed.end() &&
+                    editDistance(key, *closest) <= suggestion_limit
                 ? std::string("; did you mean '") + std::string(*closest) + "'?"
                 : "";
         throw std::invalid_argument(

@@ -143,6 +143,7 @@ Recipes for one task each.
    howto/gpneb_cpp
    howto/baker24_board
    howto/gp_settings
+   howto/training_policy
    howto/irc_certificate
    howto/python_usage
    howto/tprocess
@@ -222,6 +223,7 @@ Every command-line flag, TOML key, binding and API symbol.
    :caption: Reference
 
    reference/cli_reference
+   reference/training_policy
    reference/config_keys
    reference/build_options
    reference/bindings/index

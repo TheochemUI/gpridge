@@ -170,4 +170,26 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void loadOciMmfConfigFromCapnp(const std::string& filename,
                                gpr::neb::OCINEBConfig& config);
 
+/**
+ * @brief Whether `reader` is a gprd_params.capnp message rather than the
+ *        current params.capnp message.
+ *
+ * Cap'n Proto does not store the schema id. The two InputParameters
+ * structs have different section sizes, and a message written by the
+ * legacy schema matches that size (or a smaller one from an older
+ * revision of it). A message written by the current schema does not.
+ */
+bool readerIsLegacyDimer(capnp::MessageReader& reader);
+
+/**
+ * @brief Copy a gprd_params.capnp reader onto a unified builder.
+ *
+ * The builder's dimer arm must already be initialized. Strings and lists
+ * are copied into the builder, so the legacy reader can be destroyed
+ * afterwards. Schema defaults of fields the legacy message left unset
+ * overwrite the builder, matching loadParametersFromCapnp.
+ */
+void overlayLegacyDimerReader(capnp::MessageReader& reader,
+                              gpr::schema::InputParameters::Builder unified);
+
 }  // namespace gpr::io
