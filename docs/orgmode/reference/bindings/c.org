@@ -486,9 +486,9 @@ load or a package check does not run through the search wrapper.
 | =gpr_model_predict_energy_variance_interval= | any other =std::exception=, including =std::bad_alloc=, =std::length_error= and =std::invalid_argument= | =GPR_ERR_INTERNAL= |
 | =gpr_model_train_marginal_likelihood_checked= (=gpr/capi/gpr_optim_c.cpp:1778-1779=) | =std::runtime_error= and every class derived from it | =GPR_ERR_OPTIMIZER= |
 | =gpr_model_get_noise_floor_report= (=gpr/capi/gpr_optim_c.cpp:2024-2025=) | =std::runtime_error= and every class derived from it | =GPR_ERR_CHOLESKY= |
-| =gpr_set_training_product= (=gpr/capi/gpr_optim_c.cpp:4063-4071=) | =std::invalid_argument=, =std::length_error= and =std::bad_alloc=: rethrown to the common handler, which gives =GPR_ERR_INVALID_ARG=, =GPR_ERR_SIZE_LIMIT= and =GPR_ERR_ALLOC= | as the table above |
+| =gpr_set_training_product= (=gpr/capi/gpr_optim_c.cpp:4083-4091=) | =std::invalid_argument=, =std::length_error= and =std::bad_alloc=: rethrown to the common handler, which gives =GPR_ERR_INVALID_ARG=, =GPR_ERR_SIZE_LIMIT= and =GPR_ERR_ALLOC= | as the table above |
 | =gpr_set_training_product= | any other =std::exception=, including =std::runtime_error=, =std::domain_error= and =std::out_of_range= | =GPR_ERR_UNSUPPORTED= |
-| =gpr_check_model_package= (=gpr/capi/gpr_optim_c.cpp:4094-4098=) | =std::bad_alloc=: rethrown to the common handler | =GPR_ERR_ALLOC= |
+| =gpr_check_model_package= (=gpr/capi/gpr_optim_c.cpp:4114-4118=) | =std::bad_alloc=: rethrown to the common handler | =GPR_ERR_ALLOC= |
 | =gpr_check_model_package= | any other =std::exception=, including =std::invalid_argument= and =std::length_error= | =GPR_ERR_UNSUPPORTED= |
 
 Four details of the table. First, the interval function's =try= block
