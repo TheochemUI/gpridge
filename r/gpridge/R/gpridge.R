@@ -458,7 +458,7 @@ dimer_search <- function(force, atoms, positions, orientation,
     .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
 }
 
-#' Bayesian quadrature model (ABI 1.14)
+#' Bayesian quadrature model (ABI 1.15)
 #'
 #' `config` is a named list using fields of `gpr_bq_config_t`.
 #' @param config Named configuration overrides.
@@ -602,6 +602,7 @@ gpr_constants <- function() {
     GPR_BQ_MEASURE_LEBESGUE_BOX = 0L,
     GPR_BQ_MEASURE_UNIFORM_BOX = 1L,
     GPR_BQ_MEASURE_GAUSSIAN = 2L,
+    GPR_BQ_BASIS_FOLLOW_CONFIG = -1L,
     GPR_BQ_BASIS_NONE = 0L,
     GPR_BQ_BASIS_CONSTANT = 1L,
     GPR_BQ_BASIS_AFFINE = 2L,
