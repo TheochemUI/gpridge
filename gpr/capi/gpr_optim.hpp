@@ -118,6 +118,7 @@ enum class BqMeasure : int {
 };
 
 enum class BqBasis : int {
+    FollowConfig = GPR_BQ_BASIS_FOLLOW_CONFIG,
     None = GPR_BQ_BASIS_NONE,
     Constant = GPR_BQ_BASIS_CONSTANT,
     Affine = GPR_BQ_BASIS_AFFINE,
@@ -394,21 +395,43 @@ public:
         check(gpr_bq_reset(handle_, &config));
     }
 
+    /// Return the raw handle and leave the wrapper empty. When the wrapper
+    /// owned the handle, the caller now owns it and must pass it to
+    /// gpr_bq_destroy; a borrowed handle stays with its owner.
+    [[nodiscard]] gpr_bq_t release() noexcept
+    {
+        gpr_bq_t h = handle_;
+        handle_ = nullptr;
+        owns_ = false;
+        return h;
+    }
+
+    [[nodiscard]] bool owns() const noexcept
+    {
+        return owns_;
+    }
     [[nodiscard]] gpr_bq_t handle() const noexcept
     {
         return handle_;
     }
+    [[nodiscard]] explicit operator bool() const noexcept
+    {
+        return handle_ != nullptr;
+    }
+
+    /// Each query throws Error with Status::NullHandle on a moved-from or
+    /// released wrapper, where the C query would return an indistinguishable 0.
     [[nodiscard]] int dimension() const
     {
-        return checked_count(gpr_bq_dimension(handle_));
+        return checked_count(gpr_bq_dimension(require_handle()));
     }
     [[nodiscard]] int n_observations() const
     {
-        return checked_count(gpr_bq_n_observations(handle_));
+        return checked_count(gpr_bq_n_observations(require_handle()));
     }
     [[nodiscard]] int n_lengthscales() const
     {
-        return checked_count(gpr_bq_n_lengthscales(handle_));
+        return checked_count(gpr_bq_n_lengthscales(require_handle()));
     }
 
     void train(const std::vector<double>& x, const std::vector<double>& y,
@@ -543,11 +566,11 @@ public:
         check(gpr_bq_set_basis(handle_, static_cast<int>(basis)));
     }
 
-    [[nodiscard]] int basis() const
+    [[nodiscard]] BqBasis basis() const
     {
         int value = 0;
         check(gpr_bq_get_basis(handle_, &value));
-        return value;
+        return static_cast<BqBasis>(value);
     }
 
     [[nodiscard]] std::tuple<double, double, double> integrate_measure(
@@ -664,6 +687,15 @@ public:
     }
 
 private:
+    gpr_bq_t require_handle() const
+    {
+        if (!handle_) {
+            throw Error(GPR_ERR_NULL_HANDLE,
+                        "BayesianQuadrature wrapper holds no handle");
+        }
+        return handle_;
+    }
+
     static int checked_count(int value)
     {
         if (value < 0) throw Error(gpr_last_status(), gpr_last_error_message());
