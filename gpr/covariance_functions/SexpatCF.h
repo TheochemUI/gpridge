@@ -796,7 +796,7 @@ public:
     /// lengthScale[k]. The PC term composes additively with the profile's
     /// classic or hierarchical prior, while magnSigma2 remains unpenalised.
     /// A non-empty vector must match the active length-scale count, contain
-    /// finite non-negative rates, and contain at least one positive rate;
+    /// finite, strictly positive rates;
     /// invalid configurations throw std::invalid_argument instead of being
     /// silently ignored. An empty vector is equivalent to
     /// clearPcLengthScalePrior().

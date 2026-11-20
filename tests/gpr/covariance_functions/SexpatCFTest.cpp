@@ -217,13 +217,16 @@ TEST_F(SexpAtTest, pcLengthScalePriorComposesWithClassicPriorWithoutNaNs)
 
 TEST_F(SexpAtTest, pcLengthScalePriorRejectsInvalidRates)
 {
-    sexpat.getLengthScaleRef().resize(1, 1);
-    sexpat.setLengthScale(1.0);
-    EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::Vector2d::Ones()),
+    sexpat.getLengthScaleRef().resize(2, 1);
+    sexpat.setLengthScale(Eigen::Vector2d::Ones());
+    EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::VectorXd::Ones(1)),
                  std::invalid_argument);
-    EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::VectorXd::Zero(1)),
+    EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::VectorXd::Zero(2)),
                  std::invalid_argument);
-    Eigen::VectorXd invalid(1);
+    EXPECT_THROW(sexpat.setPcLengthScalePrior(Eigen::Vector2d(1.0, 0.0)),
+                 std::invalid_argument);
+    Eigen::VectorXd invalid(2);
+    invalid.setOnes();
     invalid(0) = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(sexpat.setPcLengthScalePrior(invalid), std::invalid_argument);
 }
