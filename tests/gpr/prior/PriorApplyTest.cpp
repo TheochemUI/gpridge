@@ -104,16 +104,14 @@ TEST(PriorApply, KernelSummandsComposeAssociatively)
     const auto nested = (gpr::Prior::zero() + two) + five;
     const auto grouped = gpr::Prior::zero() + (two + five);
     EXPECT_EQ(nested.kernel().get()->covarianceBlock(x, x, -1, -1)(0, 1), 7.0);
-    EXPECT_EQ(grouped.kernel().get()->covarianceBlock(x, x, -1, -1)(0, 1),
-              7.0);
+    EXPECT_EQ(grouped.kernel().get()->covarianceBlock(x, x, -1, -1)(0, 1), 7.0);
 
     // Non-constant summands: every joint block of ((p + se) + m52) + lin is
     // the sum of the three separate blocks.
     const Eigen::Vector2d lengths(0.8, 1.1);
     const auto se =
         gpr::Kernel::squaredExponential(gpr::Ard::anisotropic(lengths, 1.3));
-    const auto m52 =
-        gpr::Kernel::matern52(gpr::Ard::anisotropic(lengths, 0.7));
+    const auto m52 = gpr::Kernel::matern52(gpr::Ard::anisotropic(lengths, 0.7));
     const auto lin = gpr::Kernel::linear(0.4, 2);
     const auto composed = ((gpr::Prior::constantMean(-1.0) + se) + m52) + lin;
     const auto regrouped = gpr::Prior::constantMean(-1.0) + (se + (m52 + lin));
@@ -123,18 +121,18 @@ TEST(PriorApply, KernelSummandsComposeAssociatively)
                 se.get()->covarianceBlock(x, x, lc, rc) +
                 m52.get()->covarianceBlock(x, x, lc, rc) +
                 lin.get()->covarianceBlock(x, x, lc, rc);
-            const double tolerance =
-                4.0 * std::numeric_limits<double>::epsilon() *
-                std::max(1.0, maxAbs(expected));
-            EXPECT_LE(maxAbs(composed.kernel().get()->covarianceBlock(
-                              x, x, lc, rc) -
-                          expected),
-                      tolerance)
+            const double tolerance = 4.0 *
+                                     std::numeric_limits<double>::epsilon() *
+                                     std::max(1.0, maxAbs(expected));
+            EXPECT_LE(
+                maxAbs(composed.kernel().get()->covarianceBlock(x, x, lc, rc) -
+                       expected),
+                tolerance)
                 << "channels " << lc << ", " << rc;
-            EXPECT_LE(maxAbs(regrouped.kernel().get()->covarianceBlock(
-                              x, x, lc, rc) -
-                          expected),
-                      tolerance)
+            EXPECT_LE(
+                maxAbs(regrouped.kernel().get()->covarianceBlock(x, x, lc, rc) -
+                       expected),
+                tolerance)
                 << "channels " << lc << ", " << rc;
         }
     }
@@ -147,9 +145,9 @@ TEST(PriorApply, PriorKernelIsASummandOfTheGpCovariance)
     gpr::GaussianProcessRegression gp;
     gp.initialize(quietGpParameters(), cfg);
 
-    const auto prior_kernel = gpr::Kernel::linear(0.35, 6) +
-                              gpr::Kernel::squaredExponential(
-                                  gpr::Ard::isotropic(0.9, 0.2));
+    const auto prior_kernel =
+        gpr::Kernel::linear(0.35, 6) +
+        gpr::Kernel::squaredExponential(gpr::Ard::isotropic(0.9, 0.2));
     (gpr::Prior::zero() + prior_kernel).apply(gp);
     const auto& cov = gp.getSexpAtCovarianceFunction();
     ASSERT_TRUE(cov.usesAdditiveKernel());
@@ -163,9 +161,9 @@ TEST(PriorApply, PriorKernelIsASummandOfTheGpCovariance)
     const Eigen::MatrixXd assembled =
         cov.assembledOperator()->jointEnergyGradientCovariance(x);
     ASSERT_GT(maxAbs(summand), 0.1);
-    EXPECT_LE(maxAbs(assembled - (base + summand)),
-              8.0 * std::numeric_limits<double>::epsilon() *
-                  maxAbs(base + summand));
+    EXPECT_LE(
+        maxAbs(assembled - (base + summand)),
+        8.0 * std::numeric_limits<double>::epsilon() * maxAbs(base + summand));
 }
 
 // Training and prediction see the prior kernel: the linear summand changes
@@ -232,8 +230,7 @@ TEST(PriorApply, ApplyAndOffClearEarlierPriorState)
     EXPECT_FALSE(gp.priorKernel());
     EXPECT_FALSE(cov.usesAdditiveKernel());
 
-    gpr::Prior::hierarchical(Eigen::VectorXd::Constant(1, -0.5), 0.3)
-        .apply(gp);
+    gpr::Prior::hierarchical(Eigen::VectorXd::Constant(1, -0.5), 0.3).apply(gp);
     ASSERT_TRUE(cov.hasHierarchicalPrior());
     gpr::applyPriorMerge("", gp);
     EXPECT_FALSE(cov.hasHierarchicalPrior());

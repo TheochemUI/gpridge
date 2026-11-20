@@ -226,9 +226,8 @@ std::vector<Eigen::MatrixXd> assembleRadialLogLengthDerivatives(
 
                 for (Eigen::Index a = 0; a < dim; ++a) {
                     const bool ak = (n_len == 1) || (a == k);
-                    const double numerator =
-                        (ak ? -4.0 * (p.f1 * z[a]) : 0.0) -
-                        4.0 * times_qk(p.f2 * z[a]);
+                    const double numerator = (ak ? -4.0 * (p.f1 * z[a]) : 0.0) -
+                                             4.0 * times_qk(p.f2 * z[a]);
                     mat(nl + a * nl + i, j) = numerator / length(a);
                     mat(i, nr + a * nr + j) = -numerator / length(a);
                 }
@@ -241,8 +240,7 @@ std::vector<Eigen::MatrixXd> assembleRadialLogLengthDerivatives(
                             (ak ? 1.0 : 0.0) + (bk ? 1.0 : 0.0);
                         double numerator = 0.0;
                         if (pair.r > 0.0) {
-                            numerator +=
-                                8.0 * times_qk((p.f3 * z[a]) * z[b]);
+                            numerator += 8.0 * times_qk((p.f3 * z[a]) * z[b]);
                         }
                         numerator += 8.0 * ind_sum * ((p.f2 * z[a]) * z[b]);
                         if (a == b) numerator += 4.0 * times_qk(p.f2);
@@ -280,8 +278,9 @@ Eigen::VectorXd pairwiseSpreadScales(const Eigen::MatrixXd& X, bool ard)
     const double widest = coord_spread.maxCoeff();
     if (!ard) {
         if (widest > 0.0) {
-            scales[0] = widest * std::sqrt((coord_spread / widest).squaredNorm() /
-                                           static_cast<double>(dim));
+            scales[0] =
+                widest * std::sqrt((coord_spread / widest).squaredNorm() /
+                                   static_cast<double>(dim));
         }
         return scales;
     }
@@ -405,9 +404,9 @@ void minimizeSmoothObjective(Eigen::VectorXd& x,
 // proportional to the mean diagonal of its noise-free part, floor =
 // kDiagonalFloor * trace(K_block) / m_block. The floor caps the condition
 // number of a block near 1 / kDiagonalFloor, so the NLML and its gradient keep
-// about six significant digits on near-duplicate data. Per-block floors keep the
-// levels exactly decoupled at rho = 0. The floor is a smooth function of the
-// hyperparameters and its derivative enters the NLML gradient, so the
+// about six significant digits on near-duplicate data. Per-block floors keep
+// the levels exactly decoupled at rho = 0. The floor is a smooth function of
+// the hyperparameters and its derivative enters the NLML gradient, so the
 // analytic gradient is the gradient of the objective that is minimized.
 constexpr double kDiagonalFloor = 1e-10;
 
@@ -866,8 +865,8 @@ double KennedyOHaganModel::negativeLogMarginalLikelihood(
             // d floor / d theta_p = floor(trace(dK_signal / d theta_p)).
             const double trace_w = 0.5 * W.trace();
             Eigen::Index g_idx = 0;
-            (*gradient)[g_idx++] = 0.5 * (W.cwiseProduct(K_disc)).sum() +
-                                   trace_w * floor;
+            (*gradient)[g_idx++] =
+                0.5 * (W.cwiseProduct(K_disc)).sum() + trace_w * floor;
             const auto dK_len = assembleRadialLogLengthDerivatives(
                 config_.discrepancy_kernel, disc_var, disc_len, x_high_,
                 x_high_, has_gradients_);
@@ -1031,7 +1030,8 @@ bool KennedyOHaganModel::fit()
         EigenMatrix K = assembleRadialCovariance(
             config_.discrepancy_kernel, discrepancy_variance_,
             discrepancy_lengths_, x_high_, x_high_, has_gradients_);
-        K.diagonal().array() += high_noise_variance_ + diagonalFloor(K.trace(), mh);
+        K.diagonal().array() +=
+            high_noise_variance_ + diagonalFloor(K.trace(), mh);
         if (!gpr::linalg::cholesky(K, chol_factor_)) return false;
 
         Eigen::MatrixXd H;
@@ -1088,7 +1088,8 @@ bool KennedyOHaganModel::fit()
     K.topRightCorner(ml, mh) = rho_ * K_LH;
     K.bottomLeftCorner(mh, ml) = rho_ * K_LH.transpose();
     K.bottomRightCorner(mh, mh) = (rho_ * rho_) * K_HH_low + K_disc;
-    K.topLeftCorner(ml, ml).diagonal().array() += diagonalFloor(K_LL.trace(), ml);
+    K.topLeftCorner(ml, ml).diagonal().array() +=
+        diagonalFloor(K_LL.trace(), ml);
     K.bottomRightCorner(mh, mh).diagonal().array() +=
         high_noise_variance_ +
         diagonalFloor(rho_ * rho_ * K_HH_low.trace() + K_disc.trace(), mh);
@@ -1549,29 +1550,32 @@ std::shared_ptr<const priors::SurfacePriorMean> PriorExpr::surfaceMean(
 void PriorExpr::apply(GaussianProcessRegression& gp) const
 {
     switch (kind_) {
-    case Kind::ProductOfExperts:
-    case Kind::GeneralizedProductOfExperts:
-    case Kind::BayesianCommittee:
-    case Kind::RobustBayesianCommittee:
-        throw UnsupportedPriorError(
-            "an expert merge combines several GPs; build a PosteriorCommittee "
-            "or call mergeExperts instead of applying it to one GP");
-    case Kind::MultiFidelity:
-        throw UnsupportedPriorError(
-            "a multi-fidelity prior is fitted as a KennedyOHaganModel, not "
-            "applied to one GP");
-    case Kind::Carry:
-        throw UnsupportedPriorError(
-            "carry needs Prior::carryPosterior().apply(dimer, band)");
-    case Kind::Zero:
-    case Kind::Surface:
-    case Kind::Hierarchical:
-        break;
+        case Kind::ProductOfExperts:
+        case Kind::GeneralizedProductOfExperts:
+        case Kind::BayesianCommittee:
+        case Kind::RobustBayesianCommittee:
+            throw UnsupportedPriorError(
+                "an expert merge combines several GPs; build a "
+                "PosteriorCommittee "
+                "or call mergeExperts instead of applying it to one GP");
+        case Kind::MultiFidelity:
+            throw UnsupportedPriorError(
+                "a multi-fidelity prior is fitted as a KennedyOHaganModel, not "
+                "applied to one GP");
+        case Kind::Carry:
+            throw UnsupportedPriorError(
+                "carry needs Prior::carryPosterior().apply(dimer, band)");
+        case Kind::Zero:
+        case Kind::Surface:
+        case Kind::Hierarchical:
+            break;
     }
 
     if (kernel_) {
-        const auto dimension = static_cast<Eigen::Index>(
-            3 * gp.getSexpAtCovarianceFunction().getConfInfo().atoms_mov.type.size());
+        const auto dimension =
+            static_cast<Eigen::Index>(3 * gp.getSexpAtCovarianceFunction()
+                                              .getConfInfo()
+                                              .atoms_mov.type.size());
         if (dimension <= 0) {
             throw std::invalid_argument(
                 "a prior kernel needs an initialized GP with moving atoms");

@@ -651,8 +651,8 @@ TEST(PosteriorCommittee,
 // as variance / length^2, which is 1e320 here and not representable.
 TEST(MultiFidelity, ExtremeScaledSeparationKeepsTheFitFinite)
 {
-    for (const auto family : {gpr::KohKernelFamily::SquaredExponential,
-                              gpr::KohKernelFamily::Matern52}) {
+    for (const auto family: {gpr::KohKernelFamily::SquaredExponential,
+                             gpr::KohKernelFamily::Matern52}) {
         gpr::KennedyOHaganConfig config;
         config.low_kernel = family;
         config.discrepancy_kernel = family;

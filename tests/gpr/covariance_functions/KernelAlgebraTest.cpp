@@ -491,15 +491,13 @@ TEST(KernelAlgebra, AlgebraicRingIdentitiesWarpCompositionAndGramPSD)
     const auto invariant_k1 =
         k1 * gpr::Kernel::invariant(gpr::InvariantGroup::swap(0, 2, 3));
     const auto periodized_warp =
-        nested_warp *
-        gpr::Kernel::periodize(
-            {Eigen::VectorXd::Zero(3),
-             (Eigen::VectorXd(3) << 0.7, 0.0, -0.2).finished(),
-             (Eigen::VectorXd(3) << -0.4, 0.3, 0.0).finished()});
-    for (const auto& expr:
-         {k1, k2, k3, k1 + k2, k1 * k2,
-          k1 * (k2 + k3) + gpr::Kernel::constant(0.4), nested_warp,
-          invariant_k1, periodized_warp}) {
+        nested_warp * gpr::Kernel::periodize(
+                          {Eigen::VectorXd::Zero(3),
+                           (Eigen::VectorXd(3) << 0.7, 0.0, -0.2).finished(),
+                           (Eigen::VectorXd(3) << -0.4, 0.3, 0.0).finished()});
+    for (const auto& expr: {k1, k2, k3, k1 + k2, k1 * k2,
+                            k1 * (k2 + k3) + gpr::Kernel::constant(0.4),
+                            nested_warp, invariant_k1, periodized_warp}) {
         expectPositiveSemidefinite(expr, pts);
     }
     expectPositiveSemidefinite(oxygen_only, tri_pts);
@@ -560,9 +558,8 @@ TEST(KernelAlgebra, InvariantKernelIsTheReynoldsAverageInEachArgument)
     double reynolds = 0.0;
     for (const auto& g: cycle) {
         for (const auto& h: cycle) {
-            reynolds += base.get()->covarianceBlock(permuted(x, g),
-                                                    permuted(y, h), -1, -1)(
-                0, 0);
+            reynolds += base.get()->covarianceBlock(
+                permuted(x, g), permuted(y, h), -1, -1)(0, 0);
         }
     }
     reynolds /= 9.0;
@@ -611,7 +608,8 @@ TEST(KernelAlgebra, PeriodizationIsPositiveSemidefiniteAndSymmetric)
     Eigen::MatrixXd x(3, 1);
     x << 0.0, 1.0, 2.0;
 
-    const Eigen::MatrixXd energy = periodic.get()->covarianceBlock(x, x, -1, -1);
+    const Eigen::MatrixXd energy =
+        periodic.get()->covarianceBlock(x, x, -1, -1);
     EXPECT_EQ((energy - energy.transpose()).cwiseAbs().maxCoeff(), 0.0);
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(energy);
     ASSERT_EQ(eig.info(), Eigen::Success);
@@ -673,15 +671,14 @@ TEST(KernelAlgebra, RadialBlocksStayExactAtExtremeSeparation)
     // K_EE is invariant under (x, l) -> (s x, s l), K_GE scales as 1/s and
     // K_GG as 1/s^2, here with s = 1e-100 where 1/l^2 alone would overflow.
     for (const bool matern: {false, true}) {
-        const auto unit = matern
-                              ? gpr::Kernel::matern52(gpr::Ard::isotropic(0.9))
-                              : gpr::Kernel::squaredExponential(
-                                    gpr::Ard::isotropic(0.9));
+        const auto unit =
+            matern ? gpr::Kernel::matern52(gpr::Ard::isotropic(0.9))
+                   : gpr::Kernel::squaredExponential(gpr::Ard::isotropic(0.9));
         const double s = 1e-100;
-        const auto tiny = matern ? gpr::Kernel::matern52(
-                                       gpr::Ard::isotropic(0.9 * s))
-                                 : gpr::Kernel::squaredExponential(
-                                       gpr::Ard::isotropic(0.9 * s));
+        const auto tiny =
+            matern
+                ? gpr::Kernel::matern52(gpr::Ard::isotropic(0.9 * s))
+                : gpr::Kernel::squaredExponential(gpr::Ard::isotropic(0.9 * s));
         const Eigen::MatrixXd a = row2(0.4, -0.7);
         const Eigen::MatrixXd b = row2(-1.1, 0.6);
         for (Eigen::Index lc = -1; lc < 2; ++lc) {

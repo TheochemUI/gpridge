@@ -685,8 +685,8 @@ TEST(CapiPriorAlgebra, PeriodizeChecksTheShiftBufferLength)
 
     double value = 0.0;
     const double point[2] = {0.1, 0.2};
-    EXPECT_EQ(gpr_kernel_covariance_checked(se, point, 2, 1, point, 2, 1, 2,
-                                            -1, -1, &value, 0),
+    EXPECT_EQ(gpr_kernel_covariance_checked(se, point, 2, 1, point, 2, 1, 2, -1,
+                                            -1, &value, 0),
               GPR_ERR_INVALID_ARG);
     gpr_kernel_destroy(se);
 }

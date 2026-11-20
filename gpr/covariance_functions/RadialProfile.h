@@ -35,7 +35,8 @@ struct Profile {
 
 /// Euclidean norm of z without forming squares that overflow. Returns +Inf
 /// only when the norm itself exceeds the largest double.
-[[nodiscard]] inline double scaledNorm(const Eigen::Ref<const Eigen::VectorXd>& z)
+[[nodiscard]] inline double scaledNorm(
+    const Eigen::Ref<const Eigen::VectorXd>& z)
 {
     const double largest = z.cwiseAbs().maxCoeff();
     if (!(largest > 0.0) || !std::isfinite(largest)) return largest;

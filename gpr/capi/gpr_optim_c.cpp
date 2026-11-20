@@ -5156,9 +5156,9 @@ struct gpr_committee_s {
 
 static gpr_kernel_t publish_kernel(gpr::KernelExpr expr)
 {
-    return publish_handle(live_handles().kernels,
-                          std::make_unique<gpr_kernel_s>(
-                              gpr_kernel_s{std::move(expr)}));
+    return publish_handle(
+        live_handles().kernels,
+        std::make_unique<gpr_kernel_s>(gpr_kernel_s{std::move(expr)}));
 }
 
 static gpr_prior_t publish_prior(gpr_prior_s prior)
@@ -5275,14 +5275,16 @@ gpr_kernel_t gpr_kernel_squared_exponential(const double* lengths, int n,
                                             double variance)
 {
     GPR_TRY
-    return publish_kernel(gpr::Kernel::squaredExponential(ard_from_c(lengths, n, variance)));
+    return publish_kernel(
+        gpr::Kernel::squaredExponential(ard_from_c(lengths, n, variance)));
     GPR_CATCH_NULL
 }
 
 gpr_kernel_t gpr_kernel_matern52(const double* lengths, int n, double variance)
 {
     GPR_TRY
-    return publish_kernel(gpr::Kernel::matern52(ard_from_c(lengths, n, variance)));
+    return publish_kernel(
+        gpr::Kernel::matern52(ard_from_c(lengths, n, variance)));
     GPR_CATCH_NULL
 }
 
@@ -5368,7 +5370,8 @@ gpr_kernel_t gpr_kernel_active_dims(gpr_kernel_t kernel, const int* dims,
     std::vector<Eigen::Index> active(static_cast<size_t>(n_dims));
     for (int i = 0; i < n_dims; ++i)
         active[static_cast<size_t>(i)] = dims[i];
-    return publish_kernel(gpr::Kernel::activeDims(std::move(active), kernel->expr, ambient_dim));
+    return publish_kernel(
+        gpr::Kernel::activeDims(std::move(active), kernel->expr, ambient_dim));
     GPR_CATCH_NULL
 }
 
@@ -5413,7 +5416,8 @@ gpr_kernel_t gpr_kernel_change_of_variables(gpr_kernel_t feature_kernel,
                                             gpr_feature_fn feature, void* user)
 {
     GPR_TRY
-    if (reject_dead_kernel(__func__, feature_kernel) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_kernel(__func__, feature_kernel) != GPR_SUCCESS)
+        return nullptr;
     if (!feature_kernel) {
         fail(GPR_ERR_NULL_HANDLE, "feature kernel is null");
         return nullptr;
@@ -5432,8 +5436,8 @@ gpr_kernel_t gpr_kernel_change_of_variables(gpr_kernel_t feature_kernel,
                 n_feat, raw.data(), user);
         jacobian = raw;
     };
-    return publish_kernel(gpr::Kernel::changeOfVariables(
-        std::move(map), n_in, feature_kernel->expr));
+    return publish_kernel(gpr::Kernel::changeOfVariables(std::move(map), n_in,
+                                                         feature_kernel->expr));
     GPR_CATCH_NULL
 }
 
@@ -5441,13 +5445,15 @@ gpr_kernel_t gpr_kernel_inverse_distance(gpr_kernel_t feature_kernel,
                                          gpr_atoms_t atoms)
 {
     GPR_TRY
-    if (reject_dead_kernel(__func__, feature_kernel) != GPR_SUCCESS) return nullptr;
+    if (reject_dead_kernel(__func__, feature_kernel) != GPR_SUCCESS)
+        return nullptr;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!feature_kernel || !atoms) {
         fail(GPR_ERR_NULL_HANDLE, "inverse-distance kernel is missing");
         return nullptr;
     }
-    return publish_kernel(gpr::Kernel::inverseDistance(atoms->config, feature_kernel->expr));
+    return publish_kernel(
+        gpr::Kernel::inverseDistance(atoms->config, feature_kernel->expr));
     GPR_CATCH_NULL
 }
 
@@ -5460,7 +5466,8 @@ gpr_kernel_t gpr_kernel_invariant_swap(gpr_kernel_t kernel, int i, int j,
         fail(GPR_ERR_NULL_HANDLE, "invariant kernel is null");
         return nullptr;
     }
-    return publish_kernel(kernel->expr *
+    return publish_kernel(
+        kernel->expr *
         gpr::Kernel::invariant(gpr::InvariantGroup::swap(i, j, dimension)));
     GPR_CATCH_NULL
 }
@@ -5489,8 +5496,8 @@ gpr_kernel_t gpr_kernel_periodize(gpr_kernel_t kernel, const double* shifts,
     }
     std::vector<Eigen::VectorXd> group(static_cast<size_t>(n_shifts));
     for (size_t s = 0; s < group.size(); ++s) {
-        group[s] = Eigen::Map<const Eigen::VectorXd>(shifts + s * width,
-                                                     dimension);
+        group[s] =
+            Eigen::Map<const Eigen::VectorXd>(shifts + s * width, dimension);
     }
     return publish_kernel(kernel->expr *
                           gpr::Kernel::periodize(std::move(group)));
@@ -5516,8 +5523,8 @@ int gpr_kernel_covariance_checked(gpr_kernel_t kernel, const double* left,
     if (!kernel) return fail(GPR_ERR_NULL_HANDLE, "kernel is null");
     if (n_left < 0 || n_right < 0 || n_cols <= 0)
         return fail(GPR_ERR_INVALID_ARG, "kernel covariance shape is invalid");
-    const size_t needed = checked_extent(
-        static_cast<size_t>(n_left), static_cast<size_t>(n_right), "out");
+    const size_t needed = checked_extent(static_cast<size_t>(n_left),
+                                         static_cast<size_t>(n_right), "out");
     if (needed > 0 && !out)
         return fail(GPR_ERR_NULL_HANDLE,
                     "kernel covariance output buffer is null");
@@ -5570,7 +5577,8 @@ gpr_prior_t gpr_prior_mean_rgpot(const char* backend, double scale)
         return nullptr;
     }
     const std::string name(backend);
-    return publish_prior(gpr_prior_s{gpr::Prior::mean(name, scale), nullptr, name, scale});
+    return publish_prior(
+        gpr_prior_s{gpr::Prior::mean(name, scale), nullptr, name, scale});
     GPR_CATCH_NULL
 }
 
@@ -5601,10 +5609,11 @@ gpr_prior_t gpr_prior_multifidelity(double rho, gpr_kernel_t low,
         fail(GPR_ERR_NULL_HANDLE, "multi-fidelity kernels are null");
         return nullptr;
     }
-    return publish_prior(gpr_prior_s{gpr::Prior::multifidelity(rho, low->expr, delta->expr),
-        nullptr,
-        {},
-        rho});
+    return publish_prior(
+        gpr_prior_s{gpr::Prior::multifidelity(rho, low->expr, delta->expr),
+                    nullptr,
+                    {},
+                    rho});
     GPR_CATCH_NULL
 }
 
@@ -5618,7 +5627,7 @@ gpr_prior_t gpr_prior_with_kernel(gpr_prior_t prior, gpr_kernel_t kernel)
         return nullptr;
     }
     return publish_prior(gpr_prior_s{prior->expr + kernel->expr, prior->surface,
-                           prior->rgpot_backend, prior->rgpot_scale});
+                                     prior->rgpot_backend, prior->rgpot_scale});
     GPR_CATCH_NULL
 }
 
@@ -5670,8 +5679,8 @@ int gpr_prior_multifidelity_covariance_checked(
     }
     if (n_left < 0 || n_right < 0 || n_cols <= 0)
         return fail(GPR_ERR_INVALID_ARG, "covariance shape is invalid");
-    const size_t needed = checked_extent(
-        static_cast<size_t>(n_left), static_cast<size_t>(n_right), "out");
+    const size_t needed = checked_extent(static_cast<size_t>(n_left),
+                                         static_cast<size_t>(n_right), "out");
     if (needed > 0 && !out)
         return fail(GPR_ERR_NULL_HANDLE, "output buffer is null");
     if (needed > 0 && out_len < needed)

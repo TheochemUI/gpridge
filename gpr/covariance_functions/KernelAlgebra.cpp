@@ -162,10 +162,10 @@ private:
         // Beyond the largest double every block entry is exactly zero; see
         // radial::evaluate.
         if (!(r < std::numeric_limits<double>::infinity())) return 0.0;
-        const radial::Profile p = radial::evaluate(
-            matern_ ? radial::Family::Matern52
-                    : radial::Family::SquaredExponential,
-            variance_, r);
+        const radial::Profile p =
+            radial::evaluate(matern_ ? radial::Family::Matern52
+                                     : radial::Family::SquaredExponential,
+                             variance_, r);
         // dq/dx_a = 2 z_a / l_a. The profile multiplies z before any
         // division by a length scale.
         if (left_channel < 0 && right_channel < 0) return p.f0;
@@ -779,12 +779,11 @@ public:
             block += kernel_->covarianceBlock(left_images[s], right_images[s],
                                               left_channel, right_channel);
             for (std::size_t t = s + 1; t < shifts_.size(); ++t) {
-                block += kernel_->covarianceBlock(left_images[s],
-                                                  right_images[t],
-                                                  left_channel, right_channel) +
-                         kernel_->covarianceBlock(left_images[t],
-                                                  right_images[s],
-                                                  left_channel, right_channel);
+                block +=
+                    kernel_->covarianceBlock(left_images[s], right_images[t],
+                                             left_channel, right_channel) +
+                    kernel_->covarianceBlock(left_images[t], right_images[s],
+                                             left_channel, right_channel);
             }
         }
         return block / static_cast<double>(shifts_.size());
