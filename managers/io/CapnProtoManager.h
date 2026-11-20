@@ -171,13 +171,17 @@ void loadOciMmfConfigFromCapnp(const std::string& filename,
                                gpr::neb::OCINEBConfig& config);
 
 /**
- * @brief Whether `reader` is a gprd_params.capnp message rather than the
- *        current params.capnp message.
+ * @brief Whether `reader` is a gprd_params.capnp message rather than a
+ *        params.capnp message.
  *
- * Cap'n Proto does not store the schema id. The two InputParameters
- * structs have different section sizes, and a message written by the
- * legacy schema matches that size (or a smaller one from an older
- * revision of it). A message written by the current schema does not.
+ * Cap'n Proto does not store the schema id, so the size of the root's data
+ * and pointer sections decides. Each InputParameters struct has only gained
+ * fields since its field numbers settled, so a message from a revision of
+ * one schema has a root between that schema's oldest settled root and its
+ * current one, and the two ranges do not overlap. A root at least as large
+ * as the current params.capnp root is a newer params.capnp message, whose
+ * schemaVersion the caller checks. Any other root throws
+ * std::runtime_error naming its size.
  */
 bool readerIsLegacyDimer(capnp::MessageReader& reader);
 
