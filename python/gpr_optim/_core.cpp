@@ -1358,6 +1358,12 @@ NB_MODULE(_core, m) {
       .value("LOO", gpr::HyperparameterObjectiveMode::LOO)
       .value("LOCAL_LOO", gpr::HyperparameterObjectiveMode::LOCAL_LOO);
 
+  nb::enum_<gpr::ScgCurvatureMode>(m, "ScgCurvatureMode", nb::is_arithmetic(),
+                                   "How SCG evaluates directional curvature.")
+      .value("EXACT", gpr::ScgCurvatureMode::EXACT)
+      .value("FINITE_DIFFERENCE", gpr::ScgCurvatureMode::FINITE_DIFFERENCE)
+      .value("NLML_HESSIAN_VECTOR", gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+
   nb::enum_<gpr::linalg::DistributedFactorization>(
       m, "LinalgMode", nb::is_arithmetic(),
       "Distributed factorization (gprn --linalg-mode).")
@@ -2676,6 +2682,22 @@ NB_MODULE(_core, m) {
           "sigma2"_a, "observations"_a = nb::none(),
           "Set a positive finite likelihood noise variance and refresh the "
           "posterior when observations are provided.")
+      .def(
+          "set_scg_curvature",
+          [](gpr::GaussianProcessRegression &gp, gpr::ScgCurvatureMode mode) {
+            switch (mode) {
+            case gpr::ScgCurvatureMode::EXACT:
+            case gpr::ScgCurvatureMode::FINITE_DIFFERENCE:
+            case gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR:
+              gp.setScgCurvatureMode(mode);
+              return;
+            }
+            raise_gpridge("InvalidArgumentError", "unknown SCG curvature mode");
+          },
+          "mode"_a,
+          "Select exact curvature, a gradient difference, or the opt-in "
+          "NLML Hessian-vector product. The product is never selected by "
+          "the other two modes.")
       .def("get_sigma2", &gpr::GaussianProcessRegression::getSigma2,
            "Fitted physical output-noise variance (sigma2).")
       .def(

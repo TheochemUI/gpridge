@@ -76,7 +76,7 @@ def _env_for_metatomic(build_dir):
 
 
 def _run_gprd(mode, nprocs, backend, uncertainty_mode="map", show_output=False):
-    if mode not in ("exact", "finite_difference"):
+    if mode not in ("exact", "finite_difference", "nlml_hessian_vector"):
         raise ValueError(f"Unknown curvature mode: {mode}")
     if nprocs < 1:
         raise ValueError("nprocs must be positive")
@@ -175,7 +175,9 @@ class TimePetMadUncertainty:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--curvature-mode", choices=("exact", "finite_difference"), default="exact"
+        "--curvature-mode",
+        choices=("exact", "finite_difference", "nlml_hessian_vector"),
+        default="exact",
     )
     parser.add_argument("--nprocs", type=int, default=1)
     parser.add_argument("--backend", choices=BACKENDS, default="scalapack")

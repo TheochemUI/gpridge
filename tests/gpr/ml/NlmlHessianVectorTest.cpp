@@ -17,7 +17,9 @@
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/SCG.h"
 #include "gpr/ml/StudentTProcessRegression.h"
+#include "gpr/ml/gp/Helpers.h"
 #include "gpr/ml/gp/NlmlHessianVector.h"
 #include "gpr/ml/gp/QuadraticEvidence.h"
 
@@ -1015,4 +1017,59 @@ TEST(NlmlHessianVector, ChartStationarityCheckTakesTheProductWithLearnedNoise)
     EXPECT_EQ(product.model.nlmlHessianVectorFallbacks(), 0);
     EXPECT_EQ(product.model.lastStationarityModel(), 6);
     EXPECT_TRUE(std::isfinite(shift));
+}
+
+TEST(NlmlHessianVector, CurvatureModeIsExplicit)
+{
+    gpr::InputParameters exact;
+    gpr::GaussianProcessRegression untouched;
+    untouched.initialize(exact, h2Configuration());
+    EXPECT_EQ(untouched.scgCurvatureMode(), gpr::ScgCurvatureMode::EXACT);
+
+    gpr::InputParameters requested;
+    requested.curvature_mode.value = "nlml_hessian_vector";
+    gpr::GaussianProcessRegression selected;
+    selected.initialize(requested, h2Configuration());
+    EXPECT_EQ(selected.scgCurvatureMode(),
+              gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    EXPECT_EQ(gpr::detail::parseScgCurvatureMode("finite_difference"),
+              gpr::ScgCurvatureMode::FINITE_DIFFERENCE);
+    EXPECT_THROW(gpr::detail::parseScgCurvatureMode("hessian"),
+                 std::invalid_argument);
+}
+
+TEST(NlmlHessianVector, FiniteDifferenceDoesNotCallTheProduct)
+{
+    FixedKernel<> fixed;
+    buildFixedEnergyForceKernel(fixed);
+
+    auto run = [&](gpr::ScgCurvatureMode mode) {
+        buildFixedEnergyForceKernel(fixed);
+        funcmin::SCG scg;
+        gpr::ScgOptimizationSettings settings;
+        settings.common.max_iter = 3;
+        settings.common.report_level = 0;
+        settings.common.tolerance_func = 1e-12;
+        settings.common.tolerance_sol = 1e-12;
+        settings.curvature_mode = mode;
+        scg.setAlgorithmSettings(settings);
+        Eigen::VectorXd theta = fixed.theta;
+        scg.optimize(fixed.x, fixed.x_ind, fixed.y, theta,
+                     &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                     fixed.model, 0.0);
+        return scg;
+    };
+
+    const funcmin::SCG finite = run(gpr::ScgCurvatureMode::FINITE_DIFFERENCE);
+    const funcmin::SCG product =
+        run(gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+    // The cap is exhausted on purpose. Both modes take the same number of
+    // iterations; only the product mode evaluates the Hessian-vector product.
+    EXPECT_TRUE(finite.exhaustedIterationBudget);
+    EXPECT_TRUE(product.exhaustedIterationBudget);
+    EXPECT_GT(finite.completedIterations, 0);
+    EXPECT_EQ(finite.completedIterations, product.completedIterations);
+    EXPECT_EQ(finite.hessianVectorEvaluations, 0);
+    EXPECT_GT(finite.gradientEvaluations, product.gradientEvaluations);
+    EXPECT_GT(product.hessianVectorEvaluations, 0);
 }

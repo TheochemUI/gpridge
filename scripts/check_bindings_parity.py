@@ -241,6 +241,7 @@ def check_fortran(spec: dict) -> dict:
         "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
         "gpr_bq_fit_report_t": "BQFitReport",
+        "gpr_scg_curvature_t": "ScgCurvature",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -407,6 +408,7 @@ def check_julia(spec: dict) -> dict:
         "gpr_bq_uncertainty_t": "BQUncertainty",
         "gpr_bq_loo_report_t": "BQLooReport",
         "gpr_bq_fit_report_t": "BQFitReport",
+        "gpr_scg_curvature_t": "ScgCurvature",
     }
     matched_fields = 0
     total_fields = sum(len(v) for v in spec["structs"].values())
@@ -684,6 +686,7 @@ def check_python(spec: dict) -> dict:
         "gpr_model_set_magn_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_magn_sigma2", ("magn_sigma2",), "None", ()),
         "gpr_model_get_sigma2": ("core_cls", "_core", "GaussianProcessRegression.get_sigma2", (), "float", ()),
         "gpr_model_set_sigma2": ("core_cls", "_core", "GaussianProcessRegression.set_sigma2", ("sigma2", "observations"), "None", ("InvalidArgumentError",)),
+        "gpr_model_set_scg_curvature": ("core_cls", "_core", "GaussianProcessRegression.set_scg_curvature", ("mode",), "None", ("InvalidArgumentError",)),
         "gpr_model_set_rff_features": ("core_cls", "_core", "GaussianProcessRegression.set_rff_features_requested", ("n_features",), "None", ()),
         "gpr_model_predict_energy_variance_interval": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
         "gpr_model_predict_energy_variance_interval_checked": ("core_cls", "_core", "GaussianProcessRegression.predict_energy_variance_interval", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError", "UnsupportedError", "CholeskyError")),
@@ -965,6 +968,9 @@ def check_python(spec: dict) -> dict:
         "GPR_HOPT_SCG": ("core_enum", "HyperparameterOptimizationMode.SCG"),
         "GPR_HOPT_INLA": ("core_enum", "HyperparameterOptimizationMode.INLA"),
         "GPR_HOBJ_NLML": ("core_enum", "HyperparameterObjectiveMode.NLML"),
+        "GPR_SCG_CURVATURE_EXACT": ("core_enum", "ScgCurvatureMode.EXACT"),
+        "GPR_SCG_CURVATURE_FINITE_DIFFERENCE": ("core_enum", "ScgCurvatureMode.FINITE_DIFFERENCE"),
+        "GPR_SCG_CURVATURE_NLML_HVP": ("core_enum", "ScgCurvatureMode.NLML_HESSIAN_VECTOR"),
         "GPR_HOBJ_LOO": ("core_enum", "HyperparameterObjectiveMode.LOO"),
         "GPR_PERIODIC_BAND_LINEAR": ("core_enum", "PeriodicBandInitial.Linear"),
         "GPR_PERIODIC_BAND_IDPP": ("core_enum", "PeriodicBandInitial.Idpp"),
@@ -1204,6 +1210,10 @@ def check_python(spec: dict) -> dict:
             "n_lengthscales": "fit_hyperparameters",
             "optimizer_iterations": "fit_hyperparameters",
             "failed_trials": "fit_hyperparameters",
+        },
+        "gpr_scg_curvature_t": {
+            "struct_size": "set_scg_curvature",
+            "mode": "ScgCurvatureMode",
         },
     }
     py_all_symbols = (

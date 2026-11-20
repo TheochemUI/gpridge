@@ -889,7 +889,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Kernel support   | =gpr_model_prediction_supported= (ABI 1.12) |
 | Random features  | =gpr_model_set_rff_features=, =gpr_model_get_rff_selection= (ABI 1.9): a fixed count, off, or automatic selection, and the report of the last selection |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
-| Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
+| Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_set_scg_curvature=, =gpr_model_get_jitter=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
 | Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves=, =gpr_set_library_serial= |
 
 Rules that the functions share:

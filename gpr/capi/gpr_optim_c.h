@@ -1931,6 +1931,38 @@ int gpr_model_get_sigma2(gpr_model_t model, double* out);
  *  trained model's noise-dependent posterior state. */
 int gpr_model_set_sigma2(gpr_model_t model, double value);
 
+/**
+ * SCG curvature. EXACT uses the kernel's directional curvature.
+ * FINITE_DIFFERENCE differences the gradient. NLML_HVP is the analytic
+ * marginal-likelihood product and is never selected by the other two.
+ */
+typedef enum {
+    GPR_SCG_CURVATURE_EXACT = 0,
+    GPR_SCG_CURVATURE_FINITE_DIFFERENCE = 1,
+    GPR_SCG_CURVATURE_NLML_HVP = 2
+} gpr_scg_curvature_mode_t;
+
+/**
+ * Request for gpr_model_set_scg_curvature. Set struct_size to
+ * sizeof(gpr_scg_curvature_t). mode is a gpr_scg_curvature_mode_t value.
+ * A struct_size that does not cover mode is rejected.
+ */
+typedef struct gpr_scg_curvature {
+    size_t struct_size;
+    int mode;
+} gpr_scg_curvature_t;
+
+/**
+ * @brief Select the SCG curvature mode of an initialised model.
+ *
+ * Call this after gpr_model_init. Initialisation parses the configuration
+ * string and would replace a mode set earlier. config is not retained.
+ * A null config is GPR_ERR_INVALID_ARG. A struct_size that does not cover
+ * mode is GPR_ERR_ABI. An unknown mode is GPR_ERR_INVALID_ARG.
+ */
+int gpr_model_set_scg_curvature(gpr_model_t model,
+                                const gpr_scg_curvature_t* config);
+
 /** @brief Report of the held-out random-feature selection (ABI 1.9). */
 typedef struct gpr_rff_selection {
     int accepted;  /**< 1 when a count was accepted. */

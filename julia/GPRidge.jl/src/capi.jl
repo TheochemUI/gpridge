@@ -93,6 +93,9 @@ const GPR_UQ_LAPLACE_SLICE = Cint(5)
 const GPR_HOPT_SCG = Cint(0)
 const GPR_HOPT_INLA = Cint(1)
 const GPR_HOBJ_NLML = Cint(0)
+const GPR_SCG_CURVATURE_EXACT = Cint(0)
+const GPR_SCG_CURVATURE_FINITE_DIFFERENCE = Cint(1)
+const GPR_SCG_CURVATURE_NLML_HVP = Cint(2)
 const GPR_HOBJ_LOO = Cint(1)
 
 # Periodic band initial path (gpr_periodic_band_initial_t)
@@ -1119,6 +1122,13 @@ function model_sigma2(model::Model)
     out = Ref{Cdouble}(0.0)
     check(ccall((:gpr_model_get_sigma2, lib), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), handle(model), out))
     return out[]
+end
+
+function model_set_scg_curvature(model::Model, mode::Integer)
+    config = ScgCurvature(Csize_t(sizeof(ScgCurvature)), Cint(mode))
+    check(ccall((:gpr_model_set_scg_curvature, lib), Cint,
+                (Ptr{Cvoid}, Ref{ScgCurvature}), handle(model), config))
+    return model
 end
 
 function model_set_sigma2(model::Model, value::Real)

@@ -624,6 +624,9 @@ gpr_constants <- function() {
     GPR_HOPT_INLA = 1L,
     GPR_HOBJ_NLML = 0L,
     GPR_HOBJ_LOO = 1L,
+    GPR_SCG_CURVATURE_EXACT = 0L,
+    GPR_SCG_CURVATURE_FINITE_DIFFERENCE = 1L,
+    GPR_SCG_CURVATURE_NLML_HVP = 2L,
     GPR_PERIODIC_BAND_LINEAR = 0L,
     GPR_PERIODIC_BAND_IDPP = 1L,
     GPR_PERIODIC_BAND_SIDPP = 2L,
@@ -843,6 +846,11 @@ model_set_magn_sigma2 <- function(model, value) {
 }
 #' @export
 model_sigma2 <- function(model) .Call("gpridge_model_sigma2", model, PACKAGE = "gpridge")
+#' @export
+model_set_scg_curvature <- function(model, mode) {
+  .Call("gpridge_model_set_scg_curvature", model, as.integer(mode), PACKAGE = "gpridge")
+}
+
 #' @export
 model_set_sigma2 <- function(model, value) {
   .Call("gpridge_model_set_sigma2", model, as.numeric(value), PACKAGE = "gpridge")

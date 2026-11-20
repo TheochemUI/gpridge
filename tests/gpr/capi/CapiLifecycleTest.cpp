@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <iomanip>
 #include <limits>
@@ -82,6 +83,39 @@ TEST(CapiLifecycle, ModelCreateDestroyUninitialized)
     ASSERT_NE(model, nullptr);
     gpr_model_destroy(model);
     gpr_model_destroy(nullptr);
+}
+
+TEST(CapiLifecycle, ScgCurvatureRequiresStructSizeAndAnInitialisedModel)
+{
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+
+    gpr_scg_curvature_t full{};
+    full.struct_size = sizeof(full);
+    full.mode = GPR_SCG_CURVATURE_NLML_HVP;
+    EXPECT_EQ(gpr_model_set_scg_curvature(nullptr, &full), GPR_ERR_NULL_HANDLE);
+    EXPECT_EQ(gpr_model_set_scg_curvature(model, nullptr), GPR_ERR_INVALID_ARG);
+
+    gpr_scg_curvature_t short_config{};
+    short_config.struct_size = sizeof(size_t);
+    short_config.mode = GPR_SCG_CURVATURE_NLML_HVP;
+    EXPECT_EQ(gpr_model_set_scg_curvature(model, &short_config), GPR_ERR_ABI);
+    EXPECT_EQ(gpr_model_set_scg_curvature(model, &full), GPR_ERR_INVALID_ARG);
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_set_scg_curvature(model, &full), GPR_SUCCESS);
+
+    full.mode = 99;
+    EXPECT_EQ(gpr_model_set_scg_curvature(model, &full), GPR_ERR_INVALID_ARG);
+
+    full.mode = GPR_SCG_CURVATURE_FINITE_DIFFERENCE;
+    EXPECT_EQ(gpr_model_set_scg_curvature(model, &full), GPR_SUCCESS);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
 }
 
 TEST(CapiLifecycle, ModelInitThenDestroy)

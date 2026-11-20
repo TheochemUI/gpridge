@@ -26,7 +26,8 @@ enum {
     LAYOUT_MARGINAL_LIKELIHOOD_REPORT = 12,
     LAYOUT_CALIBRATION_REPORT = 13,
     LAYOUT_NOISE_FLOOR = 14,
-    LAYOUT_BQ_FIT_REPORT = 15
+    LAYOUT_BQ_FIT_REPORT = 15,
+    LAYOUT_SCG_CURVATURE = 16
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -67,6 +68,8 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_noise_floor_report_t);
         case LAYOUT_BQ_FIT_REPORT:
             return sizeof(gpr_bq_fit_report_t);
+        case LAYOUT_SCG_CURVATURE:
+            return sizeof(gpr_scg_curvature_t);
         default:
             return 0;
     }
@@ -109,6 +112,8 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_noise_floor_report_t, certified);
         case LAYOUT_BQ_FIT_REPORT:
             return offsetof(gpr_bq_fit_report_t, failed_trials);
+        case LAYOUT_SCG_CURVATURE:
+            return offsetof(gpr_scg_curvature_t, mode);
         default:
             return 0;
     }

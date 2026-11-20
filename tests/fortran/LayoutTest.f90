@@ -90,6 +90,7 @@ program layout_test
   type(CalibrationReport), target :: calibration_report
   type(NoiseFloorReport), target :: noise_floor
   type(BQFitReport), target :: bq_fit_report
+  type(ScgCurvature), target :: scg_curvature
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -125,6 +126,8 @@ program layout_test
       offset_of(c_loc(noise_floor), c_loc(noise_floor%certified)))
   call compare('gpr_bq_fit_report_t', 15_c_int, c_sizeof(bq_fit_report), &
       offset_of(c_loc(bq_fit_report), c_loc(bq_fit_report%failed_trials)))
+  call compare('gpr_scg_curvature_t', 16_c_int, c_sizeof(scg_curvature), &
+      offset_of(c_loc(scg_curvature), c_loc(scg_curvature%mode)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

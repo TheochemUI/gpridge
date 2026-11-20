@@ -40,6 +40,12 @@ public:
     bool exhaustedIterationBudget;
     /// Iterations completed on the last optimize call.
     int completedIterations = 0;
+    /// Gradient evaluations of the last optimize call. A finite-difference
+    /// curvature probe counts as one of these.
+    int gradientEvaluations = 0;
+    /// Analytic Hessian-vector products of the last optimize call. The
+    /// finite-difference curvature probe does not increment this.
+    int hessianVectorEvaluations = 0;
     /// Why the last optimize call stopped: tolerances, gradient, budget,
     /// or numerical.
     const char* stopReason = "unset";

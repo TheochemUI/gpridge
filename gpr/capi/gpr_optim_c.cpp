@@ -3066,6 +3066,45 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
     GPR_CATCH
 }
 
+int gpr_model_set_scg_curvature(gpr_model_t model,
+                                const gpr_scg_curvature_t* config)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!config)
+        return fail(GPR_ERR_INVALID_ARG, "scg curvature config is null");
+    if (config->struct_size <
+        offsetof(gpr_scg_curvature_t, mode) + sizeof(config->mode)) {
+        return fail(GPR_ERR_ABI,
+                    "gpr_scg_curvature_t.struct_size does not cover mode; "
+                    "set struct_size to sizeof(gpr_scg_curvature_t)");
+    }
+    if (!model->initialized) {
+        return fail(GPR_ERR_INVALID_ARG,
+                    "model not initialized; call gpr_model_init first");
+    }
+    gpr_scg_curvature_t local{};
+    const std::size_t shared = std::min(config->struct_size, sizeof(local));
+    std::memcpy(&local, config, shared);
+    gpr::ScgCurvatureMode mode = gpr::ScgCurvatureMode::EXACT;
+    switch (local.mode) {
+        case GPR_SCG_CURVATURE_EXACT:
+            mode = gpr::ScgCurvatureMode::EXACT;
+            break;
+        case GPR_SCG_CURVATURE_FINITE_DIFFERENCE:
+            mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+            break;
+        case GPR_SCG_CURVATURE_NLML_HVP:
+            mode = gpr::ScgCurvatureMode::NLML_HESSIAN_VECTOR;
+            break;
+        default:
+            return fail(GPR_ERR_INVALID_ARG, "unknown SCG curvature mode");
+    }
+    model->model->setScgCurvatureMode(mode);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 int gpr_model_set_rff_features(gpr_model_t model, int n_features,
                                double force_tol_fraction)
 {

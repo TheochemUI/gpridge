@@ -172,6 +172,11 @@ struct DimerConfig
     use_ff_prior_mean::Cint
 end
 
+struct ScgCurvature
+    struct_size::Csize_t
+    mode::Cint
+end
+
 struct DimerReport
     struct_size::Csize_t
     converged::Cint
@@ -519,6 +524,8 @@ const _LAYOUT = (
         (:sigma2_interval, 24), (:floor_active, 32), (:certified, 36))),
     (LjParams, 24, (
         (:n_atoms, 0), (:epsilon, 8), (:sigma, 16))),
+    (ScgCurvature, 16, (
+        (:struct_size, 0), (:mode, 8))),
 )
 
 function check_layout()

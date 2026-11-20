@@ -1831,6 +1831,13 @@ impl Model {
         check(unsafe { raw::gpr_model_set_sigma2(self.ptr, value) })
     }
 
+    pub fn set_scg_curvature(&mut self, mode: i32) -> Result<()> {
+        let mut config: raw::gpr_scg_curvature_t = unsafe { std::mem::zeroed() };
+        config.struct_size = std::mem::size_of::<raw::gpr_scg_curvature_t>();
+        config.mode = mode;
+        check(unsafe { raw::gpr_model_set_scg_curvature(self.ptr, &config) })
+    }
+
     pub fn set_rff_features(&mut self, n_features: i32, force_tol_fraction: f64) -> Result<()> {
         check(unsafe { raw::gpr_model_set_rff_features(self.ptr, n_features, force_tol_fraction) })
     }

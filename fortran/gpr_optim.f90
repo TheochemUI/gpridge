@@ -99,6 +99,9 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_HOPT_INLA = 1
   integer(c_int), parameter, public :: GPR_HOBJ_NLML = 0
   integer(c_int), parameter, public :: GPR_HOBJ_LOO  = 1
+  integer(c_int), parameter, public :: GPR_SCG_CURVATURE_EXACT = 0
+  integer(c_int), parameter, public :: GPR_SCG_CURVATURE_FINITE_DIFFERENCE = 1
+  integer(c_int), parameter, public :: GPR_SCG_CURVATURE_NLML_HVP = 2
 
   ! Trust distance metric (gpr_distance_metric_t)
   integer(c_int), parameter, public :: GPR_DIST_MAX_1D_LOG = 0
@@ -421,6 +424,13 @@ module gpr_optim
       import :: c_ptr, c_int, c_double
       type(c_ptr), value :: model
       real(c_double), value :: val
+    end function
+
+    integer(c_int) function c_gpr_model_set_scg_curvature(model, config) &
+        bind(C, name='gpr_model_set_scg_curvature')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      type(*), intent(in) :: config
     end function
 
     integer(c_int) function c_gpr_model_n_observations(model) &
@@ -817,6 +827,14 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+  end type
+
+  !> SCG curvature request (gpr_scg_curvature_t). Set struct_size before
+  !> the call. mode is GPR_SCG_CURVATURE_EXACT, FINITE_DIFFERENCE, or
+  !> NLML_HVP.
+  type, public, bind(C) :: ScgCurvature
+    integer(c_size_t) :: struct_size = 0
+    integer(c_int) :: mode = GPR_SCG_CURVATURE_EXACT
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -1964,6 +1982,7 @@ module gpr_optim
     procedure :: set_magn_sigma2 => gpmodel_set_magn_sigma2
     procedure :: get_sigma2 => gpmodel_get_sigma2
     procedure :: set_sigma2 => gpmodel_set_sigma2
+    procedure :: set_scg_curvature => gpmodel_set_scg_curvature
     procedure :: get_jitter => gpmodel_get_jitter
     procedure :: get_alpha => gpmodel_get_alpha
     procedure :: n_observations => gpmodel_n_observations
@@ -2709,6 +2728,20 @@ contains
       capacity = int(size(alpha), c_int)
       rc = c_gpr_model_get_alpha(self%handle, alpha, capacity)
     end if
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
+
+  !> Select the SCG curvature mode of an initialised model.
+  subroutine gpmodel_set_scg_curvature(self, mode, ierr)
+    class(GPModel), intent(inout) :: self
+    integer, intent(in) :: mode
+    integer, intent(out), optional :: ierr
+    type(ScgCurvature) :: config
+    integer(c_int) :: rc
+
+    config%struct_size = c_sizeof(config)
+    config%mode = int(mode, c_int)
+    rc = c_gpr_model_set_scg_curvature(self%handle, config)
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

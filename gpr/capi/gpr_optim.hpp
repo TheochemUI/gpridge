@@ -1367,6 +1367,17 @@ public:
         check(gpr_model_set_sigma2(handle_, value));
     }
 
+    void set_scg_curvature(int mode)
+    {
+        gpr_scg_curvature_t config{};
+        config.struct_size = sizeof(config);
+        config.mode = mode;
+        static_assert(GPR_SCG_CURVATURE_EXACT == 0);
+        static_assert(GPR_SCG_CURVATURE_FINITE_DIFFERENCE == 1);
+        static_assert(GPR_SCG_CURVATURE_NLML_HVP == 2);
+        check(gpr_model_set_scg_curvature(handle_, &config));
+    }
+
     void set_rff_features(int n_features, double force_tol_fraction = 0.0)
     {
         check(gpr_model_set_rff_features(handle_, n_features,

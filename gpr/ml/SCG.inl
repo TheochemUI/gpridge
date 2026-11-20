@@ -43,6 +43,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     this->exhaustedIterationBudget = false;
     this->warmStartInfeasible = false;
     this->hessianVectorFallback = false;
+    this->gradientEvaluations = 0;
+    this->hessianVectorEvaluations = 0;
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
@@ -88,6 +90,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
         func_count++;
         grad_count++;
+        ++this->gradientEvaluations;
 
         if (gradient.size() != w_current.size()) {
             if (settings.common.report_level >= 1 && std::isfinite(energy)) {
@@ -246,13 +249,15 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 mapPenaltyDirectionalCurvature(w, p, map_cfg);
 
             double exact_curvature = std::numeric_limits<double>::quiet_NaN();
-            if (hessian_vector_curvature &&
-                (!holderNlmlDirectionalCurvature(holder, x_ind, x, y, p,
-                                                 exact_curvature) ||
-                 !std::isfinite(exact_curvature + barrier_curvature))) {
-                fall_back_to_finite_difference(
-                    "the exact NLML Hessian-vector product failed along the "
-                    "search direction");
+            if (hessian_vector_curvature) {
+                ++this->hessianVectorEvaluations;
+                if (!holderNlmlDirectionalCurvature(holder, x_ind, x, y, p,
+                                                    exact_curvature) ||
+                    !std::isfinite(exact_curvature + barrier_curvature)) {
+                    fall_back_to_finite_difference(
+                        "the exact NLML Hessian-vector product failed along the "
+                        "search direction");
+                }
             }
             if (hessian_vector_curvature) {
                 gamma = exact_curvature + barrier_curvature;

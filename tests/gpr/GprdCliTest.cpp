@@ -83,10 +83,13 @@ void writeUnifiedDimerConfig(const std::string& path,
     std::filesystem::remove(toml_path);
     auto params = message.getRoot<gpr::schema::InputParameters>();
     if (curvature_mode) {
-        params.getOptimizer().getScg().setCurvatureMode(
-            *curvature_mode == "exact"
-                ? gpr::schema::ScgCurvatureMode::EXACT
-                : gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE);
+        auto mode = gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE;
+        if (*curvature_mode == "exact") {
+            mode = gpr::schema::ScgCurvatureMode::EXACT;
+        } else if (*curvature_mode == "nlml_hessian_vector") {
+            mode = gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR;
+        }
+        params.getOptimizer().getScg().setCurvatureMode(mode);
     }
     params.getDebug().setReportLevel(report_level);
     const auto serialized = capnp::messageToFlatArray(message);
@@ -493,7 +496,8 @@ TEST(GprdCliTest,
            "0 0 0 0 0\nH\nCoordinates of Component 2\n"
            "1.3 0 0 0 1\n-1.5 0 0 0 2\n";
 
-    for (const std::string configured: {"exact", "finite_difference"}) {
+    for (const std::string configured:
+         {"exact", "finite_difference", "nlml_hessian_vector"}) {
         SCOPED_TRACE(configured);
 #ifdef USE_CAPNP
         ASSERT_NO_THROW(writeUnifiedDimerConfig(config, &configured));

@@ -121,9 +121,11 @@ pixi run -e scalapack bash scripts/run_petmad_bench.sh exact 2 scalapack map
 
 The final line has the form `PET-MAD timing: elapsed_s=... wall_s=...` after the
 solver log. Both timings are seconds. MPI ranks are bound to cores; request at
-least as many allocated cores as ranks. `finite_difference` selects the other
-curvature calculation. The ASV class uses Eigen at one rank and ScaLAPACK at
-larger rank counts, so that mixed-backend comparison is not a strong-scaling
+least as many allocated cores as ranks. `finite_difference` selects the
+gradient-difference curvature. `nlml_hessian_vector` selects the analytic
+marginal-likelihood product. The ASV class uses Eigen at one rank and
+ScaLAPACK at larger rank counts, so that mixed-backend comparison is not a
+strong-scaling
 measurement. Use the same backend for every rank count in a scaling study.
 
 ## Regression rules

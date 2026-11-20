@@ -189,6 +189,12 @@ void BM_SCGOptimization(benchmark::State& state)
                      fix.model, /*barrier_strength=*/0);
 
         benchmark::DoNotOptimize(w.data());
+        state.counters["scg_iterations"] += scg.completedIterations;
+        state.counters["gradient_evals"] += scg.gradientEvaluations;
+        state.counters["hvp_evals"] += scg.hessianVectorEvaluations;
+    }
+    for (auto& counter: state.counters) {
+        counter.second.flags = benchmark::Counter::kAvgIterations;
     }
     state.SetItemsProcessed(state.iterations());
 }

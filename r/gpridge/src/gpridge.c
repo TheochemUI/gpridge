@@ -1872,6 +1872,16 @@ static SEXP gpridge_model_sigma2(SEXP model)
     return scalar_real(value);
 }
 
+static SEXP gpridge_model_set_scg_curvature(SEXP model, SEXP mode)
+{
+    gpr_scg_curvature_t config;
+    config.struct_size = sizeof(config);
+    config.mode = require_int(mode);
+    int status = gpr_model_set_scg_curvature(as_model(model), &config);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_model_set_sigma2(SEXP model, SEXP value)
 {
     int status = gpr_model_set_sigma2(as_model(model), require_double(value));
@@ -3341,6 +3351,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_set_magn_sigma2", (DL_FUNC)&gpridge_model_set_magn_sigma2,
      2},
     {"gpridge_model_sigma2", (DL_FUNC)&gpridge_model_sigma2, 1},
+    {"gpridge_model_set_scg_curvature",
+     (DL_FUNC)&gpridge_model_set_scg_curvature, 2},
     {"gpridge_model_set_sigma2", (DL_FUNC)&gpridge_model_set_sigma2, 2},
     {"gpridge_model_jitter", (DL_FUNC)&gpridge_model_jitter, 1},
     {"gpridge_model_alpha", (DL_FUNC)&gpridge_model_alpha, 2},

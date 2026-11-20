@@ -55,6 +55,11 @@ class HyperparameterObjectiveMode(IntEnum):
     LOO = 1
     LOCAL_LOO = 2
 
+class ScgCurvatureMode(IntEnum):
+    EXACT = 0
+    FINITE_DIFFERENCE = 1
+    NLML_HESSIAN_VECTOR = 2
+
 class GPModelProfile(IntEnum):
     CHEMGP = 0
     GPRD_ZBL = 1
@@ -683,6 +688,7 @@ class GaussianProcessRegression:
     def set_sigma2(
         self, sigma2: float, observations: Observation | None = None
     ) -> None: ...
+    def set_scg_curvature(self, mode: ScgCurvatureMode) -> None: ...
     def get_sigma2(self) -> float: ...
     def n_lengthscales(self) -> int: ...
     def fit_iterations(self) -> int: ...

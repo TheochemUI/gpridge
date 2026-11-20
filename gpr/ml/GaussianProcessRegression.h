@@ -2381,6 +2381,16 @@ public:
     {
         scg_opt_settings.lambda_limit = limit;
     }
+    /// Select the SCG curvature. NLML_HESSIAN_VECTOR is the analytic
+    /// product and is never implied by the other two modes.
+    void setScgCurvatureMode(ScgCurvatureMode mode) noexcept
+    {
+        scg_opt_settings.curvature_mode = mode;
+    }
+    [[nodiscard]] ScgCurvatureMode scgCurvatureMode() const noexcept
+    {
+        return scg_opt_settings.curvature_mode;
+    }
     /// The fit's objective and step tolerances (the rgmin gradient
     /// tolerance is their minimum).
     void setFitTolerancesForTesting(double objective, double step) noexcept
