@@ -45,7 +45,26 @@ typedef struct {
     double layer[3 * N_FROZEN];
     int calls;
     int nonfinite; /* evaluations that returned a non-finite energy */
+    unsigned long long trace; /* digest of every GP oracle call */
 } adatom_state_t;
+
+/* FNV-1a, 64 bit. The trajectory digest covers every point the GP oracle saw
+ * and every energy and gradient it returned, so two runs that print one
+ * digest took the same steps bit for bit. The path digest covers the band a
+ * search returned. scripts/check_gp_neb_invariance.py compares both across
+ * builds. */
+#define DIGEST_SEED 14695981039346656037ULL
+
+static void digest_doubles(unsigned long long* digest, const double* values,
+                           long count)
+{
+    const unsigned char* bytes = (const unsigned char*)values;
+    size_t i;
+    for (i = 0; i < (size_t)count * sizeof(double); ++i) {
+        *digest ^= bytes[i];
+        *digest *= 1099511628211ULL;
+    }
+}
 
 static void layer_positions(double* x)
 {
@@ -71,10 +90,12 @@ static void full_oracle(int n_coords, const double* x, double* e, double* g,
                         void* user_data)
 {
     adatom_state_t* state = (adatom_state_t*)user_data;
-    (void)n_coords;
     ++state->calls;
     system_energy(x, e, g);
     if (!isfinite(*e)) ++state->nonfinite;
+    digest_doubles(&state->trace, x, n_coords);
+    digest_doubles(&state->trace, e, 1);
+    digest_doubles(&state->trace, g, n_coords);
 }
 
 /* Force callback over every atom, for gpr_neb_search_gp_potential. */
@@ -91,6 +112,9 @@ static void full_force(long n_atoms, const double* x, const int* atomic_nrs,
     if (!isfinite(*e)) ++state->nonfinite;
     for (k = 0; k < 3 * n_atoms; ++k) f[k] = -f[k];
     if (variance) *variance = 0.0;
+    digest_doubles(&state->trace, x, 3 * n_atoms);
+    digest_doubles(&state->trace, e, 1);
+    digest_doubles(&state->trace, f, 3 * n_atoms);
 }
 
 /* Oracle over the adatom alone, for the plain NEB: the layer is fixed. */
@@ -176,6 +200,25 @@ static void report_of(gpr_neb_t result, gpr_neb_report_t* report)
     CHECK(gpr_neb_result_report(result, report) == GPR_SUCCESS);
 }
 
+/* The trajectory digest of a finished search, then the digest of the
+ * positions and energy of every image of the band it returned. */
+static void print_digests(const char* label, gpr_neb_t result,
+                          unsigned long long trace)
+{
+    unsigned long long path = DIGEST_SEED;
+    double x[N_COORDS], e;
+    int i;
+    for (i = 0; i < gpr_neb_result_n_images(result); ++i) {
+        CHECK(gpr_neb_result_image_positions(result, i, x, N_COORDS) ==
+              GPR_SUCCESS);
+        CHECK(gpr_neb_result_image_energy(result, i, &e) == GPR_SUCCESS);
+        digest_doubles(&path, x, N_COORDS);
+        digest_doubles(&path, &e, 1);
+    }
+    printf("%s trajectory %016llx\n", label, trace);
+    printf("%s path %016llx\n", label, path);
+}
+
 int main(void)
 {
     adatom_state_t state;
@@ -241,6 +284,7 @@ int main(void)
     /* GP-OIE NEB over every atom with the layer frozen. */
     state.calls = 0;
     state.nonfinite = 0;
+    state.trace = DIGEST_SEED;
     gp = gpr_neb_search_gp(full_oracle, &state, atoms, NULL, initial,
                            final_state, N_COORDS, N_IMAGES, &gp_config);
     CHECK(gp != NULL);
@@ -250,6 +294,7 @@ int main(void)
                "%ld refits, %ld outer)\n",
                report.barrier, state.calls, report.oracle_calls,
                report.hyperparameter_refits, report.outer_iterations);
+        print_digests("GP-OIE NEB", gp, state.trace);
         CHECK(report.converged == 1);
         CHECK(report.convergence_status != GPR_NEB_NOT_CONVERGED);
         CHECK(report.gp_used == 1);
@@ -271,6 +316,7 @@ int main(void)
         gpr_potential_t pot = gpr_potential_from_force(full_force, &state);
         CHECK(pot != NULL);
         state.calls = 0;
+        state.trace = DIGEST_SEED;
         gp = gpr_neb_search_gp_potential(pot, atoms, NULL, NULL, initial,
                                          final_state, N_COORDS, N_IMAGES,
                                          &gp_config);
@@ -279,6 +325,7 @@ int main(void)
             report_of(gp, &report);
             printf("GP-OIE NEB (potential): barrier %.4f after %d calls\n",
                    report.barrier, state.calls);
+            print_digests("GP-OIE NEB (potential)", gp, state.trace);
             CHECK(report.converged == 1);
             CHECK(report.gp_used == 1);
             CHECK(report.callback_calls == state.calls);
@@ -298,6 +345,7 @@ int main(void)
         CHECK(oci.use_mmf == 1);
         CHECK(oci.dimer_max_rot_iter == 10);
         state.calls = 0;
+        state.trace = DIGEST_SEED;
         gp = gpr_ocineb_search(full_oracle, &state, atoms, NULL, initial,
                                final_state, N_COORDS, N_IMAGES, &gp_config,
                                &oci);
@@ -308,6 +356,7 @@ int main(void)
                    "dimer calls)\n",
                    report.barrier, state.calls, report.mmf_bursts,
                    report.dimer_oracle_calls);
+            print_digests("OCINEB", gp, state.trace);
             CHECK(report.converged == 1);
             CHECK(report.gp_used == 1);
             CHECK(report.callback_calls == state.calls);
