@@ -389,6 +389,12 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
+    /// Dense form of the prepared operator: two GEMMs over the training
+    /// rows plus the 3x3 pair blocks, then the action's translation frame.
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
