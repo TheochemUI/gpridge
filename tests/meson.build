@@ -1318,6 +1318,26 @@ if linalg_backend == 'kokkos'
         link_language: 'cpp',
     )
     test('test_kokkos_posterior', kokkos_posterior_test, env: test_env, timeout: 120)
+    # glibc fills recycled allocations with this byte, so a refreshed
+    # target view that was freed cannot reproduce the host objective.
+    malloc_perturb_env = environment(test_thread_env)
+    malloc_perturb_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+    malloc_perturb_env.set('MALLOC_PERTURB_', '165')
+    if conda_prefix != ''
+        malloc_perturb_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    if compiler_runtime_dir != ''
+        malloc_perturb_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    endif
+    test(
+        'test_kokkos_posterior_malloc_perturb',
+        kokkos_posterior_test,
+        args: [
+            '--gtest_filter=KokkosMolecularPosterior.RefreshedTargetsSurviveTheNextCondition',
+        ],
+        env: malloc_perturb_env,
+        timeout: 60,
+    )
 endif
 
 if rgpot_rpc_enabled
