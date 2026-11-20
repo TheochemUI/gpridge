@@ -1,6 +1,9 @@
 """Runtime CUDA dependencies in native EasyBuild recipes."""
 
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from test_generate_easyconfig import GEN
 
@@ -50,10 +53,69 @@ class CudaRecipeTest(unittest.TestCase):
     def test_invalid_runtime_settings_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "unsupported CUDA runtime"):
             self.recipe("13.0.0")
-        with self.assertRaisesRegex(ValueError, "only the cusolver backend"):
+        with self.assertRaisesRegex(ValueError, "only the cusolver and kokkos"):
             GEN.render_recipe(
                 "v1.2.3", "release.tar.gz", "a" * 64, "eigen", cuda="12.9.1"
             )
+
+
+class KokkosRecipeTest(unittest.TestCase):
+    def recipe(self, cuda=None):
+        values = {"SYSTEM": {"name": "system", "version": "system"}}
+        text = GEN.render_recipe(
+            "v1.2.3", "release.tar.gz", "a" * 64, "kokkos", cuda=cuda
+        )
+        exec(compile(text, "generated.eb", "exec"), values)
+        return values
+
+    def test_host_recipe_uses_the_matching_kokkos_pair(self):
+        values = self.recipe()
+        self.assertEqual(values["versionsuffix"], "-kokkos")
+        self.assertIn(("Kokkos", "5.1.1", ""), values["dependencies"])
+        self.assertIn(("Kokkos-Kernels", "5.1.1", ""), values["dependencies"])
+        self.assertIn("-Dlinalg_backend=kokkos", values["configopts"])
+        self.assertIn("-Duse_mpi=false", values["configopts"])
+        self.assertNotIn("native-file", values["configopts"])
+        self.assertFalse(any(dep[0] == "CUDA" for dep in values["dependencies"]))
+
+    def test_device_recipe_names_one_toolkit_for_every_dependency(self):
+        values = self.recipe("13.3.0")
+        self.assertEqual(values["versionsuffix"], "-kokkos-CUDA-13.3.0")
+        self.assertIn(("CUDA", "13.3.0", "", values["SYSTEM"]), values["dependencies"])
+        for name in ("Kokkos", "Kokkos-Kernels"):
+            self.assertIn((name, "5.1.1", "-CUDA-13.3.0"), values["dependencies"])
+
+    def test_device_recipe_writes_the_native_file_it_configures_with(self):
+        values = self.recipe("13.3.0")
+        with tempfile.TemporaryDirectory() as build:
+            paths = {"builddir": build}
+            self.assertIn(
+                "--native-file=" + build + "/kokkos-cuda.ini",
+                values["configopts"] % paths,
+            )
+            fake = Path(build) / "bin"
+            fake.mkdir()
+            for tool in ("nvcc", "host-c++"):
+                (fake / tool).write_text("#!/bin/sh\n")
+                (fake / tool).chmod(0o755)
+            subprocess.run(
+                ["bash", "-c", values["local_cuda_native_file"] % paths + "true"],
+                check=True,
+                env={"PATH": str(fake) + ":/usr/bin:/bin", "CXX": "host-c++"},
+            )
+            self.assertEqual(
+                (Path(build) / "kokkos-cuda.ini").read_text(),
+                "[binaries]\ncuda = ['{0}/nvcc', '-ccbin', '{0}/host-c++']\n".format(
+                    fake
+                ),
+            )
+        self.assertTrue(
+            values["preconfigopts"].endswith(values["local_cuda_native_file"])
+        )
+
+    def test_unsupported_toolkit_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unsupported Kokkos CUDA toolkit"):
+            self.recipe("12.9.1")
 
 
 if __name__ == "__main__":

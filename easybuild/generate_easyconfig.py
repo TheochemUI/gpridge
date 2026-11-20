@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TAG = re.compile(r"v([0-9]+\.[0-9]+\.[0-9]+)(?:-rc\.[0-9]+)?\Z")
 VERSION = re.compile(r"^\s*version: '([0-9]+\.[0-9]+\.[0-9]+)',\s*$", re.M)
 CUDA_VERSIONS = ("12.8.0", "12.9.1")
+# The Kokkos pair of the foss/2026.1 generation and the CUDA toolkit its
+# device variant is built with.
+KOKKOS_VERSION = "5.1.1"
+KOKKOS_CUDA_VERSIONS = ("13.3.0",)
 
 
 def git(repo: Path, *arguments: str) -> bytes:
@@ -135,14 +139,17 @@ def render_recipe(
         raise ValueError("archive basename must be a plain .tar.gz filename")
     if not re.fullmatch(r"[0-9a-f]{64}", checksum):
         raise ValueError("invalid source archive checksum")
-    if backend not in ("eigen", "scalapack", "cusolver"):
+    if backend not in ("eigen", "scalapack", "cusolver", "kokkos"):
         raise ValueError("unsupported linear algebra backend")
     if backend == "cusolver":
         cuda = cuda or CUDA_VERSIONS[-1]
         if cuda not in CUDA_VERSIONS:
             raise ValueError("unsupported CUDA runtime version")
+    elif backend == "kokkos":
+        if cuda is not None and cuda not in KOKKOS_CUDA_VERSIONS:
+            raise ValueError("unsupported Kokkos CUDA toolkit version")
     elif cuda is not None:
-        raise ValueError("only the cusolver backend uses a CUDA runtime")
+        raise ValueError("only the cusolver and kokkos backends use CUDA")
     if easyblock not in ("MesonNinja", "EB_gpridge"):
         raise ValueError("unsupported easyblock")
     template = Path(__file__).with_name("GPRidge.eb.in").read_text()
@@ -153,12 +160,40 @@ def render_recipe(
         "@BACKEND@": repr(backend),
         "@MPI@": repr("true" if backend == "scalapack" else "false"),
         "@SUFFIX@": repr(
-            "-CUDA-" + cuda if cuda else "-scalapack" if backend == "scalapack" else ""
+            ("-kokkos" if backend == "kokkos" else "")
+            + ("-CUDA-" + cuda if cuda else "")
+            + ("-scalapack" if backend == "scalapack" else "")
         ),
     }
     for marker, value in replacements.items():
         template = template.replace(marker, value)
-    if cuda is not None:
+    if backend == "kokkos":
+        device = "-CUDA-" + cuda if cuda else ""
+        template += (
+            "\n# Kokkos selects the execution space; Kokkos Kernels supplies the\n"
+            "# dense products and solves of that space.\n"
+            "dependencies += [\n"
+            + (f"    ('CUDA', {cuda!r}, '', SYSTEM),\n" if cuda else "")
+            + f"    ('Kokkos', {KOKKOS_VERSION!r}, {device!r}),\n"
+            f"    ('Kokkos-Kernels', {KOKKOS_VERSION!r}, {device!r}),\n"
+            "]\n"
+        )
+    if backend == "kokkos" and cuda is not None:
+        template += (
+            "\n# The device implementation compiles with nvcc over the toolchain's\n"
+            "# host C++ compiler; Meson reads that pair from a native file.\n"
+            "local_cuda_environment = 'export CUDA_CACHE_PATH=\"%(builddir)s/cuda-cache\"; '\n"
+            "local_cuda_native_file = (\n"
+            "    'printf \"[binaries]\\\\ncuda = [\\'%%s\\', \\'-ccbin\\', \\'%%s\\']\\\\n\" '\n"
+            "    '\"$(command -v nvcc)\" \"$(command -v \"$CXX\")\" > \"%(builddir)s/kokkos-cuda.ini\" && '\n"
+            ")\n"
+            "preconfigopts = local_cuda_environment + preconfigopts + local_cuda_native_file\n"
+            "configopts += ' --native-file=%(builddir)s/kokkos-cuda.ini'\n"
+            "prebuildopts = local_cuda_environment + prebuildopts\n"
+            "pretestopts = local_cuda_environment + pretestopts\n"
+            "preinstallopts = local_cuda_environment + preinstallopts\n"
+        )
+    elif cuda is not None:
         template += (
             f"\ndependencies += [('CUDA', {cuda!r}, '', SYSTEM)]\n"
             "\n# cuSOLVER loads CUDA libraries at runtime; this recipe compiles no CUDA kernels.\n"
@@ -192,20 +227,23 @@ def main() -> None:
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=ROOT)
     parser.add_argument(
-        "--backend", choices=("eigen", "scalapack", "cusolver"), default="eigen"
+        "--backend",
+        choices=("eigen", "scalapack", "cusolver", "kokkos"),
+        default="eigen",
     )
     parser.add_argument(
         "--cuda",
-        choices=CUDA_VERSIONS,
-        help="cuSOLVER runtime version (default: 12.9.1)",
+        choices=CUDA_VERSIONS + KOKKOS_CUDA_VERSIONS,
+        help="cuSOLVER runtime version (default: 12.9.1), or the CUDA toolkit "
+        "of a Kokkos device build (default: a host Kokkos build)",
     )
     parser.add_argument(
         "--easyblock", choices=("MesonNinja", "EB_gpridge"), default="MesonNinja"
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.cuda is not None and args.backend != "cusolver":
-        parser.error("--cuda requires --backend cusolver")
+    if args.cuda is not None and args.backend not in ("cusolver", "kokkos"):
+        parser.error("--cuda requires --backend cusolver or kokkos")
     identity, tree, algorithm = tag_tree(args.repo, args.tag)
     version = verify_archive(args.archive, tree, algorithm)
     if version != TAG.fullmatch(args.tag)[1]:
@@ -226,6 +264,8 @@ def main() -> None:
     )
     if args.backend == "cusolver":
         manifest["cuda"] = args.cuda or CUDA_VERSIONS[-1]
+    elif args.cuda is not None:
+        manifest["cuda"] = args.cuda
     write_new(args.output, recipe)
     write_new(
         args.output.with_suffix(".provenance.json"),
