@@ -3191,27 +3191,69 @@ TEST_CASE("Schur diagonal floors only when the enclosure contains zero",
     // The exact Schur values are prior - 1/2 = 0, -1/4 and 3/2 at sigma2 = 1.
     // Entry 0 has an enclosure around 0 and is floored. Entry 1 has an
     // enclosure wholly below 0 and is an error, +inf. Entry 2 has an enclosure
-    // wholly above 0, so a negative computed value does not meet the floor's
-    // condition and is left as computed.
+    // wholly above 0, which proves the true value positive, so a negative
+    // computed value is raised to the lower endpoint. It used to be left at
+    // -0.5.
     Eigen::VectorXd prior(3);
     prior << 0.5, 0.25, 2.0;
     Eigen::VectorXd value(3);
     value << -std::ldexp(1.0, -60), -0.25, -0.5;
+    const auto enclosure = basis.noisyBorderedVarianceIntervals(
+        cross.col(2), prior.tail(1), 1.0,
+        gpr::BorderedSchurSign::PreserveSigned);
+    REQUIRE(enclosure.size() == 1);
+    REQUIRE(enclosure[0].lower > 0.0);
+    REQUIRE(enclosure[0].lower <= 1.5);
     const auto report =
         basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, value);
     CHECK(report.floored == 1);
     CHECK(report.proven_negative == 1);
     CHECK(report.uncertified == 0);
-    CHECK(report.passed_through == 1);
+    CHECK(report.raised == 1);
     CHECK(value(0) == 0.0);
     CHECK(value(1) == inf);
-    CHECK(value(2) == -0.5);
+    CHECK(value(2) == enclosure[0].lower);
 
     const auto totals = gpr::StableBasisND::schurFloorTotals();
     CHECK(totals.floored == 1);
     CHECK(totals.proven_negative == 1);
     CHECK(totals.uncertified == 0);
-    CHECK(totals.passed_through == 1);
+    CHECK(totals.raised == 1);
+}
+
+// The cancellation the floor exists for, with a true value the enclosure
+// proves positive: K = [1], k* = [1], prior 1 and sigma2 = 1e-17 give an
+// exact Schur value 1 - 1/(1 + 1e-17), about 1e-17, below the binary64
+// rounding of 1 - 1/(1 + sigma2), which comes out as -2^-53. The working-type
+// enclosure is about [3e-18, 1.7e-17], wholly positive, so the entry is
+// raised to its lower endpoint.
+TEST_CASE("Schur diagonal never returns a negative variance",
+          "[hssvd][variance][enclosure][nonnegative]")
+{
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(Eigen::MatrixXd::Ones(1, 1), 0.0, 0.0);
+    REQUIRE(basis.supportsBorderedVarianceInterval());
+    const Eigen::MatrixXd cross = Eigen::MatrixXd::Ones(1, 1);
+    const Eigen::VectorXd prior = Eigen::VectorXd::Ones(1);
+    const double sigma2 = 1e-17;
+    const auto enclosure = basis.noisyBorderedVarianceIntervals(
+        cross, prior, sigma2, gpr::BorderedSchurSign::PreserveSigned);
+    REQUIRE(enclosure.size() == 1);
+    INFO(std::setprecision(17) << "enclosure [" << enclosure[0].lower << ", "
+                               << enclosure[0].upper << "]");
+    REQUIRE(enclosure[0].lower > 0.0);
+    REQUIRE(enclosure[0].upper < 1e-16);
+
+    gpr::StableBasisND::resetSchurFloorTotals();
+    Eigen::VectorXd value(1);
+    value << -std::ldexp(1.0, -53);
+    const auto report =
+        basis.floorCertifiedSchurDiagonal(cross, prior, sigma2, value);
+    CHECK(report.raised == 1);
+    CHECK(report.floored + report.proven_negative + report.uncertified == 0);
+    CHECK(value(0) > 0.0);
+    CHECK(value(0) == enclosure[0].lower);
+    CHECK(gpr::StableBasisND::schurFloorTotals().raised == 1);
 }
 
 TEST_CASE("Schur diagonal without an exact-kernel enclosure is not floored",
@@ -3252,18 +3294,33 @@ TEST_CASE("Latent variance floor separates roundoff from real negativity",
     CHECK(StableBasisND::floorLatentVariance(-1e-16, 1e-16, nullptr) == 0.0);
     CHECK(StableBasisND::floorLatentVariance(-1e-3, 1e-16, nullptr) == inf);
     CHECK(StableBasisND::floorLatentVariance(-1e-17, inf, nullptr) == inf);
-    CHECK(StableBasisND::floorLatentVariance(
-              std::numeric_limits<double>::quiet_NaN(), 1e-16, nullptr) != 0.0);
+    CHECK(StableBasisND::floorLatentVariance(inf, 1e-16, nullptr) == inf);
     StableBasisND::SchurFloorReport local;
     StableBasisND::floorLatentVariance(-1e-3, 1e-16, &local);
     CHECK(local.proven_negative == 1);
     CHECK(local.floored == 0);
 
+    // A NaN is not a variance and a negative or NaN bound certifies nothing:
+    // each is +inf and uncertified. A NaN used to come back as NaN and a
+    // negative bound to count as proven negative.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    StableBasisND::SchurFloorReport failed;
+    CHECK(StableBasisND::floorLatentVariance(nan, 1e-16, &failed) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-inf, 1e-16, &failed) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, -1.0, &failed) == inf);
+    CHECK(StableBasisND::floorLatentVariance(-1e-17, nan, &failed) == inf);
+    CHECK(failed.uncertified == 4);
+    CHECK(failed.proven_negative == 0);
+    CHECK(failed.floored == 0);
+    // A nonnegative value needs no bound, so an invalid one does not touch it.
+    CHECK(StableBasisND::floorLatentVariance(0.25, -1.0, nullptr) == 0.25);
+    CHECK(StableBasisND::floorLatentVariance(0.25, nan, nullptr) == 0.25);
+
     const auto totals = StableBasisND::schurFloorTotals();
     CHECK(totals.floored == 2);
     CHECK(totals.proven_negative == 2);
-    CHECK(totals.uncertified == 1);
-    CHECK(totals.passed_through == 0);
+    CHECK(totals.uncertified == 5);
+    CHECK(totals.raised == 0);
 
     // The bound of a real training row, pinned per row. The x87 long double
     // and double-double working types give the same binary64 for every row
@@ -3966,15 +4023,16 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
         basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, partial, &skip);
     CHECK(report.floored == 0);
     CHECK(report.proven_negative == 1);
-    CHECK(report.passed_through == 1);
+    CHECK(report.raised == 1);
     CHECK(report.uncertified == 0);
     CHECK(partial(0) == value(0));
     CHECK(partial(1) == inf);
-    CHECK(partial(2) == -0.5);
+    CHECK(partial(2) > 0.0);
+    CHECK(partial(2) <= 1.5);
     const auto totals = StableBasisND::schurFloorTotals();
     CHECK(totals.floored == 0);
     CHECK(totals.proven_negative == 1);
-    CHECK(totals.passed_through == 1);
+    CHECK(totals.raised == 1);
 
     // Skipping everything touches and counts nothing.
     StableBasisND::resetSchurFloorTotals();
@@ -3982,13 +4040,13 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
     Eigen::VectorXd untouched = value;
     const auto none =
         basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, untouched, &all);
-    CHECK(none.floored + none.proven_negative + none.passed_through +
+    CHECK(none.floored + none.proven_negative + none.raised +
               none.uncertified ==
           0);
     CHECK(untouched == value);
     const auto zero_totals = StableBasisND::schurFloorTotals();
     CHECK(zero_totals.floored + zero_totals.proven_negative +
-              zero_totals.passed_through + zero_totals.uncertified ==
+              zero_totals.raised + zero_totals.uncertified ==
           0);
 
     const std::vector<char> wrong = {0, 1};

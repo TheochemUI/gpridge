@@ -149,12 +149,18 @@ enclosure $[s_{\mathrm{lo}}, s_{\mathrm{hi}}]$:
   entry is set to $0$ (floored).
 - $s_{\mathrm{hi}} < 0$. The covariance is negative, not roundoff. The
   entry becomes $+\infty$ and is counted as proven negative.
-- $s_{\mathrm{lo}} > 0$. The enclosure is wholly positive, so the floor's
-  condition is not met and the entry is left as computed and counted as
-  passed through. It can stay negative: the floor does not rewrite a value
-  the enclosure says is not near zero.
+- $s_{\mathrm{lo}} > 0$. The enclosure is wholly positive, so the true value
+  is at least $s_{\mathrm{lo}}$ and the binary64 cancellation fell below it.
+  This happens when the true value lies between the working-precision width
+  of the enclosure and the binary64 rounding of $k_0 - k_*^T M^{-1} k_*$. The
+  entry is set to $s_{\mathrm{lo}}$ and counted as raised.
 - No enclosure (a design-only factorization, or $M$ not certified positive
   definite). The entry becomes $+\infty$ and is counted as uncertified.
+
+In every case a negative entry becomes the smallest nonnegative value its
+enclosure allows, or $+\infty$ when there is none, so no entry is left
+negative. A NaN or $-\infty$ entry has no enclosure and becomes $+\infty$,
+counted as uncertified.
 
 On the paths that rewrite training-row channels with the latent formula
 below, that formula runs first and the floor skips the channels it replaced,
@@ -164,7 +170,9 @@ A nonnegative entry is never touched. =StableBasisND::schurFloorTotals= counts
 the four outcomes, so a floor is observable. The latent variance of a
 training row, $\eta^2 - \eta^4 q$, is floored the same way, against the error
 bound of =StableBasisND::trainingRowLatentErrorBound=, which includes the
-departure of the retained row from unit norm.
+departure of the retained row from unit norm. A NaN or $-\infty$ latent
+value, or a bound that is NaN, infinite or negative, certifies nothing: the
+entry becomes $+\infty$ and is counted as uncertified.
 
 Scaling to physical units is done outward in the working type. The scale
 $y^2 c$ is enclosed with one working step on each side, each endpoint takes
