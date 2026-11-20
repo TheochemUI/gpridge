@@ -97,6 +97,199 @@ end
     @test length(scores.z_scores) == 5
 end
 
+# Every gpr_bq_* function is reached with a closed-form value. One noiseless
+# observation (x0 = 0.3, y = 1.5) of a squared-exponential process with signal
+# variance 2 and length scale 0.5 and no mean basis. The same constants are
+# pinned in the C, C++, Python, Rust, R and Fortran tests.
+function bq_test_config(; kwargs...)
+    base = bq_config_defaults()
+    values = Dict(name => getfield(base, name) for name in fieldnames(BQConfig))
+    defaults = (dimension=1, kernel=GPR_BQ_KERNEL_SE, hyper_mode=GPR_BQ_HYPER_FIXED,
+                magn_sigma2=2.0, lengthscale=0.5, use_prior_mean=0)
+    for (name, value) in pairs(merge(defaults, (; kwargs...)))
+        values[name] = convert(fieldtype(BQConfig, name), value)
+    end
+    return BQConfig((values[name] for name in fieldnames(BQConfig))...)
+end
+
+function bq_scenario(; kwargs...)
+    bq = BayesianQuadrature(bq_test_config(; kwargs...))
+    bq_train!(bq, reshape([0.3], 1, 1), [1.5], [0.0])
+    return bq
+end
+
+bq_status(f) = try
+    f()
+    nothing
+catch caught
+    caught isa GPRidgeError ? Int(caught.status) : rethrow()
+end
+
+const BQ_CLOSED_FORM = 1e-10
+
+@testset "Bayesian quadrature closed forms through every binding call" begin
+    ard = BayesianQuadrature(bq_test_config(; dimension=3, ard=1))
+    @test bq_dimension(ard) == 3
+    @test bq_n_lengthscales(ard) == 3
+    @test bq_n_observations(ard) == 0
+    @test bq_n_lengthscales(BayesianQuadrature(bq_test_config(; dimension=3, ard=0))) == 1
+    @test bq_status(() -> BayesianQuadrature(bq_test_config(; dimension=0))) ==
+          Int(GPR_ERR_INVALID_ARG)
+
+    bq = bq_scenario()
+    at_x0 = bq_predict(bq, reshape([0.3], 1, 1))
+    @test isapprox(at_x0.mean[1], 1.5; atol=BQ_CLOSED_FORM, rtol=0.0)
+    @test isapprox(at_x0.variance[1], 0.0; atol=BQ_CLOSED_FORM, rtol=0.0)
+    away = bq_predict(bq, reshape([0.8], 1, 1))
+    @test isapprox(away.mean[1], 0.9097959895689501; atol=BQ_CLOSED_FORM, rtol=0.0)
+    @test isapprox(away.variance[1], 1.2642411176571153; atol=BQ_CLOSED_FORM, rtol=0.0)
+    z = bq_kernel_mean(bq, [0.0], [1.0], reshape([0.3], 1, 1))
+    @test isapprox(z[1], 1.6167507298728494; atol=BQ_CLOSED_FORM, rtol=0.0)
+    @test isapprox(bq_kernel_double_integral(bq, [0.0], [1.0]), 1.527911309881829;
+                   atol=BQ_CLOSED_FORM, rtol=0.0)
+
+    @test bq_magn_sigma2(bq) == 2.0
+    @test bq_extra_sigma2(bq) == 0.0
+    @test bq_lengthscales(bq) == [0.5]
+    bq_set_lengthscales!(bq, [0.25])
+    @test bq_lengthscales(bq) == [0.25]
+    @test bq_magn_sigma2(bq) == 2.0
+    @test isapprox(bq_predict(bq, reshape([0.8], 1, 1)).mean[1], 0.20300292485491905;
+                   atol=BQ_CLOSED_FORM, rtol=0.0)
+    bq_set_magn_sigma2!(bq, 3.0)
+    @test bq_magn_sigma2(bq) == 3.0
+    @test bq_lengthscales(bq) == [0.25]
+    @test isapprox(bq_predict(bq, reshape([0.8], 1, 1)).variance[1], 2.9450530833337973;
+                   atol=BQ_CLOSED_FORM, rtol=0.0)
+    bq_set_extra_sigma2!(bq, 0.5)
+    @test bq_extra_sigma2(bq) == 0.5
+    pinned = bq_predict(bq, reshape([0.3], 1, 1))
+    @test isapprox(pinned.mean[1], 1.2857142857142858; atol=BQ_CLOSED_FORM, rtol=0.0)
+    @test isapprox(pinned.variance[1], 0.4285714285714284; atol=BQ_CLOSED_FORM, rtol=0.0)
+    invalid = Int(GPR_ERR_INVALID_ARG)
+    @test bq_status(() -> bq_set_lengthscales!(bq, [-1.0])) == invalid
+    @test bq_status(() -> bq_set_magn_sigma2!(bq, 0.0)) == invalid
+    @test bq_status(() -> bq_set_extra_sigma2!(bq, -0.5)) == invalid
+    @test bq_magn_sigma2(bq) == 3.0
+end
+
+@testset "Bayesian quadrature signal variance keeps trained ARD scales" begin
+    bq = BayesianQuadrature(bq_test_config(; dimension=2, ard=1,
+                                           hyper_mode=GPR_BQ_HYPER_ML, magn_sigma2=0.0))
+    x = [0.10 0.15; 0.85 0.20; 0.30 0.80; 0.70 0.75; 0.50 0.45; 0.05 0.60]
+    bq_train!(bq, x, sin.(6.0 .* x[:, 1]) .+ 0.2 .* x[:, 2], fill(1e-6, 6))
+    trained = bq_lengthscales(bq)
+    @test abs(trained[1] - trained[2]) > 1e-3
+    bq_set_magn_sigma2!(bq, 2.5)
+    @test bq_lengthscales(bq) == trained
+    signal = bq_magn_sigma2(bq)
+    bq_set_lengthscales!(bq, trained)
+    @test bq_magn_sigma2(bq) == signal
+end
+
+@testset "Bayesian quadrature reset and basis" begin
+    bq = bq_scenario()
+    @test bq_n_observations(bq) == 1
+    bq_reset!(bq, bq_test_config(; dimension=2, ard=1))
+    @test bq_n_observations(bq) == 0
+    @test bq_dimension(bq) == 2
+    @test bq_n_lengthscales(bq) == 2
+    @test bq_status(() -> bq_integrate(bq, [0.0, 0.0], [1.0, 1.0])) ==
+          Int(GPR_ERR_NOT_TRAINED)
+    @test bq_status(() -> bq_reset!(bq, bq_test_config(; dimension=0))) ==
+          Int(GPR_ERR_INVALID_ARG)
+    @test bq_dimension(bq) == 2
+
+    bq = bq_scenario()
+    @test bq_basis(bq) == GPR_BQ_BASIS_FOLLOW_CONFIG
+    for wanted in (GPR_BQ_BASIS_CONSTANT, GPR_BQ_BASIS_NONE, GPR_BQ_BASIS_FOLLOW_CONFIG)
+        bq_set_basis!(bq, wanted)
+        @test bq_basis(bq) == wanted
+    end
+    @test bq_status(() -> bq_set_basis!(bq, GPR_BQ_BASIS_AFFINE)) ==
+          Int(GPR_ERR_INVALID_ARG)
+    @test bq_basis(bq) == GPR_BQ_BASIS_FOLLOW_CONFIG
+end
+
+@testset "Bayesian quadrature measures integrate exactly" begin
+    bq = BayesianQuadrature(bq_test_config(; use_prior_mean=1))
+    bq_train!(bq, reshape([0.2, 0.5, 0.8], 3, 1), fill(3.7, 3), zeros(3))
+    mean, _, mass = bq_integrate_measure(bq, GPR_BQ_MEASURE_GAUSSIAN, [0.0], [2.0],
+                                         [0.4], [0.09])
+    @test isapprox(mean, 3.7; atol=1e-12, rtol=0.0)
+    @test mass == 1.0
+    mean, _, mass = bq_integrate_measure(bq, GPR_BQ_MEASURE_LEBESGUE_BOX, [0.0], [2.0],
+                                         Float64[], Float64[])
+    @test isapprox(mean, 7.4; atol=1e-12, rtol=0.0)
+    @test mass == 2.0
+    mean, _, _ = bq_integrate_measure(bq, GPR_BQ_MEASURE_UNIFORM_BOX, [0.0], [2.0],
+                                      Float64[], Float64[])
+    @test isapprox(mean, 3.7; atol=1e-12, rtol=0.0)
+    uncertainty = bq_integrate_uncertainty(bq, GPR_BQ_MEASURE_GAUSSIAN, [0.0], [2.0],
+                                           [0.4], [0.09])
+    @test isapprox(uncertainty.mean, 3.7; atol=1e-12, rtol=0.0)
+    @test uncertainty.measure_mass == 1.0
+
+    affine = BayesianQuadrature(bq_test_config())
+    bq_set_basis!(affine, GPR_BQ_BASIS_AFFINE)
+    bq_train!(affine, reshape([0.1, 0.4, 0.9], 3, 1), [1.3, 1.9, 2.9], zeros(3))
+    line, _, _ = bq_integrate_measure(affine, GPR_BQ_MEASURE_GAUSSIAN, [0.0], [1.0],
+                                      [0.5], [0.04])
+    @test isapprox(line, 2.1; atol=1e-12, rtol=0.0)
+end
+
+@testset "Bayesian quadrature append, fit, selection and calibration" begin
+    bq = BayesianQuadrature(bq_test_config(; magn_sigma2=1.0, lengthscale=0.4))
+    bq_train!(bq, reshape([0.0, 0.3, 0.6], 3, 1), [0.0, 0.09, 0.36], fill(1e-8, 3))
+    bq_append!(bq, reshape([0.9, 1.0], 2, 1), [0.81, 1.0], fill(1e-8, 2); refit=false)
+    @test bq_n_observations(bq) == 5
+    @test bq_lengthscales(bq) == [0.4]
+    @test isapprox(bq_predict(bq, reshape([1.0], 1, 1)).mean[1], 1.0; atol=1e-5, rtol=0.0)
+    fit = bq_fit_hyperparameters!(bq, GPR_BQ_HYPER_ML)
+    @test fit.report.n_lengthscales == 1
+    @test fit.lengthscales == bq_lengthscales(bq)
+    @test fit.report.signal_variance == bq_magn_sigma2(bq)
+    @test isfinite(fit.report.objective)
+
+    bq = BayesianQuadrature(bq_test_config(; use_prior_mean=1))
+    bq_train!(bq, reshape([0.1, 0.9], 2, 1), [0.2, 0.4], fill(1e-6, 2))
+    candidates = reshape([0.15, 0.5, 0.52, 0.95], 4, 1)
+    reductions = bq_candidate_variance_reduction(bq, [0.0], [1.0], candidates, nothing)
+    selected = bq_select_batch_candidates(bq, [0.0], [1.0], candidates, nothing, 2)
+    best = argmax(reductions) - 1
+    @test selected.indices[1] == best
+    @test isapprox(selected.reductions[1], reductions[best + 1]; atol=1e-12, rtol=0.0)
+    @test selected.indices[2] != selected.indices[1]
+
+    bq = BayesianQuadrature(bq_test_config(; use_prior_mean=1))
+    bq_train!(bq, reshape([0.0, 0.25, 0.5, 0.75, 1.0], 5, 1),
+              [-0.6, -0.1, 0.4, 0.9, 1.4], [0.0, 1e-4, 2e-4, 1e-4, 0.0])
+    integral = bq_integrate(bq, [0.0], [1.0])
+    report = bq_integrate_report(bq, [0.0], [1.0])
+    @test report.mean == integral.mean
+    limits = reshape([0.25, 0.75, 1.0], 3, 1)
+    cumulative = bq_integrate_cumulative(bq, [0.0], limits)
+    @test length(cumulative.mean) == 3
+    @test isapprox(cumulative.covariance[3, 3], integral.variance; atol=1e-10, rtol=0.0)
+    first_draws = bq_sample_cumulative(bq, [0.0], limits, 4; seed=UInt64(7))
+    @test first_draws == bq_sample_cumulative(bq, [0.0], limits, 4; seed=UInt64(7))
+    @test bq_calibrate_loo(bq, 0.9).components == 5
+    @test length(bq_calibrate_loo_scores(bq, 0.9).z_scores) == 5
+end
+
+@testset "Bayesian quadrature explicit box" begin
+    bq = BayesianQuadrature(bq_test_config(; use_prior_mean=1))
+    bq_train_bounded!(bq, reshape([0.2, 0.5, 0.8], 3, 1), fill(3.7, 3), zeros(3),
+                      [0.0], [2.0])
+    @test bq_n_observations(bq) == 3
+    @test isapprox(bq_integrate(bq, [0.0], [2.0]).mean, 7.4; atol=1e-12, rtol=0.0)
+    @test bq_status(() -> bq_append!(bq, reshape([2.5], 1, 1), [3.7], [0.0])) ==
+          Int(GPR_ERR_INVALID_ARG)
+    @test bq_n_observations(bq) == 3
+    GPRidge.destroy!(bq)
+    @test_throws ErrorException bq_dimension(bq)
+end
+
 @testset "model" begin
     n_obs = 4
     n_coords = 6
