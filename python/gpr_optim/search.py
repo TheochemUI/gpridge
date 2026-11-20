@@ -39,7 +39,7 @@ import difflib
 import inspect
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -117,6 +117,9 @@ class SearchResult:
     raw : object
         The underlying driver result: a ``GPNEBSessionResult``, a
         :class:`~gpr_optim.dimer.GPDimer` or a ``MinimizationResult``.
+    config : gpr_optim.ResolvedConfig
+        Every setting the search ran with. Pass it as ``config=`` to the same
+        function to run the search again with the same settings.
     """
 
     converged: bool
@@ -128,6 +131,7 @@ class SearchResult:
     evaluations: list[Any] = field(repr=False)
     elapsed_s: float = float("nan")
     raw: Any = field(default=None, repr=False)
+    config: Any = field(default=None, repr=False)
 
     def write(self, path: Any, **kwargs: Any) -> None:
         """Write the result geometry to ``path``; see the subclass."""
@@ -390,8 +394,9 @@ def _check_fmax(fmax: Any, name: str = "fmax") -> float:
     return value
 
 
-def _preset_values(preset: Any) -> dict:
-    """The settings of a named preset; none for ``None``."""
+def _preset_arguments(preset: Any, band: bool) -> dict:
+    """The arguments that a named preset sets, under the names of the one-call
+    functions; none for ``None``. A dimer takes the tolerance only."""
     if preset is None:
         return {}
     if not isinstance(preset, str):
@@ -400,7 +405,11 @@ def _preset_values(preset: Any) -> dict:
         )
     from gpr_optim._core import search_preset
 
-    return search_preset(preset)
+    values = search_preset(preset)
+    chosen = {"fmax": values["force_tolerance"]}
+    if band:
+        chosen["model_profile"] = values["band_model_profile"]
+    return chosen
 
 
 def _check_steps(steps: Any) -> int | None:
@@ -411,6 +420,19 @@ def _check_steps(steps: Any) -> int | None:
             f"steps must be a positive integer (outer iterations); got {steps!r}"
         )
     return int(steps)
+
+
+def _pick(name: str, value: Any, chosen: Mapping, loaded: Any, default: Any) -> Any:
+    """The setting ``name`` of a search: the argument if the caller passed
+    one, else the value of the preset, else that of the configuration, else
+    ``default``."""
+    if value is not None and name in _config.given():
+        return value
+    if name in chosen:
+        return chosen[name]
+    if loaded is not None and name in loaded.values:
+        return loaded.values[name]
+    return default
 
 
 def _resolve_calculator(calculator: Any, candidates: Sequence[Any], what: str) -> Any:
@@ -566,8 +588,13 @@ def _build_band(
     species: Sequence | None,
     cell: Any,
     pbc: Any,
+    default_n_images: int = DEFAULT_N_IMAGES,
 ):
-    """The initial band as a list of Atoms, endpoints included."""
+    """The initial band as a list of Atoms, endpoints included.
+
+    ``default_n_images`` is the image count for a pair of endpoints when
+    ``n_images`` is None. It has no effect on a band that is passed whole.
+    """
     from gpr_optim.ase_bridge import images_from_endpoints
 
     band = as_images(reactant, argument="reactant", species=species, cell=cell, pbc=pbc)
@@ -607,7 +634,7 @@ def _build_band(
             "reactant and product have identical positions, so there is no "
             "path between them; pass two different minima"
         )
-    n_inter = DEFAULT_N_IMAGES if n_images is None else n_images
+    n_inter = default_n_images if n_images is None else n_images
     if isinstance(n_inter, bool) or int(n_inter) != n_inter or int(n_inter) < 1:
         raise InvalidArgumentError(
             f"n_images is the number of images between the endpoints and "
@@ -623,6 +650,7 @@ def _build_band(
     )
 
 
+@_config.tracks_given
 def neb(
     reactant: Any,
     product: Any = None,
@@ -644,6 +672,7 @@ def neb(
     verbose: bool = False,
     logfile: Any = None,
     trajectory: Any = None,
+    config: Any = None,
     **options: Any,
 ) -> NEBResult:
     """GP-accelerated nudged elastic band, climbing-image by default.
@@ -713,9 +742,9 @@ def neb(
     preset : str, optional
         Name of a preset of :func:`~gpr_optim.search_preset`. ``"paper"``
         holds the settings of the published runs: a tolerance of 0.0514221
-        eV/Angstrom (1e-3 Hartree/Bohr) and the ``gprd_zbl`` profile. A
-        ``fmax`` or ``model_profile`` that you pass replaces the value of
-        the preset.
+        eV/Angstrom (1e-3 Hartree/Bohr) and the ``gprd_zbl`` profile. The
+        preset replaces the values of ``config``, and a ``fmax`` or
+        ``model_profile`` that you pass replaces the value of the preset.
     seed : int, default 42
         Random seed.
     verbose : bool, default False
@@ -724,6 +753,17 @@ def neb(
         One line per oracle call, and a ``.con`` trajectory of every
         evaluated geometry with energy and forces. See
         :class:`GPNEBSession`.
+    config : str, os.PathLike, mapping, GPNEBConfig or ResolvedConfig, optional
+        The full configuration of the search: the path of a TOML or Cap'n
+        Proto file that ``gprn --config`` reads, a mapping with the same
+        tables (``{"band": {"nimages": 12}}``), a ``GPNEBConfig``, or the
+        ``config`` of an earlier result. Its values replace the library
+        defaults above; a keyword argument that you pass and the values of
+        ``preset`` replace the values of the configuration. A key that the
+        configuration leaves out takes the schema default, which is the
+        library default, as in ``gprn``. A file or a mapping needs a build
+        with Cap'n Proto support. The result records the settings it ran
+        with in ``result.config``. See :mod:`gpr_optim._config`.
     **options
         Any other keyword of :class:`GPNEBSession` (for example
         ``geometric_spring=True``) or of its ``run`` method (for example
@@ -739,6 +779,9 @@ def neb(
     InvalidArgumentError
         For an argument the search cannot use, among them an unknown
         ``preset``, ``model_profile``, ``acquisition`` or ``path_method``.
+    UnsupportedError
+        For a ``config`` file or mapping in a build without Cap'n Proto
+        support.
     """
     from gpr_optim.baker_board import resolve_model_profile
     from gpr_optim.session import GPNEBSession, map_acquisition
@@ -763,14 +806,23 @@ def neb(
             "neb() chooses the seed path with path_method='idpp' or "
             "path_method='linear', not use_idpp"
         )
-    chosen = _preset_values(preset)
-    library_neb, library_oci = _config.library_band_settings()
-    if fmax is None:
-        fmax = chosen.get("force_tolerance", library_neb["conv_tol"])
-    fmax = _check_fmax(fmax)
-    steps = _check_steps(library_neb["max_outer_iter"] if steps is None else steps)
-    if model_profile is None:
-        model_profile = chosen.get("band_model_profile")
+    chosen = _preset_arguments(preset, band=True)
+    loaded = _config.load(config, "neb")
+    base_neb, base_oci = _config.library_band_settings()
+    if loaded is not None:
+        base_neb.update(loaded.gpneb)
+        base_oci.update(loaded.ocineb)
+    fmax = _check_fmax(_pick("fmax", fmax, chosen, loaded, base_neb["conv_tol"]))
+    steps = _check_steps(
+        _pick("steps", steps, chosen, loaded, base_neb["max_outer_iter"])
+    )
+    climbing = bool(
+        _pick("climbing", climbing, chosen, loaded, base_neb["climbing_image"])
+    )
+    seed = int(_pick("seed", seed, chosen, loaded, base_neb["seed"]))
+    model_profile = _pick("model_profile", model_profile, chosen, loaded, None)
+    path_method = _pick("path_method", path_method, chosen, loaded, None)
+    default_n_images = int(_pick("n_images", None, chosen, loaded, DEFAULT_N_IMAGES))
     if model_profile is not None:
         resolve_model_profile(model_profile)
     if acquisition is not None:
@@ -794,12 +846,21 @@ def neb(
     if calculator is None:
         calculator = next((c for c in candidates if c is not None), None)
 
-    spring = float(options.get("spring_constant", library_neb["spring_constant"]))
-    alpha = float(options.get("sidpp_alpha", library_neb["sidpp_alpha"]))
+    spring = float(options.get("spring_constant", base_neb["spring_constant"]))
+    alpha = float(options.get("sidpp_alpha", base_neb["sidpp_alpha"]))
     if path_method is None:
-        path_method = _config.seed_path_method(library_neb)
+        path_method = _config.seed_path_method(base_neb)
     images = _build_band(
-        reactant, product, n_images, path_method, spring, alpha, species, cell, pbc
+        reactant,
+        product,
+        n_images,
+        path_method,
+        spring,
+        alpha,
+        species,
+        cell,
+        pbc,
+        default_n_images=default_n_images,
     )
     _check_fixed_atoms_hold(images)
     calculator = _resolve_calculator(calculator, [], "neb()")
@@ -839,13 +900,39 @@ def neb(
     try:
         prepared = session.prepare(fmax, steps, **routed["run"])
         _config.apply_attributes(
-            prepared.gpneb_config, library_neb, skip=covered | _config.NEB_OWNED
+            prepared.gpneb_config, base_neb, skip=covered | _config.NEB_OWNED
         )
-        _config.apply_attributes(prepared.ocineb_config, library_oci, skip=covered)
+        _config.apply_attributes(prepared.ocineb_config, base_oci, skip=covered)
+        if loaded is not None:
+            prepared.gp_params.update(loaded.gp_init)
         session.compute(fmax, prepared=prepared, apply=True)
     finally:
         session.close()
-    return _neb_result(session, calculator, gp, recorder, fmax)
+    result = _neb_result(session, calculator, gp, recorder, fmax)
+    cfg = prepared.gpneb_config
+    result.config = _config.record(
+        "neb",
+        {
+            "fmax": float(cfg.conv_tol),
+            "steps": int(cfg.max_outer_iter),
+            "climbing": bool(cfg.climbing_image),
+            "seed": int(cfg.seed),
+            "spring_constant": float(cfg.spring_constant),
+            "n_images": len(images) - 2,
+            "path_method": path_method,
+        },
+        {
+            "gpneb": _config.attributes(cfg),
+            "ocineb": _config.attributes(prepared.ocineb_config),
+            "gp_init": {
+                k: v
+                for k, v in prepared.gp_params.items()
+                if isinstance(v, (bool, int, float, str))
+            },
+        },
+        loaded,
+    )
+    return result
 
 
 def _neb_result(session, calculator, gp, recorder, fmax) -> NEBResult:
@@ -1002,6 +1089,7 @@ def _read_frames_with_results(path: Any) -> list:
     return list(read) if isinstance(read, list) else [read]
 
 
+@_config.tracks_given
 def dimer(
     start: Any,
     calculator: Any = None,
@@ -1023,6 +1111,7 @@ def dimer(
     verbose: bool = False,
     logfile: Any = None,
     trajectory: Any = None,
+    config: Any = None,
     **options: Any,
 ) -> DimerResult:
     """GP-accelerated dimer search for a first-order saddle point.
@@ -1073,13 +1162,14 @@ def dimer(
         cell in Angstrom, and periodicity (default open).
     model_profile : str or GPModelProfile or None, default None
         GP model profile: ``"extended"``, ``"chemgp"`` or ``"gprd_zbl"``.
-        ``None`` keeps the library profile, ``extended``, which is what
-        ``gprd`` runs.
+        ``None`` keeps ``gp.model_profile`` of ``config``, or without it the
+        library profile, ``extended``, as ``gprd`` does.
     preset : str, optional
         Name of a preset of :func:`~gpr_optim.search_preset`. The dimer takes
         its force tolerance, 0.0514221 eV/Angstrom for ``"paper"``, and keeps
-        ``model_profile``: the profile of a preset is that of a band. A
-        ``fmax`` that you pass replaces the tolerance of the preset.
+        ``model_profile``: the profile of a preset is that of a band. The
+        tolerance of the preset replaces that of ``config``, and a ``fmax``
+        that you pass replaces both.
     seed : int, default 42
         Random seed of the default mode.
     verbose : bool, default False
@@ -1087,6 +1177,20 @@ def dimer(
     logfile, trajectory
         One line per oracle call, and a ``.con`` trajectory of every
         evaluated geometry with energy and forces.
+    config : str, os.PathLike, mapping or ResolvedConfig, optional
+        The configuration of the search: the path of a TOML file, a mapping
+        with the same tables (``{"gp": {"gp_sigma2": 1e-4}}``), or the
+        ``config`` of an earlier result. A file or a mapping sets the keys of
+        the ``gp`` table that ``gprd`` applies to a dimer, which
+        ``gpr_optim._config.DIMER_KEYS`` lists: the three variances, the
+        model profile, the profiling switches, the optimiser limits and the
+        ScaLAPACK grid. Any other key, and a binary Cap'n Proto file, raise
+        :class:`~gpr_optim.errors.InvalidArgumentError`. Its values replace
+        the defaults above; a keyword argument that you pass replaces the
+        values of the configuration. A key that the configuration leaves out
+        keeps the default above. A file or a mapping needs a build with
+        Cap'n Proto support. The result records the settings it ran with in
+        ``result.config``. See :mod:`gpr_optim._config`.
     **options
         Any other keyword of :class:`GPDimer` (for example
         ``convergence_force_norm``). An unknown name raises
@@ -1101,6 +1205,9 @@ def dimer(
     InvalidArgumentError
         For an argument the search cannot use, among them an unknown
         ``preset`` or ``model_profile``.
+    UnsupportedError
+        For a ``config`` file or mapping in a build without Cap'n Proto
+        support.
     """
     from gpr_optim._core import canonical_dimer_parameters
     from gpr_optim.baker_board import resolve_model_profile
@@ -1111,14 +1218,26 @@ def dimer(
             raise InvalidArgumentError(
                 f"dimer() takes {new}=, not {old}=; the name is the same in neb()"
             )
-    chosen = _preset_values(preset)
+    chosen = _preset_arguments(preset, band=False)
+    loaded = _config.load(config, "dimer")
     library = canonical_dimer_parameters(0)
-    if fmax is None:
-        fmax = chosen.get("force_tolerance", library["T_dimer"])
-    fmax = _check_fmax(fmax)
-    steps = _check_steps(library["num_bigiter"] if steps is None else steps)
+    fmax = _check_fmax(_pick("fmax", fmax, chosen, loaded, library["T_dimer"]))
+    steps = _check_steps(_pick("steps", steps, chosen, loaded, library["num_bigiter"]))
+    seed = int(_pick("seed", seed, chosen, loaded, DEFAULT_SEED))
+    model_profile = _pick("model_profile", model_profile, chosen, loaded, None)
     if model_profile is not None:
         resolve_model_profile(model_profile)
+    max_oracle_calls = _pick("max_oracle_calls", max_oracle_calls, chosen, loaded, None)
+    max_wall_seconds = _pick("max_wall_seconds", max_wall_seconds, chosen, loaded, None)
+    if (
+        loaded is not None
+        and "convergence_force_norm" in loaded.values
+        and "convergence_force_norm" not in options
+    ):
+        options = {
+            **options,
+            "convergence_force_norm": loaded.values["convergence_force_norm"],
+        }
     if max_oracle_calls is not None and (
         isinstance(max_oracle_calls, bool) or int(max_oracle_calls) < 1
     ):
@@ -1160,6 +1279,16 @@ def dimer(
         "dimer()",
         own=_own_names(dimer),
     )
+    driver_options = dict(routed["driver"])
+    if loaded is not None:
+        driver_options["parameters"] = {
+            **{
+                k: v
+                for k, v in loaded.parameters.items()
+                if k not in _DIMER_RUN_PARAMETERS
+            },
+            **(driver_options.get("parameters") or {}),
+        }
     driver = GPDimer(
         atoms,
         oracle=calculator,
@@ -1170,7 +1299,7 @@ def dimer(
         model_profile=model_profile,
         logfile=logfile,
         trajectory=trajectory,
-        **routed["driver"],
+        **driver_options,
     )
     recorder = _Recorder()
     driver.attach(recorder)
@@ -1183,7 +1312,27 @@ def dimer(
         driver.run(fmax=fmax, **run_kwargs)
     finally:
         driver.close()
-    return _dimer_result(driver, calculator, gp, recorder, fmax)
+    result = _dimer_result(driver, calculator, gp, recorder, fmax)
+    profile = _config.encode(getattr(driver, "model_profile", None))
+    result.config = _config.record(
+        "dimer",
+        {
+            "fmax": fmax,
+            "steps": steps,
+            "seed": int(seed),
+            "model_profile": profile if isinstance(profile, str) else None,
+            "convergence_force_norm": driver.convergence_force_norm,
+            "max_oracle_calls": max_oracle_calls,
+            "max_wall_seconds": max_wall_seconds,
+        },
+        {"parameters": driver.parameters_used},
+        loaded,
+    )
+    return result
+
+
+# Parameters that the one-call dimer sets from its own arguments.
+_DIMER_RUN_PARAMETERS = frozenset({"T_dimer", "num_bigiter", "convergence_force_norm"})
 
 
 def _dimer_result(driver, calculator, gp, recorder, fmax) -> DimerResult:
@@ -1224,6 +1373,7 @@ def _minimize_stop_reason(raw: Any, config: Any) -> str:
     return "not_converged"
 
 
+@_config.tracks_given
 def minimize(
     start: Any,
     calculator: Any = None,
@@ -1239,6 +1389,7 @@ def minimize(
     verbose: bool = False,
     logfile: Any = None,
     trajectory: Any = None,
+    config: Any = None,
 ) -> MinimizeResult:
     """GP-accelerated geometry minimisation.
 
@@ -1274,6 +1425,16 @@ def minimize(
     logfile, trajectory
         One line per oracle call, and a ``.con`` trajectory of every
         evaluated geometry with energy and forces.
+    config : MinimizationConfig, mapping or ResolvedConfig, optional
+        The full configuration of the search: a ``MinimizationConfig``, a
+        flat mapping of its settings (``{"max_iter": 50}``), or the ``config``
+        of an earlier result. A keyword argument that you pass beats the
+        configuration, and the configuration beats the defaults above. With a
+        mapping, a setting that it leaves out keeps the default above. The
+        TOML and Cap'n Proto files of ``gprn`` and ``gprd`` have no
+        minimisation settings, so a file path raises. The result records the
+        settings it ran with in ``result.config``. See
+        :mod:`gpr_optim._config`.
 
     Returns
     -------
@@ -1286,9 +1447,14 @@ def minimize(
         neb_oracle_from_calculator,
     )
 
+    loaded = _config.load(config, "minimize")
     cfg = MinimizationConfig()
-    fmax = _check_fmax(cfg.conv_tol if fmax is None else fmax)
-    steps = _check_steps(cfg.max_iter if steps is None else steps)
+    if loaded is not None:
+        _config.apply_attributes(cfg, loaded.attributes, skip=_config.MINIMIZE_OWNED)
+    fmax = _check_fmax(_pick("fmax", fmax, {}, loaded, cfg.conv_tol))
+    steps = _check_steps(_pick("steps", steps, {}, loaded, cfg.max_iter))
+    seed = int(_pick("seed", seed, {}, loaded, cfg.seed))
+    max_oracle_calls = _pick("max_oracle_calls", max_oracle_calls, {}, loaded, None)
     if max_oracle_calls is not None and (
         isinstance(max_oracle_calls, bool) or int(max_oracle_calls) < 1
     ):
@@ -1335,6 +1501,17 @@ def minimize(
     )
     forces = -np.asarray(raw.g_final, dtype=np.float64).reshape(-1, 3)
     energy = float(raw.e_final)
+    record = _config.record(
+        "minimize",
+        {
+            "fmax": fmax,
+            "steps": int(cfg.max_iter),
+            "seed": int(cfg.seed),
+            "max_oracle_calls": int(cfg.max_oracle_calls) or None,
+        },
+        {"minimization": _config.attributes(cfg)},
+        loaded,
+    )
     return MinimizeResult(
         converged=bool(raw.converged),
         stop_reason=_minimize_stop_reason(raw, cfg),
@@ -1350,6 +1527,7 @@ def minimize(
         forces=forces,
         iterations=int(raw.total_iterations),
         energy_trajectory=list(raw.energy_trajectory),
+        config=record,
     )
 
 

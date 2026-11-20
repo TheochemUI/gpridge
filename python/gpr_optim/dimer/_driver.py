@@ -13,6 +13,7 @@ the accumulated training set + fitted theta + layered-chain config.
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from typing import Any, Optional
 
 import numpy as np
@@ -105,6 +106,12 @@ class GPDimer(ObservableDriver):
         report goes to standard error, and level 0 writes none of it. The
         one-shot diagnostics that the library prints with ``fprintf`` (the
         ``[hssvd]`` conditioning line) are not part of that report.
+    parameters : mapping, optional
+        Entries of ``default_parameters()`` that replace the dimer settings
+        (for example ``{"gp_sigma2": 1e-4}``). The ``fmax`` and ``steps`` of
+        :meth:`run` and ``convergence_force_norm``, when given, replace the
+        entries in turn. Unknown names raise when the search starts.
+        :attr:`parameters_used` lists what the last run used.
     convergence_force_norm : {"l2", "linf", "max_force_on_atom"}, optional
         Norm of the midpoint force that ``fmax`` is compared with. The
         default ``None`` keeps the L2 norm of the whole force vector.
@@ -150,6 +157,7 @@ class GPDimer(ObservableDriver):
         logfile: Any = None,
         trajectory: Any = None,
         convergence_force_norm: Any = None,
+        parameters: Optional[Mapping[str, Any]] = None,
     ):
         self.atoms = atoms.copy()
         """Working copy of the start geometry. After :meth:`run` it holds the
@@ -163,6 +171,8 @@ class GPDimer(ObservableDriver):
         self.verbose = bool(verbose)
         self.model_profile = model_profile
         self.convergence_force_norm = _resolve_force_norm(convergence_force_norm)
+        self.parameters = dict(parameters) if parameters else {}
+        self.parameters_used: dict = {}
 
         n_atoms = len(self.atoms)
         frozen = _frozen_indices(self.atoms)
@@ -254,12 +264,13 @@ class GPDimer(ObservableDriver):
             Force criterion in eV/Angstrom: the search stops as converged when
             the norm of the force on the dimer midpoint, the L2 norm unless
             ``convergence_force_norm`` selects another, is below it. The
-            default ``None`` keeps ``T_dimer`` of the dimer parameters, 0.1,
-            which ``gprd`` uses too.
+            default ``None`` keeps ``T_dimer`` of the dimer parameters: the
+            value in ``parameters``, else 0.1, which ``gprd`` uses too.
         steps : int, optional
             Limit on the outer relaxation phases, the alternations between the
             surrogate and the oracle. The default ``None`` keeps
-            ``num_bigiter`` of the dimer parameters, 300, as in ``gprd``.
+            ``num_bigiter`` of the dimer parameters: the value in
+            ``parameters``, else 300, as in ``gprd``.
         max_oracle_calls : int, optional
             Limit on evaluations of the true potential, the index stencil
             included. The search stops before a call that would exceed it, so
@@ -289,12 +300,18 @@ class GPDimer(ObservableDriver):
         # translation methods and every tolerance at zero; the search needs
         # the settings gprd runs with.
         params.update(canonical_dimer_parameters(1 if self.verbose else 0))
+        params.update(self.parameters)
         if fmax is not None:
             params["T_dimer"] = float(fmax)
         if self.convergence_force_norm is not None:
             params["convergence_force_norm"] = self.convergence_force_norm
         if steps is not None:
             params["num_bigiter"] = int(steps)
+        self.parameters_used = {
+            k: v
+            for k, v in params.items()
+            if k != "report_level" and isinstance(v, (bool, int, float, str))
+        }
 
         # The dimer's coordinates, observations and orientation cover the
         # moving atoms only; the potential still sees every atom.
