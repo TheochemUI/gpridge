@@ -305,16 +305,11 @@ bool Pullback::meanHessianVector(const Coord& training,
     // Affine Cartesian charts have exactly zero descriptor curvature.
     if (!dynamic_cast<const geometry::AffineCoordinateChart*>(&coordinates) &&
         direction.norm() > 0.0) {
-        const double norm = direction.norm();
-        const Eigen::VectorXd unit = direction / norm;
-        const double step =
-            std::pow(std::numeric_limits<double>::epsilon(), 0.2);
         const Eigen::MatrixXd curvature =
-            (norm / (12.0 * step)) *
-            (8.0 * (coordinates.jacobian(position + step * unit) -
-                    coordinates.jacobian(position - step * unit)) -
-             (coordinates.jacobian(position + 2.0 * step * unit) -
-              coordinates.jacobian(position - 2.0 * step * unit)));
+            coordinates.directionalJacobian(position, direction);
+        if (curvature.rows() != jacobian.rows() ||
+            curvature.cols() != jacobian.cols())
+            return false;
         result += curvature.transpose().cast<long double>() * gradient;
     }
     action = result.cast<double>();
