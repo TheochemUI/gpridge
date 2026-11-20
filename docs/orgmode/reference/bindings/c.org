@@ -394,20 +394,22 @@ extends the one-nat evidence criterion of the dimer to the energy: a force
 error, in the chosen norm, or an energy error that exceeds the posterior
 standard deviation adds half the squared ratio minus one half nats against
 the posterior. Forces alone are never judged: a call without energies is
-refused. The evidence is a budget kept in the model: it accumulates over
-every judged row since the last fit, so rows judged one call at a time cost
-what the same rows cost in one call, and the rows contradict the posterior
-when the running total reaches one nat. Every later call stays contradicted
-until =gpr_model_train*=, =gpr_model_update= or
+refused, as is a call with any non-finite position, energy or gradient
+component; both return =GPR_ERR_INVALID_ARG=. The evidence is a budget kept
+in the model: it accumulates over every judged row since the last fit, so
+rows judged one call at a time cost what the same rows cost in one call, and
+the rows contradict the posterior when the running total reaches one nat.
+Every later call stays contradicted until =gpr_model_train*=, =gpr_model_update= or
 =gpr_model_train_warm_checked= resets the total; =gpr_model_append_fixed_checked=
 keeps it. A row is charged whether or not the caller appends it. Within the
 budget every judged force and energy error is below sqrt(3) posterior
 standard deviations. The verdict is =GPR_ROWS_CONSISTENT=,
 =GPR_ROWS_CONTRADICTED= or =GPR_ROWS_UNMEASURABLE=, and the running total
 is returned when requested. The evidence is a refit heuristic: it treats
-each component as an independent Gaussian surprise, ignores the covariances
-between energy, forces and rows, is not a Bayes factor, and bounds neither
-an action nor a rate computed from the posterior. Rows the posterior
+each row's energy error and force-norm error as independent Gaussian
+surprises, ignores covariance between those summaries and between rows, is
+not a Bayes factor, and bounds neither an action nor a rate computed from
+the posterior. Rows the posterior
 explains can be appended with =gpr_model_append_fixed_checked=, which keeps
 the fitted hyperparameters; contradicted rows call for a refit.
 =gpr_model_train_warm_checked= is that refit: it starts the optimizer at the

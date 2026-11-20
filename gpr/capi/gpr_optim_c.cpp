@@ -1953,10 +1953,11 @@ int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
     if (force_norm != GPR_NORM_L2 && force_norm != GPR_NORM_LINF &&
         force_norm != GPR_NORM_MAX_ATOM)
         return fail(GPR_ERR_INVALID_ARG, "force_norm is not a gpr_conv_norm_t");
-    for (int i = 0; i < n_rows; ++i)
-        if (!std::isfinite(E[i]))
-            return fail(GPR_ERR_INVALID_ARG,
-                        "measured energies must be finite");
+    if (!all_finite(R, static_cast<long>(grid)) || !all_finite(E, n_rows) ||
+        !all_finite(G, static_cast<long>(grid)))
+        return fail(
+            GPR_ERR_INVALID_ARG,
+            "measured positions, energies and gradients must be finite");
 
     gpr::Observation rows;
     rows.R = Eigen::Map<const gpr::FieldMatrixd>(R, n_rows, n_coords);
@@ -1967,6 +1968,7 @@ int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
     double evidence_total = 0.0;
     const auto outcome = model->model->measuredRowsWithinEvidenceBudget(
         rows, static_cast<ConvergenceNormType>(force_norm),
+        model->model->reportedVarianceCalibrationFactor(),
         model->evidence_spent, evidence_total);
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
     if (outcome == Verdict::Unmeasurable) {

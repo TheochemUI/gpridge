@@ -527,12 +527,14 @@ public:
     /// reaches one nat, so rows judged one call at a time cost what the same
     /// rows cost in one call. Unmeasurable (the total is ~evidence_spent~)
     /// when the forces cannot be judged, or an energy, its prediction or its
-    /// variance is not finite. A heuristic of independent Gaussian surprises:
-    /// it ignores covariances and bounds no quantity derived from the
-    /// posterior.
+    /// variance is not finite. ~force_variance_calibration~ is the explicit
+    /// multiplier for the force variance and must be finite and at least one.
+    /// A heuristic of independent Gaussian surprises: it ignores covariances
+    /// and bounds no quantity derived from the posterior.
     MeasuredRowVerdict measuredRowsWithinEvidenceBudget(
         const Observation& rows, ConvergenceNormType force_norm,
-        double evidence_spent, double& evidence_total);
+        double force_variance_calibration, double evidence_spent,
+        double& evidence_total);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept
