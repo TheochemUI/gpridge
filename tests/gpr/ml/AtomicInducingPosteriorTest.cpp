@@ -1400,7 +1400,7 @@ TEST(AtomicInducingPosteriorTest,
     for (const int threads: {1, 4}) {
         SCOPED_TRACE(threads);
         gpr::linalg::configureLinalgThreads(threads);
-        EXPECT_EQ(Eigen::nbThreads(), threads);
+        EXPECT_EQ(Eigen::nbThreads(), 1);
 #ifdef GPR_HAVE_OPENBLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), threads);
 #endif

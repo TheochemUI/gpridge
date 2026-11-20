@@ -323,6 +323,7 @@ struct CellSnapshot {
     Eigen::MatrixXd pred_g;
     Eigen::VectorXd pred_var;
     std::string band_con;
+    int oracle_calls = 0;
 };
 
 CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
@@ -425,6 +426,7 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
             return evaluateEvbGradient(cell, x);
         };
         auto neb_res = gpr::neb::gpNEB(oracle, cell.rA, cell.rB, 4, neb_cfg);
+        snap.oracle_calls = neb_res.oracle_calls;
         std::vector<Eigen::VectorXd> band_pos;
         std::vector<double> band_e;
         std::vector<Eigen::VectorXd> band_g;
@@ -751,6 +753,12 @@ TEST(DeterministicRanksThreadsTest,
         st.initialize(64, nprow);
         int c0 = 0, ccount = 0;
         st.col_block_range(nmodes, c0, ccount);
+        const int local_active = ccount > 0 ? 1 : 0;
+        int active_ranks = 0;
+        MPI_Allreduce(&local_active, &active_ranks, 1, MPI_INT, MPI_SUM,
+                      MPI_COMM_WORLD);
+        EXPECT_EQ(active_ranks, np)
+            << "distributed TSQR silently left a rank idle";
         const gpr::EigenMatrix local_design = Design.middleCols(c0, ccount);
         for (const int thr: {1, 2, 4}) {
             gpr::linalg::configureLinalgThreads(thr);
@@ -875,6 +883,8 @@ TEST(DeterministicRanksThreadsTest,
                     "pred_var " + tag);
 
                 ASSERT_FALSE(got.band_con.empty()) << tag;
+                EXPECT_EQ(got.oracle_calls, ref.oracle_calls)
+                    << "oracle call-count mismatch for " << tag;
                 if (!ref.band_con.empty()) {
                     EXPECT_EQ(got.band_con, ref.band_con)
                         << "band.con byte mismatch vs np=1 t=1 for " << tag;
@@ -895,6 +905,10 @@ TEST(DeterministicRanksThreadsTest,
                     ASSERT_TRUE(static_cast<bool>(out)) << out_path;
                     out.write(got.band_con.data(), static_cast<std::streamsize>(
                                                        got.band_con.size()));
+                    std::ofstream calls(out_path + ".calls", std::ios::binary);
+                    ASSERT_TRUE(static_cast<bool>(calls))
+                        << out_path << ".calls";
+                    calls << got.oracle_calls << '\n';
                 }
             }
         }
