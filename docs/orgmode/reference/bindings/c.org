@@ -350,7 +350,10 @@ explains can be appended with =gpr_model_append_fixed_checked=, which keeps
 the fitted hyperparameters; contradicted rows call for a refit.
 =gpr_model_train_warm_checked= is that refit: it starts the optimizer at the
 hyperparameters of the last fit, as the dimer's own refit does, instead of
-the data-derived defaults.
+the data-derived defaults. It refuses any non-finite position, energy or
+gradient component with =GPR_ERR_INVALID_ARG= and leaves the model as it
+was. Both calls refuse a =NULL= or destroyed model with
+=GPR_ERR_NULL_HANDLE= before they examine any buffer.
 
 * Example: a local band and a periodic band
 

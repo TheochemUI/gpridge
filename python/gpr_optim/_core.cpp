@@ -2174,14 +2174,16 @@ NB_MODULE(_core, m) {
                             "model not trained; call optimize() first");
             if (observations.R.rows() <= 0 ||
                 observations.R.cols() != self.fullFitCoordinateCount() ||
+                !observations.R.allFinite() ||
                 observations.E.rows() != observations.R.rows() ||
-                observations.E.cols() != 1 ||
+                observations.E.cols() != 1 || !observations.E.allFinite() ||
                 observations.G.rows() != observations.R.rows() ||
-                observations.G.cols() != observations.R.cols()) {
+                observations.G.cols() != observations.R.cols() ||
+                !observations.G.allFinite()) {
               raise_gpridge(
                   "InvalidArgumentError",
                   "observations must be non-empty with the fitted coordinate "
-                  "count and matched E/G rows");
+                  "count and matched finite R/E/G rows");
             }
             {
               nb::gil_scoped_release release;

@@ -408,6 +408,18 @@ def test_core_evidence_gate_appends_and_refits_with_exact_counts():
     assert np.isfinite(refitted) and refitted > 0.0
     assert abs(refitted - fitted_lengthscale) > 1e-3
 
+    # A warm refit refuses non-finite rows, as rows_agree does, and keeps the
+    # fitted hyperparameters.
+    for name, index, value in (("R", (1, 3), np.nan), ("E", (0, 0), np.inf),
+                               ("G", (2, 0), -np.inf)):
+        poisoned = _stack(obs, _dimer_row(1.1))
+        array = getattr(poisoned, name).copy()
+        array[index] = value
+        setattr(poisoned, name, array)
+        with pytest.raises(InvalidArgumentError):
+            gp.train_warm(poisoned, cfg)
+        assert gp.get_length_scales()[0] == refitted
+
 
 def test_core_rows_agree_judges_energy_and_budget_arguments():
     gp, _, _ = _dimer_core_gp()
