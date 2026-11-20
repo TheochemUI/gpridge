@@ -110,12 +110,12 @@ print("linalg backend:", backend)
 print("nvidia-smi on PATH:", shutil.which("nvidia-smi") is not None)
 #+end_src
 
-The output depends on the build and the host. On the CPU build used for
-this page:
+The output depends on the build and the host. On a CPU host without
+=nvidia-smi=:
 
 #+DOC_OUTPUT:
 #+begin_example
-linalg backend: eigen
+linalg backend: <reason>
 nvidia-smi on PATH: False
 #+end_example
 
