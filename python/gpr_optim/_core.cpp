@@ -49,6 +49,7 @@
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/PeriodicBand.h"
+#include "gpr/neb/Presets.h"
 #include "gpr/neb/Session.h"
 #include "gpr/optimization/GPMinimizer.h"
 #include "gpr/policy/TrainingPolicy.h"
@@ -1441,6 +1442,29 @@ NB_MODULE(_core, m) {
         "The dimer settings gprd runs with (separation, rotation and\n"
         "translation methods, tolerances, phase limits) as a parameter dict\n"
         "to merge into default_parameters().");
+
+  m.def(
+      "search_preset",
+      [](const std::string &name) {
+        const gpr::neb::Preset &preset = gpr::neb::findPreset(name);
+        nb::dict d;
+        d["force_tolerance"] = preset.force_tolerance;
+        d["band_model_profile"] = preset.band_model_profile;
+        return d;
+      },
+      "name"_a,
+      "The settings of a named preset: the force tolerance (eV/Angstrom) and\n"
+      "the GP model profile of a band search. Raises InvalidArgumentError\n"
+      "for an unknown name.");
+
+  m.def(
+      "apply_search_preset",
+      [](gpr::neb::GPNEBConfig &config, const std::string &name) {
+        gpr::neb::applyPreset(config, name);
+      },
+      "config"_a, "name"_a,
+      "Set conv_tol and model_profile of a GPNEBConfig to those of a named\n"
+      "preset. Raises InvalidArgumentError for an unknown name.");
 
   // --- Atoms configuration initialization ---
   m.def(

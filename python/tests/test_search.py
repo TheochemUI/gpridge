@@ -270,6 +270,72 @@ def test_dimer_and_minimize_run_with_the_library_settings(monkeypatch, near_sadd
     assert configs == [(library.conv_tol, library.max_iter, 0)] == [(0.005, 500, 0)]
 
 
+def test_the_paper_preset_sets_the_tolerance_and_the_profile_of_a_band(
+    monkeypatch, reactant, product
+):
+    from gpr_optim._core import GPNEBConfig, OCINEBConfig
+
+    gpneb, ocineb = _band_settings(monkeypatch, reactant, product, lj(), preset="paper")
+    assert _changed(gpneb, _config.attributes(GPNEBConfig())) == {
+        "conv_tol": 0.0514221,
+        "has_initial_path": True,
+        "model_profile": gpr_optim.GPModelProfile.GPRD_ZBL,
+        "n_atoms": 5,
+        "verbose": False,
+    }
+    assert _changed(ocineb, _config.attributes(OCINEBConfig())) == {
+        "force_tolerance": 0.0514221
+    }
+
+
+def test_an_argument_replaces_the_value_of_the_preset(monkeypatch, reactant, product):
+    gpneb, ocineb = _band_settings(
+        monkeypatch, reactant, product, lj(), preset="paper", fmax=0.2
+    )
+    assert (gpneb["conv_tol"], ocineb["force_tolerance"]) == (0.2, 0.2)
+    assert gpneb["model_profile"] == gpr_optim.GPModelProfile.GPRD_ZBL
+    gpneb, ocineb = _band_settings(
+        monkeypatch, reactant, product, lj(), preset="paper", model_profile="extended"
+    )
+    assert (gpneb["conv_tol"], ocineb["force_tolerance"]) == (0.0514221, 0.0514221)
+    assert gpneb["model_profile"] == gpr_optim.GPModelProfile.EXTENDED
+
+
+def test_a_dimer_takes_the_tolerance_of_the_preset_and_keeps_its_profile(
+    monkeypatch, near_saddle
+):
+    from gpr_optim.dimer import GPDimer
+
+    runs = []
+
+    def run(self, fmax=None, steps=None, **kwargs):
+        runs.append((fmax, steps, self.model_profile))
+        raise _Stop
+
+    monkeypatch.setattr(GPDimer, "run", run)
+    for kwargs in ({"preset": "paper"}, {"preset": "paper", "fmax": 0.2}):
+        with pytest.raises(_Stop):
+            gpr_optim.dimer(near_saddle, lj(), **kwargs)
+    assert runs == [(0.0514221, 300, None), (0.2, 300, None)]
+
+
+@pytest.mark.parametrize(
+    ("preset", "message"),
+    [
+        ("published", "unknown preset 'published'; known presets: paper"),
+        ("Paper", "unknown preset 'Paper'; known presets: paper"),
+        (1, "preset must be the name of a preset, such as 'paper'; got 1"),
+    ],
+)
+def test_an_unknown_preset_raises_invalid_argument_error(
+    reactant, product, near_saddle, preset, message
+):
+    with pytest.raises(InvalidArgumentError, match=message):
+        gpr_optim.neb(reactant, product, lj(), preset=preset)
+    with pytest.raises(InvalidArgumentError, match=message):
+        gpr_optim.dimer(near_saddle, lj(), preset=preset)
+
+
 def test_the_name_checks_of_the_library_raise_invalid_argument_error(reactant, product):
     from gpr_optim.ase_bridge import images_from_endpoints
     from gpr_optim.baker_board import resolve_model_profile

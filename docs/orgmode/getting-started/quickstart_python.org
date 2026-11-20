@@ -65,7 +65,8 @@ straight band is slow, so the call asks for an IDPP band, which keeps the
 distances between atoms close to those of the endpoints. Every other
 setting is the library default: 8 images between the endpoints, a force
 tolerance of 0.05 eV/Angstrom, the =extended= GP model profile and the TPE
-acquisition.
+acquisition. To run with the settings of the paper, a tolerance of 0.0514221
+eV/Angstrom and the =gprd_zbl= profile, add =preset="paper"= to the call.
 
 * Step 2: read the NEB result
 

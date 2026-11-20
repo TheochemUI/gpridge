@@ -663,6 +663,15 @@ cli = "none"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "gp.model_profile"
+type = "string"
+default = "`extended`"
+doc = "One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error."
+capnp = "GprModel.modelProfile"
+cli = "`--gp-model-profile`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "gp.no_output_norm"
 type = "bool"
 default = "`false`"

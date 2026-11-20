@@ -300,6 +300,24 @@ void GpInitializationOverrides::apply(gpr::InputParameters& parameters) const
     if (tolerance_sol) parameters.tolerance_sol.value = *tolerance_sol;
 }
 
+std::string readGpModelProfile(gpr::schema::InputParameters::Reader params)
+{
+    return params.getGpr().getModelProfile().cStr();
+}
+
+gpr::GPModelProfile parseGpModelProfile(const std::string& name)
+{
+    if (name == "chemgp" || name == "chem_gp" || name == "CHEMGP")
+        return gpr::GPModelProfile::CHEMGP;
+    if (name == "gprd_zbl" || name == "gprd-zbl" || name == "GPRD_ZBL" ||
+        name == "zbl")
+        return gpr::GPModelProfile::GPRD_ZBL;
+    if (name == "extended" || name == "EXTENDED")
+        return gpr::GPModelProfile::EXTENDED;
+    throw std::invalid_argument("Unknown gp.model_profile: " + name +
+                                " (expected chemgp, gprd_zbl or extended)");
+}
+
 GpInitializationOverrides readGpInitializationOverrides(
     gpr::schema::InputParameters::Reader params)
 {
@@ -529,6 +547,7 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.disable_output_normalization =
         gpr_model.getDisableOutputNormalization();
     config.use_zbl_prior_mean = gpr_model.getUseZblPriorMean();
+    config.model_profile = parseGpModelProfile(readGpModelProfile(params));
 
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();

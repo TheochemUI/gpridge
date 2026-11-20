@@ -243,7 +243,8 @@ void setUpProblemFromCon(
     const char* seed_archive_dir = nullptr,
     const char* environment_types_path = nullptr, bool check_gradient = false,
     bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
-    int report_level_override = -1, bool seed_con_forces = false)
+    int report_level_override = -1, bool seed_con_forces = false,
+    std::string* config_model_profile = nullptr)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -251,6 +252,11 @@ void setUpProblemFromCon(
         gpr::io::UnifiedConfigMessage config(
             config_file, gpr::io::UnifiedConfigMethod::Dimer);
         gpr::io::applyDimerConfigFromCapnp(config.reader(), parameters);
+        if (config_model_profile) {
+            *config_model_profile =
+                gpr::io::readGpModelProfile(config.reader());
+            (void)gpr::io::parseGpModelProfile(*config_model_profile);
+        }
     }
 #else
     if (config_file) {
@@ -258,6 +264,7 @@ void setUpProblemFromCon(
         fm.readInputFile(config_file, parameters);
     }
     (void)config_file;
+    (void)config_model_profile;
 #endif
     if (report_level_override >= 0)
         parameters.report_level.value = report_level_override;
@@ -649,6 +656,7 @@ struct CliArgs {
     bool lognormal_magn_prior = false;
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
+    bool model_profile_provided = false;
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
@@ -1629,6 +1637,7 @@ CliArgs parseCli(int argc, char** argv)
                    .help("gp-model-profile {chemgp|gprd_zbl|extended}")
                    .handler([&](std::string_view value) {
                        args.model_profile = std::string(value);
+                       args.model_profile_provided = true;
                    }));
 
     parser.add(Option("--use-psis-laplace")
@@ -1883,6 +1892,14 @@ gpr::GPModelProfile parseModelProfile(const std::string& profile)
     if (profile == "extended" || profile == "EXTENDED")
         return gpr::GPModelProfile::EXTENDED;
     throw std::invalid_argument("unknown --gp-model-profile value: " + profile);
+}
+
+// gp.model_profile of a --config file sets the profile unless
+// --gp-model-profile is on the command line, which replaces the file value.
+void applyConfigModelProfile(const std::string& config_profile, CliArgs& cli)
+{
+    if (!config_profile.empty() && !cli.model_profile_provided)
+        cli.model_profile = config_profile;
 }
 
 int parseConvergenceForceNorm(const std::string& norm)
@@ -3519,6 +3536,7 @@ static int runGprd(int argc, char** argv)
 #endif
         std::vector<int> archive_z;
         std::array<double, 9> archive_box{};
+        std::string config_model_profile;
         setUpProblemFromCon(
             cli.pos_file.c_str(), nullableCStr(cli.config_file),
             nullableCStr(cli.orient_file), atomic_dimer, parameters, &archive_z,
@@ -3526,9 +3544,10 @@ static int runGprd(int argc, char** argv)
             nullableCStr(cli.gp_environment_types), cli.gp_fit_check_gradient,
             cli.gp_nonperiodic, nullableCStr(cli.curvature_mode),
             cli.report_level_provided ? cli.report_level : -1,
-            cli.gp_seed_con_forces);
+            cli.gp_seed_con_forces, &config_model_profile);
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
+        applyConfigModelProfile(config_model_profile, cli);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
         const bool has_seed_kernel = applySeedKernel(

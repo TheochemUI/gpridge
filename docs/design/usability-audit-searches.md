@@ -88,7 +88,7 @@ gprd --pos start.con --potential lj
 
 - `gprn` and `gprd` read TOML only in a build with `-Duse_capnp=true`, and the default of that option is false. In the common build `gprn --config` prints `--config requires a build with use_capnp=true`, and `gprd --config` reads the file as `key = value` lines: a TOML file passes without an error, its section headers are skipped, and only the keys that carry a name of the text format take effect.
 - In a build with `use_capnp`, `gprd --config` reads a path that ends in `.toml` as TOML and any other path as a binary Cap'n Proto file.
-- No key sets the model profile. A TOML run still needs `--gp-model-profile gprd_zbl` on the command line to match the paper.
+- At the time of the audit no key set the model profile. `gp.model_profile` now sets it for `gprn` and `gprd`.
 - `[band] converged_force` and `[run] converged_force` are two keys for one setting.
 - Python has no TOML reader, so one file cannot drive both interfaces.
 
@@ -97,7 +97,7 @@ gprd --pos start.con --potential lj
 - The C API has every search: `gpr_neb_search_gp`, `gpr_ocineb_search`, `gpr_dimer_search_report`, `gpr_minimize`. A call needs an oracle callback with a `user_data` pointer, a `gpr_atoms_t` descriptor, a `gpr_model_config_t` and a `gpr_neb_config_t` or `gpr_dimer_config_t` (each with a `*_defaults()` function), flat coordinate arrays and the counts. That is about 30 lines with error handling, which is normal for C.
 - The reports are versioned by size, so the caller sets `struct_size`. The C reference documents this.
 - The C++ `gpr::neb::gpNEB` and `runOCINEB` take config structs with C++ initialisers that differ from the CLI defaults.
-- This branch changes none of it. The C and C++ interfaces are for programs that embed the library, and the gain here is in the Python layer and the documents.
+- This branch adds `gpr::neb::applyPreset`, which sets the named preset `paper` on a `GPNEBConfig`, and changes nothing else here. The C and C++ interfaces are for programs that embed the library, and the gain here is in the Python layer and the documents.
 
 ## Documentation
 
@@ -125,7 +125,7 @@ The new calls are thin wrappers over the classes above. They add no search code.
 - A result holds the geometry (or band), energies, forces, the oracle-call count, the stop reason, a `converged` flag and the trained `gp`. A band result marks which energies were measured.
 - A starting point is an `Atoms`, a list of `Atoms`, a `.con`, `.xyz` or other file, or an array with `species`. A band result is a valid start for `dimer`, and a result is a valid start for a second call of the same function.
 - `dimer` takes an optional initial `mode`, or `towards=` a second geometry. The default is documented: a random direction over the moving atoms, drawn from `seed`.
-- A setting that no argument names keeps the library default. For `neb` that is a force tolerance of 0.05 eV/Angstrom, the extended profile, the TPE acquisition and a linear band with `n_images=8`, as in `gprn`; for `dimer` the `T_dimer` of 0.1 eV/Angstrom, as in `gprd`; for `minimize` 0.005 eV/Angstrom. `gprn` differs in one default: it fits the hyperparameters with rgmin L-BFGS, and the library with SCG. The paper values are arguments: `fmax=0.0514221, model_profile="gprd_zbl"`.
+- A setting that no argument names keeps the library default. For `neb` that is a force tolerance of 0.05 eV/Angstrom, the extended profile, the TPE acquisition and a linear band with `n_images=8`, as in `gprn`; for `dimer` the `T_dimer` of 0.1 eV/Angstrom, as in `gprd`; for `minimize` 0.005 eV/Angstrom. `gprn` differs in one default: it fits the hyperparameters with rgmin L-BFGS, and the library with SCG. The paper values are the named preset `paper`: `neb(..., preset="paper")` sets the tolerance of 0.0514221 eV/Angstrom and the `gprd_zbl` profile, and `dimer(..., preset="paper")` the tolerance only. An argument that is passed replaces the value of the preset.
 - The names match across the two calls (`calculator`, `fmax`, `steps`, `seed`, `gp`, `verbose`, `logfile`, `trajectory`). An old name from the class API (`oracle`, `climb`, `orient`, `use_idpp`) raises an error that names the new one.
 - An error names the argument and what to pass. An unknown keyword gets a suggestion, drawn from the wrapper and from the class behind it.
 - `GPDimer` gains `forces`, `curvature` and `energy_zero_level`. Without `fmax` and `steps`, `GPDimer.run` keeps the `T_dimer` and `num_bigiter` of the dimer parameters, 0.1 eV/Angstrom and 300 as in `gprd`, where it used 0.05 and 200.
@@ -135,8 +135,8 @@ Three pages cover the new calls: a Python quickstart, a how-to for starting poin
 
 ## What is left
 
-- The paper values are not a default anywhere. Making them the library default would change the numerics of every run and every test baseline, so the branch keeps the library defaults in every interface, and a run with the paper values passes them.
-- `gprn` has no model-profile key, and Python has no TOML reader. A `gpr_optim.run_toml(path)` that reads the `gprn` file format would give one configuration for both interfaces. It is not part of this branch.
+- The paper values are not a default anywhere. Making them the library default would change the numerics of every run and every test baseline, so the branch keeps the library defaults in every interface. A Python run asks for them with `preset="paper"`, and a `gprn` run passes the two flags or sets `band.converged_force` and `gp.model_profile`.
+- Python has no TOML reader. A `gpr_optim.run_toml(path)` that reads the `gprn` file format would give one configuration for both interfaces. It is not part of this branch.
 - A continued `neb` rebuilds the surrogate. The band engine does not read observations from a Python `GaussianProcess`. The shared `gp` collects the observations, and `dimer` uses them. Seeding the band engine would be a change in C++.
 - The NEB result carries surrogate energies for unmeasured images. A final pass that measures every image would make the band energies exact at a cost of `n_images` calls. `neb` does not do it, because the call count is the quantity the search minimises.
 - `neb` accepts `FixAtoms` only if the fixed atoms are identical in every image. Other constraints are refused.

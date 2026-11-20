@@ -1823,6 +1823,7 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.per_image_knn = neb_cfg.per_image_knn;
     a.disable_output_norm = neb_cfg.disable_output_normalization;
     a.output_scale_floor = neb_cfg.output_scale_floor;
+    a.model_profile = gpr::io::readGpModelProfile(params);
     a.profile_predict_mean = params.getGpr().getProfilePredictMean();
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
     a.profile_gradient_split = params.getGpr().getProfileGradientSplit();

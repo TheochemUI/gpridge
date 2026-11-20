@@ -19,6 +19,10 @@ searched (the band, the dimer midpoint or the whole geometry), as in the
 ``--converged-force`` flag of ``gprn`` and ``gprd``. It is not ASE's
 largest per-atom force.
 
+A setting that no argument names keeps the library default. The settings of
+the published runs are the named preset ``"paper"``: pass
+``preset="paper"`` to :func:`neb` or :func:`dimer`.
+
 Example::
 
     import gpr_optim
@@ -386,6 +390,19 @@ def _check_fmax(fmax: Any, name: str = "fmax") -> float:
     return value
 
 
+def _preset_values(preset: Any) -> dict:
+    """The settings of a named preset; none for ``None``."""
+    if preset is None:
+        return {}
+    if not isinstance(preset, str):
+        raise InvalidArgumentError(
+            f"preset must be the name of a preset, such as 'paper'; got {preset!r}"
+        )
+    from gpr_optim._core import search_preset
+
+    return search_preset(preset)
+
+
 def _check_steps(steps: Any) -> int | None:
     if steps is None:
         return None
@@ -622,6 +639,7 @@ def neb(
     pbc: Any = None,
     model_profile: Any = None,
     acquisition: str | None = None,
+    preset: str | None = None,
     seed: int = DEFAULT_SEED,
     verbose: bool = False,
     logfile: Any = None,
@@ -663,8 +681,9 @@ def neb(
     climbing : bool, default True
         Let the highest image climb to the saddle point.
     fmax : float, optional
-        Force tolerance of the band in eV/Angstrom. The default is
-        ``GPNEBConfig.conv_tol``, 0.05.
+        Force tolerance of the band in eV/Angstrom. The default is the
+        tolerance of ``preset``, or without one ``GPNEBConfig.conv_tol``,
+        0.05.
     steps : int, optional
         Outer-iteration budget. The default is ``GPNEBConfig.max_outer_iter``,
         200.
@@ -685,11 +704,18 @@ def neb(
         cell in Angstrom, and periodicity (default open).
     model_profile : str or GPModelProfile or None, default None
         GP model profile: ``"extended"``, ``"chemgp"`` or ``"gprd_zbl"``.
-        ``None`` keeps ``GPNEBConfig.model_profile``, ``extended``.
+        ``None`` keeps the band profile of ``preset``, or without one
+        ``GPNEBConfig.model_profile``, ``extended``.
     acquisition : str, optional
         Rule that picks the next image to measure, a name that
         :func:`~gpr_optim.session.map_acquisition` knows. The default keeps
         ``GPNEBConfig.acquisition``, TPE.
+    preset : str, optional
+        Name of a preset of :func:`~gpr_optim.search_preset`. ``"paper"``
+        holds the settings of the published runs: a tolerance of 0.0514221
+        eV/Angstrom (1e-3 Hartree/Bohr) and the ``gprd_zbl`` profile. A
+        ``fmax`` or ``model_profile`` that you pass replaces the value of
+        the preset.
     seed : int, default 42
         Random seed.
     verbose : bool, default False
@@ -712,7 +738,7 @@ def neb(
     ------
     InvalidArgumentError
         For an argument the search cannot use, among them an unknown
-        ``model_profile``, ``acquisition`` or ``path_method``.
+        ``preset``, ``model_profile``, ``acquisition`` or ``path_method``.
     """
     from gpr_optim.baker_board import resolve_model_profile
     from gpr_optim.session import GPNEBSession, map_acquisition
@@ -737,9 +763,14 @@ def neb(
             "neb() chooses the seed path with path_method='idpp' or "
             "path_method='linear', not use_idpp"
         )
+    chosen = _preset_values(preset)
     library_neb, library_oci = _config.library_band_settings()
-    fmax = _check_fmax(library_neb["conv_tol"] if fmax is None else fmax)
+    if fmax is None:
+        fmax = chosen.get("force_tolerance", library_neb["conv_tol"])
+    fmax = _check_fmax(fmax)
     steps = _check_steps(library_neb["max_outer_iter"] if steps is None else steps)
+    if model_profile is None:
+        model_profile = chosen.get("band_model_profile")
     if model_profile is not None:
         resolve_model_profile(model_profile)
     if acquisition is not None:
@@ -987,6 +1018,7 @@ def dimer(
     cell: Any = None,
     pbc: Any = None,
     model_profile: Any = None,
+    preset: str | None = None,
     seed: int = DEFAULT_SEED,
     verbose: bool = False,
     logfile: Any = None,
@@ -1020,7 +1052,8 @@ def dimer(
         minimum image for a periodic start. Use it instead of ``mode``.
     fmax : float, optional
         Force tolerance in eV/Angstrom on the dimer midpoint. The default is
-        ``T_dimer`` of the dimer parameters, 0.1, which ``gprd`` uses too.
+        the tolerance of ``preset``, or without one ``T_dimer`` of the dimer
+        parameters, 0.1, which ``gprd`` uses too.
     steps : int, optional
         Outer-iteration budget. The default is ``num_bigiter`` of the dimer
         parameters, 300, as in ``gprd``.
@@ -1042,6 +1075,11 @@ def dimer(
         GP model profile: ``"extended"``, ``"chemgp"`` or ``"gprd_zbl"``.
         ``None`` keeps the library profile, ``extended``, which is what
         ``gprd`` runs.
+    preset : str, optional
+        Name of a preset of :func:`~gpr_optim.search_preset`. The dimer takes
+        its force tolerance, 0.0514221 eV/Angstrom for ``"paper"``, and keeps
+        ``model_profile``: the profile of a preset is that of a band. A
+        ``fmax`` that you pass replaces the tolerance of the preset.
     seed : int, default 42
         Random seed of the default mode.
     verbose : bool, default False
@@ -1062,7 +1100,7 @@ def dimer(
     ------
     InvalidArgumentError
         For an argument the search cannot use, among them an unknown
-        ``model_profile``.
+        ``preset`` or ``model_profile``.
     """
     from gpr_optim._core import canonical_dimer_parameters
     from gpr_optim.baker_board import resolve_model_profile
@@ -1073,8 +1111,11 @@ def dimer(
             raise InvalidArgumentError(
                 f"dimer() takes {new}=, not {old}=; the name is the same in neb()"
             )
+    chosen = _preset_values(preset)
     library = canonical_dimer_parameters(0)
-    fmax = _check_fmax(library["T_dimer"] if fmax is None else fmax)
+    if fmax is None:
+        fmax = chosen.get("force_tolerance", library["T_dimer"])
+    fmax = _check_fmax(fmax)
     steps = _check_steps(library["num_bigiter"] if steps is None else steps)
     if model_profile is not None:
         resolve_model_profile(model_profile)

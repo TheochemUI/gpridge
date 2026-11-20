@@ -218,6 +218,100 @@ converged_force = 0.0514221
     EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.0514221);
 }
 
+// An absent key takes the schema default, and the schema defaults are the
+// library defaults: the paper settings are a preset, not a default.
+TEST(TomlConfigLoader, AbsentKeysTakeTheLibraryDefaults)
+{
+    const auto path = writeTempToml("[band]\nnimages = 8\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+
+    auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.model_profile = gpr::GPModelProfile::GPRD_ZBL;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(params, neb_cfg));
+
+    const gpr::neb::GPNEBConfig library;
+    EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.05);
+    EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, library.conv_tol);
+    EXPECT_EQ(gpr::io::readGpModelProfile(params), "extended");
+    EXPECT_EQ(neb_cfg.model_profile, gpr::GPModelProfile::EXTENDED);
+    EXPECT_EQ(library.model_profile, gpr::GPModelProfile::EXTENDED);
+    gpr::InputParameters dimer;
+    gpr::applyGprdDimerDefaults(dimer);
+    EXPECT_DOUBLE_EQ(dimer.T_dimer.value, 0.1);
+}
+
+TEST(TomlConfigLoader, ModelProfileKeyIsRead)
+{
+    const auto path = writeTempToml("[gp]\nmodel_profile = \"gprd_zbl\"\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    auto params = message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_EQ(gpr::io::readGpModelProfile(params), "gprd_zbl");
+    gpr::neb::GPNEBConfig neb_cfg;
+    ASSERT_NO_THROW(gpr::io::applyNebConfigFromCapnp(params, neb_cfg));
+    EXPECT_EQ(neb_cfg.model_profile, gpr::GPModelProfile::GPRD_ZBL);
+}
+
+TEST(TomlConfigLoader, AnUnknownModelProfileIsRejected)
+{
+    const auto path = writeTempToml("[gp]\nmodel_profile = \"typo\"\n");
+    capnp::MallocMessageBuilder message;
+    try {
+        gpr::io::loadInputParametersFromToml(path, message);
+        ADD_FAILURE() << "an unknown gp.model_profile was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "Unknown gp.model_profile: typo (expected chemgp, "
+                     "gprd_zbl or extended)");
+    }
+    std::remove(path.c_str());
+
+    capnp::MallocMessageBuilder binary;
+    auto root = binary.initRoot<gpr::schema::InputParameters>();
+    root.getMethod().initNeb();
+    root.getGpr().setModelProfile("typo");
+    gpr::neb::GPNEBConfig neb_cfg;
+    EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(root.asReader(), neb_cfg),
+                 std::invalid_argument);
+}
+
+// Schema version 4 added GprModel.modelProfile. A message that a version 3
+// writer produced has no value for it and must read as the default.
+TEST(UnifiedConfigMessage, AVersion3MessageLoadsWithTheDefaultModelProfile)
+{
+    constexpr uint16_t kLastVersionWithoutModelProfile = 3;
+    ASSERT_GT(gpr::schema::CURRENT_SCHEMA_VERSION,
+              kLastVersionWithoutModelProfile);
+    capnp::MallocMessageBuilder message;
+    auto root = message.initRoot<gpr::schema::InputParameters>();
+    root.setSchemaVersion(kLastVersionWithoutModelProfile);
+    root.getMethod().initNeb();
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+    ASSERT_NO_THROW({
+        gpr::io::UnifiedConfigMessage reader(path);
+        EXPECT_EQ(reader.reader().getSchemaVersion(),
+                  kLastVersionWithoutModelProfile);
+        EXPECT_EQ(gpr::io::readGpModelProfile(reader.reader()), "extended");
+        gpr::neb::GPNEBConfig neb_cfg;
+        gpr::io::applyNebConfigFromCapnp(reader.reader(), neb_cfg);
+        EXPECT_DOUBLE_EQ(neb_cfg.conv_tol, 0.05);
+        EXPECT_EQ(neb_cfg.model_profile, gpr::GPModelProfile::EXTENDED);
+    });
+    std::remove(path.c_str());
+}
+
 TEST(TomlConfigLoader, MissingFileThrows)
 {
     capnp::MallocMessageBuilder message;

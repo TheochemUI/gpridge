@@ -33,8 +33,9 @@ Certified: yes
 
 The two =--gp-model-profile= and =--converged-force= flags select the
 settings of the paper: the =gprd_zbl= model profile and a force tolerance of
-0.0514221 eV/Angstrom (1e-3 Hartree/Bohr). Without them =gprn= runs the
-library defaults, which the Python call
+0.0514221 eV/Angstrom (1e-3 Hartree/Bohr). In Python the preset
+=preset="paper"= of =gpr_optim.neb= selects the same two values. Without them
+=gprn= runs the library defaults, which the Python call
 =gpr_optim.neb(reactant, product, calc)= uses too, with one exception:
 
 | Setting                  | Python default   | =gprn= default                |
@@ -107,16 +108,21 @@ seed = 42
 nimages = 8
 converged_force = 0.0514221
 
+[gp]
+model_profile = "gprd_zbl"
+
 [oracle]
 potential = "lj"
 #+end_src
 
-The model profile has no key in the file. Pass =--gp-model-profile gprd_zbl=
-on the command line. Check what the run will use before you start it.
-=--dump-cli-args= prints the parsed options and exits:
+The file sets the tolerance and the model profile (=gp.model_profile=). A key
+that you leave out takes the library default, as an argument of the Python
+call does: 0.05 for the tolerance and =extended= for the profile. Check what
+the run will use before you start it. =--dump-cli-args= prints the parsed
+options and exits:
 
 #+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "converged_force=0.0514"
-gprn --config run.toml --gp-model-profile gprd_zbl --dump-cli-args | grep -E '^(converged_force|model_profile|potential)='
+gprn --config run.toml --dump-cli-args | grep -E '^(converged_force|model_profile|potential)='
 #+end_src
 
 #+DOC_OUTPUT:
@@ -129,7 +135,7 @@ potential=lj
 Without =--dump-cli-args= the same command runs the search:
 
 #+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "Converged: yes"
-gprn --config run.toml --gp-model-profile gprd_zbl > gprn_toml.log 2>&1
+gprn --config run.toml > gprn_toml.log 2>&1
 grep -E '^(Converged|Certified):' gprn_toml.log
 #+end_src
 
@@ -141,8 +147,10 @@ Certified: yes
 
 In a build with =-Duse_capnp=true=, =gprd --config= reads a file whose name
 ends in =.toml= with the same TOML reader, and any other file as a binary
-Cap'n Proto message. In a build without it, =gprd --config= reads a text file
-of =key = value= lines, which takes a TOML file without an error and ignores
-its section headers. This guide uses flags for the dimer.
+Cap'n Proto message. It takes the model profile from =gp.model_profile=
+unless =--gp-model-profile= is on the command line. In a build without it,
+=gprd --config= reads a text file of =key = value= lines, which takes a TOML
+file without an error and ignores its section headers and =gp.model_profile=.
+This guide uses flags for the dimer.
 [[file:../reference/config_keys.org][TOML configuration keys]] lists every key of
 =gprn= and [[file:../reference/configuration.org][Configuration files]] says how a file and the flags combine.

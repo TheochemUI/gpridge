@@ -581,6 +581,53 @@ TEST(GprdCliTest, ExplicitReportingLevelOverridesConfiguration)
     }
 }
 
+#ifdef USE_CAPNP
+TEST(GprdCliTest, ConfigModelProfileAppliesUnlessTheFlagIsGiven)
+{
+    SeedKernelFile file("");
+    std::string geometry = (file.directory / "pos.con").string();
+    std::string config = (file.directory / "run.toml").string();
+    std::ofstream(geometry)
+        << "Profile configuration\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+           "2\n1 2\n12.011 1.008\nC\nCoordinates of Component 1\n"
+           "0 0 0 0 0\nH\nCoordinates of Component 2\n"
+           "1.3 0 0 0 1\n-1.5 0 0 0 2\n";
+    std::ofstream(config) << "[gp]\nmodel_profile = \"gprd_zbl\"\n";
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        geometry.data(),
+        const_cast<char*>("--config"),
+        config.data(),
+        const_cast<char*>("--gp-model-profile"),
+        const_cast<char*>("chemgp"),
+    };
+    const auto load = [&](const CliArgs& cli) {
+        gpr::InputParameters parameters;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, {});
+        atmd::AtomicDimer dimer;
+        std::string profile;
+        setUpProblemFromCon(cli.pos_file.c_str(), cli.config_file.c_str(),
+                            nullptr, dimer, parameters, nullptr, nullptr,
+                            nullptr, nullptr, false, false, nullptr, -1, false,
+                            &profile);
+        return profile;
+    };
+    for (const bool flag: {false, true}) {
+        SCOPED_TRACE(flag);
+        auto cli = parseCli(flag ? argv.size() : 5, argv.data());
+        EXPECT_EQ(cli.model_profile_provided, flag);
+        const std::string profile = load(cli);
+        EXPECT_EQ(profile, "gprd_zbl");
+        applyConfigModelProfile(profile, cli);
+        EXPECT_EQ(cli.model_profile, flag ? "chemgp" : "gprd_zbl");
+    }
+
+    std::ofstream(config) << "[gp]\nmodel_profile = \"typo\"\n";
+    EXPECT_THROW((void)load(parseCli(5, argv.data())), std::invalid_argument);
+}
+#endif
+
 TEST(GprdCliTest, SeededConSetupRetainsReactiveTypesAndUnusedTypeSlots)
 {
     SeedKernelFile file("");
