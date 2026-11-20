@@ -507,10 +507,12 @@ public:
     /// carry no measured forces. ~evidence_nats~, when given, receives the
     /// contradiction evidence of the rows: the sum over rows with error e
     /// above spread sd of (e/sd)^2/2 - 1/2, in nats.
-    /// variance_calibration scales the posterior force variance before
-    /// the comparison: the dimer's own measured calibration of that
-    /// variance, never below one, so a posterior its trials found
-    /// overconfident is not contradicted by every row it predicts.
+    /// variance_calibration is an extra trial factor applied on top of the
+    /// reported posterior force variance before the comparison: the dimer's
+    /// own measured calibration of that variance, never below one, so a
+    /// posterior its trials found overconfident is not contradicted by every
+    /// row it predicts. It is not reportedVarianceCalibrationFactor(), which
+    /// calculateVarianceDispatched has already applied.
     MeasuredRowVerdict measuredRowsAgreeWithPosterior(
         const Observation& rows, ConvergenceNormType force_norm,
         double* max_force_error = nullptr, double* max_force_sd = nullptr,
@@ -525,13 +527,14 @@ public:
     /// reaches one nat, so rows judged one call at a time cost what the same
     /// rows cost in one call. Unmeasurable (the total is ~evidence_spent~)
     /// when the forces cannot be judged, or an energy, its prediction or its
-    /// variance is not finite. ~force_variance_calibration~ is the explicit
-    /// multiplier for the force variance and must be finite and at least one.
+    /// variance is not finite. ~extra_trial_variance_factor~ is an additional
+    /// multiplier on top of the reported force variance and must be finite and
+    /// at least one. Pass one when the caller has no trial-specific factor.
     /// A heuristic of independent Gaussian surprises: it ignores covariances
     /// and bounds no quantity derived from the posterior.
     MeasuredRowVerdict measuredRowsWithinEvidenceBudget(
         const Observation& rows, ConvergenceNormType force_norm,
-        double force_variance_calibration, double evidence_spent,
+        double extra_trial_variance_factor, double evidence_spent,
         double& evidence_total);
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.

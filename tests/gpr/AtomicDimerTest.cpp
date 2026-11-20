@@ -9741,6 +9741,7 @@ void AtomicDimerTest::verifyRefitVerdictUsesTrialCalibration()
                   nullptr, &evidence),
               Verdict::Contradicted);
     expectEvidenceAgreesOnEveryRank(evidence);
+    EXPECT_NEAR(evidence, 1.5, 1e-12);
     EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
                   perturbed(2.0), dimer.convergence_force_norm, nullptr,
                   nullptr, &evidence, 4.0),
@@ -9759,6 +9760,7 @@ void AtomicDimerTest::verifyRefitVerdictUsesTrialCalibration()
                   nullptr, &evidence, 4.0),
               Verdict::Contradicted);
     expectEvidenceAgreesOnEveryRank(evidence);
+    EXPECT_NEAR(evidence, 1.5, 1e-12);
     // The dimer passes the calibration its last trial measured: the same
     // row refits without it and conditions the fitted kernel with it.
     const gpr::Coord axis = gpr::Coord::Zero(1, consistent.R.cols());

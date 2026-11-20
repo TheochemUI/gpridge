@@ -460,6 +460,69 @@ def test_core_rows_agree_judges_energy_and_budget_arguments():
         gpr_optim.GaussianProcessRegression().rows_agree(row)
 
 
+def test_core_rows_agree_uses_reported_force_variance_exactly_once():
+    params = gpr_optim.default_gpr_parameters()
+    params["max_iter"] = 100
+    params["report_level"] = 0
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 9))
+    cfg.is_frozen = np.zeros((1, 3), dtype=np.uint8)
+    cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.zeros(3, dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+
+    positions = []
+    energies = []
+    gradients = []
+    for index in range(5):
+        position = np.array(
+            [
+                0.0,
+                0.0,
+                0.0,
+                1.0 + 0.1 * index,
+                0.0,
+                0.0,
+                0.4 + 0.03 * index,
+                1.1 + 0.05 * index,
+                0.0,
+            ]
+        )
+        energy, gradient = potential_lj(position, 3)
+        positions.append(position)
+        energies.append(energy + (2.0 if index % 2 == 0 else -2.0))
+        gradients.append(
+            np.asarray(gradient)
+            + np.where((index + np.arange(9)) % 2 == 0, 2.0, -2.0)
+        )
+    observations = gpr_optim.Observation()
+    observations.R = np.vstack(positions)
+    observations.E = np.asarray(energies).reshape(-1, 1)
+    observations.G = np.vstack(gradients)
+    gp = gpr_optim.GaussianProcessRegression()
+    gp.initialize(params, cfg)
+    gp.set_hyperparameters(observations, cfg)
+    gp.optimize(observations)
+
+    query = np.array([[0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.48, 1.22, 0.0]])
+    mean_energy, mean_gradient, _, gradient_variance = gp.predict_full(query)
+    reported_force_sd = np.linalg.norm(
+        np.sqrt(np.maximum(gradient_variance[0], 0.0))
+    )
+    assert reported_force_sd > 0.0
+    measured = gpr_optim.Observation()
+    measured.R = query
+    measured.E = mean_energy
+    measured.G = mean_gradient.copy()
+    measured.G[0, 0] += 2.0 * reported_force_sd
+
+    judged = gp.rows_agree(measured)
+    assert judged["verdict"] == gpr_optim.RowsVerdict.Contradicted
+    assert judged["evidence_nats"] == pytest.approx(1.5, abs=1e-12)
+
+
 def test_high_level_rows_agree_budget_accumulates_until_the_next_fit():
     pytest.importorskip("ase")
     from ase import Atoms

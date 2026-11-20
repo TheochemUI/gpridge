@@ -1267,6 +1267,77 @@ TEST(CapiRowsAgreeAndWarmRefit, EnergyErrorIsBoundedBelowSqrtThreeSpreads)
     }
 }
 
+// Reported gradient variances already contain the model's LOO calibration.
+// A force residual at twice that reported standard deviation is therefore
+// exactly 1.5 nats, even when the fitted calibration factor is above one.
+TEST(CapiRowsAgreeAndWarmRefit,
+     ForceErrorUsesReportedCalibratedVarianceExactlyOnce)
+{
+    constexpr int n_atoms = 3;
+    constexpr int n_coords = 3 * n_atoms;
+    constexpr int n_train = 5;
+    double positions[n_train * n_coords] = {};
+    double energies[n_train] = {};
+    double gradients[n_train * n_coords] = {};
+    for (int row = 0; row < n_train; ++row) {
+        double* const position = positions + row * n_coords;
+        position[3] = 1.0 + 0.1 * row;
+        position[6] = 0.4 + 0.03 * row;
+        position[7] = 1.1 + 0.05 * row;
+        gpr_potential_lj(position, n_atoms, 1.0, 1.0, energies + row,
+                         gradients + row * n_coords);
+        energies[row] += row % 2 == 0 ? 2.0 : -2.0;
+        for (int coordinate = 0; coordinate < n_coords; ++coordinate)
+            gradients[row * n_coords + coordinate] +=
+                (row + coordinate) % 2 == 0 ? 2.0 : -2.0;
+    }
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(n_atoms);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 100;
+    config.report_level = 0;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train_checked(model, positions, n_train * n_coords,
+                                      energies, n_train, gradients,
+                                      n_train * n_coords, n_train, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    double query[n_coords] = {0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.48, 1.22, 0.0};
+    double energy = 0.0;
+    double gradient[n_coords] = {};
+    double energy_variance = 0.0;
+    double gradient_variance[n_coords] = {};
+    ASSERT_EQ(
+        gpr_model_predict_full(model, query, &energy, gradient,
+                               &energy_variance, gradient_variance, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    double force_variance = 0.0;
+    for (const double component: gradient_variance) {
+        ASSERT_GE(component, 0.0);
+        force_variance += component;
+    }
+    ASSERT_GT(force_variance, 0.0);
+    gradient[0] += 2.0 * std::sqrt(force_variance);
+
+    int verdict = -7;
+    double evidence = -7.0;
+    ASSERT_EQ(gpr_model_rows_agree_checked(model, query, n_coords, &energy, 1,
+                                           gradient, n_coords, 1, n_coords,
+                                           GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_NEAR(evidence, 1.5, 1.0e-12);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 // The one-nat budget accumulates across calls: rows each worth 0.75 nat are
 // consistent alone and contradict together, however they are split into
 // calls. Appending keeps the running total and a fit resets it.

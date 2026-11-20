@@ -1918,9 +1918,10 @@ int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
         rows.E(i, 0) = E[i];
     rows.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_rows, n_coords);
     double evidence_total = 0.0;
+    // calculateVarianceDispatched already reports calibrated variance. This
+    // binding has no dimer-trial multiplier to apply on top of it.
     const auto outcome = model->model->measuredRowsWithinEvidenceBudget(
-        rows, static_cast<ConvergenceNormType>(force_norm),
-        model->model->reportedVarianceCalibrationFactor(),
+        rows, static_cast<ConvergenceNormType>(force_norm), 1.0,
         model->evidence_spent, evidence_total);
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
     if (outcome == Verdict::Unmeasurable) {
