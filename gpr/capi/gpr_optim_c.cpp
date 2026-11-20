@@ -2722,7 +2722,7 @@ int gpr_bq_set_basis(gpr_bq_t bq, int basis)
     GPR_TRY
     if (const int live = guard_bq(__func__, bq)) return live;
     gpr::bo::BayesianQuadratureBasis value;
-    if (basis == -1) {
+    if (basis == GPR_BQ_BASIS_FOLLOW_CONFIG) {
         value = gpr::bo::BayesianQuadratureBasis::FollowConfig;
     } else if (basis == GPR_BQ_BASIS_NONE) {
         value = gpr::bo::BayesianQuadratureBasis::None;

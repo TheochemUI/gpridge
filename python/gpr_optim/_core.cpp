@@ -335,13 +335,14 @@ std::optional<PythonTrainingPolicy> hold_policy(nb::object policy) {
 }
 
 } // namespace
+[[noreturn]] static void raise_bq_create_failure();
 
 struct PyBayesianQuadrature {
   gpr_bq_t ptr = nullptr;
   explicit PyBayesianQuadrature(const gpr_bq_config_t &config)
       : ptr(gpr_bq_create(&config)) {
     if (!ptr)
-      throw std::runtime_error(gpr_last_error_message());
+      raise_bq_create_failure();
   }
   ~PyBayesianQuadrature() { gpr_bq_destroy(ptr); }
   PyBayesianQuadrature(const PyBayesianQuadrature &) = delete;
@@ -410,6 +411,14 @@ static void raise_for_c_status(int status,
     break;
   }
   raise_gpridge(cls, msg);
+}
+
+// gpr_bq_create returns NULL and leaves the status and message behind; a
+// configuration it rejects is the caller's error, not an internal one.
+[[noreturn]] static void raise_bq_create_failure() {
+  const int status = gpr_last_status();
+  raise_for_c_status(status == GPR_SUCCESS ? GPR_ERR_INVALID_ARG : status);
+  raise_gpridge("InternalError", "gpr_bq_create failed");
 }
 
 // C++ exceptions escaping a binding become gpr_optim.errors classes under
@@ -4612,6 +4621,7 @@ NB_MODULE(_core, m) {
       .value("UniformBox", GPR_BQ_MEASURE_UNIFORM_BOX)
       .value("Gaussian", GPR_BQ_MEASURE_GAUSSIAN);
   nb::enum_<gpr_bq_basis_t>(m, "BQBasis")
+      .value("FollowConfig", GPR_BQ_BASIS_FOLLOW_CONFIG)
       .value("None_", GPR_BQ_BASIS_NONE)
       .value("Constant", GPR_BQ_BASIS_CONSTANT)
       .value("Affine", GPR_BQ_BASIS_AFFINE);
@@ -4896,7 +4906,7 @@ NB_MODULE(_core, m) {
                    [](PyBayesianQuadrature &self) {
                      int basis = 0;
                      raise_for_c_status(gpr_bq_get_basis(self.ptr, &basis));
-                     return basis;
+                     return static_cast<gpr_bq_basis_t>(basis);
                    })
       .def(
           "integrate_report",
@@ -4931,6 +4941,10 @@ NB_MODULE(_core, m) {
              const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                  Eigen::RowMajor> &upper,
              int n_draws, uint64_t seed) {
+            if (n_draws < 0)
+              raise_gpridge("InvalidArgumentError",
+                            "n_draws must not be negative, got " +
+                                std::to_string(n_draws));
             Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                           Eigen::RowMajor>
                 draws(n_draws, upper.rows());
@@ -4979,6 +4993,10 @@ NB_MODULE(_core, m) {
               noise_data = noise.data();
               noise_size = noise.size();
             }
+            if (batch_size < 0)
+              raise_gpridge("InvalidArgumentError",
+                            "batch_size must not be negative, got " +
+                                std::to_string(batch_size));
             std::vector<int> selected(static_cast<size_t>(batch_size));
             std::vector<double> reductions(static_cast<size_t>(batch_size));
             raise_for_c_status(gpr_bq_select_batch_candidates_checked(
