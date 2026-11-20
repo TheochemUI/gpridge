@@ -440,27 +440,68 @@ capi_c99_bq_test = executable(
 )
 test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 
+# Oracle calls of the GP-OIE and OCINEB bands of the adatom hop that
+# CapiGpNebTest.c and GpNebTest.f90 run under the reproducible linalg mode:
+# band and dimer bursts together, over every MPI rank. The counts are exact.
+# They do not move with simd_baseline, use_highway, the BLAS or LAPACK build,
+# the OpenBLAS kernel set, the thread count or the rank count, and
+# test_gp_neb_invariance below pins them in those variants. The tests keep
+# the bounds they had: CapiGpNebTest.c pins the GP-OIE bands and bounds the
+# OCINEB band from above, and GpNebTest.f90 holds each band to a floor with
+# three calls of slack. They differ between the
+# backends. Eigen factors the covariance with its own LLT, and ScaLAPACK
+# with the tile-ordered kernels that give every process grid the same bits,
+# one rank included. The two orders round differently and the OCINEB bands
+# part. A backend without a measured count takes the Eigen counts, and its
+# GP-NEB tests fail until its own count is measured and added here.
+gp_neb_pins = {
+    'eigen': {'gp_oie': 32, 'ocineb': 53},
+    'scalapack': {'gp_oie': 32, 'ocineb': 46},
+}
+gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
+
+# CapiGpNebTest.c sums the callbacks of the ranks with MPI_Allreduce, so a
+# distributed backend links the test against MPI.
+capi_gp_neb_mpi_args = []
+capi_gp_neb_mpi_deps = []
+if distributed_linalg_backend
+    capi_gp_neb_mpi_args += ['-DGPR_TEST_MPI']
+    capi_gp_neb_mpi_deps += dependency('mpi', language: 'c')
+endif
+
 # The rest of the C surface, and the GP-accelerated NEB entry points.
 foreach _capi_c : [
-    ['test_capi_surface', 'capi/CapiSurfaceTest.c'],
-    ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
-    ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c'],
-    ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c'],
+    ['test_capi_surface', 'capi/CapiSurfaceTest.c', [], []],
+    [
+        'test_capi_gp_neb',
+        'capi/CapiGpNebTest.c',
+        [
+            '-DGPR_TEST_GP_OIE_CALLS=@0@'.format(gp_neb_pin['gp_oie']),
+        ] + capi_gp_neb_mpi_args,
+        capi_gp_neb_mpi_deps,
+    ],
+    ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c', [], []],
+    ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c', [], []],
 ]
     _capi_c_exe = executable(
         _capi_c[0],
         files(_capi_c[1]),
-        dependencies: gpr_optim_dep.partial_dependency(
-            includes: true,
-            links: true,
-            link_args: true,
-        ),
-        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+        dependencies: [
+            gpr_optim_dep.partial_dependency(
+                includes: true,
+                links: true,
+                link_args: true,
+            ),
+        ] + _capi_c[3],
+        c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'] + _capi_c[2],
         override_options: ['c_std=c99'],
         link_language: 'cpp',
         build_rpath: env_libdir,
     )
     test(_capi_c[0], _capi_c_exe, env: test_env, timeout: 600)
+    if _capi_c[0] == 'test_capi_gp_neb'
+        capi_gp_neb_exe = _capi_c_exe
+    endif
 endforeach
 
 # The Fortran bind(C) types against the C structs, as the C compiler lays
@@ -483,14 +524,17 @@ fortran_layout_test = executable(
 )
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
-# GCC 13.3.0 takes 32 GP-OIE calls and 53 OCINEB calls on this band, the
-# band of test_capi_gp_neb, at every simd_baseline. GpNebTest.f90 checks
-# those counts with three calls of slack. The generated module only
-# carries the linear-algebra backend this build selected.
+# The generated module carries the linear-algebra backend this build
+# selected and its gp_neb_pins counts, to which GpNebTest.f90 holds each band
+# with its floor and its slack.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
-    configuration: {'BACKEND_NAME': linalg_backend},
+    configuration: {
+        'BACKEND_NAME': linalg_backend,
+        'GP_OIE_CALLS': gp_neb_pin['gp_oie'],
+        'OCINEB_CALLS': gp_neb_pin['ocineb'],
+    },
 )
 
 fortran_gp_neb_test = executable(
@@ -503,6 +547,45 @@ fortran_gp_neb_test = executable(
     build_rpath: env_libdir,
 )
 test('test_fortran_gp_neb', fortran_gp_neb_test, env: test_env, timeout: 600)
+
+# The pins only mean something if they hold in every variant: both GP-NEB
+# tests run at 1, 2, 4 and 8 threads, under the OpenBLAS kernel sets of
+# four x86-64 generations (Haswell needs AVX2, as the default x86-64-v3
+# build does), and under a distributed backend at 1, 2 and 4 ranks. Every
+# run must report the pinned counts, and the C test the same digests.
+gp_neb_variants = ['--threads=1', '--threads=2', '--threads=4', '--threads=8']
+if host_machine.cpu_family() == 'x86_64'
+    foreach coretype : [
+        'default',
+        'Prescott',
+        'Nehalem',
+        'Sandybridge',
+        'Haswell',
+    ]
+        gp_neb_variants += '--coretype=' + coretype
+    endforeach
+endif
+if linalg_backend in ['scalapack', 'slate']
+    gp_neb_variants += [
+        '--mpiexec=' + find_program('mpiexec', 'mpirun').full_path(),
+        '--ranks=1',
+        '--ranks=2',
+        '--ranks=4',
+    ]
+endif
+test(
+    'test_gp_neb_invariance',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_gp_neb_invariance.py',
+        '--expect=GP-OIE NEB=@0@'.format(gp_neb_pin['gp_oie']),
+        '--expect=GP-OIE NEB (potential)=@0@'.format(gp_neb_pin['gp_oie']),
+        '--expect=OCINEB=@0@'.format(gp_neb_pin['ocineb']),
+    ] + gp_neb_variants + [capi_gp_neb_exe, fortran_gp_neb_test],
+    env: test_env,
+    timeout: 1200,
+    is_parallel: false,
+)
 
 fortran_invalid_band_inputs_test = executable(
     'test_fortran_invalid_band_inputs',

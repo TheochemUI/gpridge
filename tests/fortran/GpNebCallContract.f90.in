@@ -3,4 +3,9 @@
 module gp_neb_call_contract
   implicit none
   character(len=*), parameter :: expected_backend_name = '@BACKEND_NAME@'
+  !> Oracle calls of the GP-OIE and OCINEB bands under the reproducible
+  !> linalg mode, from gp_neb_pins in tests/meson.build. GpNebTest.f90 holds
+  !> a band to them with its floor and its slack.
+  integer, parameter :: measured_gp_oie_calls = @GP_OIE_CALLS@
+  integer, parameter :: measured_ocineb_calls = @OCINEB_CALLS@
 end module gp_neb_call_contract
