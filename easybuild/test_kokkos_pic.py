@@ -2,6 +2,8 @@
 """Position-independent variants of the Kokkos easyconfigs."""
 
 import importlib.util
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -87,6 +89,25 @@ class PicVariantTest(unittest.TestCase):
                 "-DKokkos_CUDA_DIR=$EBROOTCUDA",
             ],
         )
+
+    def test_device_core_drops_the_temporary_compiler_wrapper(self):
+        values = evaluate(PIC.pic_variant(CORE_CUDA, "HOPPER90"))
+        (command,) = values["postinstallcmds"]
+        with tempfile.TemporaryDirectory() as root:
+            config = Path(root) / "lib64" / "cmake" / "Kokkos"
+            config.mkdir(parents=True)
+            (Path(root) / "bin").mkdir()
+            wrapper = "/scratch-node/user.1/eb.x/tmp/rpath_wrappers/gxx_wrapper/g++"
+            common = config / "KokkosConfigCommon.cmake"
+            common.write_text(f'set(Kokkos_CXX_COMPILER "{wrapper}")\n')
+            launcher = Path(root) / "bin" / "kokkos_launch_compiler"
+            launcher.write_text(f"compiler={wrapper} ;other={wrapper}\n")
+            subprocess.run(
+                ["bash", "-c", command.replace("%(installdir)s", root)], check=True
+            )
+            self.assertEqual(common.read_text(), 'set(Kokkos_CXX_COMPILER "g++")\n')
+            self.assertEqual(launcher.read_text(), "compiler=g++ ;other=g++\n")
+        self.assertNotIn("%", command.replace("%(installdir)s", ""))
 
     def test_device_core_without_an_architecture_is_refused(self):
         with self.assertRaisesRegex(ValueError, "needs --cuda-arch"):
