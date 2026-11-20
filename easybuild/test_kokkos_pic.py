@@ -68,9 +68,32 @@ class PicVariantTest(unittest.TestCase):
         self.assertEqual(values["dependencies"], [("hwloc", "2.13.0")])
 
     def test_device_core_keeps_its_toolkit_in_the_suffix(self):
-        values = evaluate(PIC.pic_variant(CORE_CUDA))
+        values = evaluate(PIC.pic_variant(CORE_CUDA, "HOPPER90"))
         self.assertEqual(values["versionsuffix"], "-CUDA-%(cudaver)s-pic")
         self.assertIn(("CUDA", "13.3.0", "", "SYSTEM"), values["dependencies"])
+
+    def test_device_core_names_its_cuda_backend(self):
+        values = evaluate(PIC.pic_variant(CORE_CUDA, "AMPERE80"))
+        self.assertEqual(
+            values["configopts"].split(),
+            [
+                "-DKokkos_ENABLE_CUDA=ON",
+                "-DKokkos_ARCH_AMPERE80=ON",
+                "-DKokkos_CUDA_DIR=$EBROOTCUDA",
+            ],
+        )
+
+    def test_device_core_without_an_architecture_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "needs --cuda-arch"):
+            PIC.pic_variant(CORE_CUDA)
+
+    def test_an_architecture_is_refused_where_it_does_not_apply(self):
+        for text in (CORE, KERNELS_CUDA):
+            with self.subTest(text=text[:30]):
+                with self.assertRaisesRegex(ValueError, "applies to a CUDA"):
+                    PIC.pic_variant(text, "HOPPER90")
+        with self.assertRaisesRegex(ValueError, "capitals"):
+            PIC.pic_variant(CORE_CUDA, "hopper90; rm")
 
     def test_host_kernels_follow_the_pic_core(self):
         values = evaluate(PIC.pic_variant(KERNELS))

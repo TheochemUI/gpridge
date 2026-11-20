@@ -135,7 +135,7 @@ class KokkosRecipeTest(unittest.TestCase):
                 )
                 self.assertEqual(run.returncode, status, run.stderr)
                 if status:
-                    self.assertIn("--cuda-compute-capabilities", run.stderr)
+                    self.assertIn("kokkos_pic.py --cuda-arch", run.stderr)
 
     def test_unsupported_toolkit_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unsupported Kokkos CUDA toolkit"):

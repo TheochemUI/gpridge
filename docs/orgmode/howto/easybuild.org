@@ -168,12 +168,14 @@ python3 easybuild/generate_easyconfig.py --tag "$gpr_tag" \
     --output "$gpr_sources/GPRidge-${gpr_tag#v}-foss-2026.1-kokkos-CUDA-13.3.0.eb"
 #+end_src
 
-Pass =--cuda-compute-capabilities= to EasyBuild for the device build, for
-example =8.0= for an A100 or =9.0= for an H100. The Kokkos easyblock
-enables its CUDA backend only when that option names a capability;
-without it the =-CUDA-13.3.0= module holds an OpenMP library. The
-GPRidge recipe reads the device list of the Kokkos module before it
-configures and stops when CUDA is absent.
+Derive the device easyconfig of Kokkos with the architecture of the GPU,
+=--cuda-arch AMPERE80= for an A100 or =--cuda-arch HOPPER90= for an
+H100. The Kokkos easyblock enables its CUDA backend only when CUDA is a
+runtime dependency. EESSI's hooks demote CUDA to a build dependency, so
+the stock =-CUDA-13.3.0= easyconfig installs an OpenMP library there
+under the CUDA module name. The derived variant passes the backend to
+CMake itself. The GPRidge recipe reads the device list of the Kokkos
+module before it configures and stops when CUDA is absent.
 
 Unlike the cuSOLVER recipe, this one compiles device code. Its configure
 step writes a Meson native file naming =nvcc= with the toolchain's C++
