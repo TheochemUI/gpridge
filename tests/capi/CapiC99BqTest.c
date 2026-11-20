@@ -13,6 +13,7 @@
  * references to about 1e-13; the checks use 1e-11.
  */
 
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1011,6 +1012,153 @@ static void test_asymmetric_covariance_is_refused(void)
     gpr_bq_destroy(bq);
 }
 
+static const double kCalX[4] = {0.05, 0.3, 0.55, 0.8};
+static const double kCalCandidates[3] = {0.15, 0.45, 0.95};
+
+static double raw_integral_variance(const gpr_bq_integral_report_t* r)
+{
+    return r->prior_integral_variance - r->explained_variance +
+           r->mean_shift_variance;
+}
+
+/* The library's roundoff allowance for one integral variance. */
+static double variance_roundoff(const gpr_bq_integral_report_t* r)
+{
+    return 128.0 * DBL_EPSILON *
+           (r->prior_integral_variance + r->explained_variance +
+            fabs(r->mean_shift_variance));
+}
+
+/* Integral report on [0, 1] after training on kCalX and appending n_extra
+ * points with their hyperparameters kept. */
+static gpr_bq_integral_report_t appended_report(
+    const gpr_bq_config_t* c, const double* y, const double* noise,
+    const double* x_extra, const double* noise_extra, int n_extra)
+{
+    const double lo = 0.0, hi = 1.0, y_extra[2] = {0.0, 0.0};
+    gpr_bq_integral_report_t report;
+    gpr_bq_t bq = gpr_bq_create(c);
+
+    memset(&report, 0, sizeof report);
+    CHECK(gpr_bq_train_checked(bq, kCalX, 4, y, 4, noise, 4, 4, 1) ==
+          GPR_SUCCESS);
+    if (n_extra > 0) {
+        CHECK(gpr_bq_append_checked(
+                  bq, x_extra, (size_t)n_extra, y_extra, (size_t)n_extra,
+                  noise_extra, (size_t)n_extra, n_extra, 1, 0) == GPR_SUCCESS);
+    }
+    CHECK(gpr_bq_integrate_report_checked(bq, &lo, 1, &hi, 1, 1, &report) ==
+          GPR_SUCCESS);
+    gpr_bq_destroy(bq);
+    return report;
+}
+
+/* Every reduction is the calibration factor times the raw integral variance
+ * that appending its candidate removes, to the roundoff of the two
+ * variances. A batch step removes it given the steps before. */
+static void check_reductions_against_appends(
+    const gpr_bq_config_t* c, const double* y, const double* noise,
+    const double* cnoise, double scale, const double* red, const int* selected,
+    const double* steps)
+{
+    const gpr_bq_integral_report_t before =
+        appended_report(c, y, noise, NULL, NULL, 0);
+    gpr_bq_integral_report_t after, first, both;
+    double pair[2], pair_noise[2];
+    int i;
+
+    for (i = 0; i < 3; ++i) {
+        after = appended_report(c, y, noise, kCalCandidates + i, cnoise + i, 1);
+        NEAR(red[i],
+             scale * (raw_integral_variance(&before) -
+                      raw_integral_variance(&after)),
+             scale * (variance_roundoff(&before) + variance_roundoff(&after)));
+    }
+    for (i = 0; i < 2; ++i) {
+        pair[i] = kCalCandidates[selected[i]];
+        pair_noise[i] = cnoise[selected[i]];
+    }
+    first = appended_report(c, y, noise, pair, pair_noise, 1);
+    both = appended_report(c, y, noise, pair, pair_noise, 2);
+    NEAR(steps[0],
+         scale *
+             (raw_integral_variance(&before) - raw_integral_variance(&first)),
+         scale * (variance_roundoff(&before) + variance_roundoff(&first)));
+    NEAR(steps[1],
+         scale * (raw_integral_variance(&first) - raw_integral_variance(&both)),
+         scale * (variance_roundoff(&first) + variance_roundoff(&both)));
+}
+
+/* A reduction is of the calibrated integral variance. The Gaussian fit has
+ * leave-one-out residuals far larger than its variance, so its variances
+ * carry loo_scale^2 = mean z^2 (bq_c99_references.py). The Student-t fit
+ * carries nu / (nu - 2) = 7 / 5, with nu = 2 a + n - 1 for a = 2, n = 4 and
+ * the constant basis. */
+static void test_reductions_carry_the_variance_calibration(void)
+{
+    const double y_rough[4] = {1.2, -0.8, 0.9, -1.1};
+    const double y_smooth[4] = {0.3, 0.9, 1.1, 0.6};
+    const double small_noise[4] = {1e-6, 1e-6, 1e-6, 1e-6};
+    const double zero_noise[4] = {0.0, 0.0, 0.0, 0.0};
+    const double cnoise[3] = {1e-4, 1e-4, 1e-4};
+    const double red_ref[3] = {0.00045558491975703104, 0.00062850759842010408,
+                               0.021095618913420187};
+    const double step_ref[2] = {0.021095618913420187, 0.0020280665450461061};
+    const double scale_ref = 124.52548516564545;
+    const double lo = 0.0, hi = 1.0;
+    gpr_bq_config_t c = gpr_bq_config_defaults();
+    gpr_bq_integral_report_t report;
+    double red[3], steps[2], scale;
+    int selected[2], i;
+    gpr_bq_t bq;
+
+    c.hyper_mode = GPR_BQ_HYPER_FIXED;
+    c.magn_sigma2 = 0.05;
+    c.lengthscale = 0.2;
+    c.use_prior_mean = 0;
+    bq = gpr_bq_create(&c);
+    CHECK(gpr_bq_train_checked(bq, kCalX, 4, y_rough, 4, small_noise, 4, 4,
+                               1) == GPR_SUCCESS);
+    CHECK(gpr_bq_integrate_report_checked(bq, &lo, 1, &hi, 1, 1, &report) ==
+          GPR_SUCCESS);
+    scale = report.loo_calibration_scale * report.loo_calibration_scale;
+    NEAR(scale, scale_ref, 1e-12 * scale_ref);
+    NEAR(report.variance, 0.02366154922434552, kReference);
+    CHECK(gpr_bq_candidate_variance_reduction_checked(
+              bq, &lo, 1, &hi, 1, kCalCandidates, 3, cnoise, 3, 3, 1, red, 3) ==
+          GPR_SUCCESS);
+    for (i = 0; i < 3; ++i)
+        NEAR(red[i], red_ref[i], kReference);
+    CHECK(gpr_bq_select_batch_candidates_checked(
+              bq, &lo, 1, &hi, 1, kCalCandidates, 3, cnoise, 3, 3, 1, 2,
+              selected, 2, steps, 2) == GPR_SUCCESS);
+    CHECK(selected[0] == 2 && selected[1] == 0);
+    for (i = 0; i < 2; ++i)
+        NEAR(steps[i], step_ref[i], kReference);
+    check_reductions_against_appends(&c, y_rough, small_noise, cnoise, scale,
+                                     red, selected, steps);
+    gpr_bq_destroy(bq);
+
+    c = gpr_bq_config_defaults();
+    c.hyper_mode = GPR_BQ_HYPER_TP_MARGINAL;
+    bq = gpr_bq_create(&c);
+    CHECK(gpr_bq_train_checked(bq, kCalX, 4, y_smooth, 4, zero_noise, 4, 4,
+                               1) == GPR_SUCCESS);
+    CHECK(gpr_bq_integrate_report_checked(bq, &lo, 1, &hi, 1, 1, &report) ==
+          GPR_SUCCESS);
+    NEAR(report.tp_variance_scale, 1.4, 1e-15);
+    CHECK(gpr_bq_candidate_variance_reduction_checked(
+              bq, &lo, 1, &hi, 1, kCalCandidates, 3, zero_noise, 3, 3, 1, red,
+              3) == GPR_SUCCESS);
+    CHECK(gpr_bq_select_batch_candidates_checked(
+              bq, &lo, 1, &hi, 1, kCalCandidates, 3, zero_noise, 3, 3, 1, 2,
+              selected, 2, steps, 2) == GPR_SUCCESS);
+    check_reductions_against_appends(&c, y_smooth, zero_noise, zero_noise,
+                                     report.tp_variance_scale, red, selected,
+                                     steps);
+    gpr_bq_destroy(bq);
+}
+
 int main(void)
 {
     test_queries_and_state();
@@ -1031,6 +1179,7 @@ int main(void)
     test_one_location_fits_in_every_prior_mode();
     test_extra_noise_change_is_all_or_nothing();
     test_asymmetric_covariance_is_refused();
+    test_reductions_carry_the_variance_calibration();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

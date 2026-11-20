@@ -118,6 +118,23 @@ def fmt(value):
     return mp.nstr(value, 17)
 
 
+def greedy_batch(xs, ys, noise, cand, cnoise, size, s2=S2, ls=LS):
+    """Greedy batch on unscaled reductions, each step conditioned on the
+    candidates chosen before it."""
+    chosen, steps = [], []
+    cur_x, cur_y, cur_n = list(xs), list(ys), list(noise)
+    for _ in range(size):
+        post = Posterior(cur_x, cur_y, cur_n, s2, ls)
+        reds = [post.reduction(0, 1, c, cnoise) for c in cand]
+        best = max(range(len(cand)), key=lambda i: reds[i])
+        chosen.append(best)
+        steps.append(reds[best])
+        cur_x.append(cand[best])
+        cur_y.append(mp.mpf(0))
+        cur_n.append(cnoise)
+    return chosen, steps
+
+
 def gauss_legendre(count):
     def legendre_and_derivative(x):
         previous, current = mp.mpf(1), x
@@ -196,6 +213,24 @@ def main():
     print("batch", chosen, [fmt(s) for s in steps])
     zero_noise = [five.reduction(0, 1, c, mp.mpf(0)) for c in cand]
     print("reductions zero candidate noise", [fmt(r) for r in zero_noise])
+
+    # Leave-one-out residuals larger than the fitted variance: the posterior
+    # variances, and so the candidate reductions, carry max(1, mean z^2).
+    cal_x = [mp.mpf(v) for v in ("0.05", "0.3", "0.55", "0.8")]
+    cal_y = [mp.mpf(v) for v in ("1.2", "-0.8", "0.9", "-1.1")]
+    cal_noise = [mp.mpf("1e-6")] * 4
+    cal_s2, cal_ls = mp.mpf("0.05"), mp.mpf("0.2")
+    cal = Posterior(cal_x, cal_y, cal_noise, cal_s2, cal_ls)
+    cal_scale = max(1, cal.loo(mp.mpf("0.9"))["rms"] ** 2)
+    print("calibrated scale", fmt(cal_scale), "integral variance",
+          fmt(cal_scale * cal.integral(0, 1)[1]))
+    cal_cand = [mp.mpf(v) for v in ("0.15", "0.45", "0.95")]
+    cal_cnoise = mp.mpf("1e-4")
+    print("calibrated reductions",
+          [fmt(cal_scale * cal.reduction(0, 1, c, cal_cnoise)) for c in cal_cand])
+    chosen, steps = greedy_batch(cal_x, cal_y, cal_noise, cal_cand, cal_cnoise,
+                                 2, cal_s2, cal_ls)
+    print("calibrated batch", chosen, [fmt(cal_scale * s) for s in steps])
 
     grown = Posterior(xs[:3] + xs[3:], ys, noise)
     print("grown == five", fmt(grown.integral(0, 1)[0] - mean))

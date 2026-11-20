@@ -1800,6 +1800,11 @@ int gpr_bq_sample_cumulative_checked(gpr_bq_t bq, const double* lower,
 /**
  * @brief Variance reduction of the integral from one extra observation at
  * each candidate.
+ *
+ * A reduction is of the variance gpr_bq_integrate_checked reports, so it
+ * carries the same factor: tp_variance_scale of gpr_bq_integral_report_t
+ * when the amplitude is marginalized, otherwise loo_calibration_scale
+ * squared.
  * @param X_candidates   n_candidates * n_dims row-major.
  * @param cand_noise_var n_candidates non-negative variances, or NULL with
  *                       length 0 for the configured candidate noise.
@@ -1815,7 +1820,9 @@ int gpr_bq_candidate_variance_reduction_checked(
  * @brief Greedily choose batch_size candidates, each conditioned on the
  * ones chosen before it.
  * @param selected_indices_out batch_size candidate indices.
- * @param step_reductions_out  batch_size variance reductions, one per step.
+ * @param step_reductions_out  batch_size variance reductions, one per step,
+ *                             scaled as in
+ *                             gpr_bq_candidate_variance_reduction_checked.
  * @return GPR_ERR_INVALID_ARG unless 0 < batch_size <= n_candidates.
  */
 int gpr_bq_select_batch_candidates_checked(

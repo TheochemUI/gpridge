@@ -91,6 +91,15 @@ struct NodeIntegral {
     Eigen::VectorXd moment_residual;
 };
 
+// Factor on every posterior (co)variance of a node, and so on every variance
+// reduction: the Student-t scale when the amplitude is marginalized, otherwise
+// the squared leave-one-out scale.
+[[nodiscard]] double posteriorVarianceScale(const Posterior& posterior)
+{
+    return posterior.student_t ? posterior.tp_scale
+                               : posterior.loo_scale * posterior.loo_scale;
+}
+
 void requireFinite(const Eigen::Ref<const Eigen::VectorXd>& values,
                    const char* name)
 {
@@ -1649,10 +1658,7 @@ public:
             (node.weights.array().square() * posterior.noise_scale *
              (noises.array() + posterior.extra_noise_variance))
                 .sum();
-        const double posterior_variance_scale =
-            posterior.student_t ? posterior.tp_scale
-                                : posterior.loo_scale * posterior.loo_scale;
-        node.variance = posterior_variance_scale * node.raw_variance;
+        node.variance = posteriorVarianceScale(posterior) * node.raw_variance;
         node.aleatoric_variance =
             std::min(node.aleatoric_variance, node.variance);
         node.epistemic_variance = node.variance - node.aleatoric_variance;
@@ -2010,11 +2016,7 @@ public:
                     value += basisCorrection(posterior,
                                              integrals[row].moment_residual,
                                              integrals[column].moment_residual);
-                    const double calibration =
-                        posterior.student_t
-                            ? posterior.tp_scale
-                            : posterior.loo_scale * posterior.loo_scale;
-                    value *= calibration;
+                    value *= posteriorVarianceScale(posterior);
                     covariance(row, column) = value;
                     covariance(column, row) = covariance(row, column);
                 }
@@ -2180,6 +2182,7 @@ public:
         for (const Posterior& posterior: posteriors_) {
             const Eigen::MatrixXd& design = posteriorLocations(posterior);
             const NodeIntegral integral = nodeIntegral(posterior, lower, upper);
+            const double scale = posteriorVarianceScale(posterior);
             for (Eigen::Index candidate = 0; candidate < candidates.rows();
                  ++candidate) {
                 Eigen::VectorXd cross(design.rows());
@@ -2213,10 +2216,10 @@ public:
                     posterior.signal_variance;
                 if (predictive > threshold) {
                     reductions[candidate] +=
-                        posterior.weight *
-                        std::min(integral.variance, covariance_integral *
-                                                        covariance_integral /
-                                                        predictive);
+                        posterior.weight * scale *
+                        std::min(integral.raw_variance,
+                                 covariance_integral * covariance_integral /
+                                     predictive);
                 }
             }
         }
@@ -2246,10 +2249,13 @@ public:
             throw std::invalid_argument("candidate noise is invalid");
         }
 
+        // Conditioning runs on the unscaled covariances; each step reduction
+        // is then scaled like the posterior variance it removes.
         struct ConditionalNode {
             Eigen::MatrixXd covariance;
             Eigen::VectorXd integral_covariance;
             double integral_variance = 0.0;
+            double scale = 1.0;
         };
         std::vector<ConditionalNode> nodes;
         nodes.reserve(posteriors_.size());
@@ -2311,7 +2317,8 @@ public:
                     posterior, integral.moment_residual,
                     candidate_residuals[static_cast<std::size_t>(candidate)]);
             }
-            node.integral_variance = integral.variance;
+            node.integral_variance = integral.raw_variance;
+            node.scale = posteriorVarianceScale(posterior);
             nodes.push_back(std::move(node));
         }
 
@@ -2335,6 +2342,7 @@ public:
                         const double cross =
                             node.integral_covariance[candidate];
                         reduction += posteriors_[node_index].weight *
+                                     node.scale *
                                      std::min(node.integral_variance,
                                               cross * cross / variance);
                     }

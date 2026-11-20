@@ -77,7 +77,10 @@ posterior.
 
 Active quadrature can rank points with
 =gpr_bq_candidate_variance_reduction_checked= or greedily choose a batch with
-=gpr_bq_select_batch_candidates_checked=. =gpr_bq_calibrate_loo_checked=
+=gpr_bq_select_batch_candidates_checked=. A reduction is of the integral
+variance that =gpr_bq_integrate_checked= reports and carries its factor: the
+report's =tp_variance_scale= when the amplitude is marginalized, otherwise its
+=loo_calibration_scale= squared. =gpr_bq_calibrate_loo_checked=
 returns the leave-one-out calibration summary;
 =gpr_bq_calibrate_loo_scores_checked= additionally writes every standardized
 LOO score and reports how many were written.
