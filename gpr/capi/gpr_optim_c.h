@@ -682,9 +682,10 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * gpr_neb_search_gp. It returns NULL with GPR_ERR_INVALID_ARG and the
  * message kGpModeWithoutGp only when a GP mode has n_coords % 3 != 0.
  * gpr_neb_search_potential requires a positive multiple of 3 for every
- * mode, then runs a GP mode with atoms built from atomic_nrs. Both
- * return NULL with GPR_ERR_INVALID_ARG and the message kLocalModeEntry
- * for GPR_NEB_GP_LOCAL (the potential entry checks the length first).
+ * mode, then runs a GP mode with all-moving atoms built from atomic_nrs
+ * and typed by element. Both return NULL with GPR_ERR_INVALID_ARG and the
+ * message kLocalModeEntry for GPR_NEB_GP_LOCAL (the potential entry checks
+ * the length first).
  * n_atoms is ignored by the GP entry points, which take the atom count
  * from the atoms handle or from n_coords.
  */
@@ -1695,13 +1696,14 @@ gpr_neb_t gpr_neb_search_periodic_potential(
  * @brief gpr_neb_search over a PotentialWrapper. n_coords must be a
  * positive multiple of 3, and atomic_nrs, box, both endpoints and config
  * must be non-NULL. A GP mode then builds atoms from atomic_nrs
- * (gpr_atoms_simple with those numbers) and continues in
- * gpr_neb_search_gp_potential; being a GP mode is not an error. A length
- * that is not a multiple of 3 fails that check for every mode, including
- * GPR_NEB_GP_LOCAL. A local mode that passes the length check returns
- * NULL with GPR_ERR_INVALID_ARG (kLocalModeEntry). A NULL potential is
- * GPR_ERR_INVALID_ARG; a potential that is not live is
- * GPR_ERR_NULL_HANDLE.
+ * (gpr_atoms_simple with those numbers, every atom moving) with one atom
+ * type per element in order of first appearance, as the gprn NEB reader
+ * types a frame, and continues in gpr_neb_search_gp_potential; being a GP
+ * mode is not an error. A length that is not a multiple of 3 fails that
+ * check for every mode, including GPR_NEB_GP_LOCAL. A local mode that
+ * passes the length check returns NULL with GPR_ERR_INVALID_ARG
+ * (kLocalModeEntry). A NULL potential is GPR_ERR_INVALID_ARG; a potential
+ * that is not live is GPR_ERR_NULL_HANDLE.
  *
  * Use this to attach an rgpot-backed PES wrapped with
  * gpr_potential_from_force_with_uncertainty. atomic_nrs has length
