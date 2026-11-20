@@ -25,7 +25,7 @@ CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir test_capi_ab
 ### Sanitizer + fuzzing matrix
 
 ```bash :eval no :why full sanitizer matrix runs as a dedicated CI workflow job
-CC=clang CXX=clang++ FUZZ_SECONDS=60 scripts/run_sanitizer_matrix.sh
+CC=clang CXX=clang++ FUZZ_SECONDS=300 SANITIZER_USE_OPENBLAS=false scripts/run_sanitizer_matrix.sh
 ```
 
 The script configures ASan+UBSan and, when supported by the toolchain, TSan
@@ -33,7 +33,9 @@ and/or MSan. For each configured sanitizer build it runs the full Meson suite
 and then the C API executables (`test_capi_c99`, `test_capi_surface`,
 `test_capi_gp_neb`, `test_capi_periodic_band`). It then fuzzes each parser,
 checked C API harness, and the `.con` structure parser for `FUZZ_SECONDS` per
-target.
+target. `SANITIZER_USE_OPENBLAS` defaults to `false` in the matrix so sanitizer
+runs stay on the deterministic Eigen backend while still exercising the same
+front-end code paths.
 
 `ASAN_DETECT_LEAKS` defaults to `1` and no leak is suppressed: a leak in
 gpridge code is fixed, and a leak in a subproject is fixed by a patch listed in
