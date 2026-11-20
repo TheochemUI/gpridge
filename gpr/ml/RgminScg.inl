@@ -83,6 +83,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         &rgminEval<Ctx>, &rgminGrad<Ctx>,
         ctx.exact_curvature ? &rgminCurv<Ctx> : nullptr, &ctx, xt.get(), &ctrl,
         &params, &options, &report);
+    completedIterations = static_cast<int>(report.steps);
     if (settings.common.stop_requested &&
         settings.common.stop_requested()) {
         failedOptim = true;
@@ -99,7 +100,6 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         failedOptim = true;
         return;
     }
-    completedIterations = static_cast<int>(report.steps);
     if (ctrl.maxiter > 0 && report.steps >= ctrl.maxiter) {
         failedOptim = true;
         exhaustedIterationBudget = true;
