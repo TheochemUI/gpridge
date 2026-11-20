@@ -268,6 +268,7 @@ class PolicyCacheTest : public ::testing::Test {
 public:
     static void pruneAndFreezeDimer();
     static void dimerHonoursShouldRebuildFactorAndPreservesTheta();
+    static void dimerCallsRetainOncePerObservationRevision();
 };
 
 void PolicyCacheTest::pruneAndFreezeDimer()
@@ -714,3 +715,134 @@ TEST(PolicyCacheTest, NonSessionGpnebHonoursShouldRebuildFactor)
         }
     }
 }
+
+TEST(PolicyCacheTest, GpnebCallsRetainOncePerOuterStepOnSessionAndNonSession)
+{
+    struct DropTailEachCallPolicy : gpr::policy::TrainingPolicy {
+        mutable int retain_calls = 0;
+        mutable std::vector<int> input_sizes;
+
+        std::vector<int> retain_training_rows(
+            const std::vector<Eigen::VectorXd>& rows) const override
+        {
+            ++retain_calls;
+            const int n = static_cast<int>(rows.size());
+            input_sizes.push_back(n);
+            const int target = n > 2 ? n - 1 : n;
+            std::vector<int> keep(static_cast<std::size_t>(target));
+            for (int i = 0; i < target; ++i)
+                keep[static_cast<std::size_t>(i)] = i;
+            return keep;
+        }
+    };
+
+    gpr::neb::ActiveLearningSession template_session;
+    prepareSession(template_session, 2, false);
+    const Eigen::VectorXd initial = pairAt(1.3);
+    const Eigen::VectorXd final_state = pairAt(1.7);
+
+    gpr::neb::GPNEBConfig non_session_cfg = shortNeb(template_session);
+    non_session_cfg.conv_tol = 1e-12;
+    non_session_cfg.max_outer_iter = 3;
+    DropTailEachCallPolicy non_session_policy;
+    non_session_cfg.training_policy = &non_session_policy;
+    (void)gpr::neb::gpNEB(ljAt, initial, final_state, 3, non_session_cfg,
+                          nullptr);
+    EXPECT_EQ(non_session_policy.retain_calls, 3);
+    const std::vector<int> expected_inputs{3, 3, 3};
+    EXPECT_EQ(non_session_policy.input_sizes, expected_inputs);
+
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = template_session.gp_setup;
+    gpr::neb::GPNEBConfig session_cfg = shortNeb(template_session);
+    session_cfg.conv_tol = 1e-12;
+    session_cfg.max_outer_iter = 3;
+    DropTailEachCallPolicy session_policy;
+    session_cfg.training_policy = &session_policy;
+    (void)gpr::neb::gpNEB(ljAt, initial, final_state, 3, session_cfg, &session);
+    EXPECT_EQ(session_policy.retain_calls, 3);
+    EXPECT_EQ(session_policy.input_sizes, expected_inputs);
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+
+    gpr::tests::PolicyCacheTest::dimerCallsRetainOncePerObservationRevision();
+}
+
+namespace gpr::tests {
+
+void PolicyCacheTest::dimerCallsRetainOncePerObservationRevision()
+{
+    struct DropTailEachCallPolicy : gpr::policy::TrainingPolicy {
+        mutable int retain_calls = 0;
+        mutable std::vector<int> input_sizes;
+        std::vector<int> retain_training_rows(
+            const std::vector<Eigen::VectorXd>& rows) const override
+        {
+            ++retain_calls;
+            const int n = static_cast<int>(rows.size());
+            input_sizes.push_back(n);
+            const int keep_n = n > 2 ? n - 1 : n;
+            std::vector<int> keep(static_cast<std::size_t>(keep_n));
+            std::iota(keep.begin(), keep.end(), 0);
+            return keep;
+        }
+    };
+
+    atmd::AtomicDimer dimer;
+    const gpr::InputParameters params = twoAtomParams();
+    dimer.atoms_config = twoAtomAtoms();
+    dimer.gpr_model->initialize(params, dimer.atoms_config);
+    constexpr int n_init = 4;
+    dimer.all_obs.R.resize(n_init, 6);
+    dimer.all_obs.E.resize(n_init, 1);
+    dimer.all_obs.G.resize(n_init, 6);
+    for (int i = 0; i < n_init; ++i) {
+        const Eigen::VectorXd x = pairAt(1.25 + 0.08 * i);
+        const auto [energy, gradient] = ljAt(x);
+        dimer.all_obs.R.row(i) = x.transpose();
+        dimer.all_obs.E(i, 0) = energy;
+        dimer.all_obs.G.row(i) = gradient.transpose();
+    }
+    dimer.N_obs_init = n_init;
+    dimer.markObservedDataChanged();
+
+    DropTailEachCallPolicy policy;
+    dimer.setTrainingPolicy(&policy);
+
+    gpr::Observation witness;
+    witness.R = dimer.all_obs.R.row(0);
+    witness.E = dimer.all_obs.E.row(0);
+    witness.G = dimer.all_obs.G.row(0);
+    gpr::Coord axis = gpr::Coord::Zero(1, 6);
+    axis(0, 3) = 1.0;
+
+    dimer.refitGPRModel(true, witness, axis);
+    EXPECT_EQ(policy.retain_calls, 1);
+    EXPECT_EQ(dimer.all_obs.R.rows(), 3);
+
+    // A second refit without new admitted observations (e.g. a rejected
+    // trial refit or higher-order saddle restart) must not re-run a
+    // non-idempotent retain_training_rows on the already-retained set.
+    dimer.refitGPRModel(false, witness, axis, true);
+    EXPECT_EQ(policy.retain_calls, 1);
+    EXPECT_EQ(dimer.all_obs.R.rows(), 3);
+
+    // Admitting a new row advances all_obs_revision_, so the next refit
+    // invokes retain_training_rows exactly once more.
+    const Eigen::VectorXd extra = pairAt(1.65);
+    const auto [e_extra, g_extra] = ljAt(extra);
+    dimer.all_obs.R.conservativeResize(4, 6);
+    dimer.all_obs.E.conservativeResize(4, 1);
+    dimer.all_obs.G.conservativeResize(4, 6);
+    dimer.all_obs.R.row(3) = extra.transpose();
+    dimer.all_obs.E(3, 0) = e_extra;
+    dimer.all_obs.G.row(3) = g_extra.transpose();
+    dimer.markObservedDataChanged();
+
+    dimer.refitGPRModel(false, witness, axis);
+    EXPECT_EQ(policy.retain_calls, 2);
+    const std::vector<int> expected_inputs{4, 4};
+    EXPECT_EQ(policy.input_sizes, expected_inputs);
+    EXPECT_EQ(dimer.all_obs.R.rows(), 3);
+}
+
+}  // namespace gpr::tests

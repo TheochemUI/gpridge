@@ -121,7 +121,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         };
     const auto admit = [&](const Eigen::VectorXd& x, double energy,
                            const Eigen::VectorXd& gradient, bool engine_would) {
-        if (!engine_would) return;
+        if (!engine_would) return false;
         bool add = true;
         if (policy != nullptr) {
             policy::CandidatePoint candidate;
@@ -137,15 +137,16 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             train_E.push_back(energy);
             train_G.push_back(gradient);
         }
-        if (policy != nullptr) retainRows(*policy, train_R, train_E, train_G);
+        return true;
     };
 
     // Step 1: Initial oracle evaluations
+    bool initial_admitted = false;
     if (allow_call(policy::OracleRole::InitialDesign, x_init,
                    std::numeric_limits<double>::quiet_NaN(),
                    std::numeric_limits<double>::infinity(), false, false)) {
         auto [e_init, g_init] = measure(x_init);
-        admit(x_init, e_init, g_init, true);
+        initial_admitted = admit(x_init, e_init, g_init, true);
         result.energy_trajectory.push_back(e_init);
         result.e_final = e_init;
         result.g_final = g_init;
@@ -172,7 +173,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         }
         auto [e_p, g_p] = measure(x_p);
         if (std::isfinite(e_p)) {
-            admit(x_p, e_p, g_p, true);
+            initial_admitted = admit(x_p, e_p, g_p, true) || initial_admitted;
             if (e_p < best_observed_energy) {
                 best_observed_energy = e_p;
                 result.x_final = x_p;
@@ -182,6 +183,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 best_observed_g = g_p;
             }
         }
+    }
+    if (policy != nullptr && initial_admitted) {
+        retainRows(*policy, train_R, train_E, train_G);
     }
 
     Eigen::VectorXd x_curr = x_init;
@@ -304,6 +308,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         // The surrogate gradient only proposes a stop. Convergence, x_final,
         // e_final and g_final are the oracle's values at x_curr; a measured
         // gradient above the tolerance becomes the step direction.
+        bool outer_admitted = false;
+        const auto flush_outer_retain = [&]() {
+            if (policy != nullptr && outer_admitted) {
+                retainRows(*policy, train_R, train_E, train_G);
+                outer_admitted = false;
+            }
+        };
         if (g_norm < config.conv_tol) {
             const auto held = std::find_if(
                 train_R.begin(), train_R.end(), [&](const Eigen::VectorXd& x) {
@@ -329,7 +340,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 e_true = measured.first;
                 g_true = measured.second;
                 if (!std::isfinite(e_true) || !g_true.allFinite()) break;
-                admit(x_curr, e_true, g_true, true);
+                outer_admitted =
+                    admit(x_curr, e_true, g_true, true) || outer_admitted;
                 result.energy_trajectory.push_back(e_true);
                 if (e_true <= best_observed_energy) {
                     best_observed_energy = e_true;
@@ -338,11 +350,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 }
             }
             if (g_true.norm() < config.conv_tol) {
-            result.converged = true;
+                flush_outer_retain();
+                result.converged = true;
                 result.x_final = x_curr;
                 result.e_final = e_true;
                 result.g_final = g_true;
-            break;
+                break;
             }
             g_pred = g_true;
             g_norm = g_true.norm();
@@ -351,12 +364,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         Eigen::VectorXd x_new = x_curr;
 #ifdef USE_RGMIN
         if (!gp_stepper.step(x_new, g_pred, config.max_move, 1.0)) {
+            flush_outer_retain();
             break;
         }
 #else
         Eigen::VectorXd step = -g_pred;
         double step_norm = step.norm();
         if (!step.allFinite() || !std::isfinite(step_norm)) {
+            flush_outer_retain();
             break;
         }
         if (step_norm > config.max_move) {
@@ -377,21 +392,27 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         const double trusted_inner_radius = 0.95 * config.trust_radius;
         if (min_dist < trusted_inner_radius) {
             x_curr = x_new;
+            flush_outer_retain();
             continue;
         }
 
-        if (!budget_allows()) break;
+        if (!budget_allows()) {
+            flush_outer_retain();
+            break;
+        }
         const double variance = policy == nullptr
                                     ? std::numeric_limits<double>::quiet_NaN()
                                     : energyVarianceAt(gp, x_new);
         if (policy != nullptr &&
             !allow_call(policy::OracleRole::TrustExit, x_new, variance,
                         min_dist, false, false)) {
+            flush_outer_retain();
             continue;
         }
 
         auto [e_new, g_new] = measure(x_new);
-        admit(x_new, e_new, g_new, true);
+        outer_admitted = admit(x_new, e_new, g_new, true) || outer_admitted;
+        flush_outer_retain();
         result.energy_trajectory.push_back(e_new);
 
         if (e_new <= best_observed_energy) {

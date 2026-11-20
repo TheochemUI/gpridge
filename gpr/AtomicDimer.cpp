@@ -877,23 +877,23 @@ bool AtomicDimer::policySuppressesAccurateCall(const gpr::Observation& obs,
 bool AtomicDimer::policyRetainObservations()
 {
     if (training_policy_ == nullptr || all_obs.R.rows() == 0) return false;
+    if (policy_retained_owner_ == training_policy_ &&
+        policy_retained_all_obs_revision_ == all_obs_revision_) {
+        return false;
+    }
     const int n = static_cast<int>(all_obs.R.rows());
     std::vector<Eigen::VectorXd> rows;
     rows.reserve(static_cast<std::size_t>(n));
     for (Eigen::Index row = 0; row < all_obs.R.rows(); ++row)
         rows.emplace_back(all_obs.R.row(row).transpose());
     const std::vector<int> keep = training_policy_->retain_training_rows(rows);
-    if (gpr::policy::indexListIsIdentity(keep, n)) return false;
-    std::vector<int> accepted;
-    accepted.reserve(keep.size());
-    std::vector<char> seen(static_cast<std::size_t>(n), 0);
-    for (const int index: keep) {
-        if (index < 0 || index >= n) continue;
-        if (seen[static_cast<std::size_t>(index)] != 0) continue;
-        seen[static_cast<std::size_t>(index)] = 1;
-        accepted.push_back(index);
+    const std::vector<int> accepted =
+        gpr::policy::canonicalizeRetainedIndices(keep, n);
+    if (gpr::policy::indexListIsIdentity(accepted, n)) {
+        policy_retained_owner_ = training_policy_;
+        policy_retained_all_obs_revision_ = all_obs_revision_;
+        return false;
     }
-    if (gpr::policy::indexListIsIdentity(accepted, n)) return false;
     gpr::Observation next;
     const Eigen::Index kept = static_cast<Eigen::Index>(accepted.size());
     const Eigen::Index dof = all_obs.R.cols();
@@ -925,6 +925,8 @@ bool AtomicDimer::policyRetainObservations()
     N_obs_init = contiguous ? new_init : 0;
     all_obs = std::move(next);
     markObservedDataChanged();
+    policy_retained_owner_ = training_policy_;
+    policy_retained_all_obs_revision_ = all_obs_revision_;
     return true;
 }
 
