@@ -16,7 +16,7 @@ command for the recipes in this repository. There is no checked-in
 easyconfig; the EasyBuild document is produced after
 =easybuild/generate_easyconfig.py= writes one.
 
-#+begin_src bash :eval no
+#+begin_src bash :eval no :why requires eb-stack and recipe inputs
 python scripts/gen_recipe_sbom.py --eb-stack eb-stack \
   --source packaging/spack/packages/gpridge/package.py \
   --output gpridge.recipe.cdx.json --sha gpridge.recipe.sbom.sha256
