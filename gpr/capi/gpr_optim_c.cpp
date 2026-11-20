@@ -2133,6 +2133,16 @@ static Eigen::MatrixXd bq_matrix(const double* values, int rows, int columns)
     return Eigen::Map<const RowMajorMatrix>(values, rows, columns);
 }
 
+// Row-major output through Eigen's index type: the product of two ints can
+// exceed INT_MAX for a large output, the product of two Eigen::Index cannot.
+static Eigen::Map<
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
+bq_row_major_view(double* values, int rows, int columns)
+{
+    return {values, static_cast<Eigen::Index>(rows),
+            static_cast<Eigen::Index>(columns)};
+}
+
 static void bq_copy_calibration(
     const gpr::bo::BayesianQuadratureCalibration& source,
     gpr_calibration_report_t& target)
@@ -2761,12 +2771,7 @@ int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
         Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
         bq_matrix(upper_limits, n_limits, n_dims));
     std::copy(result.mean.data(), result.mean.data() + n_limits, mean_out);
-    for (int row = 0; row < n_limits; ++row) {
-        for (int column = 0; column < n_limits; ++column) {
-            covariance_out[row * n_limits + column] =
-                result.covariance(row, column);
-        }
-    }
+    bq_row_major_view(covariance_out, n_limits, n_limits) = result.covariance;
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -2794,11 +2799,7 @@ int gpr_bq_sample_cumulative_checked(gpr_bq_t bq, const double* lower,
     const Eigen::MatrixXd samples = bq->model->sampleCumulative(
         Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
         bq_matrix(upper_limits, n_limits, n_dims), n_draws, seed);
-    for (int draw = 0; draw < n_draws; ++draw) {
-        for (int limit = 0; limit < n_limits; ++limit) {
-            draws_out[draw * n_limits + limit] = samples(draw, limit);
-        }
-    }
+    bq_row_major_view(draws_out, n_draws, n_limits) = samples;
     return GPR_SUCCESS;
     GPR_CATCH
 }
