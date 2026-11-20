@@ -3357,7 +3357,8 @@ private:
         const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
         [[maybe_unused]] const EigenMatrix& invC, CovFunc& cov_func,
         FieldMatrixd& gdata, FieldMatrixd& gprior, bool serial_per_rank = false,
-        const TrainingKernelGeometry* training_geom = nullptr);
+        const TrainingKernelGeometry* training_geom = nullptr,
+        const EigenMatrix* trace_factor = nullptr);
 
     /// Complete matrices are replicated; disjoint contributions require a sum.
     enum class CovarianceAssemblyOwnership { Complete, Disjoint };
@@ -3582,7 +3583,12 @@ public:
         const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
         const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
         double& quad_accum, bool transpose_field = false,
-        bool accumulate_quad = true, double diagonal_nugget = 0.0);
+        bool accumulate_quad = true, double diagonal_nugget = 0.0,
+        EigenMatrix* trace_sink = nullptr);
+
+    /// tr(K^{-1} A) through the training factor. A is in observation order.
+    [[nodiscard]] double traceInverseProduct(
+        const EigenMatrix& factor, const EigenMatrix& observation_order) const;
 
     /**
      * @brief Remove column from the dense matrix.

@@ -5,6 +5,7 @@
 #define GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 
 #include <chrono>
+#include <limits>
 
 #include "../../backend/Macros.h"
 #include "LinalgThreads.h"
@@ -147,6 +148,19 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     (void)gram_start;
 #endif
     return invC;
+}
+
+/// tr(K^{-1} A) for K = L L^T. Solves against the columns of A and sums
+/// the diagonal. Forming L^{-T} L^{-1} first moves those entries by about
+/// cond(K) * eps between two factors that both reproduce K to a unit
+/// roundoff, and the hyperparameter gradient follows that difference.
+inline double trace_solve_product(const EigenMatrix& L, const EigenMatrix& A)
+{
+    if (L.rows() != L.cols() || A.rows() != L.rows() || A.cols() != L.cols())
+        return std::numeric_limits<double>::quiet_NaN();
+    if (L.rows() == 0) return 0.0;
+    const EigenMatrix solved = back_solve_mat(L, forward_solve_mat(L, A));
+    return solved.trace();
 }
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
