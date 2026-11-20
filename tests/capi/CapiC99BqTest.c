@@ -854,6 +854,86 @@ static void test_undetermined_basis_status(void)
     }
 }
 
+/* One observed location, no box: every span is the floor sqrt(eps) = 2^-26
+ * and the minimum separation equals it, so the node box is
+ * [0.35, 2] * 2^-26 and the length-scale prior is anchored at 1.25 * 2^-26 in
+ * one dimension and at 2^-26 * rows^(-1/2) in two. The likelihood does not
+ * depend on the length scale, so MAP and TpMarginal return the prior mode and
+ * the Gauss-Legendre rule of Marginalized returns the prior mean over the
+ * node box ("one location" in bq_c99_references.py). The library agrees to
+ * about 1e-15 relative; the checks use 1e-12. An ARD Marginalized fit uses
+ * the central composite design instead, so it is only held to the node box.
+ * The integral over the unit box is the precision-weighted mean value. */
+static void check_one_location(int dimension, int ard, const double* x,
+                               const double* y, const double* noise, int n,
+                               double mode_ls, double marginal_ls, double mean)
+{
+    static const gpr_bq_hyper_mode_t modes[3] = {
+        GPR_BQ_HYPER_MAP, GPR_BQ_HYPER_TP_MARGINAL, GPR_BQ_HYPER_MARGINALIZED};
+    const double lo[2] = {0.0, 0.0}, hi[2] = {1.0, 1.0};
+    const double span_floor = ldexp(1.0, -26);
+    int m;
+
+    for (m = 0; m < 3; ++m) {
+        gpr_bq_config_t c = gpr_bq_config_defaults();
+        double ls[2] = {0.0, 0.0}, integral[2] = {0.0, -1.0};
+        int i, count;
+        gpr_bq_t bq;
+
+        c.dimension = dimension;
+        c.ard = ard;
+        c.hyper_mode = modes[m];
+        bq = gpr_bq_create(&c);
+        CHECK(gpr_bq_train_checked(bq, x, (size_t)(n * dimension), y, (size_t)n,
+                                   noise, (size_t)n, n,
+                                   dimension) == GPR_SUCCESS);
+        count = gpr_bq_n_lengthscales(bq);
+        CHECK(gpr_bq_get_lengthscales_checked(bq, ls, (size_t)count) ==
+              GPR_SUCCESS);
+        for (i = 0; i < count; ++i) {
+            if (modes[m] != GPR_BQ_HYPER_MARGINALIZED) {
+                NEAR(ls[i], mode_ls, 1e-12 * mode_ls);
+            } else if (!ard || dimension == 1) {
+                NEAR(ls[i], marginal_ls, 1e-12 * marginal_ls);
+            } else {
+                CHECK(ls[i] >= 0.35 * span_floor && ls[i] <= 2.0 * span_floor);
+            }
+        }
+        CHECK(gpr_bq_integrate_checked(bq, lo, (size_t)dimension, hi,
+                                       (size_t)dimension, dimension, integral,
+                                       integral + 1) == GPR_SUCCESS);
+        NEAR(integral[0], mean, 1e-12);
+        CHECK(integral[1] >= 0.0 && isfinite(integral[1]));
+        gpr_bq_destroy(bq);
+    }
+}
+
+static void test_one_location_fits_in_every_prior_mode(void)
+{
+    const double x1[2] = {0.3, 0.3}, x2[4] = {0.3, 0.1, 0.3, 0.1};
+    const double single_y = 1.5, single_noise = 0.0;
+    const double pair_y[2] = {1.2, 1.0}, pair_noise[2] = {0.01, 0.02};
+    const double same_y[2] = {1.2, 1.2}, no_noise[2] = {0.0, 0.0};
+    const double mode_1d = 1.862645149230957e-08;
+    const double marginal_1d = 1.5289153098472887e-08;
+    const double pair_mean = 17.0 / 15.0;
+    int ard;
+
+    check_one_location(1, 0, x1, &single_y, &single_noise, 1, mode_1d,
+                       marginal_1d, 1.5);
+    check_one_location(1, 0, x1, pair_y, pair_noise, 2, mode_1d, marginal_1d,
+                       pair_mean);
+    check_one_location(1, 0, x1, same_y, no_noise, 2, mode_1d, marginal_1d,
+                       1.2);
+    for (ard = 0; ard <= 1; ++ard) {
+        check_one_location(2, ard, x2, &single_y, &single_noise, 1,
+                           1.4901161193847656e-08, 1.4530839377656641e-08, 1.5);
+        check_one_location(2, ard, x2, pair_y, pair_noise, 2,
+                           1.0536712127723508e-08, 1.3359121333924873e-08,
+                           pair_mean);
+    }
+}
+
 /* A refused extra-noise change leaves the stored value and the posterior as
  * they were. */
 static void test_extra_noise_change_is_all_or_nothing(void)
@@ -948,6 +1028,7 @@ int main(void)
     test_numerical_failure_status();
     test_overflowing_covariance_status();
     test_undetermined_basis_status();
+    test_one_location_fits_in_every_prior_mode();
     test_extra_noise_change_is_all_or_nothing();
     test_asymmetric_covariance_is_refused();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);

@@ -118,6 +118,43 @@ def fmt(value):
     return mp.nstr(value, 17)
 
 
+def gauss_legendre(count):
+    def legendre_and_derivative(x):
+        previous, current = mp.mpf(1), x
+        for order in range(2, count + 1):
+            previous, current = current, ((2 * order - 1) * x * current - (order - 1) * previous) / order
+        return current, count * (x * current - previous) / (x * x - 1)
+
+    nodes, weights = [], []
+    for index in range(1, count + 1):
+        x = mp.cos(mp.pi * (index - mp.mpf("0.25")) / (count + mp.mpf("0.5")))
+        for _ in range(100):
+            value, derivative = legendre_and_derivative(x)
+            step = value / derivative
+            x -= step
+            if abs(step) < mp.mpf(10) ** (-mp.mp.dps + 5):
+                break
+        _, derivative = legendre_and_derivative(x)
+        nodes.append(x)
+        weights.append(2 / ((1 - x * x) * derivative**2))
+    return nodes, weights
+
+
+def flat_likelihood_lengthscale(anchor, shortest, longest, count=15, nu=4, s2=1):
+    """Posterior-mean length scale of the Marginalized Gauss-Legendre rule
+    when the likelihood does not depend on the length scale: the log-t prior
+    on log(l / anchor), integrated over [shortest, longest] in log space."""
+    lo, hi = mp.log(shortest / anchor), mp.log(longest / anchor)
+    nodes, weights = gauss_legendre(count)
+    total = scaled = mp.mpf(0)
+    for x, w in zip(nodes, weights):
+        t = ((hi - lo) * x + hi + lo) / 2
+        density = w * (1 + t * t / (nu * s2)) ** (-(nu + 1) / mp.mpf(2))
+        total += density
+        scaled += density * anchor * mp.exp(t)
+    return scaled / total
+
+
 def main():
     one = Posterior([mp.mpf("0.3")], [mp.mpf("1.5")], [mp.mpf(0)])
     print("single kernel_mean", fmt(one.z(0, 1)[0]), "double", fmt(double_integral(0, 1, 0, 1)))
@@ -196,6 +233,18 @@ def main():
     _, logdet, quad = Posterior(xs, ys, noise, S2, best).objective()
     print("ML optimum ls", fmt(best), "objective", fmt(objective_at(best)),
           "logdet", fmt(logdet), "quad", fmt(quad))
+
+    # One observed location: every span is the floor sqrt(eps) = 2^-26, the
+    # minimum separation equals it, and the node box is
+    # [0.35, 2] * sqrt(eps). The anchor is 1.25 sqrt(eps) in one dimension
+    # and sqrt(eps) * rows^(-1/2) in two.
+    floor = mp.mpf(2) ** -26
+    for name, anchor in (("1d", mp.mpf("1.25") * floor),
+                         ("2d one row", floor),
+                         ("2d two rows", floor / mp.sqrt(2))):
+        print("one location", name, "prior mode", fmt(anchor), "marginalized",
+              fmt(flat_likelihood_lengthscale(anchor, mp.mpf("0.35") * floor,
+                                              2 * floor)))
 
 
 if __name__ == "__main__":

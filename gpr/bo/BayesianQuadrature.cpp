@@ -546,25 +546,36 @@ public:
         Eigen::VectorXd spans;
         Eigen::VectorXd minimum_separations;
         Eigen::VectorXd fill_distances;
+        Eigen::VectorXd anchors;
     };
 
-    [[nodiscard]] DomainGeometry explicitDomain(
+    // The one geometry behind the length-scale prior, its quadrature nodes
+    // and the optimizer box, always of the observed (unmerged) design. The
+    // stored box sets the spans when there is one; otherwise the extent of
+    // the observations does, and a coordinate in which they do not spread
+    // has span sqrt(eps).
+    [[nodiscard]] DomainGeometry trainingGeometry(
         const Eigen::MatrixXd& points) const
     {
+        const int dimension = config_.dimension;
         DomainGeometry domain;
-        domain.spans.resize(config_.dimension);
-        domain.minimum_separations.resize(config_.dimension);
-        domain.fill_distances.resize(config_.dimension);
-        for (int dim = 0; dim < config_.dimension; ++dim) {
-            std::vector<double> sorted;
-            sorted.reserve(static_cast<std::size_t>(points.rows()) + 2);
-            for (Eigen::Index row = 0; row < points.rows(); ++row) {
-                sorted.push_back(points(row, dim));
+        domain.spans.resize(dimension);
+        domain.minimum_separations.resize(dimension);
+        domain.fill_distances.resize(dimension);
+        for (int dim = 0; dim < dimension; ++dim) {
+            std::vector<double> sorted(points.col(dim).data(),
+                                       points.col(dim).data() + points.rows());
+            if (has_bounds_) {
+                sorted.push_back(bound_lower_[dim]);
+                sorted.push_back(bound_upper_[dim]);
             }
-            sorted.push_back(bound_lower_[dim]);
-            sorted.push_back(bound_upper_[dim]);
             std::sort(sorted.begin(), sorted.end());
-            domain.spans[dim] = bound_upper_[dim] - bound_lower_[dim];
+            domain.spans[dim] =
+                has_bounds_
+                    ? bound_upper_[dim] - bound_lower_[dim]
+                    : std::max(
+                          sorted.back() - sorted.front(),
+                          std::sqrt(std::numeric_limits<double>::epsilon()));
             double minimum = domain.spans[dim];
             double maximum = 0.0;
             for (std::size_t index = 1; index < sorted.size(); ++index) {
@@ -577,19 +588,14 @@ public:
             domain.minimum_separations[dim] = minimum;
             domain.fill_distances[dim] = std::max(maximum, minimum);
         }
+        domain.anchors =
+            dimension == 1
+                ? Eigen::VectorXd(kFillAnchor * domain.fill_distances)
+                : Eigen::VectorXd(
+                      domain.spans *
+                      std::pow(static_cast<double>(points.rows()),
+                               -1.0 / static_cast<double>(dimension)));
         return domain;
-    }
-
-    void useExplicitDomain(const Eigen::MatrixXd& points,
-                           Eigen::VectorXd& spans,
-                           Eigen::VectorXd& minimum_separations,
-                           Eigen::VectorXd& fill_distances) const
-    {
-        if (!has_bounds_) return;
-        const DomainGeometry domain = explicitDomain(points);
-        spans = domain.spans;
-        minimum_separations = domain.minimum_separations;
-        fill_distances = domain.fill_distances;
     }
 
     void validateTraining(const Eigen::Ref<const Eigen::MatrixXd>& points,
@@ -610,37 +616,10 @@ public:
         const Eigen::MatrixXd& points, HyperMode mode,
         Eigen::VectorXd& quadrature_weights) const
     {
-        Eigen::VectorXd spans(config_.dimension);
-        Eigen::VectorXd minimum_separations(config_.dimension);
-        Eigen::VectorXd fill_distances(config_.dimension);
-        for (int dim = 0; dim < config_.dimension; ++dim) {
-            std::vector<double> sorted(points.col(dim).data(),
-                                       points.col(dim).data() + points.rows());
-            std::sort(sorted.begin(), sorted.end());
-            spans[dim] =
-                std::max(sorted.back() - sorted.front(),
-                         std::sqrt(std::numeric_limits<double>::epsilon()));
-            double minimum = spans[dim];
-            double maximum = 0.0;
-            for (std::size_t i = 1; i < sorted.size(); ++i) {
-                const double separation = sorted[i] - sorted[i - 1];
-                if (separation > 0.0) {
-                    minimum = std::min(minimum, separation);
-                    maximum = std::max(maximum, separation);
-                }
-            }
-            minimum_separations[dim] = minimum;
-            fill_distances[dim] = std::max(maximum, minimum);
-        }
-        useExplicitDomain(points, spans, minimum_separations, fill_distances);
-        Eigen::VectorXd anchor(config_.dimension);
-        if (config_.dimension == 1) {
-            anchor[0] = kFillAnchor * fill_distances[0];
-        } else {
-            anchor =
-                spans * std::pow(static_cast<double>(points.rows()),
-                                 -1.0 / static_cast<double>(config_.dimension));
-        }
+        const DomainGeometry domain = trainingGeometry(points);
+        const Eigen::VectorXd& spans = domain.spans;
+        const Eigen::VectorXd& minimum_separations = domain.minimum_separations;
+        Eigen::VectorXd anchor = domain.anchors;
         if (config_.lengthscale > 0.0 || mode == HyperMode::Fixed) {
             if (fixed_lengthscales_.size() == config_.dimension) {
                 quadrature_weights = Eigen::VectorXd::Ones(1);
@@ -1063,41 +1042,12 @@ public:
         posterior.loo_scale = std::sqrt(std::max(1.0, mean_square));
         double prior = 0.0;
         if (mode != HyperMode::MarginalLikelihood) {
-            Eigen::VectorXd spans = train_points.colwise().maxCoeff() -
-                                    train_points.colwise().minCoeff();
-            Eigen::VectorXd fill_distances(config_.dimension);
-            for (int dim = 0; dim < config_.dimension; ++dim) {
-                std::vector<double> sorted(
-                    train_points.col(dim).data(),
-                    train_points.col(dim).data() + train_points.rows());
-                std::sort(sorted.begin(), sorted.end());
-                double maximum = 0.0;
-                for (std::size_t index = 1; index < sorted.size(); ++index) {
-                    maximum =
-                        std::max(maximum, sorted[index] - sorted[index - 1]);
-                }
-                fill_distances[dim] =
-                    maximum > 0.0
-                        ? maximum
-                        : std::sqrt(std::numeric_limits<double>::epsilon());
-            }
-            if (has_bounds_) {
-                Eigen::VectorXd unused_separations(config_.dimension);
-                useExplicitDomain(train_points, spans, unused_separations,
-                                  fill_distances);
-            }
+            const DomainGeometry domain = trainingGeometry(points);
             const int prior_count = config_.ard ? config_.dimension : 1;
             for (int index = 0; index < prior_count; ++index) {
                 const int dim = config_.ard ? index : 0;
-                const double span = config_.ard ? spans[dim] : spans.maxCoeff();
-                const double anchor =
-                    config_.dimension == 1
-                        ? kFillAnchor * fill_distances[0]
-                        : std::max(span,
-                                   std::numeric_limits<double>::epsilon()) *
-                              std::pow(static_cast<double>(count),
-                                       -1.0 / static_cast<double>(
-                                                  config_.dimension));
+                const double anchor = config_.ard ? domain.anchors[dim]
+                                                  : domain.anchors.maxCoeff();
                 const double log_ratio = std::log(lengthscales[dim] / anchor);
                 const double centered = log_ratio - config_.ls_prior_mu;
                 prior += config_.ls_prior_nu > 0.0
@@ -1147,47 +1097,23 @@ public:
         const Eigen::VectorXd& noise, HyperMode mode)
     {
         const int lengthscale_count = config_.ard ? config_.dimension : 1;
-        Eigen::VectorXd spans(config_.dimension);
-        Eigen::VectorXd minimum_separations(config_.dimension);
-        Eigen::VectorXd fill_distances(config_.dimension);
-        for (int dim = 0; dim < config_.dimension; ++dim) {
-            std::vector<double> sorted(points.col(dim).data(),
-                                       points.col(dim).data() + points.rows());
-            std::sort(sorted.begin(), sorted.end());
-            spans[dim] =
-                std::max(sorted.back() - sorted.front(),
-                         std::sqrt(std::numeric_limits<double>::epsilon()));
-            double minimum = spans[dim];
-            double maximum = 0.0;
-            for (std::size_t index = 1; index < sorted.size(); ++index) {
-                const double separation = sorted[index] - sorted[index - 1];
-                if (separation > 0.0) {
-                    minimum = std::min(minimum, separation);
-                    maximum = std::max(maximum, separation);
-                }
-            }
-            minimum_separations[dim] = minimum;
-            fill_distances[dim] = std::max(maximum, minimum);
-        }
-        useExplicitDomain(points, spans, minimum_separations, fill_distances);
+        const DomainGeometry domain = trainingGeometry(points);
 
         Eigen::VectorXd lower(lengthscale_count);
         Eigen::VectorXd upper(lengthscale_count);
         Eigen::VectorXd initial(lengthscale_count);
         for (int index = 0; index < lengthscale_count; ++index) {
             const int dim = config_.ard ? index : -1;
-            const double span = dim >= 0 ? spans[dim] : spans.maxCoeff();
-            const double separation = dim >= 0 ? minimum_separations[dim]
-                                               : minimum_separations.minCoeff();
+            const double span =
+                dim >= 0 ? domain.spans[dim] : domain.spans.maxCoeff();
+            const double separation =
+                dim >= 0 ? domain.minimum_separations[dim]
+                         : domain.minimum_separations.minCoeff();
             lower[index] = std::max(kMinimumSeparationFraction * separation,
                                     kMinimumLengthFraction * span);
             upper[index] = kMaximumLengthFraction * span;
             initial[index] =
-                config_.dimension == 1
-                    ? kFillAnchor * fill_distances[0]
-                    : span * std::pow(
-                                 static_cast<double>(points.rows()),
-                                 -1.0 / static_cast<double>(config_.dimension));
+                dim >= 0 ? domain.anchors[dim] : domain.anchors.maxCoeff();
         }
         if (fixed_lengthscales_.size() == config_.dimension) {
             initial = config_.ard ? fixed_lengthscales_
