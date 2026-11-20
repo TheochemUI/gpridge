@@ -278,8 +278,19 @@ using WorkingReal =
 template <typename T>
 struct WorkingPrecision;
 
+// Where long double has the binary64 format (MSVC, macOS arm64, gcc/clang
+// -mlong-double-64) a step is the binary64 nextafter. Under -mlong-double-64
+// on x86-64 glibc, nextafterl still takes an x87 operand, so calling it
+// returns garbage; the binary64 call is the same function of the value on
+// every such platform.
 template <>
 struct WorkingPrecision<long double> {
+    static constexpr bool kBinary64 =
+        std::numeric_limits<long double>::digits ==
+            std::numeric_limits<double>::digits &&
+        std::numeric_limits<long double>::max_exponent ==
+            std::numeric_limits<double>::max_exponent;
+
     static long double unitRoundoff()
     {
         return 0.5L * std::numeric_limits<long double>::epsilon();
@@ -287,12 +298,18 @@ struct WorkingPrecision<long double> {
 
     static long double nextUp(long double value)
     {
+        if constexpr (kBinary64)
+            return std::nextafter(static_cast<double>(value),
+                                  std::numeric_limits<double>::infinity());
         return std::nextafter(value,
                               std::numeric_limits<long double>::infinity());
     }
 
     static long double nextDown(long double value)
     {
+        if constexpr (kBinary64)
+            return std::nextafter(static_cast<double>(value),
+                                  -std::numeric_limits<double>::infinity());
         return std::nextafter(value,
                               -std::numeric_limits<long double>::infinity());
     }
