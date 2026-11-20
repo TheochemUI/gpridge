@@ -353,6 +353,21 @@ void solveLeftGeneral(const double* factor, std::ptrdiff_t factor_stride,
                      result, items);
 }
 
+void solveVectorGeneral(const double* factor, std::ptrdiff_t factor_stride,
+                        bool lower_factor, double* rhs, std::ptrdiff_t order)
+{
+    if (order <= 0 || factor == nullptr || rhs == nullptr) return;
+    using Stride = Eigen::OuterStride<>;
+    const Eigen::Map<const Eigen::MatrixXd, 0, Stride> triangular(
+        factor, order, order, Stride(factor_stride));
+    Eigen::Map<Eigen::VectorXd> result(rhs, order);
+    if (lower_factor)
+        triangular.triangularView<Eigen::Lower>().solveInPlace(result);
+    else
+        triangular.transpose().triangularView<Eigen::Upper>().solveInPlace(
+            result);
+}
+
 void assignTransposeGram(const double* b, std::ptrdiff_t b_stride, double* c,
                          std::ptrdiff_t c_stride, std::ptrdiff_t order,
                          ParallelItems run, void* run_context)
