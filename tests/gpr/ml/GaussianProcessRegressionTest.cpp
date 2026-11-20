@@ -8151,6 +8151,28 @@ TEST_F(GaussianProcessRegressionTest,
         cold.getSexpAtCovarianceFunction().combineParameters(), 1e-9));
 }
 
+TEST_F(GaussianProcessRegressionTest, FitIterationsCountEveryOptimizerRun)
+{
+    // The SCG run spends its whole budget of three iterations against an
+    // unreachable tolerance. Under rgmin the L-BFGS run that follows spends
+    // its three as well, and the fit has taken both: six iterations. The
+    // builtin SCG has no second run.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    gpr::GaussianProcessRegression model;
+    configureOneStepFit(model, cfg);
+    model.setScgMaxIterationsForTesting(3);
+    model.setSubsetFailureEscalation(false);
+    model.optimize(pairLocalObservation(cfg, 3));
+    EXPECT_TRUE(model.failedOptim());
+#ifdef USE_RGMIN
+    EXPECT_TRUE(model.lastScgFallbackUsedForTesting());
+    EXPECT_EQ(model.lastFitIterations(), 6);
+#else
+    EXPECT_FALSE(model.lastScgFallbackUsedForTesting());
+    EXPECT_EQ(model.lastFitIterations(), 3);
+#endif
+}
+
 TEST_F(GaussianProcessRegressionTest,
        UnchangedFitSubsetSkipsTheFitAndHoldsTheTheta)
 {
