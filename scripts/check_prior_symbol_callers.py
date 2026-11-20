@@ -3,9 +3,11 @@
 # Copyright (c) gpridge developers
 """Exported prior-algebra symbol caller enforcement.
 
-Parses gpr/capi/gpr_optim_c.h for every exported ``gpr_prior_*`` function and
-verifies that each language binding (C, Python, Rust, R, Julia) has at least
-one direct test caller for it. A caller is an occurrence of the C symbol or
+Parses gpr/capi/gpr_optim_c.h for every exported function of the prior
+algebra families (``gpr_kernel_*``, ``gpr_prior_*``, ``gpr_koh_*``,
+``gpr_committee_*`` and ``gpr_model_set_prior*``) and verifies that each
+language binding (C, Python, Rust, R, Julia, Fortran) has at least one direct
+test caller for it. A caller is an occurrence of the C symbol or
 its binding-level slug in the binding's test sources; the tests themselves
 check numeric results against the C++ reference implementation.
 
@@ -27,17 +29,55 @@ BINDINGS: dict[str, list[str]] = {
     "rust": ["rust/gpr_optim-sys/tests/*.rs"],
     "r": ["r/gpridge/tests/**/*.R"],
     "julia": ["julia/GPRidge.jl/test/*.jl"],
+    "fortran": ["tests/fortran/*.f90"],
+}
+
+FAMILIES = ("gpr_kernel_", "gpr_prior_", "gpr_koh_", "gpr_committee_")
+
+# Binding-level spellings that the slug rules do not produce: method calls
+# (".sum" in Python and Rust, "%get_rho" in Fortran) and wrapper names.
+SPELLINGS: dict[str, tuple[str, ...]] = {
+    "gpr_kernel_squared_exponential": ("kernel_se",),
+    "gpr_kernel_sum": (".sum",),
+    "gpr_kernel_product": (".product",),
+    "gpr_kernel_scale": (".scale",),
+    "gpr_kernel_warp": (".warp", "warp_raw", "warp_identity"),
+    "gpr_kernel_change_of_variables": (
+        "change_of_variables_raw",
+        "change_of_variables_identity",
+    ),
+    "gpr_koh_fit_checked": (".fit", ".fit_scalar", "%fit"),
+    "gpr_koh_fit_surface_checked": (
+        ".fit_surface",
+        ".fit_surface_scalar",
+        "%fit_surface",
+    ),
+    "gpr_koh_get_rho": (".rho", "koh_rho", "%get_rho"),
+    "gpr_committee_add_model": (".add_expert",),
+    "gpr_model_set_prior": (".set_prior", "%set_prior", ".apply"),
+    "gpr_model_set_prior_merge": (
+        "apply_prior_merge",
+        ".set_prior_merge",
+        "%set_prior_merge",
+    ),
+    "gpr_prior_merge_experts_checked": ("product_of_experts", "committee_machine"),
+    "gpr_kernel_destroy": ("%release", "gc()"),
+    "gpr_prior_destroy": ("%release", "gc()"),
+    "gpr_koh_destroy": ("%release", "gc()"),
+    "gpr_committee_destroy": ("%release", "gc()"),
 }
 
 
-def exported_prior_symbols() -> list[str]:
+def exported_algebra_symbols() -> list[str]:
     text = HEADER.read_text(encoding="utf-8")
     nc = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
     nc = re.sub(r"//[^\n]*", "", nc)
     return sorted(
         set(
             re.findall(
-                r"^(?:const\s+)?[A-Za-z_][\w\s\*]*?\b(gpr_prior_\w+)\s*\(",
+                r"^(?:const\s+)?[A-Za-z_][\w\s\*]*?\b"
+                r"((?:gpr_kernel|gpr_prior|gpr_koh|gpr_committee|gpr_model_set_prior)"
+                r"\w*)\s*\(",
                 nc,
                 re.MULTILINE,
             )
@@ -48,12 +88,13 @@ def exported_prior_symbols() -> list[str]:
 def slug_aliases(symbol: str) -> list[str]:
     """Accepted caller spellings for one exported C symbol."""
     aliases = {symbol}
-    slug = symbol.removeprefix("gpr_prior_")
-    slug = slug.removesuffix("_checked")
-    if len(slug) >= 6:
-        aliases.add(slug)
-    if symbol == "gpr_prior_evaluations":
-        aliases.add("prior_evaluations")
+    slug = symbol.removeprefix("gpr_").removesuffix("_checked")
+    aliases.add(slug)
+    for family in FAMILIES:
+        tail = slug.removeprefix(family.removeprefix("gpr_"))
+        if tail != slug and len(tail) >= 6:
+            aliases.add(tail)
+    aliases.update(SPELLINGS.get(symbol, ()))
     return sorted(aliases)
 
 
@@ -65,9 +106,9 @@ def binding_sources(patterns: list[str]) -> list[Path]:
 
 
 def main() -> int:
-    symbols = exported_prior_symbols()
+    symbols = exported_algebra_symbols()
     if not symbols:
-        print(f"error: no gpr_prior_* symbols parsed from {HEADER}", file=sys.stderr)
+        print(f"error: no prior algebra symbols parsed from {HEADER}", file=sys.stderr)
         return 2
 
     texts: dict[str, str] = {}
@@ -75,8 +116,7 @@ def main() -> int:
         files = binding_sources(patterns)
         if not files:
             print(
-                f"error: no test sources found for binding {binding!r} "
-                f"({patterns})",
+                f"error: no test sources found for binding {binding!r} ({patterns})",
                 file=sys.stderr,
             )
             return 2
@@ -92,10 +132,13 @@ def main() -> int:
     for symbol in symbols:
         marks = []
         for binding, text in texts.items():
-            # Substring match: binding callers spell the slug inside snake_case
-            # identifiers (prior_mean_constant in R/Julia), so word boundaries
-            # would miss them (underscore is a word character).
-            hit = any(alias in text for alias in slug_aliases(symbol))
+            # The alias may end an identifier (gpridge_prior_mean_constant in
+            # R) but not continue into a longer one, so gpr_model_set_prior
+            # is not met by gpr_model_set_prior_merge.
+            hit = any(
+                re.search(re.escape(alias) + r"(?![A-Za-z0-9_])", text)
+                for alias in slug_aliases(symbol)
+            )
             marks.append("yes" if hit else "NO")
             if not hit:
                 missing.append((symbol, binding))
@@ -107,7 +150,7 @@ def main() -> int:
         for symbol, binding in missing:
             print(f"  {symbol} x {binding}", file=sys.stderr)
         return 1
-    print(f"\nall {len(symbols)} gpr_prior_* symbols have callers in every binding")
+    print(f"\nall {len(symbols)} prior algebra symbols have callers in every binding")
     return 0
 
 
