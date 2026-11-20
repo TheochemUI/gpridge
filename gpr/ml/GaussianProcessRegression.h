@@ -1741,6 +1741,13 @@ public:
         return length_scale_ties_;
     }
     void setLengthScaleTies(bool enabled);
+    /// Gives the tie member its own length scale, as the evidence screen
+    /// does once it has accumulated enough.
+    void releaseLengthScaleTieForTesting(Index_t member)
+    {
+        length_scale_ties_.released.at(static_cast<std::size_t>(member)) = true;
+        refreshLengthScaleLeaders();
+    }
     /// Whether the packed parameter vector of `length_count` log lengths is
     /// governed by ties.
     [[nodiscard]] bool lengthScaleTiesActive(
@@ -2377,6 +2384,10 @@ public:
     [[nodiscard]] bool lastScgFallbackUsedForTesting() const noexcept
     {
         return last_scg_fallback_used_;
+    }
+    [[nodiscard]] bool scgStalledForTesting() const noexcept
+    {
+        return scg_stalled_;
     }
     [[nodiscard]] bool lastScgHitIterationBudgetForTesting() const noexcept
     {
