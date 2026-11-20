@@ -2685,11 +2685,13 @@ BayesianQuadratureFitReport BayesianQuadratureModel::fitHyperparameters(
     impl_->updateCurrentParameters();
     BayesianQuadratureFitReport report;
     for (const Posterior& posterior: impl_->posteriors_) {
-        report.objective -= posterior.weight * posterior.log_weight;
         report.log_determinant += posterior.weight * posterior.log_determinant;
         report.quadratic += posterior.weight * posterior.quadratic;
         report.signal_variance += posterior.weight * posterior.signal_variance;
     }
+    const double rows = static_cast<double>(impl_->points_.rows());
+    report.objective = 0.5 * (rows * std::log(2.0 * std::acos(-1.0)) +
+                              report.log_determinant + report.quadratic);
     report.noise_variance = impl_->config_.extra_sigma2;
     report.optimizer_iterations = impl_->last_optimizer_evaluations_;
     return report;
