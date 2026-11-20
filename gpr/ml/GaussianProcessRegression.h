@@ -1210,6 +1210,12 @@ public:
     /// Linear action at one geometry for a rotation or contour solve. The
     /// operator is consumed while this fitted model remains unchanged.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
+    /// Dense Hessian of the physical posterior mean at one geometry. A
+    /// kernel with an exact Hessian assembles it directly (BLAS-3 where the
+    /// kernel provides it) and its refusal is final; otherwise the matrix
+    /// is the columns of prepareMeanHessian(R).
+    [[nodiscard]] bool calculateMeanHessian(const Coord& R,
+                                            Eigen::MatrixXd& hessian);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
@@ -3734,6 +3740,10 @@ private:
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
+    /// The MAP Sexpat mean as a kernel expansion over the full training set,
+    /// or null when the fitted model is not that expansion.
+    [[nodiscard]] std::shared_ptr<const KernelOperator> mapSexpatMeanKernel(
+        Eigen::Index dof, Eigen::VectorXd& weights);
     [[nodiscard]] bool canConditionActivePosterior(
         const Observation& full_observation) const;
     bool measureModeRefitTrust(const Observation& oracle, double& force_sd,

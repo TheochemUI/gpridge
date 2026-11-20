@@ -2687,29 +2687,7 @@ Eigen::MatrixXd AtomicDimer::gpMeanHessianAtMidpoint()
     gpr::Coord R(1, dof);
     R.row(0) = origin.transpose();
     Eigen::MatrixXd hessian;
-    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
-    if (gpr_model->prepareMeanHessianVectorHssvd(R, prepared)) {
-        Eigen::MatrixXd block;
-        if (gpr_model->applyMeanHessianBlockHssvd(
-                prepared, Eigen::MatrixXd::Identity(dof, dof), block) &&
-            block.rows() == dof && block.cols() == dof && block.allFinite())
-            hessian = block;
-    }
-    if (hessian.size() == 0) {
-        // The prepared action is the analytic contraction where the mean has
-        // one, and the dispatched Cartesian stencil of the mean gradient
-        // otherwise.
-        const auto action = gpr_model->prepareMeanHessian(R);
-        if (!action) return {};
-        hessian.resize(dof, dof);
-        for (Eigen::Index k = 0; k < dof; ++k) {
-            Eigen::VectorXd column;
-            if (!action(Eigen::VectorXd::Unit(dof, k), column) ||
-                column.size() != dof || !column.allFinite())
-                return {};
-            hessian.col(k) = column;
-        }
-    }
+    if (!gpr_model->calculateMeanHessian(R, hessian)) return {};
     return 0.5 * (hessian + hessian.transpose());
 }
 

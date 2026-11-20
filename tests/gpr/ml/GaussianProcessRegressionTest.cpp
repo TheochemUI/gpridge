@@ -15930,6 +15930,12 @@ public:
                 [](const Eigen::VectorXd&, Eigen::VectorXd&) { return false; };
         };
     }
+
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
+    {
+        return [](const Eigen::VectorXd&, Eigen::MatrixXd&) { return false; };
+    }
 };
 
 }  // namespace
@@ -15956,6 +15962,62 @@ TEST(ActivePosteriorTest, RefusedExactHessianIsNotReplacedByAStencil)
     EXPECT_FALSE(hessian(direction, action));
     EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
                                                             action));
+    Eigen::MatrixXd dense;
+    EXPECT_FALSE(model.calculateMeanHessian(position, dense));
+    EXPECT_EQ(dense.size(), 0);
+}
+
+TEST(ActivePosteriorTest, DenseMeanHessianMatchesThePreparedActionColumns)
+{
+    const auto columns_of = [](GaussianProcessRegression& model,
+                               const Coord& position) {
+        const auto action = model.prepareMeanHessian(position);
+        Eigen::MatrixXd result(position.cols(), position.cols());
+        Eigen::VectorXd column;
+        for (Eigen::Index j = 0; j < position.cols(); ++j) {
+            EXPECT_TRUE(
+                action(Eigen::VectorXd::Unit(position.cols(), j), column));
+            result.col(j) = column;
+        }
+        return result;
+    };
+    Coord position = h2ZblPositions(1.17);
+    position(0, 4) = 0.05;
+    for (const bool spectral: {false, true}) {
+        for (const int layout: {0, 1, 2}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "spectral=" << spectral << " layout=" << layout);
+            GaussianProcessRegression model;
+            configureActivePosteriorModel(model);
+            model.setHssvdBackend(spectral);
+            model.setUseZBLPriorMean(true);
+            const auto full = activePosteriorTraining();
+            if (layout == 0) {
+                model.updateModelWithFullData(full);
+            } else {
+                Observation old;
+                old.R = full.R.topRows(1);
+                old.E = full.E.topRows(1);
+                old.G = full.G.topRows(1);
+                model.updateModelWithFullData(old);
+                std::shared_ptr<const KernelOperator> residual;
+                if (layout == 1)
+                    residual = std::make_shared<Sexpat>(
+                        model.getSexpAtCovarianceFunction());
+                else
+                    residual = std::make_shared<RelativeCoordinateCorrection>();
+                ASSERT_TRUE(model.conditionActivePosterior(full, residual));
+            }
+            Eigen::MatrixXd dense;
+            ASSERT_TRUE(model.calculateMeanHessian(position, dense));
+            const Eigen::MatrixXd columns = columns_of(model, position);
+            ASSERT_GT(columns.norm(), 0.0);
+            // Layout 2 differentiates the residual by the gradient stencil in
+            // both forms; the others are one exact operator.
+            EXPECT_LT((dense - columns).norm(),
+                      (layout == 2 ? 1e-9 : 1e-12) * columns.norm());
+        }
+    }
 }
 
 TEST(ActivePosteriorTest, ComposedHessianIsContinuousNearPlanarGeometry)
