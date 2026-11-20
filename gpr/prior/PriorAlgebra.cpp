@@ -19,8 +19,8 @@
 #endif
 
 #include "../AtomicDimer.h"
-#include "../bo/StationaryKernel.h"
 #include "../covariance_functions/KernelOperator.h"
+#include "../covariance_functions/RadialProfile.h"
 #include "../linalg/Backend.h"
 
 namespace gpr {
@@ -109,28 +109,34 @@ Eigen::VectorXd evaluateSurfaceStacked(const priors::SurfacePriorMean& surface,
     return stackEnergyGradient(e, g, include_gradients);
 }
 
-void radialUpToThird(KohKernelFamily family, double variance, double q,
-                     double& f0, double& f1, double& f2, double& f3)
+radial::Family radialFamily(KohKernelFamily family)
 {
-    if (family == KohKernelFamily::Matern52) {
-        const bo::Matern52 mat(variance);
-        f0 = mat(q);
-        f1 = mat.derivative(q);
-        f2 = mat.secondDerivative(q);
-        if (q > 0.0) {
-            const double r = std::sqrt(q);
-            const double s5 = std::sqrt(5.0);
-            f3 = -variance * (25.0 * s5 / 24.0) * std::exp(-s5 * r) / r;
-        } else {
-            f3 = 0.0;
-        }
-        return;
+    return family == KohKernelFamily::Matern52
+               ? radial::Family::Matern52
+               : radial::Family::SquaredExponential;
+}
+
+// Scaled separation z_d = (x_d - y_d) / l_d of one row pair and its norm.
+// Every block below multiplies the profile into z before dividing by a length
+// scale, so no overflowing polynomial meets an underflowed exponential.
+struct ScaledPair {
+    Eigen::VectorXd z;
+    double r = 0.0;
+};
+
+ScaledPair scaledPair(const Eigen::VectorXd& lengths,
+                      const Eigen::MatrixXd& left, Eigen::Index i,
+                      const Eigen::MatrixXd& right, Eigen::Index j)
+{
+    ScaledPair pair;
+    const Eigen::Index dim = left.cols();
+    pair.z.resize(dim);
+    for (Eigen::Index d = 0; d < dim; ++d) {
+        const double l = lengths.size() == 1 ? lengths[0] : lengths[d];
+        pair.z[d] = (left(i, d) - right(j, d)) / l;
     }
-    const bo::SquaredExponential se(variance);
-    f0 = se(q);
-    f1 = se.derivative(q);
-    f2 = se.secondDerivative(q);
-    f3 = -0.125 * f0;
+    pair.r = radial::scaledNorm(pair.z);
+    return pair;
 }
 
 Eigen::MatrixXd assembleRadialCovariance(KohKernelFamily family,
@@ -147,41 +153,32 @@ Eigen::MatrixXd assembleRadialCovariance(KohKernelFamily family,
     const Eigen::Index mr = include_gradients ? nr * (1 + dim) : nr;
     Eigen::MatrixXd K = Eigen::MatrixXd::Zero(ml, mr);
 
-    const auto inv_l2 = [&](Eigen::Index d) {
-        const double l = lengths.size() == 1 ? lengths[0] : lengths[d];
-        return 1.0 / (l * l);
+    const auto length = [&](Eigen::Index d) {
+        return lengths.size() == 1 ? lengths[0] : lengths[d];
     };
 
     for (Eigen::Index i = 0; i < nl; ++i) {
         for (Eigen::Index j = 0; j < nr; ++j) {
-            const Eigen::RowVectorXd delta = left.row(i) - right.row(j);
-            double q = 0.0;
-            for (Eigen::Index d = 0; d < dim; ++d) {
-                q += inv_l2(d) * delta[d] * delta[d];
-            }
-            double f0 = 0.0;
-            double f1 = 0.0;
-            double f2 = 0.0;
-            double f3 = 0.0;
-            radialUpToThird(family, variance, q, f0, f1, f2, f3);
-            (void)f3;
-            K(i, j) = f0;
+            const ScaledPair pair = scaledPair(lengths, left, i, right, j);
+            // Beyond the largest double every entry is exactly zero.
+            if (!(pair.r < std::numeric_limits<double>::infinity())) continue;
+            const radial::Profile p =
+                radial::evaluate(radialFamily(family), variance, pair.r);
+            const Eigen::VectorXd& z = pair.z;
+            K(i, j) = p.f0;
             if (!include_gradients) continue;
+            // dq/dx_a = 2 z_a / l_a.
             for (Eigen::Index a = 0; a < dim; ++a) {
-                const double sa = inv_l2(a);
-                const double dqa = 2.0 * sa * delta[a];
-                K(nl + a * nl + i, j) = f1 * dqa;
-                K(i, nr + a * nr + j) = -f1 * dqa;
+                const double ge = 2.0 * (p.f1 * z[a]) / length(a);
+                K(nl + a * nl + i, j) = ge;
+                K(i, nr + a * nr + j) = -ge;
             }
             for (Eigen::Index a = 0; a < dim; ++a) {
-                const double sa = inv_l2(a);
-                const double dqa = 2.0 * sa * delta[a];
                 for (Eigen::Index b = 0; b < dim; ++b) {
-                    const double sb = inv_l2(b);
-                    const double dqb = -2.0 * sb * delta[b];
-                    const double mixed = (a == b) ? (-2.0 * sa) : 0.0;
+                    double numerator = -4.0 * ((p.f2 * z[a]) * z[b]);
+                    if (a == b) numerator -= 2.0 * p.f1;
                     K(nl + a * nl + i, nr + b * nr + j) =
-                        f2 * dqa * dqb + f1 * mixed;
+                        numerator / length(a) / length(b);
                 }
             }
         }
@@ -204,66 +201,54 @@ std::vector<Eigen::MatrixXd> assembleRadialLogLengthDerivatives(
     std::vector<Eigen::MatrixXd> dK(static_cast<std::size_t>(n_len),
                                     Eigen::MatrixXd::Zero(ml, mr));
 
-    const auto inv_l2 = [&](Eigen::Index d) {
-        const double l = n_len == 1 ? lengths[0] : lengths[d];
-        return 1.0 / (l * l);
+    const auto length = [&](Eigen::Index d) {
+        return n_len == 1 ? lengths[0] : lengths[d];
     };
 
     for (Eigen::Index i = 0; i < nl; ++i) {
         for (Eigen::Index j = 0; j < nr; ++j) {
-            const Eigen::RowVectorXd delta = left.row(i) - right.row(j);
-            double q = 0.0;
-            for (Eigen::Index d = 0; d < dim; ++d) {
-                q += inv_l2(d) * delta[d] * delta[d];
-            }
-            double f0 = 0.0;
-            double f1 = 0.0;
-            double f2 = 0.0;
-            double f3 = 0.0;
-            radialUpToThird(family, variance, q, f0, f1, f2, f3);
-            (void)f0;
+            const ScaledPair pair = scaledPair(lengths, left, i, right, j);
+            if (!(pair.r < std::numeric_limits<double>::infinity())) continue;
+            const radial::Profile p =
+                radial::evaluate(radialFamily(family), variance, pair.r);
+            const Eigen::VectorXd& z = pair.z;
 
             for (Eigen::Index k = 0; k < n_len; ++k) {
                 auto& mat = dK[static_cast<std::size_t>(k)];
-                const double qk =
-                    (n_len == 1) ? q : inv_l2(k) * delta[k] * delta[k];
-                mat(i, j) = -2.0 * qk * f1;
+                // q_k = dq / d(-log l_k) / 2 is r^2 for one shared length and
+                // z_k^2 per axis; products X q_k are formed as (X r_k) r_k.
+                const double rk = (n_len == 1) ? pair.r : z[k];
+                const auto times_qk = [rk](double value) {
+                    return (value * rk) * rk;
+                };
+                mat(i, j) = -2.0 * times_qk(p.f1);
                 if (!include_gradients) continue;
 
                 for (Eigen::Index a = 0; a < dim; ++a) {
-                    const double sa = inv_l2(a);
                     const bool ak = (n_len == 1) || (a == k);
-                    const double ge = (ak ? (-4.0 * sa * delta[a] * f1) : 0.0) -
-                                      4.0 * sa * delta[a] * qk * f2;
-                    mat(nl + a * nl + i, j) = ge;
-
-                    const double sb = inv_l2(a);
-                    const bool bk = (n_len == 1) || (a == k);
-                    const double eg = (bk ? (4.0 * sb * delta[a] * f1) : 0.0) +
-                                      4.0 * sb * delta[a] * qk * f2;
-                    mat(i, nr + a * nr + j) = eg;
+                    const double numerator =
+                        (ak ? -4.0 * (p.f1 * z[a]) : 0.0) -
+                        4.0 * times_qk(p.f2 * z[a]);
+                    mat(nl + a * nl + i, j) = numerator / length(a);
+                    mat(i, nr + a * nr + j) = -numerator / length(a);
                 }
 
                 for (Eigen::Index a = 0; a < dim; ++a) {
-                    const double sa = inv_l2(a);
                     const bool ak = (n_len == 1) || (a == k);
                     for (Eigen::Index b = 0; b < dim; ++b) {
-                        const double sb = inv_l2(b);
                         const bool bk = (n_len == 1) || (b == k);
                         const double ind_sum =
                             (ak ? 1.0 : 0.0) + (bk ? 1.0 : 0.0);
-                        const double da_db = delta[a] * delta[b];
-                        double gg = 0.0;
-                        if (q > 0.0 && da_db != 0.0 && qk != 0.0) {
-                            gg += 8.0 * sa * sb * da_db * qk * f3;
+                        double numerator = 0.0;
+                        if (pair.r > 0.0) {
+                            numerator +=
+                                8.0 * times_qk((p.f3 * z[a]) * z[b]);
                         }
-                        gg += (8.0 * ind_sum * sa * sb * da_db +
-                               (a == b ? 4.0 * sa * qk : 0.0)) *
-                              f2;
-                        if (a == b && ak) {
-                            gg += 4.0 * sa * f1;
-                        }
-                        mat(nl + a * nl + i, nr + b * nr + j) = gg;
+                        numerator += 8.0 * ind_sum * ((p.f2 * z[a]) * z[b]);
+                        if (a == b) numerator += 4.0 * times_qk(p.f2);
+                        if (a == b && ak) numerator += 4.0 * p.f1;
+                        mat(nl + a * nl + i, nr + b * nr + j) =
+                            numerator / length(a) / length(b);
                     }
                 }
             }
@@ -272,37 +257,37 @@ std::vector<Eigen::MatrixXd> assembleRadialLogLengthDerivatives(
     return dK;
 }
 
+// Root mean square of the pairwise coordinate differences per axis, which is
+// sqrt(2) times the sample standard deviation. Coordinates are divided by
+// their largest magnitude first, so neither the differences nor their
+// squares overflow or underflow for any finite input.
 Eigen::VectorXd pairwiseSpreadScales(const Eigen::MatrixXd& X, bool ard)
 {
     const Eigen::Index dim = X.cols();
     Eigen::VectorXd scales = Eigen::VectorXd::Ones(ard ? dim : Eigen::Index{1});
-    if (X.rows() <= 1) return scales;
+    const Eigen::Index n = X.rows();
+    if (n <= 1) return scales;
 
     Eigen::VectorXd coord_spread = Eigen::VectorXd::Zero(dim);
-    Eigen::Index pairs = 0;
-    for (Eigen::Index i = 0; i < X.rows(); ++i) {
-        for (Eigen::Index j = i + 1; j < X.rows(); ++j) {
-            const Eigen::RowVectorXd diff = X.row(i) - X.row(j);
-            coord_spread += diff.transpose().cwiseProduct(diff.transpose());
-            ++pairs;
-        }
+    for (Eigen::Index d = 0; d < dim; ++d) {
+        const double largest = X.col(d).cwiseAbs().maxCoeff();
+        if (!(largest > 0.0)) continue;
+        const Eigen::ArrayXd unit = X.col(d).array() / largest;
+        const double sum_sq = (unit - unit.mean()).square().sum();
+        coord_spread[d] =
+            largest * std::sqrt(2.0 * sum_sq / static_cast<double>(n - 1));
     }
-    if (pairs > 0) {
-        coord_spread = (coord_spread / static_cast<double>(pairs)).cwiseSqrt();
-    }
+    const double widest = coord_spread.maxCoeff();
     if (!ard) {
-        const double rms =
-            std::sqrt(coord_spread.squaredNorm() /
-                      static_cast<double>(std::max<Eigen::Index>(1, dim)));
-        scales[0] = (std::isfinite(rms) && rms > 0.0) ? rms : 1.0;
+        if (widest > 0.0) {
+            scales[0] = widest * std::sqrt((coord_spread / widest).squaredNorm() /
+                                           static_cast<double>(dim));
+        }
         return scales;
     }
-    const double fallback =
-        coord_spread.maxCoeff() > 0.0 ? coord_spread.maxCoeff() : 1.0;
+    const double fallback = widest > 0.0 ? widest : 1.0;
     for (Eigen::Index d = 0; d < dim; ++d) {
-        scales[d] = (std::isfinite(coord_spread[d]) && coord_spread[d] > 0.0)
-                        ? coord_spread[d]
-                        : fallback;
+        scales[d] = coord_spread[d] > 0.0 ? coord_spread[d] : fallback;
     }
     return scales;
 }
@@ -416,27 +401,20 @@ void minimizeSmoothObjective(Eigen::VectorXd& x,
     x = best_x;
 }
 
-bool factorWithEscalation(const EigenMatrix& base_cov, EigenMatrix& factor,
-                          double* applied_jitter_out = nullptr)
+// Each fidelity block of the co-kriging covariance carries a diagonal floor
+// proportional to the mean diagonal of its noise-free part, floor =
+// kDiagonalFloor * trace(K_block) / m_block. The floor caps the condition
+// number of a block near 1 / kDiagonalFloor, so the NLML and its gradient keep
+// about six significant digits on near-duplicate data. Per-block floors keep the
+// levels exactly decoupled at rho = 0. The floor is a smooth function of the
+// hyperparameters and its derivative enters the NLML gradient, so the
+// analytic gradient is the gradient of the objective that is minimized.
+constexpr double kDiagonalFloor = 1e-10;
+
+double diagonalFloor(double signal_trace, Eigen::Index m)
 {
-    EigenMatrix work = base_cov;
-    if (gpr::linalg::cholesky(work, factor)) {
-        if (applied_jitter_out) *applied_jitter_out = 0.0;
-        return true;
-    }
-    const double diag_mean =
-        std::max(1.0, base_cov.diagonal().cwiseAbs().mean());
-    double jitter = std::numeric_limits<double>::epsilon() * diag_mean;
-    for (int attempt = 0; attempt < 12; ++attempt) {
-        work = base_cov;
-        work.diagonal().array() += jitter;
-        if (gpr::linalg::cholesky(work, factor)) {
-            if (applied_jitter_out) *applied_jitter_out = jitter;
-            return true;
-        }
-        jitter *= 10.0;
-    }
-    return false;
+    return kDiagonalFloor * signal_trace /
+           static_cast<double>(std::max<Eigen::Index>(1, m));
 }
 
 EigenMatrix solveCholeskyColumns(const EigenMatrix& factor,
@@ -843,11 +821,12 @@ double KennedyOHaganModel::negativeLogMarginalLikelihood(
         const Eigen::MatrixXd K_disc = assembleRadialCovariance(
             config_.discrepancy_kernel, disc_var, disc_len, x_high_, x_high_,
             has_gradients_);
+        const double floor = diagonalFloor(K_disc.trace(), mh);
         EigenMatrix K = K_disc;
-        K.diagonal().array() += high_noise;
+        K.diagonal().array() += high_noise + floor;
 
         EigenMatrix L;
-        if (!factorWithEscalation(K, L)) {
+        if (!gpr::linalg::cholesky(K, L)) {
             if (gradient) gradient->setZero(theta.size());
             return std::numeric_limits<double>::infinity();
         }
@@ -884,15 +863,18 @@ double KennedyOHaganModel::negativeLogMarginalLikelihood(
             const EigenMatrix K_inv =
                 solveCholeskyColumns(L, EigenMatrix::Identity(mh, mh));
             const Eigen::MatrixXd W = K_inv - alpha * alpha.transpose();
+            // d floor / d theta_p = floor(trace(dK_signal / d theta_p)).
+            const double trace_w = 0.5 * W.trace();
             Eigen::Index g_idx = 0;
-            (*gradient)[g_idx++] = 0.5 * (W.cwiseProduct(K_disc)).sum();
+            (*gradient)[g_idx++] = 0.5 * (W.cwiseProduct(K_disc)).sum() +
+                                   trace_w * floor;
             const auto dK_len = assembleRadialLogLengthDerivatives(
                 config_.discrepancy_kernel, disc_var, disc_len, x_high_,
                 x_high_, has_gradients_);
             for (Eigen::Index k = 0; k < n_len; ++k) {
-                (*gradient)[g_idx++] =
-                    0.5 *
-                    (W.cwiseProduct(dK_len[static_cast<std::size_t>(k)])).sum();
+                const auto& dk = dK_len[static_cast<std::size_t>(k)];
+                (*gradient)[g_idx++] = 0.5 * (W.cwiseProduct(dk)).sum() +
+                                       trace_w * diagonalFloor(dk.trace(), mh);
             }
             if (config_.learn_noise) {
                 (*gradient)[g_idx++] = 0.5 * high_noise * W.diagonal().sum();
@@ -918,16 +900,20 @@ double KennedyOHaganModel::negativeLogMarginalLikelihood(
         assembleRadialCovariance(config_.discrepancy_kernel, disc_var, disc_len,
                                  x_high_, x_high_, has_gradients_);
 
+    const double low_floor = diagonalFloor(K_LL.trace(), ml);
+    const double high_floor = diagonalFloor(
+        rho_val * rho_val * K_HH_low.trace() + K_disc.trace(), mh);
     EigenMatrix K(m_total, m_total);
     K.topLeftCorner(ml, ml) = K_LL;
     K.topLeftCorner(ml, ml).diagonal().array() += low_noise;
     K.topRightCorner(ml, mh) = rho_val * K_LH;
     K.bottomLeftCorner(mh, ml) = rho_val * K_LH.transpose();
     K.bottomRightCorner(mh, mh) = (rho_val * rho_val) * K_HH_low + K_disc;
-    K.bottomRightCorner(mh, mh).diagonal().array() += high_noise;
+    K.topLeftCorner(ml, ml).diagonal().array() += low_floor;
+    K.bottomRightCorner(mh, mh).diagonal().array() += high_noise + high_floor;
 
     EigenMatrix L;
-    if (!factorWithEscalation(K, L)) {
+    if (!gpr::linalg::cholesky(K, L)) {
         if (gradient) gradient->setZero(theta.size());
         return std::numeric_limits<double>::infinity();
     }
@@ -964,10 +950,22 @@ double KennedyOHaganModel::negativeLogMarginalLikelihood(
         const auto W_LH = W.topRightCorner(ml, mh);
         const auto W_HH = W.bottomRightCorner(mh, mh);
 
+        // Each block floor is linear in its block trace, so
+        // d floor / d theta_p = floor(trace(dK_block / d theta_p)).
+        const double trace_w_low = 0.5 * W_LL.trace();
+        const double trace_w_high = 0.5 * W_HH.trace();
+        const auto floor_term = [&](double low_trace_derivative,
+                                    double high_trace_derivative) {
+            return trace_w_low * diagonalFloor(low_trace_derivative, ml) +
+                   trace_w_high * diagonalFloor(high_trace_derivative, mh);
+        };
+
         Eigen::Index g_idx = 0;
         if (config_.learn_rho) {
-            const double d_rho = (W_LH.cwiseProduct(K_LH)).sum() +
-                                 rho_val * (W_HH.cwiseProduct(K_HH_low)).sum();
+            const double d_rho =
+                (W_LH.cwiseProduct(K_LH)).sum() +
+                rho_val * (W_HH.cwiseProduct(K_HH_low)).sum() +
+                floor_term(0.0, 2.0 * rho_val * K_HH_low.trace());
             (*gradient)[g_idx++] = d_rho;
         }
 
@@ -975,7 +973,8 @@ double KennedyOHaganModel::negativeLogMarginalLikelihood(
         const double d_low_var =
             0.5 * ((W_LL.cwiseProduct(K_LL)).sum() +
                    2.0 * rho_val * (W_LH.cwiseProduct(K_LH)).sum() +
-                   (rho_val * rho_val) * (W_HH.cwiseProduct(K_HH_low)).sum());
+                   (rho_val * rho_val) * (W_HH.cwiseProduct(K_HH_low)).sum()) +
+            floor_term(K_LL.trace(), rho_val * rho_val * K_HH_low.trace());
         (*gradient)[g_idx++] = d_low_var;
 
         const auto dK_LL = assembleRadialLogLengthDerivatives(
@@ -993,18 +992,21 @@ double KennedyOHaganModel::negativeLogMarginalLikelihood(
                 0.5 * ((W_LL.cwiseProduct(dK_LL[sk])).sum() +
                        2.0 * rho_val * (W_LH.cwiseProduct(dK_LH[sk])).sum() +
                        (rho_val * rho_val) *
-                           (W_HH.cwiseProduct(dK_HH_low[sk])).sum());
+                           (W_HH.cwiseProduct(dK_HH_low[sk])).sum()) +
+                floor_term(dK_LL[sk].trace(),
+                           rho_val * rho_val * dK_HH_low[sk].trace());
         }
 
         // Discrepancy variance and length scales.
-        (*gradient)[g_idx++] = 0.5 * (W_HH.cwiseProduct(K_disc)).sum();
+        (*gradient)[g_idx++] = 0.5 * (W_HH.cwiseProduct(K_disc)).sum() +
+                               floor_term(0.0, K_disc.trace());
         const auto dK_disc = assembleRadialLogLengthDerivatives(
             config_.discrepancy_kernel, disc_var, disc_len, x_high_, x_high_,
             has_gradients_);
         for (Eigen::Index k = 0; k < n_len; ++k) {
-            (*gradient)[g_idx++] =
-                0.5 *
-                (W_HH.cwiseProduct(dK_disc[static_cast<std::size_t>(k)])).sum();
+            const auto& dk = dK_disc[static_cast<std::size_t>(k)];
+            (*gradient)[g_idx++] = 0.5 * (W_HH.cwiseProduct(dk)).sum() +
+                                   floor_term(0.0, dk.trace());
         }
 
         if (config_.learn_noise) {
@@ -1029,8 +1031,8 @@ bool KennedyOHaganModel::fit()
         EigenMatrix K = assembleRadialCovariance(
             config_.discrepancy_kernel, discrepancy_variance_,
             discrepancy_lengths_, x_high_, x_high_, has_gradients_);
-        K.diagonal().array() += high_noise_variance_;
-        if (!factorWithEscalation(K, chol_factor_)) return false;
+        K.diagonal().array() += high_noise_variance_ + diagonalFloor(K.trace(), mh);
+        if (!gpr::linalg::cholesky(K, chol_factor_)) return false;
 
         Eigen::MatrixXd H;
         Eigen::VectorXd y_eff = y_high_;
@@ -1086,9 +1088,12 @@ bool KennedyOHaganModel::fit()
     K.topRightCorner(ml, mh) = rho_ * K_LH;
     K.bottomLeftCorner(mh, ml) = rho_ * K_LH.transpose();
     K.bottomRightCorner(mh, mh) = (rho_ * rho_) * K_HH_low + K_disc;
-    K.bottomRightCorner(mh, mh).diagonal().array() += high_noise_variance_;
+    K.topLeftCorner(ml, ml).diagonal().array() += diagonalFloor(K_LL.trace(), ml);
+    K.bottomRightCorner(mh, mh).diagonal().array() +=
+        high_noise_variance_ +
+        diagonalFloor(rho_ * rho_ * K_HH_low.trace() + K_disc.trace(), mh);
 
-    if (!factorWithEscalation(K, chol_factor_)) return false;
+    if (!gpr::linalg::cholesky(K, chol_factor_)) return false;
 
     Eigen::MatrixXd F = Eigen::MatrixXd::Zero(m_total, 2);
     F.col(0).head(nl).setOnes();

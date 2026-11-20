@@ -644,3 +644,42 @@ TEST(PosteriorCommittee,
     EXPECT_THROW(gpr::applyPriorMerge("unknown-merge", empty_gp),
                  std::invalid_argument);
 }
+
+// Near-coincident low-fidelity rows set a 1e-160 initial length scale, so
+// the high rows sit 1e160 length scales apart. The covariance blocks are
+// formed from the scaled separation and stay exact (zero) instead of
+// overflowing the squared distance. Energies only: the gradient blocks scale
+// as variance / length^2, which is 1e320 here and not representable.
+TEST(MultiFidelity, ExtremeScaledSeparationKeepsTheFitFinite)
+{
+    for (const auto family : {gpr::KohKernelFamily::SquaredExponential,
+                              gpr::KohKernelFamily::Matern52}) {
+        gpr::KennedyOHaganConfig config;
+        config.low_kernel = family;
+        config.discrepancy_kernel = family;
+        config.ard = false;
+        gpr::KennedyOHaganModel model(config);
+
+        Eigen::MatrixXd x_low(2, 1);
+        x_low << 0.0, 1e-160;
+        Eigen::MatrixXd x_high(2, 1);
+        x_high << 0.0, 1.0;
+        model.setScalarData(x_low, Eigen::Vector2d(0.1, 0.2), x_high,
+                            Eigen::Vector2d(0.3, 0.5));
+
+        const Eigen::VectorXd theta = model.packParameters();
+        Eigen::VectorXd gradient;
+        EXPECT_TRUE(std::isfinite(
+            model.negativeLogMarginalLikelihood(theta, &gradient)));
+        EXPECT_TRUE(gradient.allFinite());
+        ASSERT_TRUE(model.fit());
+
+        Eigen::MatrixXd queries(2, 1);
+        queries << 0.5, 1e-170;
+        Eigen::VectorXd energy;
+        Eigen::VectorXd energy_variance;
+        model.predictScalar(queries, energy, energy_variance);
+        EXPECT_TRUE(energy.allFinite());
+        EXPECT_TRUE(energy_variance.allFinite());
+    }
+}

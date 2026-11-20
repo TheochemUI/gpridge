@@ -89,6 +89,9 @@ struct KennedyOHaganConfig {
     bool ard = false;
     bool learn_rho = true;
     bool learn_noise = false;
+    /// Add Gaussian priors on the log variances and log length scales of both
+    /// kernels, centred on their initial values. rho and the noise variances
+    /// stay unregularized; only the box bounds limit them.
     bool map_regularization = true;
     double rho = 1.0;
     double low_variance = 1.0;
@@ -111,7 +114,10 @@ struct KennedyOHaganConfig {
 /// delta(x). Supports scalar energy or joint [E; G] observations, sampled
 /// low+high levels or a deterministic SurfacePriorMean (canonical rgpot) cheap
 /// level, and analytic-gradient NLML / MAP hyperparameter learning through
-/// rgmin.
+/// rgmin. Each fidelity block of the covariance carries a diagonal floor of
+/// 1e-10 times the mean diagonal of its noise-free part. The floor is a
+/// smooth function of the hyperparameters, applied in fit, prediction and the
+/// NLML, whose gradient includes its derivative.
 class KennedyOHaganModel {
 public:
     explicit KennedyOHaganModel(KennedyOHaganConfig config = {});
@@ -251,6 +257,9 @@ public:
         return weights_;
     }
 
+    /// Merge the energy and each gradient component as separate Gaussians
+    /// under rule(). The merged gradient need not be the gradient of the
+    /// merged energy.
     void predict(const Eigen::VectorXd& positions, double& energy,
                  Eigen::VectorXd& gradient, double& energy_variance,
                  Eigen::VectorXd& gradient_variance) const;
