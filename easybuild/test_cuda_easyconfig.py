@@ -117,6 +117,26 @@ class KokkosRecipeTest(unittest.TestCase):
             values["preconfigopts"].endswith(values["local_cuda_native_file"])
         )
 
+    def test_device_recipe_refuses_a_kokkos_module_without_a_cuda_device(self):
+        values = self.recipe("13.3.0")
+        self.assertIn(values["local_kokkos_device_check"], values["preconfigopts"])
+        for devices, status in (("OPENMP", 1), ("OPENMP;CUDA", 0), ("CUDA;SERIAL", 0)):
+            with self.subTest(devices=devices), tempfile.TemporaryDirectory() as root:
+                config = Path(root) / "lib64" / "cmake" / "Kokkos"
+                config.mkdir(parents=True)
+                (config / "KokkosConfigCommon.cmake").write_text(
+                    "set(Kokkos_DEVICES " + devices + ")\n"
+                )
+                run = subprocess.run(
+                    ["bash", "-c", values["local_kokkos_device_check"] + "true"],
+                    env={"PATH": "/usr/bin:/bin", "EBROOTKOKKOS": root},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(run.returncode, status, run.stderr)
+                if status:
+                    self.assertIn("--cuda-compute-capabilities", run.stderr)
+
     def test_unsupported_toolkit_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unsupported Kokkos CUDA toolkit"):
             self.recipe("12.9.1")
