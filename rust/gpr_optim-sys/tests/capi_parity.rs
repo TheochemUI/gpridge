@@ -4,6 +4,32 @@ use std::ptr;
 use gpr_optim_sys as gpr;
 use gpr_optim_sys::safe;
 
+/// Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25:
+/// the MAP fit, and the marginal-likelihood fit that follows it. Rgmin counts
+/// the SCG steps plus the L-BFGS fallback; the builtin SCG has no fallback.
+/// The crate has no build query, but each optimizer ends this fit with its
+/// own stop reason: rgmin with "library", the builtin SCG with "tolerances".
+/// Any other reason fails, so neither pair is accepted for the other
+/// optimizer.
+struct FitPins {
+    map: i32,
+    marginal_likelihood: i32,
+}
+
+fn fit_pins(stop_reason: &str) -> FitPins {
+    match stop_reason {
+        "library" => FitPins {
+            map: 18,
+            marginal_likelihood: 28,
+        },
+        "tolerances" => FitPins {
+            map: 14,
+            marginal_likelihood: 18,
+        },
+        other => panic!("unpinned fit stop reason {other:?}"),
+    }
+}
+
 extern "C" fn morse_force_with_uncertainty(
     n_atoms: c_long,
     r: *const c_double,
@@ -113,12 +139,8 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     safe::set_library_serial(false).expect("serial off");
 
     assert_eq!(model.n_observations(), n_obs as i32);
-    let map_iters = model.fit_iterations();
-    assert!(
-        map_iters == 18 || map_iters == 14,
-        "unexpected MAP fit_iterations {map_iters}"
-    );
-    assert!(!model.fit_stop_reason().is_empty());
+    let pins = fit_pins(&model.fit_stop_reason());
+    assert_eq!(model.fit_iterations(), pins.map);
 
     let leaves = safe::train_phase_read_leaves();
     assert!(leaves.condition_s >= 0.0);
@@ -168,11 +190,8 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         .train_marginal_likelihood(&r, &e, &g, n_obs as i32, n_coords as i32)
         .expect("train_marginal_likelihood");
     assert!(ml.n_lengthscales > 0);
-    // Rgmin counts SCG steps plus the L-BFGS fallback. Builtin SCG
-    // reports its own steps. MAP 18 selects the rgmin pair.
-    let expected_ml_iters = if map_iters == 18 { 28 } else { 18 };
-    assert_eq!(ml.optimizer_iterations, expected_ml_iters);
-    assert_eq!(model.fit_iterations(), expected_ml_iters);
+    assert_eq!(ml.optimizer_iterations, pins.marginal_likelihood);
+    assert_eq!(model.fit_iterations(), pins.marginal_likelihood);
     assert_eq!(lengthscales.len(), ml.n_lengthscales as usize);
     let held_out = model
         .calibrate_forces(&r[..n_coords], &g[..n_coords], 1, n_coords as i32, 0.8)

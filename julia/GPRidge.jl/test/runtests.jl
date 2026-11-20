@@ -1,6 +1,18 @@
 using Test
 using GPRidge
 
+# Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25: the
+# MAP fit, and the marginal-likelihood fit that follows it. Rgmin counts the
+# SCG steps plus the L-BFGS fallback; the builtin SCG has no fallback. The
+# package has no build query, but each optimizer ends this fit with its own
+# stop reason: rgmin with "library", the builtin SCG with "tolerances". Any
+# other reason fails, so neither pair is accepted for the other optimizer.
+function fit_pins(stop_reason)
+    stop_reason == "library" && return (map=18, marginal_likelihood=28)
+    stop_reason == "tolerances" && return (map=14, marginal_likelihood=18)
+    error("unpinned fit stop reason: $stop_reason")
+end
+
 @testset "C errors" begin
     err = try
         atoms_create(; n_atoms=4, actdist_fro=-1.0)
@@ -209,8 +221,8 @@ end
     train_phase_reset()
     model_train(model, positions, energies, gradients)
     set_library_serial(false)
-    map_iters = model_fit_iterations(model)
-    @test map_iters in (18, 14)
+    pins = fit_pins(model_fit_stop_reason(model))
+    @test model_fit_iterations(model) == pins.map
     @test !isempty(model_fit_stop_reason(model))
     leaves = train_phase_read_leaves()
     @test leaves.condition_s >= 0.0
@@ -246,11 +258,8 @@ end
 
     ml = model_train_marginal_likelihood(model, positions, energies, gradients)
     @test ml.n_lengthscales > 0
-    # Rgmin counts SCG steps plus the L-BFGS fallback (MAP 18 -> 28).
-    # Builtin SCG reports its own steps (MAP 14 -> 18).
-    expected_ml_iters = map_iters == 18 ? 28 : 18
-    @test ml.optimizer_iterations == expected_ml_iters
-    @test model_fit_iterations(model) == expected_ml_iters
+    @test ml.optimizer_iterations == pins.marginal_likelihood
+    @test model_fit_iterations(model) == pins.marginal_likelihood
     held_out = model_calibrate_forces(
         model, positions[1:1, :], gradients[1:1, :], 0.8
     )
