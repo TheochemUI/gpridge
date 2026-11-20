@@ -2383,14 +2383,8 @@ int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
     } else if (lengthscales_len != 0) {
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     }
-    gpr::bo::BayesianQuadratureFitReport fitted;
-    try {
-        fitted = bq->model->fitHyperparameters(bq_hyper_mode(mode));
-    } catch (const std::invalid_argument&) {
-        throw;
-    } catch (const std::exception& error) {
-        return fail(GPR_ERR_OPTIMIZER, error.what());
-    }
+    const gpr::bo::BayesianQuadratureFitReport fitted =
+        bq->model->fitHyperparameters(bq_hyper_mode(mode));
     const Eigen::VectorXd lengthscales = bq->model->lengthscales();
     if (report != nullptr) {
         report->objective = fitted.objective;
