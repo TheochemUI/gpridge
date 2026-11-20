@@ -119,8 +119,10 @@ contains
     do it = 1, 40000
       x(3 * n_frozen + 1:) = adatom
       call system_energy(x, e, g)
-      if (sum(g(3 * n_frozen + 1:)**2) < 1.0d-20) exit
+      ! Step, then test, as CapiGpNebTest.c does: both tests start their
+      ! bands from the same hollow.
       adatom = adatom - 0.004d0 * g(3 * n_frozen + 1:)
+      if (sum(g(3 * n_frozen + 1:)**2) < 1.0d-20) exit
     end do
   end subroutine
 
@@ -314,15 +316,16 @@ program gp_neb_test
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message)
   if (stat /= GPR_SUCCESS) error stop 'GP NEB failed'
-  ! clang 18 and GCC 13.3.0 both take 13 calls here.
-  call check_gp_band('GP-OIE NEB', 13)
+  ! GCC 13.3.0 takes 32 calls here, as on the GP-OIE band of
+  ! CapiGpNebTest.c.
+  call check_gp_band('GP-OIE NEB', 32)
 
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())
   if (stat /= GPR_SUCCESS) error stop 'OCINEB failed'
-  ! The same two compilers both take 27 calls on the OCINEB band.
-  call check_gp_band('OCINEB', 27)
+  ! And 53 calls on the OCINEB band, as the C test does.
+  call check_gp_band('OCINEB', 53)
 
   ! GP entry points refuse a non-GP mode and a short coordinate array.
   call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
@@ -360,9 +363,9 @@ contains
     ! The barrier is a difference of two stored energies. Two units in
     ! the last place of each operand cover that rounding.
     integer, parameter :: barrier_difference_ulps = 4
-    ! clang 18 and GCC 13.3.0 agree on this band, so the floor is the
-    ! measured count. Three calls is the slack. A floor below the
-    ! measured count is only for a configuration that actually moves.
+    ! The floor is the measured count. Three calls is the slack. A floor
+    ! below the measured count is only for a configuration that actually
+    ! moves.
     integer, parameter :: call_slack = 3
 
     call path%report(report, stat)
