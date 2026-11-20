@@ -842,10 +842,11 @@ repository:
 | 1.12  | =gpr_model_predict_hessian_action_checked=, =gpr_model_prediction_supported= and =gpr_model_prediction_supported_checked=. The Fortran =GPModel= exposes the checked Hessian action and support query. |
 | 1.13  | Prior-free marginal-likelihood fitting, held-out true-force and closed-form LOO calibration through a shared report, and fixed-hyperparameter Cholesky append. Buffer-taking calls are extent-checked, the Fortran =GPModel= exposes all four calls, and no existing declaration or struct layout changed. |
 | 1.14  | =gpr_model_predict_energy_variance_interval=, its extent-checked variant, =gpr_model_get_noise_floor_report=, =gpr_noise_floor_report_t= and the Fortran binding. Unsupported factor paths return =GPR_ERR_UNSUPPORTED=. The noise is floored as in training; failure to certify $K + \sigma^2 I$ at it returns =GPR_ERR_CHOLESKY=. |
+| 1.15  | =gpr_model_profile_t= and the =model_profile= field at the end of =gpr_neb_config_t=, with the Fortran =NEBConfig= field and the Julia, R and C++ enumerators. The field takes the tail padding, so =sizeof= is unchanged on LP64 platforms, and zero keeps the library default =GPR_PROFILE_EXTENDED=. =gpr_neb_config_t= is not size-versioned: a caller that was compiled against an earlier header and fills the struct field by field, without =gpr_neb_config_defaults()=, leaves =model_profile= unset, and a value outside the enumerators returns =GPR_ERR_INVALID_ARG=. No function was added. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 14. The R package and the Rust crate check the
+The Julia package pins minor 15. The R package and the Rust crate check the
 library against the header version they were built with.
 
 ** Building against the library
