@@ -104,22 +104,28 @@ print(part.converged, part.stop_reason)
 
 band = gpr_optim.neb(part)
 print(band.converged, band.stop_reason, band.gp is part.gp)
+print(len(band.evaluations) == part.oracle_calls + band.oracle_calls)
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
 False iteration_budget
 True converged True
+True
 #+end_example
 
 The NEB engine builds a new surrogate for every call. It measures the images
 again, so the second call does not start from the training set of the first.
 The shared =gp= object collects the observations of both calls, and a later
-=dimer(band)= uses all of them. A band that has already converged is not
-cheap to continue with the default =extended= profile: the search runs again
-on the new surrogate, and on this pentamer it takes more oracle calls than
-the first search did. With =model_profile="gprd_zbl"=, a converged band
-measures its endpoints and its climbing image and stops.
+=dimer(band)= uses all of them. The result of the second call also keeps the
+evaluations of the first: =band.evaluations= lists the geometries of both
+calls in order, and =band.measured= marks an image that either call measured.
+=band.oracle_calls= counts the second call only. The last line of the block
+checks both. A band that has already converged is not cheap to continue with the
+default =extended= profile: the search runs again on the new surrogate, and
+on this pentamer it takes more oracle calls than the first search did. With
+=model_profile="gprd_zbl"=, a converged band measures its endpoints and its
+climbing image and stops.
 
 * Save a result and continue in a new session
 

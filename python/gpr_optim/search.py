@@ -74,10 +74,14 @@ _MISSING = object()
 
 
 class _Recorder:
-    """Collects every oracle-evaluated geometry, energy and force set."""
+    """Collects every oracle-evaluated geometry, energy and force set.
 
-    def __init__(self) -> None:
-        self.frames: list[Any] = []
+    ``earlier`` seeds the record with the frames of a search that this one
+    continues. The list is copied, so the earlier result keeps its own.
+    """
+
+    def __init__(self, earlier: Sequence = ()) -> None:
+        self.frames: list[Any] = list(earlier)
 
     def write(self, atoms: Any, *args: Any, **kwargs: Any) -> None:
         self.frames.append(atoms)
@@ -112,7 +116,10 @@ class SearchResult:
         The oracle that was called.
     evaluations : list of ase.Atoms
         Every oracle-evaluated geometry in call order. Each carries its
-        energy and forces in a ``SinglePointCalculator``.
+        energy and forces in a ``SinglePointCalculator``. A :func:`neb` that
+        continues from a :class:`NEBResult` starts the list with the
+        evaluations of that result, so it holds the geometries of every call
+        of the chain, while ``oracle_calls`` counts the last call only.
     elapsed_s : float
         Wall-clock time of the search in seconds.
     raw : object
@@ -700,7 +707,8 @@ def neb(
         The first endpoint, or the whole starting band. A band is a list of
         ``Atoms`` or file paths, a file with several frames, an array of
         shape ``(n_images, n_atoms, 3)``, or an earlier :class:`NEBResult`
-        (the search continues from its band, with its calculator and GP).
+        (the search continues from its band, with its calculator, its GP and
+        its record of evaluations).
         A file is read with readcon when it ends in ``.con`` and with ASE
         otherwise. An array needs ``species``.
     product : ase.Atoms, str, os.PathLike or numpy.ndarray, optional
@@ -894,7 +902,7 @@ def neb(
         trajectory=trajectory,
         **session_kwargs,
     )
-    recorder = _Recorder()
+    recorder = _Recorder(previous.evaluations if continuing else ())
     session.attach(recorder)
     named = {"fmax", "steps", "climbing", "seed", *options}
     if model_profile is not None:

@@ -716,6 +716,7 @@ class TestNEB:
         # continuation measures the endpoints and the climbing image only. An
         # extended band is searched again, at a cost that depends on the build.
         first = gpr_optim.neb(reactant, product, lj(), model_profile="gprd_zbl")
+        before = list(first.evaluations)
         again = gpr_optim.neb(first, model_profile="gprd_zbl")
         assert again.converged
         assert again.gp is first.gp
@@ -723,6 +724,21 @@ class TestNEB:
         assert len(again.images) == len(first.images)
         assert (first.oracle_calls, again.oracle_calls) == (16, 3)
         assert again.gp.n_observations == first.oracle_calls + again.oracle_calls
+
+        # The continued result keeps the record of the earlier call, and the
+        # earlier result keeps its own.
+        assert len(before) == first.oracle_calls
+        assert len(first.evaluations) == len(before)
+        assert len(again.evaluations) == len(before) + again.oracle_calls
+        assert all(a is b for a, b in zip(again.evaluations, before))
+        seen = {
+            np.ascontiguousarray(frame.get_positions()).tobytes()
+            for frame in again.evaluations
+        }
+        for image, flag in zip(again.images, again.measured):
+            key = np.ascontiguousarray(image.get_positions()).tobytes()
+            assert bool(flag) == (key in seen)
+        assert again.measured.sum() >= first.measured.sum()
 
     def test_climbing_off_reports_the_band_energy(self, reactant, product):
         result = gpr_optim.neb(reactant, product, lj(), climbing=False)
