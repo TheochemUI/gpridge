@@ -58,6 +58,25 @@ def product():
     return read_con("product.con")
 
 
+def softest_mode(atoms, calculator, step=1e-3):
+    """Unit eigenvector of the lowest eigenvalue of the finite-difference Hessian."""
+    n = 3 * len(atoms)
+    base = atoms.get_positions().reshape(-1)
+    hessian = np.zeros((n, n))
+    probe = atoms.copy()
+    probe.calc = calculator
+    for i in range(n):
+        gradients = []
+        for sign in (1.0, -1.0):
+            x = base.copy()
+            x[i] += sign * step
+            probe.set_positions(x.reshape(-1, 3))
+            gradients.append(-probe.get_forces().reshape(-1))
+        hessian[i] = (gradients[0] - gradients[1]) / (2.0 * step)
+    _, vectors = np.linalg.eigh(0.5 * (hessian + hessian.T))
+    return vectors[:, 0]
+
+
 @pytest.fixture(scope="module")
 def band(reactant, product):
     """One converged band, shared by the tests that only read it."""
@@ -612,6 +631,51 @@ class TestDimer:
         assert result.mode.shape == (5, 3)
         assert np.linalg.norm(result.mode) == pytest.approx(search.DEFAULT_MODE_NORM)
 
+    def test_mode_is_the_final_orientation(self, near_saddle):
+        result = gpr_optim.dimer(near_saddle, lj())
+        assert result.converged
+        assert result.outer_iterations > 0
+        assert np.linalg.norm(result.mode) == pytest.approx(search.DEFAULT_MODE_NORM)
+        assert np.linalg.norm(result.initial_mode) == pytest.approx(
+            search.DEFAULT_MODE_NORM
+        )
+        assert not np.allclose(result.mode, result.initial_mode)
+        # The final orientation lies along the softest mode of the true Hessian
+        # at the saddle; the starting one, drawn at random, does not.
+        softest = softest_mode(result.atoms, lj())
+        along = abs(np.dot(result.mode.ravel(), softest)) / np.linalg.norm(result.mode)
+        assert along > 0.99
+        start = abs(np.dot(result.initial_mode.ravel(), softest)) / np.linalg.norm(
+            result.initial_mode
+        )
+        assert start < 0.9
+
+    def test_the_driver_keeps_both_orientations(self, near_saddle):
+        result = gpr_optim.dimer(near_saddle, lj())
+        driver = result.raw
+        assert np.allclose(result.initial_mode, driver.orient)
+        assert np.linalg.norm(driver.final_orient) == pytest.approx(1.0)
+        assert not np.allclose(driver.final_orient, driver.orient)
+
+    def test_mode_is_the_initial_one_when_no_rotation_ran(self, band):
+        result = gpr_optim.dimer(band)
+        assert result.outer_iterations == 0
+        assert np.allclose(result.mode, result.initial_mode)
+
+    def test_the_final_mode_starts_a_later_search(self, near_saddle):
+        first = gpr_optim.dimer(near_saddle, lj())
+        second = gpr_optim.dimer(near_saddle, lj(), mode=first.mode)
+        assert second.converged
+        assert np.allclose(second.initial_mode, first.mode)
+
+    def test_a_fixed_atom_has_no_orientation(self, near_saddle):
+        start = near_saddle.copy()
+        start.set_constraint(FixAtoms([0]))
+        result = gpr_optim.dimer(start, lj())
+        assert np.all(result.mode[0] == 0.0)
+        assert np.all(result.initial_mode[0] == 0.0)
+        assert np.linalg.norm(result.mode) == pytest.approx(search.DEFAULT_MODE_NORM)
+
     def test_calculator_on_the_start_is_used(self, near_saddle):
         start = near_saddle.copy()
         start.calc = lj()
@@ -622,15 +686,15 @@ class TestDimer:
         a = gpr_optim.dimer(near_saddle, lj(), seed=7, steps=1)
         b = gpr_optim.dimer(near_saddle, lj(), seed=7, steps=1)
         c = gpr_optim.dimer(near_saddle, lj(), seed=8, steps=1)
-        assert np.array_equal(a.mode, b.mode)
-        assert not np.array_equal(a.mode, c.mode)
+        assert np.array_equal(a.initial_mode, b.initial_mode)
+        assert not np.array_equal(a.initial_mode, c.initial_mode)
 
     def test_mode_array_is_rescaled(self, near_saddle, product):
         direction = product.positions - near_saddle.positions
         result = gpr_optim.dimer(near_saddle, lj(), mode=direction * 123.0)
         assert result.converged
         expected = direction / np.linalg.norm(direction) * search.DEFAULT_MODE_NORM
-        assert np.allclose(result.mode, expected)
+        assert np.allclose(result.initial_mode, expected)
 
     def test_flat_mode_is_accepted(self, near_saddle, product):
         direction = (product.positions - near_saddle.positions).reshape(-1)
@@ -642,7 +706,7 @@ class TestDimer:
         assert result.converged
         direction = product.positions - near_saddle.positions
         expected = direction / np.linalg.norm(direction) * search.DEFAULT_MODE_NORM
-        assert np.allclose(result.mode, expected)
+        assert np.allclose(result.initial_mode, expected)
 
     def test_towards_a_file(self, near_saddle):
         result = gpr_optim.dimer(near_saddle, lj(), towards=EXAMPLES / "product.con")

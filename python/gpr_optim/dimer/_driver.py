@@ -219,6 +219,11 @@ class GPDimer(ObservableDriver):
         """Curvature along the final dimer orientation in eV/Angstrom^2.
         ``nan`` until :meth:`run` has finished, and when the search stopped
         on the starting forces before the first rotation."""
+        self.final_orient = np.zeros((n_atoms, 3))
+        """Orientation of the dimer when the search stopped, shape
+        ``(n_atoms, 3)`` with zero rows on fixed atoms. It is :attr:`orient`
+        when the search stopped before the first rotation. Zeros until
+        :meth:`run` has finished."""
         self.termination_reason = "not_run"
         """Why the last search stopped, as a short name such as
         ``"force_converged"``, ``"iteration_budget"`` or ``"oracle_budget"``.
@@ -394,6 +399,13 @@ class GPDimer(ObservableDriver):
             final_gradient = np.asarray(gradient(), dtype=np.float64).reshape(-1)
             if final_gradient.size == 3 * n_moving:
                 self.forces[moving] = -final_gradient.reshape(n_moving, 3)
+        self.final_orient = np.array(self.orient)
+        final_orientation = getattr(dimer, "get_final_orientation", None)
+        if callable(final_orientation):
+            flat = np.asarray(final_orientation(), dtype=np.float64).reshape(-1)
+            if flat.size == 3 * n_moving:
+                self.final_orient = np.zeros((n_atoms, 3))
+                self.final_orient[moving] = flat.reshape(n_moving, 3)
         self.converged = bool(dimer.get_converged())
         cert = getattr(dimer, "get_force_stop_certified", None)
         self.certified = bool(cert()) if callable(cert) else False
