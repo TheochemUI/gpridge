@@ -128,6 +128,9 @@ GaussianProcessRegression::GaussianProcessRegression(
 }
 
 #ifdef USE_RGMIN
+static_assert(RGMIN_LBFGS == 3,
+              "rgmin_method_ stores RGMIN_LBFGS as the integer 3");
+
 void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
 {
     rgmin_method_ = method;
@@ -168,7 +171,7 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
         std::get<funcmin::RgminOpt>(optimizer_state_->optimizer)
             .setMethod(mode == HyperparameterOptimizationMode::RGMIN_OPT &&
                                rgmin_method_set_
-                           ? rgmin_method_
+                           ? static_cast<rgmin_method_t>(rgmin_method_)
                            : RGMIN_LBFGS);
     } else {
         optimizer_state_->optimizer.emplace<funcmin::RgminScg>();

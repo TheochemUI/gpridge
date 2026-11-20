@@ -1398,7 +1398,9 @@ bool GaussianProcessRegression::fitActivePosteriorImpl(
 #ifdef USE_RGMIN
     funcmin::RgminOpt optimizer;
     optimizer.setBox(lower, upper);
-    optimizer.setMethod(rgmin_method_set_ ? rgmin_method_ : RGMIN_LBFGS);
+    optimizer.setMethod(rgmin_method_set_
+                            ? static_cast<rgmin_method_t>(rgmin_method_)
+                            : RGMIN_LBFGS);
 #else
     funcmin::SCG optimizer;
 #endif
@@ -1750,8 +1752,9 @@ void GaussianProcessRegression::selectCartesianResidual(
         if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
-            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
-                                                  : RGMIN_LBFGS);
+            optimizer.setMethod(rgmin_method_set_
+                                    ? static_cast<rgmin_method_t>(rgmin_method_)
+                                    : RGMIN_LBFGS);
             optimizer.optimize(rows, indices, targets, theta,
                                &ChartFitObjective::evaluate, objective,
                                strength, rho0, &config);
@@ -1994,8 +1997,9 @@ void GaussianProcessRegression::selectEnvironmentResidual(
         if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
-            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
-                                                  : RGMIN_LBFGS);
+            optimizer.setMethod(rgmin_method_set_
+                                    ? static_cast<rgmin_method_t>(rgmin_method_)
+                                    : RGMIN_LBFGS);
             optimizer.optimize(rows, indices, targets, theta,
                                &EnvironmentFitObjective::evaluate, objective,
                                strength, rho0, &config);
@@ -2284,8 +2288,9 @@ void GaussianProcessRegression::selectAdditivePairResidual(
         if (optimized && !stationary_warm_start) {
             funcmin::RgminOpt optimizer;
             optimizer.setAlgorithmSettings(settings);
-            optimizer.setMethod(rgmin_method_set_ ? rgmin_method_
-                                                  : RGMIN_LBFGS);
+            optimizer.setMethod(rgmin_method_set_
+                                    ? static_cast<rgmin_method_t>(rgmin_method_)
+                                    : RGMIN_LBFGS);
             optimizer.optimize(rows, indices, targets, theta,
                                &AdditivePairFitObjective::evaluate, objective,
                                strength, rho0, &config);

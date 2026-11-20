@@ -883,6 +883,7 @@ gpr_optim_sources = files(
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
+    'gpr/PublicLayout.cpp',
     'gpr/ml/ObservationAcquisition.cpp',
     'gpr/ml/RgminObjective.cpp',
     'gpr/ml/gp/BMA.cpp',
@@ -2789,6 +2790,7 @@ if get_option('do_install')
             'AtomicDimer.h',
             'AtomicDimer.inl',
             'Enums.h',
+            'PublicLayout.h',
         ],
         'gpr/derivatives': [
             'DerivativeProvider.h',
@@ -2867,6 +2869,7 @@ if get_option('do_install')
             'KernelInverse.h',
             'KokkosBackend.h',
             'KokkosFactor.h',
+            'KokkosWorkspace.h',
             'LinalgThreads.h',
             'LocalExecutor.h',
             'Lp64Limits.h',

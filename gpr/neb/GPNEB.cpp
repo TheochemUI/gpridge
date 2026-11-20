@@ -8510,7 +8510,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     const bool objective_requires_hssvd = config.hyperparameter_objective ==
                                           gpr::HyperparameterObjectiveMode::LOO;
 #ifdef USE_RGMIN
-    if (config.rgmin_method_set) gp.setRgminMethod(config.rgmin_method);
+    if (config.rgmin_method_set)
+        gp.setRgminMethod(static_cast<rgmin_method_t>(config.rgmin_method));
 #endif
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);

@@ -53,6 +53,7 @@
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gp/PairLocalKernel.h"
 #include "gpr/Enums.h"
+#include "gpr/PublicLayout.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -77,8 +78,9 @@ template <class Inner>
 struct TiedLengthScaleObjective;
 }
 namespace linalg {
+class KokkosFactor;
 class KokkosMolecularPosterior;
-}
+}  // namespace linalg
 class AtomicInducingPosterior;
 class KernelOperator;
 class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
@@ -2040,6 +2042,8 @@ public:
     /// default cannot silently undo a run's configured mode.
     void setHyperparameterOptimizationMode(
         HyperparameterOptimizationMode mode) noexcept;
+    friend PublicLayoutBytes libraryPublicLayout();
+    friend PublicLayoutBytes consumerPublicLayout();
 #ifdef USE_RGMIN
     /// Solver for HyperparameterOptimizationMode::RGMIN_OPT. Applies to
     /// the next mode selection as well as the live optimizer, so order
@@ -4708,10 +4712,10 @@ private:
     std::shared_ptr<linalg::BackendContext> backend_context_;
     void selectHyperparameterOptimizer(
         HyperparameterOptimizationMode mode) noexcept;
-#ifdef USE_RGMIN
-    rgmin_method_t rgmin_method_ = RGMIN_LBFGS;
+    // RGMIN_LBFGS is 3 (rgmin.h). Stored as int so this header does not
+    // include rgmin.h and the member exists in builds that do not link rgmin.
+    int rgmin_method_ = 3;
     bool rgmin_method_set_ = false;
-#endif
     int variance_subset_configurations_ = 0;
     std::uint64_t variance_subset_epoch_ = 0;
     std::vector<int> variance_subset_ids_;
@@ -4747,11 +4751,7 @@ protected:
     /// backend, on the current factor L.
     [[nodiscard]] linalg::linop::DenseCholeskySolver trainingSolver() const
     {
-#ifdef GPR_LINALG_KOKKOS
         return {backend(), L, &dense_results_, resident_training_factor_};
-#else
-        return {backend(), L, &dense_results_};
-#endif
     }
     void retainTrainingCholeskyFactor();
     void clearTrainingCholeskyFactor();
@@ -4876,7 +4876,8 @@ private:
 protected:
     bool use_precision_ = false;
     mutable linalg::linop::DenseResultCache dense_results_;
-#ifdef GPR_LINALG_KOKKOS
+    // Always present. A non-Kokkos build leaves both pointers empty; the
+    // method definitions live in DevicePosterior.cpp under GPR_LINALG_KOKKOS.
     std::shared_ptr<const linalg::KokkosFactor> resident_training_factor_;
     std::shared_ptr<linalg::KokkosMolecularPosterior> device_posterior_;
     bool device_targets_placeholder_ = false;
@@ -4890,7 +4891,6 @@ protected:
     void refreshDeviceVarianceCalibration();
     void materializeDeviceFactor() const;
     void materializeDeviceAlpha() const;
-#endif
     std::size_t gradient_replicated_inverse_entries_for_testing_ = 0;
     struct KrylovObjectiveState {
         ObjectivePlan plan;

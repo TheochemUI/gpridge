@@ -261,15 +261,21 @@ struct KokkosWorkspace::Impl {
     }
 };
 
-KokkosWorkspace::KokkosWorkspace() : impl_(new Impl)
+KokkosWorkspace::Impl& KokkosWorkspace::ensureState() const
 {
-    impl_->self = impl_;
+    // Two threads may make the first call on one workspace together.
+    std::call_once(impl_once_, [this] {
+        // Separate control block: a leftover finalize-hook weak_ptr must not
+        // keep the Impl alive (see the lifetime note above).
+        impl_.reset(new Impl);
+        impl_->self = impl_;
+    });
+    return *impl_;
 }
-
-KokkosWorkspace::~KokkosWorkspace() = default;
 
 EigenMatrix KokkosWorkspace::forward(const EigenMatrix& L, const EigenMatrix& B)
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -282,6 +288,7 @@ EigenMatrix KokkosWorkspace::forward(const EigenMatrix& L, const EigenMatrix& B)
 EigenMatrix KokkosWorkspace::backward(const EigenMatrix& L,
                                       const EigenMatrix& B)
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -292,6 +299,7 @@ EigenMatrix KokkosWorkspace::backward(const EigenMatrix& L,
 
 EigenMatrix KokkosWorkspace::solve(const EigenMatrix& L, const EigenMatrix& B)
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->checkSolve(L, B)) return EigenMatrix(L.rows(), B.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -305,6 +313,7 @@ EigenMatrix KokkosWorkspace::solve(const EigenMatrix& L, const EigenMatrix& B)
 Eigen::VectorXd KokkosWorkspace::squaredNorms(const EigenMatrix& L,
                                               const EigenMatrix& B)
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (!impl_->checkSolve(L, B)) return Eigen::VectorXd::Zero(B.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -322,6 +331,7 @@ Eigen::VectorXd KokkosWorkspace::squaredNorms(const EigenMatrix& L,
 
 EigenMatrix KokkosWorkspace::inverse(const EigenMatrix& L)
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (L.rows() != L.cols())
         throw std::invalid_argument("Kokkos inverse requires a square factor");
@@ -341,18 +351,21 @@ EigenMatrix KokkosWorkspace::inverse(const EigenMatrix& L)
 
 KokkosTransferStats KokkosWorkspace::transferStats() const
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->stats;
 }
 
 void KokkosWorkspace::resetTransferStats()
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->stats = KokkosTransferStats{};
 }
 
 void KokkosWorkspace::clear()
 {
+    ensureState();
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->release();
 }
@@ -362,7 +375,7 @@ KokkosFactor::KokkosFactor(const EigenMatrix& factor) : order_(factor.rows())
     if (factor.rows() != factor.cols())
         throw std::invalid_argument("Kokkos factor must be square");
     detail::kokkosSolverExtent(static_cast<std::size_t>(order_));
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     state.rejectFinalized();
     if (order_ == 0) return;
@@ -378,7 +391,7 @@ KokkosFactor::KokkosFactor(const detail::KokkosDeviceFactor& supplied)
     if (supplied.view.extent(1) != supplied.view.extent(0))
         throw std::invalid_argument("Kokkos factor must be square");
     detail::kokkosSolverExtent(static_cast<std::size_t>(order_));
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     state.rejectFinalized();
     state.requireRuntime();
@@ -388,7 +401,7 @@ KokkosFactor::KokkosFactor(const detail::KokkosDeviceFactor& supplied)
 
 double KokkosFactor::halfLogDeterminant() const
 {
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     state.rejectFinalized();
     const auto factor = state.factor;
@@ -406,7 +419,7 @@ double KokkosFactor::halfLogDeterminant() const
 
 EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const
 {
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     if (!state.checkBoundSolve(rhs)) return EigenMatrix(order_, rhs.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -417,7 +430,7 @@ EigenMatrix KokkosFactor::forward(const EigenMatrix& rhs) const
 
 EigenMatrix KokkosFactor::backward(const EigenMatrix& rhs) const
 {
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     if (!state.checkBoundSolve(rhs)) return EigenMatrix(order_, rhs.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -428,7 +441,7 @@ EigenMatrix KokkosFactor::backward(const EigenMatrix& rhs) const
 
 EigenMatrix KokkosFactor::solve(const EigenMatrix& rhs) const
 {
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     if (!state.checkBoundSolve(rhs)) return EigenMatrix(order_, rhs.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -440,7 +453,7 @@ EigenMatrix KokkosFactor::solve(const EigenMatrix& rhs) const
 
 Eigen::VectorXd KokkosFactor::squaredNorms(const EigenMatrix& rhs) const
 {
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     if (!state.checkBoundSolve(rhs)) return Eigen::VectorXd::Zero(rhs.cols());
     KernelWall wall(KernelWall::Kind::Solve);
@@ -457,7 +470,7 @@ Eigen::VectorXd KokkosFactor::squaredNorms(const EigenMatrix& rhs) const
 
 EigenMatrix KokkosFactor::inverse() const
 {
-    auto& state = *workspace_.impl_;
+    auto& state = workspace_.ensureState();
     std::lock_guard<std::mutex> lock(state.mutex);
     state.rejectFinalized();
     if (order_ == 0) return EigenMatrix(0, 0);
