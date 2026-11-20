@@ -283,3 +283,30 @@ def test_policy_owner_survives_interpreter_shutdown():
     )
     assert proc_finalizing.returncode == 0, proc_finalizing.stderr
     assert "GLOBAL_DIMER_OK" in proc_finalizing.stdout
+
+
+def test_training_policy_howto_doc_examples_execute():
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    script = root / "scripts" / "run_doc_examples.py"
+    page = root / "docs" / "orgmode" / "howto" / "training_policy.org"
+    cmd = [
+        sys.executable,
+        str(script),
+        str(page),
+        "--strict",
+        "--python",
+        sys.executable,
+    ]
+    build_dir = os.environ.get("GPRIDGE_BUILD_DIR")
+    if build_dir:
+        cmd += ["--build-dir", build_dir]
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=180, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "4 run, 0 skipped" in result.stdout, result.stdout
