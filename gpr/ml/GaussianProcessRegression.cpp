@@ -431,9 +431,6 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     const EigenMatrix& L_factor, const bool use_solve_based_trace,
     FieldMatrixd& gdata, FieldMatrixd& gprior) const
 {
-#ifndef GPR_LINALG_SCALAPACK
-    (void)L_factor;
-#endif
     if (!theta_includes_likelihood_noise_ || alpha.size() == 0) return;
 
     const double noise = likelihoodNoiseVariance();
@@ -468,12 +465,28 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
         trace_inv =
             backend().trace_inverse(L_factor, static_cast<int>(alpha.size()));
 #else
-        trace_inv = invC.trace();
-#endif
-    } else {
-        if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
-            trace_inv = invC.trace();
+        if (L_factor.rows() == alpha.size() &&
+            L_factor.cols() == alpha.size()) {
+            // tr(K^{-1}) = ||L^{-1}||_F^2. The identity solve is the
+            // diagonal of K^{-1} without the Gram of that triangle.
+            trace_inv =
+                linalg::forward_solve_mat(
+                    L_factor, EigenMatrix::Identity(alpha.size(), alpha.size()))
+                    .squaredNorm();
         }
+#endif
+    } else if (L_factor.rows() == alpha.size() &&
+               L_factor.cols() == alpha.size() && alpha.size() > 0) {
+        trace_inv =
+            linalg::forward_solve_mat(
+                L_factor, EigenMatrix::Identity(alpha.size(), alpha.size()))
+                .squaredNorm();
+#ifndef GPR_LINALG_CHOLMOD
+    } else if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
+        trace_inv = invC.trace();
+#else
+        (void)invC;
+#endif
     }
     if (!std::isfinite(trace_inv)) return;
 
