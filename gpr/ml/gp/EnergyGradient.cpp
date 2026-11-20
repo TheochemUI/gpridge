@@ -442,6 +442,22 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         active_training_w_ = nullptr;
         return evaluateEnergyFromGeometry(*w, *geom, x, x_ind, y);
     }
+    // The fit minimizes the operator objective. A later probe that factors
+    // K instead reads a different function of the same parameters, and the
+    // Newton warm start then accepts a step the fit never evaluated.
+#ifndef GPR_LINALG_SCALAPACK
+    if (objective_backend_override_ == ObjectiveBackend::Krylov) {
+        const auto implicit =
+            evaluateImplicitTrainingObjective(x, x_ind, y, nullptr);
+        if (!implicit || !std::isfinite(*implicit))
+            return std::numeric_limits<double>::quiet_NaN();
+        double eprior = 0.0;
+        if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
+        if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
+        if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+        return *implicit + eprior;
+    }
+#endif
     const bool profile_energy_split = profile_energy_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
@@ -1995,7 +2011,6 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
             Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
-
     if (report_level >= 3 && mpiContext().nprocs == 1) {
         const double* inverse_data = invC.data();
         std::size_t inverse_size = static_cast<std::size_t>(invC.size());

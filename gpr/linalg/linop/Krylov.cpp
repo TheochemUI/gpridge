@@ -347,21 +347,13 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
     out.probes = row_scale.asDiagonal() * (vectors * scale);
     out.solutions = row_scale.asDiagonal() *
                     (vectors * (lambda.cwiseInverse().asDiagonal() * scale));
-    // K^{-1} = S K_s^{-1} S = solutions * probes^T / n. One Schulz step
-    // squares the residual of that inverse. The small eigenvalues are where
-    // an eigenpair loses the digits the hyperparameter line search spends,
-    // and the trace probes are rebuilt so w_j^T dK z_j / n stays that
-    // product.
-    Eigen::MatrixXd inverse = out.solutions * out.probes.transpose() * inv_n;
-    inverse = 0.5 * (inverse + inverse.transpose());
-    const Eigen::MatrixXd applied = K * inverse;
-    inverse = 2.0 * inverse - inverse * applied;
-    inverse = 0.5 * (inverse + inverse.transpose());
-    out.flops += 4.0 * static_cast<double>(n) * static_cast<double>(n) *
-                 static_cast<double>(n);
-    out.probes = Eigen::MatrixXd::Identity(n, n) * scale;
-    out.solutions.noalias() = inverse * scale;
-    out.solution.noalias() = inverse * y;
+    // K^{-1} = S K_s^{-1} S = solutions * probes^T / n. A Schulz step on the
+    // physical matrix multiplies the eigen residual by the row-scale
+    // condition number and moves the hyperparameter step; the scaled
+    // eigenbasis is already the full reorthogonalisation, so the weights
+    // are that product and only the solution is polished against K.
+    out.solution.noalias() =
+        out.solutions * (out.probes.transpose() * y) * inv_n;
     double previous_residual = std::numeric_limits<double>::infinity();
     for (int correction = 0; correction < 8; ++correction) {
         const Eigen::VectorXd solution_residual = y - K * out.solution;

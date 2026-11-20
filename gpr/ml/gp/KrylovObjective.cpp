@@ -685,34 +685,24 @@ void GaussianProcessRegression::evaluateKrylovGradient(
 {
     const auto& solver = *krylov_objective_.solver;
     const Eigen::VectorXd alpha = unpermuteTrainingVector(solver.weights());
-    EigenMatrix W = solver.probeSolutions();
-    EigenMatrix Z = solver.probePreconditioned();
-    if (hasTrainingPermutation()) {
-        W = gpr::unpermuteMatrixRows(W, training_permutation_);
-        Z = gpr::unpermuteMatrixRows(Z, training_permutation_);
-    }
+    // The quadrature stores K^{-1} = W Z^T / n from the scaled eigenbasis.
+    // Walking every derivative block against all n probe columns repeats
+    // that product once per column. The Frobenius product with this inverse
+    // is the same trace, and it is the contraction the dense gradient uses.
+    EigenMatrix inverse =
+        solver.probeSolutions() * solver.probePreconditioned().transpose();
+    inverse /= static_cast<double>(std::max(solver.probes(), Eigen::Index{1}));
+    inverse = 0.5 * (inverse + inverse.transpose());
+    if (hasTrainingPermutation())
+        inverse = gpr::unpermuteSymmetricMatrix(inverse, training_permutation_);
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
     FieldMatrixd gdata;
     FieldMatrixd gprior;
-    const EigenMatrix no_inverse;
-    struct RestoreTrace {
-        const EigenMatrix*& weights;
-        const EigenMatrix*& probes;
-        const EigenMatrix* saved_weights;
-        const EigenMatrix* saved_probes;
-        ~RestoreTrace()
-        {
-            weights = saved_weights;
-            probes = saved_probes;
-        }
-    } restore{hutch_trace_W_, hutch_trace_Z_, hutch_trace_W_, hutch_trace_Z_};
-    hutch_trace_W_ = &W;
-    hutch_trace_Z_ = &Z;
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, no_inverse,
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, inverse,
                                  *const_cov_fun, gdata, gprior,
                                  /*serial_per_rank=*/false, training_geom);
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, no_inverse,
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, inverse,
                                  *sexpat_cov_func, gdata, gprior,
                                  /*serial_per_rank=*/false, training_geom);
     FieldMatrixd gprior_lik;
@@ -721,7 +711,7 @@ void GaussianProcessRegression::evaluateKrylovGradient(
         gprior_lik *= -1.;
         gpr::field::appendRows(gprior, gprior_lik);
     }
-    appendLikelihoodNoiseGradient(alpha, no_inverse, L,
+    appendLikelihoodNoiseGradient(alpha, inverse, L,
                                   /*use_solve_based_trace=*/false, gdata,
                                   gprior);
     if (gprior.size() != 0) {
