@@ -82,9 +82,9 @@ std::string writeUnifiedMessageWithRootPointers(std::uint16_t pointer_count,
 
     const auto path = writeTempToml("");
     std::ofstream output(path, std::ios::binary);
-    output.write(reinterpret_cast<const char*>(words.data()),
-                 static_cast<std::streamsize>(words.size() *
-                                              sizeof(capnp::word)));
+    output.write(
+        reinterpret_cast<const char*>(words.data()),
+        static_cast<std::streamsize>(words.size() * sizeof(capnp::word)));
     EXPECT_TRUE(output);
     return path;
 }

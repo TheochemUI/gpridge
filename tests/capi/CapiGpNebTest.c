@@ -191,7 +191,8 @@ int main(void)
     int plain_calls, gp_oie_calls, imax;
 
     CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
-    for (int i = 0; i < N_ATOMS; ++i) atomic_nrs[i] = 29;
+    for (int i = 0; i < N_ATOMS; ++i)
+        atomic_nrs[i] = 29;
 
     layer_positions(state.layer);
     g_layer_energy = 0.0;
@@ -303,9 +304,9 @@ int main(void)
         promoted_config.max_outer_iter = 3;
         promoted_config.conv_tol = 1.0;
         state.calls = 0;
-        gp = gpr_neb_search_potential(pot, atomic_nrs, box, initial,
-                                      final_state, N_COORDS, N_IMAGES,
-                                      &promoted_config);
+        gp =
+            gpr_neb_search_potential(pot, atomic_nrs, box, initial, final_state,
+                                     N_COORDS, N_IMAGES, &promoted_config);
         CHECK(gp != NULL);
         if (gp) {
             report_of(gp, &report);
