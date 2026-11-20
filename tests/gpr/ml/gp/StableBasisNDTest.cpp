@@ -13,6 +13,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -3488,6 +3489,205 @@ TEST_CASE("Outward product rounds underflow outward for both signs",
     CHECK(down == 0.125);
     CHECK(up == 0.125);
 }
+
+#if defined(__SIZEOF_FLOAT128__) || LDBL_MANT_DIG == 113
+namespace {
+
+// Holds every product of two binary64 values exactly (106 bits, exponents
+// down to -2148), every sum whose operands are within 58 binades, and the
+// product of a quotient bound with its divisor.
+#if defined(__SIZEOF_FLOAT128__)
+using ExactReal = __float128;
+#else
+using ExactReal = long double;
+#endif
+
+double exactDown(ExactReal exact)
+{
+    double r = static_cast<double>(exact);
+    if (static_cast<ExactReal>(r) > exact)
+        r = std::nextafter(r, -std::numeric_limits<double>::infinity());
+    return r;
+}
+
+double exactUp(ExactReal exact)
+{
+    double r = static_cast<double>(exact);
+    if (static_cast<ExactReal>(r) < exact)
+        r = std::nextafter(r, std::numeric_limits<double>::infinity());
+    return r;
+}
+
+// Correctly directed a + b for finite operands.
+void exactSum(double a, double b, double& down, double& up)
+{
+    double big = a, small = b;
+    if (std::fabs(small) > std::fabs(big)) std::swap(big, small);
+    if (small == 0.0 || std::ilogb(big) - std::ilogb(small) <= 58) {
+        const ExactReal exact =
+            static_cast<ExactReal>(big) + static_cast<ExactReal>(small);
+        down = exactDown(exact);
+        up = exactUp(exact);
+        return;
+    }
+    // small is below 2^-58 of big, so the sum lies strictly between big and
+    // its neighbour on the side of small.
+    const double inf = std::numeric_limits<double>::infinity();
+    down = small > 0.0 ? big : std::nextafter(big, -inf);
+    up = small > 0.0 ? std::nextafter(big, inf) : big;
+}
+
+const std::vector<double>& directedEdgeValues()
+{
+    static const std::vector<double> values = [] {
+        const double inf = std::numeric_limits<double>::infinity();
+        const double big = std::numeric_limits<double>::max();
+        const double tiny = std::numeric_limits<double>::denorm_min();
+        const double normal = std::numeric_limits<double>::min();
+        const std::vector<double> positive = {
+            tiny,          3.0 * tiny, 0x1.8p-1050, normal,    0x1.8p-1022,
+            0x1p-960,      1e-200,     3e-160,      1.0 / 3.0, 1.0,
+            1.0 + 0x1p-52, 3.0,        1e150,       1e200,     0.5 * big,
+            big,           inf};
+        std::vector<double> out = {0.0, -0.0,
+                                   std::numeric_limits<double>::quiet_NaN()};
+        for (const double v: positive) {
+            out.push_back(v);
+            out.push_back(-v);
+        }
+        return out;
+    }();
+    return values;
+}
+
+}  // namespace
+
+// Each directed operation over every pair of edge values: zeros of both signs,
+// subnormals, the smallest normal, operands near the underflow guard, DBL_MAX,
+// infinities and NaN. Where the exact value is finite the result is a bound
+// on the right side of it and never crosses zero; it is the correctly
+// directed rounding except below the underflow guard, where it may be one
+// binary64 looser. A finite exact value beyond binary64 is bounded toward
+// zero by DBL_MAX. A NaN operand, 0 * inf and inf - inf give NaN.
+TEST_CASE("Directed binary64 operations bound every edge case",
+          "[hssvd][variance][floor][directed]")
+{
+    namespace dir = gpr::extended::directed;
+    const double inf = std::numeric_limits<double>::infinity();
+    const double guard = dir::kUnderflowGuard;
+    const auto& values = directedEdgeValues();
+    REQUIRE(values.size() == 37);
+    const auto same = [](double x, double y) {
+        return (std::isnan(x) && std::isnan(y)) || x == y;
+    };
+    for (const double a: values) {
+        for (const double b: values) {
+            INFO(std::hexfloat << "a = " << a << ", b = " << b);
+
+            // Sum.
+            {
+                const double s = a + b;
+                double down = s, up = s;
+                if (std::isfinite(a) && std::isfinite(b))
+                    exactSum(a, b, down, up);
+                CHECK(same(dir::addDown(a, b), down));
+                CHECK(same(dir::addUp(a, b), up));
+                CHECK(same(dir::subDown(a, -b), down));
+                CHECK(same(dir::subUp(a, -b), up));
+            }
+
+            // Product.
+            {
+                const ExactReal exact =
+                    static_cast<ExactReal>(a) * static_cast<ExactReal>(b);
+                const double p = a * b;
+                const double down = dir::mulDown(a, b);
+                const double up = dir::mulUp(a, b);
+                double out_down = 0.0, out_up = 0.0;
+                gpr::extended::outwardProduct(a, b, out_down, out_up);
+                CHECK(same(out_down, down));
+                CHECK(same(out_up, up));
+                if (std::isnan(p)) {
+                    CHECK(std::isnan(down));
+                    CHECK(std::isnan(up));
+                } else if (std::isinf(a) || std::isinf(b)) {
+                    CHECK(down == p);
+                    CHECK(up == p);
+                } else {
+                    const double tight_down = exactDown(exact);
+                    const double tight_up = exactUp(exact);
+                    CHECK(static_cast<ExactReal>(down) <= exact);
+                    CHECK(static_cast<ExactReal>(up) >= exact);
+                    if (exact > 0) CHECK_FALSE(std::signbit(down));
+                    if (exact < 0) CHECK(std::signbit(up));
+                    if (exact == 0 || std::fabs(p) >= guard) {
+                        CHECK(down == tight_down);
+                        CHECK(up == tight_up);
+                    } else {
+                        CHECK(down >= std::nextafter(tight_down, -inf));
+                        CHECK(up <= std::nextafter(tight_up, inf));
+                    }
+                }
+            }
+
+            // Quotient, rounded up. The divisor is nonzero.
+            if (b != 0.0) {
+                const double q = a / b;
+                const double up = dir::divUp(a, b);
+                if (std::isnan(q)) {
+                    CHECK(std::isnan(up));
+                } else if (std::isinf(a) || std::isinf(b)) {
+                    CHECK(up == q);
+                } else {
+                    // up >= a / b exactly, and the binary64 below it is not:
+                    // both compared through the exact product with b.
+                    const ExactReal ea = a;
+                    const ExactReal eb = b;
+                    const auto at_least = [&](double r) {
+                        const ExactReal rb = static_cast<ExactReal>(r) * eb;
+                        return b > 0.0 ? rb >= ea : rb <= ea;
+                    };
+                    CHECK(at_least(up));
+                    if ((a > 0.0) == (b > 0.0) && a != 0.0)
+                        CHECK_FALSE(std::signbit(up));
+                    if ((a > 0.0) != (b > 0.0) && a != 0.0)
+                        CHECK(std::signbit(up));
+                    const double below = std::nextafter(up, -inf);
+                    if (a == 0.0) {
+                        CHECK(up == 0.0);
+                    } else if (std::fabs(q) >= guard) {
+                        CHECK_FALSE(at_least(below));
+                    } else {
+                        CHECK_FALSE(at_least(std::nextafter(below, -inf)));
+                    }
+                }
+            }
+        }
+    }
+
+    // The cases the review reproduced, by value.
+    CHECK(dir::divUp(0x1p-1022, 0x1.8p-1022) == 0x1.5555555555556p-1);
+    CHECK(dir::mulDown(1e-200, 1e-200) == 0.0);
+    CHECK_FALSE(std::signbit(dir::mulDown(1e-200, 1e-200)));
+    CHECK(std::signbit(dir::mulUp(-1e-200, 1e-200)));
+    const double big = std::numeric_limits<double>::max();
+    CHECK(dir::addDown(big, big) == big);
+    CHECK(dir::addUp(-big, -big) == -big);
+    CHECK(dir::mulDown(big, 2.0) == big);
+    CHECK(dir::mulUp(-big, 2.0) == -big);
+    CHECK(dir::divUp(-big, 0.5) == -big);
+    CHECK(dir::addUp(big, big) == inf);
+    CHECK(dir::addDown(-big, -big) == -inf);
+    double down = 0.0, up = 0.0;
+    gpr::extended::outwardProduct(0.0, std::numeric_limits<double>::quiet_NaN(),
+                                  down, up);
+    CHECK(std::isnan(down));
+    CHECK(std::isnan(up));
+    gpr::extended::outwardProduct(0.0, inf, down, up);
+    CHECK(std::isnan(down));
+    CHECK(std::isnan(up));
+}
+#endif
 
 // A working value without a bound fails explicitly. Comparing a NaN is false
 // both ways, so rounding it used to return its high limb as if it bounded
