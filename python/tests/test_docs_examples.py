@@ -64,10 +64,8 @@ def _documentation_build_dir():
     configured = os.environ.get("GPRIDGE_BUILD_DIR")
     candidates = [Path(configured)] if configured else []
     candidates += [
-        Path("/tmp/build-head-eigen"),
         ROOT / "builddir",
         ROOT / "build",
-        Path("/tmp/build-head-slate"),
     ]
     for candidate in candidates:
         if (candidate / "gprn").is_file():
