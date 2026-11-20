@@ -29,7 +29,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~irc_saddle_hessian~ | string: ~measured~, ~model~ | ~--irc-saddle-hessian~ | ~measured~ | Saddle step of the IRC certificate. measured (default) builds the Cartesian central-difference Hessian; on a cell whose search did not store that stencil it reports the vibrational index, including first_order. model uses the fitted mean Hessian for the direction, keeps it only when the true force says it is downhill, and labels the index as not measured. TOML: [band] irc_saddle_hessian. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
 | ~convergence_force_norm~ | string: ~auto~, ~l2~, ~linf~, ~max_force_on_atom~ | ~--convergence-force-norm~ | ~auto~ | Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. |
-| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations. |
+| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~max_inner_iter~ | integer | ~--neb-max-inner-iter~ | ~0~ | Cap on inner GP relaxation steps per outer iteration; nonpositive uses condition-driven relaxation. |
 | ~spring_constant~ | float | ~--spring-constant~ | ~5.0~ | NEB spring constant ceiling. Default 5.0 (eOn). |
 | ~spring_constant_min~ | float | ~--spring-constant-min~ | ~-1.0~ | Spring constant floor for the variable-spring taper; negative derives ~0.1*k_max~. |
@@ -188,7 +188,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~output~ | string | ~--output~ | ~gpr_neb_out.h5~ | HDF5 output path. |
 | ~con_output~ | string | ~--write-con~ | unset | Write a multi-frame readcon spec-v3 file with per-image energy and neb_band/neb_bead metadata. |
 | ~seed~ | integer | ~--seed~ | ~42~ | RNG seed. |
-| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations. |
+| ~max_iterations~ | integer | ~--max-iterations~ | ~200~ | Maximum outer NEB iterations; 0 builds the initial band without relaxation and exits 0. |
 | ~converged_force~ | float | ~--converged-force~ | ~0.05~ | Force convergence criterion for the whole band. |
 | ~trace_band_history~ | bool | ~--trace-band-history~ | ~false~ | Record a per-outer-iteration band trace into the HDF5 /trace group and, when ~--write-con~ is also given, into the spec-v3 trace file. |
 | ~trace_con_output~ | string | ~--trace-con~ | unset | Trace output path when ~--trace-band-history~ is set. |

@@ -5,6 +5,7 @@
 // binary runs in its own process (GPRN_BIN), so each search starts from a
 // clean MPI world and clean process-wide state, exactly as a user runs it.
 #include <gtest/gtest.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <array>
@@ -289,4 +290,38 @@ TEST(GprnLennardJones, DefaultProfileConvergesOnThePentamer)
     EXPECT_TRUE(run.converged) << run.output;
     EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
     EXPECT_LE(run.oracle_calls, 60) << run.output;
+}
+
+// --max-iterations 0 is a band-setup request: build the initial band and exit
+// 0 with the setup-only message instead of logging Converged: no. Nonzero
+// max-iterations that fail to converge must still exit 2 and log Converged: no.
+TEST(GprnLennardJones, ZeroMaxIterationsExitsZeroAndNonzeroUnconvergedExitsTwo)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const std::string reactant = conText(adatomEndpoint(1.5), "20.180", "Ne");
+    const std::string product = conText(adatomEndpoint(2.5), "20.180", "Ne");
+    const auto setup =
+        runGprn("adatom-setup-only", reactant, product,
+                "--idpp true --max-iterations 0 --gp-observation-archive off");
+    ASSERT_TRUE(WIFEXITED(setup.status)) << setup.output;
+    EXPECT_EQ(WEXITSTATUS(setup.status), 0) << setup.output;
+    EXPECT_NE(setup.output.find(
+                  "setup only (max-iterations 0): band built, not relaxed"),
+              std::string::npos)
+        << setup.output;
+    EXPECT_EQ(setup.output.find("Converged: no"), std::string::npos)
+        << setup.output;
+    EXPECT_EQ(setup.moving_atom.size(), 9u) << setup.output;
+
+    const auto unconverged = runGprn("adatom-unconverged", reactant, product,
+                                     "--max-iterations 1 --converged-force "
+                                     "1e-9 --gp-observation-archive off");
+    ASSERT_TRUE(WIFEXITED(unconverged.status)) << unconverged.output;
+    EXPECT_EQ(WEXITSTATUS(unconverged.status), 2) << unconverged.output;
+    EXPECT_NE(unconverged.output.find("Converged: no"), std::string::npos)
+        << unconverged.output;
+    EXPECT_EQ(unconverged.output.find(
+                  "setup only (max-iterations 0): band built, not relaxed"),
+              std::string::npos)
+        << unconverged.output;
 }

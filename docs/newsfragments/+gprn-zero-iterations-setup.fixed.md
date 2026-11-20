@@ -1,0 +1,1 @@
+`gprn --max-iterations 0` now exits with status 0 and logs `setup only (max-iterations 0): band built, not relaxed` instead of `Converged: no`, treating zero iterations as a deliberate band-setup request rather than a failed relaxation. Nonzero `--max-iterations` runs that do not converge continue to exit with status 2 and log `Converged: no`.

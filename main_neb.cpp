@@ -767,7 +767,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps "
      "the atomic saddle and Euclidean whole-band criteria."},
     {"NEB core", "--max-iterations N",
-     "Maximum outer NEB iterations. Default 200."},
+     "Maximum outer NEB iterations; 0 builds the initial band without "
+     "relaxation and exits 0. Default 200."},
     {"NEB core", "--spring-constant <k_max>",
      "NEB spring constant ceiling. Default 5.0 (eOn)."},
     {"NEB core", "--spring-constant-min <k_min>",
@@ -994,7 +995,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -5149,7 +5151,7 @@ static int runGprn(int argc, char** argv)
     int index_gate_negative = 0;
     int index_gate_unresolved = 0;
     double index_gate_resolution = 0.0;
-    if (cli.max_wall_seconds > 0.0) {
+    if (cli.max_wall_seconds > 0.0 && cli.max_iterations != 0) {
         int restart_attempt = 0;
         // A band that stopped on a climbing image whose measured index
         // certificate refuted it has not found the saddle. While the wall
@@ -5465,6 +5467,8 @@ static int runGprn(int argc, char** argv)
     const bool overall_converged =
         gpr::neb::ocinebReportsConverged(oci) && saddle_oracled &&
         !index_blocks_claim && !index_certificate_refuted;
+    const bool setup_only = cli.max_iterations == 0 && result.path != nullptr &&
+                            !wall_clock_stopped;
     const bool neb_model_noise_converged =
         !oci.dimer_ran && result.converged &&
         result.convergence_status ==
@@ -5797,17 +5801,21 @@ static int runGprn(int argc, char** argv)
                       << " pass=" << (index_gate_passed ? "yes" : "no")
                       << "\n";
         }
-        std::cout << "Converged: "
-                  << (overall_converged ? (neb_model_noise_converged
-                                               ? "yes (model-noise floor)"
-                                               : "yes")
-                                        : (index_blocks_claim ||
-                                                   index_certificate_refuted
-                                               ? "no (index)"
-                                               : wall_clock_stopped
-                                                   ? "no (wall-clock limit)"
-                                               : "no"))
-                  << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        if (setup_only) {
+            std::cout
+                << "setup only (max-iterations 0): band built, not relaxed\n";
+        } else {
+            std::cout << "Converged: "
+                      << (overall_converged
+                              ? (neb_model_noise_converged
+                                     ? "yes (model-noise floor)"
+                                     : "yes")
+                              : (index_blocks_claim || index_certificate_refuted
+                                     ? "no (index)"
+                                 : wall_clock_stopped ? "no (wall-clock limit)"
+                                                      : "no"))
+                      << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+        }
         if (std::isfinite(result.returned_true_force)) {
             std::cout << "True force (eV/A): " << result.returned_true_force
                       << "\n";
@@ -6092,7 +6100,10 @@ static int runGprn(int argc, char** argv)
             t.flush();
         }
         std::cout << "Certified: " << certificate.label;
-        if (!certified && std::strcmp(certificate.label, "unresolved") != 0) {
+        if (setup_only) {
+            std::cout << "  (setup only; band not relaxed)";
+        } else if (!certified &&
+                   std::strcmp(certificate.label, "unresolved") != 0) {
             std::cout << "  (";
             if (!overall_converged)
                 std::cout << "not converged";
@@ -6184,7 +6195,7 @@ static int runGprn(int argc, char** argv)
     // The search and its communicators leave scope before MpiLifetime
     // finalizes the owned world. Normal process shutdown also releases
     // oracle resources and flushes profiler buffers registered at exit.
-    return overall_converged && oracle_stencil_ok ? 0 : 2;
+    return (overall_converged || setup_only) && oracle_stencil_ok ? 0 : 2;
 #endif  // USE_READCON
 }
 
