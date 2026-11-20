@@ -2,6 +2,23 @@ py = import('python').find_installation(pure: false)
 
 nanobind_dep = dependency('nanobind')
 
+if gpr_wheel_libs
+    # meson-python's wheel manifest follows installed generated outputs, not
+    # unrelated shared-library install targets. Copy the engine into the
+    # package as an explicit generated install target so ctypes can load the
+    # $ORIGIN sibling in a real wheel.
+    _engine_suffix = host_machine.system() == 'darwin' ? '.dylib' : '.so'
+    custom_target(
+        'wheel-gpr-engine',
+        input: libgpr_engine,
+        output: 'libgpr_engine' + _engine_suffix,
+        command: ['cp', '@INPUT@', '@OUTPUT@'],
+        install: true,
+        install_dir: py.get_install_dir() / 'gpr_optim',
+        build_by_default: true,
+    )
+endif
+
 py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
