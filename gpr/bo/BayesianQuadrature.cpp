@@ -1315,6 +1315,7 @@ public:
     {
         const OptimizedHyperparameters map = optimizeHyperparameters(
             points, values, noise, HyperMode::Marginalized);
+        last_optimizer_evaluations_ = map.evaluations;
         const int parameter_count = config_.dimension;
         const Eigen::VectorXd theta = map.lengthscales.array().log();
         const auto objective = [&](const Eigen::VectorXd& theta_value) {
