@@ -995,6 +995,17 @@ def test_manifest_components_are_present_in_all_sbom_formats(tmp_path: Path) -> 
     }
 
 
+def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
+    module = _generator_module()
+    output = tmp_path / "generated"
+    module.write_if_changed(output, b"stable")
+    before = output.stat().st_mtime_ns
+    module.write_if_changed(output, b"stable")
+    assert output.stat().st_mtime_ns == before
+    module.write_if_changed(output, b"changed")
+    assert output.read_bytes() == b"changed"
+
+
 def test_clean_parallel_builds_hash_in_tree_libraries(tmp_path: Path) -> None:
     if shutil.which("meson") is None or shutil.which("ninja") is None:
         pytest.skip("meson and ninja are required")
