@@ -32,6 +32,7 @@
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/TomlConfigLoader.h"
 #include "managers/io/UnifiedConfigMessage.h"
+#include "schema/gprd_params.capnp.h"
 #include "schema/params.capnp.h"
 
 namespace {
@@ -808,6 +809,54 @@ TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
     }
     gpr::io::UnifiedConfigMessage reader(path);
     EXPECT_EQ(reader.reader().getSchemaVersion(), 1);
+    std::remove(path.c_str());
+}
+
+TEST(UnifiedConfigMessage, AcceptsLegacyGprdParamsInputParameters)
+{
+    capnp::MallocMessageBuilder message;
+    auto root = message.initRoot<::InputParameters>();
+    root.initRunSelector().setIDist(7);
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+    gpr::io::UnifiedConfigMessage reader(path);
+    EXPECT_EQ(reader.reader().getRunSelector().getIDist(), 7);
+    EXPECT_EQ(reader.reader().getSchemaVersion(),
+              gpr::schema::CURRENT_SCHEMA_VERSION);
+    std::remove(path.c_str());
+}
+
+TEST(UnifiedConfigMessage, RefusesAmbiguousRootShapes)
+{
+    capnp::MallocMessageBuilder message;
+    message.initRoot<gpr::schema::RunSelector>().setIDist(5);
+    const auto words = capnp::messageToFlatArray(message);
+    const auto bytes = words.asBytes();
+    const auto path = writeTempToml("");
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.begin()),
+                     bytes.size());
+        ASSERT_TRUE(output);
+    }
+    try {
+        gpr::io::UnifiedConfigMessage reader(path);
+        (void)reader;
+        ADD_FAILURE() << "an ambiguous root shape was accepted";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what())
+                      .find("Ambiguous Cap'n Proto root "
+                            "shape"),
+                  std::string::npos)
+            << error.what();
+    }
     std::remove(path.c_str());
 }
 

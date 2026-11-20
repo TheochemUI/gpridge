@@ -261,6 +261,37 @@ std::size_t sectionCount(auto bounded)
     return static_cast<std::size_t>(capnp::unbound(bounded));
 }
 
+struct RootShape {
+    std::size_t data_words;
+    std::size_t pointers;
+};
+
+RootShape rootShape(capnp::MessageReader& reader)
+{
+    const auto any =
+        reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
+    return RootShape{any.getDataSection().size() / sizeof(capnp::word),
+                     any.getPointerSection().size()};
+}
+
+template <typename Params>
+RootShape schemaShape()
+{
+    const auto size = capnp::_::structSize<Params>();
+    return RootShape{sectionCount(size.data), sectionCount(size.pointers)};
+}
+
+bool equals(const RootShape& lhs, const RootShape& rhs)
+{
+    return lhs.data_words == rhs.data_words && lhs.pointers == rhs.pointers;
+}
+
+bool fitsWithin(const RootShape& shape, const RootShape& envelope)
+{
+    return shape.data_words <= envelope.data_words &&
+           shape.pointers <= envelope.pointers;
+}
+
 template <typename List>
 void copyFloats(List src, capnp::List<double>::Builder dst)
 {
@@ -272,17 +303,28 @@ void copyFloats(List src, capnp::List<double>::Builder dst)
 
 bool readerIsLegacyDimer(capnp::MessageReader& reader)
 {
-    const auto any =
-        reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
-    const auto data_words = any.getDataSection().size() / sizeof(capnp::word);
-    const auto pointers = any.getPointerSection().size();
-    const auto unified = capnp::_::structSize<gpr::schema::InputParameters>();
-    const auto legacy = capnp::_::structSize<::InputParameters>();
-    const bool is_unified = data_words == sectionCount(unified.data) &&
-                            pointers == sectionCount(unified.pointers);
+    const auto root = rootShape(reader);
+    const auto unified = schemaShape<gpr::schema::InputParameters>();
+    const auto legacy = schemaShape<::InputParameters>();
+    const bool is_unified = equals(root, unified);
+    const bool is_legacy = equals(root, legacy);
+    if (is_unified && is_legacy) {
+        throw std::runtime_error(
+            "Ambiguous Cap'n Proto root shape: the message cannot be "
+            "classified as params.capnp or gprd_params.capnp.");
+    }
     if (is_unified) return false;
-    return data_words <= sectionCount(legacy.data) &&
-           pointers <= sectionCount(legacy.pointers);
+    if (is_legacy) return true;
+
+    if (fitsWithin(root, unified) || fitsWithin(root, legacy)) {
+        throw std::runtime_error(
+            "Ambiguous Cap'n Proto root shape: the message does not match "
+            "either InputParameters struct exactly.");
+    }
+
+    throw std::runtime_error(
+        "Unsupported Cap'n Proto root shape: expected params.capnp or "
+        "gprd_params.capnp InputParameters.");
 }
 
 void overlayLegacyDimerReader(capnp::MessageReader& reader,

@@ -174,10 +174,9 @@ void loadOciMmfConfigFromCapnp(const std::string& filename,
  * @brief Whether `reader` is a gprd_params.capnp message rather than the
  *        current params.capnp message.
  *
- * Cap'n Proto does not store the schema id. The two InputParameters
- * structs have different section sizes, and a message written by the
- * legacy schema matches that size (or a smaller one from an older
- * revision of it). A message written by the current schema does not.
+ * The check derives the exact root section sizes from both generated schemas.
+ * Any truncated, mismatched or otherwise ambiguous root shape is rejected
+ * with a runtime error instead of guessing.
  */
 bool readerIsLegacyDimer(capnp::MessageReader& reader);
 
