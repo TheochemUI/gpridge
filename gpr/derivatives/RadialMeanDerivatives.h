@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "CountedReal.h"
+#include "NestedAutoDiff.h"
 #include "generated/RadialKernelJets.h"
 
 namespace gpr::derivatives {
@@ -57,33 +58,6 @@ template <typename Real>
 using RealVector = Eigen::Matrix<Real, Eigen::Dynamic, 1>;
 template <typename Real>
 using RealMatrix = Eigen::Matrix<Real, Eigen::Dynamic, Eigen::Dynamic>;
-
-template <typename T>
-struct Lift {
-    template <typename Value>
-    static T from(const Value& value)
-    {
-        return T(value);
-    }
-};
-
-/// Nested AutoDiffScalar arithmetic is defined against its own scalar only,
-/// so a constant is promoted one level at a time.
-template <typename Derivatives>
-struct Lift<Eigen::AutoDiffScalar<Derivatives>> {
-    using Type = Eigen::AutoDiffScalar<Derivatives>;
-    template <typename Value>
-    static Type from(const Value& value)
-    {
-        return Type(Lift<typename Type::Scalar>::from(value));
-    }
-};
-
-template <typename T, typename Value>
-T lift(const Value& value)
-{
-    return Lift<T>::from(value);
-}
 
 template <typename Real>
 Real profileValue(RadialProfile profile, const Real& s)

@@ -884,6 +884,78 @@ TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
               2e-6 * std::max(1.0, expected.norm()));
 }
 
+TEST(KernelOperatorTest, PullbackHessianVectorUsesExactChartCurvature)
+{
+    class CountingChart final : public gpr::geometry::CoordinateChart {
+    public:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> source =
+            makeWaterChart();
+        mutable int jacobian_count = 0;
+        Eigen::Index rank() const noexcept override
+        {
+            return source->rank();
+        }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return source->anchor();
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return source->tangentBasis();
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return source->tangentProjector();
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            return source->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            ++jacobian_count;
+            return source->jacobian(x);
+        }
+        Eigen::MatrixXd directionalJacobian(
+            const Eigen::VectorXd& x, const Eigen::VectorXd& v) const override
+        {
+            return source->directionalJacobian(x, v);
+        }
+    };
+    const auto chart = std::make_shared<CountingChart>();
+    const gpr::Pullback pullback(chart, 1.3, 0.6);
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.6, 0.9);
+    Eigen::VectorXd point = waterAnchor();
+    point(1) += 0.04;
+    point(5) -= 0.03;
+    const Eigen::VectorXd u = Eigen::VectorXd::LinSpaced(9, -0.5, 0.4);
+    Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(9, 0.3, -0.2);
+    v(4) = 0.7;
+    Eigen::VectorXd hu, hv;
+    chart->jacobian_count = 0;
+    ASSERT_TRUE(pullback.meanHessianVector(training, weights, point, v, hv));
+    // One Jacobian per training row and one at the query; a difference of
+    // the chart Jacobian evaluates four more.
+    EXPECT_EQ(chart->jacobian_count, training.rows() + 1);
+    ASSERT_TRUE(pullback.meanHessianVector(training, weights, point, u, hu));
+    EXPECT_LE(std::abs(u.dot(hv) - v.dot(hu)),
+              1e-13 * hv.cwiseAbs().maxCoeff() * u.cwiseAbs().maxCoeff());
+
+    const auto gradient = [&](double t) {
+        const gpr::Coord at = (point + t * v).transpose();
+        return Eigen::VectorXd(
+            (pullback.jointEnergyGradientCrossCovariance(at, training) *
+             weights)
+                .tail(9));
+    };
+    const auto central = [&](double h) {
+        return Eigen::VectorXd((gradient(h) - gradient(-h)) / (2.0 * h));
+    };
+    const Eigen::VectorXd fd = (4.0 * central(5e-4) - central(1e-3)) / 3.0;
+    EXPECT_LE((hv - fd).cwiseAbs().maxCoeff(), 1e-8 * hv.cwiseAbs().maxCoeff());
+}
+
 TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
 {
     EXPECT_THROW((void)gpr::GeodesicHeat(nullptr), std::invalid_argument);

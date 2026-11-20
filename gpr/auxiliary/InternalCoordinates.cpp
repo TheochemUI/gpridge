@@ -13,6 +13,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "../derivatives/NestedAutoDiff.h"
 #include "MinImage.h"
 
 namespace gpr {
@@ -312,6 +313,106 @@ void primitiveGradient(const PrimitiveInternal& primitive,
                 (denom_dihedral * dnumer - numer * ddenom) / atan_norm2;
         }
     }
+}
+
+/// Value of a primitive from its leg displacements, for any scalar type.
+/// legs[k] is atom k+1 minus atom k for bonds and dihedrals, and atom 0 or
+/// atom 2 minus atom 1 for angles and linear bends.
+template <typename Real>
+Real primitiveValueFromLegs(
+    const PrimitiveInternal& primitive,
+    const std::array<Eigen::Matrix<Real, 3, 1>, 3>& legs)
+{
+    using derivatives::nestedAtan2;
+    using std::sqrt;
+    switch (primitive.kind) {
+        case PrimitiveKind::Bond:
+            return sqrt(legs[0].dot(legs[0]));
+        case PrimitiveKind::Angle: {
+            const Eigen::Matrix<Real, 3, 1> cross = legs[0].cross(legs[1]);
+            const Real sine = sqrt(cross.dot(cross));
+            const Real cosine = legs[0].dot(legs[1]);
+            return nestedAtan2(sine, cosine);
+        }
+        case PrimitiveKind::LinearBend: {
+            const Eigen::Matrix<Real, 3, 1> reference =
+                primitive.reference.unaryExpr(
+                    [](double v) { return derivatives::lift<Real>(v); });
+            return reference.dot(legs[0] / sqrt(legs[0].dot(legs[0]))) +
+                   reference.dot(legs[1] / sqrt(legs[1].dot(legs[1])));
+        }
+        case PrimitiveKind::Dihedral: {
+            const Eigen::Matrix<Real, 3, 1> n1 = legs[0].cross(legs[1]);
+            const Eigen::Matrix<Real, 3, 1> n2 = legs[1].cross(legs[2]);
+            const Real numer = legs[1].dot(n1.cross(n2));
+            const Real denom = sqrt(legs[1].dot(legs[1])) * n1.dot(n2);
+            return nestedAtan2(numer, denom);
+        }
+    }
+    throw std::logic_error("unknown internal coordinate primitive");
+}
+
+/// Directional derivative of a primitive's Cartesian gradient along
+/// direction, by forward mode over forward mode: the outer derivative is the
+/// gradient in the primitive's own atom coordinates, the inner one the
+/// direction.
+void primitiveDirectionalGradient(const PrimitiveInternal& primitive,
+                                  const Eigen::VectorXd& x,
+                                  const Eigen::VectorXd& direction,
+                                  const PairBox& box, Eigen::VectorXd& out)
+{
+    using Inner = Eigen::AutoDiffScalar<Eigen::Matrix<double, 1, 1>>;
+    using Outer = Eigen::AutoDiffScalar<Eigen::Matrix<Inner, 12, 1>>;
+    const int arity = primitive.arity();
+    std::array<Eigen::Vector3d, 4> atoms;
+    std::array<Eigen::Matrix<Outer, 3, 1>, 4> local;
+    for (int k = 0; k < arity; ++k) {
+        const int atom = primitive.atoms[static_cast<std::size_t>(k)];
+        atoms[static_cast<std::size_t>(k)] = atomPosition(x, atom);
+        for (int dim = 0; dim < 3; ++dim) {
+            Eigen::Matrix<Inner, 12, 1> seed;
+            for (int j = 0; j < 12; ++j)
+                seed(j) = Inner(j == 3 * k + dim ? 1.0 : 0.0,
+                                Eigen::Matrix<double, 1, 1>::Zero());
+            local[static_cast<std::size_t>(k)](dim) = Outer(
+                Inner(x(3 * atom + dim), Eigen::Matrix<double, 1, 1>::Constant(
+                                             direction(3 * atom + dim))),
+                seed);
+        }
+    }
+    // The minimum image is locally constant, so each leg is the plain
+    // difference plus a fixed lattice shift.
+    const auto leg = [&](int from, int to) {
+        const auto f = static_cast<std::size_t>(from);
+        const auto t = static_cast<std::size_t>(to);
+        const Eigen::Vector3d shift =
+            box.displacement(atoms[f], atoms[t]) - (atoms[t] - atoms[f]);
+        Eigen::Matrix<Outer, 3, 1> out = local[t] - local[f];
+        for (int dim = 0; dim < 3; ++dim)
+            out(dim) += derivatives::lift<Outer>(shift(dim));
+        return out;
+    };
+    std::array<Eigen::Matrix<Outer, 3, 1>, 3> legs;
+    switch (primitive.kind) {
+        case PrimitiveKind::Bond:
+            legs[0] = leg(0, 1);
+            break;
+        case PrimitiveKind::Angle:
+        case PrimitiveKind::LinearBend:
+            legs[0] = leg(1, 0);
+            legs[1] = leg(1, 2);
+            break;
+        case PrimitiveKind::Dihedral:
+            legs[0] = leg(0, 1);
+            legs[1] = leg(1, 2);
+            legs[2] = leg(2, 3);
+            break;
+    }
+    const Outer value = primitiveValueFromLegs(primitive, legs);
+    for (int k = 0; k < arity; ++k)
+        for (int dim = 0; dim < 3; ++dim)
+            out(3 * primitive.atoms[static_cast<std::size_t>(k)] + dim) +=
+                value.derivatives()(3 * k + dim).derivatives()(0);
 }
 
 double wrapAngularResidual(double value)
@@ -849,6 +950,49 @@ Eigen::MatrixXd InternalCoordinateSet::jacobian(
         J.row(row) = gradient.transpose();
     }
     return J;
+}
+
+Eigen::MatrixXd InternalCoordinateSet::directionalJacobian(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& direction) const
+{
+    validatePositions(positions);
+    if (direction.size() != positions.size() || !direction.allFinite()) {
+        throw std::invalid_argument(
+            "internal coordinate direction has invalid shape or values");
+    }
+    Eigen::MatrixXd out = Eigen::MatrixXd::Zero(
+        static_cast<Eigen::Index>(primitives_.size()), positions.size());
+    const PairBox box(cell_);
+    Eigen::VectorXd gradient(positions.size()), row_out(positions.size());
+    for (Eigen::Index row = 0;
+         row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
+        const auto& primitive = primitives_[static_cast<std::size_t>(row)];
+        // Validates the geometry the same way the Jacobian does.
+        primitiveGradient(primitive, positions, box, gradient);
+        if (primitive.kind == PrimitiveKind::Angle) {
+            const Eigen::Vector3d b =
+                atomPosition(positions, primitive.atoms[1]);
+            const Eigen::Vector3d u = box.displacement(
+                b, atomPosition(positions, primitive.atoms[0]));
+            const Eigen::Vector3d v = box.displacement(
+                b, atomPosition(positions, primitive.atoms[2]));
+            const double sin_theta = u.cross(v).norm() / (u.norm() * v.norm());
+            if (angleIsCollinear(sin_theta * sin_theta)) {
+                throw UndefinedInternalCoordinate(
+                    "internal coordinate angle curvature is undefined at "
+                    "collinearity");
+            }
+        }
+        row_out.setZero();
+        primitiveDirectionalGradient(primitive, positions, direction, box,
+                                     row_out);
+        if (!row_out.allFinite()) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate curvature is undefined at this geometry");
+        }
+        out.row(row) = row_out.transpose();
+    }
+    return out;
 }
 
 Eigen::MatrixXd InternalCoordinateSet::activeJacobian(
@@ -1738,6 +1882,16 @@ Eigen::MatrixXd AffineCoordinateChart::jacobian(
     return tangent_basis_.transpose();
 }
 
+Eigen::MatrixXd AffineCoordinateChart::directionalJacobian(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& direction) const
+{
+    validatePositions(positions);
+    if (direction.size() != positions.size())
+        throw std::invalid_argument(
+            "affine coordinate direction has invalid shape");
+    return Eigen::MatrixXd::Zero(tangent_basis_.cols(), positions.size());
+}
+
 InternalCoordinateChart::InternalCoordinateChart(
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates,
     Eigen::VectorXd anchor_positions)
@@ -1872,6 +2026,14 @@ Eigen::MatrixXd InternalCoordinateChart::jacobian(
         qt_wilson.col(column) = transformed.head(compact_qr_rows_);
     }
     return inverse_r_left_ * qt_wilson;
+}
+
+Eigen::MatrixXd InternalCoordinateChart::directionalJacobian(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& direction) const
+{
+    if (!valid()) return Eigen::MatrixXd{};
+    return normal_operator_ *
+           internal_coordinates_->directionalJacobian(positions, direction);
 }
 
 Eigen::MatrixXd constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)
