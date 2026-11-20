@@ -487,6 +487,26 @@ class TestNEB:
         assert len(again.images) == len(band.images)
         assert again.gp.n_observations > band.oracle_calls
 
+    def test_a_continued_band_keeps_the_record_of_the_earlier_call(self, band):
+        # The band takes 16 oracle calls and the continuation 3 (GCC 13.3.0);
+        # three calls is the slack above each count.
+        assert 16 <= band.oracle_calls <= 19
+        before = list(band.evaluations)
+        assert len(before) == band.oracle_calls
+        again = gpr_optim.neb(band)
+        assert 3 <= again.oracle_calls <= 6
+        assert len(band.evaluations) == len(before)
+        assert len(again.evaluations) == len(before) + again.oracle_calls
+        assert all(a is b for a, b in zip(again.evaluations, before))
+        seen = {
+            np.ascontiguousarray(frame.get_positions()).tobytes()
+            for frame in again.evaluations
+        }
+        for image, flag in zip(again.images, again.measured):
+            key = np.ascontiguousarray(image.get_positions()).tobytes()
+            assert bool(flag) == (key in seen)
+        assert again.measured.sum() >= band.measured.sum()
+
     def test_climbing_off_reports_the_band_energy(self, reactant, product):
         result = gpr_optim.neb(reactant, product, lj(), climbing=False, steps=20)
         assert result.barrier == pytest.approx(LJ_BARRIER, abs=0.05)

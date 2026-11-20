@@ -115,8 +115,12 @@ True converged True
 The NEB engine builds a new surrogate for every call. It measures the images
 again, so the second call does not start from the training set of the first.
 The shared =gp= object collects the observations of both calls, and a later
-=dimer(band)= uses all of them. A band that has already converged is cheap to
-continue, because the search finds nothing to do after a few evaluations.
+=dimer(band)= uses all of them. The result of the second call also keeps the
+evaluations of the first: =again.evaluations= lists the geometries of both
+calls in order, and =again.measured= marks an image that either call measured.
+=again.oracle_calls= counts the second call only. A band that has already
+converged is cheap to continue, because the search finds nothing to do after
+a few evaluations.
 
 * Save a result and continue in a new session
 
