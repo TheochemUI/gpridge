@@ -245,6 +245,7 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
   train_phase_reset()
   model_train(model, positions, energies, gradients)
   set_library_serial(FALSE)
+  # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
   pins <- fit_pins(model_fit_stop_reason(model))
   expect_identical(model_fit_iterations(model), pins$map)
   expect_true(nzchar(model_fit_stop_reason(model)))
@@ -283,6 +284,7 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
+  # Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
   expect_identical(ml_after_train$optimizer_iterations, pins$marginal_likelihood)
   expect_identical(model_fit_iterations(model), pins$marginal_likelihood)
   expect_identical(model_fit_restarts(model), 0L)
@@ -350,6 +352,8 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
+  # A never-fitted model: the same marginal-likelihood pin, rgmin "library" 28,
+  # builtin SCG "tolerances" 18.
   pins <- fit_pins(model_fit_stop_reason(model))
   expect_identical(report$optimizer_iterations, pins$marginal_likelihood)
   expect_identical(model_fit_iterations(model), report$optimizer_iterations)

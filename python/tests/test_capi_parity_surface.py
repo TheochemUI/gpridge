@@ -53,15 +53,28 @@ from gpr_optim import (
 )
 from gpr_optim.errors import InvalidArgumentError, NotTrainedError, OracleError
 
-# Optimizer iterations of the five-row Lennard-Jones fit at max_iter=25: the
-# MAP fit, and the marginal-likelihood fit that follows it. Rgmin counts the
-# SCG steps plus the L-BFGS fallback; the builtin SCG has no fallback. The
-# binding has no build query, but each optimizer ends this fit with its own
-# stop reason: rgmin with "library", the builtin SCG with "tolerances". Any
-# other reason fails, so neither pair is accepted for the other optimizer.
+# Optimizer iterations of the five-row Lennard-Jones fits, selected by the
+# fit's stop reason, which names the optimizer configuration:
+#   "library"    rgmin: SCG steps plus the L-BFGS fallback steps.
+#   "tolerances" builtin SCG (-Duse_rgmin=disabled): SCG steps only.
+# "map" and "marginal_likelihood" are the max_iter=25 fits of the C-core
+# model (MAP, then marginal likelihood after it); "high_level" is the
+# GaussianProcess.fit() of the hssvd chain at the same max_iter. The binding
+# has no build query. Any other stop reason fails, so neither pair is
+# accepted for the other optimizer.
 _FIT_BY_STOP_REASON = {
-    "library": {"backend": "rgmin", "map": 18, "marginal_likelihood": 28},
-    "tolerances": {"backend": "builtin", "map": 14, "marginal_likelihood": 18},
+    "library": {
+        "backend": "rgmin",
+        "map": 18,
+        "marginal_likelihood": 28,
+        "high_level": 17,
+    },
+    "tolerances": {
+        "backend": "builtin",
+        "map": 14,
+        "marginal_likelihood": 18,
+        "high_level": 13,
+    },
 }
 
 
@@ -201,6 +214,8 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
         ml_gp.train_marginal_likelihood(malformed)
     assert ml_gp.get_magn_sigma2() == pytest.approx(magn_sigma2_before_bad_fit)
 
+    # Pins follow the stop reason: rgmin "library" 18 MAP and 28 marginal
+    # likelihood, builtin SCG "tolerances" 14 and 18.
     pins = _fit_pins(ml_gp)
     assert ml_gp.fit_iterations() == pins["map"]
     ml_report = ml_gp.train_marginal_likelihood(obs)
@@ -235,6 +250,7 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     gp_core.set_hyperparameters(obs, cfg)
     gp_core.optimize(obs)
     assert gp_core.n_lengthscales() >= 1
+    # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
     assert gp_core.fit_iterations() == _fit_pins(gp_core)["map"]
 
     q0 = np.array([0.0, 0.0, 0.0, 1.2, 0.02, 0.0])
@@ -300,8 +316,11 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
         gp.observe(_lj_atoms(b))
     gp.fit()
 
-    assert gp.fit_iterations >= 0
-    assert gp.fit_stop_reason
+    # High-level fit pin by stop reason: rgmin "library" 17, builtin SCG
+    # "tolerances" 13.
+    reason = gp.fit_stop_reason
+    assert reason in _FIT_BY_STOP_REASON, f"unpinned stop reason {reason!r}"
+    assert gp.fit_iterations == _FIT_BY_STOP_REASON[reason]["high_level"]
     assert gp.prediction_supported(_lj_atoms(1.2)) is True
     assert gp.prediction_supported(_lj_atoms(25.0)) is False
 

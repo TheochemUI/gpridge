@@ -884,8 +884,10 @@ void fitMarginalLikelihoodOf(gpr_model_t model, const double* positions,
 TEST(CapiEvidenceCalibrationApi, ReinitialisedModelFitsLikeAFreshModel)
 {
 #ifdef USE_RGMIN
+    // rgmin: the SCG steps plus the L-BFGS fallback steps.
     constexpr int expected_ml_iterations = 28;
 #else
+    // Builtin SCG (-Duse_rgmin=disabled): SCG steps only.
     constexpr int expected_ml_iterations = 18;
 #endif
     double positions[kReinitTrain * kReinitCoords] = {};
