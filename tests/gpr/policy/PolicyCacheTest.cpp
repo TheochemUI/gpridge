@@ -447,10 +447,31 @@ TEST(PolicyCacheTest, RandomizedPruneAndFreezeMatchesAFreshRefit)
 
 namespace {
 
+std::size_t incrementalFactorUpdates(const gpr::GaussianProcessRegression& gp)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    return gp.distributedFactorAppendsForTesting();
+#else
+    return gp.incrementalCholeskyUpdatesForTesting();
+#endif
+}
+
+std::size_t fullFactorBuilds(const gpr::GaussianProcessRegression& gp)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    return gp.distributedTrainingCovarianceAssemblyCallsForTesting() -
+           gp.distributedFactorAppendsForTesting();
+#else
+    return gp.fullCholeskyFactorizationsForTesting();
+#endif
+}
+
 struct RebuildTogglePolicy : gpr::policy::TrainingPolicy {
     int freeze_after_refits = 0;
     bool rebuild = true;
     mutable int rebuild_queries = 0;
+    mutable std::size_t baseline_incremental = 0;
+    mutable std::size_t baseline_full = 0;
     mutable std::size_t observed_incremental = 0;
     mutable std::size_t observed_full = 0;
 
@@ -459,8 +480,8 @@ struct RebuildTogglePolicy : gpr::policy::TrainingPolicy {
     {
         if (state.gp != nullptr && rebuild_queries > 0) {
             observed_incremental =
-                state.gp->incrementalCholeskyUpdatesForTesting();
-            observed_full = state.gp->fullCholeskyFactorizationsForTesting();
+                incrementalFactorUpdates(*state.gp) - baseline_incremental;
+            observed_full = fullFactorBuilds(*state.gp) - baseline_full;
         }
         if (state.hyperparameter_refits < freeze_after_refits) {
             return true;
@@ -472,7 +493,8 @@ struct RebuildTogglePolicy : gpr::policy::TrainingPolicy {
         const gpr::policy::SearchState& state) const override
     {
         if (rebuild_queries == 0 && state.gp != nullptr) {
-            state.gp->resetIncrementalCholeskyCountersForTesting();
+            baseline_incremental = incrementalFactorUpdates(*state.gp);
+            baseline_full = fullFactorBuilds(*state.gp);
         }
         ++rebuild_queries;
         return rebuild;
@@ -483,8 +505,8 @@ struct RebuildTogglePolicy : gpr::policy::TrainingPolicy {
     {
         if (state.gp != nullptr && rebuild_queries > 0) {
             observed_incremental =
-                state.gp->incrementalCholeskyUpdatesForTesting();
-            observed_full = state.gp->fullCholeskyFactorizationsForTesting();
+                incrementalFactorUpdates(*state.gp) - baseline_incremental;
+            observed_full = fullFactorBuilds(*state.gp) - baseline_full;
         }
         return state.engine_would_call_oracle;
     }
@@ -557,16 +579,17 @@ void PolicyCacheTest::dimerHonoursShouldRebuildFactorAndPreservesTheta()
         // still keep theta_before and output transform bit-for-bit intact.
         dimer.refitGPRModel(true, witness, axis);
         EXPECT_EQ(policy.rebuild_queries, 1);
+        const std::size_t inc_delta =
+            incrementalFactorUpdates(*dimer.gpr_model) -
+            policy.baseline_incremental;
+        const std::size_t full_delta =
+            fullFactorBuilds(*dimer.gpr_model) - policy.baseline_full;
         if (rebuild_flag) {
-            EXPECT_EQ(dimer.gpr_model->incrementalCholeskyUpdatesForTesting(),
-                      0u);
-            EXPECT_EQ(dimer.gpr_model->fullCholeskyFactorizationsForTesting(),
-                      1u);
+            EXPECT_EQ(inc_delta, 0u);
+            EXPECT_EQ(full_delta, 1u);
         } else {
-            EXPECT_EQ(dimer.gpr_model->incrementalCholeskyUpdatesForTesting(),
-                      1u);
-            EXPECT_EQ(dimer.gpr_model->fullCholeskyFactorizationsForTesting(),
-                      0u);
+            EXPECT_EQ(inc_delta, 1u);
+            EXPECT_EQ(full_delta, 0u);
         }
         const Eigen::VectorXd theta_after =
             dimer.gpr_model->packInlaHyperparameters();
@@ -642,16 +665,16 @@ TEST(PolicyCacheTest, SessionHonoursShouldRebuildFactor)
 
             EXPECT_FALSE(session.refitGP(false));
             EXPECT_EQ(policy.rebuild_queries, 1);
+            const std::size_t inc_delta = incrementalFactorUpdates(session.gp) -
+                                          policy.baseline_incremental;
+            const std::size_t full_delta =
+                fullFactorBuilds(session.gp) - policy.baseline_full;
             if (rebuild_flag) {
-                EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(),
-                          0u);
-                EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(),
-                          1u);
+                EXPECT_EQ(inc_delta, 0u);
+                EXPECT_EQ(full_delta, 1u);
             } else {
-                EXPECT_EQ(session.gp.incrementalCholeskyUpdatesForTesting(),
-                          1u);
-                EXPECT_EQ(session.gp.fullCholeskyFactorizationsForTesting(),
-                          0u);
+                EXPECT_EQ(inc_delta, 1u);
+                EXPECT_EQ(full_delta, 0u);
             }
         }
         EXPECT_EQ(session.activePolicyContext(), nullptr);
