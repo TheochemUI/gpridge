@@ -64,3 +64,9 @@ with differential-entropy weights
 Unit weights \( \beta_m = 1 \) recover the Tresp (2000) Bayesian committee
 machine (BCM). Simplex weights \( \sum_m \beta_m = 1 \) drop the prior
 correction and recover the generalized product of experts (gPoE).
+
+=PosteriorCommittee= applies the merge separately to each output component:
+the energy and every Cartesian gradient component of the query get their own
+weights \( \beta_m \) and precisions from the expert variances of that
+component. The merged gradient is therefore not the derivative of the merged
+energy.
