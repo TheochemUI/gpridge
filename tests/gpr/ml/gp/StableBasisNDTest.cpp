@@ -3536,6 +3536,71 @@ TEST_CASE("Rounding a non-number to binary64 fails explicitly",
           std::numeric_limits<double>::max());
 }
 
+// A double-double compares like the binary64 it extends. <= and >= used to be
+// the negations of > and <, so a NaN compared true and -inf >= 0 held, and <
+// and > were false for every infinity. The interval gate decides its sign and
+// order from these comparisons.
+TEST_CASE("Double-double comparisons follow IEEE binary64",
+          "[hssvd][variance][enclosure][extended]")
+{
+    using gpr::extended::DoubleDouble;
+    const double inf = std::numeric_limits<double>::infinity();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double big = std::numeric_limits<double>::max();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double values[] = {nan, -inf, -big, -1.0, -tiny, -0.0,
+                             0.0, tiny, 1.0,  big,  inf};
+    for (const double x: values) {
+        for (const double y: values) {
+            INFO("x = " << x << ", y = " << y);
+            const DoubleDouble a(x), b(y);
+            CHECK((a < b) == (x < y));
+            CHECK((a > b) == (x > y));
+            CHECK((a <= b) == (x <= y));
+            CHECK((a >= b) == (x >= y));
+            CHECK((a == b) == (x == y));
+            CHECK((a != b) == (x != y));
+        }
+    }
+
+    // A NaN in either limb, or an infinite low limb, is not a number: every
+    // ordered comparison and == are false against anything, != is true.
+    const DoubleDouble overflow = DoubleDouble(1e308) * DoubleDouble(10.0);
+    REQUIRE(std::isnan(overflow.lo));
+    for (const DoubleDouble& bad:
+         {DoubleDouble(1.0, nan), DoubleDouble(nan, 0.0),
+          DoubleDouble(-inf, nan), DoubleDouble(1.0, inf), overflow}) {
+        for (const double y: {-inf, -1.0, 0.0, 1.0, inf}) {
+            INFO("bad = (" << bad.hi << ", " << bad.lo << "), y = " << y);
+            const DoubleDouble b(y);
+            CHECK_FALSE(bad < b);
+            CHECK_FALSE(bad > b);
+            CHECK_FALSE(bad <= b);
+            CHECK_FALSE(bad >= b);
+            CHECK_FALSE(bad == b);
+            CHECK(bad != b);
+            CHECK_FALSE(b < bad);
+            CHECK_FALSE(b > bad);
+            CHECK_FALSE(b <= bad);
+            CHECK_FALSE(b >= bad);
+        }
+    }
+
+    // The low limb orders values with the same high limb.
+    const DoubleDouble one(1.0);
+    const DoubleDouble above(1.0, std::ldexp(1.0, -60));
+    const DoubleDouble below(1.0, -std::ldexp(1.0, -60));
+    CHECK(below < one);
+    CHECK(one < above);
+    CHECK(below <= one);
+    CHECK_FALSE(above <= one);
+    CHECK(above >= one);
+    CHECK_FALSE(below >= one);
+    CHECK(DoubleDouble(-0.0) == DoubleDouble(0.0));
+    CHECK(DoubleDouble(-0.0) <= DoubleDouble(0.0));
+    CHECK(DoubleDouble(0.0) >= DoubleDouble(-0.0));
+}
+
 // value * scale beyond binary64 is bounded, not NaN: the upper end goes to
 // +inf, the lower end to the largest finite value, and negative values mirror
 // that. A double-double product that overflows has NaN limbs, which these

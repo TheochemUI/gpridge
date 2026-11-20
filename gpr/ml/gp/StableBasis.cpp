@@ -3756,6 +3756,10 @@ StableBasisND::noisyBorderedVarianceIntervals(const Eigen::MatrixXd& rhs,
 
         Extended raw_lo = schur - e_lower;
         Extended raw_hi = schur + e_upper;
+        if (!workingIsFinite(raw_lo) || !workingIsFinite(raw_hi)) {
+            throw BorderedVarianceError(
+                "the bordered variance interval is not finite");
+        }
         if (sign == BorderedSchurSign::ClampNegative) {
             if (!(raw_hi >= Extended(0))) {
                 throw BorderedVarianceError(
@@ -3763,13 +3767,9 @@ StableBasisND::noisyBorderedVarianceIntervals(const Eigen::MatrixXd& rhs,
             }
             if (raw_lo < Extended(0)) raw_lo = Extended(0);
         }
-        double lo = static_cast<double>(raw_lo);
-        if (static_cast<Extended>(lo) > raw_lo)
-            lo = std::nextafter(lo, -std::numeric_limits<double>::infinity());
-        double hi = static_cast<double>(raw_hi);
-        if (static_cast<Extended>(hi) < raw_hi)
-            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
-        if (hi < lo) {
+        const double lo = gpr::extended::roundDownToDouble(raw_lo);
+        const double hi = gpr::extended::roundUpToDouble(raw_hi);
+        if (!(hi >= lo)) {
             throw BorderedVarianceError(
                 "bordered variance interval endpoints are inconsistent");
         }
