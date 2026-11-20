@@ -832,6 +832,27 @@ tile_product_test = executable(
 )
 test('test_tile_product', tile_product_test, env: test_env)
 
+# One source, built with and without gpr/linalg/ScalarGebpKernel.h; the test
+# runs the reference build and compares the bits of every result.
+scalar_gebp_reference = executable(
+    'scalar_gebp_reference',
+    'gpr/linalg/ScalarGebpKernelTest.cpp',
+    dependencies: eigen_dep,
+    cpp_args: scalar_eigen_args,
+)
+test(
+    'test_scalar_gebp_kernel',
+    executable(
+        'test_scalar_gebp_kernel',
+        'gpr/linalg/ScalarGebpKernelTest.cpp',
+        dependencies: eigen_dep,
+        cpp_args: scalar_eigen_args + scalar_gebp_args,
+    ),
+    args: [scalar_gebp_reference],
+    env: test_env,
+    timeout: unoptimized_build ? 600 : 60,
+)
+
 if host_machine.system() == 'linux'
     likelihood_storage_test = executable(
         'test_likelihood_storage',
