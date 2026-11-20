@@ -1334,8 +1334,11 @@ public:
             throw BayesianQuadratureInferenceError(
                 "lengthscale mode has no finite density");
         }
+        // Both stencils are second differences: rounding costs about
+        // 4 eps |f| / h^2 and truncation h^2 |f''''| / 12, which balance at
+        // h ~ eps^(1/4). A sqrt(eps) step leaves rounding of the order of |f|.
         const double difference_step =
-            std::sqrt(std::numeric_limits<double>::epsilon());
+            std::pow(std::numeric_limits<double>::epsilon(), 0.25);
         Eigen::MatrixXd hessian(parameter_count, parameter_count);
         for (int row = 0; row < parameter_count; ++row) {
             const double row_step =

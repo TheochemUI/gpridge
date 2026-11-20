@@ -82,8 +82,15 @@ TEST(BayesianQuadratureHyperState, LengthscalesDoNotReprofileTheSignalVariance)
 
 TEST(BayesianQuadratureHyperState, ArdMarginalizationFailureIsATypedError)
 {
-    BayesianQuadratureModel model(
-        ardConfig(BayesianQuadratureHyperMode::Marginalized));
+    // The prior centre lies e^5 anchors out, past the node box, so the mode
+    // sits on the box edge where the log-t prior is concave (curvature
+    // 1.25 (1 - c^2/4) / (1 + c^2/4)^2 < 0 at c = -3.4 per axis), and the
+    // nearly flat likelihood of constant values cannot restore a positive
+    // direction for the Laplace design.
+    BayesianQuadratureConfig config =
+        ardConfig(BayesianQuadratureHyperMode::Marginalized);
+    config.ls_prior_mu = 5.0;
+    BayesianQuadratureModel model(config);
     const Eigen::MatrixXd points = designPoints();
     const Eigen::VectorXd values =
         Eigen::VectorXd::Constant(points.rows(), 1.0);
@@ -91,6 +98,26 @@ TEST(BayesianQuadratureHyperState, ArdMarginalizationFailureIsATypedError)
                              Eigen::VectorXd::Constant(points.rows(), 1e-6)),
                  BayesianQuadratureInferenceError);
     EXPECT_EQ(model.observationCount(), 0);
+}
+
+TEST(BayesianQuadratureHyperState, ConstantValuesMarginalizeTheArdLengthscales)
+{
+    // Constant values leave the likelihood nearly flat in the length scales,
+    // so the curvature at the mode is the prior's, (nu + 1) / (nu s2) = 1.25
+    // per axis. The difference step must resolve it against rounding of the
+    // objective; the posterior mean is then the constant itself.
+    BayesianQuadratureModel model(
+        ardConfig(BayesianQuadratureHyperMode::Marginalized));
+    const Eigen::MatrixXd points = designPoints();
+    ASSERT_NO_THROW(
+        model.train(points, Eigen::VectorXd::Constant(points.rows(), 1.0),
+                    Eigen::VectorXd::Constant(points.rows(), 1e-6)));
+    const Eigen::VectorXd lower = Eigen::VectorXd::Zero(2);
+    const Eigen::VectorXd upper = Eigen::VectorXd::Ones(2);
+    const auto integral = model.integrate(lower, upper);
+    EXPECT_NEAR(integral.mean, 1.0, 1e-12);
+    EXPECT_TRUE(std::isfinite(integral.variance));
+    EXPECT_GE(integral.variance, 0.0);
 }
 
 namespace {
