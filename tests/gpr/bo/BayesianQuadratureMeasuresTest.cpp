@@ -681,3 +681,59 @@ TEST(BayesianQuadratureMeasures, SeparableGaussianCoverageInFiveDimensions)
 {
     coverBox(5, gpr::bo::BayesianQuadratureKernel::SquaredExponential, false);
 }
+
+TEST(BayesianQuadratureMeasures, AnAsymmetricGaussianCovarianceIsRefused)
+{
+    auto model = fixedModel(
+        2, gpr::bo::BayesianQuadratureKernel::SquaredExponential, false);
+    Eigen::MatrixXd points(4, 2);
+    points << 0.15, 0.2, 0.25, 0.85, 0.75, 0.25, 0.9, 0.8;
+    Eigen::VectorXd values(4);
+    values << 0.2, 1.1, -0.3, 0.7;
+    model.train(points, values, Eigen::VectorXd::Constant(4, 1e-5));
+    gpr::bo::BayesianQuadratureMeasure gaussian;
+    gaussian.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+    gaussian.mean = Eigen::VectorXd::Constant(2, 0.5);
+    gaussian.covariance = Eigen::MatrixXd::Identity(2, 2) * 0.05;
+    const auto symmetric = model.integrateReport(gaussian);
+
+    gaussian.covariance(0, 1) = 0.9;
+    try {
+        static_cast<void>(model.integrateReport(gaussian));
+        FAIL() << "an asymmetric covariance must not be integrated";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("not symmetric"),
+                  std::string::npos)
+            << error.what();
+    }
+    gaussian.covariance(0, 1) = 0.0;
+    gaussian.covariance(1, 0) = 0.9;
+    EXPECT_THROW(static_cast<void>(model.integrateReport(gaussian)),
+                 std::invalid_argument);
+
+    gaussian.covariance = Eigen::MatrixXd::Identity(2, 2) * 0.05;
+    const auto again = model.integrateReport(gaussian);
+    EXPECT_EQ(again.mean, symmetric.mean);
+    EXPECT_EQ(again.variance, symmetric.variance);
+}
+
+TEST(BayesianQuadratureMeasures, RoundoffAsymmetryInACovarianceIsAccepted)
+{
+    auto model = fixedModel(
+        2, gpr::bo::BayesianQuadratureKernel::SquaredExponential, false);
+    Eigen::MatrixXd points(4, 2);
+    points << 0.15, 0.2, 0.25, 0.85, 0.75, 0.25, 0.9, 0.8;
+    Eigen::VectorXd values(4);
+    values << 0.2, 1.1, -0.3, 0.7;
+    model.train(points, values, Eigen::VectorXd::Constant(4, 1e-5));
+    gpr::bo::BayesianQuadratureMeasure gaussian;
+    gaussian.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+    gaussian.mean = Eigen::VectorXd::Constant(2, 0.5);
+    gaussian.covariance = Eigen::MatrixXd::Identity(2, 2) * 0.05;
+    gaussian.covariance(0, 1) = gaussian.covariance(1, 0) = 0.01;
+    const auto exact = model.integrateReport(gaussian);
+    gaussian.covariance(1, 0) += 1e-16;
+    const auto rounded = model.integrateReport(gaussian);
+    EXPECT_NEAR(rounded.mean, exact.mean, 1e-12);
+    EXPECT_NEAR(rounded.variance, exact.variance, 1e-12);
+}
