@@ -167,7 +167,7 @@ Factorization factorCovariance(EigenMatrix covariance, double kappa_max)
     covariance.diagonal().array() += nugget;
     EigenMatrix factor;
     if (!gpr::linalg::cholesky(covariance, factor)) {
-        throw BayesianQuadratureNumericalError(
+        throw BayesianQuadratureCholeskyError(
             "covariance Cholesky factorization failed");
     }
     return {std::move(factor),

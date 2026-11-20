@@ -187,3 +187,45 @@ TEST(BayesianQuadratureHyperState,
                  BayesianQuadratureInferenceError);
     EXPECT_FALSE(fresh.trained());
 }
+
+namespace {
+
+BayesianQuadratureConfig singularFixedConfig(double extra_sigma2)
+{
+    BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.kernel = BayesianQuadratureKernel::SquaredExponential;
+    config.hyper_mode = BayesianQuadratureHyperMode::Fixed;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.5;
+    config.extra_sigma2 = extra_sigma2;
+    config.jitter_sigma2 = 0.0;
+    config.kappa_max = 1e30;
+    config.use_prior_mean = false;
+    return config;
+}
+
+Eigen::MatrixXd coincidentPoints()
+{
+    Eigen::MatrixXd points(2, 1);
+    points << 0.5, 0.5;
+    return points;
+}
+
+Eigen::VectorXd coincidentValues()
+{
+    Eigen::VectorXd values(2);
+    values << 0.0, 1.0;
+    return values;
+}
+
+}  // namespace
+
+TEST(BayesianQuadratureHyperState, SingularCovarianceThrowsTheCholeskyError)
+{
+    BayesianQuadratureModel model(singularFixedConfig(0.0));
+    EXPECT_THROW(model.train(coincidentPoints(), coincidentValues(),
+                             Eigen::VectorXd::Zero(2)),
+                 gpr::bo::BayesianQuadratureCholeskyError);
+    EXPECT_FALSE(model.trained());
+}

@@ -491,8 +491,8 @@ the boundary and become a status.
 | =GPR_ERR_INVALID_ARG=   | -2    | A pointer, size or value is out of range                  |
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
-| =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed           |
-| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked= only) |
+| =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed, or a =gpr_bq_*= call could not factor its covariance (=gpr::bo::BayesianQuadratureCholeskyError=) |
+| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked=), or a =gpr_bq_*= call failed in hyperparameter inference (=gpr::bo::BayesianQuadratureInferenceError=) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
@@ -552,6 +552,8 @@ non-standard exception, whose messages are fixed.
 | =std::length_error=                      | =GPR_ERR_SIZE_LIMIT=  | =what()=                       |
 | =std::invalid_argument=                  | =GPR_ERR_INVALID_ARG= | =what()=                       |
 | =std::domain_error=                      | =GPR_ERR_INVALID_ARG= | =what()=                       |
+| =gpr::bo::BayesianQuadratureCholeskyError= | =GPR_ERR_CHOLESKY= | =what()=                      |
+| any other =gpr::bo::BayesianQuadratureInferenceError= | =GPR_ERR_OPTIMIZER= | =what()=       |
 | any other =std::exception=, after an oracle callback failed during the call | =GPR_ERR_ORACLE= | =what()= |
 | any other =std::exception=, with no oracle failure | =GPR_ERR_INTERNAL= | =what()=                |
 | anything not derived from =std::exception= | =GPR_ERR_INTERNAL=  | =unknown C++ exception=        |
@@ -567,8 +569,18 @@ failure is a C callback that writes a non-finite value. The adapter throws a
 When an exception leaves a search that ran with that flag set, the search
 wrapper marks the calling thread (=run_search=), and
 the handler then reports any =std::exception= that is not one of the first
-four rows as =GPR_ERR_ORACLE= (the =std::exception= clause of
+six rows as =GPR_ERR_ORACLE= (the =std::exception= clause of
 =status_from_exception=).
+
+The two Bayesian quadrature rows apply to the =gpr_bq_*= functions that build
+a posterior: =gpr_bq_train_checked=, =gpr_bq_train_bounded_checked=,
+=gpr_bq_append_checked= and =gpr_bq_fit_hyperparameters_checked=, and on a
+trained model =gpr_bq_set_lengthscales_checked=, =gpr_bq_set_magn_sigma2=,
+=gpr_bq_set_extra_sigma2= and =gpr_bq_set_basis=. =GPR_ERR_CHOLESKY= means
+that the covariance did not factor at the hyperparameters the call uses.
+=GPR_ERR_OPTIMIZER= means that hyperparameter inference failed in another
+way, as when every optimizer trial failed. Either way the model keeps its
+previous state.
 
 Five status functions have a =try= block of their own ahead of the common
 handler. Each catches the types in its row, in the order shown, and returns
