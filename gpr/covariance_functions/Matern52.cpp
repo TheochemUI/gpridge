@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "RadialMeanHessian.h"
+
 namespace gpr {
 
 namespace {
@@ -121,6 +123,40 @@ Eigen::MatrixXd Matern52::covarianceBlock(
         }
     }
     return block;
+}
+
+KernelOperator::MeanHessianPreparation Matern52::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return radial::affineMeanHessian(radial::AffineChartMeanHessian::make(
+        radial::Profile::Matern52, magnitude_variance_, length_scale_, *chart_,
+        training, weights));
+}
+
+KernelOperator::MeanHessianFunction Matern52::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return radial::affineMeanHessianVector(radial::AffineChartMeanHessian::make(
+        radial::Profile::Matern52, magnitude_variance_, length_scale_, *chart_,
+        training, weights));
+}
+
+KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return radial::affineMeanHessianMatrix(radial::AffineChartMeanHessian::make(
+        radial::Profile::Matern52, magnitude_variance_, length_scale_, *chart_,
+        training, weights));
+}
+
+bool Matern52::meanHessianVector(const Coord& training,
+                                 const Eigen::VectorXd& weights,
+                                 const Eigen::VectorXd& position,
+                                 const Eigen::VectorXd& direction,
+                                 Eigen::VectorXd& action) const
+{
+    const auto fitted = prepareMeanHessianVector(training, weights);
+    return fitted && fitted(position, direction, action);
 }
 
 std::shared_ptr<const KernelOperator> makeChartScalarKernel(

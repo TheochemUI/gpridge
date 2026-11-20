@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "RadialMeanHessian.h"
 #include "SpeciesEnvironmentKernel.h"
 
 namespace gpr {
@@ -136,6 +137,131 @@ KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
         };
 }
 
+KernelOperator::MeanHessianMatrixFunction makeKernelMeanHessianMatrix(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel Hessian");
+    if (auto dense = kernel->prepareMeanHessianMatrix(training, weights))
+        return dense;
+    return [prepare = makeKernelMeanHessian(kernel, training, weights)](
+               const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
+        const auto action = prepare(position);
+        if (!action) return false;
+        const Eigen::Index dof = position.size();
+        hessian.resize(dof, dof);
+        Eigen::VectorXd column;
+        for (Eigen::Index j = 0; j < dof; ++j) {
+            if (!action(Eigen::VectorXd::Unit(dof, j), column) ||
+                column.size() != dof)
+                return false;
+            hessian.col(j) = column;
+        }
+        return hessian.allFinite();
+    };
+}
+
+namespace radial {
+
+std::shared_ptr<const AffineChartMeanHessian> AffineChartMeanHessian::make(
+    Profile profile, double variance, double length,
+    const geometry::CoordinateChart& chart, const Eigen::MatrixXd& training,
+    const Eigen::VectorXd& weights)
+{
+    const auto* affine =
+        dynamic_cast<const geometry::AffineCoordinateChart*>(&chart);
+    const Eigen::Index n = training.rows(), dof = training.cols();
+    if (affine == nullptr || n <= 0 || dof != affine->anchor().size() ||
+        weights.size() != n * (dof + 1) || !training.allFinite() ||
+        !weights.allFinite() || !(variance > 0.0) || !(length > 0.0))
+        return nullptr;
+    const Eigen::MatrixXd& basis = affine->tangentBasis();
+    const Eigen::MatrixXd centres =
+        (training.rowwise() - affine->anchor().transpose()) * basis;
+    const Eigen::MatrixXd gradient_weights =
+        Eigen::Map<const Eigen::MatrixXd>(weights.data() + n, n, dof);
+    return std::shared_ptr<const AffineChartMeanHessian>(
+        new AffineChartMeanHessian(
+            ChartMeanHessian(profile, variance, length, centres,
+                             weights.head(n), gradient_weights * basis),
+            basis, affine->anchor()));
+}
+
+bool AffineChartMeanHessian::query(const Eigen::VectorXd& position,
+                                   ChartMeanHessian::Query& prepared) const
+{
+    if (position.size() != anchor_.size() || !position.allFinite())
+        return false;
+    return hessian_.prepare(basis_.transpose() * (position - anchor_),
+                            prepared);
+}
+
+KernelOperator::HessianAction AffineChartMeanHessian::action(
+    const Eigen::VectorXd& position) const
+{
+    auto prepared = std::make_shared<ChartMeanHessian::Query>();
+    if (!query(position, *prepared)) return {};
+    return [self = shared_from_this(),
+            prepared = std::shared_ptr<const ChartMeanHessian::Query>(
+                std::move(prepared))](const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& action) {
+        if (direction.size() != self->anchor_.size() || !direction.allFinite())
+            return false;
+        Eigen::VectorXd chart_action;
+        self->hessian_.apply(*prepared, self->basis_.transpose() * direction,
+                             chart_action);
+        action.noalias() = self->basis_ * chart_action;
+        return action.allFinite();
+    };
+}
+
+bool AffineChartMeanHessian::dense(const Eigen::VectorXd& position,
+                                   Eigen::MatrixXd& hessian) const
+{
+    ChartMeanHessian::Query prepared;
+    if (!query(position, prepared)) return false;
+    Eigen::MatrixXd chart_hessian;
+    hessian_.dense(prepared, chart_hessian);
+    hessian.noalias() = basis_ * (chart_hessian * basis_.transpose());
+    return hessian.allFinite();
+}
+
+KernelOperator::MeanHessianPreparation affineMeanHessian(
+    std::shared_ptr<const AffineChartMeanHessian> expansion)
+{
+    if (!expansion) return {};
+    return [expansion = std::move(expansion)](const Eigen::VectorXd& position) {
+        return expansion->action(position);
+    };
+}
+
+KernelOperator::MeanHessianFunction affineMeanHessianVector(
+    std::shared_ptr<const AffineChartMeanHessian> expansion)
+{
+    if (!expansion) return {};
+    return [expansion = std::move(expansion)](const Eigen::VectorXd& position,
+                                              const Eigen::VectorXd& direction,
+                                              Eigen::VectorXd& action) {
+        const auto apply = expansion->action(position);
+        return apply && apply(direction, action);
+    };
+}
+
+KernelOperator::MeanHessianMatrixFunction affineMeanHessianMatrix(
+    std::shared_ptr<const AffineChartMeanHessian> expansion)
+{
+    if (!expansion) return {};
+    return [expansion = std::move(expansion)](const Eigen::VectorXd& position,
+                                              Eigen::MatrixXd& hessian) {
+        return expansion->dense(position, hessian);
+    };
+}
+
+}  // namespace radial
+
 KernelOperator::CrossCovarianceFunction Sum::prepareCrossCovariance(
     const Eigen::MatrixXd& training) const
 {
@@ -231,6 +357,64 @@ KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
             return action.allFinite();
         };
     };
+}
+
+KernelOperator::MeanHessianMatrixFunction Sum::prepareMeanHessianMatrix(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanHessianMatrixFunction> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMeanHessianMatrix(kernel, training, weights));
+    return [terms = std::move(terms), dof = training.cols()](
+               const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
+        if (position.size() != dof || !position.allFinite()) return false;
+        hessian = Eigen::MatrixXd::Zero(dof, dof);
+        Eigen::MatrixXd term;
+        for (const auto& evaluate: terms) {
+            if (!evaluate(position, term) || term.rows() != dof ||
+                term.cols() != dof)
+                return false;
+            hessian += term;
+        }
+        return hessian.allFinite();
+    };
+}
+
+namespace {
+
+std::shared_ptr<const radial::AffineChartMeanHessian> pullbackExpansion(
+    const ManifoldEnergyForceKernel& kernel, const Eigen::MatrixXd& training,
+    const Eigen::VectorXd& weights)
+{
+    if (kernel.derivative() != ManifoldEnergyForceKernel::Derivative::Value)
+        return nullptr;
+    return radial::AffineChartMeanHessian::make(
+        radial::Profile::SquaredExponential, kernel.magnitudeVariance(),
+        kernel.lengthScale(), kernel.chart(), training, weights);
+}
+
+}  // namespace
+
+KernelOperator::MeanHessianPreparation Pullback::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return radial::affineMeanHessian(
+        pullbackExpansion(*squared_exponential_, training, weights));
+}
+
+KernelOperator::MeanHessianFunction Pullback::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return radial::affineMeanHessianVector(
+        pullbackExpansion(*squared_exponential_, training, weights));
+}
+
+KernelOperator::MeanHessianMatrixFunction Pullback::prepareMeanHessianMatrix(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return radial::affineMeanHessianMatrix(
+        pullbackExpansion(*squared_exponential_, training, weights));
 }
 
 bool KernelOperator::meanHessianVector(const Coord&, const Eigen::VectorXd&,

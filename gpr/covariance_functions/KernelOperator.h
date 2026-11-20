@@ -41,11 +41,22 @@ public:
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     using MeanHessianPreparation =
         std::function<HessianAction(const Eigen::VectorXd&)>;
+    using MeanHessianMatrixFunction =
+        std::function<bool(const Eigen::VectorXd&, Eigen::MatrixXd&)>;
 
     /// Own the fitted mean coefficients and construct a scoped linear
     /// Hessian operator at each requested geometry. No query is retained by
     /// the fitted model. An empty preparation requests the directional path.
     [[nodiscard]] virtual MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
+
+    /// Dense Hessian of the fitted mean, assembled at each query geometry
+    /// without one Hessian action per column. An empty function requests
+    /// the columns of the prepared Hessian action.
+    [[nodiscard]] virtual MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd&, const Eigen::VectorXd&) const
     {
         return {};
@@ -146,6 +157,12 @@ public:
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
+/// The kernel's dense mean Hessian, or the columns of its Hessian action.
+[[nodiscard]] KernelOperator::MeanHessianMatrixFunction
+makeKernelMeanHessianMatrix(std::shared_ptr<const KernelOperator> kernel,
+                            const Eigen::MatrixXd& training,
+                            const Eigen::VectorXd& weights);
+
 /// K = sum_i K_i on the same [E; G] layout.
 ///
 /// Nonnegative weights live on the summands, not on this operator and not
@@ -165,6 +182,10 @@ public:
         const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
@@ -218,6 +239,18 @@ public:
 
     [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
         const Eigen::MatrixXd& positions) const override;
+
+    /// Affine charts prepare the training chart coordinates once; other
+    /// charts return empty and take meanHessianVector.
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,

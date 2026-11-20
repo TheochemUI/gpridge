@@ -903,6 +903,10 @@ test_array = [  #
     ],
     ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
     [
+        'test_radial_mean_hessian',
+        files('gpr/covariance_functions/RadialMeanHessianTest.cpp'),
+    ],
+    [
         'test_kernel_block_audit',
         files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),
     ],
@@ -2587,6 +2591,24 @@ if get_option('with_fuzzers')
             link_language: 'cpp',
         )
     endif
+endif
+
+# The radial mean-Hessian reference values are regenerated from SymPy.
+python_with_sympy = import('python').find_installation(
+    'python3',
+    modules: ['sympy'],
+    required: false,
+)
+if python_with_sympy.found()
+    test(
+        'test_radial_mean_hessian_derivation',
+        python_with_sympy,
+        args: [
+            meson.project_source_root() / 'scripts' / 'derive_radial_mean_hessian.py',
+            '--check',
+        ],
+        timeout: 300,
+    )
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by
