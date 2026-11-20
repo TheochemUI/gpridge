@@ -1,6 +1,14 @@
 const GPR_C_ABI_MAJOR = 1
 const GPR_C_ABI_MINOR = 17
 
+# Expert merge rules and KOH kernel families (ABI 1.15)
+const GPR_EXPERT_POE = Cint(0)
+const GPR_EXPERT_GPOE = Cint(1)
+const GPR_EXPERT_BCM = Cint(2)
+const GPR_EXPERT_RBCM = Cint(3)
+const GPR_KOH_KERNEL_SE = Cint(0)
+const GPR_KOH_KERNEL_MATERN52 = Cint(1)
+
 # Status codes
 const GPR_SUCCESS = Cint(0)
 const GPR_ERR_NULL_HANDLE = Cint(-1)
@@ -192,6 +200,9 @@ function last_error_copy(capacity::Integer)
 end
 
 last_status() = Int(ccall((:gpr_last_status, lib[]), Cint, ()))
+
+prior_evaluations() =
+    Int(ccall((:gpr_prior_evaluations, lib), Clong, ()))
 
 function version_components()
     maj = Ref{Cint}(0)
@@ -1972,4 +1983,293 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
+end
+
+mutable struct KernelHandle
+    ptr::Ptr{Cvoid}
+    function KernelHandle(ptr::Ptr{Cvoid})
+        ptr == C_NULL && _throw_last_error()
+        obj = new(ptr)
+        finalizer(obj) do k
+            k.ptr != C_NULL && ccall((:gpr_kernel_destroy, lib), Cvoid, (Ptr{Cvoid},), k.ptr)
+            k.ptr = C_NULL
+        end
+        return obj
+    end
+end
+
+mutable struct PriorHandle
+    ptr::Ptr{Cvoid}
+    function PriorHandle(ptr::Ptr{Cvoid})
+        ptr == C_NULL && _throw_last_error()
+        obj = new(ptr)
+        finalizer(obj) do p
+            p.ptr != C_NULL && ccall((:gpr_prior_destroy, lib), Cvoid, (Ptr{Cvoid},), p.ptr)
+            p.ptr = C_NULL
+        end
+        return obj
+    end
+end
+
+mutable struct KohHandle
+    ptr::Ptr{Cvoid}
+    function KohHandle(ptr::Ptr{Cvoid})
+        ptr == C_NULL && _throw_last_error()
+        obj = new(ptr)
+        finalizer(obj) do h
+            h.ptr != C_NULL && ccall((:gpr_koh_destroy, lib), Cvoid, (Ptr{Cvoid},), h.ptr)
+            h.ptr = C_NULL
+        end
+        return obj
+    end
+end
+
+mutable struct CommitteeHandle
+    ptr::Ptr{Cvoid}
+    function CommitteeHandle(ptr::Ptr{Cvoid})
+        ptr == C_NULL && _throw_last_error()
+        obj = new(ptr)
+        finalizer(obj) do c
+            c.ptr != C_NULL && ccall((:gpr_committee_destroy, lib), Cvoid, (Ptr{Cvoid},), c.ptr)
+            c.ptr = C_NULL
+        end
+        return obj
+    end
+end
+
+function kernel_squared_exponential(lengths::AbstractVector{<:Real}, variance::Real=1.0)
+    v = Vector{Float64}(lengths)
+    KernelHandle(ccall((:gpr_kernel_squared_exponential, lib), Ptr{Cvoid},
+                       (Ptr{Cdouble}, Cint, Cdouble), v, Cint(length(v)), Cdouble(variance)))
+end
+
+function kernel_matern52(lengths::AbstractVector{<:Real}, variance::Real=1.0)
+    v = Vector{Float64}(lengths)
+    KernelHandle(ccall((:gpr_kernel_matern52, lib), Ptr{Cvoid},
+                       (Ptr{Cdouble}, Cint, Cdouble), v, Cint(length(v)), Cdouble(variance)))
+end
+
+kernel_constant(variance::Real, dimension::Integer=-1) =
+    KernelHandle(ccall((:gpr_kernel_constant, lib), Ptr{Cvoid}, (Cdouble, Cint), Cdouble(variance), Cint(dimension)))
+
+function kernel_linear(variances::AbstractVector{<:Real}; offset::Union{Nothing,AbstractVector{<:Real}}=nothing)
+    v = Vector{Float64}(variances)
+    off = offset === nothing ? C_NULL : Vector{Float64}(offset)
+    KernelHandle(ccall((:gpr_kernel_linear, lib), Ptr{Cvoid},
+                       (Ptr{Cdouble}, Ptr{Cdouble}, Cint), v, off, Cint(length(v))))
+end
+
+kernel_sum(left::KernelHandle, right::KernelHandle) =
+    KernelHandle(ccall((:gpr_kernel_sum, lib), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), left.ptr, right.ptr))
+
+kernel_product(left::KernelHandle, right::KernelHandle) =
+    KernelHandle(ccall((:gpr_kernel_product, lib), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), left.ptr, right.ptr))
+
+kernel_scale(scale::Real, k::KernelHandle) =
+    KernelHandle(ccall((:gpr_kernel_scale, lib), Ptr{Cvoid}, (Cdouble, Ptr{Cvoid}), Cdouble(scale), k.ptr))
+
+function kernel_active_dims(k::KernelHandle, dims::AbstractVector{<:Integer}, ambient_dim::Integer=-1)
+    d = Vector{Cint}(dims)
+    KernelHandle(ccall((:gpr_kernel_active_dims, lib), Ptr{Cvoid},
+                       (Ptr{Cvoid}, Ptr{Cint}, Cint, Cint), k.ptr, d, Cint(length(d)), Cint(ambient_dim)))
+end
+
+kernel_species_active_dims(k::KernelHandle, atoms::Atoms, atomic_number::Integer) =
+    KernelHandle(ccall((:gpr_kernel_species_active_dims, lib), Ptr{Cvoid},
+                       (Ptr{Cvoid}, Ptr{Cvoid}, Cint), k.ptr, handle(atoms), Cint(atomic_number)))
+
+kernel_warp_raw(k::KernelHandle, warp_fn::Ptr{Cvoid}, user::Ptr{Cvoid}=C_NULL) =
+    KernelHandle(ccall((:gpr_kernel_warp, lib), Ptr{Cvoid},
+                       (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}), k.ptr, warp_fn, user))
+
+kernel_change_of_variables_raw(k::KernelHandle, n_in::Integer, n_feat::Integer, feat_fn::Ptr{Cvoid}, user::Ptr{Cvoid}=C_NULL) =
+    KernelHandle(ccall((:gpr_kernel_change_of_variables, lib), Ptr{Cvoid},
+                       (Ptr{Cvoid}, Cint, Cint, Ptr{Cvoid}, Ptr{Cvoid}),
+                       k.ptr, Cint(n_in), Cint(n_feat), feat_fn, user))
+
+kernel_inverse_distance(k::KernelHandle, atoms::Atoms) =
+    KernelHandle(ccall((:gpr_kernel_inverse_distance, lib), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), k.ptr, handle(atoms)))
+
+kernel_invariant_swap(k::KernelHandle, i::Integer, j::Integer, dim::Integer) =
+    KernelHandle(ccall((:gpr_kernel_invariant_swap, lib), Ptr{Cvoid},
+                       (Ptr{Cvoid}, Cint, Cint, Cint), k.ptr, Cint(i), Cint(j), Cint(dim)))
+
+function kernel_periodize(k::KernelHandle, shifts::AbstractVector{<:Real}, n_shifts::Integer, dim::Integer)
+    s = Vector{Float64}(shifts)
+    KernelHandle(ccall((:gpr_kernel_periodize, lib), Ptr{Cvoid},
+                       (Ptr{Cvoid}, Ptr{Cdouble}, Cint, Cint), k.ptr, s, Cint(n_shifts), Cint(dim)))
+end
+
+function kernel_covariance(k::KernelHandle, left::AbstractVector{<:Real}, n_left::Integer,
+                           right::AbstractVector{<:Real}, n_right::Integer, n_cols::Integer;
+                           left_channel::Integer=-1, right_channel::Integer=-1)
+    l = Vector{Float64}(left)
+    r = Vector{Float64}(right)
+    out = Vector{Float64}(undef, n_left * n_right)
+    status = ccall((:gpr_kernel_covariance_checked, lib), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Cint, Ptr{Cdouble}, Csize_t),
+                   k.ptr, l, Csize_t(length(l)), Cint(n_left), r, Csize_t(length(r)), Cint(n_right),
+                   Cint(n_cols), Cint(left_channel), Cint(right_channel), out, Csize_t(length(out)))
+    check(status)
+    return out
+end
+
+prior_mean_constant(val::Real) =
+    PriorHandle(ccall((:gpr_prior_mean_constant, lib), Ptr{Cvoid}, (Cdouble,), Cdouble(val)))
+
+function prior_mean_linear(slope::AbstractVector{<:Real}, intercept::Real=0.0)
+    s = Vector{Float64}(slope)
+    PriorHandle(ccall((:gpr_prior_mean_linear, lib), Ptr{Cvoid},
+                      (Ptr{Cdouble}, Cint, Cdouble), s, Cint(length(s)), Cdouble(intercept)))
+end
+
+prior_mean_rgpot(backend::AbstractString, scale::Real=1.0) =
+    PriorHandle(ccall((:gpr_prior_mean_rgpot, lib), Ptr{Cvoid}, (Cstring, Cdouble), String(backend), Cdouble(scale)))
+
+prior_mean_potential(pot::Potential, atoms::Atoms, scale::Real=1.0) =
+    PriorHandle(ccall((:gpr_prior_mean_potential, lib), Ptr{Cvoid},
+                      (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble), handle(pot), handle(atoms), Cdouble(scale)))
+
+prior_multifidelity(rho::Real, low::KernelHandle, delta::KernelHandle) =
+    PriorHandle(ccall((:gpr_prior_multifidelity, lib), Ptr{Cvoid},
+                      (Cdouble, Ptr{Cvoid}, Ptr{Cvoid}), Cdouble(rho), low.ptr, delta.ptr))
+
+prior_with_kernel(p::PriorHandle, k::KernelHandle) =
+    PriorHandle(ccall((:gpr_prior_with_kernel, lib), Ptr{Cvoid}, (Ptr{Cvoid}, Ptr{Cvoid}), p.ptr, k.ptr))
+
+function model_set_prior!(model::Model, p::PriorHandle)
+    check(ccall((:gpr_model_set_prior, lib), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), handle(model), p.ptr))
+    return nothing
+end
+
+function model_set_prior_merge!(model::Model, name::AbstractString)
+    check(ccall((:gpr_model_set_prior_merge, lib), Cint, (Ptr{Cvoid}, Cstring), handle(model), String(name)))
+    return nothing
+end
+
+function prior_multifidelity_covariance(p::PriorHandle, lf::Integer, rf::Integer,
+                                        left::AbstractVector{<:Real}, n_left::Integer,
+                                        right::AbstractVector{<:Real}, n_right::Integer, n_cols::Integer;
+                                        left_channel::Integer=-1, right_channel::Integer=-1)
+    l = Vector{Float64}(left)
+    r = Vector{Float64}(right)
+    out = Vector{Float64}(undef, n_left * n_right)
+    status = ccall((:gpr_prior_multifidelity_covariance_checked, lib), Cint,
+                   (Ptr{Cvoid}, Cint, Cint, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint, Cint, Ptr{Cdouble}, Csize_t),
+                   p.ptr, Cint(lf), Cint(rf), l, Csize_t(length(l)), Cint(n_left),
+                   r, Csize_t(length(r)), Cint(n_right), Cint(n_cols),
+                   Cint(left_channel), Cint(right_channel), out, Csize_t(length(out)))
+    check(status)
+    return out
+end
+
+function prior_merge_experts(rule::Integer, means::AbstractVector{<:Real}, variances::AbstractVector{<:Real};
+                             beta::Union{Nothing,AbstractVector{<:Real}}=nothing,
+                             prior_mean::Real=0.0, prior_variance::Real=1.0)
+    m = Vector{Float64}(means)
+    v = Vector{Float64}(variances)
+    b = beta === nothing ? C_NULL : Vector{Float64}(beta)
+    blen = beta === nothing ? Csize_t(0) : Csize_t(length(beta))
+    mo = Ref{Cdouble}(0.0)
+    vo = Ref{Cdouble}(0.0)
+    status = ccall((:gpr_prior_merge_experts_checked, lib), Cint,
+                   (Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cdouble, Cdouble, Ptr{Cdouble}, Ptr{Cdouble}),
+                   Cint(rule), m, Csize_t(length(m)), v, Csize_t(length(v)), b, blen, Cint(length(m)),
+                   Cdouble(prior_mean), Cdouble(prior_variance), mo, vo)
+    check(status)
+    return (mean=mo[], variance=vo[])
+end
+
+function prior_learn_expert_weights(targets::AbstractVector{<:Real}, expert_means::AbstractVector{<:Real},
+                                    expert_variances::AbstractVector{<:Real}, n_obs::Integer, n_experts::Integer)
+    t = Vector{Float64}(targets)
+    em = Vector{Float64}(expert_means)
+    ev = Vector{Float64}(expert_variances)
+    out = Vector{Float64}(undef, n_experts)
+    status = ccall((:gpr_prior_learn_expert_weights_checked, lib), Cint,
+                   (Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t),
+                   t, Csize_t(length(t)), em, Csize_t(length(em)), ev, Csize_t(length(ev)),
+                   Cint(n_obs), Cint(n_experts), out, Csize_t(length(out)))
+    check(status)
+    return out
+end
+
+koh_create(; low_kernel::Integer=GPR_KOH_KERNEL_SE, discrepancy_kernel::Integer=GPR_KOH_KERNEL_SE,
+           ard::Bool=false, learn_rho::Bool=true, learn_noise::Bool=false,
+           rho::Real=1.0, low_noise_var::Real=1e-8, high_noise_var::Real=1e-8) =
+    KohHandle(ccall((:gpr_koh_create, lib), Ptr{Cvoid},
+                    (Cint, Cint, Cint, Cint, Cint, Cdouble, Cdouble, Cdouble),
+                    Cint(low_kernel), Cint(discrepancy_kernel), Cint(ard), Cint(learn_rho),
+                    Cint(learn_noise), Cdouble(rho), Cdouble(low_noise_var), Cdouble(high_noise_var)))
+
+function koh_fit!(koh::KohHandle, xl::AbstractVector{<:Real}, el::AbstractVector{<:Real}, n_low::Integer,
+                  xh::AbstractVector{<:Real}, eh::AbstractVector{<:Real}, n_high::Integer, n_dims::Integer;
+                  optimize::Bool=true)
+    xl_v, el_v = Vector{Float64}(xl), Vector{Float64}(el)
+    xh_v, eh_v = Vector{Float64}(xh), Vector{Float64}(eh)
+    status = ccall((:gpr_koh_fit_checked, lib), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint,
+                    Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint),
+                   koh.ptr, xl_v, Csize_t(length(xl_v)), el_v, Csize_t(length(el_v)), C_NULL, Csize_t(0), Cint(n_low),
+                   xh_v, Csize_t(length(xh_v)), eh_v, Csize_t(length(eh_v)), C_NULL, Csize_t(0), Cint(n_high),
+                   Cint(n_dims), Cint(optimize))
+    check(status)
+    return nothing
+end
+
+function koh_fit_surface!(koh::KohHandle, low_prior::PriorHandle, atoms::Union{Nothing,Atoms},
+                          xh::AbstractVector{<:Real}, eh::AbstractVector{<:Real}, n_high::Integer, n_dims::Integer;
+                          optimize::Bool=true)
+    xh_v, eh_v = Vector{Float64}(xh), Vector{Float64}(eh)
+    at = atoms === nothing ? C_NULL : handle(atoms)
+    status = ccall((:gpr_koh_fit_surface_checked, lib), Cint,
+                   (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Cint, Cint, Cint),
+                   koh.ptr, low_prior.ptr, at, xh_v, Csize_t(length(xh_v)), eh_v, Csize_t(length(eh_v)),
+                   C_NULL, Csize_t(0), Cint(n_high), Cint(n_dims), Cint(optimize))
+    check(status)
+    return nothing
+end
+
+function koh_predict(koh::KohHandle, queries::AbstractVector{<:Real}, n_queries::Integer, n_dims::Integer)
+    q = Vector{Float64}(queries)
+    em = Vector{Float64}(undef, n_queries)
+    ev = Vector{Float64}(undef, n_queries)
+    status = ccall((:gpr_koh_predict_checked, lib), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+                   koh.ptr, q, Csize_t(length(q)), Cint(n_queries), Cint(n_dims),
+                   em, Csize_t(n_queries), ev, Csize_t(n_queries), C_NULL, Csize_t(0), C_NULL, Csize_t(0))
+    check(status)
+    return (mean=em, variance=ev)
+end
+
+function koh_rho(koh::KohHandle)
+    r = Ref{Cdouble}(0.0)
+    check(ccall((:gpr_koh_get_rho, lib), Cint, (Ptr{Cvoid}, Ptr{Cdouble}), koh.ptr, r))
+    return r[]
+end
+
+function committee_create(rule::Integer=GPR_EXPERT_RBCM; weights::Union{Nothing,AbstractVector{<:Real}}=nothing)
+    w = weights === nothing ? C_NULL : Vector{Float64}(weights)
+    nw = weights === nothing ? 0 : length(weights)
+    CommitteeHandle(ccall((:gpr_committee_create, lib), Ptr{Cvoid},
+                          (Cint, Ptr{Cdouble}, Csize_t, Cint), Cint(rule), w, Csize_t(nw), Cint(nw)))
+end
+
+function committee_add_model!(c::CommitteeHandle, model::Model)
+    check(ccall((:gpr_committee_add_model, lib), Cint, (Ptr{Cvoid}, Ptr{Cvoid}), c.ptr, handle(model)))
+    return nothing
+end
+
+function committee_predict(c::CommitteeHandle, query::AbstractVector{<:Real})
+    rq = Vector{Float64}(query)
+    nd = length(rq)
+    e = Ref{Cdouble}(0.0)
+    ev = Ref{Cdouble}(0.0)
+    g = Vector{Float64}(undef, nd)
+    gv = Vector{Float64}(undef, nd)
+    status = ccall((:gpr_committee_predict_checked, lib), Cint,
+                   (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+                   c.ptr, rq, Csize_t(nd), Cint(nd), e, ev, g, Csize_t(nd), gv, Csize_t(nd))
+    check(status)
+    return (energy=e[], energy_variance=ev[], gradient=g, gradient_variance=gv)
 end

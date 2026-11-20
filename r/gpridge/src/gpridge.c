@@ -548,6 +548,11 @@ static SEXP gpridge_last_status(void)
     return scalar_int(gpr_last_status());
 }
 
+static SEXP gpridge_prior_evaluations(void)
+{
+    return scalar_real((double)gpr_prior_evaluations());
+}
+
 static SEXP gpridge_status_name(SEXP status)
 {
     return Rf_mkString(gpr_status_name(Rf_asInteger(status)));
@@ -3246,6 +3251,465 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     Rf_error("unknown Bayesian quadrature operation '%s'", op);
 }
 
+static void kernel_finalizer(SEXP ext)
+{
+    gpr_kernel_t p;
+    if (TYPEOF(ext) != EXTPTRSXP) return;
+    p = (gpr_kernel_t)R_ExternalPtrAddr(ext);
+    if (p == NULL) return;
+    gpr_kernel_destroy(p);
+    R_ClearExternalPtr(ext);
+}
+
+static SEXP wrap_kernel(gpr_kernel_t p)
+{
+    SEXP ext, klass;
+    if (p == NULL) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_kernel"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, kernel_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_kernel"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static gpr_kernel_t as_kernel(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_kernel") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a valid gpr_kernel handle");
+    return (gpr_kernel_t)R_ExternalPtrAddr(ext);
+}
+
+static void prior_finalizer(SEXP ext)
+{
+    gpr_prior_t p;
+    if (TYPEOF(ext) != EXTPTRSXP) return;
+    p = (gpr_prior_t)R_ExternalPtrAddr(ext);
+    if (p == NULL) return;
+    gpr_prior_destroy(p);
+    R_ClearExternalPtr(ext);
+}
+
+static SEXP wrap_prior(gpr_prior_t p)
+{
+    SEXP ext, klass;
+    if (p == NULL) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_prior"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, prior_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_prior"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static gpr_prior_t as_prior(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_prior") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a valid gpr_prior handle");
+    return (gpr_prior_t)R_ExternalPtrAddr(ext);
+}
+
+static void koh_finalizer(SEXP ext)
+{
+    gpr_koh_t p;
+    if (TYPEOF(ext) != EXTPTRSXP) return;
+    p = (gpr_koh_t)R_ExternalPtrAddr(ext);
+    if (p == NULL) return;
+    gpr_koh_destroy(p);
+    R_ClearExternalPtr(ext);
+}
+
+static SEXP wrap_koh(gpr_koh_t p)
+{
+    SEXP ext, klass;
+    if (p == NULL) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_koh"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, koh_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_koh"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static gpr_koh_t as_koh(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_koh") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a valid gpr_koh handle");
+    return (gpr_koh_t)R_ExternalPtrAddr(ext);
+}
+
+static void committee_finalizer(SEXP ext)
+{
+    gpr_committee_t p;
+    if (TYPEOF(ext) != EXTPTRSXP) return;
+    p = (gpr_committee_t)R_ExternalPtrAddr(ext);
+    if (p == NULL) return;
+    gpr_committee_destroy(p);
+    R_ClearExternalPtr(ext);
+}
+
+static SEXP wrap_committee(gpr_committee_t p)
+{
+    SEXP ext, klass;
+    if (p == NULL) gpr_r_error(gpr_last_status());
+    PROTECT(ext =
+                R_MakeExternalPtr(p, Rf_install("gpr_committee"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, committee_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_committee"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static gpr_committee_t as_committee(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_committee") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a valid gpr_committee handle");
+    return (gpr_committee_t)R_ExternalPtrAddr(ext);
+}
+
+static void r_warp_trampoline(double x, double* y, double* dy, void* user)
+{
+    (void)user;
+    *y = x;
+    *dy = 1.0;
+}
+
+static void r_feature_trampoline(const double* x, int n_in, double* phi,
+                                 int n_feat, double* jacobian, void* user)
+{
+    int i, j;
+    (void)user;
+    for (i = 0; i < n_feat; ++i) {
+        phi[i] = (i < n_in) ? x[i] : 0.0;
+        for (j = 0; j < n_in; ++j)
+            jacobian[i * n_in + j] = (i == j) ? 1.0 : 0.0;
+    }
+}
+
+static SEXP gpridge_kernel_se(SEXP lengths, SEXP variance)
+{
+    return wrap_kernel(gpr_kernel_squared_exponential(
+        REAL(lengths), Rf_length(lengths), require_double(variance)));
+}
+
+static SEXP gpridge_kernel_matern52(SEXP lengths, SEXP variance)
+{
+    return wrap_kernel(gpr_kernel_matern52(REAL(lengths), Rf_length(lengths),
+                                           require_double(variance)));
+}
+
+static SEXP gpridge_kernel_constant(SEXP variance, SEXP dimension)
+{
+    return wrap_kernel(
+        gpr_kernel_constant(require_double(variance), require_int(dimension)));
+}
+
+static SEXP gpridge_kernel_linear(SEXP variances, SEXP offset)
+{
+    const double* off = (offset == R_NilValue) ? NULL : REAL(offset);
+    return wrap_kernel(
+        gpr_kernel_linear(REAL(variances), off, Rf_length(variances)));
+}
+
+static SEXP gpridge_kernel_sum(SEXP left, SEXP right)
+{
+    return wrap_kernel(gpr_kernel_sum(as_kernel(left), as_kernel(right)));
+}
+
+static SEXP gpridge_kernel_product(SEXP left, SEXP right)
+{
+    return wrap_kernel(gpr_kernel_product(as_kernel(left), as_kernel(right)));
+}
+
+static SEXP gpridge_kernel_scale(SEXP scale, SEXP kernel)
+{
+    return wrap_kernel(
+        gpr_kernel_scale(require_double(scale), as_kernel(kernel)));
+}
+
+static SEXP gpridge_kernel_active_dims(SEXP kernel, SEXP dims, SEXP ambient)
+{
+    return wrap_kernel(gpr_kernel_active_dims(as_kernel(kernel), INTEGER(dims),
+                                              Rf_length(dims),
+                                              require_int(ambient)));
+}
+
+static SEXP gpridge_kernel_species_active_dims(SEXP kernel, SEXP atoms,
+                                               SEXP atomic_nr)
+{
+    return wrap_kernel(gpr_kernel_species_active_dims(
+        as_kernel(kernel), as_atoms(atoms), require_int(atomic_nr)));
+}
+
+static SEXP gpridge_kernel_warp_identity(SEXP kernel)
+{
+    return wrap_kernel(
+        gpr_kernel_warp(as_kernel(kernel), r_warp_trampoline, NULL));
+}
+
+static SEXP gpridge_kernel_change_vars_identity(SEXP kernel, SEXP n_in,
+                                                SEXP n_feat)
+{
+    return wrap_kernel(gpr_kernel_change_of_variables(
+        as_kernel(kernel), require_int(n_in), require_int(n_feat),
+        r_feature_trampoline, NULL));
+}
+
+static SEXP gpridge_kernel_inverse_distance(SEXP kernel, SEXP atoms)
+{
+    return wrap_kernel(
+        gpr_kernel_inverse_distance(as_kernel(kernel), as_atoms(atoms)));
+}
+
+static SEXP gpridge_kernel_invariant_swap(SEXP kernel, SEXP i, SEXP j, SEXP dim)
+{
+    return wrap_kernel(gpr_kernel_invariant_swap(
+        as_kernel(kernel), require_int(i), require_int(j), require_int(dim)));
+}
+
+static SEXP gpridge_kernel_periodize(SEXP kernel, SEXP shifts, SEXP n_shifts,
+                                     SEXP dim)
+{
+    return wrap_kernel(gpr_kernel_periodize(as_kernel(kernel), REAL(shifts),
+                                            require_int(n_shifts),
+                                            require_int(dim)));
+}
+
+static SEXP gpridge_kernel_covariance(SEXP kernel, SEXP left, SEXP n_left,
+                                      SEXP right, SEXP n_right, SEXP n_cols,
+                                      SEXP lc, SEXP rc)
+{
+    int nl = require_int(n_left);
+    int nr = require_int(n_right);
+    SEXP out;
+    int status;
+    PROTECT(out = Rf_allocVector(REALSXP, nl * nr));
+    status = gpr_kernel_covariance_checked(
+        as_kernel(kernel), REAL(left), (size_t)Rf_length(left), nl, REAL(right),
+        (size_t)Rf_length(right), nr, require_int(n_cols), require_int(lc),
+        require_int(rc), REAL(out), (size_t)(nl * nr));
+    UNPROTECT(1);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return out;
+}
+
+static SEXP gpridge_prior_mean_constant(SEXP val)
+{
+    return wrap_prior(gpr_prior_mean_constant(require_double(val)));
+}
+
+static SEXP gpridge_prior_mean_linear(SEXP slope, SEXP intercept)
+{
+    return wrap_prior(gpr_prior_mean_linear(REAL(slope), Rf_length(slope),
+                                            require_double(intercept)));
+}
+
+static SEXP gpridge_prior_mean_rgpot(SEXP backend, SEXP scale)
+{
+    return wrap_prior(gpr_prior_mean_rgpot(CHAR(STRING_ELT(backend, 0)),
+                                           require_double(scale)));
+}
+
+static SEXP gpridge_prior_mean_potential(SEXP pot, SEXP atoms, SEXP scale)
+{
+    return wrap_prior(gpr_prior_mean_potential(
+        as_potential(pot), as_atoms(atoms), require_double(scale)));
+}
+
+static SEXP gpridge_prior_multifidelity(SEXP rho, SEXP low, SEXP delta)
+{
+    return wrap_prior(gpr_prior_multifidelity(
+        require_double(rho), as_kernel(low), as_kernel(delta)));
+}
+
+static SEXP gpridge_prior_with_kernel(SEXP prior, SEXP kernel)
+{
+    return wrap_prior(
+        gpr_prior_with_kernel(as_prior(prior), as_kernel(kernel)));
+}
+
+static SEXP gpridge_model_set_prior(SEXP model, SEXP prior)
+{
+    int status = gpr_model_set_prior(as_model(model), as_prior(prior));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_model_set_prior_merge(SEXP model, SEXP name)
+{
+    int status =
+        gpr_model_set_prior_merge(as_model(model), CHAR(STRING_ELT(name, 0)));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_prior_mf_covariance(SEXP prior, SEXP lf, SEXP rf, SEXP left,
+                                        SEXP n_left, SEXP right, SEXP n_right,
+                                        SEXP n_cols, SEXP lc, SEXP rc)
+{
+    int nl = require_int(n_left);
+    int nr = require_int(n_right);
+    SEXP out;
+    int status;
+    PROTECT(out = Rf_allocVector(REALSXP, nl * nr));
+    status = gpr_prior_multifidelity_covariance_checked(
+        as_prior(prior), require_int(lf), require_int(rf), REAL(left),
+        (size_t)Rf_length(left), nl, REAL(right), (size_t)Rf_length(right), nr,
+        require_int(n_cols), require_int(lc), require_int(rc), REAL(out),
+        (size_t)(nl * nr));
+    UNPROTECT(1);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return out;
+}
+
+static SEXP gpridge_prior_merge_experts(SEXP rule, SEXP means, SEXP vars,
+                                        SEXP beta, SEXP p_mean, SEXP p_var)
+{
+    double m = 0.0, v = 0.0;
+    const double* b = (beta == R_NilValue) ? NULL : REAL(beta);
+    size_t b_len = (beta == R_NilValue) ? 0 : (size_t)Rf_length(beta);
+    const char* names[2] = {"mean", "variance"};
+    SEXP elts[2], out;
+    int status = gpr_prior_merge_experts_checked(
+        require_int(rule), REAL(means), (size_t)Rf_length(means), REAL(vars),
+        (size_t)Rf_length(vars), b, b_len, Rf_length(means),
+        require_double(p_mean), require_double(p_var), &m, &v);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    PROTECT(elts[0] = scalar_real(m));
+    PROTECT(elts[1] = scalar_real(v));
+    PROTECT(out = named_list(names, elts, 2));
+    UNPROTECT(3);
+    return out;
+}
+
+static SEXP gpridge_prior_learn_weights(SEXP targets, SEXP means, SEXP vars,
+                                        SEXP n_obs, SEXP n_exp)
+{
+    int ne = require_int(n_exp);
+    SEXP out;
+    int status;
+    PROTECT(out = Rf_allocVector(REALSXP, ne));
+    status = gpr_prior_learn_expert_weights_checked(
+        REAL(targets), (size_t)Rf_length(targets), REAL(means),
+        (size_t)Rf_length(means), REAL(vars), (size_t)Rf_length(vars),
+        require_int(n_obs), ne, REAL(out), (size_t)ne);
+    UNPROTECT(1);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return out;
+}
+
+static SEXP gpridge_koh_create(SEXP lk, SEXP dk, SEXP ard, SEXP lr, SEXP ln,
+                               SEXP rho, SEXP lnv, SEXP hnv)
+{
+    return wrap_koh(gpr_koh_create(require_int(lk), require_int(dk),
+                                   require_int(ard), require_int(lr),
+                                   require_int(ln), require_double(rho),
+                                   require_double(lnv), require_double(hnv)));
+}
+
+static SEXP gpridge_koh_fit(SEXP koh, SEXP xl, SEXP el, SEXP nl, SEXP xh,
+                            SEXP eh, SEXP nh, SEXP nd, SEXP opt)
+{
+    int status = gpr_koh_fit_checked(
+        as_koh(koh), REAL(xl), (size_t)Rf_length(xl), REAL(el),
+        (size_t)Rf_length(el), NULL, 0, require_int(nl), REAL(xh),
+        (size_t)Rf_length(xh), REAL(eh), (size_t)Rf_length(eh), NULL, 0,
+        require_int(nh), require_int(nd), require_int(opt));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_koh_fit_surface(SEXP koh, SEXP prior, SEXP atoms, SEXP xh,
+                                    SEXP eh, SEXP nh, SEXP nd, SEXP opt)
+{
+    gpr_atoms_t at = (atoms == R_NilValue) ? NULL : as_atoms(atoms);
+    int status = gpr_koh_fit_surface_checked(
+        as_koh(koh), as_prior(prior), at, REAL(xh), (size_t)Rf_length(xh),
+        REAL(eh), (size_t)Rf_length(eh), NULL, 0, require_int(nh),
+        require_int(nd), require_int(opt));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_koh_predict(SEXP koh, SEXP xq, SEXP nq, SEXP nd)
+{
+    int n = require_int(nq);
+    const char* names[2] = {"mean", "variance"};
+    SEXP elts[2], out;
+    int status;
+    PROTECT(elts[0] = Rf_allocVector(REALSXP, n));
+    PROTECT(elts[1] = Rf_allocVector(REALSXP, n));
+    status = gpr_koh_predict_checked(
+        as_koh(koh), REAL(xq), (size_t)Rf_length(xq), n, require_int(nd),
+        REAL(elts[0]), (size_t)n, REAL(elts[1]), (size_t)n, NULL, 0, NULL, 0);
+    if (status != GPR_SUCCESS) {
+        UNPROTECT(2);
+        gpr_r_error(status);
+    }
+    PROTECT(out = named_list(names, elts, 2));
+    UNPROTECT(3);
+    return out;
+}
+
+static SEXP gpridge_koh_rho(SEXP koh)
+{
+    double r = 0.0;
+    int status = gpr_koh_get_rho(as_koh(koh), &r);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return scalar_real(r);
+}
+
+static SEXP gpridge_committee_create(SEXP rule, SEXP weights)
+{
+    const double* w = (weights == R_NilValue) ? NULL : REAL(weights);
+    int nw = (weights == R_NilValue) ? 0 : Rf_length(weights);
+    return wrap_committee(
+        gpr_committee_create(require_int(rule), w, (size_t)nw, nw));
+}
+
+static SEXP gpridge_committee_add_model(SEXP committee, SEXP model)
+{
+    int status =
+        gpr_committee_add_model(as_committee(committee), as_model(model));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_committee_predict(SEXP committee, SEXP rq)
+{
+    int nd = Rf_length(rq);
+    double e = 0.0, ev = 0.0;
+    const char* names[4] = {"energy", "energy_variance", "gradient",
+                            "gradient_variance"};
+    SEXP elts[4], out;
+    int status;
+    PROTECT(elts[0] = scalar_real(0.0));
+    PROTECT(elts[1] = scalar_real(0.0));
+    PROTECT(elts[2] = Rf_allocVector(REALSXP, nd));
+    PROTECT(elts[3] = Rf_allocVector(REALSXP, nd));
+    status = gpr_committee_predict_checked(
+        as_committee(committee), REAL(rq), (size_t)nd, nd, &e, &ev,
+        REAL(elts[2]), (size_t)nd, REAL(elts[3]), (size_t)nd);
+    if (status != GPR_SUCCESS) {
+        UNPROTECT(4);
+        gpr_r_error(status);
+    }
+    REAL(elts[0])[0] = e;
+    REAL(elts[1])[0] = ev;
+    PROTECT(out = named_list(names, elts, 4));
+    UNPROTECT(5);
+    return out;
+}
+
 static const R_CallMethodDef CallEntries[] = {
     {"gpridge_version", (DL_FUNC)&gpridge_version, 0},
     {"gpridge_version_components", (DL_FUNC)&gpridge_version_components, 0},
@@ -3256,6 +3720,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_last_error_message", (DL_FUNC)&gpridge_last_error_message, 0},
     {"gpridge_last_error_copy", (DL_FUNC)&gpridge_last_error_copy, 1},
     {"gpridge_last_status", (DL_FUNC)&gpridge_last_status, 0},
+    {"gpridge_prior_evaluations", (DL_FUNC)&gpridge_prior_evaluations, 0},
     {"gpridge_status_name", (DL_FUNC)&gpridge_status_name, 1},
     {"gpridge_backend_name", (DL_FUNC)&gpridge_backend_name, 0},
     {"gpridge_backend_requires_mpi", (DL_FUNC)&gpridge_backend_requires_mpi, 0},
@@ -3377,6 +3842,45 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_dimer_search_potential", (DL_FUNC)&gpridge_dimer_search_potential,
      6},
     {"gpridge_minimize", (DL_FUNC)&gpridge_minimize, 7},
+    {"gpridge_kernel_se", (DL_FUNC)&gpridge_kernel_se, 2},
+    {"gpridge_kernel_matern52", (DL_FUNC)&gpridge_kernel_matern52, 2},
+    {"gpridge_kernel_constant", (DL_FUNC)&gpridge_kernel_constant, 2},
+    {"gpridge_kernel_linear", (DL_FUNC)&gpridge_kernel_linear, 2},
+    {"gpridge_kernel_sum", (DL_FUNC)&gpridge_kernel_sum, 2},
+    {"gpridge_kernel_product", (DL_FUNC)&gpridge_kernel_product, 2},
+    {"gpridge_kernel_scale", (DL_FUNC)&gpridge_kernel_scale, 2},
+    {"gpridge_kernel_active_dims", (DL_FUNC)&gpridge_kernel_active_dims, 3},
+    {"gpridge_kernel_species_active_dims",
+     (DL_FUNC)&gpridge_kernel_species_active_dims, 3},
+    {"gpridge_kernel_warp_identity", (DL_FUNC)&gpridge_kernel_warp_identity, 1},
+    {"gpridge_kernel_change_vars_identity",
+     (DL_FUNC)&gpridge_kernel_change_vars_identity, 3},
+    {"gpridge_kernel_inverse_distance",
+     (DL_FUNC)&gpridge_kernel_inverse_distance, 2},
+    {"gpridge_kernel_invariant_swap", (DL_FUNC)&gpridge_kernel_invariant_swap,
+     4},
+    {"gpridge_kernel_periodize", (DL_FUNC)&gpridge_kernel_periodize, 4},
+    {"gpridge_kernel_covariance", (DL_FUNC)&gpridge_kernel_covariance, 8},
+    {"gpridge_prior_mean_constant", (DL_FUNC)&gpridge_prior_mean_constant, 1},
+    {"gpridge_prior_mean_linear", (DL_FUNC)&gpridge_prior_mean_linear, 2},
+    {"gpridge_prior_mean_rgpot", (DL_FUNC)&gpridge_prior_mean_rgpot, 2},
+    {"gpridge_prior_mean_potential", (DL_FUNC)&gpridge_prior_mean_potential, 3},
+    {"gpridge_prior_multifidelity", (DL_FUNC)&gpridge_prior_multifidelity, 3},
+    {"gpridge_prior_with_kernel", (DL_FUNC)&gpridge_prior_with_kernel, 2},
+    {"gpridge_model_set_prior", (DL_FUNC)&gpridge_model_set_prior, 2},
+    {"gpridge_model_set_prior_merge", (DL_FUNC)&gpridge_model_set_prior_merge,
+     2},
+    {"gpridge_prior_mf_covariance", (DL_FUNC)&gpridge_prior_mf_covariance, 10},
+    {"gpridge_prior_merge_experts", (DL_FUNC)&gpridge_prior_merge_experts, 6},
+    {"gpridge_prior_learn_weights", (DL_FUNC)&gpridge_prior_learn_weights, 5},
+    {"gpridge_koh_create", (DL_FUNC)&gpridge_koh_create, 8},
+    {"gpridge_koh_fit", (DL_FUNC)&gpridge_koh_fit, 9},
+    {"gpridge_koh_fit_surface", (DL_FUNC)&gpridge_koh_fit_surface, 8},
+    {"gpridge_koh_predict", (DL_FUNC)&gpridge_koh_predict, 4},
+    {"gpridge_koh_rho", (DL_FUNC)&gpridge_koh_rho, 1},
+    {"gpridge_committee_create", (DL_FUNC)&gpridge_committee_create, 2},
+    {"gpridge_committee_add_model", (DL_FUNC)&gpridge_committee_add_model, 2},
+    {"gpridge_committee_predict", (DL_FUNC)&gpridge_committee_predict, 2},
     {NULL, NULL, 0}};
 
 void R_init_gpridge(DllInfo* dll)

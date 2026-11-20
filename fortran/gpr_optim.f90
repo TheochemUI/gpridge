@@ -30,6 +30,16 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
   integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 17
 
+  ! Expert merge rules (gpr_expert_merge_t, ABI 1.15)
+  integer(c_int), parameter, public :: GPR_EXPERT_POE  = 0
+  integer(c_int), parameter, public :: GPR_EXPERT_GPOE = 1
+  integer(c_int), parameter, public :: GPR_EXPERT_BCM  = 2
+  integer(c_int), parameter, public :: GPR_EXPERT_RBCM = 3
+
+  ! Kennedy-O'Hagan kernel families (gpr_koh_kernel_t, ABI 1.15)
+  integer(c_int), parameter, public :: GPR_KOH_KERNEL_SE       = 0
+  integer(c_int), parameter, public :: GPR_KOH_KERNEL_MATERN52 = 1
+
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
   integer(c_int), parameter, public :: GPR_DIMER_STOP_FORCE_CONVERGED        = 1
@@ -1274,6 +1284,11 @@ module gpr_optim
       import :: c_int
     end function
 
+    integer(c_long) function c_gpr_prior_evaluations() &
+        bind(C, name='gpr_prior_evaluations')
+      import :: c_long
+    end function
+
     integer(c_int) function c_gpr_set_linalg_mode(mode) &
         bind(C, name='gpr_set_linalg_mode')
       import :: c_int, c_char
@@ -1897,6 +1912,310 @@ module gpr_optim
       integer(c_int), value :: n_coords
       integer(c_int) :: supported
     end function
+
+    type(c_ptr) function c_gpr_kernel_squared_exponential(lengths, n, &
+        variance) bind(C, name='gpr_kernel_squared_exponential')
+      import :: c_ptr, c_int, c_double
+      real(c_double), intent(in) :: lengths(*)
+      integer(c_int), value :: n
+      real(c_double), value :: variance
+    end function
+
+    type(c_ptr) function c_gpr_kernel_matern52(lengths, n, variance) &
+        bind(C, name='gpr_kernel_matern52')
+      import :: c_ptr, c_int, c_double
+      real(c_double), intent(in) :: lengths(*)
+      integer(c_int), value :: n
+      real(c_double), value :: variance
+    end function
+
+    type(c_ptr) function c_gpr_kernel_constant(variance, dimension) &
+        bind(C, name='gpr_kernel_constant')
+      import :: c_ptr, c_int, c_double
+      real(c_double), value :: variance
+      integer(c_int), value :: dimension
+    end function
+
+    type(c_ptr) function c_gpr_kernel_linear(variances, offset, n) &
+        bind(C, name='gpr_kernel_linear')
+      import :: c_ptr, c_int, c_double
+      real(c_double), intent(in) :: variances(*)
+      type(c_ptr), value :: offset
+      integer(c_int), value :: n
+    end function
+
+    type(c_ptr) function c_gpr_kernel_sum(left, right) &
+        bind(C, name='gpr_kernel_sum')
+      import :: c_ptr
+      type(c_ptr), value :: left, right
+    end function
+
+    type(c_ptr) function c_gpr_kernel_product(left, right) &
+        bind(C, name='gpr_kernel_product')
+      import :: c_ptr
+      type(c_ptr), value :: left, right
+    end function
+
+    type(c_ptr) function c_gpr_kernel_scale(scale, kernel) &
+        bind(C, name='gpr_kernel_scale')
+      import :: c_ptr, c_double
+      real(c_double), value :: scale
+      type(c_ptr), value :: kernel
+    end function
+
+    type(c_ptr) function c_gpr_kernel_active_dims(kernel, dims, n_dims, &
+        ambient_dim) bind(C, name='gpr_kernel_active_dims')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: kernel
+      integer(c_int), intent(in) :: dims(*)
+      integer(c_int), value :: n_dims, ambient_dim
+    end function
+
+    type(c_ptr) function c_gpr_kernel_species_active_dims(kernel, atoms, &
+        atomic_number) bind(C, name='gpr_kernel_species_active_dims')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: kernel, atoms
+      integer(c_int), value :: atomic_number
+    end function
+
+    type(c_ptr) function c_gpr_kernel_warp(kernel, warp, user) &
+        bind(C, name='gpr_kernel_warp')
+      import :: c_ptr, c_funptr
+      type(c_ptr), value :: kernel, user
+      type(c_funptr), value :: warp
+    end function
+
+    type(c_ptr) function c_gpr_kernel_change_of_variables(feature_kernel, &
+        n_in, n_feat, feature, user) &
+        bind(C, name='gpr_kernel_change_of_variables')
+      import :: c_ptr, c_funptr, c_int
+      type(c_ptr), value :: feature_kernel, user
+      integer(c_int), value :: n_in, n_feat
+      type(c_funptr), value :: feature
+    end function
+
+    type(c_ptr) function c_gpr_kernel_inverse_distance(feature_kernel, atoms) &
+        bind(C, name='gpr_kernel_inverse_distance')
+      import :: c_ptr
+      type(c_ptr), value :: feature_kernel, atoms
+    end function
+
+    type(c_ptr) function c_gpr_kernel_invariant_swap(kernel, i, j, dimension) &
+        bind(C, name='gpr_kernel_invariant_swap')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: kernel
+      integer(c_int), value :: i, j, dimension
+    end function
+
+    type(c_ptr) function c_gpr_kernel_periodize(kernel, shifts, n_shifts, &
+        dimension) bind(C, name='gpr_kernel_periodize')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: kernel
+      real(c_double), intent(in) :: shifts(*)
+      integer(c_int), value :: n_shifts, dimension
+    end function
+
+    subroutine c_gpr_kernel_destroy(kernel) bind(C, name='gpr_kernel_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: kernel
+    end subroutine
+
+    integer(c_int) function c_gpr_kernel_covariance_checked(kernel, left, &
+        left_len, n_left, right, right_len, n_right, n_cols, left_channel, &
+        right_channel, out, out_len) &
+        bind(C, name='gpr_kernel_covariance_checked')
+      import :: c_ptr, c_int, c_size_t, c_double
+      type(c_ptr), value :: kernel
+      real(c_double), intent(in) :: left(*), right(*)
+      integer(c_size_t), value :: left_len, right_len, out_len
+      integer(c_int), value :: n_left, n_right, n_cols, left_channel, &
+          right_channel
+      real(c_double) :: out(*)
+    end function
+
+    type(c_ptr) function c_gpr_prior_mean_constant(val) &
+        bind(C, name='gpr_prior_mean_constant')
+      import :: c_ptr, c_double
+      real(c_double), value :: val
+    end function
+
+    type(c_ptr) function c_gpr_prior_mean_linear(slope, n_dims, intercept) &
+        bind(C, name='gpr_prior_mean_linear')
+      import :: c_ptr, c_int, c_double
+      real(c_double), intent(in) :: slope(*)
+      integer(c_int), value :: n_dims
+      real(c_double), value :: intercept
+    end function
+
+    type(c_ptr) function c_gpr_prior_mean_rgpot(backend, scale) &
+        bind(C, name='gpr_prior_mean_rgpot')
+      import :: c_ptr, c_char, c_double
+      character(kind=c_char), intent(in) :: backend(*)
+      real(c_double), value :: scale
+    end function
+
+    type(c_ptr) function c_gpr_prior_mean_potential(pot, atoms, scale) &
+        bind(C, name='gpr_prior_mean_potential')
+      import :: c_ptr, c_double
+      type(c_ptr), value :: pot, atoms
+      real(c_double), value :: scale
+    end function
+
+    type(c_ptr) function c_gpr_prior_multifidelity(rho, low, delta) &
+        bind(C, name='gpr_prior_multifidelity')
+      import :: c_ptr, c_double
+      real(c_double), value :: rho
+      type(c_ptr), value :: low, delta
+    end function
+
+    type(c_ptr) function c_gpr_prior_with_kernel(prior, kernel) &
+        bind(C, name='gpr_prior_with_kernel')
+      import :: c_ptr
+      type(c_ptr), value :: prior, kernel
+    end function
+
+    subroutine c_gpr_prior_destroy(prior) bind(C, name='gpr_prior_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: prior
+    end subroutine
+
+    integer(c_int) function c_gpr_model_set_prior(model, prior) &
+        bind(C, name='gpr_model_set_prior')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model, prior
+    end function
+
+    integer(c_int) function c_gpr_model_set_prior_merge(model, name) &
+        bind(C, name='gpr_model_set_prior_merge')
+      import :: c_ptr, c_int, c_char
+      type(c_ptr), value :: model
+      character(kind=c_char), intent(in) :: name(*)
+    end function
+
+    integer(c_int) function c_gpr_prior_mf_cov_checked(prior, left_fid, &
+        right_fid, left, left_len, n_left, right, right_len, n_right, n_cols, &
+        left_channel, right_channel, out, out_len) &
+        bind(C, name='gpr_prior_multifidelity_covariance_checked')
+      import :: c_ptr, c_int, c_size_t, c_double
+      type(c_ptr), value :: prior
+      integer(c_int), value :: left_fid, right_fid, n_left, n_right, n_cols, &
+          left_channel, right_channel
+      real(c_double), intent(in) :: left(*), right(*)
+      integer(c_size_t), value :: left_len, right_len, out_len
+      real(c_double) :: out(*)
+    end function
+
+    integer(c_int) function c_gpr_prior_merge_experts_checked(rule, means, &
+        means_len, variances, variances_len, beta, beta_len, n, prior_mean, &
+        prior_variance, mean_out, variance_out) &
+        bind(C, name='gpr_prior_merge_experts_checked')
+      import :: c_ptr, c_int, c_size_t, c_double
+      integer(c_int), value :: rule, n
+      real(c_double), intent(in) :: means(*), variances(*)
+      type(c_ptr), value :: beta
+      integer(c_size_t), value :: means_len, variances_len, beta_len
+      real(c_double), value :: prior_mean, prior_variance
+      real(c_double) :: mean_out, variance_out
+    end function
+
+    integer(c_int) function c_gpr_prior_learn_weights_checked(targets, &
+        targets_len, expert_means, means_len, expert_variances, vars_len, &
+        n_obs, n_experts, weights_out, weights_len) &
+        bind(C, name='gpr_prior_learn_expert_weights_checked')
+      import :: c_int, c_size_t, c_double
+      real(c_double), intent(in) :: targets(*), expert_means(*), &
+          expert_variances(*)
+      integer(c_size_t), value :: targets_len, means_len, vars_len, weights_len
+      integer(c_int), value :: n_obs, n_experts
+      real(c_double) :: weights_out(*)
+    end function
+
+    type(c_ptr) function c_gpr_koh_create(low_kernel, discrepancy_kernel, &
+        ard, learn_rho, learn_noise, rho, low_noise_var, high_noise_var) &
+        bind(C, name='gpr_koh_create')
+      import :: c_ptr, c_int, c_double
+      integer(c_int), value :: low_kernel, discrepancy_kernel, ard, &
+          learn_rho, learn_noise
+      real(c_double), value :: rho, low_noise_var, high_noise_var
+    end function
+
+    subroutine c_gpr_koh_destroy(koh) bind(C, name='gpr_koh_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: koh
+    end subroutine
+
+    integer(c_int) function c_gpr_koh_fit_checked(koh, X_low, X_low_len, &
+        E_low, E_low_len, G_low, G_low_len, n_low, X_high, X_high_len, &
+        E_high, E_high_len, G_high, G_high_len, n_high, n_dims, opt_hyper) &
+        bind(C, name='gpr_koh_fit_checked')
+      import :: c_ptr, c_int, c_size_t, c_double
+      type(c_ptr), value :: koh, G_low, G_high
+      real(c_double), intent(in) :: X_low(*), E_low(*), X_high(*), E_high(*)
+      integer(c_size_t), value :: X_low_len, E_low_len, G_low_len, &
+          X_high_len, E_high_len, G_high_len
+      integer(c_int), value :: n_low, n_high, n_dims, opt_hyper
+    end function
+
+    integer(c_int) function c_gpr_koh_fit_surface_checked(koh, low_prior, &
+        atoms, X_high, X_high_len, E_high, E_high_len, G_high, G_high_len, &
+        n_high, n_dims, opt_hyper) bind(C, name='gpr_koh_fit_surface_checked')
+      import :: c_ptr, c_int, c_size_t, c_double
+      type(c_ptr), value :: koh, low_prior, atoms, G_high
+      real(c_double), intent(in) :: X_high(*), E_high(*)
+      integer(c_size_t), value :: X_high_len, E_high_len, G_high_len
+      integer(c_int), value :: n_high, n_dims, opt_hyper
+    end function
+
+    integer(c_int) function c_gpr_koh_predict_checked(koh, X_queries, X_len, &
+        n_queries, n_dims, E_mean_out, E_mean_len, E_var_out, E_var_len, &
+        G_mean_out, G_mean_len, G_var_out, G_var_len) &
+        bind(C, name='gpr_koh_predict_checked')
+      import :: c_ptr, c_int, c_size_t, c_double
+      type(c_ptr), value :: koh, G_mean_out, G_var_out
+      real(c_double), intent(in) :: X_queries(*)
+      integer(c_size_t), value :: X_len, E_mean_len, E_var_len, G_mean_len, &
+          G_var_len
+      integer(c_int), value :: n_queries, n_dims
+      real(c_double) :: E_mean_out(*), E_var_out(*)
+    end function
+
+    integer(c_int) function c_gpr_koh_get_rho(koh, rho_out) &
+        bind(C, name='gpr_koh_get_rho')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: koh
+      real(c_double) :: rho_out
+    end function
+
+    type(c_ptr) function c_gpr_committee_create(rule, weights, weights_len, &
+        n_weights) bind(C, name='gpr_committee_create')
+      import :: c_ptr, c_int, c_size_t
+      integer(c_int), value :: rule, n_weights
+      type(c_ptr), value :: weights
+      integer(c_size_t), value :: weights_len
+    end function
+
+    subroutine c_gpr_committee_destroy(committee) &
+        bind(C, name='gpr_committee_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: committee
+    end subroutine
+
+    integer(c_int) function c_gpr_committee_add_model(committee, model) &
+        bind(C, name='gpr_committee_add_model')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: committee, model
+    end function
+
+    integer(c_int) function c_gpr_committee_predict_checked(committee, &
+        R_query, R_len, n_dims, E_out, E_var_out, G_out, G_len, G_var_out, &
+        G_var_len) bind(C, name='gpr_committee_predict_checked')
+      import :: c_ptr, c_int, c_size_t, c_double
+      type(c_ptr), value :: committee
+      real(c_double), intent(in) :: R_query(*)
+      integer(c_size_t), value :: R_len, G_len, G_var_len
+      integer(c_int), value :: n_dims
+      real(c_double) :: E_out, E_var_out, G_out(*), G_var_out(*)
+    end function
   end interface
 
   ! =====================================================================
@@ -2041,7 +2360,7 @@ module gpr_optim
   public :: gpr_last_error
   public :: gpr_check_abi
   public :: gpr_version_components, gpr_abi_version
-  public :: gpr_status_name, gpr_last_status
+  public :: gpr_status_name, gpr_last_status, gpr_prior_evaluations
 
   ! Build and runtime introspection
   public :: gpr_backend_name, gpr_backend_requires_mpi
@@ -3314,6 +3633,12 @@ contains
   function gpr_last_status() result(status)
     integer :: status
     status = int(c_gpr_last_status())
+  end function
+
+  !> Prior-surface evaluations, separate from target-oracle evaluations.
+  function gpr_prior_evaluations() result(count)
+    integer(c_long) :: count
+    count = c_gpr_prior_evaluations()
   end function
 
   !> Status of a constructor that returned no handle.

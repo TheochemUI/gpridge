@@ -392,6 +392,207 @@ class PriorSqrtt(PriorBase): ...
 class PriorUnif(PriorBase): ...
 class PriorLogUnif(PriorBase): ...
 
+class ExpertMergeRule(enum.Enum):
+    PoE = 0
+    GPoE = 1
+    BCM = 2
+    RBCM = 3
+
+class KohKernelFamily(enum.Enum):
+    SquaredExponential = 0
+    Matern52 = 1
+
+class CoordinateChart: ...
+
+class AffineCoordinateChart(CoordinateChart):
+    def __init__(
+        self, anchor: NDArray[np.float64], constraint_jacobian: NDArray[np.float64]
+    ) -> None: ...
+
+class KernelExpr:
+    def __add__(self, right: KernelExpr) -> KernelExpr: ...
+    def __mul__(self, right: KernelExpr | float) -> KernelExpr: ...
+    def __rmul__(self, scale: float) -> KernelExpr: ...
+    def sum(self, right: KernelExpr) -> KernelExpr: ...
+    def product(self, right: KernelExpr) -> KernelExpr: ...
+    def scale(self, factor: float) -> KernelExpr: ...
+    def covariance(
+        self,
+        left: NDArray[np.float64],
+        right: NDArray[np.float64],
+        left_channel: int = -1,
+        right_channel: int = -1,
+    ) -> NDArray[np.float64]: ...
+    def joint_covariance(
+        self, positions: NDArray[np.float64]
+    ) -> NDArray[np.float64]: ...
+
+class KernelSymmetry: ...
+
+class Kernel:
+    @staticmethod
+    def squared_exponential(
+        lengths: list[float], variance: float = 1.0
+    ) -> KernelExpr: ...
+    @staticmethod
+    def matern52(lengths: list[float], variance: float = 1.0) -> KernelExpr: ...
+    @staticmethod
+    def constant(variance: float, dimension: int = -1) -> KernelExpr: ...
+    @staticmethod
+    def linear(
+        variances: list[float], offset: list[float] = ...
+    ) -> KernelExpr: ...
+    @staticmethod
+    def active_dims(
+        dims: list[int], kernel: KernelExpr, ambient_dimension: int = -1
+    ) -> KernelExpr: ...
+    @staticmethod
+    def species_active_dims(
+        configuration: AtomsConfiguration, atomic_number: int, kernel: KernelExpr
+    ) -> KernelExpr: ...
+    @staticmethod
+    def warp(
+        warp: Callable[[float], tuple[float, float]], kernel: KernelExpr
+    ) -> KernelExpr: ...
+    @staticmethod
+    def change_of_variables(
+        feature: Callable[
+            [NDArray[np.float64]], tuple[NDArray[np.float64], NDArray[np.float64]]
+        ],
+        input_dimension: int,
+        kernel: KernelExpr,
+    ) -> KernelExpr: ...
+    @staticmethod
+    def inverse_distance(
+        configuration: AtomsConfiguration, feature_kernel: KernelExpr
+    ) -> KernelExpr: ...
+    @staticmethod
+    def internal_coordinates(
+        chart: CoordinateChart, feature_kernel: KernelExpr
+    ) -> KernelExpr: ...
+    @staticmethod
+    def invariant_swap(
+        kernel: KernelExpr, first: int, second: int, dimension: int
+    ) -> KernelExpr: ...
+    @staticmethod
+    def periodize(
+        kernel: KernelExpr, shifts: list[list[float]]
+    ) -> KernelExpr: ...
+
+class PriorExpr:
+    def apply(self, gp: GaussianProcessRegression) -> None: ...
+    def apply_carry(
+        self, dimer: AtomicDimer, band: GaussianProcessRegression
+    ) -> None: ...
+    def with_kernel(self, kernel: KernelExpr) -> PriorExpr: ...
+    def multifidelity_covariance(
+        self,
+        left_fidelity: int,
+        right_fidelity: int,
+        left: NDArray[np.float64],
+        right: NDArray[np.float64],
+        left_channel: int = -1,
+        right_channel: int = -1,
+    ) -> NDArray[np.float64]: ...
+    def __add__(self, kernel: KernelExpr) -> PriorExpr: ...
+
+class Prior:
+    @staticmethod
+    def mean_constant(value: float) -> PriorExpr: ...
+    @staticmethod
+    def mean_linear(slope: list[float], intercept: float = 0.0) -> PriorExpr: ...
+    @staticmethod
+    def mean_lj() -> PriorExpr: ...
+    @staticmethod
+    def mean_eam_al() -> PriorExpr: ...
+    @staticmethod
+    def mean_rgpot(backend: str, scale: float = 1.0) -> PriorExpr: ...
+    @staticmethod
+    def mean_potential(
+        pot: PotentialWrapper, atoms: AtomsConfiguration, scale: float = 1.0
+    ) -> PriorExpr: ...
+    @staticmethod
+    def multifidelity(
+        rho: float, low: KernelExpr, delta: KernelExpr
+    ) -> PriorExpr: ...
+    @staticmethod
+    def product_of_experts() -> PriorExpr: ...
+    @staticmethod
+    def generalized_product_of_experts(beta: list[float]) -> PriorExpr: ...
+    @staticmethod
+    def bayesian_committee() -> PriorExpr: ...
+    @staticmethod
+    def robust_bayesian_committee(beta: list[float] = ...) -> PriorExpr: ...
+    @staticmethod
+    def hierarchical(mu_log: list[float], s2: float) -> PriorExpr: ...
+    @staticmethod
+    def carry_posterior() -> PriorExpr: ...
+
+class KennedyOHaganModel:
+    def __init__(
+        self,
+        low_kernel: KohKernelFamily = ...,
+        discrepancy_kernel: KohKernelFamily = ...,
+        ard: bool = False,
+        learn_rho: bool = True,
+        learn_noise: bool = False,
+        rho: float = 1.0,
+        low_noise_variance: float = 1e-8,
+        high_noise_variance: float = 1e-8,
+    ) -> None: ...
+    def fit_scalar(
+        self,
+        x_low: NDArray[np.float64],
+        e_low: NDArray[np.float64],
+        x_high: NDArray[np.float64],
+        e_high: NDArray[np.float64],
+        optimize: bool = True,
+    ) -> None: ...
+    def fit(
+        self,
+        x_low: NDArray[np.float64],
+        e_low: NDArray[np.float64],
+        g_low: NDArray[np.float64],
+        x_high: NDArray[np.float64],
+        e_high: NDArray[np.float64],
+        g_high: NDArray[np.float64],
+        optimize: bool = True,
+    ) -> None: ...
+    def fit_surface_scalar(
+        self,
+        backend: str,
+        atoms: AtomsConfiguration,
+        x_high: NDArray[np.float64],
+        e_high: NDArray[np.float64],
+        scale: float = 1.0,
+        optimize: bool = True,
+    ) -> None: ...
+    def predict_scalar(
+        self, queries: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def predict(
+        self, queries: NDArray[np.float64]
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+    ]: ...
+    @property
+    def rho(self) -> float: ...
+
+class PosteriorCommittee:
+    def __init__(
+        self, rule: ExpertMergeRule = ..., weights: list[float] = ...
+    ) -> None: ...
+    def add_expert(self, gp: GaussianProcessRegression) -> None: ...
+    def predict(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[float, NDArray[np.float64], float, NDArray[np.float64]]: ...
+    def learn_weights(
+        self, calibration_data: Observation
+    ) -> NDArray[np.float64]: ...
+
 # ---------- Potential plumbing --------------------------------------
 
 # fn(positions [N,3], atomic_numbers [N], forces [N,3] writable,
@@ -847,6 +1048,7 @@ class GPNEBConfig:
     hyperparameter_objective: HyperparameterObjectiveMode
     model_profile: GPModelProfile
     seed_full_chain: bool
+    prior_merge: str
     max_inner_iter_gp: int
     oie_fixed_point_measured_step: bool
     oie_fixed_point_reparam: bool
@@ -1646,6 +1848,38 @@ def potential_leps(
 ) -> tuple[float, NDArray[np.float64]]:
     """Evaluate LEPS collinear potential energy and gradient."""
     ...
+
+def product_of_experts(
+    means: list[float], variances: list[float]
+) -> tuple[float, float]: ...
+
+def generalized_product_of_experts(
+    means: list[float], variances: list[float], beta: list[float]
+) -> tuple[float, float]: ...
+
+def bayesian_committee_machine(
+    means: list[float],
+    variances: list[float],
+    prior_mean: float,
+    prior_variance: float,
+) -> tuple[float, float]: ...
+
+def robust_bayesian_committee_machine(
+    means: list[float],
+    variances: list[float],
+    prior_mean: float,
+    prior_variance: float,
+    beta: list[float] = ...,
+) -> tuple[float, float]: ...
+
+def learn_expert_weights(
+    targets: NDArray[np.float64],
+    expert_means: NDArray[np.float64],
+    expert_variances: NDArray[np.float64],
+    max_iterations: int = 100,
+) -> NDArray[np.float64]: ...
+
+def apply_prior_merge(name: str, gp: GaussianProcessRegression) -> None: ...
 
 # ---------- Module-level helpers ------------------------------------
 

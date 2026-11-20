@@ -37,6 +37,7 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/capi/neb_request.hpp"
+#include "gpr/covariance_functions/KernelAlgebra.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/ARDGridSearch.h"
@@ -55,6 +56,7 @@
 #include "gpr/potentials/AotiPackageIsa.h"
 #include "gpr/potentials/GprMeanPotential.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "gpr/prior/PriorAlgebra.h"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
 #include "gpr/prior/PriorLogNormal.h"
@@ -2939,8 +2941,395 @@ NB_MODULE(_core, m) {
                                                 "Log-uniform prior on exp(x).")
       .def(nb::init<>());
 
-  // ========================================================================
-  // NEB driver bindings -- gpr::neb::gpNEB and friends
+  nb::enum_<gpr::ExpertMergeRule>(m, "ExpertMergeRule",
+                                  "Expert posterior combination rule.")
+      .value("PoE", gpr::ExpertMergeRule::PoE)
+      .value("GPoE", gpr::ExpertMergeRule::GPoE)
+      .value("BCM", gpr::ExpertMergeRule::BCM)
+      .value("RBCM", gpr::ExpertMergeRule::RBCM);
+
+  nb::enum_<gpr::KohKernelFamily>(
+      m, "KohKernelFamily", "Radial family for Kennedy-O'Hagan co-kriging.")
+      .value("SquaredExponential", gpr::KohKernelFamily::SquaredExponential)
+      .value("Matern52", gpr::KohKernelFamily::Matern52);
+
+  auto lengths_to_ard = [](const std::vector<double> &lengths,
+                           double variance) {
+    Eigen::VectorXd scale(static_cast<Eigen::Index>(lengths.size()));
+    for (Eigen::Index i = 0; i < scale.size(); ++i)
+      scale[i] = lengths[static_cast<std::size_t>(i)];
+    return gpr::Ard::anisotropic(std::move(scale), variance);
+  };
+
+  nb::class_<gpr::KernelExpr>(m, "KernelExpr",
+                              "Composed energy-gradient kernel.")
+      .def(
+          "__add__",
+          [](const gpr::KernelExpr &left, const gpr::KernelExpr &right) {
+            return left + right;
+          },
+          "right"_a)
+      .def(
+          "__mul__",
+          [](const gpr::KernelExpr &left, const gpr::KernelExpr &right) {
+            return left * right;
+          },
+          "right"_a)
+      .def(
+          "__mul__",
+          [](const gpr::KernelExpr &kernel, double scale) {
+            return kernel * scale;
+          },
+          "scale"_a)
+      .def(
+          "__rmul__",
+          [](const gpr::KernelExpr &kernel, double scale) {
+            return scale * kernel;
+          },
+          "scale"_a)
+      .def(
+          "sum",
+          [](const gpr::KernelExpr &left, const gpr::KernelExpr &right) {
+            return left + right;
+          },
+          "right"_a)
+      .def(
+          "product",
+          [](const gpr::KernelExpr &left, const gpr::KernelExpr &right) {
+            return left * right;
+          },
+          "right"_a)
+      .def(
+          "scale",
+          [](const gpr::KernelExpr &kernel, double factor) {
+            return factor * kernel;
+          },
+          "factor"_a)
+      .def(
+          "covariance",
+          [](const gpr::KernelExpr &kernel, const Eigen::MatrixXd &left,
+             const Eigen::MatrixXd &right, int left_channel,
+             int right_channel) {
+            return kernel.get()->covarianceBlock(left, right, left_channel,
+                                                 right_channel);
+          },
+          "left"_a, "right"_a, "left_channel"_a = -1, "right_channel"_a = -1,
+          "One joint block. Channel -1 is energy.")
+      .def(
+          "joint_covariance",
+          [](const gpr::KernelExpr &kernel, const Eigen::MatrixXd &positions) {
+            return kernel.get()->jointEnergyGradientCovariance(positions);
+          },
+          "positions"_a);
+
+  nb::class_<gpr::Symmetry>(m, "KernelSymmetry");
+
+  nb::class_<gpr::Kernel>(m, "Kernel")
+      .def_static(
+          "squared_exponential",
+          [lengths_to_ard](const std::vector<double> &lengths,
+                           double variance) {
+            return gpr::Kernel::squaredExponential(
+                lengths_to_ard(lengths, variance));
+          },
+          "lengths"_a, "variance"_a = 1.0)
+      .def_static(
+          "matern52",
+          [lengths_to_ard](const std::vector<double> &lengths,
+                           double variance) {
+            return gpr::Kernel::matern52(lengths_to_ard(lengths, variance));
+          },
+          "lengths"_a, "variance"_a = 1.0)
+      .def_static("constant", &gpr::Kernel::constant, "variance"_a,
+                  "dimension"_a = -1)
+      .def_static(
+          "linear",
+          [](const std::vector<double> &variances,
+             const std::vector<double> &offset) {
+            Eigen::VectorXd v(static_cast<Eigen::Index>(variances.size()));
+            for (Eigen::Index i = 0; i < v.size(); ++i)
+              v[i] = variances[static_cast<std::size_t>(i)];
+            Eigen::VectorXd off(static_cast<Eigen::Index>(offset.size()));
+            for (Eigen::Index i = 0; i < off.size(); ++i)
+              off[i] = offset[static_cast<std::size_t>(i)];
+            return gpr::Kernel::linear(std::move(v), std::move(off));
+          },
+          "variances"_a, "offset"_a = std::vector<double>{})
+      .def_static("active_dims", &gpr::Kernel::activeDims, "dims"_a, "kernel"_a,
+                  "ambient_dimension"_a = -1)
+      .def_static("species_active_dims", &gpr::Kernel::speciesActiveDims,
+                  "configuration"_a, "atomic_number"_a, "kernel"_a)
+      .def_static(
+          "warp",
+          [](nb::callable warp, gpr::KernelExpr kernel) {
+            return gpr::Kernel::warp(
+                [warp](double value, double &warped, double &derivative) {
+                  nb::gil_scoped_acquire guard;
+                  nb::tuple out = nb::cast<nb::tuple>(warp(value));
+                  warped = nb::cast<double>(out[0]);
+                  derivative = nb::cast<double>(out[1]);
+                },
+                std::move(kernel));
+          },
+          "warp"_a, "kernel"_a, "warp(x) returns (y, dy/dx).")
+      .def_static(
+          "change_of_variables",
+          [](nb::callable feature, int input_dimension,
+             gpr::KernelExpr kernel) {
+            return gpr::Kernel::changeOfVariables(
+                [feature](const Eigen::VectorXd &input, Eigen::VectorXd &value,
+                          Eigen::MatrixXd &jacobian) {
+                  nb::gil_scoped_acquire guard;
+                  nb::tuple out = nb::cast<nb::tuple>(feature(input));
+                  value = nb::cast<Eigen::VectorXd>(out[0]);
+                  jacobian = nb::cast<Eigen::MatrixXd>(out[1]);
+                },
+                input_dimension, std::move(kernel));
+          },
+          "feature"_a, "input_dimension"_a, "kernel"_a)
+      .def_static("inverse_distance", &gpr::Kernel::inverseDistance,
+                  "configuration"_a, "feature_kernel"_a)
+      .def_static("internal_coordinates", &gpr::Kernel::internalCoordinates,
+                  "chart"_a, "feature_kernel"_a)
+      .def_static(
+          "invariant_swap",
+          [](gpr::KernelExpr kernel, int first, int second, int dimension) {
+            return kernel * gpr::Kernel::invariant(gpr::InvariantGroup::swap(
+                                first, second, dimension));
+          },
+          "kernel"_a, "first"_a, "second"_a, "dimension"_a)
+      .def_static(
+          "periodize",
+          [](gpr::KernelExpr kernel,
+             const std::vector<std::vector<double>> &shifts) {
+            std::vector<Eigen::VectorXd> group;
+            group.reserve(shifts.size());
+            for (const auto &shift : shifts) {
+              Eigen::VectorXd row(static_cast<Eigen::Index>(shift.size()));
+              for (Eigen::Index i = 0; i < row.size(); ++i)
+                row[i] = shift[static_cast<std::size_t>(i)];
+              group.push_back(std::move(row));
+            }
+            return kernel * gpr::Kernel::periodize(std::move(group));
+          },
+          "kernel"_a, "shifts"_a);
+
+  nb::class_<gpr::geometry::CoordinateChart>(m, "CoordinateChart");
+  nb::class_<gpr::geometry::AffineCoordinateChart,
+             gpr::geometry::CoordinateChart>(m, "AffineCoordinateChart")
+      .def(nb::init<Eigen::VectorXd, const Eigen::MatrixXd &>(), "anchor"_a,
+           "constraint_jacobian"_a);
+
+  nb::class_<gpr::PriorExpr>(m, "PriorExpr")
+      .def(
+          "apply",
+          [](const gpr::PriorExpr &prior, gpr::GaussianProcessRegression &gp) {
+            prior.apply(gp);
+          },
+          "gp"_a)
+      .def(
+          "apply_carry",
+          [](const gpr::PriorExpr &prior, atmd::AtomicDimer &dimer,
+             gpr::GaussianProcessRegression &band) {
+            prior.apply(dimer, band);
+          },
+          "dimer"_a, "band"_a)
+      .def(
+          "with_kernel",
+          [](const gpr::PriorExpr &prior, const gpr::KernelExpr &kernel) {
+            return prior + kernel;
+          },
+          "kernel"_a)
+      .def(
+          "multifidelity_covariance",
+          [](const gpr::PriorExpr &prior, int left_fidelity, int right_fidelity,
+             const Eigen::MatrixXd &left, const Eigen::MatrixXd &right,
+             int left_channel, int right_channel) {
+            const gpr::KennedyOHagan *koh = prior.multiFidelity();
+            if (!koh)
+              throw std::invalid_argument("prior is not multi-fidelity");
+            const auto fid = [](int b) {
+              return b == 0 ? gpr::KennedyOHagan::Fidelity::Low
+                            : gpr::KennedyOHagan::Fidelity::High;
+            };
+            return koh->covarianceBlock(fid(left_fidelity), fid(right_fidelity),
+                                        left, right, left_channel,
+                                        right_channel);
+          },
+          "left_fidelity"_a, "right_fidelity"_a, "left"_a, "right"_a,
+          "left_channel"_a = -1, "right_channel"_a = -1)
+      .def("__add__",
+           [](const gpr::PriorExpr &prior, const gpr::KernelExpr &kernel) {
+             return prior + kernel;
+           });
+
+  nb::class_<gpr::Prior>(m, "Prior")
+      .def_static("mean_constant", &gpr::Prior::constantMean, "value"_a)
+      .def_static(
+          "mean_linear",
+          [](const std::vector<double> &slope, double intercept) {
+            Eigen::VectorXd s(static_cast<Eigen::Index>(slope.size()));
+            for (Eigen::Index i = 0; i < s.size(); ++i)
+              s[i] = slope[static_cast<std::size_t>(i)];
+            return gpr::Prior::linearMean(std::move(s), intercept);
+          },
+          "slope"_a, "intercept"_a = 0.0)
+      .def_static("mean_lj", [] { return gpr::Prior::mean(gpr::rgpot_lj); })
+      .def_static("mean_eam_al",
+                  [] { return gpr::Prior::mean(gpr::rgpot_eam_al); })
+      .def_static(
+          "mean_rgpot",
+          [](const std::string &backend, double scale) {
+            return gpr::Prior::mean(backend, scale);
+          },
+          "backend"_a, "scale"_a = 1.0)
+      .def_static(
+          "mean_potential",
+          [](const pot::PotentialWrapper &pot,
+             const gpr::AtomsConfiguration &atoms, double scale) {
+            return gpr::Prior::mean(
+                gpr::priors::PriorMean::potential(pot, atoms, scale));
+          },
+          "pot"_a, "atoms"_a, "scale"_a = 1.0)
+      .def_static("multifidelity", &gpr::Prior::multifidelity, "rho"_a, "low"_a,
+                  "delta"_a)
+      .def_static("product_of_experts", &gpr::Prior::productOfExperts)
+      .def_static("generalized_product_of_experts",
+                  &gpr::Prior::generalizedProductOfExperts, "beta"_a)
+      .def_static("bayesian_committee", &gpr::Prior::bayesianCommittee)
+      .def_static("robust_bayesian_committee",
+                  &gpr::Prior::robustBayesianCommittee,
+                  "beta"_a = std::vector<double>{})
+      .def_static(
+          "hierarchical",
+          [](const std::vector<double> &mu, double s2) {
+            Eigen::VectorXd mean(static_cast<Eigen::Index>(mu.size()));
+            for (Eigen::Index i = 0; i < mean.size(); ++i)
+              mean[i] = mu[static_cast<std::size_t>(i)];
+            return gpr::Prior::hierarchical(std::move(mean), s2);
+          },
+          "mu_log"_a, "s2"_a)
+      .def_static("carry_posterior", &gpr::Prior::carryPosterior);
+
+  nb::class_<gpr::KennedyOHaganModel>(m, "KennedyOHaganModel")
+      .def(
+          "__init__",
+          [](gpr::KennedyOHaganModel *t, gpr::KohKernelFamily low_kernel,
+             gpr::KohKernelFamily discrepancy_kernel, bool ard, bool learn_rho,
+             bool learn_noise, double rho, double low_noise_variance,
+             double high_noise_variance) {
+            gpr::KennedyOHaganConfig cfg;
+            cfg.low_kernel = low_kernel;
+            cfg.discrepancy_kernel = discrepancy_kernel;
+            cfg.ard = ard;
+            cfg.learn_rho = learn_rho;
+            cfg.learn_noise = learn_noise;
+            cfg.rho = rho;
+            cfg.low_noise_variance = low_noise_variance;
+            cfg.high_noise_variance = high_noise_variance;
+            new (t) gpr::KennedyOHaganModel(cfg);
+          },
+          "low_kernel"_a = gpr::KohKernelFamily::SquaredExponential,
+          "discrepancy_kernel"_a = gpr::KohKernelFamily::SquaredExponential,
+          "ard"_a = false, "learn_rho"_a = true, "learn_noise"_a = false,
+          "rho"_a = 1.0, "low_noise_variance"_a = 1e-8,
+          "high_noise_variance"_a = 1e-8)
+      .def(
+          "fit_scalar",
+          [](gpr::KennedyOHaganModel &self, const Eigen::MatrixXd &x_low,
+             const Eigen::VectorXd &e_low, const Eigen::MatrixXd &x_high,
+             const Eigen::VectorXd &e_high, bool optimize) {
+            self.setScalarData(x_low, e_low, x_high, e_high);
+            const bool ok =
+                optimize ? self.optimizeHyperparameters() : self.fit();
+            if (!ok)
+              raise_gpridge("CholeskyError",
+                            "Kennedy-O'Hagan conditioning failed");
+          },
+          "x_low"_a, "e_low"_a, "x_high"_a, "e_high"_a, "optimize"_a = true)
+      .def(
+          "fit",
+          [](gpr::KennedyOHaganModel &self, const Eigen::MatrixXd &x_low,
+             const Eigen::VectorXd &e_low, const Eigen::MatrixXd &g_low,
+             const Eigen::MatrixXd &x_high, const Eigen::VectorXd &e_high,
+             const Eigen::MatrixXd &g_high, bool optimize) {
+            self.setData(x_low, e_low, g_low, x_high, e_high, g_high);
+            const bool ok =
+                optimize ? self.optimizeHyperparameters() : self.fit();
+            if (!ok)
+              raise_gpridge("CholeskyError",
+                            "Kennedy-O'Hagan conditioning failed");
+          },
+          "x_low"_a, "e_low"_a, "g_low"_a, "x_high"_a, "e_high"_a, "g_high"_a,
+          "optimize"_a = true)
+      .def(
+          "fit_surface_scalar",
+          [](gpr::KennedyOHaganModel &self, const std::string &backend,
+             const gpr::AtomsConfiguration &atoms,
+             const Eigen::MatrixXd &x_high, const Eigen::VectorXd &e_high,
+             double scale, bool optimize) {
+            auto surf = gpr::priors::PriorMean::rgpot(backend, atoms, scale);
+            self.setSurfaceScalarData(surf.get(), x_high, e_high);
+            const bool ok =
+                optimize ? self.optimizeHyperparameters() : self.fit();
+            if (!ok)
+              raise_gpridge("CholeskyError",
+                            "Kennedy-O'Hagan surface conditioning failed");
+          },
+          "backend"_a, "atoms"_a, "x_high"_a, "e_high"_a, "scale"_a = 1.0,
+          "optimize"_a = true)
+      .def(
+          "predict_scalar",
+          [](const gpr::KennedyOHaganModel &self,
+             const Eigen::MatrixXd &queries) {
+            Eigen::VectorXd mean;
+            Eigen::VectorXd var;
+            self.predictScalar(queries, mean, var);
+            return std::make_pair(mean, var);
+          },
+          "queries"_a)
+      .def(
+          "predict",
+          [](const gpr::KennedyOHaganModel &self,
+             const Eigen::MatrixXd &queries) {
+            Eigen::VectorXd em;
+            Eigen::VectorXd ev;
+            Eigen::MatrixXd gm;
+            Eigen::MatrixXd gv;
+            self.predict(queries, em, ev, gm, gv);
+            return std::make_tuple(em, ev, gm, gv);
+          },
+          "queries"_a)
+      .def_prop_ro("rho", &gpr::KennedyOHaganModel::rho);
+
+  nb::class_<gpr::PosteriorCommittee>(m, "PosteriorCommittee")
+      .def(nb::init<gpr::ExpertMergeRule, std::vector<double>>(),
+           "rule"_a = gpr::ExpertMergeRule::RBCM,
+           "weights"_a = std::vector<double>{})
+      .def(
+          "add_expert",
+          [](gpr::PosteriorCommittee &self,
+             gpr::GaussianProcessRegression &gp) {
+            self.addExpert(std::shared_ptr<gpr::GaussianProcessRegression>(
+                &gp, [](gpr::GaussianProcessRegression *) {}));
+          },
+          "gp"_a, nb::keep_alive<1, 2>())
+      .def(
+          "predict",
+          [](const gpr::PosteriorCommittee &self,
+             const Eigen::VectorXd &positions) {
+            double e = 0.0;
+            double ev = 0.0;
+            Eigen::VectorXd g;
+            Eigen::VectorXd gv;
+            self.predict(positions, e, g, ev, gv);
+            return std::make_tuple(e, g, ev, gv);
+          },
+          "positions"_a)
+      .def("learn_weights", &gpr::PosteriorCommittee::learnWeights,
+           "calibration_data"_a);
+
+  // =================================================================  // NEB driver bindings -- gpr::neb::gpNEB and friends
   // ========================================================================
   // Lets users build + run a GP-NEB chain from Python without shelling
   // out to the gprn binary. Pairs with the GPRCalculator wrapper so the
@@ -3093,6 +3482,8 @@ NB_MODULE(_core, m) {
               "Baker board uses GPRD_ZBL.")
       .def_rw("seed_full_chain", &gpr::neb::GPNEBConfig::seed_full_chain,
               "Seed the GP from the full initial chain (classic board option).")
+      .def_rw("prior_merge", &gpr::neb::GPNEBConfig::prior_merge,
+              "Residual prior merge. Empty or off is disabled.")
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
       .def_rw("oie_fixed_point_measured_step",
               &gpr::neb::GPNEBConfig::oie_fixed_point_measured_step)
@@ -5074,6 +5465,79 @@ NB_MODULE(_core, m) {
             return nb::make_tuple(report.summary.calibration_scale, scores);
           },
           "nominal_probability"_a);
+=======
+  auto make_experts_vec = [](const std::vector<double> &means,
+                             const std::vector<double> &variances) {
+    if (means.size() != variances.size())
+      throw std::invalid_argument("expert means and variances differ");
+    std::vector<gpr::GaussianExpert> experts(means.size());
+    for (std::size_t i = 0; i < means.size(); ++i)
+      experts[i] = {means[i], variances[i]};
+    return experts;
+  };
+
+  m.def(
+      "product_of_experts",
+      [make_experts_vec](const std::vector<double> &means,
+                         const std::vector<double> &variances) {
+        const auto pred =
+            gpr::productOfExperts(make_experts_vec(means, variances));
+        return std::make_pair(pred.mean, pred.variance);
+      },
+      "means"_a, "variances"_a);
+
+  m.def(
+      "generalized_product_of_experts",
+      [make_experts_vec](const std::vector<double> &means,
+                         const std::vector<double> &variances,
+                         const std::vector<double> &beta) {
+        const auto pred = gpr::generalizedProductOfExperts(
+            make_experts_vec(means, variances), beta);
+        return std::make_pair(pred.mean, pred.variance);
+      },
+      "means"_a, "variances"_a, "beta"_a);
+
+  m.def(
+      "bayesian_committee_machine",
+      [make_experts_vec](const std::vector<double> &means,
+                         const std::vector<double> &variances,
+                         double prior_mean, double prior_variance) {
+        const auto pred = gpr::bayesianCommitteeMachine(
+            make_experts_vec(means, variances), {prior_mean, prior_variance});
+        return std::make_pair(pred.mean, pred.variance);
+      },
+      "means"_a, "variances"_a, "prior_mean"_a, "prior_variance"_a);
+
+  m.def(
+      "robust_bayesian_committee_machine",
+      [make_experts_vec](const std::vector<double> &means,
+                         const std::vector<double> &variances,
+                         double prior_mean, double prior_variance,
+                         const std::vector<double> &beta) {
+        const auto pred = gpr::robustBayesianCommitteeMachine(
+            make_experts_vec(means, variances), {prior_mean, prior_variance},
+            beta);
+        return std::make_pair(pred.mean, pred.variance);
+      },
+      "means"_a, "variances"_a, "prior_mean"_a, "prior_variance"_a,
+      "beta"_a = std::vector<double>{});
+
+  m.def(
+      "learn_expert_weights",
+      [](const Eigen::VectorXd &targets, const Eigen::MatrixXd &expert_means,
+         const Eigen::MatrixXd &expert_variances, std::size_t max_iterations) {
+        return gpr::learnExpertWeights(targets, expert_means, expert_variances,
+                                       max_iterations);
+      },
+      "targets"_a, "expert_means"_a, "expert_variances"_a,
+      "max_iterations"_a = 100);
+
+  m.def(
+      "apply_prior_merge",
+      [](const std::string &name, gpr::GaussianProcessRegression &gp) {
+        gpr::applyPriorMerge(name, gp);
+      },
+      "name"_a, "gp"_a);
 
   m.attr("__version__") = gpr_version();
 }

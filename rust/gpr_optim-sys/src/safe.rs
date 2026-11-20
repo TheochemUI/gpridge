@@ -99,6 +99,8 @@ pub fn abi_check() -> Result<()> {
     }
 }
 
+pub use abi_check as check_abi;
+
 pub fn version() -> String {
     unsafe { cstr_to_string(raw::gpr_version()) }
 }
@@ -2737,4 +2739,532 @@ pub fn oracle_leps(positions: &[f64; 2]) -> (f64, [f64; 2]) {
         );
     }
     (e, g)
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ExpertMergeRule {
+    Poe = 0,
+    Gpoe = 1,
+    Bcm = 2,
+    Rbcm = 3,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum KohKernel {
+    SquaredExponential = 0,
+    Matern52 = 1,
+}
+
+pub struct KernelExpr {
+    ptr: raw::gpr_kernel_t,
+}
+
+impl KernelExpr {
+    fn from_raw(ptr: raw::gpr_kernel_t) -> Result<Self> {
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr })
+        }
+    }
+
+    pub fn as_ptr(&self) -> raw::gpr_kernel_t {
+        self.ptr
+    }
+
+    pub fn squared_exponential(lengths: &[f64], variance: f64) -> Result<Self> {
+        let n = len_to_i32(lengths.len(), "lengths")?;
+        Self::from_raw(unsafe { raw::gpr_kernel_squared_exponential(lengths.as_ptr(), n, variance) })
+    }
+
+    pub fn matern52(lengths: &[f64], variance: f64) -> Result<Self> {
+        let n = len_to_i32(lengths.len(), "lengths")?;
+        Self::from_raw(unsafe { raw::gpr_kernel_matern52(lengths.as_ptr(), n, variance) })
+    }
+
+    pub fn constant(variance: f64, dimension: i32) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_kernel_constant(variance, dimension) })
+    }
+
+    pub fn linear(variances: &[f64], offset: Option<&[f64]>) -> Result<Self> {
+        let n = len_to_i32(variances.len(), "variances")?;
+        if let Some(off) = offset {
+            if off.len() != variances.len() {
+                return Err(invalid_arg("offset length disagrees with variances"));
+            }
+        }
+        let off_ptr = offset.map_or(ptr::null(), |o| o.as_ptr());
+        Self::from_raw(unsafe { raw::gpr_kernel_linear(variances.as_ptr(), off_ptr, n) })
+    }
+
+    pub fn sum(&self, other: &Self) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_kernel_sum(self.ptr, other.ptr) })
+    }
+
+    pub fn product(&self, other: &Self) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_kernel_product(self.ptr, other.ptr) })
+    }
+
+    pub fn scale(&self, factor: f64) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_kernel_scale(factor, self.ptr) })
+    }
+
+    pub fn active_dims(&self, dims: &[i32], ambient_dim: i32) -> Result<Self> {
+        let n = len_to_i32(dims.len(), "dims")?;
+        Self::from_raw(unsafe { raw::gpr_kernel_active_dims(self.ptr, dims.as_ptr(), n, ambient_dim) })
+    }
+
+    pub fn species_active_dims(&self, atoms: &Atoms, atomic_number: i32) -> Result<Self> {
+        Self::from_raw(unsafe {
+            raw::gpr_kernel_species_active_dims(self.ptr, atoms.as_ptr(), atomic_number)
+        })
+    }
+
+    /// # Safety
+    /// `warp` and `user` must stay valid for all evaluations of the returned kernel.
+    pub unsafe fn warp_raw(&self, warp: raw::gpr_warp_fn, user: *mut c_void) -> Result<Self> {
+        Self::from_raw(raw::gpr_kernel_warp(self.ptr, warp, user))
+    }
+
+    /// # Safety
+    /// `feature` and `user` must stay valid for all evaluations of the returned kernel.
+    pub unsafe fn change_of_variables_raw(
+        &self,
+        n_in: i32,
+        n_feat: i32,
+        feature: raw::gpr_feature_fn,
+        user: *mut c_void,
+    ) -> Result<Self> {
+        Self::from_raw(raw::gpr_kernel_change_of_variables(
+            self.ptr, n_in, n_feat, feature, user,
+        ))
+    }
+
+    pub fn inverse_distance(&self, atoms: &Atoms) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_kernel_inverse_distance(self.ptr, atoms.as_ptr()) })
+    }
+
+    pub fn invariant_swap(&self, i: i32, j: i32, dimension: i32) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_kernel_invariant_swap(self.ptr, i, j, dimension) })
+    }
+
+    pub fn periodize(&self, shifts: &[f64], n_shifts: i32, dimension: i32) -> Result<Self> {
+        if n_shifts <= 0 || dimension <= 0 {
+            return Err(invalid_arg("n_shifts and dimension must be positive"));
+        }
+        let needed = (n_shifts as usize)
+            .checked_mul(dimension as usize)
+            .ok_or_else(|| invalid_arg("shifts shape overflows"))?;
+        if shifts.len() < needed {
+            return Err(invalid_arg("shifts buffer is undersized"));
+        }
+        Self::from_raw(unsafe {
+            raw::gpr_kernel_periodize(self.ptr, shifts.as_ptr(), n_shifts, dimension)
+        })
+    }
+
+    pub fn covariance(
+        &self,
+        left: &[f64],
+        n_left: i32,
+        right: &[f64],
+        n_right: i32,
+        n_cols: i32,
+        left_channel: i32,
+        right_channel: i32,
+    ) -> Result<Vec<f64>> {
+        if n_left < 0 || n_right < 0 || n_cols <= 0 {
+            return Err(invalid_arg("covariance dimensions must be valid"));
+        }
+        let out_len = (n_left as usize)
+            .checked_mul(n_right as usize)
+            .ok_or_else(|| invalid_arg("covariance output size overflows"))?;
+        let mut out = vec![0.0f64; out_len];
+        check(unsafe {
+            raw::gpr_kernel_covariance_checked(
+                self.ptr,
+                left.as_ptr(),
+                left.len(),
+                n_left,
+                right.as_ptr(),
+                right.len(),
+                n_right,
+                n_cols,
+                left_channel,
+                right_channel,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        })?;
+        Ok(out)
+    }
+}
+
+impl Drop for KernelExpr {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_kernel_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
+
+pub struct PriorExpr {
+    ptr: raw::gpr_prior_t,
+}
+
+impl PriorExpr {
+    fn from_raw(ptr: raw::gpr_prior_t) -> Result<Self> {
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr })
+        }
+    }
+
+    pub fn as_ptr(&self) -> raw::gpr_prior_t {
+        self.ptr
+    }
+
+    pub fn mean_constant(value: f64) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_prior_mean_constant(value) })
+    }
+
+    pub fn mean_linear(slope: &[f64], intercept: f64) -> Result<Self> {
+        let n = len_to_i32(slope.len(), "slope")?;
+        Self::from_raw(unsafe { raw::gpr_prior_mean_linear(slope.as_ptr(), n, intercept) })
+    }
+
+    pub fn mean_rgpot(backend: &str, scale: f64) -> Result<Self> {
+        let c_name = to_cstring(backend)?;
+        Self::from_raw(unsafe { raw::gpr_prior_mean_rgpot(c_name.as_ptr(), scale) })
+    }
+
+    pub fn mean_potential(pot: &Potential, atoms: &Atoms, scale: f64) -> Result<Self> {
+        Self::from_raw(unsafe {
+            raw::gpr_prior_mean_potential(pot.as_ptr(), atoms.as_ptr(), scale)
+        })
+    }
+
+    pub fn multifidelity(rho: f64, low: &KernelExpr, delta: &KernelExpr) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_prior_multifidelity(rho, low.as_ptr(), delta.as_ptr()) })
+    }
+
+    pub fn with_kernel(&self, kernel: &KernelExpr) -> Result<Self> {
+        Self::from_raw(unsafe { raw::gpr_prior_with_kernel(self.ptr, kernel.as_ptr()) })
+    }
+
+    pub fn multifidelity_covariance(
+        &self,
+        left_fidelity: i32,
+        right_fidelity: i32,
+        left: &[f64],
+        n_left: i32,
+        right: &[f64],
+        n_right: i32,
+        n_cols: i32,
+        left_channel: i32,
+        right_channel: i32,
+    ) -> Result<Vec<f64>> {
+        if n_left < 0 || n_right < 0 || n_cols <= 0 {
+            return Err(invalid_arg("covariance dimensions invalid"));
+        }
+        let out_len = (n_left as usize)
+            .checked_mul(n_right as usize)
+            .ok_or_else(|| invalid_arg("output size overflows"))?;
+        let mut out = vec![0.0f64; out_len];
+        check(unsafe {
+            raw::gpr_prior_multifidelity_covariance_checked(
+                self.ptr,
+                left_fidelity,
+                right_fidelity,
+                left.as_ptr(),
+                left.len(),
+                n_left,
+                right.as_ptr(),
+                right.len(),
+                n_right,
+                n_cols,
+                left_channel,
+                right_channel,
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        })?;
+        Ok(out)
+    }
+}
+
+impl Drop for PriorExpr {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_prior_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
+
+impl Model {
+    pub fn set_prior(&mut self, prior: &PriorExpr) -> Result<()> {
+        check(unsafe { raw::gpr_model_set_prior(self.ptr, prior.as_ptr()) })
+    }
+
+    pub fn set_prior_merge(&mut self, name: &str) -> Result<()> {
+        let c_name = to_cstring(name)?;
+        check(unsafe { raw::gpr_model_set_prior_merge(self.ptr, c_name.as_ptr()) })
+    }
+}
+
+pub fn merge_experts(
+    rule: ExpertMergeRule,
+    means: &[f64],
+    variances: &[f64],
+    beta: Option<&[f64]>,
+    prior_mean: f64,
+    prior_variance: f64,
+) -> Result<(f64, f64)> {
+    let n = len_to_i32(means.len(), "means")?;
+    let (beta_ptr, beta_len) = beta.map_or((ptr::null(), 0), |b| (b.as_ptr(), b.len()));
+    let mut m = 0.0f64;
+    let mut v = 0.0f64;
+    check(unsafe {
+        raw::gpr_prior_merge_experts_checked(
+            rule as c_int,
+            means.as_ptr(),
+            means.len(),
+            variances.as_ptr(),
+            variances.len(),
+            beta_ptr,
+            beta_len,
+            n,
+            prior_mean,
+            prior_variance,
+            &mut m,
+            &mut v,
+        )
+    })?;
+    Ok((m, v))
+}
+
+pub fn learn_expert_weights(
+    targets: &[f64],
+    expert_means: &[f64],
+    expert_variances: &[f64],
+    n_obs: i32,
+    n_experts: i32,
+) -> Result<Vec<f64>> {
+    if n_experts <= 0 {
+        return Err(invalid_arg("n_experts must be positive"));
+    }
+    let mut out = vec![0.0f64; n_experts as usize];
+    check(unsafe {
+        raw::gpr_prior_learn_expert_weights_checked(
+            targets.as_ptr(),
+            targets.len(),
+            expert_means.as_ptr(),
+            expert_means.len(),
+            expert_variances.as_ptr(),
+            expert_variances.len(),
+            n_obs,
+            n_experts,
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    })?;
+    Ok(out)
+}
+
+pub struct KohModel {
+    ptr: raw::gpr_koh_t,
+}
+
+impl KohModel {
+    pub fn new(
+        low_kernel: KohKernel,
+        discrepancy_kernel: KohKernel,
+        ard: bool,
+        learn_rho: bool,
+        learn_noise: bool,
+        rho: f64,
+        low_noise_var: f64,
+        high_noise_var: f64,
+    ) -> Result<Self> {
+        let ptr = unsafe {
+            raw::gpr_koh_create(
+                low_kernel as c_int,
+                discrepancy_kernel as c_int,
+                i32::from(ard),
+                i32::from(learn_rho),
+                i32::from(learn_noise),
+                rho,
+                low_noise_var,
+                high_noise_var,
+            )
+        };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr })
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn fit_scalar(
+        &self,
+        x_low: &[f64],
+        e_low: &[f64],
+        n_low: i32,
+        x_high: &[f64],
+        e_high: &[f64],
+        n_high: i32,
+        n_dims: i32,
+        optimize: bool,
+    ) -> Result<()> {
+        check(unsafe {
+            raw::gpr_koh_fit_checked(
+                self.ptr,
+                x_low.as_ptr(),
+                x_low.len(),
+                e_low.as_ptr(),
+                e_low.len(),
+                ptr::null(),
+                0,
+                n_low,
+                x_high.as_ptr(),
+                x_high.len(),
+                e_high.as_ptr(),
+                e_high.len(),
+                ptr::null(),
+                0,
+                n_high,
+                n_dims,
+                i32::from(optimize),
+            )
+        })
+    }
+
+    pub fn fit_surface_scalar(
+        &self,
+        low_prior: &PriorExpr,
+        atoms: Option<&Atoms>,
+        x_high: &[f64],
+        e_high: &[f64],
+        n_high: i32,
+        n_dims: i32,
+        optimize: bool,
+    ) -> Result<()> {
+        check(unsafe {
+            raw::gpr_koh_fit_surface_checked(
+                self.ptr,
+                low_prior.as_ptr(),
+                atoms.map_or(ptr::null_mut(), |a| a.as_ptr()),
+                x_high.as_ptr(),
+                x_high.len(),
+                e_high.as_ptr(),
+                e_high.len(),
+                ptr::null(),
+                0,
+                n_high,
+                n_dims,
+                i32::from(optimize),
+            )
+        })
+    }
+
+    pub fn predict_scalar(&self, queries: &[f64], n_queries: i32, n_dims: i32) -> Result<(Vec<f64>, Vec<f64>)> {
+        if n_queries < 0 || n_dims <= 0 {
+            return Err(invalid_arg("invalid query dimensions"));
+        }
+        let nq = n_queries as usize;
+        let mut mean = vec![0.0f64; nq];
+        let mut var = vec![0.0f64; nq];
+        check(unsafe {
+            raw::gpr_koh_predict_checked(
+                self.ptr,
+                queries.as_ptr(),
+                queries.len(),
+                n_queries,
+                n_dims,
+                mean.as_mut_ptr(),
+                mean.len(),
+                var.as_mut_ptr(),
+                var.len(),
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                0,
+            )
+        })?;
+        Ok((mean, var))
+    }
+
+    pub fn rho(&self) -> Result<f64> {
+        let mut r = 0.0f64;
+        check(unsafe { raw::gpr_koh_get_rho(self.ptr, &mut r) })?;
+        Ok(r)
+    }
+}
+
+impl Drop for KohModel {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_koh_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
+
+pub struct Committee {
+    ptr: raw::gpr_committee_t,
+}
+
+impl Committee {
+    pub fn new(rule: ExpertMergeRule, weights: Option<&[f64]>) -> Result<Self> {
+        let (w_ptr, w_len, n_w) = match weights {
+            Some(w) => (w.as_ptr(), w.len(), len_to_i32(w.len(), "weights")?),
+            None => (ptr::null(), 0, 0),
+        };
+        let ptr = unsafe { raw::gpr_committee_create(rule as c_int, w_ptr, w_len, n_w) };
+        if ptr.is_null() {
+            Err(last_error_err())
+        } else {
+            Ok(Self { ptr })
+        }
+    }
+
+    pub fn add_model(&mut self, model: &Model) -> Result<()> {
+        check(unsafe { raw::gpr_committee_add_model(self.ptr, model.ptr) })
+    }
+
+    pub fn predict(&self, query: &[f64]) -> Result<(f64, f64, Vec<f64>, Vec<f64>)> {
+        let n_dims = len_to_i32(query.len(), "query")?;
+        let mut e = 0.0f64;
+        let mut ev = 0.0f64;
+        let mut g = vec![0.0f64; query.len()];
+        let mut gv = vec![0.0f64; query.len()];
+        check(unsafe {
+            raw::gpr_committee_predict_checked(
+                self.ptr,
+                query.as_ptr(),
+                query.len(),
+                n_dims,
+                &mut e,
+                &mut ev,
+                g.as_mut_ptr(),
+                g.len(),
+                gv.as_mut_ptr(),
+                gv.len(),
+            )
+        })?;
+        Ok((e, ev, g, gv))
+    }
+}
+
+impl Drop for Committee {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { raw::gpr_committee_destroy(self.ptr) };
+            self.ptr = ptr::null_mut();
+        }
+    }
 }

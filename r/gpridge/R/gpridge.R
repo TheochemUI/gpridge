@@ -559,6 +559,12 @@ gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
     GPR_C_ABI_MINOR = 17L,
+    GPR_EXPERT_POE = 0L,
+    GPR_EXPERT_GPOE = 1L,
+    GPR_EXPERT_BCM = 2L,
+    GPR_EXPERT_RBCM = 3L,
+    GPR_KOH_KERNEL_SE = 0L,
+    GPR_KOH_KERNEL_MATERN52 = 1L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -662,6 +668,8 @@ last_error_copy <- function(capacity = 256L) {
 }
 #' @export
 last_status <- function() .Call("gpridge_last_status", PACKAGE = "gpridge")
+#' @export
+prior_evaluations <- function() .Call("gpridge_prior_evaluations", PACKAGE = "gpridge")
 #' @export
 backend_requires_mpi <- function() .Call("gpridge_backend_requires_mpi", PACKAGE = "gpridge")
 #' @export
