@@ -51,6 +51,11 @@ dependencies = [
     ('magma', '2.10.0', versionsuffix),
     ('Kokkos', version, versionsuffix),
 ]
+
+configopts = ' '.join([
+    '-DKokkosKernels_ENABLE_TPL_BLAS=ON',
+    '-DKokkosKernels_ENABLE_TPL_MAGMA=ON',
+])
 """
 
 
@@ -111,6 +116,18 @@ class PicVariantTest(unittest.TestCase):
                 ("Kokkos", "5.1.1", "-CUDA-%(cudaver)s-pic"),
             ],
         )
+
+    def test_device_kernels_enable_cublas(self):
+        values = evaluate(PIC.pic_variant(KERNELS_CUDA))
+        self.assertEqual(
+            values["configopts"].split(),
+            [
+                "-DKokkosKernels_ENABLE_TPL_BLAS=ON",
+                "-DKokkosKernels_ENABLE_TPL_MAGMA=ON",
+                "-DKokkosKernels_ENABLE_TPL_CUBLAS=ON",
+            ],
+        )
+        self.assertNotIn("configopts", evaluate(PIC.pic_variant(KERNELS)))
 
     def test_a_variant_is_not_derived_twice(self):
         once = PIC.pic_variant(CORE)

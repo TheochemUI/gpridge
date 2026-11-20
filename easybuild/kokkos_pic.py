@@ -99,6 +99,13 @@ def pic_variant(text: str, cuda_arch: str | None = None) -> str:
         text = _TOOLCHAIN.sub(
             lambda m: m[0] + "\ntoolchainopts = {'pic': True}", text, count=1
         )
+    if name == "Kokkos-Kernels" and "CUDA" in original:
+        # GPRidge routes its device products through cuBLAS, which the stock
+        # easyconfig does not enable among the Kokkos Kernels libraries.
+        text = text.rstrip("\n") + (
+            "\n\n# Dense device products of a consumer go through cuBLAS.\n"
+            "configopts += ' -DKokkosKernels_ENABLE_TPL_CUBLAS=ON'\n"
+        )
     if cuda_arch is not None:
         text = text.rstrip("\n") + (
             "\n\n# EESSI demotes CUDA to a build dependency, and the easyblock enables\n"
