@@ -622,6 +622,76 @@ test_that("Bayesian quadrature basis selection round trips", {
   expect_identical(bq_call(bq, "get_basis"), -1)
 })
 
+test_that("Bayesian quadrature bq_call checks enums and bounds", {
+  consts <- gpr_constants()
+  bq <- bq_scenario()
+  invalid <- function(expr) {
+    err <- tryCatch(expr, error = function(e) e)
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+    conditionMessage(err)
+  }
+  bq_call(bq, "set_basis", basis = 0)
+  expect_identical(bq_call(bq, "get_basis"), 0)
+  for (basis in list(0.5, "0", c(0L, 1L), NA_integer_, NULL)) {
+    expect_identical(invalid(bq_call(bq, "set_basis", basis = basis)),
+                     "basis must be a single integer")
+  }
+  expect_identical(bq_call(bq, "get_basis"), 0)
+
+  expect_identical(invalid(bq_call(bq, "integrate", upper = 1)),
+                   "lower must be a numeric vector")
+  expect_identical(invalid(bq_call(bq, "integrate", lower = 0L, upper = 1)),
+                   "lower must be a numeric vector")
+  expect_identical(invalid(bq_call(bq, "integrate", lower = c(0, 0),
+                                   upper = 1)),
+                   "lower must have length 1")
+  expect_identical(invalid(bq_call(bq, "integrate_report", lower = 0,
+                                   upper = c(1, 1))),
+                   "upper must have length 1")
+  expect_identical(invalid(bq_call(bq, "kernel_double_integral", lower = 0)),
+                   "upper must be a numeric vector")
+  expect_identical(invalid(bq_call(bq, "kernel_mean", lower = 0, upper = 1,
+                                   x = matrix(0.3, ncol = 2))),
+                   "x must be a numeric matrix with one column per dimension")
+  expect_identical(invalid(bq_call(bq, "sample_cumulative",
+                                   upper_limits = matrix(1, ncol = 1),
+                                   n_draws = 1L, seed = 1)),
+                   "lower must be a numeric vector")
+  expect_identical(invalid(bq_call(bq, "candidate_variance_reduction",
+                                   lower = 0, upper = "1",
+                                   candidates = matrix(0.5, ncol = 1))),
+                   "upper must be a numeric vector")
+  expect_identical(invalid(bq_call(bq, "train_bounded",
+                                   x = matrix(0.3, ncol = 1), y = 1.5,
+                                   noise_var = 0, lower = c(0, 0), upper = 1)),
+                   "lower must have length 1")
+  expect_identical(bq_call(bq, "n_observations"), 1L)
+
+  gaussian <- consts$GPR_BQ_MEASURE_GAUSSIAN
+  expect_identical(invalid(bq_call(bq, "integrate_measure", kind = 0.5,
+                                   lower = 0, upper = 1)),
+                   "kind must be a single integer")
+  expect_identical(invalid(bq_call(bq, "integrate_uncertainty",
+                                   kind = consts$GPR_BQ_MEASURE_LEBESGUE_BOX)),
+                   "lower must be a numeric vector")
+  expect_identical(invalid(bq_call(bq, "integrate_measure", kind = gaussian,
+                                   mean = c(0.4, 0.5), covariance = 0.09)),
+                   "mean must have length 1")
+  expect_identical(invalid(bq_call(bq, "integrate_measure", kind = gaussian,
+                                   mean = 0.4)),
+                   "covariance must be a numeric vector")
+  expect_identical(invalid(bq_call(bq, "integrate_measure", kind = gaussian,
+                                   lower = "0", mean = 0.4,
+                                   covariance = 0.09)),
+                   "lower must be a numeric vector or NULL")
+  # A Gaussian measure ignores the box, so it may be absent.
+  expect_identical(
+    bq_call(bq, "integrate_measure", kind = as.numeric(gaussian), mean = 0.4,
+            covariance = 0.09),
+    bq_integrate_measure(bq, gaussian, mean = 0.4, covariance = 0.09))
+})
+
 test_that("Bayesian quadrature measures and bases integrate exactly", {
   consts <- gpr_constants()
   bq <- bq_create(list(dimension = 1L, hyper_mode = 0L, magn_sigma2 = 2,

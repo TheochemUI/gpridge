@@ -2735,6 +2735,59 @@ static gpr_bq_t as_bq(SEXP ext)
     return (gpr_bq_t)R_ExternalPtrAddr(ext);
 }
 
+/* Argument errors carry GPR_ERR_INVALID_ARG, the status the C API gives for
+ * the same mistake. */
+static NORET void bq_invalid(const char* what, const char* problem)
+{
+    char msg[256];
+    snprintf(msg, sizeof msg, "%s %s", what, problem);
+    gpr_r_error_msg(GPR_ERR_INVALID_ARG, msg);
+}
+
+/* An enum value: one integer, or one double that holds an integer. */
+static int bq_enum(SEXP x, const char* what)
+{
+    if (Rf_xlength(x) == 1 && TYPEOF(x) == INTSXP &&
+        INTEGER(x)[0] != NA_INTEGER)
+        return INTEGER(x)[0];
+    if (Rf_xlength(x) == 1 && TYPEOF(x) == REALSXP) {
+        const double v = REAL(x)[0];
+        if (R_FINITE(v) && v == floor(v) && v >= INT_MIN && v <= INT_MAX)
+            return (int)v;
+    }
+    bq_invalid(what, "must be a single integer");
+}
+
+static const double* bq_reals(SEXP x, R_xlen_t n, const char* what)
+{
+    char problem[64];
+    if (TYPEOF(x) != REALSXP) bq_invalid(what, "must be a numeric vector");
+    if (Rf_xlength(x) != n) {
+        snprintf(problem, sizeof problem, "must have length %lld",
+                 (long long)n);
+        bq_invalid(what, problem);
+    }
+    return REAL(x);
+}
+
+/* An argument the C API ignores for this measure: NULL or any numeric
+ * vector, passed through unchanged. */
+static const double* bq_ignored_reals(SEXP x, const char* what, size_t* n)
+{
+    *n = 0;
+    if (x == R_NilValue) return NULL;
+    if (TYPEOF(x) != REALSXP)
+        bq_invalid(what, "must be a numeric vector or NULL");
+    *n = (size_t)Rf_xlength(x);
+    return *n > 0 ? REAL(x) : NULL;
+}
+
+static void bq_box(SEXP lower, SEXP upper, int dimension)
+{
+    bq_reals(lower, dimension, "lower");
+    bq_reals(upper, dimension, "upper");
+}
+
 static void bq_finalizer(SEXP ext)
 {
     gpr_bq_t p =
@@ -2877,10 +2930,9 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         upper = list_elt(payload, "upper");
         if (!Rf_isMatrix(x) || TYPEOF(x) != REALSXP)
             Rf_error("x must be numeric matrix");
-        if (TYPEOF(lower) != REALSXP || TYPEOF(upper) != REALSXP)
-            Rf_error("lower and upper must be numeric");
         n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
         d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
+        bq_box(lower, upper, d);
         {
             double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
             copy_rows(REAL(x), n, d, rows);
@@ -2972,18 +3024,9 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
             return out;
         }
     }
-    lower = list_elt(payload, "lower");
-    upper = list_elt(payload, "upper");
-    d = Rf_length(lower);
-    if (!strcmp(op, "kernel_double_integral")) {
-        double value;
-        status = gpr_bq_kernel_double_integral_checked(
-            q, REAL(lower), d, REAL(upper), Rf_length(upper), d, &value);
-        if (status) gpr_r_error(status);
-        return scalar_real(value);
-    }
     if (!strcmp(op, "set_basis")) {
-        status = gpr_bq_set_basis(q, INTEGER(list_elt(payload, "basis"))[0]);
+        status =
+            gpr_bq_set_basis(q, bq_enum(list_elt(payload, "basis"), "basis"));
         if (status) gpr_r_error(status);
         return scalar_real(0);
     }
@@ -2993,22 +3036,43 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         if (status) gpr_r_error(status);
         return scalar_real(basis);
     }
+    lower = list_elt(payload, "lower");
+    upper = list_elt(payload, "upper");
+    d = gpr_bq_dimension(q);
+    if (!strcmp(op, "kernel_double_integral")) {
+        double value;
+        bq_box(lower, upper, d);
+        status = gpr_bq_kernel_double_integral_checked(
+            q, REAL(lower), d, REAL(upper), d, d, &value);
+        if (status) gpr_r_error(status);
+        return scalar_real(value);
+    }
     if (!strcmp(op, "integrate_measure") ||
         !strcmp(op, "integrate_uncertainty")) {
-        SEXP kind_sexp = list_elt(payload, "kind");
         SEXP mean_sexp = list_elt(payload, "mean");
         SEXP cov_sexp = list_elt(payload, "covariance");
-        const int kind = INTEGER(kind_sexp)[0];
-        const int dims =
-            kind == GPR_BQ_MEASURE_GAUSSIAN ? Rf_length(mean_sexp) : d;
+        const int kind = bq_enum(list_elt(payload, "kind"), "kind");
+        const double *lo, *hi, *mu, *cov;
+        size_t lo_n = (size_t)d, hi_n = (size_t)d, mu_n = (size_t)d,
+               cov_n = (size_t)d * (size_t)d;
+        if (kind == GPR_BQ_MEASURE_GAUSSIAN) {
+            mu = bq_reals(mean_sexp, d, "mean");
+            cov = bq_reals(cov_sexp, (R_xlen_t)d * d, "covariance");
+            lo = bq_ignored_reals(lower, "lower", &lo_n);
+            hi = bq_ignored_reals(upper, "upper", &hi_n);
+        } else {
+            bq_box(lower, upper, d);
+            lo = REAL(lower);
+            hi = REAL(upper);
+            mu = bq_ignored_reals(mean_sexp, "mean", &mu_n);
+            cov = bq_ignored_reals(cov_sexp, "covariance", &cov_n);
+        }
         if (!strcmp(op, "integrate_measure")) {
             double integral = 0, variance = 0, mass = 0;
             const char* names[] = {"mean", "variance", "measure_mass"};
             status = gpr_bq_integrate_measure_checked(
-                q, kind, REAL(lower), Rf_length(lower), REAL(upper),
-                Rf_length(upper), REAL(mean_sexp), Rf_length(mean_sexp),
-                REAL(cov_sexp), Rf_length(cov_sexp), dims, &integral, &variance,
-                &mass);
+                q, kind, lo, lo_n, hi, hi_n, mu, mu_n, cov, cov_n, d, &integral,
+                &variance, &mass);
             if (status) gpr_r_error(status);
             PROTECT(elts[0] = scalar_real(integral));
             PROTECT(elts[1] = scalar_real(variance));
@@ -3019,9 +3083,7 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
         }
         gpr_bq_uncertainty_t report;
         status = gpr_bq_integrate_uncertainty_checked(
-            q, kind, REAL(lower), Rf_length(lower), REAL(upper),
-            Rf_length(upper), REAL(mean_sexp), Rf_length(mean_sexp),
-            REAL(cov_sexp), Rf_length(cov_sexp), dims, &report);
+            q, kind, lo, lo_n, hi, hi_n, mu, mu_n, cov, cov_n, d, &report);
         if (status) gpr_r_error(status);
         {
             const char* names[] = {"mean",
@@ -3055,9 +3117,9 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     if (!strcmp(op, "integrate")) {
         double mean, variance;
         const char* names[] = {"mean", "variance"};
-        status =
-            gpr_bq_integrate_checked(q, REAL(lower), d, REAL(upper),
-                                     Rf_length(upper), d, &mean, &variance);
+        bq_box(lower, upper, d);
+        status = gpr_bq_integrate_checked(q, REAL(lower), d, REAL(upper), d, d,
+                                          &mean, &variance);
         if (status) gpr_r_error(status);
         PROTECT(elts[0] = scalar_real(mean));
         PROTECT(elts[1] = scalar_real(variance));
@@ -3067,8 +3129,9 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     }
     if (!strcmp(op, "integrate_report")) {
         gpr_bq_integral_report_t r;
+        bq_box(lower, upper, d);
         status = gpr_bq_integrate_report_checked(q, REAL(lower), d, REAL(upper),
-                                                 Rf_length(upper), d, &r);
+                                                 d, d, &r);
         if (status) gpr_r_error(status);
         /* Named fields guarantee the complete decomposition is visible. */
         {
@@ -3111,14 +3174,20 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     }
     if (!strcmp(op, "kernel_mean")) {
         x = list_elt(payload, "x");
+        bq_box(lower, upper, d);
+        if (!Rf_isMatrix(x) || TYPEOF(x) != REALSXP ||
+            INTEGER(Rf_getAttrib(x, R_DimSymbol))[1] != d)
+            bq_invalid("x",
+                       "must be a numeric matrix with one column per "
+                       "dimension");
         n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
         {
             double* rows = (double*)R_alloc((size_t)n * d, sizeof(double));
             copy_rows(REAL(x), n, d, rows);
             PROTECT(out = Rf_allocVector(REALSXP, n));
-            status = gpr_bq_kernel_mean_checked(
-                q, REAL(lower), d, REAL(upper), Rf_length(upper), rows,
-                (size_t)n * d, n, d, REAL(out), n);
+            status = gpr_bq_kernel_mean_checked(q, REAL(lower), d, REAL(upper),
+                                                d, rows, (size_t)n * d, n, d,
+                                                REAL(out), n);
             if (status) gpr_r_error(status);
             UNPROTECT(1);
             return out;
@@ -3153,6 +3222,7 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     /* Cumulative and acquisition operations share matrix-shaped payloads. */
     if (!strcmp(op, "integrate_cumulative") ||
         !strcmp(op, "sample_cumulative")) {
+        bq_reals(lower, d, "lower");
         x = list_elt(payload, "upper_limits");
         n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
         d = INTEGER(Rf_getAttrib(x, R_DimSymbol))[1];
@@ -3190,6 +3260,7 @@ static SEXP gpridge_bq_call(SEXP ext, SEXP operation, SEXP payload)
     }
     if (!strcmp(op, "candidate_variance_reduction") ||
         !strcmp(op, "select_batch_candidates")) {
+        bq_box(lower, upper, d);
         x = list_elt(payload, "candidates");
         noise = list_elt(payload, "noise_var");
         n = INTEGER(Rf_getAttrib(x, R_DimSymbol))[0];
