@@ -150,6 +150,10 @@ program gp_neb_test
   logical :: frozen(n_atoms)
   character(len=256) :: message
   integer :: plain_calls, stat, major, minor, patch
+  ! Two atoms, spring_oracle, max_outer_iter=3 and conv_tol=1.0:
+  ! clang 18 / GCC 13 measure four callbacks.
+  integer, parameter :: measured_default_gp_calls = 4
+  integer, parameter :: default_gp_call_slack = 3
 
   ! Version, ABI, status and introspection.
   call gpr_check_abi()
@@ -256,6 +260,10 @@ program gp_neb_test
   if (stat /= GPR_SUCCESS) error stop 'defaults plus search'
   call path%report(report)
   if (report%gp_used /= 1) error stop 'default search did not use a GP'
+  if (report%callback_calls < measured_default_gp_calls) &
+      error stop 'default search call floor'
+  if (report%callback_calls > measured_default_gp_calls + default_gp_call_slack) &
+      error stop 'default search call slack'
   call path%release()
   plain_config = NEBConfig()
   plain_config%mode = GPR_NEB_STANDARD

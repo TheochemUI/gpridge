@@ -837,6 +837,10 @@ static void harmonic_oracle(int n_coords, const double* x, double* e, double* g,
 
 static void test_defaults_plus_search_runs_gp(void)
 {
+    /* Two atoms, harmonic oracle, max_outer_iter=3 and conv_tol=1.0:
+     * clang 18 / GCC 13 measure four callbacks. */
+    const long kMeasuredDefaultCalls = 4;
+    const long kCallSlack = 3;
     const double reactant[6] = {0.0, 0.0, 0.0, 0.4, 0.0, 0.0};
     const double product[6] = {0.0, 0.0, 0.0, 0.6, 0.0, 0.0};
     gpr_neb_config_t config = gpr_neb_config_defaults();
@@ -855,7 +859,8 @@ static void test_defaults_plus_search_runs_gp(void)
     report.struct_size = sizeof report;
     CHECK(gpr_neb_result_report(result, &report) == GPR_SUCCESS);
     CHECK(report.gp_used == 1);
-    CHECK(report.callback_calls > 0);
+    CHECK(report.callback_calls >= kMeasuredDefaultCalls);
+    CHECK(report.callback_calls <= kMeasuredDefaultCalls + kCallSlack);
     gpr_neb_result_destroy(result);
 }
 
