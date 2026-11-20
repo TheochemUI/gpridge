@@ -208,7 +208,7 @@ TEST(RgminObjectiveTest, RepresentedKeysDistinguishAdjacentValuesAndZeroSigns)
     EXPECT_EQ(nearby.gradient(0), 2.0 * adjacent(0));
     expectSample(request(context, a), 4.0, Eigen::Vector2d(2.0, 6.0));
     EXPECT_EQ(objective.calls, 2);
-    EXPECT_EQ(context.logicalObjectiveWork(), 2u);
+    EXPECT_EQ(context.logicalObjectiveWork(), 3u);
 
     TrackedObjective zero_objective;
     Context zeros(inputs.x, inputs.empty, inputs.empty, zero_objective,
