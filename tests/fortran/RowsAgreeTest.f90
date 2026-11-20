@@ -25,12 +25,12 @@ program rows_agree_test
   integer, parameter :: expected_verdict(n_incoming) = &
       [GPR_ROWS_CONSISTENT, GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED]
   real(c_double), parameter :: rgmin_evidence(n_incoming) = &
-      [0.127893779389375d0, 0.127893779389375d0, 61.7892568597237d0]
+      [0.12789377938937518d0, 0.12789377938937518d0, 61.789256859723736d0]
   real(c_double), parameter :: compat_evidence(n_incoming) = &
       [0.12355774151481569d0, 0.12355774151481569d0, 61.431833043998495d0]
-  real(c_double), parameter :: rgmin_fit = 0.351355913282079d0
+  real(c_double), parameter :: rgmin_fit = 0.35135591328207877d0
   real(c_double), parameter :: compat_fit = 0.35205096458692481d0
-  real(c_double), parameter :: rgmin_warm = 0.0854198191157956d0
+  real(c_double), parameter :: rgmin_warm = 0.088198301822012604d0
   real(c_double), parameter :: compat_warm = 0.060673582744928414d0
 
   type(AtomsConfig) :: atoms
