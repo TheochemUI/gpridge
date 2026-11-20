@@ -20,7 +20,7 @@ The ASan matrix run defaults to =ASAN_DETECT_LEAKS=1=.
 No leak is suppressed: a leak in gpridge code is fixed, and a leak in a subproject is fixed by a patch listed in that subproject's wrap file.
 
 #+begin_src bash :eval no :why full sanitizer matrix + bounded fuzzing
-CC=clang CXX=clang++ FUZZ_SECONDS=60 scripts/run_sanitizer_matrix.sh
+CC=clang CXX=clang++ FUZZ_SECONDS=300 SANITIZER_USE_OPENBLAS=false scripts/run_sanitizer_matrix.sh
 #+end_src
 
 The Python tests run under the same sanitizers with =scripts/run_sanitized_pytest.sh=, which takes a sanitized build tree configured with =-Dwith_python=true= and =-Dwith_ira=false=:
@@ -184,14 +184,14 @@ The Python bindings job of =.github/workflows/c-cpp.yml= runs the test with the 
 * CI
 =.github/workflows/correctness.yml= has two jobs.
 The workflow runs =scripts/run_sanitizer_matrix.sh= with Clang and
-=FUZZ_SECONDS=60=.
+=FUZZ_SECONDS=300=.
 That script configures ASan+UBSan, then TSan and/or MSan where available,
 runs the full meson suite and explicit C API tests for each configured
 sanitizer, and finally fuzzes every parser and checked-C-API target for
 =FUZZ_SECONDS= seconds. Missing fuzz targets or sanitizer build failures are
-hard failures for the matrix job. The TSan leg disables =use_readcon_db= and
-keeps an explicit named expected-failure list (owned by linkcell/readcon-db/
-rgmin). The ASan leg keeps the readcon-core dependency failure and the
-AtomicInducing compact-arithmetic sanitizer drift explicit by name, so the
-matrix still fails on any unexpected regression.
+hard failures for the matrix job. The TSan leg keeps an explicit named
+expected-failure list for external races (linkcell/readcon-core) and the known
+sanitizer-only rgmin numerical drift checks. The ASan leg keeps the rgpot
+external leak and the Fortran GP-NEB sanitizer follow-up explicit by name, so
+the matrix still fails on any unexpected regression.
 A longer local run keeps the same corpora and increases =FUZZ_SECONDS=.
