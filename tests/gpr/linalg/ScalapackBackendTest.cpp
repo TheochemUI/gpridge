@@ -2160,11 +2160,9 @@ TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
     EXPECT_LT((mu_s - mu_d).norm(), 1e-9);
 }
 
-TEST(ScalapackBackendTest,
-     DistributedSymmetricEigenHasSerialFloorAboveHermes187)
+TEST(ScalapackBackendTest, DistributedSymmetricEigenHasNoSerialFloor)
 {
-    EXPECT_GT(gpr::linalg::kMinDistributedSymmetricEigenOrder, 237);
-    EXPECT_LE(gpr::linalg::kMinDistributedSymmetricEigenOrder, 1024);
+    EXPECT_EQ(gpr::linalg::kMinDistributedSymmetricEigenOrder, 1);
 }
 
 TEST(ScalapackBackendTest,
@@ -2241,9 +2239,18 @@ TEST(ScalapackBackendTest,
         distributed.noisyRangeSelfQuadratic(rhs, sigma2);
     const double quad_rel = (distributed_quad - serial_quad).norm() /
                             std::max(1.0, serial_quad.norm());
+    const double regularized_condition_bound =
+        (eig.maxCoeff() + sigma2) / sigma2;
+    const double gamma_n =
+        static_cast<double>(n) * std::numeric_limits<double>::epsilon() /
+        (1.0 - static_cast<double>(n) * std::numeric_limits<double>::epsilon());
+    const double posterior_rel_bound =
+        8.0 * gamma_n * regularized_condition_bound;
 
     EXPECT_LE(kernel_rel, 1.0e-10) << "kernel_rel=" << kernel_rel;
-    EXPECT_LE(mu_rel, 1.0e-10) << "mu_rel=" << mu_rel;
+    EXPECT_LE(mu_rel, posterior_rel_bound)
+        << "mu_rel=" << mu_rel
+        << " backward-stable bound=" << posterior_rel_bound;
     EXPECT_LE(quad_rel, 1.0e-10) << "quad_rel=" << quad_rel;
 }
 #endif
