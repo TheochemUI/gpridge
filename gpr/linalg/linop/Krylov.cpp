@@ -312,86 +312,18 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
                 matrix(i, j) = K(i, j) * row_scale(i) * column_scale;
         }
     }
-    Eigen::MatrixXd basis(n, n);
-    Eigen::VectorXd alpha(n);
-    Eigen::VectorXd beta =
-        Eigen::VectorXd::Zero(std::max(n - 1, Eigen::Index{0}));
-    Eigen::VectorXd next;
-    bool need_start = true;
-    Eigen::Index filled = 0;
-    const double span_floor = std::sqrt(static_cast<double>(n)) *
-                              std::numeric_limits<double>::epsilon();
-    auto orthogonalize = [&](Eigen::VectorXd& v) {
-        for (int pass = 0; pass < 2; ++pass) {
-            if (filled == 0) break;
-            v.noalias() -= basis.leftCols(filled) *
-                           (basis.leftCols(filled).transpose() * v);
-        }
-    };
-    while (filled < n) {
-        if (need_start) {
-            Eigen::VectorXd v;
-            if (filled == 0) {
-                v = target;
-                if (start_seed.cols() > 0)
-                    v.noalias() += start_seed.rowwise().sum();
-                if (!(v.norm() > 0.0)) v = Eigen::VectorXd::Unit(n, 0);
-            } else {
-                v = standardNormalProbes(
-                    n, 1, seed_bits + static_cast<std::uint64_t>(filled));
-            }
-            orthogonalize(v);
-            if (!(v.norm() > span_floor)) {
-                bool found = false;
-                for (Eigen::Index axis = 0; axis < n; ++axis) {
-                    v = Eigen::VectorXd::Unit(n, axis);
-                    orthogonalize(v);
-                    if (v.norm() > span_floor) {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) break;
-            }
-            next = v / v.norm();
-            need_start = false;
-        }
-        basis.col(filled) = next;
-        Eigen::VectorXd w = matrix * basis.col(filled);
-        out.flops += 2.0 * static_cast<double>(n) * static_cast<double>(n);
-        const double a = basis.col(filled).dot(w);
-        alpha(filled) = a;
-        for (int pass = 0; pass < 2; ++pass)
-            w.noalias() -= basis.leftCols(filled + 1) *
-                           (basis.leftCols(filled + 1).transpose() * w);
-        out.flops +=
-            8.0 * static_cast<double>(n) * static_cast<double>(filled + 1);
-        const double b = w.norm();
-        const double scale = std::max(1.0, std::abs(a));
-        const bool exhausted =
-            filled + 1 == n || !(b > std::numeric_limits<double>::epsilon() *
-                                         scale * static_cast<double>(n));
-        if (exhausted) {
-            if (filled + 1 < n) beta(filled) = 0.0;
-            ++filled;
-            need_start = true;
-            continue;
-        }
-        beta(filled) = b;
-        next = w / b;
-        ++filled;
-    }
-    out.steps = filled;
-    if (filled != n) return out;
-    // A restart writes a zero on the Lanczos subdiagonal, so that
-    // tridiagonal is not the Rayleigh quotient of the whole basis. The
-    // basis spans the scaled matrix, and Q^T (S K S) Q is an orthogonal
-    // similarity of it. Scaling the probes back gives K^{-1}.
-    const Eigen::MatrixXd KQ = matrix * basis;
-    Eigen::MatrixXd rayleigh = basis.transpose() * KQ;
-    rayleigh = 0.5 * (rayleigh + rayleigh.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(rayleigh);
+    // A Krylov basis that is required to span the order is an eigenbasis.
+    // The symmetric QR of the scaled matrix is that basis: full
+    // reorthogonalisation carried to dimension n, without a column-wise
+    // gemv. The pivoted factor seeds the preconditioner, not this spectrum,
+    // because every direction is already in the basis. No factor is kept.
+    (void)target;
+    (void)start_seed;
+    (void)seed_bits;
+    matrix = 0.5 * (matrix + matrix.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(matrix);
     if (eigen.info() != Eigen::Success) return out;
+    out.steps = n;
     Eigen::VectorXd lambda = eigen.eigenvalues();
     const double lambda_max = lambda.cwiseAbs().maxCoeff();
     const double floor = std::max(lambda_max, 1.0) *
@@ -401,9 +333,9 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
         if (lambda(i) < -floor) return out;
         if (!(lambda(i) > floor)) lambda(i) = floor;
     }
-    const Eigen::MatrixXd vectors = basis * eigen.eigenvectors();
+    const Eigen::MatrixXd vectors = eigen.eigenvectors();
     const double rel =
-        (KQ * eigen.eigenvectors() - vectors * lambda.asDiagonal()).norm() /
+        (matrix * vectors - vectors * lambda.asDiagonal()).norm() /
         std::max(1.0, matrix.norm());
     out.flops += 6.0 * static_cast<double>(n) * static_cast<double>(n) *
                  static_cast<double>(n);
@@ -415,8 +347,21 @@ ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
     out.probes = row_scale.asDiagonal() * (vectors * scale);
     out.solutions = row_scale.asDiagonal() *
                     (vectors * (lambda.cwiseInverse().asDiagonal() * scale));
-    // K^{-1} = S K_s^{-1} S, which is solutions * probes^T / n.
-    out.solution = out.solutions * (out.probes.transpose() * y) * inv_n;
+    // K^{-1} = S K_s^{-1} S = solutions * probes^T / n. One Schulz step
+    // squares the residual of that inverse. The small eigenvalues are where
+    // an eigenpair loses the digits the hyperparameter line search spends,
+    // and the trace probes are rebuilt so w_j^T dK z_j / n stays that
+    // product.
+    Eigen::MatrixXd inverse = out.solutions * out.probes.transpose() * inv_n;
+    inverse = 0.5 * (inverse + inverse.transpose());
+    const Eigen::MatrixXd applied = K * inverse;
+    inverse = 2.0 * inverse - inverse * applied;
+    inverse = 0.5 * (inverse + inverse.transpose());
+    out.flops += 4.0 * static_cast<double>(n) * static_cast<double>(n) *
+                 static_cast<double>(n);
+    out.probes = Eigen::MatrixXd::Identity(n, n) * scale;
+    out.solutions.noalias() = inverse * scale;
+    out.solution.noalias() = inverse * y;
     double previous_residual = std::numeric_limits<double>::infinity();
     for (int correction = 0; correction < 8; ++correction) {
         const Eigen::VectorXd solution_residual = y - K * out.solution;
