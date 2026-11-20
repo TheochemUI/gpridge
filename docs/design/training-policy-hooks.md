@@ -13,9 +13,9 @@ allocate. `DefaultTrainingPolicy` answers with the flags the engine already
 computed, so a search that is handed one matches a search that is handed
 nothing.
 
-The C API is unchanged, so `GPR_C_ABI_MINOR` stays 13. ABI 1.14, 1.15 and
-1.16 are already taken. A later C callback struct for this interface would
-be ABI 1.17, with no reserved rows. The four-argument
+The C API is unchanged, so this change leaves `GPR_C_ABI_MINOR` at 14,
+its value on develop. A later C callback struct for this interface takes the
+next free minor when it lands, with no reserved rows. The four-argument
 `gpr::optim::gp_minimize` symbol is unchanged. The policy is a separate
 overload.
 
