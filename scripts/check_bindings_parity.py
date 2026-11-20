@@ -1072,6 +1072,7 @@ def check_python(spec: dict) -> dict:
             "noise_variance": "train_marginal_likelihood",
             "n_lengthscales": "train_marginal_likelihood",
             "optimizer_iterations": "train_marginal_likelihood",
+            "optimizer_restarts": "train_marginal_likelihood",
         },
         "gpr_calibration_report_t": {
             "components": "calibrate_forces",

@@ -270,6 +270,7 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   # Rgmin counts SCG steps plus the L-BFGS fallback (MAP 18 -> 28).
   # Builtin SCG reports its own steps (MAP 14 -> 18).
   expected_ml_iters <- if (map_iters == 18L) 28L else 18L
+  expect_identical(ml_after_train$optimizer_restarts, 0L)
   expect_identical(ml_after_train$optimizer_iterations, expected_ml_iters)
   expect_identical(model_fit_iterations(model), expected_ml_iters)
 
@@ -348,8 +349,18 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
+  expect_identical(report$optimizer_restarts, 0L)
   expect_identical(report$optimizer_iterations, expected_fresh_ml)
   expect_identical(model_fit_iterations(model), report$optimizer_iterations)
+
+  restart_model <- model_create("gp")
+  model_init(restart_model, atoms_simple(2L), max_iter = 15L, report_level = 0L)
+  restart_report <- model_train_marginal_likelihood(
+    restart_model, positions, energies, gradients
+  )
+  expect_identical(restart_report$optimizer_restarts, 1L)
+  expect_identical(restart_report$optimizer_iterations, 8L)
+  expect_identical(model_fit_iterations(restart_model), 8L)
 
   held_out <- model_calibrate_forces(
     model, positions[1, , drop = FALSE],

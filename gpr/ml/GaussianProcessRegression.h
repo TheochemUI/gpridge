@@ -350,6 +350,7 @@ public:
         double noise_variance = std::numeric_limits<double>::quiet_NaN();
         Eigen::VectorXd length_scales;
         int iterations = 0;
+        int optimizer_restarts = 0;
     };
 
     /// Componentwise held-out force calibration in physical units.

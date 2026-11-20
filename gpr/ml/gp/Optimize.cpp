@@ -854,6 +854,35 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
     fps_options.history = static_cast<int>(observation.R.rows());
     fps_options.latest_points = 0;
     optimize(observation);
+    int optimizer_restarts = 0;
+    if (failedOptimizer) {
+        // Safety net when the first start fails: if it did not reach a
+        // decomposed signal-dominated iterate, reseed covariance and noise
+        // scales from the observation's energy variance and descriptor
+        // spread; otherwise continue from the retained feasible iterate
+        // keeping its 3D quasi-Newton curvature memory.
+        if (!last_failed_fit_improved_ || !is_decomposed_succesfully ||
+            !(lik_gaussian->getSigma2() > 0.0 &&
+              lik_gaussian->getSigma2() < 1.0 &&
+              std::isfinite(lik_gaussian->getSigma2()))) {
+            const double noise_seed =
+                (jitter_sigma2 > 0.0 && std::isfinite(jitter_sigma2))
+                    ? std::max(1.0e-4, jitter_sigma2)
+                    : 1.0e-4;
+            setHyperparameters(observation, atoms_config, true, true, true);
+            lik_gaussian->setSigma2(noise_seed);
+            sigma2 = trainingToPhysicalNoiseVariance(noise_seed);
+            invalidateLikelihoodNoiseDependentState();
+            scg_stalled_ = false;
+            scg_stall_scope_ = {};
+#ifdef USE_RGMIN
+            forgetRgminSessions();
+#endif
+        }
+        failedOptimizer = false;
+        ++optimizer_restarts;
+        optimize(observation);
+    }
     if (failedOptimizer)
         throw std::runtime_error(
             "prior-free marginal-likelihood optimizer did not converge");
@@ -895,6 +924,7 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         sexpat_cov_func->getLengthScaleRef().data(),
         sexpat_cov_func->getLengthScaleRef().size());
     report.iterations = last_fit_iterations_;
+    report.optimizer_restarts = optimizer_restarts;
     return report;
 }
 

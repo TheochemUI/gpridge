@@ -923,6 +923,88 @@ static void test_loo_calibration(void)
     gpr_atoms_destroy(atoms);
 }
 
+static void test_marginal_likelihood_restarts(void)
+{
+    enum { N_RESTART_OBS = 5 };
+    double R[N_RESTART_OBS * N_COORDS];
+    double E[N_RESTART_OBS];
+    double G[N_RESTART_OBS * N_COORDS];
+    double lengthscale = -1.0;
+    int i, map_iters, expected_ml_iters;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    gpr_model_t parity_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t normal_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_t restart_model = gpr_model_create(GPR_MODEL_GP);
+    gpr_marginal_likelihood_report_t report;
+
+    for (i = 0; i < N_RESTART_OBS; ++i) {
+        double* x = R + i * N_COORDS;
+        memset(x, 0, N_COORDS * sizeof(double));
+        x[3] = 1.0 + 0.12 * i;
+        x[4] = 0.04 * i;
+        CHECK(gpr_potential_lj(x, 2, 1.0, 1.0, &E[i], G + i * N_COORDS) ==
+              GPR_SUCCESS);
+    }
+
+    config.max_iter = 25;
+    config.report_level = 0;
+    CHECK(gpr_model_init(parity_model, &config, atoms) == GPR_SUCCESS);
+    CHECK(gpr_model_train(parity_model, R, E, G, N_RESTART_OBS, N_COORDS) ==
+          GPR_SUCCESS);
+    map_iters = gpr_model_fit_iterations(parity_model);
+    CHECK(map_iters == 18 || map_iters == 14);
+    expected_ml_iters = (map_iters == 18) ? 28 : 18;
+    CHECK(gpr_model_set_magn_sigma2(parity_model, 896.47) == GPR_SUCCESS);
+    memset(&report, 0xa5, sizeof report);
+    CHECK(gpr_model_train_marginal_likelihood_checked(
+              parity_model, R, N_RESTART_OBS * N_COORDS, E, N_RESTART_OBS, G,
+              N_RESTART_OBS * N_COORDS, N_RESTART_OBS, N_COORDS, &report,
+              &lengthscale, 1) == GPR_SUCCESS);
+    CHECK(isfinite(report.objective));
+    CHECK(report.n_lengthscales == 1);
+    CHECK(lengthscale > 0.0);
+    CHECK(report.optimizer_restarts == 0);
+    CHECK(report.optimizer_iterations == expected_ml_iters);
+    CHECK(gpr_model_fit_iterations(parity_model) == expected_ml_iters);
+
+    CHECK(gpr_model_init(normal_model, &config, atoms) == GPR_SUCCESS);
+    memset(&report, 0xa5, sizeof report);
+    lengthscale = -1.0;
+    CHECK(gpr_model_train_marginal_likelihood_checked(
+              normal_model, R, N_RESTART_OBS * N_COORDS, E, N_RESTART_OBS, G,
+              N_RESTART_OBS * N_COORDS, N_RESTART_OBS, N_COORDS, &report,
+              &lengthscale, 1) == GPR_SUCCESS);
+    CHECK(isfinite(report.objective));
+    CHECK(report.n_lengthscales == 1);
+    CHECK(lengthscale > 0.0);
+    CHECK(report.optimizer_restarts == 0);
+    CHECK(report.optimizer_iterations == expected_ml_iters);
+    CHECK(gpr_model_fit_iterations(normal_model) == expected_ml_iters);
+
+    config.max_iter = 15;
+    CHECK(gpr_model_init(restart_model, &config, atoms) == GPR_SUCCESS);
+    memset(&report, 0xa5, sizeof report);
+    lengthscale = -1.0;
+    CHECK(gpr_model_train_marginal_likelihood_checked(
+              restart_model, R, N_RESTART_OBS * N_COORDS, E, N_RESTART_OBS, G,
+              N_RESTART_OBS * N_COORDS, N_RESTART_OBS, N_COORDS, &report,
+              &lengthscale, 1) == GPR_SUCCESS);
+    CHECK(isfinite(report.objective));
+    CHECK(isfinite(report.signal_variance) && report.signal_variance > 0.0);
+    CHECK(isfinite(report.noise_variance) && report.noise_variance > 0.0);
+    CHECK(report.n_lengthscales == 1);
+    CHECK(lengthscale > 0.0);
+    CHECK(report.optimizer_restarts == 1);
+    CHECK(report.optimizer_iterations == 8);
+    CHECK(gpr_model_fit_iterations(restart_model) == 8);
+
+    gpr_model_destroy(restart_model);
+    gpr_model_destroy(normal_model);
+    gpr_model_destroy(parity_model);
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_atoms_descriptor();
@@ -937,6 +1019,7 @@ int main(void)
     test_gp_mode_needs_gp_entry_point();
     test_defaults_plus_search_runs_gp();
     test_loo_calibration();
+    test_marginal_likelihood_restarts();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }

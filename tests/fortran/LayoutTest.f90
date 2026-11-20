@@ -116,7 +116,7 @@ program layout_test
       offset_of(c_loc(lj_params), c_loc(lj_params%sigma)))
   call compare('gpr_marginal_likelihood_report_t', 12_c_int, &
       c_sizeof(marginal_report), offset_of(c_loc(marginal_report), &
-      c_loc(marginal_report%optimizer_iterations)))
+      c_loc(marginal_report%optimizer_restarts)))
   call compare('gpr_calibration_report_t', 13_c_int, &
       c_sizeof(calibration_report), offset_of(c_loc(calibration_report), &
       c_loc(calibration_report%mean_log_predictive_density)))

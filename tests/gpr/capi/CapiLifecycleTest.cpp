@@ -428,6 +428,7 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     EXPECT_GE(fit.quadratic, 0.0);
     EXPECT_GT(lengthscale, 0.0);
     EXPECT_EQ(fit.n_lengthscales, 1);
+    EXPECT_EQ(fit.optimizer_restarts, 0);
     const double independently_assembled_evidence =
         0.5 * (static_cast<double>(n_train * (n_coords + 1)) *
                    std::log(2.0 * std::acos(-1.0)) +
@@ -476,6 +477,7 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     native_model.setHyperparameters(native_observation, native_atoms);
     const auto native_fit =
         native_model.optimizeMarginalLikelihood(native_observation);
+    EXPECT_EQ(native_fit.optimizer_restarts, 0);
     Eigen::MatrixXd covariance;
     native_model.evaluateTrainingCovarianceMatrix(
         native_model.getRMatrix(), native_model.getRIndices(), covariance,
@@ -732,6 +734,7 @@ TEST(CapiEvidenceCalibrationApi,
         EXPECT_TRUE(std::isfinite(fit.objective));
         EXPECT_GT(lengthscale, 0.0);
         EXPECT_EQ(fit.n_lengthscales, 1);
+        EXPECT_EQ(fit.optimizer_restarts, 0);
         EXPECT_EQ(fit.optimizer_iterations, expected_ml_iterations[pass]);
         EXPECT_EQ(gpr_model_fit_iterations(model),
                   expected_ml_iterations[pass]);

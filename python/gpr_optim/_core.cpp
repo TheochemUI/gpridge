@@ -2096,6 +2096,7 @@ NB_MODULE(_core, m) {
             out["noise_variance"] = report.noise_variance;
             out["n_lengthscales"] = static_cast<int>(ls.size());
             out["optimizer_iterations"] = report.iterations;
+            out["optimizer_restarts"] = report.optimizer_restarts;
             out["lengthscales"] = lengthscales;
             return out;
           },

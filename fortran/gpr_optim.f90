@@ -473,6 +473,7 @@ module gpr_optim
     real(c_double) :: noise_variance
     integer(c_int) :: n_lengthscales
     integer(c_int) :: optimizer_iterations
+    integer(c_int) :: optimizer_restarts
   end type
 
   !> Residual-calibration report shared by held-out force and LOO workflows.

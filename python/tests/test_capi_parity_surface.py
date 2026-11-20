@@ -191,6 +191,7 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     expected_ml_iters = 28 if map_iters == 18 else 18
     ml_report = ml_gp.train_marginal_likelihood(obs)
     assert ml_report["n_lengthscales"] >= 1
+    assert ml_report["optimizer_restarts"] == 0
     assert ml_report["optimizer_iterations"] == expected_ml_iters
     assert ml_gp.fit_iterations() == expected_ml_iters
     assert np.isfinite(ml_gp.get_magn_sigma2())
@@ -314,6 +315,7 @@ def test_high_level_gaussian_process_hvp_support_and_rff():
         gp.append_fixed([_lj_atoms(1.62)])
     ml_report = gp.train_marginal_likelihood()
     assert ml_report["n_lengthscales"] >= 1
+    assert ml_report["optimizer_restarts"] == 0
     held_out = [_lj_atoms(1.42)]
     calibration = gp.calibrate_forces(held_out, 0.8)
     assert calibration["components"] > 0
@@ -628,3 +630,74 @@ def test_python_local_periodic_and_potential_neb_with_oracle_errors():
         bad_pot.force(r0.reshape(2, 3), z, box)
     with pytest.raises(OracleError):
         neb_search_potential(bad_pot, z, box, r0, r1, 1, ncfg)
+
+
+def test_marginal_likelihood_optimizer_restarts():
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 6))
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+    obs = gpr_optim.Observation()
+    rs, es, gs = [], [], []
+    for i in range(5):
+        x = np.array([0.0, 0.0, 0.0, 1.0 + 0.12 * i, 0.04 * i, 0.0])
+        e, g = potential_lj(x, 2)
+        rs.append(x)
+        es.append([e])
+        gs.append(g)
+    obs.R = np.array(rs)
+    obs.E = np.array(es)
+    obs.G = np.array(gs)
+
+    normal_params = gpr_optim.default_gpr_parameters()
+    normal_params["max_iter"] = 25
+    normal_params["report_level"] = 0
+    probe_gp = gpr_optim.GaussianProcessRegression()
+    probe_gp.initialize(normal_params, cfg)
+    probe_gp.set_hyperparameters(obs, cfg)
+    probe_gp.optimize(obs)
+    map_iters = probe_gp.fit_iterations()
+    assert map_iters in (18, 14)
+    expected_ml_iters = 28 if map_iters == 18 else 18
+
+    normal_gp = gpr_optim.GaussianProcessRegression()
+    normal_gp.initialize(normal_params, cfg)
+    normal_report = normal_gp.train_marginal_likelihood(obs)
+    assert normal_report["optimizer_restarts"] == 0
+    assert normal_report["optimizer_iterations"] == expected_ml_iters
+    assert normal_gp.fit_iterations() == expected_ml_iters
+
+    restart_params = gpr_optim.default_gpr_parameters()
+    restart_params["max_iter"] = 15
+    restart_params["report_level"] = 0
+    restart_gp = gpr_optim.GaussianProcessRegression()
+    restart_gp.initialize(restart_params, cfg)
+    restart_report = restart_gp.train_marginal_likelihood(obs)
+    assert restart_report["optimizer_restarts"] == 1
+    assert restart_report["optimizer_iterations"] == 8
+    assert restart_gp.fit_iterations() == 8
+
+    pytest.importorskip("ase")
+    from gpr_optim import Surrogate
+
+    facade_gp = GaussianProcess(
+        chain=Surrogate.map().hssvd(),
+        gpr_params={
+            **gpr_optim.default_gpr_parameters(),
+            "max_iter": 13,
+            "report_level": 0,
+        },
+    )
+    for b in (1.0, 1.12, 1.24, 1.36, 1.50):
+        facade_gp.observe(_lj_atoms(b))
+    facade_gp.fit()
+    expected_facade_map_iters = 23 if map_iters == 18 else 13
+    expected_facade_restart_iters = 4 if map_iters == 18 else 9
+    assert facade_gp.fit_iterations == expected_facade_map_iters
+    facade_report = facade_gp.train_marginal_likelihood()
+    assert facade_report["optimizer_restarts"] == 1
+    assert facade_report["optimizer_iterations"] == expected_facade_restart_iters

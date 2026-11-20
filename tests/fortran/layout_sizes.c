@@ -98,7 +98,7 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_lj_params_t, sigma);
         case LAYOUT_MARGINAL_LIKELIHOOD_REPORT:
             return offsetof(gpr_marginal_likelihood_report_t,
-                            optimizer_iterations);
+                            optimizer_restarts);
         case LAYOUT_CALIBRATION_REPORT:
             return offsetof(gpr_calibration_report_t,
                             mean_log_predictive_density);

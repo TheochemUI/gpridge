@@ -10,6 +10,7 @@ program extent_check_test
   implicit none
 
   integer, parameter :: n_obs = 3
+  integer, parameter :: n_restart_obs = 5
   integer, parameter :: n_coords = 6
   real(c_double), parameter :: sentinel = -7.25d0
 
@@ -21,6 +22,8 @@ program extent_check_test
   type(NoiseFloorReport) :: floor_report
   real(c_double) :: interval_lo(2), interval_hi(2)
   real(c_double) :: R(n_obs * n_coords), E(n_obs), G(n_obs * n_coords)
+  real(c_double) :: restart_R(n_restart_obs * n_coords), restart_E(n_restart_obs)
+  real(c_double) :: restart_G(n_restart_obs * n_coords)
   real(c_double) :: query(2 * n_coords)
   real(c_double) :: e_ref, g_ref(n_coords), ve_ref, vg_ref(n_coords)
   real(c_double) :: e_out, g_out(n_coords), ve_out, vg_out(n_coords)
@@ -211,6 +214,8 @@ program extent_check_test
       ls, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'evidence fit failed'
   if (fit_report%n_lengthscales /= n_ls) error stop 'evidence report mismatch'
+  if (fit_report%optimizer_restarts /= 0) &
+    error stop 'normal evidence fit unexpectedly restarted'
 
   call gpr_lj_energy(query(1:n_coords), 2, 1.0d0, 1.0d0, append_energy, &
       append_gradient, ierr)
@@ -256,5 +261,25 @@ program extent_check_test
   if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short LJ gradient accepted'
   if (any(gradient /= sentinel)) error stop 'a refused LJ call wrote'
 
+  call model%release()
+  do i = 0, n_restart_obs - 1
+    restart_R(i * n_coords + 1:(i + 1) * n_coords) = &
+        [0.0d0, 0.0d0, 0.0d0, 1.0d0 + 0.12d0 * i, 0.04d0 * i, 0.0d0]
+    call gpr_lj_energy(restart_R(i * n_coords + 1:(i + 1) * n_coords), 2, &
+        1.0d0, 1.0d0, restart_E(i + 1), &
+        restart_G(i * n_coords + 1:(i + 1) * n_coords), ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'restart lj failed'
+  end do
+  config%max_iter = 15
+  model = GPModel(GPR_MODEL_GP)
+  call model%init(config, atoms, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'restart model init failed'
+  call model%train_marginal_likelihood(restart_R, restart_E, restart_G, &
+      n_restart_obs, n_coords, fit_report, ls, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'restart evidence fit failed'
+  if (fit_report%optimizer_restarts /= 1) &
+    error stop 'expected exactly one marginal-likelihood restart'
+  if (fit_report%optimizer_iterations /= 8) &
+    error stop 'unexpected marginal-likelihood restart iteration count'
   call model%release()
 end program

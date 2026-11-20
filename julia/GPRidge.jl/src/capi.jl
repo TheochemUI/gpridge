@@ -450,6 +450,7 @@ function model_train_marginal_likelihood(model::Model, positions::AbstractMatrix
             noise_variance=r.noise_variance,
             n_lengthscales=Int(r.n_lengthscales),
             optimizer_iterations=Int(r.optimizer_iterations),
+            optimizer_restarts=Int(r.optimizer_restarts),
             lengthscales=ls)
 end
 

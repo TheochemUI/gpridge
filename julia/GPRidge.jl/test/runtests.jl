@@ -249,8 +249,24 @@ end
     # Rgmin counts SCG steps plus the L-BFGS fallback (MAP 18 -> 28).
     # Builtin SCG reports its own steps (MAP 14 -> 18).
     expected_ml_iters = map_iters == 18 ? 28 : 18
+    @test ml.optimizer_restarts == 0
     @test ml.optimizer_iterations == expected_ml_iters
     @test model_fit_iterations(model) == expected_ml_iters
+    restart_cfg = model_config_defaults()
+    restart_cfg = ModelConfig(
+        restart_cfg.sigma2, restart_cfg.jitter_sigma2, restart_cfg.magn_sigma2,
+        restart_cfg.const_sigma2, restart_cfg.prior_mu, restart_cfg.prior_nu,
+        restart_cfg.prior_s2, restart_cfg.optim_alg, Cint(15),
+        restart_cfg.tol_func, restart_cfg.tol_sol, Cint(0),
+        restart_cfg.tp_hyperprior_a, restart_cfg.tp_hyperprior_b,
+        restart_cfg.use_zbl_prior_mean, restart_cfg.use_ff_prior_mean,
+    )
+    restart_model = model_create(:gp)
+    model_init(restart_model, restart_cfg, atoms_simple(2))
+    ml_restart = model_train_marginal_likelihood(restart_model, positions, energies, gradients)
+    @test ml_restart.optimizer_restarts == 1
+    @test ml_restart.optimizer_iterations == 8
+    @test model_fit_iterations(restart_model) == 8
     held_out = model_calibrate_forces(
         model, positions[1:1, :], gradients[1:1, :], 0.8
     )

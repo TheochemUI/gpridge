@@ -196,6 +196,7 @@ struct MarginalLikelihoodReport
     noise_variance::Cdouble
     n_lengthscales::Cint
     optimizer_iterations::Cint
+    optimizer_restarts::Cint
 end
 
 struct CalibrationReport
@@ -373,10 +374,11 @@ const _LAYOUT = (
         (:final_force_norm, 24), (:n_force_calls, 32), (:n_gp_calls, 40),
         (:n_iterations, 48), (:max_oracle_calls, 56), (:energy_zero_level, 64),
         (:certificate_step, 72), (:n_certificate_calls, 80), (:certified, 88))),
-    (MarginalLikelihoodReport, 48, (
+    (MarginalLikelihoodReport, 56, (
         (:objective, 0), (:log_determinant, 8), (:quadratic, 16),
         (:signal_variance, 24), (:noise_variance, 32),
-        (:n_lengthscales, 40), (:optimizer_iterations, 44))),
+        (:n_lengthscales, 40), (:optimizer_iterations, 44),
+        (:optimizer_restarts, 48))),
     (CalibrationReport, 72, (
         (:components, 0), (:nominal_probability, 8),
         (:empirical_coverage, 16), (:calibrated_coverage, 24),

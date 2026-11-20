@@ -1278,8 +1278,8 @@ static SEXP gpridge_model_train_marginal_likelihood(SEXP model, SEXP positions,
         REAL(energies), (size_t)n_obs, g_flat, (size_t)n_obs * (size_t)n_coords,
         n_obs, n_coords, &report, ls, (size_t)n_ls);
     if (status != GPR_SUCCESS) gpr_r_error(status);
-    PROTECT(out = Rf_allocVector(VECSXP, 8));
-    PROTECT(nms = Rf_allocVector(STRSXP, 8));
+    PROTECT(out = Rf_allocVector(VECSXP, 9));
+    PROTECT(nms = Rf_allocVector(STRSXP, 9));
     SET_STRING_ELT(nms, 0, Rf_mkChar("objective"));
     SET_STRING_ELT(nms, 1, Rf_mkChar("log_determinant"));
     SET_STRING_ELT(nms, 2, Rf_mkChar("quadratic"));
@@ -1287,7 +1287,8 @@ static SEXP gpridge_model_train_marginal_likelihood(SEXP model, SEXP positions,
     SET_STRING_ELT(nms, 4, Rf_mkChar("noise_variance"));
     SET_STRING_ELT(nms, 5, Rf_mkChar("n_lengthscales"));
     SET_STRING_ELT(nms, 6, Rf_mkChar("optimizer_iterations"));
-    SET_STRING_ELT(nms, 7, Rf_mkChar("lengthscales"));
+    SET_STRING_ELT(nms, 7, Rf_mkChar("optimizer_restarts"));
+    SET_STRING_ELT(nms, 8, Rf_mkChar("lengthscales"));
     SET_VECTOR_ELT(out, 0, scalar_real(report.objective));
     SET_VECTOR_ELT(out, 1, scalar_real(report.log_determinant));
     SET_VECTOR_ELT(out, 2, scalar_real(report.quadratic));
@@ -1295,10 +1296,11 @@ static SEXP gpridge_model_train_marginal_likelihood(SEXP model, SEXP positions,
     SET_VECTOR_ELT(out, 4, scalar_real(report.noise_variance));
     SET_VECTOR_ELT(out, 5, scalar_int(report.n_lengthscales));
     SET_VECTOR_ELT(out, 6, scalar_int(report.optimizer_iterations));
+    SET_VECTOR_ELT(out, 7, scalar_int(report.optimizer_restarts));
     PROTECT(ls_out = Rf_allocVector(REALSXP, n_ls));
     for (i = 0; i < n_ls; ++i)
         REAL(ls_out)[i] = ls ? ls[i] : 0.0;
-    SET_VECTOR_ELT(out, 7, ls_out);
+    SET_VECTOR_ELT(out, 8, ls_out);
     Rf_setAttrib(out, R_NamesSymbol, nms);
     PROTECT(names = Rf_mkString("gpr_marginal_likelihood_report"));
     Rf_setAttrib(out, R_ClassSymbol, names);

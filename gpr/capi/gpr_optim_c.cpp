@@ -1790,6 +1790,7 @@ int gpr_model_train_marginal_likelihood_checked(
     report->noise_variance = fitted.noise_variance;
     report->n_lengthscales = n_lengthscales;
     report->optimizer_iterations = fitted.iterations;
+    report->optimizer_restarts = fitted.optimizer_restarts;
     for (int i = 0; i < n_lengthscales; ++i)
         lengthscales[i] = fitted.length_scales(i);
     model->training_data = std::move(observation);

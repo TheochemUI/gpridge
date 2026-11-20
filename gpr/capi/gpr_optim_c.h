@@ -429,8 +429,9 @@ gpr_model_config_t gpr_model_config_defaults(void);
  * training covariance and the fitted whitened-target squared norm in physical
  * output coordinates, so objective =
  * (n*log(2*pi) + log_determinant + quadratic)/2. Signal and noise variances
- * are also in physical output units. Length scales are written separately by
- * gpr_model_train_marginal_likelihood_checked.
+ * are also in physical output units, and `optimizer_restarts` counts safety-net
+ * restarts when the first marginal-likelihood start fails to converge. Length
+ * scales are written separately by gpr_model_train_marginal_likelihood_checked.
  */
 typedef struct {
     double objective;
@@ -440,6 +441,7 @@ typedef struct {
     double noise_variance;
     int n_lengthscales;
     int optimizer_iterations;
+    int optimizer_restarts;
 } gpr_marginal_likelihood_report_t;
 
 /** @brief Gaussian residual-calibration report shared by ABI 1.13 workflows.
