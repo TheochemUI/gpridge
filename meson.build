@@ -2596,6 +2596,14 @@ if get_option('with_tests')
             args: [c_reference_check, '--self-test'],
             suite: 'docs',
         )
+        # Every gpr_bq_* function is called by a test in C and in each
+        # binding that wraps it.
+        test(
+            'bq_api_test_coverage',
+            find_program('python3'),
+            args: [meson.project_source_root() / 'scripts/check_bq_test_coverage.py'],
+            suite: 'docs',
+        )
     endif
 
     run_command(
