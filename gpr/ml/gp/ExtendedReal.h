@@ -569,7 +569,10 @@ VarianceScaleEnclosure<Work> varianceScaleEnclosure(double y_scale,
 // -inf) and the lower bound the largest finite value (-inf for a negative
 // one), instead of the NaN a double-double overflow leaves in its limbs. A
 // NaN value has no bound and throws std::range_error; an infinite value
-// scales to itself.
+// scales to itself. The exact product has the sign of value, so the bound on
+// the side of zero never crosses it: a product that underflows in the working
+// type steps to -DBL_MIN below a positive value, and its lower bound is 0
+// instead (and its upper bound -0 for a negative value).
 template <typename Work>
 double scaledLowerBound(double value, const VarianceScaleEnclosure<Work>& scale)
 {
@@ -586,7 +589,8 @@ double scaledLowerBound(double value, const VarianceScaleEnclosure<Work>& scale)
     if (!workingFinite(below))
         return value > 0.0 ? std::numeric_limits<double>::max()
                            : -std::numeric_limits<double>::infinity();
-    return roundDownToDouble<Work>(below);
+    const double bound = roundDownToDouble<Work>(below);
+    return value > 0.0 && std::signbit(bound) ? 0.0 : bound;
 }
 
 template <typename Work>
@@ -605,7 +609,8 @@ double scaledUpperBound(double value, const VarianceScaleEnclosure<Work>& scale)
     if (!workingFinite(above))
         return value > 0.0 ? std::numeric_limits<double>::infinity()
                            : std::numeric_limits<double>::lowest();
-    return roundUpToDouble<Work>(above);
+    const double bound = roundUpToDouble<Work>(above);
+    return value < 0.0 && !std::signbit(bound) ? -0.0 : bound;
 }
 
 // The exact product a * b of two binary64 values, as the nearest binary64

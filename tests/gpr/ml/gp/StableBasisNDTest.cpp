@@ -3641,6 +3641,39 @@ TEMPLATE_TEST_CASE("Scaled bounds stay bounds on binary64 overflow",
                     std::range_error);
 }
 
+// value * scale below the working range is bounded on the side of its sign.
+// 1e-150 * (1e-100)^2 underflows the double-double product to 0, whose
+// outward step is -DBL_MIN: the lower bound of a positive value used to be
+// negative, and the upper bound of a negative value positive. The bound away
+// from zero still steps outward.
+TEMPLATE_TEST_CASE("Scaled bounds keep their sign on underflow",
+                   "[hssvd][variance][enclosure]", long double,
+                   gpr::extended::DoubleDouble)
+{
+    using Work = TestType;
+    const auto scale = gpr::extended::varianceScaleEnclosure<Work>(1e-100, 1.0);
+    REQUIRE(scale.valid);
+    for (const double value: {1e-150, 1e-300, 5e-324, 1e-10, 1.0}) {
+        INFO("value = " << value);
+        const double lower = gpr::extended::scaledLowerBound(value, scale);
+        const double upper = gpr::extended::scaledUpperBound(value, scale);
+        CHECK(lower >= 0.0);
+        CHECK_FALSE(std::signbit(lower));
+        CHECK(upper > 0.0);
+        CHECK(upper >= lower);
+        const double negative_lower =
+            gpr::extended::scaledLowerBound(-value, scale);
+        const double negative_upper =
+            gpr::extended::scaledUpperBound(-value, scale);
+        CHECK(negative_upper <= 0.0);
+        CHECK(std::signbit(negative_upper));
+        CHECK(negative_lower < 0.0);
+        CHECK(negative_upper >= negative_lower);
+        CHECK(negative_lower == -upper);
+        CHECK(negative_upper == -lower);
+    }
+}
+
 // The noise report scales by the outward enclosure of y_scale^2 and the
 // calibration, never by the binary64 product y_scale * y_scale, which can lie
 // above the exact square and then make `floored` exceed the exact product.
