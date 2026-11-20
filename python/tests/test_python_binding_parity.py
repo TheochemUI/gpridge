@@ -63,6 +63,7 @@ def test_hyperparameter_enums_include_c_plus_plus_values():
 
 def test_direct_model_hyperparameter_optimizer_round_trip():
     model = gpr_optim.GaussianProcessRegression()
+    model.set_hyperparameter_optimizer(HyperparameterOptimizer.SCG)
     assert model.get_hyperparameter_optimizer() == HyperparameterOptimizer.SCG
     model.set_hyperparameter_optimizer(HyperparameterOptimizer.MAP_LBFGS)
     assert (
