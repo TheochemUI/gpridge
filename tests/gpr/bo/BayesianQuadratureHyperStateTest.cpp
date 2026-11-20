@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <string>
 
 #include "gpr/bo/BayesianQuadrature.h"
 
@@ -90,4 +91,99 @@ TEST(BayesianQuadratureHyperState, ArdMarginalizationFailureIsATypedError)
                              Eigen::VectorXd::Constant(points.rows(), 1e-6)),
                  BayesianQuadratureInferenceError);
     EXPECT_EQ(model.observationCount(), 0);
+}
+
+namespace {
+
+class TrialFaultScope {
+public:
+    explicit TrialFaultScope(gpr::bo::testing::HyperparameterTrialFault fault)
+    {
+        gpr::bo::testing::setHyperparameterTrialFault(std::move(fault));
+    }
+    ~TrialFaultScope()
+    {
+        gpr::bo::testing::setHyperparameterTrialFault({});
+    }
+    TrialFaultScope(const TrialFaultScope&) = delete;
+    TrialFaultScope& operator=(const TrialFaultScope&) = delete;
+};
+
+BayesianQuadratureModel trainedMarginalLikelihoodModel()
+{
+    BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = BayesianQuadratureHyperMode::MarginalLikelihood;
+    BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(5, 1);
+    points << 0.0, 0.25, 0.5, 0.75, 1.0;
+    Eigen::VectorXd values(5);
+    values << -0.6, -0.1, 0.4, 0.9, 1.4;
+    model.train(points, values, Eigen::VectorXd::Constant(points.rows(), 1e-3));
+    return model;
+}
+
+}  // namespace
+
+TEST(BayesianQuadratureHyperState, AnOrdinaryFitReportsNoFailedTrials)
+{
+    BayesianQuadratureModel model = trainedMarginalLikelihoodModel();
+    const auto report = model.fitHyperparameters(
+        BayesianQuadratureHyperMode::MarginalLikelihood);
+    EXPECT_GT(report.optimizer_iterations, 0);
+    EXPECT_EQ(report.failed_trials, 0);
+}
+
+TEST(BayesianQuadratureHyperState, AForcedTrialFailureIsCountedNotHidden)
+{
+    BayesianQuadratureModel model = trainedMarginalLikelihoodModel();
+    const TrialFaultScope scope([](int trial) { return trial == 10; });
+    const auto report = model.fitHyperparameters(
+        BayesianQuadratureHyperMode::MarginalLikelihood);
+    EXPECT_EQ(report.failed_trials, 1);
+    EXPECT_GT(report.optimizer_iterations, 10);
+    ASSERT_EQ(model.lengthscales().size(), 1);
+    EXPECT_TRUE(std::isfinite(model.lengthscales()[0]));
+    EXPECT_TRUE(std::isfinite(report.objective));
+}
+
+TEST(BayesianQuadratureHyperState, AFailureAtTheStartingPointIsATypedError)
+{
+    BayesianQuadratureModel model = trainedMarginalLikelihoodModel();
+    const Eigen::VectorXd before = model.lengthscales();
+    const TrialFaultScope scope([](int trial) { return trial == 0; });
+    EXPECT_THROW((void)model.fitHyperparameters(
+                     BayesianQuadratureHyperMode::MarginalLikelihood),
+                 BayesianQuadratureInferenceError);
+    EXPECT_EQ(model.lengthscales(), before);
+}
+
+TEST(BayesianQuadratureHyperState,
+     EveryTrialFailingIsATypedErrorAndKeepsTheModel)
+{
+    BayesianQuadratureModel model = trainedMarginalLikelihoodModel();
+    const Eigen::VectorXd before = model.lengthscales();
+    const TrialFaultScope scope([](int) { return true; });
+    try {
+        (void)model.fitHyperparameters(
+            BayesianQuadratureHyperMode::MarginalLikelihood);
+        FAIL() << "a fit whose every trial failed must not succeed";
+    } catch (const BayesianQuadratureInferenceError& error) {
+        EXPECT_NE(std::string(error.what()).find("every hyperparameter trial"),
+                  std::string::npos)
+            << error.what();
+    }
+    EXPECT_EQ(model.lengthscales(), before);
+
+    BayesianQuadratureConfig config;
+    config.dimension = 1;
+    config.hyper_mode = BayesianQuadratureHyperMode::MarginalLikelihood;
+    BayesianQuadratureModel fresh(config);
+    Eigen::MatrixXd points(3, 1);
+    points << 0.0, 0.5, 1.0;
+    Eigen::VectorXd values(3);
+    values << 0.0, 1.0, 0.0;
+    EXPECT_THROW(fresh.train(points, values, Eigen::VectorXd::Zero(3)),
+                 BayesianQuadratureInferenceError);
+    EXPECT_FALSE(fresh.trained());
 }
