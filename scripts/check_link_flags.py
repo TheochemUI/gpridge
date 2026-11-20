@@ -13,10 +13,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+# libquadmath entry points. __float128 arithmetic is a compiler builtin and
+# is intentionally not in this pattern.
+QUADMATH_API = re.compile(
+    r"""#\s*include\s*[<"]quadmath\.h[>"]"""
+    r"|\b(?:fabsq|sqrtq|strtoflt128|quadmath_snprintf|copysignq|fmaq)\b"
+)
 
 OPENMP_EXPECTED = (
     "gpr_optim",
@@ -257,9 +265,45 @@ def check_openmp(targets: list[dict], ninja_edges: dict[str, list[str]], enabled
     return errors
 
 
-def check_quadmath(targets: list[dict], users: list[str]) -> list[str]:
+def _quadmath_sources(target: dict, source_root: Path) -> list[str]:
+    root = source_root.resolve()
+    hits: list[str] = []
+    for block in target.get("target_sources") or []:
+        for name in block.get("sources") or []:
+            path = Path(name)
+            try:
+                relative = path.resolve().relative_to(root)
+            except ValueError:
+                continue
+            if not relative.parts or relative.parts[0] == "subprojects":
+                continue
+            if not path.is_file():
+                raise RuntimeError(f"missing source listed for {target.get('name')}: {path}")
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if QUADMATH_API.search(text):
+                hits.append(relative.as_posix())
+    return hits
+
+
+def check_quadmath(targets: list[dict], users: list[str], source_root: Path) -> list[str]:
     errors: list[str] = []
     user_set = set(users)
+    api_users: set[str] = set()
+    for target in targets:
+        name = str(target.get("name") or "")
+        if _quadmath_sources(target, source_root):
+            api_users.add(name)
+    missing_from_list = sorted(api_users - user_set)
+    listed_without_api = sorted(user_set - api_users)
+    if missing_from_list:
+        errors.append(
+            "sources call libquadmath but the explicit user list omits: "
+            + ", ".join(missing_from_list)
+        )
+    if listed_without_api:
+        errors.append(
+            "explicit quadmath users do not call libquadmath: " + ", ".join(listed_without_api)
+        )
     overlap = sorted(user_set.intersection(QUADMATH_FORBIDDEN))
     if overlap:
         errors.append(
@@ -295,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--meson", required=True)
     parser.add_argument("--openmp", required=True, choices=("true", "false"))
     parser.add_argument("--openmp-local-oracle", required=True, choices=("true", "false"))
+    parser.add_argument("--source-root", type=Path)
     parser.add_argument(
         "--quadmath-users",
         default=None,
@@ -303,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     builddir = args.builddir.resolve()
     enabled = args.openmp == "true" or args.openmp_local_oracle == "true"
+    if args.quadmath_users is not None and args.source_root is None:
+        return _fail(["--quadmath-users requires --source-root"])
     try:
         targets = _run_introspect(args.meson, builddir)
         ninja_edges = _parse_ninja_link_args(builddir)
@@ -311,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
     errors = check_openmp(targets, ninja_edges, enabled, builddir)
     if args.quadmath_users is not None:
         users = [item for item in args.quadmath_users.split(",") if item]
-        errors.extend(check_quadmath(targets, users))
+        errors.extend(check_quadmath(targets, users, args.source_root))
     if errors:
         return _fail(errors)
     scope = "on" if enabled else "off"
