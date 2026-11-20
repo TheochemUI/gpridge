@@ -214,6 +214,18 @@ typedef enum {
     GPR_DIST_EMD = 2
 } gpr_distance_metric_t;
 
+/**
+ * @brief GP surrogate profile of the NEB band (ABI 1.15). The values name
+ * gpr::GPModelProfile but are not its integers: zero is the library
+ * default, so a struct that a caller zero-fills keeps the default
+ * behaviour.
+ */
+typedef enum {
+    GPR_PROFILE_EXTENDED = 0, /**< Library default. Extended kernel set. */
+    GPR_PROFILE_CHEMGP = 1,   /**< ChemGP kernel set. */
+    GPR_PROFILE_GPRD_ZBL = 2  /**< GPRD kernel with the ZBL prior mean. */
+} gpr_model_profile_t;
+
 /** @brief Model type tag. */
 typedef enum {
     GPR_MODEL_GP = 0, /**< Gaussian Process */
@@ -710,6 +722,13 @@ typedef struct {
                               compatibility. Default: -1 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
 
+    /* ABI 1.15. Appended after use_ff_prior_mean: it takes the tail padding
+     * of the struct, so sizeof is unchanged on LP64 platforms. */
+    gpr_model_profile_t model_profile; /**< GP surrogate profile of the GP
+                                            modes. Default:
+                                            GPR_PROFILE_EXTENDED. Any other
+                                            value than the three enumerators
+                                            is GPR_ERR_INVALID_ARG. */
 } gpr_neb_config_t;
 
 /** @brief Library defaults of every gpr_neb_config_t field. */

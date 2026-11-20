@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -221,6 +222,17 @@ TEST(CapiUqDispatch, NebConfigDefaultsUseFixedEmdTrust)
     EXPECT_EQ(c.scalapack_nprow, 0);
     EXPECT_EQ(c.use_zbl_prior_mean, 0);
     EXPECT_EQ(c.use_ff_prior_mean, 0);
+}
+
+TEST(CapiUqDispatch, NebConfigModelProfileIsAppendedAndDefaultsToNative)
+{
+    const gpr_neb_config_t c = gpr_neb_config_defaults();
+    const gpr::neb::GPNEBConfig native;
+    EXPECT_EQ(c.model_profile, GPR_PROFILE_EXTENDED);
+    EXPECT_EQ(native.model_profile, gpr::GPModelProfile::EXTENDED);
+    EXPECT_EQ(static_cast<int>(GPR_PROFILE_EXTENDED), 0);
+    EXPECT_EQ(offsetof(gpr_neb_config_t, model_profile),
+              offsetof(gpr_neb_config_t, use_ff_prior_mean) + sizeof(int));
 }
 
 TEST(CapiUqDispatch, NebConfigDefaultCiActivationMatchesNativeConfig)

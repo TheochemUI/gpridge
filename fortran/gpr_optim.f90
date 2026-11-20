@@ -100,6 +100,11 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_HOBJ_NLML = 0
   integer(c_int), parameter, public :: GPR_HOBJ_LOO  = 1
 
+  ! GP surrogate profile of the NEB band (gpr_model_profile_t)
+  integer(c_int), parameter, public :: GPR_PROFILE_EXTENDED = 0
+  integer(c_int), parameter, public :: GPR_PROFILE_CHEMGP   = 1
+  integer(c_int), parameter, public :: GPR_PROFILE_GPRD_ZBL = 2
+
   ! Trust distance metric (gpr_distance_metric_t)
   integer(c_int), parameter, public :: GPR_DIST_MAX_1D_LOG = 0
   integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
@@ -539,6 +544,7 @@ module gpr_optim
     integer(c_int) :: reparam_period = 0
     real(c_double) :: reparam_tol = -1.0d0
     integer(c_int) :: use_ff_prior_mean = 0
+    integer(c_int) :: model_profile = 0  ! GPR_PROFILE_EXTENDED
   end type
 
   !> Minimizer configuration (gpr_minimize_config_t). The initializers

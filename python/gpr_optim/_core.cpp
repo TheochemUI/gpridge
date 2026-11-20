@@ -1152,6 +1152,17 @@ static gpr_neb_config_t to_c_neb_config(const gpr::neb::GPNEBConfig &cfg) {
   c.reparam_period = cfg.reparam_period;
   c.reparam_tol = cfg.reparam_tol;
   c.use_ff_prior_mean = cfg.use_ff_prior_mean ? 1 : 0;
+  switch (cfg.model_profile) {
+  case gpr::GPModelProfile::CHEMGP:
+    c.model_profile = GPR_PROFILE_CHEMGP;
+    break;
+  case gpr::GPModelProfile::GPRD_ZBL:
+    c.model_profile = GPR_PROFILE_GPRD_ZBL;
+    break;
+  case gpr::GPModelProfile::EXTENDED:
+    c.model_profile = GPR_PROFILE_EXTENDED;
+    break;
+  }
   return c;
 }
 

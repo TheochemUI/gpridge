@@ -952,6 +952,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.reparam_period = 0;
     c.reparam_tol = -1.0;
     c.use_ff_prior_mean = 0;
+    c.model_profile = GPR_PROFILE_EXTENDED;
     return c;
 }
 
@@ -2724,6 +2725,21 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
 
 static void consume_index_certificate(gpr::neb::GPNEBConfig& neb_cfg);
 
+static gpr::GPModelProfile to_model_profile(gpr_model_profile_t profile)
+{
+    switch (profile) {
+        case GPR_PROFILE_EXTENDED:
+            return gpr::GPModelProfile::EXTENDED;
+        case GPR_PROFILE_CHEMGP:
+            return gpr::GPModelProfile::CHEMGP;
+        case GPR_PROFILE_GPRD_ZBL:
+            return gpr::GPModelProfile::GPRD_ZBL;
+    }
+    throw std::invalid_argument(
+        "model_profile must be GPR_PROFILE_EXTENDED, GPR_PROFILE_CHEMGP or "
+        "GPR_PROFILE_GPRD_ZBL");
+}
+
 static void apply_c_neb_config(const gpr_neb_config_t* config,
                                gpr::neb::GPNEBConfig& neb_cfg)
 {
@@ -2793,6 +2809,7 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
     neb_cfg.reparam_period = config->reparam_period;
     neb_cfg.reparam_tol = config->reparam_tol;
+    neb_cfg.model_profile = to_model_profile(config->model_profile);
     consume_index_certificate(neb_cfg);
 }
 

@@ -57,6 +57,11 @@ const GPR_NORM_L2 = NORM_L2
 const GPR_NORM_LINF = NORM_LINF
 const GPR_NORM_MAX_ATOM = NORM_MAX_ATOM
 
+# GP surrogate profiles of the NEB band (gpr_model_profile_t)
+const GPR_PROFILE_EXTENDED = Cint(0)
+const GPR_PROFILE_CHEMGP = Cint(1)
+const GPR_PROFILE_GPRD_ZBL = Cint(2)
+
 # Distance metrics (gpr_distance_metric_t)
 const GPR_DIST_MAX_1D_LOG = Cint(0)
 const GPR_DIST_RMSD = Cint(1)

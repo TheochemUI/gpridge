@@ -97,7 +97,7 @@ program layout_test
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
       offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
-      offset_of(c_loc(neb), c_loc(neb%use_ff_prior_mean)))
+      offset_of(c_loc(neb), c_loc(neb%model_profile)))
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
       offset_of(c_loc(minimize), c_loc(minimize%seed)))
   call compare('gpr_dimer_report_t', 5_c_int, c_sizeof(dimer_report), &
@@ -256,6 +256,8 @@ program layout_test
       call drift('NEBConfig%reparam_tol')
   if (neb%use_ff_prior_mean /= library_neb%use_ff_prior_mean) &
       call drift('NEBConfig%use_ff_prior_mean')
+  if (neb%model_profile /= library_neb%model_profile) &
+      call drift('NEBConfig%model_profile')
 
   ! MinimizeConfig: the initializers against gpr_minimize_config_defaults().
   library_minimize = gpr_minimize_config_defaults()
@@ -448,6 +450,8 @@ program layout_test
   if (neb%lbfgs_max_move /= 0.1d0) error stop 'NEBConfig lbfgs_max_move'
   if (neb%reparam_tol /= -1.0d0) error stop 'NEBConfig reparam_tol'
   if (neb%use_ff_prior_mean /= 0) error stop 'NEBConfig use_ff_prior_mean'
+  if (neb%model_profile /= GPR_PROFILE_EXTENDED) &
+      error stop 'NEBConfig model_profile'
   neb = gpr_neb_config_defaults()
   if (neb%lbfgs_memory /= 20) error stop 'gpr_neb_config_defaults'
 

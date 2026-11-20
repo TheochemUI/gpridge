@@ -79,7 +79,7 @@ size_t gpr_layout_last_offset(int which)
         case LAYOUT_DIMER_CONFIG:
             return offsetof(gpr_dimer_config_t, use_ff_prior_mean);
         case LAYOUT_NEB_CONFIG:
-            return offsetof(gpr_neb_config_t, use_ff_prior_mean);
+            return offsetof(gpr_neb_config_t, model_profile);
         case LAYOUT_MINIMIZE_CONFIG:
             return offsetof(gpr_minimize_config_t, seed);
         case LAYOUT_DIMER_REPORT:

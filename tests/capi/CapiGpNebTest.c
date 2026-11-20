@@ -292,6 +292,47 @@ int main(void)
         gpr_potential_destroy(pot);
     }
 
+    /* model_profile reaches the band. The default is GPR_PROFILE_EXTENDED
+     * (the 32 calls above); the GPRD ZBL profile takes a different number of
+     * calls on the same band, so the field cannot be ignored. */
+    CHECK(gp_config.model_profile == GPR_PROFILE_EXTENDED);
+    {
+        gpr_neb_config_t profile_config = gp_config;
+        profile_config.model_profile = GPR_PROFILE_GPRD_ZBL;
+        state.calls = 0;
+        state.nonfinite = 0;
+        gp =
+            gpr_neb_search_gp(full_oracle, &state, atoms, NULL, initial,
+                              final_state, N_COORDS, N_IMAGES, &profile_config);
+        CHECK(gp != NULL);
+        if (gp) {
+            const int kMeasuredZblCalls = 12; /* GCC 13.3.0 */
+            const int kProfileSlack = 3;
+            report_of(gp, &report);
+            printf(
+                "GP-OIE NEB (GPRD ZBL profile): barrier %.4f after %d "
+                "oracle calls\n",
+                report.barrier, state.calls);
+            CHECK(report.converged == 1);
+            CHECK(report.gp_used == 1);
+            CHECK(report.callback_calls == state.calls);
+            CHECK(state.nonfinite == 0);
+            CHECK(state.calls >= kMeasuredZblCalls);
+            CHECK(state.calls <= kMeasuredZblCalls + kProfileSlack);
+            CHECK(state.calls != gp_oie_calls);
+            CHECK(fabs(report.barrier - plain_barrier) < 0.02);
+            gpr_neb_result_destroy(gp);
+        }
+
+        profile_config.model_profile = (gpr_model_profile_t)99;
+        gp =
+            gpr_neb_search_gp(full_oracle, &state, atoms, NULL, initial,
+                              final_state, N_COORDS, N_IMAGES, &profile_config);
+        CHECK(gp == NULL);
+        CHECK(gpr_last_status() == GPR_ERR_INVALID_ARG);
+        if (gp) gpr_neb_result_destroy(gp);
+    }
+
     /* OCINEB: the band with dimer bursts on the climbing image. */
     {
         gpr_ocineb_config_t oci = gpr_ocineb_config_defaults();

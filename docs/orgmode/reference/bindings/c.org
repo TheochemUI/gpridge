@@ -649,6 +649,15 @@ the GP settings of the =gprn= NEB driver (=sigma2= and =jitter_sigma2=
 1e-4); a model config replaces them field by field, so start it from
 =gpr_model_config_defaults()=, which uses those same noise defaults.
 
+=model_profile= of =gpr_neb_config_t= selects the GP surrogate profile of the
+GP modes: =GPR_PROFILE_EXTENDED= (0, the default), =GPR_PROFILE_CHEMGP= (1) or
+=GPR_PROFILE_GPRD_ZBL= (2), the profile of the published runs. The field
+follows =use_ff_prior_mean=, takes the tail padding of the struct, and leaves
+=sizeof= unchanged on LP64 platforms. A value outside the three returns
+=GPR_ERR_INVALID_ARG=. Zero is the default, so a struct that a caller
+zero-fills keeps the previous behaviour. The Fortran =NEBConfig= has the same
+field.
+
 =gpr_neb_search_gp_potential= takes a potential handle and an optional
 box; a periodic box also sets the band's and the kernel's minimum-image
 lattice. =gpr_ocineb_search= runs the same band with the minimum-mode dimer

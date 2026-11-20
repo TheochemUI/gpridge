@@ -126,6 +126,7 @@ integer(c_int) :: lbfgs_distance_reset = 1
 integer(c_int) :: reparam_period = 0
 real(c_double) :: reparam_tol = -1.0d0
 integer(c_int) :: use_ff_prior_mean = 0
+integer(c_int) :: model_profile = 0
 #+end_src
 
 ** ~MinimizeConfig~
@@ -1495,7 +1496,7 @@ function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, errmsg) 
 
 ** ~gpr_neb_search~
 
-NEB between R_initial and R_final with n_images intermediate images, without a GP surrogate: config%mode selects standard, AIE or OIE (the GP modes are refused; use gpr_neb_search_gp). On success result holds the path.
+NEB between R_initial and R_final with n_images intermediate images. config%mode selects standard, AIE or OIE without a surrogate. A GP mode runs when the coordinate length is three times an atom count, with every atom moving and the library GP settings. Any other length is refused; use gpr_neb_search_gp to pass atoms and a model. On success result holds the path.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, result, stat, errmsg, user_data)
@@ -1947,6 +1948,14 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_HOPT_INLA~ | 1 |
 | ~GPR_HOBJ_NLML~ | 0 |
 | ~GPR_HOBJ_LOO~ | 1 |
+
+** GP surrogate profile of the NEB band (gpr_model_profile_t)
+
+| Name | Value |
+|------+-------|
+| ~GPR_PROFILE_EXTENDED~ | 0 |
+| ~GPR_PROFILE_CHEMGP~ | 1 |
+| ~GPR_PROFILE_GPRD_ZBL~ | 2 |
 
 ** Trust distance metric (gpr_distance_metric_t)
 

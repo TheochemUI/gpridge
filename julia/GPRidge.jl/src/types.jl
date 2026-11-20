@@ -79,6 +79,7 @@ struct NebConfig
     reparam_period::Cint
     reparam_tol::Cdouble
     use_ff_prior_mean::Cint
+    model_profile::Cint
 end
 
 struct LocalBandConfig
@@ -336,7 +337,7 @@ const _LAYOUT = (
         (:lbfgs_inverse_curvature, 232), (:lbfgs_finite_difference, 240),
         (:lbfgs_auto_scale, 248), (:lbfgs_angle_reset, 252),
         (:lbfgs_distance_reset, 256), (:reparam_period, 260), (:reparam_tol, 264),
-        (:use_ff_prior_mean, 272))),
+        (:use_ff_prior_mean, 272), (:model_profile, 276))),
     (LocalBandConfig, 184, (
         (:fraction, 0), (:radius, 8), (:window, 16), (:trust, 24),
         (:inner_max, 32), (:refit_iters, 36), (:inner_tol_factor, 40),

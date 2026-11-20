@@ -1013,7 +1013,7 @@ static SEXP gpridge_dimer_config_defaults(void)
 static SEXP gpridge_neb_config_defaults(void)
 {
     gpr_neb_config_t c = gpr_neb_config_defaults();
-    const char* names[47] = {"mode",
+    const char* names[48] = {"mode",
                              "conv_tol",
                              "max_outer_iter",
                              "max_inner_iter",
@@ -1059,8 +1059,9 @@ static SEXP gpridge_neb_config_defaults(void)
                              "lbfgs_distance_reset",
                              "reparam_period",
                              "reparam_tol",
-                             "use_ff_prior_mean"};
-    SEXP elts[47], out;
+                             "use_ff_prior_mean",
+                             "model_profile"};
+    SEXP elts[48], out;
     PROTECT(elts[0] = scalar_int((int)c.mode));
     PROTECT(elts[1] = scalar_real(c.conv_tol));
     PROTECT(elts[2] = scalar_int(c.max_outer_iter));
@@ -1108,8 +1109,9 @@ static SEXP gpridge_neb_config_defaults(void)
     PROTECT(elts[44] = scalar_int(c.reparam_period));
     PROTECT(elts[45] = scalar_real(c.reparam_tol));
     PROTECT(elts[46] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(out = named_list(names, elts, 47));
-    UNPROTECT(48);
+    PROTECT(elts[47] = scalar_int((int)c.model_profile));
+    PROTECT(out = named_list(names, elts, 48));
+    UNPROTECT(49);
     return out;
 }
 

@@ -317,6 +317,25 @@ program gp_neb_test
   ! clang 18 and GCC 13.3.0 both take 13 calls here.
   call check_gp_band('GP-OIE NEB', 13)
 
+  ! model_profile reaches the band: the GPRD ZBL profile takes its own
+  ! measured count on the same band, and a value outside the enumerators
+  ! is refused.
+  if (gp_config%model_profile /= GPR_PROFILE_EXTENDED) &
+      error stop 'default model_profile'
+  gp_config%model_profile = GPR_PROFILE_GPRD_ZBL
+  oracle_calls = 0
+  call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
+      gp_config, path, stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'GP NEB with the ZBL profile failed'
+  ! GCC 13.3.0 takes 11 calls with the ZBL profile; the default takes 13.
+  call check_gp_band('GP-OIE NEB (GPRD ZBL)', 11)
+  if (oracle_calls == 13) error stop 'model_profile did not reach the band'
+  gp_config%model_profile = 99
+  call gpr_neb_search_gp(full_oracle, atoms, initial, final_state, n_images, &
+      gp_config, path, stat, message)
+  if (stat /= GPR_ERR_INVALID_ARG) error stop 'GP NEB accepted profile 99'
+  gp_config%model_profile = GPR_PROFILE_EXTENDED
+
   oracle_calls = 0
   call gpr_ocineb_search(full_oracle, atoms, initial, final_state, n_images, &
       gp_config, path, stat, message, oci=OCINEBConfig())

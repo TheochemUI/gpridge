@@ -42,11 +42,15 @@ Python defaults:
 | model profile            | =model_profile="gprd_zbl"= | =--gp-model-profile extended= |
 | seed                     | =seed=42=                | =--seed 42=    |
 
-Pass the three flags above to get the Python settings. The =gprd_zbl=
+Pass =--nimages 8=, =--gp-model-profile gprd_zbl= and =--converged-force
+0.0514221= to get the Python settings; the seed is 42 in both. The =gprd_zbl=
 profile is the one of the published runs. The =extended= profile is the
-library default. On this pentamer, =gprn --nimages 8= with the default
-profile and tolerance took 71 oracle calls and did not certify the saddle,
-and the command above took 21.
+library default: of =gprn=, of the C++ =GPNEBConfig= and of the C and Fortran
+NEB configs, whose =model_profile= field (ABI 1.15) takes
+=GPR_PROFILE_GPRD_ZBL= for the paper profile. The named preset =paper= sets
+the profile and the tolerance together and is opt-in. On this pentamer,
+=gprn --nimages 8= with the default profile and tolerance took 71 oracle
+calls and did not certify the saddle, and the command above took 21.
 
 * Run a dimer search
 
