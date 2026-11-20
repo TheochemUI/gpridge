@@ -55,6 +55,8 @@ public:
         previous_gradient_.resize(0);
         last_step_.resize(0);
         last_gradient_change_.resize(0);
+        reference_energy_ = 0.0;
+        has_reference_energy_ = false;
         pairs_ = 0;
     }
 
@@ -98,6 +100,30 @@ public:
         last_gradient_change_ = gradient_change;
         ++pairs_;
         return true;
+    }
+
+    /// Energy at the latest observed geometry. The quadratic mean expands
+    /// about that point.
+    void noteEnergy(double energy)
+    {
+        if (!std::isfinite(energy))
+            throw std::invalid_argument(
+                "secant reference energy must be finite");
+        reference_energy_ = energy;
+        has_reference_energy_ = true;
+    }
+
+    [[nodiscard]] bool hasReferenceEnergy() const noexcept
+    {
+        return has_reference_energy_;
+    }
+
+    [[nodiscard]] double referenceEnergy() const
+    {
+        if (!has_reference_energy_)
+            throw std::logic_error(
+                "quadratic secant mean requires a recorded reference energy");
+        return reference_energy_;
     }
 
     [[nodiscard]] bool available() const noexcept
@@ -253,6 +279,8 @@ private:
     Eigen::VectorXd previous_gradient_;
     Eigen::VectorXd last_step_;
     Eigen::VectorXd last_gradient_change_;
+    double reference_energy_ = 0.0;
+    bool has_reference_energy_ = false;
     std::size_t pairs_ = 0;
 };
 

@@ -44,6 +44,7 @@
 #include "neb/RgSellaSaddle.h"
 #include "neb/RgsaddleClient.h"
 #include "optimization/CoordinateResolution.h"
+#include "optimization/SecantCurvature.h"
 #include "optimization/StencilIndex.h"
 #ifdef USE_RGMIN
 #include "optimization/RgminStep.h"
@@ -704,6 +705,20 @@ public:
      * the object of \e Matter class (in a case of coupling with EON)
      */
     void execute(pot::PotentialWrapper& general_potential);
+    /// Replace the true-force secant and drop its history.
+    void setSecantHessianConfig(const gpr::optim::SecantHessianConfig& config);
+    [[nodiscard]] const gpr::optim::SecantHessian& secantHessian()
+        const noexcept
+    {
+        return secant_hessian_;
+    }
+    [[nodiscard]] gpr::optim::SecantCurvatureCounts secantCounts() const;
+    /// Pair, probe and rejection counts, without the GP's quadratic-mean uses.
+    [[nodiscard]] gpr::optim::SecantCurvatureCounts secantLedger()
+        const noexcept
+    {
+        return secant_counts_;
+    }
     /// Set a wall-clock cap measured from this call. Non-positive disables.
     void setMaxWallSeconds(double seconds)
     {
@@ -2746,6 +2761,15 @@ private:
     // A local affine correction matches the measured energy and gradient
     // while preserving the posterior Hessian and covariance.
     LocalPotentialReference* local_potential_reference_ = nullptr;
+    gpr::optim::SecantHessianConfig secant_config_;
+    gpr::optim::SecantHessian secant_hessian_;
+    gpr::optim::SecantCurvatureCounts secant_counts_;
+    std::size_t secant_pairs_checked_ = 0;
+    bool secant_probe_in_progress_ = false;
+    void syncSecantQuadraticPrior();
+    void recordTrueForceSecant(const gpr::Observation& observation);
+    void purchaseSecantConsistency(pot::PotentialWrapper& potential);
+    void seedOrientationFromSecant(gpr::Coord& orient) const;
 };
 
 } /* namespace atmd */

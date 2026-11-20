@@ -607,6 +607,18 @@ public:
         posterior_variance_threshold_ = threshold;
     }
 
+    /// Unit climb direction from a true-force secant. Empty keeps the path
+    /// tangent, which is the climb direction when the option is off.
+    void setClimbingCurvatureDirection(Eigen::VectorXd direction)
+    {
+        climbing_curvature_direction_ = std::move(direction);
+    }
+
+    void clearClimbingCurvatureDirection()
+    {
+        climbing_curvature_direction_.resize(0);
+    }
+
     /// Current signal-scaled posterior-variance confidence threshold.
     [[nodiscard]] double posteriorVarianceThreshold() const
     {
@@ -637,6 +649,7 @@ private:
     std::vector<double> spring_weights_;
     gpr::geometry::PairBox periodic_box_{};
     std::vector<char> moving_atoms_;
+    Eigen::VectorXd climbing_curvature_direction_;
 
     [[nodiscard]] Eigen::VectorXd segmentDisplacement(
         const Eigen::VectorXd& from, const Eigen::VectorXd& to) const;

@@ -9466,6 +9466,50 @@ struct NebPolicyContextGuard {
 // the standard and AIE branches beyond the initial path and the values threaded
 // in here, and it always returns rather than falling through to them, so it is
 // a separate function rather than the first two thirds of gpNEB's body.
+void installSecantClimbingDirection(NEBPath& path,
+                                    ActiveLearningSession* session,
+                                    const GPNEBConfig& config)
+{
+    if (!config.secant_hessian.seed_curvature) return;
+    if (session == nullptr)
+        throw std::logic_error(
+            "secant curvature seed requested but the band has no session");
+    const int climb = detail::activeClimbingMarkerIndex(path);
+    if (climb <= 0 || climb >= path.numImages() - 1) {
+        path.clearClimbingCurvatureDirection();
+        return;
+    }
+    const optim::SecantHessian* secant = session->imageSecantHessian(climb);
+    if (secant == nullptr || !secant->available()) {
+        path.clearClimbingCurvatureDirection();
+        return;
+    }
+    path.setClimbingCurvatureDirection(
+        optim::secantLowestMode(*secant, path.tangentAt(climb)));
+}
+
+std::optional<double> secantBandInverseCurvature(ActiveLearningSession* session,
+                                                 const GPNEBConfig& config)
+{
+    if (!config.secant_hessian.seed_curvature) return std::nullopt;
+    if (session == nullptr)
+        throw std::logic_error(
+            "secant curvature seed requested but the band has no session");
+    return optim::secantPositiveInverseScale(session->globalSecantHessian());
+}
+
+void noteMeasuredSecant(ActiveLearningSession* session,
+                        const GPNEBConfig& config, int image_index,
+                        const Eigen::VectorXd& positions, double energy,
+                        const Eigen::VectorXd& gradient)
+{
+    if (!config.secant_hessian.enabled()) return;
+    if (session == nullptr)
+        throw std::logic_error(
+            "secant options requested but the band has no session");
+    session->noteTrueForceSecant(image_index, positions, energy, gradient);
+}
+
 GPNEBResult runGpOieNeb(
     NEBOracle& oracle, const GPNEBConfig& config,
     ActiveLearningSession* session, std::unique_ptr<NEBPath>& path_ptr,
@@ -9996,6 +10040,28 @@ GPNEBResult runGpOieNeb(
     if (config.training_policy != nullptr)
         noteNebPolicyProgress(session, 0, result,
                               static_cast<int>(training_obs.R.rows()));
+    const auto apply_secant_consistency = [&]() {
+        if (!config.secant_hessian.consistency_check) return;
+        if (session == nullptr)
+            throw std::logic_error(
+                "secant consistency requested but the band has no session");
+        const bool bought = session->purchaseSecantConsistencyProbe(
+            [&](const Eigen::VectorXd& probe) {
+                const std::pair<double, Eigen::VectorXd> measured =
+                    oracle(probe);
+                if (!std::isfinite(measured.first) ||
+                    measured.second.size() != probe.size() ||
+                    !measured.second.allFinite())
+                    throw std::runtime_error(
+                        "secant consistency probe did not return a finite "
+                        "true force");
+                session->appendObservation(probe, measured.first,
+                                           measured.second);
+                ++result.oracle_calls;
+                ++result.oracle_calls_outer;
+            });
+        if (bought) (void)session->refitGP(false);
+    };
     bool initial_hyperparameters_refit = true;
     if (session) {
         initial_hyperparameters_refit = session->refitGP(cold_start);
@@ -10012,6 +10078,7 @@ GPNEBResult runGpOieNeb(
         ++result.hyperparameter_refits;
     else
         ++result.fixed_theta_refreshes;
+    apply_secant_consistency();
 
     // Global L-BFGS band optimizer. The whole interior band is a
     // single objective vector, matching the eOn NEB optimizer
@@ -11217,6 +11284,7 @@ GPNEBResult runGpOieNeb(
             predict_wall.stop();
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                 ci_active, path, band_stepper, protected_oie_ci_idx);
+            installSecantClimbingDirection(path, session, config);
             path.computeNEBForces();
             {
                 // The climbing reflection has positive curvature near an
@@ -12176,6 +12244,9 @@ GPNEBResult runGpOieNeb(
             }
             auto measured_inverse_curvature =
                 adjacent_mep_recovery.takeMeasuredInverseCurvature();
+            if (!measured_inverse_curvature)
+                measured_inverse_curvature =
+                    secantBandInverseCurvature(session, config);
             if (!band_stepper.step(band_objective, band_max_step,
                                    measured_inverse_curvature)) {
                 inner_exit = "optimizer_stop";
@@ -15439,6 +15510,7 @@ GPNEBResult runGpOieNeb(
                 else
                     ++result.fixed_theta_refreshes;
             }
+            apply_secant_consistency();
         }
         refit_wall.stop();
         if (wallClockReached()) break;
@@ -20130,6 +20202,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
+                    noteMeasuredSecant(session, config, i + 1,
+                                       path.image(i + 1).positions,
+                                       res[i].energy, res[i].gradient);
                 }
                 result.oracle_calls += static_cast<int>(pts.size());
                 result.oracle_calls_outer += static_cast<int>(pts.size());
@@ -20139,12 +20214,14 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                         neb_log()
                             << "[oracle-refused] band refresh what=" << failure
                             << std::endl;
+                    installSecantClimbingDirection(path, session, config);
                     path.computeNEBForces();
                     return false;
                 }
                 oracle_failures.measured();
             }
         }
+        installSecantClimbingDirection(path, session, config);
         path.computeNEBForces();
         return true;
     };
@@ -20537,6 +20614,7 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         // (step = inner_step_size * nebForce, clipped to 0.1 A) can
         // park the barrier near the saddle while leaving max force
         // above conv_tol; L-BFGS is the force-reducing step.
+        installSecantClimbingDirection(path, session, config);
         path.computeNEBForces();
         // The measured band before the step, restored when the oracle
         // refuses a geometry the step moved an image to.
@@ -20545,7 +20623,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         for (int i = 0; i < path.numImages(); ++i)
             band_before_step.push_back(path.image(i));
         const int prev_hist = ndl_band_optimizer.historySize();
-        (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step);
+        const std::optional<double> secant_inverse_curvature =
+            secantBandInverseCurvature(session, config);
+        (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step,
+                                      secant_inverse_curvature);
         if (wallClockReached()) {
             for (int i = 0; i < path.numImages(); ++i)
                 path.image(i) =
@@ -20615,6 +20696,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(i + 1).energy = res[i].energy;
                     path.image(i + 1).gradient = res[i].gradient;
                     path.image(i + 1).evaluated = true;
+                    noteMeasuredSecant(session, config, i + 1,
+                                       path.image(i + 1).positions,
+                                       res[i].energy, res[i].gradient);
                 }
                 if (local_polish && local_gp &&
                     local_predicted_energy.size() == pts.size()) {
