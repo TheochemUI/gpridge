@@ -170,12 +170,14 @@ def render_recipe(
     cuda: str | None = None,
     uma: str | None = None,
 ) -> str:
-    """The easyconfig text. ``uma`` names a libtorch variant (``cpu`` or a
-    CUDA tag such as ``cu128``) and adds the UMA oracle: the engine plugin
-    built against that libtorch, and Cap'n Proto for its configuration.
-    The dependencies come from uma_dependencies.py."""
-    if uma is not None and not re.fullmatch(r"cpu|cu[0-9]{3}", uma):
-        raise ValueError("uma names a libtorch variant: cpu or cuNNN")
+    """The easyconfig text. ``uma`` adds the UMA oracle: the engine plugin
+    built against torch, and Cap'n Proto for its configuration. It names
+    where torch comes from: a libtorch variant of uma_dependencies.py
+    (``cpu`` or a CUDA tag such as ``cu128``), or ``pytorch`` for the
+    PyTorch module of a stack that has one (with ``cuda``, the module built
+    for that CUDA toolkit)."""
+    if uma is not None and not re.fullmatch(r"cpu|cu[0-9]{3}|pytorch", uma):
+        raise ValueError("uma is a libtorch variant (cpu, cuNNN) or pytorch")
     if not TAG.fullmatch(tag):
         raise ValueError("invalid source tag")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz", archive):
@@ -279,6 +281,7 @@ def render_recipe(
         from uma_dependencies import (
             CAPNPROTO_VERSION,
             LIBTORCH_VERSION,
+            PYTORCH_MODULE_VERSION,
             libtorch_suffix,
         )
 
@@ -289,22 +292,53 @@ def render_recipe(
         template = (
             template[:start]
             + released
-            + repr(eval(current) + "-uma" + ("" if uma == "cpu" else "-" + uma))
+            + repr(
+                eval(current)
+                + "-uma"
+                + ("" if uma in ("cpu", "pytorch") else "-" + uma)
+            )
             + template[end:]
         )
-        template += (
-            "\n# The UMA oracle: an engine plugin that links libtorch and reads its\n"
-            "# configuration as a Cap'n Proto message. libtorch is the prebuilt C++\n"
-            "# distribution; its module sets RGPOT_TORCH_ROOT for the rgpot build.\n"
+        blas_note = (
             "# With torch in the process the build links the static OpenBLAS of the\n"
             "# toolchain ($EBROOTOPENBLAS) and hides its CBLAS entries, so torch\n"
             "# keeps its own batched products.\n"
-            "dependencies += [\n"
-            f"    ('libtorch', {LIBTORCH_VERSION!r}, {libtorch_suffix(uma)!r}, SYSTEM),\n"
-            f"    ('CapnProto', {CAPNPROTO_VERSION!r}),\n"
-            "]\n"
-            "configopts += ' -Duse_rgpot_uma=true -Duse_capnp=true'\n"
         )
+        if uma == "pytorch":
+            device = "-CUDA-" + cuda if cuda else ""
+            template += (
+                "\n# The UMA oracle: an engine plugin that links torch and reads its\n"
+                "# configuration as a Cap'n Proto message. Torch is the PyTorch module\n"
+                "# of the stack; the rgpot build takes it from the module's Python\n"
+                "# package directory.\n"
+                + blas_note
+                + "dependencies += [\n"
+                f"    ('PyTorch', {PYTORCH_MODULE_VERSION!r}, {device!r}),\n"
+                f"    ('CapnProto', {CAPNPROTO_VERSION!r}),\n"
+                "]\n"
+                "local_uma_torch = (\n"
+                "    'export RGPOT_TORCH_ROOT=\"$(ls -d \"$EBROOTPYTORCH\"'\n"
+                "    '/lib/python*/site-packages/torch)\"; '\n"
+                "    'test -f \"$RGPOT_TORCH_ROOT/version.py\"; '\n"
+                ")\n"
+                "preconfigopts = local_uma_torch + preconfigopts\n"
+                "prebuildopts = local_uma_torch + prebuildopts\n"
+                "pretestopts = local_uma_torch + pretestopts\n"
+                "preinstallopts = local_uma_torch + preinstallopts\n"
+                "configopts += ' -Duse_rgpot_uma=true -Duse_capnp=true'\n"
+            )
+        else:
+            template += (
+                "\n# The UMA oracle: an engine plugin that links libtorch and reads its\n"
+                "# configuration as a Cap'n Proto message. libtorch is the prebuilt C++\n"
+                "# distribution; its module sets RGPOT_TORCH_ROOT for the rgpot build.\n"
+                + blas_note
+                + "dependencies += [\n"
+                f"    ('libtorch', {LIBTORCH_VERSION!r}, {libtorch_suffix(uma)!r}, SYSTEM),\n"
+                f"    ('CapnProto', {CAPNPROTO_VERSION!r}),\n"
+                "]\n"
+                "configopts += ' -Duse_rgpot_uma=true -Duse_capnp=true'\n"
+            )
     return template
 
 
@@ -340,7 +374,8 @@ def main() -> None:
     parser.add_argument(
         "--uma",
         metavar="VARIANT",
-        help="add the UMA oracle against this libtorch variant (cpu, cu128, ...)",
+        help="add the UMA oracle; torch from this libtorch variant (cpu, "
+        "cu128, ...) or from the PyTorch module of the stack (pytorch)",
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

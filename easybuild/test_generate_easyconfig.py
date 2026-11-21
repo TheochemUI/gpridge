@@ -189,6 +189,17 @@ class UmaRecipeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, "eigen", uma="gpu")
 
+    def test_stack_pytorch_module_supplies_torch(self):
+        uma = self.values(backend="kokkos", cuda="13.3.0", uma="pytorch")
+        self.assertTrue(uma["versionsuffix"].endswith("-CUDA-13.3.0-uma"))
+        self.assertIn(("PyTorch", "2.10.0", "-CUDA-13.3.0"), uma["dependencies"])
+        self.assertFalse(any(d[0] == "libtorch" for d in uma["dependencies"]))
+        for phase in ("preconfigopts", "prebuildopts", "pretestopts", "preinstallopts"):
+            self.assertIn("RGPOT_TORCH_ROOT", uma[phase])
+        self.assertNotIn("%", uma["local_uma_torch"])
+        host = self.values(backend="eigen", uma="pytorch")
+        self.assertIn(("PyTorch", "2.10.0", ""), host["dependencies"])
+
     def test_dependency_recipes_render_and_evaluate(self):
         import uma_dependencies as deps
 
