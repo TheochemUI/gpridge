@@ -610,8 +610,16 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 have_chart_factor = true;
             }
 #endif
+            else if (
 #ifndef GPR_LINALG_CHOLMOD
-            else if (!(invC.rows() == n_joint && invC.cols() == n_joint)) {
+                !(invC.rows() == n_joint && invC.cols() == n_joint)
+#else
+                // CHOLMOD has no inverse fallback. A missing factor used to
+                // leave the trace at zero. Factor the training covariance
+                // in observation order instead.
+                true
+#endif
+            ) {
                 EigenMatrix C_chart;
                 evaluateTrainingCovarianceMatrix(x, ind_Ddim, C_chart,
                                                  /*serial_per_rank=*/true);
@@ -624,6 +632,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         std::to_string(C_chart.rows()) +
                         ", dC=" + std::to_string(n_joint) + ")");
                 }
+#ifdef GPR_LINALG_CHOLMOD
+                EigenMatrix factored;
+                if (!linalg::cholesky(C_chart, factored)) {
+                    throw std::runtime_error(
+                        "charted Sexpat gradient: training covariance is "
+                        "not positive definite");
+                }
+                chart_factor = std::move(factored);
+#else
                 Eigen::LLT<EigenMatrix> llt(C_chart);
                 if (llt.info() != Eigen::Success) {
                     throw std::runtime_error(
@@ -631,9 +648,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         "not positive definite");
                 }
                 chart_factor = llt.matrixL();
+#endif
                 have_chart_factor = true;
             }
-#endif
             Eigen::VectorXd alpha_chart = b;
 #ifdef GPR_LINALG_SCALAPACK
             if (!serial_per_rank && hasTrainingPermutation())
@@ -661,6 +678,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #ifndef GPR_LINALG_CHOLMOD
                 else {
                     trace_term = invC.cwiseProduct(dC[j]).sum();
+                }
+#else
+                else {
+                    throw std::logic_error(
+                        "charted Sexpat gradient: no covariance factor for "
+                        "tr(C^{-1} dC)");
                 }
 #endif
                 const double quad_term = alpha_chart.dot(dC[j] * alpha_chart);
