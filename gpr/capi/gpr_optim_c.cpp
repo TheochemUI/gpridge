@@ -63,6 +63,14 @@ struct NebRequest {
 };
 static thread_local NebRequest g_neb_request;
 
+class NebRequestScope {
+public:
+    ~NebRequestScope()
+    {
+        g_neb_request = {};
+    }
+};
+
 // Never throws: an allocation failure keeps an empty message.
 static void set_error(const char* msg) noexcept
 {
@@ -2896,6 +2904,7 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                          const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (!oracle || !R_initial || !R_final || !config) {
         (void)fail(GPR_ERR_INVALID_ARG, "null argument to gpr_neb_search");
         return nullptr;
@@ -2944,6 +2953,7 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
                                    int n_images, const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (const int dead = reject_dead_potential(__func__, pot)) {
         (void)dead;
         return nullptr;
@@ -3128,6 +3138,7 @@ gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
                                const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
@@ -3181,6 +3192,7 @@ gpr_neb_t gpr_neb_search_local_potential(
     const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot || !R_initial || !R_final) {
@@ -3317,9 +3329,9 @@ static gpr_neb_t run_periodic_band(
         throw std::invalid_argument(
             "certificate_step must be finite and non-negative");
     gpr::neb::GPNEBConfig neb_cfg = gpr::neb::periodicBandConfig();
+    consume_neb_request(neb_cfg);
     apply_periodic_band_config(band, neb_cfg);
     apply_local_band_config(knobs, neb_cfg);
-    consume_neb_request(neb_cfg);
     return run_configured_local_band(std::move(full_oracle), atoms, box,
                                      R_initial, R_final, n_coords, n_images,
                                      std::move(neb_cfg), calls);
@@ -3334,6 +3346,7 @@ gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
                                   const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
@@ -3365,6 +3378,7 @@ gpr_neb_t gpr_neb_search_periodic_potential(
     const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot || !R_initial || !R_final) {
@@ -3656,6 +3670,7 @@ gpr_neb_t gpr_neb_search_gp(gpr_oracle_fn oracle, void* user_data,
                             const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     return gp_neb_from_oracle(oracle, user_data, atoms, model, R_initial,
                               R_final, n_coords, n_images, config, nullptr);
     GPR_CATCH_NULL
@@ -3669,6 +3684,7 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
                             const gpr_ocineb_config_t* oci)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     const gpr_ocineb_config_t defaults = gpr_ocineb_config_defaults();
     return gp_neb_from_oracle(oracle, user_data, atoms, model, R_initial,
                               R_final, n_coords, n_images, config,
@@ -3685,6 +3701,7 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                       const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot) {

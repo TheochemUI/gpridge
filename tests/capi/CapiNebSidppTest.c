@@ -311,10 +311,123 @@ static void test_invalid_sidpp_request_rejected(void)
     }
 }
 
+static void check_next_search_uses_default_sidpp(void)
+{
+    double positions[N_TOTAL][N_COORDS], energies[N_TOTAL];
+    gpr_neb_config_t cfg = gpr_neb_config_defaults();
+    gpr_neb_t res;
+    int calls = 0;
+    int i, k;
+
+    cfg.mode = GPR_NEB_STANDARD;
+    cfg.max_outer_iter = 0;
+    cfg.n_atoms = N_ATOMS;
+    cfg.use_idpp = 1;
+    cfg.verbose = 0;
+    res = gpr_neb_search(lj_oracle, &calls, kReactant, kProduct, N_COORDS,
+                         N_INTERIOR, &cfg);
+    CHECK(res != NULL);
+    if (!res) return;
+    collect_band(res, positions, energies);
+    gpr_neb_result_destroy(res);
+    for (i = 0; i < N_INTERIOR; ++i) {
+        for (k = 0; k < 3; ++k) {
+            CHECK(close_to(positions[i + 1][6 + k], kSidppAtom2[i][k], 1e-9));
+        }
+        CHECK(close_to(energies[i + 1], kSidppEnergies[i], 1e-9));
+    }
+}
+
+static void test_rejected_searches_consume_request(void)
+{
+    gpr_neb_config_t cfg = gpr_neb_config_defaults();
+    gpr_atoms_t atoms;
+    gpr_neb_t res;
+    int calls = 0;
+
+    cfg.mode = GPR_NEB_STANDARD;
+    cfg.max_outer_iter = 0;
+    cfg.n_atoms = N_ATOMS;
+    cfg.use_idpp = 1;
+    cfg.verbose = 0;
+
+    CHECK(gpr_neb_request_sidpp(0) == GPR_SUCCESS);
+    res = gpr_neb_search(NULL, &calls, kReactant, kProduct, N_COORDS,
+                         N_INTERIOR, &cfg);
+    CHECK(res == NULL);
+    check_next_search_uses_default_sidpp();
+
+    CHECK(gpr_neb_request_sidpp(0) == GPR_SUCCESS);
+    cfg.rff_features = -2;
+    res = gpr_neb_search(lj_oracle, &calls, kReactant, kProduct, N_COORDS,
+                         N_INTERIOR, &cfg);
+    CHECK(res == NULL);
+    cfg.rff_features = -1;
+    check_next_search_uses_default_sidpp();
+
+    atoms = gpr_atoms_create_simple(N_ATOMS);
+    CHECK(atoms != NULL);
+    if (!atoms) return;
+    CHECK(gpr_neb_request_sidpp(0) == GPR_SUCCESS);
+    res = gpr_neb_search_gp(lj_oracle, &calls, atoms, NULL, kReactant, kProduct,
+                            N_COORDS, N_INTERIOR, &cfg);
+    CHECK(res == NULL);
+    check_next_search_uses_default_sidpp();
+    gpr_atoms_destroy(atoms);
+}
+
+static void test_periodic_band_initial_precedes_request(void)
+{
+    double expected_positions[N_TOTAL][N_COORDS],
+        actual_positions[N_TOTAL][N_COORDS];
+    double expected_energies[N_TOTAL], actual_energies[N_TOTAL];
+    gpr_periodic_band_config_t band = gpr_periodic_band_config_defaults();
+    gpr_local_band_config_t local = gpr_local_band_config_defaults();
+    gpr_atoms_t atoms = gpr_atoms_create_simple(N_ATOMS);
+    gpr_neb_t expected, actual;
+    int calls = 0;
+
+    CHECK(atoms != NULL);
+    if (!atoms) return;
+    band.initial = GPR_PERIODIC_BAND_IDPP;
+    band.fmax = 1e12;
+    band.steps = 1;
+    band.verbose = 0;
+
+    expected =
+        gpr_neb_search_periodic(lj_oracle, &calls, atoms, NULL, kReactant,
+                                kProduct, N_COORDS, N_INTERIOR, &band, &local);
+    CHECK(expected != NULL);
+    if (!expected) {
+        gpr_atoms_destroy(atoms);
+        return;
+    }
+    collect_band(expected, expected_positions, expected_energies);
+    gpr_neb_result_destroy(expected);
+
+    calls = 0;
+    CHECK(gpr_neb_request_sidpp(1) == GPR_SUCCESS);
+    actual =
+        gpr_neb_search_periodic(lj_oracle, &calls, atoms, NULL, kReactant,
+                                kProduct, N_COORDS, N_INTERIOR, &band, &local);
+    CHECK(actual != NULL);
+    if (actual) {
+        collect_band(actual, actual_positions, actual_energies);
+        gpr_neb_result_destroy(actual);
+        CHECK(memcmp(actual_positions, expected_positions,
+                     sizeof actual_positions) == 0);
+        CHECK(memcmp(actual_energies, expected_energies,
+                     sizeof actual_energies) == 0);
+    }
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_initial_paths_standard();
     test_invalid_sidpp_request_rejected();
+    test_rejected_searches_consume_request();
+    test_periodic_band_initial_precedes_request();
 
     if (failures > 0) {
         fprintf(stderr, "CapiNebSidppTest: %d failure(s)\n", failures);

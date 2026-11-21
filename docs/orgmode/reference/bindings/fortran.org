@@ -183,7 +183,9 @@ translation unit. =DimerReport= carries the outcome of a dimer search; its
 When =NEBConfig%use_idpp= is nonzero, SIDPP is the library default. Call
 =gpr_neb_request_sidpp(.false.)= before a search to select classic IDPP, or
 pass =.true.= to select SIDPP explicitly. The request is thread-local and is
-consumed by the next search.
+consumed by the next search even when its arguments fail validation. An
+explicit =PeriodicBandConfig%initial= choice takes precedence over the
+request.
 
 ** Module files
 

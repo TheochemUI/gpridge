@@ -781,7 +781,9 @@ When =use_idpp= is nonzero on =gpr_neb_config_t=, sequential IDPP is the
 library default, matching =GPNEBConfig::use_sidpp=. Call
 =gpr_neb_request_sidpp(0)= before a search to select classic IDPP, or pass 1
 to select SIDPP explicitly. The thread-local request is consumed by that
-search. Values other than 0 or 1 fail the request with
+search even when its arguments fail validation. For periodic-band searches,
+the explicit =gpr_periodic_band_config_t::initial= choice takes precedence
+over the request. Values other than 0 or 1 fail the request with
 =GPR_ERR_INVALID_ARG=.
 
 =gpr_neb_search_gp_potential= takes a potential handle and an optional
