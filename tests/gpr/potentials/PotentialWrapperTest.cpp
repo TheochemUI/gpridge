@@ -275,6 +275,27 @@ TEST(PotentialWrapperTest, RgpotVarianceIsSquareRootedOnce)
     EXPECT_GT(std::abs(batch_noise[0] - std::sqrt(0.005)), 0.05);
 }
 
+TEST(PotentialWrapperTest, TinyNegativeEnergyVarianceClampsToZero)
+{
+    const double positions[3] = {};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double forces[3]{}, energy = 0.0, energy_noise = -1.0;
+
+    // 1e-12 eV^2 is cancellation against 1 eV^2. 1e-4 eV^2 is not.
+    InvalidVarianceRgPot tiny(-1.0e-12);
+    auto wrapped = pot::PotentialWrapper::from_rgpot(tiny);
+    wrapped.force(1, positions, types, forces, &energy, &energy_noise, box);
+    EXPECT_DOUBLE_EQ(energy, 1.0);
+    EXPECT_DOUBLE_EQ(energy_noise, 0.0);
+
+    InvalidVarianceRgPot genuine(-1.0e-4);
+    auto rejected = pot::PotentialWrapper::from_rgpot(genuine);
+    EXPECT_THROW(rejected.force(1, positions, types, forces, &energy,
+                                &energy_noise, box),
+                 std::domain_error);
+}
+
 TEST(PotentialWrapperTest, RgpotRejectsInvalidEnergyVariance)
 {
     const double positions[3] = {};

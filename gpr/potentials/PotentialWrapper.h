@@ -32,16 +32,23 @@ class PotentialBase;
 
 namespace pot {
 
+/// Negative energy variances at least this large, relative to 1 eV^2, are
+/// cancellation between the prior diagonal and the solved quadratic form.
+/// They are clamped to zero. A more negative value is an error.
+inline constexpr double kEnergyVarianceNegativeRtol = 1.0e-8;
+
 /// Convert rgpot's energy-variance slot to the wrapper's RMS contract.
 ///
-/// A negative or non-finite predictive variance is an invalid uncertainty
-/// result, not zero uncertainty, so it must be surfaced to the caller.
+/// A non-finite variance, or one below -kEnergyVarianceNegativeRtol, is an
+/// invalid uncertainty result and is reported to the caller. A smaller
+/// negative value is clamped to zero before the square root.
 inline double energyVarianceToRms(const double variance)
 {
-    if (!std::isfinite(variance) || variance < 0.0)
+    if (!std::isfinite(variance) || variance < -kEnergyVarianceNegativeRtol)
         throw std::domain_error(
             "PotentialWrapper: rgpot energy variance must be finite and "
             "non-negative");
+    if (variance < 0.0) return 0.0;
     return std::sqrt(variance);
 }
 
