@@ -627,7 +627,8 @@ falls through to the table above: =std::bad_alloc= gives =GPR_ERR_ALLOC=,
 =std::domain_error= give =GPR_ERR_INVALID_ARG=, and the other
 =std::logic_error= classes and non-standard exceptions give
 =GPR_ERR_INTERNAL=. A fit never gives =GPR_ERR_ORACLE=. No other function
-returns =GPR_ERR_OPTIMIZER=.
+returns =GPR_ERR_OPTIMIZER=. The =gpr_bq_*= functions that build a posterior
+also return it when hyperparameter inference fails.
 
 Three other places in the file catch an exception without turning it into a
 status. =run_search= sets the oracle mark
