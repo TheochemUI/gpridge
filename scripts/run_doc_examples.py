@@ -997,14 +997,25 @@ def all_pages() -> list[Path]:
 
 
 def tracked_documents() -> list[str]:
-    out = subprocess.run(
+    """Documents under version control; in an unpacked release archive,
+    which has no repository, every document of the tree."""
+    listed = subprocess.run(
         ["git", "ls-files", "*.org", "*.md"],
         cwd=ROOT,
         capture_output=True,
         text=True,
-        check=True,
-    ).stdout
-    return out.split()
+        check=False,
+    )
+    if listed.returncode == 0 and (ROOT / ".git").exists():
+        return listed.stdout.split()
+    skipped = {".git", "subprojects", "build", "builddir", ".pixi", "node_modules"}
+    found = []
+    for suffix in ("*.org", "*.md"):
+        for page in ROOT.rglob(suffix):
+            relative = page.relative_to(ROOT)
+            if skipped.isdisjoint(relative.parts[:-1]):
+                found.append(relative.as_posix())
+    return sorted(found)
 
 
 def excluded_reason(path: str) -> str | None:

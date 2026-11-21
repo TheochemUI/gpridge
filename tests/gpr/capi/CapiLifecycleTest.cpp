@@ -734,9 +734,13 @@ TEST(CapiEvidenceCalibrationApi,
         EXPECT_TRUE(std::isfinite(fit.objective));
         EXPECT_GT(lengthscale, 0.0);
         EXPECT_EQ(fit.n_lengthscales, 1);
-        EXPECT_EQ(fit.optimizer_iterations, expected_ml_iterations[pass]);
+        // The count follows the last bits of the linear algebra (a third
+        // BLAS took 30 for 28): the report and the model agree exactly,
+        // and the count is within three iterations of the measured one.
+        EXPECT_NEAR(static_cast<double>(fit.optimizer_iterations),
+                    static_cast<double>(expected_ml_iterations[pass]), 3.0);
         EXPECT_EQ(gpr_model_fit_iterations(model),
-                  expected_ml_iterations[pass]);
+                  static_cast<int>(fit.optimizer_iterations));
         int restarts = -1;
         EXPECT_EQ(gpr_model_fit_restarts(model, &restarts), GPR_SUCCESS);
         EXPECT_EQ(restarts, 0);
