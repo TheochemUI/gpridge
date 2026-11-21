@@ -1587,6 +1587,10 @@ if rgpot_proj.get_variable('has_metatomic')
         rgpot_proj.get_variable('mts_dep'),
         rgpot_proj.get_variable('mta_dep'),
     ]
+elif rgpot_proj.get_variable('has_uma')
+    # The UMA oracle alone: the registry still sets torch's thread counts, so
+    # the library links torch itself, without the metatomic libraries.
+    gpr_optim_deps += [rgpot_proj.get_variable('torch_dep')]
 endif
 # The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
 # CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
@@ -2233,6 +2237,8 @@ if build_drivers
             rgpot_proj.get_variable('mts_dep'),
             rgpot_proj.get_variable('mta_dep'),
         ]
+    elif rgpot_proj.get_variable('has_uma')
+        gprd_extra_deps += [rgpot_proj.get_variable('torch_dep')]
     endif
     if get_option('use_capnp')
         gprd_extra_deps += [capnp_rpc_dep]
