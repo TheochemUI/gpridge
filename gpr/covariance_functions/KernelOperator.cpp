@@ -303,13 +303,26 @@ bool Pullback::meanHessianVector(const Coord& training,
     }
     ExtendedVector result = jacobian.transpose().cast<long double>() * hessian;
     // Affine Cartesian charts have exactly zero descriptor curvature.
+    // Any other chart that does not implement directionalJacobian refuses:
+    // an empty default is not a request to difference the Jacobian.
     if (!dynamic_cast<const geometry::AffineCoordinateChart*>(&coordinates) &&
         direction.norm() > 0.0) {
-        const Eigen::MatrixXd curvature =
-            coordinates.directionalJacobian(position, direction);
-        if (curvature.rows() != jacobian.rows() ||
-            curvature.cols() != jacobian.cols())
+        if (!coordinates.providesDirectionalJacobian()) {
+            action.resize(0);
             return false;
+        }
+        Eigen::MatrixXd curvature;
+        try {
+            curvature = coordinates.directionalJacobian(position, direction);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            action.resize(0);
+            return false;
+        }
+        if (curvature.rows() != jacobian.rows() ||
+            curvature.cols() != jacobian.cols()) {
+            action.resize(0);
+            return false;
+        }
         result += curvature.transpose().cast<long double>() * gradient;
     }
     action = result.cast<double>();

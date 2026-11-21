@@ -296,6 +296,12 @@ public:
         const Eigen::VectorXd& positions) const = 0;
     [[nodiscard]] virtual Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const = 0;
+    /// False when directionalJacobian is the empty default. A Hessian that
+    /// needs this derivative refuses; it does not difference the Jacobian.
+    [[nodiscard]] virtual bool providesDirectionalJacobian() const noexcept
+    {
+        return false;
+    }
     /// Exact derivative of jacobian(positions) along direction. A chart
     /// without second derivatives returns an empty matrix, and consumers
     /// that need its curvature refuse rather than difference the Jacobian.
@@ -337,6 +343,10 @@ public:
         const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
+    {
+        return true;
+    }
     [[nodiscard]] Eigen::MatrixXd directionalJacobian(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& direction) const override;
@@ -396,6 +406,10 @@ public:
         const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
+    {
+        return true;
+    }
     /// normal_operator D_direction B(positions); throws
     /// UndefinedInternalCoordinate where a primitive has no curvature.
     [[nodiscard]] Eigen::MatrixXd directionalJacobian(

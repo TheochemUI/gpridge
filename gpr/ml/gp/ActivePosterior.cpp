@@ -867,6 +867,12 @@ struct GaussianProcessRegression::ActivePosteriorState {
     // contraction is the unsupported default is not a refusal: the
     // Cartesian difference of the dispatched mean remains the derivative.
     bool residual_hessian_analytic = false;
+    // The meanHessianVector probe is deferred until a Hessian is requested.
+    // Conditioning must not evaluate chart curvature.
+    bool residual_hessian_probe_pending = false;
+    // The chart has no directionalJacobian. The product refuses; it is not
+    // left for the Cartesian difference.
+    bool residual_curvature_refused = false;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -2422,15 +2428,14 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
             !prepared_hessian &&
             static_cast<bool>(
                 state.kernel->prepareMeanHessianVector(training, weights));
-        bool implemented = prepared_hessian || prepared_vector;
-        if (!implemented && training.rows() > 0 && training.cols() > 0 &&
-            weights.size() == training.rows() * (training.cols() + 1)) {
-            Eigen::VectorXd probe;
-            Eigen::VectorXd axis = Eigen::VectorXd::Zero(training.cols());
-            axis(0) = 1.0;
-            implemented = state.kernel->meanHessianVector(
-                training, weights, training.row(0).transpose(), axis, probe);
-        }
+        const bool implemented = prepared_hessian || prepared_vector;
+        // Do not call meanHessianVector here. A Pullback at a collinear
+        // valence angle throws UndefinedInternalCoordinate from that probe,
+        // and conditioning has not asked for a Hessian.
+        state.residual_hessian_probe_pending =
+            !implemented && training.rows() > 0 && training.cols() > 0 &&
+            weights.size() == training.rows() * (training.cols() + 1);
+        state.residual_curvature_refused = false;
         state.residual_hessian_analytic = implemented;
         state.residual_hessian =
             makeKernelMeanHessian(state.kernel, training, weights);
@@ -2489,6 +2494,41 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         constant * state.mean_weights.head(count).cast<long double>().sum());
 }
 
+void GaussianProcessRegression::resolveResidualHessianProbe(
+    ActivePosteriorState& state)
+{
+    if (!state.residual_hessian_probe_pending || !state.kernel) return;
+    state.residual_hessian_probe_pending = false;
+    const auto& training = state.observations.R;
+    const auto& weights = state.posterior.weights();
+    if (training.rows() <= 0 || training.cols() <= 0 ||
+        weights.size() != training.rows() * (training.cols() + 1))
+        return;
+    // providesDirectionalJacobian is the capability. A chart that returns
+    // false has no exact curvature, so the product refuses instead of
+    // falling through to a four-point difference.
+    if (const auto* pullback =
+            dynamic_cast<const Pullback*>(state.kernel.get())) {
+        if (!pullback->chart().providesDirectionalJacobian()) {
+            state.residual_curvature_refused = true;
+            state.residual_hessian_analytic = false;
+            return;
+        }
+        state.residual_hessian_analytic = true;
+        return;
+    }
+    try {
+        Eigen::VectorXd probe;
+        Eigen::VectorXd axis = Eigen::VectorXd::Zero(training.cols());
+        axis(0) = 1.0;
+        state.residual_hessian_analytic = state.kernel->meanHessianVector(
+            training, weights, training.row(0).transpose(), axis, probe);
+    } catch (const geometry::UndefinedInternalCoordinate&) {
+        state.residual_curvature_refused = true;
+        state.residual_hessian_analytic = false;
+    }
+}
+
 GaussianProcessRegression::MeanHessianAction
 GaussianProcessRegression::prepareMeanHessian(const Coord& R)
 {
@@ -2503,13 +2543,24 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
         active_posterior_->background_hessian) {
         requireActivePosteriorBackground();
+        resolveResidualHessianProbe(*active_posterior_);
+        if (active_posterior_->residual_curvature_refused) {
+            return [dof = R.cols()](const Eigen::VectorXd& direction,
+                                    Eigen::VectorXd& action) {
+                (void)direction;
+                action.resize(0);
+                return false;
+            };
+        }
         const auto& state = *active_posterior_;
         auto background = state.background_hessian(R.row(0).transpose());
         auto residual = state.residual_hessian
                             ? state.residual_hessian(R.row(0).transpose())
                             : MeanHessianAction{};
         // A residual kernel with no analytic Hessian is left unprepared,
-        // so the dispatched difference remains the derivative.
+        // so the dispatched difference remains the derivative. A chart
+        // that lacks directionalJacobian is not that kernel: it refused
+        // above.
         if (background && (!state.kernel || state.residual_hessian_analytic) &&
             (!state.kernel || residual)) {
             prepared = [background = std::move(background),
@@ -2517,15 +2568,23 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                         dof = R.cols()](const Eigen::VectorXd& direction,
                                         Eigen::VectorXd& action) {
                 if (direction.size() != dof || !direction.allFinite() ||
-                    !background(direction, action) || action.size() != dof)
+                    !background(direction, action) || action.size() != dof) {
+                    action.resize(0);
                     return false;
+                }
                 if (residual) {
                     Eigen::VectorXd term;
-                    if (!residual(direction, term) || term.size() != dof)
+                    if (!residual(direction, term) || term.size() != dof) {
+                        action.resize(0);
                         return false;
+                    }
                     action += term;
                 }
-                return action.allFinite();
+                if (!action.allFinite()) {
+                    action.resize(0);
+                    return false;
+                }
+                return true;
             };
             add_physical_prior = true;
         }
@@ -2654,6 +2713,11 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     if (!atomic_environment_model_ && active_posterior_ &&
         active_posterior_->mean_weights.size() > 0) {
         requireActivePosteriorBackground();
+        resolveResidualHessianProbe(*active_posterior_);
+        if (active_posterior_->residual_curvature_refused) {
+            hessian_vector.resize(0);
+            return false;
+        }
         const auto& state = *active_posterior_;
         const auto residual_action =
             state.residual_hessian
@@ -2683,7 +2747,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                     zbl_prior_mean_->hessianPairs(R.row(0)), direction);
             return hessian_vector.allFinite();
         }
-        if (exact_ready) return false;
+        if (exact_ready) {
+            hessian_vector.resize(0);
+            return false;
+        }
     }
     // calculatePotentialDispatched returns the random-feature mean on these
     // arms; its Hessian is exact in the features and the descriptor.
