@@ -402,6 +402,10 @@ TEST(GprMeanPotentialTest, LongVacuumDoesNotLoosenPeriodicTolerance)
     gpr::tests::configureCuH2Kernel(model, model.getAtomsConfig());
     model.updateModelWithFullData(train);
 
+    gpr::Observation probe;
+    probe.R = train.R.row(0);
+    model.calculatePotentialDispatched(probe);
+
     pot::GprMeanPotential surface(model);
     std::vector<double> forces(6);
     double energy = 0.0;
@@ -409,7 +413,7 @@ TEST(GprMeanPotentialTest, LongVacuumDoesNotLoosenPeriodicTolerance)
                                     0.0,           0.0, 0.0, 90.0};
     surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
                   &energy, nullptr, query_box.data());
-    EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
+    EXPECT_NEAR(energy, probe.E(0, 0), 1e-9);
 
     auto wrong_periodic_box = slab_box;
     wrong_periodic_box[0] += 1.0e-11;
@@ -417,6 +421,31 @@ TEST(GprMeanPotentialTest, LongVacuumDoesNotLoosenPeriodicTolerance)
         surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
                       &energy, nullptr, wrong_periodic_box.data()),
         std::invalid_argument);
+}
+
+TEST(GprMeanPotentialTest, FrozenSlabQueryUsesMovingHydrogen)
+{
+    const gpr::Observation train = twoPoint();
+    gpr::GaussianProcessRegression model;
+    fitCholesky(model, train);
+
+    gpr::AtomsConfiguration full = model.getAtomsConfig();
+    gpr::tests::setCuH2FullSlabSpecies(full);
+    model.updateConfiguration(full);
+
+    pot::GprMeanPotential surface(model);
+    const std::array<int, 2> moving_hydrogen{1, 1};
+    std::vector<double> forces(6);
+    double energy = 0.0;
+    const std::array<double, 9> box{};
+    surface.force(2, train.R.row(0).data(), moving_hydrogen.data(),
+                  forces.data(), &energy, nullptr, box.data());
+    EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
+
+    const std::array<int, 2> copper_prefix{29, 29};
+    EXPECT_THROW(surface.force(2, train.R.row(0).data(), copper_prefix.data(),
+                               forces.data(), &energy, nullptr, box.data()),
+                 std::invalid_argument);
 }
 
 TEST(GprMeanPotentialTest, ResetModelRejectsNullAndMonotonicallyAdvancesEpoch)
