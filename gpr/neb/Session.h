@@ -237,6 +237,7 @@ struct ActiveLearningSession {
         secant_config_ = config;
         global_secant_ = optim::SecantHessian(config.method);
         image_secants_.clear();
+        secant_force_samples_.clear();
         secant_counts_ = {};
         secant_pairs_checked_ = 0;
         if (!config.quadratic_prior_mean) gp.clearSecantQuadraticPrior();
@@ -254,6 +255,9 @@ struct ActiveLearningSession {
                 global_secant_, training_obs.R.row(row).transpose(),
                 training_obs.G.row(row).transpose(), training_obs.E(row, 0),
                 secant_counts_);
+            rememberSecantForceSample(training_obs.R.row(row).transpose(),
+                                      training_obs.G.row(row).transpose(),
+                                      training_obs.E(row, 0));
         }
     }
 
@@ -283,7 +287,7 @@ struct ActiveLearningSession {
                 "secant consistency requested but GP Hessian action is "
                 "unavailable");
         if (secant_config_.quadratic_prior_mean)
-            posterior_action += global_secant_.hessian() * direction;
+            posterior_action += secantQuadraticHessianAction(direction);
         const optim::SecantConsistency consistency = global_secant_.consistency(
             posterior_action, secant_config_.consistency_relative_tolerance);
         if (!consistency.available)
@@ -3141,10 +3145,13 @@ private:
             optim::recordSecantObservation(secant, positions, gradient, energy,
                                            secant_counts_);
         };
-        // The global secant is the chronological true-force stream the band
-        // GP mean and the consistency probe read. An image secant is that
-        // image's own stream, which seeds its climbing direction.
+        // The global secant is the chronological true-force stream. The
+        // quadratic mean refits it, residualized when a physical prior is
+        // active, and the consistency probe reads the same stream. An image
+        // secant is that image's own stream, which seeds its climbing
+        // direction.
         record(global_secant_);
+        rememberSecantForceSample(positions, gradient, energy);
         if (image_idx < 0) return;
         const auto slot = static_cast<std::size_t>(image_idx);
         while (image_secants_.size() <= slot)
@@ -3160,14 +3167,63 @@ private:
             gp.clearSecantQuadraticPrior();
             return;
         }
+        if (gp.physicalPriorMeanActive()) {
+            if (secant_force_samples_.empty())
+                throw std::logic_error(
+                    "secant quadratic mean has no true-force stream to "
+                    "residualize");
+            const optim::SecantHessian residual = optim::secantFittedToResidual(
+                secant_config_.method, secant_force_samples_,
+                [&](const Eigen::VectorXd& position, double& energy,
+                    Eigen::VectorXd& gradient) {
+                    if (!gp.samplePhysicalPriorMean(position, energy, gradient))
+                        throw std::logic_error(
+                            "secant quadratic mean lost its physical prior");
+                });
+            if (!residual.available() || !residual.hasReferenceEnergy()) {
+                gp.clearSecantQuadraticPrior();
+                return;
+            }
+            gp.setSecantQuadraticPrior(
+                residual.referencePosition(), residual.referenceGradient(),
+                residual.hessian(), residual.referenceEnergy());
+            return;
+        }
         gp.setSecantQuadraticPrior(global_secant_.referencePosition(),
                                    global_secant_.referenceGradient(),
                                    global_secant_.hessian(),
                                    global_secant_.referenceEnergy());
     }
 
+    void rememberSecantForceSample(const Eigen::VectorXd& position,
+                                   const Eigen::VectorXd& gradient,
+                                   double energy)
+    {
+        if (!secant_config_.quadratic_prior_mean) return;
+        optim::SecantForceSample sample;
+        sample.position = position;
+        sample.gradient = gradient;
+        sample.energy = energy;
+        secant_force_samples_.push_back(std::move(sample));
+    }
+
+    // The installed quadratic is the true-force secant when no physical
+    // prior is active, and the residual quadratic when one is. The GP
+    // Hessian action already contains the physical prior.
+    [[nodiscard]] Eigen::VectorXd secantQuadraticHessianAction(
+        const Eigen::VectorXd& direction) const
+    {
+        if (gp.physicalPriorMeanActive()) {
+            if (!gp.secantQuadraticPriorActive())
+                return Eigen::VectorXd::Zero(direction.size());
+            return gp.secantQuadraticHessian() * direction;
+        }
+        return global_secant_.hessian() * direction;
+    }
+
     optim::SecantHessianConfig secant_config_;
     optim::SecantHessian global_secant_;
+    std::vector<optim::SecantForceSample> secant_force_samples_;
     std::vector<optim::SecantHessian> image_secants_;
     optim::SecantCurvatureCounts secant_counts_;
     std::size_t secant_pairs_checked_ = 0;

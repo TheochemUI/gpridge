@@ -785,6 +785,7 @@ void AtomicDimer::setSecantHessianConfig(
 {
     secant_config_ = config;
     secant_hessian_ = gpr::optim::SecantHessian(config.method);
+    secant_force_samples_.clear();
     secant_counts_ = {};
     secant_pairs_checked_ = 0;
     if (gpr_model != nullptr && !config.quadratic_prior_mean)
@@ -798,6 +799,9 @@ void AtomicDimer::setSecantHessianConfig(
         gpr::optim::recordSecantObservation(
             secant_hessian_, all_obs.R.row(row).transpose(),
             all_obs.G.row(row).transpose(), all_obs.E(row, 0), secant_counts_);
+        rememberSecantForceSample(all_obs.R.row(row).transpose(),
+                                  all_obs.G.row(row).transpose(),
+                                  all_obs.E(row, 0));
     }
 }
 
@@ -816,10 +820,57 @@ void AtomicDimer::syncSecantQuadraticPrior()
         gpr_model->clearSecantQuadraticPrior();
         return;
     }
+    if (gpr_model->physicalPriorMeanActive()) {
+        if (secant_force_samples_.empty())
+            throw std::logic_error(
+                "secant quadratic mean has no true-force stream to "
+                "residualize");
+        const gpr::optim::SecantHessian residual =
+            gpr::optim::secantFittedToResidual(
+                secant_config_.method, secant_force_samples_,
+                [&](const Eigen::VectorXd& position, double& energy,
+                    Eigen::VectorXd& gradient) {
+                    if (!gpr_model->samplePhysicalPriorMean(position, energy,
+                                                            gradient))
+                        throw std::logic_error(
+                            "secant quadratic mean lost its physical prior");
+                });
+        if (!residual.available() || !residual.hasReferenceEnergy()) {
+            gpr_model->clearSecantQuadraticPrior();
+            return;
+        }
+        gpr_model->setSecantQuadraticPrior(
+            residual.referencePosition(), residual.referenceGradient(),
+            residual.hessian(), residual.referenceEnergy());
+        return;
+    }
     gpr_model->setSecantQuadraticPrior(secant_hessian_.referencePosition(),
                                        secant_hessian_.referenceGradient(),
                                        secant_hessian_.hessian(),
                                        secant_hessian_.referenceEnergy());
+}
+
+void AtomicDimer::rememberSecantForceSample(const Eigen::VectorXd& position,
+                                            const Eigen::VectorXd& gradient,
+                                            double energy)
+{
+    if (!secant_config_.quadratic_prior_mean) return;
+    gpr::optim::SecantForceSample sample;
+    sample.position = position;
+    sample.gradient = gradient;
+    sample.energy = energy;
+    secant_force_samples_.push_back(std::move(sample));
+}
+
+Eigen::VectorXd AtomicDimer::secantQuadraticHessianAction(
+    const Eigen::VectorXd& direction) const
+{
+    if (gpr_model != nullptr && gpr_model->physicalPriorMeanActive()) {
+        if (!gpr_model->secantQuadraticPriorActive())
+            return Eigen::VectorXd::Zero(direction.size());
+        return gpr_model->secantQuadraticHessian() * direction;
+    }
+    return secant_hessian_.hessian() * direction;
 }
 
 void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation)
@@ -835,6 +886,9 @@ void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation)
             secant_hessian_, observation.R.row(row).transpose(),
             observation.G.row(row).transpose(), observation.E(row, 0),
             secant_counts_);
+        rememberSecantForceSample(observation.R.row(row).transpose(),
+                                  observation.G.row(row).transpose(),
+                                  observation.E(row, 0));
     }
 }
 
@@ -862,7 +916,7 @@ void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
             "secant consistency requested but GP Hessian action is "
             "unavailable");
     if (secant_config_.quadratic_prior_mean)
-        posterior_action += secant_hessian_.hessian() * direction;
+        posterior_action += secantQuadraticHessianAction(direction);
     const gpr::optim::SecantConsistency consistency =
         secant_hessian_.consistency(
             posterior_action, secant_config_.consistency_relative_tolerance);
