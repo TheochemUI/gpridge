@@ -10,6 +10,7 @@
 #include <exception>
 #include <functional>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -21,7 +22,7 @@ using HessianAction = std::function<bool(const Vector&, Vector&)>;
 using HessianPreparation = std::function<HessianAction(const Vector&)>;
 using ForceFunction = std::function<bool(const Vector&, Vector&)>;
 
-/** A type-erased Hessian and Hessian-vector-product provider.
+/** @brief A type-erased Hessian and Hessian-vector-product provider.
  *
  * False means that the derivative is unavailable or that an input/evaluation
  * was invalid; callback exceptions are caught at this boundary and reported
@@ -145,10 +146,9 @@ private:
     {
         if (reason == nullptr) return;
         try {
-            *reason = (message != nullptr && message[0] != '\0')
-                          ? message
-                          : "derivative evaluation failed";
+            *reason = message;
         } catch (...) {
+            return;
         }
     }
 
@@ -161,7 +161,8 @@ private:
     HessianVectorFunction hessian_vector_;
 };
 
-/** Adapt an analytic Hessian preparation, such as a fitted GP posterior. */
+/** @brief Adapt an analytic Hessian preparation, such as a fitted GP posterior.
+ */
 inline DerivativeProvider makeAnalyticDerivativeProvider(
     HessianPreparation prepare)
 {
@@ -209,30 +210,57 @@ struct FiniteDifferenceOptions {
     Vector coordinateScales{};
 };
 
-/** Characteristic coordinate length floor scale_i for column. */
+/** @brief Characteristic coordinate length floor scale_i for column.
+ *
+ * @throws std::out_of_range if column is negative or not represented by
+ * coordinateScales.
+ */
 inline double coordinateCharacteristicScale(
     Eigen::Index column, const FiniteDifferenceOptions& options = {})
 {
-    if (column >= 0 && column < options.coordinateScales.size()) {
-        return options.coordinateScales(column);
-    }
-    return options.coordinateScale;
+    if (column < 0) throw std::out_of_range("coordinate column is negative");
+    if (options.coordinateScales.size() == 0) return options.coordinateScale;
+    if (column >= options.coordinateScales.size())
+        throw std::out_of_range("coordinate column exceeds coordinateScales");
+    return options.coordinateScales(column);
 }
 
-/** Per-coordinate central-difference step h_i = h_0 * max(|x_i|, scale_i). */
+/** @brief Per-coordinate central-difference step h_i = h_0 * max(|x_i|,
+ * scale_i).
+ *
+ * @throws std::invalid_argument if coordinateScales does not match position.
+ * @throws std::out_of_range if column does not index position.
+ */
 inline double finiteDifferenceCoordinateStep(
     const Vector& position, Eigen::Index column,
     const FiniteDifferenceOptions& options = {})
 {
+    if (options.coordinateScales.size() != 0 &&
+        options.coordinateScales.size() != position.size())
+        throw std::invalid_argument(
+            "coordinateScales must match the position dimension");
+    if (column < 0 || column >= position.size())
+        throw std::out_of_range("coordinate column exceeds position");
     const double scale_i = coordinateCharacteristicScale(column, options);
     return options.relativeStep * std::max(std::abs(position(column)), scale_i);
 }
 
-/** Directional central-difference step h = h_0 * max_i max(|x_i|, scale_i). */
+/** @brief Directional central-difference step h = h_0 * max_i max(|x_i|,
+ * scale_i).
+ *
+ * @throws std::invalid_argument if position is empty or coordinateScales does
+ * not match position.
+ */
 inline double finiteDifferenceDirectionStep(
     const Vector& position, const FiniteDifferenceOptions& options = {})
 {
-    double max_scale = position.size() > 0 ? 0.0 : options.coordinateScale;
+    if (position.size() == 0)
+        throw std::invalid_argument("position must be non-empty");
+    if (options.coordinateScales.size() != 0 &&
+        options.coordinateScales.size() != position.size())
+        throw std::invalid_argument(
+            "coordinateScales must match the position dimension");
+    double max_scale = 0.0;
     for (Eigen::Index i = 0; i < position.size(); ++i) {
         const double scale_i = coordinateCharacteristicScale(i, options);
         max_scale =
@@ -289,7 +317,7 @@ inline bool scaledDirectionUnit(const Vector& direction, Vector& unit,
 
 }  // namespace detail
 
-/** Central differences of a physical force F=-grad(E).
+/** @brief Central differences of a physical force F=-grad(E).
  *
  * Steps are relative to each coordinate for a full Hessian and to the
  * infinity norm of the point for an HVP. The representable displacement,
@@ -352,10 +380,10 @@ inline constexpr bool kEnzymeToolchainDetected = true;
 inline constexpr bool kEnzymeToolchainDetected = false;
 #endif
 
-/** The Enzyme bridge is intentionally unavailable until its ABI is pinned. */
+/** @brief The Enzyme bridge is unavailable until its ABI is pinned. */
 inline constexpr bool kEnzymeDerivativeProviderAvailable = false;
 
-/** Reserved source-compatible factory for the optional Enzyme bridge. */
+/** @brief Reserved source-compatible factory for the optional Enzyme bridge. */
 inline DerivativeProvider makeEnzymeDerivativeProvider(const ForceFunction&)
 {
     return {};
