@@ -1771,6 +1771,7 @@ foreach arg : gpr_optim_args
         '-DEIGEN_USE_BLAS',
         '-DEIGEN_USE_LAPACKE',
         '-DEIGEN_USE_MKL_ALL',
+        '-fopenmp',
     ]
         canonical_tile_args += arg
     endif
@@ -1780,6 +1781,7 @@ libgpr_canonical_tiles = shared_library(
     'gpr/linalg/CanonicalTileKernels.cpp',
     dependencies: eigen_dep,
     cpp_args: canonical_tile_args + [
+        '-DEIGEN_DONT_PARALLELIZE',
         '-DGPR_CANONICAL_TILES_BUILD',
         '-fvisibility-inlines-hidden',
     ],
