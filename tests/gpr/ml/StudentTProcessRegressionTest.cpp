@@ -427,16 +427,43 @@ TEST_F(StudentTProcessRegressionTest,
                     1e-5 * std::max(1.0, std::abs(host_gradient(j))))
             << "theta[" << j << "]";
     }
-    EXPECT_NEAR(this->getTPPrefactor(), host_reference.getTPPrefactor(),
-                1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
+    EXPECT_NEAR(
+        this->getTPPrefactor(), host_reference.getTPPrefactor(),
+        1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
 
     expectGradientMatchesObjective(*this, chain_x, chain_ind, chain_y);
 
     // Verify refreshVariancePrefactor works even when the device posterior
     // clears host b.
     this->refreshVariancePrefactor(chain_y);
-    EXPECT_NEAR(this->getTPPrefactor(), host_reference.getTPPrefactor(),
-                1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
+    EXPECT_NEAR(
+        this->getTPPrefactor(), host_reference.getTPPrefactor(),
+        1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
+}
+
+TEST_F(StudentTProcessRegressionTest,
+       GaussianHessianOraclesRefuseStudentTObjective)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+    configureChainModel(*this, conf_info);
+    this->setHyperpriorParameters(1.0, 1.0);
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    EnergyAndGradient eval(energy, gradient);
+    this->evaluateEnergyAndGradient(w, chain_x, chain_ind, chain_y, eval);
+
+    double curvature = 0.0;
+    const Eigen::VectorXd direction = Eigen::VectorXd::Ones(2);
+    EXPECT_FALSE(this->evaluateDirectionalCurvature(chain_ind, chain_x, chain_y,
+                                                    direction, curvature));
+    Eigen::MatrixXd H;
+    EXPECT_FALSE(this->assembleExactHessian(chain_ind, chain_x, chain_y, 2, H));
+    EXPECT_FALSE(this->assembleExactHessianLocalDense(chain_ind, chain_x,
+                                                      chain_y, 2, H));
 }
 
 }  // namespace tests
