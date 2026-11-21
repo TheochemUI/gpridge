@@ -1607,10 +1607,11 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceBudgetAccumulatesAcrossCalls)
 
 // The predictive variance of this interface carries the noise, so a spread
 // is never exactly zero here. An energy of 1e200 is finite but its squared
-// ratio to the spread is not, and charges of about 8.45e307 nats are finite
-// but their sum is not. Either way the running total the model keeps is
-// +inf: the rows are contradicted and every later call stays contradicted at
-// +inf, never unmeasurable, until a fit resets the budget.
+// ratio to the spread is not, a force error of 1e200 likewise has no finite
+// norm, and charges of about 8.45e307 nats are finite but their sum is not.
+// Either way the running total the model keeps is +inf: the rows are
+// contradicted and every later call stays contradicted at +inf, never
+// unmeasurable, until a fit resets the budget.
 TEST(CapiRowsAgreeAndWarmRefit, UnboundedEvidenceStaysContradicted)
 {
     constexpr int n_coords = FittedDimerModel::n_coords;
@@ -1648,6 +1649,25 @@ TEST(CapiRowsAgreeAndWarmRefit, UnboundedEvidenceStaysContradicted)
         EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED) << "call " << call;
         EXPECT_EQ(evidence, unbounded) << "call " << call;
     }
+    ASSERT_EQ(judge(&mean_energy, mean_gradient, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_EQ(evidence, unbounded);
+
+    // A force error of 1e200 is finite, but its L2 norm is not: the row is
+    // measured, and its evidence is unbounded.
+    ASSERT_EQ(reset(), GPR_SUCCESS) << gpr_last_error();
+    energy_surprise_row(fixture.model, position, 0.0, &mean_energy,
+                        mean_gradient, &sd);
+    double huge_gradient[n_coords];
+    std::copy(mean_gradient, mean_gradient + n_coords, huge_gradient);
+    huge_gradient[3] += 1.0e200;
+    ASSERT_EQ(judge(&mean_energy, huge_gradient, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_EQ(evidence, unbounded);
     ASSERT_EQ(judge(&mean_energy, mean_gradient, &verdict, &evidence),
               GPR_SUCCESS)
         << gpr_last_error();

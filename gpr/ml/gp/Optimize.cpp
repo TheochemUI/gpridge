@@ -1563,7 +1563,7 @@ bool GaussianProcessRegression::configureModeRefit(
 
 bool GaussianProcessRegression::measureModeRefitTrust(
     const Observation& oracle, double& force_sd, double& force_error,
-    ConvergenceNormType force_norm)
+    ConvergenceNormType force_norm, bool unbounded_error)
 {
     // A conditional correction uses the fitted MAP posterior independently
     // of the optimizer that estimated its background hyperparameters.
@@ -1605,7 +1605,8 @@ bool GaussianProcessRegression::measureModeRefitTrust(
             ? gpr::forceNorm(prediction.G.row(0).cwiseMax(0.0).cwiseSqrt(),
                              force_norm)
             : std::numeric_limits<double>::infinity();
-    return std::isfinite(force_sd) && std::isfinite(force_error);
+    return std::isfinite(force_sd) &&
+           (unbounded_error || std::isfinite(force_error));
 }
 
 GaussianProcessRegression::MeasuredRowVerdict
@@ -1655,7 +1656,11 @@ GaussianProcessRegression::judgeMeasuredRowForces(
         measured.R = rows.R.middleRows(row, 1);
         measured.G = rows.G.middleRows(row, 1);
         double row_sd = 0.0, row_error = 0.0;
-        if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm))
+        // The inputs and the prediction are finite here, so an infinite
+        // force error is an overflow of the residual or its norm: unbounded
+        // evidence, not an unmeasurable row.
+        if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm,
+                                   /*unbounded_error=*/true))
             return MeasuredRowVerdict::Unmeasurable;
         if (trust_report) measured_trust.push_back({row_sd, row_error});
         // The spread the row is judged against is the one the caller has

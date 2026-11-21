@@ -3198,6 +3198,22 @@ TEST_F(GaussianProcessRegressionTest, EvidenceBudgetStaysContradictedAtInfinity)
         Verdict::Contradicted);
     EXPECT_EQ(total, unbounded);
 
+    // A force error of 1e200 is finite, but its L2 norm is not: the row is
+    // measured, and its force evidence is unbounded.
+    gpr::Observation pushed = exact;
+    pushed.G(0, 0) += 1.0e200;
+    double force_evidence = -1.0;
+    EXPECT_EQ(model.measuredRowsAgreeWithPosterior(
+                  pushed, ConvergenceNormType::L2_NORM, nullptr, nullptr,
+                  &force_evidence),
+              Verdict::Contradicted);
+    EXPECT_EQ(force_evidence, unbounded);
+    total = -1.0;
+    EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
+                  pushed, ConvergenceNormType::L2_NORM, 1.0, 0.0, total),
+              Verdict::Contradicted);
+    EXPECT_EQ(total, unbounded);
+
     for (const double unmeasured:
          {std::numeric_limits<double>::quiet_NaN(), -1.0, -unbounded}) {
         total = -1.0;

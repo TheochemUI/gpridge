@@ -508,7 +508,9 @@ public:
     /// Unmeasurable when no fitted, decomposed posterior exists or the rows
     /// carry no measured forces. ~evidence_nats~, when given, receives the
     /// contradiction evidence of the rows: the sum over rows with error e
-    /// above spread sd of (e/sd)^2/2 - 1/2, in nats.
+    /// above spread sd of (e/sd)^2/2 - 1/2, in nats. An error above a zero
+    /// spread, an error whose norm or squared ratio overflows, or a sum that
+    /// overflows makes it +inf, which is Contradicted.
     /// variance_calibration is an extra trial factor applied on top of the
     /// reported posterior force variance before the comparison: the dimer's
     /// own measured calibration of that variance, never below one, so a
@@ -3885,9 +3887,12 @@ private:
     std::vector<bool> active_refit_lengths_;
     [[nodiscard]] bool canConditionActivePosterior(
         const Observation& full_observation) const;
+    // With unbounded_error, a finite row whose force error overflows is
+    // measured with force_error = +inf.
     bool measureModeRefitTrust(const Observation& oracle, double& force_sd,
                                double& force_error,
-                               ConvergenceNormType force_norm);
+                               ConvergenceNormType force_norm,
+                               bool unbounded_error = false);
     bool selectModeRefit(const Observation& oracle, const Coord& mode,
                          double force_tolerance, double force_sd,
                          double force_error);
