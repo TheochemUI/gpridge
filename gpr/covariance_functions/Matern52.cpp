@@ -5,6 +5,7 @@
 #include "Matern52.h"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -121,6 +122,263 @@ Eigen::MatrixXd Matern52::covarianceBlock(
         }
     }
     return block;
+}
+
+namespace {
+
+using ExtendedVector = Eigen::Matrix<long double, Eigen::Dynamic, 1>;
+
+struct Matern52TrainingSite {
+    Eigen::VectorXd coordinates;
+    ExtendedVector contraction;
+    long double energy_weight = 0.0L;
+};
+
+bool buildMatern52TrainingSites(const geometry::CoordinateChart& chart,
+                                const Eigen::MatrixXd& training,
+                                const Eigen::VectorXd& weights,
+                                std::vector<Matern52TrainingSite>& sites)
+{
+    const Eigen::Index n = training.rows();
+    const Eigen::Index dof = chart.anchor().size();
+    if (n <= 0 || dof <= 0 || training.cols() != dof ||
+        weights.size() != n * (dof + 1) || !training.allFinite() ||
+        !weights.allFinite()) {
+        return false;
+    }
+    sites.clear();
+    sites.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row) {
+        Eigen::VectorXd coefficients(dof);
+        for (Eigen::Index d = 0; d < dof; ++d)
+            coefficients(d) = weights((d + 1) * n + row);
+        const Eigen::VectorXd x = training.row(row).transpose();
+        const Eigen::VectorXd q_train = chart.coordinates(x);
+        const Eigen::MatrixXd j_train = chart.jacobian(x);
+        if (q_train.size() != chart.rank() || j_train.rows() != chart.rank() ||
+            j_train.cols() != dof || !q_train.allFinite() ||
+            !j_train.allFinite()) {
+            return false;
+        }
+        sites.push_back({q_train, (j_train * coefficients).cast<long double>(),
+                         static_cast<long double>(weights(row))});
+    }
+    return true;
+}
+
+}  // namespace
+
+KernelOperator::MeanFunction Matern52::prepareMean(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index n = training.rows();
+    const Eigen::Index dof = chart_->anchor().size();
+    if (training.cols() != dof || !training.allFinite() ||
+        weights.size() != n * (dof + 1) || !weights.allFinite()) {
+        throw std::invalid_argument(
+            "Matern 5/2 mean preparation inputs have invalid shape or values");
+    }
+    if (n == 0) {
+        return [dof](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+            if (query.cols() != dof || !query.allFinite()) {
+                throw std::invalid_argument(
+                    "Matern 5/2 query positions have invalid shape or values");
+            }
+            return Eigen::VectorXd::Zero(query.rows() * (dof + 1));
+        };
+    }
+
+    std::vector<Matern52TrainingSite> sites;
+    if (!buildMatern52TrainingSites(*chart_, training, weights, sites)) {
+        throw std::runtime_error(
+            "Matern 5/2 training chart evaluation is invalid");
+    }
+    const long double rho =
+        std::sqrt(5.0L) / static_cast<long double>(length_scale_);
+    const long double magnitude = static_cast<long double>(magnitude_variance_);
+    auto sites_ptr = std::make_shared<const std::vector<Matern52TrainingSite>>(
+        std::move(sites));
+
+    return [kernel = *this, sites = std::move(sites_ptr), dof, rho,
+            magnitude](const Eigen::MatrixXd& query) -> Eigen::VectorXd {
+        const auto query_points = kernel.evaluatePoints(query);
+        const Eigen::Index m = query.rows();
+        Eigen::VectorXd prediction = Eigen::VectorXd::Zero(m * (dof + 1));
+        for (Eigen::Index q_idx = 0; q_idx < m; ++q_idx) {
+            const auto& qp = query_points[static_cast<std::size_t>(q_idx)];
+            long double energy = 0.0L;
+            ExtendedVector chart_grad =
+                ExtendedVector::Zero(qp.coordinates.size());
+            for (const auto& site: *sites) {
+                const ExtendedVector delta =
+                    (qp.coordinates - site.coordinates).cast<long double>();
+                const long double radius = std::sqrt(delta.squaredNorm());
+                const long double u = rho * radius;
+                const long double exp_term = magnitude * std::exp(-u);
+                const long double k_val =
+                    exp_term * (1.0L + u + (u * u) / 3.0L);
+                const long double phi =
+                    exp_term * (rho * rho / 3.0L) * (1.0L + u);
+                const long double psi =
+                    exp_term * (rho * rho * rho * rho / 3.0L);
+                const long double delta_dot_g = delta.dot(site.contraction);
+                energy += site.energy_weight * k_val + phi * delta_dot_g;
+                const long double s1 =
+                    site.energy_weight * phi + psi * delta_dot_g;
+                chart_grad += -s1 * delta + phi * site.contraction;
+            }
+            prediction(q_idx) = static_cast<double>(energy);
+            const ExtendedVector cartesian_grad =
+                qp.jacobian.transpose().cast<long double>() * chart_grad;
+            for (Eigen::Index d = 0; d < dof; ++d) {
+                prediction((d + 1) * m + q_idx) =
+                    static_cast<double>(cartesian_grad(d));
+            }
+        }
+        return prediction;
+    };
+}
+
+Eigen::VectorXd Matern52::applyJointCrossCovariance(
+    const Eigen::MatrixXd& left_positions,
+    const Eigen::MatrixXd& right_positions,
+    const Eigen::VectorXd& weights) const
+{
+    return prepareMean(right_positions, weights)(left_positions);
+}
+
+KernelOperator::MeanHessianPreparation Matern52::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index dof = chart_->anchor().size();
+    std::vector<Matern52TrainingSite> sites;
+    if (!buildMatern52TrainingSites(*chart_, training, weights, sites)) {
+        return [](const Eigen::VectorXd&) -> HessianAction { return {}; };
+    }
+    const long double rho =
+        std::sqrt(5.0L) / static_cast<long double>(length_scale_);
+    const long double magnitude = static_cast<long double>(magnitude_variance_);
+    auto sites_ptr = std::make_shared<const std::vector<Matern52TrainingSite>>(
+        std::move(sites));
+
+    return [kernel = *this, sites = std::move(sites_ptr), dof, rho,
+            magnitude](const Eigen::VectorXd& position) -> HessianAction {
+        if (position.size() != dof || !position.allFinite()) return {};
+        const auto& chart_ref = kernel.chart();
+        const Eigen::VectorXd q = chart_ref.coordinates(position);
+        const Eigen::MatrixXd jacobian = chart_ref.jacobian(position);
+        if (q.size() != chart_ref.rank() ||
+            jacobian.rows() != chart_ref.rank() || jacobian.cols() != dof ||
+            !q.allFinite() || !jacobian.allFinite()) {
+            return {};
+        }
+
+        // At query chart point q, for each training site z_i with chart
+        // gradient weight g_i = J(x_i) w_{G,i} and delta_i = q - z_i:
+        //   nabla_q mu_i(q) = -s_{1,i} delta_i + phi_i g_i
+        //   nabla^2_q mu_i(q) = -s_{1,i} I + s_{2,i} delta_i delta_i^T
+        //                       - psi_i (g_i delta_i^T + delta_i g_i^T)
+        // where phi = sf^2 (rho^2 / 3) (1 + u) e^{-u},
+        //       psi = sf^2 (rho^4 / 3) e^{-u},
+        //       chi = rho * psi / r (for r > 0),
+        //       s_1 = w_E phi + psi (delta^T g),
+        //       s_2 = w_E psi + chi (delta^T g).
+        struct QueryJetSite {
+            ExtendedVector delta;
+            ExtendedVector g;
+            long double psi = 0.0L;
+            long double s1 = 0.0L;
+            long double s2 = 0.0L;
+        };
+        std::vector<QueryJetSite> query_sites;
+        query_sites.reserve(sites->size());
+        ExtendedVector chart_gradient = ExtendedVector::Zero(q.size());
+        for (const auto& site: *sites) {
+            const ExtendedVector delta =
+                (q - site.coordinates).cast<long double>();
+            const long double r2 = delta.squaredNorm();
+            const long double radius = std::sqrt(r2);
+            const long double u = rho * radius;
+            const long double exp_term = magnitude * std::exp(-u);
+            const long double phi = exp_term * (rho * rho / 3.0L) * (1.0L + u);
+            const long double psi = exp_term * (rho * rho * rho * rho / 3.0L);
+            const long double delta_dot_g = delta.dot(site.contraction);
+            // Note: chi * (delta . g) = (rho * psi / r) * (delta . g) is O(1)
+            // as r -> 0 and vanishes at r == 0 since delta == 0.
+            const long double chi_delta_dot_g =
+                radius > 0.0L ? (rho * psi * (delta_dot_g / radius)) : 0.0L;
+            const long double s1 = site.energy_weight * phi + psi * delta_dot_g;
+            const long double s2 = site.energy_weight * psi + chi_delta_dot_g;
+            chart_gradient += -s1 * delta + phi * site.contraction;
+            query_sites.push_back({delta, site.contraction, psi, s1, s2});
+        }
+        const bool is_affine =
+            dynamic_cast<const geometry::AffineCoordinateChart*>(&chart_ref) !=
+            nullptr;
+        return [kernel, position, jacobian,
+                query_sites = std::move(query_sites),
+                chart_gradient = std::move(chart_gradient), dof, is_affine](
+                   const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            if (direction.size() != dof || !direction.allFinite()) return false;
+            const ExtendedVector v = (jacobian * direction).cast<long double>();
+            ExtendedVector chart_hessian_v =
+                ExtendedVector::Zero(jacobian.rows());
+            for (const auto& site: query_sites) {
+                const long double delta_dot_v = site.delta.dot(v);
+                const long double g_dot_v = site.g.dot(v);
+                chart_hessian_v +=
+                    -site.s1 * v +
+                    (site.s2 * delta_dot_v - site.psi * g_dot_v) * site.delta -
+                    (site.psi * delta_dot_v) * site.g;
+            }
+            ExtendedVector result =
+                jacobian.transpose().cast<long double>() * chart_hessian_v;
+            if (!is_affine && direction.norm() > 0.0) {
+                const auto& chart_ref = kernel.chart();
+                const double norm = direction.norm();
+                const Eigen::VectorXd unit = direction / norm;
+                const double step =
+                    std::pow(std::numeric_limits<double>::epsilon(), 0.2);
+                const Eigen::MatrixXd curvature =
+                    (norm / (12.0 * step)) *
+                    (8.0 * (chart_ref.jacobian(position + step * unit) -
+                            chart_ref.jacobian(position - step * unit)) -
+                     (chart_ref.jacobian(position + 2.0 * step * unit) -
+                      chart_ref.jacobian(position - 2.0 * step * unit)));
+                result +=
+                    curvature.transpose().cast<long double>() * chart_gradient;
+            }
+            action = result.cast<double>();
+            return action.allFinite();
+        };
+    };
+}
+
+KernelOperator::MeanHessianFunction Matern52::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    auto prepare = prepareMeanHessian(training, weights);
+    return [prepare = std::move(prepare)](const Eigen::VectorXd& position,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& action) {
+        const auto apply = prepare(position);
+        return static_cast<bool>(apply) && apply(direction, action);
+    };
+}
+
+bool Matern52::meanHessianVector(const Coord& training,
+                                 const Eigen::VectorXd& weights,
+                                 const Eigen::VectorXd& position,
+                                 const Eigen::VectorXd& direction,
+                                 Eigen::VectorXd& action) const
+{
+    if (position.size() != chart_->anchor().size() ||
+        direction.size() != position.size() || !position.allFinite() ||
+        !direction.allFinite()) {
+        return false;
+    }
+    const auto apply = prepareMeanHessian(training, weights)(position);
+    return static_cast<bool>(apply) && apply(direction, action);
 }
 
 std::shared_ptr<const KernelOperator> makeChartScalarKernel(

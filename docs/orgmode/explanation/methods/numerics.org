@@ -318,7 +318,17 @@ isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.o
 On develop, default. =gpr_model_predict_hessian=,
 =gpr_model_predict_hessian_action= (ABI 1.8) and
 =gpr_model_predict_hessian_action_checked= (ABI 1.12) call the same
-mean-Hessian operator. A model with random features or with a composed prior
+mean-Hessian operator. On the HS-SVD and descriptor-predictor path,
+=prepareMeanHessianVectorHssvd= precomputes weighted 3 by 3 Cartesian
+pair-Hessian blocks (=InverseDistanceDescriptor::computeWeightedHessianPairs=)
+once per query geometry so repeated Hessian-vector and Hessian-block actions
+(=applyMeanHessianBlockHssvd=) contract the descriptor pullback curvature in
+\(O(d_{\mathrm{feat}})\) per direction without rebuilding dense
+\(d_{\mathrm{feat}}\times 3N_{\mathrm{mov}}\) directional Hessian matrices.
+In the kernel operator layer, =AdditivePairKernel=, =Pullback= and =Matern52=
+implement =prepareMeanHessian= and =prepareMeanHessianVector= (with analytic
+=prepareMean= and =meanHessianVector= on =Matern52=). A model with random
+features or with a composed prior
 mean uses a fourth-order central difference of the posterior gradient
 instead of the analytic operator. Whether that path is accurate for a model
 with random features has no test.

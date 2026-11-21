@@ -130,6 +130,12 @@ public:
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions,
         const Eigen::VectorXd& weights) const override;
+    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,

@@ -258,6 +258,30 @@ TEST(AdditivePairKernel, HessianActionMatchesFiniteDifferencesOfTheMeanGradient)
                                 gradient(position - h * direction)) /
                                (2 * h);
     EXPECT_LT((action - fd).norm(), 1e-5 * (1.0 + fd.norm()));
+
+    const auto prepared_hvp =
+        kernel.prepareMeanHessianVector(training, weights);
+    Eigen::VectorXd prepared_vec_action;
+    ASSERT_TRUE(prepared_hvp(position, direction, prepared_vec_action));
+    EXPECT_LT((prepared_vec_action - action).norm(),
+              1e-14 * (1.0 + action.norm()));
+
+    const auto prepared_hessian =
+        kernel.prepareMeanHessian(training, weights)(position);
+    ASSERT_TRUE(static_cast<bool>(prepared_hessian));
+    Eigen::VectorXd prepared_action;
+    ASSERT_TRUE(prepared_hessian(direction, prepared_action));
+    EXPECT_LT((prepared_action - action).norm(), 1e-14 * (1.0 + action.norm()));
+
+    Eigen::MatrixXd full_hessian(9, 9);
+    for (Eigen::Index col = 0; col < 9; ++col) {
+        Eigen::VectorXd basis = Eigen::VectorXd::Unit(9, col);
+        Eigen::VectorXd col_action;
+        ASSERT_TRUE(prepared_hessian(basis, col_action));
+        full_hessian.col(col) = col_action;
+    }
+    EXPECT_LT((full_hessian - full_hessian.transpose()).norm(),
+              1e-13 * (1.0 + full_hessian.norm()));
 }
 
 TEST(AdditivePairKernel, OneCompressedPairInformsEveryPairOfItsType)

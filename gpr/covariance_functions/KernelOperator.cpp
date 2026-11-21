@@ -321,6 +321,128 @@ bool Pullback::meanHessianVector(const Coord& training,
     return action.allFinite();
 }
 
+KernelOperator::MeanHessianPreparation Pullback::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    const Eigen::Index n = training.rows(), dof = training.cols();
+    if (n <= 0 || dof <= 0 || weights.size() != n * (dof + 1) ||
+        !training.allFinite() || !weights.allFinite() ||
+        squared_exponential_->derivative() !=
+            ManifoldEnergyForceKernel::Derivative::Value)
+        return [](const Eigen::VectorXd&) -> HessianAction { return {}; };
+
+    struct TrainingJetSite {
+        Eigen::VectorXd coordinates;
+        ExtendedVector contraction;
+        long double energy_weight = 0.0L;
+    };
+    const auto& coordinates = chart();
+    std::vector<TrainingJetSite> sites;
+    sites.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row) {
+        Eigen::VectorXd coefficients(dof);
+        for (Eigen::Index d = 0; d < dof; ++d)
+            coefficients(d) = weights((d + 1) * n + row);
+        const Eigen::VectorXd x = training.row(row).transpose();
+        const Eigen::VectorXd q_train = coordinates.coordinates(x);
+        const Eigen::MatrixXd j_train = coordinates.jacobian(x);
+        if (q_train.size() != coordinates.rank() ||
+            j_train.rows() != coordinates.rank() || j_train.cols() != dof ||
+            !q_train.allFinite() || !j_train.allFinite())
+            return [](const Eigen::VectorXd&) -> HessianAction { return {}; };
+        sites.push_back({q_train, (j_train * coefficients).cast<long double>(),
+                         static_cast<long double>(weights(row))});
+    }
+    const long double c =
+        1.0L / (static_cast<long double>(squared_exponential_->lengthScale()) *
+                static_cast<long double>(squared_exponential_->lengthScale()));
+    const long double magnitude =
+        static_cast<long double>(squared_exponential_->magnitudeVariance());
+    auto sites_ptr =
+        std::make_shared<const std::vector<TrainingJetSite>>(std::move(sites));
+
+    return [kernel = *this, sites = std::move(sites_ptr), dof, c,
+            magnitude](const Eigen::VectorXd& position) -> HessianAction {
+        if (position.size() != dof || !position.allFinite()) return {};
+        const auto& chart_ref = kernel.chart();
+        const Eigen::VectorXd q = chart_ref.coordinates(position);
+        const Eigen::MatrixXd jacobian = chart_ref.jacobian(position);
+        if (q.size() != chart_ref.rank() ||
+            jacobian.rows() != chart_ref.rank() || jacobian.cols() != dof ||
+            !q.allFinite() || !jacobian.allFinite())
+            return {};
+
+        struct QueryJetSite {
+            ExtendedVector r;
+            ExtendedVector b;
+            ExtendedVector coefficient;
+            long double kernel = 0.0L;
+            long double scalar = 0.0L;
+        };
+        std::vector<QueryJetSite> query_sites;
+        query_sites.reserve(sites->size());
+        ExtendedVector gradient = ExtendedVector::Zero(q.size());
+        for (const auto& site: *sites) {
+            const ExtendedVector r = (site.coordinates - q).cast<long double>();
+            const long double k =
+                magnitude * std::exp(-0.5L * c * r.squaredNorm());
+            const long double scalar =
+                site.energy_weight - c * r.dot(site.contraction);
+            const ExtendedVector coefficient =
+                c * (r * scalar + site.contraction);
+            gradient += k * coefficient;
+            query_sites.push_back(
+                {r, site.contraction, coefficient, k, scalar});
+        }
+        const bool is_affine =
+            dynamic_cast<const geometry::AffineCoordinateChart*>(&chart_ref) !=
+            nullptr;
+        return [kernel, position, jacobian,
+                query_sites = std::move(query_sites),
+                gradient = std::move(gradient), dof, c, is_affine](
+                   const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+            if (direction.size() != dof || !direction.allFinite()) return false;
+            const ExtendedVector v = (jacobian * direction).cast<long double>();
+            ExtendedVector hessian = ExtendedVector::Zero(jacobian.rows());
+            for (const auto& site: query_sites) {
+                hessian += site.kernel * (c * site.r.dot(v) * site.coefficient -
+                                          c * site.scalar * v +
+                                          c * c * site.r * v.dot(site.b));
+            }
+            ExtendedVector result =
+                jacobian.transpose().cast<long double>() * hessian;
+            if (!is_affine && direction.norm() > 0.0) {
+                const auto& chart_ref = kernel.chart();
+                const double norm = direction.norm();
+                const Eigen::VectorXd unit = direction / norm;
+                const double step =
+                    std::pow(std::numeric_limits<double>::epsilon(), 0.2);
+                const Eigen::MatrixXd curvature =
+                    (norm / (12.0 * step)) *
+                    (8.0 * (chart_ref.jacobian(position + step * unit) -
+                            chart_ref.jacobian(position - step * unit)) -
+                     (chart_ref.jacobian(position + 2.0 * step * unit) -
+                      chart_ref.jacobian(position - 2.0 * step * unit)));
+                result += curvature.transpose().cast<long double>() * gradient;
+            }
+            action = result.cast<double>();
+            return action.allFinite();
+        };
+    };
+}
+
+KernelOperator::MeanHessianFunction Pullback::prepareMeanHessianVector(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    auto prepare = prepareMeanHessian(training, weights);
+    return [prepare = std::move(prepare)](const Eigen::VectorXd& position,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& action) {
+        const auto apply = prepare(position);
+        return static_cast<bool>(apply) && apply(direction, action);
+    };
+}
+
 bool SpeciesEnvironmentKernel::meanHessianVector(
     const Coord& training, const Eigen::VectorXd& weights,
     const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
