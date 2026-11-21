@@ -83,6 +83,15 @@ void configureLibrarySerialKernels(bool enabled) noexcept;
 
 [[nodiscard]] bool librarySerialKernels() noexcept;
 
+/// Opt into unconstrained library reductions (e.g. SLATE MethodTrsm::Auto
+/// hypercube reductions and unaligned ScaLAPACK slab views) for diagnostic
+/// overhead comparisons. Disabled by default so both Reproducible and Library
+/// factorizations preserve canonical tile order across ranks, grids and
+/// threads.
+void configureUnconstrainedLibraryReductions(bool enabled) noexcept;
+
+[[nodiscard]] bool unconstrainedLibraryReductions() noexcept;
+
 }  // namespace linalg
 }  // namespace gpr
 

@@ -113,22 +113,23 @@ def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
 
 
 def apply_source_patches(source_dir: Path, env: dict[str, str]) -> None:
-    """Order triangular-inverse consumers before workspace reclamation."""
-    patch = (
-        Path(__file__).resolve().parent.parent
-        / "patches"
-        / "slate-trtri-dependencies.patch"
-    )
+    """Apply SLATE task-dependency and 64-byte host-tile alignment patches."""
+    patches_dir = Path(__file__).resolve().parent.parent / "patches"
     command = ["git", "-C", str(source_dir), "apply"]
-    present = subprocess.run(
-        command + ["--reverse", "--check", str(patch)],
-        env=env,
-        capture_output=True,
-    )
-    if present.returncode == 0:
-        return
-    run(command + ["--check", str(patch)], env)
-    run(command + [str(patch)], env)
+    for name in (
+        "slate-trtri-dependencies.patch",
+        "slate-deterministic-host-tiles.patch",
+    ):
+        patch = patches_dir / name
+        present = subprocess.run(
+            command + ["--reverse", "--check", str(patch)],
+            env=env,
+            capture_output=True,
+        )
+        if present.returncode == 0:
+            continue
+        run(command + ["--check", str(patch)], env)
+        run(command + [str(patch)], env)
 
 
 def cmake_jobs(requested: int) -> int:
