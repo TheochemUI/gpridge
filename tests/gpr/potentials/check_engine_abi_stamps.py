@@ -24,7 +24,7 @@ ENGINE_LIBRARIES = {
     "libuma_engine.so",
     "libxtb_engine.so",
 }
-EXPECTED = (1, 4, 1)
+EXPECTED = (1, 5, 1)
 
 
 class Stamp(ctypes.Structure):

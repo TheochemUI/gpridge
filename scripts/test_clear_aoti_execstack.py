@@ -104,6 +104,12 @@ def main() -> int:
         # fca10042 plus the torch 2.8 constants-blob fix, retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "39de3cde166be91a322be17a231936eb0768b431",
+        # develop with the UMA device check, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "066fc855d3deed9b650258b2738edfd0e8cd89cd",
+        # develop with the UMA-only build option, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "cc16c45c7a9468d3a63ddd690628e58d092451be",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
