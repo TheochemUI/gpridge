@@ -779,13 +779,19 @@ model_train_warm <- function(model, positions, energies, gradients) {
 }
 #' Judge measured rows against a fitted posterior.
 #'
-#' Each row is judged in its energy and in its forces. An error above the
-#' posterior standard deviation adds `(e / sd)^2 / 2 - 1/2` nats of evidence,
-#' and the evidence of every judged row accumulates in the model until the
-#' next fit, however the rows are split over calls. The rows contradict the
-#' posterior when the running total reaches one nat. The evidence treats each
-#' component as an independent Gaussian surprise: it is a refit heuristic that
-#' bounds no action or rate.
+#' Each row is charged two errors: its force error, the `force_norm` of the
+#' difference between the measured and the predicted gradients, against the
+#' same norm of the per-component posterior standard deviations, and its
+#' absolute energy error against the posterior energy standard deviation. An
+#' error `e` above its standard deviation `sd` adds `(e / sd)^2 / 2 - 1/2`
+#' nats of evidence; an error at or below it adds none. The evidence of every
+#' judged row accumulates in the model until the next fit, however the rows
+#' are split over calls. The rows contradict the posterior when the running
+#' total reaches one nat. An error above a zero standard deviation, an error
+#' whose norm or squared ratio overflows, or a total that overflows makes the
+#' total `Inf`, which stays contradicted until the next fit. The two
+#' errors of a row are summed as if independent, ignoring their covariance and
+#' that between rows: it is a refit heuristic that bounds no action or rate.
 #'
 #' @param model A fitted `gpr_model` handle.
 #' @param positions Numeric measured positions, one row per observation.

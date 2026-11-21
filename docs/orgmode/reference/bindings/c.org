@@ -390,10 +390,17 @@ array.
 
 =gpr_model_rows_agree_checked= judges measured rows (positions, energies
 and gradients) against the trained posterior before they are appended. It
-extends the one-nat evidence criterion of the dimer to the energy: a force
-error, in the chosen norm, or an energy error that exceeds the posterior
+extends the one-nat evidence criterion of the dimer to the energy. Each row
+is charged two errors: its force error, the chosen norm of the difference
+between the measured and the predicted gradient, against the same norm of
+the per-component posterior standard deviations, and its absolute energy
+error against the posterior energy standard deviation. An error above its
 standard deviation adds half the squared ratio minus one half nats against
-the posterior. Forces alone are never judged: a call without energies is
+the posterior; an error at or below it adds none. An error above a zero
+standard deviation, an error whose norm or squared ratio overflows, or a
+total that overflows makes the total =+inf=: it is contradicted, and every
+later call keeps it at =+inf= and contradicted until a fit resets it.
+Forces alone are never judged: a call without energies is
 refused, as is a call with any non-finite position, energy or gradient
 component; both return =GPR_ERR_INVALID_ARG=. The evidence is a budget kept
 in the model: it accumulates over every judged row since the last fit, so
@@ -405,11 +412,12 @@ keeps it. A row is charged whether or not the caller appends it. Within the
 budget every judged force and energy error is below sqrt(3) posterior
 standard deviations. The verdict is =GPR_ROWS_CONSISTENT=,
 =GPR_ROWS_CONTRADICTED= or =GPR_ROWS_UNMEASURABLE=, and the running total
-is returned when requested. The evidence is a refit heuristic: it treats
-each row's energy error and force-norm error as independent Gaussian
-surprises, ignores covariance between those summaries and between rows, is
-not a Bayes factor, and bounds neither an action nor a rate computed from
-the posterior. Rows the posterior
+is returned when requested; =GPR_ROWS_UNMEASURABLE= leaves the total and,
+with rgmin, the optimizer's curvature record unchanged. The evidence is a
+refit heuristic: it sums each row's energy error and force-norm error as if
+independent, ignores covariance between them and between rows, is not a
+Bayes factor, and bounds neither an action nor a rate computed from the
+posterior. Rows the posterior
 explains can be appended with =gpr_model_append_fixed_checked=, which keeps
 the fitted hyperparameters; contradicted rows call for a refit.
 =gpr_model_train_warm_checked= is that refit: it starts the optimizer at the

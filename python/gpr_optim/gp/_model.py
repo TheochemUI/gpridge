@@ -520,16 +520,24 @@ class GaussianProcess(_CALC_BASE):
     def rows_agree(self, atoms_list: Sequence, force_norm=None) -> dict:
         """Judge evaluated geometries against the fitted posterior.
 
-        Each geometry is judged in its energy and in its forces: an error above
-        the posterior standard deviation adds ``(e / sd)**2 / 2 - 1 / 2`` nats of
-        evidence. The evidence of every judged geometry accumulates until the
+        Each geometry is charged two errors: its force error, the ``force_norm``
+        of the difference between the measured and the predicted forces, against
+        the same norm of the per-component posterior force standard deviations,
+        and its absolute energy error against the posterior energy standard
+        deviation. An error ``e`` above its standard deviation ``sd`` adds
+        ``(e / sd)**2 / 2 - 1 / 2`` nats of evidence; an error at or below it
+        adds none. The evidence of every judged geometry accumulates until the
         next fit (``fit``, ``train_marginal_likelihood`` or ``train_warm``),
         however the geometries are split over calls, and the geometries
-        contradict the posterior when the running total reaches one nat. The
-        evidence treats each component as an independent Gaussian surprise: it
-        is a refit heuristic that bounds no action or rate. Returns a dict with
-        the ``RowsVerdict`` under ``"verdict"`` and the running total under
-        ``"evidence_nats"``. The geometries are not added to the training rows.
+        contradict the posterior when the running total reaches one nat. An
+        error above a zero standard deviation, an error whose norm or squared
+        ratio overflows, or a total that overflows makes the total ``inf``,
+        which stays contradicted until the next fit. The two errors of a
+        geometry are summed as if independent, ignoring their covariance and
+        that between geometries: it is a refit heuristic that bounds no action
+        or rate. Returns a dict with the ``RowsVerdict`` under ``"verdict"`` and
+        the running total under ``"evidence_nats"``. The geometries are not
+        added to the training rows.
         """
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
