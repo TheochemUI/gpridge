@@ -202,6 +202,21 @@ TEST(SecantHessianTest, BofillRetainsSaddleCurvature)
     EXPECT_DOUBLE_EQ(estimate.hessian()(0, 0), -2.0);
 }
 
+TEST(SecantHessianTest, RejectedPairKeepsTheLastAcceptedReference)
+{
+    gpr::optim::SecantHessian estimate(gpr::optim::SecantHessianMethod::BFGS);
+    Eigen::VectorXd x0 = Eigen::VectorXd::Zero(1);
+    Eigen::VectorXd x1 = Eigen::VectorXd::Ones(1);
+    ASSERT_FALSE(estimate.observe(x0, Eigen::VectorXd::Zero(1)));
+    ASSERT_TRUE(estimate.observe(x1, Eigen::VectorXd::Ones(1)));
+    const Eigen::VectorXd reference = estimate.referencePosition();
+    EXPECT_FALSE(estimate.observe(Eigen::VectorXd::Constant(1, 2.0),
+                                  Eigen::VectorXd::Constant(1, 0.5)));
+    EXPECT_TRUE(estimate.referencePosition().isApprox(reference, 0.0));
+    estimate.noteEnergy(std::numeric_limits<double>::quiet_NaN());
+    EXPECT_FALSE(estimate.hasReferenceEnergy());
+}
+
 TEST(SecantHessianTest, ConsistencyFlagsMisfitPosterior)
 {
     gpr::optim::SecantHessian estimate;

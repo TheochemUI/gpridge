@@ -2711,6 +2711,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         else if (zblPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
         return hessian_vector.allFinite();
     }
     // Laplace, SVGD, and BMA predictive means are factor mixtures, including
@@ -2768,6 +2770,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         else if (zblPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        if (secantQuadraticPriorActive())
+            hessian_vector += secantQuadraticHessian() * direction;
         return hessian_vector.allFinite();
     }
     if (!atomic_environment_model_ && active_posterior_ &&
@@ -2811,6 +2815,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             else if (zblPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(
                     zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            if (secantQuadraticPriorActive())
+                hessian_vector += secantQuadraticHessian() * direction;
             return hessian_vector.allFinite();
         }
         if (exact_ready) {

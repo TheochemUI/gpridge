@@ -293,8 +293,6 @@ struct ActiveLearningSession {
             throw std::runtime_error(
                 "secant consistency requested but GP Hessian action is "
                 "unavailable");
-        if (secant_config_.quadratic_prior_mean)
-            posterior_action += secantQuadraticHessianAction(direction);
         const optim::SecantConsistency consistency = global_secant_.consistency(
             posterior_action, secant_config_.consistency_relative_tolerance);
         if (!consistency.available)
