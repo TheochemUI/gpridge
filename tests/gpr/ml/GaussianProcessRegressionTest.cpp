@@ -12994,16 +12994,17 @@ std::shared_ptr<gpr::geometry::InternalCoordinateChart> collinearAngleChart()
     using gpr::geometry::InternalCoordinateChart;
     using gpr::geometry::InternalCoordinateSet;
     using gpr::geometry::PrimitiveInternal;
-    auto angle = PrimitiveInternal::angle(0, 1, 2);
-    // A bending-plane reference keeps the angle value and Jacobian defined
-    // at collinearity. Curvature stays undefined and throws.
-    angle.reference = Eigen::Vector3d(0.0, 1.0, 0.0);
+    // Anchor on a bent triple so the valence angle is kept. Anchoring on
+    // the collinear row would replace that angle with linear bends, and
+    // the curvature probe would no longer throw.
+    Eigen::VectorXd bent(9);
+    bent << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
     auto internals = std::make_shared<InternalCoordinateSet>(
         3, std::vector<char>{},
         std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
-                                       PrimitiveInternal::bond(1, 2), angle});
-    return std::make_shared<InternalCoordinateChart>(
-        internals, collinearTriatomic(1.0).transpose());
+                                       PrimitiveInternal::bond(1, 2),
+                                       PrimitiveInternal::angle(0, 1, 2)});
+    return std::make_shared<InternalCoordinateChart>(internals, bent);
 }
 
 class RelativeCoordinateCorrection final : public KernelOperator {
@@ -13046,6 +13047,11 @@ TEST(ActivePosteriorTest, CollinearAngleChartDoesNotProbeUntilHessian)
     model.updateModelWithFullData(old);
     const auto chart = collinearAngleChart();
     ASSERT_TRUE(chart->valid());
+    Eigen::VectorXd bend = Eigen::VectorXd::Zero(9);
+    bend(1) = 1.0;
+    EXPECT_THROW(
+        chart->directionalJacobian(collinearTriatomic(1.1).transpose(), bend),
+        gpr::geometry::UndefinedInternalCoordinate);
     ASSERT_TRUE(model.conditionActivePosterior(
         full, std::make_shared<gpr::Pullback>(chart, 1.2, 0.7)));
 
