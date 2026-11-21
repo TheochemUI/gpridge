@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
@@ -51,8 +52,24 @@ struct QuadRgPot {
     }
 };
 
+struct InvalidVarianceRgPot {
+    explicit InvalidVarianceRgPot(const double variance)
+        : variance(variance) { }
+
+    std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        return {1.0, constantForces(positions.rows(), 0.0), variance};
+    }
+
+    double variance;
+};
+
 template <typename Base>
 struct NativeBatchRgPot : Base {
+    using Base::Base;
+
     int batches = 0;
     void forceBatch(rgpot::ForceBatch& batch)
     {
@@ -212,6 +229,40 @@ TEST(PotentialWrapperTest, RgpotQuadReturnConvertsEnergyVarianceToRms)
 
     wrapped.force(N, R, atomicNrs, F, &U, &legacy_variance, box);
     EXPECT_DOUBLE_EQ(legacy_variance, std::sqrt(0.03));
+}
+
+TEST(PotentialWrapperTest, RgpotRejectsInvalidEnergyVariance)
+{
+    const double positions[3] = {};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double forces[3]{}, energy = 0.0, energy_noise = 0.0;
+    for (const double invalid: {-1.0, std::numeric_limits<double>::quiet_NaN(),
+                                std::numeric_limits<double>::infinity()}) {
+        InvalidVarianceRgPot source(invalid);
+        auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+        EXPECT_THROW(wrapper.force(1, positions, types, forces, &energy,
+                                   &energy_noise, box),
+                     std::domain_error);
+    }
+}
+
+TEST(PotentialWrapperTest, NativeBatchRejectsInvalidEnergyVariance)
+{
+    const double positions[3] = {};
+    const int types[1] = {1};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double forces[3]{}, energy[1]{}, energy_noise[1]{};
+    for (const double invalid: {-1.0, std::numeric_limits<double>::quiet_NaN(),
+                                std::numeric_limits<double>::infinity()}) {
+        auto source =
+            std::make_shared<NativeBatchRgPot<InvalidVarianceRgPot>>(invalid);
+        auto wrapper = pot::PotentialWrapper::from_rgpot(source);
+        EXPECT_THROW(wrapper.forceBatchWithUncertainty(
+                         1, 1, positions, types, forces, energy, energy_noise,
+                         nullptr, box),
+                     std::domain_error);
+    }
 }
 
 TEST(PotentialWrapperTest, SharedCallableBatchPreservesOptionalNoiseChannels)

@@ -338,8 +338,9 @@ class NoiseFloorReport:
     certified: bool
 
 class RgpotGPSurface:
-    """Trained GPRidge posterior mean returned by ``GaussianProcess.as_rgpot``."""
+    """Trained GPRidge posterior mean; prefer ``GaussianProcess.as_rgpot``."""
 
+    def __init__(self, model: GaussianProcessRegression) -> None: ...
     def _reset_model(self, model: GaussianProcessRegression) -> None: ...
     def __call__(
         self,

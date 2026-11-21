@@ -32,6 +32,19 @@ class PotentialBase;
 
 namespace pot {
 
+/// Convert rgpot's energy-variance slot to the wrapper's RMS contract.
+///
+/// A negative or non-finite predictive variance is an invalid uncertainty
+/// result, not zero uncertainty, so it must be surfaced to the caller.
+inline double energyVarianceToRms(const double variance)
+{
+    if (!std::isfinite(variance) || variance < 0.0)
+        throw std::domain_error(
+            "PotentialWrapper: rgpot energy variance must be finite and "
+            "non-negative");
+    return std::sqrt(variance);
+}
+
 /// One count of oracle evaluations for the whole process. It is not a
 /// variable of any search loop: every potential evaluation, including
 /// stencils, refinement probes and escape-path stencils, adds to it.
@@ -359,7 +372,7 @@ public:
                         if (energy_noise) {
                             if constexpr (arity >= 3)
                                 energy_noise[b] =
-                                    std::sqrt(std::max(0.0, out[b].variance));
+                                    energyVarianceToRms(out[b].variance);
                             else
                                 energy_noise[b] = 0.0;
                         }
@@ -512,7 +525,7 @@ private:
                 }
                 if (energy_noise_rms)
                     *energy_noise_rms =
-                        std::sqrt(std::max(0.0, pot_energy_variance));
+                        energyVarianceToRms(pot_energy_variance);
                 if (force_noise_rms) *force_noise_rms = pot_force_noise_rms;
             });
     }

@@ -219,7 +219,7 @@ PotentialWrapper GprMeanPotential::asWrapper()
             self->force(N, R, atomicNrs, F, U,
                         energy_noise_rms ? &variance : nullptr, box);
             if (energy_noise_rms)
-                *energy_noise_rms = std::sqrt(std::max(0.0, variance));
+                *energy_noise_rms = energyVarianceToRms(variance);
         });
     wrapper.setForceBatch([self](long N, std::size_t B, const double* R,
                                  const int* atomicNrs, double* F, double* U,
