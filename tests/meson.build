@@ -2886,7 +2886,9 @@ if python_for_checks.found()
             workdir: meson.project_source_root(),
         )
     endif
-    # Exit 77 (skip) when sympy is not importable.
+    # The generated header is reproducible only under the SymPy release
+    # pinned in radial_kernel_jets.py (the one pixi.lock resolves). Exit 77
+    # (skip) under any other version or without SymPy.
     test(
         'test_radial_kernel_jets_codegen',
         python_for_checks,
@@ -2896,6 +2898,16 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
         timeout: 300,
+    )
+    # Needs no SymPy: proves the pinned version passes the gate and every
+    # other version, or none, skips.
+    test(
+        'test_radial_kernel_jets_sympy_gate',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'codegen' / 'check_radial_kernel_jets_gate.py',
+        ],
+        workdir: meson.project_source_root(),
     )
     test(
         'test_single_source_tree',

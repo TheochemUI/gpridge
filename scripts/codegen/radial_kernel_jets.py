@@ -25,20 +25,76 @@ coefficients of each profile, and prints them as Real-templated C++.
     python3 scripts/codegen/radial_kernel_jets.py           # rewrite header
     python3 scripts/codegen/radial_kernel_jets.py --check   # compare, exit 1
 
-Exit 77 (a meson skip) when sympy is not importable.
+The committed header is the byte-for-byte output of one SymPy release: the
+common-subexpression elimination and the printer vary between releases. The
+script therefore runs only under PINNED_SYMPY_VERSION, the version pixi.lock
+resolves (scripts/codegen/check_radial_kernel_jets_gate.py fails when the two
+disagree). Under any other SymPy version, or without SymPy, it exits 77 (a
+meson skip) before generating anything. Run it from the pixi environment, or
+with that exact version installed, to regenerate the header.
+
+    python3 scripts/codegen/radial_kernel_jets.py --print-pin
+    python3 scripts/codegen/radial_kernel_jets.py --gate-only
+
+--gate-only stops after the version gate (exit 0 when it passes). Only with
+that flag, RADIAL_KERNEL_JETS_SYMPY_VERSION replaces the installed version
+and the empty string stands for "not installed"; the gate test uses it to
+exercise both paths without installing several SymPy releases.
 """
 
 import argparse
 import difflib
+import importlib.metadata
+import os
 import pathlib
 import sys
+
+PINNED_SYMPY_VERSION = "1.14.0"
+VERSION_OVERRIDE_ENV = "RADIAL_KERNEL_JETS_SYMPY_VERSION"
+SKIP = 77
+
+
+def installed_sympy_version(allow_override):
+    """Installed SymPy version, or None; read from metadata, no import."""
+    if allow_override and VERSION_OVERRIDE_ENV in os.environ:
+        return os.environ[VERSION_OVERRIDE_ENV] or None
+    try:
+        return importlib.metadata.version("sympy")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def require_pinned_sympy(allow_override=False):
+    """Exit 77 unless exactly PINNED_SYMPY_VERSION is installed."""
+    version = installed_sympy_version(allow_override)
+    if version == PINNED_SYMPY_VERSION:
+        return
+    found = f"sympy {version}" if version else "no sympy"
+    print(
+        f"skipped: found {found}, the generated header is reproducible only "
+        f"under sympy {PINNED_SYMPY_VERSION}"
+    )
+    sys.exit(SKIP)
+
+
+if __name__ == "__main__":
+    _early = argparse.ArgumentParser(add_help=False)
+    _early.add_argument("--print-pin", action="store_true")
+    _early.add_argument("--gate-only", action="store_true")
+    _early_args, _ = _early.parse_known_args()
+    if _early_args.print_pin:
+        print(PINNED_SYMPY_VERSION)
+        sys.exit(0)
+    require_pinned_sympy(allow_override=_early_args.gate_only)
+    if _early_args.gate_only:
+        sys.exit(0)
 
 try:
     import sympy as sp
     from sympy.printing.cxx import CXX17CodePrinter
-except ImportError:  # pragma: no cover - reported by the meson test
-    print("sympy is not importable; the generated header was not checked")
-    sys.exit(77)
+except ImportError:  # pragma: no cover - the gate above already skipped
+    print("skipped: sympy is not importable")
+    sys.exit(SKIP)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TARGET = ROOT / "gpr" / "derivatives" / "generated" / "RadialKernelJets.h"

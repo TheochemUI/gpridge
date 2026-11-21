@@ -11,8 +11,9 @@
 //       REPS evaluations and nothing else, for instruction counting:
 //       Ir(REPS) - Ir(0) under callgrind is REPS evaluations.
 //   bench_radial_mean_derivatives [google-benchmark flags]
-//       Wall-clock timing (BenchBot only; see BENCH-SPEC.md). The seed comes
-//       from GPRIDGE_BENCH_SEED, default 1.
+//       Wall-clock timing (BenchBot only, per the rule in
+//       bench/linalg-backend-spec.md). The seed comes from GPRIDGE_BENCH_SEED,
+//       default 1.
 
 #include <benchmark/benchmark.h>
 
