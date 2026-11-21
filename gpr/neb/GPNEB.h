@@ -26,6 +26,7 @@
 #include <Eigen/Dense>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -232,6 +233,34 @@ struct OieFixedImageLease {
     /// gathers information that can change a certified MMF action.
     bool allow_replaceable_acquisition = false;
 };
+
+/**
+ * @brief Training linear-solver settings of a search.
+ *
+ * Size-versioned: the caller leaves struct_size at the sizeof the struct it
+ * compiled against, fields are only appended, and readers take only the
+ * fields that fit in struct_size (see readLinearSolverConfig).
+ */
+struct GPNEBLinearSolverConfig {
+    /// @brief Bytes of the struct the caller filled; must cover linear_solver.
+    std::size_t struct_size = sizeof(GPNEBLinearSolverConfig);
+    /// @brief -1 leaves the model's default, 0 is dense Cholesky and 1 is the
+    /// matrix-free operator solver.
+    int linear_solver = -1;
+    /// @brief 1 lets a short matrix-free estimate use the dense factor after
+    /// a logged warning. 0, the default, reports the miss instead.
+    int operator_allow_dense = 0;
+};
+
+/**
+ * @brief The fields of `config` that fit in its struct_size, the rest at
+ * their defaults.
+ *
+ * Throws std::invalid_argument when struct_size does not cover
+ * linear_solver.
+ */
+[[nodiscard]] GPNEBLinearSolverConfig readLinearSolverConfig(
+    const GPNEBLinearSolverConfig& config);
 
 /**
  * @brief Configuration for GP-NEB.
@@ -1224,22 +1253,10 @@ struct GPNEBConfig {
     /// Label published to the policy. runOCINEB sets OciNeb.
     policy::SearchKind training_search_kind = policy::SearchKind::Neb;
 
-    /// -1 leaves the model's default. 0 is dense Cholesky, 1 is the
-    /// operator Krylov solver. Set only from an explicit command-line
-    /// choice so an unset search stays on the dense path. These fields
-    /// stay at the end of the struct: inserting them earlier makes this
-    /// compiler drop gp_setup when it copies the config.
-    int linear_solver = -1;
-    /// -1 leaves the factor in core. 0 is in-core, 1 is the tiled panel
-    /// factor. Ignored while the operator solver is selected.
-    int factor_storage = -1;
-    /// 0 keeps a short matrix-free estimate as a reported miss. 1 is the
-    /// only switch that may then use the dense factor, and only after a
-    /// warning. Off unless the caller sets it.
-    int operator_allow_dense = 0;
-    /// 0 factors the materialized Gram. 1 keeps the symmetric eigenbasis.
-    /// Off unless the caller asks for the eigenbasis.
-    int operator_spectrum = 0;
+    /// @brief Training linear solver, size-versioned. Set only from an
+    /// explicit choice so an unset search stays on the dense path. Kept at
+    /// the end of the struct.
+    GPNEBLinearSolverConfig linear_solver_config;
 };
 
 namespace detail {

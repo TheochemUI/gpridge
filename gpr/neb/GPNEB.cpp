@@ -8488,6 +8488,23 @@ static double bandPairCutoff(const GPNEBConfig& config)
                : gpr::geometry::uniqueImageRadius(config.cell);
 }
 
+GPNEBLinearSolverConfig readLinearSolverConfig(
+    const GPNEBLinearSolverConfig& config)
+{
+    constexpr std::size_t required =
+        offsetof(GPNEBLinearSolverConfig, linear_solver) + sizeof(int);
+    if (config.struct_size < required)
+        throw std::invalid_argument(
+            "GPNEBLinearSolverConfig.struct_size must be at least " +
+            std::to_string(required) + "; it is " +
+            std::to_string(config.struct_size));
+    GPNEBLinearSolverConfig local;
+    std::memcpy(static_cast<void*>(&local), static_cast<const void*>(&config),
+                std::min(config.struct_size, sizeof(local)));
+    local.struct_size = sizeof(local);
+    return local;
+}
+
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp)
 {
@@ -8644,18 +8661,17 @@ void applyConfigToGP(const GPNEBConfig& config,
                        effective_objective_requires_hssvd);
     gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions ||
                                      effective_objective_requires_hssvd);
-    if (config.linear_solver >= 0 || config.factor_storage >= 0) {
+    const GPNEBLinearSolverConfig solver_config =
+        readLinearSolverConfig(config.linear_solver_config);
+    if (solver_config.linear_solver >= 0) {
         using Solver = gpr::GaussianProcessRegression::LinearSolver;
-        using Storage = gpr::GaussianProcessRegression::FactorStorage;
-        const int solver = config.linear_solver < 0 ? 0 : config.linear_solver;
-        const int storage =
-            config.factor_storage < 0 ? 0 : config.factor_storage;
-        gp.setLinearSolver(
-            solver == 1 ? Solver::Operator : Solver::DenseCholesky, 0.0, 0, 0,
-            storage == 1 ? Storage::Tiled : Storage::InCore, 0.0,
-            config.operator_allow_dense != 0);
-        gp.setOperatorEigenSpectrum(solver == 1 &&
-                                    config.operator_spectrum == 1);
+        if (solver_config.linear_solver > 1)
+            throw std::invalid_argument(
+                "linear_solver must be -1, 0 (dense) or 1 (operator)");
+        gp.setLinearSolver(solver_config.linear_solver == 1
+                               ? Solver::Operator
+                               : Solver::DenseCholesky,
+                           0.0, 0, 0, solver_config.operator_allow_dense != 0);
     }
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
 }

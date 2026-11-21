@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -420,6 +421,50 @@ TEST(GPNEBConfigTest, ExplicitObjectiveOutranksModelProfileDefault)
     EXPECT_FALSE(gp.getLikGaussian().getOptimizeSigma2())
         << "LOO does not fit the likelihood noise";
     EXPECT_TRUE(gp.getHssvdBackend()) << "LOO needs the HS-SVD dual factor";
+}
+
+TEST(GPNEBConfig, LinearSolverConfigReadsOnlyTheFieldsItsSizeCovers)
+{
+    gpr::neb::GPNEBLinearSolverConfig full;
+    full.linear_solver = 1;
+    full.operator_allow_dense = 1;
+    const auto read = gpr::neb::readLinearSolverConfig(full);
+    EXPECT_EQ(read.struct_size, sizeof(gpr::neb::GPNEBLinearSolverConfig));
+    EXPECT_EQ(read.linear_solver, 1);
+    EXPECT_EQ(read.operator_allow_dense, 1);
+
+    gpr::neb::GPNEBLinearSolverConfig older = full;
+    older.struct_size =
+        offsetof(gpr::neb::GPNEBLinearSolverConfig, operator_allow_dense);
+    const auto truncated = gpr::neb::readLinearSolverConfig(older);
+    EXPECT_EQ(truncated.linear_solver, 1);
+    EXPECT_EQ(truncated.operator_allow_dense, 0);
+
+    gpr::neb::GPNEBLinearSolverConfig unsized = full;
+    unsized.struct_size = 0;
+    EXPECT_THROW((void)gpr::neb::readLinearSolverConfig(unsized),
+                 std::invalid_argument);
+}
+
+TEST(GPNEBConfigTest, LinearSolverConfigSelectsTheModelSolver)
+{
+    gpr::GaussianProcessRegression gp;
+    gp.initialize(makeTwoAtomGPParams(), makeTwoAtomGPConfig());
+    using Solver = gpr::GaussianProcessRegression::LinearSolver;
+
+    gpr::neb::GPNEBConfig config;
+    config.linear_solver_config.linear_solver = 1;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_EQ(gp.linearSolver(), Solver::Operator);
+
+    config.linear_solver_config.struct_size = 0;
+    EXPECT_THROW(gpr::neb::applyConfigToGP(config, gp), std::invalid_argument);
+
+    config.linear_solver_config.struct_size =
+        sizeof(gpr::neb::GPNEBLinearSolverConfig);
+    config.linear_solver_config.linear_solver = 0;
+    gpr::neb::applyConfigToGP(config, gp);
+    EXPECT_EQ(gp.linearSolver(), Solver::DenseCholesky);
 }
 
 TEST(GPNEBConfig, MeasuredForceErrorContractsBelowTheExplorationFloor)
