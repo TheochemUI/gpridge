@@ -286,6 +286,21 @@ TEST_F(OracleStencilSeed, SerializationMarksOnlyReusedCenters)
     EXPECT_NE(refined_text.find("\"refinement\":{"), std::string::npos);
     EXPECT_NE(refined_text.find("\"first_order\":true"), std::string::npos);
     EXPECT_NE(refined_text.find("\"positive_lower\":0.01"), std::string::npos);
+    // An unresolved refinement leaves a bound infinite; the record stays
+    // JSON, which has no token for it.
+    probes_only.negative_pair_upper = std::numeric_limits<double>::infinity();
+    probes_only.first_order = false;
+    gpr::neb::writeCartesianOracleStencil(path, seeded, species, cell,
+                                          probes - 1, &probes_only);
+    std::ifstream unresolved_stream(path);
+    const std::string unresolved_text{
+        std::istreambuf_iterator<char>(unresolved_stream),
+        std::istreambuf_iterator<char>()};
+    EXPECT_NE(unresolved_text.find("\"negative_pair_upper\":null"),
+              std::string::npos);
+    EXPECT_EQ(unresolved_text.find("inf"), std::string::npos);
+    EXPECT_NE(unresolved_text.find("\"index\":\"unresolved\""),
+              std::string::npos);
     EXPECT_EQ(std::remove(path.c_str()), 0);
 }
 
