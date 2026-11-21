@@ -64,9 +64,11 @@ GprModel.Prior.s2 @2 Float64
 GprModel.disableOutputNormalization @14 Bool
 GprModel.gpSigma2 @0 Float64
 GprModel.jitterSigma2 @1 Float64
+GprModel.linearSolver @15 Text
 GprModel.logRankBlockCholesky @12 Bool
 GprModel.logTrainingGeometry @11 Bool
 GprModel.noiseSigma2 @2 Float64
+GprModel.operatorAllowDense @16 Bool
 GprModel.prior @3 Prior
 GprModel.profileEnergySplit @9 Bool
 GprModel.profileGradientSplit @10 Bool

@@ -762,6 +762,24 @@ cli = "`--gp-zbl-prior-mean`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "gp.linear_solver"
+type = "string"
+default = "unset"
+doc = "Hyperparameter-fit linear solver. dense is the default Cholesky path and is also what an omitted flag selects. operator fits the hyperparameters with preconditioned batched CG, Lanczos log determinants and Hutch++ traces on the pair-local Gram, which is never stored; the posterior after each fit is the dense factor, and the log says so. A miss of the estimator tolerance is a reported NaN objective, not the dense solver. It also needs `--gp-hssvd` false."
+capnp = "GprModel.linearSolver"
+cli = "`--linear-solver`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
+key = "gp.operator_allow_dense"
+type = "bool"
+default = "`false`"
+doc = "When the matrix-free estimate misses its tolerance, log a warning and evaluate that objective with the dense factor. Off, the miss is a reported NaN objective."
+capnp = "GprModel.operatorAllowDense"
+cli = "`--operator-allow-dense`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "linalg.mode"
 type = "string: `reproducible`, `library`"
 default = "`reproducible`"

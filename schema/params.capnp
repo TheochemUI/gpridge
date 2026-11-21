@@ -47,10 +47,11 @@ $Cxx.namespace("gpr::schema");
 # schema/params.capnp.ordinals.
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
-# threads and trainingProductLibrary; 3, InputParameters.potentialConfig.
+# threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
+# 4, GprModel.linearSolver and operatorAllowDense.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 3;
+const currentSchemaVersion :UInt16 = 4;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -250,6 +251,9 @@ struct GprModel {
   logRankBlockCholesky @12 :Bool = false; # Deprecated compatibility field; ignored with a warning.
   useZblPriorMean @13 :Bool = false;    # --gp-zbl-prior-mean
   disableOutputNormalization @14 :Bool = false;  # --gp-no-output-norm
+  # Schema version 4:
+  linearSolver @15 :Text = "";          # --linear-solver: "", dense or operator
+  operatorAllowDense @16 :Bool = false; # --operator-allow-dense
 
   # Student-t hyperprior on the magnitude (params.prior_mu/nu/s2;
   # gprn defaults mu=0, nu=20, s2=1).

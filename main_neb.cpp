@@ -506,9 +506,7 @@ struct CliArgs {
     // Empty leaves the dense Cholesky path. "operator" selects Krylov and
     // "tiled" selects the panel factor. Either one is an explicit choice.
     std::string linear_solver;
-    std::string factor_storage;
     bool operator_allow_dense = false;
-    std::string operator_spectrum;
     // Spectrum-rank truncation: the fixture kernel carries 99.9
     // percent of its energy in rank 40 of 215, so chopping the
     // dual basis at 1e-6 keeps trajectories bit-identical while
@@ -1139,24 +1137,18 @@ constexpr FlagDoc kFlagDocs[] = {
     {"GP model", "--gp-hssvd <bool>",
      "Use the HS-SVD stable-basis solver. Default true."},
     {"GP model", "--linear-solver <dense|operator>",
-     "Training linear solver. dense is the default Cholesky path and is "
-     "also what an omitted flag selects. operator materialises the "
-     "training Gram and factors that action with the same Cholesky. "
-     "A failed factor is reported and the cell stops; it does not become "
-     "the dense solver. It also needs --gp-hssvd false."},
-    {"GP model", "--operator-spectrum <factor|eigen>",
-     "How the operator solver reads the materialized Gram. factor is the "
-     "default. eigen keeps the symmetric eigenbasis and is off unless "
-     "this flag says eigen."},
+     "Hyperparameter-fit linear solver. dense is the default Cholesky "
+     "path and is also what an omitted flag selects. operator fits the "
+     "hyperparameters with preconditioned batched CG, Lanczos log "
+     "determinants and Hutch++ traces on the pair-local Gram, which is "
+     "never stored; the posterior after each fit is the dense factor, "
+     "and the log says so. A miss of the estimator tolerance is a "
+     "reported NaN objective, not the dense solver. It also needs "
+     "--gp-hssvd false."},
     {"GP model", "--operator-allow-dense <bool>",
      "When the matrix-free estimate misses its tolerance, log a warning "
-     "and use the dense factor. Default false. Off, the miss is a "
-     "reported status and the dense factor is not formed."},
-    {"GP model", "--factor-storage <incore|tiled>",
-     "Where a dense factor lives. incore is the default and is also what "
-     "an omitted flag selects. tiled writes Cholesky panels of the same "
-     "Gram the dense path factors, principled nugget included. The "
-     "operator solver ignores this choice."},
+     "and evaluate that objective with the dense factor. Default false. "
+     "Off, the miss is a reported NaN objective."},
     {"GP model", "--gp-nonperiodic <bool>",
      "Use an isolated molecular GP and band independently of the CON vacuum "
      "box. Exclude molecular rigid rotations in dimer searches. Default "
@@ -1845,6 +1837,19 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.per_image_min_train = neb_cfg.per_image_min_train;
     a.per_image_knn = neb_cfg.per_image_knn;
     a.disable_output_norm = neb_cfg.disable_output_normalization;
+    switch (neb_cfg.linear_solver_config.linear_solver) {
+        case 0:
+            a.linear_solver = "dense";
+            break;
+        case 1:
+            a.linear_solver = "operator";
+            break;
+        default:
+            a.linear_solver.clear();
+            break;
+    }
+    a.operator_allow_dense =
+        neb_cfg.linear_solver_config.operator_allow_dense != 0;
     a.output_scale_floor = neb_cfg.output_scale_floor;
     a.profile_predict_mean = params.getGpr().getProfilePredictMean();
     a.profile_energy_split = params.getGpr().getProfileEnergySplit();
@@ -2331,9 +2336,7 @@ CliArgs parseCli(int argc, char** argv)
     doubleOpt("--gp-variance-spread-factor", a.gp_variance_spread_factor);
     boolOpt("--gp-hssvd", a.use_hssvd_solver);
     strOpt("--linear-solver", a.linear_solver);
-    strOpt("--factor-storage", a.factor_storage);
     boolOpt("--operator-allow-dense", a.operator_allow_dense);
-    strOpt("--operator-spectrum", a.operator_spectrum);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
     doubleOpt("--gp-hssvd-dual-chop-tol", a.hssvd_dual_chop_tol);
@@ -2741,6 +2744,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("rff_force_tol_fraction", dstr(a.rff_force_tol_fraction));
     add("gp_local_tier", bstr(a.gp_local_tier));
     add("use_hssvd_solver", bstr(a.use_hssvd_solver));
+    add("linear_solver", a.linear_solver);
+    add("operator_allow_dense", bstr(a.operator_allow_dense));
     add("use_hssvd_objective_contractions",
         bstr(a.use_hssvd_objective_contractions));
     add("hssvd_dual_chop_tol", dstr(a.hssvd_dual_chop_tol));
@@ -3961,34 +3966,17 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.local_tier_classic = cli.gp_local_tier;
     config.use_hssvd_solver = cli.use_hssvd_solver;
     if (cli.linear_solver.empty())
-        config.linear_solver = -1;
+        config.linear_solver_config.linear_solver = -1;
     else if (cli.linear_solver == "dense")
-        config.linear_solver = 0;
+        config.linear_solver_config.linear_solver = 0;
     else if (cli.linear_solver == "operator")
-        config.linear_solver = 1;
+        config.linear_solver_config.linear_solver = 1;
     else {
         std::cerr << "--linear-solver must be dense or operator\n";
         std::exit(1);
     }
-    if (cli.factor_storage.empty())
-        config.factor_storage = -1;
-    else if (cli.factor_storage == "incore")
-        config.factor_storage = 0;
-    else if (cli.factor_storage == "tiled")
-        config.factor_storage = 1;
-    else {
-        std::cerr << "--factor-storage must be incore or tiled\n";
-        std::exit(1);
-    }
-    config.operator_allow_dense = cli.operator_allow_dense ? 1 : 0;
-    if (cli.operator_spectrum.empty() || cli.operator_spectrum == "factor")
-        config.operator_spectrum = 0;
-    else if (cli.operator_spectrum == "eigen")
-        config.operator_spectrum = 1;
-    else {
-        std::cerr << "--operator-spectrum must be factor or eigen\n";
-        std::exit(1);
-    }
+    config.linear_solver_config.operator_allow_dense =
+        cli.operator_allow_dense ? 1 : 0;
     config.use_hssvd_objective_contractions =
         cli.use_hssvd_objective_contractions;
     config.hssvd_dual_chop_tol = cli.hssvd_dual_chop_tol;

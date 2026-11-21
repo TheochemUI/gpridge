@@ -982,6 +982,54 @@ tol_sol = 0.007
     }
 }
 
+TEST(GprnCliTest, LinearSolverRoundTripsThroughTomlAndTheArgumentDump)
+{
+    NebConfigFixture fixture;
+    const auto path = fixture.write("solver.toml", R"toml(
+[run]
+reactant = "r.con"
+product = "p.con"
+[gp]
+linear_solver = "operator"
+operator_allow_dense = true
+)toml");
+    const auto from_file = parseConfigArgs({"gprn", "--config", path});
+    EXPECT_EQ(from_file.linear_solver, "operator");
+    EXPECT_TRUE(from_file.operator_allow_dense);
+    const auto lines = cliArgLines(from_file);
+    const auto has = [&](const char* line) {
+        return std::find(lines.begin(), lines.end(), line) != lines.end();
+    };
+    EXPECT_TRUE(has("linear_solver=operator"));
+    EXPECT_TRUE(has("operator_allow_dense=true"));
+
+    gpr::neb::GPNEBConfig config;
+    const gpr::io::UnifiedConfigMessage message(path);
+    gpr::io::applyNebConfigFromCapnp(message.reader(), config);
+    EXPECT_EQ(config.linear_solver_config.struct_size,
+              sizeof(gpr::neb::GPNEBLinearSolverConfig));
+    EXPECT_EQ(config.linear_solver_config.linear_solver, 1);
+    EXPECT_EQ(config.linear_solver_config.operator_allow_dense, 1);
+
+    const auto overridden =
+        parseConfigArgs({"gprn", "--config", path, "--linear-solver", "dense",
+                         "--operator-allow-dense", "false"});
+    EXPECT_EQ(overridden.linear_solver, "dense");
+    EXPECT_FALSE(overridden.operator_allow_dense);
+    const auto dumped = cliArgLines(overridden);
+    EXPECT_NE(std::find(dumped.begin(), dumped.end(), "linear_solver=dense"),
+              dumped.end());
+    EXPECT_NE(
+        std::find(dumped.begin(), dumped.end(), "operator_allow_dense=false"),
+        dumped.end());
+
+    const auto bad =
+        fixture.write("bad.toml",
+                      "[run]\nreactant = 'r.con'\nproduct = 'p.con'\n"
+                      "[gp]\nlinear_solver = 'tiled'\n");
+    EXPECT_THROW(gpr::io::UnifiedConfigMessage{bad}, std::exception);
+}
+
 TEST(GprnCliTest, BinaryConfigKeepsRunSetupOnTheCommandLine)
 {
     NebConfigFixture fixture;

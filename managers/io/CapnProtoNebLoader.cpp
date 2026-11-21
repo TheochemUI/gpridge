@@ -529,6 +529,20 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     config.disable_output_normalization =
         gpr_model.getDisableOutputNormalization();
     config.use_zbl_prior_mean = gpr_model.getUseZblPriorMean();
+    {
+        const std::string solver = gpr_model.getLinearSolver().cStr();
+        if (solver.empty())
+            config.linear_solver_config.linear_solver = -1;
+        else if (solver == "dense")
+            config.linear_solver_config.linear_solver = 0;
+        else if (solver == "operator")
+            config.linear_solver_config.linear_solver = 1;
+        else
+            throw std::invalid_argument(
+                "gpr.linearSolver must be empty, dense or operator: " + solver);
+        config.linear_solver_config.operator_allow_dense =
+            gpr_model.getOperatorAllowDense() ? 1 : 0;
+    }
 
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();

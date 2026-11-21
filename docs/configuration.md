@@ -85,6 +85,8 @@ Each is applied only when the file supplies it, and an explicit zero counts as s
 | `tol_sol` | Hyperparameter optimizer solution tolerance | `--gp-opt-tol` (`1e-3`) |
 
 An explicit `--gp-opt-tol` replaces both file tolerances.
+`[gp] linear_solver` is `dense` or `operator`, as `--linear-solver`; without the key the dense Cholesky solver stays selected. `operator` fits the hyperparameters without storing the Gram; the posterior after each fit is the dense factor.
+`[gp] operator_allow_dense`, as `--operator-allow-dense`, lets an operator estimate that misses its tolerance use the dense factor after a logged warning.
 In `hyperparameter_objective`, `local-loo` and `local_loo` select the local leave-one-out objective.
 
 ## Binary files
