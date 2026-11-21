@@ -17,6 +17,7 @@
 #include "../GaussianProcessRegression.h"
 #include "../HyperparameterDomain.h"
 #include "Helpers.h"
+#include "PriorFreeInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
@@ -1902,12 +1903,26 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // eps, and this fit then stops one step early (27 against the measured
     // 28). Eigen forms that inverse again for the prior-free fit only.
     // CHOLMOD's solve already takes the measured number of steps.
-    const bool prior_free_inverse =
-#ifndef GPR_LINALG_CHOLMOD
-        unregularized_marginal_likelihood_ && !use_hssvd_gradient;
+    // ScaLAPACK and SLATE leave alpha in factor order (the unpermute above
+    // is compiled out). Unpermuting this inverse would put it in a different
+    // order from alpha and would drop the solve-based trace.
+    const bool prior_free_inverse = priorFreeReplicatedInverse(
+#ifdef GPR_LINALG_CHOLMOD
+        true,
 #else
-        false;
+        false,
 #endif
+#ifdef GPR_LINALG_SCALAPACK
+        true,
+#else
+        false,
+#endif
+#ifdef GPR_LINALG_SLATE
+        true,
+#else
+        false,
+#endif
+        unregularized_marginal_likelihood_, use_hssvd_gradient);
     if (prior_free_inverse) {
         invC = trainingSolver().inverse();
         if (hasTrainingPermutation())
