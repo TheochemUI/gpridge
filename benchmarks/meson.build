@@ -130,15 +130,27 @@ endif
 
 if linalg_backend == 'kokkos'
     molecular_bench_source = files('bench_molecular_posterior.cpp')
+    molecular_bench_deps = [gpr_optim_dep, eigen_dep] + kokkos_full_deps
     if kokkos_cuda
         molecular_bench_source = files('bench_molecular_posterior.cu')
+        # The library dependency carries host compiler arguments such as
+        # -march, which nvcc rejects; a device unit takes its include and
+        # link parts, as the device tests do.
+        molecular_bench_deps = [
+            gpr_optim_dep.partial_dependency(
+                includes: true,
+                link_args: true,
+                links: true,
+            ),
+            eigen_dep,
+        ] + kokkos_full_deps
     endif
     executable(
         'bench_molecular_posterior', molecular_bench_source,
-        dependencies: [gpr_optim_dep, eigen_dep] + kokkos_full_deps,
+        dependencies: molecular_bench_deps,
         include_directories: gpr_optim_incdirs,
         cpp_args: gpr_optim_args,
-        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp', install: false,
     )
 endif

@@ -2,6 +2,8 @@
 """Position-independent variants of the Kokkos easyconfigs."""
 
 import importlib.util
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -51,6 +53,11 @@ dependencies = [
     ('magma', '2.10.0', versionsuffix),
     ('Kokkos', version, versionsuffix),
 ]
+
+configopts = ' '.join([
+    '-DKokkosKernels_ENABLE_TPL_BLAS=ON',
+    '-DKokkosKernels_ENABLE_TPL_MAGMA=ON',
+])
 """
 
 
@@ -68,9 +75,51 @@ class PicVariantTest(unittest.TestCase):
         self.assertEqual(values["dependencies"], [("hwloc", "2.13.0")])
 
     def test_device_core_keeps_its_toolkit_in_the_suffix(self):
-        values = evaluate(PIC.pic_variant(CORE_CUDA))
+        values = evaluate(PIC.pic_variant(CORE_CUDA, "HOPPER90"))
         self.assertEqual(values["versionsuffix"], "-CUDA-%(cudaver)s-pic")
         self.assertIn(("CUDA", "13.3.0", "", "SYSTEM"), values["dependencies"])
+
+    def test_device_core_names_its_cuda_backend(self):
+        values = evaluate(PIC.pic_variant(CORE_CUDA, "AMPERE80"))
+        self.assertEqual(
+            values["configopts"].split(),
+            [
+                "-DKokkos_ENABLE_CUDA=ON",
+                "-DKokkos_ARCH_AMPERE80=ON",
+                "-DKokkos_CUDA_DIR=$EBROOTCUDA",
+            ],
+        )
+
+    def test_device_core_drops_the_temporary_compiler_wrapper(self):
+        values = evaluate(PIC.pic_variant(CORE_CUDA, "HOPPER90"))
+        (command,) = values["postinstallcmds"]
+        with tempfile.TemporaryDirectory() as root:
+            config = Path(root) / "lib64" / "cmake" / "Kokkos"
+            config.mkdir(parents=True)
+            (Path(root) / "bin").mkdir()
+            wrapper = "/scratch-node/user.1/eb.x/tmp/rpath_wrappers/gxx_wrapper/g++"
+            common = config / "KokkosConfigCommon.cmake"
+            common.write_text(f'set(Kokkos_CXX_COMPILER "{wrapper}")\n')
+            launcher = Path(root) / "bin" / "kokkos_launch_compiler"
+            launcher.write_text(f"compiler={wrapper} ;other={wrapper}\n")
+            subprocess.run(
+                ["bash", "-c", command.replace("%(installdir)s", root)], check=True
+            )
+            self.assertEqual(common.read_text(), 'set(Kokkos_CXX_COMPILER "g++")\n')
+            self.assertEqual(launcher.read_text(), "compiler=g++ ;other=g++\n")
+        self.assertNotIn("%", command.replace("%(installdir)s", ""))
+
+    def test_device_core_without_an_architecture_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "needs --cuda-arch"):
+            PIC.pic_variant(CORE_CUDA)
+
+    def test_an_architecture_is_refused_where_it_does_not_apply(self):
+        for text in (CORE, KERNELS_CUDA):
+            with self.subTest(text=text[:30]):
+                with self.assertRaisesRegex(ValueError, "applies to a CUDA"):
+                    PIC.pic_variant(text, "HOPPER90")
+        with self.assertRaisesRegex(ValueError, "capitals"):
+            PIC.pic_variant(CORE_CUDA, "hopper90; rm")
 
     def test_host_kernels_follow_the_pic_core(self):
         values = evaluate(PIC.pic_variant(KERNELS))
@@ -88,6 +137,18 @@ class PicVariantTest(unittest.TestCase):
                 ("Kokkos", "5.1.1", "-CUDA-%(cudaver)s-pic"),
             ],
         )
+
+    def test_device_kernels_enable_cublas(self):
+        values = evaluate(PIC.pic_variant(KERNELS_CUDA))
+        self.assertEqual(
+            values["configopts"].split(),
+            [
+                "-DKokkosKernels_ENABLE_TPL_BLAS=ON",
+                "-DKokkosKernels_ENABLE_TPL_MAGMA=ON",
+                "-DKokkosKernels_ENABLE_TPL_CUBLAS=ON",
+            ],
+        )
+        self.assertNotIn("configopts", evaluate(PIC.pic_variant(KERNELS)))
 
     def test_a_variant_is_not_derived_twice(self):
         once = PIC.pic_variant(CORE)

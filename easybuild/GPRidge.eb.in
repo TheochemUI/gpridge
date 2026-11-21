@@ -72,7 +72,9 @@ from pathlib import Path
 for test in json.loads(Path('meson-info/intro-tests.json').read_text()):
     cmd = test['cmd']
     if Path(cmd[0]).name == 'cargo' and cmd[1:2] == ['test']:
-        subprocess.run([*cmd[:2], '--no-run', '--locked', *cmd[2:]],
+        # A registered command may already be locked; cargo refuses the flag twice.
+        locked = [] if '--locked' in cmd else ['--locked']
+        subprocess.run([*cmd[:2], '--no-run', *locked, *cmd[2:]],
                        cwd=test.get('workdir') or Path.cwd(),
                        env={**os.environ, **test.get('env', {})}, check=True)
 '''

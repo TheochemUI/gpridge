@@ -55,6 +55,9 @@ if get_option('use_capnp')
 endif
 gpr_optim_extra_sources = []
 gpr_optim_link_with = []
+# Static libraries whose every object belongs to the shared library, also
+# those no other object of it refers to.
+gpr_optim_link_whole = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
@@ -466,6 +469,18 @@ elif linalg_backend == 'kokkos'
         cmake: 'KokkosKernels_TPLS',
         default_value: '',
     ).split(';')
+    # Kokkos Kernels 5.1 does not export KokkosKernels_TPLS. Its installed
+    # configuration header names the same libraries, so a vendor BLAS that
+    # the variable does not list is looked up there.
+    foreach vendor_blas : ['CUBLAS', 'ROCBLAS']
+        if vendor_blas not in kokkos_tpls and cpp_compiler.has_header_symbol(
+            'KokkosKernels_config.h',
+            'KOKKOSKERNELS_ENABLE_TPL_' + vendor_blas,
+            dependencies: kokkos_kernels_dep.partial_dependency(includes: true),
+        )
+            kokkos_tpls += vendor_blas
+        endif
+    endforeach
     kokkos_cuda = 'CUDA' in kokkos_devices
     foreach device : ['CUDA', 'HIP', 'SYCL']
         if device in kokkos_devices
@@ -480,8 +495,14 @@ elif linalg_backend == 'kokkos'
                         'The Kokkos CUDA installation must export one CUDA architecture',
                     )
                 endif
+                # Every device unit includes KokkosBackend.h, which takes the
+                # execution and memory kinds from the build: the library, its
+                # tests and the benchmarks alike.
                 gpr_optim_cuda_args += [
                     '-std=c++20',
+                    '-DGPR_LINALG_KOKKOS',
+                    '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+                    '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
                     '-DEIGEN_NO_CUDA',
                     '-DEIGEN_NO_HIP',
                     '--extended-lambda',
@@ -491,6 +512,14 @@ elif linalg_backend == 'kokkos'
                 ]
                 if simd_baseline != '' and simd_arg in gpr_optim_args
                     gpr_optim_cuda_args += ['-Xcompiler=' + simd_arg]
+                endif
+                # A Kokkos installation with both OpenMP and CUDA refuses a
+                # translation unit compiled without OpenMP. Its CMake target
+                # carries the flag in a generator expression Meson does not
+                # evaluate, so the device units name it and link the runtime.
+                if 'OPENMP' in kokkos_devices
+                    gpr_optim_cuda_args += ['-Xcompiler=-fopenmp']
+                    kokkos_deps += dependency('openmp', language: 'cpp')
                 endif
                 kokkos_deps += dependency(
                     'CUDAToolkit',
@@ -543,15 +572,13 @@ elif linalg_backend == 'kokkos'
             ],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
             include_directories: gpr_optim_incdirs,
-            cuda_args: gpr_optim_cuda_args + [
-                '-DGPR_LINALG_KOKKOS',
-                '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
-                '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
-            ],
+            cuda_args: gpr_optim_cuda_args,
             pic: true,
             install: false,
         )
-        gpr_optim_link_with += kokkos_backend
+        # The environment assembly in this archive is called only by its
+        # test, so a plain link would leave it out of the shared library.
+        gpr_optim_link_whole += kokkos_backend
     else
         gpr_optim_extra_sources += files(
             'gpr/linalg/KokkosBackend.cpp',
@@ -1740,7 +1767,7 @@ libgpr_optim = library(
     cpp_args: gpr_optim_args,
     cuda_args: gpr_optim_cuda_args,
     link_with: gpr_optim_link_with,
-    link_whole: core_math_project.get_variable('core_math_lib'),
+    link_whole: [core_math_project.get_variable('core_math_lib')] + gpr_optim_link_whole,
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,
