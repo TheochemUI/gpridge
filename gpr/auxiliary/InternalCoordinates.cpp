@@ -4,6 +4,7 @@
 
 #include "InternalCoordinates.h"
 
+#include <Eigen/SparseQR>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -944,17 +945,13 @@ void harvestRow(const PrimitiveInternal& primitive,
         if (atom < 0) continue;
         for (int dim = 0; dim < 3; ++dim) {
             const Eigen::Index full = static_cast<Eigen::Index>(3 * atom + dim);
-            if (full < 0 || full >= gradient.size()) continue;
             const double component = gradient(full);
             if (component == 0.0) continue;
             Eigen::Index column = full;
             if (active_only) {
-                if (static_cast<std::size_t>(full) >= active_of_full.size())
-                    continue;
                 column = active_of_full[static_cast<std::size_t>(full)];
                 if (column < 0) continue;
             }
-            if (row.nnz >= static_cast<int>(row.column.size())) return;
             row.column[static_cast<std::size_t>(row.nnz)] = column;
             row.value[static_cast<std::size_t>(row.nnz)] = component;
             ++row.nnz;
@@ -1085,6 +1082,7 @@ InternalCoordinateSet::retractLinearizedReport(
             primitiveGradient(primitives_[row], positions, box, full_gradient);
             harvestRow(primitives_[row], full_gradient, active_of_full, true,
                        sparse);
+            ++report.wilson_rows_evaluated;
             regular_rows.push_back(row);
             const double target = value + sparseDot(sparse, active_step);
             target_values.push_back(target);
@@ -1169,6 +1167,7 @@ InternalCoordinateSet::retractLinearizedReport(
             }
             harvestRow(primitives_[primitive_row], full_gradient,
                        active_of_full, true, sparse);
+            ++report.wilson_rows_evaluated;
             accumulateOuter(jtj, sparse);
             for (int i = 0; i < sparse.nnz; ++i) {
                 jtr(sparse.column[static_cast<std::size_t>(i)]) +=
@@ -1227,7 +1226,8 @@ InternalCoordinateSet::retractLinearizedReport(
         if (residual.norm() <= residual_tol) return finish(x);
         Eigen::MatrixXd jtj;
         Eigen::VectorXd jtr;
-        if (!normalEquations(x, residual, jtj, jtr)) return fail();
+        if (!normalEquations(x, residual, jtj, jtr))
+            return any_accepted ? finish(best) : fail();
         const Eigen::MatrixXd normal =
             correction_basis.transpose() * jtj * correction_basis;
         const Eigen::VectorXd projected = correction_basis.transpose() * jtr;
@@ -1237,7 +1237,7 @@ InternalCoordinateSet::retractLinearizedReport(
         const double jacobian_norm = std::sqrt(std::max(0.0, gram_trace));
         if (!normal.allFinite() || !projected.allFinite() ||
             !(jacobian_norm > 0.0)) {
-            return fail();
+            return any_accepted ? finish(best) : fail();
         }
         // First-order stationarity of the least-squares objective: the
         // residual is orthogonal to the allowed correction derivatives up
@@ -1249,12 +1249,12 @@ InternalCoordinateSet::retractLinearizedReport(
         Eigen::VectorXd coefficients;
         if (!truncatedNormalSolve(normal, projected, rank_threshold,
                                   coefficients)) {
-            return fail();
+            return any_accepted ? finish(best) : fail();
         }
         const Eigen::VectorXd delta_active = correction_basis * coefficients;
         if (delta_active.size() != n_active || !delta_active.allFinite() ||
             !(delta_active.norm() > 0.0)) {
-            return fail();
+            return any_accepted ? finish(best) : fail();
         }
         // Stationarity: a Gauss-Newton step below the resolution of the
         // coordinates cannot change the geometry.
@@ -1264,11 +1264,15 @@ InternalCoordinateSet::retractLinearizedReport(
         const double residual_before = best_residual;
 
         bool accepted = false;
+        bool reached_roundoff_floor = false;
         double alpha = 1.0;
         for (int ls = 0; ls < std::numeric_limits<double>::digits; ++ls) {
             // A damped step below the coordinate resolution is the same
             // geometry: no further halving can improve the residual.
-            if (alpha * delta_norm <= eps * coordinate_scale) break;
+            if (alpha * delta_norm <= eps * coordinate_scale) {
+                reached_roundoff_floor = true;
+                break;
+            }
             Eigen::VectorXd trial = x;
             for (Eigen::Index col = 0; col < delta_active.size(); ++col) {
                 trial(active_columns_[static_cast<std::size_t>(col)]) +=
@@ -1296,7 +1300,9 @@ InternalCoordinateSet::retractLinearizedReport(
             }
             alpha *= 0.5;
         }
-        if (!accepted) return any_accepted ? finish(best) : fail();
+        if (!accepted)
+            return (any_accepted || reached_roundoff_floor) ? finish(best)
+                                                            : fail();
         if (best_residual <= residual_tol) return finish(best);
         // Stationarity: a decrease below the resolution of the residual is
         // the least-squares floor of an inconsistent (redundant) target.
@@ -1450,25 +1456,51 @@ InternalCoordinateChart::InternalCoordinateChart(
     const auto& primitives = internal_coordinates_->primitives();
     if (n == 0 || primitives.empty()) return;
     const PairBox box(internal_coordinates_->cell());
-    Eigen::MatrixXd gram = Eigen::MatrixXd::Zero(n, n);
     Eigen::VectorXd gradient(n);
     std::vector<Eigen::Index> unused;
     SparseRow sparse;
-    for (const auto& primitive: primitives) {
+    std::vector<Eigen::Triplet<double>> entries;
+    entries.reserve(12 * primitives.size());
+    for (Eigen::Index row = 0;
+         row < static_cast<Eigen::Index>(primitives.size()); ++row) {
+        const auto& primitive = primitives[static_cast<std::size_t>(row)];
         primitiveGradient(primitive, anchor_positions_, box, gradient);
         harvestRow(primitive, gradient, unused, false, sparse);
-        accumulateOuter(gram, sparse);
+        for (int i = 0; i < sparse.nnz; ++i) {
+            entries.emplace_back(row,
+                                 sparse.column[static_cast<std::size_t>(i)],
+                                 sparse.value[static_cast<std::size_t>(i)]);
+        }
     }
-    if (!gram.allFinite()) return;
-    // B^T B lifts a true singular value sigma to sigma^2, and roundoff in
-    // the Gram matrix sits near epsilon * ||B||^2. Singular values below
-    // sqrt(epsilon) * sigma_max are not resolved, which is the same cutoff
-    // the retraction uses for its anchor row space. Modes the dense SVD
-    // would keep above that floor (bonds, angles, the linear-molecule
-    // bending pair) stay; the rigid-body null space does not.
-    const double relative = std::sqrt(std::numeric_limits<double>::epsilon());
-    if (!gramRowSpace(gram, relative, tangent_basis_, &singular_values_))
+
+    // Sparse QR applies orthogonal transformations directly to B, so it
+    // does not square B's condition number. Only the compact R factor is
+    // dense for the final SVD; this retains the dense-SVD rank cutoff while
+    // keeping the primitive-by-Cartesian Wilson matrix sparse.
+    using SparseMatrix = Eigen::SparseMatrix<double>;
+    SparseMatrix wilson(static_cast<Eigen::Index>(primitives.size()), n);
+    wilson.setFromTriplets(entries.begin(), entries.end());
+    Eigen::SparseQR<SparseMatrix, Eigen::COLAMDOrdering<int>> qr;
+    qr.setPivotThreshold(std::numeric_limits<double>::min());
+    qr.compute(wilson);
+    if (qr.info() != Eigen::Success) return;
+    const Eigen::Index compact_rows = std::min(wilson.rows(), wilson.cols());
+    const Eigen::MatrixXd r =
+        Eigen::MatrixXd(qr.matrixR().topRows(compact_rows));
+    if (r.size() == 0 || !r.allFinite()) return;
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(r, Eigen::ComputeThinV);
+    svd.setThreshold(
+        std::numeric_limits<double>::epsilon() *
+        static_cast<double>(std::max(wilson.rows(), wilson.cols())));
+    const Eigen::Index rank = svd.rank();
+    if (rank <= 0) return;
+    tangent_basis_ = qr.colsPermutation() * svd.matrixV().leftCols(rank);
+    singular_values_ = svd.singularValues().head(rank);
+    if (!tangent_basis_.allFinite() || !singular_values_.allFinite()) {
+        tangent_basis_.resize(0, 0);
+        singular_values_.resize(0);
         return;
+    }
     tangent_projector_.noalias() = tangent_basis_ * tangent_basis_.transpose();
 }
 
