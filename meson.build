@@ -2575,14 +2575,21 @@ if get_option('with_tests')
             if sanitizer.contains('address')
                 asan_runtime = ''
                 if cpp_compiler.get_id() == 'clang'
-                    asan_runtime = run_command(
-                        cpp_compiler.cmd_array() +
-                            ['-print-file-name=libclang_rt.asan-x86_64.so'],
-                        check: false,
-                    ).stdout().strip()
-                    if not fs.is_file(asan_runtime)
-                        asan_runtime = ''
-                    endif
+                    foreach _rt : [
+                        'libclang_rt.asan-x86_64.so',
+                        'libclang_rt.asan.so',
+                    ]
+                        if asan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                asan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
                 endif
                 if asan_runtime == ''
                     asan_runtime = run_command(
@@ -2600,15 +2607,21 @@ if get_option('with_tests')
             if sanitizer.contains('undefined')
                 ubsan_runtime = ''
                 if cpp_compiler.get_id() == 'clang'
-                    ubsan_runtime = run_command(
-                        cpp_compiler.cmd_array() + [
-                            '-print-file-name=libclang_rt.ubsan_standalone-x86_64.so',
-                        ],
-                        check: false,
-                    ).stdout().strip()
-                    if not fs.is_file(ubsan_runtime)
-                        ubsan_runtime = ''
-                    endif
+                    foreach _rt : [
+                        'libclang_rt.ubsan_standalone-x86_64.so',
+                        'libclang_rt.ubsan_standalone.so',
+                    ]
+                        if ubsan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                ubsan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
                 endif
                 if ubsan_runtime == ''
                     ubsan_runtime = run_command(
@@ -2626,15 +2639,21 @@ if get_option('with_tests')
             if sanitizer.contains('thread')
                 tsan_runtime = ''
                 if cpp_compiler.get_id() == 'clang'
-                    tsan_runtime = run_command(
-                        cpp_compiler.cmd_array() + [
-                            '-print-file-name=libclang_rt.tsan-x86_64.so',
-                        ],
-                        check: false,
-                    ).stdout().strip()
-                    if not fs.is_file(tsan_runtime)
-                        tsan_runtime = ''
-                    endif
+                    foreach _rt : [
+                        'libclang_rt.tsan-x86_64.so',
+                        'libclang_rt.tsan.so',
+                    ]
+                        if tsan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                tsan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
                 endif
                 if tsan_runtime == ''
                     tsan_runtime = run_command(
@@ -2652,15 +2671,21 @@ if get_option('with_tests')
             if sanitizer.contains('memory')
                 msan_runtime = ''
                 if cpp_compiler.get_id() == 'clang'
-                    msan_runtime = run_command(
-                        cpp_compiler.cmd_array() + [
-                            '-print-file-name=libclang_rt.msan-x86_64.so',
-                        ],
-                        check: false,
-                    ).stdout().strip()
-                    if not fs.is_file(msan_runtime)
-                        msan_runtime = ''
-                    endif
+                    foreach _rt : [
+                        'libclang_rt.msan-x86_64.so',
+                        'libclang_rt.msan.so',
+                    ]
+                        if msan_runtime == ''
+                            _cand = run_command(
+                                cpp_compiler.cmd_array() +
+                                    ['-print-file-name=' + _rt],
+                                check: false,
+                            ).stdout().strip()
+                            if fs.is_file(_cand)
+                                msan_runtime = _cand
+                            endif
+                        endif
+                    endforeach
                 endif
                 if msan_runtime == ''
                     msan_runtime = run_command(
