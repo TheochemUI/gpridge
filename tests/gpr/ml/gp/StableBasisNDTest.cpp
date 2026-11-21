@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../support/ExactBinary128.h"
 #include "BorderedEpsKReference.h"
 #include "BorderedVarianceExactFixture.h"
 #include "gpr/linalg/CanonicalEigen.h"
@@ -3708,7 +3709,8 @@ namespace {
 
 // Holds every product of two binary64 values exactly (106 bits, exponents
 // down to -2148), every sum whose operands are within 58 binades, and the
-// product of a quotient bound with its divisor.
+// product of a quotient bound with its divisor. Exact values are compared
+// through gpr_test::exactCompare, never with a relational operator.
 #if defined(__SIZEOF_FLOAT128__)
 using ExactReal = __float128;
 #else
@@ -3718,7 +3720,7 @@ using ExactReal = long double;
 double exactDown(ExactReal exact)
 {
     double r = static_cast<double>(exact);
-    if (static_cast<ExactReal>(r) > exact)
+    if (gpr_test::exactLess(exact, static_cast<ExactReal>(r)))
         r = std::nextafter(r, -std::numeric_limits<double>::infinity());
     return r;
 }
@@ -3726,7 +3728,7 @@ double exactDown(ExactReal exact)
 double exactUp(ExactReal exact)
 {
     double r = static_cast<double>(exact);
-    if (static_cast<ExactReal>(r) < exact)
+    if (gpr_test::exactLess(static_cast<ExactReal>(r), exact))
         r = std::nextafter(r, std::numeric_limits<double>::infinity());
     return r;
 }
@@ -3829,11 +3831,14 @@ TEST_CASE("Directed binary64 operations bound every edge case",
                 } else {
                     const double tight_down = exactDown(exact);
                     const double tight_up = exactUp(exact);
-                    CHECK(static_cast<ExactReal>(down) <= exact);
-                    CHECK(static_cast<ExactReal>(up) >= exact);
-                    if (exact > 0) CHECK_FALSE(std::signbit(down));
-                    if (exact < 0) CHECK(std::signbit(up));
-                    if (exact == 0 || std::fabs(p) >= guard) {
+                    const int sign = gpr_test::exactSign(exact);
+                    CHECK(gpr_test::exactLessEqual(static_cast<ExactReal>(down),
+                                                   exact));
+                    CHECK(gpr_test::exactLessEqual(exact,
+                                                   static_cast<ExactReal>(up)));
+                    if (sign > 0) CHECK_FALSE(std::signbit(down));
+                    if (sign < 0) CHECK(std::signbit(up));
+                    if (sign == 0 || std::fabs(p) >= guard) {
                         CHECK(down == tight_down);
                         CHECK(up == tight_up);
                     } else {
@@ -3858,7 +3863,8 @@ TEST_CASE("Directed binary64 operations bound every edge case",
                     const ExactReal eb = b;
                     const auto at_least = [&](double r) {
                         const ExactReal rb = static_cast<ExactReal>(r) * eb;
-                        return b > 0.0 ? rb >= ea : rb <= ea;
+                        return b > 0.0 ? gpr_test::exactLessEqual(ea, rb)
+                                       : gpr_test::exactLessEqual(rb, ea);
                     };
                     CHECK(at_least(up));
                     if ((a > 0.0) == (b > 0.0) && a != 0.0)

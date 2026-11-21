@@ -1772,11 +1772,6 @@ foreach test : test_array
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
-        link_args: (
-            test.get(0) == 'test_ozaki_scheme'
-            or test.get(0) == 'test_ozaki_scheme_ii'
-            or test.get(0) == 'test_training_product'
-        ) ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
