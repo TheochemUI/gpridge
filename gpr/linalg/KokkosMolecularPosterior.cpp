@@ -699,14 +699,15 @@ Eigen::VectorXd KokkosMolecularPosterior::downloadInverseDiagonal()
     impl_->stats.output_bytes += result.size() * sizeof(double);
     return result;
 }
-Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
+Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise,
+                                                   double data_term_scale)
 {
-    return gradient(differentiable_noise, {}, {});
+    return gradient(differentiable_noise, {}, {}, data_term_scale);
 }
 
 Eigen::VectorXd KokkosMolecularPosterior::gradient(
     double differentiable_noise, const std::vector<int>& type_group,
-    const std::vector<int>& group_slot)
+    const std::vector<int>& group_slot, double data_term_scale)
 {
     if (!valid())
         throw std::logic_error(
@@ -743,7 +744,7 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(
         s.stats.input_bytes +=
             (type_group.size() + group_type.size()) * sizeof(int);
     }
-    const auto weight = s.posterior.objective_weight();
+    const auto weight = s.posterior.objective_weight(data_term_scale);
     V::vector gradient("gpr kernel parameter contractions", groups + 2);
     kokkos_joint::contract_kernel_derivatives(
         s.exec, s.training.rows(s.topology()), s.pair_index, s.hyper,

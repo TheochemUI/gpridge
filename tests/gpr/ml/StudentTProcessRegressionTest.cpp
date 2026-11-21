@@ -387,5 +387,57 @@ TEST_F(StudentTProcessRegressionTest,
     expectGradientMatchesObjective(*this, chain_x, chain_ind, chain_y);
 }
 
+TEST_F(StudentTProcessRegressionTest,
+       DevicePosteriorObjectiveGradientMatchesItsFiniteDifference)
+{
+    EigenMatrix chain_x;
+    Eigen::VectorXd chain_ind, chain_y;
+    collinearChain(chain_x, chain_ind, chain_y);
+
+    StudentTProcessRegression host_reference;
+    configureChainModel(host_reference, conf_info);
+    host_reference.setHyperpriorParameters(1.0, 1.0);
+
+    Eigen::VectorXd w(2);
+    w << 2.0, -2.3;
+    double host_energy = 0.0;
+    Eigen::VectorXd host_gradient;
+    EnergyAndGradient host_eval(host_energy, host_gradient);
+    host_reference.evaluateEnergyAndGradient(w, chain_x, chain_ind, chain_y,
+                                             host_eval);
+
+    configureChainModel(*this, conf_info);
+    this->setHssvdBackend(false);
+    this->setHyperpriorParameters(1.0, 1.0);
+
+    double device_energy = 0.0;
+    Eigen::VectorXd device_gradient;
+    EnergyAndGradient device_eval(device_energy, device_gradient);
+    this->evaluateEnergyAndGradient(w, chain_x, chain_ind, chain_y,
+                                    device_eval);
+#ifdef GPR_LINALG_KOKKOS
+    EXPECT_TRUE(this->hasDevicePosterior());
+#endif
+    ASSERT_TRUE(std::isfinite(device_energy));
+    ASSERT_EQ(device_gradient.size(), host_gradient.size());
+    EXPECT_NEAR(device_energy, host_energy,
+                1e-6 * std::max(1.0, std::abs(host_energy)));
+    for (int j = 0; j < host_gradient.size(); ++j) {
+        EXPECT_NEAR(device_gradient(j), host_gradient(j),
+                    1e-5 * std::max(1.0, std::abs(host_gradient(j))))
+            << "theta[" << j << "]";
+    }
+    EXPECT_NEAR(this->getTPPrefactor(), host_reference.getTPPrefactor(),
+                1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
+
+    expectGradientMatchesObjective(*this, chain_x, chain_ind, chain_y);
+
+    // Verify refreshVariancePrefactor works even when the device posterior
+    // clears host b.
+    this->refreshVariancePrefactor(chain_y);
+    EXPECT_NEAR(this->getTPPrefactor(), host_reference.getTPPrefactor(),
+                1e-6 * std::max(1.0, std::abs(host_reference.getTPPrefactor())));
+}
+
 }  // namespace tests
 }  // namespace gpr
