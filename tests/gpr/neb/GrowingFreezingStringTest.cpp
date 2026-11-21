@@ -143,12 +143,13 @@ TEST(GrowingFreezingString, FreezingStoresOneRowPerNode)
         gpr::neb::gpNEB(oracle, initial, final_state, 4, config, nullptr);
     ASSERT_NE(result.path, nullptr);
     const int images = result.path->numImages();
-    EXPECT_GE(images, 3);
-    EXPECT_LE(images, 6);
-    EXPECT_EQ(result.oracle_calls, images);
+    EXPECT_EQ(images, 6);
     EXPECT_EQ(result.oracle_calls_endpoints, 2);
-    EXPECT_EQ(result.oracle_calls_outer, images - 2);
-    EXPECT_EQ(static_cast<int>(calls.size()), images);
+    EXPECT_EQ(result.oracle_calls_initial, 4);
+    EXPECT_EQ(result.oracle_calls, result.oracle_calls_endpoints +
+                                       result.oracle_calls_initial +
+                                       result.oracle_calls_outer);
+    EXPECT_EQ(static_cast<int>(calls.size()), result.oracle_calls);
     EXPECT_EQ(result.path->image(0).positions, initial);
     EXPECT_EQ(result.path->image(images - 1).positions, final_state);
     for (int image = 0; image < images; ++image) {
@@ -157,6 +158,12 @@ TEST(GrowingFreezingString, FreezingStoresOneRowPerNode)
             if (call == result.path->image(image).positions) ++matches;
         }
         EXPECT_EQ(matches, 1) << "image " << image;
+    }
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+        for (std::size_t j = i + 1; j < calls.size(); ++j) {
+            EXPECT_GT((calls[i] - calls[j]).squaredNorm(), 1e-12)
+                << "a stored row was purchased twice";
+        }
     }
 }
 
@@ -192,11 +199,21 @@ TEST(GrowingFreezingString, GrowingReoptimizesWhileFreezingInserts)
         gpr::neb::gpNEB(oracle, initial, final_state, 8, config, nullptr);
     ASSERT_NE(growing.path, nullptr);
     ASSERT_NE(freezing.path, nullptr);
-    EXPECT_EQ(growing.oracle_calls, 6);
-    EXPECT_EQ(freezing.oracle_calls, 6);
+    EXPECT_EQ(growing.path->numImages(), 10);
+    EXPECT_EQ(freezing.path->numImages(), 10);
     EXPECT_EQ(growing.oracle_calls_endpoints, 2);
     EXPECT_EQ(freezing.oracle_calls_endpoints, 2);
-    EXPECT_LT(growing.path->numImages(), freezing.path->numImages());
+    EXPECT_EQ(growing.oracle_calls_initial, 8);
+    EXPECT_EQ(freezing.oracle_calls_initial, 8);
+    EXPECT_EQ(growing.oracle_calls_outer, 4);
+    EXPECT_EQ(freezing.oracle_calls_outer, 4);
+    EXPECT_EQ(growing.oracle_calls, 14);
+    EXPECT_EQ(freezing.oracle_calls, 14);
+    int moved = 0;
+    for (int image = 1; image + 1 < growing.path->numImages(); ++image) {
+        if (std::abs(growing.path->image(image).positions(0)) > 1e-4) ++moved;
+    }
+    EXPECT_GT(moved, 0);
 }
 
 TEST(GrowingFreezingString, ResolutionFloorDoesNotPurchaseAStoredGeometry)
@@ -205,10 +222,10 @@ TEST(GrowingFreezingString, ResolutionFloorDoesNotPurchaseAStoredGeometry)
         twoAtomConfig(3.5).positions.row(0).transpose();
     Eigen::VectorXd final_state = initial;
     final_state(5) += 0.3;
-    int calls = 0;
+    std::vector<Eigen::VectorXd> calls;
     const auto oracle = [&](const Eigen::VectorXd& positions)
         -> std::pair<double, Eigen::VectorXd> {
-        ++calls;
+        calls.push_back(positions);
         const Eigen::Vector3d separation =
             positions.tail<3>() - positions.head<3>();
         Eigen::VectorXd gradient(positions.size());
@@ -231,15 +248,90 @@ TEST(GrowingFreezingString, ResolutionFloorDoesNotPurchaseAStoredGeometry)
         atoms = twoAtomConfig(3.5);
     };
     try {
-        const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 4,
-                                            config, nullptr);
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 4, config, nullptr);
         ASSERT_NE(result.path, nullptr);
-        EXPECT_EQ(result.oracle_calls, result.path->numImages());
-        EXPECT_GE(calls, 2);
+        EXPECT_EQ(result.oracle_calls_endpoints, 2);
+        EXPECT_EQ(result.oracle_calls, static_cast<int>(calls.size()));
+        EXPECT_GE(calls.size(), 2u);
     } catch (const std::runtime_error& error) {
         const std::string message = error.what();
         EXPECT_NE(message.find("resolution floor"), std::string::npos)
             << message;
-        EXPECT_EQ(calls, 2) << message;
+        EXPECT_EQ(calls.size(), 2u) << message;
     }
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+        for (std::size_t j = i + 1; j < calls.size(); ++j) {
+            EXPECT_GT((calls[i] - calls[j]).squaredNorm(), 1e-12)
+                << "a stored row was purchased twice";
+        }
+    }
+}
+
+// Minima at atom1 = (0, 0, 1) and (1, 0, 1). The saddle is at
+// (0.5, 0.1, 1), energy 0.0625, off the straight chord. The endpoints
+// are not permutations of one geometry.
+std::pair<double, Eigen::VectorXd> offChordOracle(const Eigen::VectorXd& p)
+{
+    const double x0 = p(0);
+    const double y0 = p(1);
+    const double z0 = p(2);
+    const double x = p(3);
+    const double y = p(4);
+    const double z = p(5);
+    const double v = y - 0.4 * x * (1.0 - x);
+    const double energy = x * x * (x - 1.0) * (x - 1.0) + 5.0 * v * v +
+                          2.0 * (z - 1.0) * (z - 1.0) +
+                          2.0 * (x0 * x0 + y0 * y0 + z0 * z0);
+    Eigen::VectorXd gradient(p.size());
+    const double dv_dx = -0.4 + 0.8 * x;
+    gradient(0) = 4.0 * x0;
+    gradient(1) = 4.0 * y0;
+    gradient(2) = 4.0 * z0;
+    gradient(3) = 2.0 * x * (x - 1.0) * (2.0 * x - 1.0) + 10.0 * v * dv_dx;
+    gradient(4) = 10.0 * v;
+    gradient(5) = 4.0 * (z - 1.0);
+    return {energy, gradient};
+}
+
+TEST(GrowingFreezingString, CertifiesOffChordSaddle)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 0.0, 0.0, 1.0, 0.0, 1.0;
+    auto config = stringConfig();
+    config.string_style = gpr::neb::StringStyle::Freezing;
+    config.moving_atoms = {0, 1};
+    config.conv_tol = 0.05;
+    config.inner_conv_tol = 0.05;
+    config.string_opt_steps = 4;
+    config.string_refine_steps = 8;
+    config.string_coordinate_bound = 0.2;
+    config.lbfgs_max_move = 0.2;
+    config.max_outer_iter = 80;
+    config.trust_radius = 1.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.max_iter.value = 8;
+        atoms = twoAtomConfig(1.0);
+        atoms.is_frozen(0) = FROZEN_ATOM;
+    };
+    const auto result = gpr::neb::gpNEB(offChordOracle, initial, final_state, 4,
+                                        config, nullptr);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_TRUE(result.converged)
+        << result.oracle_calls << " calls, barrier " << result.barrier_energy
+        << ", force " << result.returned_true_force << ", image "
+        << result.max_energy_image << " at "
+        << result.path->image(result.max_energy_image).positions.transpose()
+        << " g "
+        << result.path->image(result.max_energy_image).gradient.transpose();
+    EXPECT_LE(result.returned_true_force, config.conv_tol);
+    EXPECT_NEAR(result.barrier_energy, 0.0625, 0.02);
+    const int saddle = result.max_energy_image;
+    ASSERT_GT(saddle, 0);
+    ASSERT_LT(saddle, result.path->numImages() - 1);
+    EXPECT_GT(result.path->image(saddle).positions(4), 0.02);
 }

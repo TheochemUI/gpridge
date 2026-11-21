@@ -6,25 +6,27 @@
  * @file GrowingFreezingString.cpp
  * @brief GP growing and freezing string.
  *
- * Frontier nodes move on the GP mean, perpendicular to the NEB tangent,
- * and one oracle row is taken at the trusted point. A trial the session's
- * resolution gate would refuse is not purchased and does not move the
- * node. Freezing stores the accepted row. Growing inserts another node
- * only when the measured perpendicular force is under the search
- * tolerance. After a growing string joins, the chain is re-spaced and the
- * existing per-image acquisition score picks the next node. The highest
- * node is then handed to the surrogate-Hessian polish. No second GP,
- * trust radius, or optimizer is constructed.
+ * The endpoints and the linearly interpolated images are measured before
+ * the first hyperparameter fit, which is the initial band a GP-NEB search
+ * already builds. Frontier nodes then move on that GP mean, perpendicular
+ * to the NEB tangent, and one oracle row is taken at a point the session
+ * does not already hold. A proposal that repeats a stored row is not
+ * purchased: the step leaves the straight chord, or the per-image
+ * acquisition score picks another node. A node is frozen only when its
+ * true perpendicular force is under the search tolerance and it has left
+ * that chord. The highest node is then handed to the surrogate-Hessian
+ * polish. No second GP, trust radius, or optimizer is constructed.
  */
-
-#include "GPNEB.h"
 
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <limits>
+#include <random>
 #include <stdexcept>
 #include <utility>
 
+#include "GPNEB.h"
 #include "SaddlePolish.h"
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/ml/TrustRadius.h"
@@ -36,6 +38,11 @@ namespace {
 
 struct StringNode {
     Eigen::VectorXd positions;
+    /// The straight-chord interpolant this node was seeded on.
+    Eigen::VectorXd chord;
+    /// The previous accepted point, for a Barzilai-Borwein step length.
+    Eigen::VectorXd previous_positions;
+    Eigen::VectorXd previous_gradient;
     double energy = 0.0;
     Eigen::VectorXd gradient;
     double variance = std::numeric_limits<double>::infinity();
@@ -73,9 +80,9 @@ struct StringRun {
 
 void requireSetup(const GPNEBConfig& config, ActiveLearningSession* session)
 {
-    const bool have_setup = static_cast<bool>(config.gp_setup) ||
-                            (session != nullptr &&
-                             static_cast<bool>(session->gp_setup));
+    const bool have_setup =
+        static_cast<bool>(config.gp_setup) ||
+        (session != nullptr && static_cast<bool>(session->gp_setup));
     if (!have_setup) {
         throw std::invalid_argument(
             "GP growing/freezing string requires gp_setup");
@@ -98,7 +105,8 @@ void requireSetup(const GPNEBConfig& config, ActiveLearningSession* session)
         throw std::invalid_argument(
             "GP growing/freezing string requires a positive conv_tol");
     }
-    if (!(config.inner_conv_tol > 0.0) || !std::isfinite(config.inner_conv_tol)) {
+    if (!(config.inner_conv_tol > 0.0) ||
+        !std::isfinite(config.inner_conv_tol)) {
         throw std::invalid_argument(
             "GP growing/freezing string requires a positive inner_conv_tol");
     }
@@ -154,7 +162,8 @@ int atomCount(const GPNEBConfig& config, Eigen::Index dof)
     return static_cast<int>(std::max<Eigen::Index>(dof / 3, 1));
 }
 
-SurrogateView predictAt(ActiveLearningSession& session, const Eigen::VectorXd& x)
+SurrogateView predictAt(ActiveLearningSession& session,
+                        const Eigen::VectorXd& x)
 {
     gpr::Observation mean;
     mean.R.resize(1, x.size());
@@ -203,7 +212,8 @@ std::pair<double, Eigen::VectorXd> evaluateOracle(StringRun& run,
         const std::vector<std::pair<double, Eigen::VectorXd>> batch =
             run.config.batch_oracle(std::vector<Eigen::VectorXd>{x});
         if (batch.size() != 1) {
-            stringError("the batch oracle did not return the one requested row");
+            stringError(
+                "the batch oracle did not return the one requested row");
         }
         sample = batch.front();
     } else {
@@ -270,10 +280,11 @@ double perpendicularForce(const StringRun& run, const StringNode& left,
                           const StringNode& mid, const StringNode& right,
                           const Eigen::VectorXd& gradient)
 {
-    const NEBPath path = tangentPath(run, left.positions, left.energy,
-                                     mid.positions, mid.energy, right.positions,
-                                     right.energy);
-    return path.forceMagnitude(perpendicular(path, unitTangent(path), gradient));
+    const NEBPath path =
+        tangentPath(run, left.positions, left.energy, mid.positions, mid.energy,
+                    right.positions, right.energy);
+    return path.forceMagnitude(
+        perpendicular(path, unitTangent(path), gradient));
 }
 
 void refreshTrust(const StringRun& run, gpr::TrustRadius& trust)
@@ -297,14 +308,82 @@ bool admitsObservation(const StringRun& run, const Eigen::VectorXd& x)
     return x.allFinite() && !run.session.withinTrainingResolution(x);
 }
 
-// A floor wider than the trust ball covers every point the inner step is
-// allowed to reach, which is what the two-endpoint fit does when both
-// minima share an energy and the amplitude collapses. That fit is not a
-// duplicate test. A floor inside the ball still declines a repeat.
+// d = l/2 * sqrt(noise/magn). A two-point fit of two equal energies
+// collapses magn and drives d above the length scale. That blow-up is
+// not a duplicate test. A floor inside the length scale still declines
+// a repeat. The chord length is not part of the comparison: GP-NEB's
+// own floor is unchanged.
 bool resolutionFloorSeparates(const StringRun& run)
 {
     const double floor = run.session.observationResolutionFloor();
-    return floor > 0.0 && floor < trustRadius(run);
+    if (!(floor > 0.0)) return false;
+    const auto& length =
+        run.session.gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+    if (length.size() == 0) return false;
+    const double l_min = length.minCoeff();
+    if (!std::isfinite(l_min) || !(l_min > 0.0)) return false;
+    return floor <= l_min;
+}
+
+/// Distance off the straight line through the two endpoints. A node that
+/// has only slid along the interpolant is still on that chord.
+bool onEndpointChord(const StringRun& run, const Eigen::VectorXd& x)
+{
+    if (run.nodes.size() < 2 ||
+        x.size() != run.nodes.front().positions.size()) {
+        return false;
+    }
+    const Eigen::VectorXd chord =
+        run.nodes.back().positions - run.nodes.front().positions;
+    const double denom = chord.squaredNorm();
+    if (!(denom > 0.0) || !x.allFinite()) return false;
+    const Eigen::VectorXd offset = x - run.nodes.front().positions;
+    const Eigen::VectorXd residual =
+        offset - (chord.dot(offset) / denom) * chord;
+    // A numerical slide along the interpolant is still the chord. A
+    // perpendicular step at the coordinate bound is not.
+    return residual.norm() <= 1e-4;
+}
+
+/// Frozen only after a true perpendicular force under the tolerance, and
+/// only once the node has left the straight chord. A quiet chord is not a
+/// converged node: the force test on a collapsed mean used to accept the
+/// interpolant.
+bool mayFreeze(const StringRun& run, const StringNode& node)
+{
+    if (!node.evaluated || !std::isfinite(node.perp_force) ||
+        !(node.perp_force <= run.config.conv_tol) ||
+        onEndpointChord(run, node.positions)) {
+        return false;
+    }
+    const auto* base = run.nodes.data();
+    const int index = static_cast<int>(&node - base);
+    if (index <= 0 || index + 1 >= static_cast<int>(run.nodes.size())) {
+        return true;
+    }
+    bool highest = true;
+    for (int i = 1; i + 1 < static_cast<int>(run.nodes.size()); ++i) {
+        const StringNode& other = run.nodes[static_cast<std::size_t>(i)];
+        if (other.evaluated && other.energy > node.energy) highest = false;
+    }
+    if (!highest) return true;
+    if (node.gradient.size() != node.positions.size()) return false;
+    // The climbing image is not frozen on the perpendicular force alone.
+    // Certification uses the full true force at that node.
+    double max_atom = 0.0;
+    for (Eigen::Index atom = 0; atom + 2 < node.gradient.size(); atom += 3) {
+        max_atom = std::max(max_atom, node.gradient.segment<3>(atom).norm());
+    }
+    if (node.gradient.size() % 3 != 0) max_atom = node.gradient.norm();
+    return max_atom <= run.config.conv_tol;
+}
+
+bool storedRow(const StringRun& run, const Eigen::VectorXd& x)
+{
+    if (!x.allFinite()) return true;
+    if (detail::findPositionRow(run.session.training_obs, x) >= 0) return true;
+    if (!resolutionFloorSeparates(run)) return false;
+    return !admitsObservation(run, x);
 }
 
 bool insideTrust(const StringRun& run, const Eigen::VectorXd& x)
@@ -350,12 +429,11 @@ Eigen::VectorXd relaxOnMean(StringRun& run, const Eigen::VectorXd& start,
     const int memory = std::max(1, run.config.lbfgs_memory);
     for (int step = 0; step < run.config.string_opt_steps; ++step) {
         const SurrogateView view = predictAt(run.session, x);
-        const NEBPath path =
-            tangentPath(run, run.nodes[static_cast<std::size_t>(left)].positions,
-                        run.nodes[static_cast<std::size_t>(left)].energy, x,
-                        view.energy,
-                        run.nodes[static_cast<std::size_t>(right)].positions,
-                        run.nodes[static_cast<std::size_t>(right)].energy);
+        const NEBPath path = tangentPath(
+            run, run.nodes[static_cast<std::size_t>(left)].positions,
+            run.nodes[static_cast<std::size_t>(left)].energy, x, view.energy,
+            run.nodes[static_cast<std::size_t>(right)].positions,
+            run.nodes[static_cast<std::size_t>(right)].energy);
         const Eigen::VectorXd tau = unitTangent(path);
         const Eigen::VectorXd g_perp = perpendicular(path, tau, view.gradient);
         const double force = path.forceMagnitude(g_perp);
@@ -375,7 +453,8 @@ Eigen::VectorXd relaxOnMean(StringRun& run, const Eigen::VectorXd& start,
         Eigen::VectorXd trial = x + displacement;
         if (!trust.isWithinTrust(trial, radius)) {
             Eigen::VectorXd projected(trial.size());
-            if (!trust.projectLineToTrustBoundary(x, trial, radius, projected) ||
+            if (!trust.projectLineToTrustBoundary(x, trial, radius,
+                                                  projected) ||
                 !projected.allFinite() || !((projected - x).norm() > 0.0)) {
                 break;
             }
@@ -388,8 +467,8 @@ Eigen::VectorXd relaxOnMean(StringRun& run, const Eigen::VectorXd& start,
         const SurrogateView next = predictAt(run.session, trial);
         const NEBPath next_path = tangentPath(
             run, run.nodes[static_cast<std::size_t>(left)].positions,
-            run.nodes[static_cast<std::size_t>(left)].energy, trial, next.energy,
-            run.nodes[static_cast<std::size_t>(right)].positions,
+            run.nodes[static_cast<std::size_t>(left)].energy, trial,
+            next.energy, run.nodes[static_cast<std::size_t>(right)].positions,
             run.nodes[static_cast<std::size_t>(right)].energy);
         const Eigen::VectorXd next_tau = unitTangent(next_path);
         const Eigen::VectorXd next_force =
@@ -414,64 +493,6 @@ Eigen::VectorXd relaxOnMean(StringRun& run, const Eigen::VectorXd& start,
     return x;
 }
 
-Eigen::VectorXd growthGuess(StringRun& run, int anchor, int toward)
-{
-    const Eigen::VectorXd& from =
-        run.nodes[static_cast<std::size_t>(anchor)].positions;
-    const Eigen::VectorXd& to =
-        run.nodes[static_cast<std::size_t>(toward)].positions;
-    const Eigen::VectorXd delta = to - from;
-    const double length = delta.norm();
-    if (!(length > 0.0) || !delta.allFinite()) {
-        stringError("the frontier gap is degenerate");
-    }
-    const double travel = std::min(run.spacing, 0.5 * length);
-    const auto at = [&](double distance) {
-        return from + (distance / length) * delta;
-    };
-    auto clipToTrust = [&](Eigen::VectorXd guess) {
-        if (insideTrust(run, guess)) return guess;
-        gpr::TrustRadius trust;
-        refreshTrust(run, trust);
-        Eigen::VectorXd projected(guess.size());
-        if (!trust.projectLineToTrustBoundary(from, guess, trustRadius(run),
-                                              projected) ||
-            !projected.allFinite() || !((projected - from).norm() > 0.0)) {
-            stringError(
-                "the frontier admits no growth step inside the trust radius");
-        }
-        return projected;
-    };
-    Eigen::VectorXd nominal = clipToTrust(at(travel));
-    if (!resolutionFloorSeparates(run) ||
-        (admitsObservation(run, nominal) && insideTrust(run, nominal))) {
-        return nominal;
-    }
-    // The spacing step sits inside a stored row. Walk the chord, up to
-    // the midpoint, for the nearest point the session will keep.
-    const double far_distance = 0.5 * length;
-    Eigen::VectorXd far = clipToTrust(at(far_distance));
-    if (!admitsObservation(run, far) || !insideTrust(run, far)) {
-        stringError(
-            "the frontier admits no growth step outside the observation "
-            "resolution floor");
-    }
-    double lo = 0.0;
-    double hi = (far - from).norm();
-    Eigen::VectorXd best = far;
-    for (int i = 0; i < 40; ++i) {
-        const double mid = 0.5 * (lo + hi);
-        Eigen::VectorXd cand = clipToTrust(at(std::min(mid, far_distance)));
-        if (admitsObservation(run, cand) && insideTrust(run, cand)) {
-            best = std::move(cand);
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
-    return best;
-}
-
 void measureNode(StringRun& run, StringNode& node, int image_index, int left,
                  int right)
 {
@@ -491,7 +512,8 @@ void measureNode(StringRun& run, StringNode& node, int image_index, int left,
     }
     const auto sample = evaluateOracle(run, node.positions, image_index);
     storeObservation(run, node.positions, sample.first, sample.second);
-    if (!separate) run.session.setResolutionDedup(run.config.use_resolution_dedup);
+    if (!separate)
+        run.session.setResolutionDedup(run.config.use_resolution_dedup);
     restore.active = false;
     rememberFit(run);
     const SurrogateView view = predictAt(run.session, node.positions);
@@ -506,119 +528,346 @@ void measureNode(StringRun& run, StringNode& node, int image_index, int left,
     run.result.max_force_history.push_back(node.perp_force);
 }
 
-StringNode makeMeasured(StringRun& run, const Eigen::VectorXd& positions,
-                        int image_index, int left, int right)
+void refreshPerp(StringRun& run, int index)
 {
-    StringNode node;
-    node.positions = relaxOnMean(run, positions, left, right);
-    measureNode(run, node, image_index, left, right);
-    return node;
+    if (index <= 0 || index + 1 >= static_cast<int>(run.nodes.size())) return;
+    StringNode& node = run.nodes[static_cast<std::size_t>(index)];
+    if (!node.evaluated || node.gradient.size() != node.positions.size())
+        return;
+    node.perp_force = perpendicularForce(
+        run, run.nodes[static_cast<std::size_t>(index - 1)], node,
+        run.nodes[static_cast<std::size_t>(index + 1)], node.gradient);
 }
 
-void insertLeft(StringRun& run)
+/// True downhill direction perpendicular to the tangent. Empty when the
+/// node has no finite gradient to follow.
+Eigen::VectorXd downhillPerpendicular(StringRun& run, int index)
 {
-    const Eigen::VectorXd guess = growthGuess(run, run.left, run.right);
-    StringNode node =
-        makeMeasured(run, guess, run.left + 1, run.left, run.right);
-    run.nodes.insert(run.nodes.begin() + run.left + 1, std::move(node));
-    ++run.left;
-    ++run.right;
-    run.left_waiting =
-        run.nodes[static_cast<std::size_t>(run.left)].perp_force >=
-        run.config.conv_tol;
-    ++run.result.outer_iterations;
-    ++run.result.oracle_calls_outer;
+    const StringNode& node = run.nodes[static_cast<std::size_t>(index)];
+    const StringNode& left = run.nodes[static_cast<std::size_t>(index - 1)];
+    const StringNode& right = run.nodes[static_cast<std::size_t>(index + 1)];
+    Eigen::VectorXd gradient = node.gradient;
+    if (!node.evaluated || gradient.size() != node.positions.size()) {
+        gradient = predictAt(run.session, node.positions).gradient;
+    }
+    const double mid_energy = node.evaluated ? node.energy : 0.0;
+    const NEBPath path =
+        tangentPath(run, left.positions, left.energy, node.positions,
+                    mid_energy, right.positions, right.energy);
+    const Eigen::VectorXd tau = unitTangent(path);
+    const Eigen::VectorXd g_perp = perpendicular(path, tau, gradient);
+    bool highest = node.evaluated && std::isfinite(node.energy);
+    if (highest) {
+        for (int i = 1; i + 1 < static_cast<int>(run.nodes.size()); ++i) {
+            if (i == index) continue;
+            const StringNode& other = run.nodes[static_cast<std::size_t>(i)];
+            if (other.evaluated && other.energy > node.energy) {
+                highest = false;
+                break;
+            }
+        }
+    }
+    // The highest node climbs: the parallel part of the true force is
+    // reversed, which is the climbing-image force. Every other node
+    // descends perpendicular to the tangent.
+    if (!highest) return -g_perp;
+    return -g_perp + gradient.dot(tau) * tau;
 }
 
-void insertRight(StringRun& run)
-{
-    const Eigen::VectorXd guess = growthGuess(run, run.right, run.left);
-    StringNode node =
-        makeMeasured(run, guess, run.right, run.left, run.right);
-    run.nodes.insert(run.nodes.begin() + run.right, std::move(node));
-    run.right_waiting =
-        run.nodes[static_cast<std::size_t>(run.right)].perp_force >=
-        run.config.conv_tol;
-    ++run.result.outer_iterations;
-    ++run.result.oracle_calls_outer;
-}
-
-void reoptimizeFrontier(StringRun& run, int index, bool& waiting)
+/// A step off the straight chord. A loud node takes the coordinate
+/// bound along the true perpendicular force. A node already under the
+/// tolerance takes a short step, enough to leave the interpolant and
+/// short enough that a unit restoring force stays under the tolerance.
+Eigen::VectorXd perturbPerpendicular(StringRun& run, int index)
 {
     StringNode& node = run.nodes[static_cast<std::size_t>(index)];
-    const Eigen::VectorXd previous = node.positions;
-    const Eigen::VectorXd moved =
-        relaxOnMean(run, node.positions, index - 1, index + 1);
-    ++run.result.outer_iterations;
-    if (!admitsObservation(run, moved)) {
-        node.positions = previous;
-        return;
+    const StringNode& left = run.nodes[static_cast<std::size_t>(index - 1)];
+    const StringNode& right = run.nodes[static_cast<std::size_t>(index + 1)];
+    const double mid_energy = node.evaluated ? node.energy : 0.0;
+    const NEBPath path =
+        tangentPath(run, left.positions, left.energy, node.positions,
+                    mid_energy, right.positions, right.energy);
+    const Eigen::VectorXd tau = unitTangent(path);
+    Eigen::VectorXd step = downhillPerpendicular(run, index);
+    if (!(step.norm() > 1e-8) || !step.allFinite()) {
+        step = Eigen::VectorXd::Zero(tau.size());
+        Eigen::Index axis = 0;
+        tau.cwiseAbs().minCoeff(&axis);
+        step(axis) = 1.0;
+        step -= step.dot(tau) * tau;
     }
-    node.positions = moved;
-    measureNode(run, node, index, index - 1, index + 1);
-    waiting = node.perp_force >= run.config.conv_tol;
-    ++run.result.oracle_calls_outer;
-}
-
-double gap(const StringRun& run)
-{
-    return (run.nodes[static_cast<std::size_t>(run.right)].positions -
-            run.nodes[static_cast<std::size_t>(run.left)].positions)
-        .norm();
-}
-
-int interiorCount(const StringRun& run)
-{
-    return static_cast<int>(run.nodes.size()) - 2;
-}
-
-bool growUntilJoined(StringRun& run)
-{
-    const bool growing = run.config.string_style == StringStyle::Growing;
-    while (run.result.outer_iterations < run.config.max_outer_iter) {
-        const double separation = gap(run);
-        if (!(separation > 0.0) || !std::isfinite(separation)) {
-            stringError("the frontier gap is degenerate");
+    if (!(step.norm() > 0.0) || !step.allFinite()) return node.positions;
+    const double force = step.norm();
+    step.normalize();
+    double length = std::min(run.config.string_coordinate_bound, 0.05);
+    if (node.evaluated && std::isfinite(node.perp_force) &&
+        node.perp_force <= run.config.conv_tol) {
+        length = std::min(run.config.string_coordinate_bound, 1e-3);
+    } else if (node.previous_positions.size() == node.positions.size() &&
+               node.previous_gradient.size() == node.gradient.size()) {
+        Eigen::VectorXd disp = node.positions - node.previous_positions;
+        Eigen::VectorXd gy = node.gradient - node.previous_gradient;
+        disp -= disp.dot(tau) * tau;
+        gy -= gy.dot(tau) * tau;
+        const double ys = disp.dot(gy);
+        if (ys > 1e-8 && disp.squaredNorm() > 0.0 && std::isfinite(ys)) {
+            const double alpha = disp.squaredNorm() / ys;
+            if (std::isfinite(alpha) && alpha > 0.0) {
+                length = std::clamp(alpha * force, 1e-4,
+                                    run.config.string_coordinate_bound);
+            }
         }
-        if (separation <= run.spacing) return true;
-        const bool closing = separation <= 2.0 * run.spacing;
-        const bool hold_for_force =
-            growing && (run.left_waiting || run.right_waiting);
-        if (closing && !hold_for_force) {
-            if (interiorCount(run) >= run.interior_budget) return false;
-            const Eigen::VectorXd guess = growthGuess(run, run.left, run.right);
-            StringNode node = makeMeasured(run, guess, run.left + 1, run.left,
-                                           run.right);
-            run.nodes.insert(run.nodes.begin() + run.left + 1, std::move(node));
-            ++run.result.outer_iterations;
-            ++run.result.oracle_calls_outer;
-            return true;
+    }
+    step *= length;
+    clipStep(run.config, step);
+    Eigen::VectorXd trial = node.positions + step;
+    if (!trial.allFinite()) return node.positions;
+    if (!insideTrust(run, trial)) {
+        gpr::TrustRadius trust;
+        refreshTrust(run, trust);
+        Eigen::VectorXd projected(trial.size());
+        if (!trust.projectLineToTrustBoundary(node.positions, trial,
+                                              trustRadius(run), projected) ||
+            !projected.allFinite()) {
+            return node.positions;
+        }
+        trial = projected;
+    }
+    return trial;
+}
+
+/// One true row at a point that is not already stored. A GP step that
+/// repeats a stored row is replaced by the perpendicular step. Neither
+/// attempt increments the iteration when both are already stored.
+bool advanceNode(StringRun& run, int index)
+{
+    if (index <= 0 || index + 1 >= static_cast<int>(run.nodes.size())) {
+        return false;
+    }
+    if (mayFreeze(run, run.nodes[static_cast<std::size_t>(index)])) {
+        return false;
+    }
+    if (run.result.outer_iterations >= run.config.max_outer_iter) return false;
+    StringNode& node = run.nodes[static_cast<std::size_t>(index)];
+    // Past the freeze test, so the perpendicular force is still large,
+    // the node is still on the chord, or this is the climbing image and
+    // its full force is still above the tolerance.
+    const bool loud = true;
+    const Eigen::VectorXd downhill = downhillPerpendicular(run, index);
+    const auto follows_force = [&](const Eigen::VectorXd& candidate) {
+        if (!(downhill.norm() > 1e-8) || !candidate.allFinite()) return true;
+        return (candidate - node.positions).dot(downhill) >
+               1e-4 * downhill.norm();
+    };
+    Eigen::VectorXd moved =
+        relaxOnMean(run, node.positions, index - 1, index + 1);
+    if (loud) {
+        const Eigen::VectorXd perp = perturbPerpendicular(run, index);
+        const double gain_relax = (moved - node.positions).dot(downhill);
+        const double gain_perp = (perp - node.positions).dot(downhill);
+        // Keep the step that moves further along the true perpendicular
+        // force. A short L-BFGS step was spending the budget without
+        // leaving the chord.
+        if (gain_perp > gain_relax) moved = perp;
+    }
+    if (storedRow(run, moved) ||
+        (loud && (onEndpointChord(run, moved) || !follows_force(moved)))) {
+        return false;
+    }
+    node.previous_positions = node.positions;
+    node.previous_gradient = node.gradient;
+    node.positions = std::move(moved);
+    measureNode(run, node, index, index - 1, index + 1);
+    ++run.result.outer_iterations;
+    ++run.result.oracle_calls_outer;
+    return true;
+}
+
+void seedInterpolatedImages(StringRun& run)
+{
+    NEBPath band(run.nodes.front().positions, run.nodes.back().positions,
+                 run.interior_budget, run.config.spring_constant);
+    configurePath(band, run.config);
+    if (band.numImages() != run.interior_budget + 2) {
+        stringError("the initial band does not have the requested images");
+    }
+    std::vector<StringNode> seeded;
+    seeded.reserve(static_cast<std::size_t>(band.numImages()));
+    run.nodes.front().chord = run.nodes.front().positions;
+    seeded.push_back(run.nodes.front());
+    for (int i = 1; i + 1 < band.numImages(); ++i) {
+        StringNode node;
+        node.positions = band.image(i).positions;
+        node.chord = node.positions;
+        if (storedRow(run, node.positions)) {
+            node.energy = 0.0;
+            seeded.push_back(std::move(node));
+            continue;
+        }
+        const auto sample = evaluateOracle(run, node.positions, i);
+        storeObservation(run, node.positions, sample.first, sample.second);
+        node.energy = sample.first;
+        node.gradient = sample.second;
+        node.evaluated = true;
+        ++run.result.oracle_calls_initial;
+        seeded.push_back(std::move(node));
+    }
+    run.nodes.back().chord = run.nodes.back().positions;
+    seeded.push_back(run.nodes.back());
+    run.nodes = std::move(seeded);
+    if (run.result.oracle_calls_initial == 0) {
+        stringError(
+            "the interpolated images lie inside the observation resolution "
+            "floor");
+    }
+    for (int i = 1; i + 1 < static_cast<int>(run.nodes.size()); ++i) {
+        refreshPerp(run, i);
+    }
+    rememberFit(run);
+}
+
+int pickNextNode(StringRun& run, const std::vector<bool>& skip)
+{
+    const int n_int = static_cast<int>(run.nodes.size()) - 2;
+    if (n_int < 1 || static_cast<int>(skip.size()) != n_int) return -1;
+    std::mt19937 rng(run.config.seed);
+    std::vector<Eigen::VectorXd> forces;
+    std::vector<ObservationVariance> variances;
+    std::vector<Eigen::VectorXd> tangents;
+    std::vector<bool> evaluated;
+    forces.reserve(static_cast<std::size_t>(n_int));
+    variances.reserve(static_cast<std::size_t>(n_int));
+    tangents.reserve(static_cast<std::size_t>(n_int));
+    evaluated.reserve(static_cast<std::size_t>(n_int));
+    for (int i = 1; i + 1 < static_cast<int>(run.nodes.size()); ++i) {
+        const StringNode& node = run.nodes[static_cast<std::size_t>(i)];
+        const StringNode& left = run.nodes[static_cast<std::size_t>(i - 1)];
+        const StringNode& right = run.nodes[static_cast<std::size_t>(i + 1)];
+        const double mid_energy = node.evaluated ? node.energy : 0.0;
+        const NEBPath path =
+            tangentPath(run, left.positions, left.energy, node.positions,
+                        mid_energy, right.positions, right.energy);
+        const Eigen::VectorXd tau = unitTangent(path);
+        Eigen::VectorXd gradient = node.gradient;
+        if (!node.evaluated || gradient.size() != node.positions.size()) {
+            gradient = path.image(1).gradient.size() == node.positions.size()
+                           ? path.image(1).gradient
+                           : Eigen::VectorXd::Zero(node.positions.size());
+        }
+        forces.push_back(-perpendicular(path, tau, gradient));
+        ObservationVariance variance;
+        variance.energy = node.evaluated
+                              ? node.variance
+                              : std::numeric_limits<double>::infinity();
+        variance.gradient = Eigen::VectorXd::Zero(node.positions.size());
+        variances.push_back(std::move(variance));
+        tangents.push_back(tau);
+        evaluated.push_back(skip[static_cast<std::size_t>(i - 1)] ||
+                            mayFreeze(run, node));
+    }
+    const int selected =
+        selectNextImage(forces, variances, tangents, evaluated,
+                        run.config.acquisition, run.config.ucb_kappa, &rng);
+    if (selected < 0) return -1;
+    return selected + 1;
+}
+
+/// Ask the per-image acquisition score for a node other than one whose
+/// proposal was already stored, and purchase that node if it is new.
+bool highestIsQuiet(const StringRun& run);
+
+bool redirectNode(StringRun& run, int stuck)
+{
+    const int n_int = static_cast<int>(run.nodes.size()) - 2;
+    std::vector<bool> skip(static_cast<std::size_t>(n_int), false);
+    if (stuck > 0 && stuck <= n_int) {
+        skip[static_cast<std::size_t>(stuck - 1)] = true;
+    }
+    for (int attempt = 0; attempt < n_int; ++attempt) {
+        const int index = pickNextNode(run, skip);
+        if (index < 0) return false;
+        if (advanceNode(run, index)) return true;
+        if (index > 0 && index <= n_int) {
+            skip[static_cast<std::size_t>(index - 1)] = true;
+        }
+    }
+    return false;
+}
+
+bool driveSeededString(StringRun& run)
+{
+    const int n = static_cast<int>(run.nodes.size());
+    const bool growing = run.config.string_style == StringStyle::Growing;
+    if (!growing) {
+        // Each loud node takes a turn. Optimising the first node until it
+        // is quiet would spend the whole budget before the highest node
+        // had left the chord.
+        bool moved = true;
+        while (moved &&
+               run.result.outer_iterations < run.config.max_outer_iter) {
+            moved = false;
+            for (int i = 1; i + 1 < n && run.result.outer_iterations <
+                                             run.config.max_outer_iter;
+                 ++i) {
+                if (mayFreeze(run, run.nodes[static_cast<std::size_t>(i)])) {
+                    continue;
+                }
+                if (advanceNode(run, i)) moved = true;
+            }
+        }
+        return true;
+    }
+    int left = 1;
+    int right = n - 2;
+    while (run.result.outer_iterations < run.config.max_outer_iter &&
+           left <= right) {
+        const bool quiet_left =
+            mayFreeze(run, run.nodes[static_cast<std::size_t>(left)]);
+        const bool quiet_right =
+            mayFreeze(run, run.nodes[static_cast<std::size_t>(right)]);
+        if (quiet_left && quiet_right) {
+            if (left + 1 < right) {
+                ++left;
+                --right;
+                continue;
+            }
+            break;
         }
         bool moved = false;
-        if (run.result.outer_iterations < run.config.max_outer_iter &&
-            (run.left > 0 || !run.left_waiting)) {
-            if (growing && run.left_waiting) {
-                reoptimizeFrontier(run, run.left, run.left_waiting);
+        bool stuck_left = quiet_left;
+        bool stuck_right = quiet_right || left == right;
+        if (!quiet_left) {
+            if (advanceNode(run, left))
                 moved = true;
-            } else if (interiorCount(run) < run.interior_budget) {
-                insertLeft(run);
+            else if (redirectNode(run, left))
                 moved = true;
-            }
+            else
+                stuck_left = true;
         }
-        if (run.result.outer_iterations < run.config.max_outer_iter &&
-            (run.right + 1 < static_cast<int>(run.nodes.size()) ||
-             !run.right_waiting)) {
-            if (growing && run.right_waiting) {
-                reoptimizeFrontier(run, run.right, run.right_waiting);
+        if (!quiet_right && left != right &&
+            run.result.outer_iterations < run.config.max_outer_iter) {
+            if (advanceNode(run, right))
                 moved = true;
-            } else if (interiorCount(run) < run.interior_budget) {
-                insertRight(run);
+            else if (redirectNode(run, right))
                 moved = true;
-            }
+            else
+                stuck_right = true;
         }
-        if (!moved) return gap(run) <= run.spacing;
+        if (mayFreeze(run, run.nodes[static_cast<std::size_t>(left)]) &&
+            left < right) {
+            ++left;
+        }
+        if (mayFreeze(run, run.nodes[static_cast<std::size_t>(right)]) &&
+            right > left) {
+            --right;
+        }
+        if (!moved && stuck_left && stuck_right) break;
     }
-    return gap(run) <= run.spacing;
+    while (run.result.outer_iterations < run.config.max_outer_iter &&
+           !highestIsQuiet(run)) {
+        if (!redirectNode(run, -1)) break;
+    }
+    return true;
 }
 
 std::unique_ptr<NEBPath> publish(const StringRun& run)
@@ -646,35 +895,6 @@ std::unique_ptr<NEBPath> publish(const StringRun& run)
     return path;
 }
 
-void pullPositions(StringRun& run, const NEBPath& path)
-{
-    for (int i = 0; i < path.numImages(); ++i) {
-        StringNode& node = run.nodes[static_cast<std::size_t>(i)];
-        node.positions = path.image(i).positions;
-        if (i > 0 && i + 1 < path.numImages()) {
-            node.evaluated = false;
-            node.energy = std::numeric_limits<double>::quiet_NaN();
-            node.gp_energy = std::numeric_limits<double>::quiet_NaN();
-            node.perp_force = std::numeric_limits<double>::infinity();
-            node.gradient.resize(0);
-        }
-    }
-}
-
-void predictInterior(StringRun& run, NEBPath& path)
-{
-    for (int i = 1; i + 1 < path.numImages(); ++i) {
-        StringNode& node = run.nodes[static_cast<std::size_t>(i)];
-        if (node.evaluated) continue;
-        const SurrogateView view = predictAt(run.session, node.positions);
-        node.gp_energy = view.energy;
-        node.variance = view.variance.energy;
-        path.image(i).energy = view.energy;
-        path.image(i).gradient = view.gradient;
-        path.image(i).posterior_variance = view.variance.energy;
-    }
-}
-
 bool highestIsQuiet(const StringRun& run)
 {
     int best = -1;
@@ -687,67 +907,7 @@ bool highestIsQuiet(const StringRun& run)
         best = i;
     }
     if (best < 0) return false;
-    const StringNode& node = run.nodes[static_cast<std::size_t>(best)];
-    return node.evaluated && node.perp_force <= run.config.conv_tol;
-}
-
-void refineGlobally(StringRun& run)
-{
-    // selectNextImage scores images one at a time. The chain-level TPE,
-    // PS-BAX, and IMSPE selectors stay with the fixed-band loop.
-    std::mt19937 rng(run.config.seed);
-    while (run.result.outer_iterations < run.config.max_outer_iter &&
-           !highestIsQuiet(run)) {
-        auto path = publish(run);
-        predictInterior(run, *path);
-        const int n_int = path->numIntermediate();
-        std::vector<Eigen::VectorXd> forces;
-        std::vector<ObservationVariance> variances;
-        std::vector<Eigen::VectorXd> tangents;
-        std::vector<bool> evaluated;
-        forces.reserve(static_cast<std::size_t>(n_int));
-        variances.reserve(static_cast<std::size_t>(n_int));
-        tangents.reserve(static_cast<std::size_t>(n_int));
-        evaluated.reserve(static_cast<std::size_t>(n_int));
-        for (int i = 1; i + 1 < path->numImages(); ++i) {
-            const StringNode& node = run.nodes[static_cast<std::size_t>(i)];
-            const Eigen::VectorXd tau = path->tangentAt(i);
-            if (!(tau.norm() > 1e-12)) {
-                stringError("the path tangent is degenerate");
-            }
-            const Eigen::VectorXd unit = tau.normalized();
-            const Eigen::VectorXd gradient =
-                node.evaluated ? node.gradient : path->image(i).gradient;
-            forces.push_back(-perpendicular(*path, unit, gradient));
-            ObservationVariance variance;
-            if (node.evaluated) {
-                variance.energy = node.variance;
-                variance.gradient = Eigen::VectorXd::Zero(gradient.size());
-            } else {
-                variance = predictAt(run.session, node.positions).variance;
-            }
-            variances.push_back(std::move(variance));
-            tangents.push_back(unit);
-            evaluated.push_back(node.evaluated);
-        }
-        const int selected = selectNextImage(
-            forces, variances, tangents, evaluated, run.config.acquisition,
-            run.config.ucb_kappa, &rng);
-        if (selected < 0) return;
-        const int index = selected + 1;
-        StringNode& node = run.nodes[static_cast<std::size_t>(index)];
-        const Eigen::VectorXd previous = node.positions;
-        const Eigen::VectorXd moved =
-            relaxOnMean(run, node.positions, index - 1, index + 1);
-        ++run.result.outer_iterations;
-        if (!admitsObservation(run, moved)) {
-            node.positions = previous;
-            return;
-        }
-        node.positions = moved;
-        measureNode(run, node, index, index - 1, index + 1);
-        ++run.result.oracle_calls_outer;
-    }
+    return mayFreeze(run, run.nodes[static_cast<std::size_t>(best)]);
 }
 
 bool polishHighest(StringRun& run)
@@ -794,17 +954,22 @@ void writeBarriers(StringRun& run)
     if (path.image(highest).evaluated &&
         path.image(highest).gradient.size() ==
             path.image(highest).positions.size()) {
-        run.result.returned_true_force =
-            path.saddleForce(highest);
+        run.result.returned_true_force = path.saddleForce(highest);
     }
 }
 
 void finish(StringRun& run, bool joined, bool polished_quiet)
 {
-    run.result.oracle_calls =
-        run.result.oracle_calls_endpoints + run.result.oracle_calls_outer;
-    const bool quiet = highestIsQuiet(run) || polished_quiet;
-    run.result.converged = joined && quiet;
+    run.result.oracle_calls = run.result.oracle_calls_endpoints +
+                              run.result.oracle_calls_initial +
+                              run.result.oracle_calls_outer;
+    writeBarriers(run);
+    const bool reported_force =
+        std::isfinite(run.result.returned_true_force) &&
+        run.result.returned_true_force <= run.config.conv_tol;
+    const bool quiet = polished_quiet || (run.config.string_refine_steps == 0 &&
+                                          highestIsQuiet(run));
+    run.result.converged = joined && quiet && reported_force;
     if (run.hit_wall) {
         run.result.stop_reason = GPNEBStopReason::WallClockLimit;
         run.result.converged = false;
@@ -815,7 +980,6 @@ void finish(StringRun& run, bool joined, bool polished_quiet)
         run.result.stop_reason = GPNEBStopReason::IterationBudget;
         run.result.convergence_status = GPNEBConvergenceStatus::NotConverged;
     }
-    writeBarriers(run);
 }
 
 }  // namespace
@@ -834,7 +998,8 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
     if (initial.size() == 0 || initial.size() != final_state.size() ||
         !initial.allFinite() || !final_state.allFinite()) {
         throw std::invalid_argument(
-            "GP growing/freezing string requires finite endpoints of one length");
+            "GP growing/freezing string requires finite endpoints of one "
+            "length");
     }
     const double end_to_end = (final_state - initial).norm();
     if (!(end_to_end > 0.0)) {
@@ -874,26 +1039,20 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
             evaluateOracle(run, final_state, /*image_index=*/1);
         storeObservation(run, final_state, product.first, product.second);
         result.oracle_calls_endpoints = 2;
-        rememberFit(run);
         run.nodes[0].energy = reactant.first;
         run.nodes[0].gradient = reactant.second;
         run.nodes[0].evaluated = true;
         run.nodes[1].energy = product.first;
         run.nodes[1].gradient = product.second;
         run.nodes[1].evaluated = true;
+
+        seedInterpolatedImages(run);
         const SurrogateView left_view = predictAt(*session, initial);
         const SurrogateView right_view = predictAt(*session, final_state);
         run.nodes[0].variance = left_view.variance.energy;
-        run.nodes[1].variance = right_view.variance.energy;
+        run.nodes.back().variance = right_view.variance.energy;
 
-        const bool joined = growUntilJoined(run);
-        if (joined && config.string_style == StringStyle::Growing &&
-            !highestIsQuiet(run)) {
-            auto spaced = publish(run);
-            spaced->reparametrizeByArcLength();
-            pullPositions(run, *spaced);
-            refineGlobally(run);
-        }
+        const bool joined = driveSeededString(run);
         bool polished_quiet = false;
         if (joined && config.string_refine_steps > 0) {
             polished_quiet = polishHighest(run);
