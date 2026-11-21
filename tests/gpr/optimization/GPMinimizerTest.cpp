@@ -170,7 +170,7 @@ TEST(SecantHessianTest, ResidualQuadraticMatchesOnTheSpannedSteps)
     EXPECT_LT((action - total * direction).norm(), 1.0e-10);
 }
 
-TEST(SecantCurvatureTest, CountsAnAcceptedPairAndAColinearRejection)
+TEST(SecantCurvatureTest, CountsAnExactPairAsAccepted)
 {
     gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
     gpr::optim::SecantCurvatureCounts counts;
@@ -186,8 +186,8 @@ TEST(SecantCurvatureTest, CountsAnAcceptedPairAndAColinearRejection)
     gpr::optim::recordSecantObservation(secant, position, exact * position,
                                         0.5 * position.dot(exact * position),
                                         counts);
-    EXPECT_EQ(counts.pairs_accepted, 1);
-    EXPECT_EQ(counts.pairs_rejected, 1);
+    EXPECT_EQ(counts.pairs_accepted, 2);
+    EXPECT_EQ(counts.pairs_rejected, 0);
 }
 
 TEST(SecantHessianTest, BofillRetainsSaddleCurvature)
@@ -393,6 +393,42 @@ TEST(GPMinimizerTest, BfgsSecantSeedsMinimizerCurvature)
 
     EXPECT_GE(result.secant_pairs, 1);
     EXPECT_EQ(result.secant_curvature_seed_steps, 1);
+}
+
+TEST(GPMinimizerTest, CurvatureSeedValidatesEveryMethodBeforeTheOracle)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+    for (const auto method: {gpr::optim::SecantHessianMethod::BFGS,
+                             gpr::optim::SecantHessianMethod::SR1,
+                             gpr::optim::SecantHessianMethod::Bofill}) {
+        SCOPED_TRACE(static_cast<int>(method));
+        int calls = 0;
+        gpr::optim::MinimizationConfig config;
+        config.max_iter = 1;
+        config.max_oracle_calls = 6;
+        config.gp_train_iter = 5;
+        config.n_initial_perturb = 1;
+        config.verbose = false;
+        config.secant.method = method;
+        config.secant.seed_curvature = true;
+        const auto minimize = [&] {
+            return gpr::optim::gp_minimize(
+                [&](const Eigen::VectorXd& x) {
+                    ++calls;
+                    return harmonic_oracle(x);
+                },
+                x_init, pairConfiguration(), config);
+        };
+        if (method == gpr::optim::SecantHessianMethod::BFGS) {
+            const auto result = minimize();
+            EXPECT_GT(calls, 0);
+            EXPECT_EQ(result.secant_curvature_seed_steps, 1);
+        } else {
+            EXPECT_THROW(minimize(), std::invalid_argument);
+            EXPECT_EQ(calls, 0);
+        }
+    }
 }
 
 gpr::AtomsConfiguration pairConfiguration()

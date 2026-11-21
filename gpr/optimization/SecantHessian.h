@@ -92,6 +92,20 @@ public:
             hessian_.diagonal().setConstant(ys / ss);
         }
 
+        // An already satisfied secant condition is a valid no-op update.
+        // SR1 and Bofill otherwise reject it through their zero denominator,
+        // which would incorrectly report an exact pair as rejected.
+        const Eigen::VectorXd residual = gradient_change - hessian_ * step;
+        const double resolution =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            std::max({1.0, gradient_change.norm(), (hessian_ * step).norm()});
+        if (residual.norm() <= resolution) {
+            last_step_ = step;
+            last_gradient_change_ = gradient_change;
+            ++pairs_;
+            return true;
+        }
+
         Eigen::MatrixXd candidate = hessian_;
         const bool updated = update(candidate, method_, step, gradient_change);
         if (!updated || !candidate.allFinite()) return false;

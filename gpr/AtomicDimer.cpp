@@ -783,6 +783,12 @@ void AtomicDimer::updateVarianceSubsetFootprint(const std::vector<bool>& pool,
 void AtomicDimer::setSecantHessianConfig(
     const gpr::optim::SecantHessianConfig& config)
 {
+    // BFGS only accepts positive-curvature pairs. Replacing a saddle model
+    // with that positive-only range can erase its measured negative mode.
+    if (config.seed_curvature &&
+        config.method == gpr::optim::SecantHessianMethod::BFGS)
+        throw std::invalid_argument(
+            "saddle secant curvature seed does not support the BFGS method");
     secant_config_ = config;
     secant_hessian_ = gpr::optim::SecantHessian(config.method);
     secant_force_samples_.clear();
@@ -865,12 +871,9 @@ void AtomicDimer::rememberSecantForceSample(const Eigen::VectorXd& position,
 Eigen::VectorXd AtomicDimer::secantQuadraticHessianAction(
     const Eigen::VectorXd& direction) const
 {
-    if (gpr_model != nullptr && gpr_model->physicalPriorMeanActive()) {
-        if (!gpr_model->secantQuadraticPriorActive())
-            return Eigen::VectorXd::Zero(direction.size());
-        return gpr_model->secantQuadraticHessian() * direction;
-    }
-    return secant_hessian_.hessian() * direction;
+    if (gpr_model == nullptr || !gpr_model->secantQuadraticPriorActive())
+        return Eigen::VectorXd::Zero(direction.size());
+    return gpr_model->secantQuadraticHessian() * direction;
 }
 
 void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation)

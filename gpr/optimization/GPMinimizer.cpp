@@ -67,6 +67,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const MinimizationConfig& config,
                                const policy::TrainingPolicy* policy)
 {
+    // Direct BFGS maintains positive definiteness for positive-curvature
+    // secants. SR1 and Bofill deliberately retain indefinite curvature, so
+    // they cannot safely initialise a minimization Newton solve.
+    if (config.secant.seed_curvature &&
+        config.secant.method != SecantHessianMethod::BFGS)
+        throw std::invalid_argument(
+            "minimization secant curvature seed requires the BFGS method");
     const int d = static_cast<int>(x_init.size());
     MinimizationResult result;
     result.x_final = x_init;
