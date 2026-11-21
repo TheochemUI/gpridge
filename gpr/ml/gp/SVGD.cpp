@@ -86,6 +86,12 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
 
 void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
 {
+    // The particle-fit oracle decomposes at other hyperparameters and
+    // leaves that factor behind. Curvature for the next mixture is the
+    // Hessian at the caller's theta, so rebuild that factor first.
+    if (R_matrix.rows() > 0 && R_indices.size() == R_matrix.rows())
+        is_decomposed_succesfully =
+            decomposeCovarianceMatrix(R_matrix, R_indices);
     // Predict using SVGD particles as a uniformly weighted mixture.
     LaplaceINLA local_laplace;
     if (!fitLaplaceFromScratch(local_laplace)) {
@@ -237,6 +243,48 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
     }
     image1.E = variance_out.E;
     image1.G = variance_out.G;
+}
+
+GaussianProcessRegression::MixtureMeanHessianStatus
+GaussianProcessRegression::calculateSvgdMixtureMeanHessianVector(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector)
+{
+    hessian_vector.resize(0);
+    const Eigen::Index dof = R.cols();
+    if (uncertainty_mode_ != UncertaintyMode::SVGD ||
+        atomic_environment_model_ || active_posterior_ ||
+        sexpat_cov_func == nullptr || R.rows() != 1 ||
+        direction.size() != dof || dof <= 0 || !R.allFinite() ||
+        !direction.allFinite() || R_matrix.size() == 0 ||
+        energy_and_gradient.size() == 0) {
+        return MixtureMeanHessianStatus::NotApplicable;
+    }
+
+    // A failed fit uses the MAP mean, the same way calculatePotentialSVGD
+    // does. That mean's own derivative is returned below. A built mixture
+    // that cannot be contracted refuses instead of differencing it.
+    {
+        laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                         lik_gaussian.get());
+        if (R_matrix.rows() > 0 && R_indices.size() == R_matrix.rows())
+            is_decomposed_succesfully =
+                decomposeCovarianceMatrix(R_matrix, R_indices);
+        LaplaceINLA local_laplace;
+        laplace::SteinVariational local_svgd;
+        if (fitLaplaceFromScratch(local_laplace) &&
+            fitSVGDFromScratch(local_laplace, local_svgd)) {
+            const auto& particles = local_svgd.particles();
+            LaplacePosteriorState state;
+            if (!particles.empty() &&
+                buildUniformParticlePosteriorState(
+                    particles, currentLaplacePosteriorSignature(), state)) {
+                return contractFactorMixtureMeanHessian(state, R, direction,
+                                                        hessian_vector);
+            }
+        }
+    }
+    return calculateMapFallbackMeanHessianVector(R, direction, hessian_vector);
 }
 
 }  // namespace gpr

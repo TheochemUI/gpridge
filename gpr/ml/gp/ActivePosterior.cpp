@@ -2594,12 +2594,21 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
-    // The Laplace predictive mean is the factor mixture, including when an
-    // HSSVD factor of the MAP mean is also available.
+    // Laplace, SVGD, and BMA predictive means are factor mixtures, including
+    // when an HSSVD factor of the MAP mean is also available. A mixture that
+    // refuses is not replaced by the stencil below.
     if (!atomic_environment_model_ && !active_posterior_ &&
-        uncertainty_mode_ == UncertaintyMode::LAPLACE) {
-        const auto mixture = calculateLaplaceMixtureMeanHessianVector(
-            R, direction, hessian_vector);
+        (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+         uncertainty_mode_ == UncertaintyMode::SVGD ||
+         uncertainty_mode_ == UncertaintyMode::BMA)) {
+        const auto mixture = uncertainty_mode_ == UncertaintyMode::LAPLACE
+                                 ? calculateLaplaceMixtureMeanHessianVector(
+                                       R, direction, hessian_vector)
+                             : uncertainty_mode_ == UncertaintyMode::SVGD
+                                 ? calculateSvgdMixtureMeanHessianVector(
+                                       R, direction, hessian_vector)
+                                 : calculateBmaMixtureMeanHessianVector(
+                                       R, direction, hessian_vector);
         if (mixture == MixtureMeanHessianStatus::Computed)
             return hessian_vector.allFinite();
         if (mixture == MixtureMeanHessianStatus::Refused) return false;
@@ -2742,6 +2751,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         }
     }
     if (!std::isfinite(inverse_step_scale)) return false;
+    // Laplace, SVGD, and BMA already returned above, including a failed
+    // mixture whose MAP mean has a pair-kernel product. What remains is a
+    // mean with no analytic Hessian: an active-posterior residual, an
+    // atomic environment, or a gradient-only arc model.
     const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
                         (inverse_step_scale > 0.0 ? inverse_step_scale : 1.0);
     Observation stencil;
