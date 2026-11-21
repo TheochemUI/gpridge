@@ -12994,16 +12994,18 @@ std::shared_ptr<gpr::geometry::InternalCoordinateChart> collinearAngleChart()
     using gpr::geometry::InternalCoordinateChart;
     using gpr::geometry::InternalCoordinateSet;
     using gpr::geometry::PrimitiveInternal;
-    // Anchor on a bent triple so the valence angle is kept. Anchoring on
-    // the collinear row would replace that angle with linear bends, and
-    // the curvature probe would no longer throw.
+    auto angle = PrimitiveInternal::angle(0, 1, 2);
+    // The bending-plane reference keeps the angle Jacobian finite when the
+    // triple is collinear. Curvature stays undefined and throws. The chart
+    // is anchored on a bent triple: anchoring on the collinear row would
+    // replace the angle with linear bends, and the probe would not throw.
+    angle.reference = Eigen::Vector3d(0.0, 1.0, 0.0);
     Eigen::VectorXd bent(9);
     bent << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
     auto internals = std::make_shared<InternalCoordinateSet>(
         3, std::vector<char>{},
         std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
-                                       PrimitiveInternal::bond(1, 2),
-                                       PrimitiveInternal::angle(0, 1, 2)});
+                                       PrimitiveInternal::bond(1, 2), angle});
     return std::make_shared<InternalCoordinateChart>(internals, bent);
 }
 
