@@ -92,10 +92,15 @@ class KokkosRecipeTest(unittest.TestCase):
     def test_device_recipe_writes_the_native_file_it_configures_with(self):
         values = self.recipe("13.3.0")
         with tempfile.TemporaryDirectory() as build:
-            paths = {"builddir": build}
+            # EasyBuild fills its own templates and leaves every other
+            # percent sign as written, so the commands may carry none.
+            def filled(text):
+                return text.replace("%(builddir)s", build)
+
+            self.assertNotIn("%", filled(values["local_cuda_native_file"]))
             self.assertIn(
                 "--native-file=" + build + "/kokkos-cuda.ini",
-                values["configopts"] % paths,
+                filled(values["configopts"]),
             )
             fake = Path(build) / "bin"
             fake.mkdir()
@@ -103,7 +108,7 @@ class KokkosRecipeTest(unittest.TestCase):
                 (fake / tool).write_text("#!/bin/sh\n")
                 (fake / tool).chmod(0o755)
             subprocess.run(
-                ["bash", "-c", values["local_cuda_native_file"] % paths + "true"],
+                ["bash", "-c", filled(values["local_cuda_native_file"]) + "true"],
                 check=True,
                 env={"PATH": str(fake) + ":/usr/bin:/bin", "CXX": "host-c++"},
             )
@@ -135,7 +140,7 @@ class KokkosRecipeTest(unittest.TestCase):
                 )
                 self.assertEqual(run.returncode, status, run.stderr)
                 if status:
-                    self.assertIn("--cuda-compute-capabilities", run.stderr)
+                    self.assertIn("kokkos_pic.py --cuda-arch", run.stderr)
 
     def test_unsupported_toolkit_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "unsupported Kokkos CUDA toolkit"):
