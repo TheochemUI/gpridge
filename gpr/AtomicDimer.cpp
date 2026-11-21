@@ -2807,8 +2807,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // For a Hessian measured on every coordinate it bounds the largest
     // atomic displacement of the step, so the radius may reach the
     // length at which the most displaced atom moves by the limit.
+    //
+    // That atomic bound is itself a trust region and follows the same
+    // rule. A walk down a torsion of 30 cm^-1 covers ångströms for a few
+    // hundredths of an eV; at the fixed bound it took 168 measured steps
+    // with none refused. A step that sat on the bound, whose energy the
+    // model predicted and whose measured gradient the model reproduced to
+    // within the force tolerance, doubles the bound; a refused step halves
+    // it back toward the limit. The gradient is the witness on a flat mode,
+    // where the energy change is below its own resolution.
     const gpr::ScaleFreeTrustConfig trust_config;
     double radius = limit;
+    double cap_scale = 1.0;
+    int cap_expansions = 0;
     log_man << "Measured partitioned RFO from the stencil Hessian: " << dof
             << " coordinates, step limit " << limit << ", radius " << radius
             << ", start energy " << start_energy << ", force " << force
@@ -2963,10 +2974,23 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             // eight calls, and a second curvature it finds negative
             // beyond its truncation error keeps the walk going instead of
             // spending the stencil on a point the stencil would refuse.
+            // The stencil signs every mode inside its resolution, not the
+            // steering pair alone: a floppy molecule has several, and the
+            // walk has ended on a positive pair while another weak mode was
+            // negative, which the stencil then refused. Each further weak
+            // mode of the model takes the same four-point difference, four
+            // calls where the refused stencil takes two per coordinate.
             if (unresolved > 0.0 && dimer_sep > 0.0) {
-                Eigen::MatrixXd steering(dof, 2);
-                steering.col(0) = basis * modes.col(0);
-                steering.col(1) = basis * modes.col(1);
+                std::vector<Eigen::Index> checked{0, 1};
+                for (Eigen::Index k = 2; k < n; ++k)
+                    if (std::abs(curvature(k)) <= unresolved)
+                        checked.push_back(k);
+                const Eigen::Index checked_count =
+                    static_cast<Eigen::Index>(checked.size());
+                Eigen::MatrixXd steering(dof, checked_count);
+                for (Eigen::Index j = 0; j < checked_count; ++j)
+                    steering.col(j) =
+                        basis * modes.col(checked[static_cast<std::size_t>(j)]);
                 bool sampled = true;
                 const auto sample = [&](const Eigen::MatrixXd& points) {
                     Eigen::MatrixXd rows(points.cols(), dof);
@@ -2981,7 +3005,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 const auto refined = gpr::optim::refineWeakModes(
                     x, masses, steering, dimer_sep, sample);
                 if (!sampled) break;
-                if (refined.valid && refined.curvatures.size() == 2 &&
+                if (refined.valid &&
+                    refined.curvatures.size() == checked_count &&
                     refined.action.allFinite()) {
                     Eigen::MatrixXd measured =
                         gpr::optim::completeMeasuredHessian(model, steering,
@@ -2993,17 +3018,25 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                         if (!resolve()) break;
                         lowest = basis * modes.col(0);
                     }
+                    // The lowest of the measured curvatures beyond the
+                    // first decides: the second steering mode or a weak one.
+                    const double lowest_other =
+                        refined.curvatures.tail(checked_count - 1).minCoeff();
                     const bool refused =
                         std::isfinite(refined.error) &&
-                        refined.curvatures(1) < -std::max(refined.error, 0.0);
+                        lowest_other < -std::max(refined.error, 0.0);
                     log_man << "Measured partitioned RFO: four-point "
                                "curvatures of the steering pair after step "
                             << steps << " are " << refined.curvatures(0) << " "
                             << refined.curvatures(1) << " (error "
-                            << refined.error << "); "
-                            << (refused ? "the second is negative, the "
-                                          "walk continues.\n"
-                                        : "the second is not negative.\n");
+                            << refined.error << "; " << checked_count - 2
+                            << " further weak mode(s), lowest of all but the "
+                               "first "
+                            << lowest_other << "); "
+                            << (refused ? "one beyond the first is negative, "
+                                          "the walk continues.\n"
+                                        : "none beyond the first is "
+                                          "negative.\n");
                     if (refused) pair_refused = true;
                 }
             }
@@ -3042,8 +3075,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 largest = std::max(largest, step.segment(3 * atom, 3).norm());
             const double length = step.norm();
             return largest > 0.0 && std::isfinite(largest)
-                       ? limit * length / largest
-                       : limit;
+                       ? cap_scale * limit * length / largest
+                       : cap_scale * limit;
         };
         double radius_cap = limit;
         if (complete_stencil) {
@@ -3126,6 +3159,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 << ratio << (accepted ? ", accepted" : ", rejected") << "\n";
         if (!accepted) {
             radius *= trust_config.shrink_factor;
+            cap_scale = std::max(1.0, cap_scale * trust_config.shrink_factor);
             ++rejected;
             refresh_due = true;
             // A trial the stored coordinates cannot tell from the current
@@ -3162,6 +3196,13 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             if (next_radius > radius) {
                 radius = next_radius;
                 ++expansions;
+            } else if (complete_stencil && std::isfinite(gradient_defect) &&
+                       gradient_defect <= tolerance) {
+                // On the atomic bound with a model that reproduced the
+                // measured gradient: the bound grows for the next step.
+                cap_scale *= trust_config.grow_factor;
+                radius *= trust_config.grow_factor;
+                ++cap_expansions;
             }
         }
         bofill(weighted, change);
@@ -3192,7 +3233,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     log_man << "Soft second negative mode: measured partitioned RFO from the "
                "stencil Hessian took "
             << steps << " steps (" << rejected << " rejected, " << expansions
-            << " radius expansions, " << refreshes
+            << " radius expansions, " << cap_expansions
+            << " atomic bound expansions, " << refreshes
             << " measured mode refreshes, " << pair_checks
             << " four-point pair checks), moved "
             << (current.R.row(0).transpose() - origin).norm()

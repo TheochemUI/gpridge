@@ -10479,11 +10479,13 @@ TEST_F(AtomicDimerTest, RefinementStopsBelowTheSaddleEnergyFloor)
 // On the same descent a walk told that its Hessian is a complete stencil
 // bounds the largest atomic displacement of a step by the translation
 // limit. The soft mode moves more than one atom, so the radius grows past
-// 0.1 and the floor is crossed on the seventh call instead of the ninth of
-// the capped walk.
+// 0.1. The surface is the quadratic the model holds, so every step on the
+// bound reproduces the measured gradient and the bound itself doubles: the
+// floor is crossed on the fifth call, where the fixed atomic bound took
+// seven and the capped walk nine.
 TEST_F(AtomicDimerTest, CompleteStencilRefinementBoundsTheAtomicDisplacement)
 {
-    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 7, 0.1, true);
+    verifyRefinementAbandonsALinearDescent(0.02, -0.02, 5, 0.1, true);
 }
 
 // The stencil reports a soft negative second mode where the surface rises
