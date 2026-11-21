@@ -4177,13 +4177,27 @@ void GaussianProcessRegression::updateModelWithFullData(
     bool posterior_refreshed = false;
     const auto condition_on_rows = [&]() {
         posterior_refreshed = false;
-        // The subset search's operator is not the posterior. Condition the
-        // full design with the same matrix-free quadrature, and do not
-        // factor it: a short quadrature stays a reported failure.
-        if (objective_backend_override_ == ObjectiveBackend::Krylov) {
+        // The subset search's operator is not the posterior. The eigen
+        // opt-in still conditions with the quadrature. The default factor
+        // is the dense Gram, below.
+        if (objective_backend_override_ == ObjectiveBackend::Krylov &&
+            operator_eigen_spectrum_) {
             posterior_refreshed = conditionOperatorPosterior(
                 R_matrix, R_indices, energy_and_gradient);
             is_decomposed_succesfully = posterior_refreshed;
+            return;
+        }
+        if (objective_backend_override_ == ObjectiveBackend::Krylov) {
+            // The band force and the IRC model Hessian read this posterior.
+            // Publishing the objective's private factor skips the descriptor
+            // and the inverse diagonal the dense posterior builds, and the
+            // mean force then leaves the dense band. The factor below is the
+            // same Gram and the same rank-one update.
+            krylov_objective_.solver.reset();
+            krylov_objective_.covariance.reset();
+            is_decomposed_succesfully =
+                decomposeCovarianceMatrix(R_matrix, R_indices);
+            posterior_refreshed = false;
             return;
         }
         if (use_hssvd_backend_) {

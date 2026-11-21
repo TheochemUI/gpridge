@@ -244,12 +244,17 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
     if (!added) return {};
 
     auto covariance = std::make_shared<EigenMatrix>(C);
-    if (constant_update.size() == n)
-        covariance->noalias() += constant_update * constant_update.transpose();
     auto op = std::make_shared<linalg::linop::DenseOperator>(*covariance);
     auto solver =
         std::make_shared<linalg::linop::KrylovCovarianceSolver>(op, *added);
     solver->setEigenSpectrum(operator_eigen_spectrum_);
+    // Same split as the dense objective: equilibrate this Gram, then the
+    // constant as a rank-one update. The factor does not use the pivots.
+    solver->setBuildPreconditioner(operator_eigen_spectrum_);
+    if (!operator_eigen_spectrum_)
+        solver->setRankOne(constant_update);
+    else if (constant_update.size() == n)
+        covariance->noalias() += constant_update * constant_update.transpose();
     linalg::linop::KrylovTolerances tolerances;
     tolerances.objective = scg_opt_settings.common.tolerance_func;
     tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,
@@ -281,6 +286,8 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
         if (!forced) plan.krylov = false;
         return {};
     }
+    if (!operator_eigen_spectrum_ && constant_update.size() == n)
+        covariance->noalias() += constant_update * constant_update.transpose();
     C = *covariance;
     clearTrainingCholeskyFactor();
     b.resize(0);
@@ -421,18 +428,25 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
     std::shared_ptr<const linalg::linop::SymmetricOperator> kernel;
     std::uint64_t kernel_resident = 0;
     bool assembled_gram = false;
+    Eigen::VectorXd factor_rank_one;
     {
         // The Gram the Cholesky path factors. The quadrature of this
         // matrix is the objective; a parallel tile operator does not
-        // reproduce that Gram's weights.
+        // reproduce that Gram's weights. The constant stays off this
+        // matrix on the factor path and is applied as the same rank-one
+        // update the dense factor uses after equilibration.
         EigenMatrix assembled;
         if (evaluateTrainingCovarianceInFactorOrder(x, x_ind, assembled)) {
             if (jitter_sigma2 > 0.0)
                 assembled.diagonal().array() += jitter_sigma2;
             const Eigen::VectorXd constant = permuteTrainingVector(
                 detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
-            if (constant.size() == assembled.rows())
-                assembled.noalias() += constant * constant.transpose();
+            if (operator_eigen_spectrum_) {
+                if (constant.size() == assembled.rows())
+                    assembled.noalias() += constant * constant.transpose();
+            } else {
+                factor_rank_one = constant;
+            }
             state->resident =
                 static_cast<std::uint64_t>(assembled.size()) * sizeof(double);
             op = std::make_shared<linalg::linop::DenseOperator>(
@@ -546,6 +560,8 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
         auto solver =
             std::make_shared<linalg::linop::KrylovCovarianceSolver>(op, *added);
         solver->setEigenSpectrum(operator_eigen_spectrum_);
+        solver->setBuildPreconditioner(operator_eigen_spectrum_);
+        if (!operator_eigen_spectrum_) solver->setRankOne(factor_rank_one);
         linalg::linop::KrylovTolerances tolerances;
         tolerances.objective = scg_opt_settings.common.tolerance_func;
         tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,
@@ -615,9 +631,10 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
         matrix_free_resident_bytes_ = state->resident;
         if (operator_refused_ || !ready)
             return std::numeric_limits<double>::quiet_NaN();
+        const double logdet = solver->logDeterminant();
+        const double quad = solver->inverseQuadratic(y_factor);
         return 0.5 * static_cast<double>(n) * numerics::log(2.0 * M_PI) +
-               0.5 * solver->logDeterminant() +
-               0.5 * solver->inverseQuadratic(y_factor);
+               0.5 * logdet + 0.5 * quad;
     }
     return std::nullopt;
 }
@@ -639,7 +656,7 @@ bool GaussianProcessRegression::conditionOperatorPosterior(
     if (jitter_sigma2 > 0.0) assembled.diagonal().array() += jitter_sigma2;
     const Eigen::VectorXd constant = permuteTrainingVector(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
-    if (constant.size() == assembled.rows())
+    if (operator_eigen_spectrum_ && constant.size() == assembled.rows())
         assembled.noalias() += constant * constant.transpose();
     const Eigen::Index n = assembled.rows();
     // The pivot subtracts this shift. The quadrature solves the assembled
@@ -651,6 +668,8 @@ bool GaussianProcessRegression::conditionOperatorPosterior(
     auto solver =
         std::make_shared<linalg::linop::KrylovCovarianceSolver>(op, shift);
     solver->setEigenSpectrum(operator_eigen_spectrum_);
+    solver->setBuildPreconditioner(operator_eigen_spectrum_);
+    if (!operator_eigen_spectrum_) solver->setRankOne(constant);
     linalg::linop::KrylovTolerances tolerances;
     tolerances.objective = scg_opt_settings.common.tolerance_func;
     tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,

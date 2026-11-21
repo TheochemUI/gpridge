@@ -544,3 +544,43 @@ TEST(LinopKrylovTest, ResidualBlockJacobiReachesWhenTheFactorLeavesTheBlocks)
     EXPECT_NEAR(solver.logDeterminant(), denseLogDet(full),
                 4.0 * 2.0 * tol.objective);
 }
+
+TEST(LinopKrylovTest, FactorPathIsTheDenseRankOneUpdate)
+{
+    // Equilibrate A, then u u^T. Folding u into A before the factor changes
+    // the row scaling, so the weights are not the dense weights.
+    const Eigen::Index n = 36;
+    const Problem p = makeProblem(n, 0.7, 2e-3, 83);
+    const Eigen::VectorXd u = Eigen::VectorXd::Constant(n, 0.4);
+    const Eigen::VectorXd y = linop::standardNormalProbes(n, 1, 89);
+    auto K = std::make_shared<linop::DenseOperator>(p.full);
+    linop::KrylovCovarianceSolver solver(K, p.noise);
+    solver.setBuildPreconditioner(false);
+    solver.setRankOne(u);
+    linop::KrylovTolerances tol;
+    tol.objective = 1e-8;
+    tol.gradient = 1e-8;
+    ASSERT_TRUE(
+        solver.prepare(y, -1, tol, std::numeric_limits<double>::infinity(), 1));
+    EXPECT_TRUE(solver.factorized());
+    EXPECT_STREQ(solver.preconditionerKind(), "factor");
+    gpr::linalg::BackendContext backend;
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(linop::DenseCholeskySolver::factorize(backend, p.full, u, L));
+    const Eigen::VectorXd alpha =
+        backend.back_solve(L, backend.forward_solve(L, y));
+    EXPECT_EQ((solver.weights() - alpha).norm(), 0.0);
+    EXPECT_EQ(solver.logDeterminant(), backend.log_det_cholesky(L) * 2.0);
+    const Eigen::VectorXd whitened = backend.forward_solve(L, y);
+    EXPECT_EQ(solver.inverseQuadratic(y), whitened.dot(whitened));
+    EXPECT_EQ((solver.covarianceInverse() - backend.cholesky_inverse(L)).norm(),
+              0.0);
+    const Eigen::MatrixXd B = p.kernel.leftCols(4);
+    EXPECT_EQ((solver.quadraticDiagonal(B) -
+               backend.forward_solve_mat_colwise_squared_norm(L, B))
+                  .norm(),
+              0.0);
+    EXPECT_EQ(
+        (solver.whitenColumns(B) - backend.forward_solve_mat(L, B)).norm(),
+        0.0);
+}

@@ -529,6 +529,17 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
         return training_inverse_diagonal_;
     if (!hasTrainingCholeskyFactor(a.size())) {
         const Eigen::Index n = a.size();
+        if (krylov_objective_.solver &&
+            krylov_objective_.solver->factorized() &&
+            krylov_objective_.solver->order() == n) {
+            // One substitution of the identity, the same diagonal the dense
+            // factor returns. Column batches repeat that substitution.
+            training_inverse_diagonal_ =
+                krylov_objective_.solver->quadraticDiagonal(
+                    EigenMatrix::Identity(n, n));
+            ++inverse_diagonal_builds_for_testing_;
+            return training_inverse_diagonal_;
+        }
         const auto fill = [&](const linalg::linop::CovarianceSolver& solver) {
             Eigen::VectorXd diagonal(n);
             constexpr Eigen::Index batch = 8;

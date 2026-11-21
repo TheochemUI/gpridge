@@ -210,7 +210,19 @@ public:
     {
         eigen_spectrum_ = enabled;
     }
-    /// Which rung produced the factor: "pivot", "fitc", or "block".
+    /// The constant kernel as the rank-one update the dense factor applies
+    /// after equilibration. Empty leaves the action as it was assembled.
+    void setRankOne(Eigen::VectorXd update)
+    {
+        rank_one_ = std::move(update);
+    }
+    /// The pivoted-Cholesky rung. The factor path does not apply it, so the
+    /// training posterior leaves it off. The eigenbasis still builds it.
+    void setBuildPreconditioner(bool enabled) noexcept
+    {
+        build_preconditioner_ = enabled;
+    }
+    /// Which rung produced the factor: "factor", "pivot", "fitc", or "block".
     [[nodiscard]] const char* preconditionerKind() const noexcept
     {
         return preconditioner_kind_;
@@ -292,6 +304,9 @@ private:
     const char* preconditioner_kind_ = "pivot";
     Eigen::Index subspace_columns_ = 0;
     bool eigen_spectrum_ = false;
+    bool build_preconditioner_ = true;
+    /// u in K = A + u u^T, applied after the equilibrated factor of A.
+    Eigen::VectorXd rank_one_;
     /// Cholesky factor of the materialized action, in the physical units
     /// the dense path returns. Empty when the eigenbasis was requested.
     Eigen::MatrixXd factor_;

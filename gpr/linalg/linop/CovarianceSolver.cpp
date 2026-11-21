@@ -255,6 +255,33 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
     else
         covariance_->apply(Eigen::MatrixXd::Identity(n, n), action);
     flops_ += apply_cost;
+    // The dense factor equilibrates A, then applies u u^T as a rank-one
+    // update. Folding u into A first changes the row scaling, and the
+    // symmetrized average changes the lower triangle the factor reads.
+    // The posterior that skips the preconditioner takes that same factor.
+    if (!eigen_spectrum_ && !build_preconditioner_) {
+        Eigen::MatrixXd factor;
+        if (!gpr::linalg::cholesky(action, factor)) return false;
+        if (rank_one_.size() == n &&
+            !gpr::linalg::cholesky_rank_update(factor, rank_one_))
+            return false;
+        flops_ += n_cubed / 3.0;
+        alpha_ = gpr::linalg::back_solve(factor,
+                                         gpr::linalg::forward_solve(factor, y));
+        const double logdet = 2.0 * gpr::linalg::log_det_cholesky(factor);
+        if (!alpha_.allFinite() || !std::isfinite(logdet)) return false;
+        factor_ = std::move(factor);
+        probe_solutions_.resize(0, 0);
+        probe_preconditioned_.resize(0, 0);
+        logdet_draws_.resize(1);
+        logdet_draws_(0) = logdet;
+        probe_variance_ = 0.0;
+        estimator_variance_ = 0.0;
+        estimator_reached_ = true;
+        preconditioner_kind_ = "factor";
+        subspace_columns_ = 0;
+        return true;
+    }
     action = 0.5 * (action + action.transpose());
     Eigen::MatrixXd kernel = action;
     kernel.diagonal() -= added_diagonal_;
@@ -410,6 +437,13 @@ double KrylovCovarianceSolver::logDeterminant() const
 
 double KrylovCovarianceSolver::inverseQuadratic(const Eigen::VectorXd& y) const
 {
+    // ||L^{-1} y||^2 is the quadratic the dense objective adds. y^T alpha
+    // is the same product after a second triangular solve, and that extra
+    // rounding moves the line search off the dense step.
+    if (factor_.rows() == y.size() && y.size() == order()) {
+        const Eigen::VectorXd whitened = gpr::linalg::forward_solve(factor_, y);
+        return whitened.dot(whitened);
+    }
     return y.dot(solve(y));
 }
 
