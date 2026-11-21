@@ -6131,6 +6131,9 @@ static int runGprn(int argc, char** argv)
             t.setTag("search.certified", certificate.label);
             t.flush();
         }
+        if (!result.stop_diagnostic.empty()) {
+            std::cout << "Refusal: " << result.stop_diagnostic << "\n";
+        }
         std::cout << "Certified: " << certificate.label;
         if (!certified && std::strcmp(certificate.label, "unresolved") != 0) {
             std::cout << "  (";

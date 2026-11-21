@@ -1,1 +1,1 @@
-Add an opt-in GP growing and freezing string, `--nebmode gp_string`, seeded with the interpolated band, on the existing GP-NEB surrogate, trust radius, acquisition score, climbing image and saddle polish.
+Add an opt-in GP growing and freezing string, `--nebmode gp_string`, seeded with the interpolated band, on the existing GP-NEB surrogate, trust radius, contact domain, acquisition score, climbing image and saddle polish. A step that leaves that domain, or whose true energy rises past the posterior bound, stops the search with a refusal.

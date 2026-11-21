@@ -3515,12 +3515,18 @@ enum class GPNEBStopReason {
     IterationBudget,
     /// The shared monotonic wall-clock deadline was reached.
     WallClockLimit,
+    /// No step stayed inside the contact domain and the posterior
+    /// energy bound. The fixed band is not run in its place.
+    Refused,
 };
 
 struct GPNEBResult {
     std::unique_ptr<NEBPath> path;
     bool converged = false;
     GPNEBStopReason stop_reason = GPNEBStopReason::Unspecified;
+    /// Empty unless ~stop_reason~ is ~Refused~. Says which bound stopped
+    /// the search.
+    std::string stop_diagnostic;
     GPNEBConvergenceStatus convergence_status =
         GPNEBConvergenceStatus::NotConverged;
     /// The vibrational-index gate ran on this result.

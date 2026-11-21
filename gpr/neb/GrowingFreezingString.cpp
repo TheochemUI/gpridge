@@ -6,16 +6,18 @@
  * @file GrowingFreezingString.cpp
  * @brief GP growing and freezing string.
  *
- * The endpoints and the linearly interpolated images are measured before
- * the first hyperparameter fit, which is the initial band a GP-NEB search
- * already builds. Frontier nodes then move on that GP mean, perpendicular
- * to the NEB tangent, and one oracle row is taken at a point the session
- * does not already hold. A proposal that repeats a stored row is not
- * purchased: the step leaves the straight chord, or the per-image
- * acquisition score picks another node. A node is frozen only when its
+ * The endpoints are measured and the GP is fit, then each linearly
+ * interpolated image is purchased only when it lies inside the trust ball
+ * and inside the element-pair contact domain GP-OIE already uses. A later
+ * node step that leaves that domain, or whose true energy rises past the
+ * posterior upper confidence bound, is not stored. A search that stores no
+ * interior image, or that ends unconverged after such a decline, stops
+ * with GPNEBStopReason::Refused and a diagnostic. It does not fall back to
+ * the fixed band. A node is frozen only when its
  * true perpendicular force is under the search tolerance and it has left
- * that chord. The highest node is then handed to the surrogate-Hessian
- * polish. No second GP, trust radius, or optimizer is constructed.
+ * the straight chord. The highest node that is also a local maximum climbs,
+ * and is then handed to the surrogate-Hessian polish. No second GP, trust
+ * radius, or contact floor is constructed.
  */
 
 #include <algorithm>
@@ -71,6 +73,11 @@ struct StringRun {
     bool right_waiting = false;
     int interior_budget = 0;
     double spacing = 0.0;
+    /// The contact domain GP-OIE builds for an acquisition.
+    gpr::geometry::ElementPairContactFloor contact;
+    bool refused = false;
+    int contact_declines = 0;
+    int energy_declines = 0;
 };
 
 [[noreturn]] void stringError(const std::string& message)
@@ -393,6 +400,115 @@ bool insideTrust(const StringRun& run, const Eigen::VectorXd& x)
     return trust.isWithinTrust(x, trustRadius(run));
 }
 
+std::vector<int> domainAtomicNumbers(const StringRun& run)
+{
+    const int n = atomCount(run.config, run.nodes.front().positions.size());
+    if (static_cast<int>(run.config.atomic_numbers.size()) == n) {
+        return run.config.atomic_numbers;
+    }
+    const auto& numbers = run.session.atoms_config.atomicNrs;
+    if (numbers.size() != n) return {};
+    std::vector<int> z(static_cast<std::size_t>(n));
+    for (int atom = 0; atom < n; ++atom) {
+        z[static_cast<std::size_t>(atom)] = static_cast<int>(numbers(0, atom));
+    }
+    return z;
+}
+
+/// The floor gpNEB builds before it will evaluate an acquisition: the
+/// trust-ratio times the shortest endpoint pair, raised to the ZBL
+/// repulsion onset, and lowered only for a pair the endpoints themselves
+/// already sit inside.
+void armContactFloor(StringRun& run)
+{
+    const std::vector<int> z = domainAtomicNumbers(run);
+    const double ratio = run.config.trust_ratio_at_limit;
+    if (z.size() < 2 || !(ratio > 0.0) || !(ratio < 1.0)) return;
+    const double shortest =
+        std::min(gpr::geometry::minimumPairDistance(run.nodes.front().positions,
+                                                    run.config.cell),
+                 gpr::geometry::minimumPairDistance(run.nodes.back().positions,
+                                                    run.config.cell));
+    if (!(shortest > 0.0) || !std::isfinite(shortest)) return;
+    gpr::geometry::ElementPairContactFloor floor(ratio * shortest, z);
+    floor.calibrateToGeometries(
+        {run.nodes.front().positions, run.nodes.back().positions},
+        run.config.cell);
+    run.contact = std::move(floor);
+}
+
+/// Pull a proposal onto the trust ball and the contact domain. The anchor
+/// is returned when no admissible point lies on the segment.
+Eigen::VectorXd boundStep(const StringRun& run, const Eigen::VectorXd& anchor,
+                          Eigen::VectorXd trial)
+{
+    if (!trial.allFinite() || trial.size() != anchor.size()) return anchor;
+    if (!insideTrust(run, trial)) {
+        gpr::TrustRadius trust;
+        refreshTrust(run, trust);
+        Eigen::VectorXd projected(trial.size());
+        if (!trust.projectLineToTrustBoundary(anchor, trial, trustRadius(run),
+                                              projected) ||
+            !projected.allFinite()) {
+            return anchor;
+        }
+        trial = projected;
+    }
+    if (run.contact.active() && run.contact.violated(trial, run.config.cell)) {
+        trial = run.contact.limitStep(anchor, trial, run.config.cell);
+    }
+    if (!trial.allFinite() ||
+        (run.contact.active() &&
+         run.contact.violated(trial, run.config.cell)) ||
+        !insideTrust(run, trial)) {
+        return anchor;
+    }
+    return trial;
+}
+
+/// True when the measured energy lies above the posterior upper confidence
+/// bound. The band is ucb_kappa times the larger of the predictive standard
+/// deviation and the square root of the signal variance, plus the range of
+/// energies already stored, and it sits on the higher of the prediction and
+/// those energies. A fit whose amplitude has collapsed cannot state the
+/// band: the resolution floor already says so, and the contact domain is
+/// the bound until a later fit can.
+bool energyRisesPastBound(StringRun& run, const Eigen::VectorXd& trial,
+                          double true_energy)
+{
+    if (!std::isfinite(true_energy)) return true;
+    if (run.cold_start || !resolutionFloorSeparates(run)) return false;
+    SurrogateView view;
+    try {
+        view = predictAt(run.session, trial);
+    } catch (const std::runtime_error&) {
+        return false;
+    }
+    const double sigma = std::sqrt(std::max(0.0, view.variance.energy));
+    const double magn =
+        run.session.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+    const double scale =
+        std::sqrt(std::max(0.0, std::isfinite(magn) ? magn : 0.0));
+    double lowest = std::numeric_limits<double>::infinity();
+    double highest = -std::numeric_limits<double>::infinity();
+    for (const StringNode& node: run.nodes) {
+        if (!node.evaluated || !std::isfinite(node.energy)) continue;
+        lowest = std::min(lowest, node.energy);
+        highest = std::max(highest, node.energy);
+    }
+    // The stored range is the energy scale the data already support. The
+    // posterior band sits on top of it, so a step inside that scale is
+    // kept and a step far above every observation is not.
+    const double span = std::isfinite(highest) && std::isfinite(lowest)
+                            ? highest - lowest
+                            : 0.0;
+    const double band =
+        run.config.ucb_kappa * std::max(sigma, scale) + std::max(span, 0.0);
+    const double reference = std::max(view.energy, highest);
+    if (!std::isfinite(reference) || !std::isfinite(band)) return false;
+    return true_energy > reference + band;
+}
+
 void clipStep(const GPNEBConfig& config, Eigen::VectorXd& step)
 {
     const double bound = config.string_coordinate_bound;
@@ -494,7 +610,8 @@ Eigen::VectorXd relaxOnMean(StringRun& run, const Eigen::VectorXd& start,
 }
 
 void measureNode(StringRun& run, StringNode& node, int image_index, int left,
-                 int right)
+                 int right,
+                 const std::pair<double, Eigen::VectorXd>* known = nullptr)
 {
     const bool separate = resolutionFloorSeparates(run);
     struct RestoreDedup {
@@ -510,7 +627,10 @@ void measureNode(StringRun& run, StringNode& node, int image_index, int left,
         run.session.setResolutionDedup(false);
         restore.active = true;
     }
-    const auto sample = evaluateOracle(run, node.positions, image_index);
+    const auto measured =
+        known != nullptr ? *known
+                         : evaluateOracle(run, node.positions, image_index);
+    const auto& sample = measured;
     storeObservation(run, node.positions, sample.first, sample.second);
     if (!separate)
         run.session.setResolutionDedup(run.config.use_resolution_dedup);
@@ -567,17 +687,35 @@ Eigen::VectorXd downhillPerpendicular(StringRun& run, int index)
             }
         }
     }
-    // The highest node climbs: the parallel part of the true force is
-    // reversed, which is the climbing-image force. Every other node
-    // descends perpendicular to the tangent.
-    if (!highest) return -g_perp;
+    // Climb only at an interior local maximum. The highest image on a
+    // chord that falls away from an endpoint is not a saddle, and the
+    // climbing force would pin it against that endpoint.
+    bool above_neighbors = highest;
+    if (above_neighbors && left.evaluated && !(node.energy > left.energy)) {
+        above_neighbors = false;
+    }
+    if (above_neighbors && right.evaluated && !(node.energy > right.energy)) {
+        above_neighbors = false;
+    }
+    // The highest image on a falling chord is not a saddle. The
+    // perpendicular part of the force can be small while the path still
+    // slopes, and the certificate uses the full true force, so that node
+    // descends along the true force instead of being held on the slope.
+    if (highest && !above_neighbors) {
+        Eigen::VectorXd descent = -gradient;
+        path.projectPhysicalVector(node.positions, descent);
+        path.maskFixedForce(descent);
+        if (descent.norm() > 1e-8 && descent.allFinite()) return descent;
+    }
+    if (!above_neighbors) return -g_perp;
     return -g_perp + gradient.dot(tau) * tau;
 }
 
 /// A step off the straight chord. A loud node takes the coordinate
-/// bound along the true perpendicular force. A node already under the
-/// tolerance takes a short step, enough to leave the interpolant and
-/// short enough that a unit restoring force stays under the tolerance.
+/// bound along the downhill direction. A node whose perpendicular force is
+/// already under the tolerance takes a short step, enough to leave the
+/// interpolant and short enough that a unit restoring force stays under
+/// the tolerance.
 Eigen::VectorXd perturbPerpendicular(StringRun& run, int index)
 {
     StringNode& node = run.nodes[static_cast<std::size_t>(index)];
@@ -670,21 +808,58 @@ bool advanceNode(StringRun& run, int index)
         // leaving the chord.
         if (gain_perp > gain_relax) moved = perp;
     }
+    const Eigen::VectorXd proposed = std::move(moved);
+    moved = boundStep(run, node.positions, proposed);
+    if ((moved - node.positions).squaredNorm() <= 1e-12) {
+        if ((proposed - node.positions).squaredNorm() > 1e-12) {
+            ++run.contact_declines;
+        }
+        return false;
+    }
     if (storedRow(run, moved) ||
         (loud && (onEndpointChord(run, moved) || !follows_force(moved)))) {
         return false;
     }
+    const auto sample = evaluateOracle(run, moved, index);
+    if (energyRisesPastBound(run, moved, sample.first)) {
+        ++run.energy_declines;
+        ++run.result.oracle_calls_outer;
+        return false;
+    }
     node.previous_positions = node.positions;
     node.previous_gradient = node.gradient;
-    node.positions = std::move(moved);
-    measureNode(run, node, index, index - 1, index + 1);
+    node.positions = moved;
+    measureNode(run, node, index, index - 1, index + 1, &sample);
     ++run.result.outer_iterations;
     ++run.result.oracle_calls_outer;
     return true;
 }
 
+void noteRefusal(StringRun& run)
+{
+    run.refused = true;
+    run.result.converged = false;
+    if (!run.result.stop_diagnostic.empty()) return;
+    if (run.energy_declines > 0) {
+        run.result.stop_diagnostic =
+            "the true energy rose past the posterior bound";
+        return;
+    }
+    if (run.contact_declines > 0) {
+        run.result.stop_diagnostic =
+            "no step stayed inside the trust ball and the contact domain";
+        return;
+    }
+    run.result.stop_diagnostic = "the string made no admissible step";
+}
+
 void seedInterpolatedImages(StringRun& run)
 {
+    // The endpoint posterior is what judges the chord. A collapsed
+    // amplitude does not separate and does not set that bound; the
+    // contact domain still does.
+    rememberFit(run);
+    armContactFloor(run);
     NEBPath band(run.nodes.front().positions, run.nodes.back().positions,
                  run.interior_budget, run.config.spring_constant);
     configurePath(band, run.config);
@@ -695,31 +870,54 @@ void seedInterpolatedImages(StringRun& run)
     seeded.reserve(static_cast<std::size_t>(band.numImages()));
     run.nodes.front().chord = run.nodes.front().positions;
     seeded.push_back(run.nodes.front());
+    bool stored_interior = false;
     for (int i = 1; i + 1 < band.numImages(); ++i) {
-        StringNode node;
-        node.positions = band.image(i).positions;
-        node.chord = node.positions;
-        if (storedRow(run, node.positions)) {
-            node.energy = 0.0;
-            seeded.push_back(std::move(node));
+        const Eigen::VectorXd chord = band.image(i).positions;
+        const Eigen::VectorXd trial =
+            boundStep(run, seeded.back().positions, chord);
+        if (storedRow(run, trial) ||
+            (trial - seeded.back().positions).squaredNorm() <= 1e-12) {
+            if ((chord - trial).squaredNorm() > 1e-12 ||
+                (run.contact.active() &&
+                 run.contact.violated(chord, run.config.cell))) {
+                ++run.contact_declines;
+            }
             continue;
         }
-        const auto sample = evaluateOracle(run, node.positions, i);
+        const auto sample = evaluateOracle(run, trial, i);
+        ++run.result.oracle_calls_initial;
+        if (energyRisesPastBound(run, trial, sample.first)) {
+            ++run.energy_declines;
+            continue;
+        }
+        StringNode node;
+        node.positions = trial;
+        node.chord = chord;
+        // A collapsed amplitude makes the floor wider than the length
+        // scale. That is not a duplicate test, so the row is stored with
+        // the screen off, as a later node step already does.
+        const bool separate = resolutionFloorSeparates(run);
+        if (!separate) run.session.setResolutionDedup(false);
         storeObservation(run, node.positions, sample.first, sample.second);
+        if (!separate) {
+            run.session.setResolutionDedup(run.config.use_resolution_dedup);
+        }
         node.energy = sample.first;
         node.gradient = sample.second;
         node.evaluated = true;
-        ++run.result.oracle_calls_initial;
         seeded.push_back(std::move(node));
+        stored_interior = true;
     }
     run.nodes.back().chord = run.nodes.back().positions;
     seeded.push_back(run.nodes.back());
     run.nodes = std::move(seeded);
-    if (run.result.oracle_calls_initial == 0) {
+    if (!stored_interior && run.contact_declines == 0 &&
+        run.energy_declines == 0) {
         stringError(
             "the interpolated images lie inside the observation resolution "
             "floor");
     }
+    if (!stored_interior) noteRefusal(run);
     for (int i = 1; i + 1 < static_cast<int>(run.nodes.size()); ++i) {
         refreshPerp(run, i);
     }
@@ -815,7 +1013,7 @@ bool driveSeededString(StringRun& run)
                 if (advanceNode(run, i)) moved = true;
             }
         }
-        return true;
+        return !run.refused;
     }
     int left = 1;
     int right = n - 2;
@@ -864,10 +1062,10 @@ bool driveSeededString(StringRun& run)
         if (!moved && stuck_left && stuck_right) break;
     }
     while (run.result.outer_iterations < run.config.max_outer_iter &&
-           !highestIsQuiet(run)) {
+           !highestIsQuiet(run) && !run.refused) {
         if (!redirectNode(run, -1)) break;
     }
-    return true;
+    return !run.refused;
 }
 
 std::unique_ptr<NEBPath> publish(const StringRun& run)
@@ -969,13 +1167,21 @@ void finish(StringRun& run, bool joined, bool polished_quiet)
         run.result.returned_true_force <= run.config.conv_tol;
     const bool quiet = polished_quiet || (run.config.string_refine_steps == 0 &&
                                           highestIsQuiet(run));
-    run.result.converged = joined && quiet && reported_force;
+    run.result.converged = joined && quiet && reported_force && !run.refused;
     if (run.hit_wall) {
         run.result.stop_reason = GPNEBStopReason::WallClockLimit;
         run.result.converged = false;
     } else if (run.result.converged) {
         run.result.stop_reason = GPNEBStopReason::Converged;
         run.result.convergence_status = GPNEBConvergenceStatus::ForceTolerance;
+    } else if (run.refused || run.energy_declines > 0 ||
+               run.contact_declines > 0) {
+        // A stalled chain whose steps left the contact domain or the
+        // posterior bound is a refusal. Polish already had its turn.
+        if (!run.refused) noteRefusal(run);
+        run.result.stop_reason = GPNEBStopReason::Refused;
+        run.result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+        run.result.converged = false;
     } else {
         run.result.stop_reason = GPNEBStopReason::IterationBudget;
         run.result.convergence_status = GPNEBConvergenceStatus::NotConverged;

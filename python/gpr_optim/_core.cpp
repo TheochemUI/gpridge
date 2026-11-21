@@ -3497,7 +3497,8 @@ NB_MODULE(_core, m) {
       .value("Unspecified", gpr::neb::GPNEBStopReason::Unspecified)
       .value("Converged", gpr::neb::GPNEBStopReason::Converged)
       .value("IterationBudget", gpr::neb::GPNEBStopReason::IterationBudget)
-      .value("WallClockLimit", gpr::neb::GPNEBStopReason::WallClockLimit);
+      .value("WallClockLimit", gpr::neb::GPNEBStopReason::WallClockLimit)
+      .value("Refused", gpr::neb::GPNEBStopReason::Refused);
 
   // GPNEBResult holds a unique_ptr<NEBPath>; expose the relevant
   // getters and a helper that materialises the per-image energies as
@@ -3507,6 +3508,7 @@ NB_MODULE(_core, m) {
       "Result of a gp_neb run. The .path holds the converged image chain.")
       .def_ro("converged", &gpr::neb::GPNEBResult::converged)
       .def_ro("stop_reason", &gpr::neb::GPNEBResult::stop_reason)
+      .def_ro("stop_diagnostic", &gpr::neb::GPNEBResult::stop_diagnostic)
       .def_prop_ro(
           "convergence_status",
           [](const gpr::neb::GPNEBResult &self) -> std::string {

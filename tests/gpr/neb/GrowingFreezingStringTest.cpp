@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -334,4 +335,117 @@ TEST(GrowingFreezingString, CertifiesOffChordSaddle)
     ASSERT_GT(saddle, 0);
     ASSERT_LT(saddle, result.path->numImages() - 1);
     EXPECT_GT(result.path->image(saddle).positions(4), 0.02);
+}
+
+// Baker 01 HCN under Lennard-Jones. The labelled images pass C through N,
+// and the linear chord reaches a pair distance of about 0.01 Angstrom.
+// The contact domain must decline that geometry before it is stored, and
+// the run must either certify or refuse with a bounded energy.
+std::pair<double, Eigen::VectorXd> hcnLennardJones(
+    const Eigen::VectorXd& positions)
+{
+    const double u0 = 1.0;
+    const double psi = 1.0;
+    const double cutoff = 15.0;
+    const double a = std::pow(psi / cutoff, 6.0);
+    const double shift = 4.0 * u0 * a * (a - 1.0);
+    double energy = 0.0;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+    const int n = static_cast<int>(positions.size() / 3);
+    for (int i = 0; i < n; ++i) {
+        for (int j = i + 1; j < n; ++j) {
+            const Eigen::Vector3d delta =
+                positions.segment<3>(3 * j) - positions.segment<3>(3 * i);
+            const double r = delta.norm();
+            if (!(r > 0.0) || r >= cutoff) continue;
+            const double sr6 = std::pow(psi / r, 6.0);
+            energy += 4.0 * u0 * sr6 * (sr6 - 1.0) - shift;
+            const double dVdr =
+                4.0 * u0 * ((-12.0) * sr6 * sr6 + 6.0 * sr6) / r;
+            const Eigen::Vector3d g = dVdr * delta / r;
+            gradient.segment<3>(3 * i) -= g;
+            gradient.segment<3>(3 * j) += g;
+        }
+    }
+    return {energy, gradient};
+}
+
+gpr::AtomsConfiguration hcnAtoms(const Eigen::VectorXd& positions)
+{
+    gpr::AtomsConfiguration cfg;
+    const gpr::Index_t n_atoms = 3;
+    cfg.positions.resize(1, 3 * n_atoms);
+    cfg.positions.row(0) = positions.transpose();
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1, 2;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs << 6, 7, 1;
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    for (gpr::Index_t i = 0; i < n_atoms; ++i) {
+        gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                        gpr::coord::at(cfg.positions, i));
+    }
+    cfg.pairtype.resize(3, 3);
+    cfg.pairtype.setConstant(0);
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+TEST(GrowingFreezingString, HcnChordStaysBounded)
+{
+    Eigen::VectorXd initial(9);
+    initial << 12.49734736216627162, 12.49892801474515913, 12.54059929828148512,
+        12.50115413363106498, 12.50036504272228832, 11.38209979880783251,
+        12.50149850420264563, 12.50069809648255514, 13.61514544631068446;
+    Eigen::VectorXd final_state(9);
+    final_state << 12.49494206619795555, 12.49785670506728863,
+        11.39214805359651095, 12.50035942026926428, 12.50014698082104658,
+        12.56730997938942451, 12.50469851353276418, 12.50198746806166916,
+        13.57838651041406308;
+    double highest = -std::numeric_limits<double>::infinity();
+    const auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        const auto sample = hcnLennardJones(positions);
+        highest = std::max(highest, sample.first);
+        return sample;
+    };
+    auto config = stringConfig();
+    config.n_atoms = 3;
+    config.moving_atoms = {1, 1, 1};
+    config.string_style = gpr::neb::StringStyle::Freezing;
+    config.string_refine_steps = 0;
+    config.max_outer_iter = 12;
+    config.gp_setup = [&](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.max_iter.value = 4;
+        atoms = hcnAtoms(initial);
+    };
+    const auto freezing =
+        gpr::neb::gpNEB(oracle, initial, final_state, 7, config, nullptr);
+    config.string_style = gpr::neb::StringStyle::Growing;
+    const auto growing =
+        gpr::neb::gpNEB(oracle, initial, final_state, 7, config, nullptr);
+    for (const auto& result: {&freezing, &growing}) {
+        EXPECT_TRUE(std::isfinite(highest));
+        // The unguarded midpoint is about 1e24 eV. Fifty is above any
+        // geometry the contact domain admits and below that clash.
+        EXPECT_LT(highest, 50.0) << result->stop_diagnostic;
+        if (result->converged) {
+            EXPECT_LE(result->returned_true_force, config.conv_tol);
+            continue;
+        }
+        EXPECT_EQ(result->stop_reason, gpr::neb::GPNEBStopReason::Refused)
+            << result->oracle_calls << " calls, barrier "
+            << result->barrier_energy << ", force "
+            << result->returned_true_force;
+        EXPECT_FALSE(result->stop_diagnostic.empty());
+        EXPECT_FALSE(result->converged);
+    }
 }
