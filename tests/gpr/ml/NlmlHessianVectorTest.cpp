@@ -286,33 +286,24 @@ Eigen::VectorXd probeDirection()
 
 }  // namespace
 
-TEST(NlmlHessianVector, DefaultHssvdQFormDoesNotAdvertiseTheProduct)
+TEST(NlmlHessianVector, DefaultHssvdCholeskyFormSupportsTheProduct)
 {
     FixedKernel<> fixed;
     buildFixedEnergyForceKernel(fixed, "nlml_hessian_vector",
                                 /*use_hssvd=*/true);
     const Eigen::VectorXd gradient = evaluateGradientAt(fixed, fixed.theta);
     ASSERT_TRUE(gradient.allFinite());
-    EXPECT_FALSE(fixed.model.exactNlmlHessianVectorAvailable());
+    ASSERT_TRUE(fixed.model.hssvdObjectiveTraceViaCholeskyForTesting());
+    EXPECT_TRUE(fixed.model.exactNlmlHessianVectorAvailable());
 
     Eigen::VectorXd product;
-    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
+    ASSERT_TRUE(fixed.model.evaluateNlmlHessianVector(
         fixed.x_ind, fixed.x, fixed.y, probeDirection(), product));
-
-    FixedKernel<> finite;
-    buildFixedEnergyForceKernel(finite, "finite_difference",
-                                /*use_hssvd=*/true);
-    ASSERT_NO_THROW(fixed.model.optimize(fixed.observation));
-    ASSERT_NO_THROW(finite.model.optimize(finite.observation));
-    EXPECT_GT(fixed.model.nlmlHessianVectorFallbacks(), 0);
-    EXPECT_EQ(finite.model.nlmlHessianVectorFallbacks(), 0);
-    const Eigen::VectorXd fitted =
-        fixed.model.getSexpAtCovarianceFunction().combineParameters();
-    const Eigen::VectorXd reference =
-        finite.model.getSexpAtCovarianceFunction().combineParameters();
-    ASSERT_EQ(fitted.size(), reference.size());
-    for (Eigen::Index i = 0; i < fitted.size(); ++i)
-        EXPECT_EQ(fitted(i), reference(i)) << "parameter " << i;
+    double curvature = 0.0;
+    ASSERT_TRUE(fixed.model.evaluateDirectionalCurvature(
+        fixed.x_ind, fixed.x, fixed.y, probeDirection(), curvature));
+    EXPECT_NEAR(probeDirection().dot(product), curvature,
+                1.0e-9 * std::max(1.0, std::abs(curvature)));
 }
 
 #ifdef GPR_LINALG_SCALAPACK
