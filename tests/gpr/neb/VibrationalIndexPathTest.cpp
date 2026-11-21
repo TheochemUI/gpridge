@@ -336,6 +336,40 @@ TEST(VibrationalIndexPath, ResumedBandKeepsTheRowsItMeasured)
     EXPECT_EQ(endpoint_calls, 2);
 }
 
+// A band its outer budget stops reports the oracle force at the geometry
+// it returns, as a converged band does. It reported NaN.
+TEST(VibrationalIndexPath, BudgetStopReportsTheReturnedForce)
+{
+    Surface surface;
+    const Eigen::VectorXd reactant = surface.position(-1.0, 0.0);
+    const Eigen::VectorXd product = surface.position(1.0, 0.0);
+    for (const auto mode:
+         {gpr::neb::NEBMode::GP_OIE, gpr::neb::NEBMode::Standard}) {
+        auto config = bandConfig(surface);
+        config.mode = mode;
+        config.force_stop_certificate = false;
+        config.initial_path.row(1) = surface.position(0.3, 0.0).transpose();
+        config.max_outer_iter = 1;
+        auto oracle = [&](const Eigen::VectorXd& x) {
+            return surface.evaluate(x);
+        };
+        gpr::neb::GPNEBResult result;
+        {
+            CoutCapture capture;
+            result = gpr::neb::gpNEB(oracle, reactant, product, 1, config);
+        }
+        ASSERT_FALSE(result.converged);
+        ASSERT_TRUE(result.path);
+        const int image = result.max_energy_image;
+        ASSERT_GT(image, 0);
+        ASSERT_LT(image, result.path->numImages() - 1);
+        const auto measured =
+            surface.evaluate(result.path->image(image).positions);
+        EXPECT_DOUBLE_EQ(result.returned_true_force,
+                         result.path->forceMagnitude(measured.second));
+    }
+}
+
 // Without the request the band returns the climbing image its force loop
 // stopped on, as a plain band does: nothing is measured after the force
 // stop, on gpNEB or on OCI-NEB, and the index is left to the caller.
