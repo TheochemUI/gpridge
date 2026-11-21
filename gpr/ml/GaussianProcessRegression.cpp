@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "../numerics/PortableMath.h"
+#include "../prior/PriorMeanHessian.h"
 #include "AtomicInducingPosterior.h"
 #include "HyperparameterDomain.h"
 #include "PhaseTimers.h"
@@ -695,10 +696,6 @@ void GaussianProcessRegression::setSecantQuadraticPrior(
     const Eigen::VectorXd& position, const Eigen::VectorXd& gradient,
     const Eigen::MatrixXd& hessian, double reference_energy)
 {
-    if (ffPriorMeanActive() || zblPriorMeanActive())
-        throw std::invalid_argument(
-            "secant quadratic mean cannot be combined with another GP prior "
-            "mean");
     if (position.size() == 0 || gradient.size() != position.size() ||
         hessian.rows() != position.size() ||
         hessian.cols() != position.size() || !position.allFinite() ||
@@ -722,15 +719,71 @@ void GaussianProcessRegression::clearSecantQuadraticPrior() noexcept
     secant_reference_energy_ = 0.0;
 }
 
+bool GaussianProcessRegression::samplePhysicalPriorMean(
+    const Eigen::VectorXd& position, double& energy,
+    Eigen::VectorXd& gradient) const
+{
+    if (position.size() == 0 || !position.allFinite())
+        throw std::invalid_argument(
+            "secant quadratic mean requires a finite geometry");
+    const auto accept = [&](double prior_energy,
+                            const Eigen::RowVectorXd& prior_gradient,
+                            const char* name) {
+        if (prior_gradient.size() != position.size() ||
+            !std::isfinite(prior_energy) || !prior_gradient.allFinite())
+            throw std::runtime_error(std::string(name) +
+                                     " prior mean has no finite gradient for "
+                                     "the secant");
+        energy = prior_energy;
+        gradient = prior_gradient.transpose();
+    };
+    if (ffPriorMeanActive()) {
+        const auto evaluation = ff_prior_mean_->evaluate(position.transpose());
+        accept(evaluation.energy, evaluation.gradient, "Morse");
+        return true;
+    }
+    if (zblPriorMeanActive()) {
+        const auto evaluation = zbl_prior_mean_->evaluate(position.transpose());
+        accept(evaluation.energy, evaluation.gradient, "ZBL");
+        return true;
+    }
+    return false;
+}
+
+const Eigen::MatrixXd& GaussianProcessRegression::secantQuadraticHessian() const
+{
+    if (!secant_quadratic_prior_active_)
+        throw std::logic_error("secant quadratic mean is not active");
+    return secant_hessian_;
+}
+
+void GaussianProcessRegression::addLayeredPriorHessianAction(
+    const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& action) const
+{
+    if (direction.size() != position.size() || !position.allFinite() ||
+        !direction.allFinite())
+        throw std::invalid_argument(
+            "secant quadratic mean requires a finite Hessian direction");
+    action = Eigen::VectorXd::Zero(position.size());
+    if (ffPriorMeanActive())
+        action = gpr::priors::applyPriorHessianPairs(
+            ff_prior_mean_->hessianPairs(position.transpose()), direction);
+    else if (zblPriorMeanActive())
+        action = gpr::priors::applyPriorHessianPairs(
+            zbl_prior_mean_->hessianPairs(position.transpose()), direction);
+    if (!secant_quadratic_prior_active_) return;
+    if (secant_reference_position_.size() != position.size())
+        throw std::logic_error(
+            "secant quadratic mean requires a matching query");
+    action += secant_hessian_ * direction;
+}
+
 void GaussianProcessRegression::applySecantQuadraticPrior(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
     if (!secant_quadratic_prior_active_) return;
-    if (ffPriorMeanActive() || zblPriorMeanActive())
-        throw std::invalid_argument(
-            "secant quadratic mean cannot be combined with another GP prior "
-            "mean");
     if (positions.rows() != energy_count ||
         positions.cols() != secant_reference_position_.size() ||
         targets.size() < energy_count + positions.rows() * positions.cols())
@@ -763,10 +816,6 @@ void GaussianProcessRegression::addSecantQuadraticPrior(
     Observation& observation) const
 {
     if (!secant_quadratic_prior_active_) return;
-    if (ffPriorMeanActive() || zblPriorMeanActive())
-        throw std::invalid_argument(
-            "secant quadratic mean cannot be combined with another GP prior "
-            "mean");
     const bool write_energy_column =
         observation.E.rows() == observation.R.rows() &&
         observation.E.cols() >= 1;
@@ -803,14 +852,45 @@ void GaussianProcessRegression::addSecantQuadraticPrior(
     ++secant_quadratic_prior_uses_;
 }
 
+void GaussianProcessRegression::addPhysicalPriorToObservation(
+    Observation& observation) const
+{
+    if (!ffPriorMeanActive() && !zblPriorMeanActive()) return;
+    const bool write_energy_column =
+        observation.E.rows() == observation.R.rows() &&
+        observation.E.cols() >= 1;
+    const bool write_energy_row = observation.E.rows() == 1 &&
+                                  observation.E.cols() == observation.R.rows();
+    const bool write_gradient = observation.G.rows() == observation.R.rows() &&
+                                observation.G.cols() == observation.R.cols();
+    if ((observation.E.size() > 0 && !write_energy_column &&
+         !write_energy_row) ||
+        (observation.G.size() > 0 && !write_gradient))
+        throw std::logic_error(
+            "physical prior mean cannot be added to this observation");
+    const bool write_energy = write_energy_column || write_energy_row;
+    if (!write_energy && !write_gradient) return;
+    for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        if (!samplePhysicalPriorMean(observation.R.row(row).transpose(), energy,
+                                     gradient))
+            throw std::logic_error(
+                "physical prior mean disappeared during composition");
+        if (write_energy_column)
+            observation.E(row, 0) += energy;
+        else if (write_energy_row)
+            observation.E(0, row) += energy;
+        if (write_gradient) observation.G.row(row) += gradient.transpose();
+    }
+}
+
 void GaussianProcessRegression::subtractPriorMeanFromTargets(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
-    if (secant_quadratic_prior_active_) {
+    if (secant_quadratic_prior_active_)
         applySecantQuadraticPrior(positions, energy_count, targets);
-        return;
-    }
     if (ffPriorMeanActive()) {
         ff_prior_mean_->subtractFromTargets(positions, energy_count, targets);
         return;
@@ -824,6 +904,7 @@ void GaussianProcessRegression::addPriorMeanToObservation(
 {
     if (secant_quadratic_prior_active_) {
         addSecantQuadraticPrior(observation);
+        addPhysicalPriorToObservation(observation);
         return;
     }
     if (ffPriorMeanActive()) {
@@ -841,10 +922,6 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
     energy = 0.0;
     gradient = Eigen::VectorXd::Zero(positions.size());
     if (secant_quadratic_prior_active_) {
-        if (ffPriorMeanActive() || zblPriorMeanActive())
-            throw std::invalid_argument(
-                "secant quadratic mean cannot be combined with another GP "
-                "prior mean");
         if (positions.size() != secant_reference_position_.size() ||
             !positions.allFinite())
             throw std::logic_error(
@@ -859,6 +936,18 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
             throw std::runtime_error(
                 "secant quadratic mean produced a non-finite target");
         ++secant_quadratic_prior_uses_;
+        if (ffPriorMeanActive()) {
+            const auto evaluation =
+                ff_prior_mean_->evaluate(positions.transpose());
+            energy += evaluation.energy;
+            gradient += evaluation.gradient.transpose();
+            return;
+        }
+        if (!zblPriorMeanActive()) return;
+        const auto evaluation =
+            zbl_prior_mean_->evaluate(positions.transpose());
+        energy += evaluation.energy;
+        gradient += evaluation.gradient.transpose();
         return;
     }
     if (ffPriorMeanActive()) {
@@ -893,18 +982,13 @@ void GaussianProcessRegression::residualEnergyStatistics(
     double sum = 0.0;
     double sumsq = 0.0;
     maximum = -std::numeric_limits<double>::infinity();
-    if (secant_quadratic_prior_active_ &&
-        (ffPriorMeanActive() || zblPriorMeanActive()))
-        throw std::invalid_argument(
-            "secant quadratic mean cannot be combined with another GP prior "
-            "mean");
+    const bool rows_match = observation.R.rows() == n;
     const bool subtract_secant =
-        secant_quadratic_prior_active_ && observation.R.rows() == n &&
+        secant_quadratic_prior_active_ && rows_match &&
         observation.R.cols() == secant_reference_position_.size();
-    const bool subtract_ff =
-        !subtract_secant && ffPriorMeanActive() && observation.R.rows() == n;
-    const bool subtract_zbl = !subtract_secant && !subtract_ff &&
-                              zblPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_ff = ffPriorMeanActive() && rows_match;
+    const bool subtract_zbl =
+        !subtract_ff && zblPriorMeanActive() && rows_match;
     for (Eigen::Index i = 0; i < n; ++i) {
         double energy = observation.E(i);
         if (subtract_secant) {
@@ -913,7 +997,8 @@ void GaussianProcessRegression::residualEnergyStatistics(
             energy -= secant_reference_energy_ +
                       secant_reference_gradient_.dot(displacement) +
                       0.5 * displacement.dot(secant_hessian_ * displacement);
-        } else if (subtract_ff)
+        }
+        if (subtract_ff)
             energy -= ff_prior_mean_->energy(observation.R.row(i));
         else if (subtract_zbl)
             energy -= zbl_prior_mean_->energy(observation.R.row(i));

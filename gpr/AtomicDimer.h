@@ -2763,11 +2763,17 @@ private:
     LocalPotentialReference* local_potential_reference_ = nullptr;
     gpr::optim::SecantHessianConfig secant_config_;
     gpr::optim::SecantHessian secant_hessian_;
+    std::vector<gpr::optim::SecantForceSample> secant_force_samples_;
     gpr::optim::SecantCurvatureCounts secant_counts_;
     std::size_t secant_pairs_checked_ = 0;
     bool secant_probe_in_progress_ = false;
     void syncSecantQuadraticPrior();
     void recordTrueForceSecant(const gpr::Observation& observation);
+    void rememberSecantForceSample(const Eigen::VectorXd& position,
+                                   const Eigen::VectorXd& gradient,
+                                   double energy);
+    [[nodiscard]] Eigen::VectorXd secantQuadraticHessianAction(
+        const Eigen::VectorXd& direction) const;
     void purchaseSecantConsistency(pot::PotentialWrapper& potential);
     void seedOrientationFromSecant(gpr::Coord& orient) const;
 };

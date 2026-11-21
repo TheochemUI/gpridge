@@ -111,7 +111,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
 | `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the dimer and the measured P-RFO walk. One of bfgs, sr1, bofill. Default bofill. The summary always prints the secant counters. |
 | `--secant-hessian-consistency [<BOOL>]` | bool | `false` | Compare the GP Hessian action with the true-force secant and buy one force probe when they disagree. Default false. |
-| `--secant-quadratic-mean [<BOOL>]` | bool | `false` | Use the accepted secant quadratic as the GP prior mean. Default false. |
+| `--secant-quadratic-mean [<BOOL>]` | bool | `false` | Use the accepted secant quadratic as the GP prior mean, added to a ZBL or Morse prior when that prior is on. Default false. |
 | `--secant-seed-curvature [<BOOL>]` | bool | `false` | Seed the dimer orientation, the measured P-RFO Hessian and the surrogate index probe from the true-force secant. Default false. |
 | `--secant-consistency-tolerance <FRACTION>` | float | `0.25` | Relative directional mismatch that still trusts the GP curvature. Default 0.25. |
 | `--secant-fd-step <ANGSTROM>` | float | `1e-3` | One-sided true-force displacement bought when the GP curvature is untrusted. Default 0.001. |

@@ -9,6 +9,8 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include "gpr/optimization/SecantHessian.h"
 
@@ -137,6 +139,40 @@ inline void seedHessianOnSecantRange(Eigen::MatrixXd& model,
     model = complement * model * complement +
             span * values.asDiagonal() * span.transpose();
     model = 0.5 * (model + model.transpose());
+}
+
+/// One true-force geometry, kept so a quadratic mean can be refitted to the
+/// residual of a prior that is configured after the measurement.
+struct SecantForceSample {
+    Eigen::VectorXd position;
+    Eigen::VectorXd gradient;
+    double energy = 0.0;
+};
+
+/// Fit q to (E - m, F - grad m). `prior` writes the exact prior energy and
+/// Cartesian gradient at a geometry. The returned secant is the production
+/// residual quadratic.
+template <class Prior>
+[[nodiscard]] SecantHessian secantFittedToResidual(
+    SecantHessianMethod method, const std::vector<SecantForceSample>& samples,
+    Prior&& prior)
+{
+    SecantHessian secant(method);
+    SecantCurvatureCounts counts;
+    for (const SecantForceSample& sample: samples) {
+        double prior_energy = 0.0;
+        Eigen::VectorXd prior_gradient;
+        prior(sample.position, prior_energy, prior_gradient);
+        if (!std::isfinite(prior_energy) ||
+            prior_gradient.size() != sample.gradient.size() ||
+            !prior_gradient.allFinite())
+            throw std::runtime_error(
+                "secant quadratic mean requires a finite prior gradient");
+        recordSecantObservation(secant, sample.position,
+                                sample.gradient - prior_gradient,
+                                sample.energy - prior_energy, counts);
+    }
+    return secant;
 }
 
 }  // namespace gpr::optim
