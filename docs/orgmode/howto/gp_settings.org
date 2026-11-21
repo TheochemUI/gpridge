@@ -55,6 +55,7 @@ changed. The model itself is described in
 | Adaptive pruning           | =--gp-adaptive-prune BOOL= (=gprn=)                      | none                              | none                          | true                                    |
 | Training-set ceiling       | =--gp-adaptive-prune-max N= (=gprn=)                     | none                              | none                          | 0 (unbounded)                           |
 | Resolution deduplication   | =--gp-resolution-dedup BOOL= (=gprn=)                    | none                              | none                          | true                                    |
+| Endpoint-symmetry rows     | =--gp-endpoint-symmetry BOOL= (=gprn=)                   | none                              | none                          | false                                   |
 | Isolated molecule          | =--gp-nonperiodic BOOL= (both)                           | none                              | none                          | false                                   |
 
 The Python defaults for the optimizer tolerance and the noise terms come
@@ -433,6 +434,9 @@ the solve is cubic in it.
 - =--gp-resolution-dedup true= (default) admits an acquisition as a
   training row only if it lies farther from every row than the model can
   resolve. Every acquisition still reaches the observation archive.
+- =--gp-endpoint-symmetry true= adds, for a degenerate rearrangement, the
+  symmetry image of every oracle row. It raises the row count, up to twice,
+  for no oracle call.
 
 * Check a change against the oracle
 
