@@ -2545,6 +2545,13 @@ public:
     {
         hssvd_variance_calibration_factor_ = factor;
     }
+    // Sets y_scale_ alone, without the validation of restoreOutputTransform
+    // and without invalidating the factor, so a report can be asked for at a
+    // scale no fit produces.
+    void setOutputScaleForTesting(double scale) noexcept
+    {
+        y_scale_ = scale;
+    }
     [[nodiscard]] double totalPosteriorNoiseVarianceForTesting() const noexcept
     {
         return totalPosteriorNoiseVariance();
@@ -4662,6 +4669,18 @@ private:
     // data defines a scale.
     double y_mean_ = 0.0;
     double y_scale_ = 1.0;
+    // y_scale_ is exactly 1 when output normalization is disabled, and the
+    // training and physical units then coincide. Any other value converts
+    // between them only when it is finite and positive and its square is a
+    // finite normal binary64.
+    [[nodiscard]] bool outputScaleConvertsUnits() const noexcept
+    {
+        if (y_scale_ == 1.0) return true;
+        if (!std::isfinite(y_scale_) || !(y_scale_ > 0.0)) return false;
+        const double scale_squared = y_scale_ * y_scale_;
+        return std::isfinite(scale_squared) &&
+               scale_squared >= std::numeric_limits<double>::min();
+    }
     [[nodiscard]] double outputVarianceScaleSquared() const noexcept
     {
         if (!std::isfinite(y_scale_) || !(y_scale_ > 0.0)) return 1.0;

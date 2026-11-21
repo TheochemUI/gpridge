@@ -17890,6 +17890,61 @@ TEST_F(HssvdVarianceCancellationTest,
     this->setHssvdVarianceCalibrationFactorForTesting(1.0);
 }
 
+// The noise report converts to gpr_model_get_sigma2 units through y_scale^2.
+// y_scale = 1 is disabled normalization and reports the training values in
+// their own units. A scale that is not finite and positive, or whose square
+// overflows or falls below the normal binary64 range, has no units to report
+// in: the report used to fall back to 1 there and returned training-unit
+// values as physical ones. It is rejected now.
+TEST_F(HssvdVarianceCancellationTest,
+       BorderedNoiseReportRejectsAnOutputScaleWithoutUnits)
+{
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0, true);
+    ASSERT_TRUE(trained.built);
+    const double y_scale = this->outputScale();
+    ASSERT_NE(y_scale, 1.0);
+    const gpr::BorderedNoiseReport training =
+        this->hssvdBasisForTesting().borderedNoiseReport(
+            this->totalPosteriorNoiseVarianceForTesting());
+    ASSERT_TRUE(std::isfinite(training.certificate_gap));
+
+    gpr::BorderedNoiseReport normalized;
+    ASSERT_TRUE(this->tryBorderedNoiseReport(normalized));
+    const auto scale =
+        gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(
+            y_scale, 1.0);
+    ASSERT_TRUE(scale.valid);
+    EXPECT_EQ(normalized.floored,
+              gpr::extended::scaledLowerBound(training.floored, scale));
+
+    this->setOutputScaleForTesting(1.0);
+    gpr::BorderedNoiseReport disabled;
+    ASSERT_TRUE(this->tryBorderedNoiseReport(disabled));
+    const auto unit =
+        gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(1.0,
+                                                                          1.0);
+    ASSERT_TRUE(unit.valid);
+    EXPECT_EQ(disabled.floored,
+              gpr::extended::scaledLowerBound(training.floored, unit));
+    EXPECT_EQ(disabled.certificate_gap,
+              gpr::extended::scaledUpperBound(training.certificate_gap, unit));
+
+    const double inf = std::numeric_limits<double>::infinity();
+    for (const double invalid:
+         {std::numeric_limits<double>::quiet_NaN(), inf, -inf, 0.0, -0.0, -2.0,
+          1.0e200, std::numeric_limits<double>::max(), 1.0e-200,
+          std::numeric_limits<double>::denorm_min()}) {
+        SCOPED_TRACE(testing::Message()
+                     << "y_scale " << std::setprecision(17) << invalid);
+        this->setOutputScaleForTesting(invalid);
+        gpr::BorderedNoiseReport report;
+        EXPECT_THROW((void)this->tryBorderedNoiseReport(report),
+                     std::domain_error);
+    }
+    this->setOutputScaleForTesting(y_scale);
+}
+
 TEST_F(HssvdVarianceCancellationTest,
        CancellationIsFlooredOnlyWhereTheEnclosureAllowsAndNeverHidden)
 {
