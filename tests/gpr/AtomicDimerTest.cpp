@@ -13329,5 +13329,191 @@ TEST(ResolvedLostProgressTest, ResolvedForceDoesNotRequestAnotherOracle)
               atmd::DimerResidualGlobalizationAction::AcceptBacktrackedTrial);
 }
 
+void AtomicDimerTest::verifyFailedRetractionRejectsCartesianTrial()
+{
+    initializeRecoveryCommunicator();
+    gpr::Coord anchor(1, 12);
+    anchor << 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.45, 0.0, 2.0, 1.0, 0.0;
+
+    auto initFourAtomDimer = [&](double es_threshold) {
+        gpr::InputParameters params;
+        params.dimer_sep.value = 0.01;
+        params.method_rot.value = "LBFGS_alg";
+        params.method_trans.value = "LBFGS_alg";
+        params.param_trans.value[0] = 0.10;
+        params.param_trans.value[1] = 0.10;
+        params.T_dimer.value = 0.01;
+        params.T_anglerot_init.value = 0.0873;
+        params.T_anglerot_gp.value = 3.14;
+        params.initrot_nogp.value = 1;
+        params.num_iter_initrot.value = 0;
+        params.num_iter_rot_gp.value = 0;
+        params.divisor_T_dimer_gp.value = 10;
+        params.disp_max.value = 0.5;
+        params.ratio_at_limit.value = 0.666666666666667;
+        params.num_bigiter.value = 1;
+        params.num_iter.value = 2;
+        params.islarge_num_iter.value = 0;
+        params.gp_sigma2.value = 1e-8;
+        params.jitter_sigma2.value = 1e-6;
+        params.sigma2.value = 1e-8;
+        params.magnSigma2.value = 0.0;
+        params.constSigma2.value = 0.0;
+        params.prior_mu.value = 0;
+        params.prior_nu.value = 20;
+        params.prior_s2.value = 1;
+        params.optimization_alg.value = "SCG_opt";
+        params.max_iter.value = 10;
+        params.tolerance_func.value = 1e-4;
+        params.tolerance_sol.value = 1e-4;
+        params.lambda_limit.value = 1e20;
+        params.lambda.value = 10.0;
+        params.check_derivative.value = "false";
+        params.es_dist_metric.value = DistanceMetricType::EMD;
+        params.es_threshold.value = es_threshold;
+        params.fps_metric.value = DistanceMetricType::EMD;
+        params.fps_history.value = 5;
+        params.rot_opt.value = "lbfgs";
+        params.use_prune.value = false;
+        params.rotation_removal_projection_threshold.value =
+            std::numeric_limits<double>::infinity();
+
+        gpr::AtomsConfiguration config;
+        config.positions = anchor;
+        config.is_frozen.resize(1, 4);
+        config.is_frozen.setConstant(MOVING_ATOM);
+        config.id.resize(1, 4);
+        config.id << 0, 1, 2, 3;
+        config.type.resize(1, 4);
+        config.type.setZero();
+        config.atomicNrs.resize(1, 4);
+        config.atomicNrs.setConstant(1);
+        config.pairtype.resize(1, 6);
+        config.pairtype.setZero();
+        config.n_pt = 1;
+        config.atoms_mov.resize(4);
+        config.atoms_mov.type.resize(1, 4);
+        config.atoms_mov.type.setZero();
+        for (Eigen::Index atom = 0; atom < 4; ++atom) {
+            gpr::coord::set(config.atoms_mov.positions, 0, atom,
+                            {anchor(0, 3 * atom + 0), anchor(0, 3 * atom + 1),
+                             anchor(0, 3 * atom + 2)});
+        }
+
+        gpr::Observation init_obs;
+        gpr::Observation init_mid;
+        init_mid.R = anchor;
+        gpr::Coord orient = gpr::Coord::Zero(1, 12);
+        orient(0, 10) = 1.0;
+        dimer.initialize(params, init_obs, init_mid, orient, config);
+        dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+        dimer.setUseRgminTranslation(false);
+        dimer.setUseHssvdAnalyticCurvature(false);
+    };
+
+    initFourAtomDimer(1.0);
+    gpr::Coord delta = gpr::Coord::Zero(1, 12);
+    delta(0, 10) = -0.10;
+
+    gpr::Coord proposed = anchor + delta;
+    EXPECT_FALSE(retractTranslationForTest(anchor, proposed));
+    EXPECT_TRUE(proposed.isApprox(anchor, 1.0e-14));
+
+    gpr::Coord sym_anchor(1, 12);
+    sym_anchor << -1.0, 0.05, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.05, 0.0;
+    gpr::Coord sym_delta = gpr::Coord::Zero(1, 12);
+    sym_delta(0, 1) = 0.05;
+    sym_delta(0, 10) = -0.05;
+    gpr::Observation midpoint;
+    midpoint.R = sym_anchor;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, 12);
+    const Eigen::VectorXd escape = sym_delta.row(0).transpose().normalized();
+    std::size_t escape_calls = 0;
+    pot::PotentialWrapper escape_oracle([&](long n, const double*, const int*,
+                                            double* forces, double* energy,
+                                            double*, const double*) {
+        ++escape_calls;
+        *energy = -1.0;
+        std::fill(forces, forces + 3 * n, 0.0);
+    });
+    gpr::Observation recovery = midpoint;
+    const bool escaped = dimer.descendMeasuredNegativeMode(
+        midpoint, escape, 60.0, sym_delta.norm(), escape_oracle, recovery);
+    EXPECT_FALSE(escaped);
+    EXPECT_EQ(totalRecoveryCalls(escape_calls), 0u);
+    EXPECT_TRUE(recovery.R.isApprox(sym_anchor, 1.0e-14));
+
+    auto fitFourAtomSurface = [&](double minimum_y) {
+        gpr::Observation training;
+        for (double y: {0.80, 0.90, 1.00, 1.10, 1.20}) {
+            gpr::Observation row;
+            row.R = anchor;
+            row.R(0, 10) = y;
+            const double disp = y - minimum_y;
+            row.E = gpr::FieldMatrixd::Constant(1, 1, 0.5 * disp * disp);
+            row.G = gpr::Coord::Zero(1, 12);
+            row.G(0, 10) = disp;
+            training.append(row);
+        }
+        setObservedDataAndFitGPR(training);
+        dimer.markGPRModelOptimizedForObservedData();
+    };
+
+    initFourAtomDimer(1.0);
+    fitFourAtomSurface(1.10);
+    dimer.max_iter_new_pairs.outer = 1;
+    dimer.divisor_stop_criteria_gpr = 1.0e-6;
+    gpr::Observation inner_mid;
+    inner_mid.R = anchor;
+    inner_mid.E = gpr::FieldMatrixd::Constant(1, 1, 0.5 * 0.10 * 0.10);
+    inner_mid.G = gpr::Coord::Zero(1, 12);
+    inner_mid.G(0, 10) = -0.10;
+    gpr::Coord orient = gpr::Coord::Zero(1, 12);
+    orient(0, 10) = 1.0;
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    (void)performRotationAndTranslationWithGPR(
+        1.0e-6, inner_mid, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+    EXPECT_TRUE(inner_mid.R.isApprox(anchor, 1.0e-14));
+    EXPECT_TRUE(R_new.isApprox(anchor, 1.0e-14));
+
+    initFourAtomDimer(1.0e-14);
+    fitFourAtomSurface(1.00);
+    dimer.max_iter_new_pairs.outer = 1;
+    dimer.divisor_stop_criteria_gpr = 1.0e-6;
+    gpr::Observation rescue_mid;
+    rescue_mid.R = anchor;
+    rescue_mid.E = gpr::FieldMatrixd::Constant(1, 1, 0.5 * 0.10 * 0.10);
+    rescue_mid.G = gpr::Coord::Zero(1, 12);
+    rescue_mid.G(0, 10) = -0.10;
+    std::vector<Eigen::VectorXd> rescue_measured;
+    pot::PotentialWrapper rescue_oracle([&](long n, const double* r, const int*,
+                                            double* force, double* energy,
+                                            double*, const double*) {
+        rescue_measured.emplace_back(
+            Eigen::Map<const Eigen::VectorXd>(r, 3 * n));
+        const double disp = r[10] - 1.10;
+        *energy = 0.5 * disp * disp;
+        std::fill(force, force + 3 * n, 0.0);
+        force[10] = -disp;
+    });
+    dimer.performGPRIterations(rescue_mid, orient, rescue_oracle);
+    EXPECT_EQ(rescue_measured.size(), 1u);
+    EXPECT_TRUE(
+        rescue_measured.front().isApprox(anchor.row(0).transpose(), 1.0e-12));
+}
+
+TEST_F(AtomicDimerTest, FailedRetractionRejectsCartesianTrial)
+{
+    verifyFailedRetractionRejectsCartesianTrial();
+}
+
 } /* namespace tests */
 } /* namespace gpr */

@@ -1460,8 +1460,8 @@ private:
                                   gpr::LBFGSInfo& trans_info,
                                   gpr::Coord& R_new);
     /// Sella MaxInternalStep + Gauss-Newton retraction onto the
-    /// linearized internals of ~R~. Leaves ~R_new~ unchanged if the
-    /// chart cannot be built.
+    /// linearized internals of ~R~. Resets ~R_new~ to ~R~ and returns
+    /// false when retraction fails.
     bool retractTranslation(const gpr::Coord& R, gpr::Coord& R_new,
                             bool* measured_boundary = nullptr);
     /// Apply the internal-coordinate retraction without a GP radius.

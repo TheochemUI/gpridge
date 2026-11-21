@@ -2367,6 +2367,7 @@ bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
     // retraction would differ at roundoff.
     const auto propose = [&](double displacement, const gpr::Coord& previous,
                              gpr::Observation& observation) {
+        bool retracted = true;
         if (rank == 0) {
             observation.R = midpoint.R + displacement * escape.transpose();
             gpr::LBFGSInfo step_info;
@@ -2374,12 +2375,17 @@ bool AtomicDimer::descendMeasuredNegativeMode(const gpr::Observation& midpoint,
             // radius controls surrogate proposals only.
             (void)limitTranslationGeometry(midpoint.R, step_info,
                                            observation.R);
-            (void)retractTranslationGeometry(midpoint.R, observation.R);
-            (void)limitTranslationGeometry(midpoint.R, step_info,
-                                           observation.R);
+            if (midpoint.R.cols() >= 6 &&
+                !retractTranslationGeometry(midpoint.R, observation.R)) {
+                observation.R = midpoint.R;
+                retracted = false;
+            } else {
+                (void)limitTranslationGeometry(midpoint.R, step_info,
+                                               observation.R);
+            }
         }
         broadcastDenseMatrix(observation.R);
-        return broadcastBool(observation.R.allFinite() &&
+        return broadcastBool(retracted && observation.R.allFinite() &&
                              !dimerGeometriesCoincide(observation.R, previous));
     };
     const auto downhill = [](const gpr::Observation& observation,
@@ -4554,12 +4560,19 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
     if (R.rows() != 1 || R_new.rows() != 1 || R.cols() != R_new.cols() ||
         R.cols() < 6 || R.cols() % 3 != 0 || !R.allFinite() ||
         !R_new.allFinite()) {
+        if (R.rows() == 1 && R.cols() >= 6 && R.cols() % 3 == 0 &&
+            R.allFinite()) {
+            R_new = R;
+        }
         return false;
     }
     const int n_atoms = static_cast<int>(R.cols() / 3);
     const Eigen::VectorXd positions = R.row(0).transpose();
     const Eigen::VectorXd step = (R_new - R).row(0).transpose();
-    if (step.norm() == 0.0) return false;
+    if (step.norm() == 0.0) {
+        R_new = R;
+        return false;
+    }
     std::array<double, 9> cell{};
     std::copy_n(atoms_config.cell, cell.size(), cell.begin());
     std::vector<char> moving(static_cast<std::size_t>(n_atoms), 1);
@@ -4574,7 +4587,10 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
         auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
             n_atoms, positions, moving, gpr::geometry::BondGraphKind::Gabriel,
             cell);
-        if (primitives.empty()) return false;
+        if (primitives.empty()) {
+            R_new = R;
+            return false;
+        }
         const gpr::geometry::InternalCoordinateSet coords(
             n_atoms, std::move(moving), std::move(primitives), cell);
         const Eigen::VectorXd retracted =
@@ -4582,26 +4598,34 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
         if (retracted.size() != positions.size() || !retracted.allFinite()) {
             log_man << "Internal-coordinate retraction failed; the trial "
                        "was not replaced.\n";
+            R_new = R;
             return false;
         }
-        if ((retracted.array() == positions.array()).all()) return false;
+        if ((retracted.array() == positions.array()).all()) {
+            R_new = R;
+            return false;
+        }
         R_new.row(0) = retracted.transpose();
         return true;
     } catch (const gpr::geometry::InternalCoordinateRetractionFailed&) {
         log_man << "Internal-coordinate retraction failed; the trial "
                    "was not replaced.\n";
+        R_new = R;
         return false;
     } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
         log_man << "Internal-coordinate retraction failed; a primitive is "
                    "undefined and the trial was not replaced.\n";
+        R_new = R;
         return false;
     } catch (const std::invalid_argument&) {
         log_man << "Internal-coordinate retraction failed; the trial "
                    "was not replaced.\n";
+        R_new = R;
         return false;
     } catch (const std::runtime_error&) {
         log_man << "Internal-coordinate retraction failed; the trial "
                    "was not replaced.\n";
+        R_new = R;
         return false;
     }
 }
@@ -5040,6 +5064,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                                &measured_retraction_boundary)) {
             log_man << "Retracted the inner trial onto the linearized "
                        "internal-coordinate chart.\n";
+        } else if (middle_point.R.cols() >= 6) {
+            R_new = middle_point.R;
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            log_man << "Stopped the relaxation phase after " << inner_iter + 1
+                    << " inner iterations: internal-coordinate retraction "
+                       "failed; rejected the Cartesian trial.\n";
+            break;
         }
 
         // Condition-driven cycle terminality: if the deterministic
@@ -8468,7 +8500,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            step_info, R_step);
             if (R_step.size() == middle_point.R.size() && R_step.allFinite()) {
                 (void)limitTranslation(middle_point.R, step_info, R_step);
-                (void)retractTranslation(middle_point.R, R_step);
+                if (middle_point.R.cols() >= 6 &&
+                    !retractTranslation(middle_point.R, R_step)) {
+                    R_step = middle_point.R;
+                }
             }
             if (R_step.size() == middle_point.R.size() && R_step.allFinite() &&
                 !dimerGeometriesCoincide(R_step, middle_point.R)) {
