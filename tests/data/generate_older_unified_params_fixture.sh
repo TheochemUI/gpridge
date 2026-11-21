@@ -7,7 +7,7 @@ if ! command -v capnp >/dev/null 2>&1; then
 fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-schema_commit="${1:-78b19b383}"
+schema_commit="${1:-78b19b38305d4469994702ef7e5ba276a79128e1}"
 output_bin="${repo_root}/tests/data/older-unified-params.bin"
 
 tmpdir="$(mktemp -d)"

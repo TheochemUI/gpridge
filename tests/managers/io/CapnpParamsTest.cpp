@@ -24,41 +24,54 @@ namespace tests {
 
 namespace {
 
-std::size_t rootPointerCount(const std::string& path)
-{
-    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) throw std::runtime_error("Could not open fixture: " + path);
+class MappedFixture {
+public:
+    explicit MappedFixture(const std::string& path)
+    {
+        fd_ = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd_ < 0)
+            throw std::runtime_error("Could not open fixture: " + path);
 
-    struct stat file_stats { };
-    if (fstat(fd, &file_stats) < 0) {
-        close(fd);
-        throw std::runtime_error("Could not stat fixture: " + path);
+        struct stat file_stats { };
+        if (fstat(fd_, &file_stats) < 0) {
+            throw std::runtime_error("Could not stat fixture: " + path);
+        }
+
+        if (file_stats.st_size <= 0 ||
+            file_stats.st_size % static_cast<off_t>(sizeof(capnp::word)) != 0) {
+            throw std::runtime_error(
+                "Fixture must contain complete Cap'n Proto words: " + path);
+        }
+
+        size_ = static_cast<std::size_t>(file_stats.st_size);
+        mapped_ = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_, 0);
+        if (mapped_ == MAP_FAILED) {
+            mapped_ = nullptr;
+            throw std::runtime_error("Could not map fixture: " + path);
+        }
     }
 
-    if (file_stats.st_size <= 0 ||
-        file_stats.st_size % static_cast<off_t>(sizeof(capnp::word)) != 0) {
-        close(fd);
-        throw std::runtime_error(
-            "Fixture must contain complete Cap'n Proto words: " + path);
+    ~MappedFixture()
+    {
+        if (mapped_ != nullptr) munmap(mapped_, size_);
+        if (fd_ >= 0) close(fd_);
     }
 
-    const std::size_t size = static_cast<std::size_t>(file_stats.st_size);
-    const void* mapped = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
-    if (mapped == MAP_FAILED) {
-        close(fd);
-        throw std::runtime_error("Could not map fixture: " + path);
+    MappedFixture(const MappedFixture&) = delete;
+    MappedFixture& operator=(const MappedFixture&) = delete;
+
+    [[nodiscard]] kj::ArrayPtr<const capnp::word> words() const
+    {
+        return kj::ArrayPtr<const capnp::word>(
+            static_cast<const capnp::word*>(mapped_),
+            size_ / sizeof(capnp::word));
     }
 
-    const auto words = kj::ArrayPtr<const capnp::word>(
-        static_cast<const capnp::word*>(mapped), size / sizeof(capnp::word));
-    capnp::FlatArrayMessageReader reader(words);
-    const auto any =
-        reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
-    const std::size_t pointer_count = any.getPointerSection().size();
-    munmap(const_cast<void*>(mapped), size);
-    close(fd);
-    return pointer_count;
-}
+private:
+    int fd_ = -1;
+    void* mapped_ = nullptr;
+    std::size_t size_ = 0;
+};
 
 template <typename Bounded>
 std::size_t pointerSlots(Bounded bounded)
@@ -256,7 +269,7 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     std::filesystem::remove(path);
 }
 
-TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
+TEST(ParameterLoading, CurrentLayoutBinaryReadsAsUnified)
 {
     capnp::MallocMessageBuilder message;
     auto written = message.initRoot<gpr::schema::InputParameters>();
@@ -272,6 +285,8 @@ TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
         out.write(reinterpret_cast<const char*>(raw.begin()),
                   static_cast<std::streamsize>(raw.size()));
     }
+    capnp::FlatArrayMessageReader reader(bytes);
+    EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
     gpr::io::UnifiedConfigMessage unified(path.string());
     gpr::InputParameters via;
     gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
@@ -286,18 +301,23 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     // schema additions. This is a serialized historical unified message, not a
     // hand-crafted root shape.
     const auto fixture_path = "tests/data/older-unified-params.bin";
-    const std::size_t fixture_root_pointers = rootPointerCount(fixture_path);
+    MappedFixture fixture(fixture_path);
+    capnp::FlatArrayMessageReader reader(fixture.words());
+    const auto any =
+        reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
+    const std::size_t fixture_root_pointers = any.getPointerSection().size();
     const std::size_t legacy_root_pointers =
         pointerSlots(capnp::_::structSize<::InputParameters>().pointers);
     const std::size_t current_root_pointers = pointerSlots(
         capnp::_::structSize<gpr::schema::InputParameters>().pointers);
-    EXPECT_LT(legacy_root_pointers, current_root_pointers);
-    EXPECT_TRUE(fixture_root_pointers == legacy_root_pointers ||
-                (fixture_root_pointers > legacy_root_pointers &&
-                 fixture_root_pointers < current_root_pointers))
+    EXPECT_EQ(legacy_root_pointers, 15);
+    EXPECT_EQ(current_root_pointers, 23);
+    EXPECT_FALSE(legacy_root_pointers > 15 && legacy_root_pointers < 23);
+    EXPECT_TRUE(fixture_root_pointers > 15 && fixture_root_pointers < 23)
         << "fixture root pointer count drifted to " << fixture_root_pointers
         << " (legacy " << legacy_root_pointers << ", current "
         << current_root_pointers << ")";
+    EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
 
     gpr::io::UnifiedConfigMessage unified(fixture_path);
     EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
