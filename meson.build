@@ -492,8 +492,14 @@ elif linalg_backend == 'kokkos'
                         'The Kokkos CUDA installation must export one CUDA architecture',
                     )
                 endif
+                # Every device unit includes KokkosBackend.h, which takes the
+                # execution and memory kinds from the build: the library, its
+                # tests and the benchmarks alike.
                 gpr_optim_cuda_args += [
                     '-std=c++20',
+                    '-DGPR_LINALG_KOKKOS',
+                    '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+                    '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
                     '-DEIGEN_NO_CUDA',
                     '-DEIGEN_NO_HIP',
                     '--extended-lambda',
@@ -563,11 +569,7 @@ elif linalg_backend == 'kokkos'
             ],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
             include_directories: gpr_optim_incdirs,
-            cuda_args: gpr_optim_cuda_args + [
-                '-DGPR_LINALG_KOKKOS',
-                '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
-                '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
-            ],
+            cuda_args: gpr_optim_cuda_args,
             pic: true,
             install: false,
         )

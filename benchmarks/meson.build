@@ -138,7 +138,7 @@ if linalg_backend == 'kokkos'
         dependencies: [gpr_optim_dep, eigen_dep] + kokkos_full_deps,
         include_directories: gpr_optim_incdirs,
         cpp_args: gpr_optim_args,
-        cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+        cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp', install: false,
     )
 endif
