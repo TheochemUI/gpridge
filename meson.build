@@ -2870,6 +2870,7 @@ if get_option('do_install')
         'gpr/neb': [
             'AcquisitionStrategy.h',
             'BandTrace.h',
+            'EndpointSymmetry.h',
             'GPNEB.h',
             'RgsaddleClient.h',
             'RgSellaSaddle.h',
