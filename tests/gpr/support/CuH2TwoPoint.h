@@ -38,7 +38,7 @@ inline AtomsConfiguration cuH2Config(const Observation& train)
     cfg.atoms_froz_active.type.resize(1, 26);
     cfg.atoms_mov.resize(2);
     cfg.atomicNrs.resize(1, 2);
-    cfg.atomicNrs << 29, 1;
+    cfg.atomicNrs << 1, 1;
     cfg.pairtype.resize(2, 2);
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ConfigurationFrozen.dat",

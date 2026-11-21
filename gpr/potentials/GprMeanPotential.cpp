@@ -136,11 +136,23 @@ void GprMeanPotential::validateSystem(long N, const int* atomicNrs,
                                         "atomic numbers do not match GP");
     }
     constexpr double kCellRtol = 1.0e-12;
-    double cell_scale = 1.0;
-    for (int entry = 0; entry < 9; ++entry)
-        cell_scale = std::max(cell_scale, std::abs(config.cell[entry]));
-    const double cell_atol = kCellRtol * cell_scale;
+    // Periodicity is the stored cell: initialize() zeros open axes, and a
+    // nonzero row is a periodic lattice vector. Scale the tolerance by those
+    // rows only. A longer vacuum vector must not widen it, and a cell with
+    // no periodic row has nothing to compare.
     const auto periodic = gpr::geometry::cellPeriodicAxes(config.cell);
+    double cell_scale = 1.0;
+    bool any_periodic = false;
+    for (int row = 0; row < 3; ++row) {
+        if (!periodic[static_cast<std::size_t>(row)]) continue;
+        any_periodic = true;
+        for (int col = 0; col < 3; ++col) {
+            const int entry = 3 * row + col;
+            cell_scale = std::max(cell_scale, std::abs(config.cell[entry]));
+        }
+    }
+    if (!any_periodic) return;
+    const double cell_atol = kCellRtol * cell_scale;
     for (int row = 0; row < 3; ++row) {
         if (!periodic[static_cast<std::size_t>(row)]) continue;
         for (int col = 0; col < 3; ++col) {
