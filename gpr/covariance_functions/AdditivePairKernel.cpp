@@ -637,6 +637,26 @@ Eigen::VectorXd AdditivePairKernel::applyJointCrossCovariance(
     return prepareMean(right_positions, weights)(left_positions);
 }
 
+KernelOperator::MeanHessianPreparation AdditivePairKernel::prepareMeanHessian(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    return [kernel = std::make_shared<const AdditivePairKernel>(*this),
+            basis = std::make_shared<const MeanBasis>(
+                prepareMeanBasis(training, weights))](
+               const Eigen::VectorXd& position) -> HessianAction {
+        if (position.size() != kernel->dof_ || !position.allFinite()) return {};
+        PairFeatures f = kernel->features(position);
+        Eigen::VectorXd value, first, second;
+        kernel->meanDerivatives(f, *basis, value, first, second);
+        return [kernel, f = std::move(f), first = std::move(first),
+                second = std::move(second)](const Eigen::VectorXd& direction,
+                                            Eigen::VectorXd& action) {
+            return kernel->applyMeanHessian(f, first, second, direction,
+                                            action);
+        };
+    };
+}
+
 bool AdditivePairKernel::meanHessianVector(const Coord& training,
                                            const Eigen::VectorXd& weights,
                                            const Eigen::VectorXd& position,
@@ -646,10 +666,17 @@ bool AdditivePairKernel::meanHessianVector(const Coord& training,
     if (position.size() != dof_ || direction.size() != dof_ ||
         !position.allFinite() || !direction.allFinite())
         return false;
-    const MeanBasis basis = prepareMeanBasis(training, weights);
-    const PairFeatures f = features(position);
-    Eigen::VectorXd value, first, second;
-    meanDerivatives(f, basis, value, first, second);
+    const auto action_at = prepareMeanHessian(training, weights)(position);
+    return action_at && action_at(direction, action);
+}
+
+bool AdditivePairKernel::applyMeanHessian(const PairFeatures& f,
+                                          const Eigen::VectorXd& first,
+                                          const Eigen::VectorXd& second,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& action) const
+{
+    if (direction.size() != dof_ || !direction.allFinite()) return false;
     // E(x) = sum_p phi_p(u_p(x)):
     //   H v = sum_p [phi_p'' (du_p . v) du_p + phi_p' (d^2 u_p) v].
     action.setZero(dof_);

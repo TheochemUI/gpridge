@@ -130,6 +130,15 @@ public:
         const Eigen::MatrixXd& left_positions,
         const Eigen::MatrixXd& right_positions,
         const Eigen::VectorXd& weights) const override;
+    /// Closed-form Hessian of the fitted pair processes; the training basis
+    /// is contracted once and each query evaluates its pair derivatives.
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+    [[nodiscard]] bool exactMeanHessian() const noexcept override
+    {
+        return true;
+    }
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
@@ -152,6 +161,11 @@ private:
     void meanDerivatives(const PairFeatures& query, const MeanBasis& basis,
                          Eigen::VectorXd& value, Eigen::VectorXd& first,
                          Eigen::VectorXd& second) const;
+    [[nodiscard]] bool applyMeanHessian(const PairFeatures& query,
+                                        const Eigen::VectorXd& first,
+                                        const Eigen::VectorXd& second,
+                                        const Eigen::VectorXd& direction,
+                                        Eigen::VectorXd& action) const;
 
     std::vector<Pair> pairs_;
     Eigen::VectorXd length_scales_;

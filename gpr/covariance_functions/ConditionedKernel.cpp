@@ -241,6 +241,11 @@ KernelOperator::MeanHessianPreparation ConditionedKernel::prepareMeanHessian(
     return makeKernelMeanHessian(state_->kernel, positions, combined);
 }
 
+bool ConditionedKernel::exactMeanHessian() const noexcept
+{
+    return state_->kernel->exactMeanHessian();
+}
+
 std::pair<Coord, Eigen::VectorXd> ConditionedKernel::meanExpansion(
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
 {

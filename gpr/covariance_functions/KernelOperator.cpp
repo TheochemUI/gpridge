@@ -417,6 +417,21 @@ KernelOperator::MeanHessianMatrixFunction Pullback::prepareMeanHessianMatrix(
         pullbackExpansion(*squared_exponential_, training, weights));
 }
 
+bool Pullback::exactMeanHessian() const noexcept
+{
+    return squared_exponential_->derivative() ==
+               ManifoldEnergyForceKernel::Derivative::Value &&
+           dynamic_cast<const geometry::AffineCoordinateChart*>(&chart()) !=
+               nullptr;
+}
+
+bool Sum::exactMeanHessian() const noexcept
+{
+    for (const auto& kernel: summands_)
+        if (!kernel->exactMeanHessian()) return false;
+    return true;
+}
+
 bool KernelOperator::meanHessianVector(const Coord&, const Eigen::VectorXd&,
                                        const Eigen::VectorXd&,
                                        const Eigen::VectorXd&,

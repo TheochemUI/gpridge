@@ -149,6 +149,12 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
         training, weights));
 }
 
+bool Matern52::exactMeanHessian() const noexcept
+{
+    return dynamic_cast<const geometry::AffineCoordinateChart*>(chart_.get()) !=
+           nullptr;
+}
+
 bool Matern52::meanHessianVector(const Coord& training,
                                  const Eigen::VectorXd& weights,
                                  const Eigen::VectorXd& position,

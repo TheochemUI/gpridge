@@ -839,28 +839,6 @@ void subtractCholeskyCross(linalg::BackendContext& execution,
     }
 }
 
-/// True when every term of the mean Hessian is the kernel's own analytic
-/// contraction. A preparation that only exists by differencing
-/// meanHessianVector is not exact: curved-chart pullbacks and descriptor
-/// kernels take that path, and a sum that contains one of them does too.
-bool ownsExactMeanHessian(const KernelOperator& kernel,
-                          const Eigen::MatrixXd& training,
-                          const Eigen::VectorXd& weights)
-{
-    if (const auto* sum = dynamic_cast<const Sum*>(&kernel)) {
-        if (sum->summands().empty()) return false;
-        for (const auto& term: sum->summands()) {
-            if (!term || !ownsExactMeanHessian(*term, training, weights))
-                return false;
-        }
-        return true;
-    }
-    // Geodesic heat differentiates its pair expansion directly and does not
-    // override prepareMeanHessian, so an empty preparation is not a refusal.
-    if (dynamic_cast<const GeodesicHeat*>(&kernel) != nullptr) return true;
-    return static_cast<bool>(kernel.prepareMeanHessian(training, weights));
-}
-
 }  // namespace
 
 struct GaussianProcessRegression::ActivePosteriorState {
@@ -2431,13 +2409,11 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
                                       state.posterior.weights())
                      : KernelOperator::MeanFunction{};
     state.residual_hessian =
-        state.kernel ? state.kernel->prepareMeanHessian(
-                           state.observations.R, state.posterior.weights())
+        state.kernel ? makeKernelMeanHessian(state.kernel, state.observations.R,
+                                             state.posterior.weights())
                      : KernelOperator::MeanHessianPreparation{};
-    state.residual_hessian_exact = static_cast<bool>(state.residual_hessian);
-    if (state.kernel && !state.residual_hessian)
-        state.residual_hessian = makeKernelMeanHessian(
-            state.kernel, state.observations.R, state.posterior.weights());
+    state.residual_hessian_exact =
+        state.kernel && state.kernel->exactMeanHessian();
     state.mean_weights.resize(0);
     state.background_mean = {};
     state.background_hessian = {};
@@ -2489,13 +2465,9 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         background = std::make_shared<Sexpat>(std::move(primitive));
     state.background_mean =
         makeKernelMean(background, state.mean_positions, state.mean_weights);
-    state.background_hessian = background->prepareMeanHessian(
-        state.mean_positions, state.mean_weights);
-    state.background_hessian_exact =
-        static_cast<bool>(state.background_hessian);
-    if (!state.background_hessian)
-        state.background_hessian = makeKernelMeanHessian(
-            background, state.mean_positions, state.mean_weights);
+    state.background_hessian = makeKernelMeanHessian(
+        background, state.mean_positions, state.mean_weights);
+    state.background_hessian_exact = background->exactMeanHessian();
     state.background_hessian_matrix = background->prepareMeanHessianMatrix(
         state.mean_positions, state.mean_weights);
     const double constant =
@@ -2550,11 +2522,9 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         }
     } else if (Eigen::VectorXd weights;
                auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
-        const auto& positions = full_fit_observations_.R;
-        auto prepare = kernel->prepareMeanHessian(positions, weights);
-        exact = static_cast<bool>(prepare);
-        if (!prepare)
-            prepare = makeKernelMeanHessian(kernel, positions, weights);
+        const auto prepare =
+            makeKernelMeanHessian(kernel, full_fit_observations_.R, weights);
+        exact = kernel->exactMeanHessian();
         prepared = prepare(R.row(0).transpose());
         add_physical_prior = static_cast<bool>(prepared);
     }
@@ -2673,13 +2643,14 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
             if (*exact && state.kernel) hessian += residual;
         }
     } else if (Eigen::VectorXd weights; !atomic_environment_model_) {
-        if (auto kernel = mapSexpatMeanKernel(dof, weights)) {
+        if (auto kernel = mapSexpatMeanKernel(dof, weights);
+            kernel && kernel->exactMeanHessian()) {
             const auto& positions = full_fit_observations_.R;
             auto dense = kernel->prepareMeanHessianMatrix(positions, weights);
-            auto prepare = dense
-                               ? KernelOperator::MeanHessianPreparation{}
-                               : kernel->prepareMeanHessian(positions, weights);
-            if (dense || prepare) exact = exact_term(dense, prepare, hessian);
+            auto prepare =
+                dense ? KernelOperator::MeanHessianPreparation{}
+                      : makeKernelMeanHessian(kernel, positions, weights);
+            exact = exact_term(dense, prepare, hessian);
         }
     }
     if (exact) {
@@ -2741,88 +2712,61 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
     };
 
-    // An active posterior owns the mean. A residual or background without
-    // an analytic contraction cannot be replaced by a stencil here.
-    if (active_posterior_) {
-        if (active_posterior_->mean_weights.size() == 0) return false;
+    // The sources and their order are calculateMeanHessian's: the active
+    // posterior, the mapped kernel (its dense Hessian, else its action), then
+    // the HS-SVD product. Only an exactMeanHessian source answers, and its
+    // refusal is final; neither stencil substitutes.
+    const auto exact_term =
+        [&](const KernelOperator::MeanHessianMatrixFunction& dense,
+            const KernelOperator::MeanHessianPreparation& prepare,
+            Eigen::VectorXd& result) {
+            if (dense) {
+                Eigen::MatrixXd matrix;
+                if (!dense(position, matrix) ||
+                    matrix.rows() != direction.size() ||
+                    matrix.cols() != direction.size())
+                    return false;
+                result = matrix * direction;
+                return true;
+            }
+            if (!prepare) return false;
+            const auto action = prepare(position);
+            return action && action(direction, result) &&
+                   result.size() == direction.size();
+        };
+    Eigen::VectorXd hessian_vector;
+    std::optional<bool> exact;
+    if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
+        active_posterior_->background_hessian) {
         requireActivePosteriorBackground();
         const auto& state = *active_posterior_;
-        if (!state.background_hessian || !state.background_hessian_exact ||
+        if (!state.background_hessian_exact ||
             (state.kernel && !state.residual_hessian_exact))
             return false;
-        auto background = state.background_hessian(position);
-        MeanHessianAction residual;
-        if (state.kernel) {
-            if (!state.residual_hessian) return false;
-            residual = state.residual_hessian(position);
-            if (!residual) return false;
+        Eigen::VectorXd residual;
+        exact = exact_term(state.background_hessian_matrix,
+                           state.background_hessian, hessian_vector) &&
+                (!state.kernel || exact_term(state.residual_hessian_matrix,
+                                             state.residual_hessian, residual));
+        if (*exact && state.kernel) hessian_vector += residual;
+    } else if (Eigen::VectorXd weights;
+               auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
+        if (kernel->exactMeanHessian()) {
+            const auto& positions = full_fit_observations_.R;
+            auto dense = kernel->prepareMeanHessianMatrix(positions, weights);
+            auto prepare =
+                dense ? KernelOperator::MeanHessianPreparation{}
+                      : makeKernelMeanHessian(kernel, positions, weights);
+            exact = exact_term(dense, prepare, hessian_vector);
         }
-        if (!background) return false;
-        Eigen::VectorXd hessian_vector;
-        if (!background(direction, hessian_vector) ||
-            hessian_vector.size() != direction.size())
-            return false;
-        if (residual) {
-            Eigen::VectorXd term;
-            if (!residual(direction, term) || term.size() != direction.size())
-                return false;
-            hessian_vector += term;
-        }
+    }
+    if (exact) {
+        if (!*exact) return false;
         add_prior(hessian_vector);
         return finish(hessian_vector);
     }
-
-    // Chart and geodesic means are not the inverse-distance Sexpat Hessian.
-    // The kernel's own preparation is empty on a curved chart; that refusal
-    // is the result, not a Jacobian stencil.
-    if (sexpat_cov_func && (sexpat_cov_func->usesManifoldChart() ||
-                            sexpat_cov_func->usesGeodesicHeatKernel())) {
-        if (!is_decomposed_succesfully ||
-            uncertainty_mode_ != UncertaintyMode::MAP ||
-            R_matrix.rows() != a.size() || R_matrix.cols() < R.cols() ||
-            a.size() == 0 || a.size() % (R.cols() + 1) != 0)
-            return false;
-        const Eigen::Index count = a.size() / (R.cols() + 1);
-        const Coord training = R_matrix.topRows(count).leftCols(R.cols());
-        const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
-        const auto kernel = sexpat_cov_func->assembledOperator();
-        if (!kernel || !ownsExactMeanHessian(*kernel, training, weights))
-            return false;
-        auto prepare = kernel->prepareMeanHessian(training, weights);
-        if (!prepare && dynamic_cast<const GeodesicHeat*>(kernel.get())) {
-            prepare = [kernel, training, weights](const Eigen::VectorXd& query)
-                -> KernelOperator::HessianAction {
-                if (query.size() != training.cols() || !query.allFinite())
-                    return {};
-                return [kernel, training, weights, query](
-                           const Eigen::VectorXd& tangent,
-                           Eigen::VectorXd& action) {
-                    return kernel->meanHessianVector(training, weights, query,
-                                                     tangent, action);
-                };
-            };
-        }
-        const auto action = prepare ? prepare(position) : MeanHessianAction{};
-        Eigen::VectorXd hessian_vector;
-        if (!action || !action(direction, hessian_vector)) return false;
-        add_prior(hessian_vector);
-        return finish(hessian_vector);
-    }
-
-    if (Eigen::VectorXd weights;
-        auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
-        const auto prepare =
-            kernel->prepareMeanHessian(full_fit_observations_.R, weights);
-        if (!prepare) return false;
-        const auto action = prepare(position);
-        Eigen::VectorXd hessian_vector;
-        if (!action || !action(direction, hessian_vector)) return false;
-        add_prior(hessian_vector);
-        return finish(hessian_vector);
-    }
-
-    Eigen::VectorXd hessian_vector;
-    if (calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
+    if (!active_posterior_ &&
+        calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return finish(hessian_vector);
     return false;
 }

@@ -95,6 +95,15 @@ public:
         return {};
     }
 
+    /// True when every mean Hessian action of this kernel, prepared or
+    /// directional, contracts closed-form derivatives. A kernel that
+    /// differences a chart or descriptor Jacobian, or has no Hessian, is not
+    /// exact, and neither is any composite that contains one.
+    [[nodiscard]] virtual bool exactMeanHessian() const noexcept
+    {
+        return false;
+    }
+
     /// Hessian action of the scalar kernel expansion with joint [E; G]
     /// training coefficients. False denotes an unsupported derivative.
     [[nodiscard]] virtual bool meanHessianVector(
@@ -193,6 +202,9 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
+    /// Exact only when every summand is exact.
+    [[nodiscard]] bool exactMeanHessian() const noexcept override;
+
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
@@ -251,6 +263,9 @@ public:
     [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
+
+    /// Exact on an affine chart. A curved chart differences its Jacobian.
+    [[nodiscard]] bool exactMeanHessian() const noexcept override;
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
@@ -395,6 +410,11 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
+    [[nodiscard]] bool exactMeanHessian() const noexcept override
+    {
+        return true;
+    }
+
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
@@ -466,6 +486,12 @@ class GeodesicHeat : public KernelOperator {
 public:
     explicit GeodesicHeat(
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+
+    /// The pair expansion is differentiated directly.
+    [[nodiscard]] bool exactMeanHessian() const noexcept override
+    {
+        return true;
+    }
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,

@@ -1216,12 +1216,13 @@ public:
     /// is the columns of prepareMeanHessian(R).
     [[nodiscard]] bool calculateMeanHessian(const Coord& R,
                                             Eigen::MatrixXd& hessian);
-    /// Directional curvature v^T H_mu(R) v of the posterior mean. True only
-    /// for an analytic contraction (inverse-distance or affine-chart kernel
-    /// Hessian, spectral block, exact active-posterior sum, geodesic-heat
-    /// pair expansion). A mean without one, and an exact operator that
-    /// refuses the query, returns false. The predicted-gradient stencil is
-    /// not a substitute.
+    /// Directional curvature v^T H_mu(R) v of the posterior mean, from the
+    /// sources calculateMeanHessian uses and in its order. True only for an
+    /// analytic contraction: the spectral block, or kernels that are all
+    /// KernelOperator::exactMeanHessian (an active posterior needs it of
+    /// both its background and its residual). A mean without one, and an
+    /// exact operator that refuses the query, returns false. Neither the
+    /// predicted-gradient stencil nor a Jacobian stencil is a substitute.
     [[nodiscard]] bool calculateExactDirectionalCurvature(
         const Coord& R, const Eigen::VectorXd& direction, double& curvature);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(

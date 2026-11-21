@@ -25,8 +25,10 @@
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/covariance_functions/AdditivePairKernel.h"
 #include "../../../gpr/covariance_functions/ConditionedKernel.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
+#include "../../../gpr/covariance_functions/SpeciesEnvironmentKernel.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/ml/gp/CalibrationBounds.h"
@@ -13335,6 +13337,149 @@ TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
         EXPECT_LT((actual_action - expected_action).norm(),
                   1e-9 * std::max(1.0, expected_action.norm()));
     }
+}
+
+namespace {
+
+std::shared_ptr<const geometry::InternalCoordinateChart> h2BondChart(
+    const Eigen::RowVectorXd& anchor)
+{
+    const auto internals = std::make_shared<geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<geometry::PrimitiveInternal>{
+            geometry::PrimitiveInternal::bond(0, 1)});
+    return std::make_shared<geometry::InternalCoordinateChart>(
+        internals, anchor.transpose());
+}
+
+// One environment per hydrogen, described by the bond length. The
+// descriptor is curved, so the kernel differences its Jacobian.
+std::shared_ptr<const SpeciesEnvironmentKernel> h2BondEnvironmentKernel()
+{
+    const auto descriptor = [](const Eigen::VectorXd& x) {
+        const Eigen::Vector3d bond = x.segment<3>(3) - x.segment<3>(0);
+        const double length = bond.norm();
+        Eigen::MatrixXd jacobian = Eigen::MatrixXd::Zero(6, 1);
+        jacobian.block<3, 1>(0, 0) = -bond / length;
+        jacobian.block<3, 1>(3, 0) = bond / length;
+        AtomicEnvironments environments;
+        environments.atomic_numbers = {1, 1};
+        environments.values = Eigen::MatrixXd::Constant(2, 1, length);
+        environments.jacobians = {jacobian, jacobian};
+        return environments;
+    };
+    return std::make_shared<SpeciesEnvironmentKernel>(
+        descriptor, SpeciesEnvironmentKernel::LengthScales{{1, 0.4}}, 0.3);
+}
+
+}  // namespace
+
+TEST(ActivePosteriorTest, ExactCurvatureRequiresExactResidualAndBackground)
+{
+    Observation full;
+    full.R.resize(6, 6);
+    full.E.resize(6, 1);
+    full.G = Coord::Zero(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i) {
+        const double distance = 0.8 + 0.13 * i;
+        full.R.row(i) = h2ZblPositions(distance);
+        full.E(i, 0) = std::pow(distance - 1.0, 2);
+        full.G(i, 0) = -2.0 * (distance - 1.0);
+        full.G(i, 3) = -full.G(i, 0);
+    }
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.topRows(3);
+    background.G = full.G.topRows(3);
+    const Coord point = h2ZblPositions(1.07);
+    const Eigen::VectorXd direction = Eigen::VectorXd::LinSpaced(6, -0.3, 0.5);
+
+    const auto pair = [] {
+        GaussianProcessRegression reference;
+        configureActivePosteriorModel(reference);
+        return std::make_shared<Sexpat>(std::make_shared<SexpatCF>(
+            reference.getSexpAtCovarianceFunction()));
+    }();
+    const auto curved =
+        std::make_shared<Pullback>(h2BondChart(full.R.row(0)), 0.5, 0.6);
+    const auto additive = std::make_shared<AdditivePairKernel>(
+        makeH2ZblConfig(), Eigen::VectorXd::Constant(1, 0.5), 0.4);
+    const auto affine = std::make_shared<Pullback>(
+        std::make_shared<geometry::AffineCoordinateChart>(
+            full.R.row(0).transpose(), Eigen::MatrixXd(0, 6)),
+        0.5, 0.6);
+    const auto conditioned = [&](std::shared_ptr<const KernelOperator> kernel) {
+        return std::make_shared<ConditionedKernel>(
+            std::move(kernel), background.R.topRows(1),
+            Eigen::VectorXd::Constant(7, 0.001));
+    };
+    using Kernels = std::vector<std::shared_ptr<const KernelOperator>>;
+    struct Case {
+        const char* name;
+        std::shared_ptr<const KernelOperator> residual;
+        bool chart_background;
+        bool exact;
+    };
+    const std::vector<Case> cases = {
+        {"pair+soap",
+         std::make_shared<Sum>(Kernels{pair, h2BondEnvironmentKernel()}), false,
+         false},
+        {"pair+curved pullback", std::make_shared<Sum>(Kernels{pair, curved}),
+         false, false},
+        {"conditioned curved pullback", conditioned(curved), false, false},
+        {"curved pullback+geodesic heat background", nullptr, true, false},
+        {"pair+additive", std::make_shared<Sum>(Kernels{pair, additive}), false,
+         true},
+        {"pair+affine pullback", std::make_shared<Sum>(Kernels{pair, affine}),
+         false, true},
+        {"additive", additive, false, true},
+        {"conditioned affine pullback", conditioned(affine), false, true},
+    };
+    for (const auto& c: cases) {
+        SCOPED_TRACE(c.name);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        if (c.chart_background) {
+            auto& kernel = model.getSexpAtCovarianceFunction();
+            kernel.setManifoldChart(h2BondChart(full.R.row(0)), 0.5);
+            kernel.setGeodesicHeatReferencePath(full.R, 0.4);
+        }
+        model.updateModelWithFullData(background);
+        ASSERT_TRUE(model.isDecomposedSuccessfully());
+        ASSERT_TRUE(model.conditionActivePosterior(full, c.residual));
+
+        // The Hessian action exists either way; exactness is the question.
+        Eigen::VectorXd action;
+        ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(point, direction,
+                                                               action));
+        ASSERT_EQ(action.size(), direction.size());
+        const double contracted = direction.dot(action);
+        ASSERT_TRUE(std::isfinite(contracted));
+
+        double curvature = 0.0;
+        const bool exact = model.calculateExactDirectionalCurvature(
+            point, direction, curvature);
+        EXPECT_EQ(exact, c.exact);
+        if (c.exact) {
+            EXPECT_NEAR(curvature, contracted,
+                        1e-12 * std::max(1.0, std::abs(contracted)));
+        } else {
+            EXPECT_TRUE(std::isnan(curvature));
+        }
+    }
+
+    EXPECT_TRUE(pair->exactMeanHessian());
+    EXPECT_TRUE(affine->exactMeanHessian());
+    EXPECT_FALSE(curved->exactMeanHessian());
+    EXPECT_FALSE(h2BondEnvironmentKernel()->exactMeanHessian());
+    EXPECT_TRUE(
+        std::make_shared<Sum>(Kernels{pair, conditioned(std::make_shared<Sum>(
+                                                Kernels{affine, additive}))})
+            ->exactMeanHessian());
+    EXPECT_FALSE(
+        std::make_shared<Sum>(Kernels{pair, conditioned(std::make_shared<Sum>(
+                                                Kernels{affine, curved}))})
+            ->exactMeanHessian());
 }
 
 TEST(ActivePosteriorTest, MeanDoesNotEvaluateUnusedQueryCovariance)
