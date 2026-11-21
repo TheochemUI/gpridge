@@ -136,6 +136,19 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+# The CUDA toolkit puts a stub of the driver library on the library path so
+# that programs link on a node without a GPU. A test that runs with the stub
+# ahead of the node's driver stops at its first CUDA call ("CUDA driver is a
+# stub library"), so the test step drops the stub directories from the path.
+# No percent sign: EasyBuild expands templates in these strings.
+CUDA_TEST_DRIVER = (
+    "local_cuda_test_driver = (\n"
+    "    'export LD_LIBRARY_PATH=\"$(echo \"$LD_LIBRARY_PATH\" '\n"
+    "    '| tr \":\" \"\\n\" | grep -v \"/stubs$\" | paste -sd: -)\"; '\n"
+    ")\n"
+)
+
+
 def render_recipe(
     tag: str,
     archive: str,
@@ -216,8 +229,12 @@ def render_recipe(
             "                 + preconfigopts + local_cuda_native_file)\n"
             "configopts += ' --native-file=%(builddir)s/kokkos-cuda.ini'\n"
             "prebuildopts = local_cuda_environment + prebuildopts\n"
-            "pretestopts = local_cuda_environment + pretestopts\n"
+            "pretestopts = (local_cuda_environment + CUDA_TEST_DRIVER\n"
+            "               + pretestopts)\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
+        ).replace("CUDA_TEST_DRIVER", "local_cuda_test_driver")
+        template = template.replace(
+            "local_cuda_native_file = (", CUDA_TEST_DRIVER + "local_cuda_native_file = (", 1
         )
         template += RUNPATH_NOTE
     elif cuda is not None:
@@ -226,8 +243,10 @@ def render_recipe(
             "\n# cuSOLVER loads CUDA libraries at runtime; this recipe compiles no CUDA kernels.\n"
             "local_cuda_environment = 'export CUDA_CACHE_PATH=\"%(builddir)s/cuda-cache\"; '\n"
             "preconfigopts = local_cuda_environment + preconfigopts\n"
-            "prebuildopts = local_cuda_environment + prebuildopts\n"
-            "pretestopts = local_cuda_environment + pretestopts\n"
+            + CUDA_TEST_DRIVER
+            + "prebuildopts = local_cuda_environment + prebuildopts\n"
+            "pretestopts = (local_cuda_environment + local_cuda_test_driver\n"
+            "               + pretestopts)\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
         )
     if backend == "scalapack":

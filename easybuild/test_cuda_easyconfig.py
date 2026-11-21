@@ -147,5 +147,30 @@ class KokkosRecipeTest(unittest.TestCase):
             self.recipe("12.9.1")
 
 
+    def test_cuda_tests_drop_the_driver_stub_from_the_library_path(self):
+        import subprocess
+
+        for backend, cuda in (("kokkos", "13.3.0"), ("cusolver", "12.9.1")):
+            text = GEN.render_recipe(
+                "v0.7.0", "gpridge.tar.gz", "0" * 64, backend, cuda=cuda
+            )
+            recipe = {"SYSTEM": "SYSTEM"}
+            exec(compile(text, "generated.eb", "exec"), recipe)
+            driver = recipe["local_cuda_test_driver"]
+            self.assertIn(driver, recipe["pretestopts"])
+            self.assertNotIn("%", driver)
+            path = subprocess.run(
+                ["bash", "-c", driver + 'printf "%s" "$LD_LIBRARY_PATH"'],
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "LD_LIBRARY_PATH": "/a/lib:/cuda/lib64/stubs:/b/lib64",
+                },
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+            self.assertEqual(path, "/a/lib:/b/lib64")
+
+
 if __name__ == "__main__":
     unittest.main()
