@@ -2508,6 +2508,12 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    # Both run under pytest. An interpreter without it (the Python module
+    # of a toolchain stack, say) cannot run them, and they are left out.
+    _pytest_check = run_command(
+        find_program('python3'), '-c', 'import pytest', check: false,
+    )
+    if _pytest_check.returncode() == 0
     test(
         'test_gen_capnp_params',
         find_program('python3'),
@@ -2528,6 +2534,7 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    endif
 endif
 
 if get_option('with_fuzzers')
