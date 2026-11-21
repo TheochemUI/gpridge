@@ -826,6 +826,23 @@ void GaussianProcessRegressionTest::callChartGradientWithoutFactor(
                                  /*serial_per_rank=*/true, nullptr, nullptr);
 }
 
+void GaussianProcessRegressionTest::latchScgStall(
+    gpr::GaussianProcessRegression& model, std::size_t dim)
+{
+    model.scg_stalled_ = true;
+    model.scg_stall_scope_ = {};
+    model.scg_stall_scope_.dim = dim;
+    model.scg_stall_scope_.active_parameters.assign(dim, true);
+}
+
+bool GaussianProcessRegressionTest::scgStallLatched(
+    const gpr::GaussianProcessRegression& model, std::size_t dim)
+{
+    return model.scg_stalled_ && model.scg_stall_scope_.dim == dim &&
+           model.scg_stall_scope_.active_parameters ==
+               std::vector<bool>(dim, true);
+}
+
 TEST_F(GaussianProcessRegressionTest, DiagonalMarginalsMatchFullJointPosterior)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
@@ -12452,6 +12469,67 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel(),
                   heat_weight > 0.0);
     }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       MarginalLikelihoodFitRestoresScgStallLatch)
+{
+    // A MAP fit latched SCG as stalled for its parameter space. The
+    // prior-free fit clears that latch for its own objective and must hand
+    // the caller's latch back, so the next MAP fit still starts on L-BFGS.
+    constexpr int n_train = 5;
+    constexpr int n_coords = 6;
+    const double distances[n_train] = {0.95, 1.05, 1.2, 1.4, 1.7};
+    gpr::Observation observation;
+    observation.R = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    observation.E.resize(n_train, 1);
+    observation.G = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    for (int row = 0; row < n_train; ++row) {
+        const double r = distances[row];
+        observation.R(row, 3) = r;
+        observation.E(row, 0) = 4.0 * (std::pow(r, -12) - std::pow(r, -6));
+        const double dE_dr =
+            4.0 * (-12.0 * std::pow(r, -13) + 6.0 * std::pow(r, -7));
+        observation.G(row, 0) = -dE_dr;
+        observation.G(row, 3) = dE_dr;
+    }
+
+    gpr::AtomsConfiguration atoms;
+    atoms.n_pt = 1;
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype.setZero();
+    atoms.atoms_mov.type.resize(1, 2);
+    atoms.atoms_mov.type.setZero();
+    atoms.is_frozen.resize(1, 2);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.atomicNrs.resize(1, 2);
+    atoms.atomicNrs.setOnes();
+    atoms.id.resize(1, 2);
+    atoms.id << 0, 1;
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-4;
+    params.jitter_sigma2.value = 1e-4;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0.0;
+    params.prior_nu.value = 20.0;
+    params.prior_s2.value = 1.0;
+    params.max_iter.value = 400;
+    params.tolerance_func.value = 1e-3;
+    params.tolerance_sol.value = 1e-3;
+    params.report_level.value = 0;
+    params.optimization_alg.value = "SCG_opt";
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, atoms);
+    model.setHyperparameters(observation, atoms);
+    constexpr std::size_t map_dim = 7;
+    latchScgStall(model, map_dim);
+    ASSERT_TRUE(scgStallLatched(model, map_dim));
+    const auto report = model.optimizeMarginalLikelihood(observation);
+    EXPECT_TRUE(std::isfinite(report.objective));
+    EXPECT_TRUE(scgStallLatched(model, map_dim));
 }
 
 TEST_F(GaussianProcessRegressionTest,
