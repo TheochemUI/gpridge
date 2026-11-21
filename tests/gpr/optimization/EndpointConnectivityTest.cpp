@@ -1069,3 +1069,31 @@ TEST(EndpointConnectivity, MinimumChecksCostLessThanTheCartesianStencil)
     EXPECT_GT(report.calls_endpoint_check, 0);
     EXPECT_GT(report.calls_end_check, 0);
 }
+
+TEST(EndpointConnectivity, FinishedWalkSkipsAConfirmationTheDeadlineCannotHold)
+{
+    // Any finite force is under this tolerance, so each walk is finished
+    // before its confirmation probe. An empty deadline must not start that
+    // probe. The opening sample of the reverse walk is charged to whichever
+    // bucket the forward walk left, which is why the cut is not zero.
+    DoubleWell surface;
+    const double tolerance = 1.0e6;
+    const auto run = [&](const std::function<double()>* left) {
+        const std::function<bool()> stop = [] { return false; };
+        return gpr::optim::reportEndpointConnectivity(
+            surface.geometry(1.0), surface.masses, tolerance,
+            surface.geometry(0.0), surface.geometry(2.0), surface.numbers,
+            [&](const Eigen::VectorXd& x) { return surface(x); }, nullptr,
+            gpr::optim::defaultStencilStep(), left == nullptr ? nullptr : &stop,
+            nullptr, nullptr, left);
+    };
+    const auto full = run(nullptr);
+    const std::function<double()> left = [] { return 0.0; };
+    const auto cut = run(&left);
+    EXPECT_GT(full.calls_end_check, 8);
+    EXPECT_LT(cut.calls_end_check, full.calls_end_check);
+    EXPECT_LE(cut.calls_end_check, 2);
+    EXPECT_FALSE(cut.unresolved);
+    EXPECT_LT(cut.forward_force, tolerance);
+    EXPECT_LT(cut.reverse_force, tolerance);
+}

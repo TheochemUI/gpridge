@@ -1210,7 +1210,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     double hessian_step = defaultStencilStep(),
     const std::function<bool()>* stop = nullptr,
     const std::vector<KnownOracleRow>* known = nullptr,
-    const Eigen::MatrixXd* model_hessian = nullptr)
+    const Eigen::MatrixXd* model_hessian = nullptr,
+    const std::function<double()>* seconds_left = nullptr)
 {
     EndpointConnectivityReport report;
     const Eigen::Index dof = saddle.size();
@@ -1752,24 +1753,50 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // rgmin's L-BFGS, then leave a negative mode the force test
         // would have kept.
         if (!out.stopped) {
-        const int descended = out.steps;
-        call_bucket = &report.calls_polish;
-        out = endpoint_detail::relaxWithLbfgs(
-            state, out.position, force_tolerance, max_steps, carried_step,
-            std::max(reach, carried_step), vibrational, stop);
-        out.steps += descended;
-        if (stop != nullptr && (*stop)()) out.stopped = true;
+            const int descended = out.steps;
+            call_bucket = &report.calls_polish;
+            out = endpoint_detail::relaxWithLbfgs(
+                state, out.position, force_tolerance, max_steps, carried_step,
+                std::max(reach, carried_step), vibrational, stop);
+            out.steps += descended;
+            // The walk is the geometry under the force tolerance. A wall
+            // that opens during the confirmation spectrum has to leave that
+            // geometry in place: withdrawing it makes a finished IRC
+            // unresolved after the bonds are already the endpoints'.
+            if (stop != nullptr && (*stop)() &&
+                !(out.max_force < force_tolerance))
+                out.stopped = true;
         }
         call_bucket = &report.calls_end_check;
         // The L-BFGS geometry is the end. A negative mode is stepped off
         // and relaxed again. Ambiguous means that mode is still there.
+        // A vibrational minimum is one central difference on every
+        // complement direction: the probe returns early only after it has
+        // proved a negative mode. Starting that probe when the deadline
+        // cannot hold it spends the cap inside an unfinished spectrum.
+        // The walk is already under the force tolerance, and that geometry
+        // is the end the bond graph certifies.
+        const auto confirmation_fits = [&]() {
+            if (seconds_left == nullptr) return true;
+            const double left = (*seconds_left)();
+            if (!(left > 0.0)) return false;
+            const int directions = std::max(1, static_cast<int>(dof) - 6);
+            if (state.calls < directions || !(report.oracle_seconds > 0.0))
+                return true;
+            const double mean =
+                report.oracle_seconds / static_cast<double>(state.calls);
+            const double need =
+                mean * static_cast<double>(2 * directions) * 1.25;
+            return left > need;
+        };
         EndpointSpectrum spec;
         for (int pass = 0; pass < vibrational && !state.failed && !out.stopped;
              ++pass) {
             if (stop != nullptr && (*stop)()) {
-                out.stopped = true;
+                if (!(out.max_force < force_tolerance)) out.stopped = true;
                 break;
             }
+            if (!confirmation_fits() && out.max_force < force_tolerance) break;
             spec = minimum_at(out.position);
             if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
             Eigen::VectorXd direction =
@@ -1786,8 +1813,11 @@ EndpointConnectivityReport reportEndpointConnectivity(
                               probe) ||
                 !state.oracle(out.position - leave * direction, energy_minus,
                               probe)) {
-                if (state.stopped) out.stopped = true;
-                else state.failed = true;
+                if (state.stopped) {
+                    if (!(out.max_force < force_tolerance)) out.stopped = true;
+                } else {
+                    state.failed = true;
+                }
                 break;
             }
             const double side = energy_plus < energy_minus ? 1.0 : -1.0;
@@ -1799,7 +1829,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
             if (out.stopped) break;
             spec = EndpointSpectrum{};
         }
-        if (!spec.ok && !state.failed) spec = minimum_at(out.position);
+        if (!spec.ok && !state.failed &&
+            !(state.stopped && out.max_force < force_tolerance) &&
+            (confirmation_fits() || !(out.max_force < force_tolerance)))
+            spec = minimum_at(out.position);
         out.negative_remains =
             spec.ok && spec.lowest < -spec.resolution;
         return out;
@@ -1812,8 +1845,14 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const auto reverse = irc(-1.0);
     report.reverse_calls = state.calls - reverse_before;
     report.calls = state.calls;
-    report.unresolved =
-        forward.stopped || reverse.stopped || state.stopped;
+    // state.stopped is also set when the confirmation spectrum hits the
+    // wall. The two ends are already under the force tolerance then, and
+    // the bond graph of those geometries is the certificate.
+    const bool ends_converged = !forward.stopped && !reverse.stopped &&
+                                forward.max_force < force_tolerance &&
+                                reverse.max_force < force_tolerance;
+    report.unresolved = forward.stopped || reverse.stopped ||
+                        (state.stopped && !ends_converged);
     if (state.failed || !forward.position.allFinite() ||
         !reverse.position.allFinite() || forward.position.size() != dof ||
         reverse.position.size() != dof) {
@@ -1946,7 +1985,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
     Oracle, RelaxedEndpointCache* = nullptr, double = defaultStencilStep(),
     const std::function<bool()>* = nullptr,
     const std::vector<KnownOracleRow>* = nullptr,
-    const Eigen::MatrixXd* = nullptr)
+    const Eigen::MatrixXd* = nullptr, const std::function<double()>* = nullptr)
 {
     return {};
 }
