@@ -2194,6 +2194,17 @@ public:
     {
         return hyperparameter_objective_mode_;
     }
+    /// True when the fitted objective is the Gaussian negative log marginal
+    /// likelihood that evaluateNlmlHessianVector differentiates. False for
+    /// leave-one-out objectives, for the residual diagonal correction, whose
+    /// parameter-dependent shift the product omits, and for subclasses that
+    /// rescale the likelihood (Student-t).
+    [[nodiscard]] virtual bool exactNlmlHessianVectorAvailable() const noexcept
+    {
+        return hyperparameter_objective_mode_ ==
+                   HyperparameterObjectiveMode::NLML &&
+               !use_correction_;
+    }
 
     /// Rows the hyperparameter optimizer fits on: the farthest-point
     /// subset of this many rows (plus the latest points) when the training
@@ -2306,6 +2317,11 @@ public:
     [[nodiscard]] bool wallClockLimitReached() const
     {
         return optimizationDeadlineReached(wall_clock_limit_, backend_context_);
+    }
+    void setResidualDiagonalCorrectionForTesting(bool use, double eps) noexcept
+    {
+        use_correction_ = use;
+        correction_eps_ = eps;
     }
     void setScgDampingLimitForTesting(double limit) noexcept
     {
@@ -3582,6 +3598,25 @@ public:
         const Eigen::VectorXd& x_ind, const EigenMatrix& x,
         const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
         double& curvature,
+        const TrainingKernelGeometry* training_geom = nullptr);
+
+    /**
+     * @brief Exact Hessian-vector product of the negative log marginal
+     *        likelihood, including the covariance-function prior.
+     *
+     * H v = d/deps grad NLML(theta + eps v) at eps = 0. The data term is
+     * contracted from the cached inverse, alpha = K^{-1} y, and the kernel
+     * derivatives already used by the analytic gradient. beta = K^{-1}(D alpha)
+     * is the only new triangular solve. The MAP penalty is not included.
+     *
+     * Returns false when exactNlmlHessianVectorAvailable() is false, for a
+     * missing factor, an HS-SVD Q-form objective, or a failed derivative
+     * assembly.
+     */
+    bool evaluateNlmlHessianVector(
+        const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+        const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& product,
         const TrainingKernelGeometry* training_geom = nullptr);
 
     /**
