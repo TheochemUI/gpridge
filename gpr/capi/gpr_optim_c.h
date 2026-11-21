@@ -1363,7 +1363,8 @@ typedef enum {
  * GPR_ERR_NULL_HANDLE before any buffer is examined. In a build with rgmin
  * a call whose own rows add evidence to a running total of one nat or more
  * discards the optimizer's curvature record, so the next fit does not reuse
- * it; a call whose rows add none leaves the record alone.
+ * it; a call whose rows add none leaves the record alone, and so does a
+ * GPR_ROWS_UNMEASURABLE call.
  */
 int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
                                  size_t R_len, const double* E, size_t E_len,

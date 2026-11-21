@@ -538,7 +538,8 @@ public:
     /// at least one. Pass one when the caller has no trial-specific factor.
     /// With rgmin, a call whose rows add evidence to a total of one nat or
     /// more discards the optimizer's curvature record; a call whose rows add
-    /// none leaves it alone, even on a budget that is already spent.
+    /// none leaves it alone, even on a budget that is already spent, and so
+    /// does an Unmeasurable call, whatever its forces alone would add.
     /// A heuristic of independent Gaussian surprises: it ignores covariances
     /// and bounds no quantity derived from the posterior.
     MeasuredRowVerdict measuredRowsWithinEvidenceBudget(
@@ -4324,6 +4325,11 @@ private:
     std::size_t variance_solve_cache_hits_for_testing_ = 0;
     [[nodiscard]] bool recallCachedVarianceSolve(Observation& query);
     void storeCachedVarianceSolve(const Observation& query);
+    // measuredRowsAgreeWithPosterior without its rgmin side effect.
+    MeasuredRowVerdict judgeMeasuredRowForces(
+        const Observation& rows, ConvergenceNormType force_norm,
+        double* max_force_error, double* max_force_sd, double* evidence_nats,
+        double variance_calibration, RefitTrustReport* trust_report);
     void invalidateObjectiveStationarityHessian() noexcept
     {
         objective_stationarity_hessian_chol_U_.resize(0, 0);

@@ -1614,6 +1614,25 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     double* max_force_error, double* max_force_sd, double* evidence_nats,
     double variance_calibration, RefitTrustReport* trust_report)
 {
+    const MeasuredRowVerdict verdict = judgeMeasuredRowForces(
+        rows, force_norm, max_force_error, max_force_sd, evidence_nats,
+        variance_calibration, trust_report);
+#ifdef USE_RGMIN
+    // Rows the posterior cannot explain move the marginal likelihood by
+    // more than their expected log predictive density: the next fit may
+    // land in another basin, and the previous fit's curvature record would
+    // steer it. The fit opens cold.
+    if (verdict == MeasuredRowVerdict::Contradicted) forgetRgminSessions();
+#endif
+    return verdict;
+}
+
+GaussianProcessRegression::MeasuredRowVerdict
+GaussianProcessRegression::judgeMeasuredRowForces(
+    const Observation& rows, ConvergenceNormType force_norm,
+    double* max_force_error, double* max_force_sd, double* evidence_nats,
+    double variance_calibration, RefitTrustReport* trust_report)
+{
     if (trust_report) trust_report->state_.reset();
     std::vector<RefitTrustReport::State::Row> measured_trust;
     double worst_error = 0.0, worst_sd = 0.0;
@@ -1661,17 +1680,8 @@ GaussianProcessRegression::measuredRowsAgreeWithPosterior(
     if (max_force_error) *max_force_error = worst_error;
     if (max_force_sd) *max_force_sd = worst_sd;
     if (evidence_nats) *evidence_nats = evidence;
-    if (evidence >= 1.0) {
-#ifdef USE_RGMIN
-        // Rows the posterior cannot explain move the marginal likelihood by
-        // more than their expected log predictive density: the next fit
-        // may land in another basin, and the previous fit's curvature
-        // record would steer it. The fit opens cold.
-        forgetRgminSessions();
-#endif
-        return MeasuredRowVerdict::Contradicted;
-    }
-    return MeasuredRowVerdict::Consistent;
+    return evidence >= 1.0 ? MeasuredRowVerdict::Contradicted
+                           : MeasuredRowVerdict::Consistent;
 }
 
 GaussianProcessRegression::MeasuredRowVerdict
@@ -1686,10 +1696,12 @@ GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
         evidence_spent < 0.0 || !std::isfinite(extra_trial_variance_factor) ||
         extra_trial_variance_factor < 1.0)
         return MeasuredRowVerdict::Unmeasurable;
+    // The rgmin record is dropped only once the energies are judged too: an
+    // unmeasurable energy leaves the budget and the record as they were.
     double force_evidence = 0.0;
-    if (measuredRowsAgreeWithPosterior(
-            rows, force_norm, nullptr, nullptr, &force_evidence,
-            extra_trial_variance_factor) == MeasuredRowVerdict::Unmeasurable)
+    if (judgeMeasuredRowForces(rows, force_norm, nullptr, nullptr,
+                               &force_evidence, extra_trial_variance_factor,
+                               nullptr) == MeasuredRowVerdict::Unmeasurable)
         return MeasuredRowVerdict::Unmeasurable;
     double energy_evidence = 0.0;
     for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
