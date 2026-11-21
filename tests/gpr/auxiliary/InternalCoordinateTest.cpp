@@ -1341,6 +1341,47 @@ TEST(InternalCoordinatePrecisionTest, NearlyLinearChartKeepsThreeInternalModes)
     EXPECT_EQ(chart.rank(), 3);
 }
 
+TEST(InternalCoordinatePrecisionTest,
+     NearLinearFourAtomChartMatchesDenseSvdToOneInTenBillion)
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    const std::vector<PrimitiveInternal> distances = {
+        PrimitiveInternal::bond(0, 1), PrimitiveInternal::bond(0, 2),
+        PrimitiveInternal::bond(0, 3), PrimitiveInternal::bond(1, 2),
+        PrimitiveInternal::bond(1, 3), PrimitiveInternal::bond(2, 3)};
+    const auto coordinates = std::make_shared<InternalCoordinateSet>(
+        4, std::vector<char>{}, distances);
+
+    for (const double bend: {1.0e-3, 1.0e-5, 1.0e-7, 1.0e-9}) {
+        Eigen::VectorXd x(12);
+        x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, bend, 0.0, 3.0,
+            -0.7 * bend, 0.3 * bend;
+        const Eigen::MatrixXd dense_wilson = coordinates->jacobian(x);
+        Eigen::JacobiSVD<Eigen::MatrixXd> dense(
+            dense_wilson, Eigen::ComputeThinV);
+        dense.setThreshold(std::numeric_limits<double>::epsilon() *
+                           static_cast<double>(std::max(
+                               dense_wilson.rows(), dense_wilson.cols())));
+        const Eigen::Index rank = dense.rank();
+        ASSERT_GT(rank, 3) << "bend=" << bend;
+        const Eigen::MatrixXd dense_basis = dense.matrixV().leftCols(rank);
+        const Eigen::MatrixXd dense_projector =
+            dense_basis * dense_basis.transpose();
+
+        const InternalCoordinateChart chart(coordinates, x);
+        ASSERT_EQ(chart.rank(), rank) << "bend=" << bend;
+        const double relative_error =
+            (chart.tangentProjector() - dense_projector).norm() /
+            dense_projector.norm();
+        EXPECT_LT(relative_error, 1.0e-10)
+            << "bend=" << bend
+            << " sigma_ratio="
+            << dense.singularValues()(rank - 1) / dense.singularValues()(0);
+    }
+}
+
 TEST(InternalCoordinatePrecisionTest, NearLinearAngleGradientHasUnitArcScale)
 {
     using gpr::geometry::InternalCoordinateSet;
