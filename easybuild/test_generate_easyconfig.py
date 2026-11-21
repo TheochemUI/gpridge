@@ -164,5 +164,46 @@ class NativeRecipeTest(unittest.TestCase):
             GEN.render_recipe("v1.2.3", "source'; exit.tar.gz", "a" * 64, "eigen")
 
 
+
+class UmaRecipeTest(unittest.TestCase):
+    def values(self, **kwargs):
+        text = GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, **kwargs)
+        scope = {"SYSTEM": {"name": "system", "version": "system"}}
+        exec(compile(text, "generated.eb", "exec"), scope)
+        return scope
+
+    def test_uma_adds_libtorch_capnproto_and_the_options(self):
+        plain = self.values(backend="eigen")
+        uma = self.values(backend="eigen", uma="cpu")
+        self.assertEqual(uma["versionsuffix"], plain["versionsuffix"] + "-uma")
+        self.assertIn(("libtorch", "2.8.0", "-cpu", uma["SYSTEM"]), uma["dependencies"])
+        self.assertIn(("CapnProto", "1.4.0"), uma["dependencies"])
+        self.assertIn("-Duse_rgpot_uma=true", uma["configopts"])
+        self.assertIn("-Duse_capnp=true", uma["configopts"])
+        self.assertNotIn("-Duse_rgpot_uma", plain["configopts"])
+
+    def test_device_oracle_names_its_libtorch_variant(self):
+        uma = self.values(backend="kokkos", cuda="13.3.0", uma="cu128")
+        self.assertTrue(uma["versionsuffix"].endswith("-uma-cu128"))
+        self.assertIn(("libtorch", "2.8.0", "-cu128", uma["SYSTEM"]), uma["dependencies"])
+        with self.assertRaises(ValueError):
+            GEN.render_recipe("v1.2.3", "release.tar.gz", "a" * 64, "eigen", uma="gpu")
+
+    def test_dependency_recipes_render_and_evaluate(self):
+        import uma_dependencies as deps
+
+        torch = {"SYSTEM": "SYSTEM"}
+        exec(compile(deps.libtorch_recipe("cpu"), "libtorch.eb", "exec"), torch)
+        self.assertEqual(torch["easyblock"], "Tarball")
+        self.assertEqual(torch["versionsuffix"], "-cpu")
+        self.assertEqual(torch["modextravars"], {"RGPOT_TORCH_ROOT": "%(installdir)s"})
+        self.assertIn("%2Bcpu.zip", torch["sources"][0]["download_filename"])
+        with self.assertRaises(ValueError):
+            deps.libtorch_recipe("cu128")  # no checksum on record
+        capnp = {"SHLIB_EXT": "so"}
+        exec(compile(deps.capnproto_recipe(), "capnp.eb", "exec"), capnp)
+        self.assertEqual(capnp["toolchain"], {"name": "GCCcore", "version": "15.2.0"})
+
+
 if __name__ == "__main__":
     unittest.main()

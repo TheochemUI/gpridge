@@ -168,7 +168,14 @@ def render_recipe(
     backend: str,
     easyblock: str = "MesonNinja",
     cuda: str | None = None,
+    uma: str | None = None,
 ) -> str:
+    """The easyconfig text. ``uma`` names a libtorch variant (``cpu`` or a
+    CUDA tag such as ``cu128``) and adds the UMA oracle: the engine plugin
+    built against that libtorch, and Cap'n Proto for its configuration.
+    The dependencies come from uma_dependencies.py."""
+    if uma is not None and not re.fullmatch(r"cpu|cu[0-9]{3}", uma):
+        raise ValueError("uma names a libtorch variant: cpu or cuNNN")
     if not TAG.fullmatch(tag):
         raise ValueError("invalid source tag")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz", archive):
@@ -268,6 +275,36 @@ def render_recipe(
             "easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'"
         )
         template += "\npython_bindings = False\ntest_num_processes = 4\n"
+    if uma is not None:
+        from uma_dependencies import (
+            CAPNPROTO_VERSION,
+            LIBTORCH_VERSION,
+            libtorch_suffix,
+        )
+
+        released = "versionsuffix = "
+        start = template.index(released)
+        end = template.index("\n", start)
+        current = template[start + len(released):end]
+        template = (
+            template[:start]
+            + released
+            + repr(eval(current) + "-uma" + ("" if uma == "cpu" else "-" + uma))
+            + template[end:]
+        )
+        template += (
+            "\n# The UMA oracle: an engine plugin that links libtorch and reads its\n"
+            "# configuration as a Cap'n Proto message. libtorch is the prebuilt C++\n"
+            "# distribution; its module sets RGPOT_TORCH_ROOT for the rgpot build.\n"
+            "# With torch in the process the build links the static OpenBLAS of the\n"
+            "# toolchain ($EBROOTOPENBLAS) and hides its CBLAS entries, so torch\n"
+            "# keeps its own batched products.\n"
+            "dependencies += [\n"
+            f"    ('libtorch', {LIBTORCH_VERSION!r}, {libtorch_suffix(uma)!r}, SYSTEM),\n"
+            f"    ('CapnProto', {CAPNPROTO_VERSION!r}),\n"
+            "]\n"
+            "configopts += ' -Duse_rgpot_uma=true -Duse_capnp=true'\n"
+        )
     return template
 
 
@@ -300,6 +337,11 @@ def main() -> None:
     parser.add_argument(
         "--easyblock", choices=("MesonNinja", "EB_gpridge"), default="MesonNinja"
     )
+    parser.add_argument(
+        "--uma",
+        metavar="VARIANT",
+        help="add the UMA oracle against this libtorch variant (cpu, cu128, ...)",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.cuda is not None and args.backend not in ("cusolver", "kokkos"):
@@ -310,7 +352,13 @@ def main() -> None:
         raise ValueError("source tag and Meson project version disagree")
     checksum = sha256(args.archive)
     recipe = render_recipe(
-        args.tag, args.archive.name, checksum, args.backend, args.easyblock, args.cuda
+        args.tag,
+        args.archive.name,
+        checksum,
+        args.backend,
+        args.easyblock,
+        args.cuda,
+        args.uma,
     ).encode()
     manifest = dict(
         identity,
