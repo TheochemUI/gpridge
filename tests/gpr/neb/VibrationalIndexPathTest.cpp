@@ -310,6 +310,32 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
     expectHigherOrderStopEscapesToFirstOrder(log, result);
 }
 
+// The resumed band continues on the rows its search measured. Without a
+// session each pass built an empty model: the resumed band measured both
+// endpoints again and fitted three rows, the tied minima and the stepped
+// image, so the hyperprior alone set its length scale.
+TEST(VibrationalIndexPath, ResumedBandKeepsTheRowsItMeasured)
+{
+    gpr::neb::resetForceStopStencilCache();
+    Surface surface;
+    const Eigen::VectorXd reactant = surface.position(-1.0, 0.0);
+    const Eigen::VectorXd product = surface.position(1.0, 0.0);
+    int endpoint_calls = 0;
+    auto oracle = [&](const Eigen::VectorXd& x) {
+        if (x == reactant || x == product) ++endpoint_calls;
+        return surface.evaluate(x);
+    };
+    auto config = bandConfig(surface);
+    std::string log;
+    {
+        CoutCapture capture;
+        (void)gpr::neb::gpNEB(oracle, reactant, product, 1, config);
+        log = capture.text();
+    }
+    ASSERT_NE(log.find("the band resumes"), std::string::npos);
+    EXPECT_EQ(endpoint_calls, 2);
+}
+
 // Without the request the band returns the climbing image its force loop
 // stopped on, as a plain band does: nothing is measured after the force
 // stop, on gpNEB or on OCI-NEB, and the index is left to the caller.

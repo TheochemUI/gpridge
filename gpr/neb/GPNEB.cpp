@@ -20928,6 +20928,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBConfig cfg = config;
+    // A band the force-stop certificate resumes continues the search that
+    // measured it. Without a session each pass builds an empty model: the
+    // resumed band re-measures its endpoints and fits three rows, the tied
+    // endpoint minima and the stepped image, so the prior alone sets its
+    // hyperparameters. One session carries every row across the passes.
+    std::optional<ActiveLearningSession> resumable;
+    if (session == nullptr && config.force_stop_certificate &&
+        isGpOieMode(config.mode) && config.gp_setup) {
+        resumable.emplace();
+        resumable->gp_setup = config.gp_setup;
+        session = &*resumable;
+    }
     if (cfg.wall_clock_limit) {
         auto unguarded_oracle = std::move(oracle);
         const auto limit = cfg.wall_clock_limit;
