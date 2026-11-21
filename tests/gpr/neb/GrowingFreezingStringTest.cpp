@@ -262,19 +262,12 @@ TEST(GrowingFreezingString, ResolutionFloorDoesNotPurchaseAStoredGeometry)
         params.max_iter.value = 0;
         atoms = twoAtomConfig(3.5);
     };
-    try {
-        const auto result =
-            gpr::neb::gpNEB(oracle, initial, final_state, 4, config, nullptr);
-        ASSERT_NE(result.path, nullptr);
-        EXPECT_EQ(result.oracle_calls_endpoints, 2);
-        EXPECT_EQ(result.oracle_calls, static_cast<int>(calls.size()));
-        EXPECT_GE(calls.size(), 2u);
-    } catch (const std::runtime_error& error) {
-        const std::string message = error.what();
-        EXPECT_NE(message.find("resolution floor"), std::string::npos)
-            << message;
-        EXPECT_EQ(calls.size(), 2u) << message;
-    }
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 4, config, nullptr);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_EQ(result.oracle_calls_endpoints, 2);
+    EXPECT_EQ(result.oracle_calls, static_cast<int>(calls.size()));
+    EXPECT_EQ(result.oracle_calls_initial, 4);
     for (std::size_t i = 0; i < calls.size(); ++i) {
         for (std::size_t j = i + 1; j < calls.size(); ++j) {
             EXPECT_GT((calls[i] - calls[j]).squaredNorm(), 1e-12)
