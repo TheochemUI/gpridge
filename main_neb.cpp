@@ -541,6 +541,7 @@ struct CliArgs {
     int gp_adaptive_prune_growth = 5;        // --gp-adaptive-prune-growth
     int gp_adaptive_prune_max = 0;           // --gp-adaptive-prune-max
     bool gp_resolution_dedup = true;         // --gp-resolution-dedup
+    bool gp_endpoint_symmetry = false;       // --gp-endpoint-symmetry
     int gp_refit_cadence = 5;                // --gp-refit-cadence
     bool gp_outer_budget_per_image = false;  // --gp-outer-budget-per-image
     double gp_variance_spread_factor = 0.0;  // --gp-variance-spread-factor
@@ -1118,6 +1119,15 @@ constexpr FlagDoc kFlagDocs[] = {
      "every acquisition reaches the observation archive before this decision "
      "and per-image models re-select archived rows, so what is bounded is the "
      "active set the factorisation runs on. Default true."},
+    {"GP model", "--gp-endpoint-symmetry <bool>",
+     "Train on the symmetry image of every oracle row for a degenerate "
+     "rearrangement, whose product is the reactant with like atoms "
+     "relabelled and rigidly moved. IRA finds the relabelling; the run "
+     "refuses to start when it maps either endpoint farther than "
+     "--trust-radius from the other, or when the frame has fixed atoms or "
+     "a periodic cell. Only the OIE and AIE modes accept it. The image row "
+     "is exact for a potential invariant under relabelling and rigid "
+     "(including improper) motion. Default false."},
     {"GP model", "--gp-adaptive-prune-max <n>",
      "Hard ceiling on training observations, enforced at prune points by "
      "dropping least-influential rows until the count is under it. Default "
@@ -2300,6 +2310,7 @@ CliArgs parseCli(int argc, char** argv)
     intOpt("--gp-adaptive-prune-growth", a.gp_adaptive_prune_growth);
     intOpt("--gp-adaptive-prune-max", a.gp_adaptive_prune_max);
     boolOpt("--gp-resolution-dedup", a.gp_resolution_dedup);
+    boolOpt("--gp-endpoint-symmetry", a.gp_endpoint_symmetry);
     intOpt("--gp-refit-cadence", a.gp_refit_cadence);
     boolOpt("--gp-outer-budget-per-image", a.gp_outer_budget_per_image);
     doubleOpt("--gp-variance-spread-factor", a.gp_variance_spread_factor);
@@ -4937,6 +4948,49 @@ static int runGprn(int argc, char** argv)
                               << " images re-aligned, " << stats.images_failed
                               << " failed\n";
             };
+    }
+
+    if (cli.gp_endpoint_symmetry) {
+        if (config.mode != gpr::neb::NEBMode::GP_OIE &&
+            config.mode != gpr::neb::NEBMode::GP_AIE) {
+            std::cerr << "--gp-endpoint-symmetry needs the OIE or AIE mode\n";
+            return 2;
+        }
+        if (reactant.any_fixed || product.any_fixed || reactant.has_cell) {
+            std::cerr << "--gp-endpoint-symmetry needs an isolated molecule "
+                         "with every atom moving\n";
+            return 2;
+        }
+        // IRA matches the reactant onto the product: product slot a holds
+        // the image of reactant atom permutation[a].
+        const auto match = aux::alignProductToReactant(
+            product.positions, reactant.positions, product.atomic_numbers,
+            reactant.atomic_numbers, cli.endpoint_assign_kmax);
+        if (!match.available || !match.applied) {
+            std::cerr << "--gp-endpoint-symmetry: IRA "
+                      << (match.available ? "found no match" : "is not built")
+                      << " (error " << match.error << ")\n";
+            return 2;
+        }
+        try {
+            const auto symmetry = gpr::neb::requireEndpointSymmetry(
+                match.permutation, reactant.positions, product.positions,
+                reactant.atomic_numbers, cli.trust_radius);
+            int exchanged = 0;
+            for (std::size_t a = 0; a < symmetry.permutation.size(); ++a)
+                exchanged += symmetry.permutation[a] != static_cast<int>(a);
+            if (log_rank == 0)
+                std::cout << "Endpoint symmetry: " << exchanged << "/"
+                          << symmetry.permutation.size()
+                          << " atoms exchanged, det "
+                          << symmetry.orthogonal.determinant() << ", residuals "
+                          << symmetry.forward_residual << " A and "
+                          << symmetry.reverse_residual << " A\n";
+        } catch (const std::invalid_argument& error) {
+            std::cerr << "--gp-endpoint-symmetry: " << error.what() << "\n";
+            return 2;
+        }
+        config.symmetry_permutation = match.permutation;
     }
 
     // Every rank loads its potential here, all at once. Built on first use,
