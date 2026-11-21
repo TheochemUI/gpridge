@@ -127,13 +127,36 @@ void GprMeanPotential::validateSystem(long N, const int* atomicNrs,
     const auto& config = model().getAtomsConfig();
     const std::string prefix =
         "GprMeanPotential::" + std::string(caller) + ": ";
-    if (atomicNrs == nullptr || box == nullptr || config.atomicNrs.size() != N)
+    if (atomicNrs == nullptr || box == nullptr)
         throw std::invalid_argument(prefix +
                                     "atomic numbers or cell do not match GP");
-    for (long atom = 0; atom < N; ++atom) {
-        if (atomicNrs[atom] != config.atomicNrs(0, atom))
-            throw std::invalid_argument(prefix +
-                                        "atomic numbers do not match GP");
+    // A loaded configuration stores one atomic number and one mobility flag
+    // per atom, frozen ones included. The query and the eOn callback pass
+    // only the moving atoms, so the expected species are the moving entries.
+    const auto species_n = config.atomicNrs.size();
+    const bool full_system =
+        species_n > 0 && config.is_frozen.size() == species_n;
+    if (!full_system) {
+        if (species_n != N)
+            throw std::invalid_argument(
+                prefix + "atomic numbers or cell do not match GP");
+        for (long atom = 0; atom < N; ++atom) {
+            if (atomicNrs[atom] != config.atomicNrs(0, atom))
+                throw std::invalid_argument(prefix +
+                                            "atomic numbers do not match GP");
+        }
+    } else {
+        long moving = 0;
+        for (Eigen::Index atom = 0; atom < species_n; ++atom) {
+            if (config.is_frozen(0, atom) != MOVING_ATOM) continue;
+            if (moving >= N || atomicNrs[moving] != config.atomicNrs(0, atom))
+                throw std::invalid_argument(prefix +
+                                            "atomic numbers do not match GP");
+            ++moving;
+        }
+        if (moving != N)
+            throw std::invalid_argument(
+                prefix + "atomic numbers or cell do not match GP");
     }
     constexpr double kCellRtol = 1.0e-12;
     // Periodicity is the stored cell: initialize() zeros open axes, and a
