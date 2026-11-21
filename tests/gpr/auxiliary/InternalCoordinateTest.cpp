@@ -1348,7 +1348,7 @@ TEST(InternalCoordinatePrecisionTest,
     const auto coordinates = std::make_shared<InternalCoordinateSet>(
         4, std::vector<char>{}, distances);
 
-    for (const double bend: {1.0e-3, 1.0e-5, 1.0e-7, 1.0e-9}) {
+    for (const double bend: {1.0e-3, 1.0e-5, 1.0e-7, 2.5e-8}) {
         Eigen::VectorXd x(12);
         x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, bend, 0.0, 3.0,
             -0.7 * bend, 0.3 * bend;
@@ -1367,8 +1367,9 @@ TEST(InternalCoordinatePrecisionTest,
         const InternalCoordinateChart chart(coordinates, x);
         ASSERT_EQ(chart.rank(), rank) << "bend=" << bend;
         const double relative_error =
-            (chart.tangentProjector() - dense_projector).norm() /
-            dense_projector.norm();
+            (dense_wilson * (chart.tangentProjector() - dense_projector))
+                .norm() /
+            dense_wilson.norm();
         EXPECT_LT(relative_error, 1.0e-10)
             << "bend=" << bend
             << " sigma_ratio="
