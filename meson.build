@@ -55,6 +55,9 @@ if get_option('use_capnp')
 endif
 gpr_optim_extra_sources = []
 gpr_optim_link_with = []
+# Static libraries whose every object belongs to the shared library, also
+# those no other object of it refers to.
+gpr_optim_link_whole = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
@@ -573,7 +576,9 @@ elif linalg_backend == 'kokkos'
             pic: true,
             install: false,
         )
-        gpr_optim_link_with += kokkos_backend
+        # The environment assembly in this archive is called only by its
+        # test, so a plain link would leave it out of the shared library.
+        gpr_optim_link_whole += kokkos_backend
     else
         gpr_optim_extra_sources += files(
             'gpr/linalg/KokkosBackend.cpp',
@@ -1762,7 +1767,7 @@ libgpr_optim = library(
     cpp_args: gpr_optim_args,
     cuda_args: gpr_optim_cuda_args,
     link_with: gpr_optim_link_with,
-    link_whole: core_math_project.get_variable('core_math_lib'),
+    link_whole: [core_math_project.get_variable('core_math_lib')] + gpr_optim_link_whole,
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,
