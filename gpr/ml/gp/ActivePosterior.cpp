@@ -866,13 +866,15 @@ struct GaussianProcessRegression::ActivePosteriorState {
     // True when the residual kernel implements a Hessian. A kernel whose
     // contraction is the unsupported default is not a refusal: the
     // Cartesian difference of the dispatched mean remains the derivative.
-    bool residual_hessian_analytic = false;
+    // Written again when a Hessian is requested. The stored posterior is
+    // const, so the deferred probe updates these through that const view.
+    mutable bool residual_hessian_analytic = false;
     // The meanHessianVector probe is deferred until a Hessian is requested.
     // Conditioning must not evaluate chart curvature.
-    bool residual_hessian_probe_pending = false;
+    mutable bool residual_hessian_probe_pending = false;
     // The chart has no directionalJacobian. The product refuses; it is not
     // left for the Cartesian difference.
-    bool residual_curvature_refused = false;
+    mutable bool residual_curvature_refused = false;
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -2495,7 +2497,7 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
 }
 
 void GaussianProcessRegression::resolveResidualHessianProbe(
-    ActivePosteriorState& state)
+    const ActivePosteriorState& state)
 {
     if (!state.residual_hessian_probe_pending || !state.kernel) return;
     state.residual_hessian_probe_pending = false;
