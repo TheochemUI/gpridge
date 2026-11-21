@@ -803,4 +803,8 @@ TEST(MapObjectiveTest, PenaltyHessianVectorAddsToTheProductItIsGiven)
     Eigen::VectorXd mismatched = base;
     mapPenaltyHessianVector(w, short_direction, cfg, mismatched);
     EXPECT_TRUE(mismatched.array().isNaN().all());
+
+    Eigen::VectorXd short_product = Eigen::VectorXd::Zero(2);
+    mapPenaltyHessianVector(w, direction, cfg, short_product);
+    EXPECT_TRUE(short_product.array().isNaN().all());
 }

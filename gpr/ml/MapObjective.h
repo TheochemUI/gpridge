@@ -730,9 +730,7 @@ inline void mapPenaltyHessianVector(const Eigen::VectorXd& w,
                                     Eigen::VectorXd& product)
 {
     if (product.size() != w.size() || direction.size() != w.size()) {
-        if (product.size() == w.size()) {
-            product.setConstant(std::numeric_limits<double>::quiet_NaN());
-        }
+        product.setConstant(std::numeric_limits<double>::quiet_NaN());
         return;
     }
     for (Eigen::Index i = 0; i < w.size(); ++i) {
