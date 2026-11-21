@@ -535,15 +535,18 @@ public:
     /// Contradicted. Only a NaN or negative ~evidence_spent~ is refused.
     /// Both legs are judged from one prediction per row, and in both a
     /// negative predicted variance is a zero spread. Unmeasurable (the total
-    /// is ~evidence_spent~) when the forces cannot be judged, or an energy,
-    /// its prediction or its variance is not finite.
+    /// is ~evidence_spent~) when the forces cannot be judged, or when an
+    /// energy prediction or its variance is not finite and ~evidence_spent~
+    /// plus the force evidence stays below one nat; when they reach one nat
+    /// the rows are Contradicted with that total and the energies uncharged.
     /// ~extra_trial_variance_factor~ is an additional
     /// multiplier on top of the reported force variance and must be finite and
     /// at least one. Pass one when the caller has no trial-specific factor.
     /// With rgmin, a call whose rows add evidence to a total of one nat or
     /// more discards the optimizer's curvature record; a call whose rows add
     /// none leaves it alone, even on a budget that is already spent, and so
-    /// does an Unmeasurable call, whatever its forces alone would add.
+    /// does an Unmeasurable call. Nothing is charged or discarded before
+    /// both legs are judged.
     /// A heuristic of independent Gaussian surprises: it ignores covariances
     /// and bounds no quantity derived from the posterior.
     MeasuredRowVerdict measuredRowsWithinEvidenceBudget(

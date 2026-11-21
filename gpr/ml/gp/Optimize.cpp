@@ -1708,8 +1708,8 @@ GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
         evidence_spent < 0.0 || !std::isfinite(extra_trial_variance_factor) ||
         extra_trial_variance_factor < 1.0)
         return MeasuredRowVerdict::Unmeasurable;
-    // The rgmin record is dropped only once the energies are judged too: an
-    // unmeasurable energy leaves the budget and the record as they were.
+    // Nothing is charged and the rgmin record is kept until both legs are
+    // judged.
     double force_evidence = 0.0;
     std::vector<RowEnergyPrediction> energies;
     if (judgeMeasuredRowForces(rows, force_norm, nullptr, nullptr,
@@ -1718,11 +1718,14 @@ GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
                                &energies) == MeasuredRowVerdict::Unmeasurable)
         return MeasuredRowVerdict::Unmeasurable;
     double energy_evidence = 0.0;
+    bool energies_measured = true;
     for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
         const RowEnergyPrediction& predicted = energies[row];
         if (!std::isfinite(predicted.mean) ||
-            !std::isfinite(predicted.variance))
-            return MeasuredRowVerdict::Unmeasurable;
+            !std::isfinite(predicted.variance)) {
+            energies_measured = false;
+            break;
+        }
         // A negative variance is a zero spread, as for the forces.
         const double error = std::abs(rows.E(row, 0) - predicted.mean);
         const double spread = std::sqrt(std::max(predicted.variance, 0.0));
@@ -1734,6 +1737,14 @@ GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
                                    ? 0.5 * (ratio * ratio - 1.0)
                                    : std::numeric_limits<double>::infinity();
         }
+    }
+    // Energy evidence only adds to the total, so forces that already bring
+    // it to one nat contradict the posterior whatever the energies say. The
+    // energies are then left uncharged.
+    if (!energies_measured) {
+        if (evidence_spent + force_evidence < 1.0)
+            return MeasuredRowVerdict::Unmeasurable;
+        energy_evidence = 0.0;
     }
     evidence_total = evidence_spent + force_evidence + energy_evidence;
     if (evidence_total >= 1.0) {

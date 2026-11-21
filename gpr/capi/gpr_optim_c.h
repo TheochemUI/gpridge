@@ -1304,9 +1304,10 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
  * leave the optimum near its start, so the fit takes few objective
  * evaluations; the posterior is rebuilt on every row. GPR_ERR_NOT_TRAINED
  * before a first gpr_model_train. A NULL or destroyed model is refused with
- * GPR_ERR_NULL_HANDLE before any buffer is examined, and any non-finite
- * position, energy or gradient component with GPR_ERR_INVALID_ARG; a refused
- * call leaves the model as it was.
+ * GPR_ERR_NULL_HANDLE before any buffer is examined; a Student-t process
+ * model (GPR_MODEL_TP) and any non-finite position, energy or gradient
+ * component with GPR_ERR_INVALID_ARG. A refused call leaves the model as it
+ * was.
  */
 int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
                                  size_t R_len, const double* E, size_t E_len,
@@ -1315,7 +1316,7 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
 
 /** @brief Verdicts of gpr_model_rows_agree_checked. */
 typedef enum {
-    GPR_ROWS_UNMEASURABLE = 0, /**< No fitted posterior, or no usable forces */
+    GPR_ROWS_UNMEASURABLE = 0, /**< The posterior cannot judge the rows */
     GPR_ROWS_CONSISTENT = 1,   /**< The posterior explains the rows */
     GPR_ROWS_CONTRADICTED = 2  /**< At least one nat of evidence against it */
 } gpr_rows_verdict_t;
@@ -1353,8 +1354,20 @@ typedef enum {
  * from the posterior (an action or a rate) nor that of the posterior away from
  * the judged rows.
  *
- * `verdict` receives a gpr_rows_verdict_t. GPR_ROWS_UNMEASURABLE leaves the
- * total unchanged. `evidence_nats` may be NULL; otherwise it receives the
+ * `verdict` receives a gpr_rows_verdict_t. Both errors of a row come from one
+ * posterior prediction, and a negative predicted variance, energy or force
+ * component, is a zero spread. GPR_ROWS_UNMEASURABLE means the posterior
+ * cannot judge the rows: its hyperparameters were not fitted by a supported
+ * optimizer (the in-tree SCG, rgmin, MAP L-BFGS, or a conditional MAP
+ * posterior) or its factorization failed, its kernel uses a manifold chart,
+ * or a predicted gradient or force variance is not finite. A predicted energy
+ * or energy variance that is not finite makes the rows unmeasurable too,
+ * unless the running total plus the force evidence already reaches one nat:
+ * the rows are then GPR_ROWS_CONTRADICTED with that total, and their energies
+ * are not charged. GPR_ROWS_UNMEASURABLE leaves the total and, with rgmin,
+ * the curvature record unchanged. A Student-t process model (GPR_MODEL_TP) is
+ * refused with GPR_ERR_INVALID_ARG, and an untrained model with
+ * GPR_ERR_NOT_TRAINED. `evidence_nats` may be NULL; otherwise it receives the
  * running total after this call. Appending rows that the posterior explains
  * by gpr_model_append_fixed_checked keeps the fitted hyperparameters;
  * contradicted rows call for gpr_model_train_warm_checked. Buffers are

@@ -17,6 +17,7 @@
 #include <future>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -3064,13 +3065,14 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       UnmeasurableEnergyLeavesTheBudgetAndTheRecordAlone)
+       ForceContradictionSurvivesAnUnmeasurableEnergy)
 {
     // An infinite constant-kernel variance enters the energy prediction but
-    // not the gradient: the forces of a row are measured and contradict the
-    // posterior, while its energy prediction is not finite and the row is
-    // unmeasurable. The call judges nothing: the budget and the curvature
-    // record of the next fit are kept.
+    // not the gradient: the forces of a row are measured, its energy is not.
+    // Forces that bring the running total to one nat contradict the
+    // posterior without the energy and drop the curvature record; forces
+    // that do not leave the call unmeasurable, with the budget and the
+    // record untouched.
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
     gpr::Observation observation;
@@ -3085,54 +3087,81 @@ TEST_F(GaussianProcessRegressionTest,
     }
     Eigen::VectorXd start = pairLocalTheta();
     start.tail(start.size() - 1).array() -= 1.0;
-    gpr::GaussianProcessRegression model;
-    configurePairLocalModel(model, cfg, start);
-    model.setUseZBLPriorMean(false);
-    model.setDisableOutputNormalization(false);
-    model.setHyperparameterOptimizationMode(
-        gpr::HyperparameterOptimizationMode::RGMIN_OPT);
-    model.setRgminMethod(RGMIN_LBFGS);
-    model.optimize(observation);
-    model.optimize(observation);
-    ASSERT_EQ(model.rgminWarmStartsForTesting(), 1u);
-    ASSERT_FALSE(model.failedOptim());
-
-    auto& constant = model.getConstantCovarianceFunction();
-    const double fitted_constant = constant.getConstSigma2();
-    constant.setConstSigma2(std::numeric_limits<double>::infinity());
-    gpr::Observation contradicting;
-    contradicting.R = observation.R.topRows(1);
-    contradicting.E = observation.E.leftCols(1).transpose();
-    contradicting.G = 25.0 * observation.G.topRows(1);
-    gpr::Observation variance;
-    variance.R = contradicting.R;
-    model.calculateVarianceDispatched(variance);
-    ASSERT_FALSE(std::isfinite(variance.E(0, 0)));
-    ASSERT_TRUE(variance.G.allFinite());
-    double force_evidence = 0.0;
+    // Each judgement gets a model fitted twice (one warm start); the refit
+    // after it is warm only if the judgement kept the record.
+    const auto fitted = [&]() {
+        auto model = std::make_unique<gpr::GaussianProcessRegression>();
+        configurePairLocalModel(*model, cfg, start);
+        model->setUseZBLPriorMean(false);
+        model->setDisableOutputNormalization(false);
+        model->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+        model->setRgminMethod(RGMIN_LBFGS);
+        model->optimize(observation);
+        model->optimize(observation);
+        EXPECT_EQ(model->rgminWarmStartsForTesting(), 1u);
+        EXPECT_FALSE(model->failedOptim());
+        return model;
+    };
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
-    double total = -1.0;
-    EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
-                  contradicting, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0,
-                  0.5, total),
-              Verdict::Unmeasurable);
-    EXPECT_EQ(total, 0.5);
-    constant.setConstSigma2(fitted_constant);
-    model.optimize(observation);
-    EXPECT_EQ(model.rgminWarmStartsForTesting(), 2u);
-    EXPECT_FALSE(model.failedOptim());
+    constexpr double unbounded = std::numeric_limits<double>::infinity();
+    const auto judge = [&](const gpr::Observation& rows, double spent,
+                           double& total) {
+        auto model = fitted();
+        auto& constant = model->getConstantCovarianceFunction();
+        const double fitted_constant = constant.getConstSigma2();
+        constant.setConstSigma2(unbounded);
+        total = -1.0;
+        const Verdict verdict = model->measuredRowsWithinEvidenceBudget(
+            rows, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, spent, total);
+        constant.setConstSigma2(fitted_constant);
+        model->optimize(observation);
+        EXPECT_FALSE(model->failedOptim());
+        return std::make_pair(verdict, model->rgminWarmStartsForTesting());
+    };
 
-    // The same forces alone contradict the posterior and drop the record.
-    constant.setConstSigma2(std::numeric_limits<double>::infinity());
-    EXPECT_EQ(model.measuredRowsAgreeWithPosterior(
+    gpr::Observation exact;
+    {
+        auto model = fitted();
+        model->getConstantCovarianceFunction().setConstSigma2(unbounded);
+        exact.R = observation.R.topRows(1);
+        model->calculatePotentialDispatched(exact);
+        ASSERT_FALSE(std::isfinite(exact.E(0, 0)));
+        ASSERT_TRUE(exact.G.allFinite());
+    }
+    exact.E = observation.E.leftCols(1).transpose();
+    gpr::Observation contradicting = exact;
+    contradicting.G = 25.0 * observation.G.topRows(1);
+
+    // Forces the posterior reproduces: nothing is judged.
+    double total = -1.0;
+    EXPECT_EQ(judge(exact, 0.5, total),
+              std::make_pair(Verdict::Unmeasurable, std::size_t{2}));
+    EXPECT_EQ(total, 0.5);
+
+    // A spent budget stays contradicted; rows that add nothing keep the
+    // record.
+    EXPECT_EQ(judge(exact, unbounded, total),
+              std::make_pair(Verdict::Contradicted, std::size_t{2}));
+    EXPECT_EQ(total, unbounded);
+
+    // Contradicting forces: the verdict stands and the record is dropped.
+    EXPECT_EQ(judge(contradicting, 0.5, total),
+              std::make_pair(Verdict::Contradicted, std::size_t{1}));
+    EXPECT_GE(total, 1.0);
+
+    // The total is the spent budget plus the forces' own evidence.
+    EXPECT_EQ(judge(contradicting, 0.0, total),
+              std::make_pair(Verdict::Contradicted, std::size_t{1}));
+    auto model = fitted();
+    model->getConstantCovarianceFunction().setConstSigma2(unbounded);
+    double force_evidence = -1.0;
+    EXPECT_EQ(model->measuredRowsAgreeWithPosterior(
                   contradicting, ConvergenceNormType::MAX_FORCE_ON_ATOM,
                   nullptr, nullptr, &force_evidence),
               Verdict::Contradicted);
     EXPECT_GE(force_evidence, 1.0);
-    constant.setConstSigma2(fitted_constant);
-    model.optimize(observation);
-    EXPECT_EQ(model.rgminWarmStartsForTesting(), 2u);
-    EXPECT_FALSE(model.failedOptim());
+    EXPECT_EQ(total, force_evidence);
 }
 #endif
 
