@@ -1113,13 +1113,13 @@ public:
     void optimizeChemistryFactorized(const Observation& observation);
 
     /**
-     * @brief Per-observation influence on the band energy profile.
+     * @brief Per-observation influence on the band posterior.
      *
      * Fills @p influence with, for each row of @p observation, the
      * largest shift its removal would produce in the posterior energy
-     * at any point of @p band_positions, computed exactly by the block
-     * downdate identity (derivation and verification in
-     * scripts/derive_adaptive_pruning_influence.py). Values are in the
+     * or a Cartesian force at any point of @p band_positions, computed
+     * exactly by the block downdate identity (derivation and verification
+     * in scripts/derive_adaptive_pruning_influence.py). Values are in the
      * model's target units, so a caller prunes by comparing against the
      * likelihood noise. Returns false when the model cannot be
      * factored, in which case nothing may be pruned. With collective=true,
