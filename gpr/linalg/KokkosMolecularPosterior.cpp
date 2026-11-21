@@ -177,15 +177,32 @@ struct DescriptorKernel {
             spatial(row, p, d) = slope * dr[d] * inverse;
     }
 };
+// The fixed pair vocabulary as the joint kernel reads it: the two atoms of a
+// pair, the pairs of each moving atom, the pair two moving atoms share, and
+// the type of a pair.
+struct PairTopology {
+    V::ivector first, second, atom_offsets, atom_pairs, shared_pair, pair_type;
+};
+
 struct DescriptorRows {
     V::matrix q;
     Spatial spatial;
     V::ivector channel, geometry;
     EigenMatrix witness;
     Eigen::VectorXd indices;
-    Rows rows(const V::ivector& first, const V::ivector& second) const
+    Rows rows(const PairTopology& topology) const
     {
-        return {q, {}, channel, geometry, first, second, spatial};
+        return {q,
+                {},
+                channel,
+                geometry,
+                topology.first,
+                topology.second,
+                spatial,
+                topology.atom_offsets,
+                topology.atom_pairs,
+                topology.shared_pair,
+                topology.pair_type};
     }
 };
 bool sameVector(const Eigen::VectorXd& left, const Eigen::VectorXd& right)
@@ -207,6 +224,12 @@ struct KokkosMolecularPosterior::Impl {
     int moving, types;
     Kokkos::View<Pair*, V::memory_space> pairs;
     V::ivector first, second, pair_type;
+    V::ivector atom_offsets, atom_pairs, shared_pair;
+    PairTopology topology() const
+    {
+        return {first,       second,      atom_offsets,
+                atom_pairs,  shared_pair, pair_type};
+    }
     V::matrix frozen, covariance, cross;
     V::vector targets, noise, lengths, prior;
     Eigen::VectorXd target_witness, noise_witness, length_witness;
@@ -344,9 +367,47 @@ struct KokkosMolecularPosterior::Impl {
         Kokkos::deep_copy(exec, first, f);
         Kokkos::deep_copy(exec, second, s);
         Kokkos::deep_copy(exec, pair_type, t);
+        // A Cartesian slope of a pair is nonzero only for its own atoms.
+        // The pairs of each moving atom, in ascending pair order, and the
+        // pair of two moving atoms let a matrix entry visit those alone.
+        std::vector<std::vector<int>> of_atom(moving);
+        std::vector<int> shared(static_cast<std::size_t>(moving) * moving, -1);
+        for (std::size_t p = 0; p < vocabulary.size(); ++p) {
+            const int a = vocabulary[p].first, b = vocabulary[p].second;
+            of_atom[a].push_back(static_cast<int>(p));
+            if (b < moving) {
+                of_atom[b].push_back(static_cast<int>(p));
+                shared[static_cast<std::size_t>(a) * moving + b] =
+                    static_cast<int>(p);
+                shared[static_cast<std::size_t>(b) * moving + a] =
+                    static_cast<int>(p);
+            }
+        }
+        std::size_t adjacency = 0;
+        for (const auto& list : of_atom)
+            adjacency += list.size();
+        atom_offsets = V::ivector("gpr atom pair offsets", moving + 1);
+        atom_pairs = V::ivector("gpr atom pairs", adjacency);
+        shared_pair = V::ivector("gpr shared pair", shared.size());
+        auto oh = Kokkos::create_mirror_view(atom_offsets),
+             ah = Kokkos::create_mirror_view(atom_pairs),
+             sh = Kokkos::create_mirror_view(shared_pair);
+        int position = 0;
+        for (int a = 0; a < moving; ++a) {
+            oh(a) = position;
+            for (const int pair : of_atom[a])
+                ah(position++) = pair;
+        }
+        oh(moving) = position;
+        for (std::size_t k = 0; k < shared.size(); ++k)
+            sh(k) = shared[k];
+        Kokkos::deep_copy(exec, atom_offsets, oh);
+        Kokkos::deep_copy(exec, atom_pairs, ah);
+        Kokkos::deep_copy(exec, shared_pair, sh);
         exec.fence("gpr upload fixed pair vocabulary");
         stats.input_bytes +=
-            vocabulary.size() * (sizeof(Pair) + 3 * sizeof(int));
+            vocabulary.size() * (sizeof(Pair) + 3 * sizeof(int)) +
+            (moving + 1 + adjacency + shared.size()) * sizeof(int);
         pair_index =
             kokkos_joint::build_pair_type_index(exec, pair_type, types);
     }
@@ -539,7 +600,7 @@ double KokkosMolecularPosterior::condition(
     if (prefix) {
         DescriptorRows enlarged;
         s.describe(enlarged, rows, channels);
-        auto tail = enlarged.rows(s.first, s.second);
+        auto tail = enlarged.rows(s.topology());
         tail.channel =
             Kokkos::subview(enlarged.channel, std::make_pair(old, rows.rows()));
         tail.geometry = Kokkos::subview(enlarged.geometry,
@@ -547,7 +608,7 @@ double KokkosMolecularPosterior::condition(
         V::matrix cross("gpr append cross", old, extra),
             diagonal("gpr append diagonal", extra, extra);
         kokkos_joint::assemble_rectangular(s.exec,
-                                           s.training.rows(s.first, s.second),
+                                           s.training.rows(s.topology()),
                                            tail, s.pair_index, s.hyper, cross);
         kokkos_joint::assemble_training(s.exec, tail, s.pair_index, s.hyper,
                                         0.0, {}, diagonal);
@@ -593,7 +654,7 @@ double KokkosMolecularPosterior::condition(
         s.noise = s.upload(noise, "gpr observation noise");
         s.noise_witness = noise;
     }
-    const auto observations = s.training.rows(s.first, s.second);
+    const auto observations = s.training.rows(s.topology());
     s.covariance =
         V::matrix("gpr resident joint covariance", rows.rows(), rows.rows());
     kokkos_joint::assemble_training(s.exec, observations, s.pair_index, s.hyper,
@@ -640,7 +701,7 @@ Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
     const auto weight = s.posterior.objective_weight();
     V::vector gradient("gpr kernel parameter contractions", s.types + 2);
     kokkos_joint::contract_kernel_derivatives(
-        s.exec, s.training.rows(s.first, s.second), s.pair_index, s.hyper,
+        s.exec, s.training.rows(s.topology()), s.pair_index, s.hyper,
         s.nugget, weight, gradient);
     Eigen::VectorXd host;
     detail::to_eigen(gradient, host);
@@ -674,9 +735,9 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
                             rows.rows());
         s.prior = V::vector("gpr resident query diagonal", rows.rows());
         kokkos_joint::assemble_rectangular(
-            s.exec, s.training.rows(s.first, s.second),
-            s.query.rows(s.first, s.second), s.pair_index, s.hyper, s.cross);
-        kokkos_joint::assemble_diagonal(s.exec, s.query.rows(s.first, s.second),
+            s.exec, s.training.rows(s.topology()),
+            s.query.rows(s.topology()), s.pair_index, s.hyper, s.cross);
+        kokkos_joint::assemble_diagonal(s.exec, s.query.rows(s.topology()),
                                         s.pair_index, s.hyper, 0.0, {},
                                         s.prior);
         s.posterior.predict(s.cross, s.prior);
