@@ -32,6 +32,7 @@ LIBTORCH_VARIANT = re.compile(r"cpu|cu[0-9]{3}")
 # sha256 of the archives this file has been used with.
 LIBTORCH_SHA256 = {
     "cpu": "8dea5bcfed4b53ca0f6852517bea4b4d1f3ff1cc0c21da662e834d34af1ec824",
+    "cu128": "a7ae18620b36fa91a4cc83dad0d69287804ba3e5b9f26e5db5cab10c27e84e17",
 }
 # A stack that ships a PyTorch module (some sites add one on top of EESSI for
 # their GPU nodes) provides torch through it; the oracle then links the torch
