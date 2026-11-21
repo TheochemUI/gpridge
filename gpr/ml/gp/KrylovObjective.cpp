@@ -156,7 +156,10 @@ void GaussianProcessRegression::evaluateKrylovGradient(
     Eigen::VectorXd& gradient, const TrainingKernelGeometry* training_geom)
 {
     const auto& solver = *krylov_objective_.solver;
-    const Eigen::VectorXd alpha = unpermuteTrainingVector(solver.weights());
+    Eigen::VectorXd alpha = unpermuteTrainingVector(solver.weights());
+    if (const double data_term_scale = hyperparameterDataTermScale();
+        data_term_scale != 1.0)
+        alpha *= std::sqrt(data_term_scale);
     EigenMatrix W = solver.probeSolutions();
     EigenMatrix Z = solver.probePreconditioned();
     if (hasTrainingPermutation()) {

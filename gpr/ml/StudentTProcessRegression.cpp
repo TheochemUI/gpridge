@@ -9,6 +9,9 @@
 #include <limits>
 
 #include "gpr/linalg/Backend.h"
+#ifdef GPR_LINALG_KOKKOS
+#include "gpr/linalg/KokkosMolecularPosterior.h"
+#endif
 
 namespace gpr {
 
@@ -40,8 +43,19 @@ double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
 
     // TP log marginal likelihood (Cholesky-based):
     //   L = log_det + 0.5*(2a + n)*log(1 + S/(2b))
-    double log_det = backend().log_det_cholesky(L);
-    double S = b.dot(b);  // = y^T C^{-1} y
+    double log_det = 0.0;
+    double S = 0.0;  // = y^T C^{-1} y
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        const auto parts = device_posterior_->objectiveParts();
+        log_det = parts[0];
+        S = parts[1];
+    } else
+#endif
+    {
+        log_det = backend().log_det_cholesky(L);
+        S = b.dot(b);
+    }
 
     double edata =
         log_det + 0.5 * (2.0 * hp_a_ + n) * std::log(1.0 + S / (2.0 * hp_b_));
@@ -92,8 +106,17 @@ void StudentTProcessRegression::refreshVariancePrefactor(
     // TP prefactor (Shah/Wilson/Ghahramani, eq. 7):
     //     tp_prefactor = (2 hp_b + S) / (2 hp_a + n - 2)
     // where S = y^T K_y^{-1} y = b.dot(b) with b = L^{-1} y.
-    if (b.size() == 0) {
-        return;
+    double S_k = 0.0;
+#ifdef GPR_LINALG_KOKKOS
+    if (hasDevicePosterior()) {
+        S_k = device_posterior_->objectiveParts()[1];
+    } else
+#endif
+    {
+        if (b.size() == 0) {
+            return;
+        }
+        S_k = b.dot(b);
     }
     const double n = static_cast<double>(y_train.size());
     const double n_adj = (n > 2.0) ? (n - 2.0) : 0.0;
@@ -101,7 +124,6 @@ void StudentTProcessRegression::refreshVariancePrefactor(
     if (!(denom > 0.0)) {
         return;
     }
-    const double S_k = b.dot(b);
     tp_prefactor_ = (2.0 * hp_b_ + S_k) / denom;
 }
 

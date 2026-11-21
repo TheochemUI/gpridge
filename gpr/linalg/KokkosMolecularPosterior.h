@@ -49,7 +49,8 @@ public:
                    double constant, double jitter) const;
     std::array<double, 2> objectiveParts();
     Eigen::VectorXd downloadInverseDiagonal();
-    Eigen::VectorXd gradient(double differentiable_noise = 0.0);
+    Eigen::VectorXd gradient(double differentiable_noise = 0.0,
+                             double data_term_scale = 1.0);
     /// The same gradient with the pair types of one length scale contracted
     /// together. `type_group[t]` is the group of pair type t, groups
     /// numbered from zero; the caller holds the lengths of a group equal.
@@ -57,7 +58,8 @@ public:
     /// of group g, or -1 to drop it; every other length entry is zero.
     Eigen::VectorXd gradient(double differentiable_noise,
                              const std::vector<int>& type_group,
-                             const std::vector<int>& group_slot);
+                             const std::vector<int>& group_slot,
+                             double data_term_scale = 1.0);
     void predict(const EigenMatrix& rows, const Eigen::VectorXd& channels,
                  Eigen::VectorXd* mean, Eigen::VectorXd* variance);
     void setTargets(const Eigen::VectorXd& targets);

@@ -156,6 +156,7 @@ bool GaussianProcessRegression::devicePosteriorGradient(
     const auto before = device_posterior_->stats();
     const double noise =
         theta_includes_likelihood_noise_ ? likelihoodNoiseVariance() : 0.0;
+    const double data_scale = hyperparameterDataTermScale();
     // Inside a tied objective the members of a tie group hold one length,
     // and the optimizer reads only the sum of their derivatives. The device
     // then contracts each group once. A group splits into its active and its
@@ -196,8 +197,9 @@ bool GaussianProcessRegression::devicePosteriorGradient(
         }
     }
     gradient = type_group.empty()
-                   ? device_posterior_->gradient(noise)
-                   : device_posterior_->gradient(noise, type_group, group_slot);
+                   ? device_posterior_->gradient(noise, data_scale)
+                   : device_posterior_->gradient(noise, type_group, group_slot,
+                                                 data_scale);
     ++DeviceResidency::gradients;
     accountDeviceTransfers(before, device_posterior_->stats());
     const FieldMatrixd prior = sexpat_cov_func->calculateLogPriorGradient();
