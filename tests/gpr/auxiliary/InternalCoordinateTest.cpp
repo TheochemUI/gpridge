@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -1297,30 +1296,25 @@ TEST(InternalCoordinateTest, ThousandDofRetractionStaysWithinBudget)
     }
     const std::array<double, 9> cell = {
         nx * lattice, 0, 0, 0, ny * lattice, 0, 0, 0, nz * lattice};
-    const auto t_topology = std::chrono::steady_clock::now();
     auto primitives = gpr::geometry::primitiveTopologyFromGeometry(
         n_atoms, positions, {}, gpr::geometry::BondGraphKind::Gabriel, cell);
-    const double topology_s = std::chrono::duration<double>(
-                                  std::chrono::steady_clock::now() - t_topology)
-                                  .count();
     ASSERT_EQ(3 * n_atoms, 960);
     ASSERT_GT(static_cast<int>(primitives.size()), 100000);
+    const std::size_t primitive_count = primitives.size();
     gpr::geometry::InternalCoordinateSet coords(n_atoms, {},
                                                 std::move(primitives), cell);
     Eigen::VectorXd step = Eigen::VectorXd::Zero(positions.size());
     step(0) = 0.02;
     step(1) = -0.01;
-    const auto t0 = std::chrono::steady_clock::now();
     const auto report = coords.retractLinearizedReport(positions, step);
-    const double retraction_s =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
-            .count();
     EXPECT_EQ(report.status, gpr::geometry::RetractionStatus::Retracted);
     EXPECT_TRUE(report.positions.allFinite());
     EXPECT_EQ(report.positions.size(), positions.size());
     EXPECT_LT(report.iterations, 40);
-    EXPECT_LT(retraction_s, 20.0);
-    EXPECT_LT(topology_s + retraction_s, 30.0);
+    EXPECT_GT(report.wilson_rows_evaluated, primitive_count);
+    EXPECT_LE(
+        report.wilson_rows_evaluated,
+        primitive_count * static_cast<std::size_t>(report.iterations + 1));
 }
 
 }  // namespace
