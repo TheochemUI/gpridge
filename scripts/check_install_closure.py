@@ -29,6 +29,9 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEARCH = [".", "include"]
 INCLUDE_RE = re.compile(r'#include\s+"([^"]+)"')
+INSTALL_SHIMS_RE = re.compile(
+    r"\binstall_subdir\s*\(\s*['\"]include/gpr_optim['\"]"
+)
 
 
 def resolve(inc: str, includer_dir: str) -> str | None:
@@ -87,7 +90,7 @@ def shims_installed() -> bool:
     """Whether meson.build installs the include/gpr_optim forwarding directory."""
     with open("meson.build") as handle:
         text = handle.read()
-    return "install_subdir('include/gpr_optim'" in text
+    return INSTALL_SHIMS_RE.search(text) is not None
 
 
 def installed() -> set[str]:
