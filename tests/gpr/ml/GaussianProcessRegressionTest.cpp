@@ -17656,7 +17656,8 @@ protected:
                                  double magn = 1.0e-3, double constk = 1.0,
                                  bool normalize_output = false,
                                  bool training_rows_only = false,
-                                 Eigen::MatrixXd* local_covariance = nullptr)
+                                 Eigen::MatrixXd* local_covariance = nullptr,
+                                 double variance_output_scale = 0.0)
     {
         CancellationVariance out;
         gpr::InputParameters params;
@@ -17722,6 +17723,8 @@ protected:
             out.local_used =
                 this->hssvdLastLocalPosteriorConfigCountForTesting() > 0;
         }
+        if (variance_output_scale > 0.0)
+            this->setOutputScaleForTesting(variance_output_scale);
         this->calculateVariance(query);
         out.energy = query.E;
         out.gradient = query.G;
@@ -18018,6 +18021,82 @@ TEST_F(HssvdVarianceCancellationTest,
             EXPECT_EQ(totals.uncertified, 0);
             EXPECT_EQ(zeros, 0);
             EXPECT_EQ(infinities, 0);
+        }
+    }
+}
+
+// Training-unit variance goes to physical units through y_scale^2 times the
+// calibration. An uncertified entry is +inf, and with a y_scale whose square
+// underflows to 0 the old factor made it +inf * 0 = NaN, and flushed every
+// finite entry to 0 though its physical value is representable.
+TEST_F(HssvdVarianceCancellationTest,
+       PhysicalVarianceKeepsUncertifiedEntriesInfiniteUnderUnderflow)
+{
+    const double inf = std::numeric_limits<double>::infinity();
+    const double tiny_scale = 1.0e-170;
+    ASSERT_EQ(tiny_scale * tiny_scale, 0.0);
+    {
+        const CancellationVariance trained =
+            this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0);
+        ASSERT_TRUE(trained.built);
+        this->setHssvdVarianceCalibrationFactorForTesting(1.0);
+        Eigen::VectorXd training(5);
+        training << inf, 0.0, 1.0e-4, 2.5, 1.0e300;
+
+        this->setOutputScaleForTesting(tiny_scale);
+        Eigen::VectorXd physical = training;
+        this->scaleTrainingVarianceToPhysical(physical);
+        EXPECT_EQ(physical(0), inf);
+        EXPECT_EQ(physical(1), 0.0);
+        EXPECT_EQ(physical(2), 1.0e-4 * tiny_scale * tiny_scale);
+        EXPECT_EQ(physical(3), 2.5 * tiny_scale * tiny_scale);
+        // 1e300 * 1e-340 = 1e-40 is a normal binary64.
+        EXPECT_EQ(physical(4), 1.0e300 * tiny_scale * tiny_scale);
+        EXPECT_GT(physical(4), 0.0);
+
+        // A normal factor is applied as one product, as before.
+        this->setOutputScaleForTesting(2.0);
+        this->setHssvdVarianceCalibrationFactorForTesting(1.375);
+        physical = training;
+        this->scaleTrainingVarianceToPhysical(physical);
+        EXPECT_EQ(physical(0), inf);
+        for (Eigen::Index i = 1; i < training.size(); ++i)
+            EXPECT_EQ(physical(i), training(i) * (2.0 * 2.0 * 1.375));
+        this->setHssvdVarianceCalibrationFactorForTesting(1.0);
+    }
+
+    // The prediction itself, for every cancellation scenario: whatever the
+    // floor certified, no entry is NaN, and an uncertified or proven-negative
+    // entry reaches the output as +inf.
+    using gpr::StableBasisND;
+    for (const CancellationScenario& scenario: kCancellationScenarios) {
+        SCOPED_TRACE(testing::Message()
+                     << "length scale " << scenario.length_scale
+                     << ", magnitude " << scenario.magnitude << ", constant "
+                     << scenario.constant << ", likelihood noise "
+                     << scenario.likelihood_noise << ", duplicate offset "
+                     << scenario.duplicate_offset);
+        StableBasisND::resetSchurFloorTotals();
+        const CancellationVariance variance =
+            this->predict(scenario.likelihood_noise, scenario.jitter,
+                          scenario.duplicate_offset, scenario.length_scale,
+                          scenario.magnitude, scenario.constant, false, false,
+                          nullptr, tiny_scale);
+        ASSERT_TRUE(variance.built);
+        const StableBasisND::SchurFloorReport totals =
+            StableBasisND::schurFloorTotals();
+        for (const Eigen::MatrixXd* channel:
+             {&variance.energy, &variance.gradient}) {
+            for (Eigen::Index i = 0; i < channel->size(); ++i) {
+                const double value = channel->data()[i];
+                EXPECT_FALSE(std::isnan(value)) << "variance " << i;
+                EXPECT_GE(value, 0.0);
+            }
+        }
+        if (totals.uncertified + totals.proven_negative > 0) {
+            EXPECT_GE(infiniteEntries(variance.energy) +
+                          infiniteEntries(variance.gradient),
+                      1);
         }
     }
 }

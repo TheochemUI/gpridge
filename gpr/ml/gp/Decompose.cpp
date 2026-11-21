@@ -2048,11 +2048,10 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 hssvd_basis_.floorCertifiedSchurDiagonal(
                     Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
 
-                const double s2 = y_scale_ * y_scale_;
                 // LOO calibration factor rescales the REPORTED variance only
                 // (see hssvd_variance_calibration_factor_); the threshold
                 // that gates against it must stay in the model's own units.
-                VarEG_R *= s2 * hssvd_variance_calibration_factor_;
+                scaleTrainingVarianceToPhysical(VarEG_R);
                 image1.E.resize(1, N_im);
                 image1.E =
                     Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
@@ -2108,11 +2107,10 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     hssvd_basis_.floorCertifiedSchurDiagonal(Kstar, prior_diag, total_sigma2,
                                              VarEG_R, &replaced);
 
-    const double s2 = y_scale_ * y_scale_;
     // LOO calibration factor rescales the REPORTED variance only (see
     // hssvd_variance_calibration_factor_); the threshold that gates against
     // it must stay in the model's own units.
-    VarEG_R *= s2 * hssvd_variance_calibration_factor_;
+    scaleTrainingVarianceToPhysical(VarEG_R);
 
     image1.E.resize(1, N_im);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
@@ -2120,6 +2118,22 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
         VarEG_R.data() + N_im, N_im, D);
+}
+
+void GaussianProcessRegression::scaleTrainingVarianceToPhysical(
+    Eigen::Ref<Eigen::VectorXd> variance) const
+{
+    const double y_scale = y_scale_;
+    const double calibration = hssvd_variance_calibration_factor_;
+    const double factor = y_scale * y_scale * calibration;
+    const bool normal_factor =
+        std::isfinite(factor) && factor >= std::numeric_limits<double>::min();
+    for (Eigen::Index i = 0; i < variance.size(); ++i) {
+        const double value = variance(i);
+        if (std::isinf(value) && value > 0.0) continue;
+        variance(i) = normal_factor ? value * factor
+                                    : value * y_scale * y_scale * calibration;
+    }
 }
 
 bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(
