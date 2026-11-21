@@ -121,7 +121,7 @@ inline bool copyMicLattice(double dest[9], const double src[9]) noexcept
         dst[2] = src[2];
     }
     double radius = 0.0;
-    if (mi_unique_image_radius(&box, &radius) != 0) return 0.0;
+    if (minimage_unique_image_radius(&box, &radius) != 0) return 0.0;
     return radius;
 }
 
@@ -184,13 +184,13 @@ public:
         partial_ = periodic_ && !(axes_[0] && axes_[1] && axes_[2]);
         if (!periodic_) return;
         if (!partial_) {
-            if (mi_cell_from_ase(cell, nullptr, &box_) != 0)
+            if (minimage_cell_from_ase(cell, nullptr, &box_) != 0)
                 throwLastError("minimage: cell_from_ase failed");
             return;
         }
         const int mask[3] = {axes_[0] ? 1 : 0, axes_[1] ? 1 : 0,
                              axes_[2] ? 1 : 0};
-        if (mi_pbc_cell_from_ase(cell, mask, nullptr, &partial_box_) != 0)
+        if (minimage_pbc_cell_from_ase(cell, mask, nullptr, &partial_box_) != 0)
             throwLastError("minimage: pbc_cell_from_ase failed");
     }
 
@@ -216,11 +216,11 @@ public:
             return;
         }
         if (!partial_) {
-            if (mi_displacement_euclidean(&box_, p, q, dr) != 0)
+            if (minimage_displacement_euclidean(&box_, p, q, dr) != 0)
                 throwLastError("minimage: displacement failed");
             return;
         }
-        if (mi_displacement_euclidean_pbc(&partial_box_, p, q, dr) != 0)
+        if (minimage_displacement_euclidean_pbc(&partial_box_, p, q, dr) != 0)
             throwLastError("minimage: displacement failed");
     }
 
@@ -242,7 +242,7 @@ public:
 private:
     [[noreturn]] static void throwLastError(const char* fallback)
     {
-        const char* msg = mi_last_error();
+        const char* msg = minimage_last_error();
         throw std::invalid_argument(msg ? std::string(msg)
                                         : std::string(fallback));
     }
