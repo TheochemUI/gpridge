@@ -101,6 +101,9 @@ def main() -> int:
         # develop merge of rgpot#365 (b900d3fe + 0fdb413a), retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "fca10042c9345dbaeafdd150bfa0deb22f43a0d2",
+        # fca10042 plus the torch 2.8 constants-blob fix, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "39de3cde166be91a322be17a231936eb0768b431",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
