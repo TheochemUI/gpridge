@@ -4569,9 +4569,9 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
     const int n_atoms = static_cast<int>(R.cols() / 3);
     const Eigen::VectorXd positions = R.row(0).transpose();
     const Eigen::VectorXd step = (R_new - R).row(0).transpose();
-    if (step.norm() == 0.0) {
+    if ((step.array() == 0.0).all()) {
         R_new = R;
-        return false;
+        return true;
     }
     std::array<double, 9> cell{};
     std::copy_n(atoms_config.cell, cell.size(), cell.begin());
@@ -4603,7 +4603,7 @@ bool AtomicDimer::retractTranslationGeometry(const gpr::Coord& R,
         }
         if ((retracted.array() == positions.array()).all()) {
             R_new = R;
-            return false;
+            return true;
         }
         R_new.row(0) = retracted.transpose();
         return true;
@@ -5066,8 +5066,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                        "internal-coordinate chart.\n";
         } else if (middle_point.R.cols() >= 6) {
             R_new = middle_point.R;
-            R_previous = middle_point.R;
-            orient_previous = orient;
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: internal-coordinate retraction "
                        "failed; rejected the Cartesian trial.\n";
