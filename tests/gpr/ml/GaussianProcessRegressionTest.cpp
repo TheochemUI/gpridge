@@ -17619,7 +17619,7 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(exact_noise.interval, exact_noise.floored);
     EXPECT_NEAR(exact_noise.floored, spectrum.floor, floor_tol);
     EXPECT_EQ(exact_noise.certificate_gap, expected_gap);
-    EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
+    EXPECT_THROW((void)this->tryGateEnergyVarianceInterval(query, lo, hi),
                  std::domain_error);
     for (const double sub_floor: {1.0e-32, 1.0e-28, 1.0e-24}) {
         this->getLikGaussian().setSigma2(sub_floor);
@@ -17629,7 +17629,7 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(sub_noise.floored, exact_noise.floored);
         EXPECT_EQ(sub_noise.certificate_gap, exact_noise.certificate_gap);
         EXPECT_EQ(sub_noise.interval, sub_noise.floored);
-        EXPECT_THROW(this->tryGateEnergyVarianceInterval(query, lo, hi),
+        EXPECT_THROW((void)this->tryGateEnergyVarianceInterval(query, lo, hi),
                      std::domain_error);
     }
 }
