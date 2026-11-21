@@ -2840,6 +2840,7 @@ if get_option('do_install')
             'MapObjective.h',
             'MapPriorBarrier.h',
             'ModeRefitPolicy.h',
+            'NlmlCurvature.h',
             'ObservationAcquisition.h',
             'ParamOpt.h',
             'PermutationUtils.h',
