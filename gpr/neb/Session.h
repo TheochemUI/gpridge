@@ -1332,11 +1332,22 @@ struct ActiveLearningSession {
     /// admitted oracle row also enters at its symmetry image, which is an
     /// exact observation of the same potential (see ~EndpointSymmetry~).
     /// The image is not an acquisition: it never reaches the observation
-    /// archive, and an archived row regenerates it on adoption. An empty
-    /// symmetry clears it.
+    /// archive, and an archived row regenerates it on adoption. Rows already
+    /// in the training set enter at their images when it is set, unless the
+    /// image is already a row. An empty symmetry clears it.
     void setEndpointSymmetry(EndpointSymmetry symmetry)
     {
         endpoint_symmetry_ = std::move(symmetry);
+        if (endpoint_symmetry_.empty()) return;
+        const Eigen::Index measured = training_obs.R.rows();
+        for (Eigen::Index r = 0; r < measured; ++r) {
+            const Eigen::VectorXd x = training_obs.R.row(r).transpose();
+            const int existing = detail::findPositionRow(
+                training_obs, endpoint_symmetry_.mapPositions(x));
+            if (existing >= 0 && existing != static_cast<int>(r)) continue;
+            appendSymmetryImage(static_cast<int>(r), x, training_obs.E(r, 0),
+                                training_obs.G.row(r).transpose());
+        }
     }
 
     [[nodiscard]] const EndpointSymmetry& endpointSymmetry() const noexcept
@@ -1345,7 +1356,8 @@ struct ActiveLearningSession {
     }
 
     /// Symmetry-image rows admitted, and those refused because a training
-    /// row already lay within the model's resolution of the image.
+    /// row already lay within the model's resolution of the image, or within
+    /// the operation's own (~EndpointSymmetry::resolution~).
     [[nodiscard]] long symmetryRowsAdmitted() const noexcept
     {
         return symmetry_rows_admitted_;
@@ -1446,7 +1458,9 @@ struct ActiveLearningSession {
             return;
         }
         const double floor_d = observationResolutionFloor();
-        if (floor_d > 0.0 && nearestTrainingDistance(image) < floor_d) {
+        const double nearest = nearestTrainingDistance(image);
+        if ((floor_d > 0.0 && nearest < floor_d) ||
+            nearest <= endpoint_symmetry_.resolution()) {
             ++symmetry_rows_rejected_;
             return;
         }

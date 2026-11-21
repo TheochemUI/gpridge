@@ -300,15 +300,19 @@ of the other, or when the frame has fixed atoms or a periodic cell; only the
 OIE and AIE modes accept it. An image
 within the resolution floor of a training row is refused even with
 =--gp-resolution-dedup false=, which is what keeps the image of the saddle,
-fixed by the operation, from duplicating its source. Image rows are not
+fixed by the operation, from duplicating its source. So is an image within the
+larger endpoint residual of a row. The band takes the symmetry once both
+endpoints are rows, so each endpoint's image, which lands on the other
+endpoint, is refused before the model has a floor. The run prints the images
+admitted and refused at the end. Image rows are not
 acquisitions: they never reach the observation archive, and an archived row
 regenerates its image on adoption.
 
 *Standing.* That the image row is an exact observation is a theorem for a
 potential invariant under relabelling like atoms and under rigid motion,
 improper motion included when \(\det Q=-1\); a potential without that
-invariance makes it false. The trust-radius bound on the endpoint residuals is
-a choice.
+invariance makes it false. The trust-radius bound on the endpoint residuals,
+and refusing images within the residual, are choices.
 
 The older switches =use_prune= and =--use-prune= are deprecated and ignored
 (=gpr/capi/gpr_optim_c.h=).

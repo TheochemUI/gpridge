@@ -648,9 +648,9 @@ struct GPNEBConfig {
     /// of the other. Every oracle row then also trains the session at its
     /// symmetry image, an exact second observation for a potential
     /// invariant under relabelling like atoms and rigid (including
-    /// improper) motion. Needs a session, a GP mode, an isolated molecule
-    /// and every atom moving. Empty, the default, leaves the training set
-    /// untouched. --gp-endpoint-symmetry.
+    /// improper) motion. Needs a session, mode GP_OIE or GP_AIE, an isolated
+    /// molecule and every atom moving. Empty, the default, leaves the training
+    /// set untouched. --gp-endpoint-symmetry.
     std::vector<int> symmetry_permutation;
 
     // Training-set appends between full hyperparameter refits. The refit
