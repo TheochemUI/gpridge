@@ -98,7 +98,7 @@ positions, eV for energy and eV/Angstrom for forces (=rgpot_engine_c_abi.h=).
 The base symbols are =rgpot_engine_abi_version=, =_available=, =_create=,
 =_destroy= and =_force=. eOn's loader resolves four of them
 (=rgpot_engine_abi_version=, =_create=, =_destroy=, =_force=). The library
-also exports =rgpot_engine_abi_stamp=, which returns ABI 1.4, layout
+also exports =rgpot_engine_abi_stamp=, which returns ABI 1.5, layout
 revision 1, the stamp of the header copy (=RgpotEngineAbiStamp.cc=). The
 engine loader of the pinned rgpot reads that fifth symbol. It accepts major 1
 and layout revision 1 with a minor of 4 or more, and refuses a library without

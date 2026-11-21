@@ -4,6 +4,6 @@ revision = 066fc855d3deed9b650258b2738edfd0e8cd89cd
 # develop with the UMA device check: UmaPot refuses a device the AOTI
 # package was not exported for and passes the CUDA index to the runner, so
 # an oracle asked to run on a GPU either does or fails loudly. Contains the
-# torch 2.8 constants-blob load, engine ABI 1.4 and the versioned Rust host
+# torch 2.8 constants-blob load, engine ABI 1.5 and the versioned Rust host
 # loader of the earlier pin; aoti-deterministic-export is not in it.
 diff_files = rgpot/aoti-deterministic-export.patch
