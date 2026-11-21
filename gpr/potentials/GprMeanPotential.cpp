@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "gpr/auxiliary/MinImage.h"
@@ -67,8 +68,7 @@ std::uint64_t GprMeanPotential::surfaceEpoch() const noexcept
     if (session_ != nullptr) return session_->surfaceEpoch();
     if (model_ != nullptr) {
         const std::uint64_t factor = model_->factorEpoch();
-        const std::uint64_t delta =
-            factor >= base_factor_epoch_ ? factor - base_factor_epoch_ : 0;
+        const std::uint64_t delta = factor - base_factor_epoch_;
         return epoch_base_ + delta;
     }
     return 0;
@@ -104,7 +104,8 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
         action == nullptr)
         throw std::invalid_argument(
             "GprMeanPotential::hessianVectorImpl: null input");
-    validateSystem(static_cast<long>(in.nAtoms), in.atmnrs, in.box);
+    validateSystem(static_cast<long>(in.nAtoms), in.atmnrs, in.box,
+                   "hessianVectorImpl");
     const auto n = static_cast<Eigen::Index>(3 * in.nAtoms);
     gpr::Coord positions(1, n);
     for (Eigen::Index i = 0; i < n; ++i)
@@ -120,26 +121,32 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
 }
 
 void GprMeanPotential::validateSystem(long N, const int* atomicNrs,
-                                      const double* box) const
+                                      const double* box,
+                                      const char* caller) const
 {
     const auto& config = model().getAtomsConfig();
+    const std::string prefix =
+        "GprMeanPotential::" + std::string(caller) + ": ";
     if (atomicNrs == nullptr || box == nullptr || config.atomicNrs.size() != N)
-        throw std::invalid_argument(
-            "GprMeanPotential::force: atomic numbers or cell do not match GP");
+        throw std::invalid_argument(prefix +
+                                    "atomic numbers or cell do not match GP");
     for (long atom = 0; atom < N; ++atom) {
         if (atomicNrs[atom] != config.atomicNrs(0, atom))
-            throw std::invalid_argument(
-                "GprMeanPotential::force: atomic numbers do not match GP");
+            throw std::invalid_argument(prefix +
+                                        "atomic numbers do not match GP");
     }
-    constexpr double kCellAtol = 1.0e-12;
+    constexpr double kCellRtol = 1.0e-12;
+    double cell_scale = 1.0;
+    for (int entry = 0; entry < 9; ++entry)
+        cell_scale = std::max(cell_scale, std::abs(config.cell[entry]));
+    const double cell_atol = kCellRtol * cell_scale;
     const auto periodic = gpr::geometry::cellPeriodicAxes(config.cell);
     for (int row = 0; row < 3; ++row) {
         if (!periodic[static_cast<std::size_t>(row)]) continue;
         for (int col = 0; col < 3; ++col) {
             const int entry = 3 * row + col;
-            if (!(std::abs(box[entry] - config.cell[entry]) <= kCellAtol))
-                throw std::invalid_argument(
-                    "GprMeanPotential::force: cell does not match GP");
+            if (!(std::abs(box[entry] - config.cell[entry]) <= cell_atol))
+                throw std::invalid_argument(prefix + "cell does not match GP");
         }
     }
 }
@@ -150,7 +157,7 @@ void GprMeanPotential::force(long N, const double* R, const int* atomicNrs,
 {
     if (N <= 0 || R == nullptr || F == nullptr || U == nullptr)
         throw std::invalid_argument("GprMeanPotential::force: null input");
-    validateSystem(N, atomicNrs, box);
+    validateSystem(N, atomicNrs, box, "force");
     gpr::Observation query;
     query.R.resize(1, 3 * N);
     for (long i = 0; i < 3 * N; ++i)
@@ -184,7 +191,7 @@ void GprMeanPotential::forceBatch(long N, std::size_t B, const double* R,
 {
     if (N <= 0 || B == 0 || R == nullptr || F == nullptr || U == nullptr)
         throw std::invalid_argument("GprMeanPotential::forceBatch: null input");
-    validateSystem(N, atomicNrs, box);
+    validateSystem(N, atomicNrs, box, "forceBatch");
     std::vector<gpr::Observation> queries(B);
     std::vector<gpr::Observation*> ptrs(B, nullptr);
     for (std::size_t b = 0; b < B; ++b) {

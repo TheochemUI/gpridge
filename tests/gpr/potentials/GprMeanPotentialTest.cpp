@@ -6,6 +6,7 @@
 
 #include <array>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
@@ -24,6 +25,20 @@ void fitCholesky(gpr::GaussianProcessRegression& model,
                  const gpr::Observation& train)
 {
     gpr::tests::fitCuH2Cholesky(model, train);
+}
+
+template <typename Callable>
+void expectInvalidArgumentFrom(const std::string& caller, Callable&& callable)
+{
+    try {
+        callable();
+        FAIL() << "expected std::invalid_argument from " << caller;
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(
+            std::string(error.what()).find("GprMeanPotential::" + caller + ":"),
+            std::string::npos)
+            << error.what();
+    }
 }
 
 }  // namespace
@@ -241,28 +256,40 @@ TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
     double energy = 0.0;
     const std::array<int, 2> wrong_species{1, 29};
 
-    EXPECT_THROW(surface.force(2, train.R.row(0).data(), wrong_species.data(),
-                               forces.data(), &energy, nullptr, box.data()),
-                 std::invalid_argument);
+    expectInvalidArgumentFrom("force", [&] {
+        surface.force(2, train.R.row(0).data(), wrong_species.data(),
+                      forces.data(), &energy, nullptr, box.data());
+    });
 
     const std::array<int, 2> species{29, 1};
     auto wrong_box = box;
-    wrong_box[0] += 2.0e-12;
+    wrong_box[0] += 2.0e-11;
     EXPECT_THROW(
         surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
                       &energy, nullptr, wrong_box.data()),
         std::invalid_argument);
 
+    std::array<double, 12> batch_positions{};
+    std::copy_n(train.R.row(0).data(), 6, batch_positions.data());
+    std::copy_n(train.R.row(1).data(), 6, batch_positions.data() + 6);
+    std::array<double, 12> batch_forces{};
+    std::array<double, 2> batch_energies{};
+    expectInvalidArgumentFrom("forceBatch", [&] {
+        surface.forceBatch(2, 2, batch_positions.data(), wrong_species.data(),
+                           batch_forces.data(), batch_energies.data(),
+                           box.data());
+    });
+
     const std::array<double, 6> direction{1.0, -2.0, 3.0, -4.0, 5.0, -6.0};
     std::array<double, 6> action{};
     const Eigen::RowVectorXd positions = train.R.row(0);
-    EXPECT_THROW(
+    expectInvalidArgumentFrom("hessianVectorImpl", [&] {
         surface.hessianVectorImpl(rgpot::ForceInput{.nAtoms = 2,
                                                     .pos = positions.data(),
                                                     .atmnrs = nullptr,
                                                     .box = box.data()},
-                                  direction.data(), action.data()),
-        std::invalid_argument);
+                                  direction.data(), action.data());
+    });
     EXPECT_THROW(surface.hessianVectorImpl(
                      rgpot::ForceInput{.nAtoms = 2,
                                        .pos = positions.data(),
@@ -332,13 +359,13 @@ TEST(GprMeanPotentialTest, AcceptsNonperiodicAndMixedPeriodicSlabBoxes)
         std::vector<double> forces(6);
         double energy = 0.0;
         std::array<double, 9> query_box{
-            12.0 + 5.0e-13, 0.0, 0.0, 0.0, 12.0 - 5.0e-13, 0.0, 0.0, 0.0, 35.0};
+            12.0 + 5.0e-12, 0.0, 0.0, 0.0, 12.0 - 5.0e-12, 0.0, 0.0, 0.0, 35.0};
         surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
                       &energy, nullptr, query_box.data());
         EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
 
         auto wrong_periodic_box = slab_box;
-        wrong_periodic_box[0] += 2.0e-12;
+        wrong_periodic_box[0] += 2.0e-11;
         EXPECT_THROW(surface.force(2, train.R.row(0).data(), species.data(),
                                    forces.data(), &energy, nullptr,
                                    wrong_periodic_box.data()),

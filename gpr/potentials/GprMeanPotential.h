@@ -63,7 +63,8 @@ private:
 
     [[nodiscard]] gpr::GaussianProcessRegression& model();
     [[nodiscard]] const gpr::GaussianProcessRegression& model() const;
-    void validateSystem(long N, const int* atomicNrs, const double* box) const;
+    void validateSystem(long N, const int* atomicNrs, const double* box,
+                        const char* caller) const;
 };
 
 }  // namespace pot
