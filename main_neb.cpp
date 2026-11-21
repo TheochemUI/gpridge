@@ -230,8 +230,13 @@ struct CliArgs {
     std::set<std::string> potential_overrides;
     std::string potential = "lj";      // --potential
     const char* model_path = nullptr;  // --model
-    std::string nebmode = "gp_oie";  // --nebmode
-                                     // standard|aie|oie|gp_aie|gp_oie|gp_local
+    std::string nebmode =
+        "gp_oie";  // --nebmode
+                   // standard|aie|oie|gp_aie|gp_oie|gp_local|gp_string
+    std::string gp_string_style = "freezing";  // --gp-string-style
+    int gp_string_opt_steps = 2;               // --gp-string-opt-steps
+    double gp_string_coordinate_bound = 0.3;   // --gp-string-coordinate-bound
+    int gp_string_refine_steps = 4;            // --gp-string-refine-steps
     bool climbing_image = true;  // --climbing-image
     bool climbing_image_converged_only =
         true;  // --climbing-image-converged-only
@@ -744,11 +749,28 @@ constexpr FlagDoc kFlagDocs[] = {
      "Number of intermediate NEB images (excluding endpoints). "
      "Default 8 (builds 10 images: 8 interior + 2 endpoints)."},
     {"NEB core", "--nebmode <mode>",
-     "One of standard, oie, aie, gp_aie, gp_oie, gp_local. Default gp_oie. "
-     "gp_local relaxes the band on a pair-additive spline baseline of the "
-     "whole system plus a Cartesian GP residual over the atoms that carry "
-     "the endpoint motion, and measures the worst image each round "
-     "(--gp-local-batch sets how many). Unknown values exit with an error."},
+     "One of standard, oie, aie, gp_aie, gp_oie, gp_local, gp_string. "
+     "Default gp_oie. gp_local relaxes the band on a pair-additive spline "
+     "baseline of the whole system plus a Cartesian GP residual over the "
+     "atoms that carry the endpoint motion, and measures the worst image "
+     "each round (--gp-local-batch sets how many). gp_string grows or "
+     "freezes a string on the same GP, trust radius and saddle polish. "
+     "Unknown values exit with an error."},
+    {"NEB core", "--gp-string-style <style>",
+     "Growth rule for --nebmode gp_string: freezing or growing. Freezing "
+     "stores each measured node. Growing inserts the next node only when "
+     "the measured perpendicular force is under --converged-force, then "
+     "re-spaces the chain. Default freezing. Ignored by every other mode."},
+    {"NEB core", "--gp-string-opt-steps N",
+     "Perpendicular steps on the GP mean before the one true evaluation "
+     "of a gp_string node. Default 2."},
+    {"NEB core", "--gp-string-coordinate-bound <Angstrom>",
+     "Largest Cartesian component of one gp_string perpendicular step. "
+     "Default 0.3."},
+    {"NEB core", "--gp-string-refine-steps N",
+     "Surrogate-Hessian Newton steps on the highest gp_string node after "
+     "the string has joined. Zero leaves that node where it was measured. "
+     "Default 4."},
     {"NEB core", "--climbing-image <bool>",
      "Enable the climbing-image variant. Default true."},
     {"NEB core", "--climbing-image-converged-only <bool>",
@@ -994,7 +1016,8 @@ constexpr FlagDoc kFlagDocs[] = {
     //    acquisition / uncertainty / hyperparameter / trust / seeding
     //    knobs, so the GP configuration story reads as one section) ---
     {"GP model", "--acquisition <name>",
-     "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade "
+     "One of ucb, imspe, ei, max_variance, max_force, thompson, "
+     "priorityCascade "
      "(or priority_cascade), tpe, psbax. Default tpe. Unknown values "
      "exit with an error."},
     {"GP model", "--predict-sum <compensated|scheme1|scheme2|kernel_float>",
@@ -2047,6 +2070,10 @@ CliArgs parseCli(int argc, char** argv)
     cstrOpt("--config", a.config_file);
     intOpt("--nimages", a.n_images);
     strOpt("--nebmode", a.nebmode);
+    strOpt("--gp-string-style", a.gp_string_style);
+    intOpt("--gp-string-opt-steps", a.gp_string_opt_steps);
+    doubleOpt("--gp-string-coordinate-bound", a.gp_string_coordinate_bound);
+    intOpt("--gp-string-refine-steps", a.gp_string_refine_steps);
     boolOpt("--climbing-image", a.climbing_image);
     boolOpt("--ci-index-certificate", a.ci_index_certificate);
     boolOpt("--force-stop-certificate", a.force_stop_certificate);
@@ -2521,7 +2548,8 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
                "[--nimages N] --potential <name> [--model path.pt2] "
-               "[--nebmode standard|aie|oie|gp_aie|gp_oie|gp_local] "
+               "[--nebmode standard|aie|oie|gp_aie|gp_oie|gp_local|gp_string] "
+               "[--gp-string-style freezing|growing] "
                "[--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
                "[--oie-fixed-point-measured-step true|false] "
@@ -2993,6 +3021,7 @@ gpr::neb::NEBMode parseNebMode(const std::string& s)
     if (s == "gp_aie") return gpr::neb::NEBMode::GP_AIE;
     if (s == "gp_oie") return gpr::neb::NEBMode::GP_OIE;
     if (s == "gp_local") return gpr::neb::NEBMode::GP_LOCAL;
+    if (s == "gp_string") return gpr::neb::NEBMode::GP_STRING;
     rejectFlagValue("--nebmode", s);
 }
 
@@ -3794,6 +3823,16 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.gp_local_window = cli.gp_local_window;
     config.gp_local_trust = cli.gp_local_trust;
     config.gp_local_inner_max = cli.gp_local_inner_max;
+    if (cli.gp_string_style == "freezing") {
+        config.string_style = gpr::neb::StringStyle::Freezing;
+    } else if (cli.gp_string_style == "growing") {
+        config.string_style = gpr::neb::StringStyle::Growing;
+    } else {
+        rejectFlagValue("--gp-string-style", cli.gp_string_style);
+    }
+    config.string_opt_steps = cli.gp_string_opt_steps;
+    config.string_coordinate_bound = cli.gp_string_coordinate_bound;
+    config.string_refine_steps = cli.gp_string_refine_steps;
     config.gp_local_refit_iters = cli.gp_local_refit_iters;
     config.gp_local_sweep = cli.gp_local_sweep;
     config.gp_local_refit_every = cli.gp_local_refit_every;
@@ -4871,7 +4910,8 @@ static int runGprn(int argc, char** argv)
     // Standard / AIE / OIE legacy branches don't touch the GP and
     // shouldn't pay the .con re-load cost.
     if (config.mode == gpr::neb::NEBMode::GP_AIE ||
-        config.mode == gpr::neb::NEBMode::GP_OIE) {
+        config.mode == gpr::neb::NEBMode::GP_OIE ||
+        config.mode == gpr::neb::NEBMode::GP_STRING) {
         std::function<void(gpr::InputParameters&)> configure_parameters;
 #ifdef USE_CAPNP
         configure_parameters = [overrides = cli.gp_initialization](
