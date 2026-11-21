@@ -27,7 +27,7 @@ rgpot prints:
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.43/5 loaded=1.43/5 status=verified
+[startup] abi library=rgmin header=1.52/5 loaded=1.52/5 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
