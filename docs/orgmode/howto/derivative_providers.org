@@ -57,14 +57,23 @@ gp.prepareMeanHessian(x.transpose()); })=. The callback keeps no model state,
 and an action must not outlive a refit of the model.
 
 The finite-difference provider uses
-\(h_j = \sqrt[3]{\epsilon}\,\max(s, |x_j|)\) for column \(j\), where
-\(\epsilon\) is the machine epsilon and \(s\) the coordinate scale, 1 by
-default. The step balances the \(O(h^2)\) truncation error of a centred
-difference against the \(O(\epsilon/h)\) roundoff. It divides by the
-displacement that the double precision representation actually gives. For a
-product it differences along \(v/\|v\|\) and multiplies by \(\|v\|\). A zero
-direction returns an exact zero without a force evaluation.
-=FiniteDifferenceOptions{relativeStep, coordinateScale}= sets both.
+\(h_j = \sqrt[3]{\epsilon}\,\max(s_j, |x_j|)\) for column \(j\), where
+\(\epsilon\) is the machine epsilon and \(s_j\) is the coordinate scale.
+=coordinateScale= supplies the default \(s_j=1\); a non-empty
+=coordinateScales= supplies one strictly positive, finite scale per
+coordinate instead. It must have the same length as the position. The step
+balances the \(O(h^2)\) truncation error of a centred difference against the
+\(O(\epsilon/h)\) roundoff. It divides by the displacement that the double
+precision representation actually gives. For a product it differences along
+\(v/\|v\|\) and multiplies by \(\|v\|\). A zero or non-finite direction is
+rejected without a force evaluation.
+
+=DerivativeProvider::hessian= and =hessianVector= are =noexcept=. They return
+=false= for unavailable derivatives, invalid inputs, failed callbacks and
+invalid callback outputs; both clear the output first and can describe the
+failure through their optional =std::string* reason=. Exceptions from user
+force, preparation and Hessian-action callbacks are caught at this provider
+boundary and reported as failures, rather than escaping to the caller.
 
 * Compare the two working providers
 
