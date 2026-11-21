@@ -26,6 +26,13 @@ namespace {
 std::atomic<int> configured_threads{1};
 std::atomic<int> requested_tile_threads{1};
 std::atomic<bool> library_serial_kernels{false};
+bool initialUnconstrainedReductions() noexcept
+{
+    const char* raw = std::getenv("GPR_UNCONSTRAINED_REDUCTIONS");
+    return raw != nullptr && raw[0] != '\0' && raw[0] != '0';
+}
+std::atomic<bool> unconstrained_library_reductions{
+    initialUnconstrainedReductions()};
 std::atomic<DistributedFactorization> factorization{
     DistributedFactorization::Reproducible};
 std::atomic<std::uint64_t> factorization_generation{0};
@@ -113,6 +120,19 @@ void configureLibrarySerialKernels(bool enabled) noexcept
 bool librarySerialKernels() noexcept
 {
     return library_serial_kernels.load(std::memory_order_relaxed);
+}
+
+void configureUnconstrainedLibraryReductions(bool enabled) noexcept
+{
+    if (unconstrained_library_reductions.exchange(
+            enabled, std::memory_order_relaxed) != enabled) {
+        factorization_generation.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+bool unconstrainedLibraryReductions() noexcept
+{
+    return unconstrained_library_reductions.load(std::memory_order_relaxed);
 }
 
 void configureTileThreads(int threads)
