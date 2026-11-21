@@ -136,15 +136,27 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-# The CUDA toolkit puts a stub of the driver library on the library path so
-# that programs link on a node without a GPU. A test that runs with the stub
-# ahead of the node's driver stops at its first CUDA call ("CUDA driver is a
-# stub library"), so the test step drops the stub directories from the path.
-# No percent sign: EasyBuild expands templates in these strings.
+# The CUDA toolkit ships a stub of the driver library so that programs link
+# on a node without a GPU. The stub reaches a test two ways: through the
+# library path, and through the run path that Meson gives a program in the
+# build tree for every directory on its link line, the stub directory among
+# them. A test that loads the stub stops at its first CUDA call ("CUDA
+# driver is a stub library"). The test step drops the stub directories from
+# the library path and puts the driver of the node, as the system loader
+# knows it, ahead of everything: the library path is searched before a run
+# path. No percent sign: EasyBuild expands templates in these strings.
 CUDA_TEST_DRIVER = (
     "local_cuda_test_driver = (\n"
     "    'export LD_LIBRARY_PATH=\"$(echo \"$LD_LIBRARY_PATH\" '\n"
     "    '| tr \":\" \"\\n\" | grep -v \"/stubs$\" | paste -sd: -)\"; '\n"
+    "    'gpr_driver=\"$(/sbin/ldconfig -p 2>/dev/null '\n"
+    "    '| grep -m1 \"libcuda.so.1 \" | sed \"s/.* => //\")\"; '\n"
+    "    'if [ -n \"$gpr_driver\" ]; then mkdir -p \"$TMPDIR/gpr-cuda-driver\"; '\n"
+    "    'for gpr_lib in \"$(dirname \"$gpr_driver\")\"/libcuda.so* '\n"
+    "    '\"$(dirname \"$gpr_driver\")\"/libnvidia*.so*; do '\n"
+    "    'if [ -e \"$gpr_lib\" ]; then '\n"
+    "    'ln -sf \"$gpr_lib\" \"$TMPDIR/gpr-cuda-driver/\"; fi; done; '\n"
+    "    'export LD_LIBRARY_PATH=\"$TMPDIR/gpr-cuda-driver:$LD_LIBRARY_PATH\"; fi; '\n"
     ")\n"
 )
 
