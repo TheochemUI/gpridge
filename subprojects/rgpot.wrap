@@ -8,6 +8,8 @@ revision = cc16c45c7a9468d3a63ddd690628e58d092451be
 # loader of the earlier pin; aoti-deterministic-export is not in it. Its
 # with_uma option builds the UMA engine against torch alone, which may be a
 # libtorch tree (RGPOT_TORCH_ROOT) where no Python torch exists. The
-# consumer OpenMP split is not an rgpot commit. These two patches apply on
-# this revision and keep -fopenmp off the consumer link line.
+# consumer OpenMP split is not an rgpot commit. These patches apply on this
+# revision. use_openmp=false keeps the cell-walk runtime out of a static
+# archive; a shared build keeps it inside librgpot and off the consumer
+# dependency.
 diff_files = rgpot/aoti-deterministic-export.patch, rgpot/consumer-openmp-link.patch, rgpot/consumer-openmp-client.patch

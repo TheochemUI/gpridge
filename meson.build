@@ -278,6 +278,11 @@ linkcell_dep = dependency(
         'with_tests=false',
         'with_examples=false',
         'with_gpulite=disabled',
+        # The fused k-nearest region links the compiler OpenMP runtime.
+        # Pass this project's switch so a use_openmp=false build does not
+        # inherit -fopenmp from libgomp. The oracle flag is a different
+        # carve-out and does not turn this region on.
+        'use_openmp=' + (get_option('use_openmp') ? 'true' : 'false'),
     ],
 )
 gpr_optim_deps += linkcell_dep
@@ -1455,6 +1460,18 @@ if get_option('use_rgpot_nwchem')
             'use_rgpot_nwchem=true but use_capnp=false: gprd/gprn --potential nwchem needs Cap\'n Proto params; enable -Duse_capnp=true',
         )
     endif
+endif
+# A static rgpot archive propagates every dependency of its cell-walk
+# objects, so -fopenmp reaches consumers even through rgpot_dep_no_openmp.
+# Ask rgpot to leave those regions serial only for a static build that did
+# not request OpenMP. A shared library keeps the internal walk and exports
+# the dependency without that one edge.
+if (
+    get_option('default_library') == 'static'
+    and not get_option('use_openmp')
+    and not get_option('use_openmp_local_oracle')
+)
+    _rgpot_opts += ['use_openmp=false']
 endif
 rgpot_engine_abi_stamp_source = files(
     'gpr/potentials/RgpotEngineAbiStamp.cc',
