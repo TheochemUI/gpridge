@@ -2215,9 +2215,10 @@ public:
     /// True when the fitted objective is the Gaussian negative log marginal
     /// likelihood that evaluateNlmlHessianVector differentiates. False for
     /// leave-one-out objectives, for the residual diagonal correction, whose
-    /// parameter-dependent shift the product omits, for HS-SVD's Q-form
-    /// objective, for ScaLAPACK (the implementation requires a replicated
-    /// inverse), and for subclasses that rescale the likelihood (Student-t).
+    /// parameter-dependent shift the product omits, while HS-SVD's Q-form
+    /// objective is active, for ScaLAPACK (the implementation requires a
+    /// replicated inverse), and for subclasses that rescale the likelihood
+    /// (Student-t).
     [[nodiscard]] virtual bool exactNlmlHessianVectorAvailable() const noexcept
     {
 #ifdef GPR_LINALG_SCALAPACK
@@ -2226,7 +2227,9 @@ public:
         return hyperparameter_objective_mode_ ==
                    HyperparameterObjectiveMode::NLML &&
                !use_correction_ &&
-               !(use_hssvd_backend_ && use_hssvd_objective_contractions_);
+               !(use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+                 hssvdObjectiveStampMatches() &&
+                 !hssvd_objective_trace_via_cholesky_);
 #endif
     }
     /// True when curvature_mode is nlml_hessian_vector. SCG curvature, the
