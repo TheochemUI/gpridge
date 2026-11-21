@@ -1474,7 +1474,11 @@ NB_MODULE(_core, m) {
   nb::class_<pot::GprMeanPotential, rgpot::PotentialBase>(
       m, "RgpotGPSurface",
       "A trained GPRidge posterior mean implementing rgpot::PotentialBase.\n"
-      "Create it with GaussianProcess.as_rgpot().")
+      "Prefer GaussianProcess.as_rgpot() so the surface follows refits.")
+      .def(nb::init<std::shared_ptr<gpr::GaussianProcessRegression>>(),
+           "model"_a,
+           "Construct from a trained core model. Prefer "
+           "GaussianProcess.as_rgpot() for refit tracking.")
       .def("_reset_model", &pot::GprMeanPotential::resetModel, "model"_a)
       .def(
           "__call__",

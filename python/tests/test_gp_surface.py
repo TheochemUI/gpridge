@@ -279,10 +279,20 @@ def test_rgpot_adapter_validates_mixed_pbc_slab_axes():
         surface(positions, numbers, wrong_periodic_cell)
 
 
-def test_rgpot_adapter_must_be_created_by_as_rgpot():
+def test_rgpot_adapter_constructor_remains_compatible():
     model = fitted_surface()
-    with pytest.raises(TypeError):
-        RgpotGPSurface(model._gp)
+    atoms = query(model)
+    surface = RgpotGPSurface(model._gp)
+    energy, forces, variance = surface(
+        np.ascontiguousarray(atoms.positions, dtype=np.float64),
+        np.ascontiguousarray(atoms.numbers, dtype=np.int32),
+        np.ascontiguousarray(atoms.cell.array, dtype=np.float64),
+    )
+
+    direct_energy, direct_forces = model.predict(atoms)
+    assert energy == direct_energy
+    np.testing.assert_array_equal(forces, direct_forces)
+    assert np.isfinite(variance)
 
 
 def test_rgpot_adapter_keeps_fitted_model_alive_after_owner_is_deleted():
