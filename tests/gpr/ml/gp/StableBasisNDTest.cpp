@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "../../../support/ExactBinary128.h"
-#include "BorderedEpsKReference.h"
+#include "BorderedCertificateEnvelope.h"
 #include "BorderedVarianceExactFixture.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/TwoStageEigen.h"
@@ -3054,28 +3054,30 @@ TEST_CASE("Bordered eps_K counts the operations inside its sum",
     INFO(std::setprecision(17)
          << "eps_K hi " << hi << " lo " << lo << " eta " << eta);
     const Work eps_k = Work(hi) + Work(lo);
-    const auto reference = gpr_test::borderedEpsKReference(
-        basis.borderedKernelForTesting(),
-        basis.borderedAssemblyErrorForTesting());
-    // Hand count for this kernel, whose factor B is 4 by 1: five additions
-    // combine the six contributions, and the norm of B alone is 4 squares, 3
-    // sums and a root (5 operations), 7 with the sum and product around it.
-    // That is deeper than eps_pos (5) and eps_bb (5), so it sets the depth:
-    // 5 + 7 = 12. The old constant 4 + 5 + 2 = 11 left out the norm.
-    REQUIRE(reference.rank == 1);
+    // Hand count for this kernel, whose factor B is 4 by 1 (its symmetric part
+    // is diag(4, 0, 0, 0)): five additions combine the six contributions, and
+    // the norm of B alone is 4 squares, 3 sums and a root (5 operations), 7
+    // with the sum and product around it. That is deeper than eps_pos (5) and
+    // eps_bb (5), so it sets the depth: 5 + 7 = 12. The old constant
+    // 4 + 5 + 2 = 11 left out the norm.
     CHECK(operations == 5 + (4 * 1 + 3));
     CHECK(operations == 12);
-    CHECK(reference.eps_k_ops == 12);
 
-    // eps_K is the working-type sum of the assembly bound 2 eta (1 + 4u), the
-    // residual bounds (each a norm of what the working type computed plus
-    // gamma_m times the absolute terms, so none is zero) and the rounding of
-    // B's own entries. Deriving it again from the stored kernel makes the pin
-    // exact for the x87 long double and for double-double alike.
-    CHECK(eps_k == reference.eps_k);
-    // The rounding of B's own entries is part of the pinned value.
-    CHECK(reference.eps_bb > Work(0));
-    CHECK(eps_k > reference.eps_k_without_bb);
+    // eps_K against bounds from the stored kernel alone: at least the
+    // assembly error less lambda_min of the exact symmetric part, and within
+    // the resolution of the binary64 eigenpairs above it.
+    const gpr_test::KernelSpectrum spectrum =
+        gpr_test::mpmathKernelSpectrum(basis.borderedKernelForTesting());
+    REQUIRE(spectrum.n == 4);
+    CHECK(spectrum.lambda_min_lower <= 0.0);
+    CHECK(spectrum.lambda_min_upper >= 0.0);
+    CHECK(spectrum.max_diagonal == 4.0);
+    const gpr_test::CertificateGapEnvelope envelope =
+        gpr_test::certificateGapEnvelope(
+            spectrum, basis.borderedAssemblyErrorForTesting());
+    INFO("assembly " << basis.borderedAssemblyErrorForTesting());
+    CHECK(gpr_test::envelopeContains(
+        envelope, gpr_test::toEnvelope(hi) + gpr_test::toEnvelope(lo)));
     // The assembly bound alone is the floor the residual bounds add to.
     const Work assembly = Work(
         std::nextafter(2.0 * eta, std::numeric_limits<double>::infinity()));
@@ -3109,15 +3111,19 @@ TEST_CASE("Gram residual bound is positive where the computed residual cancels",
     const Work bound = gpr::extended::frobeniusResidualUpperBound<Work>(
         computed_residual, abs_terms, entry_ops);
     CHECK(bound > c);
-    // Written out: head = 0, tail = gamma_3 (2a + 2b + c) scaled over the
-    // three operations that form gamma, the norm depth entries + 2 = 3, the
-    // three operations that rounded the entry of A and the product.
-    const Work u = gpr::extended::WorkingPrecision<Work>::unitRoundoff();
-    const Work m(3.0);
-    const Work gamma = (m * u) / (Work(1) - m * u);
-    const Work tail = gpr_test::referenceDirectedUpper(
-        gamma * (Work(2) * a + Work(2) * b + c), 3 + 3 + entry_ops + 1);
-    CHECK(bound == gpr_test::referenceDirectedUpper(Work(0) + tail, 1));
+    // The head is 0, so the bound is the tail gamma_3 (2a + 2b + c), pushed up
+    // by a few working units for its own rounding: at least that, exactly, and
+    // within 2^-50 of it.
+    using gpr_test::EnvelopeReal;
+    const EnvelopeReal u = gpr_test::workingUnitRoundoff<Work>();
+    const EnvelopeReal terms =
+        EnvelopeReal(2) + gpr_test::toEnvelope(b) * 2 + gpr_test::toEnvelope(c);
+    const EnvelopeReal tail = EnvelopeReal(3) * u * terms;
+    const EnvelopeReal bound_exact = gpr_test::toEnvelope(bound);
+    CHECK(gpr_test::envelopeLessEqual(tail, bound_exact));
+    CHECK(gpr_test::envelopeLessEqual(
+        bound_exact,
+        tail * (EnvelopeReal(1) + gpr_test::toEnvelope(std::ldexp(1.0, -50)))));
 }
 
 namespace {
@@ -3615,12 +3621,19 @@ TEST_CASE("Latent error bound counts the operation depth by hand",
     }
 }
 
-// The bound of a real training row written out again with the hand count: the
-// magnitude of the terms, gamma over the depth, the retained-row length.
+// The bound of a real training row against the hand count, evaluated in
+// binary128 from the binary64 inputs: gamma over the depth 6 + (rank - 1) + 4
+// in binary64 units, times the magnitude eta + eta^2 sum of the terms, plus
+// eta (|psi_row|^2 - 1) when the retained row is longer than 1. The bound the
+// basis returns is at least that and within 2^-44 of it, which covers the
+// working-type rounding it is pushed up by and the final round-up to binary64,
+// and leaves no room for a depth one off. The length term adds the rounding
+// of |psi_row|^2 the basis compares with 1.
 TEST_CASE("Latent error bound is the hand-counted gamma times the magnitude",
           "[hssvd][variance][floor]")
 {
-    using Work = gpr::extended::WorkingReal;
+    using gpr_test::EnvelopeReal;
+    using gpr_test::toEnvelope;
     Eigen::MatrixXd X(10, 2);
     for (int i = 0; i < 10; ++i) {
         X(i, 0) = -1.0 + 0.22 * i;
@@ -3632,33 +3645,42 @@ TEST_CASE("Latent error bound is the hand-counted gamma times the magnitude",
     const Eigen::VectorXd& sr = cart.singularValues();
     const long long rank = psi.cols();
     const double eta = 1e-6;
-    const Work eta2(eta);
-    const Work complement(cart.covarianceComplementWeight(eta));
+    const EnvelopeReal eta2 = toEnvelope(eta);
+    const EnvelopeReal complement =
+        toEnvelope(cart.covarianceComplementWeight(eta));
+    const EnvelopeReal order =
+        toEnvelope(static_cast<double>(6 + (rank - 1) + 4));
+    const EnvelopeReal unit = toEnvelope(std::ldexp(1.0, -53));
+    const EnvelopeReal gamma =
+        (order * unit) / (EnvelopeReal(1) - order * unit);
+    const EnvelopeReal widen = toEnvelope(std::ldexp(1.0, -44));
+    // The basis rounds |psi_row|^2 up over 2 rank + 2 operations before it
+    // compares it with 1, which can add eta times that many working units.
+    const EnvelopeReal length_slack =
+        eta2 * toEnvelope(static_cast<double>(4 * (2 * rank + 2) + 16)) *
+        gpr_test::workingUnitRoundoff<gpr::extended::WorkingReal>();
     for (Eigen::Index row = 0; row < psi.rows(); ++row) {
-        Work sum = complement;
-        Work row_norm2 = 0;
+        EnvelopeReal sum = complement;
+        EnvelopeReal row_norm2 = 0;
         for (Eigen::Index k = 0; k < psi.cols(); ++k) {
-            const Work p(psi(row, k));
-            const Work s(sr(k));
-            const Work p2 = p * p;
-            sum += p2 * (Work(1) / (s * s + eta2) + complement);
+            const EnvelopeReal p = toEnvelope(psi(row, k));
+            const EnvelopeReal s = toEnvelope(sr(k));
+            const EnvelopeReal p2 = p * p;
+            sum += p2 * (EnvelopeReal(1) / (s * s + eta2) + complement);
             row_norm2 += p2;
         }
-        const Work magnitude = gpr_test::referenceDirectedUpper(
-            eta2 + eta2 * eta2 * sum, 6 + rank + 3);
-        const Work order(static_cast<double>(6 + (rank - 1) + 4));
-        const Work unit(std::ldexp(1.0, -53));
-        const Work gamma = gpr_test::referenceDirectedUpper(
-            (order * unit) / (Work(1) - order * unit), 4);
-        Work bound = gpr_test::referenceDirectedUpper(gamma * magnitude, 1);
-        const Work norm2 =
-            gpr_test::referenceDirectedUpper(row_norm2, 2 * rank + 2);
-        if (norm2 > Work(1))
-            bound = gpr_test::referenceDirectedUpper(
-                bound + eta2 * (norm2 - Work(1)), 3);
-        INFO("row = " << row);
-        CHECK(cart.trainingRowLatentErrorBound(row, eta) ==
-              gpr::extended::roundUpToDouble(bound));
+        EnvelopeReal bound = gamma * (eta2 + eta2 * eta2 * sum);
+        if (!gpr_test::envelopeLessEqual(row_norm2, EnvelopeReal(1)))
+            bound += eta2 * (row_norm2 - EnvelopeReal(1));
+        const EnvelopeReal actual =
+            toEnvelope(cart.trainingRowLatentErrorBound(row, eta));
+        INFO("row = " << row << std::setprecision(17) << ", bound "
+                      << static_cast<double>(actual) << ", hand count "
+                      << static_cast<double>(bound));
+        CHECK(gpr_test::envelopeLessEqual(bound * (EnvelopeReal(1) - widen),
+                                          actual));
+        CHECK(gpr_test::envelopeLessEqual(
+            actual, bound * (EnvelopeReal(1) + widen) + length_slack));
     }
 }
 

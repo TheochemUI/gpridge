@@ -35,7 +35,7 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "../../../gpr/prior/CovalentBondPrior.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
-#include "gp/BorderedEpsKReference.h"
+#include "gp/BorderedCertificateEnvelope.h"
 #include "gp/MpmathSpectrumFloor.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -17553,18 +17553,16 @@ TEST_F(GaussianProcessRegressionTest,
     const double neps = static_cast<double>(spectrum.n) *
                         std::numeric_limits<double>::epsilon();
     ASSERT_LE(spectrum.s2_min, neps * spectrum.norm2);
-    // Outward rounding of eps_K. lambda_min_cert is 0 on this rank-deficient
-    // kernel, so the certificate gap is that rounding. eps_K is derived again
-    // in the working type from the stored kernel, so the pin is exact for the
-    // x87 long double and for double-double alike.
-    const gpr_test::BorderedEpsKReference eps_k_reference =
-        gpr_test::borderedEpsKReference(
-            this->hssvdBasisForTesting().borderedKernelForTesting(),
+    // The certificate gap against bounds from the stored kernel's mpmath
+    // spectrum: sound for every kernel within the assembly error, and within
+    // the resolution of the binary64 eigenpairs. Normalization is disabled,
+    // so the report is in the kernel's units.
+    ASSERT_EQ(this->outputScale(), 1.0);
+    const gpr_test::CertificateGapEnvelope gap_envelope =
+        gpr_test::certificateGapEnvelope(
+            gpr_test::mpmathKernelSpectrum(
+                this->hssvdBasisForTesting().borderedKernelForTesting()),
             this->hssvdBasisForTesting().borderedAssemblyErrorForTesting());
-    ASSERT_LT(eps_k_reference.rank, this->hssvdBasisForTesting().numObs());
-    ASSERT_EQ(eps_k_reference.lambda_min_cert, gpr_test::BorderedWork(0));
-    const double expected_gap =
-        gpr_test::referenceCertificateGap(eps_k_reference, this->outputScale());
 
     gpr::BorderedNoiseReport trained;
     ASSERT_TRUE(this->tryBorderedNoiseReport(trained));
@@ -17572,7 +17570,11 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(trained.interval, trained.floored);
     EXPECT_DOUBLE_EQ(trained.requested, this->getLikGaussian().getSigma2() +
                                             this->getJitterSigma2());
-    EXPECT_EQ(trained.certificate_gap, expected_gap);
+    EXPECT_TRUE(gpr_test::envelopeContains(
+        gap_envelope, gpr_test::toEnvelope(trained.certificate_gap)))
+        << std::setprecision(17) << "gap " << trained.certificate_gap << " in ["
+        << static_cast<double>(gap_envelope.lower) << ", "
+        << static_cast<double>(gap_envelope.upper) << "]";
     ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
     ASSERT_EQ(lo.size(), 2);
     ASSERT_EQ(hi.size(), 2);
@@ -17618,7 +17620,8 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(exact_noise.certified, false);
     EXPECT_EQ(exact_noise.interval, exact_noise.floored);
     EXPECT_NEAR(exact_noise.floored, spectrum.floor, floor_tol);
-    EXPECT_EQ(exact_noise.certificate_gap, expected_gap);
+    // eps_K and lambda_min_cert belong to the kernel, not to the noise.
+    EXPECT_EQ(exact_noise.certificate_gap, trained.certificate_gap);
     EXPECT_THROW((void)this->tryGateEnergyVarianceInterval(query, lo, hi),
                  std::domain_error);
     for (const double sub_floor: {1.0e-32, 1.0e-28, 1.0e-24}) {

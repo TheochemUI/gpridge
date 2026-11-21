@@ -19,6 +19,8 @@ test_thread_env = {
 }
 test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+# The certificate envelope tests evaluate kernel spectra with mpmath.
+test_env.set('GPR_TEST_PYTHON', find_program('python3').full_path())
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
