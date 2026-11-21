@@ -35,11 +35,11 @@ public:
     double threshold;  // Epsilon for comparison operators.
 
     // TEST_F generates a subclass, and friendship is not inherited, so the
-    // private chart gradient is reached from this member.
-    void callChartGradientWithoutFactor(const Eigen::VectorXd& alpha,
-                                        const gpr::EigenMatrix& inverse,
-                                        gpr::FieldMatrixd& gdata,
-                                        gpr::FieldMatrixd& gprior);
+    // private gradient is reached from this member.
+    void callGradientWithoutFactor(const Eigen::VectorXd& alpha,
+                                   const gpr::EigenMatrix& inverse,
+                                   gpr::FieldMatrixd& gdata,
+                                   gpr::FieldMatrixd& gprior);
     // The SCG-stall latch is private state of another model.
     static void latchScgStall(gpr::GaussianProcessRegression& model,
                               std::size_t dim);

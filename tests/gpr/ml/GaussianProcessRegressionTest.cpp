@@ -816,7 +816,7 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
 
 GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 
-void GaussianProcessRegressionTest::callChartGradientWithoutFactor(
+void GaussianProcessRegressionTest::callGradientWithoutFactor(
     const Eigen::VectorXd& alpha, const gpr::EigenMatrix& inverse,
     gpr::FieldMatrixd& gdata, gpr::FieldMatrixd& gprior)
 {
@@ -12532,6 +12532,37 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_TRUE(scgStallLatched(model, map_dim));
 }
 
+TEST_F(GaussianProcessRegressionTest, GradientWithoutFactorOrInverseThrows)
+{
+    // Without a factor, an inverse or a trace estimator the block
+    // contraction used to read the empty inverse, and under CHOLMOD, which
+    // never forms one, that was every caller passing trace_factor=nullptr.
+    gpr::InputParameters params;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = x1.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    gpr::Observation obs;
+    obs.R = x1.topRows(2);
+    obs.E.resize(1, 2);
+    obs.E << 0.0, 3.7e-3;
+    obs.G = gpr::FieldMatrixd::Constant(2, x1.cols(), 1.0e-2);
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_FALSE(this->getSexpAtCovarianceFunction().usesManifoldChart());
+
+    const Eigen::VectorXd alpha = Eigen::VectorXd::Ones(this->R_indices.rows());
+    gpr::FieldMatrixd gdata;
+    gpr::FieldMatrixd gprior;
+    const gpr::EigenMatrix no_inverse;
+    EXPECT_THROW(
+        this->callGradientWithoutFactor(alpha, no_inverse, gdata, gprior),
+        std::logic_error);
+}
+
 TEST_F(GaussianProcessRegressionTest,
        ChartGradientWithoutFactorMatchesFiniteDifference)
 {
@@ -12602,7 +12633,7 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::FieldMatrixd gdata;
     gpr::FieldMatrixd gprior;
     const gpr::EigenMatrix no_inverse;
-    this->callChartGradientWithoutFactor(alpha, no_inverse, gdata, gprior);
+    this->callGradientWithoutFactor(alpha, no_inverse, gdata, gprior);
     ASSERT_EQ(gdata.size(), w0.size());
     ASSERT_EQ(gprior.size(), gdata.size());
     const Eigen::VectorXd analytic =
