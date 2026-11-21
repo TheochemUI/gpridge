@@ -159,12 +159,10 @@ TEST(DerivativeProvider, ScaledDirectionNormAndZeroDirectionContract)
     const Vector tiny_direction =
         tiny_scale * (Vector(3) << 1.0, -2.0, 2.0).finished();
     Vector tiny_action;
-    EXPECT_TRUE(
+    ASSERT_TRUE(
         finite_difference.hessianVector(position, tiny_direction, tiny_action));
-    if (tiny_action.size() == position.size()) {
-        EXPECT_LE((tiny_action - expected * tiny_direction).stableNorm(),
-                  unit_tolerance * tiny_direction.stableNorm());
-    }
+    EXPECT_LE((tiny_action - expected * tiny_direction).stableNorm(),
+              unit_tolerance * tiny_direction.stableNorm());
 
     const double large_scale =
         std::sqrt(std::numeric_limits<double>::max()) /
@@ -172,12 +170,10 @@ TEST(DerivativeProvider, ScaledDirectionNormAndZeroDirectionContract)
     const Vector large_direction =
         large_scale * (Vector(3) << 1.0, -2.0, 2.0).finished();
     Vector large_action;
-    EXPECT_TRUE(finite_difference.hessianVector(position, large_direction,
-                                                large_action));
-    if (large_action.size() == position.size()) {
-        EXPECT_LE((large_action - expected * large_direction).stableNorm(),
-                  unit_tolerance * large_direction.stableNorm());
-    }
+    ASSERT_TRUE(finite_difference.hessianVector(position, large_direction,
+                                                 large_action));
+    EXPECT_LE((large_action - expected * large_direction).stableNorm(),
+              unit_tolerance * large_direction.stableNorm());
 
     Vector rejected = Vector::Ones(3);
     EXPECT_FALSE(
@@ -429,6 +425,24 @@ TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
     invalid_scales.coordinateScales = (Vector(2) << 1.0, 0.0).finished();
     EXPECT_FALSE(gpr::derivatives::makeFiniteDifferenceForceProvider(
         force, invalid_scales));
+}
+
+TEST(DerivativeProvider, CoordinateStepRejectsInvalidIndicesAndScales)
+{
+    const Vector point = Vector::Zero(2);
+    gpr::derivatives::FiniteDifferenceOptions mismatched_scales;
+    mismatched_scales.coordinateScales = Vector::Ones(1);
+
+    EXPECT_THROW(gpr::derivatives::finiteDifferenceCoordinateStep(
+                     point, 0, mismatched_scales),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::derivatives::coordinateCharacteristicScale(
+                     1, mismatched_scales),
+                 std::out_of_range);
+    EXPECT_THROW(gpr::derivatives::finiteDifferenceCoordinateStep(point, -1),
+                 std::out_of_range);
+    EXPECT_THROW(gpr::derivatives::finiteDifferenceCoordinateStep(point, 2),
+                 std::out_of_range);
 }
 
 TEST(DerivativeProvider, EnzymeBridgeReportsItsStubState)
