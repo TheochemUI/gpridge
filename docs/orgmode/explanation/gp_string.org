@@ -18,51 +18,54 @@ polish are the ones =gp_oie= already calls.
 
 * One node
 
-The two endpoints are measured first and the process is fitted. A new node
-starts on the chord between the two frontier nodes, at the spacing
-\(L/(n+1)\) or on the trust boundary when that step would leave the ball
-(=gpOieTrustThreshold=). It then takes =--gp-string-opt-steps= steps on the
-GP mean. The step is the L-BFGS direction of the force perpendicular to
-=NEBPath::tangent=, with the parallel part removed, each Cartesian component
-clipped to =--gp-string-coordinate-bound=, and the per-atom displacement
-clipped by =--lbfgs-max-move= when that bound is positive. A step that would
-leave the trust ball is projected back with =TrustRadius::projectLineToTrustBoundary=.
-The inner loop stops early when the perpendicular force plus
-=--ucb-kappa= times the perpendicular standard deviation
-(=perpendicularSigma=) is under =--gp-inner-conv-tol=, and it also stops
-when the next point lies inside =withinTrainingResolution=. One oracle
-evaluation is then stored with =ActiveLearningSession::appendObservation=.
-A spacing step the floor would decline is moved out along the chord to the
-nearest point the session will keep, unless the floor is wider than the
-trust radius. That wider floor is what a two-endpoint fit reports when the
-minima share an energy and the amplitude collapses, and it is not used as
-a duplicate test. A frontier that has no point outside a floor that does
-fit inside the trust ball is an error, and so is a row the floor declines
-after the evaluation.
+The endpoints and the linearly interpolated images are measured, and their
+true energies and forces are stored, before the first hyperparameter fit.
+That is the same initial band the fixed-length search builds. Fitting on
+the two endpoints alone collapses the amplitude when the minima share an
+energy, and the resolution floor \(d = \ell\sqrt{\sigma_n^2/\sigma_f^2}/2\)
+then exceeds the length scale. A floor wider than the length scale is not
+used as a duplicate test. The floor inside the length scale still declines
+a repeat, and a declined point is not purchased.
+
+A node then takes =--gp-string-opt-steps= steps on the GP mean,
+perpendicular to =NEBPath::tangent=. The step is the L-BFGS direction with
+the parallel part removed, each Cartesian component clipped to
+=--gp-string-coordinate-bound=, and the per-atom displacement clipped by
+=--lbfgs-max-move= when that bound is positive. A step that would leave the
+trust ball is projected back with
+=TrustRadius::projectLineToTrustBoundary=. The inner loop stops early when
+the perpendicular force plus =--ucb-kappa= times the perpendicular standard
+deviation (=perpendicularSigma=) is under =--gp-inner-conv-tol=. A proposal
+that repeats a stored row, or that stays on the straight chord while the
+true perpendicular force is still above =--converged-force=, is replaced by
+a step along that force. The length of the replacement is the
+Barzilai-Borwein scale of the previous accepted move, clipped to the
+coordinate bound. One oracle evaluation is then stored with
+=ActiveLearningSession::appendObservation=.
 
 * Freezing and growing
 
-Freezing stores the measured node and does not move it again. Growing inserts
-the next node on a side only when that side's measured perpendicular force is
-under =--converged-force=; otherwise it spends the next evaluation
-re-optimising the frontier. The string stops adding nodes when the frontier
-gap is at most one spacing. A gap between one and two spacings adds the single
-closing node. The chain never grows past =--nimages= interior nodes, and a
-chain that has not joined is not converged.
-
-After a growing string has joined, =NEBPath::reparametrizeByArcLength=
-re-spaces the interior nodes and =selectNextImage= picks the next one. That
-helper scores images one at a time. The chain-level TPE, PS-BAX and IMSPE
-selectors stay with the fixed band. Freezing does not re-space and does not
-move a measured node.
+A node is frozen only when its true perpendicular force is under
+=--converged-force= and it has left the straight chord. The highest node is
+the climbing image: the parallel part of its true force is reversed, and it
+stays active until the full true force is under the same tolerance. Freezing
+gives every loud node a turn, so the budget is not spent on the first node
+while the highest one is still the interpolant. Growing keeps the two
+frontier nodes active and, when a proposal would repeat a stored row, asks
+=selectNextImage= for another node. That helper scores images one at a time.
+The chain-level TPE, PS-BAX and IMSPE selectors stay with the fixed band.
+The chain is the seeded band of =--nimages= interior nodes. A chain that
+has not stored those images is not converged.
 
 * The saddle
 
-Once the string has joined, =polishSaddleOnSurrogate= takes up to
+Once the nodes are placed, =polishSaddleOnSurrogate= takes up to
 =--gp-string-refine-steps= Newton steps on the highest node, using the
-surrogate Hessian and a true-force check. Zero steps leaves the node where
-the string measured it. The same =gpNEB= wrapper then applies the vibrational
-index gate when =--force-stop-certificate= is set. A refused index ends the
+surrogate Hessian and a true-force check. The string is converged when that
+polish, or the climbing image itself, leaves the true force under
+=--converged-force=. Zero refine steps leaves the node where the string
+measured it. The same =gpNEB= wrapper then applies the vibrational index
+gate when =--force-stop-certificate= is set. A refused index ends the
 string; the search is not started again. The minimum-mode-following hook
 (=--use-mmf=) is refused for this mode.
 

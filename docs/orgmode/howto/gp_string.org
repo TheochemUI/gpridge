@@ -26,7 +26,9 @@ that polish. =--nimages= is the most interior nodes the string will place.
 =--converged-force=, =--trust-radius= and =--ucb-kappa= are the band's.
 
 =--use-mmf= is refused for this mode. =--gp-resolution-dedup= is on by
-default, and a measured node inside that floor stops the run.
+default. A point inside a floor that fits under the length scale is not
+purchased. The search measures the interpolated images before the first fit,
+so a collapsed two-endpoint amplitude is not what sets that floor.
 
 * From C++
 
