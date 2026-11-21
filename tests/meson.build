@@ -445,18 +445,16 @@ test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 # band and dimer bursts together, over every MPI rank. The counts are exact.
 # They do not move with simd_baseline, use_highway, the BLAS or LAPACK build,
 # the OpenBLAS kernel set, the thread count or the rank count, and
-# test_gp_neb_invariance below pins them in those variants. The tests keep
-# the bounds they had: CapiGpNebTest.c pins the GP-OIE bands and bounds the
-# OCINEB band from above, and GpNebTest.f90 holds each band to a floor with
-# three calls of slack. They differ between the
+# test_gp_neb_invariance below pins them in those variants. CapiGpNebTest.c
+# and GpNebTest.f90 pin each band exactly. The counts differ between the
 # backends. Eigen factors the covariance with its own LLT, and ScaLAPACK
 # with the tile-ordered kernels that give every process grid the same bits,
-# one rank included. The two orders round differently and the OCINEB bands
-# part. A backend without a measured count takes the Eigen counts, and its
-# GP-NEB tests fail until its own count is measured and added here.
+# one rank included. The two orders round differently and the bands part.
+# A backend without a measured count takes the Eigen counts, and its GP-NEB
+# tests fail until its own count is measured and added here.
 gp_neb_pins = {
-    'eigen': {'gp_oie': 32, 'ocineb': 53},
-    'scalapack': {'gp_oie': 32, 'ocineb': 46},
+    'eigen': {'gp_oie': 18, 'ocineb': 31},
+    'scalapack': {'gp_oie': 23, 'ocineb': 26},
 }
 gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
 
@@ -477,6 +475,7 @@ foreach _capi_c : [
         'capi/CapiGpNebTest.c',
         [
             '-DGPR_TEST_GP_OIE_CALLS=@0@'.format(gp_neb_pin['gp_oie']),
+            '-DGPR_TEST_OCINEB_CALLS=@0@'.format(gp_neb_pin['ocineb']),
         ] + capi_gp_neb_mpi_args,
         capi_gp_neb_mpi_deps,
     ],

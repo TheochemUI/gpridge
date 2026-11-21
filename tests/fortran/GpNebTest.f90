@@ -376,10 +376,6 @@ contains
     ! The barrier is a difference of two stored energies. Two units in
     ! the last place of each operand cover that rounding.
     integer, parameter :: barrier_difference_ulps = 4
-    ! The floor is the measured count. Three calls is the slack. A floor
-    ! below the measured count is only for a configuration that actually
-    ! moves.
-    integer, parameter :: call_slack = 3
 
     call path%report(report, stat)
     if (stat /= GPR_SUCCESS) error stop 'report failed'
@@ -403,8 +399,9 @@ contains
     if (gpr_mpi_world_size() == 1 .and. oracle_calls /= calls) &
         error stop 'band call count'
     if (nonfinite_calls /= 0) error stop 'the oracle saw a broken geometry'
-    if (calls < measured_calls) error stop 'oracle calls below the measured count'
-    if (calls > measured_calls + call_slack) error stop 'oracle call budget'
+    ! The count is exact: it does not move with the build, the kernel set or
+    ! the rank count (gp_neb_pins in tests/meson.build).
+    if (calls /= measured_calls) error stop 'oracle calls differ from the measured count'
     if (calls >= plain_band_calls) error stop 'GP band no cheaper'
 
     ! Both saddles meet conv_tol. A displacement of one reactant-product

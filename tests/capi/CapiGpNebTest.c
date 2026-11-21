@@ -30,6 +30,9 @@ static int failures = 0;
 #ifndef GPR_TEST_GP_OIE_CALLS
 #error "GPR_TEST_GP_OIE_CALLS comes from the build"
 #endif
+#ifndef GPR_TEST_OCINEB_CALLS
+#error "GPR_TEST_OCINEB_CALLS comes from the build"
+#endif
 
 #define CHECK(cond)                                                       \
     do {                                                                  \
@@ -429,19 +432,15 @@ int main(void)
             CHECK(state.nonfinite == 0);
             CHECK(callbacks_over_ranks(&report) >= report.oracle_calls);
             CHECK(state.calls < plain_calls);
-            /* GCC 13.3.0 takes 53 calls on this band and 32 on the GP-OIE
-             * band above, at every simd_baseline and from every BLAS and
-             * LAPACK build. The floor is the measured count. Three calls
-             * is the slack. */
-            {
-                const int kMeasuredOciCalls = 53;
-                const int kCallSlack = 3;
-                /* A third BLAS converges this band in fewer calls; fewer
-                 * is not a defect, so the measured count bounds the cost
-                 * from above only. */
-                CHECK(state.calls <= kMeasuredOciCalls + kCallSlack);
-                CHECK(gp_oie_calls == GPR_TEST_GP_OIE_CALLS);
-            }
+            /* The band took 53 calls and the GP-OIE band above 32 before
+             * the signal-variance prior followed the variance of the
+             * energies. They take the counts gp_neb_pins in
+             * tests/meson.build pins for the backend now, at every
+             * simd_baseline, from every BLAS and LAPACK build and at every
+             * rank count, and test_gp_neb_invariance holds the builds to
+             * them. The OCINEB count is exact like the GP-OIE one. */
+            CHECK(calls == GPR_TEST_OCINEB_CALLS);
+            CHECK(gp_oie_calls == GPR_TEST_GP_OIE_CALLS);
             CHECK(fabs(report.barrier - plain_barrier) < 0.02);
             check_saddle(gp, initial, plain_saddle[2]);
             gpr_neb_result_destroy(gp);
