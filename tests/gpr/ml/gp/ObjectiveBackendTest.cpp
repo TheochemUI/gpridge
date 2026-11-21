@@ -7,6 +7,7 @@
 // dense one within its own error bounds, the cost-model plan, and the exact
 // result cache of the dense backend.
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -193,8 +194,12 @@ TEST(ObjectiveBackend, DenseObjectiveIsItsFactorsLogDetAndQuadratic)
     EXPECT_LE((factor - f.gp.L).cwiseAbs().maxCoeff(),
               1e3 * std::numeric_limits<double>::epsilon() *
                   f.gp.C.diagonal().maxCoeff());
-    EXPECT_EQ(f.gp.trainingSolver().halfLogDeterminant(),
-              backend.log_det_cholesky(f.gp.L));
+    // The same sum of logarithms; a device reduces it in another order.
+    const double half_log_det = backend.log_det_cholesky(f.gp.L);
+    EXPECT_NEAR(f.gp.trainingSolver().halfLogDeterminant(), half_log_det,
+                static_cast<double>(f.y.size()) *
+                    std::numeric_limits<double>::epsilon() *
+                    std::max(1.0, std::abs(half_log_det)));
 #endif
 }
 

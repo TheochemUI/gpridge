@@ -10,6 +10,7 @@
 // are also compared with a reference that restates the kernel from its
 // definition, with plain loops and none of the functors.
 
+#include <limits>
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
@@ -309,6 +310,12 @@ TEST(EnvironmentKokkosAssemblyTest, ChunkSizeDoesNotChangeTheBlocks)
         whole);
     const auto expected = host_blocks(batch);
     ASSERT_EQ(std::size_t(whole.size()), expected.size());
+    // The device and the host evaluate the same expression; a GPU contracts
+    // multiply-add pairs, so the entries agree to a few units in the last
+    // place and not in every bit.
     for (std::size_t i = 0; i < expected.size(); ++i)
-        EXPECT_EQ(whole(i), expected[i]) << "entry " << i;
+        EXPECT_NEAR(whole(i), expected[i],
+                    8.0 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(expected[i])))
+            << "entry " << i;
 }
