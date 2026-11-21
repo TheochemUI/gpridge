@@ -870,11 +870,10 @@ static void test_defaults_plus_search_runs_gp(void)
 
 #define TRIMER_COORDS 9
 #define TRIMER_IMAGES 3
-/* Each trimer search stops at TRIMER_OUTER outer iterations, after
- * TRIMER_CALLS force calls: the two endpoints and one image per outer
- * iteration. */
+/* Each trimer search stops at TRIMER_OUTER outer iterations. How many force
+ * calls the GP search schedules is not part of the C API, so the report is
+ * only held to the calls the force callback saw. */
 #define TRIMER_OUTER 4
-#define TRIMER_CALLS 6
 
 /* Lennard-Jones forces that ignore the elements, so only the atom types of
  * the GP differ between the searches below. user_data counts the calls. */
@@ -926,9 +925,10 @@ static void check_trimer_search(gpr_neb_t result, int force_calls)
     CHECK(report.gp_used == 1);
     CHECK(report.converged == 0);
     CHECK(report.outer_iterations == TRIMER_OUTER);
-    CHECK(report.oracle_calls == TRIMER_CALLS);
-    CHECK(report.callback_calls == TRIMER_CALLS);
-    CHECK(force_calls == TRIMER_CALLS);
+    CHECK(force_calls > 0);
+    CHECK(report.oracle_calls == force_calls);
+    CHECK(report.callback_calls == force_calls);
+    CHECK(gpr_neb_result_oracle_calls(result) == force_calls);
 }
 
 static int same_band(gpr_neb_t a, gpr_neb_t b)
