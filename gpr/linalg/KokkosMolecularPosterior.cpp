@@ -700,21 +700,70 @@ Eigen::VectorXd KokkosMolecularPosterior::downloadInverseDiagonal()
 }
 Eigen::VectorXd KokkosMolecularPosterior::gradient(double differentiable_noise)
 {
+    return gradient(differentiable_noise, {}, {});
+}
+
+Eigen::VectorXd KokkosMolecularPosterior::gradient(
+    double differentiable_noise, const std::vector<int>& type_group,
+    const std::vector<int>& group_slot)
+{
     if (!valid())
         throw std::logic_error(
             "gradient requires a conditioned molecular posterior");
     auto& s = *impl_;
+    const bool grouped = !type_group.empty();
+    if (grouped && type_group.size() != static_cast<std::size_t>(s.types))
+        throw std::invalid_argument("one group per pair type is required");
+    const int groups =
+        grouped ? static_cast<int>(group_slot.size()) : s.types;
+    V::ivector device_group, device_type;
+    if (grouped) {
+        // A type of each group carries the group's length.
+        std::vector<int> group_type(group_slot.size(), -1);
+        for (int t = 0; t < s.types; ++t) {
+            const int g = type_group[static_cast<std::size_t>(t)];
+            if (g < 0 || g >= groups)
+                throw std::invalid_argument("pair type group out of range");
+            if (group_type[static_cast<std::size_t>(g)] < 0)
+                group_type[static_cast<std::size_t>(g)] = t;
+        }
+        for (const int t : group_type)
+            if (t < 0) throw std::invalid_argument("empty pair type group");
+        device_group = V::ivector("gpr pair type group", type_group.size());
+        device_type = V::ivector("gpr group pair type", group_type.size());
+        auto gh = Kokkos::create_mirror_view(device_group);
+        auto th = Kokkos::create_mirror_view(device_type);
+        for (std::size_t t = 0; t < type_group.size(); ++t)
+            gh(t) = type_group[t];
+        for (std::size_t g = 0; g < group_type.size(); ++g)
+            th(g) = group_type[g];
+        Kokkos::deep_copy(s.exec, device_group, gh);
+        Kokkos::deep_copy(s.exec, device_type, th);
+        s.stats.input_bytes +=
+            (type_group.size() + group_type.size()) * sizeof(int);
+    }
     const auto weight = s.posterior.objective_weight();
-    V::vector gradient("gpr kernel parameter contractions", s.types + 2);
+    V::vector gradient("gpr kernel parameter contractions", groups + 2);
     kokkos_joint::contract_kernel_derivatives(
         s.exec, s.training.rows(s.topology()), s.pair_index, s.hyper,
-        s.nugget, weight, gradient);
+        s.nugget, weight, gradient, V::const_ivector(device_group),
+        V::const_ivector(device_type));
     Eigen::VectorXd host;
     detail::to_eigen(gradient, host);
     s.stats.output_bytes += host.size() * sizeof(double);
-    Eigen::VectorXd result(s.types + 1 + (differentiable_noise > 0.0));
+    Eigen::VectorXd result =
+        Eigen::VectorXd::Zero(s.types + 1 + (differentiable_noise > 0.0));
     result(0) = host(0);
-    result.segment(1, s.types) = host.tail(s.types);
+    if (grouped) {
+        for (int g = 0; g < groups; ++g) {
+            const int slot = group_slot[static_cast<std::size_t>(g)];
+            if (slot >= s.types)
+                throw std::invalid_argument("group slot out of range");
+            if (slot >= 0) result(1 + slot) = host(2 + g);
+        }
+    } else {
+        result.segment(1, s.types) = host.tail(s.types);
+    }
     if (differentiable_noise > 0.0) {
         double trace = 0;
         Kokkos::parallel_reduce(

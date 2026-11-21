@@ -645,6 +645,48 @@ void test_many_pair_types_contract_in_passes(const Exec& exec)
     };
     const std::vector<double> many = contract(own, pairs);
     const std::vector<double> tied = contract(one, 1);
+    // The same 36 types contracted as two groups of one length each: the
+    // even and the odd types. Each group holds the sum of its types.
+    {
+        Rows rows{q,
+                  {},
+                  upload_vector<int>(exec, "channel", channel),
+                  upload_vector<int>(exec, "geometry", geometry),
+                  upload_vector<int>(exec, "first", first),
+                  upload_vector<int>(exec, "second", second),
+                  spatial};
+        const auto dtype = upload_vector<int>(exec, "type", own);
+        rows.atom_offsets = upload_vector<int>(exec, "offsets", offsets);
+        rows.atom_pairs = upload_vector<int>(exec, "adjacency", adjacency);
+        rows.shared_pair = upload_vector<int>(exec, "shared", shared);
+        rows.pair_types = dtype;
+        const auto index =
+            kj::build_pair_type_index(exec, V::const_ivector(dtype), pairs);
+        const Hyper hyper{
+            upload_vector<double>(exec, "s", std::vector<double>(pairs, length)),
+            0.9, 0.2};
+        std::vector<int> group(pairs);
+        for (int g = 0; g < pairs; ++g)
+            group[g] = g % 2;
+        V::vector out("out", 4);
+        kj::contract_kernel_derivatives(
+            exec, rows, index, hyper, eta, weights, out,
+            V::const_ivector(upload_vector<int>(exec, "group", group)),
+            V::const_ivector(
+                upload_vector<int>(exec, "group type", std::vector<int>{0, 1})));
+        exec.fence();
+        const auto h =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);
+        double even = 0.0, odd = 0.0, size = 0.0;
+        for (int g = 0; g < pairs; ++g) {
+            (g % 2 ? odd : even) += many[2 + g];
+            size += std::abs(many[2 + g]);
+        }
+        EXPECT_NEAR(h(0), many[0], 1e-12 * (1.0 + std::abs(many[0])));
+        EXPECT_NEAR(h(1), many[1], 1e-12 * (1.0 + std::abs(many[1])));
+        EXPECT_NEAR(h(2), even, 1e-11 * (1.0 + size));
+        EXPECT_NEAR(h(3), odd, 1e-11 * (1.0 + size));
+    }
     double sum = 0.0, scale = 0.0;
     for (int g = 0; g < pairs; ++g) {
         EXPECT_NE(many[2 + g], 0.0) << "pair type " << g << " was not reduced";
