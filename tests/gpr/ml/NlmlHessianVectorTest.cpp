@@ -52,13 +52,14 @@ struct FixedKernel {
 
 template <typename Model>
 void buildFixedEnergyForceKernel(FixedKernel<Model>& fixed,
-                                 const std::string& curvature_mode = "exact")
+                                 const std::string& curvature_mode = "exact",
+                                 bool use_hssvd = false)
 {
     gpr::InputParameters parameters;
     parameters.curvature_mode.value = curvature_mode;
     parameters.report_level.value = 0;
     fixed.model.initialize(parameters, h2Configuration());
-    fixed.model.setHssvdBackend(false);
+    fixed.model.setHssvdBackend(use_hssvd);
     fixed.model.setUseZBLPriorMean(false);
     fixed.model.setDisableOutputNormalization(true);
     gpr::GPRSetup setup;
@@ -285,6 +286,44 @@ Eigen::VectorXd probeDirection()
 
 }  // namespace
 
+TEST(NlmlHessianVector, DefaultHssvdQFormDoesNotAdvertiseTheProduct)
+{
+    FixedKernel<> fixed;
+    buildFixedEnergyForceKernel(fixed, "nlml_hessian_vector",
+                                /*use_hssvd=*/true);
+    const Eigen::VectorXd gradient = evaluateGradientAt(fixed, fixed.theta);
+    ASSERT_TRUE(gradient.allFinite());
+    EXPECT_FALSE(fixed.model.exactNlmlHessianVectorAvailable());
+
+    Eigen::VectorXd product;
+    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, probeDirection(), product));
+
+    FixedKernel<> finite;
+    buildFixedEnergyForceKernel(finite, "finite_difference",
+                                /*use_hssvd=*/true);
+    ASSERT_NO_THROW(fixed.model.optimize(fixed.observation));
+    ASSERT_NO_THROW(finite.model.optimize(finite.observation));
+    EXPECT_GT(fixed.model.nlmlHessianVectorFallbacks(), 0);
+    EXPECT_EQ(finite.model.nlmlHessianVectorFallbacks(), 0);
+    const Eigen::VectorXd fitted =
+        fixed.model.getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::VectorXd reference =
+        finite.model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(fitted.size(), reference.size());
+    for (Eigen::Index i = 0; i < fitted.size(); ++i)
+        EXPECT_EQ(fitted(i), reference(i)) << "parameter " << i;
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(NlmlHessianVector, ScaLAPACKDoesNotAdvertiseTheDenseInverseProduct)
+{
+    FixedKernel<> fixed;
+    buildFixedEnergyForceKernel(fixed);
+    EXPECT_FALSE(fixed.model.exactNlmlHessianVectorAvailable());
+}
+#endif
+
 TEST(NlmlHessianVector, StudentTObjectiveRefusesTheGaussianProduct)
 {
     // The Student-t gradient scales the quadratic term by a parameter-
@@ -388,6 +427,27 @@ TEST(NlmlHessianVector,
     buildFixedEnergyForceKernel(gaussian, "nlml_hessian_vector");
     ASSERT_NO_THROW(gaussian.model.optimize(gaussian.observation));
     EXPECT_EQ(gaussian.model.nlmlHessianVectorFallbacks(), 0);
+}
+
+TEST(NlmlHessianVector, FailedProductInTheOptimizerIsCounted)
+{
+    FixedKernel<> requested;
+    buildFixedEnergyForceKernel(requested, "nlml_hessian_vector");
+    requested.model.setNlmlHessianVectorFailureForTesting(true);
+    FixedKernel<> finite;
+    buildFixedEnergyForceKernel(finite, "finite_difference");
+
+    ASSERT_NO_THROW(requested.model.optimize(requested.observation));
+    ASSERT_NO_THROW(finite.model.optimize(finite.observation));
+    EXPECT_GT(requested.model.nlmlHessianVectorFallbacks(), 0);
+    EXPECT_EQ(finite.model.nlmlHessianVectorFallbacks(), 0);
+    const Eigen::VectorXd fitted =
+        requested.model.getSexpAtCovarianceFunction().combineParameters();
+    const Eigen::VectorXd reference =
+        finite.model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(fitted.size(), reference.size());
+    for (Eigen::Index i = 0; i < fitted.size(); ++i)
+        EXPECT_EQ(fitted(i), reference(i)) << "parameter " << i;
 }
 
 TEST(NlmlHessianVector,

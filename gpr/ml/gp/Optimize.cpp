@@ -2758,6 +2758,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                            parameters_cf, callback, objective,
                            current_barrier_strength, lengthscale_rho0,
                            &map_objective_config);
+        if constexpr (kUsesScg<Optimizer>) {
+            if (optimizer.hessianVectorFallback) {
+                noteNlmlHessianVectorFallback(
+                    "the MAP optimizer",
+                    "the exact NLML Hessian-vector product was unavailable or "
+                    "failed during the fit");
+            }
+        }
 #ifdef USE_RGMIN
         if constexpr (std::is_same_v<Optimizer, funcmin::RgminOpt>) {
             rgmin_logical_work += optimizer.logicalObjectiveWork();
