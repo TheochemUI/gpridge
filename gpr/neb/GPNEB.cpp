@@ -6142,10 +6142,23 @@ OieOracleTargetDecision OieOracleTargetPlanner::selectRecoveryModelGrowthTarget(
     // rejected re-oracles already-trained geometries and freezes ntrain while
     // recovery_proposal stays proposed (Baker 04: F stuck 0.178 after a
     // recovery trial reject, ntrain frozen at 138, arm=rejected forever).
+    // A current-chain row on another image does not outrank the recovery
+    // that owns the band. The owner freezes the band around its image, so
+    // that arm fires again on every outer and the growth proposal never
+    // runs (adatom OCINEB: image 5 on 139 of 149 outers, 202 oracle calls
+    // for 27 measured geometries).
+    const bool owner_holds_band =
+        fallback.arm == OieOracleSelectionArm::CurrentChainPriority &&
+        fallback.image_index != image_index &&
+        oieLocalRecoverySuppressesReplaceableWork(
+            oieLocalRecoveryOwnsReplaceableWork(
+                n_images_, local_recovery_image_, image_evaluated_,
+                image_observed_current_),
+            allow_replaceable_acquisition_);
     const bool replaceable =
         fallback.arm == OieOracleSelectionArm::None ||
         isPosteriorAcquisitionReplaceableArm(fallback.arm) ||
-        fallback.selectedByRejectedProposal();
+        fallback.selectedByRejectedProposal() || owner_holds_band;
     if (frozen_sweep_ || !replaceable || !isInterior(image_index)) {
         return fallback;
     }
