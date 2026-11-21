@@ -137,10 +137,10 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * gpr_bq_set_lengthscales_checked, gpr_bq_set_magn_sigma2,
  * gpr_bq_set_extra_sigma2 and gpr_bq_set_basis) return GPR_ERR_CHOLESKY when
  * the covariance does not factor (gpr::bo::BayesianQuadratureCholeskyError)
- * and GPR_ERR_OPTIMIZER when hyperparameter inference fails (any other
- * gpr::bo::BayesianQuadratureInferenceError, as when every optimizer trial
- * failed). The common handler below maps both, and the model keeps its
- * previous state. No other function returns GPR_ERR_OPTIMIZER.
+ * and GPR_ERR_OPTIMIZER for any other
+ * gpr::bo::BayesianQuadratureInferenceError, including a numerical
+ * eigensolver failure or failed hyperparameter inference. The common handler
+ * below maps both, and the model keeps its previous state.
  *
  * Five functions catch before the common handler below.
  * gpr_model_predict_energy_variance_interval maps std::domain_error to
@@ -1530,8 +1530,9 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  * means the call needs observations. GPR_ERR_CHOLESKY means that the
  * covariance is singular or not positive definite at the hyperparameters the
  * call uses, as when two observations share a location and the noise is zero;
- * a train, append or set function returns it with the model unchanged.
- * GPR_ERR_OPTIMIZER means that hyperparameter inference failed (including the
+ * a train, append or set function returns it with the model unchanged. Other
+ * BayesianQuadratureInferenceError failures, including an eigensolver failure,
+ * return GPR_ERR_OPTIMIZER. GPR_ERR_OPTIMIZER means that hyperparameter inference failed (including the
  * case that every trial point of the optimizer failed) and the model kept its
  * previous state; the library does not substitute another treatment.
  * @{
@@ -1543,8 +1544,7 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  *               validated (positive dimension, finite non-negative scales).
  * @return A new handle owned by the caller, or NULL with the status and
  *         message in gpr_last_status() / gpr_last_error(): GPR_ERR_INVALID_ARG
- *         for an invalid configuration, GPR_ERR_UNSUPPORTED for a kernel and
- *         option combination this build does not provide.
+ *         for an invalid configuration.
  */
 gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config);
 
@@ -1560,8 +1560,7 @@ void gpr_bq_destroy(gpr_bq_t bq);
  * integration box.
  * @param config Copied; NULL selects gpr_bq_config_defaults().
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for an
- *         invalid configuration (the handle is unchanged);
- *         GPR_ERR_UNSUPPORTED for an unsupported combination.
+ *         invalid configuration (the handle is unchanged).
  */
 int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config);
 
@@ -1633,11 +1632,13 @@ int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
  *                          gpr_bq_fit_report_t, including failed_trials.
  * @param lengthscales_out  Optional; receives gpr_bq_n_lengthscales() values
  *                          (lengthscales_len doubles). NULL needs length 0.
- * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_OPTIMIZER when the fit
- *         does not produce a finite posterior (the model is unchanged);
- *         GPR_ERR_CHOLESKY for a covariance that does not factor at fixed
- *         hyperparameters; GPR_ERR_ALLOC and GPR_ERR_SIZE_LIMIT keep their own
- *         status instead of becoming GPR_ERR_OPTIMIZER.
+ * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
+ *         GPR_ERR_INVALID_ARG for an invalid treatment or output buffer;
+ *         GPR_ERR_OPTIMIZER when the fit does not produce a finite posterior
+ *         (the model is unchanged); GPR_ERR_CHOLESKY for a covariance that
+ *         does not factor at fixed hyperparameters; GPR_ERR_ALLOC and
+ *         GPR_ERR_SIZE_LIMIT keep their own status, and another runtime error
+ *         is GPR_ERR_INTERNAL.
  */
 int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
                                        gpr_bq_fit_report_t* report,
@@ -1733,7 +1734,8 @@ int gpr_bq_kernel_double_integral_checked(gpr_bq_t bq, const double* lower,
  * @brief Integral mean and variance over a box. Equivalent to
  * gpr_bq_integrate_report_checked keeping only mean and variance.
  * @param mean_out,var_out One double each.
- * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG.
+ * @return GPR_SUCCESS; GPR_ERR_NOT_TRAINED; GPR_ERR_INVALID_ARG;
+ *         GPR_ERR_INTERNAL for another integration exception.
  */
 int gpr_bq_integrate_checked(gpr_bq_t bq, const double* lower, size_t lower_len,
                              const double* upper, size_t upper_len, int n_dims,
@@ -1792,7 +1794,8 @@ int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
  * constant when set, none otherwise). A trained model is rebuilt with the new
  * basis.
  * @return GPR_ERR_INVALID_ARG for another value, or when the observations
- *         cannot determine the basis (the model is unchanged).
+ *         cannot determine the basis; GPR_ERR_CHOLESKY or GPR_ERR_OPTIMIZER
+ *         when rebuilding a trained model fails (the model is unchanged).
  */
 int gpr_bq_set_basis(gpr_bq_t bq, int basis);
 
@@ -1853,7 +1856,9 @@ int gpr_bq_candidate_variance_reduction_checked(
  * ones chosen before it.
  * @param selected_indices_out batch_size candidate indices.
  * @param step_reductions_out  batch_size variance reductions, one per step.
- * @return GPR_ERR_INVALID_ARG unless 0 < batch_size <= n_candidates.
+ * @return GPR_ERR_NOT_TRAINED before a train; GPR_ERR_INVALID_ARG unless
+ *         0 < batch_size <= n_candidates; GPR_ERR_INTERNAL for another
+ *         selection exception.
  */
 int gpr_bq_select_batch_candidates_checked(
     gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
