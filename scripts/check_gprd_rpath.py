@@ -29,7 +29,7 @@ HOST_LIBDIRS = frozenset({"/lib", "/lib64", "/usr/lib", "/usr/lib64"})
 RPATH_RE = re.compile(
     r"\((?:RPATH|RUNPATH)\)\s+Library (?:rpath|runpath):\s+\[([^\]]*)\]"
 )
-LDD_MPI_RE = re.compile(r"libmpi\.so\.\S+\s+=>\s+(\S+)")
+LDD_LIBRARY_RE = re.compile(r"(lib(?:mpi|openblas)\.so\S*)\s+=>\s+(\S+)")
 
 
 def _host_libdir(entry: str) -> bool:
@@ -52,7 +52,7 @@ def _rpath_entries(binary: Path) -> list[str]:
     return entries
 
 
-def _ldd_libmpi(binary: Path) -> str | None:
+def _ldd_libraries(binary: Path) -> dict[str, str]:
     env = os.environ.copy()
     env.pop("LD_PRELOAD", None)
     env.pop("LD_LIBRARY_PATH", None)
@@ -63,8 +63,7 @@ def _ldd_libmpi(binary: Path) -> str | None:
         text=True,
         env=env,
     )
-    match = LDD_MPI_RE.search(proc.stdout)
-    return None if match is None else match.group(1)
+    return dict(LDD_LIBRARY_RE.findall(proc.stdout))
 
 
 def main(argv: list[str]) -> int:
@@ -79,10 +78,30 @@ def main(argv: list[str]) -> int:
     entries = _rpath_entries(binary)
     host_entries = [entry for entry in entries if _host_libdir(entry)]
     conda_prefix = os.environ.get("CONDA_PREFIX", "").rstrip("/")
-    libmpi = _ldd_libmpi(binary)
+    libraries = _ldd_libraries(binary)
+    libmpi = next((path for name, path in libraries.items() if name.startswith("libmpi")), None)
 
     if libmpi is None:
         print(f"{binary}: no libmpi NEEDED; skip")
+        return 0
+    if not conda_prefix:
+        foreign = [
+            entry
+            for entry in entries
+            if entry.startswith("/") and not _host_libdir(entry)
+        ]
+        openblas = next(
+            (path for name, path in libraries.items() if name.startswith("libopenblas")),
+            None,
+        )
+        if foreign or not _host_libdir(libmpi) or openblas is None or not _host_libdir(openblas):
+            print(
+                f"{binary}: system resolution rpath={entries} mpi={libmpi} "
+                f"openblas={openblas}",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"{binary}: system MPI/OpenBLAS -> {libmpi}, {openblas}")
         return 0
     if not host_entries:
         print(f"{binary}: RPATH/RUNPATH has no host /usr/lib")
