@@ -188,10 +188,10 @@ The workflow runs =scripts/run_sanitizer_matrix.sh= with Clang and
 That script configures ASan+UBSan, then TSan and/or MSan where available,
 runs the full meson suite and explicit C API tests for each configured
 sanitizer, and finally fuzzes every parser and checked-C-API target for
-=FUZZ_SECONDS= seconds. Missing fuzz targets or sanitizer build failures are
-hard failures for the matrix job. The TSan leg keeps an explicit named
-expected-failure list for external races (linkcell/readcon-core) and the known
-sanitizer-only rgmin numerical drift checks. The ASan leg keeps the rgpot
-external leak and the Fortran GP-NEB sanitizer follow-up explicit by name, so
-the matrix still fails on any unexpected regression.
+=FUZZ_SECONDS= seconds with =halt_on_error=1=, =detect_leaks=1= and
+=print_stacktrace=1=. Missing fuzz targets or sanitizer build failures are
+hard failures for the matrix job. Neither the ASan nor the TSan leg
+allowlists failing tests by default; optional overrides accept only explicit
+per-test-case names (=<executable>:<Suite.Case>=) and never allowlist
+process-exit or sanitizer reports.
 A longer local run keeps the same corpora and increases =FUZZ_SECONDS=.
