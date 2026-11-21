@@ -3562,6 +3562,7 @@ TEST_F(GaussianProcessRegressionTest,
         makePairPotentialObservation(configuration, set);
     const auto queries = makePairLocalTrainingSet(configuration, 3, 79, 0.15);
     const Coord band = queries.x.topRows(queries.n_conf).leftCols(9);
+    bool force_channel_raises_a_row = false;
     for (const bool nugget: {false, true}) {
         SCOPED_TRACE(nugget);
         configurePairLocalModel(*this, configuration, pairLocalTheta());
@@ -3611,11 +3612,21 @@ TEST_F(GaussianProcessRegressionTest,
             covariance.diagonal().array() += jitter;
             const Eigen::LLT<EigenMatrix> full(covariance);
             ASSERT_EQ(full.info(), Eigen::Success);
-            EigenMatrix query_rows(band.rows(), band.cols() + 1);
-            query_rows.leftCols(band.cols()) = band;
-            query_rows.col(band.cols()).setZero();
-            const Eigen::VectorXd query_indices =
-                Eigen::VectorXd::Zero(band.rows());
+            const Eigen::Index n_band = band.rows();
+            const Eigen::Index n_dim = band.cols();
+            const Eigen::Index n_channels = n_dim + 1;
+            const Eigen::Index n_queries = n_band * n_channels;
+            EigenMatrix query_rows(n_queries, n_dim + 1);
+            Eigen::VectorXd query_indices(n_queries);
+            for (Eigen::Index channel = 0; channel < n_channels; ++channel) {
+                const Eigen::Index row0 = channel * n_band;
+                query_rows.middleRows(row0, n_band).leftCols(n_dim) = band;
+                query_rows.middleRows(row0, n_band)
+                    .col(n_dim)
+                    .setConstant(static_cast<double>(channel));
+                query_indices.segment(row0, n_band)
+                    .setConstant(static_cast<double>(channel));
+            }
             EigenMatrix cross;
             this->evaluateCovarianceMatrix(query_rows, rows, query_indices,
                                            indices, cross, true);
@@ -3623,6 +3634,7 @@ TEST_F(GaussianProcessRegressionTest,
             const EigenMatrix full_reduction =
                 cross * full.solve(cross.transpose());
             Eigen::VectorXd expected(observation.R.rows());
+            Eigen::VectorXd energy_only(observation.R.rows());
             for (Eigen::Index removed = 0; removed < observation.R.rows();
                  ++removed) {
                 std::vector<Eigen::Index> keep;
@@ -3630,7 +3642,7 @@ TEST_F(GaussianProcessRegressionTest,
                     if (row % observation.R.rows() != removed)
                         keep.push_back(row);
                 EigenMatrix reduced(keep.size(), keep.size());
-                EigenMatrix reduced_cross(band.rows(), keep.size());
+                EigenMatrix reduced_cross(n_queries, keep.size());
                 Eigen::VectorXd reduced_targets(keep.size());
                 for (std::size_t i = 0; i < keep.size(); ++i) {
                     reduced_targets(i) = targets(keep[i]);
@@ -3645,16 +3657,22 @@ TEST_F(GaussianProcessRegressionTest,
                 const EigenMatrix reduced_reduction =
                     reduced_cross * factor.solve(reduced_cross.transpose());
                 expected(removed) = 0.0;
-                for (Eigen::Index query = 0; query < band.rows(); ++query) {
+                energy_only(removed) = 0.0;
+                for (Eigen::Index query = 0; query < n_queries; ++query) {
                     const double inflation = full_reduction(query, query) -
                                              reduced_reduction(query, query);
                     ASSERT_GT(inflation, -1e-12);
-                    expected(removed) = std::max(
-                        {expected(removed),
-                         std::abs(full_mean(query) - reduced_mean(query)),
-                         std::sqrt(std::max(0.0, inflation))});
+                    const double score = std::max(
+                        std::abs(full_mean(query) - reduced_mean(query)),
+                        std::sqrt(std::max(0.0, inflation)));
+                    expected(removed) = std::max(expected(removed), score);
+                    if (query < n_band)
+                        energy_only(removed) =
+                            std::max(energy_only(removed), score);
                 }
             }
+            if ((expected - energy_only).maxCoeff() > 1e-8)
+                force_channel_raises_a_row = true;
             for (bool collective: {false, true}) {
                 SCOPED_TRACE(collective);
                 Eigen::VectorXd actual;
@@ -3699,6 +3717,7 @@ TEST_F(GaussianProcessRegressionTest,
             EXPECT_EQ(this->getAlpha(), weights);
         }
     }
+    EXPECT_TRUE(force_channel_raises_a_row);
 }
 
 TEST_F(GaussianProcessRegressionTest,
