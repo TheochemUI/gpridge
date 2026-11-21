@@ -3283,7 +3283,11 @@ static void apply_periodic_band_config(const gpr_periodic_band_config_t& band,
     cfg.spring_constant_min = band.spring_constant;
     cfg.climbing_image = band.climb != 0;
     cfg.lbfgs_max_move = band.max_move;
-    cfg.use_idpp = band.initial == GPR_PERIODIC_BAND_IDPP;
+    /* use_sidpp only chooses the IDPP algorithm. The kernel builds either
+     * path when use_idpp is set, so SIDPP sets both and linear sets neither.
+     * This runs after consume_neb_request, so the explicit initial wins. */
+    cfg.use_idpp = band.initial == GPR_PERIODIC_BAND_IDPP ||
+                   band.initial == GPR_PERIODIC_BAND_SIDPP;
     cfg.use_sidpp = band.initial == GPR_PERIODIC_BAND_SIDPP;
     cfg.seed = band.seed;
     cfg.verbose = band.verbose != 0;
