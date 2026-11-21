@@ -550,6 +550,106 @@ void test_pair_topology_matches_all_pairs(const Exec& exec)
     report("pair topology gradient contraction", worst, 1e-12);
 }
 
+// An environment model gives every pair its own type and ties the length
+// scales, so the contraction reduces more derivatives than one device
+// reduction holds. With every pair a type of one shared length, the
+// derivatives of the types add up to the derivative of that length, and the
+// magnitude and constant derivatives do not depend on the grouping.
+void test_many_pair_types_contract_in_passes(const Exec& exec)
+{
+    namespace kj = gpr::linalg::kokkos_joint;
+    const int moving = 9, geometries = 2;
+    std::vector<int> first, second, own, one;
+    for (int a = 0; a < moving; ++a)
+        for (int b = a + 1; b < moving; ++b) {
+            own.push_back(static_cast<int>(first.size()));
+            one.push_back(0);
+            first.push_back(a);
+            second.push_back(b);
+        }
+    const int pairs = static_cast<int>(first.size());
+    ASSERT_GT(pairs, kj::detail::contract_types_per_pass);
+    std::vector<std::vector<int>> of_atom(moving);
+    std::vector<int> shared(moving * moving, -1);
+    for (int p = 0; p < pairs; ++p) {
+        of_atom[first[p]].push_back(p);
+        of_atom[second[p]].push_back(p);
+        shared[first[p] * moving + second[p]] = p;
+        shared[second[p] * moving + first[p]] = p;
+    }
+    std::vector<int> offsets, adjacency;
+    for (int a = 0; a < moving; ++a) {
+        offsets.push_back(static_cast<int>(adjacency.size()));
+        adjacency.insert(adjacency.end(), of_atom[a].begin(), of_atom[a].end());
+    }
+    offsets.push_back(static_cast<int>(adjacency.size()));
+    const int per_geometry = 3 * moving + 1, n = geometries * per_geometry;
+    std::vector<int> channel(n), geometry(n);
+    for (int g = 0; g < geometries; ++g)
+        for (int c = 0; c < per_geometry; ++c) {
+            channel[c * geometries + g] = c;
+            geometry[c * geometries + g] = g;
+        }
+    const auto q = upload_matrix(
+        exec, "q", pseudo_random(geometries * pairs, 0.3, 1.7, 31u), geometries,
+        pairs);
+    const auto slopes = pseudo_random(geometries * pairs * 3, -0.8, 0.8, 37u);
+    Kokkos::View<double***, Kokkos::LayoutLeft, V::memory_space> spatial(
+        "spatial", geometries, pairs, 3);
+    {
+        auto h = Kokkos::create_mirror_view(Kokkos::HostSpace{}, spatial);
+        for (int d = 0; d < 3; ++d)
+            for (int p = 0; p < pairs; ++p)
+                for (int g = 0; g < geometries; ++g)
+                    h(g, p, d) = slopes[g + geometries * (p + pairs * d)];
+        Kokkos::deep_copy(exec, spatial, h);
+        exec.fence();
+    }
+    const auto weights =
+        upload_matrix(exec, "W", pseudo_random(n * n, -1.0, 1.0, 41u), n, n);
+    const double length = 0.7, eta = 1e-3;
+    auto contract = [&](const std::vector<int>& type, int types) {
+        Rows rows{q,
+                  {},
+                  upload_vector<int>(exec, "channel", channel),
+                  upload_vector<int>(exec, "geometry", geometry),
+                  upload_vector<int>(exec, "first", first),
+                  upload_vector<int>(exec, "second", second),
+                  spatial};
+        const auto dtype = upload_vector<int>(exec, "type", type);
+        rows.atom_offsets = upload_vector<int>(exec, "offsets", offsets);
+        rows.atom_pairs = upload_vector<int>(exec, "adjacency", adjacency);
+        rows.shared_pair = upload_vector<int>(exec, "shared", shared);
+        rows.pair_types = dtype;
+        const auto index =
+            kj::build_pair_type_index(exec, V::const_ivector(dtype), types);
+        const Hyper hyper{
+            upload_vector<double>(exec, "s", std::vector<double>(types, length)),
+            0.9, 0.2};
+        V::vector out("out", 2 + types);
+        kj::contract_kernel_derivatives(exec, rows, index, hyper, eta, weights,
+                                        out);
+        exec.fence();
+        const auto h =
+            Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, out);
+        std::vector<double> values(2 + types);
+        for (int r = 0; r < 2 + types; ++r)
+            values[r] = h(r);
+        return values;
+    };
+    const std::vector<double> many = contract(own, pairs);
+    const std::vector<double> tied = contract(one, 1);
+    double sum = 0.0, scale = 0.0;
+    for (int g = 0; g < pairs; ++g) {
+        EXPECT_NE(many[2 + g], 0.0) << "pair type " << g << " was not reduced";
+        sum += many[2 + g];
+        scale += std::abs(many[2 + g]);
+    }
+    EXPECT_NEAR(many[0], tied[0], 1e-12 * (1.0 + std::abs(tied[0])));
+    EXPECT_NEAR(many[1], tied[1], 1e-12 * (1.0 + std::abs(tied[1])));
+    EXPECT_NEAR(sum, tied[2], 1e-11 * (1.0 + scale));
+}
+
 }  // namespace
 
 TEST(KokkosJointKernel, AssemblyAndAnalyticDerivatives)
@@ -568,5 +668,13 @@ TEST(KokkosJointKernel, PairTopologyMatchesAllPairs)
     gpr::linalg::detail::ensure_kokkos();
     const Exec exec;
     test_pair_topology_matches_all_pairs(exec);
+    exec.fence();
+}
+
+TEST(KokkosJointKernel, ManyPairTypesContractInPasses)
+{
+    gpr::linalg::detail::ensure_kokkos();
+    const Exec exec;
+    test_many_pair_types_contract_in_passes(exec);
     exec.fence();
 }

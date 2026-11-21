@@ -493,6 +493,9 @@ struct DiagonalFunctor {
 };
 
 // Array reduction: value r is sum_ij W(i,j) dK_train(i,j)/dtheta_r.
+// Pair types whose length derivatives one contraction pass reduces.
+inline constexpr int contract_types_per_pass = 30;
+
 template <class ExecSpace>
 struct ContractFunctor {
     using V = Views<ExecSpace>;
@@ -509,6 +512,10 @@ struct ContractFunctor {
     int n_types;
     // Empty unless the rows are indexed.
     typename V::const_table table, slope_left, slope_right;
+    // One pass reduces the magnitude and constant derivatives (`head`) and
+    // the length derivatives of pair types [g_begin, g_end).
+    bool head;
+    int g_begin, g_end;
 
     KOKKOS_INLINE_FUNCTION void init(value_type acc) const
     {
@@ -540,9 +547,12 @@ struct ContractFunctor {
         const bool di = rows.channel(i) > 0;
         const bool dj = rows.channel(j) > 0;
 
-        acc[0] += w * block(di, dj, k, u);  // d/dlog m of the kernel part
-        if (!di && !dj) acc[1] += w * c;    // d/dlog c
-        for (int g = 0; g < n_types; ++g) {
+        const int first = head ? 2 : 0;
+        if (head) {
+            acc[0] += w * block(di, dj, k, u);  // d/dlog m of the kernel part
+            if (!di && !dj) acc[1] += w * c;    // d/dlog c
+        }
+        for (int g = g_begin; g < g_end; ++g) {
             const Sums ug =
                 indexed
                     ? indexed_type_sums(rows, i, rows, j, s, table, slope_left,
@@ -550,7 +560,8 @@ struct ContractFunctor {
                     : type_sums(rows, i, rows, j, offsets, perm, s, g);
             const Sums du{-2.0 * ug.t, -2.0 * ug.A, -2.0 * ug.B, -2.0 * ug.C};
             const double dk = 2.0 * ug.t * k;
-            acc[2 + g] += w * block_derivative(di, dj, k, u, dk, du);
+            acc[first + g - g_begin] +=
+                w * block_derivative(di, dj, k, u, dk, du);
         }
     }
 };
@@ -1030,12 +1041,36 @@ void contract_kernel_derivatives(
                                          slope_table(exec, rows, rows,
                                                      distances, true),
                                          slope_table(exec, rows, rows,
-                                                     distances, false)};
-    Kokkos::parallel_reduce(
-        "gpr::linalg::kokkos_joint::contract_kernel_derivatives",
-        Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
-                                                                      total),
-        f, out);
+                                                     distances, false),
+                                         true,
+                                         0,
+                                         0};
+    // A device reduction keeps one value array per thread of a block in
+    // scratch memory of fixed size, and refuses an array that does not fit.
+    // An environment model can have hundreds of pair types, so the types
+    // are reduced a bounded number at a time. Each sum is over the same
+    // entries in the same order whatever the grouping.
+    const int types = hyper.types();
+    for (int begin = 0; begin == 0 || begin < types;
+         begin += detail::contract_types_per_pass) {
+        const int end =
+            types < begin + detail::contract_types_per_pass
+                ? types
+                : begin + detail::contract_types_per_pass;
+        f.head = begin == 0;
+        f.g_begin = begin;
+        f.g_end = end;
+        const std::size_t first = f.head ? 0 : 2 + static_cast<std::size_t>(begin);
+        const std::size_t last = 2 + static_cast<std::size_t>(end);
+        f.value_count = last - first;
+        Kokkos::parallel_reduce(
+            "gpr::linalg::kokkos_joint::contract_kernel_derivatives",
+            Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(
+                exec, 0, total),
+            f,
+            Kokkos::subview(out, std::pair<std::size_t, std::size_t>(first,
+                                                                     last)));
+    }
 }
 
 // out(r) = sum_i W(i,i) dnoise(i,r): the independent diagonal noise gradient.
