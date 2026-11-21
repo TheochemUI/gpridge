@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <iomanip>
 #include <limits>
 #include <random>
@@ -3116,6 +3117,137 @@ TEST_CASE("Gram residual bound is positive where the computed residual cancels",
     const Work tail = gpr_test::referenceDirectedUpper(
         gamma * (Work(2) * a + Work(2) * b + c), 3 + 3 + entry_ops + 1);
     CHECK(bound == gpr_test::referenceDirectedUpper(Work(0) + tail, 1));
+}
+
+namespace {
+template <typename Work>
+Eigen::Matrix<Work, Eigen::Dynamic, 1> workColumn(
+    std::initializer_list<double> values)
+{
+    Eigen::Matrix<Work, Eigen::Dynamic, 1> column(
+        static_cast<Eigen::Index>(values.size()));
+    Eigen::Index row = 0;
+    for (const double value: values)
+        column(row++) = Work(value);
+    return column;
+}
+
+// The head of the residual bound alone: with A = 0 the bound is on ||M||_F.
+template <typename Work>
+Work residualHeadBound(const Eigen::Matrix<Work, Eigen::Dynamic, 1>& computed)
+{
+    const Eigen::Matrix<Work, Eigen::Dynamic, 1> zero =
+        Eigen::Matrix<Work, Eigen::Dynamic, 1>::Zero(computed.size());
+    return gpr::extended::frobeniusResidualUpperBound<Work>(computed, zero, 1);
+}
+}  // namespace
+
+// Squares of entries near 1e-200 underflow the binary64 range that a
+// double-double has, so an unscaled norm of a nonzero residual was exactly 0
+// and the bound certified nothing. Every reference norm below is exact in the
+// working type: k d for k^2 copies of d (the product of d and a small integer
+// is exact in both types), a Pythagorean triple times a power of two, or a
+// strict lower bound s for a norm whose excess over s is below any working
+// step at s, so bound > s is the same as bound >= the norm.
+TEMPLATE_TEST_CASE("Residual bound scales the norm of underflowing residuals",
+                   "[hssvd][variance][enclosure]", long double,
+                   gpr::extended::DoubleDouble)
+{
+    using Work = TestType;
+    const double tiny = std::numeric_limits<double>::denorm_min();
+
+    SECTION("four entries of 1e-200")
+    {
+        const Work bound = residualHeadBound(
+            workColumn<Work>({1e-200, 1e-200, -1e-200, 1e-200}));
+        const Work exact = Work(2) * Work(1e-200);
+        CHECK(bound > Work(0));
+        CHECK(bound >= exact);
+        CHECK(bound <= exact * Work(1.0 + 1e-12));
+    }
+    SECTION("nine entries of 1e-300")
+    {
+        const Work bound = residualHeadBound(
+            workColumn<Work>({1e-300, 1e-300, 1e-300, 1e-300, 1e-300, 1e-300,
+                              1e-300, 1e-300, -1e-300}));
+        const Work exact = Work(3) * Work(1e-300);
+        CHECK(bound > Work(0));
+        CHECK(bound >= exact);
+        CHECK(bound <= exact * Work(1.0 + 1e-6));
+    }
+    SECTION("subnormal entries")
+    {
+        const Work triple =
+            residualHeadBound(workColumn<Work>({3.0 * tiny, -4.0 * tiny}));
+        CHECK(triple > Work(0));
+        CHECK(triple >= Work(5.0 * tiny));
+        CHECK(triple <= Work(std::ldexp(1.0, -1020)));
+        const Work smallest =
+            residualHeadBound(workColumn<Work>({0.0, tiny, 0.0}));
+        CHECK(smallest > Work(0));
+        CHECK(smallest >= Work(tiny));
+    }
+    SECTION("mixed magnitudes")
+    {
+        // 3, 4 and 12 times 2^-700: the norm is 13 2^-700.
+        const double s = std::ldexp(1.0, -700);
+        const Work triple = residualHeadBound(
+            workColumn<Work>({3.0 * s, 0.0, -4.0 * s, 12.0 * s}));
+        CHECK(triple >= Work(13.0 * s));
+        CHECK(triple <= Work(13.0 * s) * Work(1.0 + 1e-12));
+        // 1 with entries whose squares are below any step at 1.
+        const Work unit =
+            residualHeadBound(workColumn<Work>({1e-300, 1.0, 1e-200, tiny}));
+        CHECK(unit > Work(1));
+        // 3 2^500 and 4 2^500 with small entries scaled down by 2^-501.
+        const double big = std::ldexp(1.0, 500);
+        const Work large = residualHeadBound(
+            workColumn<Work>({3.0 * big, 1e-300, -4.0 * big, tiny, 1e-30}));
+        CHECK(large > Work(5.0 * big));
+        CHECK(gpr::extended::workingFinite(large));
+        // A subnormal next to a normal tiny entry: the norm exceeds 1e-300.
+        const Work low =
+            residualHeadBound(workColumn<Work>({tiny, 1e-300, 3.0 * tiny}));
+        CHECK(low > Work(1e-300));
+    }
+    SECTION("cancelled residual with tiny absolute terms")
+    {
+        // M cancelled to 0. The exact residual is bounded by gamma_m ||A||,
+        // so the bound is at least m u ||A|| and is never 0.
+        using Prec = gpr::extended::WorkingPrecision<Work>;
+        const long long entry_ops = 3;
+        for (const double a: {1e-200, 1e-300, 7.0 * tiny}) {
+            const Eigen::Matrix<Work, Eigen::Dynamic, 1> zero =
+                Eigen::Matrix<Work, Eigen::Dynamic, 1>::Zero(2);
+            const Eigen::Matrix<Work, Eigen::Dynamic, 1> abs_terms =
+                workColumn<Work>({a, 0.0});
+            const Work bound = gpr::extended::frobeniusResidualUpperBound<Work>(
+                zero, abs_terms, entry_ops);
+            CHECK(bound > Work(0));
+            const Work floor =
+                Work(static_cast<double>(entry_ops)) * Prec::unitRoundoff();
+            CHECK(bound >= floor * Work(a));
+        }
+    }
+    SECTION("entries in the normal range keep the unscaled bound")
+    {
+        const Eigen::Matrix<Work, Eigen::Dynamic, 1> computed =
+            workColumn<Work>({0.25, -1.5, 3.0});
+        const Eigen::Matrix<Work, Eigen::Dynamic, 1> abs_terms =
+            workColumn<Work>({1.0, 2.0, 4.0});
+        using Prec = gpr::extended::WorkingPrecision<Work>;
+        const long long norm_ops = 3 + 2;
+        const Work u = Prec::unitRoundoff();
+        const Work m(5.0);
+        const Work gamma = (m * u) / (Work(1) - m * u);
+        const Work head = gpr::extended::directedUpperBound<Work>(
+            Work(computed.norm()), norm_ops);
+        const Work tail = gpr::extended::directedUpperBound<Work>(
+            gamma * Work(abs_terms.norm()), 3 + norm_ops + 5 + 1);
+        CHECK(gpr::extended::frobeniusResidualUpperBound<Work>(computed,
+                                                               abs_terms, 5) ==
+              gpr::extended::directedUpperBound<Work>(head + tail, 1));
+    }
 }
 
 TEST_CASE("Design variance accumulates in the working type",
