@@ -422,12 +422,48 @@ static void test_periodic_band_initial_precedes_request(void)
     gpr_atoms_destroy(atoms);
 }
 
+static void test_periodic_band_sidpp_initial(void)
+{
+    double positions[N_TOTAL][N_COORDS], energies[N_TOTAL];
+    gpr_periodic_band_config_t band = gpr_periodic_band_config_defaults();
+    gpr_local_band_config_t local = gpr_local_band_config_defaults();
+    gpr_atoms_t atoms = gpr_atoms_create_simple(N_ATOMS);
+    gpr_neb_t res;
+    int calls = 0;
+    int i, k;
+
+    CHECK(atoms != NULL);
+    if (!atoms) return;
+    band.initial = GPR_PERIODIC_BAND_SIDPP;
+    band.fmax = 1e12;
+    band.steps = 1;
+    band.verbose = 0;
+    res =
+        gpr_neb_search_periodic(lj_oracle, &calls, atoms, NULL, kReactant,
+                                kProduct, N_COORDS, N_INTERIOR, &band, &local);
+    CHECK(res != NULL);
+    if (!res) {
+        gpr_atoms_destroy(atoms);
+        return;
+    }
+    collect_band(res, positions, energies);
+    gpr_neb_result_destroy(res);
+    for (i = 0; i < N_INTERIOR; ++i) {
+        for (k = 0; k < 3; ++k) {
+            CHECK(close_to(positions[i + 1][6 + k], kSidppAtom2[i][k], 1e-9));
+        }
+        CHECK(close_to(energies[i + 1], kSidppEnergies[i], 1e-9));
+    }
+    gpr_atoms_destroy(atoms);
+}
+
 int main(void)
 {
     test_initial_paths_standard();
     test_invalid_sidpp_request_rejected();
     test_rejected_searches_consume_request();
     test_periodic_band_initial_precedes_request();
+    test_periodic_band_sidpp_initial();
 
     if (failures > 0) {
         fprintf(stderr, "CapiNebSidppTest: %d failure(s)\n", failures);

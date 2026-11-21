@@ -844,9 +844,10 @@ typedef struct {
     double max_move;        /**< Per-atom step cap. Default: 0.2 */
     int steps;              /**< Outer-iteration budget. Default: 1000 */
     int climb;              /**< 1: the highest image climbs. Default: 1 */
-    int initial; /**< gpr_periodic_band_initial_t. Default: linear. This
-                    explicit choice takes precedence over a pending
-                    gpr_neb_request_sidpp request. */
+    int initial; /**< gpr_periodic_band_initial_t. Default: linear. SIDPP
+                    builds the sequential IDPP path. This explicit choice
+                    takes precedence over a pending gpr_neb_request_sidpp
+                    request. */
     unsigned int seed;      /**< Default: 42 */
     int verbose;            /**< Default: 0 */
     int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
