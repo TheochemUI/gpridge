@@ -1125,7 +1125,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "relabelled and rigidly moved. IRA finds the relabelling; the run "
      "refuses to start when it maps either endpoint farther than "
      "--trust-radius from the other, or when the frame has fixed atoms or "
-     "a periodic cell. Only the OIE and AIE modes accept it. The image row "
+     "a periodic cell (pass --gp-nonperiodic true for a cluster in a .con "
+     "box). Only the OIE and AIE modes accept it. The image row "
      "is exact for a potential invariant under relabelling and rigid "
      "(including improper) motion. Default false."},
     {"GP model", "--gp-adaptive-prune-max <n>",
@@ -4958,7 +4959,8 @@ static int runGprn(int argc, char** argv)
         }
         if (reactant.any_fixed || product.any_fixed || reactant.has_cell) {
             std::cerr << "--gp-endpoint-symmetry needs an isolated molecule "
-                         "with every atom moving\n";
+                         "with every atom moving (a .con box is a periodic "
+                         "cell unless --gp-nonperiodic true)\n";
             return 2;
         }
         // IRA matches the reactant onto the product: product slot a holds
