@@ -193,6 +193,9 @@ void loadParametersFromCapnp(const std::string& binary_filename,
                 case (::ScgCurvatureMode::FINITE_DIFFERENCE):
                     parameters.curvature_mode.value = "finite_difference";
                     break;
+                case (::ScgCurvatureMode::NLML_HESSIAN_VECTOR):
+                    parameters.curvature_mode.value = "nlml_hessian_vector";
+                    break;
             }
             break;
         }
@@ -418,10 +421,19 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
         auto dst = optimizer.initScg();
         dst.setLambdaLimit(src.getLambdaLimit());
         dst.setLambda(src.getLambda());
-        dst.setCurvatureMode(
-            src.getCurvatureMode() == ::ScgCurvatureMode::FINITE_DIFFERENCE
-                ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
-                : gpr::schema::ScgCurvatureMode::EXACT);
+        switch (src.getCurvatureMode()) {
+            case ::ScgCurvatureMode::FINITE_DIFFERENCE:
+                dst.setCurvatureMode(
+                    gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE);
+                break;
+            case ::ScgCurvatureMode::NLML_HESSIAN_VECTOR:
+                dst.setCurvatureMode(
+                    gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR);
+                break;
+            default:
+                dst.setCurvatureMode(gpr::schema::ScgCurvatureMode::EXACT);
+                break;
+        }
     }
 
     const auto prune_src = legacy.getPruning();
