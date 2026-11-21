@@ -6,6 +6,7 @@
 // GaussianProcessRegression.cpp; same translation-unit-private helpers,
 // same public method definitions, no behaviour change.
 
+#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <cmath>
 #include <tuple>
@@ -135,6 +136,101 @@ void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
     // produce small negatives near zero-uncertainty query points.
     Eigen::VectorXd v = pred.variance.cwiseMax(0.0);
     writeBMAOutput(v, N_im, D, image1);
+}
+
+GaussianProcessRegression::MixtureMeanHessianStatus
+GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector)
+{
+    hessian_vector.resize(0);
+    const Eigen::Index dof = R.cols();
+    if (uncertainty_mode_ != UncertaintyMode::BMA ||
+        atomic_environment_model_ || active_posterior_ ||
+        sexpat_cov_func == nullptr || R.rows() != 1 ||
+        direction.size() != dof || dof <= 0 || !R.allFinite() ||
+        !direction.allFinite() || R_matrix.size() == 0 ||
+        energy_and_gradient.size() == 0 || !energy_and_gradient.allFinite()) {
+        return MixtureMeanHessianStatus::NotApplicable;
+    }
+
+    {
+        laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                         lik_gaussian.get());
+        const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
+        const double ls_star =
+            (ls_ref.size() > 0 && ls_ref(0, 0) > 0.0) ? ls_ref(0, 0) : 1.0;
+        const double sn2_star = (sigma2 > 0.0) ? sigma2 : 1e-6;
+        const double log_ls_min = std::log10(ls_star) - 1.0;
+        const double log_ls_max = std::log10(ls_star) + 1.0;
+        const double log_sn_min = std::log10(sn2_star) - 2.0;
+        const double log_sn_max = std::log10(sn2_star);
+        constexpr int n_ls = 5;
+        constexpr int n_noise = 5;
+        BayesianModelAveraging bma;
+        bma.setGrid(log_ls_min, log_ls_max, n_ls, log_sn_min, log_sn_max,
+                    n_noise);
+
+        const Eigen::VectorXd y = energy_and_gradient;
+        auto train_only = [this](double ls, double noise_var)
+            -> std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd> {
+            sexpat_cov_func->setLengthScale(ls);
+            sigma2 = noise_var;
+            EigenMatrix K_train;
+            evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_train);
+            return {std::move(K_train), EigenMatrix(), Eigen::VectorXd()};
+        };
+        bma.fit(y, train_only);
+        const std::vector<double>& weights = bma.getWeights();
+        if (weights.size() != static_cast<std::size_t>(n_ls * n_noise))
+            return MixtureMeanHessianStatus::Refused;
+
+        const Eigen::VectorXd position = R.row(0).transpose();
+        Eigen::VectorXd sum = Eigen::VectorXd::Zero(dof);
+        bool visited = false;
+        std::size_t idx = 0;
+        for (int i = 0; i < n_ls; ++i) {
+            const double log_ls =
+                log_ls_min + (log_ls_max - log_ls_min) * i / (n_ls - 1);
+            for (int j = 0; j < n_noise; ++j, ++idx) {
+                if (weights[idx] < 1e-15) continue;
+                const double log_noise =
+                    log_sn_min + (log_sn_max - log_sn_min) * j / (n_noise - 1);
+                const double ls = std::pow(10.0, log_ls);
+                const double noise_var = std::pow(10.0, log_noise);
+                sexpat_cov_func->setLengthScale(ls);
+                sigma2 = noise_var;
+                EigenMatrix K_XX;
+                evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_XX);
+                if (K_XX.rows() != y.size() || K_XX.cols() != y.size() ||
+                    !K_XX.allFinite()) {
+                    return MixtureMeanHessianStatus::Refused;
+                }
+                K_XX.diagonal().array() += noise_var;
+                Eigen::LLT<EigenMatrix> llt(K_XX);
+                if (llt.info() != Eigen::Success)
+                    return MixtureMeanHessianStatus::Refused;
+                const Eigen::VectorXd alpha = llt.solve(y);
+                Eigen::VectorXd action;
+                if (!alpha.allFinite() ||
+                    !kernelMixtureComponentHessian(alpha, position, direction,
+                                                   action)) {
+                    return MixtureMeanHessianStatus::Refused;
+                }
+                sum.noalias() += weights[idx] * action;
+                visited = true;
+            }
+        }
+        if (visited) {
+            if (!finishMixtureMeanHessian(std::move(sum), R, direction,
+                                          hessian_vector))
+                return MixtureMeanHessianStatus::Refused;
+            return MixtureMeanHessianStatus::Computed;
+        }
+    }
+    // No component was visited, so calculatePotentialBMA uses the MAP
+    // mean. Contract that mean after the grid has restored the kernel.
+    return calculateMapFallbackMeanHessianVector(R, direction, hessian_vector);
 }
 
 }  // namespace gpr

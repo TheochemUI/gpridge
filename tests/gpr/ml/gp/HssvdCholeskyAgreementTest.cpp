@@ -627,6 +627,60 @@ TEST(HssvdCholeskyAgreement, LaplaceBlockMeanHessianMatchesRichardson)
     }
 }
 
+TEST(HssvdCholeskyAgreement, SvgdMeanHessianMatchesRichardson)
+{
+    // The near-duplicate rows of trainingSet() make the hyperparameter
+    // Hessian unusable, so the CCD particles leave the domain where a
+    // factor exists and the potential falls back to MAP. Separated
+    // distances keep a finite particle mixture.
+    const double r[] = {0.80, 1.00, 1.20, 1.50};
+    gpr::Observation obs;
+    obs.R.resize(4, 6);
+    obs.E.resize(4, 1);
+    obs.G.resize(4, 6);
+    obs.G.setZero();
+    for (int i = 0; i < 4; ++i) {
+        obs.R.row(i) << 0.0, 0.0, 0.0, r[i], 0.0, 0.0;
+        const double d = r[i] - 1.0;
+        obs.E(i, 0) = 0.5 * d * d;
+        obs.G(i, 3) = d;
+    }
+    auto cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, obs, cfg, /*hssvd=*/false);
+    gp.getLikGaussian().setSigma2(1.0e-2);
+    gp.updateModelWithFullData(obs);
+    gp.setUncertaintyMode(gpr::UncertaintyMode::SVGD);
+    expectExactMixtureHessian(
+        gp, /*freeze_potential_calls=*/true,
+        /*fewer_training_applies_than_a_potential=*/false);
+}
+
+TEST(HssvdCholeskyAgreement, SvgdMapFallbackMeanHessianMatchesRichardson)
+{
+    // trainingSet() has a repeated distance, so the particle factors are
+    // rejected and the predictive mean is the MAP mean. The product is
+    // that mean's contraction: the potential-call count stays put, which
+    // the four-point stencil would increment.
+    auto cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, trainingSet(), cfg, /*hssvd=*/false);
+    gp.setUncertaintyMode(gpr::UncertaintyMode::SVGD);
+    expectExactMixtureHessian(
+        gp, /*freeze_potential_calls=*/true,
+        /*fewer_training_applies_than_a_potential=*/false);
+}
+
+TEST(HssvdCholeskyAgreement, BmaMeanHessianMatchesRichardson)
+{
+    auto cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, trainingSet(), cfg, /*hssvd=*/false);
+    gp.setUncertaintyMode(gpr::UncertaintyMode::BMA);
+    expectExactMixtureHessian(gp, /*freeze_potential_calls=*/false,
+                              /*fewer_training_applies_than_a_potential=*/true);
+}
+
 TEST(HssvdCholeskyAgreement, IntegratedVarianceFallbackKeepsOutputUnits)
 {
     auto cfg = twoAtomConfig();
