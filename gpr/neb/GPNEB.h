@@ -67,17 +67,14 @@ enum class NEBMode {
     GP_LOCAL,   // Band relaxed on a pair-additive spline baseline of the
                 // whole system plus a Cartesian GP residual over the atoms
                 // that carry the path motion; one image measured per round.
-    GP_STRING,  // Growing or freezing string. Frontier nodes are relaxed
+    GP_STRING,  // Seeded freezing or outside-in string. Nodes are relaxed
                 // on the GP mean, then one oracle row is taken. Opt-in:
                 // the default mode stays GP_OIE.
 };
 
-/// How a GP string decides that a frontier node is finished.
-/// Freezing stores the node after its one true evaluation and never
-/// moves it (Behn, Zimmerman, Bell, Head-Gordon, JCP 135, 2011).
-/// Growing inserts the next node only when the measured perpendicular
-/// force is under the search tolerance (Peters, Heyden, Bell,
-/// Chakraborty, JCP 120, 2004).
+/// How a seeded GP string schedules its measured interior nodes.
+/// Freezing gives every active node a turn. Growing is retained for API
+/// compatibility and relaxes the seeded fixed-count chain outside-in.
 enum class StringStyle {
     Freezing,
     Growing,

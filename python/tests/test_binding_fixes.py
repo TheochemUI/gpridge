@@ -27,6 +27,10 @@ from gpr_optim.errors import InvalidArgumentError, NullHandleError
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_string_style_is_exported_from_the_package():
+    assert gpr_optim.StringStyle is core.StringStyle
+
+
 # ---------------------------------------------------------------------------
 # Item 2: os.PathLike logfile
 # ---------------------------------------------------------------------------

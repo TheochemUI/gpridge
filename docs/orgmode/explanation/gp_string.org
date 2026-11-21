@@ -1,20 +1,19 @@
-#+TITLE: The growing and freezing string (gp_string)
+#+TITLE: The seeded GP string (gp_string)
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 *Status:* implemented, opt-in. =--nebmode gp_string= in =gprn= and
 =NEBMode::GP_STRING= in C++ and Python run it. The default mode stays
 =gp_oie=. There is no C or Fortran enumerator: those ABIs are unchanged.
-To run one, see [[file:../howto/gp_string.org][Run a growing or freezing string]].
+To run one, see [[file:../howto/gp_string.org][Run a seeded GP string]].
 
 * What it is
 
-A growing string (Peters, Heyden, Bell and Chakraborty, JCP 120, 2004) and a
-freezing string (Behn, Zimmerman, Bell and Head-Gordon, JCP 135, 2011) place
-nodes from the two endpoints toward each other instead of relaxing a band of
-fixed length. This driver does that on the Gaussian process the band already
-fits. No published method that couples a GP surrogate to either string was
-found; the surrogate, the trust radius, the acquisition score and the saddle
-polish are the ones =gp_oie= already calls.
+This driver seeds a fixed-count interpolated band, then relaxes its nodes on
+the Gaussian process the band already fits. The =freezing= schedule gives
+each active node a turn. The =growing= compatibility schedule starts at the
+outside nodes and works inward; it does not insert nodes or re-space the
+chain. The surrogate, trust radius, acquisition score and saddle polish are
+the ones =gp_oie= already calls.
 
 * One node
 
@@ -31,7 +30,8 @@ the posterior upper confidence bound declines a step whose true energy
 rises past it. The bound is =--ucb-kappa= times the larger of the predictive
 standard deviation and the square root of the signal variance, plus the
 range of energies already stored, and it sits on the higher of the
-prediction and those energies. A declined point is not stored.
+prediction and those energies. A declined point trains the GP but does not
+become a string node.
 
 A node then takes =--gp-string-opt-steps= steps on the GP mean,
 perpendicular to =NEBPath::tangent=. The step is the L-BFGS direction with
@@ -42,17 +42,16 @@ trust ball is projected back with
 =TrustRadius::projectLineToTrustBoundary=. The inner loop stops early when
 the perpendicular force plus =--ucb-kappa= times the perpendicular standard
 deviation (=perpendicularSigma=) is under =--gp-inner-conv-tol=. A proposal
-that repeats a stored row, or that stays on the straight chord while the
-true perpendicular force is still above =--converged-force=, is replaced by
-a step along that force. The length of the replacement is the
+that repeats a stored row, or is pulled back by the trust or contact bound,
+is replaced by a perpendicular step. The length of the replacement is the
 Barzilai-Borwein scale of the previous accepted move, clipped to the
 coordinate bound. One oracle evaluation is then stored with
 =ActiveLearningSession::appendObservation=.
 
 * Freezing and growing
 
-A node is frozen only when its true perpendicular force is under
-=--converged-force= and it has left the straight chord. The highest node
+A node is frozen only when its measured true perpendicular force is under
+=--converged-force=. The highest node
 climbs, with the parallel part of its true force reversed, only when it is
 also above both neighbours. A chord whose energy falls away from an endpoint
 has no interior local maximum. The climbing force is not applied there;
@@ -66,9 +65,9 @@ unconverged after a step left the contact domain or rose past the posterior
 bound, stops with =GPNEBStopReason::Refused= and a diagnostic. It does not
 fall back to the fixed band. Freezing
 gives every loud node a turn, so the budget is not spent on the first node
-while the highest one is still the interpolant. Growing keeps the two
-frontier nodes active and, when a proposal would repeat a stored row, asks
-=selectNextImage= for another node. That helper scores images one at a time.
+while the highest one is still the interpolant. Growing starts with the two
+outside seeded nodes and works inward; when a proposal would repeat a stored
+row, it asks =selectNextImage= for another node. That helper scores images one at a time.
 The chain-level TPE, PS-BAX and IMSPE selectors stay with the fixed band.
 The chain is the seeded band of =--nimages= interior nodes. A chain that
 stored none of them, because the contact domain or the posterior bound

@@ -136,6 +136,7 @@ try:
         PriorT,
         PriorUnif,
         RgpotGPSurface,
+        StringStyle,
         UncertaintyMode,
         _validate_parameters,
         abi_report,
@@ -334,6 +335,7 @@ __all__ = [
     "PriorUnif",
     "RgpotGPSurface",
     "StudentTProcessRegression",
+    "StringStyle",
     "UncertaintyMode",
     # NEB path steps (nanobind; pyeonclient-style)
     "neb_linear_path",

@@ -168,23 +168,26 @@ TEST(GrowingFreezingString, FreezingStoresOneRowPerNode)
     }
 }
 
-TEST(GrowingFreezingString, GrowingReoptimizesWhileFreezingInserts)
+TEST(GrowingFreezingString, GrowingSchedulesSeededNodesOutsideIn)
 {
     const Eigen::VectorXd initial =
         twoAtomConfig(3.5).positions.row(0).transpose();
     Eigen::VectorXd final_state = initial;
     final_state(5) += 0.4;
-    const auto oracle = [](const Eigen::VectorXd& positions)
-        -> std::pair<double, Eigen::VectorXd> {
-        const Eigen::Vector3d separation =
-            positions.tail<3>() - positions.head<3>();
-        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
-        gradient(0) = positions(0) - 1.0;
-        gradient.head<3>() += -0.01 * separation;
-        gradient.tail<3>() += 0.01 * separation;
-        const double energy = 0.5 * std::pow(positions(0) - 1.0, 2) +
-                              0.005 * separation.squaredNorm();
-        return {energy, gradient};
+    const auto make_oracle = [](std::vector<Eigen::VectorXd>& calls) {
+        return [&calls](const Eigen::VectorXd& positions)
+                   -> std::pair<double, Eigen::VectorXd> {
+            calls.push_back(positions);
+            const Eigen::Vector3d separation =
+                positions.tail<3>() - positions.head<3>();
+            Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+            gradient(0) = positions(0) - 1.0;
+            gradient.head<3>() += -0.01 * separation;
+            gradient.tail<3>() += 0.01 * separation;
+            const double energy = 0.5 * std::pow(positions(0) - 1.0, 2) +
+                                  0.005 * separation.squaredNorm();
+            return std::make_pair(energy, gradient);
+        };
     };
     auto config = stringConfig();
     config.max_outer_iter = 4;
@@ -193,11 +196,13 @@ TEST(GrowingFreezingString, GrowingReoptimizesWhileFreezingInserts)
     config.conv_tol = 1e-4;
     config.trust_radius = 2.0;
     config.string_style = gpr::neb::StringStyle::Growing;
-    const auto growing =
-        gpr::neb::gpNEB(oracle, initial, final_state, 8, config, nullptr);
+    std::vector<Eigen::VectorXd> growing_calls;
+    const auto growing = gpr::neb::gpNEB(make_oracle(growing_calls), initial,
+                                         final_state, 8, config, nullptr);
     config.string_style = gpr::neb::StringStyle::Freezing;
-    const auto freezing =
-        gpr::neb::gpNEB(oracle, initial, final_state, 8, config, nullptr);
+    std::vector<Eigen::VectorXd> freezing_calls;
+    const auto freezing = gpr::neb::gpNEB(make_oracle(freezing_calls), initial,
+                                          final_state, 8, config, nullptr);
     ASSERT_NE(growing.path, nullptr);
     ASSERT_NE(freezing.path, nullptr);
     EXPECT_EQ(growing.path->numImages(), 10);
@@ -210,6 +215,15 @@ TEST(GrowingFreezingString, GrowingReoptimizesWhileFreezingInserts)
     EXPECT_EQ(freezing.oracle_calls_outer, 4);
     EXPECT_EQ(growing.oracle_calls, 14);
     EXPECT_EQ(freezing.oracle_calls, 14);
+    // Both styles use the same fixed-count seed. Growing's outside-in
+    // scheduler visits the right frontier after the left; freezing visits
+    // the next left-side node.
+    ASSERT_GE(growing_calls.size(), 12u);
+    ASSERT_GE(freezing_calls.size(), 12u);
+    EXPECT_LT((growing_calls[11] - final_state).norm(),
+              (growing_calls[11] - initial).norm());
+    EXPECT_LT((freezing_calls[11] - initial).norm(),
+              (freezing_calls[11] - final_state).norm());
     int moved = 0;
     for (int image = 1; image + 1 < growing.path->numImages(); ++image) {
         if (std::abs(growing.path->image(image).positions(0)) > 1e-4) ++moved;
@@ -335,6 +349,96 @@ TEST(GrowingFreezingString, CertifiesOffChordSaddle)
     ASSERT_GT(saddle, 0);
     ASSERT_LT(saddle, result.path->numImages() - 1);
     EXPECT_GT(result.path->image(saddle).positions(4), 0.02);
+}
+
+TEST(GrowingFreezingString, IgnoresFrozenAtomGradientWhenCertifying)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 0.0, 0.0, 1.0, 0.0, 1.0;
+    auto config = stringConfig();
+    config.moving_atoms = {0, 1};
+    config.conv_tol = 0.05;
+    config.inner_conv_tol = 0.05;
+    config.string_opt_steps = 4;
+    config.string_refine_steps = 8;
+    config.string_coordinate_bound = 0.2;
+    config.lbfgs_max_move = 0.2;
+    config.max_outer_iter = 80;
+    config.trust_radius = 1.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.max_iter.value = 8;
+        atoms = twoAtomConfig(1.0);
+        atoms.is_frozen(0) = FROZEN_ATOM;
+    };
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        auto sample = offChordOracle(positions);
+        sample.second.head<3>() += Eigen::Vector3d(1.0, -2.0, 3.0);
+        return sample;
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 4, config, nullptr);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_TRUE(result.converged) << result.stop_diagnostic;
+    EXPECT_LE(result.returned_true_force, config.conv_tol);
+    const auto& gradient = result.path->image(result.max_energy_image).gradient;
+    EXPECT_NEAR(gradient.head<3>().norm(), 0.0, 1e-12);
+}
+
+TEST(GrowingFreezingString, CertifiesStraightChordSaddleWithoutRefinement)
+{
+    Eigen::VectorXd initial = twoAtomConfig(1.0).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(3) = 1.0;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        const double x = positions(3);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(3) = 2.0 * x * (x - 1.0) * (2.0 * x - 1.0);
+        return std::make_pair(x * x * (x - 1.0) * (x - 1.0), gradient);
+    };
+    auto config = stringConfig();
+    config.string_refine_steps = 0;
+    config.max_outer_iter = 8;
+    config.trust_radius = 2.0;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_TRUE(result.converged) << result.stop_diagnostic;
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+    EXPECT_DOUBLE_EQ(result.returned_true_force, 0.0);
+    EXPECT_NEAR(result.barrier_energy, 0.0625, 1e-12);
+}
+
+TEST(GrowingFreezingString, RefusesEnergyAbovePosteriorBound)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        const double midpoint = 0.5 * (initial(5) + final_state(5));
+        const double energy =
+            std::abs(positions(5) - midpoint) < 1e-12 ? 100.0 : 0.0;
+        return std::make_pair(energy, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 1.0;
+        params.sigma2.value = 1.0;
+        params.max_iter.value = 0;
+        atoms = twoAtomConfig(3.5);
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Refused);
+    EXPECT_EQ(result.stop_diagnostic,
+              "the true energy rose past the posterior bound");
+    EXPECT_EQ(result.oracle_calls_initial, 1);
 }
 
 // Baker 01 HCN under Lennard-Jones. The labelled images pass C through N,

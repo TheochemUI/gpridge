@@ -849,6 +849,40 @@ TEST(GprnCliTest, KappaDimerSwitchingLengthIsSelectable)
     EXPECT_DOUBLE_EQ(parseCli(5, argv.data()).dimer_kappa_beta, 0.0);
 }
 
+#ifdef USE_READCON
+TEST(GprnCliTest, GpStringStyleAcceptsOnlyKnownValues)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),    const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),   const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),   const_cast<char*>("--gp-string-style"),
+        const_cast<char*>("growing"),
+    };
+    LoadedFrame frame;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(parseCli(argv.size(), argv.data()), frame, frame,
+                        config);
+    EXPECT_EQ(config.string_style, gpr::neb::StringStyle::Growing);
+
+    EXPECT_EXIT(([] {
+                    std::array<char*, 7> bad = {
+                        const_cast<char*>("gprn"),
+                        const_cast<char*>("--reactant"),
+                        const_cast<char*>("r.con"),
+                        const_cast<char*>("--product"),
+                        const_cast<char*>("p.con"),
+                        const_cast<char*>("--gp-string-style"),
+                        const_cast<char*>("outside-in"),
+                    };
+                    LoadedFrame frame;
+                    gpr::neb::GPNEBConfig config;
+                    applyCliToNebConfig(parseCli(bad.size(), bad.data()), frame,
+                                        frame, config);
+                }()),
+                ::testing::ExitedWithCode(1), "gp-string-style");
+}
+#endif
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST(GprnCliTest, NativeEntryPreservesBorrowedMpi)
 {

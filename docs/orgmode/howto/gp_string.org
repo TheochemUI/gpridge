@@ -1,7 +1,7 @@
-#+TITLE: Run a growing or freezing string
+#+TITLE: Run a seeded GP string
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-=--nebmode gp_string= runs a growing or freezing string on the same Gaussian
+=--nebmode gp_string= runs a seeded fixed-count string on the same Gaussian
 process, trust radius and saddle polish as a GP-NEB band. The default mode
 is still =gp_oie=. The design is on
 [[file:../explanation/gp_string.org][the explanation page]].
@@ -22,7 +22,7 @@ the GP mean before the one true evaluation. =--gp-string-coordinate-bound=
 (default 0.3 Angstrom) clips each Cartesian component of that step.
 =--gp-string-refine-steps= (default 4) is the number of surrogate-Hessian
 Newton steps on the highest node after the string has joined; zero skips
-that polish. =--nimages= is the most interior nodes the string will place.
+that polish. =--nimages= is the number of seeded interior nodes.
 =--converged-force=, =--trust-radius= and =--ucb-kappa= are the band's.
 
 =--use-mmf= is refused for this mode. =--gp-resolution-dedup= is on by

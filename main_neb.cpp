@@ -757,10 +757,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "freezes a string on the same GP, trust radius and saddle polish. "
      "Unknown values exit with an error."},
     {"NEB core", "--gp-string-style <style>",
-     "Growth rule for --nebmode gp_string: freezing or growing. Freezing "
-     "stores each measured node. Growing inserts the next node only when "
-     "the measured perpendicular force is under --converged-force, then "
-     "re-spaces the chain. Default freezing. Ignored by every other mode."},
+     "Scheduling rule for --nebmode gp_string: freezing or growing. "
+     "Freezing gives each seeded node a turn; growing relaxes the seeded "
+     "fixed-count chain outside-in. Default freezing. Ignored by every "
+     "other mode."},
     {"NEB core", "--gp-string-opt-steps N",
      "Perpendicular steps on the GP mean before the one true evaluation "
      "of a gp_string node. Default 2."},
@@ -2619,6 +2619,10 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("model_path", cstr(a.model_path));
     add("potential_config", a.potential_config);
     add("nebmode", a.nebmode);
+    add("gp_string_style", a.gp_string_style);
+    add("gp_string_opt_steps", std::to_string(a.gp_string_opt_steps));
+    add("gp_string_coordinate_bound", dstr(a.gp_string_coordinate_bound));
+    add("gp_string_refine_steps", std::to_string(a.gp_string_refine_steps));
     add("climbing_image", bstr(a.climbing_image));
     add("climbing_image_converged_only", bstr(a.climbing_image_converged_only));
     add("kernel_support_freezes_band", bstr(a.kernel_support_freezes_band));

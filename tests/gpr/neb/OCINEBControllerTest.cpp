@@ -44,6 +44,19 @@ auto mb_oracle =
     return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
 };
 
+TEST(OCINEBController, RefusesMmfForGpStringBeforeStartingTheSearch)
+{
+    gpr::neb::GPNEBConfig neb;
+    neb.mode = gpr::neb::NEBMode::GP_STRING;
+    gpr::neb::OCINEBConfig oci;
+    oci.use_mmf = true;
+    gpr::neb::ActiveLearningSession session;
+    const Eigen::VectorXd state = Eigen::VectorXd::Zero(2);
+    EXPECT_THROW(gpr::neb::runOCINEB(mb_oracle, state, Eigen::VectorXd::Ones(2),
+                                     1, neb, oci, session),
+                 std::invalid_argument);
+}
+
 gpr::Observation makeRows(int n_rows, int dim)
 {
     gpr::Observation obs;
