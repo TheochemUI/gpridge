@@ -1,5 +1,6 @@
 #include "CapnpParamsTest.h"
 
+#include <capnp/any.h>
 #include <capnp/message.h>
 #include <capnp/serialize.h>
 #include <fcntl.h>
@@ -9,15 +10,63 @@
 
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 
 #include "../../../structures/Structures.h"
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #include "schema/gprd_params.capnp.h"
+#include "schema/params.capnp.h"
 
 namespace gpr {
 namespace tests {
+
+namespace {
+
+std::size_t rootPointerCount(const std::string& path)
+{
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) throw std::runtime_error("Could not open fixture: " + path);
+
+    struct stat file_stats { };
+    if (fstat(fd, &file_stats) < 0) {
+        close(fd);
+        throw std::runtime_error("Could not stat fixture: " + path);
+    }
+
+    if (file_stats.st_size <= 0 ||
+        file_stats.st_size % static_cast<off_t>(sizeof(capnp::word)) != 0) {
+        close(fd);
+        throw std::runtime_error(
+            "Fixture must contain complete Cap'n Proto words: " + path);
+    }
+
+    const std::size_t size = static_cast<std::size_t>(file_stats.st_size);
+    const void* mapped = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (mapped == MAP_FAILED) {
+        close(fd);
+        throw std::runtime_error("Could not map fixture: " + path);
+    }
+
+    const auto words = kj::ArrayPtr<const capnp::word>(
+        static_cast<const capnp::word*>(mapped), size / sizeof(capnp::word));
+    capnp::FlatArrayMessageReader reader(words);
+    const auto any =
+        reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
+    const std::size_t pointer_count = any.getPointerSection().size();
+    munmap(const_cast<void*>(mapped), size);
+    close(fd);
+    return pointer_count;
+}
+
+template <typename Bounded>
+std::size_t pointerSlots(Bounded bounded)
+{
+    return static_cast<std::size_t>(capnp::unbound(bounded));
+}
+
+}  // namespace
 
 CapnpParamsTest::CapnpParamsTest() { }
 
@@ -233,11 +282,24 @@ TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
 
 TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
 {
-    // Generated from schema/params.capnp before the warm-start fields were
-    // added. This is a serialized historical unified message, not a
+    // Generated from schema/params.capnp at 78b19b383, before later top-level
+    // schema additions. This is a serialized historical unified message, not a
     // hand-crafted root shape.
-    gpr::io::UnifiedConfigMessage unified(
-        "tests/data/older-unified-params.bin");
+    const auto fixture_path = "tests/data/older-unified-params.bin";
+    const std::size_t fixture_root_pointers = rootPointerCount(fixture_path);
+    const std::size_t legacy_root_pointers =
+        pointerSlots(capnp::_::structSize<::InputParameters>().pointers);
+    const std::size_t current_root_pointers = pointerSlots(
+        capnp::_::structSize<gpr::schema::InputParameters>().pointers);
+    EXPECT_LT(legacy_root_pointers, current_root_pointers);
+    EXPECT_TRUE(fixture_root_pointers == legacy_root_pointers ||
+                (fixture_root_pointers > legacy_root_pointers &&
+                 fixture_root_pointers < current_root_pointers))
+        << "fixture root pointer count drifted to " << fixture_root_pointers
+        << " (legacy " << legacy_root_pointers << ", current "
+        << current_root_pointers << ")";
+
+    gpr::io::UnifiedConfigMessage unified(fixture_path);
     EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
