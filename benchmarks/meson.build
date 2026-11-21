@@ -16,7 +16,6 @@ executable(
     'bench_training_product.cpp',
     dependencies: [gpr_optim_deps, gpr_optim_dep],
     cpp_args: gpr_optim_args,
-    link_args: ['-lquadmath'],
     link_language: 'cpp',
     install: false,
 )

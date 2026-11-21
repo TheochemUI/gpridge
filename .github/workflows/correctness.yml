@@ -9,8 +9,8 @@ jobs:
     name: Sanitizers, C API checks and fuzzers
     runs-on: ubuntu-latest
     env:
-      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
-      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1:print_stacktrace=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=tests/sanitizers/ubsan.supp
       # Keep CI fuzzing bounded but long enough to exercise sanitizer paths
       # on each parser corpus target.
       FUZZ_SECONDS: "300"
@@ -100,9 +100,13 @@ jobs:
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
-          activate-environment: true
+          environments: python
+          activate-environment: python
           cache: true
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
       - name: Run sanitizer matrix and fuzzers
+        env:
+          CC: clang
+          CXX: clang++
         run: scripts/run_sanitizer_matrix.sh
