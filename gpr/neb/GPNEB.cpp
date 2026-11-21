@@ -19666,8 +19666,12 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
 
 namespace {
 
-void installEndpointSymmetry(const GPNEBConfig& config, const NEBPath& path,
-                             ActiveLearningSession* session)
+/// The endpoint symmetry the band trains with, refused before any oracle
+/// call. The session takes it once the endpoints are rows, so their images,
+/// which land on the other endpoint, are refused instead of duplicated.
+EndpointSymmetry bandEndpointSymmetry(const GPNEBConfig& config,
+                                      const NEBPath& path,
+                                      const ActiveLearningSession* session)
 {
     if (session == nullptr || !isGpOieMode(config.mode))
         throw std::invalid_argument(
@@ -19682,10 +19686,10 @@ void installEndpointSymmetry(const GPNEBConfig& config, const NEBPath& path,
             "GPNEBConfig: symmetry_permutation needs an isolated molecule "
             "with every atom moving; fixed atoms or a periodic cell break "
             "the rigid-motion invariance it relies on");
-    session->setEndpointSymmetry(requireEndpointSymmetry(
-        config.symmetry_permutation, path.image(0).positions,
-        path.image(path.numImages() - 1).positions, config.atomic_numbers,
-        config.trust_radius));
+    return requireEndpointSymmetry(config.symmetry_permutation,
+                                   path.image(0).positions,
+                                   path.image(path.numImages() - 1).positions,
+                                   config.atomic_numbers, config.trust_radius);
 }
 
 }  // namespace
@@ -19768,8 +19772,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   config.mode != NEBMode::OIE);
     path.alignMolecularFrames();
     (void)detail::publishOracleSessionPathCheckpoint(config, path);
+    EndpointSymmetry endpoint_symmetry;
     if (!config.symmetry_permutation.empty())
-        installEndpointSymmetry(config, path, session);
+        endpoint_symmetry = bandEndpointSymmetry(config, path, session);
 
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
@@ -19836,6 +19841,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.oracle_calls_endpoints += 2;
         }
     }
+    if (!endpoint_symmetry.empty())
+        session->setEndpointSymmetry(std::move(endpoint_symmetry));
 
     const bool uses_one_image_eval =
         config.mode == NEBMode::OIE || config.mode == NEBMode::GP_OIE;

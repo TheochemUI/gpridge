@@ -228,6 +228,7 @@ TEST(EndpointSymmetryTest, RefusesOperationsThatAreNotExchangesOfLikeAtoms)
 TEST(EndpointSymmetryTest, SessionTrainsOnTheSymmetryImageOfEachRow)
 {
     gpr::neb::ActiveLearningSession session;
+    session.atoms_config = threeAtomConfig();
     session.setEndpointSymmetry(bentSymmetry());
     Eigen::VectorXd x(9);
     x << 0.0, 0.05, 0.1, 0.0, 0.3, 2.0, 0.02, 0.22, 3.1;
@@ -254,6 +255,67 @@ TEST(EndpointSymmetryTest, SessionTrainsOnTheSymmetryImageOfEachRow)
     gpr::neb::ActiveLearningSession plain;
     plain.appendObservation(x, energy, gradient);
     EXPECT_EQ(plain.training_obs.R.rows(), 1);
+}
+
+// Rows measured before the symmetry is installed (a seeded band, an adopted
+// archive) enter at their images too, once: installing it again adds nothing
+// and leaves the rows' targets alone.
+TEST(EndpointSymmetryTest, InstallingTheSymmetryMirrorsRowsAlreadyMeasured)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.atoms_config = threeAtomConfig();
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.05, 0.1, 0.0, 0.3, 2.0, 0.02, 0.22, 3.1;
+    const auto [energy, gradient] = symmetricLeps(x);
+    session.appendObservation(x, energy, gradient);
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+
+    session.setEndpointSymmetry(bentSymmetry());
+    ASSERT_EQ(session.training_obs.R.rows(), 2);
+    EXPECT_EQ(session.symmetryRowsAdmitted(), 1);
+    const auto& symmetry = session.endpointSymmetry();
+    EXPECT_TRUE(session.training_obs.R.row(1).transpose().isApprox(
+        symmetry.mapPositions(x), 0.0));
+    EXPECT_EQ(session.training_obs.E(1, 0), energy);
+
+    const gpr::Observation before = session.training_obs;
+    session.setEndpointSymmetry(bentSymmetry());
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+    EXPECT_EQ(session.symmetryRowsAdmitted(), 1);
+    EXPECT_TRUE(session.training_obs.E.isApprox(before.E, 0.0));
+    EXPECT_TRUE(session.training_obs.G.isApprox(before.G, 0.0));
+}
+
+// Endpoints relaxed apart are images only to their residual. Each endpoint's
+// image then lands within that residual of the other endpoint's row, and is
+// refused rather than entered as a near-duplicate of it before the model has
+// a resolution floor. An interior row's image is still admitted.
+TEST(EndpointSymmetryTest, ImagesWithinTheEndpointResidualAreRefused)
+{
+    const Eigen::VectorXd reactant = bentReactant();
+    Eigen::VectorXd product = mirror(reactant);
+    product(3) += 2e-3;
+    const auto symmetry = gpr::neb::endpointSymmetryFromPermutation(
+        {2, 1, 0}, reactant, product, {1, 1, 1});
+    ASSERT_GT(symmetry.resolution(), 1e-4);
+
+    gpr::neb::ActiveLearningSession session;
+    session.atoms_config = threeAtomConfig();
+    for (const Eigen::VectorXd& x: {reactant, product}) {
+        const auto [energy, gradient] = symmetricLeps(x);
+        session.appendObservation(x, energy, gradient);
+    }
+    session.setEndpointSymmetry(symmetry);
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+    EXPECT_EQ(session.symmetryRowsAdmitted(), 0);
+    EXPECT_EQ(session.symmetryRowsRejected(), 2);
+
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.05, 0.1, 0.0, 0.3, 2.0, 0.02, 0.22, 3.1;
+    const auto [energy, gradient] = symmetricLeps(x);
+    session.appendObservation(x, energy, gradient);
+    EXPECT_EQ(session.training_obs.R.rows(), 4);
+    EXPECT_EQ(session.symmetryRowsAdmitted(), 1);
 }
 
 // The midpoint of the endpoints is fixed by the exchange, so its image lands

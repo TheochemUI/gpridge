@@ -5255,6 +5255,11 @@ static int runGprn(int argc, char** argv)
         result.stop_reason == gpr::neb::GPNEBStopReason::WallClockLimit;
     if (wall_clock_stopped && log_rank == 0)
         std::cout << "wall-clock limit reached\n";
+    if (cli.gp_endpoint_symmetry && log_rank == 0)
+        std::cout << "Endpoint symmetry rows: "
+                  << session_owner->symmetryRowsAdmitted() << " admitted, "
+                  << session_owner->symmetryRowsRejected() << " refused, "
+                  << session_owner->training_obs.R.rows() << " training rows\n";
 
     int writer_rank = 0;
     bool mpi_active = false;

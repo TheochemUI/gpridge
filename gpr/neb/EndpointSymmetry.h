@@ -45,6 +45,14 @@ struct EndpointSymmetry {
         return permutation.empty();
     }
 
+    /// How closely the operation is known: the larger endpoint residual.
+    /// An image this close to a row is that row, up to the endpoints'
+    /// own mismatch.
+    [[nodiscard]] double resolution() const noexcept
+    {
+        return std::max(forward_residual, reverse_residual);
+    }
+
     [[nodiscard]] Eigen::VectorXd mapPositions(const Eigen::VectorXd& x) const
     {
         return mapVector(x, true);
