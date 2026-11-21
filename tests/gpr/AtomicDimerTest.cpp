@@ -593,6 +593,16 @@ TEST_F(AtomicDimerTest, TranslationRetractsAClashOntoTheInternalChart)
     EXPECT_LE(bond, 1.5 + 1.0e-9);
 }
 
+TEST_F(AtomicDimerTest, ZeroTranslationKeepsTheCycleCertificate)
+{
+    gpr::Coord current = gpr::Coord::Zero(1, 6);
+    current(0, 3) = 1.5;
+    gpr::Coord proposed = current;
+
+    EXPECT_TRUE(retractTranslationForTest(current, proposed));
+    EXPECT_TRUE((proposed.array() == current.array()).all());
+}
+
 void AtomicDimerTest::setObservedDataAndFitGPR(
     const gpr::Observation& observed_data)
 {
