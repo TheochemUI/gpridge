@@ -43,6 +43,17 @@ struct TupleRgPot {
     }
 };
 
+// Reports the variance of an SO(3) force-component RMS of 0.005 eV/A.
+// One square root is 0.005; a second square root is about 0.0707.
+struct ScatterVarianceRgPot {
+    std::tuple<double, rgpot::types::AtomMatrix, double> operator()(
+        const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
+        const std::array<std::array<double, 3>, 3>&) const
+    {
+        return {1.0, constantForces(positions.rows(), 0.25), 0.005 * 0.005};
+    }
+};
+
 struct QuadRgPot {
     std::tuple<double, rgpot::types::AtomMatrix, double, double> operator()(
         const rgpot::types::AtomMatrix& positions, const std::vector<int>&,
@@ -229,6 +240,39 @@ TEST(PotentialWrapperTest, RgpotQuadReturnConvertsEnergyVarianceToRms)
 
     wrapped.force(N, R, atomicNrs, F, &U, &legacy_variance, box);
     EXPECT_DOUBLE_EQ(legacy_variance, std::sqrt(0.03));
+}
+
+TEST(PotentialWrapperTest, RgpotVarianceIsSquareRootedOnce)
+{
+    constexpr double kVariance = 0.005 * 0.005;
+    ScatterVarianceRgPot pot;
+    auto wrapped = pot::PotentialWrapper::from_rgpot(pot);
+
+    const long N = 1;
+    double R[3] = {1., 2., 3.};
+    int atomicNrs[1] = {1};
+    double F[3] = {};
+    double U = 0.;
+    double energy_noise = -1.;
+    double box[9] = {10., 0., 0., 0., 10., 0., 0., 0., 10.};
+
+    wrapped.force(N, R, atomicNrs, F, &U, &energy_noise, box);
+
+    EXPECT_DOUBLE_EQ(U, 1.0);
+    EXPECT_DOUBLE_EQ(energy_noise, std::sqrt(kVariance));
+    EXPECT_GT(std::abs(energy_noise - std::sqrt(0.005)), 0.05);
+    for (double value: F) {
+        EXPECT_DOUBLE_EQ(value, 0.25);
+    }
+
+    auto batched = std::make_shared<NativeBatchRgPot<ScatterVarianceRgPot>>();
+    auto batch_wrapped = pot::PotentialWrapper::from_rgpot(batched);
+    double batch_forces[3]{}, batch_energy[1]{}, batch_noise[1]{};
+    batch_wrapped.forceBatchWithUncertainty(1, 1, R, atomicNrs, batch_forces,
+                                            batch_energy, batch_noise, nullptr,
+                                            box);
+    EXPECT_DOUBLE_EQ(batch_noise[0], std::sqrt(kVariance));
+    EXPECT_GT(std::abs(batch_noise[0] - std::sqrt(0.005)), 0.05);
 }
 
 TEST(PotentialWrapperTest, RgpotRejectsInvalidEnergyVariance)
