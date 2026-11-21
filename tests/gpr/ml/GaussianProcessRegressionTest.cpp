@@ -4050,6 +4050,59 @@ TEST_F(GaussianProcessRegressionTest, PopulationPriorAnchorsTheLengthScalePrior)
 
 #endif  // USE_ANNEAL
 
+TEST_F(GaussianProcessRegressionTest,
+       TiedEnergiesAnchorTheSignalVariancePriorOnTheirVariance)
+{
+    // Two of three energies one ulp apart, as the symmetry-equivalent
+    // endpoints of a band and one more row are: their MAD lies inside the
+    // likelihood noise, so the hierarchical prior centres the log signal
+    // variance on the variance of the energies. A spread the MAD resolves
+    // keeps the robust centre, which ignores the high-energy row. The
+    // prior needs motion in every pair type, so all atoms share one type.
+    gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    cfg.atoms_mov.type.setZero();
+    cfg.atoms_froz_active.type.setZero();
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype << 0;
+    cfg.n_pt = 1;
+    const auto prior_centre = [&](const std::vector<double>& energies) {
+        const auto n = static_cast<Eigen::Index>(energies.size());
+        const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, n, 29);
+        gpr::Observation observation;
+        observation.R.resize(n, 9);
+        observation.E.resize(1, n);
+        observation.G.resize(n, 9);
+        for (Eigen::Index i = 0; i < n; ++i) {
+            observation.R.row(i) = set.x.row(i).head(9);
+            observation.E(0, i) = energies[static_cast<std::size_t>(i)];
+            for (Eigen::Index dim = 0; dim < 9; ++dim)
+                observation.G(i, dim) = set.y(n + dim * n + i);
+        }
+        gpr::GaussianProcessRegression model;
+        configurePairLocalModel(model, cfg, pairLocalTheta());
+        model.setUseLsPrior(true);
+        model.setHyperparameters(observation, cfg, true, true, true);
+        const auto& kernel = model.getSexpAtCovarianceFunction();
+        EXPECT_TRUE(kernel.hasHierarchicalPrior());
+        return kernel.hasHierarchicalPrior()
+                   ? kernel.hierarchicalPriorMu()(0)
+                   : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    const double e0 = 4.1465;
+    const std::vector<double> tied{e0, std::nextafter(e0, 0.0), e0 + 1.0};
+    const double mean = (tied[0] + tied[1] + tied[2]) / 3.0;
+    double variance = 0.0;
+    for (const double e: tied)
+        variance += (e - mean) * (e - mean);
+    variance /= 3.0;
+    EXPECT_NEAR(prior_centre(tied), std::log(variance), 1e-12);
+
+    const double robust_sigma = 1.4826 * 0.1;
+    EXPECT_NEAR(prior_centre({0.0, 0.1, 0.2, 0.3, 10.0}),
+                std::log(robust_sigma * robust_sigma), 1e-12);
+}
+
 #ifdef USE_RGMIN
 TEST_F(GaussianProcessRegressionTest, RgminSessionWarmStartsTheNextFit)
 {
