@@ -811,6 +811,7 @@ gpr_optim_sources = files(
     'gpr/neb/AcquisitionStrategy.cpp',
     'gpr/neb/oie/AcquisitionPolicy.cpp',
     'gpr/neb/GPNEB.cpp',
+    'gpr/neb/GrowingFreezingString.cpp',
     'gpr/neb/LocalGP.cpp',
     'gpr/neb/PairSplineModel.cpp',
     'gpr/neb/BandTrace.cpp',

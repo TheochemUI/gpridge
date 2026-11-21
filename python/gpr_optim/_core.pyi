@@ -71,6 +71,11 @@ class NEBMode(IntEnum):
     GP_AIE = 3
     GP_OIE = 4
     GP_LOCAL = 5
+    GP_STRING = 6
+
+class StringStyle(IntEnum):
+    Freezing = 0
+    Growing = 1
 
 class ConvergenceNorm(IntEnum):
     L2 = 0
@@ -669,6 +674,10 @@ class GPNEBConfig:
     """Configuration for the low-level GP-NEB driver."""
 
     mode: NEBMode
+    string_style: StringStyle
+    string_opt_steps: int
+    string_coordinate_bound: float
+    string_refine_steps: int
     linalg_mode: LinalgMode
     conv_tol: float
     max_outer_iter: int

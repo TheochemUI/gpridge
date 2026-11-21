@@ -952,6 +952,10 @@ test_array = [  #
     ['test_runtime_manifest', files('gpr/RuntimeManifestTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
+    [
+        'test_growing_freezing_string',
+        files('gpr/neb/GrowingFreezingStringTest.cpp'),
+    ],
     ['test_local_gp', files('gpr/neb/LocalGPTest.cpp')],
     ['test_pair_spline', files('gpr/neb/PairSplineModelTest.cpp')],
     [

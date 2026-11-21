@@ -64,9 +64,23 @@ enum class NEBMode {
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
     GP_AIE,    // GP inner relaxation, then oracle every interior image.
     GP_OIE,  // GP inner relaxation, then one oracle eval at the selected image.
-    GP_LOCAL,  // Band relaxed on a pair-additive spline baseline of the
-               // whole system plus a Cartesian GP residual over the atoms
-               // that carry the path motion; one image measured per round.
+    GP_LOCAL,   // Band relaxed on a pair-additive spline baseline of the
+                // whole system plus a Cartesian GP residual over the atoms
+                // that carry the path motion; one image measured per round.
+    GP_STRING,  // Growing or freezing string. Frontier nodes are relaxed
+                // on the GP mean, then one oracle row is taken. Opt-in:
+                // the default mode stays GP_OIE.
+};
+
+/// How a GP string decides that a frontier node is finished.
+/// Freezing stores the node after its one true evaluation and never
+/// moves it (Behn, Zimmerman, Bell, Head-Gordon, JCP 135, 2011).
+/// Growing inserts the next node only when the measured perpendicular
+/// force is under the search tolerance (Peters, Heyden, Bell,
+/// Chakraborty, JCP 120, 2004).
+enum class StringStyle {
+    Freezing,
+    Growing,
 };
 
 /**
@@ -1217,6 +1231,20 @@ struct GPNEBConfig {
     using OieFixedImageLeaseProvider = std::function<OieFixedImageLease(
         const NEBPath& path, int ci_image_idx, int outer_iter)>;
     OieFixedImageLeaseProvider oie_fixed_image_lease;
+
+    /// GP string (NEBMode::GP_STRING). Ignored by every other mode.
+    /// Freezing is the freezing-string rule; Growing is the growing-string
+    /// rule. The surrogate, trust radius, acquisition score and saddle
+    /// polish are the ones the band already uses.
+    StringStyle string_style = StringStyle::Freezing;
+    /// Perpendicular steps on the GP mean before the one true evaluation
+    /// (Marks and Gomes, JCTC 21, 2025, use two).
+    int string_opt_steps = 2;
+    /// Largest Cartesian component of one perpendicular step, in Angstrom.
+    double string_coordinate_bound = 0.3;
+    /// Surrogate-Hessian Newton steps on the highest node after the string
+    /// has joined. Zero leaves that node where the string measured it.
+    int string_refine_steps = 4;
 
     /// Null keeps every training decision the engine already makes.
     /// The pointer is not owned. It must outlive the search.
@@ -3471,6 +3499,10 @@ struct MeasuredBandProposalAssessment {
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp);
 
+/// Trust radius the GP-NEB inner loop uses for this training-set size.
+[[nodiscard]] double gpOieTrustThreshold(const GPNEBConfig& config,
+                                         int n_training, int n_atoms);
+
 /**
  * @brief Result of GP-NEB optimization.
  */
@@ -3611,6 +3643,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
                   const GPNEBConfig& config = {},
                   ActiveLearningSession* session = nullptr);
+
+/**
+ * @brief GP growing or freezing string.
+ *
+ * Opt-in through GPNEBConfig::mode = NEBMode::GP_STRING. gpNEB dispatches
+ * here and then applies the same vibrational-index gate as a band. A
+ * missing gp_setup is an error. The default NEBMode is unchanged.
+ */
+GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
+                                    const Eigen::VectorXd& initial,
+                                    const Eigen::VectorXd& final_state,
+                                    int n_images, const GPNEBConfig& config,
+                                    ActiveLearningSession* session);
 
 }  // namespace neb
 }  // namespace gpr

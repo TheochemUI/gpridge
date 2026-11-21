@@ -4576,6 +4576,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 {
     OCINEBResult result;
 
+    if (neb_config.mode == NEBMode::GP_STRING && oci_config_in.use_mmf) {
+        throw std::invalid_argument(
+            "GP growing/freezing string does not run the "
+            "minimum-mode-following hook");
+    }
     if (!detail::shouldInstallOciMmfHook(neb_config, oci_config_in)) {
         if (neb_config.training_policy != nullptr &&
             neb_config.training_search_kind == policy::SearchKind::Neb) {

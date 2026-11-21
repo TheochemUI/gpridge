@@ -671,7 +671,7 @@ def test_the_force_fn_slot_is_named_for_what_it_holds():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("mode", ["GP_OIE", "GP_AIE"])
+@pytest.mark.parametrize("mode", ["GP_OIE", "GP_AIE", "GP_STRING"])
 def test_gp_neb_modes_without_gp_setup_raise(mode):
     sys.path.insert(0, str(Path(__file__).parent))
     import test_runtime_bindings as t

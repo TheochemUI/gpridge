@@ -2922,7 +2922,13 @@ NB_MODULE(_core, m) {
       .value("OIE", gpr::neb::NEBMode::OIE)
       .value("GP_AIE", gpr::neb::NEBMode::GP_AIE)
       .value("GP_OIE", gpr::neb::NEBMode::GP_OIE)
-      .value("GP_LOCAL", gpr::neb::NEBMode::GP_LOCAL);
+      .value("GP_LOCAL", gpr::neb::NEBMode::GP_LOCAL)
+      .value("GP_STRING", gpr::neb::NEBMode::GP_STRING);
+
+  nb::enum_<gpr::neb::StringStyle>(m, "StringStyle", nb::is_arithmetic(),
+                                   "Growth rule for NEBMode::GP_STRING.")
+      .value("Freezing", gpr::neb::StringStyle::Freezing)
+      .value("Growing", gpr::neb::StringStyle::Growing);
 
   nb::enum_<ConvergenceNormType>(
       m, "ConvergenceNorm", nb::is_arithmetic(),
@@ -2965,6 +2971,12 @@ NB_MODULE(_core, m) {
       "modes.")
       .def(nb::init<>())
       .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
+      .def_rw("string_style", &gpr::neb::GPNEBConfig::string_style)
+      .def_rw("string_opt_steps", &gpr::neb::GPNEBConfig::string_opt_steps)
+      .def_rw("string_coordinate_bound",
+              &gpr::neb::GPNEBConfig::string_coordinate_bound)
+      .def_rw("string_refine_steps",
+              &gpr::neb::GPNEBConfig::string_refine_steps)
       .def_rw("linalg_mode", &gpr::neb::GPNEBConfig::linalg_mode,
               "Distributed factorization the search applies process-wide "
               "(gprn --linalg-mode).")

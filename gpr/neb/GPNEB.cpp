@@ -8647,13 +8647,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
 }
 
-namespace {
-
-bool isGpOieMode(NEBMode mode)
-{
-    return mode == NEBMode::GP_AIE || mode == NEBMode::GP_OIE;
-}
-
 double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
                            int n_atoms)
 {
@@ -8674,6 +8667,13 @@ double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
                  config.trust_adaptive_A /
                      std::sqrt(std::max(1.0, static_cast<double>(n_atoms))));
     return std::min(adaptive, physical_limit);
+}
+
+namespace {
+
+bool isGpOieMode(NEBMode mode)
+{
+    return mode == NEBMode::GP_AIE || mode == NEBMode::GP_OIE;
 }
 
 bool reparametrizeGeodesicBandForConfig(NEBPath& path,
@@ -20595,6 +20595,10 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                 break;
             }
 
+            case NEBMode::GP_STRING:
+                throw std::logic_error(
+                    "GP_STRING leaves the fixed-band loop before an outer "
+                    "iteration");
             case NEBMode::GP_AIE:
             case NEBMode::GP_OIE:
             case NEBMode::OIE: {
@@ -20900,8 +20904,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     GPNEBResult result;
     for (int guard = 0; guard < gpr::optim::forceStopMinModeEscapes();
          ++guard) {
-        result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
-                              session);
+        if (cfg.mode == NEBMode::GP_STRING) {
+            result = gpGrowingFreezingString(oracle, initial, final_state,
+                                             n_images, cfg, session);
+        } else {
+            result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
+                                  session);
+        }
         result.oracle_calls += carried_oracle;
         // Certificate calls of an earlier pass stay validation calls.
         result.oracle_calls_outer += carried_oracle - carried_validation;
@@ -20944,6 +20953,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
         if (!result.index_continue || !result.path) return result;
+        // A string has no band step to resume. A refused index ends it.
+        if (cfg.mode == NEBMode::GP_STRING) {
+            result.converged = false;
+            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+            result.index_refused = true;
+            result.index_continue = false;
+            return result;
+        }
         if (cap < 0)
             cap = vibrationalIndexOuterBudget(config,
                                              result.path->numImages());
