@@ -2659,6 +2659,9 @@ NB_MODULE(_core, m) {
           "Number of kernel lengthscale parameters.")
       .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
            "Optimizer iterations the last fit ran.")
+      .def("fit_restarts", &gpr::GaussianProcessRegression::lastFitRestarts,
+           "Restarts the last fit needed: 1 after a restarted "
+           "marginal-likelihood fit, otherwise 0.")
       .def(
           "fit_stop_reason",
           [](const gpr::GaussianProcessRegression &gp) -> std::string {

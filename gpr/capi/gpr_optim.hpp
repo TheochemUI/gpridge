@@ -901,6 +901,13 @@ public:
         return gpr_model_fit_iterations(handle_);
     }
 
+    [[nodiscard]] int fit_restarts() const
+    {
+        int out = 0;
+        check(gpr_model_fit_restarts(handle_, &out));
+        return out;
+    }
+
     [[nodiscard]] std::string fit_stop_reason() const
     {
         return gpr_model_fit_stop_reason(handle_);

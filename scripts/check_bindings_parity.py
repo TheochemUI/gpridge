@@ -665,6 +665,7 @@ def check_python(spec: dict) -> dict:
         "gpr_model_prediction_supported_checked": ("core_cls", "_core", "GaussianProcessRegression.prediction_supported", ("positions", "atoms_config", "observations"), "bool", ("InvalidArgumentError",)),
         "gpr_model_prediction_factors": ("core_cls", "_core", "GaussianProcessRegression.prediction_factors", ("positions",), "tuple[", ("NotTrainedError", "InvalidArgumentError")),
         "gpr_model_fit_iterations": ("core_cls", "_core", "GaussianProcessRegression.fit_iterations", (), "int", ()),
+        "gpr_model_fit_restarts": ("core_cls", "_core", "GaussianProcessRegression.fit_restarts", (), "int", ()),
         "gpr_model_fit_stop_reason": ("core_cls", "_core", "GaussianProcessRegression.fit_stop_reason", (), "str", ()),
         "gpr_model_n_lengthscales": ("core_cls", "_core", "GaussianProcessRegression.n_lengthscales", (), "int", ()),
         "gpr_model_get_lengthscales": ("core_cls", "_core", "GaussianProcessRegression.get_length_scales", (), "list[float]", ()),

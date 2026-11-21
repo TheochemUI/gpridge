@@ -480,6 +480,7 @@ Gaussian/Student-t process model (wraps opaque C handle).
 | ~%prediction_supported~ | ~gpmodel_prediction_supported~ |
 | ~%prediction_factors~ | ~gpmodel_prediction_factors~ |
 | ~%fit_iterations~ | ~gpmodel_fit_iterations~ |
+| ~%fit_restarts~ | ~gpmodel_fit_restarts~ |
 | ~%fit_stop_reason~ | ~gpmodel_fit_stop_reason~ |
 | ~%set_rff_features~ | ~gpmodel_set_rff_features~ |
 | ~%get_rff_selection~ | ~gpmodel_get_rff_selection~ |
@@ -707,6 +708,17 @@ Optimizer iterations the last train ran, or -1 if missing.
 function gpmodel_fit_iterations(self) result(iters)
   class(GPModel), intent(in) :: self
   integer :: iters
+#+end_src
+
+*** ~%fit_restarts~
+
+Restarts the last train needed: 1 after a restarted marginal-likelihood fit, otherwise 0. INTENT(INOUT) preserves the caller value when C rejects the handle.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpmodel_fit_restarts(self, restarts, ierr)
+  class(GPModel), intent(in) :: self
+  integer, intent(inout) :: restarts
+  integer, intent(out), optional :: ierr
 #+end_src
 
 *** ~%fit_stop_reason~
@@ -1495,7 +1507,7 @@ function gpr_potential_from_force_with_uncertainty(fn, user_data, stat, errmsg) 
 
 ** ~gpr_neb_search~
 
-NEB between R_initial and R_final with n_images intermediate images, without a GP surrogate: config%mode selects standard, AIE or OIE (the GP modes are refused; use gpr_neb_search_gp). On success result holds the path.
+NEB between R_initial and R_final with n_images intermediate images. config%mode selects standard, AIE or OIE without a surrogate. A GP mode runs when the coordinate length is three times an atom count, with every atom moving and the library GP settings. Any other length is refused; use gpr_neb_search_gp to pass atoms and a model. On success result holds the path.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_search(oracle, R_initial, R_final, n_images, config, result, stat, errmsg, user_data)
@@ -1853,7 +1865,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 14 |
+| ~GPR_C_ABI_MINOR~ | 15 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
