@@ -3119,6 +3119,12 @@ public:
     {
         return active_images_;
     }
+    /// Number of requested geodesic retractions that failed and therefore
+    /// used the explicitly reported Cartesian trial.
+    [[nodiscard]] std::size_t geodesicRetractionFallbacks() const noexcept
+    {
+        return geodesic_retraction_fallbacks_;
+    }
 
 private:
     NEBPath& path_;
@@ -3128,6 +3134,7 @@ private:
     int fixed_image_index_ = -1;
     std::vector<char> active_images_;
     bool clean_ = false;
+    mutable std::size_t geodesic_retraction_fallbacks_ = 0;
 
     [[nodiscard]] bool imageIsActive(int image_idx) const;
     [[nodiscard]] bool hasFrozenContacts() const noexcept;
