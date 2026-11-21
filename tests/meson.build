@@ -1694,6 +1694,8 @@ test(
         files('gpr/potentials/check_engine_abi_stamps.py'),
         meson.project_build_root(),
         find_program('nm').full_path(),
+        meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h',
+        meson.project_source_root() / 'gpr/potentials/rgpot_engine_c_abi.h',
     ],
     depends: engine_abi_stamp_libraries,
     env: test_env,
