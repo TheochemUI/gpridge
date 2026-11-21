@@ -2285,7 +2285,7 @@ endif
 gpr_optim_pc = disabler()
 gpr_optim_cmake = disabler()
 c_abi_major = 1
-c_abi_minor = 15
+c_abi_minor = 16
 if get_option('do_install')
     gpr_optim_pc = custom_target(
         'gpr_optim-pc',

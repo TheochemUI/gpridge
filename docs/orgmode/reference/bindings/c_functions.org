@@ -128,7 +128,7 @@ passes it by pointer; the library reads it during the call.
 | =gpr_ocineb_config_defaults= | Minimum-mode dimer-burst controls of OCINEB (ABI 1.2). | cosine tolerance is dimensionless; forces as for the NEB | Returned by value. | Never fails. |
 | =gpr_minimize_config_defaults= | Minimizer settings. | =conv_tol= is a gradient norm in energy per coordinate unit | Returned by value. | Never fails. |
 | =gpr_neb_request_index_certificate= | Ask the next NEB search on this thread to certify the stopped band (ABI 1.6). The request is consumed by that search. | =step= is the stencil displacement in the coordinate unit; 0 keeps the library step | none; the request is thread-local | =GPR_ERR_INVALID_ARG= for a negative =step=. |
-| =gpr_neb_request_sidpp= | Select SIDPP (1) or classic IDPP (0) for the next NEB search on this thread (ABI 1.15). SIDPP is the default and the request is consumed even if search validation fails. An explicit periodic-band =initial= choice takes precedence. | none | none; the request is thread-local | =GPR_ERR_INVALID_ARG= for a value other than 0 or 1. |
+| =gpr_neb_request_sidpp= | Select SIDPP (1) or classic IDPP (0) for the next NEB search on this thread (ABI 1.16). SIDPP is the default and the request is consumed even if search validation fails. An explicit periodic-band =initial= choice takes precedence, and =GPR_PERIODIC_BAND_SIDPP= builds the sequential IDPP path. | none | none; the request is thread-local | =GPR_ERR_INVALID_ARG= for a value other than 0 or 1. |
 
 * Atoms handle
 

@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 15
+#define GPR_C_ABI_MINOR 16
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -868,7 +868,7 @@ int gpr_neb_request_index_certificate(int enable, double step);
 
 /**
  * @brief Select the IDPP initializer for the next NEB search on this thread
- * (ABI 1.15). enable 1 selects SIDPP and enable 0 selects classic IDPP.
+ * (ABI 1.16). enable 1 selects SIDPP and enable 0 selects classic IDPP.
  * SIDPP is the library default. The request is consumed by that search,
  * including when validation rejects the search. For periodic-band searches,
  * the explicit gpr_periodic_band_config_t::initial choice takes precedence.
