@@ -620,11 +620,12 @@ TEST(GPNEBTest, FailedGeodesicRetractionReportsCartesianFallback)
     step(1) = 0.05;
 
     Eigen::VectorXd trial;
-    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
     EXPECT_NO_THROW(trial = objective.stepPositions(seed, step));
-    const std::string log = testing::internal::GetCapturedStdout();
+    const std::string log = testing::internal::GetCapturedStderr();
 
     EXPECT_TRUE(trial.isApprox(seed + step, 0.0));
+    EXPECT_EQ(objective.geodesicRetractionFallbacks(), 1u);
     EXPECT_NE(log.find("geodesic retraction fallback"), std::string::npos);
 }
 

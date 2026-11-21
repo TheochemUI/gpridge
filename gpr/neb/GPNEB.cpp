@@ -6745,6 +6745,14 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         }
         return trial;
     };
+    const auto reported_cartesian_fallback =
+        [&](const char* reason) -> Eigen::VectorXd {
+        ++geodesic_retraction_fallbacks_;
+        std::cerr << "[gpneb] geodesic retraction fallback #"
+                  << geodesic_retraction_fallbacks_ << ": " << reason
+                  << "; using the Cartesian trial" << std::endl;
+        return preserve_inactive_images(positions + *effective_step);
+    };
     // Internal-coordinate constrained step (Sella
     // restricted_step.MaxInternalStep
     // + retraction). Limits the per-image step so the largest linearised
@@ -6847,16 +6855,21 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
             }
         }
     } catch (const gpr::geometry::InternalCoordinateRetractionFailed&) {
-        throw;
+        return reported_cartesian_fallback("internal-coordinate solve failed");
     } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
-        throw;
+        return reported_cartesian_fallback(
+            "an internal-coordinate primitive is undefined");
     } catch (const std::invalid_argument&) {
-        return preserve_inactive_images(positions + *effective_step);
+        return reported_cartesian_fallback(
+            "the geodesic trial has an invalid argument");
     } catch (const std::runtime_error&) {
-        return preserve_inactive_images(positions + *effective_step);
+        return reported_cartesian_fallback(
+            "the geodesic trial raised a runtime error");
     }
-    return preserve_inactive_images(
-        trial.allFinite() ? trial : positions + *effective_step);
+    if (!trial.allFinite())
+        return reported_cartesian_fallback(
+            "the geodesic trial produced non-finite coordinates");
+    return preserve_inactive_images(std::move(trial));
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
