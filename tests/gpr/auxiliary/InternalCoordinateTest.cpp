@@ -1350,14 +1350,14 @@ TEST(InternalCoordinatePrecisionTest,
 
     for (const double bend: {1.0e-3, 1.0e-5, 1.0e-7, 2.5e-8}) {
         Eigen::VectorXd x(12);
-        x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, bend, 0.0, 3.0,
-            -0.7 * bend, 0.3 * bend;
+        x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, bend, 0.0, 3.0, -0.7 * bend,
+            0.3 * bend;
         const Eigen::MatrixXd dense_wilson = coordinates->jacobian(x);
-        Eigen::JacobiSVD<Eigen::MatrixXd> dense(
-            dense_wilson, Eigen::ComputeThinV);
+        Eigen::JacobiSVD<Eigen::MatrixXd> dense(dense_wilson,
+                                                Eigen::ComputeThinV);
         dense.setThreshold(std::numeric_limits<double>::epsilon() *
-                           static_cast<double>(std::max(
-                               dense_wilson.rows(), dense_wilson.cols())));
+                           static_cast<double>(std::max(dense_wilson.rows(),
+                                                        dense_wilson.cols())));
         const Eigen::Index rank = dense.rank();
         ASSERT_GT(rank, 3) << "bend=" << bend;
         const Eigen::MatrixXd dense_basis = dense.matrixV().leftCols(rank);
@@ -1371,8 +1371,7 @@ TEST(InternalCoordinatePrecisionTest,
                 .norm() /
             dense_wilson.norm();
         EXPECT_LT(relative_error, 1.0e-10)
-            << "bend=" << bend
-            << " sigma_ratio="
+            << "bend=" << bend << " sigma_ratio="
             << dense.singularValues()(rank - 1) / dense.singularValues()(0);
     }
 }
