@@ -4515,16 +4515,14 @@ TEST_F(AtomicDimerTest, NonHssvdAnalyticCurvatureIsNotAForwardDifference)
     double reported = std::numeric_limits<double>::quiet_NaN();
     ASSERT_TRUE(
         gp->calculateExactDirectionalCurvature(reference, direction, reported));
-    // The dense matrix is accumulated in double. The directional
-    // contraction accumulates the same H(I - E_0) product in long double,
-    // so the Rayleigh quotients agree to about 1e-9 of the curvature and
-    // not to a unit roundoff.
-    EXPECT_NEAR(reported, exact_curvature,
-                std::max(1.0, std::abs(exact_curvature)) * 1e-9);
+    // The directional curvature takes the Hessian calculateMeanHessian
+    // takes, the kernel's dense matrix here, so it is the same contraction.
+    EXPECT_EQ(reported, exact_curvature);
 
     // The two image gradients are a forward difference of 50 along the
     // orientation. That is the value calculateCurvature used to return for
-    // every non-spectral model, including this one.
+    // a non-spectral model when no installed mode was aligned with the
+    // orientation, as here.
     constexpr double forward_difference_curvature = 50.0;
     ASSERT_GT(std::abs(exact_curvature - forward_difference_curvature), 1.0);
     // initializeDimerForFirstStepTrustTest installs this separation. The
