@@ -823,14 +823,6 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
             "prior-free marginal likelihood is unavailable for the atomic "
             "environment model");
 
-    // Switching to the prior-free marginal-likelihood objective or enabling
-    // the trailing noise parameter changes the objective landscape and
-    // parameter dimension: any warm quasi-Newton session or SCG-stall state
-    // from an earlier MAP fit no longer describes this problem.
-    scg_stalled_ = false;
-#ifdef USE_RGMIN
-    forgetRgminSessions();
-#endif
     sexpat_cov_func->clearHierarchicalPrior();
     sexpat_cov_func->clearPcLengthScalePrior();
     sexpat_cov_func->setUseLogNormalMagnPrior(false);
@@ -869,6 +861,14 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
               scg_stalled_,
               scg_stall_scope_,
               scg_stall_scope_};
+    // Switching to the prior-free marginal-likelihood objective or enabling
+    // the trailing noise parameter changes the objective landscape and
+    // parameter dimension: any warm quasi-Newton session or SCG-stall state
+    // from an earlier MAP fit no longer describes this problem. The latch
+    // is cleared only after Restore has saved the caller's copy.
+#ifdef USE_RGMIN
+    forgetRgminSessions();
+#endif
     unregularized_marginal_likelihood_ = true;
     scg_stalled_ = false;
     scg_stall_scope_ = {};
