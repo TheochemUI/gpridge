@@ -1759,13 +1759,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 state, out.position, force_tolerance, max_steps, carried_step,
                 std::max(reach, carried_step), vibrational, stop);
             out.steps += descended;
-            // The walk is the geometry under the force tolerance. A wall
-            // that opens during the confirmation spectrum has to leave that
-            // geometry in place: withdrawing it makes a finished IRC
-            // unresolved after the bonds are already the endpoints'.
-            if (stop != nullptr && (*stop)() &&
-                !(out.max_force < force_tolerance))
-                out.stopped = true;
+            if (stop != nullptr && (*stop)()) out.stopped = true;
         }
         call_bucket = &report.calls_end_check;
         // The L-BFGS geometry is the end. A negative mode is stepped off
@@ -1773,9 +1767,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // A vibrational minimum is one central difference on every
         // complement direction: the probe returns early only after it has
         // proved a negative mode. Starting that probe when the deadline
-        // cannot hold it spends the cap inside an unfinished spectrum.
-        // The walk is already under the force tolerance, and that geometry
-        // is the end the bond graph certifies.
+        // cannot hold it spends the cap inside an unfinished spectrum, so
+        // the end is reported unresolved without it. A force under the
+        // tolerance does not certify a minimum; only the spectrum does.
         const auto confirmation_fits = [&]() {
             if (seconds_left == nullptr) return true;
             const double left = (*seconds_left)();
@@ -1793,10 +1787,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
         for (int pass = 0; pass < vibrational && !state.failed && !out.stopped;
              ++pass) {
             if (stop != nullptr && (*stop)()) {
-                if (!(out.max_force < force_tolerance)) out.stopped = true;
+                out.stopped = true;
                 break;
             }
-            if (!confirmation_fits() && out.max_force < force_tolerance) break;
+            if (!confirmation_fits()) {
+                out.stopped = true;
+                break;
+            }
             spec = minimum_at(out.position);
             if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
             Eigen::VectorXd direction =
@@ -1813,11 +1810,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
                               probe) ||
                 !state.oracle(out.position - leave * direction, energy_minus,
                               probe)) {
-                if (state.stopped) {
-                    if (!(out.max_force < force_tolerance)) out.stopped = true;
-                } else {
+                if (state.stopped)
+                    out.stopped = true;
+                else
                     state.failed = true;
-                }
                 break;
             }
             const double side = energy_plus < energy_minus ? 1.0 : -1.0;
@@ -1829,10 +1825,12 @@ EndpointConnectivityReport reportEndpointConnectivity(
             if (out.stopped) break;
             spec = EndpointSpectrum{};
         }
-        if (!spec.ok && !state.failed &&
-            !(state.stopped && out.max_force < force_tolerance) &&
-            (confirmation_fits() || !(out.max_force < force_tolerance)))
-            spec = minimum_at(out.position);
+        if (!spec.ok && !state.failed && !out.stopped) {
+            if (confirmation_fits())
+                spec = minimum_at(out.position);
+            else
+                out.stopped = true;
+        }
         out.negative_remains =
             spec.ok && spec.lowest < -spec.resolution;
         return out;
@@ -1846,13 +1844,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     report.reverse_calls = state.calls - reverse_before;
     report.calls = state.calls;
     // state.stopped is also set when the confirmation spectrum hits the
-    // wall. The two ends are already under the force tolerance then, and
-    // the bond graph of those geometries is the certificate.
-    const bool ends_converged = !forward.stopped && !reverse.stopped &&
-                                forward.max_force < force_tolerance &&
-                                reverse.max_force < force_tolerance;
-    report.unresolved = forward.stopped || reverse.stopped ||
-                        (state.stopped && !ends_converged);
+    // wall; an end whose curvature was not confirmed is unresolved.
+    report.unresolved = forward.stopped || reverse.stopped || state.stopped;
     if (state.failed || !forward.position.allFinite() ||
         !reverse.position.allFinite() || forward.position.size() != dof ||
         reverse.position.size() != dof) {

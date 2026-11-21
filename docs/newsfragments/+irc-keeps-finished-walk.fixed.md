@@ -1,1 +1,1 @@
-An IRC whose walk already converged keeps its connectivity verdict when the deadline cannot cover the vibrational confirmation: the probe starts only when the remaining time holds it, and a deadline hit during the spectrum no longer marks the converged ends unresolved.
+An IRC whose deadline cannot cover the vibrational confirmation no longer starts that spectrum, and an IRC whose spectrum is skipped or cut short by the deadline is reported unresolved: a converged force without a confirmed curvature does not certify the connection.

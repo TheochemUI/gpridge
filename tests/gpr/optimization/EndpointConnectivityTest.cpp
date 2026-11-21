@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -1070,12 +1071,13 @@ TEST(EndpointConnectivity, MinimumChecksCostLessThanTheCartesianStencil)
     EXPECT_GT(report.calls_end_check, 0);
 }
 
-TEST(EndpointConnectivity, FinishedWalkSkipsAConfirmationTheDeadlineCannotHold)
+TEST(EndpointConnectivity, SkippedConfirmationLeavesTheEndsUnresolved)
 {
     // Any finite force is under this tolerance, so each walk is finished
     // before its confirmation probe. An empty deadline must not start that
-    // probe. The opening sample of the reverse walk is charged to whichever
-    // bucket the forward walk left, which is why the cut is not zero.
+    // probe, and an end without its spectrum is not certified. The opening
+    // sample of the reverse walk is charged to whichever bucket the forward
+    // walk left, which is why the cut is not zero.
     DoubleWell surface;
     const double tolerance = 1.0e6;
     const auto run = [&](const std::function<double()>* left) {
@@ -1090,10 +1092,43 @@ TEST(EndpointConnectivity, FinishedWalkSkipsAConfirmationTheDeadlineCannotHold)
     const auto full = run(nullptr);
     const std::function<double()> left = [] { return 0.0; };
     const auto cut = run(&left);
+    EXPECT_FALSE(full.unresolved);
     EXPECT_GT(full.calls_end_check, 8);
     EXPECT_LT(cut.calls_end_check, full.calls_end_check);
     EXPECT_LE(cut.calls_end_check, 2);
-    EXPECT_FALSE(cut.unresolved);
+    EXPECT_TRUE(cut.unresolved);
+}
+
+TEST(EndpointConnectivity, DeadlineDuringTheSpectrumLeavesTheEndsUnresolved)
+{
+    // Both walks finish under the force tolerance at once. The reverse
+    // end's confirmation spectrum is the last thing evaluated, so a wall
+    // three calls before the end opens inside it, after both walks.
+    DoubleWell surface;
+    const double tolerance = 1.0e6;
+    int calls = 0;
+    int wall = std::numeric_limits<int>::max();
+    const std::function<bool()> stop = [&] { return calls >= wall; };
+    const auto run = [&]() {
+        calls = 0;
+        return gpr::optim::reportEndpointConnectivity(
+            surface.geometry(1.0), surface.masses, tolerance,
+            surface.geometry(0.0), surface.geometry(2.0), surface.numbers,
+            [&](const Eigen::VectorXd& x) {
+                ++calls;
+                return surface(x);
+            },
+            nullptr, gpr::optim::defaultStencilStep(), &stop);
+    };
+    const auto full = run();
+    ASSERT_FALSE(full.unresolved);
+    ASSERT_GT(full.calls_end_check, 8);
+    wall = full.calls - 3;
+    const auto cut = run();
+    EXPECT_EQ(cut.forward_calls, full.forward_calls);
+    EXPECT_GT(cut.calls_end_check, 0);
+    EXPECT_LT(cut.calls_end_check, full.calls_end_check);
     EXPECT_LT(cut.forward_force, tolerance);
     EXPECT_LT(cut.reverse_force, tolerance);
+    EXPECT_TRUE(cut.unresolved);
 }
