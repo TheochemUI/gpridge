@@ -721,6 +721,32 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
     return barrier_curvature;
 }
 
+/// Hessian-vector product of the MAP penalty. The penalty Hessian is diagonal
+/// in the log coordinates, so column i is mapPenaltyDirectionalCurvature(e_i)
+/// times the i-th component of the direction.
+inline void mapPenaltyHessianVector(const Eigen::VectorXd& w,
+                                    const Eigen::VectorXd& direction,
+                                    const MapObjectiveConfig& cfg,
+                                    Eigen::VectorXd& product)
+{
+    if (product.size() != w.size() || direction.size() != w.size()) {
+        if (product.size() == w.size()) {
+            product.setConstant(std::numeric_limits<double>::quiet_NaN());
+        }
+        return;
+    }
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        Eigen::VectorXd axis = Eigen::VectorXd::Zero(w.size());
+        axis(i) = 1.0;
+        const double diagonal = mapPenaltyDirectionalCurvature(w, axis, cfg);
+        if (!std::isfinite(diagonal)) {
+            product(i) = diagonal;
+            continue;
+        }
+        product(i) += diagonal * direction(i);
+    }
+}
+
 }  // namespace funcmin
 
 #endif  // GPR_ML_MAP_OBJECTIVE_H_

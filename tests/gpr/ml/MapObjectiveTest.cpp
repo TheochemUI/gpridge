@@ -25,6 +25,7 @@ using funcmin::mapHalfCauchyASq;
 using funcmin::mapMaxLogMagnSigma2;
 using funcmin::MapObjectiveConfig;
 using funcmin::mapPenaltyDirectionalCurvature;
+using funcmin::mapPenaltyHessianVector;
 using funcmin::mapRobustMadVariance;
 using funcmin::mapRobustSignalVarianceAnchor;
 
@@ -707,4 +708,99 @@ TEST(MapObjectiveTest, SelectedPriorCurvatureMatchesItsGradient)
             }
         }
     }
+}
+
+TEST(MapObjectiveTest, PenaltyHessianVectorMatchesItsGradientDifference)
+{
+    // Every component of H v, not only v^T H v: the product assumes the
+    // penalty Hessian is diagonal in the log coordinates, and the central
+    // difference of the full gradient along v checks that too.
+    Eigen::VectorXd point(4);
+    point << -0.4, -0.7, 0.2, 0.6;
+    const std::vector<Eigen::VectorXd> directions = {
+        Eigen::Vector4d(1.0, 0.0, 0.0, 0.0),
+        Eigen::Vector4d(0.0, 0.0, 1.0, 0.0),
+        Eigen::Vector4d(0.3, -0.2, 0.5, 0.4),
+        Eigen::Vector4d(-0.7, 0.9, 0.1, -0.35)};
+    for (const auto mode:
+         {gpr::MapPriorWeightMode::Full, gpr::MapPriorWeightMode::Annealed}) {
+        for (const int prior: {0, 1, 2, 3}) {
+            for (const bool barriers: {false, true}) {
+                SCOPED_TRACE(::testing::Message()
+                             << "prior " << prior << " barriers " << barriers);
+                MapObjectiveConfig config;
+                config.signal_variance = 0.8;
+                config.barrier_strength = 0.2;
+                config.weight_mode = mode;
+                config.prior_weight = Eigen::Vector4d(1.0, 0.0, 0.25, 0.75);
+                config.lengthscale_rho0 = Eigen::Vector3d(0.6, 1.4, 0.8);
+                config.use_configured_magn_prior = prior != 0;
+                config.magn_prior.setMu(0.3);
+                config.magn_prior.setS2(0.9);
+                config.magn_prior.setNu(3.7);
+                config.use_lognormal_magn_prior = prior == 3;
+                config.use_configured_lengthscale_prior = prior != 0;
+                config.lengthscale_prior.setMu(0.4);
+                config.lengthscale_prior.setS2(1.3);
+                config.lengthscale_prior.setNu(prior == 1 ? 0.0 : 4.2);
+                config.use_magn_ceiling = barriers;
+                config.max_log_magnSigma2 = 0.5;
+                config.use_tail_lower_barrier = barriers;
+                config.tail_lower_barrier = -1.5;
+                for (const auto& direction: directions) {
+                    constexpr double step = 1e-5;
+                    Eigen::VectorXd plus = Eigen::VectorXd::Zero(point.size());
+                    Eigen::VectorXd minus = Eigen::VectorXd::Zero(point.size());
+                    double plus_value = 0.0, minus_value = 0.0;
+                    applyMapPenalty(point + step * direction, config,
+                                    plus_value, &plus);
+                    applyMapPenalty(point - step * direction, config,
+                                    minus_value, &minus);
+                    ASSERT_TRUE(std::isfinite(plus_value));
+                    ASSERT_TRUE(std::isfinite(minus_value));
+                    const Eigen::VectorXd reference =
+                        (plus - minus) / (2.0 * step);
+                    Eigen::VectorXd product =
+                        Eigen::VectorXd::Zero(point.size());
+                    mapPenaltyHessianVector(point, direction, config, product);
+                    ASSERT_TRUE(product.allFinite());
+                    for (Eigen::Index i = 0; i < point.size(); ++i) {
+                        EXPECT_NEAR(
+                            product(i), reference(i),
+                            2e-9 * std::max(1.0, std::abs(reference(i))))
+                            << "component " << i;
+                    }
+                    EXPECT_NEAR(
+                        direction.dot(product),
+                        mapPenaltyDirectionalCurvature(point, direction,
+                                                       config),
+                        1e-12 *
+                            std::max(1.0, std::abs(direction.dot(product))));
+                }
+            }
+        }
+    }
+}
+
+TEST(MapObjectiveTest, PenaltyHessianVectorAddsToTheProductItIsGiven)
+{
+    // The caller passes the NLML product; the penalty term is added to it.
+    const auto w = fixtureW();
+    const auto cfg = makeFixtureConfig(gpr::MapPriorWeightMode::Annealed);
+    Eigen::VectorXd direction(3);
+    direction << 0.2, -0.1, 0.05;
+    Eigen::VectorXd alone = Eigen::VectorXd::Zero(3);
+    mapPenaltyHessianVector(w, direction, cfg, alone);
+    Eigen::VectorXd base(3);
+    base << 1.5, -2.0, 0.25;
+    Eigen::VectorXd added = base;
+    mapPenaltyHessianVector(w, direction, cfg, added);
+    for (Eigen::Index i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(added(i), base(i) + alone(i)) << "component " << i;
+
+    Eigen::VectorXd short_direction(2);
+    short_direction << 0.2, -0.1;
+    Eigen::VectorXd mismatched = base;
+    mapPenaltyHessianVector(w, short_direction, cfg, mismatched);
+    EXPECT_TRUE(mismatched.array().isNaN().all());
 }

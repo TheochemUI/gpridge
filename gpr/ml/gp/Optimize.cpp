@@ -156,6 +156,21 @@ struct TrainingGeometryObjective {
         return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                curvature, &geometry);
     }
+
+    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const
+    {
+        return gp.exactNlmlHessianVectorAvailable();
+    }
+
+    bool evaluateNlmlHessianVector(const Eigen::VectorXd& x_ind,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& y,
+                                   const Eigen::VectorXd& direction,
+                                   Eigen::VectorXd& product)
+    {
+        return gp.evaluateNlmlHessianVector(x_ind, x, y, direction, product,
+                                            &geometry);
+    }
 };
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -271,6 +286,33 @@ struct CanonicalDistributedMapObjective {
         MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
         MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && std::isfinite(curvature);
+    }
+
+    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const
+    {
+        return gp.exactNlmlHessianVectorAvailable();
+    }
+
+    bool evaluateNlmlHessianVector(const Eigen::VectorXd& x_ind,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& y,
+                                   const Eigen::VectorXd& direction,
+                                   Eigen::VectorXd& product)
+    {
+        const auto process_group = gp.mpiContext();
+        bool ok = gp.evaluateNlmlHessianVector(x_ind, x, y, direction, product,
+                                               &geometry);
+        int ok_int = ok ? 1 : 0;
+        int n = static_cast<int>(product.size());
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
+        MPI_Bcast(&n, 1, MPI_INT, 0, process_group.comm);
+        if (n < 0) n = 0;
+        if (product.size() != n) product.resize(n);
+        if (n > 0) {
+            MPI_Bcast(product.data(), n, MPI_DOUBLE, 0, process_group.comm);
+        }
+        return ok_int != 0 && product.size() == direction.size() &&
+               product.allFinite();
     }
 };
 #endif
@@ -1855,6 +1897,12 @@ bool GaussianProcessRegression::selectModeRefit(const Observation& oracle,
 Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
+    if (nlmlHessianVectorCurvatureRequested() &&
+        !exactNlmlHessianVectorAvailable()) {
+        noteNlmlHessianVectorFallback(
+            "this fit",
+            "the objective has no exact NLML Hessian-vector product");
+    }
     if (const char* path = std::getenv("GPR_TRAINING_AUDIT")) {
         // Audit ownership follows the model's communicator, including
         // fits that have not configured a distributed factorization grid.
@@ -2907,8 +2955,36 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         int probes = 0;
         std::mt19937_64 signs(static_cast<std::uint64_t>(
             opt_energy_and_gradient.size() + ties.count()));
+        // Under nlml_hessian_vector the product is exact at the factor the
+        // base evaluate() built. Without the product, or from the first
+        // product that fails, the screen takes the one-sided differences of
+        // finite_difference.
+        bool hessian_vector_probes = nlmlHessianVectorCurvatureRequested();
+        if (hessian_vector_probes &&
+            !funcmin::holderHasNlmlHessianVector(objective)) {
+            hessian_vector_probes = false;
+            noteNlmlHessianVectorFallback(
+                "the length-scale tie screen",
+                "the objective has no exact NLML Hessian-vector product");
+        }
         const auto probe_along = [&](const Eigen::VectorXd& direction,
                                      Eigen::VectorXd& hv) {
+            if (hessian_vector_probes) {
+                ++probes;
+                if (objective.evaluateNlmlHessianVector(
+                        opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
+                        direction, hv) &&
+                    hv.size() == direction.size()) {
+                    funcmin::mapPenaltyHessianVector(parameters_cf, direction,
+                                                     map_objective_config, hv);
+                    if (hv.allFinite()) return true;
+                }
+                --probes;
+                hessian_vector_probes = false;
+                noteNlmlHessianVectorFallback(
+                    "the length-scale tie screen",
+                    "the exact NLML Hessian-vector product failed");
+            }
             Eigen::VectorXd point = parameters_cf + step * direction;
             double nlml_probe = 0.0;
             Eigen::VectorXd shifted;
@@ -2972,6 +3048,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             curvature[c] = hv(1 + candidates[c]);
             settled[c] = gain_at(candidates[c], curvature[c]) > occam ? 1 : -1;
         }
+        last_tie_screen_probes_ = probes;
+        last_tie_screen_hessian_vector_ = hessian_vector_probes;
+        last_tie_screen_curvatures_ = curvature;
         std::vector<Index_t> screened;
         std::vector<double> predicted;
         for (std::size_t c = 0; c < count; ++c) {
@@ -3612,6 +3691,49 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     double shift_norm = computeObjectiveStationarityShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference, &shift,
         &energy_reference, &gradient_reference);
+    // Under nlml_hessian_vector the scale along the gradient is the exact
+    // Barzilai-Borwein step |g|^2 / g^T H g, with H g the NLML product at a
+    // factor rebuilt at the reference point. Without the product, or when it
+    // fails, the secant below supplies the scale as under finite_difference.
+    if (!std::isfinite(shift_norm) && nlmlHessianVectorCurvatureRequested() &&
+        !exactNlmlHessianVectorAvailable()) {
+        noteNlmlHessianVectorFallback(
+            "the stationarity check",
+            "the objective has no exact NLML Hessian-vector product");
+    } else if (!std::isfinite(shift_norm) &&
+               nlmlHessianVectorCurvatureRequested()) {
+        double energy_here = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd gradient_here =
+            Eigen::VectorXd::Zero(theta_reference.size());
+        EnergyAndGradient eg_here(energy_here, gradient_here);
+        evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
+                                  opt_y, eg_here);
+        Eigen::VectorXd hessian_vector;
+        if (std::isfinite(energy_here) && gradient_here.allFinite() &&
+            gradient_here.norm() > 0.0 &&
+            evaluateNlmlHessianVector(opt_R_indices, opt_R_matrix, opt_y,
+                                      gradient_here, hessian_vector) &&
+            hessian_vector.size() == gradient_here.size() &&
+            hessian_vector.allFinite()) {
+            energy_reference = energy_here;
+            gradient_reference = gradient_here;
+            const double denom = gradient_here.dot(hessian_vector);
+            if (denom > 0.0 && std::isfinite(denom)) {
+                const double alpha = gradient_here.squaredNorm() / denom;
+                if (alpha > 0.0 && std::isfinite(alpha)) {
+                    shift = alpha * gradient_here;
+                    shift_norm = shift.norm();
+                    last_stationarity_model_ = 6;
+                }
+            }
+        }
+        if (!std::isfinite(shift_norm)) {
+            noteNlmlHessianVectorFallback(
+                "the stationarity check",
+                "the exact NLML Hessian-vector product failed or had no "
+                "positive curvature along the gradient");
+        }
+    }
     // No cached curvature model of the objective being fitted. Under the
     // leave-one-out objectives the refit runs: a one-probe secant along the
     // gradient measures curvature along that direction only and, from a

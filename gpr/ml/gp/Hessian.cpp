@@ -292,6 +292,16 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     return std::isfinite(curvature);
 }
 
+void GaussianProcessRegression::noteNlmlHessianVectorFallback(const char* where,
+                                                              const char* why)
+{
+    ++nlml_hessian_vector_fallbacks_;
+    if (report_level >= 1) {
+        log_man << "curvature_mode nlml_hessian_vector: " << why << "; "
+                << where << " takes the finite_difference path.\n";
+    }
+}
+
 bool GaussianProcessRegression::evaluateNlmlHessianVector(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
     const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
@@ -318,7 +328,10 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
         }
     } exclusive{curvature_start, solve0, factor0, eigen0, kernel0};
 
-    if (!exactNlmlHessianVectorAvailable()) return false;
+    if (!exactNlmlHessianVectorAvailable() ||
+        fail_nlml_hessian_vector_for_testing_) {
+        return false;
+    }
     if (!is_decomposed_succesfully || sexpat_cov_func == nullptr ||
         direction.size() == 0 || !direction.allFinite() || y.size() == 0) {
         return false;
