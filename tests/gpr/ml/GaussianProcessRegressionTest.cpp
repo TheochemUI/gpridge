@@ -3064,6 +3064,80 @@ TEST_F(GaussianProcessRegressionTest,
 }
 #endif
 
+TEST_F(GaussianProcessRegressionTest, EvidenceBudgetStaysContradictedAtInfinity)
+{
+    // Without signal variance the latent posterior has zero spread at every
+    // row, so an error there is unbounded evidence. The total is +inf, a
+    // valid budget for the next call, which stays contradicted. Only a NaN
+    // or negative budget is unmeasured.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.optimize(observation);
+    ASSERT_FALSE(model.failedOptim());
+    model.getSexpAtCovarianceFunction().setMagnSigma2(0.0);
+    model.getConstantCovarianceFunction().setConstSigma2(0.0);
+    model.setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+
+    gpr::Observation row;
+    row.R = observation.R.topRows(1);
+    model.calculatePotentialDispatched(row);
+    gpr::Observation spread;
+    spread.R = row.R;
+    model.calculateVarianceDispatched(spread);
+    ASSERT_EQ(spread.E(0, 0), 0.0);
+    row.E(0, 0) += 1.0;
+
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    constexpr double unbounded = std::numeric_limits<double>::infinity();
+    double total = -1.0;
+    EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
+                  row, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, 0.0, total),
+              Verdict::Contradicted);
+    EXPECT_EQ(total, unbounded);
+    const double spent = total;
+    total = -1.0;
+    EXPECT_EQ(
+        model.measuredRowsWithinEvidenceBudget(
+            row, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, spent, total),
+        Verdict::Contradicted);
+    EXPECT_EQ(total, unbounded);
+
+    // A row the posterior reproduces adds nothing to an unbounded budget.
+    gpr::Observation exact = row;
+    exact.E(0, 0) -= 1.0;
+    total = -1.0;
+    EXPECT_EQ(
+        model.measuredRowsWithinEvidenceBudget(
+            exact, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, spent, total),
+        Verdict::Contradicted);
+    EXPECT_EQ(total, unbounded);
+
+    for (const double unmeasured:
+         {std::numeric_limits<double>::quiet_NaN(), -1.0, -unbounded}) {
+        total = -1.0;
+        EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
+                      exact, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0,
+                      unmeasured, total),
+                  Verdict::Unmeasurable)
+            << unmeasured;
+    }
+}
+
 #ifdef USE_ANNEAL
 TEST_F(GaussianProcessRegressionTest,
        AnnealStageSearchesTheBoxBeforeTheLocalFit)

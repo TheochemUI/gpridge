@@ -527,7 +527,11 @@ public:
     /// 1/2 nats as well. ~evidence_total~ receives ~evidence_spent~ plus the
     /// evidence of these rows, and the rows are Contradicted when that total
     /// reaches one nat, so rows judged one call at a time cost what the same
-    /// rows cost in one call. Unmeasurable (the total is ~evidence_spent~)
+    /// rows cost in one call. An error above a zero spread, or one whose
+    /// squared ratio overflows, is unbounded evidence: the total is +inf,
+    /// which is a valid ~evidence_spent~, and every later call on it is
+    /// Contradicted. Only a NaN or negative ~evidence_spent~ is refused.
+    /// Unmeasurable (the total is ~evidence_spent~)
     /// when the forces cannot be judged, or an energy, its prediction or its
     /// variance is not finite. ~extra_trial_variance_factor~ is an additional
     /// multiplier on top of the reported force variance and must be finite and

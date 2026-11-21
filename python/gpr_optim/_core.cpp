@@ -2236,11 +2236,11 @@ NB_MODULE(_core, m) {
                 rows.E.cols() != 1 || !rows.E.allFinite() ||
                 rows.G.rows() != rows.R.rows() ||
                 rows.G.cols() != rows.R.cols() || !rows.G.allFinite() ||
-                !std::isfinite(evidence_spent) || evidence_spent < 0.0) {
+                std::isnan(evidence_spent) || evidence_spent < 0.0) {
               raise_gpridge("InvalidArgumentError",
                             "rows must be non-empty with the fitted "
                             "coordinate count, matched finite R/E/G rows and "
-                            "a finite non-negative evidence_spent");
+                            "a non-negative evidence_spent");
             }
             double evidence_nats = 0.0;
             gpr::GaussianProcessRegression::MeasuredRowVerdict verdict;
@@ -2261,7 +2261,8 @@ NB_MODULE(_core, m) {
           "Judge measured rows (R, E and G) against the fitted posterior. "
           "The evidence of the rows is added to evidence_spent, the "
           "evidence the caller has already charged since the last fit; "
-          "returns the verdict and the running total in nats.")
+          "returns the verdict and the running total in nats. Unbounded "
+          "evidence makes the total +inf, which stays contradicted.")
       .def(
           "calibrate_forces",
           [](gpr::GaussianProcessRegression &self,

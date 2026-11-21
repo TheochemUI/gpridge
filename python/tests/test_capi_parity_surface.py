@@ -451,6 +451,10 @@ def test_core_rows_agree_judges_energy_and_budget_arguments():
     )
     spent_budget = gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, 1.0)
     assert spent_budget["verdict"] == gpr_optim.RowsVerdict.Contradicted
+    # An unbounded budget is a measured one: it stays contradicted.
+    unbounded = gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, np.inf)
+    assert unbounded["verdict"] == gpr_optim.RowsVerdict.Contradicted
+    assert unbounded["evidence_nats"] == np.inf
 
     missing_energy = gpr_optim.Observation()
     missing_energy.R = row.R
@@ -471,6 +475,8 @@ def test_core_rows_agree_judges_energy_and_budget_arguments():
         gp.rows_agree(not_finite)
     with pytest.raises(InvalidArgumentError):
         gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, -0.5)
+    with pytest.raises(InvalidArgumentError):
+        gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, np.nan)
     with pytest.raises(NotTrainedError):
         gpr_optim.GaussianProcessRegression().rows_agree(row)
 
@@ -584,6 +590,53 @@ def test_high_level_rows_agree_budget_accumulates_until_the_next_fit():
     assert reset["evidence_nats"] == 0.0
     again = gp.rows_agree([surprise(spreads)])
     assert again["evidence_nats"] == pytest.approx(0.75, abs=1e-9)
+
+
+def test_high_level_rows_agree_keeps_unbounded_evidence_contradicted():
+    # An energy of 1e200 is finite, but its squared ratio to the posterior
+    # spread is not. The running total the model keeps is +inf, and every
+    # later judgement stays contradicted at +inf until the next fit.
+    pytest.importorskip("ase")
+    from ase import Atoms
+    from ase.calculators.singlepoint import SinglePointCalculator
+
+    from gpr_optim import Surrogate
+
+    gp = GaussianProcess(
+        chain=Surrogate.map().hssvd(),
+        gpr_params={
+            **gpr_optim.default_gpr_parameters(),
+            "max_iter": 100,
+            "report_level": 0,
+        },
+    )
+    for bond in (0.95, 1.05, 1.2, 1.4, 1.7):
+        gp.observe(_lj_atoms(bond))
+    gp.fit()
+
+    def measured(energy=None):
+        base = _lj_atoms(1.3)
+        prediction = gp.predict_with_uncertainty(base)
+        row = Atoms("Ar2", positions=base.get_positions(), cell=base.get_cell(), pbc=False)
+        row.calc = SinglePointCalculator(
+            row,
+            energy=prediction.energy if energy is None else energy,
+            forces=prediction.forces,
+        )
+        return row
+
+    for _ in range(2):
+        judged = gp.rows_agree([measured(1.0e200)])
+        assert judged["verdict"] == gpr_optim.RowsVerdict.Contradicted
+        assert judged["evidence_nats"] == np.inf
+    judged = gp.rows_agree([measured()])
+    assert judged["verdict"] == gpr_optim.RowsVerdict.Contradicted
+    assert judged["evidence_nats"] == np.inf
+
+    gp.train_warm()
+    reset = gp.rows_agree([measured()])
+    assert reset["verdict"] == gpr_optim.RowsVerdict.Consistent
+    assert reset["evidence_nats"] == 0.0
 
 
 def test_gp_minimize_dimer_and_neb_certificate_fields():

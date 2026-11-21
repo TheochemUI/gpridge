@@ -1682,7 +1682,7 @@ GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
 {
     evidence_total = evidence_spent;
     if (rows.E.rows() != rows.R.rows() || rows.E.cols() != 1 ||
-        !rows.E.allFinite() || !std::isfinite(evidence_spent) ||
+        !rows.E.allFinite() || std::isnan(evidence_spent) ||
         evidence_spent < 0.0 || !std::isfinite(extra_trial_variance_factor) ||
         extra_trial_variance_factor < 1.0)
         return MeasuredRowVerdict::Unmeasurable;

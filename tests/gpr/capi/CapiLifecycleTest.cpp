@@ -1605,6 +1605,93 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceBudgetAccumulatesAcrossCalls)
     EXPECT_NEAR(evidence, 0.75, 1.0e-9);
 }
 
+// The predictive variance of this interface carries the noise, so a spread
+// is never exactly zero here. An energy of 1e200 is finite but its squared
+// ratio to the spread is not, and charges of about 8.45e307 nats are finite
+// but their sum is not. Either way the running total the model keeps is
+// +inf: the rows are contradicted and every later call stays contradicted at
+// +inf, never unmeasurable, until a fit resets the budget.
+TEST(CapiRowsAgreeAndWarmRefit, UnboundedEvidenceStaysContradicted)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    FittedDimerModel fixture;
+    ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    const double* const position = fixture.positions + n_train * n_coords;
+    constexpr double unbounded = std::numeric_limits<double>::infinity();
+    const auto judge = [&](const double* energy, const double* gradient,
+                           int* verdict, double* evidence) {
+        return gpr_model_rows_agree_checked(
+            fixture.model, position, n_coords, energy, 1, gradient, n_coords, 1,
+            n_coords, GPR_NORM_L2, verdict, evidence);
+    };
+    const auto reset = [&]() {
+        return gpr_model_train_warm_checked(
+            fixture.model, fixture.positions, n_train * n_coords,
+            fixture.energies, n_train, fixture.gradients, n_train * n_coords,
+            n_train, n_coords);
+    };
+
+    double mean_energy = 0.0, sd = 0.0;
+    double mean_gradient[n_coords];
+    energy_surprise_row(fixture.model, position, 0.0, &mean_energy,
+                        mean_gradient, &sd);
+    int verdict = -7;
+    double evidence = -7.0;
+
+    const double huge_energy = 1.0e200;
+    for (int call = 0; call < 2; ++call) {
+        ASSERT_EQ(judge(&huge_energy, mean_gradient, &verdict, &evidence),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED) << "call " << call;
+        EXPECT_EQ(evidence, unbounded) << "call " << call;
+    }
+    ASSERT_EQ(judge(&mean_energy, mean_gradient, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_EQ(evidence, unbounded);
+
+    // 1.3e154 spreads are worth about 8.45e307 nats, so two charges sum to a
+    // finite total and the third overflows it.
+    ASSERT_EQ(reset(), GPR_SUCCESS) << gpr_last_error();
+    double surprised_energy = 0.0;
+    double surprised_gradient[n_coords];
+    energy_surprise_row(fixture.model, position, 1.3e154, &surprised_energy,
+                        surprised_gradient, &sd);
+    for (int call = 0; call < 3; ++call) {
+        ASSERT_EQ(
+            judge(&surprised_energy, surprised_gradient, &verdict, &evidence),
+            GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED) << "call " << call;
+        if (call < 2) {
+            EXPECT_GT(evidence, (call + 1) * 8.0e307) << "call " << call;
+            EXPECT_TRUE(std::isfinite(evidence)) << "call " << call;
+        } else {
+            EXPECT_EQ(evidence, unbounded);
+        }
+    }
+    energy_surprise_row(fixture.model, position, 0.0, &mean_energy,
+                        mean_gradient, &sd);
+    ASSERT_EQ(judge(&mean_energy, mean_gradient, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONTRADICTED);
+    EXPECT_EQ(evidence, unbounded);
+
+    ASSERT_EQ(reset(), GPR_SUCCESS) << gpr_last_error();
+    energy_surprise_row(fixture.model, position, 0.0, &mean_energy,
+                        mean_gradient, &sd);
+    ASSERT_EQ(judge(&mean_energy, mean_gradient, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    EXPECT_EQ(evidence, 0.0);
+}
+
 // A Student-t process has no Gaussian evidence, so its rows are not judged.
 TEST(CapiRowsAgreeAndWarmRefit, StudentTRowsAreRefused)
 {

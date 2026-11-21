@@ -1340,7 +1340,11 @@ typedef enum {
  * total. gpr_model_train*, gpr_model_update and gpr_model_train_warm_checked
  * reset it; gpr_model_append_fixed_checked does not. A judged row is charged
  * whether or not the caller appends it. Within the budget each row has a force
- * and an energy error below sqrt(3) posterior standard deviations.
+ * and an energy error below sqrt(3) posterior standard deviations. An error
+ * above a zero standard deviation, or one whose squared ratio overflows, is
+ * unbounded evidence: the running total becomes +inf, which is contradicted,
+ * and every later call keeps it at +inf and contradicted until a fit resets
+ * it.
  *
  * This is a refit heuristic. The evidence treats each row's energy error and
  * force-norm error as independent Gaussian surprises: it ignores covariance
