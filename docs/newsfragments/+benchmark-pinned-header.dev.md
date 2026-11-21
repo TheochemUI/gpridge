@@ -1,0 +1,1 @@
+The benchmark programs include the google-benchmark header that belongs to the library meson links, so a second copy earlier on the include path no longer breaks the link of `bench_distance` and the full build.

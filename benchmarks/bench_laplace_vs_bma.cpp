@@ -13,8 +13,6 @@
 // bbdir_test Run via: benchmarks/scripts/bench_laplace_vs_bma.sh  (handles the
 // worktree).
 
-#include <benchmark/benchmark.h>
-
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
@@ -24,6 +22,7 @@
 #include "../backend/Macros.h"
 #include "../gpr/ml/BayesianModelAveraging.h"
 #include "../gpr/ml/LaplaceINLA.h"
+#include "benchmark_main.h"
 
 namespace {
 
@@ -185,4 +184,7 @@ BENCHMARK(BM_LaplaceINLA_Fit_Predict)
     ->Arg(400)
     ->Unit(benchmark::kMillisecond);
 
-BENCHMARK_MAIN();
+int main(int argc, char** argv)
+{
+    return gprBenchmarkMain(argc, argv);
+}

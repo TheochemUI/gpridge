@@ -2,14 +2,13 @@
 // Benchmark for SCG optimization with exact vs finite-difference curvature.
 // Uses the same fixture as SCGTest to ensure valid coordinate layout.
 
-#include <benchmark/benchmark.h>
-
 #include <Eigen/Dense>
 
 #include "../gpr/ml/GaussianProcessRegression.h"
 #include "../gpr/ml/SCG.h"
 #include "../managers/io/FileManager.h"
 #include "../structures/Structures.h"
+#include "benchmark_main.h"
 
 namespace {
 
@@ -201,4 +200,7 @@ BENCHMARK(BM_SCGOptimization)
 
 }  // namespace
 
-BENCHMARK_MAIN();
+int main(int argc, char** argv)
+{
+    return gprBenchmarkMain(argc, argv);
+}

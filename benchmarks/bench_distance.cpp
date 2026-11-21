@@ -5,8 +5,6 @@
 // Build: meson setup -Dwith_tests=true [-Duse_highway=true]
 // Run:   ./benchmarks/bench_distance --benchmark_repetitions=5
 
-#include <benchmark/benchmark.h>
-
 #include <Eigen/Dense>
 #include <random>
 #include <string>
@@ -15,6 +13,7 @@
 #include "../gpr/auxiliary/Distance.h"
 #include "../gpr/auxiliary/ProblemSetUp.h"
 #include "../structures/Structures.h"
+#include "benchmark_main.h"
 
 namespace {
 
@@ -211,4 +210,7 @@ BENCHMARK(BM_dist_at)
 
 }  // anonymous namespace
 
-BENCHMARK_MAIN();
+int main(int argc, char** argv)
+{
+    return gprBenchmarkMain(argc, argv);
+}

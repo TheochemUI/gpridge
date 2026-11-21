@@ -1,4 +1,21 @@
-gbench_dep = dependency('benchmark', required: true)
+gbench_pkg = dependency('benchmark', required: true)
+# The library's .pc often has empty Cflags because its headers live in the
+# default system include directory. A later prefix include (highway, tbb)
+# is searched before that default and can select a different
+# benchmark/benchmark.h than the library this dependency links. Pin the
+# header to the includedir of the library that will be linked.
+gbench_includedir = gbench_pkg.get_variable(
+    pkgconfig: 'includedir',
+    default_value: '/usr/include',
+)
+gbench_conf = configuration_data()
+gbench_conf.set('GBENCH_HEADER', gbench_includedir / 'benchmark' / 'benchmark.h')
+configure_file(
+    input: 'benchmark_pinned.h.in',
+    output: 'benchmark_pinned.h',
+    configuration: gbench_conf,
+)
+gbench_dep = gbench_pkg
 
 if linalg_backend not in ['scalapack', 'slate']
     executable(

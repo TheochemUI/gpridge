@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Micro-benchmark for SexpatCF covariance matrix construction.
 
-#include <benchmark/benchmark.h>
-
 #include <Eigen/Dense>
 #include <random>
 
 #include "../backend/Macros.h"
 #include "../gpr/covariance_functions/SexpatCF.h"
 #include "../structures/Structures.h"
+#include "benchmark_main.h"
 
 namespace {
 
@@ -211,4 +210,7 @@ BENCHMARK(BM_predictMeanAlphaK)
 
 }  // anonymous namespace
 
-BENCHMARK_MAIN();
+int main(int argc, char** argv)
+{
+    return gprBenchmarkMain(argc, argv);
+}
