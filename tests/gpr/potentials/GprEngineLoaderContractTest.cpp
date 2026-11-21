@@ -10,10 +10,11 @@
 /// its own RGPOT_ENGINE_ABI_VERSION, then calls create. Anything less
 /// and it throws "engine C ABI missing/mismatch" before a single force
 /// is asked for. rgpot's own loader (EnginePotential::load in rgpot-core)
-/// also reads a fifth symbol, rgpot_engine_abi_stamp, and accepts only the
-/// same major and layout revision with a minor at least its own
-/// RGPOT_ENGINE_ABI_MINOR. It reads a library without the symbol as
-/// {1, 0, 1} and refuses it.
+/// also reads a fifth symbol, rgpot_engine_abi_stamp, and accepts the
+/// same major and layout revision when the plugin minor is at most its
+/// own RGPOT_ENGINE_ABI_MINOR. It reads a library without the symbol as
+/// {1, 0, 1} and refuses it. This test still requires the loaded stamp
+/// to equal the header macros.
 ///
 /// Those contracts live in other repositories, so nothing here fails when
 /// they break. These pin them from this side: a change that drops a symbol,
