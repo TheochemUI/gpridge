@@ -1857,12 +1857,14 @@ test(
     find_program('python3'),
     args: [
         files('gpr/potentials/check_engine_abi_stamps.py'),
+        '--checker',
+        engine_abi_stamp_test.full_path(),
         meson.project_build_root(),
         find_program('nm').full_path(),
         meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h',
         meson.project_source_root() / 'gpr/potentials/rgpot_engine_c_abi.h',
     ],
-    depends: engine_abi_stamp_libraries,
+    depends: [engine_abi_stamp_test] + engine_abi_stamp_libraries,
     env: test_env,
 )
 if not is_disabler(cpmd_engine_lib)
@@ -1877,6 +1879,12 @@ if not is_disabler(cpmd_engine_lib)
         'RGPOT_TEST_ENGINE',
         cpmd_engine_lib.full_path(),
     )
+    if sanitizer_runtime_preload.length() > 0
+        rgpot_host_loader_env.set(
+            'GPR_SANITIZER_PRELOAD',
+            ':'.join(sanitizer_runtime_preload),
+        )
+    endif
     # rgpot marks the test #[ignore], so only --ignored runs it.
     test(
         'test_cpmd_rgpot_host_loader',
@@ -2006,6 +2014,7 @@ foreach test : test_array
             'test_atomic_dimer',
             'test_team_kernel_threads',
             'test_rff_feature_selection',
+            'test_vibrational_index_path',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [
