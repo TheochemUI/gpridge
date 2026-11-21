@@ -284,6 +284,14 @@ if torch_in_process
         # OpenBLAS). That is the shared-DSO interpose path again.
         _ob_search_dirs += [env_libdir]
     else
+        # An EasyBuild toolchain names its OpenBLAS installation; its static
+        # archive is the one to take before any host copy.
+        _eb_openblas = run_command(
+            'printenv', 'EBROOTOPENBLAS', check: false,
+        ).stdout().strip()
+        if _eb_openblas != ''
+            _ob_search_dirs += [_eb_openblas / 'lib', _eb_openblas / 'lib64']
+        endif
         _ob_search_dirs += [
             '/usr/lib',
             '/usr/lib64',
@@ -1385,11 +1393,14 @@ if get_option('use_rgpot_mopac')
     # Frontend is rgpot::MOPACPot (dlopen libmopacc.so). No in-tree engine.
     gpr_optim_args += ['-DGPRN_HAS_MOPAC']
 endif
-if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
-    # potlib emits -DRGPOT_HAS_UMA from inside its metatomic branch, so UmaPot
-    # rides on with_metatomic. Naming the UMA switch separately keeps
-    # --potential uma discoverable from the build options.
+if get_option('use_rgpot_metatomic')
+    # The metatomic engine needs torch and the metatensor and metatomic
+    # packages of a Python environment; it brings the UMA engine with it.
     _rgpot_opts += ['with_metatomic=true']
+elif get_option('use_rgpot_uma')
+    # The UMA engine alone needs torch only, which may be a libtorch tree
+    # named by RGPOT_TORCH_ROOT: a stack with no Python torch can build it.
+    _rgpot_opts += ['with_uma=true']
 endif
 if get_option('use_rgpot_uma')
     # libuma_engine.so (generic engine ABI, capnp UmaParams config) needs
