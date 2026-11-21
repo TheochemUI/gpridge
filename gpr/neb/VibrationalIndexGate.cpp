@@ -500,6 +500,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     }
     VibrationalIndexMeasurement latest;
     CartesianOracleStencil stencil;
+    const Eigen::VectorXd stopped_at = climbing.positions;
+    // A resumed band arrives with the calls of its earlier certificates.
+    const int earlier_calls = result.force_stop_certificate_calls;
     const auto measure_once = [&]() {
         gpr::optim::ForceStopMeasurement measured;
         const Eigen::VectorXd center = climbing.positions;
@@ -654,9 +657,34 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 direction = latest.step / latest.step.norm();
         }
     }
-    result.force_stop_certificate_calls = outcome.calls;
+    result.force_stop_certificate_calls = earlier_calls + outcome.calls;
     result.oracle_calls += outcome.calls;
     result.oracle_calls_validation += outcome.calls;
+    // The soft-mode and escape steps move the climbing image and measure
+    // it. The force stop held at the geometry the band stopped on, not at
+    // the one those steps reached: a first-order index there does not make
+    // it stationary. Report its measured force, and when that is above the
+    // tolerance give the stepped band back to the search.
+    if (!config.saddle_stage_follows && climbing.evaluated &&
+        (climbing.positions - stopped_at).norm() > 0.0) {
+        const double force = path.saddleForce(image);
+        result.returned_true_force = force;
+        if (!(std::isfinite(force) && force < config.conv_tol)) {
+            std::cout << "[neb] force-stop stencil: the stepped image has"
+                      << " force=" << force << " above tolerance="
+                      << config.conv_tol << "; the band resumes\n";
+            result.force_stop_certified = false;
+            result.index_checked = outcome.measured;
+            result.index_negative = latest.negative;
+            result.index_unresolved = latest.unresolved;
+            result.index_resolution = latest.resolution;
+            result.index_refused = false;
+            result.index_continue = true;
+            result.converged = false;
+            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+            return;
+        }
+    }
     result.force_stop_certified = outcome.certified;
     result.force_stop_positions = stencil.positions;
     result.force_stop_gradients = stencil.observations.gradient;
