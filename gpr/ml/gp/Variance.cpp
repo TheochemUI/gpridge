@@ -267,8 +267,8 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
         return applyStableBasisStatisticalInverse(
             hssvd_basis_, rhs, totalPosteriorNoiseVariance());
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
-        // The operator path keeps no factor. The same solve is the action
-        // of the inverse the quadrature certified, in the factor's order.
+        // The operator path keeps no factor; CG applies K^{-1} in the
+        // factor's order.
         const bool krylov =
             krylov_objective_.solver &&
             krylov_objective_.solver->estimatorReached() &&
@@ -339,8 +339,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         krylov_objective_.solver &&
         krylov_objective_.solver->order() == R_matrix.rows();
     if (!has_training_factor && krylov_factor) {
-        // diag(K) - k_*^T K^{-1} k_*. The Krylov basis spans the order, so
-        // the quadratic form is the same substitution the factor would do.
+        // diag(K) - k_*^T K^{-1} k_* from the Lanczos cache and CG.
         VarEG_R = V - krylov_objective_.solver->quadraticDiagonal(KK);
     } else if (!has_training_factor) {
         VarEG_R = V;
@@ -1194,40 +1193,24 @@ void GaussianProcessRegression::
     } else if (krylov_objective_.solver &&
                krylov_objective_.solver->estimatorReached() &&
                krylov_objective_.solver->order() == R_matrix.rows()) {
-        // prior - k_*^T K^{-1} k_*. The probes are the inverse of the
-        // temporary Gram, so this is the factor's Schur complement.
+        // prior - k_*^T K^{-1} k_*, with K^{-1} k_* by batched CG to the
+        // objective's residual.
         const EigenMatrix cross_covariance =
             trainingCrossCovarianceInFactorRows(query_rows, query_indices,
                                                 /*serial_per_rank=*/false);
-        const auto& solver = *krylov_objective_.solver;
-        if (solver.factorized()) {
-            // prior - k_*^T (L L^T)^{-1} k_* = prior - (L^{-1} k_*)^T (L^{-1}
-            // k_*).
-            const EigenMatrix solved = solver.whitenColumns(cross_covariance);
-            if (diagonal_only) {
-                Eigen::VectorXd diag = prior.col(0);
-                diag -= solved.colwise().squaredNorm().transpose();
-                K_post = diag;
-            } else {
-                K_post = prior - solved.transpose() * solved;
-            }
+        const EigenMatrix solved =
+            krylov_objective_.solver->solveColumns(cross_covariance);
+        if (diagonal_only) {
+            Eigen::VectorXd diag = prior.col(0);
+            diag -= (cross_covariance.array() * solved.array())
+                        .colwise()
+                        .sum()
+                        .matrix()
+                        .transpose();
+            K_post = diag;
         } else {
-            const double inv_n = 1.0 / static_cast<double>(solver.order());
-            const EigenMatrix applied =
-                solver.probeSolutions() *
-                (solver.probePreconditioned().transpose() * cross_covariance) *
-                inv_n;
-            if (diagonal_only) {
-                Eigen::VectorXd diag = prior.col(0);
-                diag -= (cross_covariance.array() * applied.array())
-                            .colwise()
-                            .sum()
-                            .matrix()
-                            .transpose();
-                K_post = diag;
-            } else {
-                K_post = prior - cross_covariance.transpose() * applied;
-            }
+            const EigenMatrix reduction = cross_covariance.transpose() * solved;
+            K_post = prior - 0.5 * (reduction + reduction.transpose());
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
         K_post = prior;

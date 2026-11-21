@@ -21,9 +21,9 @@
 
 namespace gpr::linalg::linop {
 
-/// Bytes a tiled product may spend on one Gram block. The row count of the
-/// block is derived from this budget and the matrix order, so a matvec never
-/// chooses a tile by a bare integer.
+/// @brief Bytes a tiled product may spend on one Gram block. The row count of
+/// the block is derived from this budget and the matrix order, so a matvec
+/// never chooses a tile by a bare integer.
 inline constexpr std::uint64_t kDefaultTileBytes = 1ull << 20;
 
 class SymmetricOperator {
@@ -38,7 +38,15 @@ public:
     [[nodiscard]] virtual Eigen::VectorXd column(Eigen::Index j) const = 0;
     /// Floating-point operations of one apply to `rhs` columns.
     [[nodiscard]] virtual double applyFlops(Eigen::Index rhs) const = 0;
-    /// Block A(row:row+rows, column:column+cols). The default reads columns.
+    /// @brief Bytes the operator keeps allocated between applies, the
+    /// storage of the operands it references included.
+    [[nodiscard]] virtual std::uint64_t residentBytes() const noexcept = 0;
+    /// @brief Peak bytes one apply to `rhs` columns allocates besides the
+    /// caller's X and Y.
+    [[nodiscard]] virtual std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept = 0;
+    /// @brief Block A(row:row+rows, column:column+cols). The default reads
+    /// columns.
     virtual void writeTile(Eigen::Index row, Eigen::Index column,
                            Eigen::Index rows, Eigen::Index cols,
                            Eigen::MatrixXd& tile) const;
@@ -54,7 +62,7 @@ public:
 /// A materialised symmetric matrix; the referenced storage must outlive it.
 class DenseOperator final : public SymmetricOperator {
 public:
-    /// The referenced matrix must outlive this operator.
+    /// @brief The referenced matrix must outlive this operator.
     explicit DenseOperator(const Eigen::MatrixXd& matrix);
     /// Takes ownership, so a temporary Gram stays valid for the solve.
     explicit DenseOperator(Eigen::MatrixXd&& matrix);
@@ -65,6 +73,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
     void writeTile(Eigen::Index row, Eigen::Index column, Eigen::Index rows,
                    Eigen::Index cols, Eigen::MatrixXd& tile) const override;
     [[nodiscard]] const Eigen::MatrixXd& matrix() const noexcept
@@ -95,6 +106,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
     void writeTile(Eigen::Index row, Eigen::Index column, Eigen::Index rows,
                    Eigen::Index cols, Eigen::MatrixXd& tile) const override;
 
@@ -117,8 +131,8 @@ private:
     Eigen::VectorXd rank_one_;
 };
 
-/// P A P^T. `permutation[i]` is the base-row gathered into factor-row i, the
-/// observation-tiled order the training factor uses.
+/// @brief P A P^T. `permutation[i]` is the base-row gathered into factor-row i,
+/// the observation-tiled order the training factor uses.
 class PermutedOperator final : public SymmetricOperator {
 public:
     PermutedOperator(std::shared_ptr<const SymmetricOperator> base,
@@ -130,6 +144,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
 
     [[nodiscard]] const SymmetricOperator& base() const noexcept
     {
@@ -152,8 +169,12 @@ public:
     using Apply = std::function<void(const Eigen::MatrixXd&, Eigen::MatrixXd&)>;
     using Column = std::function<Eigen::VectorXd(Eigen::Index)>;
 
+    /// @brief `resident_bytes` is what the callbacks keep between calls and
+    /// `workspace_bytes_per_column` what one applied column allocates.
     CallbackOperator(Eigen::Index order, Apply apply, Eigen::VectorXd diagonal,
-                     Column column, double flops_per_column);
+                     Column column, double flops_per_column,
+                     std::uint64_t resident_bytes = 0,
+                     std::uint64_t workspace_bytes_per_column = 0);
 
     using SymmetricOperator::apply;
     [[nodiscard]] Eigen::Index order() const override;
@@ -161,6 +182,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
 
 private:
     Eigen::Index order_;
@@ -168,9 +192,11 @@ private:
     Eigen::VectorXd diagonal_;
     Column column_;
     double flops_per_column_;
+    std::uint64_t resident_bytes_;
+    std::uint64_t workspace_bytes_per_column_;
 };
 
-/// A + B + ..., each term the same order. The sum is not formed.
+/// @brief A + B + ..., each term the same order. The sum is not formed.
 class SumOperator final : public SymmetricOperator {
 public:
     explicit SumOperator(
@@ -182,6 +208,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
     void writeTile(Eigen::Index row, Eigen::Index column, Eigen::Index rows,
                    Eigen::Index cols, Eigen::MatrixXd& tile) const override;
     [[nodiscard]] const std::vector<std::shared_ptr<const SymmetricOperator>>&
@@ -194,7 +223,7 @@ private:
     std::vector<std::shared_ptr<const SymmetricOperator>> terms_;
 };
 
-/// scale * A. A nonnegative scale keeps a positive semi-definite term
+/// @brief scale * A. A nonnegative scale keeps a positive semi-definite term
 /// positive semi-definite; any finite scale is accepted.
 class ScaleOperator final : public SymmetricOperator {
 public:
@@ -206,6 +235,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
     void writeTile(Eigen::Index row, Eigen::Index column, Eigen::Index rows,
                    Eigen::Index cols, Eigen::MatrixXd& tile) const override;
     [[nodiscard]] double scale() const noexcept
@@ -222,8 +254,9 @@ private:
     std::shared_ptr<const SymmetricOperator> base_;
 };
 
-/// Entrywise product. The Schur product of positive semi-definite operators
-/// stays positive semi-definite. The block is streamed at `tile_bytes`.
+/// @brief Entrywise product. The Schur product of positive semi-definite
+/// operators stays positive semi-definite. The block is streamed at
+/// `tile_bytes`.
 class HadamardOperator final : public SymmetricOperator {
 public:
     HadamardOperator(std::shared_ptr<const SymmetricOperator> left,
@@ -236,6 +269,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
     void writeTile(Eigen::Index row, Eigen::Index column, Eigen::Index rows,
                    Eigen::Index cols, Eigen::MatrixXd& tile) const override;
     [[nodiscard]] const SymmetricOperator& left() const noexcept
@@ -253,7 +289,7 @@ private:
     std::uint64_t tile_bytes_;
 };
 
-/// A ⊗ B, column-major: (A ⊗ B) vec(X) = vec(B X A) with X shaped
+/// @brief A ⊗ B, column-major: (A ⊗ B) vec(X) = vec(B X A) with X shaped
 /// (B.order(), A.order()). Both factors are symmetric, so the product is.
 class KroneckerOperator final : public SymmetricOperator {
 public:
@@ -266,6 +302,9 @@ public:
     [[nodiscard]] Eigen::VectorXd diagonal() const override;
     [[nodiscard]] Eigen::VectorXd column(Eigen::Index j) const override;
     [[nodiscard]] double applyFlops(Eigen::Index rhs) const override;
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
     [[nodiscard]] const SymmetricOperator& left() const noexcept
     {
         return *left_;

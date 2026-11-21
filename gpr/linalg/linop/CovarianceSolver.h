@@ -9,8 +9,9 @@
 // quantities: K^{-1} y, log det K, y^T K^{-1} y and diag(B^T K^{-1} B). The
 // dense backend answers them with the Cholesky factor and the existing
 // BackendContext kernels, call for call, so results are bitwise those of the
-// factor code it replaces. The operator backend factors the same action
-// with those kernels. The symmetric eigenbasis is an explicit opt-in.
+// factor code it replaces. The operator backend only applies K: CG for the
+// solves, stochastic Lanczos quadrature for log det K and Hutchinson probes
+// for the traces.
 
 #ifndef GPR_LINALG_LINOP_COVARIANCE_SOLVER_H_
 #define GPR_LINALG_LINOP_COVARIANCE_SOLVER_H_
@@ -117,44 +118,14 @@ struct KrylovTolerances {
     /// Coefficient of tr(K^{-1}) in the gradient (the likelihood-noise
     /// component carries half the noise variance); zero when absent.
     double inverse_trace_weight = 0.0;
-    /// ||g|| from the previous evaluation. NaN on the first one.
-    double gradient_norm = std::numeric_limits<double>::quiet_NaN();
-    /// Number of parameters in g. The per-component budget divides by
-    /// the square root of this.
-    int parameters = 1;
 };
 
-/// Absolute gap the quadrature may leave in the log determinant, and in
-/// each trace the gradient differentiates that log determinant into.
+/// @brief Matrix-free solver for K: preconditioned batched CG, stochastic
+/// Lanczos quadrature for log det K and Hutchinson probes for the traces.
 ///
-/// The MAP step stops when ||g|| <= tau, with
-/// tau = min(tolerance_func, tolerance_sol). A component is
-/// g_j = 1/2 tr(K^{-1} dK_j) - 1/2 alpha^T dK_j alpha, so an error eps
-/// in the trace moves g_j by eps/2. Requiring
-/// ||delta g|| <= rho * max(||g||, tau) with rho = 1/10 keeps the
-/// stop test on the same side of tau outside that neighbourhood, and
-/// keeps an L-BFGS step that is proportional to g pointing the same way
-/// while ||g|| > tau. Spread evenly over `parameters` components, the
-/// trace error, and the log-det remainder that differentiates into it,
-/// is at most 2 * rho * max(||g||, tau) / sqrt(parameters). The first
-/// evaluation has no ||g|| and uses tau. A constant log-det offset does
-/// not move g; a parameter-dependent quadrature error does.
-[[nodiscard]] inline double estimatorBudget(double objective_tolerance,
-                                            double gradient_tolerance,
-                                            double gradient_norm,
-                                            int parameters)
-{
-    const double tau = gradient_tolerance > 0.0
-                           ? std::min(objective_tolerance, gradient_tolerance)
-                           : objective_tolerance;
-    const double scale =
-        std::isfinite(gradient_norm) ? std::max(gradient_norm, tau) : tau;
-    constexpr double rho = 0.1;
-    const double spread =
-        std::sqrt(static_cast<double>(std::max(parameters, 1)));
-    return 2.0 * rho * scale / spread;
-}
-
+/// K is only applied. The preconditioner is a pivoted Cholesky factor of
+/// K - diag(s) of rank below the order, optionally with the FITC diagonal
+/// or block Jacobi on the observation blocks; no n by n matrix is formed.
 class KrylovCovarianceSolver final : public CovarianceSolver {
 public:
     /// `covariance` is the full K; `added_diagonal` its noise and jitter s,
@@ -163,16 +134,18 @@ public:
     KrylovCovarianceSolver(std::shared_ptr<const SymmetricOperator> covariance,
                            Eigen::VectorXd added_diagonal);
 
-    /// Pivot to `rank`, then factor the materialized action with the same
-    /// Cholesky the dense path uses. The log determinant and the solves
-    /// are that factor, so the estimate has reached `estimatorBudget`.
-    /// `setEigenSpectrum` keeps the symmetric eigenbasis instead: at
-    /// dimension n that basis spans the scaled matrix and the quadrature
-    /// is exact. The pivoted-Cholesky rank stays strictly below the order.
-    /// A rank of -1 grows that preconditioner while its residual trace
-    /// falls. False when the budget runs out or the factor is not positive
-    /// definite. `minimum_probes` is accepted for the call and does not
-    /// cap the factorization.
+    /// @brief Pivot to `rank`, then solve for y and enough probes that the
+    /// log-determinant and trace estimates meet `tolerances`.
+    ///
+    /// The probe count starts at max(2, `minimum_probes`) and grows until
+    /// the standard error of the log determinant is at most twice the
+    /// objective tolerance and, when the gradient carries tr(K^{-1}), the
+    /// trace's standard error times its weight is at most the gradient
+    /// tolerance. A rank of -1 is adaptive: it grows the pivoted factor,
+    /// then tries the FITC diagonal and block Jacobi, and never reaches the
+    /// order. True only when the estimate reached those tolerances. False
+    /// when `flop_budget` runs out, CG does not converge, or the estimate
+    /// stays short; estimatorReached() then reports the miss.
     [[nodiscard]] bool prepare(const Eigen::VectorXd& y, Eigen::Index rank,
                                const KrylovTolerances& tolerances,
                                double flop_budget, std::uint64_t seed,
@@ -187,6 +160,8 @@ public:
     /// `variance_tolerance` set by setVarianceTolerance.
     [[nodiscard]] Eigen::VectorXd quadraticDiagonal(
         const EigenMatrix& B) const override;
+    /// @brief K^{-1} B by batched CG to the residual of the objective.
+    [[nodiscard]] Eigen::MatrixXd solveColumns(const Eigen::MatrixXd& B) const;
 
     void setVarianceTolerance(double tolerance) noexcept
     {
@@ -197,47 +172,30 @@ public:
     {
         return alpha_;
     }
-    /// Contiguous observation block, 0 when the Gram has no geometry blocks.
-    /// The stronger rung uses these as block-Jacobi blocks. The default
-    /// rung is the pivoted Cholesky, not the blocks.
+    /// @brief Contiguous observation block, 0 when the Gram has no geometry
+    /// blocks. The block-Jacobi rung uses these blocks.
     void setObservationBlock(Eigen::Index block)
     {
         observation_block_ = block > 1 ? block : 0;
     }
-    /// The symmetric eigenbasis of the materialized action. Off by
-    /// default: prepare factors that action with the dense Cholesky.
-    void setEigenSpectrum(bool enabled) noexcept
-    {
-        eigen_spectrum_ = enabled;
-    }
-    /// The constant kernel as the rank-one update the dense factor applies
-    /// after equilibration. Empty leaves the action as it was assembled.
-    void setRankOne(Eigen::VectorXd update)
-    {
-        rank_one_ = std::move(update);
-    }
-    /// The pivoted-Cholesky rung. The factor path does not apply it, so the
-    /// training posterior leaves it off. The eigenbasis still builds it.
-    void setBuildPreconditioner(bool enabled) noexcept
-    {
-        build_preconditioner_ = enabled;
-    }
-    /// Which rung produced the factor: "factor", "pivot", "fitc", or "block".
+    /// @brief Which rung produced the preconditioner: "pivot", "fitc" or
+    /// "block".
     [[nodiscard]] const char* preconditionerKind() const noexcept
     {
         return preconditioner_kind_;
     }
-    /// True when the Hutch++ standard error is within the tolerance.
+    /// @brief True when the last prepare met its tolerances.
     [[nodiscard]] bool estimatorReached() const noexcept
     {
         return estimator_reached_;
     }
-    /// Variance of the gradient trace estimator, after Hutch++.
+    /// @brief Squared standard error of the log-determinant estimate.
     [[nodiscard]] double estimatorVariance() const noexcept
     {
         return estimator_variance_;
     }
-    /// Absolute tolerance that variance was compared with.
+    /// @brief Standard error that estimate had to reach, twice the
+    /// objective tolerance.
     [[nodiscard]] double estimatorTolerance() const noexcept
     {
         return estimator_tolerance_;
@@ -248,30 +206,50 @@ public:
     {
         return probe_solutions_;
     }
+    /// @brief The probes Z matching probeSolutions().
     [[nodiscard]] const Eigen::MatrixXd& probePreconditioned() const noexcept
     {
         return probe_preconditioned_;
     }
+    /// @brief Hutch++ estimate of tr(K^{-1}).
     [[nodiscard]] double traceInverse() const;
+    /// @brief Floating-point operations the last prepare spent.
     [[nodiscard]] double flops() const noexcept { return flops_; }
-    [[nodiscard]] Eigen::MatrixXd covarianceInverse() const;
-    /// True when prepare stored the Cholesky of the action.
-    [[nodiscard]] bool factorized() const noexcept;
-    /// L^{-1} B for that factor. Empty when the eigenbasis was requested.
-    [[nodiscard]] Eigen::MatrixXd whitenColumns(const Eigen::MatrixXd& B) const;
+    /// @brief Columns of the trace estimator: the Hutch++ subspace plus the
+    /// residual probes.
     [[nodiscard]] Eigen::Index probes() const noexcept
     {
-        return factor_.rows() == order() ? order() : probe_solutions_.cols();
+        return probe_solutions_.cols();
     }
-    /// One-draw variance of the preconditioned log determinant, the
+    /// @brief Residual probes of the log determinant and the trace, the
+    /// count the tolerance and `minimum_probes` decide.
+    [[nodiscard]] Eigen::Index residualProbes() const noexcept
+    {
+        return logdet_draws_.size();
+    }
+    /// @brief One-draw variance of the preconditioned log determinant, the
     /// quantity the probe count was derived from.
     [[nodiscard]] double probeVariance() const noexcept
     {
         return probe_variance_;
     }
+    /// @brief Rank of the pivoted-Cholesky preconditioner.
     [[nodiscard]] Eigen::Index rank() const noexcept
     {
-        return factor_rank_ >= 0 ? factor_rank_ : preconditioner_.rank();
+        return preconditioner_.rank();
+    }
+    /// @brief Bytes held now: the operator, the preconditioner, the probes,
+    /// the weights and the variance cache.
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept
+    {
+        return resident_bytes_;
+    }
+    /// @brief High-water mark of every allocation since the last prepare:
+    /// the operator and its apply workspace, the pivots, the probe draws,
+    /// the CG blocks, the stored probes and the variance cache.
+    [[nodiscard]] std::uint64_t peakBytes() const noexcept
+    {
+        return peak_bytes_;
     }
     [[nodiscard]] double noiseFloor() const noexcept { return noise_floor_; }
     /// Absolute residual each column is solved to: y^T K^{-1} y then errs by
@@ -284,6 +262,8 @@ private:
     /// termination bound.
     [[nodiscard]] BatchSolve solveColumns(const Eigen::MatrixXd& B,
                                           double residual) const;
+    /// @brief Raise the high-water mark to the operator plus `transient` bytes.
+    void notePeak(std::uint64_t transient) const noexcept;
 
     std::shared_ptr<const SymmetricOperator> covariance_;
     Eigen::VectorXd added_diagonal_;
@@ -303,18 +283,8 @@ private:
     Eigen::Index observation_block_ = 0;
     const char* preconditioner_kind_ = "pivot";
     Eigen::Index subspace_columns_ = 0;
-    bool eigen_spectrum_ = false;
-    bool build_preconditioner_ = true;
-    /// u in K = A + u u^T, applied after the equilibrated factor of A.
-    Eigen::VectorXd rank_one_;
-    /// Cholesky factor of the materialized action, in the physical units
-    /// the dense path returns. Empty when the eigenbasis was requested.
-    Eigen::MatrixXd factor_;
-    /// Rank of a completed factor when it is not stored as the Woodbury
-    /// factor. Negative leaves rank() on the pivoted-Cholesky factor.
-    /// The matrix-free path leaves this negative: a full factor is not a
-    /// silent substitute for the estimator.
-    Eigen::Index factor_rank_ = -1;
+    std::uint64_t resident_bytes_ = 0;
+    mutable std::uint64_t peak_bytes_ = 0;
     double variance_tolerance_ = 0.0;
     mutable std::optional<LanczosVarianceCache> variance_cache_;
 };

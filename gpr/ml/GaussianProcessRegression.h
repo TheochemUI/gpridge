@@ -2393,17 +2393,17 @@ public:
     /// residual of the last dense factor at this training order, the noise
     /// floor and the fit tolerances, undercuts the dense factor.
     enum class ObjectiveBackend { Auto, Dense, Krylov };
-    /// Dense Cholesky is the default and stays bit-identical. Operator is
-    /// preconditioned Krylov on a tiled matvec and does not store the Gram.
+    /// @brief Training linear solver. Dense Cholesky is the default and
+    /// stays bit-identical. Operator is preconditioned CG with stochastic
+    /// Lanczos quadrature on the pair-local Gram matvec and does not store
+    /// the Gram.
     enum class LinearSolver { DenseCholesky = 0, Operator = 1 };
-    /// In-core keeps the dense factor. Tiled writes a panel Cholesky of the
-    /// implicit Gram; the packed factor is not allocated.
-    enum class FactorStorage { InCore = 0, Tiled = 1 };
-    /// Select the objective backend. Dense is the default. Auto plans from a
-    /// dense factor. Krylov, including the explicit operator solver, pivots
-    /// its preconditioner to `rank`. Zero is the diagonal preconditioner.
-    /// -1 is adaptive and stays matrix-free: the rank and the Hutch++ probe
-    /// count grow until the tolerance, and stop short of a dense factor.
+    /// @brief Select the objective backend. Dense is the default. Auto plans
+    /// from a dense factor. Krylov, including the explicit operator solver,
+    /// pivots its preconditioner to `rank`. Zero is the diagonal
+    /// preconditioner. -1 is adaptive and stays matrix-free: the rank and the
+    /// Hutch++ probe count grow until the tolerance, and stop short of a dense
+    /// factor.
     void setObjectiveBackend(ObjectiveBackend backend, Eigen::Index rank = 0)
     {
         if (rank < -1)
@@ -2416,19 +2416,20 @@ public:
         krylov_objective_.covariance.reset();
         last_objective_theta_.resize(0);
     }
+    /// @brief Select the training linear solver and its operator settings.
+    ///
     /// `relative_residual` of zero derives the CG residual from the fit
-    /// tolerance. `probes` of zero keeps the tolerance-driven probe count.
-    /// `memory_budget` of zero with in-core storage leaves the factor in
-    /// memory; with tiled storage it selects the default panel budget.
-    /// `allow_dense` is the only switch that may replace a short matrix-free
-    /// estimate with the dense factor. It is off unless the caller sets it.
+    /// tolerance. `preconditioner_rank` of zero is the adaptive matrix-free
+    /// rank. `probes` is the floor of the residual probe count; zero leaves
+    /// the count to the tolerance alone. `allow_dense` is the only switch
+    /// that may replace a short matrix-free estimate with the dense factor,
+    /// and that replacement is logged. It is off unless the caller sets it.
     void setLinearSolver(LinearSolver solver, double relative_residual,
                          Eigen::Index preconditioner_rank, Eigen::Index probes,
-                         FactorStorage storage, double memory_budget,
                          bool allow_dense = false)
     {
         if (!(relative_residual >= 0.0) || preconditioner_rank < 0 ||
-            probes < 0 || !(memory_budget >= 0.0))
+            probes < 0)
             throw std::invalid_argument(
                 "linear solver settings must be nonnegative");
         if (solver == LinearSolver::Operator)
@@ -2443,23 +2444,25 @@ public:
         operator_relative_residual_ = relative_residual;
         operator_minimum_probes_ = probes;
         operator_allow_dense_ = allow_dense;
-        factor_storage_ = storage;
-        factor_memory_budget_ = memory_budget;
     }
-    /// The symmetric eigenbasis of the operator action. Off unless the
-    /// caller asks for it; the default factors that action.
-    void setOperatorEigenSpectrum(bool enabled) noexcept
-    {
-        operator_eigen_spectrum_ = enabled;
-    }
+    /// @brief The solver setLinearSolver selected.
     [[nodiscard]] LinearSolver linearSolver() const noexcept
     {
         return linear_solver_;
     }
-    /// Bytes the explicit operator path held for one Gram tile and the inputs.
+    /// @brief High-water bytes of the last operator objective and gradient:
+    /// the operator, its apply workspace, the preconditioner, the probes,
+    /// the CG blocks and the gradient's probe copies and derivative tiles.
     [[nodiscard]] std::uint64_t matrixFreeResidentBytes() const noexcept
     {
         return matrix_free_resident_bytes_;
+    }
+    /// @brief Residual probes of the last operator objective.
+    [[nodiscard]] Eigen::Index operatorResidualProbes() const noexcept
+    {
+        return krylov_objective_.solver
+                   ? krylov_objective_.solver->residualProbes()
+                   : 0;
     }
     void setObjectiveBackendForTesting(ObjectiveBackend backend,
                                        Eigen::Index rank = 0)
@@ -5093,21 +5096,20 @@ protected:
         Eigen::Index forced_rank = 0;
         std::shared_ptr<const EigenMatrix> covariance;
         std::shared_ptr<linalg::linop::KrylovCovarianceSolver> solver;
+        /// @brief The unpermuted pair-local Gram of the operator path; the
+        /// gradient contracts its derivative tiles with the probes.
+        std::shared_ptr<const linalg::linop::SymmetricOperator> kernel;
         Eigen::VectorXd theta;
         Eigen::VectorXd y;
     };
     KrylovObjectiveState krylov_objective_;
     ObjectiveBackend objective_backend_override_ = ObjectiveBackend::Dense;
     LinearSolver linear_solver_ = LinearSolver::DenseCholesky;
-    FactorStorage factor_storage_ = FactorStorage::InCore;
     double operator_relative_residual_ = 0.0;
     Eigen::Index operator_minimum_probes_ = 0;
     bool operator_allow_dense_ = false;
-    bool operator_eigen_spectrum_ = false;
     bool operator_refused_ = false;
-    double factor_memory_budget_ = 0.0;
     std::uint64_t matrix_free_resident_bytes_ = 0;
-    std::shared_ptr<linalg::linop::CovarianceSolver> tiled_factor_;
     /// Update the plan from the dense factor just formed at this order.
     void planObjectiveBackend(const EigenMatrix& x, const Eigen::VectorXd& y);
     [[nodiscard]] std::optional<Eigen::VectorXd> krylovAddedDiagonal(
@@ -5117,20 +5119,18 @@ protected:
     [[nodiscard]] std::optional<double> evaluateKrylovObjective(
         const Eigen::VectorXd& constant_update, const EigenMatrix& x,
         const Eigen::VectorXd& y);
-    /// Explicit Krylov, or the tiled exact factor of the same Gram the dense
-    /// path factors. Empty when the selection is the in-core dense default,
-    /// or when the layout cannot be applied as tiles. `geom` is the geometry
-    /// the caller is about to assemble; the tiled factor uses it so the
-    /// nugget, the noise and the constant rank-one update match that assembly.
+    /// @brief The explicit operator objective on the pair-local Gram, which is
+    /// never stored. Empty when the operator solver is not selected, or when
+    /// allow-dense handed a short estimate to the dense path after logging
+    /// it. NaN, with operator_refused_ set and the reason logged, when the
+    /// layout has no pair-local operator or the estimate stays short.
     [[nodiscard]] std::optional<double> evaluateImplicitTrainingObjective(
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-        const Eigen::VectorXd& y, const TrainingKernelGeometry* geom = nullptr);
-    /// Posterior of the full design. The quadrature certifies the estimate.
-    /// The weights are the triangular solve of that temporary Gram, which
-    /// is released; no factor is retained.
-    [[nodiscard]] bool conditionOperatorPosterior(const EigenMatrix& x,
-                                                  const Eigen::VectorXd& x_ind,
-                                                  const Eigen::VectorXd& y);
+        const Eigen::VectorXd& y);
+    /// @brief Sexpat gradient terms of the operator path, one
+    /// configuration-pair tile at a time against the solver's probes and
+    /// weights.
+    [[nodiscard]] bool evaluatePairLocalProbeGradient(FieldMatrixd& gdata);
     /// Gradient at the Krylov objective's parameters: its weights for the
     /// quadratic terms and its probes for every trace.
     void evaluateKrylovGradient(const EigenMatrix& x,

@@ -10,9 +10,13 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <limits>
+#include <sstream>
+#include <string>
 
 #include "../../../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../../../gpr/linalg/linop/Krylov.h"
@@ -88,7 +92,8 @@ struct Fixture {
     Eigen::VectorXd w;
 };
 
-void buildFixture(Fixture& f, double noise, double tolerance)
+void buildFixture(Fixture& f, double noise, double tolerance,
+                  int observations = 6)
 {
     const auto cfg = makeConfig();
     f.gp.initialize(makeParams(tolerance), cfg);
@@ -98,12 +103,12 @@ void buildFixture(Fixture& f, double noise, double tolerance)
     f.gp.getLikGaussian().setSigma2(noise);
     const Eigen::RowVectorXd base = cfg.positions.row(0);
     const Eigen::MatrixXd shifts =
-        gpr::linalg::linop::standardNormalProbes(6, base.size(), 7);
+        gpr::linalg::linop::standardNormalProbes(observations, base.size(), 7);
     gpr::Observation obs;
-    obs.R.resize(6, base.size());
-    obs.E.resize(6, 1);
-    obs.G.resize(6, base.size());
-    for (int i = 0; i < 6; ++i) {
+    obs.R.resize(observations, base.size());
+    obs.E.resize(observations, 1);
+    obs.G.resize(observations, base.size());
+    for (int i = 0; i < observations; ++i) {
         const Eigen::RowVectorXd r = base + 0.15 * shifts.row(i);
         obs.R.row(i) = r;
         obs.E(i, 0) = 0.5 * r.squaredNorm() + std::sin(r(3));
@@ -261,12 +266,12 @@ TEST(ObjectiveBackend,
             << j;
 }
 
-TEST(ObjectiveBackend, ExplicitKrylovDoesNotStoreTheGram)
+TEST(ObjectiveBackend, OperatorSolverDoesNotStoreTheGram)
 {
     Fixture f;
     buildFixture(f, 1e-2, 1e-2);
-    f.gp.setObjectiveBackendForTesting(
-        gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, 8);
+    f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
+                         0.0, 0, 0);
     const Evaluation result = evaluate(f);
     EXPECT_TRUE(std::isfinite(result.energy));
 #ifndef GPR_LINALG_SCALAPACK
@@ -352,3 +357,93 @@ TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
     (void)evaluate(f);
     EXPECT_EQ(inverseBuilds(f.gp), after_first + 1);
 }
+
+#ifndef GPR_LINALG_SCALAPACK
+namespace {
+
+using Solver = gpr::GaussianProcessRegression::LinearSolver;
+
+Eigen::Index residualProbesAt(double tolerance, Eigen::Index rank,
+                              Eigen::Index minimum)
+{
+    Fixture f;
+    buildFixture(f, 1e-1, tolerance);
+    f.gp.setLinearSolver(Solver::Operator, 0.0, rank, minimum);
+    const Evaluation e = evaluate(f);
+    EXPECT_TRUE(std::isfinite(e.energy));
+    EXPECT_TRUE(e.gradient.allFinite());
+    return f.gp.operatorResidualProbes();
+}
+
+#ifdef __linux__
+std::uint64_t statusBytes(const char* key)
+{
+    std::ifstream status("/proc/self/status");
+    std::string line;
+    const std::string prefix = std::string(key) + ":";
+    while (std::getline(status, line)) {
+        if (line.rfind(prefix, 0) != 0) continue;
+        std::istringstream fields(line.substr(prefix.size()));
+        std::uint64_t kibibytes = 0;
+        fields >> kibibytes;
+        return kibibytes * 1024;
+    }
+    return 0;
+}
+
+// Writing 5 to clear_refs resets the high-water mark to the current RSS.
+bool resetHighWater()
+{
+    std::ofstream clear("/proc/self/clear_refs");
+    clear << "5";
+    clear.flush();
+    return static_cast<bool>(clear);
+}
+#endif
+
+}  // namespace
+
+TEST(ObjectiveBackend, MinimumProbesRaisesTheResidualProbeCount)
+{
+    const Eigen::Index free = residualProbesAt(1e-1, 0, 0);
+    const Eigen::Index floored = residualProbesAt(1e-1, 0, 40);
+    EXPECT_LT(free, 40);
+    EXPECT_GE(floored, 40);
+}
+
+TEST(ObjectiveBackend, TighterToleranceDrawsMoreResidualProbes)
+{
+    // A fixed rank-4 preconditioner, so the variance is answered with
+    // probes rather than a larger factor. The count scales as 1/tol^2.
+    const Eigen::Index loose = residualProbesAt(3e-1, 4, 0);
+    const Eigen::Index tight = residualProbesAt(1e-1, 4, 0);
+    EXPECT_GT(loose, 2);
+    EXPECT_GT(tight, 4 * loose);
+}
+
+#ifdef __linux__
+TEST(ObjectiveBackend, OperatorSolverPeakMemoryStaysFarBelowTheGram)
+{
+    Fixture f;
+    buildFixture(f, 10.0, 1.0, 600);
+    f.gp.setLinearSolver(Solver::Operator, 0.0, 0, 0);
+    const auto n = static_cast<std::uint64_t>(f.y.size());
+    const std::uint64_t gram = n * n * sizeof(double);
+    ASSERT_TRUE(resetHighWater());
+    const std::uint64_t before = statusBytes("VmHWM");
+    ASSERT_GT(before, 0u);
+    const Evaluation e = evaluate(f);
+    const std::uint64_t grown = statusBytes("VmHWM") - before;
+    ASSERT_TRUE(std::isfinite(e.energy));
+    ASSERT_TRUE(e.gradient.allFinite());
+    EXPECT_EQ(f.gp.C.size(), 0);
+    EXPECT_EQ(f.gp.L.size(), 0);
+    const std::uint64_t reported = f.gp.matrixFreeResidentBytes();
+    EXPECT_GT(reported, 0u);
+    EXPECT_LT(reported, gram / 8);
+    EXPECT_LT(grown, gram / 8);
+    // Allocator rounding and page granularity on top of the accounting.
+    EXPECT_LE(grown, reported + (16ull << 20));
+}
+#endif
+#endif

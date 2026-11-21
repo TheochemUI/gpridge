@@ -69,17 +69,17 @@ public:
     }
     [[nodiscard]] bool valid() const noexcept { return valid_; }
 
-    /// Block-Jacobi base. `blocks` partition the order, each the matching
-    /// diagonal block of K. The low-rank term stays as it was. An empty
-    /// list restores the diagonal shift.
+    /// @brief Block-Jacobi base. `blocks` partition the order, each the
+    /// matching diagonal block of K. The low-rank term stays as it was. An
+    /// empty list restores the diagonal shift.
     void setBlockJacobi(std::vector<Eigen::MatrixXd> blocks);
     [[nodiscard]] bool blockJacobi() const noexcept
     {
         return !block_factors_.empty();
     }
 
-    /// P^{-1} X by Woodbury, with the block-Jacobi inverse in place of the
-    /// diagonal when that base is set.
+    /// @brief P^{-1} X by Woodbury, with the block-Jacobi inverse in place of
+    /// the diagonal when that base is set.
     [[nodiscard]] Eigen::MatrixXd solve(const Eigen::MatrixXd& X) const;
     /// P X.
     [[nodiscard]] Eigen::MatrixXd apply(const Eigen::MatrixXd& X) const;

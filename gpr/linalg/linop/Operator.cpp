@@ -182,12 +182,16 @@ double ShiftedOperator::applyFlops(Eigen::Index rhs) const
 
 CallbackOperator::CallbackOperator(Eigen::Index order, Apply apply,
                                    Eigen::VectorXd diagonal, Column column,
-                                   double flops_per_column)
+                                   double flops_per_column,
+                                   std::uint64_t resident_bytes,
+                                   std::uint64_t workspace_bytes_per_column)
     : order_(order),
       apply_(std::move(apply)),
       diagonal_(std::move(diagonal)),
       column_(std::move(column)),
-      flops_per_column_(flops_per_column)
+      flops_per_column_(flops_per_column),
+      resident_bytes_(resident_bytes),
+      workspace_bytes_per_column_(workspace_bytes_per_column)
 {
     if (order_ < 0 || diagonal_.size() != order_ || !apply_ || !column_ ||
         !(flops_per_column_ >= 0.0))
@@ -249,7 +253,6 @@ void requireApply(const Eigen::MatrixXd& X, Eigen::Index order)
         throw std::invalid_argument("operator apply has the wrong row count");
 }
 
-#if !defined(GPR_LINALG_KOKKOS)
 Eigen::Index tileRowsFor(Eigen::Index order, std::uint64_t tile_bytes,
                          std::uint64_t streams)
 {
@@ -262,7 +265,12 @@ Eigen::Index tileRowsFor(Eigen::Index order, std::uint64_t tile_bytes,
         rows = static_cast<std::uint64_t>(order);
     return static_cast<Eigen::Index>(rows);
 }
-#endif
+
+std::uint64_t doubles(Eigen::Index count) noexcept
+{
+    return static_cast<std::uint64_t>(std::max(count, Eigen::Index{0})) *
+           sizeof(double);
+}
 
 }  // namespace
 
@@ -557,6 +565,109 @@ double KroneckerOperator::applyFlops(Eigen::Index rhs) const
     // One product applies B to left.order() columns and A to right.order().
     return static_cast<double>(rhs) * (right_->applyFlops(left_->order()) +
                                        left_->applyFlops(right_->order()));
+}
+
+std::uint64_t DenseOperator::residentBytes() const noexcept
+{
+    return doubles(matrix_->size());
+}
+
+std::uint64_t DenseOperator::applyWorkspaceBytes(Eigen::Index) const noexcept
+{
+    return 0;
+}
+
+std::uint64_t ShiftedOperator::residentBytes() const noexcept
+{
+    return base_->residentBytes() + doubles(added_diagonal_.size()) +
+           doubles(rank_one_.size());
+}
+
+std::uint64_t ShiftedOperator::applyWorkspaceBytes(
+    Eigen::Index rhs) const noexcept
+{
+    return base_->applyWorkspaceBytes(rhs) +
+           (rank_one_.size() != 0 ? doubles(rhs) : 0);
+}
+
+std::uint64_t PermutedOperator::residentBytes() const noexcept
+{
+    return base_->residentBytes() +
+           static_cast<std::uint64_t>(permutation_.size()) *
+               sizeof(Eigen::Index);
+}
+
+std::uint64_t PermutedOperator::applyWorkspaceBytes(
+    Eigen::Index rhs) const noexcept
+{
+    return 2 * doubles(order() * rhs) + base_->applyWorkspaceBytes(rhs);
+}
+
+std::uint64_t CallbackOperator::residentBytes() const noexcept
+{
+    return doubles(diagonal_.size()) + resident_bytes_;
+}
+
+std::uint64_t CallbackOperator::applyWorkspaceBytes(
+    Eigen::Index rhs) const noexcept
+{
+    return workspace_bytes_per_column_ *
+           static_cast<std::uint64_t>(std::max(rhs, Eigen::Index{0}));
+}
+
+std::uint64_t SumOperator::residentBytes() const noexcept
+{
+    std::uint64_t bytes = 0;
+    for (const auto& term: terms_)
+        bytes += term->residentBytes();
+    return bytes;
+}
+
+std::uint64_t SumOperator::applyWorkspaceBytes(Eigen::Index rhs) const noexcept
+{
+    std::uint64_t term = 0;
+    for (const auto& t: terms_)
+        term = std::max(term, t->applyWorkspaceBytes(rhs));
+    return term + (terms_.size() > 1 ? doubles(order() * rhs) : 0);
+}
+
+std::uint64_t ScaleOperator::residentBytes() const noexcept
+{
+    return base_->residentBytes();
+}
+
+std::uint64_t ScaleOperator::applyWorkspaceBytes(
+    Eigen::Index rhs) const noexcept
+{
+    return base_->applyWorkspaceBytes(rhs);
+}
+
+std::uint64_t HadamardOperator::residentBytes() const noexcept
+{
+    return left_->residentBytes() + right_->residentBytes();
+}
+
+std::uint64_t HadamardOperator::applyWorkspaceBytes(Eigen::Index) const noexcept
+{
+    // Two tiles, and the columns a term without its own writeTile reads.
+    const Eigen::Index n = order();
+    const Eigen::Index tile = tileRowsFor(n, tile_bytes_, 2);
+    return 2 * doubles(tile * tile) + 2 * doubles(n) +
+           left_->applyWorkspaceBytes(1) + right_->applyWorkspaceBytes(1);
+}
+
+std::uint64_t KroneckerOperator::residentBytes() const noexcept
+{
+    return left_->residentBytes() + right_->residentBytes();
+}
+
+std::uint64_t KroneckerOperator::applyWorkspaceBytes(
+    Eigen::Index) const noexcept
+{
+    const Eigen::Index n = left_->order();
+    const Eigen::Index m = right_->order();
+    return 3 * doubles(n * m) + std::max(right_->applyWorkspaceBytes(n),
+                                         left_->applyWorkspaceBytes(m));
 }
 
 }  // namespace gpr::linalg::linop

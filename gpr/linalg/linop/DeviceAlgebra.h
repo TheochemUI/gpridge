@@ -25,31 +25,21 @@ namespace gpr::linalg::linop {
 class SymmetricOperator;
 class StationaryGramOperator;
 
-/// Device apply. Returns false when this build's backend is not Kokkos.
+/// @brief Device apply. Returns false when this build's backend is not Kokkos.
 /// Throws std::logic_error when the backend is Kokkos and `op` has no
 /// device kernel.
 bool applyOnKokkosDevice(const SymmetricOperator& op, const Eigen::MatrixXd& X,
                          Eigen::MatrixXd& Y);
 
-/// Fills one Gram tile on device and downloads it. Returns false when the
-/// backend is not Kokkos.
+/// @brief Fills one Gram tile on device and downloads it. Returns false when
+/// the backend is not Kokkos.
 bool kokkosFillStationaryTile(const StationaryGramOperator& op,
                               Eigen::Index row, Eigen::Index column,
                               Eigen::Index rows, Eigen::Index cols,
                               Eigen::MatrixXd& tile);
 
-/// Panel update, factorization and triangular substitution on device.
-/// Each returns false when the backend is not Kokkos. kokkosPanelFactor
-/// also returns false when a pivot is not positive. `backward` selects
-/// the upper substitution of the stored factor.
-bool kokkosSchurUpdate(Eigen::MatrixXd& panel, const Eigen::MatrixXd& trail);
-bool kokkosPanelFactor(Eigen::MatrixXd& panel, Eigen::Index columns,
-                       double& logdet);
-bool kokkosPanelSubstitute(Eigen::MatrixXd& y, const Eigen::MatrixXd& stored,
-                           Eigen::Index start, bool backward);
-
-/// Rank-k pivoted Cholesky on device. The pivot is a Kokkos argmax over the
-/// residual diagonal; the factor is downloaded once, after the search.
+/// @brief Rank-k pivoted Cholesky on device. The pivot is a Kokkos argmax over
+/// the residual diagonal; the factor is downloaded once, after the search.
 /// Returns false when this build has no device kernel for `kernel`.
 bool kokkosPartialPivotedCholesky(
     const SymmetricOperator& kernel,
@@ -65,7 +55,7 @@ struct ResidentCgReport {
     gpr::linalg::detail::TransferCounters result;
 };
 
-/// One diagonal-preconditioned CG solve and a reorthogonalised Lanczos
+/// @brief One diagonal-preconditioned CG solve and a reorthogonalised Lanczos
 /// log-determinant, then the negative log marginal likelihood. `solve`
 /// counts copies during the iteration and the quadrature; a resident run
 /// leaves it zero. The right-hand side and the operator data are `upload`.
@@ -76,7 +66,7 @@ ResidentCgReport residentConjugateGradientNlml(const SymmetricOperator& op,
                                                double tolerance,
                                                int max_iterations);
 
-/// One matrix-free pass. `fit`, `nlml`, `gradient`, `predict` and
+/// @brief One matrix-free pass. `fit`, `nlml`, `gradient`, `predict` and
 /// `variance` count host transfers made while that phase runs. The
 /// operator and the right-hand side are uploaded before them, and the
 /// solution is read back after them.

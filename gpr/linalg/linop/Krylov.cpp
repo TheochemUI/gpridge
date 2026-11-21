@@ -122,6 +122,21 @@ BatchSolve batchConjugateGradients(const SymmetricOperator& K,
     for (Eigen::Index j = 0; j < m; ++j)
         if (!(out.residual_norm(j) <= settings.tolerance(j)))
             out.converged = false;
+    // X, R, Z, D and KD, then the Woodbury solve's scaled block, its
+    // correction and its rank-sized inner block, then the step lists.
+    const auto blocks = static_cast<std::uint64_t>(n) *
+                        static_cast<std::uint64_t>(m) * sizeof(double);
+    std::uint64_t steps = 0;
+    for (Eigen::Index j = 0; j < m; ++j) {
+        const auto s = static_cast<std::size_t>(j);
+        steps += (out.step[s].capacity() + out.update[s].capacity()) *
+                 sizeof(double);
+    }
+    out.workspace_bytes = 7 * blocks +
+                          static_cast<std::uint64_t>(P.rank()) *
+                              static_cast<std::uint64_t>(m) * sizeof(double) +
+                          steps +
+                          3 * static_cast<std::uint64_t>(m) * sizeof(double);
     return out;
 #endif
 }
@@ -268,107 +283,6 @@ double conjugateGradientIterations(double kappa, double tolerance)
     if (tolerance >= 1.0) return 1.0;
     return std::max(1.0,
                     std::ceil(0.5 * std::sqrt(kappa) * std::log(2.0 / tolerance)));
-}
-
-ReorthogonalizedQuadrature reorthogonalizedLanczos(const Eigen::MatrixXd& K,
-                                                   const Eigen::MatrixXd& seed,
-                                                   const Eigen::VectorXd& y,
-                                                   std::uint64_t seed_bits)
-{
-    ReorthogonalizedQuadrature out;
-    const Eigen::Index n = K.rows();
-    if (K.cols() != n || y.size() != n || n <= 0 ||
-        (seed.size() != 0 && seed.rows() != n))
-        throw std::invalid_argument("reorthogonalised Lanczos dimension");
-    // The same power-of-two row units the dense factor uses. The Lanczos
-    // matrix is S K S with unit diagonal; the probes are scaled back, so
-    // the stored factorization is still K^{-1} and no factor is kept.
-    Eigen::MatrixXd matrix = K;
-    Eigen::VectorXd target = y;
-    Eigen::MatrixXd start_seed = seed;
-    Eigen::VectorXd row_scale = Eigen::VectorXd::Ones(n);
-    double log_row_scale = 0.0;
-    bool equilibrated = true;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double value = K(i, i);
-        if (!(value > 0.0) || !std::isfinite(value)) {
-            equilibrated = false;
-            break;
-        }
-        const int exponent = std::ilogb(value);
-        const int half = exponent >= 0 ? exponent / 2 : -((-exponent + 1) / 2);
-        row_scale(i) = std::scalbn(1.0, -half);
-        log_row_scale += std::log(row_scale(i));
-    }
-    if (!equilibrated) {
-        row_scale.setOnes();
-        log_row_scale = 0.0;
-    } else {
-        for (Eigen::Index j = 0; j < n; ++j) {
-            const double column_scale = row_scale(j);
-            target(j) *= column_scale;
-            if (start_seed.cols() > 0) start_seed.row(j) *= column_scale;
-            for (Eigen::Index i = 0; i < n; ++i)
-                matrix(i, j) = K(i, j) * row_scale(i) * column_scale;
-        }
-    }
-    // A Krylov basis that is required to span the order is an eigenbasis.
-    // The symmetric QR of the scaled matrix is that basis: full
-    // reorthogonalisation carried to dimension n, without a column-wise
-    // gemv. The pivoted factor seeds the preconditioner, not this spectrum,
-    // because every direction is already in the basis. No factor is kept.
-    (void)target;
-    (void)start_seed;
-    (void)seed_bits;
-    matrix = 0.5 * (matrix + matrix.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigen(matrix);
-    if (eigen.info() != Eigen::Success) return out;
-    out.steps = n;
-    Eigen::VectorXd lambda = eigen.eigenvalues();
-    const double lambda_max = lambda.cwiseAbs().maxCoeff();
-    const double floor = std::max(lambda_max, 1.0) *
-                         std::numeric_limits<double>::epsilon() *
-                         static_cast<double>(n);
-    for (Eigen::Index i = 0; i < n; ++i) {
-        if (lambda(i) < -floor) return out;
-        if (!(lambda(i) > floor)) lambda(i) = floor;
-    }
-    const Eigen::MatrixXd vectors = eigen.eigenvectors();
-    const double rel =
-        (matrix * vectors - vectors * lambda.asDiagonal()).norm() /
-        std::max(1.0, matrix.norm());
-    out.flops += 6.0 * static_cast<double>(n) * static_cast<double>(n) *
-                 static_cast<double>(n);
-    out.residual = rel;
-    // logdet(K) = logdet(S K S) - 2 sum log S_ii.
-    out.log_determinant = lambda.array().log().sum() - 2.0 * log_row_scale;
-    const double scale = std::sqrt(static_cast<double>(n));
-    const double inv_n = 1.0 / static_cast<double>(n);
-    out.probes = row_scale.asDiagonal() * (vectors * scale);
-    out.solutions = row_scale.asDiagonal() *
-                    (vectors * (lambda.cwiseInverse().asDiagonal() * scale));
-    // K^{-1} = S K_s^{-1} S = solutions * probes^T / n. A Schulz step on the
-    // physical matrix multiplies the eigen residual by the row-scale
-    // condition number and moves the hyperparameter step; the scaled
-    // eigenbasis is already the full reorthogonalisation, so the weights
-    // are that product and only the solution is polished against K.
-    out.solution.noalias() =
-        out.solutions * (out.probes.transpose() * y) * inv_n;
-    double previous_residual = std::numeric_limits<double>::infinity();
-    for (int correction = 0; correction < 8; ++correction) {
-        const Eigen::VectorXd solution_residual = y - K * out.solution;
-        const double norm = solution_residual.norm();
-        const double scale_now = std::max(1.0, K.norm() * out.solution.norm());
-        if (!(norm > 1e-14 * scale_now) || !(norm < 0.5 * previous_residual))
-            break;
-        previous_residual = norm;
-        out.solution.noalias() += out.solutions *
-                                  (out.probes.transpose() * solution_residual) *
-                                  inv_n;
-    }
-    out.complete =
-        std::isfinite(out.log_determinant) && out.solution.allFinite();
-    return out;
 }
 
 LanczosVarianceCache::LanczosVarianceCache(const SymmetricOperator& K,

@@ -14,7 +14,6 @@
 #include "../../../../gpr/linalg/linop/CovarianceSolver.h"
 #include "../../../../gpr/linalg/linop/Operator.h"
 #include "../../../../gpr/linalg/linop/StationaryGram.h"
-#include "../../../../gpr/linalg/linop/TiledFactor.h"
 
 namespace linop = gpr::linalg::linop;
 
@@ -177,47 +176,4 @@ TEST(StationaryGram, JointOrderAboveEightGibibytesStaysATile)
     EXPECT_EQ(joint.order(), geometries * 4);
     EXPECT_GT(joint.logicalGramBytes(), 8ull << 30);
     EXPECT_LT(joint.residentBytes(), 64ull << 20);
-}
-
-TEST(TiledFactor, PanelCholeskyMatchesEigenAndPlansThePackedCase)
-{
-    constexpr Eigen::Index n = 36;
-    Eigen::MatrixXd a(n, n);
-    for (Eigen::Index i = 0; i < n; ++i)
-        for (Eigen::Index j = 0; j < n; ++j)
-            a(i, j) = std::exp(-0.08 * static_cast<double>((i - j) * (i - j)));
-    a.diagonal().array() += 0.25;
-    linop::DenseOperator op(a);
-    const auto directory =
-        std::filesystem::temp_directory_path() / "gpridge-tiled-factor-test";
-    linop::TiledCholeskyFactor factor;
-    const std::uint64_t panel_bytes =
-        4ull * static_cast<std::uint64_t>(n) * sizeof(double);
-    ASSERT_TRUE(factor.factor(op, panel_bytes, directory));
-    EXPECT_LE(factor.residentHighWater(), factor.plan().resident_bytes);
-    EXPECT_GT(factor.plan().logical_packed_bytes, factor.residentHighWater());
-
-    Eigen::LLT<Eigen::MatrixXd> llt(a);
-    ASSERT_EQ(llt.info(), Eigen::Success);
-    const Eigen::MatrixXd lower = llt.matrixL();
-    const double dense_logdet = 2.0 * lower.diagonal().array().log().sum();
-    EXPECT_NEAR(factor.logDeterminant(), dense_logdet,
-                1e-8 * std::abs(dense_logdet));
-    const Eigen::VectorXd b = Eigen::VectorXd::LinSpaced(n, 0.2, 1.4);
-    const Eigen::VectorXd x = factor.solve(b);
-    EXPECT_LT((a * x - b).norm() / b.norm(), 1e-8);
-    EXPECT_LT((x - llt.solve(b)).norm() / b.norm(), 1e-8);
-
-    // 45 GiB is the packed factor the ledger measured. The factorization of
-    // that order is about 4.5e14 operations, so only the plan is evaluated.
-    constexpr std::uint64_t packed_target = 45ull << 30;
-    Eigen::Index order = 1;
-    while (static_cast<std::uint64_t>(order) *
-               (static_cast<std::uint64_t>(order) + 1) / 2 * sizeof(double) <
-           packed_target)
-        ++order;
-    const linop::TiledFactorPlan planned =
-        linop::planTiledFactor(order, linop::kDefaultPanelBytes);
-    EXPECT_GE(planned.logical_packed_bytes, packed_target);
-    EXPECT_LT(planned.resident_bytes * 1000, planned.logical_packed_bytes);
 }

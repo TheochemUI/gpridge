@@ -225,11 +225,18 @@ double StationaryGramOperator::applyFlops(Eigen::Index rhs) const
 
 std::uint64_t StationaryGramOperator::residentBytes() const noexcept
 {
+    return static_cast<std::uint64_t>(points_.size() + point_norm_.size() +
+                                      lengths_.size()) *
+           sizeof(double);
+}
+
+std::uint64_t StationaryGramOperator::applyWorkspaceBytes(
+    Eigen::Index) const noexcept
+{
     const std::uint64_t planned = static_cast<std::uint64_t>(tileRows()) *
                                   static_cast<std::uint64_t>(order()) *
                                   sizeof(double);
-    return static_cast<std::uint64_t>(points_.size()) * sizeof(double) +
-           std::max(tile_held_, planned);
+    return 2 * std::max(tile_held_, planned);
 }
 
 std::uint64_t StationaryGramOperator::logicalGramBytes() const noexcept

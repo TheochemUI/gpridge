@@ -27,7 +27,7 @@ struct BatchSolveSettings {
     Eigen::VectorXd tolerance;
     /// Operations after which the solve gives up unconverged.
     double flop_budget = 0.0;
-    /// Stop after this many steps even when the residual and the budget
+    /// @brief Stop after this many steps even when the residual and the budget
     /// allow more. The default is the order, which is CG's exact limit.
     Eigen::Index max_iterations = std::numeric_limits<Eigen::Index>::max();
 };
@@ -44,10 +44,13 @@ struct BatchSolve {
     int iterations = 0;
     double flops = 0.0;
     bool converged = false;
-    /// The flop budget stopped the solve before the residual tolerance.
+    /// @brief The flop budget stopped the solve before the residual tolerance.
     bool budget_exhausted = false;
-    /// Log and squared-log quadratures already reduced on device. Empty on
-    /// the host path, which builds them from `step` and `update`.
+    /// @brief Peak bytes the solve allocated: its blocks, the
+    /// preconditioner's temporaries and the step lists, not B or K.
+    std::uint64_t workspace_bytes = 0;
+    /// @brief Log and squared-log quadratures already reduced on device. Empty
+    /// on the host path, which builds them from `step` and `update`.
     std::vector<double> device_log;
     std::vector<double> device_log_squared;
 };
@@ -89,31 +92,6 @@ struct BatchSolve {
 /// number `kappa`: ceil(sqrt(kappa) log(2 / tolerance) / 2).
 [[nodiscard]] double conjugateGradientIterations(double kappa,
                                                  double tolerance);
-
-/// Fully reorthogonalised Lanczos of a symmetric matrix. The basis runs to
-/// the order, restarting in the orthogonal complement when a start vector
-/// is deficient, so the tridiagonal's eigenvalues are the eigenvalues of K.
-/// `seed` columns are added into the first start vector: that is the
-/// preconditioner subspace recycled into the Krylov space. The temporary
-/// matrix is the caller's; this function does not factor it.
-struct ReorthogonalizedQuadrature {
-    double log_determinant = std::numeric_limits<double>::quiet_NaN();
-    /// Conjugacy residual of the completed basis. Zero truncation error
-    /// once the basis spans the order; this is the roundoff that remains.
-    double residual = std::numeric_limits<double>::infinity();
-    bool complete = false;
-    Eigen::Index steps = 0;
-    Eigen::VectorXd solution;
-    /// Z = sqrt(n) V and W = sqrt(n) K^{-1} V for the eigenvector basis V.
-    /// The average of w_j^T M z_j is then tr(K^{-1} M).
-    Eigen::MatrixXd probes;
-    Eigen::MatrixXd solutions;
-    double flops = 0.0;
-};
-
-[[nodiscard]] ReorthogonalizedQuadrature reorthogonalizedLanczos(
-    const Eigen::MatrixXd& K, const Eigen::MatrixXd& seed,
-    const Eigen::VectorXd& y, std::uint64_t seed_bits);
 
 /// Lanczos basis of K from one start vector, kept with full
 /// reorthogonalisation so that the cached quadratic forms c^T Q T^{-1} Q^T c

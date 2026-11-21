@@ -821,7 +821,6 @@ gpr_optim_sources = files(
     'gpr/linalg/linop/Operator.cpp',
     'gpr/linalg/linop/Preconditioner.cpp',
     'gpr/linalg/linop/StationaryGram.cpp',
-    'gpr/linalg/linop/TiledFactor.cpp',
     'gpr/linalg/TeamFactor.cpp',
     'gpr/linalg/TeamEigen.cpp',
     'gpr/linalg/EnvironmentGpuExecutor.cpp',

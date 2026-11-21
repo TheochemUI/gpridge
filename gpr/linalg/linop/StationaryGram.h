@@ -21,12 +21,12 @@ enum class GramKind { Scalar, EnergyGradient };
 
 class StationaryGramOperator final : public SymmetricOperator {
 public:
-    /// `points` has one geometry per row. `length` is the isotropic scale.
-    /// `tile_bytes` bounds the kernel block a matvec may hold.
+    /// @brief `points` has one geometry per row. `length` is the isotropic
+    /// scale. `tile_bytes` bounds the kernel block a matvec may hold.
     StationaryGramOperator(Eigen::MatrixXd points, double variance,
                            double length, GramKind kind,
                            std::uint64_t tile_bytes = kDefaultTileBytes);
-    /// One positive length per coordinate. A single entry is broadcast.
+    /// @brief One positive length per coordinate. A single entry is broadcast.
     StationaryGramOperator(Eigen::MatrixXd points, double variance,
                            Eigen::VectorXd lengths, GramKind kind,
                            std::uint64_t tile_bytes = kDefaultTileBytes);
@@ -40,9 +40,14 @@ public:
     void writeTile(Eigen::Index row, Eigen::Index column, Eigen::Index rows,
                    Eigen::Index cols, Eigen::MatrixXd& tile) const override;
 
-    /// Points plus the largest tile this operator has formed.
-    [[nodiscard]] std::uint64_t residentBytes() const noexcept;
-    /// Bytes the dense Gram would occupy, whether or not it is allocated.
+    /// @brief The points, their squared norms and the lengths.
+    [[nodiscard]] std::uint64_t residentBytes() const noexcept override;
+    /// @brief One row tile and the exponential evaluated into it, at the
+    /// larger of the planned tile and the largest tile formed so far.
+    [[nodiscard]] std::uint64_t applyWorkspaceBytes(
+        Eigen::Index rhs) const noexcept override;
+    /// @brief Bytes the dense Gram would occupy, whether or not it is
+    /// allocated.
     [[nodiscard]] std::uint64_t logicalGramBytes() const noexcept;
     [[nodiscard]] GramKind kind() const noexcept
     {

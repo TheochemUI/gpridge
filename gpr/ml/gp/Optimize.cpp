@@ -321,7 +321,10 @@ struct CanonicalDistributedMapObjective {
 
 bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
 {
-    return typeid(*this) == typeid(GaussianProcessRegression);
+    // The cached training geometry stores O(n^2) distance and derivative
+    // fields; the operator solver builds its own O(n) pair-local geometry.
+    return typeid(*this) == typeid(GaussianProcessRegression) &&
+           objective_backend_override_ != ObjectiveBackend::Krylov;
 }
 
 namespace {
@@ -4177,22 +4180,17 @@ void GaussianProcessRegression::updateModelWithFullData(
     bool posterior_refreshed = false;
     const auto condition_on_rows = [&]() {
         posterior_refreshed = false;
-        // The subset search's operator is not the posterior. The eigen
-        // opt-in still conditions with the quadrature. The default factor
-        // is the dense Gram, below.
-        if (objective_backend_override_ == ObjectiveBackend::Krylov &&
-            operator_eigen_spectrum_) {
-            posterior_refreshed = conditionOperatorPosterior(
-                R_matrix, R_indices, energy_and_gradient);
-            is_decomposed_succesfully = posterior_refreshed;
-            return;
-        }
+        // The operator solver fits the hyperparameters only. The band force
+        // and the IRC model Hessian read the posterior's descriptor and
+        // inverse diagonal, which only the dense factor builds, so the
+        // posterior is always that factor of the same Gram.
         if (objective_backend_override_ == ObjectiveBackend::Krylov) {
-            // The band force and the IRC model Hessian read this posterior.
-            // Publishing the objective's private factor skips the descriptor
-            // and the inverse diagonal the dense posterior builds, and the
-            // mean force then leaves the dense band. The factor below is the
-            // same Gram and the same rank-one update.
+            if (report_level >= 1) {
+                log_man << "operator-posterior dense-factor order="
+                        << R_matrix.rows()
+                        << ": the operator solver fitted the hyperparameters; "
+                           "the posterior uses the dense Cholesky factor.\n";
+            }
             krylov_objective_.solver.reset();
             krylov_objective_.covariance.reset();
             is_decomposed_succesfully =

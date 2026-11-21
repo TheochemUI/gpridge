@@ -447,8 +447,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     // Newton warm start then accepts a step the fit never evaluated.
 #ifndef GPR_LINALG_SCALAPACK
     if (objective_backend_override_ == ObjectiveBackend::Krylov) {
-        const auto implicit =
-            evaluateImplicitTrainingObjective(x, x_ind, y, nullptr);
+        const auto implicit = evaluateImplicitTrainingObjective(x, x_ind, y);
         if (!implicit || !std::isfinite(*implicit))
             return std::numeric_limits<double>::quiet_NaN();
         double eprior = 0.0;
@@ -682,8 +681,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         };
 
 #ifndef GPR_LINALG_SCALAPACK
-    if (const auto implicit =
-            evaluateImplicitTrainingObjective(x, x_ind, y, &geom)) {
+    if (const auto implicit = evaluateImplicitTrainingObjective(x, x_ind, y)) {
         double eprior = 0.0;
         if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
         if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
@@ -960,7 +958,6 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     krylov_objective_.solver.reset();
     krylov_objective_.covariance.reset();
-    tiled_factor_.reset();
 #ifndef GPR_LINALG_SCALAPACK
     if (const auto krylov_data =
             evaluateKrylovObjective(constant_update, x, y)) {
@@ -1748,7 +1745,10 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 #endif
     TrainingKernelGeometry geometry;
     const TrainingKernelGeometry* handle = nullptr;
-    if (use_training_geometry_handle_) {
+    // The operator gradient reads only the pair-local geometry its solver
+    // holds; the cached block geometry is O(n^2).
+    if (use_training_geometry_handle_ &&
+        objective_backend_override_ != ObjectiveBackend::Krylov) {
         // Distances do not depend on theta. The fit's first evaluation
         // builds them; the gradient at that same theta applies them.
         handle = fitGeometryFor(x, x_ind);
@@ -1856,7 +1856,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         };
         if (objective_backend_override_ == ObjectiveBackend::Krylov &&
             !solver_matches())
-            (void)evaluateImplicitTrainingObjective(x, x_ind, y, training_geom);
+            (void)evaluateImplicitTrainingObjective(x, x_ind, y);
         if (solver_matches()) {
             evaluateKrylovGradient(x, x_ind, gradient, training_geom);
             return;
