@@ -22,6 +22,7 @@
 \alias{model_calibrate_loo}
 \alias{model_config_defaults}
 \alias{model_fit_iterations}
+\alias{model_fit_restarts}
 \alias{model_fit_stop_reason}
 \alias{model_jitter}
 \alias{model_n_lengthscales}
@@ -73,9 +74,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.14 wrappers}
+\title{Additional C API ABI 1.15 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.14) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.15) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -126,6 +127,7 @@ model_predict_hessian_action(model, query, direction, checked = TRUE)
 model_prediction_supported(model, query, checked = TRUE)
 model_prediction_factors(model, query, capacity = 1024L)
 model_fit_iterations(model)
+model_fit_restarts(model)
 model_fit_stop_reason(model)
 model_set_rff_features(model, n_features, force_tol_fraction = 0)
 model_rff_selection(model)

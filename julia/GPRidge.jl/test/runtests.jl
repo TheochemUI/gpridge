@@ -251,6 +251,13 @@ end
     expected_ml_iters = map_iters == 18 ? 28 : 18
     @test ml.optimizer_iterations == expected_ml_iters
     @test model_fit_iterations(model) == expected_ml_iters
+    @test model_fit_restarts(model) == 0
+    # Fifteen iterations stop the first start short of convergence.
+    restart_model = model_create(GPR_MODEL_GP)
+    model_init(restart_model, atoms; max_iter=15, report_level=0)
+    ml_restart = model_train_marginal_likelihood(restart_model, positions, energies, gradients)
+    @test model_fit_restarts(restart_model) == 1
+    @test ml_restart.optimizer_iterations == model_fit_iterations(restart_model)
     held_out = model_calibrate_forces(
         model, positions[1:1, :], gradients[1:1, :], 0.8
     )

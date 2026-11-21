@@ -854,6 +854,41 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
     fps_options.history = static_cast<int>(observation.R.rows());
     fps_options.latest_points = 0;
     optimize(observation);
+    int optimizer_restarts = 0;
+    if (failedOptimizer) {
+        // Safety net when the first start fails: if it did not reach a
+        // decomposed signal-dominated iterate, reseed covariance and noise
+        // scales from the observation's energy variance and descriptor
+        // spread; otherwise continue from the retained feasible iterate
+        // keeping its 3D quasi-Newton curvature memory.
+        const int first_pass_iterations = last_fit_iterations_;
+        if (!last_failed_fit_improved_ || !is_decomposed_succesfully ||
+            !(lik_gaussian->getSigma2() > 0.0 &&
+              lik_gaussian->getSigma2() < 1.0 &&
+              std::isfinite(lik_gaussian->getSigma2()))) {
+            const double noise_seed =
+                (jitter_sigma2 > 0.0 && std::isfinite(jitter_sigma2))
+                    ? std::max(1.0e-4, jitter_sigma2)
+                    : 1.0e-4;
+            // Reseeding installs the configured length-scale priors again.
+            auto prior_state = sexpat_cov_func->priorState();
+            setHyperparameters(observation, atoms_config, true, true, true);
+            sexpat_cov_func->restorePriorState(std::move(prior_state));
+            lik_gaussian->setSigma2(noise_seed);
+            sigma2 = trainingToPhysicalNoiseVariance(noise_seed);
+            invalidateLikelihoodNoiseDependentState();
+            scg_stalled_ = false;
+            scg_stall_scope_ = {};
+#ifdef USE_RGMIN
+            forgetRgminSessions();
+#endif
+        }
+        failedOptimizer = false;
+        ++optimizer_restarts;
+        optimize(observation);
+        last_fit_iterations_ += first_pass_iterations;
+    }
+    last_fit_restarts_ = optimizer_restarts;
     if (failedOptimizer)
         throw std::runtime_error(
             "prior-free marginal-likelihood optimizer did not converge");
@@ -895,6 +930,7 @@ GaussianProcessRegression::optimizeMarginalLikelihood(
         sexpat_cov_func->getLengthScaleRef().data(),
         sexpat_cov_func->getLengthScaleRef().size());
     report.iterations = last_fit_iterations_;
+    report.optimizer_restarts = optimizer_restarts;
     return report;
 }
 
@@ -3069,6 +3105,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 
     last_scg_exhausted_iteration_budget_ = false;
     last_fit_iterations_ = 0;
+    last_fit_restarts_ = 0;
     last_fit_stop_reason_ = "unset";
 #ifdef USE_RGMIN
     if (last_scg_fallback_used_) {

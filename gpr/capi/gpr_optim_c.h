@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 14
+#define GPR_C_ABI_MINOR 15
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -963,7 +963,10 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
  *
  * Every array extent is measured in doubles. `lengthscales_len` must hold the
  * value returned by gpr_model_n_lengthscales. This entry point installs the
- * fitted posterior exactly as gpr_model_train does.
+ * fitted posterior exactly as gpr_model_train does. When the first start does
+ * not converge the fit restarts once, still prior-free; the report's
+ * `optimizer_iterations` then covers both passes and gpr_model_fit_restarts
+ * returns 1.
  */
 int gpr_model_train_marginal_likelihood_checked(
     gpr_model_t model, const double* R, size_t R_len, const double* E,
@@ -977,8 +980,21 @@ int gpr_model_train_marginal_likelihood_checked(
  */
 void gpr_train_phase_reset(void);
 
-/** @brief Iterations the last train ran, or -1 when the model is missing. */
+/** @brief Iterations the last train ran, or -1 when the model is missing.
+ *
+ * After a restarted marginal-likelihood fit this sums both passes. */
 int gpr_model_fit_iterations(gpr_model_t model);
+/**
+ * @brief Restarts the last train needed (ABI 1.15).
+ *
+ * gpr_model_train_marginal_likelihood_checked restarts once when its first
+ * start fails to converge and reports 1; every other train reports 0. The
+ * count is also written when the restart fails and the fit returns
+ * GPR_ERR_OPTIMIZER. GPR_ERR_NULL_HANDLE for a NULL model and
+ * GPR_ERR_INVALID_ARG for an uninitialised model or a NULL `out`, which
+ * leave `*out` unwritten.
+ */
+int gpr_model_fit_restarts(gpr_model_t model, int* out);
 /**
  * @brief Why the last train stopped, as a static string.
  *

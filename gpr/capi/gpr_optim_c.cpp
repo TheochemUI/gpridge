@@ -1282,6 +1282,16 @@ int gpr_model_fit_iterations(gpr_model_t model)
     return model->model->lastFitIterations();
 }
 
+int gpr_model_fit_restarts(gpr_model_t model, int* out)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = model->model->lastFitRestarts();
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 const char* gpr_model_fit_stop_reason(gpr_model_t model)
 {
     if (!usable_or_null(__func__, "model", live_handles().models, model) ||

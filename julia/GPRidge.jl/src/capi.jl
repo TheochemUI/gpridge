@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 14
+const GPR_C_ABI_MINOR = 15
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -741,6 +741,12 @@ model_type(model::Model) =
 
 model_fit_iterations(model::Model) =
     Int(ccall((:gpr_model_fit_iterations, lib[]), Cint, (Ptr{Cvoid},), handle(model)))
+
+function model_fit_restarts(model::Model)
+    out = Ref{Cint}(0)
+    check(ccall((:gpr_model_fit_restarts, lib[]), Cint, (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
+    return Int(out[])
+end
 
 model_fit_stop_reason(model::Model) =
     unsafe_string(ccall((:gpr_model_fit_stop_reason, lib[]), Ptr{Cchar}, (Ptr{Cvoid},), handle(model)))

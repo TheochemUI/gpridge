@@ -197,7 +197,7 @@ test_that("a dimer search converges to the bond maximum", {
 
 test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
-  expect_identical(consts$GPR_C_ABI_MINOR, 14L)
+  expect_identical(consts$GPR_C_ABI_MINOR, 15L)
   expect_identical(consts$GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP, 12L)
   av <- abi_version()
   expect_identical(av$major, 1L)
@@ -272,6 +272,7 @@ test_that("ABI 1.13 HVP, support, RFF, uncertainty, certificate and minimize wor
   expected_ml_iters <- if (map_iters == 18L) 28L else 18L
   expect_identical(ml_after_train$optimizer_iterations, expected_ml_iters)
   expect_identical(model_fit_iterations(model), expected_ml_iters)
+  expect_identical(model_fit_restarts(model), 0L)
 
   morse_u <- function(pos, z) {
     d <- pos[4:6] - pos[1:3]
@@ -350,6 +351,19 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
   expect_gt(report$n_lengthscales, 0L)
   expect_identical(report$optimizer_iterations, expected_fresh_ml)
   expect_identical(model_fit_iterations(model), report$optimizer_iterations)
+  expect_identical(model_fit_restarts(model), 0L)
+
+  # Fifteen iterations stop the first start short of convergence; the
+  # reported iterations then cover both passes.
+  restart_model <- model_create("gp")
+  model_init(restart_model, atoms_simple(2L), max_iter = 15L, report_level = 0L)
+  restart_report <- model_train_marginal_likelihood(
+    restart_model, positions, energies, gradients
+  )
+  expect_identical(model_fit_restarts(restart_model), 1L)
+  expect_identical(
+    model_fit_iterations(restart_model), restart_report$optimizer_iterations
+  )
 
   held_out <- model_calibrate_forces(
     model, positions[1, , drop = FALSE],

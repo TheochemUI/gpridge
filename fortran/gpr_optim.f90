@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 14
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 15
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -1301,6 +1301,13 @@ module gpr_optim
       type(c_ptr), value :: model
     end function
 
+    integer(c_int) function c_gpr_model_fit_restarts(model, out) &
+        bind(C, name='gpr_model_fit_restarts')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: model
+      integer(c_int) :: out
+    end function
+
     type(c_ptr) function c_gpr_model_fit_stop_reason(model) &
         bind(C, name='gpr_model_fit_stop_reason')
       import :: c_ptr
@@ -1563,6 +1570,7 @@ module gpr_optim
     procedure :: prediction_supported => gpmodel_prediction_supported
     procedure :: prediction_factors => gpmodel_prediction_factors
     procedure :: fit_iterations => gpmodel_fit_iterations
+    procedure :: fit_restarts => gpmodel_fit_restarts
     procedure :: fit_stop_reason => gpmodel_fit_stop_reason
     procedure :: set_rff_features => gpmodel_set_rff_features
     procedure :: get_rff_selection => gpmodel_get_rff_selection
@@ -2159,6 +2167,20 @@ contains
     integer :: iters
     iters = int(c_gpr_model_fit_iterations(self%handle))
   end function
+
+  !> Restarts the last train needed: 1 after a restarted marginal-likelihood
+  !> fit, otherwise 0.
+  ! INTENT(INOUT) preserves the caller value when C rejects the handle.
+  subroutine gpmodel_fit_restarts(self, restarts, ierr)
+    class(GPModel), intent(in) :: self
+    integer, intent(inout) :: restarts
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc, c_restarts
+
+    rc = c_gpr_model_fit_restarts(self%handle, c_restarts)
+    if (rc == GPR_SUCCESS) restarts = int(c_restarts)
+    if (present(ierr)) ierr = int(rc)
+  end subroutine
 
   !> Why the last train stopped ("tolerances", "gradient", "budget", ...).
   function gpmodel_fit_stop_reason(self) result(reason)

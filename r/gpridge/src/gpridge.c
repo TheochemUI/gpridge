@@ -1716,6 +1716,14 @@ static SEXP gpridge_model_fit_iterations(SEXP model)
     return scalar_int(gpr_model_fit_iterations(as_model(model)));
 }
 
+static SEXP gpridge_model_fit_restarts(SEXP model)
+{
+    int value = 0;
+    int status = gpr_model_fit_restarts(as_model(model), &value);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return scalar_int(value);
+}
+
 static SEXP gpridge_model_fit_stop_reason(SEXP model)
 {
     return scalar_str(gpr_model_fit_stop_reason(as_model(model)));
@@ -2804,6 +2812,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_model_prediction_factors",
      (DL_FUNC)&gpridge_model_prediction_factors, 3},
     {"gpridge_model_fit_iterations", (DL_FUNC)&gpridge_model_fit_iterations, 1},
+    {"gpridge_model_fit_restarts", (DL_FUNC)&gpridge_model_fit_restarts, 1},
     {"gpridge_model_fit_stop_reason", (DL_FUNC)&gpridge_model_fit_stop_reason,
      1},
     {"gpridge_model_set_rff_features", (DL_FUNC)&gpridge_model_set_rff_features,
