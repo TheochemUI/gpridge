@@ -151,21 +151,18 @@ inline bool distributed_gemm_nn(
         return false;
 
     st.initialize();
-    C.resize(A.rows(), B.cols());
-    if (C.size() == 0) return true;
-    if (A.cols() == 0) {
-        C.setZero();
-        return true;
-    }
-    const Eigen::Index width = (B.cols() + st.nprocs() - 1) / st.nprocs();
-    const Eigen::Index start = std::min(B.cols(), st.myrank() * width);
-    const Eigen::Index count = std::min(width, B.cols() - start);
+    C.setZero(A.rows(), B.cols());
+    if (C.size() == 0 || A.cols() == 0) return true;
+    constexpr Eigen::Index kColTile = 64;
+    const Eigen::Index n_tiles = (B.cols() + kColTile - 1) / kColTile;
     const bool device_product = trainingProductConfigured();
     const bool global_device_product =
         device_product && std::min({A.rows(), A.cols(), B.cols()}) >= 128;
     int failed = 0;
     std::string failure;
-    if (count > 0) {
+    for (Eigen::Index tile = st.myrank(); tile < n_tiles; tile += st.nprocs()) {
+        const Eigen::Index start = tile * kColTile;
+        const Eigen::Index count = std::min(kColTile, B.cols() - start);
         try {
             auto output = C.middleCols(start, count);
             if (!global_device_product ||
@@ -175,6 +172,7 @@ inline bool distributed_gemm_nn(
         } catch (const std::exception& exception) {
             failed = 1;
             failure = exception.what();
+            break;
         }
     }
     // Every rank reaches the same error decision before the output gather.
@@ -187,15 +185,8 @@ inline bool distributed_gemm_nn(
                                      : failure);
     if (st.nprocs() == 1) return true;
 
-    std::vector<int> counts(st.nprocs()), displacements(st.nprocs());
-    for (int rank = 0; rank < st.nprocs(); ++rank) {
-        const Eigen::Index offset = std::min(B.cols(), rank * width);
-        const Eigen::Index columns = std::min(width, B.cols() - offset);
-        counts[rank] = static_cast<int>(A.rows() * columns);
-        displacements[rank] = static_cast<int>(A.rows() * offset);
-    }
-    MPI_Allgatherv(MPI_IN_PLACE, 0, MPI_DOUBLE, C.data(), counts.data(),
-                   displacements.data(), MPI_DOUBLE, st.world_comm());
+    replicate_owned_values(C.data(), static_cast<std::size_t>(C.size()),
+                           st.communication()->view());
     return true;
 }
 
@@ -657,7 +648,22 @@ inline bool distributed_symmetric_eigen(
     const bool valid = eigenvectors.rows() == n && eigenvectors.cols() == n &&
                        eigenvalues.size() == n && eigenvectors.allFinite() &&
                        eigenvalues.allFinite();
-    if (valid && driver_name != nullptr) *driver_name = selected_driver;
+    if (valid) {
+        for (int col = 0; col < n; ++col) {
+            Eigen::Index pivot = 0;
+            double best = -1.0;
+            for (Eigen::Index row = 0; row < n; ++row) {
+                const double mag = std::abs(eigenvectors(row, col));
+                if (mag > best) {
+                    best = mag;
+                    pivot = row;
+                }
+            }
+            if (eigenvectors(pivot, col) < 0.0)
+                eigenvectors.col(col) = -eigenvectors.col(col);
+        }
+        if (driver_name != nullptr) *driver_name = selected_driver;
+    }
     return valid;
 }
 
@@ -749,104 +755,190 @@ inline bool distributed_thin_svd_tsqr(
     st.initialize();
     MPI_Comm comm = st.world_comm();
     const int np = st.nprocs();
+    const int myrank = st.myrank();
     const int count = static_cast<int>(A_local.cols());
     const int k = std::min(nobs, N);
-
-    // 1. Local QR of A_local^T (count x nobs). R_local = upper-tri rloc x nobs.
-    const int rloc = std::min(count, nobs);
-    EigenMatrix R_local(rloc, nobs);
-    Eigen::HouseholderQR<EigenMatrix> qr_local;
-    if (count > 0) {
-        const EigenMatrix At = A_local.transpose();  // count x nobs
-        qr_local.compute(At);
-        R_local = qr_local.matrixQR()
-                      .topRows(rloc)
-                      .template triangularView<Eigen::Upper>();
+    if (k <= 0) {
+        U.resize(nobs, 0);
+        S.resize(0);
+        V.resize(N, 0);
+        return true;
     }
 
-    // 2. Gather the variable-height R factors and stack into R_all.
-    const int my_rows = rloc;
-    std::vector<int> rows_all(np);
-    MPI_Allgather(&my_rows, 1, MPI_INT, rows_all.data(), 1, MPI_INT, comm);
-    std::vector<int> elem_counts(np), elem_displs(np);
-    // MPI counts and displacements are int; rows_all is the same on every
-    // rank, so the check throws on all of them or on none.
-    std::int64_t stacked_elems = 0;
-    for (int i = 0; i < np; ++i)
-        stacked_elems += static_cast<std::int64_t>(rows_all[i]) * nobs;
+    std::vector<int> vrows(np, 0);
+    if (np > 1) {
+        MPI_Allgather(&count, 1, MPI_INT, vrows.data(), 1, MPI_INT, comm);
+    } else {
+        vrows[0] = count;
+    }
+    std::vector<int> col_offsets(np + 1, 0);
+    for (int r = 0; r < np; ++r)
+        col_offsets[r + 1] = col_offsets[r] + vrows[r];
+    if (col_offsets[np] != N) return false;
+
+    constexpr int kLeafCols = 64;
+    const int n_leaves = (N + kLeafCols - 1) / kLeafCols;
+    std::vector<int> leaf_r_rows(n_leaves, 0), leaf_r_offsets(n_leaves + 1, 0);
+    for (int leaf = 0; leaf < n_leaves; ++leaf) {
+        const int g0 = leaf * kLeafCols;
+        const int g1 = std::min(N, g0 + kLeafCols);
+        leaf_r_rows[leaf] = std::min(g1 - g0, nobs);
+        leaf_r_offsets[leaf + 1] = leaf_r_offsets[leaf] + leaf_r_rows[leaf];
+    }
+    const int total_rows = leaf_r_offsets[n_leaves];
+    const std::int64_t stacked_elems =
+        static_cast<std::int64_t>(total_rows) * nobs;
     if (exceedsLp64(stacked_elems))
         throw std::length_error("TSQR: stacked R factors of " +
                                 std::to_string(stacked_elems) +
                                 " entries exceed the MPI count range");
-    int total_rows = 0, total_elems = 0;
-    for (int i = 0; i < np; ++i) {
-        elem_displs[i] = total_elems;
-        elem_counts[i] = rows_all[i] * nobs;  // ColMajor rows_all[i] x nobs
-        total_elems += elem_counts[i];
-        total_rows += rows_all[i];
-    }
-    std::vector<double> rbuf(std::max(1, total_elems));
-    MPI_Allgatherv(R_local.data(), my_rows * nobs, MPI_DOUBLE, rbuf.data(),
-                   elem_counts.data(), elem_displs.data(), MPI_DOUBLE, comm);
-    EigenMatrix R_all(total_rows, nobs);
-    int roff = 0;
-    for (int i = 0; i < np; ++i) {
-        if (rows_all[i] == 0) continue;
-        R_all.block(roff, 0, rows_all[i], nobs) = Eigen::Map<const EigenMatrix>(
-            rbuf.data() + elem_displs[i], rows_all[i], nobs);
-        roff += rows_all[i];
-    }
-
-    // 3. Global R (nobs x nobs) then its dense SVD. U_A = V_R, S = singular.
-    Eigen::HouseholderQR<EigenMatrix> qr_all(R_all);
-    const EigenMatrix R_final = qr_all.matrixQR()
-                                    .topRows(std::min(total_rows, nobs))
-                                    .template triangularView<Eigen::Upper>();
-    Eigen::BDCSVD<EigenMatrix> svdR(R_final,
-                                    Eigen::ComputeThinU | Eigen::ComputeThinV);
-    S = svdR.singularValues().head(k);
-    U = svdR.matrixV().leftCols(k);  // U_A = V_R (nobs x k)
-
-    // 4. V = Q_local Q_stacked U_R, evaluated through Householder factors.
-    EigenMatrix stacked_vectors = EigenMatrix::Zero(total_rows, k);
-    stacked_vectors.topRows(k) = svdR.matrixU().leftCols(k);
-    stacked_vectors = (qr_all.householderQ() * stacked_vectors).eval();
-    int local_r_offset = 0;
-    for (int i = 0; i < st.myrank(); ++i)
-        local_r_offset += rows_all[i];
-    EigenMatrix V_local(count, k);
-    if (count > 0) {
-        EigenMatrix local_vectors = EigenMatrix::Zero(count, k);
-        local_vectors.topRows(rloc) =
-            stacked_vectors.middleRows(local_r_offset, rloc);
-        V_local = qr_local.householderQ() * local_vectors;
-    }
-    std::vector<int> vrows(np), vcounts(np), vdispls(np);
-    MPI_Allgather(&count, 1, MPI_INT, vrows.data(), 1, MPI_INT, comm);
-    std::int64_t gathered_elems = 0;
-    for (int i = 0; i < np; ++i)
-        gathered_elems += static_cast<std::int64_t>(vrows[i]) * k;
+    const std::int64_t gathered_elems = static_cast<std::int64_t>(N) * k;
     if (exceedsLp64(gathered_elems))
         throw std::length_error("TSQR: right singular vectors of " +
                                 std::to_string(gathered_elems) +
                                 " entries exceed the MPI count range");
-    int vtot = 0;
-    for (int i = 0; i < np; ++i) {
-        vdispls[i] = vtot;
-        vcounts[i] = vrows[i] * k;
-        vtot += vcounts[i];
+
+    // Route columns from rank-contiguous input blocks into fixed 64-mode leaves
+    // so every leaf QR factor is independent of np.
+    std::vector<EigenMatrix> my_leaf_cols;
+    std::vector<int> my_leaves;
+    for (int leaf = myrank; leaf < n_leaves; leaf += np) {
+        const int g0 = leaf * kLeafCols;
+        const int g1 = std::min(N, g0 + kLeafCols);
+        my_leaves.push_back(leaf);
+        my_leaf_cols.emplace_back(nobs, g1 - g0);
     }
-    std::vector<double> vbuf(std::max(1, vtot));
-    MPI_Allgatherv(V_local.data(), count * k, MPI_DOUBLE, vbuf.data(),
-                   vcounts.data(), vdispls.data(), MPI_DOUBLE, comm);
-    V.resize(N, k);
-    int vroff =
-        0;  // contiguous mode-row offset (col_block_range is contiguous)
-    for (int i = 0; i < np; ++i) {
-        if (vrows[i] == 0) continue;
-        V.block(vroff, 0, vrows[i], k) = Eigen::Map<const EigenMatrix>(
-            vbuf.data() + vdispls[i], vrows[i], k);
-        vroff += vrows[i];
+
+    if (np == 1) {
+        for (std::size_t idx = 0; idx < my_leaves.size(); ++idx) {
+            const int leaf = my_leaves[idx];
+            const int g0 = leaf * kLeafCols;
+            const int len = static_cast<int>(my_leaf_cols[idx].cols());
+            my_leaf_cols[idx] = A_local.middleCols(g0, len);
+        }
+    } else {
+        std::vector<int> send_cols(np, 0), recv_cols(np, 0);
+        const int my_g0 = col_offsets[myrank];
+        const int my_g1 = col_offsets[myrank + 1];
+        for (int g = my_g0; g < my_g1; ++g)
+            ++send_cols[(g / kLeafCols) % np];
+        for (int src = 0; src < np; ++src) {
+            for (int g = col_offsets[src]; g < col_offsets[src + 1]; ++g) {
+                if ((g / kLeafCols) % np == myrank) ++recv_cols[src];
+            }
+        }
+        std::vector<int> send_counts(np, 0), send_displs(np, 0);
+        std::vector<int> recv_counts(np, 0), recv_displs(np, 0);
+        int send_total = 0, recv_total = 0;
+        for (int r = 0; r < np; ++r) {
+            if (exceedsLp64(static_cast<std::int64_t>(send_total) +
+                            static_cast<std::int64_t>(send_cols[r]) * nobs) ||
+                exceedsLp64(static_cast<std::int64_t>(recv_total) +
+                            static_cast<std::int64_t>(recv_cols[r]) * nobs))
+                throw std::length_error(
+                    "TSQR: leaf redistribution exceeds the MPI count range");
+            send_displs[r] = send_total;
+            send_counts[r] = send_cols[r] * nobs;
+            send_total += send_counts[r];
+            recv_displs[r] = recv_total;
+            recv_counts[r] = recv_cols[r] * nobs;
+            recv_total += recv_counts[r];
+        }
+        std::vector<double> send_buf(std::max(1, send_total), 0.0);
+        std::vector<int> cursor = send_displs;
+        for (int g = my_g0; g < my_g1; ++g) {
+            const int dst = (g / kLeafCols) % np;
+            std::copy_n(A_local.col(g - my_g0).data(), nobs,
+                        send_buf.data() + cursor[dst]);
+            cursor[dst] += nobs;
+        }
+        std::vector<double> recv_buf(std::max(1, recv_total), 0.0);
+        MPI_Alltoallv(send_buf.data(), send_counts.data(), send_displs.data(),
+                      MPI_DOUBLE, recv_buf.data(), recv_counts.data(),
+                      recv_displs.data(), MPI_DOUBLE, comm);
+
+        int rpos = 0;
+        for (int src = 0; src < np; ++src) {
+            for (int g = col_offsets[src]; g < col_offsets[src + 1]; ++g) {
+                const int leaf = g / kLeafCols;
+                if (leaf % np != myrank) continue;
+                const std::size_t local_leaf =
+                    static_cast<std::size_t>((leaf - myrank) / np);
+                const int col_in_leaf = g - leaf * kLeafCols;
+                std::copy_n(recv_buf.data() + rpos, nobs,
+                            my_leaf_cols[local_leaf].col(col_in_leaf).data());
+                rpos += nobs;
+            }
+        }
+    }
+
+    // 1. Fixed-leaf QR of each owned leaf^T and canonical stacking into R_all.
+    EigenMatrix R_all = EigenMatrix::Zero(total_rows, nobs);
+    std::vector<Eigen::HouseholderQR<EigenMatrix>> qr_leaves(my_leaves.size());
+    for (std::size_t idx = 0; idx < my_leaves.size(); ++idx) {
+        const int leaf = my_leaves[idx];
+        const int rloc = leaf_r_rows[leaf];
+        const EigenMatrix At = my_leaf_cols[idx].transpose();
+        qr_leaves[idx].compute(At);
+        R_all.middleRows(leaf_r_offsets[leaf], rloc) =
+            qr_leaves[idx]
+                .matrixQR()
+                .topRows(rloc)
+                .template triangularView<Eigen::Upper>();
+    }
+    if (np > 1) {
+        replicate_owned_values(R_all.data(),
+                               static_cast<std::size_t>(R_all.size()),
+                               st.communication()->view());
+    }
+
+    // 2. Global R then its dense SVD with deterministic singular-vector signs.
+    Eigen::HouseholderQR<EigenMatrix> qr_all(R_all);
+    const int r_final_rows = std::min(total_rows, nobs);
+    const EigenMatrix R_final = qr_all.matrixQR()
+                                    .topRows(r_final_rows)
+                                    .template triangularView<Eigen::Upper>();
+    Eigen::BDCSVD<EigenMatrix> svdR(R_final,
+                                    Eigen::ComputeThinU | Eigen::ComputeThinV);
+    S = svdR.singularValues().head(k);
+    U = svdR.matrixV().leftCols(k);
+    EigenMatrix U_R = svdR.matrixU().leftCols(k);
+    for (int col = 0; col < k; ++col) {
+        Eigen::Index pivot = 0;
+        double best = -1.0;
+        for (Eigen::Index row = 0; row < U.rows(); ++row) {
+            const double mag = std::abs(U(row, col));
+            if (mag > best) {
+                best = mag;
+                pivot = row;
+            }
+        }
+        if (U(pivot, col) < 0.0) {
+            U.col(col) = -U.col(col);
+            U_R.col(col) = -U_R.col(col);
+        }
+    }
+
+    // 3. V = Q_leaf Q_stacked U_R assembled into global mode rows.
+    EigenMatrix stacked_vectors = EigenMatrix::Zero(total_rows, k);
+    stacked_vectors.topRows(U_R.rows()) = U_R;
+    stacked_vectors = (qr_all.householderQ() * stacked_vectors).eval();
+
+    V.setZero(N, k);
+    for (std::size_t idx = 0; idx < my_leaves.size(); ++idx) {
+        const int leaf = my_leaves[idx];
+        const int g0 = leaf * kLeafCols;
+        const int leaf_len = static_cast<int>(my_leaf_cols[idx].cols());
+        const int rloc = leaf_r_rows[leaf];
+        EigenMatrix local_vectors = EigenMatrix::Zero(leaf_len, k);
+        local_vectors.topRows(rloc) =
+            stacked_vectors.middleRows(leaf_r_offsets[leaf], rloc);
+        V.middleRows(g0, leaf_len) =
+            qr_leaves[idx].householderQ() * local_vectors;
+    }
+    if (np > 1) {
+        replicate_owned_values(V.data(), static_cast<std::size_t>(V.size()),
+                               st.communication()->view());
     }
     return true;
 }
@@ -1079,7 +1171,7 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one, &one,
                                      descriptor, &info);
     if (info != 0) return Eigen::VectorXd{};
-    Eigen::VectorXd diagonal = Eigen::VectorXd::Zero(order);
+    std::vector<ExactSum> exact_diagonal(static_cast<std::size_t>(order));
     for (int column = 0; column < columns; ++column) {
         const int global_column = st.global_index_for_local(
             column, st.block_size(), st.mycol(), st.npcol());
@@ -1090,12 +1182,16 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
             if (global_row < global_column || global_row >= order) continue;
             const double value =
                 work[row + static_cast<std::size_t>(column) * stride];
-            diagonal(global_column) += value * value;
+            exact_diagonal[static_cast<std::size_t>(global_column)].addProduct(
+                value, value);
         }
     }
     if (st.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), order, MPI_DOUBLE, MPI_SUM,
-                      st.world_comm());
+        exact_sum_bcast(exact_diagonal.data(), order,
+                        st.communication()->view());
+    Eigen::VectorXd diagonal(order);
+    for (int i = 0; i < order; ++i)
+        diagonal(i) = exact_diagonal[static_cast<std::size_t>(i)].value();
     return diagonal;
 #else
     int desc_identity[9];

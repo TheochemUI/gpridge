@@ -1079,7 +1079,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     Eigen::MatrixXd diag, contraction_piece;
                     Eigen::VectorXd part;
                     std::vector<int> row_lane, col_lane;
-                    if (_mpi_st.reproducible()) {
+                    if (!linalg::unconstrainedLibraryReductions()) {
                         if (tile_size >
                             std::numeric_limits<std::int64_t>::max() /
                                 sizeof(double) / tile_size)
@@ -1125,7 +1125,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             weight, part(p));
                                 }
                             };
-                            if (_mpi_st.reproducible()) {
+                            if (!linalg::unconstrainedLibraryReductions()) {
                                 // Two logical lanes per axis fix the rounding
                                 // partition of the factor blocks. The physical
                                 // grid moves complete observations; ExactSum
