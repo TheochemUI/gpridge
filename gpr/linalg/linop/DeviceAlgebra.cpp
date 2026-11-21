@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "JacobiEigen.h"
 #include "Krylov.h"
 #include "Operator.h"
 #include "Preconditioner.h"
@@ -35,22 +36,6 @@ bool applyOnKokkosDevice(const SymmetricOperator&, const Eigen::MatrixXd&,
 bool kokkosFillStationaryTile(const StationaryGramOperator&, Eigen::Index,
                               Eigen::Index, Eigen::Index, Eigen::Index,
                               Eigen::MatrixXd&)
-{
-    return false;
-}
-
-bool kokkosSchurUpdate(Eigen::MatrixXd&, const Eigen::MatrixXd&)
-{
-    return false;
-}
-
-bool kokkosPanelFactor(Eigen::MatrixXd&, Eigen::Index, double&)
-{
-    return false;
-}
-
-bool kokkosPanelSubstitute(Eigen::MatrixXd&, const Eigen::MatrixXd&,
-                           Eigen::Index, bool)
 {
     return false;
 }
@@ -678,93 +663,6 @@ Vector makeVector(int n, const char* label)
     return Vector(std::string(label), static_cast<std::size_t>(n));
 }
 
-template <class MatrixView>
-KOKKOS_INLINE_FUNCTION void jacobiEigen(MatrixView A, MatrixView V, int k)
-{
-    for (int sweep = 0; sweep < 32; ++sweep) {
-        for (int p = 0; p < k; ++p) {
-            for (int q = p + 1; q < k; ++q) {
-                const double apq = A(p, q);
-                const double app = A(p, p);
-                const double aqq = A(q, q);
-                if (Kokkos::abs(apq) <=
-                    1e-15 * (Kokkos::abs(app) + Kokkos::abs(aqq) + 1.0))
-                    continue;
-                const double tau = (aqq - app) / (2.0 * apq);
-                const double root = Kokkos::sqrt(1.0 + tau * tau);
-                const double t =
-                    tau >= 0.0 ? 1.0 / (tau + root) : -1.0 / (-tau + root);
-                const double c = 1.0 / Kokkos::sqrt(1.0 + t * t);
-                const double s = t * c;
-                A(p, q) = 0.0;
-                A(q, p) = 0.0;
-                A(p, p) = c * c * app - 2.0 * s * c * apq + s * s * aqq;
-                A(q, q) = s * s * app + 2.0 * s * c * apq + c * c * aqq;
-                for (int r = 0; r < k; ++r) {
-                    if (r == p || r == q) continue;
-                    const double arp = A(r, p);
-                    const double arq = A(r, q);
-                    const double next_p = c * arp - s * arq;
-                    const double next_q = s * arp + c * arq;
-                    A(r, p) = next_p;
-                    A(p, r) = next_p;
-                    A(r, q) = next_q;
-                    A(q, r) = next_q;
-                }
-                for (int r = 0; r < k; ++r) {
-                    const double vip = V(r, p);
-                    const double viq = V(r, q);
-                    V(r, p) = c * vip - s * viq;
-                    V(r, q) = s * vip + c * viq;
-                }
-            }
-        }
-    }
-}
-
-template <class MatrixView, class VectorView>
-KOKKOS_INLINE_FUNCTION void jacobiFirstRow(MatrixView A, VectorView first,
-                                           int k)
-{
-    for (int sweep = 0; sweep < 32; ++sweep) {
-        for (int p = 0; p < k; ++p) {
-            for (int q = p + 1; q < k; ++q) {
-                const double apq = A(p, q);
-                const double app = A(p, p);
-                const double aqq = A(q, q);
-                if (Kokkos::abs(apq) <=
-                    1e-15 * (Kokkos::abs(app) + Kokkos::abs(aqq) + 1.0))
-                    continue;
-                const double tau = (aqq - app) / (2.0 * apq);
-                const double root = Kokkos::sqrt(1.0 + tau * tau);
-                const double t =
-                    tau >= 0.0 ? 1.0 / (tau + root) : -1.0 / (-tau + root);
-                const double c = 1.0 / Kokkos::sqrt(1.0 + t * t);
-                const double s = t * c;
-                A(p, q) = 0.0;
-                A(q, p) = 0.0;
-                A(p, p) = c * c * app - 2.0 * s * c * apq + s * s * aqq;
-                A(q, q) = s * s * app + 2.0 * s * c * apq + c * c * aqq;
-                for (int r = 0; r < k; ++r) {
-                    if (r == p || r == q) continue;
-                    const double arp = A(r, p);
-                    const double arq = A(r, q);
-                    const double next_p = c * arp - s * arq;
-                    const double next_q = s * arp + c * arq;
-                    A(r, p) = next_p;
-                    A(p, r) = next_p;
-                    A(r, q) = next_q;
-                    A(q, r) = next_q;
-                }
-                const double vip = first(p);
-                const double viq = first(q);
-                first(p) = c * vip - s * viq;
-                first(q) = s * vip + c * viq;
-            }
-        }
-    }
-}
-
 struct CgBuffers {
     Matrix X;
     Vector residual;
@@ -1043,21 +941,9 @@ void quadratureFromCg(const CgBuffers& cg, Vector& log_value,
                         A(i + 1, i) = off;
                     }
                 }
-                jacobiFirstRow(A, first, k);
                 double log_sum = 0.0;
                 double log2_sum = 0.0;
-                for (int i = 0; i < k; ++i) {
-                    const double eig = A(i, i);
-                    if (!(eig > 0.0)) {
-                        log_value(c) = Kokkos::nan("");
-                        log_squared(c) = Kokkos::nan("");
-                        return;
-                    }
-                    const double l = Kokkos::log(eig);
-                    const double weight = first(i) * first(i);
-                    log_sum += weight * l;
-                    log2_sum += weight * l * l;
-                }
+                jacobiLogQuadrature(A, k, first, log_sum, log2_sum);
                 log_value(c) = initial(c) * log_sum;
                 log_squared(c) = initial(c) * log2_sum;
             });
@@ -1162,7 +1048,6 @@ void lanczosLogDet(const Node& op, int n, const Vector& dest)
         }
     }
     Matrix A = makeMatrix(n, n, "lanczos-A");
-    Matrix V = makeMatrix(n, n, "lanczos-V");
     Kokkos::parallel_for(
         "lanczos-jacobi", Kokkos::RangePolicy<Exec>(0, 1),
         KOKKOS_LAMBDA(const int) {
@@ -1174,10 +1059,8 @@ void lanczosLogDet(const Node& op, int n, const Vector& dest)
                     break;
             }
             for (int i = 0; i < n; ++i)
-                for (int j = 0; j < n; ++j) {
+                for (int j = 0; j < n; ++j)
                     A(i, j) = 0.0;
-                    V(i, j) = i == j ? 1.0 : 0.0;
-                }
             for (int i = 0; i < rank; ++i) {
                 A(i, i) = alpha(i);
                 if (i + 1 < rank) {
@@ -1185,17 +1068,7 @@ void lanczosLogDet(const Node& op, int n, const Vector& dest)
                     A(i + 1, i) = beta(i);
                 }
             }
-            jacobiEigen(A, V, rank);
-            double sum = 0.0;
-            for (int i = 0; i < rank; ++i) {
-                const double eig = A(i, i);
-                if (!(eig > 0.0)) {
-                    dest(0) = Kokkos::nan("");
-                    return;
-                }
-                sum += Kokkos::log(eig);
-            }
-            dest(0) = sum;
+            dest(0) = jacobiLogDet(A, rank);
         });
 }
 
@@ -1249,123 +1122,6 @@ bool kokkosFillStationaryTile(const StationaryGramOperator& op,
     applyNode(node, probe, image);
     const Eigen::MatrixXd full = downloadMatrix(image, &ignored);
     tile = full.block(r0, 0, nr, nc);
-    return true;
-}
-
-bool kokkosSchurUpdate(Eigen::MatrixXd& panel, const Eigen::MatrixXd& trail)
-{
-    ensureKokkos();
-    if (trail.size() == 0) return true;
-    TransferCounters ignored;
-    Matrix a = uploadMatrix(panel, &ignored, "panel");
-    Matrix t = uploadMatrix(trail, &ignored, "trail");
-    const int height = static_cast<int>(a.extent(0));
-    const int columns = static_cast<int>(a.extent(1));
-    const int rank = static_cast<int>(t.extent(1));
-    const int work = entries(height, columns);
-    Kokkos::parallel_for(
-        "panel-schur", Kokkos::RangePolicy<Exec>(0, work),
-        KOKKOS_LAMBDA(const int id) {
-            const int j = id / height;
-            const int i = id - j * height;
-            double sum = 0.0;
-            for (int k = 0; k < rank; ++k)
-                sum += t(i, k) * t(j, k);
-            a(i, j) -= sum;
-        });
-    panel = downloadMatrix(a, &ignored);
-    return true;
-}
-
-bool kokkosPanelFactor(Eigen::MatrixXd& panel, Eigen::Index columns,
-                       double& logdet)
-{
-    ensureKokkos();
-    TransferCounters ignored;
-    Matrix a = uploadMatrix(panel, &ignored, "panel-factor");
-    const int height = static_cast<int>(a.extent(0));
-    const int width = asInt(columns, "panel width");
-    Vector status = makeVector(2, "panel-status");
-    Kokkos::parallel_for(
-        "panel-cholesky", Kokkos::RangePolicy<Exec>(0, 1),
-        KOKKOS_LAMBDA(const int) {
-            status(0) = 1.0;
-            status(1) = 0.0;
-            for (int j = 0; j < width; ++j) {
-                double diag = a(j, j);
-                for (int k = 0; k < j; ++k)
-                    diag -= a(j, k) * a(j, k);
-                if (!(diag > 0.0)) {
-                    status(0) = 0.0;
-                    return;
-                }
-                a(j, j) = Kokkos::sqrt(diag);
-                status(1) += 2.0 * Kokkos::log(a(j, j));
-                for (int i = j + 1; i < height; ++i) {
-                    double off = a(i, j);
-                    for (int k = 0; k < j; ++k)
-                        off -= a(i, k) * a(j, k);
-                    a(i, j) = off / a(j, j);
-                }
-                for (int i = 0; i < j; ++i)
-                    a(i, j) = 0.0;
-            }
-        });
-    if (!(downloadScalar(status, &ignored) > 0.0)) return false;
-    auto log_view = Kokkos::subview(status, 1);
-    auto host =
-        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, log_view);
-    ignored.scalar_device_to_host_bytes += sizeof(double);
-    logdet += host();
-    panel = downloadMatrix(a, &ignored);
-    return true;
-}
-
-bool kokkosPanelSubstitute(Eigen::MatrixXd& y, const Eigen::MatrixXd& stored,
-                           Eigen::Index start, bool backward)
-{
-    ensureKokkos();
-    TransferCounters ignored;
-    Matrix rhs = uploadMatrix(y, &ignored, "panel-rhs");
-    Matrix factor = uploadMatrix(stored, &ignored, "panel-factor-stored");
-    const int s = asInt(start, "panel start");
-    const int w = static_cast<int>(factor.extent(1));
-    const int height = static_cast<int>(factor.extent(0));
-    const int cols = static_cast<int>(rhs.extent(1));
-    Kokkos::parallel_for(
-        "panel-substitute", Kokkos::RangePolicy<Exec>(0, 1),
-        KOKKOS_LAMBDA(const int) {
-            for (int c = 0; c < cols; ++c) {
-                if (!backward) {
-                    for (int j = 0; j < w; ++j) {
-                        double sum = rhs(s + j, c);
-                        for (int k = 0; k < j; ++k)
-                            sum -= factor(j, k) * rhs(s + k, c);
-                        rhs(s + j, c) = sum / factor(j, j);
-                    }
-                    for (int i = w; i < height; ++i) {
-                        double sum = 0.0;
-                        for (int k = 0; k < w; ++k)
-                            sum += factor(i, k) * rhs(s + k, c);
-                        rhs(s + i, c) -= sum;
-                    }
-                } else {
-                    for (int k = 0; k < w; ++k) {
-                        double sum = 0.0;
-                        for (int i = w; i < height; ++i)
-                            sum += factor(i, k) * rhs(s + i, c);
-                        rhs(s + k, c) -= sum;
-                    }
-                    for (int j = w - 1; j >= 0; --j) {
-                        double sum = rhs(s + j, c);
-                        for (int k = j + 1; k < w; ++k)
-                            sum -= factor(k, j) * rhs(s + k, c);
-                        rhs(s + j, c) = sum / factor(j, j);
-                    }
-                }
-            }
-        });
-    y = downloadMatrix(rhs, &ignored);
     return true;
 }
 
@@ -1509,6 +1265,18 @@ BatchSolve batchConjugateGradientsOnDevice(
     out.budget_exhausted =
         steps < step_cap && spent + per_iteration > settings.flop_budget;
     out.converged = true;
+    // Device copies of the block, the factor and its capacitance; X, R, Z,
+    // D and KD; the coefficient histories; the quadrature tridiagonal and
+    // the host image of X.
+    {
+        const auto un = static_cast<std::uint64_t>(n);
+        const auto um = static_cast<std::uint64_t>(m);
+        const auto ur = static_cast<std::uint64_t>(pre.rank());
+        const auto us = static_cast<std::uint64_t>(std::max(steps, 1));
+        out.workspace_bytes = (7 * un * um + un * ur + ur * ur + 2 * us * um +
+                               us * us + us + 4 * um) *
+                              sizeof(double);
+    }
     for (int c = 0; c < m; ++c)
         if (!(out.residual_norm(c) <= settings.tolerance(c)))
             out.converged = false;

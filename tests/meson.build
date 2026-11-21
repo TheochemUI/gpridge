@@ -1194,6 +1194,7 @@ test_array = [  #
     ['test_local_executor', files('gpr/linalg/LocalExecutorTest.cpp')],
     ['test_linop_krylov', files('gpr/linalg/linop/KrylovTest.cpp')],
     ['test_linop_algebra', files('gpr/linalg/linop/AlgebraTest.cpp')],
+    ['test_linop_jacobi', files('gpr/linalg/linop/JacobiEigenTest.cpp')],
     ['test_linop_memory', files('gpr/linalg/linop/MemoryTest.cpp')],
     [
         'test_environment_kernel_work',
