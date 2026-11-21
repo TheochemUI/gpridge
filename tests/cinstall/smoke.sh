@@ -421,7 +421,7 @@ cat >"$out/minimage_consumer.cpp" <<'EOF'
 
 int main()
 {
-    const char* version = mi_version();
+    const char* version = minimage_version();
     if (version == nullptr || version[0] == '\0') return 1;
     const double cell[9] = {};
     gpr::geometry::PairBox box(cell);
