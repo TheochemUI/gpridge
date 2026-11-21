@@ -764,7 +764,9 @@ model_append_fixed <- function(model, positions, energies, gradients) {
 #' Refit from the fitted hyperparameters.
 #'
 #' The optimizer starts at the hyperparameters of the last fit instead of the
-#' data-derived defaults, and the posterior is rebuilt on every row.
+#' data-derived defaults, and the posterior is rebuilt on every row. A
+#' Student-t process model and non-finite rows are refused with an error, and
+#' the model is left as it was.
 #'
 #' @param model A fitted `gpr_model` handle.
 #' @param positions Numeric positions of every row, one row per observation.
@@ -789,7 +791,15 @@ model_train_warm <- function(model, positions, energies, gradients) {
 #' are split over calls. The rows contradict the posterior when the running
 #' total reaches one nat. An error above a zero standard deviation, an error
 #' whose norm or squared ratio overflows, or a total that overflows makes the
-#' total `Inf`, which stays contradicted until the next fit. The two
+#' total `Inf`, which stays contradicted until the next fit. Both errors come
+#' from one posterior prediction, and a negative predicted variance is a zero
+#' spread. The verdict is `GPR_ROWS_UNMEASURABLE`, with the total unchanged,
+#' when the posterior cannot judge the rows: an unsupported optimizer or
+#' kernel, or a predicted gradient or force variance that is not finite. A
+#' predicted energy or energy variance that is not finite does the same
+#' unless the running total plus the force evidence already reaches one nat,
+#' which is `GPR_ROWS_CONTRADICTED` with the energies uncharged. A Student-t
+#' process model is refused with an error. The two
 #' errors of a row are summed as if independent, ignoring their covariance and
 #' that between rows: it is a refit heuristic that bounds no action or rate.
 #'

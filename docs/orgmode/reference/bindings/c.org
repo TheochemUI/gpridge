@@ -412,8 +412,20 @@ keeps it. A row is charged whether or not the caller appends it. Within the
 budget every judged force and energy error is below sqrt(3) posterior
 standard deviations. The verdict is =GPR_ROWS_CONSISTENT=,
 =GPR_ROWS_CONTRADICTED= or =GPR_ROWS_UNMEASURABLE=, and the running total
-is returned when requested; =GPR_ROWS_UNMEASURABLE= leaves the total and,
-with rgmin, the optimizer's curvature record unchanged. The evidence is a
+is returned when requested. Both errors of a row come from one posterior
+prediction, and a negative predicted variance, of the energy or of a force
+component, is a zero spread. =GPR_ROWS_UNMEASURABLE= means the posterior
+cannot judge the rows: its hyperparameters were not fitted by a supported
+optimizer (the in-tree SCG, rgmin, MAP L-BFGS, or a conditional MAP
+posterior) or its factorization failed, its kernel uses a manifold chart, or
+a predicted gradient or force variance is not finite. A predicted energy or
+energy variance that is not finite makes the rows unmeasurable too, unless
+the running total plus the force evidence already reaches one nat: the rows
+are then =GPR_ROWS_CONTRADICTED= with that total, and their energies are not
+charged. =GPR_ROWS_UNMEASURABLE= leaves the total and, with rgmin, the
+optimizer's curvature record unchanged; nothing is charged or discarded
+until both legs are judged. A Student-t process model (=GPR_MODEL_TP=) has
+no Gaussian evidence and is refused with =GPR_ERR_INVALID_ARG=. The evidence is a
 refit heuristic: it sums each row's energy error and force-norm error as if
 independent, ignores covariance between them and between rows, is not a
 Bayes factor, and bounds neither an action nor a rate computed from the
@@ -422,9 +434,9 @@ explains can be appended with =gpr_model_append_fixed_checked=, which keeps
 the fitted hyperparameters; contradicted rows call for a refit.
 =gpr_model_train_warm_checked= is that refit: it starts the optimizer at the
 hyperparameters of the last fit, as the dimer's own refit does, instead of
-the data-derived defaults. It refuses any non-finite position, energy or
-gradient component with =GPR_ERR_INVALID_ARG= and leaves the model as it
-was. Both calls refuse a =NULL= or destroyed model with
+the data-derived defaults. It refuses a Student-t process model
+(=GPR_MODEL_TP=) and any non-finite position, energy or gradient component
+with =GPR_ERR_INVALID_ARG= and leaves the model as it was. Both calls refuse a =NULL= or destroyed model with
 =GPR_ERR_NULL_HANDLE= before they examine any buffer.
 
 * Example: a local band and a periodic band

@@ -532,7 +532,14 @@ class GaussianProcess(_CALC_BASE):
         contradict the posterior when the running total reaches one nat. An
         error above a zero standard deviation, an error whose norm or squared
         ratio overflows, or a total that overflows makes the total ``inf``,
-        which stays contradicted until the next fit. The two errors of a
+        which stays contradicted until the next fit. Both errors come from one
+        posterior prediction, and a negative predicted variance is a zero
+        spread. The verdict is ``Unmeasurable``, with the total unchanged, when
+        the posterior cannot judge the geometries: an unsupported optimizer or
+        kernel, or a predicted gradient or force variance that is not finite.
+        A predicted energy or energy variance that is not finite does the
+        same unless the running total plus the force evidence already reaches
+        one nat, which is ``Contradicted`` with the energies uncharged. The two errors of a
         geometry are summed as if independent, ignoring their covariance and
         that between geometries: it is a refit heuristic that bounds no action
         or rate. Returns a dict with the ``RowsVerdict`` under ``"verdict"`` and
