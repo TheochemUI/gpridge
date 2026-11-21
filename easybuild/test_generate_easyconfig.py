@@ -210,7 +210,10 @@ class UmaRecipeTest(unittest.TestCase):
         self.assertEqual(torch["modextravars"], {"RGPOT_TORCH_ROOT": "%(installdir)s"})
         self.assertIn("%2Bcpu.zip", torch["sources"][0]["download_filename"])
         with self.assertRaises(ValueError):
-            deps.libtorch_recipe("cu128")  # no checksum on record
+            deps.libtorch_recipe("cu118")  # no checksum on record
+        device = {"SYSTEM": "SYSTEM"}
+        exec(compile(deps.libtorch_recipe("cu128"), "libtorch.eb", "exec"), device)
+        self.assertEqual(device["versionsuffix"], "-cu128")
         capnp = {"SHLIB_EXT": "so"}
         exec(compile(deps.capnproto_recipe(), "capnp.eb", "exec"), capnp)
         self.assertEqual(capnp["toolchain"], {"name": "GCCcore", "version": "15.2.0"})
