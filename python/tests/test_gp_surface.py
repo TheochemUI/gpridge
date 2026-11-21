@@ -311,8 +311,8 @@ def test_rgpot_adapter_long_vacuum_does_not_loosen_periodic_tolerance():
     assert energy == direct_energy
     np.testing.assert_array_equal(forces, direct_forces)
 
-    # Outside the 3 Å periodic tolerance (3e-12) and inside a tolerance
-    # scaled by the 30 Å vacuum (3e-11).
+    # Outside the 3 Å periodic tolerance (3e-12). The vacuum length is not
+    # part of that tolerance.
     wrong_periodic_cell = np.diag([3.0 + 1.0e-11, 3.0, 30.0])
     with pytest.raises(ValueError):
         surface(positions, numbers, wrong_periodic_cell)

@@ -379,9 +379,9 @@ TEST(GprMeanPotentialTest, LongVacuumDoesNotLoosenPeriodicTolerance)
 {
     const gpr::Observation train = twoPoint();
     const std::array<int, 2> species{1, 1};
-    // 3 Å periodic, 30 Å vacuum. A tolerance scaled by every cell entry is
-    // 3e-11 and accepts a 1e-11 periodic shift; the periodic scale is 3e-12
-    // and rejects it.
+    // 3 Å periodic, 30 Å vacuum. The periodic tolerance is 3e-12: 1e-12 is
+    // inside it and 1e-11 is outside it. The vacuum length is not part of
+    // the scale and is not compared.
     const std::array<double, 9> slab_box{3.0, 0.0, 0.0, 0.0, 3.0,
                                          0.0, 0.0, 0.0, 30.0};
 
