@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 16
+#define GPR_C_ABI_MINOR 17
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -277,7 +277,7 @@ typedef enum {
     GPR_MODEL_TP = 1  /**< Student-t Process */
 } gpr_model_type_t;
 
-/** @brief Kernel family for scalar GP Bayesian quadrature (ABI 1.15). */
+/** @brief Kernel family for scalar GP Bayesian quadrature (ABI 1.17). */
 typedef enum {
     GPR_BQ_KERNEL_SE = 0,
     GPR_BQ_KERNEL_MATERN32_PRODUCT = 1,
@@ -286,7 +286,7 @@ typedef enum {
     GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4
 } gpr_bq_kernel_t;
 
-/** @brief Hyperparameter treatment for Bayesian quadrature (ABI 1.15). */
+/** @brief Hyperparameter treatment for Bayesian quadrature (ABI 1.17). */
 typedef enum {
     GPR_BQ_HYPER_FIXED = 0,
     GPR_BQ_HYPER_ML = 1,
@@ -516,7 +516,7 @@ typedef struct {
     double mean_log_predictive_density;
 } gpr_calibration_report_t;
 
-/** @brief Scalar GP and Bayesian quadrature configuration (ABI 1.15). */
+/** @brief Scalar GP and Bayesian quadrature configuration (ABI 1.17). */
 typedef struct {
     int dimension;
     gpr_bq_kernel_t kernel;
@@ -595,7 +595,7 @@ typedef struct {
 } gpr_bq_loo_report_t;
 
 /**
- * @brief Result of a Bayesian quadrature hyperparameter fit (ABI 1.15).
+ * @brief Result of a Bayesian quadrature hyperparameter fit (ABI 1.17).
  *
  * The first seven fields are those of gpr_marginal_likelihood_report_t, in the
  * same order and meaning: `objective` is prior-free,
@@ -881,13 +881,13 @@ typedef struct {
     gpr_distance_metric_t trust_metric; /**< Default: GPR_DIST_EMD */
     int use_adaptive_trust;             /**< 0=fixed, 1=adaptive. Default: 0
                                            (fixed-EMD certificate). */
-    double trust_radius;    /**< Fixed radius. Default: 0.5 */
-    double trust_adaptive_A;     /**< A/sqrt(N) cap. Default: 1.3 */
-    double trust_adaptive_floor; /**< Cap floor. Default: 0.25 */
-    double trust_t_min;          /**< Adaptive floor. Default: 0.15 */
-    double trust_delta_explore;  /**< Adaptive span. Default: 0.35 */
-    int trust_half_life;         /**< Training half-life. Default: 50 */
-    double trust_ratio_at_limit; /**< MAX_1D_LOG ratio. Default: 0.4 */
+    double trust_radius;                /**< Fixed radius. Default: 0.5 */
+    double trust_adaptive_A;            /**< A/sqrt(N) cap. Default: 1.3 */
+    double trust_adaptive_floor;        /**< Cap floor. Default: 0.25 */
+    double trust_t_min;                 /**< Adaptive floor. Default: 0.15 */
+    double trust_delta_explore;         /**< Adaptive span. Default: 0.35 */
+    int trust_half_life;                /**< Training half-life. Default: 50 */
+    double trust_ratio_at_limit;        /**< MAX_1D_LOG ratio. Default: 0.4 */
 
     /* ScaLAPACK controls for GP-backed NEB modes. */
     int scalapack_block_size; /**< 0=backend default; >0 requests ScaLAPACK
@@ -1498,11 +1498,11 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
 /** @} */
 
 /* ======================================================================
- * Section 6b: Scalar GP and Bayesian Quadrature (ABI 1.15)
+ * Section 6b: Scalar GP and Bayesian Quadrature (ABI 1.17)
  * ====================================================================== */
 
 /**
- * @defgroup gpr_capi_bq Scalar GP and Bayesian quadrature (ABI 1.15)
+ * @defgroup gpr_capi_bq Scalar GP and Bayesian quadrature (ABI 1.17)
  * @ingroup gpr_capi
  *
  * A gpr_bq_t holds one scalar Gaussian process over `dimension` inputs and
