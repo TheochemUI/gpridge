@@ -369,7 +369,8 @@ fi
 # gpr_optim.pc (Requires, or -I${includedir} plus -lminimage).
 eigen_cflags=
 # Meson builds the test environment itself, so CONDA_PREFIX is not
-# necessarily set. The compiler named in CXX lives in that prefix.
+# necessarily set. The compiler named in CXX lives in that prefix. An
+# EasyBuild module of Eigen names its installation in EBROOTEIGEN.
 cxx_bin=${cxx%% *}
 case $cxx_bin in
 */*) ;;
@@ -383,6 +384,8 @@ esac
 cxx_prefix=$(CDPATH= cd -- "$(dirname "$cxx_bin")/.." && pwd)
 for candidate in \
     ${EIGEN_INCLUDE:+$EIGEN_INCLUDE} \
+    ${EBROOTEIGEN:+$EBROOTEIGEN/include} \
+    ${EBROOTEIGEN:+$EBROOTEIGEN/include/eigen3} \
     ${CONDA_PREFIX:+$CONDA_PREFIX/include/eigen3} \
     ${CONDA_PREFIX:+$CONDA_PREFIX/include} \
     "$cxx_prefix/include/eigen3" \

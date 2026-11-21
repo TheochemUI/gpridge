@@ -8,6 +8,11 @@ the build dir so the prebuilt IRA tree is not mutated.
 
 An explicit runtime directory replaces the donor's library search path,
 so the copy resolves its Fortran dependencies in the host environment.
+An empty one, as a build outside a conda environment passes, keeps the
+donor's search path behind $ORIGIN, as an RPATH: an EasyBuild build gives
+the donor the run path of each library it links, FlexiBLAS among them, and
+the copy must not lose them. An RUNPATH there would also stop the run path
+of the program that loads the copy from applying to the copy's own needs.
 
 Usage: strip_openblas_needed.py <src.so> <dst.so> [runtime-library-directory]
 """
@@ -86,8 +91,22 @@ def main(argv: list[str]) -> int:
             )
             return 1
     if runtime_directory is not None:
-        search = "$ORIGIN" + (":" + runtime_directory if runtime_directory else "")
-        proc = _run([patchelf, "--set-rpath", search, str(dst)])
+        set_rpath = [patchelf, "--set-rpath"]
+        if runtime_directory:
+            search = "$ORIGIN:" + runtime_directory
+        else:
+            donor = _run([patchelf, "--print-rpath", str(src)])
+            if donor.returncode != 0:
+                print(
+                    f"patchelf --print-rpath {src} failed: "
+                    + (donor.stderr.strip() or f"exit {donor.returncode}"),
+                    file=sys.stderr,
+                )
+                return 1
+            kept = [d for d in donor.stdout.strip().split(":") if d and d != "$ORIGIN"]
+            search = ":".join(["$ORIGIN", *kept])
+            set_rpath = [patchelf, "--force-rpath", "--set-rpath"]
+        proc = _run([*set_rpath, search, str(dst)])
         if proc.returncode != 0:
             print(
                 f"patchelf --set-rpath {search} {dst} failed: "
