@@ -727,6 +727,21 @@ TEST(KernelOperatorTest,
         query, cutoff_hess_ld));
     EXPECT_LT((cutoff_hess_d - cutoff_hess_ld).norm(),
               1e-14 * cutoff_hess_ld.norm());
+
+    // Central differences of the prepared mean gradient are an oracle for the
+    // cutoff branch that is independent of both Hessian implementations.
+    const auto cutoff_mean = cutoff_double.prepareMean(training, weights);
+    constexpr double step = 1e-5;
+    Eigen::MatrixXd difference(9, 9);
+    for (Eigen::Index j = 0; j < 9; ++j) {
+        Eigen::MatrixXd plus = query.transpose(), minus = query.transpose();
+        plus(0, j) += step;
+        minus(0, j) -= step;
+        difference.col(j) =
+            (cutoff_mean(plus).tail(9) - cutoff_mean(minus).tail(9)) /
+            (2.0 * step);
+    }
+    EXPECT_LT((cutoff_hess_d - difference).norm(), 1e-7 * cutoff_hess_d.norm());
 }
 
 TEST(KernelOperatorTest,
@@ -759,6 +774,36 @@ TEST(KernelOperatorTest,
         EXPECT_FALSE(kernel_neg_magn.prepareMeanHessian(training, weights));
         EXPECT_FALSE(
             kernel_neg_magn.prepareMeanHessianMatrix(training, weights));
+
+        constexpr double inf = std::numeric_limits<double>::infinity();
+        constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+        for (const double magn: {nan, inf}) {
+            gpr::SexpatCF bad_finite_magn = bad_magn;
+            bad_finite_magn.setMagnSigma2(magn);
+            const gpr::Sexpat kernel(bad_finite_magn, precision);
+            EXPECT_FALSE(kernel.prepareMeanHessian(training, weights));
+            EXPECT_FALSE(kernel.prepareMeanHessianMatrix(training, weights));
+        }
+        for (const double length: {nan, inf}) {
+            gpr::SexpatCF bad_finite_length = bad_length;
+            bad_finite_length.setLengthScale(length);
+            const gpr::Sexpat kernel(bad_finite_length, precision);
+            EXPECT_FALSE(kernel.prepareMeanHessian(training, weights));
+            EXPECT_FALSE(kernel.prepareMeanHessianMatrix(training, weights));
+        }
+
+        gpr::AtomsConfiguration cutoff_conf = makeTriatomicConfiguration();
+        cutoff_conf.pair_cutoff = 2.2;
+        cutoff_conf.pair_cutoff_width = 0.4;
+        gpr::SexpatCF conflicting;
+        conflicting.setConfInfo(cutoff_conf);
+        conflicting.setMagnSigma2(1.3);
+        conflicting.setLengthScale(0.5);
+        conflicting.setFarFieldRadius(5.0);
+        const gpr::Sexpat kernel_conflict(conflicting, precision);
+        EXPECT_FALSE(kernel_conflict.prepareMeanHessian(training, weights));
+        EXPECT_FALSE(
+            kernel_conflict.prepareMeanHessianMatrix(training, weights));
     }
 
     gpr::SexpatCF valid_primitive;
@@ -769,6 +814,20 @@ TEST(KernelOperatorTest,
         valid_primitive, static_cast<gpr::Sexpat::HessianPrecision>(99));
     EXPECT_FALSE(invalid_precision.prepareMeanHessian(training, weights));
     EXPECT_FALSE(invalid_precision.prepareMeanHessianMatrix(training, weights));
+
+    gpr::SexpatCF injected_primitive = valid_primitive;
+    injected_primitive.setHessianPrecision(
+        static_cast<gpr::Sexpat::HessianPrecision>(99));
+    const gpr::Sexpat injected_from_primitive(injected_primitive);
+    EXPECT_FALSE(injected_from_primitive.prepareMeanHessian(training, weights));
+    EXPECT_FALSE(
+        injected_from_primitive.prepareMeanHessianMatrix(training, weights));
+    gpr::Sexpat injected_by_setter(valid_primitive);
+    injected_by_setter.setHessianPrecision(
+        static_cast<gpr::Sexpat::HessianPrecision>(99));
+    EXPECT_FALSE(injected_by_setter.prepareMeanHessian(training, weights));
+    EXPECT_FALSE(
+        injected_by_setter.prepareMeanHessianMatrix(training, weights));
 }
 
 namespace {
