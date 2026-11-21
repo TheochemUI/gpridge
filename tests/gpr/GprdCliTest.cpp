@@ -1742,8 +1742,9 @@ TEST(GprdCliTest, SecantFlagsAreAcceptedOnTheCommandLine)
         const_cast<char*>("gprd"),
         const_cast<char*>("--not-a-gprd-option"),
     };
-    EXPECT_THROW(parseCli(invalid.size(), invalid.data()),
-                 std::invalid_argument);
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT((void)parseCli(invalid.size(), invalid.data()),
+                ::testing::ExitedWithCode(1), "unrecognized option");
 }
 
 TEST(GprdCliTest, BfgsCurvatureSeedIsRefusedForSaddleSearches)
