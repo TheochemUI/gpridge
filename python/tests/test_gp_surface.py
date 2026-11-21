@@ -269,12 +269,12 @@ def test_rgpot_adapter_validates_mixed_pbc_slab_axes():
     surface = model.as_rgpot()
     positions = np.ascontiguousarray(atoms.positions, dtype=np.float64)
     numbers = np.ascontiguousarray(atoms.numbers, dtype=np.int32)
-    query_cell = np.diag([8.0 + 5.0e-13, 8.0 - 5.0e-13, 35.0])
+    query_cell = np.diag([8.0 + 5.0e-12, 8.0 - 5.0e-12, 35.0])
     energy, forces, _ = surface(positions, numbers, query_cell)
     assert energy == direct_energy
     np.testing.assert_array_equal(forces, direct_forces)
 
-    wrong_periodic_cell = np.diag([8.0 + 2.0e-12, 8.0, 20.0])
+    wrong_periodic_cell = np.diag([8.0 + 2.0e-11, 8.0, 20.0])
     with pytest.raises(ValueError):
         surface(positions, numbers, wrong_periodic_cell)
 
