@@ -333,9 +333,15 @@ json.dump(brackets, open(sys.argv[2], "w"))
         }
         input << "]}";
     }
-    const std::string command = "/usr/bin/python3 " + std::string(script_path) +
-                                " " + input_path + " " + output_path + " >" +
-                                error_path + " 2>&1";
+    const char* python = std::getenv("GPR_MPMATH_PYTHON");
+    if (python == nullptr || python[0] == '\0') {
+        throw std::runtime_error(
+            "GPR_MPMATH_PYTHON is unset; the bordered enclosure needs the "
+            "Python Meson configured with the mpmath module");
+    }
+    const std::string command = std::string(python) + " " +
+                                std::string(script_path) + " " + input_path +
+                                " " + output_path + " >" + error_path + " 2>&1";
     if (std::system(command.c_str()) != 0) {
         std::ifstream error(error_path);
         std::stringstream buffer;
