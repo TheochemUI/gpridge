@@ -2228,26 +2228,28 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             // if-clause collapses the parallel region back to single-thread
             // when serial_per_rank=false so the macro stays correct in the
             // distributed (non-local-oracle) builds.
-            if (!dense_pair_local_done) {
+            if (!dense_pair_local_done && uDdim.size() > 0 && n_hp > 0) {
+                EigenMatrix Cdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
+                EigenMatrix Bdl_slots = EigenMatrix::Zero(n_hp, uDdim.size());
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp parallel if (serial_per_rank)                                   \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                            \
-    shared(Cdl, Bdl, cov_func, invC, b, x, ind_Ddim, uDdim, x_loc_0, DKffa, \
-               n_hp)
+#pragma omp parallel if (serial_per_rank)                                    \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                             \
+    shared(Cdl_slots, Bdl_slots, cov_func, invC, b, x, ind_Ddim, uDdim,      \
+               x_loc_0, DKffa, n_hp)
 #endif
                 {
-                    std::vector<double> Cdl_thread(static_cast<size_t>(n_hp),
-                                                   0.0);
-                    std::vector<double> Bdl_thread(static_cast<size_t>(n_hp),
-                                                   0.0);
+                    std::vector<double> Cdl_col(static_cast<size_t>(n_hp), 0.0);
+                    std::vector<double> Bdl_col(static_cast<size_t>(n_hp), 0.0);
                     std::vector<FieldMatrixd> Kdf;
                     std::vector<FieldMatrixd> Kdf2;
                     std::vector<FieldMatrixd> D;
 
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp for schedule(dynamic) nowait
+#pragma omp for schedule(static)
 #endif
                     for (Index_t n = 0; n < uDdim.size(); ++n) {
+                        std::fill(Cdl_col.begin(), Cdl_col.end(), 0.0);
+                        std::fill(Bdl_col.begin(), Bdl_col.end(), 0.0);
                         dims1(0, 0) = uDdim[n];
                         extractCoordinatesByIndex(x, ind_Ddim, uDdim[n],
                                                   x_loc_1);
@@ -2308,17 +2310,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                             accumulateBlockContribution(
                                 ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC,
-                                b, Cdl_thread[elt], Bdl_thread[elt],
+                                b, Cdl_col[elt], Bdl_col[elt],
                                 /*transpose_field=*/false,
                                 accumulate_quad_blocks, diagonal_nugget);
                             accumulateBlockContribution(
                                 ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC,
-                                b, Cdl_thread[elt], Bdl_thread[elt],
+                                b, Cdl_col[elt], Bdl_col[elt],
                                 /*transpose_field=*/true,
                                 accumulate_quad_blocks, diagonal_nugget);
                             accumulateBlockContribution(
                                 ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
-                                invC, b, Cdl_thread[elt], Bdl_thread[elt],
+                                invC, b, Cdl_col[elt], Bdl_col[elt],
                                 /*transpose_field=*/false,
                                 accumulate_quad_blocks, diagonal_nugget);
                         }
@@ -2362,27 +2364,33 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                                 accumulateBlockContribution(
                                     ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
-                                    Kdf2[elt], invC, b, Cdl_thread[elt],
-                                    Bdl_thread[elt], /*transpose_field=*/false,
+                                    Kdf2[elt], invC, b, Cdl_col[elt],
+                                    Bdl_col[elt], /*transpose_field=*/false,
                                     accumulate_quad_blocks, diagonal_nugget);
                                 accumulateBlockContribution(
                                     ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
-                                    Kdf2[elt], invC, b, Cdl_thread[elt],
-                                    Bdl_thread[elt], /*transpose_field=*/true,
+                                    Kdf2[elt], invC, b, Cdl_col[elt],
+                                    Bdl_col[elt], /*transpose_field=*/true,
                                     accumulate_quad_blocks, diagonal_nugget);
                             }
                         }
-                    }
 
-#if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp critical
-#endif
-                    {
                         for (Index_t elt = 0; elt < n_hp; ++elt) {
-                            Cdl[elt] += Cdl_thread[elt];
-                            Bdl[elt] += Bdl_thread[elt];
+                            Cdl_slots(elt, n) = Cdl_col[elt];
+                            Bdl_slots(elt, n) = Bdl_col[elt];
                         }
                     }
+                }
+                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                    linalg::ExactSum c_sum, b_sum;
+                    c_sum.add(Cdl[elt]);
+                    b_sum.add(Bdl[elt]);
+                    for (Index_t n = 0; n < uDdim.size(); ++n) {
+                        c_sum.add(Cdl_slots(elt, n));
+                        b_sum.add(Bdl_slots(elt, n));
+                    }
+                    Cdl[elt] = c_sum.value();
+                    Bdl[elt] = b_sum.value();
                 }
             }
         }
