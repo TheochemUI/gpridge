@@ -4362,11 +4362,15 @@ TEST_CASE("Schur floor leaves skipped entries untouched and uncounted",
 }
 
 // k*(x*) = A_train a* feeds a solve that is only stationary in the exact
-// right-hand side, so at a small noise the binary64 rounding of k* shows in
-// the variance at the size of the final rounding. The design variance forms
-// it in the working type, and is pinned against an independent evaluation in
-// the working type; the same evaluation with k* rounded to binary64 first
-// differs in the working-type value, which is what the pin protects.
+// right-hand side: a perturbation dk raises the variance by up to
+// |dk|^2 / sigma2. For a query in the range of the training design the
+// variance itself is near sigma2, so at the condition floor the binary64
+// rounding of k* moves it by a fraction far above the final rounding, in
+// either working type. The design variance forms k* in the working type and
+// is pinned against an independent evaluation in the working type, and the
+// same evaluation with k* rounded to binary64 first returns a different
+// binary64 variance for some of those queries: an implementation that rounds
+// k* fails the pin.
 TEST_CASE("Design variance forms the cross covariance in the working type",
           "[hssvd][variance][enclosure]")
 {
@@ -4386,10 +4390,17 @@ TEST_CASE("Design variance forms the cross covariance in the working type",
 
     std::mt19937 rng(20260620);
     std::normal_distribution<double> normal(0.0, 1.0);
-    Eigen::MatrixXd A_E(6, N);
-    for (Eigen::Index i = 0; i < A_E.rows(); ++i)
+    // Six general queries, then six in the range of the training design.
+    Eigen::MatrixXd A_E(12, N);
+    for (Eigen::Index i = 0; i < 6; ++i)
         for (Eigen::Index j = 0; j < N; ++j)
             A_E(i, j) = normal(rng) * std::ldexp(1.0, -(int)(j % 3));
+    for (Eigen::Index i = 6; i < A_E.rows(); ++i) {
+        Eigen::VectorXd c(design.rows());
+        for (Eigen::Index k = 0; k < c.size(); ++k)
+            c(k) = normal(rng);
+        A_E.row(i) = (design.transpose() * c).transpose();
+    }
 
     const double sigma2 = 1e-14;
     const double floored = basis.conditionFlooredNoise(sigma2);
@@ -4434,15 +4445,19 @@ TEST_CASE("Design variance forms the cross covariance in the working type",
     const Eigen::VectorXd actual =
         basis.rangeVarianceFromDesignForTesting(A_E, sigma2);
     int differing = 0;
+    int observable = 0;
     for (Eigen::Index i = 0; i < expected.size(); ++i) {
-        INFO("row " << i);
+        INFO("row " << i << std::setprecision(17) << " expected " << expected(i)
+                    << " with binary64 k* " << rounded(i));
         CHECK(actual(i) == expected(i));
         if (rounded_work[static_cast<std::size_t>(i)] !=
             expected_work[static_cast<std::size_t>(i)])
             ++differing;
+        if (rounded(i) != expected(i)) ++observable;
     }
-    // The working-type values differ where k* is rounded to binary64 first;
-    // the binary64 results can still coincide when the final round-up hides
-    // the difference, as it does for double-double.
+    // The working-type values differ where k* is rounded to binary64 first,
+    // and for the queries in the range of the design so do the binary64
+    // variances the basis returns.
     CHECK(differing >= 1);
+    CHECK(observable >= 1);
 }
