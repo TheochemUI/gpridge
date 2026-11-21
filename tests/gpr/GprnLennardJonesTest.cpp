@@ -312,6 +312,43 @@ TEST(GprnLennardJones, ZeroMaxIterationsExitsZeroAndNonzeroUnconvergedExitsTwo)
     EXPECT_EQ(setup.output.find("Converged: no"), std::string::npos)
         << setup.output;
     EXPECT_EQ(setup.moving_atom.size(), 9u) << setup.output;
+    EXPECT_NE(setup.output.find("Endpoint connectivity: skipped"),
+              std::string::npos)
+        << setup.output;
+    EXPECT_NE(setup.output.find("\nIRC time: 0s\n"), std::string::npos)
+        << setup.output;
+    EXPECT_FALSE(std::filesystem::exists(
+        std::filesystem::path(::testing::TempDir()) /
+        ("gprn-lj-adatom-setup-only-" + std::to_string(::getpid())) /
+        "irc_certificate.txt"))
+        << setup.output;
+    std::smatch validated;
+    ASSERT_TRUE(std::regex_search(
+        setup.output, validated,
+        std::regex(R"(Oracle calls \(with validation\): (\d+)  \(validation=(\d+)\))")))
+        << setup.output;
+    std::smatch calls;
+    ASSERT_TRUE(std::regex_search(
+        setup.output, calls,
+        std::regex(R"(\(endpoints=(\d+), initial=(\d+), outer=(\d+), dimer=(\d+), certificate=(\d+), transition=(\d+)\))")))
+        << setup.output;
+    EXPECT_EQ(std::stoi(calls[3]), 0) << setup.output;
+    EXPECT_EQ(std::stoi(calls[4]), 0) << setup.output;
+    EXPECT_EQ(std::stoi(calls[5]), 0) << setup.output;
+    EXPECT_EQ(std::stoi(calls[6]), 0) << setup.output;
+    std::smatch total;
+    ASSERT_TRUE(std::regex_search(
+        setup.output, total, std::regex(R"(\nOracle calls: (\d+)  \(neb=)")))
+        << setup.output;
+    EXPECT_EQ(std::stoi(total[1]), std::stoi(calls[1]) + std::stoi(calls[2]))
+        << setup.output;
+    EXPECT_EQ(std::stoi(validated[1]),
+              std::stoi(calls[1]) + std::stoi(calls[2]) +
+                  std::stoi(validated[2]))
+        << setup.output;
+    EXPECT_NE(setup.output.find("setup only; saddle image not evaluated"),
+              std::string::npos)
+        << setup.output;
 
     const auto unconverged = runGprn("adatom-unconverged", reactant, product,
                                      "--max-iterations 1 --converged-force "

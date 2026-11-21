@@ -2519,6 +2519,10 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << "--max-wall-seconds must be finite and nonnegative\n";
         std::exit(1);
     }
+    if (a.max_iterations < 0) {
+        std::cerr << "--max-iterations must be nonnegative\n";
+        std::exit(1);
+    }
     if (!a.dump_cli_args && (!a.reactant_file || !a.product_file)) {
         std::cerr
             << "Usage: gprn --reactant <r.con> --product <p.con> "
@@ -5151,7 +5155,7 @@ static int runGprn(int argc, char** argv)
     int index_gate_negative = 0;
     int index_gate_unresolved = 0;
     double index_gate_resolution = 0.0;
-    if (cli.max_wall_seconds > 0.0 && cli.max_iterations != 0) {
+    if (cli.max_wall_seconds > 0.0 && cli.max_iterations > 0) {
         int restart_attempt = 0;
         // A band that stopped on a climbing image whose measured index
         // certificate refuted it has not found the saddle. While the wall
@@ -5603,10 +5607,17 @@ static int runGprn(int argc, char** argv)
                       << result.reverse_barrier_energy
                       << "  (E_saddle - E_product)\n";
         }
+        const bool barrier_unevaluated = setup_only && !saddle_oracled;
         std::cout << "Barrier energy (eV): " << oci.barrier_energy
-                  << "  (forward: E_saddle - E_reactant)\n";
+                  << (barrier_unevaluated
+                          ? "  (setup only; saddle image not evaluated)"
+                          : "  (forward: E_saddle - E_reactant)")
+                  << "\n";
         std::cout << "Reverse barrier (eV): " << result.reverse_barrier_energy
-                  << "  (E_saddle - E_product)\n";
+                  << (barrier_unevaluated
+                          ? "  (setup only; saddle image not evaluated)"
+                          : "  (E_saddle - E_product)")
+                  << "\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";
         // The stopping point is that the FINAL TS estimate is oracled: the
@@ -5627,7 +5638,7 @@ static int runGprn(int argc, char** argv)
         // reported apart from the search: rolling it into the oracle
         // count would charge the search for a measurement made after
         // it finished.
-        if (!config.rgsaddle_library.empty()) {
+        if (!config.rgsaddle_library.empty() && !setup_only) {
             gpr::neb::RgsaddleClient rgsaddle;
             if (!rgsaddle.load(config.rgsaddle_library)) {
                 std::cout << "Index test: rgsaddle not loaded ("
@@ -5831,8 +5842,8 @@ static int runGprn(int argc, char** argv)
         std::cout << "Search time: " << elapsed_s << "s\n" << std::flush;
         gpr::optim::EndpointConnectivityReport endpoint_report;
         double irc_seconds = 0.0;
-        if (!cli.irc_certificate || wall_clock_stopped) {
-            // The search has converged. Do not start the walk.
+        if (!cli.irc_certificate || wall_clock_stopped || setup_only) {
+            // The search has converged, or never ran. Do not start the walk.
             endpoint_report.skipped = true;
             std::cout << gpr::optim::formatEndpointConnectivity(endpoint_report)
                       << "\n";

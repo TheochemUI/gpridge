@@ -19943,6 +19943,9 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (result.converged ||
             result.stop_reason == GPNEBStopReason::WallClockLimit)
             return result;
+        // A zero outer budget asks for the initial band only; the retries
+        // below would relax it, so hand it back as built.
+        if (config.max_outer_iter == 0) return result;
         // The surrogate stopped above the force tolerance. Its springs
         // followed only the atoms that move between the endpoints, so a
         // substrate atom the pair model says is loaded by that motion was

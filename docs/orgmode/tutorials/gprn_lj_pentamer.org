@@ -180,10 +180,13 @@ The lines mean:
   [[file:../explanation/irc_certificate.org][Saddle-point certificates]] for what the check tests.
 
 The exit status follows the same rule: =gprn= exits with 0 when the search
-converged and the oracle stencil check, if requested, passed, with 2 when
-it did not (also when the observation archive is misconfigured), and with 1
-on an error such as an unreadable input file. A job script can branch on
-it.
+converged (or when =--max-iterations 0= requested band setup only, which
+builds the initial band without relaxing it, skips the IRC walk and logs
+=setup only (max-iterations 0): band built, not relaxed=) and the oracle
+stencil check, if requested, passed, with 2 when it did not (also when the
+observation archive is misconfigured), and with 1 on an error such as an
+unreadable input file or a negative =--max-iterations=. A job script can
+branch on it.
 
 Wall time says little here. The log's =Oracle time= line reports the
 oracle's share of the run, which is far below a millisecond for 17
