@@ -75,18 +75,27 @@ jobs:
       - name: Install cbindgen for the anneal subproject
         run: bash scripts/install_cbindgen_pixi.sh
 
+      # Each name is a test from `meson test --list` and the executable target
+      # of the same name. test_stable_basis_nd exists only when Catch2 is
+      # found, so a missing test fails here instead of being skipped.
       - name: Build and test the certificate
         run: |
+          set -euo pipefail
+          tests=(test_stable_basis_nd test_stable_basis test_capi_lifecycle
+                 test_gpr)
           meson setup dddir -Dwith_tests=True \
                             -Duse_anneal=enabled \
                             -Duse_hdf5=True \
                             -Dcpp_args=-DGPR_FORCE_DOUBLE_DOUBLE \
                             --buildtype="release"
-          meson compile -C dddir tests/test_stable_basis_nd \
-                                 tests/test_capi_lifecycle tests/test_gpr
+          meson test -C dddir --list --no-rebuild > dddir/test-list.txt
+          for t in "${tests[@]}"; do
+            grep -qx "gpr_optim:$t" dddir/test-list.txt ||
+              { echo "::error::$t is not a test of this build"; exit 1; }
+          done
+          meson compile -C dddir "${tests[@]}"
           HDF5_DISABLE_VERSION_CHECK=1 meson test -C dddir --no-rebuild \
-              --print-errorlogs test_stable_basis_nd test_capi_lifecycle \
-              test_gpr
+              --print-errorlogs "${tests[@]}"
 
   coverage:
     name: Coverage report
