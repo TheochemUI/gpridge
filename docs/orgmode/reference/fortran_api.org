@@ -151,7 +151,7 @@ integer(c_size_t) :: z_score_count
 
 ** ~BQFitReport~
 
-Result of a Bayesian quadrature hyperparameter fit (ABI 1.15): the MarginalLikelihoodReport fields plus the number of failed trial points.
+Result of a Bayesian quadrature hyperparameter fit (ABI 1.17): the MarginalLikelihoodReport fields plus the number of failed trial points.
 
 =bind(C)=; the components follow the C struct in field order.
 
@@ -2269,7 +2269,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 16 |
+| ~GPR_C_ABI_MINOR~ | 17 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 
@@ -2372,7 +2372,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | ~GPR_DIST_RMSD~ | 1 |
 | ~GPR_DIST_EMD~ | 2 |
 
-** Scalar GP / Bayesian quadrature (ABI 1.15)
+** Scalar GP / Bayesian quadrature (ABI 1.17)
 
 | Name | Value |
 |------+-------|

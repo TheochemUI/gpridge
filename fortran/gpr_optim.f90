@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 16
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 17
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -105,7 +105,7 @@ module gpr_optim
   integer(c_int), parameter, public :: GPR_DIST_RMSD       = 1
   integer(c_int), parameter, public :: GPR_DIST_EMD        = 2
 
-  ! Scalar GP / Bayesian quadrature (ABI 1.15)
+  ! Scalar GP / Bayesian quadrature (ABI 1.17)
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_SE                 = 0
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN32_PRODUCT   = 1
   integer(c_int), parameter, public :: GPR_BQ_KERNEL_MATERN52_PRODUCT   = 2
@@ -848,7 +848,7 @@ module gpr_optim
     integer(c_size_t) :: z_score_count
   end type
 
-  !> Result of a Bayesian quadrature hyperparameter fit (ABI 1.15): the
+  !> Result of a Bayesian quadrature hyperparameter fit (ABI 1.17): the
   !> MarginalLikelihoodReport fields plus the number of failed trial points.
   type, public, bind(C) :: BQFitReport
     real(c_double) :: objective
