@@ -1,6 +1,8 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = cc16c45c7a9468d3a63ddd690628e58d092451be
+revision = fcc3cd4fdeb601e48b5ebe33fdaf5d3d089c9894
+# fcc3cd4f stores Metatomic uncertainty as a variance (parent cc16c45c).
+# rgpot lands first. The pin below is otherwise the develop pin:
 # develop with the UMA device check: UmaPot refuses a device the AOTI
 # package was not exported for and passes the CUDA index to the runner, so
 # an oracle asked to run on a GPU either does or fails loudly. Contains the

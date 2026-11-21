@@ -110,6 +110,9 @@ def main() -> int:
         # develop with the UMA-only build option, retains
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "cc16c45c7a9468d3a63ddd690628e58d092451be",
+        # cc16c45c plus the Metatomic variance fix. UmaPot still carries
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "fcc3cd4fdeb601e48b5ebe33fdaf5d3d089c9894",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
