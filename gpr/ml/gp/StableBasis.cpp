@@ -118,9 +118,11 @@ constexpr int kAssemblyPairOps = 1;
 //            and the product with qr_residual: entries + 3.
 //   eps_bb   the squared norm of B (entries) and the product with the
 //            rounding factor of B's own entries: entries + 1.
-// The doubling of the norm is exact and is not counted. The symmetry, scale,
-// eigen and QR residuals are bounds from frobeniusResidualUpperBound, which
-// already carries the operation depth of their own sums.
+// When an entry of B is near underflow, formScaledFactor returns eps_bb and
+// the norm of B in eps_qr already rounded up, so these counts still cover the
+// sum. The doubling of the norm is exact and is not counted. The symmetry,
+// scale, eigen and QR residuals are bounds from frobeniusResidualUpperBound,
+// which already carries the operation depth of their own sums.
 constexpr int kEpsKSumAdditions = 5;
 constexpr int kEpsPosOps = 5;
 constexpr int kEpsQrExtraOps = 3;
@@ -3280,14 +3282,16 @@ void StableBasisND::buildBorderedFactorLocked() const
                                 "eigenvalues");
                         }
 
-                        ExtendedMatrix B(n, rk);
-                        for (Eigen::Index j = 0; j < rk; ++j) {
-                            const Eigen::Index src = n - 1 - j;
-                            const Extended s = workingSqrt(evals_asc(src));
-                            for (Eigen::Index i = 0; i < n; ++i) {
-                                B(i, j) = diag_scale(i) * evecs_asc(i, src) * s;
-                            }
+                        const gpr::extended::FormedFactor<Extended> formed =
+                            gpr::extended::formScaledFactor<Extended>(
+                                diag_scale, evecs_asc, evals_asc, rk,
+                                kFormedFactorEntryOps);
+                        if (!workingIsFinite(formed.gram_error)) {
+                            throw BorderedVarianceError(
+                                "the bordered factor entries exceed "
+                                "working-precision resolution");
                         }
+                        const ExtendedMatrix& B = formed.B;
                         Eigen::HouseholderQR<ExtendedMatrix> qr(B);
                         factor->Q =
                             qr.householderQ() * ExtendedMatrix::Identity(n, rk);
@@ -3334,27 +3338,11 @@ void StableBasisND::buildBorderedFactorLocked() const
                                 "operation count");
                         }
                         const Extended eps_qr =
-                            qr_residual * (2.0L * B.norm() + qr_residual);
-                        // B is formed in the working type, so B B^T differs
-                        // from the product of the exact factors by
-                        //   ||Bh Bh^T - B B^T||_F <= t (2 - t)/(1 - t)^2
-                        //   ||Bh||_F^2
-                        // with t = gamma_3 the relative error of one entry.
-                        const Extended entry_gamma =
-                            gpr::extended::directedGammaUpper<Extended>(
-                                kFormedFactorEntryOps);
-                        if (!(entry_gamma < Extended(1))) {
-                            throw BorderedVarianceError(
-                                "the bordered factor entries exceed "
-                                "working-precision resolution");
-                        }
-                        const Extended entry_gap = Extended(1) - entry_gamma;
-                        const Extended bb_factor =
-                            gpr::extended::directedUpperBound<Extended>(
-                                Extended(2) * entry_gamma /
-                                    (entry_gap * entry_gap),
-                                6);
-                        const Extended eps_bb = bb_factor * B.squaredNorm();
+                            qr_residual * (2.0L * formed.norm + qr_residual);
+                        // ||Bh Bh^T - B B^T||_F for the factor formed in
+                        // the working type, with an absolute allowance for
+                        // entries near underflow (see formScaledFactor).
+                        const Extended eps_bb = formed.gram_error;
                         const long long eps_k_ops =
                             kEpsKSumAdditions +
                             std::max<long long>(

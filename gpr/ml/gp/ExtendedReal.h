@@ -778,6 +778,141 @@ Work frobeniusResidualUpperBound(const ComputedMatrix& computed,
     return Prec::nextUp(bound + Work(2) * scaled::limbDenormMin<Work>());
 }
 
+// Below this magnitude a rounded product or square root of the working type
+// is no longer within u of the exact result. Double-double keeps 2^-104 only
+// while its low limb is a normal binary64, about 2^-53 below the high limb.
+template <typename Work>
+Work formedEntryRelativeFloor()
+{
+    if constexpr (std::is_same_v<Work, DoubleDouble>)
+        return Work(std::ldexp(1.0, -968));
+    else
+        return std::numeric_limits<Work>::min();
+}
+
+// The absolute error a product of the working type can add below that floor.
+// A double-double product rounds at most four binary64 results that underflow
+// (the error-free product and three cross terms), each by at most 2^-1075; a
+// square root adds the error of a residual of that size divided by twice the
+// root, which is at most this over the root. One rounding of a native type
+// adds half its smallest subnormal step. Both carry a factor of 16 or more.
+template <typename Work>
+Work formedEntryAbsoluteError()
+{
+    if constexpr (std::is_same_v<Work, DoubleDouble>)
+        return Work(std::ldexp(1.0, -1068));
+    else
+        return Work(64) * std::numeric_limits<Work>::denorm_min();
+}
+
+template <typename Work>
+struct FormedFactor {
+    Eigen::Matrix<Work, Eigen::Dynamic, Eigen::Dynamic> B;
+    // >= ||B B^T - B* B*^T||_F, B* the exact products.
+    Work gram_error = Work(0);
+    // An upper bound on ||B||_F when some entry left the relative model or
+    // its squares leave the normal range, else B.norm() as computed.
+    Work norm = Work(0);
+    bool underflow = false;
+};
+
+// B_ij = d_i v_ij sqrt(lambda_j) for the rank columns of the largest
+// eigenvalues, in descending order, formed in the working type as
+// (d_i v_ij) sqrt(lambda_j): three rounded operations per entry. While every
+// result stays above formedEntryRelativeFloor each is within u of the exact
+// one, so Bh_ij = B*_ij (1 + theta_ij) with |theta_ij| <= t = gamma_3 and
+//   ||Bh Bh^T - B* B*^T||_F <= t (2 - t)/(1 - t)^2 ||Bh||_F^2
+//                           <= bb ||Bh||_F^2,  bb = 2 t/(1 - t)^2,
+// the bound before, bit for bit, when no entry is near underflow.
+//
+// Below the floor an operation also errs absolutely, by eta (see
+// formedEntryAbsoluteError) for a product and by eta / sqrt(lambda_j) for the
+// root. With p = fl(d v) and s = fl(sqrt(lambda)) that gives
+//   Bh = B' + E,  B' = B* (1 + theta),
+//   |E_ij| <= 2 eta |s_j| [p small] + 2 (|p_ij| + eta) eta / s_j [lambda_j
+//             small] + eta [Bh_ij small] = h_ij,
+// "small" meaning below twice the floor, so any exact result under the floor
+// is caught. With H = sum h_ij >= ||E||_F, ||B'||_F <= ||Bh||_F + H and
+//   Bh Bh^T - B' B'^T = E B'^T + B' E^T + E E^T,
+// so the departure is at most bb (N + H)^2 + H (2 N + 3 H), N an upper bound
+// on ||Bh||_F taken at a scale where its squares do not underflow. Each
+// product there may itself land below the normal range; four subnormal steps
+// cover their rounding.
+template <typename Work, typename DiagScale, typename Vectors, typename Values>
+FormedFactor<Work> formScaledFactor(const DiagScale& diag_scale,
+                                    const Vectors& evecs_asc,
+                                    const Values& evals_asc, Eigen::Index rank,
+                                    int entry_ops)
+{
+    using std::abs;
+    using std::sqrt;
+    const Eigen::Index n = evecs_asc.rows();
+    FormedFactor<Work> out;
+    out.B.resize(n, rank);
+    const Work floor2 = Work(2) * formedEntryRelativeFloor<Work>();
+    const Work eta = formedEntryAbsoluteError<Work>();
+    Work allowance(0);
+    bool scaled_norm = false;
+    for (Eigen::Index j = 0; j < rank; ++j) {
+        const Eigen::Index src = n - 1 - j;
+        const Work s = sqrt(evals_asc(src));
+        const bool root_small = abs(evals_asc(src)) < floor2;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const Work product = diag_scale(i) * evecs_asc(i, src);
+            const Work entry = product * s;
+            out.B(i, j) = entry;
+            if (entry != Work(0)) {
+                const int exponent = scaled::leadingExponent(entry);
+                if (exponent - 1 < scaled::kSafeLow ||
+                    exponent > scaled::kSafeHigh)
+                    scaled_norm = true;
+            }
+            const bool exact_zero =
+                diag_scale(i) == Work(0) || evecs_asc(i, src) == Work(0);
+            if (exact_zero) continue;
+            const bool product_small = abs(product) < floor2;
+            const bool entry_small = abs(entry) < floor2;
+            if (!(product_small || root_small || entry_small)) continue;
+            out.underflow = true;
+            if (product_small) allowance += Work(2) * abs(s);
+            if (root_small) allowance += Work(2) * (abs(product) + floor2) / s;
+            if (entry_small) allowance += Work(1);
+        }
+    }
+
+    const Work gamma = directedGammaUpper<Work>(entry_ops);
+    if (!(gamma < Work(1))) {
+        out.gram_error = Work(std::numeric_limits<double>::infinity());
+        out.norm = out.gram_error;
+        return out;
+    }
+    const Work gap = Work(1) - gamma;
+    const Work bb = directedUpperBound<Work>(Work(2) * gamma / (gap * gap), 6);
+    if (!out.underflow && !scaled_norm) {
+        out.gram_error = bb * out.B.squaredNorm();
+        out.norm = out.B.norm();
+        return out;
+    }
+
+    const long long entries = static_cast<long long>(out.B.size());
+    const Work dmin = scaled::limbDenormMin<Work>();
+    const Work norm = frobeniusResidualUpperBound<Work>(
+        out.B, decltype(out.B)::Zero(n, rank), 1);
+    const Work H =
+        directedUpperBound<Work>(
+            eta * directedUpperBound<Work>(allowance, entries + 4), 1) +
+        Work(2) * dmin;
+    const Work total = norm + H;
+    const Work relative = directedUpperBound<Work>(bb * total * total, 3);
+    const Work absolute =
+        directedUpperBound<Work>(H * (Work(2) * norm + Work(3) * H), 4);
+    out.gram_error =
+        directedUpperBound<Work>(relative + absolute + Work(4) * dmin, 2);
+    out.norm = norm;
+    out.underflow = true;
+    return out;
+}
+
 // Enclosure [lower, upper] of y_scale^2 * calibration in the working type.
 // Each rounded product is pushed one working step outward, which covers the
 // product's rounding error in both working types. `valid` is false unless
