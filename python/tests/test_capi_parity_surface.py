@@ -373,6 +373,37 @@ def _stack(first, second):
     return out
 
 
+# The evidence a row adds, re-derived from the posterior's own prediction of
+# it: (e / sd)**2 / 2 - 1 / 2 for its L2 force error against the L2 norm of the
+# per-component force standard deviations, and for its energy error, each when
+# the error exceeds its standard deviation. The library computes the same
+# quotients from the same predictions but sums the six squares of each norm in
+# its own order, a few ulp apart; the cancellation in r**2 - 1 amplifies that
+# by r**2 / (r**2 - 1), under 10 for the rows judged here. A relative bound of
+# 1e-12 (about 4500 ulp) covers that with margin, while a wrong norm, layout or
+# variance calibration moves the evidence by orders of magnitude more.
+_REDERIVED_EVIDENCE_RTOL = 1e-12
+
+
+def _rederived_evidence(gp, row) -> float:
+    mean_energy, mean_gradient, var_energy, var_gradient = gp.predict_full(row.R)
+
+    def charge(error: float, sd: float) -> float:
+        return 0.5 * ((error / sd) ** 2 - 1.0) if error > sd else 0.0
+
+    force_error = float(np.linalg.norm(mean_gradient[0] - row.G[0]))
+    force_sd = float(np.linalg.norm(np.sqrt(np.maximum(var_gradient[0], 0.0))))
+    energy_error = abs(float(row.E[0, 0]) - float(mean_energy[0, 0]))
+    energy_sd = float(np.sqrt(var_energy[0, 0]))
+    return charge(force_error, force_sd) + charge(energy_error, energy_sd)
+
+
+# Where the fit lands depends on the optimizer and the BLAS of the build, so
+# nothing here is pinned to the numbers of one build. The verdicts, the laws
+# of the one-nat budget and the call counts hold for every build. Every
+# running total is also compared with the evidence re-derived from the same
+# posterior in this process, and the warm refit bit for bit with a second
+# model refit from the same marginal-likelihood fit on the same rows.
 def test_core_evidence_gate_appends_and_refits_with_exact_counts():
     gp, obs, cfg = _dimer_core_gp()
     oracle_calls = obs.R.shape[0]
@@ -385,9 +416,11 @@ def test_core_evidence_gate_appends_and_refits_with_exact_counts():
     appends = 0
     warm_refits = 0
     spent = 0.0
+    contradicting = None
     for verdict, distance in zip(expected, (1.3, 1.5, 0.8)):
         row = _dimer_row(distance)
         oracle_calls += 1
+        expected_total = spent + _rederived_evidence(gp, row)
         judged = gp.rows_agree(row, gpr_optim.ConvergenceNorm.L2, spent)
         assert judged["verdict"] == verdict
         # A row is contradicted exactly when the running total reaches one
@@ -395,12 +428,16 @@ def test_core_evidence_gate_appends_and_refits_with_exact_counts():
         assert (judged["verdict"] == gpr_optim.RowsVerdict.Contradicted) == (
             judged["evidence_nats"] >= 1.0
         )
+        assert judged["evidence_nats"] == pytest.approx(
+            expected_total, rel=_REDERIVED_EVIDENCE_RTOL, abs=0.0
+        )
         assert judged["evidence_nats"] >= spent
         spent = judged["evidence_nats"]
         if verdict == gpr_optim.RowsVerdict.Consistent:
             obs = gp.append_fixed(obs, row)
             appends += 1
         else:
+            contradicting = row
             obs = _stack(obs, row)
             gp.train_warm(obs, cfg)
             warm_refits += 1
@@ -410,6 +447,18 @@ def test_core_evidence_gate_appends_and_refits_with_exact_counts():
     refitted = gp.get_length_scales()[0]
     assert np.isfinite(refitted) and refitted > 0.0
     assert abs(refitted - fitted_lengthscale) > 1e-3
+
+    # The appends keep the hyperparameters of the marginal-likelihood fit, so
+    # the warm refit starts where a fresh model's does. The contradicted row
+    # also drops that model's curvature record, as it dropped the first's.
+    reference, _, _ = _dimer_core_gp()
+    assert reference.rows_agree(contradicting)["verdict"] == (
+        gpr_optim.RowsVerdict.Contradicted
+    )
+    reference.train_warm(obs, cfg)
+    assert refitted == reference.get_length_scales()[0]
+    assert gp.get_magn_sigma2() == reference.get_magn_sigma2()
+    assert gp.get_sigma2() == reference.get_sigma2()
 
     # A warm refit refuses non-finite rows, as rows_agree does, and keeps the
     # fitted hyperparameters.

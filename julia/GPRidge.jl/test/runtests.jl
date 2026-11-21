@@ -593,16 +593,82 @@ function fitted_dimer_model()
     return model, rows
 end
 
+# The gate calls of a model driven through the C API by ccall, without the
+# package's wrappers.
+raw_lib() = GPRidge.lib[]
+
+function raw_rows_agree(model, row)
+    verdict = Ref{Cint}(-7)
+    evidence = Ref{Cdouble}(-7.0)
+    energy = [row.energy]
+    status = GC.@preserve model ccall(
+        (:gpr_model_rows_agree_checked, raw_lib()), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+         Csize_t, Cint, Cint, Cint, Ptr{Cint}, Ptr{Cdouble}),
+        GPRidge.handle(model), row.position, Csize_t(6), energy, Csize_t(1),
+        row.gradient, Csize_t(6), Cint(1), Cint(6), Cint(GPR_NORM_L2), verdict,
+        evidence)
+    @test status == GPR_SUCCESS
+    return verdict[], evidence[]
+end
+
+function raw_append_fixed(model, row)
+    energy = [row.energy]
+    status = GC.@preserve model ccall(
+        (:gpr_model_append_fixed_checked, raw_lib()), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+         Csize_t, Cint, Cint),
+        GPRidge.handle(model), row.position, Csize_t(6), energy, Csize_t(1),
+        row.gradient, Csize_t(6), Cint(1), Cint(6))
+    @test status == GPR_SUCCESS
+end
+
+function raw_train_warm(model, rows)
+    positions = reduce(vcat, (r.position for r in rows))
+    energies = [r.energy for r in rows]
+    gradients = reduce(vcat, (r.gradient for r in rows))
+    status = GC.@preserve model ccall(
+        (:gpr_model_train_warm_checked, raw_lib()), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble},
+         Csize_t, Cint, Cint),
+        GPRidge.handle(model), positions, Csize_t(length(positions)), energies,
+        Csize_t(length(energies)), gradients, Csize_t(length(gradients)),
+        Cint(length(rows)), Cint(6))
+    @test status == GPR_SUCCESS
+end
+
+function raw_hyperparameters(model)
+    lengthscale = Ref{Cdouble}(0.0)
+    magn_sigma2 = Ref{Cdouble}(0.0)
+    sigma2 = Ref{Cdouble}(0.0)
+    GC.@preserve model begin
+        @test ccall((:gpr_model_n_lengthscales, raw_lib()), Cint, (Ptr{Cvoid},),
+                    GPRidge.handle(model)) == 1
+        @test ccall((:gpr_model_get_lengthscales, raw_lib()), Cint,
+                    (Ptr{Cvoid}, Ptr{Cdouble}), GPRidge.handle(model),
+                    lengthscale) == GPR_SUCCESS
+        @test ccall((:gpr_model_get_magn_sigma2, raw_lib()), Cint,
+                    (Ptr{Cvoid}, Ptr{Cdouble}), GPRidge.handle(model),
+                    magn_sigma2) == GPR_SUCCESS
+        @test ccall((:gpr_model_get_sigma2, raw_lib()), Cint,
+                    (Ptr{Cvoid}, Ptr{Cdouble}), GPRidge.handle(model),
+                    sigma2) == GPR_SUCCESS
+    end
+    return lengthscale[], magn_sigma2[], sigma2[]
+end
+
 # The fitted hyperparameters, and so the evidence totals, depend on the
-# optimizer of the build (rgmin or the compatibility solver). The verdicts, the
-# laws of the one-nat budget and the call counts do not, and are what these
-# tests assert; the exact totals are pinned per configuration by the C and C++
-# tests.
+# optimizer and the BLAS of the build, so the package is compared with a model
+# whose gate calls go through the C API by ccall in the same process: the same
+# calls on the same rows return the same bits. The verdicts, the laws of the
+# one-nat budget and the call counts hold for every build.
 @testset "evidence gate: verdicts, budget laws and call counts" begin
     model, rows = fitted_dimer_model()
+    reference, _ = fitted_dimer_model()
     oracle_calls = length(rows)
     fitted_lengthscale = model_lengthscales(model)[1]
     expected_verdict = [GPR_ROWS_CONSISTENT, GPR_ROWS_CONSISTENT, GPR_ROWS_CONTRADICTED]
+    @test model_lengthscales(model)[1] === raw_hyperparameters(reference)[1]
     appends = 0
     warm_refits = 0
     previous_total = 0.0
@@ -615,6 +681,9 @@ end
             reshape(row.gradient, 1, :),
         )
         @test judged.verdict == expected_verdict[k]
+        reference_verdict, reference_evidence = raw_rows_agree(reference, row)
+        @test judged.verdict == reference_verdict
+        @test judged.evidence_nats === reference_evidence
         @test (judged.verdict == GPR_ROWS_CONTRADICTED) == (judged.evidence_nats >= 1.0)
         @test judged.evidence_nats >= previous_total
         previous_total = judged.evidence_nats
@@ -624,6 +693,7 @@ end
                 model, reshape(row.position, 1, :), [row.energy],
                 reshape(row.gradient, 1, :),
             )
+            raw_append_fixed(reference, row)
             appends += 1
         else
             model_train_warm(
@@ -632,6 +702,7 @@ end
                 [r.energy for r in rows],
                 permutedims(hcat((r.gradient for r in rows)...)),
             )
+            raw_train_warm(reference, rows)
             warm_refits += 1
             previous_total = 0.0
         end
@@ -643,6 +714,10 @@ end
     refitted_lengthscale = model_lengthscales(model)[1]
     @test isfinite(refitted_lengthscale) && refitted_lengthscale > 0.0
     @test abs(refitted_lengthscale - fitted_lengthscale) > 1e-3
+    lengthscale, magn_sigma2, sigma2 = raw_hyperparameters(reference)
+    @test model_lengthscales(model)[1] === lengthscale
+    @test model_magn_sigma2(model) === magn_sigma2
+    @test model_sigma2(model) === sigma2
 end
 
 # Exact forces with an energy a hundred posterior spreads off contradict the

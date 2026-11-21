@@ -388,18 +388,115 @@ fn fitted_dimer_model(rows: &mut DimerRows) -> safe::Model {
     model
 }
 
+// A model driven through the C API directly, without the safe wrapper.
+struct RawModel {
+    model: gpr::gpr_model_t,
+    atoms: gpr::gpr_atoms_t,
+}
+
+impl RawModel {
+    fn fitted(rows: &DimerRows, n_rows: usize) -> Self {
+        let n_coords = DimerRows::N_COORDS;
+        unsafe {
+            let atoms = gpr::gpr_atoms_create_simple(2);
+            let model = gpr::gpr_model_create(gpr::gpr_model_type_t_GPR_MODEL_GP);
+            assert!(!atoms.is_null() && !model.is_null());
+            let mut cfg = gpr::gpr_model_config_defaults();
+            cfg.max_iter = 100;
+            cfg.report_level = 0;
+            assert_eq!(gpr::gpr_model_init(model, &cfg, atoms), gpr::GPR_SUCCESS);
+            let mut report = std::mem::zeroed::<gpr::gpr_marginal_likelihood_report_t>();
+            let mut lengthscale = 0.0f64;
+            let (r, e, g) = (&rows.r[..n_rows * n_coords], &rows.e[..n_rows], &rows.g[..n_rows * n_coords]);
+            assert_eq!(
+                gpr::gpr_model_train_marginal_likelihood_checked(
+                    model, r.as_ptr(), r.len(), e.as_ptr(), e.len(), g.as_ptr(), g.len(),
+                    n_rows as c_int, n_coords as c_int, &mut report, &mut lengthscale, 1,
+                ),
+                gpr::GPR_SUCCESS
+            );
+            RawModel { model, atoms }
+        }
+    }
+
+    fn rows_agree(&mut self, r: &[f64], e: &[f64], g: &[f64]) -> (c_int, f64) {
+        let mut verdict: c_int = -7;
+        let mut evidence = -7.0f64;
+        let status = unsafe {
+            gpr::gpr_model_rows_agree_checked(
+                self.model, r.as_ptr(), r.len(), e.as_ptr(), e.len(), g.as_ptr(), g.len(), 1,
+                DimerRows::N_COORDS as c_int, gpr::gpr_conv_norm_t_GPR_NORM_L2 as c_int,
+                &mut verdict, &mut evidence,
+            )
+        };
+        assert_eq!(status, gpr::GPR_SUCCESS);
+        (verdict, evidence)
+    }
+
+    fn append_fixed(&mut self, r: &[f64], e: &[f64], g: &[f64]) {
+        let status = unsafe {
+            gpr::gpr_model_append_fixed_checked(
+                self.model, r.as_ptr(), r.len(), e.as_ptr(), e.len(), g.as_ptr(), g.len(), 1,
+                DimerRows::N_COORDS as c_int,
+            )
+        };
+        assert_eq!(status, gpr::GPR_SUCCESS);
+    }
+
+    fn train_warm(&mut self, rows: &DimerRows, n_rows: usize) {
+        let n_coords = DimerRows::N_COORDS;
+        let (r, e, g) = (&rows.r[..n_rows * n_coords], &rows.e[..n_rows], &rows.g[..n_rows * n_coords]);
+        let status = unsafe {
+            gpr::gpr_model_train_warm_checked(
+                self.model, r.as_ptr(), r.len(), e.as_ptr(), e.len(), g.as_ptr(), g.len(),
+                n_rows as c_int, n_coords as c_int,
+            )
+        };
+        assert_eq!(status, gpr::GPR_SUCCESS);
+    }
+
+    fn hyperparameters(&self) -> (f64, f64, f64) {
+        let (mut lengthscale, mut magn_sigma2, mut sigma2) = (0.0f64, 0.0f64, 0.0f64);
+        unsafe {
+            assert_eq!(gpr::gpr_model_n_lengthscales(self.model), 1);
+            assert_eq!(gpr::gpr_model_get_lengthscales(self.model, &mut lengthscale), gpr::GPR_SUCCESS);
+            assert_eq!(gpr::gpr_model_get_magn_sigma2(self.model, &mut magn_sigma2), gpr::GPR_SUCCESS);
+            assert_eq!(gpr::gpr_model_get_sigma2(self.model, &mut sigma2), gpr::GPR_SUCCESS);
+        }
+        (lengthscale, magn_sigma2, sigma2)
+    }
+}
+
+impl Drop for RawModel {
+    fn drop(&mut self) {
+        unsafe {
+            gpr::gpr_model_destroy(self.model);
+            gpr::gpr_atoms_destroy(self.atoms);
+        }
+    }
+}
+
+fn verdict_code(verdict: safe::RowsVerdict) -> c_int {
+    match verdict {
+        safe::RowsVerdict::Unmeasurable => gpr::gpr_rows_verdict_t_GPR_ROWS_UNMEASURABLE as c_int,
+        safe::RowsVerdict::Consistent => gpr::gpr_rows_verdict_t_GPR_ROWS_CONSISTENT as c_int,
+        safe::RowsVerdict::Contradicted => gpr::gpr_rows_verdict_t_GPR_ROWS_CONTRADICTED as c_int,
+    }
+}
+
 // The evidence gate: rows the posterior explains are appended at fixed
-// hyperparameters, a contradicted row is answered by one warm refit. The
-// fitted hyperparameters, and so the evidence totals, depend on the optimizer
-// of the build (rgmin or the compatibility solver); the verdicts, the laws of
-// the one-nat budget and the oracle and refit counts do not, and are what is
-// asserted here. The exact totals are pinned per configuration by the C and
-// C++ tests.
+// hyperparameters, a contradicted row is answered by one warm refit. The fitted
+// hyperparameters, and so the evidence totals, depend on the optimizer and the
+// BLAS of the build, so the wrapper is compared with a model driven through the
+// C API directly in the same process: the same calls on the same rows return
+// the same bits. The verdicts, the laws of the one-nat budget and the oracle
+// and refit counts hold for every build.
 #[test]
 fn rows_agree_gate_appends_and_refits() {
     let n_coords = DimerRows::N_COORDS;
     let mut rows = DimerRows::new();
     let mut model = fitted_dimer_model(&mut rows);
+    let mut reference = RawModel::fitted(&rows, 5);
     let norm = gpr::gpr_conv_norm_t_GPR_NORM_L2;
     let fitted_lengthscale = model.lengthscales().expect("lengthscales")[0];
     let expected = [
@@ -407,6 +504,10 @@ fn rows_agree_gate_appends_and_refits() {
         safe::RowsVerdict::Consistent,
         safe::RowsVerdict::Contradicted,
     ];
+    assert_eq!(
+        model.lengthscales().expect("lengthscales")[0].to_bits(),
+        reference.hyperparameters().0.to_bits()
+    );
     let mut appends = 0;
     let mut warm_refits = 0;
     let mut previous_total = 0.0;
@@ -418,6 +519,9 @@ fn rows_agree_gate_appends_and_refits() {
             .rows_agree(r, e, g, 1, n_coords as i32, norm)
             .expect("rows_agree");
         assert_eq!(agreement.verdict, expected[k]);
+        let (reference_verdict, reference_evidence) = reference.rows_agree(r, e, g);
+        assert_eq!(verdict_code(agreement.verdict), reference_verdict, "row {k}");
+        assert_eq!(agreement.evidence_nats.to_bits(), reference_evidence.to_bits(), "row {k}");
         assert_eq!(
             agreement.verdict == safe::RowsVerdict::Contradicted,
             agreement.evidence_nats >= 1.0
@@ -429,12 +533,15 @@ fn rows_agree_gate_appends_and_refits() {
             model
                 .append_fixed(r, e, g, 1, n_coords as i32)
                 .expect("append_fixed");
+            reference.append_fixed(r, e, g);
             appends += 1;
         } else {
             model
                 .train_warm(&rows.r, &rows.e, &rows.g, n_rows as i32, n_coords as i32)
                 .expect("train_warm");
+            reference.train_warm(&rows, n_rows);
             warm_refits += 1;
+            previous_total = 0.0;
         }
         assert_eq!(model.n_observations(), n_rows as i32);
     }
@@ -447,6 +554,14 @@ fn rows_agree_gate_appends_and_refits() {
         (refitted_lengthscale - fitted_lengthscale).abs() > 1e-3,
         "the warm refit must move the length scale"
     );
+    let (lengthscale, magn_sigma2, sigma2) = reference.hyperparameters();
+    assert_eq!(
+        model.lengthscales().expect("lengthscales")[0].to_bits(),
+        lengthscale.to_bits(),
+        "the warm-refit length scale differs from the C API's"
+    );
+    assert_eq!(model.magn_sigma2().expect("magn_sigma2").to_bits(), magn_sigma2.to_bits());
+    assert_eq!(model.sigma2().expect("sigma2").to_bits(), sigma2.to_bits());
 }
 
 // Forces alone are never judged: a row whose forces are the posterior mean

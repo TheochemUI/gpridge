@@ -399,11 +399,34 @@ fitted_dimer_model <- function() {
   list(model = model, rows = rows)
 }
 
-# The fitted hyperparameters, and so the evidence totals, depend on the
-# optimizer of the build (rgmin or the compatibility solver). The verdicts, the
-# laws of the one-nat budget and the call counts do not, and are what these
-# tests assert; the exact totals are pinned per configuration by the C and C++
-# tests.
+# The evidence a row adds, re-derived from the posterior's own prediction of
+# it: (e / sd)^2 / 2 - 1/2 for its L2 force error against the L2 norm of the
+# per-component force standard deviations, and for its energy error, each when
+# the error exceeds its standard deviation. The library computes the same
+# quotients from the same predictions but sums the six squares of each norm in
+# its own order, a few ulp apart; the cancellation in r^2 - 1 amplifies that by
+# r^2 / (r^2 - 1), under 10 for the rows judged here. A relative bound of 1e-12
+# (about 4500 ulp) covers that with margin, while a wrong norm, layout or
+# variance calibration moves the evidence by orders of magnitude more.
+rederived_evidence_rtol <- 1e-12
+
+rederived_evidence <- function(model, row) {
+  posterior <- model_predict_full(model, row$position)
+  charge <- function(error, sd) {
+    if (error > sd) 0.5 * ((error / sd)^2 - 1) else 0
+  }
+  force_error <- sqrt(sum((posterior$gradient - row$gradient)^2))
+  force_sd <- sqrt(sum(pmax(posterior$gradient_variance, 0)))
+  energy_error <- abs(row$energy - posterior$energy)
+  charge(force_error, force_sd) + charge(energy_error, sqrt(posterior$variance))
+}
+
+# Where the fit lands depends on the optimizer and the BLAS of the build, so
+# nothing here is pinned to the numbers of one build. The verdicts, the laws
+# of the one-nat budget and the call counts hold for every build. Every
+# running total is also compared with the evidence re-derived from the same
+# posterior in this process, and the warm refit bit for bit with a second
+# model refit from the same marginal-likelihood fit on the same rows.
 test_that("the evidence gate appends and refits with exact counts", {
   consts <- gpr_constants()
   fit <- fitted_dimer_model()
@@ -418,15 +441,21 @@ test_that("the evidence gate appends and refits with exact counts", {
   appends <- 0L
   warm_refits <- 0L
   previous_total <- 0
+  contradicting <- NULL
   for (k in 1:3) {
     row <- dimer_row(c(1.3, 1.5, 0.8)[k])
     oracle_calls <- oracle_calls + 1L
     rows[[length(rows) + 1L]] <- row
+    expected_total <- previous_total + rederived_evidence(model, row)
     judged <- model_rows_agree(
       model, matrix(row$position, nrow = 1L), row$energy,
       matrix(row$gradient, nrow = 1L)
     )
     expect_identical(judged$verdict, expected_verdict[k])
+    expect_lte(
+      abs(judged$evidence_nats - expected_total),
+      rederived_evidence_rtol * expected_total
+    )
     expect_identical(
       judged$verdict == consts$GPR_ROWS_CONTRADICTED,
       judged$evidence_nats >= 1
@@ -441,6 +470,7 @@ test_that("the evidence gate appends and refits with exact counts", {
       )
       appends <- appends + 1L
     } else {
+      contradicting <- row
       model_train_warm(
         model,
         do.call(rbind, lapply(rows, `[[`, "position")),
@@ -458,6 +488,27 @@ test_that("the evidence gate appends and refits with exact counts", {
   refitted_lengthscale <- model_lengthscales(model)
   expect_true(is.finite(refitted_lengthscale) && refitted_lengthscale > 0)
   expect_gt(abs(refitted_lengthscale - fitted_lengthscale), 1e-3)
+
+  # The appends keep the hyperparameters of the marginal-likelihood fit, so
+  # the warm refit starts where a fresh model's does. The contradicted row
+  # also drops that model's curvature record, as it dropped the first's.
+  reference <- fitted_dimer_model()$model
+  expect_identical(
+    model_rows_agree(
+      reference, matrix(contradicting$position, nrow = 1L),
+      contradicting$energy, matrix(contradicting$gradient, nrow = 1L)
+    )$verdict,
+    consts$GPR_ROWS_CONTRADICTED
+  )
+  model_train_warm(
+    reference,
+    do.call(rbind, lapply(rows, `[[`, "position")),
+    vapply(rows, `[[`, numeric(1), "energy"),
+    do.call(rbind, lapply(rows, `[[`, "gradient"))
+  )
+  expect_identical(model_lengthscales(model), model_lengthscales(reference))
+  expect_identical(model_magn_sigma2(model), model_magn_sigma2(reference))
+  expect_identical(model_sigma2(model), model_sigma2(reference))
 })
 
 # Exact forces with an energy a hundred posterior spreads off contradict the
