@@ -43,6 +43,7 @@ namespace gpr {
 
 using detail::addConstantCovarianceBlock;
 using detail::applyPrincipledDiagonalNugget;
+using detail::computePrincipledNugget;
 using detail::principledKappaMaxDefault;
 using detail::priorParametersVector;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
@@ -1433,19 +1434,114 @@ std::vector<Eigen::Index> localLooNeighborIndices(
     return nearest;
 }
 
-// Centered-difference step for the LOCAL_LOO gradient: h ~ cbrt(eps)
-// balances truncation error (~h^2) against floating-point round-off
-// (~eps/h), the standard optimum for a two-point centered difference.
-// theta lives in the packed log-parameter space (log magnSigma2, log
-// lengthscale, ...), so |theta_j| is O(1) typically; scaling by
-// max(|theta_j|, 1.0) keeps the step relative to the parameter's own
-// magnitude (scale-free) instead of a fixed absolute constant, and the
-// floor avoids a degenerate zero step at theta_j == 0.
-double localLooFiniteDifferenceStep(double theta_j)
+// Sexpat directional cross-covariance of two arbitrary observation
+// matrices. Empty where a block should exist is a refusal: the local-LOO
+// gradient does not replace that with a difference.
+bool sexpatCrossDirectional(const GaussianProcessRegression& model,
+                            const EigenMatrix& left,
+                            const Eigen::VectorXd& left_index,
+                            const EigenMatrix& right,
+                            const Eigen::VectorXd& right_index,
+                            const Eigen::VectorXd& direction,
+                            EigenMatrix& derivative)
 {
-    static const double kCubeRootEps =
-        std::cbrt(std::numeric_limits<double>::epsilon());
-    return kCubeRootEps * std::max(std::abs(theta_j), 1.0);
+    derivative.resize(left.rows(), right.rows());
+    derivative.setZero();
+    if (model.sexpat_cov_func == nullptr) return false;
+    if (left.rows() == 0 || right.rows() == 0) return true;
+
+    SexpatCF& cov = *model.sexpat_cov_func;
+    Eigen::VectorXd u_left, u_right;
+    model.extractUniqueIndices(left_index, u_left);
+    model.extractUniqueIndices(right_index, u_right);
+    Eigen::Map<const Eigen::ArrayXd> left_arr(left_index.data(),
+                                              left_index.size());
+    Eigen::Map<const Eigen::ArrayXd> right_arr(right_index.data(),
+                                               right_index.size());
+
+    FieldMatrixd left_0, right_0, left_1, right_1;
+    FieldMatrixd block_first, block_second;
+    FieldMatrixIdx dims_left(1, 1), dims_right(1, 1);
+    const Eigen::Index n_left_0 = (left_arr == 0).count();
+    const Eigen::Index n_right_0 = (right_arr == 0).count();
+
+    auto coordinates = [&](const EigenMatrix& rows,
+                           const Eigen::VectorXd& index, Index_t channel,
+                           Eigen::Index count, FieldMatrixd& out) {
+        out.resize(count, rows.cols() + 1);
+        out.setZero();
+        model.extractCoordinatesByIndex(rows, index, channel, out);
+    };
+    auto place = [&](Index_t row_channel, Index_t col_channel,
+                     const FieldMatrixd& field, bool transpose,
+                     Eigen::Index field_rows, Eigen::Index field_cols) {
+        if (field.rows() < field_rows || field.cols() < field_cols)
+            return false;
+        model.assignBlockToMatrix(left_index, right_index, row_channel,
+                                  col_channel, field, derivative, transpose);
+        return true;
+    };
+
+    if (n_left_0 > 0 && n_right_0 > 0) {
+        coordinates(left, left_index, 0, n_left_0, left_0);
+        coordinates(right, right_index, 0, n_right_0, right_0);
+        cov.calculateDirectionalCovarianceMatrix(left_0, right_0, direction,
+                                                 block_first, block_second);
+        if (!place(0, 0, block_first, false, n_left_0, n_right_0)) return false;
+    }
+    if (n_left_0 > 0) {
+        if (left_0.rows() != n_left_0)
+            coordinates(left, left_index, 0, n_left_0, left_0);
+        for (Eigen::Index j = 0; j < u_right.size(); ++j) {
+            const auto channel = static_cast<Index_t>(u_right[j]);
+            const Eigen::Index count = (right_arr == u_right[j]).count();
+            if (count == 0) continue;
+            dims_right(0, 0) = channel;
+            coordinates(right, right_index, channel, count, right_1);
+            cov.calculateDirectionalCovarianceMatrixWithDerivatives(
+                right_1, left_0, dims_right, direction, block_first,
+                block_second);
+            if (!place(0, channel, block_first, true, count, n_left_0))
+                return false;
+        }
+    }
+    if (n_right_0 > 0) {
+        if (right_0.rows() != n_right_0)
+            coordinates(right, right_index, 0, n_right_0, right_0);
+        for (Eigen::Index i = 0; i < u_left.size(); ++i) {
+            const auto channel = static_cast<Index_t>(u_left[i]);
+            const Eigen::Index count = (left_arr == u_left[i]).count();
+            if (count == 0) continue;
+            dims_left(0, 0) = channel;
+            coordinates(left, left_index, channel, count, left_1);
+            cov.calculateDirectionalCovarianceMatrixWithDerivatives(
+                left_1, right_0, dims_left, direction, block_first,
+                block_second);
+            if (!place(channel, 0, block_first, false, count, n_right_0))
+                return false;
+        }
+    }
+    for (Eigen::Index i = 0; i < u_left.size(); ++i) {
+        const auto left_channel = static_cast<Index_t>(u_left[i]);
+        const Eigen::Index n_left = (left_arr == u_left[i]).count();
+        if (n_left == 0) continue;
+        dims_left(0, 0) = left_channel;
+        coordinates(left, left_index, left_channel, n_left, left_1);
+        for (Eigen::Index j = 0; j < u_right.size(); ++j) {
+            const auto right_channel = static_cast<Index_t>(u_right[j]);
+            const Eigen::Index n_right = (right_arr == u_right[j]).count();
+            if (n_right == 0) continue;
+            dims_right(0, 0) = right_channel;
+            coordinates(right, right_index, right_channel, n_right, right_1);
+            cov.calculateDirectionalCovarianceMatrixWithDerivatives2(
+                left_1, right_1, dims_left, dims_right, direction, block_first,
+                block_second);
+            if (!place(left_channel, right_channel, block_first, false, n_left,
+                       n_right))
+                return false;
+        }
+    }
+    return derivative.allFinite();
 }
 
 }  // namespace
@@ -1497,7 +1593,7 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, const gpr::FieldMatrixd& geom_dist,
     Eigen::Index i, Eigen::Index n_geom, Eigen::Index n_blocks,
-    double total_sigma2)
+    double total_sigma2, Eigen::VectorXd* parameter_gradient)
 {
     const std::vector<Eigen::Index> neighbors =
         localLooNeighborIndices(geom_dist, i, n_geom);
@@ -1575,12 +1671,89 @@ double GaussianProcessRegression::evaluateLocalLooGeometryTerm(
         const double resid = y_i(r) - mu_i(r);
         nlp += 0.5 * (log_two_pi + numerics::log(v) + resid * resid / v);
     }
+    if (parameter_gradient == nullptr || parameter_gradient->size() == 0)
+        return nlp;
+
+    // Neighbors stay at the current length scale. The radius cutoff is
+    // piecewise smooth; off that kink the derivative is this contraction.
+    // A directional block that does not assemble refuses with NaN rather
+    // than a difference of the scalar above.
+    Eigen::VectorXd term_gradient =
+        Eigen::VectorXd::Zero(parameter_gradient->size());
+    Eigen::VectorXd u_J;
+    extractUniqueIndices(x_ind_J, u_J);
+    const double eta =
+        principled_nugget_
+            ? 0.0
+            : computePrincipledNugget(
+                  static_cast<Eigen::Index>(neighbors.size()), n_blocks - 1,
+                  principledKappaMaxDefault(), /*gradient_enhanced=*/true);
+    const double diagonal_scale = 1.0 + eta;
+    const Eigen::Index n_cov = covarianceParameterCount();
+    for (Eigen::Index j = 0; j < term_gradient.size(); ++j) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(term_gradient.size());
+        direction(j) = 1.0;
+        EigenMatrix dK_JJ, unused_second;
+        assembleDirectionalCovarianceDerivatives(x_J, x_ind_J, u_J, direction,
+                                                 dK_JJ, unused_second,
+                                                 /*serial_per_rank=*/true);
+        if (dK_JJ.rows() != K_JJ.rows() || dK_JJ.cols() != K_JJ.cols() ||
+            !dK_JJ.allFinite()) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        dK_JJ = 0.5 * (dK_JJ + dK_JJ.transpose().eval());
+        if (diagonal_scale != 1.0) dK_JJ.diagonal().array() *= diagonal_scale;
+
+        EigenMatrix dK_iJ, dK_ii;
+        if (!sexpatCrossDirectional(*this, x_i, x_ind_i, x_J, x_ind_J,
+                                    direction, dK_iJ) ||
+            dK_iJ.rows() != K_iJ.rows() || dK_iJ.cols() != K_iJ.cols() ||
+            !sexpatCrossDirectional(*this, x_i, x_ind_i, x_i, x_ind_i,
+                                    direction, dK_ii) ||
+            dK_ii.rows() != K_ii.rows() || dK_ii.cols() != K_ii.cols()) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        dK_ii = 0.5 * (dK_ii + dK_ii.transpose().eval());
+
+        const Eigen::VectorXd d_alpha = -llt.solve(dK_JJ * alpha_J);
+        const EigenMatrix dW = llt.solve(dK_iJ.transpose() - dK_JJ * W);
+        const Eigen::VectorXd d_mu = dK_iJ * alpha_J + K_iJ * d_alpha;
+        const EigenMatrix d_sigma = dK_ii - dK_iJ * W - K_iJ * dW;
+        if (!d_mu.allFinite() || !d_sigma.allFinite()) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const double d_noise =
+            (theta_includes_likelihood_noise_ &&
+             j + 1 == term_gradient.size() && term_gradient.size() > n_cov)
+                ? likelihoodNoiseVariance()
+                : 0.0;
+        double d_nlp = 0.0;
+        for (Eigen::Index r = 0; r < y_i.size(); ++r) {
+            const double v = Sigma_i(r, r);
+            const double resid = y_i(r) - mu_i(r);
+            const double dv = d_sigma(r, r) + d_noise;
+            d_nlp += 0.5 * (1.0 - resid * resid / v) * (dv / v) -
+                     (resid / v) * d_mu(r);
+        }
+        if (!std::isfinite(d_nlp))
+            return std::numeric_limits<double>::quiet_NaN();
+        term_gradient(j) = d_nlp;
+    }
+    parameter_gradient->noalias() += term_gradient;
     return nlp;
 }
 
 double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+{
+    return evaluateLocalNeighborhoodLooObjective(w, x, x_ind, y, nullptr);
+}
+
+double GaussianProcessRegression::evaluateLocalNeighborhoodLooObjective(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    Eigen::VectorXd* gradient)
 {
     if (!detail::logParametersAreRepresentable(w)) {
         return std::numeric_limits<double>::infinity();
@@ -1633,15 +1806,28 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     // deterministic double, so an exact accumulator merged by integer
     // addition gives the same objective for every rank count.
     linalg::ExactSum objective;
+    std::vector<linalg::ExactSum> grad_sums;
+    if (gradient != nullptr) grad_sums.resize(gradient->size());
     for (Eigen::Index i = 0; i < n_geom; ++i) {
         if (static_cast<int>(i % nprocs) != rank) continue;
+        if (gradient == nullptr) {
+            objective.add(evaluateLocalLooGeometryTerm(
+                x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
+            continue;
+        }
+        Eigen::VectorXd term_gradient = Eigen::VectorXd::Zero(gradient->size());
         objective.add(evaluateLocalLooGeometryTerm(
-            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
+            x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2,
+            &term_gradient));
+        for (Eigen::Index j = 0; j < term_gradient.size(); ++j)
+            grad_sums[static_cast<std::size_t>(j)].add(term_gradient(j));
     }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (nprocs > 1) {
         backend().exact_sum_bcast(&objective, 1);
+        for (auto& component: grad_sums)
+            backend().exact_sum_bcast(&component, 1);
     }
 #endif
 
@@ -1649,6 +1835,27 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooEnergy(
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+    if (gradient != nullptr) {
+        for (Eigen::Index j = 0; j < gradient->size(); ++j)
+            (*gradient)(j) = grad_sums[static_cast<std::size_t>(j)].value();
+        if (sexpat_cov_func) {
+            const FieldMatrixd gprior_cf =
+                -sexpat_cov_func->calculateLogPriorGradient();
+            const Eigen::Index n_prior =
+                std::min<Eigen::Index>(gprior_cf.size(), gradient->size());
+            if (n_prior > 0) {
+                gradient->head(n_prior) += Eigen::Map<const Eigen::VectorXd>(
+                    gprior_cf.data(), n_prior);
+            }
+        }
+        if (theta_includes_likelihood_noise_ && lik_gaussian &&
+            gradient->size() > covarianceParameterCount()) {
+            FieldMatrixd gprior_lik;
+            lik_gaussian->evaluateLogPriorGradient(gprior_lik);
+            if (gprior_lik.size() > 0)
+                (*gradient)(gradient->size() - 1) += -gprior_lik(0, 0);
+        }
+    }
     return objective.value() + eprior;
 }
 
@@ -1661,48 +1868,18 @@ void GaussianProcessRegression::
     if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
     ++local_loo_objective_evaluations_for_testing_;
 
-    energy_and_gradient.energy =
-        evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
     energy_and_gradient.gradient.resize(w.size());
     energy_and_gradient.gradient.setZero();
+    energy_and_gradient.energy = evaluateLocalNeighborhoodLooObjective(
+        w, x, x_ind, y, &energy_and_gradient.gradient);
     if (!std::isfinite(energy_and_gradient.energy)) {
+        energy_and_gradient.gradient.setZero();
         setParameters(w);
         return;
     }
-
-    // Analytically differentiating the neighborhood posterior (mu_i, v_i)
-    // through K_JJ^-1 needs the same dK-contraction machinery as the
-    // global LOO path (assembleDirectionalCovarianceDerivativesFromGeometry
-    // above), but that machinery reads from the FULL training-kernel
-    // geometry cache; each held-out i here has its OWN K_JJ/K_iJ/K_ii on a
-    // DIFFERENT row subset, so an analytic path would mean rebuilding an
-    // equivalent geometry cache per neighborhood -- more code, and more
-    // surface for a block-layout bug, than the neighborhood solve itself.
-    // Central finite differences over the packed theta vector differentiate
-    // the already-verified energy path directly: a step/sign/indexing
-    // mistake shows up as a visibly wrong number against the reference in
-    // GaussianProcessRegressionTest, not a silently wrong closed-form
-    // formula. The step is scale-free (relative to |theta_j|, theta being
-    // in log-parameter space) per localLooFiniteDifferenceStep above.
-    for (Eigen::Index j = 0; j < w.size(); ++j) {
-        const double h = localLooFiniteDifferenceStep(w(j));
-        if (!(h > 0.0)) continue;
-        Eigen::VectorXd w_plus = w;
-        Eigen::VectorXd w_minus = w;
-        w_plus(j) += h;
-        w_minus(j) -= h;
-        const double e_plus =
-            evaluateLocalNeighborhoodLooEnergy(w_plus, x, x_ind, y);
-        const double e_minus =
-            evaluateLocalNeighborhoodLooEnergy(w_minus, x, x_ind, y);
-        // A non-finite stencil energy keeps the sized zero component.
-        if (!std::isfinite(e_plus) || !std::isfinite(e_minus)) continue;
-        energy_and_gradient.gradient(j) = (e_plus - e_minus) / (2.0 * h);
-    }
-    // Every evaluateLocalNeighborhoodLooEnergy call above mutates the
-    // covariance-function / likelihood state via setParameters; restore it
-    // at w so the caller's other state reads land on the point the
-    // returned energy/gradient are actually AT.
+    // The objective's setParameters(w) is the point the returned energy
+    // and gradient are at. Repeat it so a later read cannot observe a
+    // directional assembly's temporary kernel state.
     setParameters(w);
 }
 

@@ -7746,17 +7746,10 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(std::isfinite(energy));
     ASSERT_EQ(gradient.size(), in.w.size());
 
-    // Independent finite-difference cross-check with a step DIFFERENT from
-    // (coarser than) the relative cbrt(eps) step the production gradient
-    // uses internally (see localLooFiniteDifferenceStep in
-    // EnergyGradient.cpp), computed here directly against the public
-    // energy-channel projection. This does not re-derive an analytic formula
-    // -- LOCAL_LOO's own gradient is itself a finite difference, by
-    // deliberate choice (see the comment on
-    // evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry) -- but it
-    // DOES independently exercise the wiring: index mapping into
-    // gradient(j), sign, and that a step/index/state bug would show up as
-    // a visibly wrong number here.
+    // Coarse central difference of the public energy. The production
+    // gradient is the closed form on each neighborhood; this checks the
+    // component index, the sign, and that the value is the derivative of
+    // that energy.
     const double step = 1.0e-4;
     for (Eigen::Index j = 0; j < in.w.size(); ++j) {
         Eigen::VectorXd w_plus = in.w;
@@ -7776,12 +7769,56 @@ TEST_F(GaussianProcessRegressionTest,
             << " independent_fd=" << fd;
     }
 
-    // evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry perturbs
-    // theta internally while sweeping the finite-difference stencil; the
-    // hyperparameter state it leaves behind must be AT w, not at the last
-    // perturbed point.
+    // The gradient is at w. magnSigma2 is the exponential of the first
+    // packed log-parameter.
     EXPECT_DOUBLE_EQ(this->getSexpAtCovarianceFunction().getMagnSigma2(),
                      std::exp(in.w(0)));
+}
+
+TEST_F(GaussianProcessRegressionTest, LocalLooGradientMatchesRichardson)
+{
+    const LocalLooModelInputs in =
+        configureLocalLooModel(*this, {0.65, 0.70, 0.75, 0.80, 0.85});
+
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    gpr::TrainingKernelGeometry unused_geom;
+    this->evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
+        in.w, unused_geom, in.x, in.x_ind, in.y, eg);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), in.w.size());
+
+    auto energy_at = [&](const Eigen::VectorXd& theta) {
+        return this->evaluateLocalNeighborhoodLooEnergy(theta, in.x, in.x_ind,
+                                                        in.y);
+    };
+    for (Eigen::Index j = 0; j < in.w.size(); ++j) {
+        auto central = [&](double step) {
+            Eigen::VectorXd plus = in.w;
+            Eigen::VectorXd minus = in.w;
+            plus(j) += step;
+            minus(j) -= step;
+            const double e_plus = energy_at(plus);
+            const double e_minus = energy_at(minus);
+            EXPECT_TRUE(std::isfinite(e_plus));
+            EXPECT_TRUE(std::isfinite(e_minus));
+            return (e_plus - e_minus) / (2.0 * step);
+        };
+        constexpr double step = 1e-3;
+        const double richardson =
+            (4.0 * central(step / 2.0) - central(step)) / 3.0;
+        const double scale = std::max(1.0, std::fabs(richardson));
+        EXPECT_LE(std::fabs(gradient(j) - richardson), 1e-8 * scale)
+            << "component " << j;
+
+        const double retired =
+            std::cbrt(std::numeric_limits<double>::epsilon()) *
+            std::max(std::abs(in.w(j)), 1.0);
+        const double old_fd = central(retired);
+        EXPECT_LE(std::fabs(gradient(j) - old_fd), 1e-6 * scale)
+            << "component " << j << " retired step " << retired;
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest,

@@ -785,8 +785,7 @@ public:
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
 
     // Objective-value entrypoint for LOCAL_LOO. The hyperparameter gradient
-    // is built from this scalar objective via central finite differences; it
-    // still evaluates the complete joint training kernel and target vector.
+    // differentiates this scalar on each neighborhood's own rows.
     [[nodiscard]] double evaluateLocalNeighborhoodLooEnergy(
         const Eigen::VectorXd& w, const EigenMatrix& x,
         const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y);
@@ -3510,7 +3509,11 @@ public:
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, const gpr::FieldMatrixd& geom_dist,
         Eigen::Index i, Eigen::Index n_geom, Eigen::Index n_blocks,
-        double total_sigma2);
+        double total_sigma2, Eigen::VectorXd* parameter_gradient = nullptr);
+    [[nodiscard]] double evaluateLocalNeighborhoodLooObjective(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        Eigen::VectorXd* gradient);
 
 public:
     /// True after the most recent optimize() / optimizeFactorized() call
