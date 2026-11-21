@@ -20,10 +20,11 @@ export CC CXX
 # Leak detection is on and nothing is suppressed: a leak is fixed in gpridge,
 # or in a subproject through a patch listed in its wrap file.
 : "${ASAN_DETECT_LEAKS:=1}"
-# Known dependency failures that are tracked upstream. Keep these explicit so
-# the matrix still fails on every unexpected regression.
-: "${EXPECTED_ASAN_FAILURES:=external_potentials,test_fortran_gp_neb}"
-: "${EXPECTED_TSAN_FAILURES:=test_capi_periodic_band,test_readcon_repeated_round_trip,test_capi_lifecycle,test_gpr,test_fortran_gp_neb}"
+# Per-test-case allowlist only (<meson_test>::<TestSuite.TestCase>). Bare
+# executable names, sanitizer reports and process-exit/leak failures are never
+# allowlisted so leaks and crashes remain visible.
+: "${EXPECTED_ASAN_FAILURES:=}"
+: "${EXPECTED_TSAN_FAILURES:=}"
 
 COMMON_MESON_ARGS=(
   --buildtype=debugoptimized
@@ -88,60 +89,87 @@ expected_failures_for_sanitizer() {
   done
 }
 
-extract_failed_tests_from_log() {
-  local log_path="$1"
-  awk '
-    /Summary of Failures:/ { in_summary = 1; saw_entry = 0; next }
-    in_summary && saw_entry && /^$/ { in_summary = 0; next }
-    in_summary && /FAIL|TIMEOUT/ {
-      test_name = ""
-      for (i = 1; i <= NF; ++i)
-        if (index($i, ":") > 0) test_name = $i
-      if (test_name != "") {
-        sub(/^.*:/, "", test_name)
-        print test_name
-        saw_entry = 1
-      }
-    }
-  ' "$log_path" | sort -u
+extract_failed_cases_from_json() {
+  local json_path="$1"
+  python3 - "$json_path" <<'PY'
+import json
+import re
+import sys
+
+json_path = sys.argv[1]
+try:
+    with open(json_path, "r", encoding="utf-8", errors="replace") as handle:
+        raw_lines = handle.readlines()
+except OSError:
+    sys.exit(0)
+
+gtest_failed = re.compile(
+    r"^\[\s*FAILED\s*\]\s+([A-Za-z0-9_./]+(?:\.[A-Za-z0-9_./]+)+)(?:\s*\(|$)"
+)
+sanitizer_markers = (
+    "ERROR: AddressSanitizer",
+    "ERROR: LeakSanitizer",
+    "WARNING: ThreadSanitizer",
+    "ERROR: MemorySanitizer",
+    "runtime error:",
+)
+
+failures = set()
+for line in raw_lines:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        record = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    result = record.get("result", "")
+    if result in ("OK", "EXPECTEDFAIL", "SKIP"):
+        continue
+    name = str(record.get("name", "")).strip()
+    if " / " in name:
+        name = name.rsplit(" / ", 1)[-1].strip()
+    elif ":" in name:
+        name = name.rsplit(":", 1)[-1].strip()
+    if not name:
+        continue
+    stdout = str(record.get("stdout") or "")
+    stderr = str(record.get("stderr") or "")
+    combined = stdout + "\n" + stderr
+    if any(marker in combined for marker in sanitizer_markers):
+        failures.add(f"{name}::<sanitizer_report>")
+    cases = set()
+    for out_line in stdout.splitlines():
+        match = gtest_failed.match(out_line.strip())
+        if match:
+            cases.add(match.group(1))
+    if cases:
+        for case_name in cases:
+            failures.add(f"{name}::{case_name}")
+    elif f"{name}::<sanitizer_report>" not in failures:
+        failures.add(f"{name}::<process_exit>")
+
+for item in sorted(failures):
+    print(item)
+PY
+}
+
+validate_allowlist_entries() {
+  local entry
+  for entry in "$@"; do
+    if [[ "$entry" != *"::"* || "$entry" == *"::<sanitizer_report>" || "$entry" == *"::<process_exit>" ]]; then
+      printf 'invalid expected-failure allowlist entry (must be <test>::<Suite.Case>): %s\n' \
+        "$entry" >&2
+      return 1
+    fi
+  done
+  return 0
 }
 
 print_expected_failure_note() {
   local sanitizer="$1"
-  local test_name="$2"
-  case "$sanitizer:$test_name" in
-    address,undefined:external_potentials)
-      printf '  - %s (dependency: rgpot %s, owner: OmniPotentRPC/rgpot maintainers; see upstream report)\n' \
-        "$test_name" "eb3576308e9d31df8ebfc573c206ebe3da69805d"
-      ;;
-    address,undefined:test_fortran_gp_neb)
-      printf '  - %s (owned by gpridge PR #328: sanitizer-only GP-NEB Fortran leak follow-up)\n' \
-        "$test_name"
-      ;;
-    thread:test_capi_periodic_band)
-      printf '  - %s (dependency: linkcell, the revision in subprojects/linkcell.wrap; owner: linkcell maintainers)\n' \
-        "$test_name"
-      ;;
-    thread:test_readcon_repeated_round_trip)
-      printf '  - %s (dependency: readcon-core %s, owner: lode-org/readcon-core maintainers; see upstream report)\n' \
-        "$test_name" "524d878f93539f19e442490c934b53e2d96758db"
-      ;;
-    thread:test_capi_lifecycle)
-      printf '  - %s (known sanitizer-only rgmin numerical drift in CapiIntervalFloor assertions; gpridge follow-up)\n' \
-        "$test_name"
-      ;;
-    thread:test_gpr)
-      printf '  - %s (known sanitizer-only rgmin numerical drift in EnergyVarianceInterval gate assertions; gpridge follow-up)\n' \
-        "$test_name"
-      ;;
-    thread:test_fortran_gp_neb)
-      printf '  - %s (owned by gpridge PR #328: sanitizer-only GP-NEB Fortran leak follow-up)\n' \
-        "$test_name"
-      ;;
-    *)
-      printf '  - %s\n' "$test_name"
-      ;;
-  esac
+  local test_case="$2"
+  printf '  - %s (allowlisted under %s)\n' "$test_case" "$sanitizer"
 }
 
 supports_sanitizer_flag() {
@@ -188,7 +216,7 @@ test_env_for_sanitizer() {
   case "$sanitizer" in
     address,undefined)
       printf '%s\n' \
-        "ASAN_OPTIONS=halt_on_error=1:detect_leaks=${ASAN_DETECT_LEAKS}" \
+        "ASAN_OPTIONS=halt_on_error=1:detect_leaks=${ASAN_DETECT_LEAKS}:print_stacktrace=1" \
         "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:suppressions=${ROOT_DIR}/tests/sanitizers/ubsan.supp"
       ;;
     thread)
@@ -209,7 +237,7 @@ run_suite_and_capi() {
   local -a expected_failures
   local -a failed_tests
   local -a unexpected_failures
-  local log_path="${build_dir}/meson-logs/testlog.txt"
+  local json_path="${build_dir}/meson-logs/testlog.json"
   local run_mode
   local status=0
   for run_mode in full capi; do
@@ -235,8 +263,12 @@ run_suite_and_capi() {
       status=1
       continue
     fi
+    if ! validate_allowlist_entries "${expected_failures[@]}"; then
+      status=1
+      continue
+    fi
 
-    mapfile -t failed_tests < <(extract_failed_tests_from_log "$log_path")
+    mapfile -t failed_tests < <(extract_failed_cases_from_json "$json_path")
     unexpected_failures=()
     if ((${#failed_tests[@]} == 0)); then
       status=1
@@ -249,12 +281,12 @@ run_suite_and_capi() {
       fi
     done
     if ((${#unexpected_failures[@]} > 0)); then
-      printf 'unexpected failing tests under %s (%s run): %s\n' \
+      printf 'unexpected failing test cases under %s (%s run): %s\n' \
         "$sanitizer" "$run_mode" "${unexpected_failures[*]}" >&2
       status=1
       continue
     fi
-    printf '==> expected dependency failures under %s (%s run)\n' \
+    printf '==> allowlisted test-case failures under %s (%s run)\n' \
       "$sanitizer" "$run_mode"
     for failed_test in "${failed_tests[@]}"; do
       print_expected_failure_note "$sanitizer" "$failed_test"
@@ -274,7 +306,10 @@ run_fuzzer_target() {
     return 1
   fi
   mkdir -p "$out_dir"
-  "$executable" \
+  env \
+    "ASAN_OPTIONS=halt_on_error=1:detect_leaks=${ASAN_DETECT_LEAKS}:print_stacktrace=1" \
+    "UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:suppressions=${ROOT_DIR}/tests/sanitizers/ubsan.supp" \
+    "$executable" \
     -max_total_time="${FUZZ_SECONDS}" \
     -print_final_stats=1 \
     "$out_dir" \
