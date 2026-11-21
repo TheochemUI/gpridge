@@ -996,6 +996,8 @@ LjSubFloor trainLjSubFloor()
 // so the interval returns GPR_ERR_CHOLESKY.
 TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
 {
+    if (!mpmathAvailable())
+        GTEST_SKIP() << "the mpmath reference needs the mpmath module";
     LjSubFloor trained = trainLjSubFloor();
     const double neps = static_cast<double>(trained.spectrum.n) *
                         std::numeric_limits<double>::epsilon();
@@ -1090,6 +1092,8 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
 // certificate gap. The interval is certified and returns GPR_SUCCESS.
 TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
 {
+    if (!mpmathAvailable())
+        GTEST_SKIP() << "the mpmath reference needs the mpmath module";
     LjSubFloor trained = trainLjSubFloor();
     gpr_noise_floor_report_t noise;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &noise),

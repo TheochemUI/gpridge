@@ -30,6 +30,19 @@ struct MpmathSpectrumFloor {
     int n = 0;
 };
 
+// The reference needs the mpmath module of the test interpreter. An
+// environment without it (an EasyBuild test step, a bare container) cannot
+// compute the reference, and the tests that compare against it are skipped.
+inline bool mpmathAvailable()
+{
+    const char* configured = std::getenv("GPR_TEST_PYTHON");
+    const std::string python =
+        configured != nullptr && *configured != '\0' ? configured : "python3";
+    const std::string command =
+        "'" + python + "' -c 'import mpmath' >/dev/null 2>&1";
+    return std::system(command.c_str()) == 0;
+}
+
 inline MpmathSpectrumFloor mpmathSpectrumFloor(const Eigen::MatrixXd& kernel)
 {
     // A directory of this call's own: fixed names under /tmp are shared by
