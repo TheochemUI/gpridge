@@ -175,10 +175,12 @@ void loadOciMmfConfigFromCapnp(const std::string& filename,
  *        params.capnp message.
  *
  * Cap'n Proto does not store the schema id, so the size of the root's data
- * and pointer sections decides. Each InputParameters struct has only gained
- * fields since its field numbers settled, so a message from a revision of
- * one schema has a root between that schema's oldest settled root and its
- * current one, and the two ranges do not overlap. A root at least as large
+ * and pointer sections decides. A gprd_params.capnp message has the root of
+ * one of that schema's revisions since its field numbers settled. A
+ * params.capnp message has one data word and between the 20 pointers of
+ * that schema's first revision and its current count; no root is both. A
+ * root between two gprd_params.capnp revisions is refused, since no writer
+ * emitted it. A root at least as large
  * as the current params.capnp root is a newer params.capnp message, whose
  * schemaVersion the caller checks. Any other root throws
  * std::runtime_error naming its size.

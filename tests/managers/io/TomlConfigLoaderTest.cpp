@@ -865,12 +865,13 @@ TEST(UnifiedConfigMessage, AcceptsAMessageWithoutASchemaVersion)
     std::remove(path.c_str());
 }
 
-// Every gprd_params.capnp revision with the current field numbers wrote a
-// root between the 6 data words and 10 pointers of input/capnp_params.bin
-// and the current 7 and 15; bench_data/petmad/d016_params.bin has 7 and 14.
-// Those roots are dimer input. The revision that numbered pruning @13 wrote
-// 6 and 9, which the current numbers would misread, so that root and the
-// others outside the range are refused.
+// The gprd_params.capnp revisions with the current field numbers wrote roots
+// of 6 data words and 10 pointers, as input/capnp_params.bin has, then 6 and
+// 14, 7 and 14, as bench_data/petmad/d016_params.bin has, and the current 7
+// and 15. Those roots are dimer input. A root between them, such as 7 and
+// 10, came from no revision. The revision that numbered pruning @13 wrote 6
+// and 9, which the current numbers would misread. Those roots and the others
+// outside the range are refused with their size.
 TEST(UnifiedConfigMessage, ReadsTheGprdParamsRootsAsLegacyDimerInput)
 {
     {
@@ -903,13 +904,35 @@ TEST(UnifiedConfigMessage, ReadsTheGprdParamsRootsAsLegacyDimerInput)
         std::remove(path.c_str());
     }
     for (const auto& [data_words, pointers]:
-         {std::pair<std::uint16_t, std::uint16_t>{6, 9},
+         {std::pair<std::uint16_t, std::uint16_t>{6, 11},
+          {6, 12},
+          {6, 13},
+          {6, 15},
+          {7, 10},
+          {7, 11},
+          {7, 12},
+          {7, 13},
+          {6, 9},
           {5, 10},
+          {5, 9},
           {7, 16},
-          {8, 15}}) {
+          {8, 15},
+          {8, 16},
+          {8, 10},
+          {5, 15}}) {
         const auto path = writeRootOfSize(content, data_words, pointers);
         const auto error = loadError(path);
-        EXPECT_NE(error.find(kNoRevision), std::string::npos)
+        const auto shape = "Cap'n Proto root of " + std::to_string(data_words) +
+                           " data words and " + std::to_string(pointers) +
+                           " pointers " + kNoRevision;
+        EXPECT_NE(error.find(shape), std::string::npos)
+            << data_words << " data words, " << pointers << " pointers gave \""
+            << error << "\"";
+        EXPECT_NE(error.find("gprd_params.capnp roots have 6 data words and 10 "
+                             "pointers, 6 data words and 14 pointers, 7 data "
+                             "words and 14 pointers or 7 data words and 15 "
+                             "pointers"),
+                  std::string::npos)
             << data_words << " data words, " << pointers << " pointers gave \""
             << error << "\"";
         std::remove(path.c_str());
