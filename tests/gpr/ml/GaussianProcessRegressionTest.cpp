@@ -3066,11 +3066,11 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        UnmeasurableEnergyLeavesTheBudgetAndTheRecordAlone)
 {
-    // A negative signal variance makes every posterior variance negative.
-    // The force spread is clamped to zero, so the forces of a row are
-    // measured and contradict the posterior; the energy spread is not a
-    // spread and the row is unmeasurable. The call judges nothing: the
-    // budget and the curvature record of the next fit are kept.
+    // An infinite constant-kernel variance enters the energy prediction but
+    // not the gradient: the forces of a row are measured and contradict the
+    // posterior, while its energy prediction is not finite and the row is
+    // unmeasurable. The call judges nothing: the budget and the curvature
+    // record of the next fit are kept.
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
     gpr::Observation observation;
@@ -3097,9 +3097,9 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(model.rgminWarmStartsForTesting(), 1u);
     ASSERT_FALSE(model.failedOptim());
 
-    auto& kernel = model.getSexpAtCovarianceFunction();
-    const double fitted_magnitude = kernel.getMagnSigma2();
-    kernel.setMagnSigma2(-fitted_magnitude);
+    auto& constant = model.getConstantCovarianceFunction();
+    const double fitted_constant = constant.getConstSigma2();
+    constant.setConstSigma2(std::numeric_limits<double>::infinity());
     gpr::Observation contradicting;
     contradicting.R = observation.R.topRows(1);
     contradicting.E = observation.E.leftCols(1).transpose();
@@ -3107,7 +3107,8 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::Observation variance;
     variance.R = contradicting.R;
     model.calculateVarianceDispatched(variance);
-    ASSERT_LT(variance.E(0, 0), 0.0);
+    ASSERT_FALSE(std::isfinite(variance.E(0, 0)));
+    ASSERT_TRUE(variance.G.allFinite());
     double force_evidence = 0.0;
     using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
     double total = -1.0;
@@ -3116,24 +3117,89 @@ TEST_F(GaussianProcessRegressionTest,
                   0.5, total),
               Verdict::Unmeasurable);
     EXPECT_EQ(total, 0.5);
-    kernel.setMagnSigma2(fitted_magnitude);
+    constant.setConstSigma2(fitted_constant);
     model.optimize(observation);
     EXPECT_EQ(model.rgminWarmStartsForTesting(), 2u);
     EXPECT_FALSE(model.failedOptim());
 
     // The same forces alone contradict the posterior and drop the record.
-    kernel.setMagnSigma2(-fitted_magnitude);
+    constant.setConstSigma2(std::numeric_limits<double>::infinity());
     EXPECT_EQ(model.measuredRowsAgreeWithPosterior(
                   contradicting, ConvergenceNormType::MAX_FORCE_ON_ATOM,
                   nullptr, nullptr, &force_evidence),
               Verdict::Contradicted);
     EXPECT_GE(force_evidence, 1.0);
-    kernel.setMagnSigma2(fitted_magnitude);
+    constant.setConstSigma2(fitted_constant);
     model.optimize(observation);
     EXPECT_EQ(model.rgminWarmStartsForTesting(), 2u);
     EXPECT_FALSE(model.failedOptim());
 }
 #endif
+
+TEST_F(GaussianProcessRegressionTest,
+       EvidenceBudgetTreatsNegativeVarianceAsZeroSpread)
+{
+    // A negative signal variance makes the energy variance and the force
+    // variances negative. Both legs read a negative variance as a zero
+    // spread: a row the posterior reproduces adds nothing, and any error
+    // on either leg is unbounded evidence.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const PairLocalTrainingSet set = makePairLocalTrainingSet(cfg, 6, 29);
+    gpr::Observation observation;
+    observation.R.resize(set.n_conf, 9);
+    observation.E.resize(1, set.n_conf);
+    observation.G.resize(set.n_conf, 9);
+    for (Eigen::Index i = 0; i < set.n_conf; ++i) {
+        observation.R.row(i) = set.x.row(i).head(observation.R.cols());
+        observation.E(0, i) = set.y(i);
+        for (Eigen::Index dim = 0; dim < 9; ++dim)
+            observation.G(i, dim) = set.y(set.n_conf + dim * set.n_conf + i);
+    }
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta());
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    model.optimize(observation);
+    ASSERT_FALSE(model.failedOptim());
+    auto& kernel = model.getSexpAtCovarianceFunction();
+    kernel.setMagnSigma2(-kernel.getMagnSigma2());
+
+    gpr::Observation row;
+    row.R = observation.R.topRows(1);
+    model.calculatePotentialDispatched(row);
+    gpr::Observation variance;
+    variance.R = row.R;
+    model.calculateVarianceDispatched(variance);
+    ASSERT_LT(variance.E(0, 0), 0.0);
+    ASSERT_LT(variance.G.maxCoeff(), 0.0);
+
+    using Verdict = gpr::GaussianProcessRegression::MeasuredRowVerdict;
+    constexpr double unbounded = std::numeric_limits<double>::infinity();
+    double total = -1.0;
+    EXPECT_EQ(
+        model.measuredRowsWithinEvidenceBudget(
+            row, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, 0.25, total),
+        Verdict::Consistent);
+    EXPECT_EQ(total, 0.25);
+
+    gpr::Observation energy_off = row;
+    energy_off.E(0, 0) += 1.0e-6;
+    total = -1.0;
+    EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
+                  energy_off, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, 0.25,
+                  total),
+              Verdict::Contradicted);
+    EXPECT_EQ(total, unbounded);
+
+    gpr::Observation force_off = row;
+    force_off.G(0, 0) += 1.0e-6;
+    total = -1.0;
+    EXPECT_EQ(model.measuredRowsWithinEvidenceBudget(
+                  force_off, ConvergenceNormType::MAX_FORCE_ON_ATOM, 1.0, 0.25,
+                  total),
+              Verdict::Contradicted);
+    EXPECT_EQ(total, unbounded);
+}
 
 TEST_F(GaussianProcessRegressionTest, EvidenceBudgetStaysContradictedAtInfinity)
 {

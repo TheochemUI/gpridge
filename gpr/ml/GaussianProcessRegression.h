@@ -533,9 +533,11 @@ public:
     /// squared ratio overflows, is unbounded evidence: the total is +inf,
     /// which is a valid ~evidence_spent~, and every later call on it is
     /// Contradicted. Only a NaN or negative ~evidence_spent~ is refused.
-    /// Unmeasurable (the total is ~evidence_spent~)
-    /// when the forces cannot be judged, or an energy, its prediction or its
-    /// variance is not finite. ~extra_trial_variance_factor~ is an additional
+    /// Both legs are judged from one prediction per row, and in both a
+    /// negative predicted variance is a zero spread. Unmeasurable (the total
+    /// is ~evidence_spent~) when the forces cannot be judged, or an energy,
+    /// its prediction or its variance is not finite.
+    /// ~extra_trial_variance_factor~ is an additional
     /// multiplier on top of the reported force variance and must be finite and
     /// at least one. Pass one when the caller has no trial-specific factor.
     /// With rgmin, a call whose rows add evidence to a total of one nat or
@@ -3887,12 +3889,20 @@ private:
     std::vector<bool> active_refit_lengths_;
     [[nodiscard]] bool canConditionActivePosterior(
         const Observation& full_observation) const;
+    // The posterior mean energy of a measured row and its variance, from the
+    // same prediction that judged the row's forces.
+    struct RowEnergyPrediction {
+        double mean = 0.0;
+        double variance = 0.0;
+    };
     // With unbounded_error, a finite row whose force error overflows is
-    // measured with force_error = +inf.
+    // measured with force_error = +inf. ~energy~, when given, receives the
+    // energy of the prediction the forces were judged against.
     bool measureModeRefitTrust(const Observation& oracle, double& force_sd,
                                double& force_error,
                                ConvergenceNormType force_norm,
-                               bool unbounded_error = false);
+                               bool unbounded_error = false,
+                               RowEnergyPrediction* energy = nullptr);
     bool selectModeRefit(const Observation& oracle, const Coord& mode,
                          double force_tolerance, double force_sd,
                          double force_error);
@@ -4331,10 +4341,12 @@ private:
     [[nodiscard]] bool recallCachedVarianceSolve(Observation& query);
     void storeCachedVarianceSolve(const Observation& query);
     // measuredRowsAgreeWithPosterior without its rgmin side effect.
+    // ~energies~, when given, receives one prediction per judged row.
     MeasuredRowVerdict judgeMeasuredRowForces(
         const Observation& rows, ConvergenceNormType force_norm,
         double* max_force_error, double* max_force_sd, double* evidence_nats,
-        double variance_calibration, RefitTrustReport* trust_report);
+        double variance_calibration, RefitTrustReport* trust_report,
+        std::vector<RowEnergyPrediction>* energies = nullptr);
     void invalidateObjectiveStationarityHessian() noexcept
     {
         objective_stationarity_hessian_chol_U_.resize(0, 0);

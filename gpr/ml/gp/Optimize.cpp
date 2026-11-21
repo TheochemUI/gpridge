@@ -1563,7 +1563,8 @@ bool GaussianProcessRegression::configureModeRefit(
 
 bool GaussianProcessRegression::measureModeRefitTrust(
     const Observation& oracle, double& force_sd, double& force_error,
-    ConvergenceNormType force_norm, bool unbounded_error)
+    ConvergenceNormType force_norm, bool unbounded_error,
+    RowEnergyPrediction* energy)
 {
     // A conditional correction uses the fitted MAP posterior independently
     // of the optimizer that estimated its background hyperparameters.
@@ -1599,7 +1600,9 @@ bool GaussianProcessRegression::measureModeRefitTrust(
     }
     const Eigen::RowVectorXd force_residual = (prediction.G - oracle.G).row(0);
     force_error = gpr::forceNorm(force_residual, force_norm);
+    if (energy) energy->mean = prediction.E(0, 0);
     calculateVarianceDispatched(prediction);
+    if (energy) energy->variance = prediction.E(0, 0);
     force_sd =
         prediction.G.allFinite() && prediction.G.size() == oracle.G.size()
             ? gpr::forceNorm(prediction.G.row(0).cwiseMax(0.0).cwiseSqrt(),
@@ -1632,9 +1635,11 @@ GaussianProcessRegression::MeasuredRowVerdict
 GaussianProcessRegression::judgeMeasuredRowForces(
     const Observation& rows, ConvergenceNormType force_norm,
     double* max_force_error, double* max_force_sd, double* evidence_nats,
-    double variance_calibration, RefitTrustReport* trust_report)
+    double variance_calibration, RefitTrustReport* trust_report,
+    std::vector<RowEnergyPrediction>* energies)
 {
     if (trust_report) trust_report->state_.reset();
+    if (energies) energies->clear();
     std::vector<RefitTrustReport::State::Row> measured_trust;
     double worst_error = 0.0, worst_sd = 0.0;
     if (max_force_error) *max_force_error = worst_error;
@@ -1656,12 +1661,14 @@ GaussianProcessRegression::judgeMeasuredRowForces(
         measured.R = rows.R.middleRows(row, 1);
         measured.G = rows.G.middleRows(row, 1);
         double row_sd = 0.0, row_error = 0.0;
+        RowEnergyPrediction energy;
         // The inputs and the prediction are finite here, so an infinite
         // force error is an overflow of the residual or its norm: unbounded
         // evidence, not an unmeasurable row.
         if (!measureModeRefitTrust(measured, row_sd, row_error, force_norm,
-                                   /*unbounded_error=*/true))
+                                   /*unbounded_error=*/true, &energy))
             return MeasuredRowVerdict::Unmeasurable;
+        if (energies) energies->push_back(energy);
         if (trust_report) measured_trust.push_back({row_sd, row_error});
         // The spread the row is judged against is the one the caller has
         // measured for this posterior: the reported variance times its
@@ -1704,25 +1711,21 @@ GaussianProcessRegression::measuredRowsWithinEvidenceBudget(
     // The rgmin record is dropped only once the energies are judged too: an
     // unmeasurable energy leaves the budget and the record as they were.
     double force_evidence = 0.0;
+    std::vector<RowEnergyPrediction> energies;
     if (judgeMeasuredRowForces(rows, force_norm, nullptr, nullptr,
                                &force_evidence, extra_trial_variance_factor,
-                               nullptr) == MeasuredRowVerdict::Unmeasurable)
+                               nullptr,
+                               &energies) == MeasuredRowVerdict::Unmeasurable)
         return MeasuredRowVerdict::Unmeasurable;
     double energy_evidence = 0.0;
     for (Eigen::Index row = 0; row < rows.R.rows(); ++row) {
-        Observation mean;
-        mean.R = rows.R.middleRows(row, 1);
-        calculatePotentialDispatched(mean);
-        Observation variance;
-        variance.R = rows.R.middleRows(row, 1);
-        calculateVarianceDispatched(variance);
-        const double predicted = mean.E(0, 0);
-        const double spread_squared = variance.E(0, 0);
-        if (!std::isfinite(predicted) || !std::isfinite(spread_squared) ||
-            spread_squared < 0.0)
+        const RowEnergyPrediction& predicted = energies[row];
+        if (!std::isfinite(predicted.mean) ||
+            !std::isfinite(predicted.variance))
             return MeasuredRowVerdict::Unmeasurable;
-        const double error = std::abs(rows.E(row, 0) - predicted);
-        const double spread = std::sqrt(spread_squared);
+        // A negative variance is a zero spread, as for the forces.
+        const double error = std::abs(rows.E(row, 0) - predicted.mean);
+        const double spread = std::sqrt(std::max(predicted.variance, 0.0));
         if (error > spread) {
             const double ratio = spread > 0.0
                                      ? error / spread
