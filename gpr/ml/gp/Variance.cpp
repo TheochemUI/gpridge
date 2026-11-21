@@ -682,14 +682,20 @@ bool GaussianProcessRegression::tryBorderedNoiseReport(
     BorderedNoiseReport& report) const
 {
     if (!canCertifyEnergyVarianceInterval()) return false;
-    // The report is in gpr_model_get_sigma2 units: y_scale^2 only, with the
-    // same fallback to 1 as outputVarianceScaleSquared. The LOO calibration
-    // rescales predicted variance, never the noise or the certificate gap.
-    // The scale stays in the working type, as in the energy gate: the report
-    // is decided from the enclosure of y_scale^2, never from a binary64
-    // y_scale * y_scale, and an enclosure that is not positive and finite
-    // certifies nothing.
-    const double y_scale = outputVarianceScaleSquared() == 1.0 ? 1.0 : y_scale_;
+    // The report is in gpr_model_get_sigma2 units: y_scale^2 only. The LOO
+    // calibration rescales predicted variance, never the noise or the
+    // certificate gap. y_scale = 1 is disabled normalization, where the units
+    // coincide. Any other scale that is not finite and positive with a normal
+    // square has no units to report in, and is rejected instead of reporting
+    // the training-unit values as physical ones. The scale stays in the
+    // working type, as in the energy gate: the report is decided from the
+    // enclosure of y_scale^2, never from a binary64 y_scale * y_scale, and an
+    // enclosure that is not positive and finite certifies nothing.
+    if (!outputScaleConvertsUnits())
+        throw std::domain_error(
+            "the noise floor report needs a finite positive output scale "
+            "whose square is a normal binary64");
+    const double y_scale = y_scale_;
     if (!gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(
              y_scale, 1.0)
              .valid)
