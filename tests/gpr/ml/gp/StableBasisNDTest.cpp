@@ -3906,6 +3906,139 @@ TEST_CASE("Directed binary64 operations bound every edge case",
     CHECK(std::isnan(down));
     CHECK(std::isnan(up));
 }
+
+namespace {
+
+ExactReal exactPow2(int exponent)
+{
+    ExactReal out = 1;
+    while (exponent > 1000) {
+        out *= static_cast<ExactReal>(std::ldexp(1.0, 1000));
+        exponent -= 1000;
+    }
+    while (exponent < -1000) {
+        out *= static_cast<ExactReal>(std::ldexp(1.0, -1000));
+        exponent += 1000;
+    }
+    return out * static_cast<ExactReal>(std::ldexp(1.0, exponent));
+}
+
+ExactReal toExact(long double value)
+{
+    return static_cast<ExactReal>(value);
+}
+
+ExactReal toExact(const gpr::extended::DoubleDouble& value)
+{
+    return static_cast<ExactReal>(value.hi) + static_cast<ExactReal>(value.lo);
+}
+
+template <typename Work>
+Work workPow2(int exponent)
+{
+    if constexpr (std::is_same_v<Work, gpr::extended::DoubleDouble>)
+        return Work(std::ldexp(1.0, exponent));
+    else
+        return std::ldexp(static_cast<long double>(1), exponent);
+}
+
+}  // namespace
+
+// The bordered factor B_ij = d_i v_ij sqrt(lambda_j) with entries that land
+// below the normal range of the working type, and squares that do. Every
+// input carries at most 26 significand bits and every root is a power of two,
+// so the exact B* is exact in binary128 and the departure
+//   G = Bh Bh^T - B* B*^T = E B*^T + B* E^T + E E^T,  E = Bh - B*,
+// follows from what the working type formed. The relative gamma_3 model
+// alone gave bb ||Bh||_F^2, which is 0 here: the squares underflow, and an
+// entry of the second column is off by up to a subnormal step absolutely.
+TEMPLATE_TEST_CASE("Formed factor bound covers entries that underflow",
+                   "[hssvd][variance][enclosure]", long double,
+                   gpr::extended::DoubleDouble)
+{
+    using Work = TestType;
+    using Matrix = Eigen::Matrix<Work, Eigen::Dynamic, Eigen::Dynamic>;
+    using Vector = Eigen::Matrix<Work, Eigen::Dynamic, 1>;
+    const int half = std::numeric_limits<Work>::min_exponent / 2;
+    const Eigen::Index n = 3;
+    const Eigen::Index rank = 2;
+
+    const long d_mantissa[3] = {0x2000003, 0x2AAAAAB, 0x3000001};
+    const long v_mantissa[3][3] = {{0x2345677, 0x3456789, 0x2ABCDEF},
+                                   {0x3FEDCBB, 0x2468ACF, 0x3579BDF},
+                                   {0x2FEDCB9, 0x2123457, 0x3ABCDE1}};
+    Vector d(n);
+    Matrix v(n, n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        d(i) = Work(static_cast<double>(d_mantissa[i])) *
+               workPow2<Work>(half - 28 - 25);
+        for (Eigen::Index k = 0; k < n; ++k)
+            v(i, k) =
+                Work(std::ldexp(static_cast<double>(v_mantissa[i][k]), -26));
+    }
+    // Ascending; the factor takes the two largest. The first column is
+    // normal with squares below the normal range, the second lands below it.
+    Vector lambda(n);
+    lambda(0) = Work(0);
+    lambda(1) = workPow2<Work>(2 * half);
+    lambda(2) = Work(std::ldexp(1.0, -6));
+    const int root_exponent[2] = {-3, half};
+
+    const gpr::extended::FormedFactor<Work> formed =
+        gpr::extended::formScaledFactor<Work>(d, v, lambda, rank, 3);
+    REQUIRE(formed.B.rows() == n);
+    REQUIRE(formed.B.cols() == rank);
+    CHECK(formed.underflow);
+
+    // Everything below at 2^shift, so the products of the departure stay in
+    // the binary128 range for the x87 type as well.
+    const int shift = -2 * half;
+    ExactReal exact_b[3][2] = {};
+    ExactReal error[3][2] = {};
+    bool rounded = false;
+    for (Eigen::Index j = 0; j < rank; ++j) {
+        const Eigen::Index src = n - 1 - j;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const ExactReal b = toExact(d(i)) * toExact(v(i, src)) *
+                                exactPow2(root_exponent[j]);
+            const ExactReal formed_b = toExact(formed.B(i, j));
+            exact_b[i][j] = b * exactPow2(shift);
+            error[i][j] = (formed_b - b) * exactPow2(shift);
+            if (gpr_test::exactSign(error[i][j]) != 0) rounded = true;
+        }
+    }
+    REQUIRE(rounded);
+    ExactReal largest = 0;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index k = 0; k < n; ++k) {
+            ExactReal g = 0;
+            for (Eigen::Index j = 0; j < rank; ++j)
+                g += error[i][j] * exact_b[k][j] + exact_b[i][j] * error[k][j] +
+                     error[i][j] * error[k][j];
+            g = gpr_test::exactAbs(g);
+            if (gpr_test::exactLess(largest, g)) largest = g;
+        }
+    }
+    REQUIRE(gpr_test::exactSign(largest) > 0);
+    // ||G||_F <= 3 max |G_ik| for a 3 by 3 G; 4 leaves room for the binary128
+    // rounding of the sums above.
+    const ExactReal bound =
+        toExact(formed.gram_error) * exactPow2(shift) * exactPow2(shift);
+    INFO("gram error bound 2^-2shift x " << static_cast<double>(bound)
+                                         << ", largest departure 2^-2shift x "
+                                         << static_cast<double>(largest));
+    CHECK(gpr_test::exactLessEqual(ExactReal(4) * largest, bound));
+
+    // The norm the QR term multiplies is an upper bound too, at 2^-half.
+    ExactReal norm2 = 0;
+    for (Eigen::Index j = 0; j < rank; ++j)
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const ExactReal b = exact_b[i][j] * exactPow2(-shift - half);
+            norm2 += b * b;
+        }
+    const ExactReal norm = toExact(formed.norm) * exactPow2(-half);
+    CHECK(gpr_test::exactLessEqual(norm2, norm * norm));
+}
 #endif
 
 // A working value without a bound fails explicitly. Comparing a NaN is false
