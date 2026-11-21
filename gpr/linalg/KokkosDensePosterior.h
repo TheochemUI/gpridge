@@ -502,8 +502,13 @@ public:
             KOKKOS_LAMBDA(const std::size_t row) { alpha(row) = rhs(row, 0); });
     }
 
+    /// Posterior mean, and the variance when `with_variance`. The variance
+    /// needs a triangular solve of the whole cross block; a mean does not,
+    /// so a caller that reads only the mean skips the copy and the solve.
+    /// The mean is the same compensated sum either way.
     void predict(const const_matrix_type& cross_covariance,
-                 const const_vector_type& prior_diagonal)
+                 const const_vector_type& prior_diagonal,
+                 bool with_variance = true)
     {
         require_valid("predict");
         const std::size_t n = state_->rows;
@@ -517,8 +522,31 @@ public:
         state_->retire_prediction_storage();
         state_->prediction_cross = cross_covariance;
         state_->prediction_prior = prior_diagonal;
-        state_->rhs = matrix_type("resident_gp_predict_rhs", n, q);
         state_->mean = vector_type("resident_gp_predict_mean", q);
+        if (!with_variance) {
+            state_->rhs = matrix_type();
+            state_->variance = vector_type();
+            const auto alpha = state_->alpha;
+            const auto mean = state_->mean;
+            Kokkos::parallel_for(
+                "resident_gp_prediction_mean",
+                Kokkos::RangePolicy<execution_space>(exec_, 0, q),
+                KOKKOS_LAMBDA(const std::size_t j) {
+                    scalar_type m = 0, correction = 0;
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const scalar_type value =
+                            cross_covariance(i, j) * alpha(i);
+                        const scalar_type sum = m + value;
+                        correction += Kokkos::abs(m) >= Kokkos::abs(value)
+                                          ? (m - sum) + value
+                                          : (value - sum) + m;
+                        m = sum;
+                    }
+                    mean(j) = m + correction;
+                });
+            return;
+        }
+        state_->rhs = matrix_type("resident_gp_predict_rhs", n, q);
         state_->variance = vector_type("resident_gp_predict_variance", q);
 
         const auto rhs = state_->rhs;
