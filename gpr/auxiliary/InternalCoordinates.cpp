@@ -1189,6 +1189,12 @@ InternalCoordinateSet::retractLinearizedReport(
         std::numeric_limits<double>::epsilon() * std::max(1.0, target.norm()) *
         std::max<double>(
             1.0, static_cast<double>(target.size() + active_columns_.size()));
+    auto fail = [&]() {
+        report.positions.resize(0);
+        report.residual = best_residual;
+        report.status = RetractionStatus::Failed;
+        return report;
+    };
     auto finish = [&](const Eigen::VectorXd& retracted) {
         report.positions = retracted;
         report.residual = best_residual;
@@ -1208,12 +1214,12 @@ InternalCoordinateSet::retractLinearizedReport(
         std::sqrt(std::numeric_limits<double>::epsilon());
     if (n_active == 0 ||
         !gramRowSpace(anchor_gram, rank_threshold, correction_basis, nullptr)) {
-        report.status = RetractionStatus::Failed;
-        return report;
+        return fail();
     }
 
     const int max_steps = std::max<int>(1, static_cast<int>(n_active));
     const double eps = std::numeric_limits<double>::epsilon();
+    bool any_accepted = false;
     // current_values contains the primitives at the accepted geometry x.
     for (int iter = 0; iter < max_steps; ++iter) {
         report.iterations = iter + 1;
@@ -1221,7 +1227,7 @@ InternalCoordinateSet::retractLinearizedReport(
         if (residual.norm() <= residual_tol) return finish(x);
         Eigen::MatrixXd jtj;
         Eigen::VectorXd jtr;
-        if (!normalEquations(x, residual, jtj, jtr)) break;
+        if (!normalEquations(x, residual, jtj, jtr)) return fail();
         const Eigen::MatrixXd normal =
             correction_basis.transpose() * jtj * correction_basis;
         const Eigen::VectorXd projected = correction_basis.transpose() * jtr;
@@ -1229,6 +1235,10 @@ InternalCoordinateSet::retractLinearizedReport(
         for (Eigen::Index i = 0; i < normal.rows(); ++i)
             gram_trace += normal(i, i);
         const double jacobian_norm = std::sqrt(std::max(0.0, gram_trace));
+        if (!normal.allFinite() || !projected.allFinite() ||
+            !(jacobian_norm > 0.0)) {
+            return fail();
+        }
         // First-order stationarity of the least-squares objective: the
         // residual is orthogonal to the allowed correction derivatives up
         // to the resolution of the product. A redundant target need not
@@ -1238,12 +1248,13 @@ InternalCoordinateSet::retractLinearizedReport(
         }
         Eigen::VectorXd coefficients;
         if (!truncatedNormalSolve(normal, projected, rank_threshold,
-                                  coefficients))
-            break;
+                                  coefficients)) {
+            return fail();
+        }
         const Eigen::VectorXd delta_active = correction_basis * coefficients;
         if (delta_active.size() != n_active || !delta_active.allFinite() ||
-            delta_active.norm() == 0.0) {
-            break;
+            !(delta_active.norm() > 0.0)) {
+            return fail();
         }
         // Stationarity: a Gauss-Newton step below the resolution of the
         // coordinates cannot change the geometry.
@@ -1280,16 +1291,20 @@ InternalCoordinateSet::retractLinearizedReport(
                 best_residual = trial_residual;
                 current_values = trial_values;
                 accepted = true;
+                any_accepted = true;
                 break;
             }
             alpha *= 0.5;
         }
-        if (!accepted || best_residual <= residual_tol) break;
+        if (!accepted) return any_accepted ? finish(best) : fail();
+        if (best_residual <= residual_tol) return finish(best);
         // Stationarity: a decrease below the resolution of the residual is
         // the least-squares floor of an inconsistent (redundant) target.
-        if (residual_before - best_residual <= eps * residual_before) break;
+        if (residual_before - best_residual <= eps * residual_before) {
+            return finish(best);
+        }
     }
-    return finish(best);
+    return any_accepted ? finish(best) : fail();
 }
 
 Eigen::VectorXd sellaInternalTrust(const InternalCoordinateSet& coordinates)

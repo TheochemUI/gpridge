@@ -1243,6 +1243,31 @@ TEST(InternalCoordinateTest, FailedRetractionDoesNotReturnCartesian)
                  std::runtime_error);
 }
 
+TEST(InternalCoordinateTest, CollinearTrialWithRegularAnchorFailsClosed)
+{
+    using gpr::geometry::InternalCoordinateRetractionFailed;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    Eigen::VectorXd x(9);
+    x << -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.0;
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(9);
+    step(7) = -0.1;
+    const InternalCoordinateSet coords(3, {},
+                                       {PrimitiveInternal::angle(0, 1, 2)});
+    const double target =
+        (coords.values(x) + coords.linearizedChange(x, step))(0);
+    ASSERT_GT(target, 0.0);
+    ASSERT_LT(target, M_PI);
+    ASSERT_NEAR(coords.values(x + step)(0), M_PI, 1.0e-12);
+    const auto report = coords.retractLinearizedReport(x, step);
+    EXPECT_EQ(report.status, gpr::geometry::RetractionStatus::Failed);
+    EXPECT_EQ(report.positions.size(), 0);
+    EXPECT_THROW((void)coords.retractLinearized(x, step),
+                 InternalCoordinateRetractionFailed);
+    EXPECT_THROW((void)gpr::geometry::retractRestrictedStep(coords, x, step),
+                 InternalCoordinateRetractionFailed);
+}
+
 TEST(InternalCoordinateTest, ThousandDofRetractionStaysWithinBudget)
 {
     // Periodic FCC supercell, 320 atoms, 960 mobile degrees of freedom.
