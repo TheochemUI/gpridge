@@ -19,6 +19,10 @@ WITH_KERNEL_ENERGY <- -0.85619093413502512
 WITH_KERNEL_GRADIENT0 <- 1.6728549007147691
 WITH_KERNEL_GRADIENT3 <- -1.6786576542746396
 SE_KERNEL_ENERGY <- -0.86254988899732377
+# SCG stops at 1e-4 in objective and parameter displacement. This remains
+# five orders tighter while allowing the final accepted iterate to vary with
+# BLAS reduction order.
+SCG_PREDICTION_TOLERANCE <- 1e-9
 
 fixture_model <- function(prior = NULL) {
   atoms <- atoms_simple(2L)
@@ -33,9 +37,12 @@ fixture_model <- function(prior = NULL) {
 test_that("the constant prior mean matches the C++ reference", {
   model <- fixture_model(prior_mean_constant(-4.25))
   pred <- model_predict(model, fixture_query)
-  expect_equal(pred$energy, -0.87040865435168646, tolerance = 1e-12)
-  expect_equal(pred$gradient[1], 1.4084846859597875, tolerance = 1e-12)
-  expect_equal(pred$gradient[4], -1.4084846859597875, tolerance = 1e-12)
+  expect_equal(pred$energy, -0.87040865435168646,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[1], 1.4084846859597875,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[4], -1.4084846859597875,
+               tolerance = SCG_PREDICTION_TOLERANCE)
 
   far <- model_predict(model, c(0, 0, 0, 50.0, 0, 0))
   expect_equal(far$energy, -4.25, tolerance = 1e-3)
@@ -69,9 +76,12 @@ test_that("the linear prior mean matches the C++ reference", {
 test_that("the rgpot prior mean matches the C++ reference", {
   model <- fixture_model(prior_mean_rgpot("lj", 1.0))
   pred <- model_predict(model, fixture_query)
-  expect_equal(pred$energy, -0.82280506332880321, tolerance = 1e-12)
-  expect_equal(pred$gradient[1], 2.2249136732771033, tolerance = 1e-12)
-  expect_equal(pred$gradient[4], -2.2249136732771033, tolerance = 1e-12)
+  expect_equal(pred$energy, -0.82280506332880321,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[1], 2.2249136732771033,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[4], -2.2249136732771033,
+               tolerance = SCG_PREDICTION_TOLERANCE)
 })
 
 test_that("the callback potential prior mean matches the C++ reference", {
@@ -82,9 +92,12 @@ test_that("the callback potential prior mean matches the C++ reference", {
   atoms <- atoms_simple(2L)
   model <- fixture_model(prior_mean_potential(pot, atoms, 1.0))
   pred <- model_predict(model, fixture_query)
-  expect_equal(pred$energy, -0.86075669406507527, tolerance = 1e-12)
-  expect_equal(pred$gradient[1], 3.420814666294528, tolerance = 1e-12)
-  expect_equal(pred$gradient[4], -2.2408146662945283, tolerance = 1e-12)
+  expect_equal(pred$energy, -0.86075669406507527,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[1], 3.420814666294528,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[4], -2.2408146662945283,
+               tolerance = SCG_PREDICTION_TOLERANCE)
 })
 
 test_that("with_kernel adds kernel summands to the trained covariance", {
@@ -95,13 +108,17 @@ test_that("with_kernel adds kernel summands to the trained covariance", {
   pred <- model_predict(fixture_model(prior), fixture_query)
   # The summands move the posterior away from the bare constant-mean value.
   expect_gt(abs(pred$energy - -0.87040865435168646), 1e-3)
-  expect_equal(pred$energy, WITH_KERNEL_ENERGY, tolerance = 1e-12)
-  expect_equal(pred$gradient[1], WITH_KERNEL_GRADIENT0, tolerance = 1e-12)
-  expect_equal(pred$gradient[4], WITH_KERNEL_GRADIENT3, tolerance = 1e-12)
+  expect_equal(pred$energy, WITH_KERNEL_ENERGY,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[1], WITH_KERNEL_GRADIENT0,
+               tolerance = SCG_PREDICTION_TOLERANCE)
+  expect_equal(pred$gradient[4], WITH_KERNEL_GRADIENT3,
+               tolerance = SCG_PREDICTION_TOLERANCE)
 
   se_pred <- model_predict(fixture_model(with_se), fixture_query)
   expect_gt(abs(pred$energy - se_pred$energy), 1e-6)
-  expect_equal(se_pred$energy, SE_KERNEL_ENERGY, tolerance = 1e-12)
+  expect_equal(se_pred$energy, SE_KERNEL_ENERGY,
+               tolerance = SCG_PREDICTION_TOLERANCE)
 })
 
 test_that("set_prior rejects multi-model priors and merges", {
@@ -266,7 +283,8 @@ test_that("a one-model committee reproduces the model", {
   committee <- committee_create("poe")
   committee_add_model(committee, model)
   merged <- committee_predict(committee, fixture_query)
-  expect_equal(merged$energy, -0.87040865435168646, tolerance = 1e-12)
+  expect_equal(merged$energy, -0.87040865435168646,
+               tolerance = SCG_PREDICTION_TOLERANCE)
   expect_gt(merged$energy_variance, 0)
 })
 

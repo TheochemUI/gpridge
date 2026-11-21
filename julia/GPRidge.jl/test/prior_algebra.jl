@@ -26,6 +26,10 @@ end
     fixture_G = [-1.2 0.0 0.0 1.2 0.0 0.0;
                  0.4 0.0 0.0 -0.4 0.0 0.0]
     fixture_query = [0.0, 0.0, 0.0, 1.18, 0.0, 0.0]
+    # SCG stops at 1e-4 in objective and parameter displacement. This remains
+    # five orders tighter while allowing BLAS-dependent variation in its last
+    # accepted iterate.
+    scg_prediction_tolerance = 1e-9
 
     function fixture_model(prior)
         atoms = atoms_simple(2)
@@ -40,9 +44,9 @@ end
     @testset "constant prior mean" begin
         model = fixture_model(prior_mean_constant(-4.25))
         pred = model_predict(model, fixture_query)
-        @test pred.energy ≈ -0.87040865435168646 atol = 1e-12
-        @test pred.gradient[1] ≈ 1.4084846859597875 atol = 1e-12
-        @test pred.gradient[4] ≈ -1.4084846859597875 atol = 1e-12
+        @test pred.energy ≈ -0.87040865435168646 atol = scg_prediction_tolerance
+        @test pred.gradient[1] ≈ 1.4084846859597875 atol = scg_prediction_tolerance
+        @test pred.gradient[4] ≈ -1.4084846859597875 atol = scg_prediction_tolerance
 
         far = model_predict(model, [0.0, 0.0, 0.0, 50.0, 0.0, 0.0])
         @test far.energy ≈ -4.25 atol = 1e-3
@@ -73,9 +77,9 @@ end
     @testset "rgpot prior mean" begin
         model = fixture_model(prior_mean_rgpot("lj", 1.0))
         pred = model_predict(model, fixture_query)
-        @test pred.energy ≈ -0.82280506332880321 atol = 1e-12
-        @test pred.gradient[1] ≈ 2.2249136732771033 atol = 1e-12
-        @test pred.gradient[4] ≈ -2.2249136732771033 atol = 1e-12
+        @test pred.energy ≈ -0.82280506332880321 atol = scg_prediction_tolerance
+        @test pred.gradient[1] ≈ 2.2249136732771033 atol = scg_prediction_tolerance
+        @test pred.gradient[4] ≈ -2.2249136732771033 atol = scg_prediction_tolerance
     end
 
     @testset "callback potential prior mean" begin
@@ -85,9 +89,9 @@ end
         atoms = atoms_simple(2)
         model = fixture_model(prior_mean_potential(pot, atoms, 1.0))
         pred = model_predict(model, fixture_query)
-        @test pred.energy ≈ -0.86075669406507527 atol = 1e-12
-        @test pred.gradient[1] ≈ 3.420814666294528 atol = 1e-12
-        @test pred.gradient[4] ≈ -2.2408146662945283 atol = 1e-12
+        @test pred.energy ≈ -0.86075669406507527 atol = scg_prediction_tolerance
+        @test pred.gradient[1] ≈ 3.420814666294528 atol = scg_prediction_tolerance
+        @test pred.gradient[4] ≈ -2.2408146662945283 atol = scg_prediction_tolerance
     end
 
     @testset "with_kernel composes the prior and the kernel" begin
@@ -99,14 +103,14 @@ end
         # The kernel summands enter the trained covariance, so the posterior
         # moves away from the bare constant-mean value.
         @test abs(pred.energy - -0.87040865435168646) > 1e-3
-        @test pred.energy ≈ -0.85619093413502512 atol = 1e-12
-        @test pred.gradient[1] ≈ 1.6728549007147691 atol = 1e-12
-        @test pred.gradient[4] ≈ -1.6786576542746396 atol = 1e-12
+        @test pred.energy ≈ -0.85619093413502512 atol = scg_prediction_tolerance
+        @test pred.gradient[1] ≈ 1.6728549007147691 atol = scg_prediction_tolerance
+        @test pred.gradient[4] ≈ -1.6786576542746396 atol = scg_prediction_tolerance
 
         # Composition sums: se + linear differs from se alone.
         se_pred = model_predict(fixture_model(with_se), fixture_query)
         @test abs(pred.energy - se_pred.energy) > 1e-6
-        @test se_pred.energy ≈ -0.86254988899732377 atol = 1e-12
+        @test se_pred.energy ≈ -0.86254988899732377 atol = scg_prediction_tolerance
     end
 
     @testset "set_prior_merge rejects expert merges" begin
@@ -207,7 +211,7 @@ end
         committee = committee_create(GPRidge.GPR_EXPERT_POE)
         committee_add_model!(committee, fixture_model(prior_mean_constant(-4.25)))
         merged = committee_predict(committee, fixture_query)
-        @test merged.energy ≈ -0.87040865435168646 atol = 1e-12
+        @test merged.energy ≈ -0.87040865435168646 atol = scg_prediction_tolerance
         @test merged.energy_variance > 0.0
     end
 

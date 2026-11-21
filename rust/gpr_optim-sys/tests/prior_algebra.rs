@@ -77,6 +77,17 @@ fn se_iso() -> KernelExpr {
 // counter stays deterministic.
 static PRIOR_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+// SCG stops at 1e-4 in objective and parameter displacement. This stays five
+// orders tighter while permitting BLAS-dependent variation in its last
+// accepted iterate.
+const SCG_PREDICTION_TOLERANCE: f64 = 1e-9;
+
+fn prior_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    PRIOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 const FIXTURE_R: [f64; 12] = [0.0, 0.0, 0.0, 1.10, 0.0, 0.0, 0.0, 0.0, 0.0, 1.25, 0.0, 0.0];
 const FIXTURE_E: [f64; 2] = [-0.8, -0.95];
 const FIXTURE_G: [f64; 12] = [-1.2, 0.0, 0.0, 1.2, 0.0, 0.0, 0.4, 0.0, 0.0, -0.4, 0.0, 0.0];
@@ -98,15 +109,18 @@ fn fixture_model(atoms: &Atoms, prior: Option<&PriorExpr>) -> Model {
 
 #[test]
 fn mean_constant_prior_matches_cpp_reference() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     let atoms = Atoms::simple(2).expect("atoms");
     let prior = PriorExpr::mean_constant(-4.25).expect("constant prior");
     let model = fixture_model(&atoms, Some(&prior));
 
     let (energy, gradient) = model.predict(&FIXTURE_QUERY).expect("predict");
-    assert!((energy - -0.87040865435168646).abs() < 1e-12, "energy {energy}");
-    assert!((gradient[0] - 1.4084846859597875).abs() < 1e-12);
-    assert!((gradient[3] - -1.4084846859597875).abs() < 1e-12);
+    assert!(
+        (energy - -0.87040865435168646).abs() < SCG_PREDICTION_TOLERANCE,
+        "energy {energy}"
+    );
+    assert!((gradient[0] - 1.4084846859597875).abs() < SCG_PREDICTION_TOLERANCE);
+    assert!((gradient[3] - -1.4084846859597875).abs() < SCG_PREDICTION_TOLERANCE);
 
     // Far from the data the posterior reverts to the constant prior mean.
     let (far_energy, _) = model
@@ -117,7 +131,7 @@ fn mean_constant_prior_matches_cpp_reference() {
 
 #[test]
 fn mean_linear_prior_matches_cpp_reference() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     let atoms = Atoms::simple(2).expect("atoms");
     let slope = [0.25, -0.4, 0.15, -0.25, 0.4, -0.15];
     let intercept = -2.3;
@@ -156,20 +170,23 @@ fn mean_linear_prior_matches_cpp_reference() {
 
 #[test]
 fn mean_rgpot_prior_matches_cpp_reference() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     let atoms = Atoms::simple(2).expect("atoms");
     let prior = PriorExpr::mean_rgpot("lj", 1.0).expect("rgpot prior");
     let model = fixture_model(&atoms, Some(&prior));
 
     let (energy, gradient) = model.predict(&FIXTURE_QUERY).expect("predict");
-    assert!((energy - -0.82280506332880321).abs() < 1e-12, "energy {energy}");
-    assert!((gradient[0] - 2.2249136732771033).abs() < 1e-12);
-    assert!((gradient[3] - -2.2249136732771033).abs() < 1e-12);
+    assert!(
+        (energy - -0.82280506332880321).abs() < SCG_PREDICTION_TOLERANCE,
+        "energy {energy}"
+    );
+    assert!((gradient[0] - 2.2249136732771033).abs() < SCG_PREDICTION_TOLERANCE);
+    assert!((gradient[3] - -2.2249136732771033).abs() < SCG_PREDICTION_TOLERANCE);
 }
 
 #[test]
 fn mean_potential_prior_matches_cpp_reference() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     unsafe extern "C" fn harmonic(
         n_atoms: std::os::raw::c_long,
         positions: *const f64,
@@ -198,14 +215,17 @@ fn mean_potential_prior_matches_cpp_reference() {
     let model = fixture_model(&atoms, Some(&prior));
 
     let (energy, gradient) = model.predict(&FIXTURE_QUERY).expect("predict");
-    assert!((energy - -0.86075669406507527).abs() < 1e-12, "energy {energy}");
-    assert!((gradient[0] - 3.420814666294528).abs() < 1e-12);
-    assert!((gradient[3] - -2.2408146662945283).abs() < 1e-12);
+    assert!(
+        (energy - -0.86075669406507527).abs() < SCG_PREDICTION_TOLERANCE,
+        "energy {energy}"
+    );
+    assert!((gradient[0] - 3.420814666294528).abs() < SCG_PREDICTION_TOLERANCE);
+    assert!((gradient[3] - -2.2408146662945283).abs() < SCG_PREDICTION_TOLERANCE);
 }
 
 #[test]
 fn with_kernel_composes_prior_and_kernel() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     let atoms = Atoms::simple(2).expect("atoms");
     let se = KernelExpr::squared_exponential(&[0.8, 1.1, 0.8, 1.1, 0.8, 1.1], 1.3)
         .expect("se");
@@ -221,20 +241,26 @@ fn with_kernel_composes_prior_and_kernel() {
     // The kernel summands enter the trained covariance, so the posterior
     // moves away from the bare constant-mean value.
     assert!((energy - -0.87040865435168646).abs() > 1e-3, "energy {energy}");
-    assert!((energy - -0.85619093413502512).abs() < 1e-12, "energy {energy}");
-    assert!((gradient[0] - 1.6728549007147691).abs() < 1e-12);
-    assert!((gradient[3] - -1.6786576542746396).abs() < 1e-12);
+    assert!(
+        (energy - -0.85619093413502512).abs() < SCG_PREDICTION_TOLERANCE,
+        "energy {energy}"
+    );
+    assert!((gradient[0] - 1.6728549007147691).abs() < SCG_PREDICTION_TOLERANCE);
+    assert!((gradient[3] - -1.6786576542746396).abs() < SCG_PREDICTION_TOLERANCE);
 
     // Composition sums: se + linear differs from se alone.
     let se_model = fixture_model(&atoms, Some(&with_se));
     let (se_energy, _) = se_model.predict(&FIXTURE_QUERY).expect("predict se");
     assert!((energy - se_energy).abs() > 1e-6);
-    assert!((se_energy - -0.86254988899732377).abs() < 1e-12, "se energy {se_energy}");
+    assert!(
+        (se_energy - -0.86254988899732377).abs() < SCG_PREDICTION_TOLERANCE,
+        "se energy {se_energy}"
+    );
 }
 
 #[test]
 fn set_prior_merge_rejects_expert_merges() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     let atoms = Atoms::simple(2).expect("atoms");
     let mut model = fixture_model(&atoms, None);
     let err = model.set_prior_merge("bcm").expect_err("bcm is a committee rule");
@@ -346,7 +372,7 @@ fn atom_kernels_through_c_api() {
 
 #[test]
 fn koh_surface_fit_and_committee_through_c_api() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     let slope = [0.4, -0.3];
     let surface = PriorExpr::mean_linear(&slope, 0.1).expect("surface");
     let x_high = [-0.8, -0.6, -0.2, 0.3, 0.1, -0.5, 0.5, 0.2, 0.7, -0.4];
@@ -386,7 +412,10 @@ fn koh_surface_fit_and_committee_through_c_api() {
     let mut committee = Committee::new(ExpertMergeRule::Poe, None).expect("committee");
     committee.add_model(&model).expect("add model");
     let (e, ev, _, _) = committee.predict(&FIXTURE_QUERY).expect("committee predict");
-    assert!((e - -0.87040865435168646).abs() < 1e-12, "committee energy {e}");
+    assert!(
+        (e - -0.87040865435168646).abs() < SCG_PREDICTION_TOLERANCE,
+        "committee energy {e}"
+    );
     assert!(ev > 0.0);
 }
 
@@ -427,7 +456,7 @@ fn multifidelity_covariance_matches_cpp_reference() {
 
 #[test]
 fn prior_evaluations_accounting() {
-    let _guard = PRIOR_TEST_LOCK.lock().unwrap();
+    let _guard = prior_test_guard();
     let atoms = Atoms::simple(2).expect("atoms");
     let prior = PriorExpr::mean_rgpot("lj", 1.0).expect("rgpot prior");
     let before = prior_evaluations();

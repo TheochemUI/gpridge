@@ -86,6 +86,10 @@ constexpr double kBareEnergyPin = -0.076570586738029328;
 constexpr double kBareGradientPin = 0.12872425701947737;
 constexpr double kKernelEnergyPin = -0.059678320403806745;
 constexpr double kKernelGradientPin = 0.25623599207593606;
+// SCG stops at 1e-4 in objective and parameter displacement. This remains
+// three orders tighter while allowing the last accepted step to vary with
+// BLAS reduction order.
+constexpr double kScgPredictionTolerance = 1e-7;
 
 double maxAbs(const Eigen::MatrixXd& m)
 {
@@ -196,10 +200,29 @@ TEST(PriorApply, PriorKernelChangesThePosteriorPrediction)
             energy, gradient);
 
     EXPECT_GT(std::abs(energy - bare_energy), 1e-3);
-    EXPECT_NEAR(bare_energy, kBareEnergyPin, 1e-10);
-    EXPECT_NEAR(bare_gradient, kBareGradientPin, 1e-10);
-    EXPECT_NEAR(energy, kKernelEnergyPin, 1e-10);
-    EXPECT_NEAR(gradient, kKernelGradientPin, 1e-10);
+    EXPECT_NEAR(bare_energy, kBareEnergyPin, kScgPredictionTolerance);
+    EXPECT_NEAR(bare_gradient, kBareGradientPin, kScgPredictionTolerance);
+    EXPECT_NEAR(energy, kKernelEnergyPin, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient, kKernelGradientPin, kScgPredictionTolerance);
+}
+
+TEST(PriorApply, RestoringOutputScaleRescalesThePriorKernel)
+{
+    const auto cfg = argonDimerConfig();
+    gpr::GaussianProcessRegression gp;
+    gp.initialize(quietGpParameters(), cfg);
+    gp.setPriorKernel(gpr::Kernel::constant(10.0, 6).get());
+
+    const Eigen::MatrixXd point = bondObservations().R.topRows(1);
+    const auto priorCovariance = [&]() {
+        return gp.getSexpAtCovarianceFunction()
+            .fixedSummandOperator()
+            ->covarianceBlock(point, point, -1, -1)(0, 0);
+    };
+    EXPECT_DOUBLE_EQ(priorCovariance(), 10.0);
+
+    gp.restoreOutputTransform(0.0, 2.0, false);
+    EXPECT_DOUBLE_EQ(priorCovariance(), 2.5);
 }
 
 // apply(gp) replaces the previous prior, and "off" clears it.

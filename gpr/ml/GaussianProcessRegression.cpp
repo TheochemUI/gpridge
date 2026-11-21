@@ -1723,9 +1723,11 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
         return;
     }
 
+    const bool scale_changed = y_scale_ != scale;
     y_mean_ = mean;
     y_scale_ = scale;
     y_mean_frozen_ = frozen_mean;
+    if (prior_kernel_ && scale_changed) refreshPriorKernelSummand();
     invalidateLikelihoodNoiseDependentState();
 }
 

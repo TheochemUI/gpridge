@@ -240,7 +240,9 @@ std::vector<Eigen::MatrixXd> assembleRadialLogLengthDerivatives(
                             (ak ? 1.0 : 0.0) + (bk ? 1.0 : 0.0);
                         double numerator = 0.0;
                         if (pair.r > 0.0) {
-                            numerator += 8.0 * times_qk((p.f3 * z[a]) * z[b]);
+                            const double f3_z_a =
+                                p.f3_times_r * (z[a] / pair.r);
+                            numerator += 8.0 * times_qk(f3_z_a * z[b]);
                         }
                         numerator += 8.0 * ind_sum * ((p.f2 * z[a]) * z[b]);
                         if (a == b) numerator += 4.0 * times_qk(p.f2);

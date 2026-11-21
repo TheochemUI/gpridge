@@ -14,6 +14,11 @@
 
 namespace {
 
+// The C fixture runs SCG, whose objective and displacement stopping
+// tolerances are 1e-4. This cross-build prediction tolerance is still five
+// orders tighter and detects changes to the prior algebra.
+constexpr double kScgPredictionTolerance = 1e-9;
+
 double c_covariance(gpr_kernel_t kernel, const double* left,
                     const double* right, int dimensions)
 {
@@ -397,9 +402,9 @@ TEST(CapiPriorAlgebra, MeanConstantPriorMatchesCppReference)
 
     double gradient[6] = {};
     const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
-    EXPECT_NEAR(energy, -0.87040865435168646, 1e-12);
-    EXPECT_NEAR(gradient[0], 1.4084846859597875, 1e-12);
-    EXPECT_NEAR(gradient[3], -1.4084846859597875, 1e-12);
+    EXPECT_NEAR(energy, -0.87040865435168646, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[0], 1.4084846859597875, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[3], -1.4084846859597875, kScgPredictionTolerance);
 
     // Far from the data the posterior reverts to the constant prior mean.
     const double far_query[6] = {0.0, 0.0, 0.0, 50.0, 0.0, 0.0};
@@ -470,9 +475,9 @@ TEST(CapiPriorAlgebra, MeanRgpotPriorMatchesCppReference)
 
     double gradient[6] = {};
     const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
-    EXPECT_NEAR(energy, -0.82280506332880321, 1e-12);
-    EXPECT_NEAR(gradient[0], 2.2249136732771033, 1e-12);
-    EXPECT_NEAR(gradient[3], -2.2249136732771033, 1e-12);
+    EXPECT_NEAR(energy, -0.82280506332880321, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[0], 2.2249136732771033, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[3], -2.2249136732771033, kScgPredictionTolerance);
 
     gpr_model_destroy(model);
     gpr_prior_destroy(prior);
@@ -492,9 +497,9 @@ TEST(CapiPriorAlgebra, MeanPotentialPriorMatchesCppReference)
 
     double gradient[6] = {};
     const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
-    EXPECT_NEAR(energy, -0.86075669406507527, 1e-12);
-    EXPECT_NEAR(gradient[0], 3.420814666294528, 1e-12);
-    EXPECT_NEAR(gradient[3], -2.2408146662945283, 1e-12);
+    EXPECT_NEAR(energy, -0.86075669406507527, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[0], 3.420814666294528, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[3], -2.2408146662945283, kScgPredictionTolerance);
 
     gpr_model_destroy(model);
     gpr_prior_destroy(prior);
@@ -527,9 +532,9 @@ TEST(CapiPriorAlgebra, WithKernelComposesPriorAndKernel)
     // away from the bare constant-mean value -0.87040865435168646 of
     // MeanConstantPriorMatchesCppReference.
     EXPECT_GT(std::abs(energy - (-0.87040865435168646)), 1e-3);
-    EXPECT_NEAR(energy, kWithKernelEnergy, 1e-12);
-    EXPECT_NEAR(gradient[0], kWithKernelGradient0, 1e-12);
-    EXPECT_NEAR(gradient[3], kWithKernelGradient3, 1e-12);
+    EXPECT_NEAR(energy, kWithKernelEnergy, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[0], kWithKernelGradient0, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[3], kWithKernelGradient3, kScgPredictionTolerance);
 
     // Composition sums: the model with se + lin differs from se alone.
     gpr_model_t se_model = fixtureModel(atoms, with_se);
@@ -537,7 +542,7 @@ TEST(CapiPriorAlgebra, WithKernelComposesPriorAndKernel)
     const double se_energy =
         fixturePredictEnergy(se_model, kFixtureQuery, se_gradient);
     EXPECT_GT(std::abs(energy - se_energy), 1e-6);
-    EXPECT_NEAR(se_energy, kSeKernelEnergy, 1e-12);
+    EXPECT_NEAR(se_energy, kSeKernelEnergy, kScgPredictionTolerance);
 
     gpr_model_destroy(se_model);
     gpr_model_destroy(model);

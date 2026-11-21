@@ -50,6 +50,10 @@ program prior_algebra_test
   implicit none
 
   real(c_double), parameter :: tol = 1.0d-12
+  ! SCG stops at 1e-4 in the objective and parameter displacement. Keep
+  ! post-SCG predictions five orders tighter while allowing BLAS-dependent
+  ! variation in the final accepted iterate.
+  real(c_double), parameter :: scg_tol = 1.0d-9
   real(c_double), parameter :: left(2) = [0.3d0, -0.2d0]
   real(c_double), parameter :: right(2) = [-0.1d0, 0.4d0]
   real(c_double), parameter :: lengths(2) = [0.8d0, 1.1d0]
@@ -149,9 +153,9 @@ program prior_algebra_test
   call make_model(model, atoms, mean)
   call model%predict(query, energy, gradient, 6, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'fixture predict failed'
-  if (abs(energy - (-0.87040865435168646d0)) > tol) &
+  if (abs(energy - (-0.87040865435168646d0)) > scg_tol) &
       error stop 'constant-mean fixture energy'
-  if (abs(gradient(1) - 1.4084846859597875d0) > tol) &
+  if (abs(gradient(1) - 1.4084846859597875d0) > scg_tol) &
       error stop 'constant-mean fixture gradient'
 
   call model%set_prior(koh_prior, ierr)
@@ -171,7 +175,7 @@ program prior_algebra_test
   call model%release()
   call committee%predict(query, 6, e_c, ev_c, g_c, gv_c, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'committee predict failed'
-  if (abs(e_c - (-0.87040865435168646d0)) > tol) &
+  if (abs(e_c - (-0.87040865435168646d0)) > scg_tol) &
       error stop 'single-expert committee energy'
   if (ev_c <= 0.0d0) error stop 'committee variance is not positive'
 
@@ -273,10 +277,10 @@ program prior_algebra_test
   call make_model(model, atoms, with_kernel)
   call model%predict(query, energy, gradient, 6, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'with_kernel predict failed'
-  if (abs(energy - (-0.85619093413502512d0)) > tol) &
+  if (abs(energy - (-0.85619093413502512d0)) > scg_tol) &
       error stop 'with_kernel fixture energy'
-  if (abs(gradient(1) - 1.6728549007147691d0) > tol .or. &
-      abs(gradient(4) - (-1.6786576542746396d0)) > tol) &
+  if (abs(gradient(1) - 1.6728549007147691d0) > scg_tol .or. &
+      abs(gradient(4) - (-1.6786576542746396d0)) > scg_tol) &
       error stop 'with_kernel fixture gradient'
 
   ! Rgpot and potential means; each prior mean evaluation is counted.
@@ -285,8 +289,8 @@ program prior_algebra_test
   call make_model(model, atoms, lj_prior)
   call model%predict(query, energy, gradient, 6, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'rgpot predict failed'
-  if (abs(energy - (-0.82280506332880321d0)) > tol .or. &
-      abs(gradient(1) - 2.2249136732771033d0) > tol) &
+  if (abs(energy - (-0.82280506332880321d0)) > scg_tol .or. &
+      abs(gradient(1) - 2.2249136732771033d0) > scg_tol) &
       error stop 'rgpot fixture prediction'
   if (gpr_prior_evaluations() <= evaluations) &
       error stop 'rgpot prior evaluations were not counted'
@@ -295,9 +299,9 @@ program prior_algebra_test
   call make_model(model, atoms, harmonic_prior)
   call model%predict(query, energy, gradient, 6, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'potential predict failed'
-  if (abs(energy - (-0.86075669406507527d0)) > tol .or. &
-      abs(gradient(1) - 3.420814666294528d0) > tol .or. &
-      abs(gradient(4) - (-2.2408146662945283d0)) > tol) &
+  if (abs(energy - (-0.86075669406507527d0)) > scg_tol .or. &
+      abs(gradient(1) - 3.420814666294528d0) > scg_tol .or. &
+      abs(gradient(4) - (-2.2408146662945283d0)) > scg_tol) &
       error stop 'potential fixture prediction'
 
   print '(a)', 'Fortran prior algebra: OK'

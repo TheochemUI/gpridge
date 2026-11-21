@@ -177,6 +177,41 @@ TEST(MultiFidelity, AnalyticMarginalLikelihoodGradientsMatchFiniteDifferences)
     }
 }
 
+TEST(MultiFidelity, MaternHyperparameterGradientIsFiniteAtSubnormalSeparation)
+{
+    gpr::KennedyOHaganConfig config;
+    config.low_kernel = gpr::KohKernelFamily::Matern52;
+    config.discrepancy_kernel = gpr::KohKernelFamily::Matern52;
+    config.ard = true;
+    config.low_noise_variance = 1e-4;
+    config.high_noise_variance = 1e-4;
+
+    Eigen::MatrixXd x_low(2, 2);
+    x_low << 0.0, 0.0, 0.0, 1e-320;
+    Eigen::Vector2d e_low(0.1, 0.1);
+    Eigen::MatrixXd g_low = Eigen::MatrixXd::Zero(2, 2);
+    Eigen::MatrixXd x_high(1, 2);
+    x_high << 0.5, -0.4;
+    Eigen::VectorXd e_high = Eigen::VectorXd::Constant(1, -0.2);
+    Eigen::MatrixXd g_high = Eigen::MatrixXd::Zero(1, 2);
+
+    gpr::KennedyOHaganModel model(config);
+    model.setData(x_low, e_low, g_low, x_high, e_high, g_high);
+    Eigen::VectorXd theta = model.packParameters();
+    ASSERT_EQ(theta.size(), 7);
+    // Keep both ARD length scales at one so the second low-low separation is
+    // z = [0, 1e-320], rather than normalizing the tiny data spread away.
+    theta[2] = 0.0;
+    theta[3] = 0.0;
+    theta[5] = 0.0;
+    theta[6] = 0.0;
+    Eigen::VectorXd gradient;
+    const double nlml = model.negativeLogMarginalLikelihood(theta, &gradient);
+
+    EXPECT_TRUE(std::isfinite(nlml));
+    EXPECT_TRUE(gradient.allFinite());
+}
+
 TEST(MultiFidelity, ExactDecouplingAtZeroRhoAndInterpolationAtHighData)
 {
     Eigen::MatrixXd x_low(4, 2);

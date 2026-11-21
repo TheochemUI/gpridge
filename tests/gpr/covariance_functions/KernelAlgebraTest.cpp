@@ -17,6 +17,7 @@
 #include "composed_kernel_reference.h"
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/covariance_functions/KernelAlgebra.h"
+#include "gpr/covariance_functions/RadialProfile.h"
 
 namespace {
 
@@ -243,6 +244,49 @@ TEST(KernelAlgebra, BaseRadialsConstantAndLinearMatchSympy)
         gpr::Kernel::linear((Eigen::VectorXd(2) << 0.6, 1.2).finished(),
                             (Eigen::VectorXd(2) << 0.1, -0.3).finished()),
         k_linear_ee, k_linear_ge0, k_linear_eg1, k_linear_gg01, k_linear_gg00);
+}
+
+TEST(KernelAlgebra, BaseRadialsStayFiniteAtExtremeFiniteSeparations)
+{
+    const Eigen::MatrixXd origin = row2(0.0, 0.0);
+    for (const auto& kernel:
+         {gpr::Kernel::squaredExponential(referenceArd(1.3)),
+          gpr::Kernel::matern52(referenceArd(1.3))}) {
+        const Eigen::MatrixXd huge = row2(1e308, 0.0);
+        for (Eigen::Index lc = -1; lc < 2; ++lc) {
+            for (Eigen::Index rc = -1; rc < 2; ++rc) {
+                const double value =
+                    kernel.get()->covarianceBlock(origin, huge, lc, rc)(0, 0);
+                EXPECT_TRUE(std::isfinite(value))
+                    << "huge separation channels " << lc << ", " << rc;
+                EXPECT_EQ(value, 0.0)
+                    << "huge separation channels " << lc << ", " << rc;
+            }
+        }
+
+        const Eigen::MatrixXd subnormal =
+            row2(0.0, std::numeric_limits<double>::denorm_min());
+        for (Eigen::Index lc = -1; lc < 2; ++lc) {
+            for (Eigen::Index rc = -1; rc < 2; ++rc) {
+                EXPECT_TRUE(std::isfinite(kernel.get()->covarianceBlock(
+                    origin, subnormal, lc, rc)(0, 0)))
+                    << "subnormal separation channels " << lc << ", " << rc;
+            }
+        }
+    }
+
+    for (const auto family: {gpr::radial::Family::SquaredExponential,
+                             gpr::radial::Family::Matern52}) {
+        for (const double radius:
+             {std::numeric_limits<double>::denorm_min(), 1e308}) {
+            const gpr::radial::Profile profile =
+                gpr::radial::evaluate(family, 1.3, radius);
+            EXPECT_TRUE(std::isfinite(profile.f0));
+            EXPECT_TRUE(std::isfinite(profile.f1));
+            EXPECT_TRUE(std::isfinite(profile.f2));
+            EXPECT_TRUE(std::isfinite(profile.f3_times_r));
+        }
+    }
 }
 
 TEST(KernelAlgebra, SumProductAndScaleMatchSympy)

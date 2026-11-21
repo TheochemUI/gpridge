@@ -25,12 +25,14 @@ namespace gpr::radial {
 
 enum class Family { SquaredExponential, Matern52 };
 
-/// f_n = d^n k / dq^n at one radius.
+/// f_n = d^n k / dq^n at one radius. The third derivative is stored after
+/// multiplication by r so callers can multiply by z / r without ever forming
+/// an unbounded f3 at a subnormal radius.
 struct Profile {
     double f0 = 0.0;
     double f1 = 0.0;
     double f2 = 0.0;
-    double f3 = 0.0;
+    double f3_times_r = 0.0;
 };
 
 /// Euclidean norm of z without forming squares that overflow. Returns +Inf
@@ -54,18 +56,21 @@ struct Profile {
         p.f0 = variance * std::exp(-0.5 * r * r);
         p.f1 = -0.5 * p.f0;
         p.f2 = 0.25 * p.f0;
-        p.f3 = -0.125 * p.f0;
+        p.f3_times_r = (-0.125 * p.f0) * r;
         return p;
     }
     const double root_five = std::sqrt(5.0);
     const double u = root_five * r;
+    if (!std::isfinite(u)) return p;
     const double decay = std::exp(-u);
+    if (decay == 0.0) return p;
     // u^2 exp(-u) = (u exp(-u/2))^2 stays finite where u^2 overflows.
     const double half = u * std::exp(-0.5 * u);
     p.f0 = variance * (decay + u * decay + half * half / 3.0);
     p.f1 = -(5.0 / 6.0) * variance * (decay + u * decay);
     p.f2 = (25.0 / 12.0) * variance * decay;
-    p.f3 = r > 0.0 ? -(25.0 * root_five / 24.0) * variance * decay / r : 0.0;
+    p.f3_times_r =
+        r > 0.0 ? -(25.0 * root_five / 24.0) * variance * decay : 0.0;
     return p;
 }
 
