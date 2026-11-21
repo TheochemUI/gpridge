@@ -70,6 +70,11 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (!workspace.started) return false;
     auto& common = workspace.common;
     common.print = 0;
+    // The supernodal factor runs dense supernodes through dpotrf, dsyrk and
+    // dgemm on the OpenBLAS kernel the CPU selects, so a dense covariance
+    // of order 64 already factored to different bits per OPENBLAS_CORETYPE.
+    // The simplicial up-looking factor calls no BLAS.
+    common.supernodal = CHOLMOD_SIMPLICIAL;
     common.nmethods = 1;
     common.method[0].ordering = CHOLMOD_NATURAL;
     common.postorder = 0;
