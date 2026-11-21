@@ -15,6 +15,7 @@
 
 #include <Eigen/Core>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -31,10 +32,32 @@ struct MpmathSpectrumFloor {
 
 inline MpmathSpectrumFloor mpmathSpectrumFloor(const Eigen::MatrixXd& kernel)
 {
-    const char* script_path = "/tmp/gpridge-mpmath-floor.py";
-    const char* input_path = "/tmp/gpridge-mpmath-floor.json";
-    const char* output_path = "/tmp/gpridge-mpmath-floor.out";
-    const char* error_path = "/tmp/gpridge-mpmath-floor.err";
+    // A directory of this call's own: fixed names under /tmp are shared by
+    // every test process and every user of the machine.
+    std::string directory_template =
+        (std::filesystem::temp_directory_path() / "gpridge-mpmath-XXXXXX")
+            .string();
+    if (mkdtemp(directory_template.data()) == nullptr) {
+        throw std::runtime_error("could not create the mpmath floor directory");
+    }
+    const std::filesystem::path directory(directory_template);
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{directory};
+    const std::string script_path = (directory / "floor.py").string();
+    const std::string input_path = (directory / "floor.json").string();
+    const std::string output_path = (directory / "floor.out").string();
+    const std::string error_path = (directory / "floor.err").string();
+    // The interpreter that has mpmath is the environment's, not always
+    // /usr/bin/python3; GPR_TEST_PYTHON names another.
+    const char* configured = std::getenv("GPR_TEST_PYTHON");
+    const std::string python =
+        configured != nullptr && *configured != '\0' ? configured : "python3";
     {
         std::ofstream script(script_path);
         script << R"PY(
@@ -85,9 +108,9 @@ with open(sys.argv[2], "w") as out:
             throw std::runtime_error("could not write the mpmath floor kernel");
         }
     }
-    const std::string command = "/usr/bin/python3 " + std::string(script_path) +
-                                " " + input_path + " " + output_path + " >" +
-                                error_path + " 2>&1";
+    const std::string command = "'" + python + "' '" + script_path + "' '" +
+                                input_path + "' '" + output_path + "' >'" +
+                                error_path + "' 2>&1";
     if (std::system(command.c_str()) != 0) {
         std::ifstream error(error_path);
         std::stringstream buffer;

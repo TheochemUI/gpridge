@@ -5521,6 +5521,17 @@ static int runGprn(int argc, char** argv)
                   << "s, energy " << phase_totals.energy_seconds
                   << "s, optimizer schedule " << phase_totals.schedule_seconds
                   << "s\n";
+#ifdef GPR_LINALG_KOKKOS
+#define GPR_DEVICE_STRINGIFY_(x) #x
+#define GPR_DEVICE_STRINGIFY(x) GPR_DEVICE_STRINGIFY_(x)
+        // Whether the GP ran on the device: fits conditioned there against
+        // fits that fell back to the host, and what crossed the boundary.
+        std::cout << gpr::DeviceResidency::report(
+                         GPR_DEVICE_STRINGIFY(GPR_KOKKOS_EXECUTION_KIND))
+                  << "\n";
+#undef GPR_DEVICE_STRINGIFY
+#undef GPR_DEVICE_STRINGIFY_
+#endif
         std::cout << "GP work sizes: objective rows "
                   << phase_totals.objective_rows << " across "
                   << phase_totals.objective_channels

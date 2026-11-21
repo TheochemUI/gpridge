@@ -121,11 +121,43 @@ class NativeRecipeTest(unittest.TestCase):
         self.assertIn("--no-run", recipe["local_rust_prebuild"])
         self.assertIn("--locked", recipe["local_rust_prebuild"])
 
+    def test_rust_prebuild_locks_each_cargo_test_once(self):
+        import json
+        import os
+        import tempfile
+        from unittest import mock
+
+        recipe = self.recipe("eigen")
+        tests = [
+            {"cmd": ["/bin/cargo", "test", "--locked", "--manifest-path", "a"]},
+            {"cmd": ["/bin/cargo", "test", "--manifest-path", "b"]},
+            {"cmd": ["/bin/test_gpr"]},
+        ]
+        previous = os.getcwd()
+        with tempfile.TemporaryDirectory() as directory:
+            os.mkdir(os.path.join(directory, "meson-info"))
+            with open(
+                os.path.join(directory, "meson-info", "intro-tests.json"), "w"
+            ) as stream:
+                json.dump(tests, stream)
+            os.chdir(directory)
+            try:
+                with mock.patch("subprocess.run") as run:
+                    exec(recipe["local_rust_prebuild"], {})
+            finally:
+                os.chdir(previous)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertEqual(command.count("--locked"), 1)
+            self.assertEqual(command[1:3], ["test", "--no-run"])
+
     def test_distributed_recipe_selects_mpi(self):
         recipe = self.recipe("scalapack")
         self.assertIn("-Dlinalg_backend=scalapack", recipe["configopts"])
         self.assertIn("-Duse_mpi=true", recipe["configopts"])
         self.assertEqual(recipe["versionsuffix"], "-scalapack")
+        self.assertIs(recipe["check_readelf_rpath"], False)
 
     def test_archive_basename_cannot_inject_code(self):
         with self.assertRaisesRegex(ValueError, "basename"):
