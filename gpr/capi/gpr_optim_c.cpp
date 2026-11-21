@@ -1271,7 +1271,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
     model->model->setLinearSolver(
         gpr::GaussianProcessRegression::LinearSolver::DenseCholesky, 0.0, 0, 0,
-        gpr::GaussianProcessRegression::FactorStorage::InCore, 0.0, false);
+        false);
     model->initialized = true;
     model->trained = false;
 
@@ -1282,32 +1282,26 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
 int gpr_model_set_linear_solver(gpr_model_t model, int solver,
                                 double relative_residual,
                                 int preconditioner_rank, int probes,
-                                int factor_storage, double factor_memory_budget,
                                 int allow_dense)
 {
     GPR_TRY
-    if (!model || !model->model) return GPR_FAIL(GPR_ERR_NULL_HANDLE);
-    if (!model->initialized) return GPR_FAIL(GPR_ERR_INVALID_ARG);
-    if ((solver != 0 && solver != 1) ||
-        (factor_storage != 0 && factor_storage != 1) ||
-        (allow_dense != 0 && allow_dense != 1))
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->model || !model->initialized)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    if ((solver != 0 && solver != 1) || (allow_dense != 0 && allow_dense != 1))
         return GPR_FAIL(GPR_ERR_INVALID_ARG);
     model->model->setLinearSolver(
         solver == 1
             ? gpr::GaussianProcessRegression::LinearSolver::Operator
             : gpr::GaussianProcessRegression::LinearSolver::DenseCholesky,
-        relative_residual, preconditioner_rank, probes,
-        factor_storage == 1
-            ? gpr::GaussianProcessRegression::FactorStorage::Tiled
-            : gpr::GaussianProcessRegression::FactorStorage::InCore,
-        factor_memory_budget, allow_dense != 0);
+        relative_residual, preconditioner_rank, probes, allow_dense != 0);
     return GPR_SUCCESS;
     GPR_CATCH
 }
 
 int gpr_model_linear_solver(gpr_model_t model)
 {
-    if (!model || !model->model) return -1;
+    if (guard_model(__func__, model) != GPR_SUCCESS || !model->model) return -1;
     return static_cast<int>(model->model->linearSolver());
 }
 

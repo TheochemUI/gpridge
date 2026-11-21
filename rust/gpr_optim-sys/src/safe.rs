@@ -1382,8 +1382,6 @@ impl Model {
         relative_residual: f64,
         preconditioner_rank: i32,
         probes: i32,
-        factor_storage: i32,
-        factor_memory_budget: f64,
         allow_dense: i32,
     ) -> Result<()> {
         check(unsafe {
@@ -1393,8 +1391,6 @@ impl Model {
                 relative_residual,
                 preconditioner_rank,
                 probes,
-                factor_storage,
-                factor_memory_budget,
                 allow_dense,
             )
         })

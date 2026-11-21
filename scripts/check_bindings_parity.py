@@ -690,7 +690,7 @@ def check_python(spec: dict) -> dict:
         "gpr_model_get_noise_floor_report": ("core_cls", "_core", "GaussianProcessRegression.noise_floor_report", (), "NoiseFloorReport", ("NotTrainedError", "UnsupportedError", "CholeskyError")),
         "gpr_model_get_rff_selection": ("core_cls", "_core", "GaussianProcessRegression.rff_feature_selection", (), "RFFFeatureSelection", ()),
         "gpr_model_get_jitter": ("core_cls", "_core", "GaussianProcessRegression.get_jitter", (), "float", ()),
-        "gpr_model_set_linear_solver": ("core_cls", "_core", "GaussianProcessRegression.set_linear_solver", ("solver", "relative_residual", "preconditioner_rank", "probes", "factor_storage", "factor_memory_budget", "allow_dense"), "None", ()),
+        "gpr_model_set_linear_solver": ("core_cls", "_core", "GaussianProcessRegression.set_linear_solver", ("solver", "relative_residual", "preconditioner_rank", "probes", "allow_dense"), "None", ()),
         "gpr_model_linear_solver": ("core_cls", "_core", "GaussianProcessRegression.linear_solver", (), "int", ()),
         "gpr_model_n_observations": ("pkg_cls", "gp", "GaussianProcess.n_observations", (), "int", ()),
         "gpr_model_get_alpha": ("core_cls", "_core", "GaussianProcessRegression.get_alpha", (), "NDArray[np.float64]", ("NotTrainedError",)),

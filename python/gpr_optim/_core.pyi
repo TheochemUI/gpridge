@@ -764,8 +764,6 @@ class GaussianProcessRegression:
         relative_residual: float,
         preconditioner_rank: int,
         probes: int,
-        factor_storage: int,
-        factor_memory_budget: float,
         allow_dense: int,
     ) -> None:
         """Select dense Cholesky (0) or matrix-free operator Krylov (1)."""

@@ -1368,13 +1368,11 @@ public:
     }
 
     void set_linear_solver(int solver, double relative_residual,
-                           int preconditioner_rank, int probes,
-                           int factor_storage, double factor_memory_budget,
-                           int allow_dense)
+                           int preconditioner_rank, int probes, int allow_dense)
     {
-        check(gpr_model_set_linear_solver(
-            handle_, solver, relative_residual, preconditioner_rank, probes,
-            factor_storage, factor_memory_budget, allow_dense));
+        check(gpr_model_set_linear_solver(handle_, solver, relative_residual,
+                                          preconditioner_rank, probes,
+                                          allow_dense));
     }
 
     [[nodiscard]] int linear_solver() const

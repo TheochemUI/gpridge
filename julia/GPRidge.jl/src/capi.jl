@@ -423,14 +423,11 @@ function model_set_linear_solver(model::Model, solver::Integer;
                                  relative_residual::Real=0,
                                  preconditioner_rank::Integer=0,
                                  probes::Integer=0,
-                                 factor_storage::Integer=0,
-                                 factor_memory_budget::Real=0,
                                  allow_dense::Integer=0)
     check(ccall((:gpr_model_set_linear_solver, lib[]), Cint,
-                (Ptr{Cvoid}, Cint, Cdouble, Cint, Cint, Cint, Cdouble, Cint),
+                (Ptr{Cvoid}, Cint, Cdouble, Cint, Cint, Cint),
                 handle(model), Cint(solver), Cdouble(relative_residual),
-                Cint(preconditioner_rank), Cint(probes), Cint(factor_storage),
-                Cdouble(factor_memory_budget), Cint(allow_dense)))
+                Cint(preconditioner_rank), Cint(probes), Cint(allow_dense)))
     return model
 end
 

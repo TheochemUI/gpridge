@@ -977,11 +977,11 @@ subroutine gpmodel_get_jitter(self, val, ierr)
 Training-covariance solver. solver 0 is dense Cholesky, 1 is operator Krylov.
 
 #+begin_src fortran :eval no :why declaration-listing
-subroutine gpmodel_set_linear_solver(self, solver, relative_residual, preconditioner_rank, probes, factor_storage, factor_memory_budget, allow_dense, ierr)
+subroutine gpmodel_set_linear_solver(self, solver, relative_residual, preconditioner_rank, probes, allow_dense, ierr)
   class(GPModel), intent(in) :: self
-  integer, intent(in) :: solver, preconditioner_rank, probes, factor_storage
+  integer, intent(in) :: solver, preconditioner_rank, probes
   integer, intent(in) :: allow_dense
-  real(c_double), intent(in) :: relative_residual, factor_memory_budget
+  real(c_double), intent(in) :: relative_residual
   integer, intent(out), optional :: ierr
 #+end_src
 

@@ -250,15 +250,13 @@ module gpr_optim
     end subroutine
 
     integer(c_int) function c_gpr_model_set_linear_solver(model, solver, &
-        relative_residual, preconditioner_rank, probes, factor_storage, &
-        factor_memory_budget, allow_dense) &
+        relative_residual, preconditioner_rank, probes, allow_dense) &
         bind(C, name='gpr_model_set_linear_solver')
       import :: c_ptr, c_int, c_double
       type(c_ptr), value :: model
       integer(c_int), value :: solver
       real(c_double), value :: relative_residual
-      integer(c_int), value :: preconditioner_rank, probes, factor_storage
-      real(c_double), value :: factor_memory_budget
+      integer(c_int), value :: preconditioner_rank, probes
       integer(c_int), value :: allow_dense
     end function
 
@@ -2699,19 +2697,17 @@ contains
 
   !> Training-covariance solver. solver 0 is dense Cholesky, 1 is operator Krylov.
   subroutine gpmodel_set_linear_solver(self, solver, relative_residual, &
-      preconditioner_rank, probes, factor_storage, factor_memory_budget, &
-      allow_dense, ierr)
+      preconditioner_rank, probes, allow_dense, ierr)
     class(GPModel), intent(in) :: self
-    integer, intent(in) :: solver, preconditioner_rank, probes, factor_storage
+    integer, intent(in) :: solver, preconditioner_rank, probes
     integer, intent(in) :: allow_dense
-    real(c_double), intent(in) :: relative_residual, factor_memory_budget
+    real(c_double), intent(in) :: relative_residual
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
     rc = c_gpr_model_set_linear_solver(self%handle, int(solver, c_int), &
         relative_residual, int(preconditioner_rank, c_int), &
-        int(probes, c_int), int(factor_storage, c_int), factor_memory_budget, &
-        int(allow_dense, c_int))
+        int(probes, c_int), int(allow_dense, c_int))
     if (present(ierr)) ierr = int(rc)
   end subroutine
 

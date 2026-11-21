@@ -2522,23 +2522,19 @@ NB_MODULE(_core, m) {
           "set_linear_solver",
           [](gpr::GaussianProcessRegression &gp, int solver,
              double relative_residual, int preconditioner_rank, int probes,
-             int factor_storage, double factor_memory_budget, int allow_dense) {
+             int allow_dense) {
             using Solver = gpr::GaussianProcessRegression::LinearSolver;
-            using Storage = gpr::GaussianProcessRegression::FactorStorage;
             if ((solver != 0 && solver != 1) ||
-                (factor_storage != 0 && factor_storage != 1) ||
                 (allow_dense != 0 && allow_dense != 1))
               throw std::invalid_argument(
-                  "linear solver, factor storage and allow_dense are 0 or 1");
-            gp.setLinearSolver(
-                solver == 1 ? Solver::Operator : Solver::DenseCholesky,
-                relative_residual, preconditioner_rank, probes,
-                factor_storage == 1 ? Storage::Tiled : Storage::InCore,
-                factor_memory_budget, allow_dense != 0);
+                  "linear solver and allow_dense are 0 or 1");
+            gp.setLinearSolver(solver == 1 ? Solver::Operator
+                                           : Solver::DenseCholesky,
+                               relative_residual, preconditioner_rank, probes,
+                               allow_dense != 0);
           },
           "solver"_a, "relative_residual"_a, "preconditioner_rank"_a,
-          "probes"_a, "factor_storage"_a, "factor_memory_budget"_a,
-          "allow_dense"_a,
+          "probes"_a, "allow_dense"_a,
           "Select dense Cholesky (0) or matrix-free operator Krylov (1).")
       .def(
           "linear_solver",
