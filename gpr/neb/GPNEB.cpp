@@ -20967,6 +20967,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     long cap = -1;
     int carried_oracle = 0;
     int carried_true = 0;
+    int carried_validation = 0;
+    int carried_certificate = 0;
     Eigen::VectorXd refused_at;
     GPNEBResult result;
     for (int guard = 0; guard < gpr::optim::forceStopMinModeEscapes();
@@ -20974,7 +20976,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result = gpNEBUngated(oracle, initial, final_state, n_images, cfg,
                               session);
         result.oracle_calls += carried_oracle;
-        result.oracle_calls_outer += carried_oracle;
+        // Certificate calls of an earlier pass stay validation calls.
+        result.oracle_calls_outer += carried_oracle - carried_validation;
+        result.oracle_calls_validation += carried_validation;
+        result.force_stop_certificate_calls += carried_certificate;
         result.index_gate_true_calls += carried_true;
         spent += result.outer_iterations;
         if (config.force_stop_certificate && result.converged &&
@@ -21031,6 +21036,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         refused_at = claimed;
         carried_oracle = result.oracle_calls;
         carried_true = result.index_gate_true_calls;
+        carried_validation = result.oracle_calls_validation;
+        carried_certificate = result.force_stop_certificate_calls;
         resumeFromSteppedPath(cfg, config, result, cap, spent);
     }
     result.converged = false;

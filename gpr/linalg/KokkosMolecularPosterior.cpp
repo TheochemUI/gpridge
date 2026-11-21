@@ -368,8 +368,8 @@ struct KokkosMolecularPosterior::Impl {
         Kokkos::deep_copy(exec, second, s);
         Kokkos::deep_copy(exec, pair_type, t);
         // A Cartesian slope of a pair is nonzero only for its own atoms.
-        // The pairs of each moving atom, in ascending pair order, and the
-        // pair of two moving atoms let a matrix entry visit those alone.
+        // The pairs of each moving atom and the pair of two moving atoms
+        // let a matrix entry visit those alone.
         std::vector<std::vector<int>> of_atom(moving);
         std::vector<int> shared(static_cast<std::size_t>(moving) * moving, -1);
         for (std::size_t p = 0; p < vocabulary.size(); ++p) {
@@ -383,6 +383,12 @@ struct KokkosMolecularPosterior::Impl {
                     static_cast<int>(p);
             }
         }
+        // By pair type, then by pair: the order in which the sums over all
+        // pairs add the terms of one atom.
+        for (auto& list : of_atom)
+            std::stable_sort(list.begin(), list.end(), [&](int l, int r) {
+                return vocabulary[l].type < vocabulary[r].type;
+            });
         std::size_t adjacency = 0;
         for (const auto& list : of_atom)
             adjacency += list.size();
