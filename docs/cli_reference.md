@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 287 flags.
+The page lists 289 flags.
 
 ## Build and invoke
 
@@ -225,7 +225,8 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-adaptive-prune-max <n>` | int | `0` | Hard ceiling on training observations, enforced at prune points by dropping least-influential rows until the count is under it. Default 0, which leaves the set unbounded. The Baker publication argv in `bench/baselines/h2h_classic_uma.py` passes 128. The kernel order is this count times `(1 + 3 natoms)`. Rows within one kernel length of the live band are kept. |
 | `--gp-chem-hyper <bool>` | bool | `false` | Chemistry-constrained factorized hyperparameter refits: pairtype lengthscale ratios from descriptor spreads, global scale + noise + prefactor per refit on a few eigendecompositions. |
 | `--gp-hssvd <bool>` | bool | `true` | Use the HS-SVD stable-basis solver. |
-| `--linear-solver <dense\|operator>` | choice | unset | Training linear solver. dense is the default Cholesky path and is also what an omitted flag selects. operator selects batched conjugate gradients with a pivoted-Cholesky preconditioner and a Hutch++ trace. The Gram is never stored. A short estimate is reported and the cell stops; it does not become a dense factor. It also needs `--gp-hssvd` false. |
+| `--linear-solver <dense\|operator>` | choice | unset | Training linear solver. dense is the default Cholesky path and is also what an omitted flag selects. operator materialises the training Gram and factors that action with the same Cholesky. A failed factor is reported and the cell stops; it does not become the dense solver. It also needs `--gp-hssvd` false. |
+| `--operator-spectrum <factor\|eigen>` | choice | unset | How the operator solver reads the materialized Gram. factor is the default. eigen keeps the symmetric eigenbasis and is off unless this flag says eigen. |
 | `--operator-allow-dense <bool>` | bool | `false` | When the matrix-free estimate misses its tolerance, log a warning and use the dense factor. Off, the miss is a reported status and the dense factor is not formed. |
 | `--factor-storage <incore\|tiled>` | choice | unset | Where a dense factor lives. incore is the default and is also what an omitted flag selects. tiled writes Cholesky panels of the same Gram the dense path factors, principled nugget included. The operator solver ignores this choice. |
 | `--gp-nonperiodic <bool>` | bool | `false` | Use an isolated molecular GP and band independently of the CON vacuum box. Exclude molecular rigid rotations in dimer searches. |

@@ -249,6 +249,7 @@ std::optional<double> GaussianProcessRegression::evaluateKrylovObjective(
     auto op = std::make_shared<linalg::linop::DenseOperator>(*covariance);
     auto solver =
         std::make_shared<linalg::linop::KrylovCovarianceSolver>(op, *added);
+    solver->setEigenSpectrum(operator_eigen_spectrum_);
     linalg::linop::KrylovTolerances tolerances;
     tolerances.objective = scg_opt_settings.common.tolerance_func;
     tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,
@@ -544,6 +545,7 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
     if (krylov) {
         auto solver =
             std::make_shared<linalg::linop::KrylovCovarianceSolver>(op, *added);
+        solver->setEigenSpectrum(operator_eigen_spectrum_);
         linalg::linop::KrylovTolerances tolerances;
         tolerances.objective = scg_opt_settings.common.tolerance_func;
         tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,
@@ -648,6 +650,7 @@ bool GaussianProcessRegression::conditionOperatorPosterior(
         std::make_shared<linalg::linop::DenseOperator>(std::move(assembled));
     auto solver =
         std::make_shared<linalg::linop::KrylovCovarianceSolver>(op, shift);
+    solver->setEigenSpectrum(operator_eigen_spectrum_);
     linalg::linop::KrylovTolerances tolerances;
     tolerances.objective = scg_opt_settings.common.tolerance_func;
     tolerances.gradient = std::min(scg_opt_settings.common.tolerance_func,
@@ -685,14 +688,9 @@ void GaussianProcessRegression::evaluateKrylovGradient(
 {
     const auto& solver = *krylov_objective_.solver;
     const Eigen::VectorXd alpha = unpermuteTrainingVector(solver.weights());
-    // The quadrature stores K^{-1} = W Z^T / n from the scaled eigenbasis.
-    // Walking every derivative block against all n probe columns repeats
-    // that product once per column. The Frobenius product with this inverse
-    // is the same trace, and it is the contraction the dense gradient uses.
-    EigenMatrix inverse =
-        solver.probeSolutions() * solver.probePreconditioned().transpose();
-    inverse /= static_cast<double>(std::max(solver.probes(), Eigen::Index{1}));
-    inverse = 0.5 * (inverse + inverse.transpose());
+    // The factor path returns the inverse the dense gradient contracts
+    // with. The eigen opt-in stores the same product as its probe matrices.
+    EigenMatrix inverse = solver.covarianceInverse();
     if (hasTrainingPermutation())
         inverse = gpr::unpermuteSymmetricMatrix(inverse, training_permutation_);
     Eigen::VectorXd uDdim;

@@ -358,8 +358,14 @@ TEST(LinopKrylovTest, KrylovSolverGivesUpWithinItsBudget)
     linop::KrylovCovarianceSolver solver(K, p.noise);
     linop::KrylovTolerances tol;
     tol.objective = 1e-6;
+    // A budget below the factor plan returns before the apply, so the
+    // counter stays at zero. The dense objective budget pays for that
+    // factor, and the solve then stays inside it.
+    EXPECT_FALSE(solver.prepare(Eigen::VectorXd::Ones(n), 0, tol, 1.0, 1));
+    EXPECT_EQ(solver.flops(), 0.0);
     const double budget = linop::denseObjectiveFlops(n, 3);
-    EXPECT_FALSE(solver.prepare(Eigen::VectorXd::Ones(n), 0, tol, budget, 1));
+    EXPECT_TRUE(solver.prepare(Eigen::VectorXd::Ones(n), 0, tol, budget, 1));
+    EXPECT_TRUE(solver.estimatorReached());
     EXPECT_LE(solver.flops(), budget);
 }
 

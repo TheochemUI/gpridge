@@ -9,9 +9,8 @@
 // quantities: K^{-1} y, log det K, y^T K^{-1} y and diag(B^T K^{-1} B). The
 // dense backend answers them with the Cholesky factor and the existing
 // BackendContext kernels, call for call, so results are bitwise those of the
-// factor code it replaces. The Krylov backend answers them with
-// preconditioned batched CG, stochastic Lanczos quadrature and Lanczos
-// variance caching, to tolerances its caller derives from the objective.
+// factor code it replaces. The operator backend factors the same action
+// with those kernels. The symmetric eigenbasis is an explicit opt-in.
 
 #ifndef GPR_LINALG_LINOP_COVARIANCE_SOLVER_H_
 #define GPR_LINALG_LINOP_COVARIANCE_SOLVER_H_
@@ -164,18 +163,16 @@ public:
     KrylovCovarianceSolver(std::shared_ptr<const SymmetricOperator> covariance,
                            Eigen::VectorXd added_diagonal);
 
-    /// Pivot to `rank`, then a fully reorthogonalised Lanczos quadrature of
-    /// K whose dimension runs up to the order. At that dimension the basis
-    /// spans K, so the Rayleigh quotient's eigenvalues are the eigenvalues
-    /// of K, the log determinant and the trace probes are exact, and the
-    /// estimate has reached `estimatorBudget`. A restart writes a zero on
-    /// the Lanczos subdiagonal, so the spectrum is the Rayleigh quotient
-    /// and not that tridiagonal. The pivoted-Cholesky rank stays strictly
-    /// below the order: finishing it would be the dense factor. A rank of
-    /// -1 grows that preconditioner while its residual trace falls. False
-    /// when the budget runs out before the basis is complete.
-    /// `minimum_probes` is accepted for the call and does not cap the
-    /// Krylov dimension.
+    /// Pivot to `rank`, then factor the materialized action with the same
+    /// Cholesky the dense path uses. The log determinant and the solves
+    /// are that factor, so the estimate has reached `estimatorBudget`.
+    /// `setEigenSpectrum` keeps the symmetric eigenbasis instead: at
+    /// dimension n that basis spans the scaled matrix and the quadrature
+    /// is exact. The pivoted-Cholesky rank stays strictly below the order.
+    /// A rank of -1 grows that preconditioner while its residual trace
+    /// falls. False when the budget runs out or the factor is not positive
+    /// definite. `minimum_probes` is accepted for the call and does not
+    /// cap the factorization.
     [[nodiscard]] bool prepare(const Eigen::VectorXd& y, Eigen::Index rank,
                                const KrylovTolerances& tolerances,
                                double flop_budget, std::uint64_t seed,
@@ -206,6 +203,12 @@ public:
     void setObservationBlock(Eigen::Index block)
     {
         observation_block_ = block > 1 ? block : 0;
+    }
+    /// The symmetric eigenbasis of the materialized action. Off by
+    /// default: prepare factors that action with the dense Cholesky.
+    void setEigenSpectrum(bool enabled) noexcept
+    {
+        eigen_spectrum_ = enabled;
     }
     /// Which rung produced the factor: "pivot", "fitc", or "block".
     [[nodiscard]] const char* preconditionerKind() const noexcept
@@ -239,9 +242,14 @@ public:
     }
     [[nodiscard]] double traceInverse() const;
     [[nodiscard]] double flops() const noexcept { return flops_; }
+    [[nodiscard]] Eigen::MatrixXd covarianceInverse() const;
+    /// True when prepare stored the Cholesky of the action.
+    [[nodiscard]] bool factorized() const noexcept;
+    /// L^{-1} B for that factor. Empty when the eigenbasis was requested.
+    [[nodiscard]] Eigen::MatrixXd whitenColumns(const Eigen::MatrixXd& B) const;
     [[nodiscard]] Eigen::Index probes() const noexcept
     {
-        return probe_solutions_.cols();
+        return factor_.rows() == order() ? order() : probe_solutions_.cols();
     }
     /// One-draw variance of the preconditioned log determinant, the
     /// quantity the probe count was derived from.
@@ -283,6 +291,10 @@ private:
     Eigen::Index observation_block_ = 0;
     const char* preconditioner_kind_ = "pivot";
     Eigen::Index subspace_columns_ = 0;
+    bool eigen_spectrum_ = false;
+    /// Cholesky factor of the materialized action, in the physical units
+    /// the dense path returns. Empty when the eigenbasis was requested.
+    Eigen::MatrixXd factor_;
     /// Rank of a completed factor when it is not stored as the Woodbury
     /// factor. Negative leaves rank() on the pivoted-Cholesky factor.
     /// The matrix-free path leaves this negative: a full factor is not a

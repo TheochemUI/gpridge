@@ -1200,21 +1200,34 @@ void GaussianProcessRegression::
             trainingCrossCovarianceInFactorRows(query_rows, query_indices,
                                                 /*serial_per_rank=*/false);
         const auto& solver = *krylov_objective_.solver;
-        const double inv_n = 1.0 / static_cast<double>(solver.order());
-        const EigenMatrix applied =
-            solver.probeSolutions() *
-            (solver.probePreconditioned().transpose() * cross_covariance) *
-            inv_n;
-        if (diagonal_only) {
-            Eigen::VectorXd diag = prior.col(0);
-            diag -= (cross_covariance.array() * applied.array())
-                        .colwise()
-                        .sum()
-                        .matrix()
-                        .transpose();
-            K_post = diag;
+        if (solver.factorized()) {
+            // prior - k_*^T (L L^T)^{-1} k_* = prior - (L^{-1} k_*)^T (L^{-1}
+            // k_*).
+            const EigenMatrix solved = solver.whitenColumns(cross_covariance);
+            if (diagonal_only) {
+                Eigen::VectorXd diag = prior.col(0);
+                diag -= solved.colwise().squaredNorm().transpose();
+                K_post = diag;
+            } else {
+                K_post = prior - solved.transpose() * solved;
+            }
         } else {
-            K_post = prior - cross_covariance.transpose() * applied;
+            const double inv_n = 1.0 / static_cast<double>(solver.order());
+            const EigenMatrix applied =
+                solver.probeSolutions() *
+                (solver.probePreconditioned().transpose() * cross_covariance) *
+                inv_n;
+            if (diagonal_only) {
+                Eigen::VectorXd diag = prior.col(0);
+                diag -= (cross_covariance.array() * applied.array())
+                            .colwise()
+                            .sum()
+                            .matrix()
+                            .transpose();
+                K_post = diag;
+            } else {
+                K_post = prior - cross_covariance.transpose() * applied;
+            }
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
         K_post = prior;

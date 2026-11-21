@@ -8654,6 +8654,8 @@ void applyConfigToGP(const GPNEBConfig& config,
             solver == 1 ? Solver::Operator : Solver::DenseCholesky, 0.0, 0, 0,
             storage == 1 ? Storage::Tiled : Storage::InCore, 0.0,
             config.operator_allow_dense != 0);
+        gp.setOperatorEigenSpectrum(solver == 1 &&
+                                    config.operator_spectrum == 1);
     }
     gp.setChemFactorizedHyperparameters(config.use_chem_factorized_hyper);
 }

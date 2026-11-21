@@ -233,18 +233,27 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
     subspace_columns_ = 0;
     residual_ = residualTolerance(tolerances.objective, noise_floor_);
     const bool adaptive = rank < 0;
-    // The Krylov dimension runs to the order. The preconditioner rank does
-    // not: a factor of every column is the dense Cholesky. One batched
-    // apply fills a temporary action of K; the Lanczos basis is what is
-    // kept, and the temporary is released with this frame.
+    // One batched apply fills a temporary action of K. The default then
+    // factors that action with the dense Cholesky and releases the action
+    // with this frame. The eigenbasis is the explicit opt-in, and its cost
+    // is the symmetric QR rather than the factor. The preconditioner rank
+    // stays strictly below the order either way.
     const double apply_cost = covariance_->applyFlops(n);
-    const double lanczos_cost = 12.0 * static_cast<double>(n) *
-                                static_cast<double>(n) * static_cast<double>(n);
+    const double n_cubed = static_cast<double>(n) * static_cast<double>(n) *
+                           static_cast<double>(n);
+    const double spectrum_cost =
+        eigen_spectrum_ ? 12.0 * n_cubed : n_cubed / 3.0;
     if (!(flop_budget == std::numeric_limits<double>::infinity()) &&
-        apply_cost + lanczos_cost > flop_budget)
+        apply_cost + spectrum_cost > flop_budget)
         return false;
     Eigen::MatrixXd action;
-    covariance_->apply(Eigen::MatrixXd::Identity(n, n), action);
+    // A stored Gram is already the action. Multiplying by the identity
+    // is a full product and is not the matrix the dense factor uses.
+    if (const auto* dense =
+            dynamic_cast<const DenseOperator*>(covariance_.get()))
+        action = dense->matrix();
+    else
+        covariance_->apply(Eigen::MatrixXd::Identity(n, n), action);
     flops_ += apply_cost;
     action = 0.5 * (action + action.transpose());
     Eigen::MatrixXd kernel = action;
@@ -315,26 +324,64 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         preconditioner_kind_ = "pivot";
     }
     if (!preconditioner_.valid()) return false;
-    const ReorthogonalizedQuadrature quad =
-        reorthogonalizedLanczos(action, preconditioner_.factor(), y, seed);
-    flops_ += quad.flops;
-    if (!quad.complete) return false;
-    // The weights, the log-det and the trace probes are the quadrature.
-    // A factor of this temporary action is the dense path, and it is not
-    // formed here. The action itself dies with this frame.
-    alpha_ = quad.solution;
-    probe_solutions_ = quad.solutions;
-    probe_preconditioned_ = quad.probes;
     subspace_columns_ = preconditioner_.rank();
+    if (eigen_spectrum_) {
+        const ReorthogonalizedQuadrature quad =
+            reorthogonalizedLanczos(action, preconditioner_.factor(), y, seed);
+        flops_ += quad.flops;
+        if (!quad.complete) return false;
+        alpha_ = quad.solution;
+        probe_solutions_ = quad.solutions;
+        probe_preconditioned_ = quad.probes;
+        factor_.resize(0, 0);
+        logdet_draws_.resize(1);
+        logdet_draws_(0) = quad.log_determinant;
+        probe_variance_ = quad.residual * quad.residual;
+        estimator_variance_ = 0.0;
+        estimator_reached_ = quad.steps == n;
+        return estimator_reached_;
+    }
+    Eigen::MatrixXd factor;
+    if (!gpr::linalg::cholesky(action, factor)) return false;
+    flops_ += n_cubed / 3.0;
+    alpha_ =
+        gpr::linalg::back_solve(factor, gpr::linalg::forward_solve(factor, y));
+    const double logdet = 2.0 * gpr::linalg::log_det_cholesky(factor);
+    if (!alpha_.allFinite() || !std::isfinite(logdet)) return false;
+    factor_ = std::move(factor);
+    probe_solutions_.resize(0, 0);
+    probe_preconditioned_.resize(0, 0);
     logdet_draws_.resize(1);
-    logdet_draws_(0) = quad.log_determinant;
-    // Truncation variance of the trace. A basis that spans the order has
-    // none. probeVariance() keeps the squared conjugacy residual, which
-    // is roundoff rather than a missing probe.
-    probe_variance_ = quad.residual * quad.residual;
+    logdet_draws_(0) = logdet;
+    // The factor is the action, so the trace has no missing-probe variance.
+    probe_variance_ = 0.0;
     estimator_variance_ = 0.0;
-    estimator_reached_ = quad.steps == n;
-    return estimator_reached_;
+    estimator_reached_ = true;
+    return true;
+}
+
+bool KrylovCovarianceSolver::factorized() const noexcept
+{
+    return factor_.rows() == order() && factor_.cols() == order() &&
+           order() > 0;
+}
+
+Eigen::MatrixXd KrylovCovarianceSolver::whitenColumns(
+    const Eigen::MatrixXd& B) const
+{
+    if (factor_.rows() == B.rows() && factor_.rows() == order())
+        return gpr::linalg::forward_solve_mat(factor_, B);
+    return {};
+}
+
+Eigen::MatrixXd KrylovCovarianceSolver::covarianceInverse() const
+{
+    if (factor_.rows() == order())
+        return gpr::linalg::cholesky_inverse(factor_);
+    Eigen::MatrixXd inverse =
+        probe_solutions_ * probe_preconditioned_.transpose();
+    inverse /= static_cast<double>(std::max(probes(), Eigen::Index{1}));
+    return 0.5 * (inverse + inverse.transpose());
 }
 
 Eigen::Index KrylovCovarianceSolver::order() const
@@ -345,6 +392,9 @@ Eigen::Index KrylovCovarianceSolver::order() const
 Eigen::VectorXd KrylovCovarianceSolver::solve(const Eigen::VectorXd& y) const
 {
     if (y.size() == y_.size() && y == y_) return alpha_;
+    if (factor_.rows() == y.size() && y.size() == order())
+        return gpr::linalg::back_solve(factor_,
+                                       gpr::linalg::forward_solve(factor_, y));
     if (probe_solutions_.cols() == order() &&
         probe_preconditioned_.cols() == order() && y.size() == order())
         return probe_solutions_ * (probe_preconditioned_.transpose() * y) /
@@ -365,6 +415,8 @@ double KrylovCovarianceSolver::inverseQuadratic(const Eigen::VectorXd& y) const
 
 double KrylovCovarianceSolver::traceInverse() const
 {
+    if (factor_.rows() == order())
+        return gpr::linalg::cholesky_inverse(factor_).trace();
     if (probes() == 0) return std::numeric_limits<double>::quiet_NaN();
     return (probe_solutions_.array() * probe_preconditioned_.array()).sum() /
            static_cast<double>(probes());
@@ -373,6 +425,8 @@ double KrylovCovarianceSolver::traceInverse() const
 Eigen::VectorXd KrylovCovarianceSolver::quadraticDiagonal(
     const EigenMatrix& B) const
 {
+    if (factor_.rows() == order() && B.rows() == order())
+        return gpr::linalg::forward_solve_mat_colwise_squared_norm(factor_, B);
     if (probe_solutions_.cols() == order() &&
         probe_preconditioned_.cols() == order() && B.rows() == order()) {
         const double scale = static_cast<double>(order());

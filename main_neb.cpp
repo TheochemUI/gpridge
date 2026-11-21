@@ -508,6 +508,7 @@ struct CliArgs {
     std::string linear_solver;
     std::string factor_storage;
     bool operator_allow_dense = false;
+    std::string operator_spectrum;
     // Spectrum-rank truncation: the fixture kernel carries 99.9
     // percent of its energy in rank 40 of 215, so chopping the
     // dual basis at 1e-6 keeps trajectories bit-identical while
@@ -1139,11 +1140,14 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the HS-SVD stable-basis solver. Default true."},
     {"GP model", "--linear-solver <dense|operator>",
      "Training linear solver. dense is the default Cholesky path and is "
-     "also what an omitted flag selects. operator selects batched "
-     "conjugate gradients with a pivoted-Cholesky preconditioner and a "
-     "Hutch++ trace. The Gram is never stored. A short estimate is "
-     "reported and the cell stops; it does not become a dense factor. "
-     "It also needs --gp-hssvd false."},
+     "also what an omitted flag selects. operator materialises the "
+     "training Gram and factors that action with the same Cholesky. "
+     "A failed factor is reported and the cell stops; it does not become "
+     "the dense solver. It also needs --gp-hssvd false."},
+    {"GP model", "--operator-spectrum <factor|eigen>",
+     "How the operator solver reads the materialized Gram. factor is the "
+     "default. eigen keeps the symmetric eigenbasis and is off unless "
+     "this flag says eigen."},
     {"GP model", "--operator-allow-dense <bool>",
      "When the matrix-free estimate misses its tolerance, log a warning "
      "and use the dense factor. Default false. Off, the miss is a "
@@ -2329,6 +2333,7 @@ CliArgs parseCli(int argc, char** argv)
     strOpt("--linear-solver", a.linear_solver);
     strOpt("--factor-storage", a.factor_storage);
     boolOpt("--operator-allow-dense", a.operator_allow_dense);
+    strOpt("--operator-spectrum", a.operator_spectrum);
     boolOpt("--gp-hssvd-objective-contractions",
             a.use_hssvd_objective_contractions);
     doubleOpt("--gp-hssvd-dual-chop-tol", a.hssvd_dual_chop_tol);
@@ -3976,6 +3981,14 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
         std::exit(1);
     }
     config.operator_allow_dense = cli.operator_allow_dense ? 1 : 0;
+    if (cli.operator_spectrum.empty() || cli.operator_spectrum == "factor")
+        config.operator_spectrum = 0;
+    else if (cli.operator_spectrum == "eigen")
+        config.operator_spectrum = 1;
+    else {
+        std::cerr << "--operator-spectrum must be factor or eigen\n";
+        std::exit(1);
+    }
     config.use_hssvd_objective_contractions =
         cli.use_hssvd_objective_contractions;
     config.hssvd_dual_chop_tol = cli.hssvd_dual_chop_tol;

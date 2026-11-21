@@ -1237,6 +1237,9 @@ struct GPNEBConfig {
     /// only switch that may then use the dense factor, and only after a
     /// warning. Off unless the caller sets it.
     int operator_allow_dense = 0;
+    /// 0 factors the materialized Gram. 1 keeps the symmetric eigenbasis.
+    /// Off unless the caller asks for the eigenbasis.
+    int operator_spectrum = 0;
 };
 
 namespace detail {

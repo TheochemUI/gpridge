@@ -2446,6 +2446,12 @@ public:
         factor_storage_ = storage;
         factor_memory_budget_ = memory_budget;
     }
+    /// The symmetric eigenbasis of the operator action. Off unless the
+    /// caller asks for it; the default factors that action.
+    void setOperatorEigenSpectrum(bool enabled) noexcept
+    {
+        operator_eigen_spectrum_ = enabled;
+    }
     [[nodiscard]] LinearSolver linearSolver() const noexcept
     {
         return linear_solver_;
@@ -5097,6 +5103,7 @@ protected:
     double operator_relative_residual_ = 0.0;
     Eigen::Index operator_minimum_probes_ = 0;
     bool operator_allow_dense_ = false;
+    bool operator_eigen_spectrum_ = false;
     bool operator_refused_ = false;
     double factor_memory_budget_ = 0.0;
     std::uint64_t matrix_free_resident_bytes_ = 0;
