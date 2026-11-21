@@ -126,8 +126,9 @@ covers the handle rules.
 
 =PotentialWrapper::from_rgpot= adapts an rgpot potential, which takes an
 =AtomMatrix= of positions, the atom types and a cell, and returns
-=(energy, forces)= or the same followed by one or two noise RMS values. The
-factory converts between that layout and the flat arrays above. It has
+=(energy, forces)=, =(energy, forces, energy_variance)=, or
+=(energy, forces, energy_variance, force_noise_rms)=. The factory
+converts between that layout and the flat arrays above. It has
 three forms: one that takes a reference to the potential, one that takes a
 =std::shared_ptr= (use it when the wrapper outlives the potential's scope),
 and a C++-only overload for a =std::shared_ptr<rgpot::PotentialBase>=.
