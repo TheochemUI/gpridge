@@ -1463,16 +1463,15 @@ if get_option('use_rgpot_nwchem')
 endif
 # A static rgpot archive propagates every dependency of its cell-walk
 # objects, so -fopenmp reaches consumers even through rgpot_dep_no_openmp.
-# Ask rgpot to leave those regions serial only for a static build that did
-# not request OpenMP. A shared library keeps the internal walk and exports
-# the dependency without that one edge.
-if (
-    get_option('default_library') == 'static'
-    and not get_option('use_openmp')
-    and not get_option('use_openmp_local_oracle')
-)
-    _rgpot_opts += ['use_openmp=false']
-endif
+# Without an OpenMP request rgpot compiles those regions only into a shared
+# librgpot, which keeps the internal walk and exports the dependency
+# without that one edge. rgpot reads its own default_library, so
+# -Drgpot:default_library=static stays serial under a shared top level.
+_rgpot_opts += [
+    'use_openmp=' + (
+        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'shared'
+    ),
+]
 rgpot_engine_abi_stamp_source = files(
     'gpr/potentials/RgpotEngineAbiStamp.cc',
 )
