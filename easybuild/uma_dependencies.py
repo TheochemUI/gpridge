@@ -33,6 +33,10 @@ LIBTORCH_VARIANT = re.compile(r"cpu|cu[0-9]{3}")
 LIBTORCH_SHA256 = {
     "cpu": "8dea5bcfed4b53ca0f6852517bea4b4d1f3ff1cc0c21da662e834d34af1ec824",
 }
+# A stack that ships a PyTorch module (some sites add one on top of EESSI for
+# their GPU nodes) provides torch through it; the oracle then links the torch
+# of that module and no libtorch install is needed.
+PYTORCH_MODULE_VERSION = "2.10.0"
 CAPNPROTO_VERSION = "1.4.0"
 CAPNPROTO_SHA256 = "fa02378ad522b318916b9ad928d1372fc9abd43dd1f4f0392e50450f5c87828f"
 GCCCORE = "15.2.0"
