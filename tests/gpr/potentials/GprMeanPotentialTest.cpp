@@ -51,7 +51,7 @@ TEST(GprMeanPotentialTest, ForceReproducesTrainingEnergies)
     pot::GprMeanPotential surface(model);
     const long N = 2;
     std::vector<double> R(6), F(6), U(1);
-    const std::array<int, 2> atomic_numbers{29, 1};
+    const std::array<int, 2> atomic_numbers{1, 1};
     const std::array<double, 9> box{};
     for (int row = 0; row < 2; ++row) {
         for (int i = 0; i < 6; ++i)
@@ -78,7 +78,7 @@ TEST(GprMeanPotentialTest, ForceMatchesDispatchedPotential)
 
     const long N = 2;
     std::vector<double> R(6), F(6), U(1), var(1);
-    const std::array<int, 2> atomic_numbers{29, 1};
+    const std::array<int, 2> atomic_numbers{1, 1};
     const std::array<double, 9> box{};
     for (int i = 0; i < 6; ++i)
         R[i] = train.R(0, i);
@@ -106,7 +106,7 @@ TEST(GprMeanPotentialTest, ImplementsRgpotPotentialBase)
     rgpot::types::AtomMatrix positions(2, 3);
     for (int i = 0; i < 6; ++i)
         positions.data()[i] = train.R(0, i);
-    const std::vector<int> atomic_numbers{29, 1};
+    const std::vector<int> atomic_numbers{1, 1};
     const std::array<std::array<double, 3>, 3> box{};
     const std::array<double, 9> box_flat{};
     const auto [energy, forces, variance] =
@@ -130,7 +130,7 @@ TEST(GprMeanPotentialTest, ExposesRgpotAnalyticHessianAction)
     const gpr::Observation train = twoPoint();
     fitCholesky(model, train);
     pot::GprMeanPotential surface(model);
-    const std::vector<int> atomic_numbers{29, 1};
+    const std::vector<int> atomic_numbers{1, 1};
     const std::array<double, 9> box{};
     const std::array<double, 6> direction{1.0, -2.0, 3.0, -4.0, 5.0, -6.0};
     std::array<double, 6> action{};
@@ -163,7 +163,7 @@ TEST(GprMeanPotentialTest, ForceBatchMatchesTwoSequentialForces)
         R[i] = train.R(0, i);
         R[6 + i] = train.R(1, i);
     }
-    const std::array<int, 2> atomic_numbers{29, 1};
+    const std::array<int, 2> atomic_numbers{1, 1};
     const std::array<double, 9> box{};
     surface.forceBatch(N, 2, R.data(), atomic_numbers.data(), F.data(),
                        U.data(), box.data());
@@ -194,7 +194,7 @@ TEST(GprMeanPotentialTest, WrapperExposesBatchSurface)
     for (int i = 0; i < 6; ++i)
         midpoint[static_cast<std::size_t>(i)] =
             0.5 * (train.R(0, i) + train.R(1, i)) + 0.1;
-    const std::array<int, 2> species{29, 1};
+    const std::array<int, 2> species{1, 1};
     const std::array<double, 9> box{};
     std::array<double, 6> direct_forces{};
     double direct_energy = 0.0;
@@ -261,7 +261,7 @@ TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
                       forces.data(), &energy, nullptr, box.data());
     });
 
-    const std::array<int, 2> species{29, 1};
+    const std::array<int, 2> species{1, 1};
     auto wrong_box = box;
     wrong_box[0] += 2.0e-11;
     EXPECT_THROW(
@@ -309,7 +309,7 @@ TEST(GprMeanPotentialTest, RejectsWrongSpeciesAndCell)
 TEST(GprMeanPotentialTest, AcceptsNonperiodicAndMixedPeriodicSlabBoxes)
 {
     const gpr::Observation train = twoPoint();
-    const std::array<int, 2> species{29, 1};
+    const std::array<int, 2> species{1, 1};
     const std::array<double, 9> slab_box{12.0, 0.0, 0.0, 0.0, 12.0,
                                          0.0,  0.0, 0.0, 20.0};
 
@@ -365,12 +365,58 @@ TEST(GprMeanPotentialTest, AcceptsNonperiodicAndMixedPeriodicSlabBoxes)
         EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
 
         auto wrong_periodic_box = slab_box;
-        wrong_periodic_box[0] += 2.0e-11;
+        // 1e-10 of the 12 Å periodic length. The previous 2e-11 probe sat on
+        // the tolerance boundary and was accepted or rejected by rounding.
+        wrong_periodic_box[0] += 1.2e-9;
         EXPECT_THROW(surface.force(2, train.R.row(0).data(), species.data(),
                                    forces.data(), &energy, nullptr,
                                    wrong_periodic_box.data()),
                      std::invalid_argument);
     }
+}
+
+TEST(GprMeanPotentialTest, LongVacuumDoesNotLoosenPeriodicTolerance)
+{
+    const gpr::Observation train = twoPoint();
+    const std::array<int, 2> species{1, 1};
+    // 3 Å periodic, 30 Å vacuum. A tolerance scaled by every cell entry is
+    // 3e-11 and accepts a 1e-11 periodic shift; the periodic scale is 3e-12
+    // and rejects it.
+    const std::array<double, 9> slab_box{3.0, 0.0, 0.0, 0.0, 3.0,
+                                         0.0, 0.0, 0.0, 30.0};
+
+    gpr::InputParameters params;
+    params.cell_periodic.value[0] = 1;
+    params.cell_periodic.value[1] = 1;
+    params.cell_periodic.value[2] = 0;
+    gpr::AtomsConfiguration cfg = gpr::tests::cuH2Config(train);
+    std::copy(slab_box.begin(), slab_box.end(), cfg.cell);
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, cfg);
+    model.setHssvdBackend(false);
+    model.setDisableOutputNormalization(true);
+    gpr::GPRSetup setup;
+    setup.jitter_sigma2 = 0.0;
+    model.setParameters(setup);
+    gpr::tests::configureCuH2Kernel(model, model.getAtomsConfig());
+    model.updateModelWithFullData(train);
+
+    pot::GprMeanPotential surface(model);
+    std::vector<double> forces(6);
+    double energy = 0.0;
+    std::array<double, 9> query_box{3.0 + 1.0e-12, 0.0, 0.0, 0.0, 3.0 - 1.0e-12,
+                                    0.0,           0.0, 0.0, 90.0};
+    surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
+                  &energy, nullptr, query_box.data());
+    EXPECT_NEAR(energy, train.E(0, 0), 1e-6);
+
+    auto wrong_periodic_box = slab_box;
+    wrong_periodic_box[0] += 1.0e-11;
+    EXPECT_THROW(
+        surface.force(2, train.R.row(0).data(), species.data(), forces.data(),
+                      &energy, nullptr, wrong_periodic_box.data()),
+        std::invalid_argument);
 }
 
 TEST(GprMeanPotentialTest, ResetModelRejectsNullAndMonotonicallyAdvancesEpoch)

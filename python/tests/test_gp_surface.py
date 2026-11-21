@@ -274,7 +274,46 @@ def test_rgpot_adapter_validates_mixed_pbc_slab_axes():
     assert energy == direct_energy
     np.testing.assert_array_equal(forces, direct_forces)
 
-    wrong_periodic_cell = np.diag([8.0 + 2.0e-11, 8.0, 20.0])
+    # 1e-10 of the 8 Å periodic length. 2e-11 sat on the tolerance boundary.
+    wrong_periodic_cell = np.diag([8.0 + 8.0e-10, 8.0, 20.0])
+    with pytest.raises(ValueError):
+        surface(positions, numbers, wrong_periodic_cell)
+
+
+def test_rgpot_adapter_long_vacuum_does_not_loosen_periodic_tolerance():
+    template = Atoms(
+        "Ar2",
+        positions=[[0.0, 0.0, 5.0], [1.2, 0.0, 5.0]],
+        cell=np.diag([3.0, 3.0, 30.0]),
+        pbc=[True, True, False],
+    )
+    model = GaussianProcess(
+        template_atoms=template,
+        gpr_params={
+            **default_gpr_parameters(),
+            "max_iter": 0,
+        },
+    )
+    for distance in (1.1, 1.2, 1.35, 1.5):
+        atoms = template.copy()
+        atoms.positions[1, 0] = distance
+        atoms.calc = LennardJones()
+        model.observe(atoms)
+    model.fit()
+
+    atoms = query(model)
+    direct_energy, direct_forces = model.predict(atoms)
+    surface = model.as_rgpot()
+    positions = np.ascontiguousarray(atoms.positions, dtype=np.float64)
+    numbers = np.ascontiguousarray(atoms.numbers, dtype=np.int32)
+    query_cell = np.diag([3.0 + 1.0e-12, 3.0 - 1.0e-12, 90.0])
+    energy, forces, _ = surface(positions, numbers, query_cell)
+    assert energy == direct_energy
+    np.testing.assert_array_equal(forces, direct_forces)
+
+    # Outside the 3 Å periodic tolerance (3e-12) and inside a tolerance
+    # scaled by the 30 Å vacuum (3e-11).
+    wrong_periodic_cell = np.diag([3.0 + 1.0e-11, 3.0, 30.0])
     with pytest.raises(ValueError):
         surface(positions, numbers, wrong_periodic_cell)
 
