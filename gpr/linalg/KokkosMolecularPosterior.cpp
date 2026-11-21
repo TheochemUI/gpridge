@@ -242,6 +242,7 @@ struct KokkosMolecularPosterior::Impl {
     Posterior posterior;
     std::shared_ptr<const KokkosFactor> factor;
     bool predicted = false;
+    bool predicted_variance = false;
 
     Impl(const AtomsConfiguration& configuration, double far)
         : conf(configuration),
@@ -785,7 +786,10 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
             "prediction requires a conditioned molecular posterior");
     auto& s = *impl_;
     const bool changed = s.describe(s.query, rows, channels);
-    if (changed || !s.predicted) {
+    // A mean of these rows is kept without its variance; the variance is
+    // computed the first time it is asked for.
+    const bool want_variance = variance != nullptr;
+    if (changed || !s.predicted || (want_variance && !s.predicted_variance)) {
         s.cross = V::matrix("gpr resident cross covariance", s.posterior.rows(),
                             rows.rows());
         s.prior = V::vector("gpr resident query diagonal", rows.rows());
@@ -795,8 +799,9 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
         kokkos_joint::assemble_diagonal(s.exec, s.query.rows(s.topology()),
                                         s.pair_index, s.hyper, 0.0, {},
                                         s.prior);
-        s.posterior.predict(s.cross, s.prior);
+        s.posterior.predict(s.cross, s.prior, want_variance);
         s.predicted = true;
+        s.predicted_variance = want_variance;
     }
     if (mean) {
         detail::to_eigen(s.posterior.mean(), *mean);
