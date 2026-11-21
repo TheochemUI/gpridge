@@ -2552,6 +2552,15 @@ public:
     {
         y_scale_ = scale;
     }
+    // Training-unit variance to physical units, y_scale^2 times the LOO
+    // calibration. A +inf entry (uncertified) stays +inf: a factor that
+    // underflowed to 0 used to turn it into NaN. When y_scale^2 times the
+    // calibration is not a finite normal binary64, each entry is scaled as
+    // ((v y_scale) y_scale) calibration instead, so a finite variance is not
+    // flushed to 0 by an underflowed square; otherwise it is v times that
+    // factor, as before.
+    void scaleTrainingVarianceToPhysical(
+        Eigen::Ref<Eigen::VectorXd> variance) const;
     [[nodiscard]] double totalPosteriorNoiseVarianceForTesting() const noexcept
     {
         return totalPosteriorNoiseVariance();
