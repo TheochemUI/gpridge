@@ -4542,19 +4542,78 @@ TEST_F(AtomicDimerTest, NonHssvdAnalyticCurvatureIsNotAForwardDifference)
     approx_obs.E = gpr::FieldMatrixd::Zero(1, 2);
 
     const double curvature = calculateCurvatureForTest(orient, approx_obs);
-    EXPECT_NEAR(curvature, exact_curvature,
-                std::max(1.0, std::abs(exact_curvature)) * 1e-10);
+    EXPECT_EQ(curvature, reported);
     EXPECT_GT(std::abs(curvature - forward_difference_curvature), 1.0);
 
     // A bond chart is not affine, so the pullback has no exact Cartesian
-    // Hessian. The requested curvature must come back non-finite rather than
-    // as the planted forward difference.
+    // Hessian and the exact API refuses. The dimer curvature is then the
+    // Rayleigh quotient of the model's approximate Hessian action, not the
+    // planted forward difference.
     gp->setInternalCoordinateChart(makeHarmonicBondChart(), 1.0);
     ASSERT_TRUE(gp->getSexpAtCovarianceFunction().usesManifoldChart());
     ASSERT_FALSE(gp->hasReusableHssvdPosterior());
-    const double refused = calculateCurvatureForTest(orient, approx_obs);
-    EXPECT_FALSE(std::isfinite(refused));
-    EXPECT_NE(refused, forward_difference_curvature);
+    double refused = 0.0;
+    EXPECT_FALSE(
+        gp->calculateExactDirectionalCurvature(reference, direction, refused));
+    EXPECT_TRUE(std::isnan(refused));
+    const auto approximate_hessian = gp->prepareMeanHessian(reference);
+    ASSERT_TRUE(approximate_hessian);
+    Eigen::VectorXd approximate_action;
+    ASSERT_TRUE(approximate_hessian(direction, approximate_action));
+    const double approximate = calculateCurvatureForTest(orient, approx_obs);
+    EXPECT_EQ(approximate, direction.dot(approximate_action));
+    EXPECT_GT(std::abs(approximate - forward_difference_curvature), 1.0);
+}
+
+TEST_F(AtomicDimerTest, SurrogateRelaxationContinuesWithoutExactHessian)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(false);
+    gp->setDisableOutputNormalization(true);
+    gp->getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    gp->setInternalCoordinateChart(makeHarmonicBondChart(), 1.0);
+
+    gpr::Observation observed_data;
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8})
+        appendHarmonicBondObservation(observed_data, z);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_TRUE(gp->getSexpAtCovarianceFunction().usesManifoldChart());
+    ASSERT_FALSE(gp->hasReusableHssvdPosterior());
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.3);
+    const gpr::Coord midpoint = middle_point.R;
+    gpr::Coord orient(1, 6);
+    orient << 0.3, 0.0, -1.0, -0.3, 0.1, 1.0;
+    orient.normalize();
+    double exact = 0.0;
+    ASSERT_FALSE(gp->calculateExactDirectionalCurvature(
+        midpoint, orient.row(0).transpose(), exact));
+
+    // The surrogate rotation installs the mode of the curved chart's
+    // approximate Hessian. Its finite Ritz value is the curvature the
+    // translation uses; the phase must not stop on a NaN.
+    gpr::Coord R_latest_conv, R_previous, orient_latest_conv, orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0, num_es1 = 0;
+    const double curvature = performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+    ASSERT_TRUE(std::isfinite(curvature));
+    ASSERT_EQ(R_new.rows(), midpoint.rows());
+    ASSERT_EQ(R_new.cols(), midpoint.cols());
+    EXPECT_TRUE(R_new.allFinite());
+    EXPECT_GT((R_new - midpoint).norm(), 0.0);
+
+    const auto approximate_hessian = gp->prepareMeanHessian(midpoint);
+    ASSERT_TRUE(approximate_hessian);
+    const Eigen::VectorXd mode = orient.row(0).transpose();
+    Eigen::VectorXd action;
+    ASSERT_TRUE(approximate_hessian(mode, action));
+    EXPECT_NEAR(curvature, mode.dot(action),
+                1e-10 * std::max(1.0, std::abs(curvature)));
 }
 
 TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
@@ -8468,7 +8527,7 @@ void AtomicDimerTest::verifyFailedContourPreviewRetainsModel()
 // in one step, where a constant-scaled steepest-descent step moves a
 // fraction of a percent of the way.
 void AtomicDimerTest::verifyAnalyticSpectrumWithAlignedStencil(
-    bool active_residual)
+    bool active_residual, bool curved_chart)
 {
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
@@ -8477,6 +8536,21 @@ void AtomicDimerTest::verifyAnalyticSpectrumWithAlignedStencil(
     auto* model = dimer.getGPRModel();
     model->setHssvdBackend(active_residual);
     model->setDisableOutputNormalization(true);
+    if (curved_chart) {
+        using gpr::geometry::InternalCoordinateChart;
+        using gpr::geometry::InternalCoordinateSet;
+        using gpr::geometry::PrimitiveInternal;
+        auto bonds = std::make_shared<InternalCoordinateSet>(
+            3, std::vector<char>{},
+            std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                           PrimitiveInternal::bond(1, 2),
+                                           PrimitiveInternal::bond(0, 2)});
+        model->setInternalCoordinateChart(
+            std::make_shared<InternalCoordinateChart>(
+                bonds, reference.row(0).transpose()),
+            1.0);
+        ASSERT_TRUE(model->getSexpAtCovarianceFunction().usesManifoldChart());
+    }
     setObservedDataAndFitGPR(surface.stencilTraining(reference));
     if (active_residual) {
         gpr::Observation row;
@@ -8524,15 +8598,26 @@ void AtomicDimerTest::verifyAnalyticSpectrumWithAlignedStencil(
     ASSERT_GE(spectrum.mode_index, 0);
     EXPECT_TRUE(spectrum.R.isApprox(midpoint.R));
     EXPECT_LT(curvature, 0.0);
-    EXPECT_NEAR(curvature, spectrum.curvatures(spectrum.mode_index), 1.0e-10);
+    // The curvature of the mode just installed is its Ritz value, whether
+    // or not the model has an exact Hessian to contract.
+    EXPECT_EQ(curvature, spectrum.curvatures(spectrum.mode_index));
     EXPECT_NEAR(
         std::abs(orient.row(0).dot(spectrum.modes.col(spectrum.mode_index))),
         1.0, 1.0e-10);
+    double exact = 0.0;
+    EXPECT_EQ(model->calculateExactDirectionalCurvature(
+                  midpoint.R, orient.row(0).transpose(), exact),
+              !curved_chart);
 }
 
 TEST_F(AtomicDimerTest, AnalyticCholeskySpectrumSurvivesAlignedStencil)
 {
     verifyAnalyticSpectrumWithAlignedStencil(false);
+}
+
+TEST_F(AtomicDimerTest, AnalyticChartSpectrumKeepsInstalledModeCurvature)
+{
+    verifyAnalyticSpectrumWithAlignedStencil(false, true);
 }
 
 TEST_F(AtomicDimerTest, AnalyticActiveSpectrumSurvivesAlignedStencil)

@@ -84,7 +84,8 @@ public:
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
     void verifyLocalRestartUsesCurrentCurvature();
-    void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual);
+    void verifyAnalyticSpectrumWithAlignedStencil(bool active_residual,
+                                                  bool curved_chart = false);
     void verifyAnalyticRefinementOmitsContourVariance(bool active_residual);
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
