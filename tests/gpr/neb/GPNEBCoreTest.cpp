@@ -603,6 +603,31 @@ TEST(GPNEBTest, MinDistanceStepLimitPreventsContactCollapse)
     EXPECT_NEAR((benign - (positions + step)).norm(), 0.0, 1e-12);
 }
 
+TEST(GPNEBTest, FailedGeodesicRetractionReportsCartesianFallback)
+{
+    Eigen::VectorXd seed(6);
+    seed << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = 2;
+    options.internal_coordinates =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{});
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(seed.size());
+    step(1) = 0.05;
+
+    Eigen::VectorXd trial;
+    testing::internal::CaptureStdout();
+    EXPECT_NO_THROW(trial = objective.stepPositions(seed, step));
+    const std::string log = testing::internal::GetCapturedStdout();
+
+    EXPECT_TRUE(trial.isApprox(seed + step, 0.0));
+    EXPECT_NE(log.find("geodesic retraction fallback"), std::string::npos);
+}
+
 TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
 {
     Eigen::VectorXd seed(6), step(6);
