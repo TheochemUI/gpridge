@@ -728,12 +728,15 @@ Work frobeniusResidualUpperBound(const ComputedMatrix& computed,
     const Work u = Prec::unitRoundoff();
     const Work m(static_cast<double>(entry_ops));
     if (entry_ops <= 0 || !(m * u < Work(1))) return inf;
-    const auto computed_plain = computed.eval();
-    const auto abs_plain = abs_terms.eval();
+    // Magnitudes, not computed.eval(): Eigen assigns X - A B as X, then
+    // -= A B, which rounds differently from the product the norm of the
+    // expression evaluates on its own.
+    const auto computed_magnitude = computed.cwiseAbs().eval();
+    const auto abs_magnitude = abs_terms.cwiseAbs().eval();
     const scaled::ScaledNorm<Work> computed_norm =
-        scaled::scaledFrobeniusNorm<Work>(computed_plain, norm_ops);
+        scaled::scaledFrobeniusNorm<Work>(computed_magnitude, norm_ops);
     const scaled::ScaledNorm<Work> abs_norm =
-        scaled::scaledFrobeniusNorm<Work>(abs_plain, norm_ops);
+        scaled::scaledFrobeniusNorm<Work>(abs_magnitude, norm_ops);
     const Work gamma_entry = (m * u) / (Work(1) - m * u);
     const Work head =
         directedUpperBound<Work>(computed_norm.mantissa, computed_norm.ops);
