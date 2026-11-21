@@ -14,6 +14,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gpr/capi/gpr_optim_c.h"
@@ -994,8 +995,13 @@ static void test_marginal_likelihood_restarts(void)
               &lengthscale, 1) == GPR_SUCCESS);
     CHECK(isfinite(report.objective));
     CHECK(lengthscale > 0.0);
-    CHECK(report.optimizer_iterations == expected_ml_iters);
-    CHECK(gpr_model_fit_iterations(normal_model) == expected_ml_iters);
+    /* The count of a converging optimizer follows the last bits of the
+     * linear algebra: a third BLAS took 30 where these two take 28. The
+     * report and the model agree exactly; the count is held to within
+     * three iterations of the measured one. */
+    CHECK(abs((int)report.optimizer_iterations - expected_ml_iters) <= 3);
+    CHECK(gpr_model_fit_iterations(normal_model) ==
+          (int)report.optimizer_iterations);
     restarts = -7;
     CHECK(gpr_model_fit_restarts(normal_model, &restarts) == GPR_SUCCESS);
     CHECK(restarts == 0);
@@ -1030,7 +1036,8 @@ static void test_marginal_likelihood_restarts(void)
     restarts = -7;
     CHECK(gpr_model_fit_restarts(restart_model, &restarts) == GPR_SUCCESS);
     CHECK(restarts == 1);
-    CHECK(old_caller.report.optimizer_iterations == expected_restart_iters);
+    CHECK(abs((int)old_caller.report.optimizer_iterations -
+              expected_restart_iters) <= 3);
     CHECK(old_caller.report.optimizer_iterations ==
           gpr_model_fit_iterations(restart_model));
 
