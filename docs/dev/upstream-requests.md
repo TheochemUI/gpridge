@@ -8,20 +8,20 @@ revisions are the wraps in `subprojects/`.
 ## minimage
 
 No gap. The pin is `78246fa3` (`subprojects/minimage.wrap`). It provides
-`mi_cell_from_con_box_exact` and `mi_unique_image_radius`, which gpridge
+`minimage_cell_from_con_box_exact` and `minimage_unique_image_radius`, which gpridge
 calls from `managers/io/ReadConLoader.cpp` and `gpr/auxiliary/MinImage.h`.
 `subprojects/packagefiles/minimage/install-as-subproject.patch` turns
 the subproject install on. The pin otherwise skips headers, the library
 and `minimage.pc` whenever it is a subproject, and the installed C++
 headers include `<minimage.h>`. No source in the crate is patched.
 
-`mi_cell_from_con_box` evaluates `cos` of the angles. An angle that
+`minimage_cell_from_con_box` evaluates `cos` of the angles. An angle that
 compares equal to 90 does not come back as an exact zero, so the 25 Å
 Baker box would no longer match `cellIsVacuumBox`. The exact entry
 writes `+0.0` for that cosine, and gpridge calls it.
 
 `minimage.hpp` has no type for `mi_pbc_cell`. Slabs and wires stay on
-the C ABI (`mi_pbc_cell_from_ase`, `mi_displacement_euclidean_pbc`).
+the C ABI (`minimage_pbc_cell_from_ase`, `minimage_displacement_euclidean_pbc`).
 
 ## linkcell
 
