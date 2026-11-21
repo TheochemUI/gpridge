@@ -1211,9 +1211,9 @@ public:
         Eigen::VectorXd& hessian_vector);
     enum class MixtureMeanHessianStatus { NotApplicable, Refused, Computed };
     /// Weighted sum of exact pair-kernel Hessian-vector products at the
-    /// cached Laplace factors. NotApplicable when the predictive mean is
-    /// not that mixture. Refused when the mixture is the mean and a factor
-    /// contraction fails.
+    /// cached Laplace factors, including the block-assembled mean.
+    /// NotApplicable when the predictive mean is not that mixture. Refused
+    /// when the mixture is the mean and a factor contraction fails.
     [[nodiscard]] MixtureMeanHessianStatus
     calculateLaplaceMixtureMeanHessianVector(const Coord& R,
                                              const Eigen::VectorXd& direction,
@@ -4025,6 +4025,32 @@ private:
         const LaplacePosteriorState& state, const Observation& query,
         Observation& mean_out,
         std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
+    [[nodiscard]] MixtureMeanHessianStatus
+    calculateSvgdMixtureMeanHessianVector(const Coord& R,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& hessian_vector);
+    [[nodiscard]] MixtureMeanHessianStatus calculateBmaMixtureMeanHessianVector(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector);
+    /// Pair-kernel Hessian of one mixture weight vector at the kernel's
+    /// current hyperparameters. `alpha` is in training-row order.
+    [[nodiscard]] bool kernelMixtureComponentHessian(
+        const Eigen::VectorXd& alpha, const Eigen::VectorXd& position,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& action) const;
+    [[nodiscard]] bool finishMixtureMeanHessian(
+        Eigen::VectorXd sum, const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+    [[nodiscard]] MixtureMeanHessianStatus contractFactorMixtureMeanHessian(
+        const LaplacePosteriorState& state, const Coord& R,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector);
+    /// Derivative of the MAP mean that a failed mixture predict uses.
+    /// NotApplicable when that mean already has its own exact arm, or when
+    /// the kernel has no analytic Hessian. Refused when the contraction
+    /// exists and is not finite.
+    [[nodiscard]] MixtureMeanHessianStatus
+    calculateMapFallbackMeanHessianVector(const Coord& R,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& hessian_vector);
     [[nodiscard]] bool calculateLaplaceObservationCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         const Eigen::VectorXd* weights = nullptr);

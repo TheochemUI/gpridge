@@ -119,6 +119,75 @@ struct Answer {
     double variance;
 };
 
+void expectExactMixtureHessian(gpr::GaussianProcessRegression& gp,
+                               bool freeze_potential_calls,
+                               bool fewer_training_applies_than_a_potential)
+{
+    const auto query = queryAt(2.5);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+    direction(3) = 1.0;
+
+    gpr::Observation warm;
+    warm.R = query;
+    gp.calculatePotentialDispatched(warm);
+    const auto calls = gp.getNumberOfPotentialCalls();
+    const auto applies_before = gp.trainingGeometryApplyCallsForTesting();
+    auto hessian = gp.prepareMeanHessian(query);
+    Eigen::VectorXd action;
+    if (!hessian(direction, action)) {
+        ADD_FAILURE() << "mixture Hessian refused";
+        return;
+    }
+    if (freeze_potential_calls)
+        EXPECT_EQ(gp.getNumberOfPotentialCalls(), calls);
+    if (fewer_training_applies_than_a_potential) {
+        const auto hvp_applies =
+            gp.trainingGeometryApplyCallsForTesting() - applies_before;
+        const auto mid = gp.trainingGeometryApplyCallsForTesting();
+        gpr::Observation one;
+        one.R = query;
+        gp.calculatePotentialDispatched(one);
+        const auto pot_applies =
+            gp.trainingGeometryApplyCallsForTesting() - mid;
+        EXPECT_GT(pot_applies, hvp_applies);
+    }
+
+    auto central = [&](double step) {
+        gpr::Observation plus;
+        gpr::Observation minus;
+        plus.R = query;
+        minus.R = query;
+        plus.R.row(0) += step * direction.transpose();
+        minus.R.row(0) -= step * direction.transpose();
+        gp.calculatePotentialDispatched(plus);
+        gp.calculatePotentialDispatched(minus);
+        return ((plus.G.row(0) - minus.G.row(0)) / (2.0 * step))
+            .transpose()
+            .eval();
+    };
+    constexpr double step = 1e-3;
+    const Eigen::VectorXd richardson =
+        (4.0 * central(step / 2.0) - central(step)) / 3.0;
+    EXPECT_LE((action - richardson).norm(),
+              1e-8 * std::max(1.0, richardson.norm()));
+
+    gpr::Observation stencil;
+    constexpr double fd_step = 1e-4;
+    stencil.R.resize(4, 6);
+    constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+    for (int i = 0; i < 4; ++i)
+        stencil.R.row(i) =
+            query.row(0) + shifts[i] * fd_step * direction.transpose();
+    gp.calculatePotentialDispatched(stencil);
+    const Eigen::VectorXd finite_difference =
+        (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+         (stencil.G.row(3) - stencil.G.row(0)))
+            .transpose() /
+        (12.0 * fd_step);
+    EXPECT_LE((action - finite_difference).norm(),
+              1e-6 * std::max(1.0, finite_difference.norm()));
+}
+
 Answer answerAt(gpr::GaussianProcessRegression& gp, double r)
 {
     gpr::Observation qm;
@@ -534,6 +603,27 @@ TEST(HssvdCholeskyAgreement, LaplaceMeanHessianMatchesRichardson)
             (4.0 * central(step / 2.0) - central(step)) / 3.0;
         EXPECT_LE((action - richardson).norm(),
                   1e-8 * std::max(1.0, richardson.norm()));
+    }
+}
+
+TEST(HssvdCholeskyAgreement, LaplaceBlockMeanHessianMatchesRichardson)
+{
+    for (const bool hssvd: {false, true}) {
+        SCOPED_TRACE(hssvd);
+        auto cfg = twoAtomConfig();
+        gpr::GaussianProcessRegression gp;
+        configure(gp, trainingSet(), cfg, hssvd);
+        gp.setUseAlphaKLaplaceMean(false);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        expectExactMixtureHessian(gp, /*freeze_potential_calls=*/true,
+                                  /*fewer_training_applies_than_a_potential=*/
+                                  false);
+
+        gpr::EigenMatrix bad(1, 3);
+        bad.setZero();
+        Eigen::VectorXd dir = Eigen::VectorXd::Ones(3);
+        Eigen::VectorXd action;
+        EXPECT_FALSE(gp.calculateMeanHessianVectorDispatched(bad, dir, action));
     }
 }
 
