@@ -91,6 +91,10 @@ class SteinVariational;  // out-param of fitSVGDFromScratch (impl in cpp)
 
 namespace gpr {
 
+namespace tests {
+class GaussianProcessRegressionTest;
+}
+
 namespace laplace {
 class SteinVariational;  // fwd
 }
@@ -3335,6 +3339,7 @@ public:
     void clearHierarchicalPrior();
 
 private:
+    friend class tests::GaussianProcessRegressionTest;
     void ensurePosteriorFactorForPrediction();
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;

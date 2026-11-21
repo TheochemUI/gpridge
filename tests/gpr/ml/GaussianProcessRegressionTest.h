@@ -33,6 +33,13 @@ public:
     io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.
+
+    // TEST_F generates a subclass, and friendship is not inherited, so the
+    // private chart gradient is reached from this member.
+    void callChartGradientWithoutFactor(const Eigen::VectorXd& alpha,
+                                        const gpr::EigenMatrix& inverse,
+                                        gpr::FieldMatrixd& gdata,
+                                        gpr::FieldMatrixd& gprior);
 };
 
 } /* namespace tests */
