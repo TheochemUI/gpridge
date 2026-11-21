@@ -1,16 +1,30 @@
 diff --git a/CppCore/meson.build b/CppCore/meson.build
-index c79a3355..1a0af963 100644
+index c79a3355..466674f1 100644
 --- a/CppCore/meson.build
 +++ b/CppCore/meson.build
-@@ -265,7 +265,14 @@ rgpot_minimage = static_library(
+@@ -261,11 +261,28 @@ rgpot_minimage = static_library(
+     pic: true,
+     install: false,
+ )
++# use_openmp=shared compiles the cell-walk regions only into a shared
++# librgpot. A static archive propagates its OpenMP dependency to every
++# consumer, so a consumer that did not ask for OpenMP passes shared and
++# this library's own default_library decides.
++_use_openmp_opt = get_option('use_openmp')
++rgpot_use_openmp = (
++    _use_openmp_opt == 'true'
++    or (
++        _use_openmp_opt == 'shared'
++        and get_option('default_library') == 'shared'
++    )
++)
+ # threadsRequested, teamsOpened, teamSize, teamFor and countTeam live in
  # Slices.cc. Keeping the object inside rgpot_halfshell satisfies
  # --no-undefined links that take halfshell without rgpot_core, while
  # rgpot_core links rgpot_halfshell instead of compiling a second copy.
 -_halfshell_omp = dependency('openmp', language: 'cpp', required: false)
-+# use_openmp=false leaves the walk on one thread. A static umbrella
-+# propagates this dependency, so the flag has to stay off the archive
-+# when the consumer did not ask for OpenMP.
-+if get_option('use_openmp')
++# Without rgpot_use_openmp the walk stays on one thread.
++if rgpot_use_openmp
 +    _halfshell_omp = dependency('openmp', language: 'cpp', required: false)
 +else
 +    _halfshell_omp = disabler()
@@ -18,19 +32,19 @@ index c79a3355..1a0af963 100644
  rgpot_slices = static_library(
      'rgpot_slices',
      files('rgpot/Slices.cc'),
-@@ -325,7 +332,18 @@ if not get_option('with_rpc_client_only')
+@@ -325,7 +342,18 @@ if not get_option('with_rpc_client_only')
      # Product-sums in the simd sources are explicit. Contraction stays off
      # in this archive so a multiply that is not written as mul_add is not fused.
      _deps += dependency('threads')
 -    _nlist_openmp = dependency('openmp', language: 'cpp', required: false)
 +    # Captured before the OpenMP edge joins _deps. The archives and the
 +    # umbrella still take _deps, so the cell walk stays threaded and
-+    # librgpot still links the runtime when use_openmp is on. Consumers
-+    # that did not ask for OpenMP use the snapshot and do not inherit
-+    # -fopenmp. use_openmp=false never adds the edge: a static archive
-+    # would propagate it onto every consumer.
++    # librgpot still links the runtime when rgpot_use_openmp is on.
++    # Consumers that did not ask for OpenMP use the snapshot and do not
++    # inherit -fopenmp. Without rgpot_use_openmp the edge is never added:
++    # a static archive would propagate it onto every consumer.
 +    _deps_before_nlist_openmp = _deps
-+    if get_option('use_openmp')
++    if rgpot_use_openmp
 +        _nlist_openmp = dependency('openmp', language: 'cpp', required: false)
 +    else
 +        _nlist_openmp = disabler()
@@ -38,7 +52,7 @@ index c79a3355..1a0af963 100644
      if _nlist_openmp.found()
          _deps += _nlist_openmp
      endif
-@@ -695,6 +713,39 @@ if not get_option('with_rpc_client_only')
+@@ -695,6 +723,40 @@ if not get_option('with_rpc_client_only')
          include_directories: _incdirs,
          compile_args: _args,
      )
@@ -46,8 +60,9 @@ index c79a3355..1a0af963 100644
 +    # Clang turns a forwarded -fopenmp into -lomp. The length checks refuse
 +    # to ship that flag and refuse to drop any other link argument in its
 +    # place: the fast-list archive, -ldl, -pthread, and the Fortran runtime
-+    # stay on this dependency. use_openmp=false adds no OpenMP edge, so the
-+    # two lists are the same and a static link does not inherit -fopenmp.
++    # stay on this dependency. Without rgpot_use_openmp there is no OpenMP
++    # edge, so the two lists are the same and a static link does not
++    # inherit -fopenmp.
 +    _rgpot_consumer_deps_no_openmp = _deps_before_nlist_openmp + [
 +        vesin_dep,
 +        fastnlist_native_dep,
@@ -79,14 +94,14 @@ index c79a3355..1a0af963 100644
      # The Fortran kernels must stay invisible outside librgpot: an
      # exported legacy name is how two potentials used to bind to the same
 diff --git a/CppCore/rgpot/EAM/meson.build b/CppCore/rgpot/EAM/meson.build
-index 82c78970..633be65b 100644
+index 82c78970..201f27c6 100644
 --- a/CppCore/rgpot/EAM/meson.build
 +++ b/CppCore/rgpot/EAM/meson.build
 @@ -1,4 +1,10 @@
 -eam_openmp = dependency('openmp', language: 'cpp', required: false)
-+# use_openmp=false keeps this archive serial. The umbrella adds the
++# Without rgpot_use_openmp this archive stays serial. The umbrella adds the
 +# dependency again, and a static library would propagate -fopenmp.
-+if get_option('use_openmp')
++if rgpot_use_openmp
 +    eam_openmp = dependency('openmp', language: 'cpp', required: false)
 +else
 +    eam_openmp = disabler()
@@ -95,18 +110,19 @@ index 82c78970..633be65b 100644
  if eam_openmp.found()
      eam_deps += eam_openmp
 diff --git a/meson_options.txt b/meson_options.txt
-index 97854932..0dad577c 100644
+index 97854932..30ef7546 100644
 --- a/meson_options.txt
 +++ b/meson_options.txt
-@@ -7,6 +7,12 @@ option('with_rpc', type: 'boolean', value: false)
+@@ -7,6 +7,13 @@ option('with_rpc', type: 'boolean', value: false)
  option('with_rpc_client_only', type: 'boolean', value: false)
  option('with_cache', type: 'boolean', value: false)
  option('pure_lib', type: 'boolean', value: true)
 +option(
 +    'use_openmp',
-+    type: 'boolean',
-+    value: true,
-+    description: 'Compile the cell-walk OpenMP regions. Off keeps that runtime out of a static archive, which would otherwise propagate -fopenmp to every consumer.',
++    type: 'combo',
++    choices: ['true', 'false', 'shared'],
++    value: 'true',
++    description: 'Compile the cell-walk OpenMP regions. false keeps that runtime out of a static archive, which would otherwise propagate -fopenmp to every consumer; shared compiles them only when this library is shared.',
 +)
  option('with_rust_core', type: 'boolean', value: false)
  option(

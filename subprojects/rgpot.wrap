@@ -9,7 +9,7 @@ revision = cc16c45c7a9468d3a63ddd690628e58d092451be
 # with_uma option builds the UMA engine against torch alone, which may be a
 # libtorch tree (RGPOT_TORCH_ROOT) where no Python torch exists. The
 # consumer OpenMP split is not an rgpot commit. These patches apply on this
-# revision. use_openmp=false keeps the cell-walk runtime out of a static
+# revision. use_openmp=shared keeps the cell-walk runtime out of a static
 # archive; a shared build keeps it inside librgpot and off the consumer
 # dependency. fastnlist-local-runtime keeps the Rust runtime inside the
 # static pair-list object local, so it links beside rgmin.
