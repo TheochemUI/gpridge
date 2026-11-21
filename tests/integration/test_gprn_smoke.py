@@ -314,7 +314,7 @@ def test_gprn_gp_oie_can_seed_full_chain_explicitly(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
-@pytest.mark.parametrize("nebmode", ["gp_oie", "standard"])
+@pytest.mark.parametrize("nebmode", ["gp_oie", "standard", "gp_local"])
 def test_gprn_max_iterations_zero_setup_only_exits_zero(
     tmp_path: Path, nebmode: str
 ) -> None:
@@ -345,6 +345,33 @@ def test_gprn_max_iterations_zero_setup_only_exits_zero(
     assert "Converged: no" not in proc.stdout, proc.stdout
     assert "Converged: yes" not in proc.stdout, proc.stdout
     assert con_out.exists() and con_out.stat().st_size > 0
+    assert "Endpoint connectivity: skipped" in proc.stdout, proc.stdout
+    assert "\nIRC time: 0s\n" in proc.stdout, proc.stdout
+    assert not list(tmp_path.rglob("irc_certificate.txt"))
+    saddle_oracled = "Saddle oracled: yes" in proc.stdout
+    assert saddle_oracled or "Saddle oracled: no" in proc.stdout, proc.stdout
+    assert (
+        "setup only; saddle image not evaluated" in proc.stdout
+    ) == (not saddle_oracled), proc.stdout
+    breakdown = re.search(
+        r"\(endpoints=(\d+), initial=(\d+), outer=(\d+), dimer=(\d+), "
+        r"certificate=(\d+), transition=(\d+)\)",
+        proc.stdout,
+    )
+    assert breakdown, proc.stdout
+    endpoints, initial, outer, dimer, certificate, transition = map(
+        int, breakdown.groups()
+    )
+    assert (outer, dimer, certificate, transition) == (0, 0, 0, 0), proc.stdout
+    total = re.search(r"\nOracle calls: (\d+)  \(neb=", proc.stdout)
+    assert total and int(total.group(1)) == endpoints + initial, proc.stdout
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_negative_max_iterations_is_rejected(tmp_path: Path) -> None:
+    proc, _ = _run_gprn(tmp_path, [], timeout=60, max_iterations="-1")
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert "--max-iterations must be nonnegative" in proc.stderr, proc.stderr
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
