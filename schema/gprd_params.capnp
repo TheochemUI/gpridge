@@ -14,6 +14,7 @@ enum HyperparameterOptimizer {
 enum ScgCurvatureMode {
   exact @0;
   finiteDifference @1;
+  nlmlHessianVector @2;
 }
 
 enum DistanceMetric{

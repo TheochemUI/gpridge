@@ -581,7 +581,7 @@ struct CliArgs {
         0.0;                      // --nwchem-dft-energy-convergence
     int nwchem_charge = 0;        // --nwchem-charge
     int nwchem_multiplicity = 1;  // --nwchem-multiplicity
-    std::string curvature_mode;   // --curvature-mode exact|finite_difference
+    std::string curvature_mode;   // --curvature-mode, see its help
     // The same record gpr_dimer_config_defaults() reads, so a flag left
     // unset cannot drift from the C API.
     double actdist_fro = gpr::gprdUnflaggedDimerOptions().actdist_fro;
@@ -1208,12 +1208,12 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.nwchem_multiplicity = parseCliInt(value);
                    }));
-    parser.add(Option("--curvature-mode")
-                   .argName("MODE")
-                   .help("curvature-mode exact|finite_difference")
-                   .handler([&](std::string_view value) {
-                       args.curvature_mode = value;
-                   }));
+    parser.add(
+        Option("--curvature-mode")
+            .argName("MODE")
+            .help("curvature-mode exact|finite_difference|nlml_hessian_vector")
+            .handler(
+                [&](std::string_view value) { args.curvature_mode = value; }));
     parser.add(Option("--actdist-fro")
                    .argName("A")
                    .help("frozen-atom activation radius")

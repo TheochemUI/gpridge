@@ -434,10 +434,17 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
         const auto scg = optimizer.getScg();
         parameters.lambda_limit.value = scg.getLambdaLimit();
         parameters.lambda.value = scg.getLambda();
-        parameters.curvature_mode.value =
-            scg.getCurvatureMode() == gpr::schema::ScgCurvatureMode::EXACT
-                ? "exact"
-                : "finite_difference";
+        switch (scg.getCurvatureMode()) {
+            case gpr::schema::ScgCurvatureMode::EXACT:
+                parameters.curvature_mode.value = "exact";
+                break;
+            case gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR:
+                parameters.curvature_mode.value = "nlml_hessian_vector";
+                break;
+            default:
+                parameters.curvature_mode.value = "finite_difference";
+                break;
+        }
     } else {
         parameters.optimization_alg.value = "ADAM_opt";
         const auto adam = optimizer.getAdam();

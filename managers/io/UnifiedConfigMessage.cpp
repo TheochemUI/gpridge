@@ -78,9 +78,12 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     auto scg = optimizer.initScg();
     scg.setLambdaLimit(defaults.lambda_limit.value);
     scg.setLambda(defaults.lambda.value);
-    scg.setCurvatureMode(defaults.curvature_mode.value == "finite_difference"
-                             ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
-                             : gpr::schema::ScgCurvatureMode::EXACT);
+    scg.setCurvatureMode(
+        defaults.curvature_mode.value == "finite_difference"
+            ? gpr::schema::ScgCurvatureMode::FINITE_DIFFERENCE
+        : defaults.curvature_mode.value == "nlml_hessian_vector"
+            ? gpr::schema::ScgCurvatureMode::NLML_HESSIAN_VECTOR
+            : gpr::schema::ScgCurvatureMode::EXACT);
     auto early = params.getEarlyStopping();
     early.setDistMetric(gpr::schema::DistanceMetric::EMD);
     early.setThreshold(defaults.es_threshold.value);
