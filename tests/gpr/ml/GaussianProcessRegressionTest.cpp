@@ -12917,6 +12917,95 @@ void configureActivePosteriorModel(GaussianProcessRegression& model)
     model.restoreOutputTransform(-3.0, 2.5, true);
 }
 
+class ChartWithoutCurvature final : public gpr::geometry::CoordinateChart {
+public:
+    explicit ChartWithoutCurvature(Eigen::Index dof)
+        : anchor_(Eigen::VectorXd::Zero(dof)),
+          basis_(Eigen::MatrixXd::Identity(dof, dof)),
+          projector_(basis_)
+    {
+    }
+    [[nodiscard]] Eigen::Index rank() const noexcept override
+    {
+        return anchor_.size();
+    }
+    [[nodiscard]] const Eigen::VectorXd& anchor() const noexcept override
+    {
+        return anchor_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentBasis() const noexcept override
+    {
+        return basis_;
+    }
+    [[nodiscard]] const Eigen::MatrixXd& tangentProjector()
+        const noexcept override
+    {
+        return projector_;
+    }
+    [[nodiscard]] Eigen::VectorXd coordinates(
+        const Eigen::VectorXd& positions) const override
+    {
+        return positions - anchor_;
+    }
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd&) const override
+    {
+        return basis_;
+    }
+
+private:
+    Eigen::VectorXd anchor_;
+    Eigen::MatrixXd basis_;
+    Eigen::MatrixXd projector_;
+};
+
+Eigen::RowVectorXd collinearTriatomic(double scale)
+{
+    Eigen::RowVectorXd positions(9);
+    positions << 0.0, 0.0, 0.0, scale, 0.0, 0.0, 2.0 * scale, 0.0, 0.0;
+    return positions;
+}
+
+void configureCollinearTriatomicModel(GaussianProcessRegression& model)
+{
+    gpr::AtomsConfiguration config;
+    config.atoms_mov.type.resize(1, 3);
+    config.atoms_mov.type.setZero();
+    config.atomicNrs.resize(1, 3);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    GPRSetup settings;
+    settings.jitter_sigma2 = 0.0;
+    model.setParameters(settings);
+    model.updateConfiguration(config);
+    model.setHssvdBackend(false);
+    model.setUncertaintyMode(UncertaintyMode::MAP);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.2);
+    model.getSexpAtCovarianceFunction().setLengthScale(0.7);
+    model.getConstantCovarianceFunction().setConstSigma2(0.3);
+    model.getLikGaussian().setSigma2(0.02);
+    model.restoreOutputTransform(-3.0, 2.5, true);
+}
+
+std::shared_ptr<gpr::geometry::InternalCoordinateChart> collinearAngleChart()
+{
+    using gpr::geometry::InternalCoordinateChart;
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    auto angle = PrimitiveInternal::angle(0, 1, 2);
+    // A bending-plane reference keeps the angle value and Jacobian defined
+    // at collinearity. Curvature stays undefined and throws.
+    angle.reference = Eigen::Vector3d(0.0, 1.0, 0.0);
+    auto internals = std::make_shared<InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<PrimitiveInternal>{PrimitiveInternal::bond(0, 1),
+                                       PrimitiveInternal::bond(1, 2), angle});
+    return std::make_shared<InternalCoordinateChart>(
+        internals, collinearTriatomic(1.0).transpose());
+}
+
 class RelativeCoordinateCorrection final : public KernelOperator {
 public:
     Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
@@ -12937,6 +13026,91 @@ public:
 };
 
 }  // namespace
+
+TEST(ActivePosteriorTest, CollinearAngleChartDoesNotProbeUntilHessian)
+{
+    GaussianProcessRegression model;
+    configureCollinearTriatomicModel(model);
+    Observation full;
+    full.R.resize(2, 9);
+    full.E.resize(2, 1);
+    full.G = Coord::Zero(2, 9);
+    full.R.row(0) = collinearTriatomic(1.0);
+    full.R.row(1) = collinearTriatomic(1.1);
+    full.E(0, 0) = 0.1;
+    full.E(1, 0) = 0.2;
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    const auto chart = collinearAngleChart();
+    ASSERT_TRUE(chart->valid());
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<gpr::Pullback>(chart, 1.2, 0.7)));
+
+    Observation query;
+    query.R.resize(1, 9);
+    query.R.row(0) = collinearTriatomic(1.05);
+    query.E.resize(1, 1);
+    query.G.resize(1, 9);
+    EXPECT_NO_THROW(model.calculatePotentialDispatched(query));
+    const auto calls = model.getNumberOfPotentialCalls();
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(9);
+    direction(1) = 0.2;
+    direction(4) = -0.1;
+    Eigen::VectorXd action = Eigen::VectorXd::Constant(9, 8.0);
+    EXPECT_NO_THROW({
+        EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(
+            query.R, direction, action));
+    });
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+    const auto prepared = model.prepareMeanHessian(query.R);
+    ASSERT_TRUE(prepared);
+    action = Eigen::VectorXd::Constant(9, 8.0);
+    EXPECT_FALSE(prepared(direction, action));
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+}
+
+TEST(ActivePosteriorTest, ChartWithoutDirectionalJacobianRefusesHessian)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    auto chart = std::make_shared<ChartWithoutCurvature>(6);
+    ASSERT_FALSE(chart->providesDirectionalJacobian());
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<gpr::Pullback>(chart, 1.2, 0.7)));
+
+    const Coord position = h2ZblPositions(1.17);
+    Observation query;
+    query.R = position;
+    query.E.resize(1, 1);
+    query.G.resize(1, 6);
+    EXPECT_NO_THROW(model.calculatePotentialDispatched(query));
+    const auto calls = model.getNumberOfPotentialCalls();
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    Eigen::VectorXd action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+    const auto prepared = model.prepareMeanHessian(position);
+    ASSERT_TRUE(prepared);
+    action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(prepared(direction, action));
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+}
 
 TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)
 {

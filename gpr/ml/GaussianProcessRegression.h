@@ -3889,6 +3889,7 @@ private:
         const std::vector<bool>& active_lengths,
         bool compare_cartesian_residual, bool select_components);
     void prepareActivePosteriorMeanExpansion(ActivePosteriorState& state);
+    void resolveResidualHessianProbe(ActivePosteriorState& state);
     [[nodiscard]] Eigen::VectorXd conditionalBackgroundMeanWeights(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void selectEnvironmentResidual(ActivePosteriorState& state);

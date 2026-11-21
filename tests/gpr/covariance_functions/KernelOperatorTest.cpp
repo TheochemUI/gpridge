@@ -916,6 +916,10 @@ TEST(KernelOperatorTest, PullbackHessianVectorUsesExactChartCurvature)
             ++jacobian_count;
             return source->jacobian(x);
         }
+        bool providesDirectionalJacobian() const noexcept override
+        {
+            return true;
+        }
         Eigen::MatrixXd directionalJacobian(
             const Eigen::VectorXd& x, const Eigen::VectorXd& v) const override
         {
