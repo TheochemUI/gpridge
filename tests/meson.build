@@ -2378,6 +2378,12 @@ catch2_dep = dependency(
     required: false,
 )
 if catch2_dep.found()
+    mpmath_python = import('python').find_installation(
+        'python3',
+        modules: ['mpmath'],
+        required: true,
+    )
+    test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
     foreach c2 : [
         ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
         ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp')],
