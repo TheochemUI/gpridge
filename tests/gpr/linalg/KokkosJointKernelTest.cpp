@@ -450,6 +450,9 @@ void test_pair_topology_matches_all_pairs(const Exec& exec)
     }
     std::vector<int> offsets, adjacency;
     for (int a = 0; a < moving; ++a) {
+        // By pair type, then by pair: the order of the sums over all pairs.
+        std::stable_sort(of_atom[a].begin(), of_atom[a].end(),
+                         [&](int l, int r) { return type[l] < type[r]; });
         offsets.push_back(static_cast<int>(adjacency.size()));
         adjacency.insert(adjacency.end(), of_atom[a].begin(), of_atom[a].end());
     }
@@ -541,13 +544,16 @@ void test_pair_topology_matches_all_pairs(const Exec& exec)
         different += d0[e] != d1[e];
     EXPECT_EQ(different, 0)
         << "pair topology changed an assembled covariance entry";
-    // The contraction is a reduction, whose partition an execution space
-    // may choose per call; its terms are the same.
-    double worst = 0.0;
+    // The indexed contraction sums the weighted coefficients of each entry
+    // into tables before it meets the per-type sums, so its rounding differs
+    // from the reduction over all pairs. Compare against the size of the
+    // largest derivative.
+    double worst = 0.0, scale = 0.0;
     for (std::size_t r = 0; r < g0.size(); ++r)
-        worst = std::max(worst, std::abs(g0[r] - g1[r]) /
-                                    std::max(std::abs(g0[r]), 1e-300));
-    report("pair topology gradient contraction", worst, 1e-12);
+        scale = std::max(scale, std::abs(g0[r]));
+    for (std::size_t r = 0; r < g0.size(); ++r)
+        worst = std::max(worst, std::abs(g0[r] - g1[r]) / scale);
+    report("pair topology gradient contraction", worst, 1e-11);
 }
 
 // An environment model gives every pair its own type and ties the length
