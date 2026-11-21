@@ -679,12 +679,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 else {
                     trace_term = invC.cwiseProduct(dC[j]).sum();
                 }
-#else
-                else {
-                    throw std::logic_error(
-                        "charted Sexpat gradient: no covariance factor for "
-                        "tr(C^{-1} dC)");
-                }
 #endif
                 const double quad_term = alpha_chart.dot(dC[j] * alpha_chart);
                 *(gdata.data() + j) = 0.5 * (trace_term - quad_term);
@@ -2146,6 +2140,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 trace_factor->rows() == static_cast<Eigen::Index>(Ddim_rows) &&
                 trace_factor->cols() == static_cast<Eigen::Index>(Ddim_rows) &&
                 hutch_trace_W_ == nullptr && hssvd_trace_basis_ == nullptr;
+            if (!solve_trace && hutch_trace_W_ == nullptr &&
+                hssvd_trace_basis_ == nullptr &&
+                !(invC.rows() == Ddim_rows && invC.cols() == Ddim_rows)) {
+                throw std::logic_error(
+                    "gradient: no covariance factor, inverse or trace "
+                    "estimator for tr(C^{-1} dK)");
+            }
             std::vector<EigenMatrix> dk_trace;
             if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
                 // Pair-local tiles in the repetitive layout: entry
