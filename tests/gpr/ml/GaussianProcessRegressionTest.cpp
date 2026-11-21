@@ -826,6 +826,12 @@ void GaussianProcessRegressionTest::callGradientWithoutFactor(
                                  /*serial_per_rank=*/true, nullptr, nullptr);
 }
 
+void GaussianProcessRegressionTest::setPriorFreeMarginalLikelihood(
+    bool prior_free)
+{
+    unregularized_marginal_likelihood_ = prior_free;
+}
+
 void GaussianProcessRegressionTest::latchScgStall(
     gpr::GaussianProcessRegression& model, std::size_t dim)
 {
@@ -12530,6 +12536,86 @@ TEST_F(GaussianProcessRegressionTest,
     const auto report = model.optimizeMarginalLikelihood(observation);
     EXPECT_TRUE(std::isfinite(report.objective));
     EXPECT_TRUE(scgStallLatched(model, map_dim));
+}
+
+TEST_F(GaussianProcessRegressionTest, PriorFreeGradientMatchesFiniteDifference)
+{
+    // Three observations give a non-trivial observation-tiled training
+    // permutation. Only Eigen forms the replicated inverse for this fit;
+    // the distributed backends gathered an N x N inverse that their
+    // gradient never reads.
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k)
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hasTrainingPermutation());
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    this->setPriorFreeMarginalLikelihood(true);
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const Eigen::VectorXd w0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+    for (Eigen::Index j = 0; j < w0.size(); ++j) {
+        const double h = 1.0e-5;
+        Eigen::VectorXd wp = w0;
+        Eigen::VectorXd wm = w0;
+        wp(j) += h;
+        wm(j) -= h;
+        const double fd =
+            (energy_at(wp).first - energy_at(wm).first) / (2.0 * h);
+        EXPECT_NEAR(g0(j), fd, 1.0e-6 * std::max(1.0, std::abs(fd)))
+            << "parameter " << j;
+    }
+    (void)energy_at(w0);
+#if defined(GPR_LINALG_CHOLMOD) || defined(GPR_LINALG_SCALAPACK) || \
+    defined(GPR_LINALG_SLATE)
+    EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(), 0U);
+#else
+    EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(),
+              static_cast<std::size_t>(y.size() * y.size()));
+#endif
+    this->setPriorFreeMarginalLikelihood(false);
+    this->getSexpAtCovarianceFunction().setParameters(w0);
 }
 
 TEST_F(GaussianProcessRegressionTest, GradientWithoutFactorOrInverseThrows)

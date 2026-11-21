@@ -13,10 +13,9 @@ namespace gpr {
 /// Eigen's prior-free fit was measured on that inverse: the solve-based
 /// trace disagrees by about cond(K) * eps and the fit then stops one step
 /// early. CHOLMOD's solve already takes the measured number of steps.
-/// ScaLAPACK and SLATE leave alpha in factor order. The replicated inverse
-/// is unpermuted back to observation order, so it does not match alpha, and
-/// forming it also drops the solve-based trace. Those backends keep the
-/// factor solve.
+/// ScaLAPACK and SLATE (which also defines GPR_LINALG_SCALAPACK) take the
+/// trace from the distributed factor and never read a replicated inverse,
+/// so gathering one only costs N^2 memory per rank.
 inline bool priorFreeReplicatedInverse(bool cholmod, bool scalapack, bool slate,
                                        bool unregularized,
                                        bool use_hssvd_gradient)

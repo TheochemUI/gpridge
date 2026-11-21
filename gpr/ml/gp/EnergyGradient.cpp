@@ -1903,9 +1903,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // eps, and this fit then stops one step early (27 against the measured
     // 28). Eigen forms that inverse again for the prior-free fit only.
     // CHOLMOD's solve already takes the measured number of steps.
-    // ScaLAPACK and SLATE leave alpha in factor order (the unpermute above
-    // is compiled out). Unpermuting this inverse would put it in a different
-    // order from alpha and would drop the solve-based trace.
+    // ScaLAPACK and SLATE take the trace from the distributed factor and
+    // never read this inverse.
     const bool prior_free_inverse = priorFreeReplicatedInverse(
 #ifdef GPR_LINALG_CHOLMOD
         true,

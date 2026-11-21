@@ -40,6 +40,7 @@ public:
                                    const gpr::EigenMatrix& inverse,
                                    gpr::FieldMatrixd& gdata,
                                    gpr::FieldMatrixd& gprior);
+    void setPriorFreeMarginalLikelihood(bool prior_free);
     // The SCG-stall latch is private state of another model.
     static void latchScgStall(gpr::GaussianProcessRegression& model,
                               std::size_t dim);

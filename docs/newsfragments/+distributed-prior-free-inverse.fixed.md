@@ -1,1 +1,1 @@
-The prior-free marginal-likelihood gradient no longer builds a replicated inverse under ScaLAPACK or SLATE. Those factors leave the posterior weights in factor order, and unpermuting only the inverse put the trace and the quadratic form in different orders.
+The prior-free marginal-likelihood gradient no longer gathers a replicated N x N inverse under ScaLAPACK or SLATE. Those backends take the trace from the distributed factor and never read it, so the gradient values are unchanged and only the per-rank memory goes down.
