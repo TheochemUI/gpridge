@@ -15761,9 +15761,18 @@ GPNEBResult runGpOieNeb(
             std::isfinite(max_chain_var) && max_chain_var > 0.0
                 ? std::sqrt(max_chain_var)
                 : std::numeric_limits<double>::quiet_NaN();
+        // That rule is about a barrier the surrogate reports. A climbing
+        // image that carries an oracle energy at its present geometry has a
+        // measured barrier, and a measured barrier above an earlier climb is
+        // the band climbing, not the surrogate running away: an early
+        // corner-cutting climb far below the saddle would otherwise recall
+        // the band after every measured step toward it.
+        const bool climb_measured =
+            conv_ci_idx > 0 && conv_ci_idx < path.numImages() - 1 &&
+            path.image(conv_ci_idx).evaluated;
         const bool band_excursion =
-            have_best_climb_positions && std::isfinite(band_spread) &&
-            std::isfinite(best_climb_barrier) &&
+            !climb_measured && have_best_climb_positions &&
+            std::isfinite(band_spread) && std::isfinite(best_climb_barrier) &&
             climbRestartBarrier(conv_ci_idx) - best_climb_barrier >
                 std::sqrt(2.0) * band_spread;
         if (ci_active && config.climbing_image_converged_only &&
@@ -15777,7 +15786,10 @@ GPNEBResult runGpOieNeb(
                 detail::selectOieLowerBarrierAction(
                     have_best_climb_positions, best_climb_ci_idx,
                     best_climb_barrier, best_climb_oracle_force, cur_bar_now,
-                    current_evidence, band_spread),
+                    current_evidence,
+                    climb_measured
+                        ? std::numeric_limits<double>::quiet_NaN()
+                        : band_spread),
                 continuationMerit());
             if (lower_barrier_action ==
                     detail::OieLowerBarrierAction::RestoreCertifiedBest &&
