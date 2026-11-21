@@ -186,7 +186,20 @@ void expectHigherOrderStopEscapesToFirstOrder(
     EXPECT_FALSE(result.index_continue);
     EXPECT_NE(log.find("min-mode escape"), std::string::npos);
     EXPECT_EQ(log.find("action=continue"), std::string::npos);
+    // The escape lands where the index is one and the force is not small:
+    // the first index-one point on the q1 axis is far from the stationary
+    // one at |q1| = 5. The band resumes from there, and the geometry it
+    // returns holds the force tolerance it reports.
+    EXPECT_NE(log.find("the band resumes"), std::string::npos);
+    ASSERT_TRUE(result.path);
+    const int image = result.max_energy_image;
+    EXPECT_LT(result.path->saddleForce(image), 0.05);
+    EXPECT_LT(result.returned_true_force, 0.05);
 }
+
+// Outer iterations for the band to walk from the escaped point to the
+// stationary one.
+constexpr int kResumedOuterBudget = 80;
 
 }  // namespace
 
@@ -283,7 +296,8 @@ TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
         ++calls;
         return surface.evaluate(x);
     };
-    const auto config = bandConfig(surface);
+    auto config = bandConfig(surface);
+    config.max_outer_iter = kResumedOuterBudget;
     std::string log;
     gpr::neb::GPNEBResult result;
     {
@@ -395,7 +409,8 @@ TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
         ++calls;
         return surface.evaluate(x);
     };
-    const auto config = bandConfig(surface);
+    auto config = bandConfig(surface);
+    config.max_outer_iter = kResumedOuterBudget;
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = config.gp_setup;
     gpr::neb::OCINEBConfig oci;
