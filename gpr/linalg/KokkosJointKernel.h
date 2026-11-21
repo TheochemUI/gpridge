@@ -23,6 +23,10 @@ struct Views {
     using const_vector = Kokkos::View<const double*, memory_space>;
     using ivector = Kokkos::View<int*, memory_space>;
     using const_ivector = Kokkos::View<const int*, memory_space>;
+    // Squared feature distance per (left geometry, right geometry, type).
+    using table = Kokkos::View<double***, Kokkos::LayoutLeft, memory_space>;
+    using const_table =
+        Kokkos::View<const double***, Kokkos::LayoutLeft, memory_space>;
 };
 
 // One set of observation rows (training set, test set, ...).
@@ -38,6 +42,24 @@ struct JointRows {
     Kokkos::View<const double***, Kokkos::LayoutLeft,
                  typename Views<ExecSpace>::memory_space>
         spatial;
+
+    // Pair topology of compact molecular rows. A Cartesian slope is nonzero
+    // only for the pairs of its own atom, so an entry need not visit every
+    // pair. atom_pairs lists the pairs of each moving atom in ascending pair
+    // order between atom_offsets(a) and atom_offsets(a + 1); shared_pair is
+    // the pair of two moving atoms, or -1; pair_types is the type of a pair.
+    // Empty views select the sums over all pairs.
+    typename Views<ExecSpace>::const_ivector atom_offsets, atom_pairs,
+        shared_pair, pair_types;
+
+    KOKKOS_INLINE_FUNCTION bool indexed() const
+    {
+        return atom_offsets.extent(0) != 0;
+    }
+    KOKKOS_INLINE_FUNCTION int atoms() const
+    {
+        return static_cast<int>(atom_offsets.extent(0)) - 1;
+    }
 
     KOKKOS_INLINE_FUNCTION double value(index_type row, int pair) const
     {
@@ -211,6 +233,105 @@ KOKKOS_INLINE_FUNCTION Sums total_sums(const Rows& left, index_type i,
     return r;
 }
 
+// The same sums for rows that carry a pair topology. Every omitted term of
+// type_sums is a product with a zero slope, and the kept terms are added in
+// the same ascending pair order, so the two functions return the same bits.
+// `table` holds the squared feature distance of the two geometries per type.
+template <class Rows, class Vector, class Table>
+KOKKOS_INLINE_FUNCTION Sums indexed_type_sums(const Rows& left, index_type i,
+                                              const Rows& right, index_type j,
+                                              const Vector& s,
+                                              const Table& table, int g)
+{
+    Sums r{table(left.geometry(i), right.geometry(j), g), 0.0, 0.0, 0.0};
+    const int ci = left.channel(i) - 1, cj = right.channel(j) - 1;
+    if (ci >= 0) {
+        const int a = ci / 3;
+        for (int k = left.atom_offsets(a); k < left.atom_offsets(a + 1); ++k) {
+            const int p = left.atom_pairs(k);
+            if (left.pair_types(p) != g) continue;
+            const double d = left.value(i, p) - right.value(j, p);
+            r.A += d * left.derivative(i, p);
+        }
+    }
+    if (cj >= 0) {
+        const int b = cj / 3;
+        for (int k = right.atom_offsets(b); k < right.atom_offsets(b + 1);
+             ++k) {
+            const int p = right.atom_pairs(k);
+            if (right.pair_types(p) != g) continue;
+            const double d = left.value(i, p) - right.value(j, p);
+            r.B += d * right.derivative(j, p);
+        }
+    }
+    if (ci >= 0 && cj >= 0) {
+        const int a = ci / 3, b = cj / 3;
+        if (a == b) {
+            for (int k = left.atom_offsets(a); k < left.atom_offsets(a + 1);
+                 ++k) {
+                const int p = left.atom_pairs(k);
+                if (left.pair_types(p) != g) continue;
+                r.C += left.derivative(i, p) * right.derivative(j, p);
+            }
+        } else {
+            // Two different atoms share at most one pair.
+            const int p = left.shared_pair(a * left.atoms() + b);
+            if (p >= 0 && left.pair_types(p) == g)
+                r.C += left.derivative(i, p) * right.derivative(j, p);
+        }
+    }
+    const double sg = s(g);
+    r.t *= sg;
+    r.A *= sg;
+    r.B *= sg;
+    r.C *= sg;
+    return r;
+}
+
+template <class Rows, class Vector, class Table>
+KOKKOS_INLINE_FUNCTION Sums indexed_total_sums(const Rows& left, index_type i,
+                                               const Rows& right, index_type j,
+                                               const Vector& s,
+                                               const Table& table, int n_types)
+{
+    Sums r{0.0, 0.0, 0.0, 0.0};
+    for (int g = 0; g < n_types; ++g) {
+        const Sums sg = indexed_type_sums(left, i, right, j, s, table, g);
+        r.t += sg.t;
+        r.A += sg.A;
+        r.B += sg.B;
+        r.C += sg.C;
+    }
+    return r;
+}
+
+// table(a, b, g) = sum over the pairs of type g, in ascending pair order, of
+// the squared feature difference of left geometry a and right geometry b.
+template <class ExecSpace>
+struct DistanceTableFunctor {
+    using V = Views<ExecSpace>;
+    typename V::const_matrix left, right;
+    typename V::const_ivector offsets, perm;
+    typename V::table table;
+    index_type n_left;
+    int n_types;
+
+    KOKKOS_INLINE_FUNCTION void operator()(const index_type idx) const
+    {
+        const index_type a = idx % n_left;
+        const index_type b = idx / n_left;
+        for (int g = 0; g < n_types; ++g) {
+            double t = 0.0;
+            for (int k = offsets(g); k < offsets(g + 1); ++k) {
+                const int p = perm(k);
+                const double d = left(a, p) - right(b, p);
+                t += d * d;
+            }
+            table(a, b, g) = t;
+        }
+    }
+};
+
 // Kernel part (without c) of block (ci, cj) from k and the total sums.
 KOKKOS_INLINE_FUNCTION double block(bool di, bool dj, double k, const Sums& u)
 {
@@ -268,12 +389,16 @@ struct AssembleFunctor {
     index_type n1;
     int n_types;
     bool training;
+    typename V::const_table table;  // empty unless the rows are indexed
 
     KOKKOS_INLINE_FUNCTION void operator()(const index_type idx) const
     {
         const index_type i = idx % n1;
         const index_type j = idx / n1;
-        const Sums u = total_sums(left, i, right, j, offsets, perm, s, n_types);
+        const Sums u =
+            table.extent(0) != 0
+                ? indexed_total_sums(left, i, right, j, s, table, n_types)
+                : total_sums(left, i, right, j, offsets, perm, s, n_types);
         const bool di = left.channel(i) > 0;
         const bool dj = right.channel(j) > 0;
         double v = block(di, dj, m * Kokkos::exp(-u.t), u);
@@ -303,11 +428,23 @@ struct DiagonalFunctor {
         if (rows.channel(i) > 0) {
             // d = 0 on the diagonal: t = A = B = 0, k = m, K_ii = 2 m C.
             double C = 0.0;
+            const int atom = (rows.channel(i) - 1) / 3;
             for (int g = 0; g < n_types; ++g) {
                 double cg = 0.0;
-                for (int k = offsets(g); k < offsets(g + 1); ++k) {
-                    const double ji = rows.derivative(i, perm(k));
-                    cg += ji * ji;
+                if (rows.indexed()) {
+                    // Only the pairs of this coordinate's atom have a slope.
+                    for (int k = rows.atom_offsets(atom);
+                         k < rows.atom_offsets(atom + 1); ++k) {
+                        const int p = rows.atom_pairs(k);
+                        if (rows.pair_types(p) != g) continue;
+                        const double ji = rows.derivative(i, p);
+                        cg += ji * ji;
+                    }
+                } else {
+                    for (int k = offsets(g); k < offsets(g + 1); ++k) {
+                        const double ji = rows.derivative(i, perm(k));
+                        cg += ji * ji;
+                    }
                 }
                 C += cg * s(g);
             }
@@ -336,6 +473,7 @@ struct ContractFunctor {
     double m, c, eta;
     index_type n;
     int n_types;
+    typename V::const_table table;  // empty unless the rows are indexed
 
     KOKKOS_INLINE_FUNCTION void init(value_type acc) const
     {
@@ -357,7 +495,10 @@ struct ContractFunctor {
         double w = W(i, j);
         if (i == j) w *= 1.0 + eta;
 
-        const Sums u = total_sums(rows, i, rows, j, offsets, perm, s, n_types);
+        const bool indexed = table.extent(0) != 0;
+        const Sums u =
+            indexed ? indexed_total_sums(rows, i, rows, j, s, table, n_types)
+                    : total_sums(rows, i, rows, j, offsets, perm, s, n_types);
         const double k = m * Kokkos::exp(-u.t);
         const bool di = rows.channel(i) > 0;
         const bool dj = rows.channel(j) > 0;
@@ -365,7 +506,10 @@ struct ContractFunctor {
         acc[0] += w * block(di, dj, k, u);  // d/dlog m of the kernel part
         if (!di && !dj) acc[1] += w * c;    // d/dlog c
         for (int g = 0; g < n_types; ++g) {
-            const Sums ug = type_sums(rows, i, rows, j, offsets, perm, s, g);
+            const Sums ug =
+                indexed
+                    ? indexed_type_sums(rows, i, rows, j, s, table, g)
+                    : type_sums(rows, i, rows, j, offsets, perm, s, g);
             const Sums du{-2.0 * ug.t, -2.0 * ug.A, -2.0 * ug.B, -2.0 * ug.C};
             const double dk = 2.0 * ug.t * k;
             acc[2 + g] += w * block_derivative(di, dj, k, u, dk, du);
@@ -620,6 +764,48 @@ ValidationReport validate_contraction_inputs(
 }
 
 // ---------------------------------------------------------------------------
+// Pair topology (asynchronous on `exec`)
+// ---------------------------------------------------------------------------
+
+// The squared feature distance of every pair of geometries, per pair type,
+// for two row sets that carry a pair topology; an empty table otherwise,
+// which selects the sums over all pairs. One pass of G1 G2 P terms replaces
+// that sum in each of the n1 n2 matrix entries.
+template <class ExecSpace>
+typename Views<ExecSpace>::const_table distance_table(
+    const ExecSpace& exec, const JointRows<ExecSpace>& rows1,
+    const JointRows<ExecSpace>& rows2, const PairTypeIndex<ExecSpace>& index)
+{
+    using V = Views<ExecSpace>;
+    if (!rows1.indexed() || !rows2.indexed() || index.n_types == 0 ||
+        rows1.geometry.extent(0) == 0 || rows2.geometry.extent(0) == 0)
+        return typename V::const_table();
+    detail::require(rows1.atoms() == rows2.atoms() &&
+                        rows1.pair_types.extent(0) == rows1.q.extent(1) &&
+                        rows1.shared_pair.extent(0) ==
+                            static_cast<std::size_t>(rows1.atoms()) *
+                                static_cast<std::size_t>(rows1.atoms()),
+                    "pair topology does not match the rows");
+    const index_type n_left = static_cast<index_type>(rows1.q.extent(0));
+    const index_type n_right = static_cast<index_type>(rows2.q.extent(0));
+    typename V::table table(
+        Kokkos::view_alloc(exec, Kokkos::WithoutInitializing,
+                           "gpr::linalg::kokkos_joint::distance_table"),
+        rows1.q.extent(0), rows2.q.extent(0),
+        static_cast<std::size_t>(index.n_types));
+    const index_type total = detail::checked_product(n_left, n_right);
+    if (total != 0)
+        Kokkos::parallel_for(
+            "gpr::linalg::kokkos_joint::distance_table",
+            Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(
+                exec, 0, total),
+            detail::DistanceTableFunctor<ExecSpace>{
+                rows1.q, rows2.q, index.offsets, index.perm, table, n_left,
+                index.n_types});
+    return table;
+}
+
+// ---------------------------------------------------------------------------
 // Assembly (asynchronous on `exec`)
 // ---------------------------------------------------------------------------
 
@@ -654,7 +840,9 @@ void assemble_rectangular(const ExecSpace& exec,
                                          0.0,
                                          rows1.rows(),
                                          hyper.types(),
-                                         false};
+                                         false,
+                                         distance_table(exec, rows1, rows2,
+                                                        index)};
     Kokkos::parallel_for(
         "gpr::linalg::kokkos_joint::assemble_rectangular",
         Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
@@ -690,7 +878,9 @@ void assemble_training(const ExecSpace& exec, const JointRows<ExecSpace>& rows,
                                          eta,
                                          rows.rows(),
                                          hyper.types(),
-                                         true};
+                                         true,
+                                         distance_table(exec, rows, rows,
+                                                        index)};
     Kokkos::parallel_for(
         "gpr::linalg::kokkos_joint::assemble_training",
         Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
@@ -757,7 +947,9 @@ void contract_kernel_derivatives(
                                          hyper.energy_constant,
                                          eta,
                                          rows.rows(),
-                                         hyper.types()};
+                                         hyper.types(),
+                                         distance_table(exec, rows, rows,
+                                                        index)};
     Kokkos::parallel_reduce(
         "gpr::linalg::kokkos_joint::contract_kernel_derivatives",
         Kokkos::RangePolicy<ExecSpace, Kokkos::IndexType<index_type>>(exec, 0,
