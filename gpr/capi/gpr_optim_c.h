@@ -844,7 +844,9 @@ typedef struct {
     double max_move;        /**< Per-atom step cap. Default: 0.2 */
     int steps;              /**< Outer-iteration budget. Default: 1000 */
     int climb;              /**< 1: the highest image climbs. Default: 1 */
-    int initial;            /**< gpr_periodic_band_initial_t. Default: linear */
+    int initial; /**< gpr_periodic_band_initial_t. Default: linear. This
+                    explicit choice takes precedence over a pending
+                    gpr_neb_request_sidpp request. */
     unsigned int seed;      /**< Default: 42 */
     int verbose;            /**< Default: 0 */
     int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
@@ -866,7 +868,9 @@ int gpr_neb_request_index_certificate(int enable, double step);
 /**
  * @brief Select the IDPP initializer for the next NEB search on this thread
  * (ABI 1.15). enable 1 selects SIDPP and enable 0 selects classic IDPP.
- * SIDPP is the library default. The request is consumed by that search.
+ * SIDPP is the library default. The request is consumed by that search,
+ * including when validation rejects the search. For periodic-band searches,
+ * the explicit gpr_periodic_band_config_t::initial choice takes precedence.
  */
 int gpr_neb_request_sidpp(int enable);
 
