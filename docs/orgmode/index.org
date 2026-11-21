@@ -140,6 +140,7 @@ Recipes for one task each.
    :caption: How-to: run searches
 
    howto/gpneb
+   howto/gp_string
    howto/gpneb_cpp
    howto/baker24_board
    howto/gp_settings
@@ -204,6 +205,7 @@ priors, and where the time goes.
    explanation/irc_certificate
    explanation/theory/index
    explanation/gp_local_band
+   explanation/gp_string
    explanation/dimer_index_checks
    explanation/line_integral_instanton
    explanation/quantum_paths

@@ -1,0 +1,41 @@
+#+TITLE: Run a growing or freezing string
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+=--nebmode gp_string= runs a growing or freezing string on the same Gaussian
+process, trust radius and saddle polish as a GP-NEB band. The default mode
+is still =gp_oie=. The design is on
+[[file:../explanation/gp_string.org][the explanation page]].
+
+* From the command line
+
+The endpoints are the same =.con= files a band takes.
+
+#+begin_src bash :eval no :why needs-the-endpoint-files-of-the-tutorial
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --nebmode gp_string \
+     --gp-string-style freezing
+#+end_src
+
+=--gp-string-style= is =freezing= (the default) or =growing=.
+=--gp-string-opt-steps= (default 2) is the number of perpendicular steps on
+the GP mean before the one true evaluation. =--gp-string-coordinate-bound=
+(default 0.3 Angstrom) clips each Cartesian component of that step.
+=--gp-string-refine-steps= (default 4) is the number of surrogate-Hessian
+Newton steps on the highest node after the string has joined; zero skips
+that polish. =--nimages= is the most interior nodes the string will place.
+=--converged-force=, =--trust-radius= and =--ucb-kappa= are the band's.
+
+=--use-mmf= is refused for this mode. =--gp-resolution-dedup= is on by
+default, and a measured node inside that floor stops the run.
+
+* From C++
+
+Set =GPNEBConfig::mode= to =NEBMode::GP_STRING= and pass a =gp_setup=.
+=gpNEB= dispatches to =gpGrowingFreezingString=. =string_style= is
+=StringStyle::Freezing= or =StringStyle::Growing=. The other three fields
+are =string_opt_steps=, =string_coordinate_bound= and =string_refine_steps=.
+
+* From Python
+
+=NEBMode.GP_STRING= and =StringStyle= are on the =gpr_optim= module, and the
+four fields are attributes of =GPNEBConfig=.

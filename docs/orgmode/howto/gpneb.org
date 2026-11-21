@@ -20,6 +20,7 @@ dimer index checks have their own pages:
 
 - [[file:gpneb_cpp.org][Run a GP-NEB band from C++]]
 - [[file:../explanation/gp_local_band.org][The local pair-baseline band]]
+- [[file:gp_string.org][Run a growing or freezing string]]
 - [[file:baker24_board.org][Run a Baker-24 cell with an external potential]]
 - [[file:../explanation/dimer_index_checks.org][How gprd checks the saddle index]]
 
@@ -27,7 +28,7 @@ For the C API see [[file:../reference/bindings/c.org][C API]].
 
 * Choose a mode
 
-=--nebmode= takes one of six values. The default is =gp_oie=. An unknown value
+=--nebmode= takes one of seven values. The default is =gp_oie=. An unknown value
 exits with an error.
 
 | =--nebmode= | Description                                                                          |
@@ -38,6 +39,7 @@ exits with an error.
 | =gp_aie=    | The band is relaxed on a GP, then the oracle evaluates every interior image           |
 | =gp_oie=    | The band is relaxed on a GP, then the oracle evaluates the one image the acquisition rule selects |
 | =gp_local=  | The band is relaxed on a pair-additive baseline plus a Cartesian GP residual over the atoms that carry the path motion, and one image is measured per round |
+| =gp_string= | A growing or freezing string. Frontier nodes move on the GP mean and one oracle row is taken; see [[file:gp_string.org][Run a growing or freezing string]] |
 
 The descriptions are the comments on =NEBMode= in =gpr/neb/GPNEB.h= and on
 =gpr_neb_mode_t= in =gpr/capi/gpr_optim_c.h=. The

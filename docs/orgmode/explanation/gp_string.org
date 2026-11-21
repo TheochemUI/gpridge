@@ -1,0 +1,75 @@
+#+TITLE: The growing and freezing string (gp_string)
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+*Status:* implemented, opt-in. =--nebmode gp_string= in =gprn= and
+=NEBMode::GP_STRING= in C++ and Python run it. The default mode stays
+=gp_oie=. There is no C or Fortran enumerator: those ABIs are unchanged.
+To run one, see [[file:../howto/gp_string.org][Run a growing or freezing string]].
+
+* What it is
+
+A growing string (Peters, Heyden, Bell and Chakraborty, JCP 120, 2004) and a
+freezing string (Behn, Zimmerman, Bell and Head-Gordon, JCP 135, 2011) place
+nodes from the two endpoints toward each other instead of relaxing a band of
+fixed length. This driver does that on the Gaussian process the band already
+fits. No published method that couples a GP surrogate to either string was
+found; the surrogate, the trust radius, the acquisition score and the saddle
+polish are the ones =gp_oie= already calls.
+
+* One node
+
+The two endpoints are measured first and the process is fitted. A new node
+starts on the chord between the two frontier nodes, at the spacing
+\(L/(n+1)\) or on the trust boundary when that step would leave the ball
+(=gpOieTrustThreshold=). It then takes =--gp-string-opt-steps= steps on the
+GP mean. The step is the L-BFGS direction of the force perpendicular to
+=NEBPath::tangent=, with the parallel part removed, each Cartesian component
+clipped to =--gp-string-coordinate-bound=, and the per-atom displacement
+clipped by =--lbfgs-max-move= when that bound is positive. A step that would
+leave the trust ball is projected back with =TrustRadius::projectLineToTrustBoundary=.
+The inner loop stops early when the perpendicular force plus
+=--ucb-kappa= times the perpendicular standard deviation
+(=perpendicularSigma=) is under =--gp-inner-conv-tol=, and it also stops
+when the next point lies inside =withinTrainingResolution=. One oracle
+evaluation is then stored with =ActiveLearningSession::appendObservation=.
+A spacing step the floor would decline is moved out along the chord to the
+nearest point the session will keep, unless the floor is wider than the
+trust radius. That wider floor is what a two-endpoint fit reports when the
+minima share an energy and the amplitude collapses, and it is not used as
+a duplicate test. A frontier that has no point outside a floor that does
+fit inside the trust ball is an error, and so is a row the floor declines
+after the evaluation.
+
+* Freezing and growing
+
+Freezing stores the measured node and does not move it again. Growing inserts
+the next node on a side only when that side's measured perpendicular force is
+under =--converged-force=; otherwise it spends the next evaluation
+re-optimising the frontier. The string stops adding nodes when the frontier
+gap is at most one spacing. A gap between one and two spacings adds the single
+closing node. The chain never grows past =--nimages= interior nodes, and a
+chain that has not joined is not converged.
+
+After a growing string has joined, =NEBPath::reparametrizeByArcLength=
+re-spaces the interior nodes and =selectNextImage= picks the next one. That
+helper scores images one at a time. The chain-level TPE, PS-BAX and IMSPE
+selectors stay with the fixed band. Freezing does not re-space and does not
+move a measured node.
+
+* The saddle
+
+Once the string has joined, =polishSaddleOnSurrogate= takes up to
+=--gp-string-refine-steps= Newton steps on the highest node, using the
+surrogate Hessian and a true-force check. Zero steps leaves the node where
+the string measured it. The same =gpNEB= wrapper then applies the vibrational
+index gate when =--force-stop-certificate= is set. A refused index ends the
+string; the search is not started again. The minimum-mode-following hook
+(=--use-mmf=) is refused for this mode.
+
+* What it does not do
+
+The default =--nebmode= is still =gp_oie=. A missing =gp_setup= is an error,
+as it is for the other GP modes. A degenerate tangent, a non-finite oracle
+row, a frontier that admits no step inside the trust radius, or a frontier
+the resolution floor covers completely is an error. The driver does not
+fall back to a fixed band.

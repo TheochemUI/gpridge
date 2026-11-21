@@ -114,6 +114,7 @@ techniques that are on =develop=. A dash means there is no switch.
 | Far-field kernel                               | on develop, opt-in, C++ only                   | =SexpatCF::setFarFieldRadius=                                |
 | Radial far-field list                          | on develop, opt-in; measured, not adopted      | =aux::Distance::setRadialFarFieldList=                       |
 | Local band (=gp_local=) and pair cutoff        | on develop, opt-in                             | =--nebmode gp_local=, =--gp-pair-cutoff=                     |
+| Growing and freezing string (=gp_string=)      | on develop, opt-in                             | =--nebmode gp_string=                                        |
 | =sparse-derivative-gp=                         | branch only                                    | none                                                         |
 | HS-SVD stable basis                            | on develop, default in =gprn= and =gprd=       | =--gp-hssvd=                                                 |
 | Condition-floored noise in the stable basis    | on develop, default                            | none                                                         |

@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 285 flags.
+The page lists 289 flags.
 
 ## Build and invoke
 
@@ -43,7 +43,11 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--product <p.con>` | path | required | Product endpoint geometry (required). |
 | `--config <run.toml\|params.bin>` | path | unset | TOML supplies defaults overridden by explicit CLI options. Binary Cap'n Proto overrides NEB/MMF controls; run paths and GP selections stay on the CLI. Requires `use_capnp=true`. |
 | `--nimages <N>` | int | `8` | Number of intermediate NEB images (excluding endpoints). Default 8 (builds 10 images: 8 interior + 2 endpoints). |
-| `--nebmode <mode>` | string | `gp_oie` | One of standard, oie, aie, gp_aie, gp_oie, gp_local. gp_local relaxes the band on a pair-additive spline baseline of the whole system plus a Cartesian GP residual over the atoms that carry the endpoint motion, and measures the worst image each round (`--gp-local-batch` sets how many). Unknown values exit with an error. |
+| `--nebmode <mode>` | string | `gp_oie` | One of standard, oie, aie, gp_aie, gp_oie, gp_local, gp_string. gp_local relaxes the band on a pair-additive spline baseline of the whole system plus a Cartesian GP residual over the atoms that carry the endpoint motion, and measures the worst image each round (`--gp-local-batch` sets how many). gp_string grows or freezes a string on the same GP, trust radius and saddle polish. Unknown values exit with an error. |
+| `--gp-string-style <style>` | string | `freezing` | Growth rule for `--nebmode` gp_string: freezing or growing. Freezing stores each measured node. Growing inserts the next node only when the measured perpendicular force is under `--converged-force`, then re-spaces the chain. Ignored by every other mode. |
+| `--gp-string-opt-steps <N>` | int | `2` | Perpendicular steps on the GP mean before the one true evaluation of a gp_string node. |
+| `--gp-string-coordinate-bound <Angstrom>` | float | `0.3` | Largest Cartesian component of one gp_string perpendicular step. |
+| `--gp-string-refine-steps <N>` | int | `4` | Surrogate-Hessian Newton steps on the highest gp_string node after the string has joined. Zero leaves that node where it was measured. |
 | `--climbing-image <bool>` | bool | `true` | Enable the climbing-image variant. |
 | `--climbing-image-converged-only <bool>` | bool | `true` | Once the climbing image is active, test convergence on its NEB force alone, as eOn does. False requires the maximum NEB force over the whole band to meet the tolerance. |
 | `--ci-activation-tol <eV/A>` | float | `0.5` | Absolute force tolerance that arms CI activation (eOn ci_after). |
