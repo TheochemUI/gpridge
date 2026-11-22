@@ -1,0 +1,1 @@
+The pinned rgpot engine loader serves a library with no `rgpot_engine_abi_stamp` as 1.0, layout revision 1, without the later optional symbols. A newer minor, or a different major or layout, is refused.
