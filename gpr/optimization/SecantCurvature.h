@@ -5,6 +5,7 @@
 
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
+#include <Eigen/QR>
 #include <cmath>
 #include <iosfwd>
 #include <limits>
@@ -76,17 +77,17 @@ inline Eigen::VectorXd secantLowestMode(const SecantHessian& secant,
     const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
     const double tolerance = std::max(1.0, scale) *
                              std::sqrt(std::numeric_limits<double>::epsilon());
-    Eigen::Index selected = -1;
-    for (Eigen::Index k = 0; k < spectrum.eigenvalues().size(); ++k) {
-        if (std::abs(spectrum.eigenvalues()(k)) > tolerance) {
-            selected = k;
-            break;
-        }
-    }
-    if (selected < 0)
-        throw std::logic_error(
-            "secant curvature seed has no resolved lowest-curvature mode");
-    Eigen::VectorXd mode = spectrum.eigenvectors().col(selected);
+    if (!(spectrum.eigenvalues()(0) < -tolerance) ||
+        align.size() != secant.hessian().rows() || !align.allFinite())
+        return align;
+    Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
+    const Eigen::MatrixXd& steps = secant.measuredSteps();
+    if (steps.rows() != mode.size() || steps.cols() == 0) return align;
+    const Eigen::VectorXd projection =
+        steps.completeOrthogonalDecomposition().solve(mode);
+    if (!projection.allFinite() ||
+        !(steps * projection).isApprox(mode, tolerance))
+        return align;
     const double norm = mode.norm();
     if (!(norm > 0.0) || !std::isfinite(norm))
         throw std::runtime_error("secant curvature seed mode is degenerate");
