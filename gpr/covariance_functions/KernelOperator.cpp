@@ -251,6 +251,17 @@ bool GeodesicHeat::meanHessianVector(const Coord& training,
                                       action);
 }
 
+KernelOperator::MeanCurvature Sum::meanCurvature() const noexcept
+{
+    bool exact = true;
+    for (const auto& kernel: summands_) {
+        const MeanCurvature term = kernel->meanCurvature();
+        if (term == MeanCurvature::Refused) return MeanCurvature::Refused;
+        exact = exact && term == MeanCurvature::Exact;
+    }
+    return exact ? MeanCurvature::Exact : MeanCurvature::Unknown;
+}
+
 bool Sum::meanHessianVector(const Coord& training,
                             const Eigen::VectorXd& weights,
                             const Eigen::VectorXd& position,
@@ -302,11 +313,10 @@ bool Pullback::meanHessianVector(const Coord& training,
             squared_exponential_->magnitudeVariance(), gradient, hessian);
     }
     ExtendedVector result = jacobian.transpose().cast<long double>() * hessian;
-    // Affine Cartesian charts have exactly zero descriptor curvature.
-    // Any other chart that does not implement directionalJacobian refuses:
-    // an empty default is not a request to difference the Jacobian.
-    if (!dynamic_cast<const geometry::AffineCoordinateChart*>(&coordinates) &&
-        direction.norm() > 0.0) {
+    // A chart that does not implement directionalJacobian refuses: an empty
+    // default is not a request to difference the Jacobian. An affine chart
+    // implements it and returns zero.
+    if (direction.norm() > 0.0) {
         if (!coordinates.providesDirectionalJacobian()) {
             action.resize(0);
             return false;

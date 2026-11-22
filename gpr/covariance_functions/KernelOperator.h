@@ -84,6 +84,15 @@ public:
         return {};
     }
 
+    /// Whether the mean Hessian is an exact product, is refused because a
+    /// chart cannot supply its curvature, or has to be found by calling
+    /// meanHessianVector. Wrappers report their components.
+    enum class MeanCurvature { Unknown, Exact, Refused };
+    [[nodiscard]] virtual MeanCurvature meanCurvature() const noexcept
+    {
+        return MeanCurvature::Unknown;
+    }
+
     /// Hessian action of the scalar kernel expansion with joint [E; G]
     /// training coefficients. False denotes an unsupported derivative.
     [[nodiscard]] virtual bool meanHessianVector(
@@ -177,6 +186,8 @@ public:
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
 
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override;
+
     [[nodiscard]] const std::vector<std::shared_ptr<const KernelOperator>>&
     summands() const noexcept
     {
@@ -223,6 +234,12 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Refused;
+    }
 
     [[nodiscard]] const ManifoldEnergyForceKernel& squaredExponential() const
     {

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -868,13 +869,21 @@ struct GaussianProcessRegression::ActivePosteriorState {
     // Cartesian difference of the dispatched mean remains the derivative.
     // Written again when a Hessian is requested. The stored posterior is
     // const, so the deferred probe updates these through that const view.
+    // Copies of the model share this state, so the probe runs once under
+    // residual_hessian_probe_once; the flags are read only after it returns.
     mutable bool residual_hessian_analytic = false;
     // The meanHessianVector probe is deferred until a Hessian is requested.
     // Conditioning must not evaluate chart curvature.
-    mutable bool residual_hessian_probe_pending = false;
-    // The chart has no directionalJacobian. The product refuses; it is not
-    // left for the Cartesian difference.
-    mutable bool residual_curvature_refused = false;
+    bool residual_hessian_probe_pending = false;
+    mutable std::once_flag residual_hessian_probe_once;
+    // A chart without directionalJacobian refuses the product; it is not
+    // left for the Cartesian difference. The kernel and its components fix
+    // this, so it is read from them and never recorded.
+    [[nodiscard]] bool residualCurvatureRefused() const noexcept
+    {
+        return kernel && kernel->meanCurvature() ==
+                             KernelOperator::MeanCurvature::Refused;
+    }
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -2431,13 +2440,12 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
             static_cast<bool>(
                 state.kernel->prepareMeanHessianVector(training, weights));
         const bool implemented = prepared_hessian || prepared_vector;
-        // Do not call meanHessianVector here. A Pullback at a collinear
-        // valence angle throws UndefinedInternalCoordinate from that probe,
-        // and conditioning has not asked for a Hessian.
+        // Do not call meanHessianVector here. Curvature at a collinear
+        // valence angle is undefined, and conditioning has not asked for a
+        // Hessian.
         state.residual_hessian_probe_pending =
             !implemented && training.rows() > 0 && training.cols() > 0 &&
             weights.size() == training.rows() * (training.cols() + 1);
-        state.residual_curvature_refused = false;
         state.residual_hessian_analytic = implemented;
         state.residual_hessian =
             makeKernelMeanHessian(state.kernel, training, weights);
@@ -2500,35 +2508,39 @@ void GaussianProcessRegression::resolveResidualHessianProbe(
     const ActivePosteriorState& state)
 {
     if (!state.residual_hessian_probe_pending || !state.kernel) return;
-    state.residual_hessian_probe_pending = false;
-    const auto& training = state.observations.R;
-    const auto& weights = state.posterior.weights();
-    if (training.rows() <= 0 || training.cols() <= 0 ||
-        weights.size() != training.rows() * (training.cols() + 1))
-        return;
-    // providesDirectionalJacobian is the capability. A chart that returns
-    // false has no exact curvature, so the product refuses instead of
-    // falling through to a four-point difference.
-    if (const auto* pullback =
-            dynamic_cast<const Pullback*>(state.kernel.get())) {
-        if (!pullback->chart().providesDirectionalJacobian()) {
-            state.residual_curvature_refused = true;
-            state.residual_hessian_analytic = false;
+    std::call_once(state.residual_hessian_probe_once, [&state] {
+        const auto& training = state.observations.R;
+        const auto& weights = state.posterior.weights();
+        if (training.rows() <= 0 || training.cols() <= 0 ||
+            weights.size() != training.rows() * (training.cols() + 1))
             return;
+        // The kernel and its components report a chart's capability, so
+        // a chart nested in a sum or a conditioning is seen as well as one
+        // at the top. A chart that cannot supply curvature refuses the
+        // product instead of falling through to a four-point difference.
+        switch (state.kernel->meanCurvature()) {
+            case KernelOperator::MeanCurvature::Refused:
+                state.residual_hessian_analytic = false;
+                return;
+            case KernelOperator::MeanCurvature::Exact:
+                state.residual_hessian_analytic = true;
+                return;
+            case KernelOperator::MeanCurvature::Unknown:
+                break;
         }
-        state.residual_hessian_analytic = true;
-        return;
-    }
-    try {
-        Eigen::VectorXd probe;
-        Eigen::VectorXd axis = Eigen::VectorXd::Zero(training.cols());
-        axis(0) = 1.0;
-        state.residual_hessian_analytic = state.kernel->meanHessianVector(
-            training, weights, training.row(0).transpose(), axis, probe);
-    } catch (const geometry::UndefinedInternalCoordinate&) {
-        state.residual_curvature_refused = true;
-        state.residual_hessian_analytic = false;
-    }
+        try {
+            Eigen::VectorXd probe;
+            Eigen::VectorXd axis = Eigen::VectorXd::Zero(training.cols());
+            axis(0) = 1.0;
+            state.residual_hessian_analytic = state.kernel->meanHessianVector(
+                training, weights, training.row(0).transpose(), axis, probe);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            // A formula that is undefined at this row is implemented. The
+            // row says nothing about a query, which is judged where it is
+            // contracted.
+            state.residual_hessian_analytic = true;
+        }
+    });
 }
 
 GaussianProcessRegression::MeanHessianAction
@@ -2546,13 +2558,13 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         active_posterior_->background_hessian) {
         requireActivePosteriorBackground();
         resolveResidualHessianProbe(*active_posterior_);
-        if (active_posterior_->residual_curvature_refused) {
-            return [dof = R.cols()](const Eigen::VectorXd& direction,
-                                    Eigen::VectorXd& action) {
-                (void)direction;
-                action.resize(0);
-                return false;
-            };
+        if (active_posterior_->residualCurvatureRefused()) {
+            return
+                [](const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+                    (void)direction;
+                    action.resize(0);
+                    return false;
+                };
         }
         const auto& state = *active_posterior_;
         auto background = state.background_hessian(R.row(0).transpose());
@@ -2576,7 +2588,12 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 }
                 if (residual) {
                     Eigen::VectorXd term;
-                    if (!residual(direction, term) || term.size() != dof) {
+                    bool contracted = false;
+                    try {
+                        contracted = residual(direction, term);
+                    } catch (const geometry::UndefinedInternalCoordinate&) {
+                    }
+                    if (!contracted || term.size() != dof) {
                         action.resize(0);
                         return false;
                     }
@@ -2655,23 +2672,6 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
-    // Laplace, SVGD, and BMA predictive means are factor mixtures, including
-    // when an HSSVD factor of the MAP mean is also available. A mixture that
-    // refuses is not replaced by the stencil below.
-    if (!atomic_environment_model_ && !active_posterior_ &&
-        (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
-         uncertainty_mode_ == UncertaintyMode::SVGD ||
-         uncertainty_mode_ == UncertaintyMode::BMA)) {
-        const auto mixture = uncertainty_mode_ == UncertaintyMode::LAPLACE
-                                 ? calculateLaplaceMixtureMeanHessianVector(
-                                       R, direction, hessian_vector)
-                             : uncertainty_mode_ == UncertaintyMode::SVGD
-                                 ? calculateSvgdMixtureMeanHessianVector(
-                                       R, direction, hessian_vector)
-                                 : calculateBmaMixtureMeanHessianVector(
-                                       R, direction, hessian_vector);
-        if (mixture == MixtureMeanHessianStatus::Computed)
-            return hessian_vector.allFinite();
     // calculatePotentialDispatched returns the random-feature mean on these
     // arms before any uncertainty-mode arm, so the Hessian takes this route
     // first; its Hessian is exact in the features and the descriptor.
@@ -2702,6 +2702,23 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 zbl_prior_mean_->hessianPairs(R.row(0)), direction);
         return hessian_vector.allFinite();
     }
+    // Laplace, SVGD, and BMA predictive means are factor mixtures, including
+    // when an HSSVD factor of the MAP mean is also available. A mixture that
+    // refuses is not replaced by the stencil below.
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+         uncertainty_mode_ == UncertaintyMode::SVGD ||
+         uncertainty_mode_ == UncertaintyMode::BMA)) {
+        const auto mixture = uncertainty_mode_ == UncertaintyMode::LAPLACE
+                                 ? calculateLaplaceMixtureMeanHessianVector(
+                                       R, direction, hessian_vector)
+                             : uncertainty_mode_ == UncertaintyMode::SVGD
+                                 ? calculateSvgdMixtureMeanHessianVector(
+                                       R, direction, hessian_vector)
+                                 : calculateBmaMixtureMeanHessianVector(
+                                       R, direction, hessian_vector);
+        if (mixture == MixtureMeanHessianStatus::Computed)
+            return hessian_vector.allFinite();
         if (mixture == MixtureMeanHessianStatus::Refused) return false;
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
@@ -2746,7 +2763,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         active_posterior_->mean_weights.size() > 0) {
         requireActivePosteriorBackground();
         resolveResidualHessianProbe(*active_posterior_);
-        if (active_posterior_->residual_curvature_refused) {
+        if (active_posterior_->residualCurvatureRefused()) {
             hessian_vector.resize(0);
             return false;
         }
@@ -2767,9 +2784,15 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             (static_cast<bool>(state.kernel) ||
              static_cast<bool>(state.residual_hessian) ||
              static_cast<bool>(state.background_hessian));
-        if ((!state.kernel ||
-             (residual_action && residual_action(direction, residual))) &&
-            background_action && background_action(direction, hessian_vector)) {
+        bool residual_ready = !state.kernel;
+        if (state.kernel && residual_action) {
+            try {
+                residual_ready = residual_action(direction, residual);
+            } catch (const geometry::UndefinedInternalCoordinate&) {
+            }
+        }
+        if (residual_ready && background_action &&
+            background_action(direction, hessian_vector)) {
             hessian_vector += residual;
             if (ffPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(
