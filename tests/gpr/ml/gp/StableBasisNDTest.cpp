@@ -8,15 +8,24 @@
 // production-regime kernel match (descriptor standardization + eps = 1/l), and
 // the randomized range finder (HMT) reproducing the dense factor.
 
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <Eigen/Dense>
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <cerrno>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iomanip>
@@ -247,6 +256,57 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
     return X;
 }
 
+// Runs executable with arguments. argv is the path plus those arguments,
+// with no shell, so a quote or a space in the path stays one argument.
+// Combined stdout and stderr are written to combined_output. Returns the
+// exit code, or -1 when the process does not start or does not exit.
+int runExecutable(const std::string& executable,
+                  const std::vector<std::string>& arguments,
+                  const std::string& combined_output)
+{
+    extern "C" char** environ;
+    std::vector<char*> argv;
+    argv.reserve(arguments.size() + 2);
+    argv.push_back(const_cast<char*>(executable.c_str()));
+    for (const std::string& argument: arguments)
+        argv.push_back(const_cast<char*>(argument.c_str()));
+    argv.push_back(nullptr);
+
+    posix_spawn_file_actions_t actions;
+    if (posix_spawn_file_actions_init(&actions) != 0) return -1;
+    struct ActionsGuard {
+        posix_spawn_file_actions_t* actions;
+        ~ActionsGuard()
+        {
+            posix_spawn_file_actions_destroy(actions);
+        }
+    } guard{&actions};
+    if (posix_spawn_file_actions_addopen(
+            &actions, STDOUT_FILENO, combined_output.c_str(),
+            O_WRONLY | O_CREAT | O_TRUNC, 0644) != 0)
+        return -1;
+    if (posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO,
+                                         STDERR_FILENO) != 0)
+        return -1;
+
+    pid_t child = 0;
+    const int spawned = posix_spawn(&child, executable.c_str(), &actions,
+                                    nullptr, argv.data(), environ);
+    if (spawned != 0) {
+        std::ofstream error(combined_output);
+        error << "could not start " << executable << ": "
+              << std::strerror(spawned) << '\n';
+        return -1;
+    }
+    int status = 0;
+    pid_t waited;
+    do {
+        waited = waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (waited != child || !WIFEXITED(status)) return -1;
+    return WEXITSTATUS(status);
+}
+
 // mpmath enclosure of s = k0 - k^T (K + sigma2 I)^{-1} k, returned as the
 // binary64 numbers that bracket the exact value.
 std::vector<std::pair<double, double>> mpmathSchurBrackets(
@@ -344,10 +404,8 @@ json.dump(brackets, open(sys.argv[2], "w"))
             "GPR_MPMATH_PYTHON is unset; the bordered enclosure needs the "
             "Python Meson configured with the mpmath module");
     }
-    const std::string command = std::string("'") + python + "' " +
-                                std::string(script_path) + " " + input_path +
-                                " " + output_path + " >" + error_path + " 2>&1";
-    if (std::system(command.c_str()) != 0) {
+    if (runExecutable(python, {script_path, input_path, output_path},
+                      error_path) != 0) {
         std::ifstream error(error_path);
         std::stringstream buffer;
         buffer << error.rdbuf();
@@ -403,6 +461,51 @@ void requireEnclosesMpmath(const gpr::StableBasisND& basis,
         CHECK(intervals[i].lower <= truth[i].first);
         CHECK(intervals[i].upper >= truth[i].second);
     }
+}
+
+TEST_CASE("StableBasisND: an interpreter path with a quote is one argument",
+          "[hssvd][mpmath][argv]")
+{
+    std::string directory_template =
+        (std::filesystem::temp_directory_path() / "gpridge-argv-XXXXXX")
+            .string();
+    REQUIRE(mkdtemp(directory_template.data()) != nullptr);
+    const std::filesystem::path directory(directory_template);
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{directory};
+    const std::filesystem::path program = directory / "py'thon";
+    {
+        std::ofstream script(program);
+        script << "#!/bin/sh\n"
+                  "out=$1\n"
+                  "shift\n"
+                  "{\n"
+                  "printf '%s\\n' \"$0\"\n"
+                  "printf '%s\\n' \"$@\"\n"
+                  "} > \"$out\"\n";
+        REQUIRE(script.good());
+    }
+    REQUIRE(chmod(program.c_str(), 0755) == 0);
+    const std::filesystem::path record = directory / "argv.txt";
+    const std::filesystem::path capture = directory / "capture.txt";
+    const std::string quoted = "a'b c";
+    const int status = runExecutable(
+        program.string(), {record.string(), quoted}, capture.string());
+    REQUIRE(status == 0);
+    std::ifstream input(record);
+    std::string line;
+    std::vector<std::string> lines;
+    while (std::getline(input, line))
+        lines.push_back(line);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0] == program.string());
+    CHECK(lines[1] == quoted);
 }
 }  // namespace
 
