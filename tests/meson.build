@@ -2725,17 +2725,26 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
-    test(
-        'test_install_closure_comments',
+    # Runs under pytest, which an interpreter without it cannot do.
+    _install_closure_pytest = run_command(
         python_for_checks,
-        args: [
-            '-m',
-            'pytest',
-            '-q',
-            meson.project_source_root() / 'scripts' / 'test_check_install_closure.py',
-        ],
-        workdir: meson.project_source_root(),
+        '-c',
+        'import pytest',
+        check: false,
     )
+    if _install_closure_pytest.returncode() == 0
+        test(
+            'test_install_closure_comments',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                '-q',
+                meson.project_source_root() / 'scripts' / 'test_check_install_closure.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
+    endif
     test(
         'test_single_source_tree',
         python_for_checks,
