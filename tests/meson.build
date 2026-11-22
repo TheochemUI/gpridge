@@ -2645,6 +2645,14 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_install_built_engines',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_install_built_engines.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_openblas_uma_refuse',
         python_for_checks,
         args: [
