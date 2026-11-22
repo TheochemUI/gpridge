@@ -179,7 +179,7 @@ TEST(DerivativeProvider, ScaledDirectionNormAndZeroDirectionContract)
         large_scale * (Vector(3) << 1.0, -2.0, 2.0).finished();
     Vector large_action;
     ASSERT_TRUE(finite_difference.hessianVector(position, large_direction,
-                                                 large_action));
+                                                large_action));
     EXPECT_LE((large_action - expected * large_direction).stableNorm(),
               unit_tolerance * large_direction.stableNorm());
 
@@ -531,9 +531,9 @@ TEST(DerivativeProvider, CoordinateStepRejectsInvalidIndicesAndScales)
                  std::invalid_argument);
     EXPECT_THROW(gpr::derivatives::coordinateCharacteristicScale(-1),
                  std::out_of_range);
-    EXPECT_THROW(gpr::derivatives::coordinateCharacteristicScale(
-                     1, mismatched_scales),
-                 std::out_of_range);
+    EXPECT_THROW(
+        gpr::derivatives::coordinateCharacteristicScale(1, mismatched_scales),
+        std::out_of_range);
     EXPECT_THROW(gpr::derivatives::finiteDifferenceCoordinateStep(point, -1),
                  std::out_of_range);
     EXPECT_THROW(gpr::derivatives::finiteDifferenceCoordinateStep(point, 2),
