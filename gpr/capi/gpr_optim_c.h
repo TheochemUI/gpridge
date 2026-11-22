@@ -142,13 +142,15 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * eigensolver failure or failed hyperparameter inference. The common handler
  * below maps both, and the model keeps its previous state.
  *
- * Five functions catch before the common handler below.
+ * Nine functions catch before the common handler below.
  * gpr_model_predict_energy_variance_interval maps std::domain_error to
  * GPR_ERR_CHOLESKY and any other std::exception to GPR_ERR_INTERNAL.
  * gpr_model_get_noise_floor_report maps std::runtime_error to
  * GPR_ERR_CHOLESKY. gpr_model_train_marginal_likelihood_checked maps
- * std::runtime_error to GPR_ERR_OPTIMIZER. gpr_set_training_product maps any
- * std::exception to GPR_ERR_UNSUPPORTED except std::invalid_argument,
+ * std::runtime_error to GPR_ERR_OPTIMIZER. gpr_bq_create, gpr_bq_reset,
+ * gpr_bq_integrate_measure_checked and gpr_bq_integrate_uncertainty_checked
+ * map std::domain_error to GPR_ERR_UNSUPPORTED. gpr_set_training_product maps
+ * any std::exception to GPR_ERR_UNSUPPORTED except std::invalid_argument,
  * std::length_error and std::bad_alloc, which it passes to the handler.
  * gpr_check_model_package does the same except that it passes only
  * std::bad_alloc. No other exception maps to GPR_ERR_UNSUPPORTED, and none
@@ -1553,7 +1555,8 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  *               validated (positive dimension, finite non-negative scales).
  * @return A new handle owned by the caller, or NULL with the status and
  *         message in gpr_last_status() / gpr_last_error(): GPR_ERR_INVALID_ARG
- *         for an invalid configuration.
+ *         for an invalid configuration, or GPR_ERR_UNSUPPORTED for an
+ *         unsupported configuration (std::domain_error).
  */
 gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config);
 
@@ -1569,7 +1572,9 @@ void gpr_bq_destroy(gpr_bq_t bq);
  * integration box.
  * @param config Copied; NULL selects gpr_bq_config_defaults().
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_INVALID_ARG for an
- *         invalid configuration (the handle is unchanged).
+ *         invalid configuration or GPR_ERR_UNSUPPORTED for an unsupported
+ *         configuration (std::domain_error); either leaves the handle
+ *         unchanged.
  */
 int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config);
 
