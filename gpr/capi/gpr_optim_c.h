@@ -1532,9 +1532,10 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
  * call uses, as when two observations share a location and the noise is zero;
  * a train, append or set function returns it with the model unchanged. Other
  * BayesianQuadratureInferenceError failures, including an eigensolver failure,
- * return GPR_ERR_OPTIMIZER. GPR_ERR_OPTIMIZER means that hyperparameter inference failed (including the
- * case that every trial point of the optimizer failed) and the model kept its
- * previous state; the library does not substitute another treatment.
+ * return GPR_ERR_OPTIMIZER. GPR_ERR_OPTIMIZER means that hyperparameter
+ * inference failed (including the case that every trial point of the optimizer
+ * failed) and the model kept its previous state; the library does not
+ * substitute another treatment.
  * @{
  */
 
