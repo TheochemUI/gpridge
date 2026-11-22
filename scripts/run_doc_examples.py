@@ -864,6 +864,7 @@ def run_page(
     session = Session(page, workdir, bindir, build, python, verbose, prefix)
     ran = skipped = failed = 0
     python_pending = False
+    native_pending = False
     span_output: list[str] = []
     span_complete = True
     last_output: str | None = None
@@ -900,6 +901,8 @@ def run_page(
                 python_pending = True
             elif reason is None and python_pending:
                 reason = "follows a python block; pytest runs the page end to end"
+            elif reason is None and native_pending:
+                reason = "follows a native block; run the page with a build tree"
             uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
             if (
                 reason is None
@@ -916,12 +919,14 @@ def run_page(
                     break
             if (
                 reason is None
-                and b.kind in ("c", "cpp", "fortran")
+                and b.kind in ("c", "cpp", "fortran", "rust")
                 and build is None
                 and prefix is None
             ):
                 reason = "no build tree" if not strict else None
             if reason:
+                if reason in ("driver binary not built", "no build tree"):
+                    native_pending = True
                 skipped += 1
                 if b.kind != "file" and not reason.startswith("eval no"):
                     span_complete = False
