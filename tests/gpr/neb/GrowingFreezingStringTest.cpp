@@ -687,3 +687,57 @@ TEST(GrowingFreezingString, PolishPublishesPostPolishVariance)
     EXPECT_NEAR(published, fresh, 1e-8 * std::max(1.0, std::abs(fresh)))
         << "published " << published << " fresh " << fresh;
 }
+
+// alignMolecularFrames puts the interpolated images in the reactant frame.
+// The product node has to be that same aligned geometry. The raw product
+// is a rigid motion away from it.
+TEST(GrowingFreezingString, SeedsProductInTheAlignedFrame)
+{
+    Eigen::VectorXd reactant(9);
+    reactant << 0.0, 0.0, 0.0, 4.0, 0.3, 0.2, -0.6, 3.6, 0.4;
+    Eigen::VectorXd internal = reactant;
+    internal(6) += 0.4;
+    const Eigen::Matrix3d rotation =
+        Eigen::AngleAxisd(0.8, Eigen::Vector3d(0.2, 0.5, 0.8).normalized())
+            .toRotationMatrix();
+    const Eigen::Vector3d translation(2.5, -1.5, 1.2);
+    Eigen::VectorXd raw(internal.size());
+    for (int atom = 0; atom < 3; ++atom) {
+        raw.segment<3>(3 * atom) =
+            rotation * internal.segment<3>(3 * atom) + translation;
+    }
+    gpr::neb::NEBPath probe(reactant, raw, 1);
+    probe.setMolecularRigidMotion(true);
+    const Eigen::VectorXd aligned = probe.alignMolecularGeometry(reactant, raw);
+    ASSERT_GT((aligned - raw).norm(), 1.0);
+
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        return std::make_pair(0.0, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.n_atoms = 3;
+    config.moving_atoms = {1, 1, 1};
+    config.remove_molecular_rigid_motion = true;
+    config.string_refine_steps = 0;
+    config.max_outer_iter = 0;
+    config.trust_radius = 5.0;
+    config.gp_setup = [&](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.max_iter.value = 1;
+        atoms = hcnAtoms(reactant);
+        atoms.atomicNrs.setConstant(1);
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, reactant, raw, 2, config, nullptr);
+    ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+    const int last = result.path->numImages() - 1;
+    ASSERT_EQ(last, 3);
+    EXPECT_LT((result.path->image(last).positions - aligned).norm(), 1e-8)
+        << result.path->image(last).positions.transpose();
+    const Eigen::VectorXd chord =
+        result.path->image(last).positions - result.path->image(0).positions;
+    const Eigen::VectorXd expected_mid =
+        result.path->image(0).positions + chord / 3.0;
+    EXPECT_LT((result.path->image(1).positions - expected_mid).norm(), 1e-8);
+}

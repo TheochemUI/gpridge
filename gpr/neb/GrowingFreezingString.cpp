@@ -1241,13 +1241,24 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
     run.nodes.resize(2);
     run.nodes[0].positions = initial;
     run.nodes[1].positions = final_state;
+    {
+        // Interiors are interpolated after the product is Kabsch-aligned
+        // to the reactant. Measuring the raw product would train the GP
+        // and publish an endpoint in a different frame from those interiors.
+        NEBPath endpoints(initial, final_state, n_images,
+                          config.spring_constant);
+        configurePath(endpoints, config);
+        run.nodes[1].positions =
+            endpoints.alignMolecularGeometry(initial, final_state);
+    }
 
     try {
         const auto reactant = evaluateOracle(run, initial, 0);
         storeObservation(run, initial, reactant.first, reactant.second);
+        const Eigen::VectorXd& product_positions = run.nodes[1].positions;
         const auto product =
-            evaluateOracle(run, final_state, /*image_index=*/1);
-        storeObservation(run, final_state, product.first, product.second);
+            evaluateOracle(run, product_positions, /*image_index=*/1);
+        storeObservation(run, product_positions, product.first, product.second);
         result.oracle_calls_endpoints = 2;
         run.nodes[0].energy = reactant.first;
         run.nodes[0].gradient = reactant.second;
