@@ -231,6 +231,11 @@ class NEBResult(SearchResult):
     oracle_calls_to_convergence : int
         Oracle calls of the search itself, without the post-convergence
         validation and certificate.
+    model_profile, acquisition : optional
+        The surrogate profile and the acquisition rule the search ran with
+        when the call, its preset or its configuration named them, else
+        ``None``. :func:`neb` given this result reuses both unless the call
+        names others, as it reuses ``gp``.
     """
 
     images: list[Any] = field(default_factory=list, repr=False)
@@ -244,6 +249,8 @@ class NEBResult(SearchResult):
     convergence_status: str = "not_converged"
     outer_iterations: int = 0
     oracle_calls_to_convergence: int = 0
+    model_profile: Any = None
+    acquisition: str | None = None
 
     @property
     def saddle(self):
@@ -718,7 +725,8 @@ def neb(
         ``Atoms`` or file paths, a file with several frames, an array of
         shape ``(n_images, n_atoms, 3)``, or an earlier :class:`NEBResult`
         (the search continues from its band, with its calculator, its GP and
-        its record of evaluations).
+        the chain settings of that GP, its model profile and acquisition,
+        and its record of evaluations).
         A file is read with readcon when it ends in ``.con`` and with ASE
         otherwise. An array needs ``species``.
     product : ase.Atoms, str, os.PathLike or numpy.ndarray, optional
@@ -759,11 +767,13 @@ def neb(
     model_profile : str or GPModelProfile or None, default None
         GP model profile: ``"extended"``, ``"chemgp"`` or ``"gprd_zbl"``.
         ``None`` keeps the band profile of ``preset``, or without one
-        ``GPNEBConfig.model_profile``, ``extended``.
+        ``GPNEBConfig.model_profile``, ``extended``. Continuing from a
+        :class:`NEBResult`, ``None`` keeps the profile of that result.
     acquisition : str, optional
         Rule that picks the next image to measure, a name that
         :func:`~gpr_optim.session.map_acquisition` knows. The default keeps
-        ``GPNEBConfig.acquisition``, TPE.
+        ``GPNEBConfig.acquisition``, TPE, or the rule of the
+        :class:`NEBResult` that the search continues.
     preset : str, optional
         Name of a preset of :func:`~gpr_optim.search_preset`. ``"paper"``
         holds the settings of the published runs: a tolerance of 0.0514221
@@ -852,7 +862,6 @@ def neb(
         resolve_model_profile(model_profile)
     if acquisition is not None:
         map_acquisition(acquisition)
-    gp_given = gp is not None
 
     if product is not None and calculator is None and _is_calculator(product):
         calculator, product = product, None
@@ -867,9 +876,14 @@ def neb(
         previous = reactant
         calculator = calculator if calculator is not None else previous.calculator
         gp = gp if gp is not None else previous.gp
+        if model_profile is None:
+            model_profile = previous.model_profile
+        if acquisition is None:
+            acquisition = previous.acquisition
         reactant = [image.copy() for image in previous.images]
     if calculator is None:
         calculator = next((c for c in candidates if c is not None), None)
+    gp_given = gp is not None
 
     spring = float(options.get("spring_constant", base_neb["spring_constant"]))
     alpha = float(options.get("sidpp_alpha", base_neb["sidpp_alpha"]))
@@ -936,7 +950,9 @@ def neb(
         session.compute(fmax, prepared=prepared, apply=True)
     finally:
         session.close()
-    result = _neb_result(session, calculator, gp, recorder, fmax)
+    result = _neb_result(
+        session, calculator, gp, recorder, fmax, model_profile, acquisition
+    )
     cfg = prepared.gpneb_config
     result.config = _config.record(
         "neb",
@@ -963,7 +979,9 @@ def neb(
     return result
 
 
-def _neb_result(session, calculator, gp, recorder, fmax) -> NEBResult:
+def _neb_result(
+    session, calculator, gp, recorder, fmax, model_profile, acquisition
+) -> NEBResult:
     summary = session.result
     neb_result = summary.neb_result
     energies = np.asarray(neb_result.image_energies(), dtype=np.float64)
@@ -1001,6 +1019,8 @@ def _neb_result(session, calculator, gp, recorder, fmax) -> NEBResult:
         convergence_status=str(status),
         outer_iterations=int(summary.outer_iterations),
         oracle_calls_to_convergence=int(summary.oracle_calls_to_convergence),
+        model_profile=model_profile,
+        acquisition=acquisition,
     )
 
 

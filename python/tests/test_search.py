@@ -293,6 +293,47 @@ def test_a_passed_gp_keeps_the_settings_of_its_chain(monkeypatch, reactant, prod
     assert changed == {"has_initial_path": True, "n_atoms": 5, "verbose": False}
 
 
+def test_a_continued_band_keeps_the_settings_of_its_chain(
+    monkeypatch, band, reactant, product
+):
+    import dataclasses
+
+    from gpr_optim._core import (
+        GPNEBConfig,
+        HyperparameterOptimizationMode,
+        UncertaintyMode,
+    )
+
+    library = _config.attributes(GPNEBConfig())
+    assert library["use_hssvd_solver"] is True
+    chain = gpr_optim.GaussianProcess(uncertainty="laplace", hyperparameters="inla")
+    earlier = dataclasses.replace(
+        band, gp=chain, model_profile="gprd_zbl", acquisition="max_variance"
+    )
+    reused, _ = _band_settings(monkeypatch, earlier)
+    named, _ = _band_settings(
+        monkeypatch,
+        reactant,
+        product,
+        lj(),
+        gp=chain,
+        model_profile="gprd_zbl",
+        acquisition="max_variance",
+    )
+    changed = _changed(reused, library)
+    assert changed["use_hssvd_solver"] is chain.chain.use_hssvd_backend is False
+    assert changed["uncertainty_mode"] == UncertaintyMode.LAPLACE_SLICE
+    assert changed["hyperparameter_mode"] == HyperparameterOptimizationMode.INLA
+    assert str(changed["model_profile"]) == "GPModelProfile.GPRD_ZBL"
+    assert str(changed["acquisition"]) == "AcquisitionType.MaxVariance"
+    skip = {"has_initial_path", "n_atoms"}
+    assert {k: v for k, v in reused.items() if k not in skip} == {
+        k: v for k, v in named.items() if k not in skip
+    }
+    other, _ = _band_settings(monkeypatch, earlier, model_profile="extended")
+    assert str(other["model_profile"]) == "GPModelProfile.EXTENDED"
+
+
 def test_the_seed_band_follows_the_band_flags_of_the_library(
     monkeypatch, reactant, product
 ):
