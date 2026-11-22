@@ -624,9 +624,44 @@ TEST(GPNEBTest, FailedGeodesicRetractionReportsCartesianFallback)
     EXPECT_NO_THROW(trial = objective.stepPositions(seed, step));
     const std::string log = testing::internal::GetCapturedStderr();
 
+    // Release builds drop Eigen's size check inside isApprox. An empty
+    // trial (the call threw, or the fallback returned nothing) must fail
+    // the assertion instead of reading off the end of the vector.
+    ASSERT_EQ(trial.size(), seed.size());
     EXPECT_TRUE(trial.isApprox(seed + step, 0.0));
     EXPECT_EQ(objective.geodesicRetractionFallbacks(), 1u);
     EXPECT_NE(log.find("geodesic retraction fallback"), std::string::npos);
+}
+
+TEST(GPNEBTest, EmptyPrimitiveFallbackKeepsTheDistanceCap)
+{
+    // Two atoms 1.0 apart, ratio limit 0.5, one atom stepped 0.9 inward.
+    // The cap is 0.5 * (1 - 0.5) * 1.0 = 0.25, so the atom stops at 0.75.
+    // An empty primitive set fails the retraction. The Cartesian fallback
+    // has to apply that same per-image cap; dropping it lets the contact
+    // floor stop the raw step at separation 0.5.
+    Eigen::VectorXd seed(6), step(6);
+    seed << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    step << 0.0, 0.0, 0.0, -0.9, 0.0, 0.0;
+    gpr::neb::NEBPath path(seed, seed, 1, 0.0);
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = 2;
+    options.min_distance_ratio_limit = 0.5;
+    options.internal_coordinates =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            2, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{});
+    gpr::neb::detail::NEBBandObjective objective(path, {}, options);
+
+    testing::internal::CaptureStderr();
+    const Eigen::VectorXd out = objective.stepPositions(seed, step);
+    testing::internal::GetCapturedStderr();
+
+    ASSERT_EQ(out.size(), seed.size());
+    EXPECT_NEAR(out(0), 0.0, 1e-12);
+    EXPECT_NEAR(out(3), 0.75, 1e-12);
+    EXPECT_NEAR((out.tail<3>() - out.head<3>()).norm(), 0.75, 1e-12);
 }
 
 TEST(GPNEBTest, RepeatedCompressionRetainsTheEndpointDistanceFloor)
