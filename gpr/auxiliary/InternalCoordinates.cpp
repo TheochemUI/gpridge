@@ -1246,6 +1246,9 @@ InternalCoordinateSet::retractLinearizedReport(
         // (a valence angle on its cone has a value and no derivative).
         // That geometry is Failed, not a retraction.
         for (const std::size_t row: regular_rows) {
+            // The recheck is a Wilson evaluation of the accepted geometry,
+            // so it counts with the anchor pass and the iteration passes.
+            ++report.wilson_rows_evaluated;
             try {
                 primitiveGradient(primitives_[row], retracted, box,
                                   full_gradient);

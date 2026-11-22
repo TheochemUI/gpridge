@@ -193,7 +193,8 @@ public:
     struct RetractionReport {
         Eigen::VectorXd positions;
         int iterations = 0;
-        /// Number of sparse Wilson rows harvested, including the anchor pass.
+        /// Sparse Wilson rows harvested: the anchor pass, each iteration,
+        /// and the gradient recheck of an accepted geometry.
         std::size_t wilson_rows_evaluated = 0;
         double residual = 0.0;
         RetractionStatus status = RetractionStatus::Failed;

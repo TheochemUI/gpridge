@@ -1370,10 +1370,12 @@ TEST(InternalCoordinateTest, ThousandDofRetractionStaysWithinBudget)
     EXPECT_TRUE(report.positions.allFinite());
     EXPECT_EQ(report.positions.size(), positions.size());
     EXPECT_LT(report.iterations, 40);
+    // Anchor pass, one pass per Gauss-Newton iteration, and the gradient
+    // recheck of the accepted geometry.
     EXPECT_GT(report.wilson_rows_evaluated, primitive_count);
     EXPECT_LE(
         report.wilson_rows_evaluated,
-        primitive_count * static_cast<std::size_t>(report.iterations + 1));
+        primitive_count * static_cast<std::size_t>(report.iterations + 2));
 }
 
 }  // namespace
