@@ -2366,7 +2366,13 @@ if get_option('use_capnp')
         'test_capnp_params',
         executable(
             'test_capnp_params',
-            sources: [files('managers/io/CapnpParamsTest.cpp')],
+            # Both generated headers are includes of this TU. Listing them
+            # makes a parallel build wait until capnpc has written them.
+            sources: [
+                files('managers/io/CapnpParamsTest.cpp'),
+                gen_capnp[1],
+                gen_capnp_unified[1],
+            ],
             dependencies: [test_deps, capnp_rpc_dep],
             include_directories: gpr_optim_incdirs,
             link_with: [libgpr_optim, capnp_fileloader],
