@@ -11,6 +11,7 @@
 #include "../AtomicInducingPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
+#include "ExtendedReal.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #include "PairLocalKernel.h"
@@ -681,12 +682,26 @@ bool GaussianProcessRegression::tryBorderedNoiseReport(
     BorderedNoiseReport& report) const
 {
     if (!canCertifyEnergyVarianceInterval()) return false;
-    report = hssvd_basis_.borderedNoiseReport(totalPosteriorNoiseVariance());
-    report.requested = trainingToPhysicalNoiseVariance(report.requested);
-    report.floored = trainingToPhysicalNoiseVariance(report.floored);
-    report.certificate_gap =
-        trainingToPhysicalNoiseVariance(report.certificate_gap);
-    report.interval = trainingToPhysicalNoiseVariance(report.interval);
+    // The report is in gpr_model_get_sigma2 units: y_scale^2 only. The LOO
+    // calibration rescales predicted variance, never the noise or the
+    // certificate gap. y_scale = 1 is disabled normalization, where the units
+    // coincide. Any other scale that is not finite and positive with a normal
+    // square has no units to report in, and is rejected instead of reporting
+    // the training-unit values as physical ones. The scale stays in the
+    // working type, as in the energy gate: the report is decided from the
+    // enclosure of y_scale^2, never from a binary64 y_scale * y_scale, and an
+    // enclosure that is not positive and finite certifies nothing.
+    if (!outputScaleConvertsUnits())
+        throw std::domain_error(
+            "the noise floor report needs a finite positive output scale "
+            "whose square is a normal binary64");
+    const double y_scale = y_scale_;
+    if (!gpr::extended::varianceScaleEnclosure<gpr::extended::WorkingReal>(
+             y_scale, 1.0)
+             .valid)
+        return false;
+    report = hssvd_basis_.borderedNoiseReport(totalPosteriorNoiseVariance(),
+                                              y_scale, 1.0);
     return true;
 }
 
@@ -737,26 +752,19 @@ bool GaussianProcessRegression::tryGateEnergyVarianceInterval(
         throw std::logic_error(
             "energy variance interval result extent mismatch");
 
-    const long double scale_ld =
-        static_cast<long double>(y_scale_) *
-        static_cast<long double>(y_scale_) *
-        static_cast<long double>(hssvd_variance_calibration_factor_);
-    if (!(scale_ld > 0.0L) || !std::isfinite(scale_ld)) return false;
+    using Work = gpr::extended::WorkingReal;
+    const auto scale = gpr::extended::varianceScaleEnclosure<Work>(
+        y_scale_, hssvd_variance_calibration_factor_);
+    if (!scale.valid) return false;
 
     energy_variance_lower.resize(n);
     energy_variance_upper.resize(n);
     for (Index_t i = 0; i < n; ++i) {
         const auto& iv = intervals[static_cast<std::size_t>(i)];
         if (!std::isfinite(iv.lower) || !std::isfinite(iv.upper)) return false;
-        const long double lo_ld = static_cast<long double>(iv.lower) * scale_ld;
-        const long double hi_ld = static_cast<long double>(iv.upper) * scale_ld;
-        double lo = static_cast<double>(lo_ld);
-        if (static_cast<long double>(lo) > lo_ld)
-            lo = std::nextafter(lo, -std::numeric_limits<double>::infinity());
-        double hi = static_cast<double>(hi_ld);
-        if (static_cast<long double>(hi) < hi_ld)
-            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
-        if (hi < lo)
+        const double lo = gpr::extended::scaledLowerBound(iv.lower, scale);
+        const double hi = gpr::extended::scaledUpperBound(iv.upper, scale);
+        if (!(hi >= lo))
             throw std::logic_error(
                 "energy variance interval endpoints are inconsistent");
         energy_variance_lower(i) = lo;
@@ -1113,7 +1121,6 @@ void GaussianProcessRegression::
                                  /*serial_per_rank=*/true);
     }
 
-    bool used_global_hssvd = false;
     if (canUseHssvdVariance()) {
         const bool used_local =
             allow_hssvd_local && !diagonal_only &&
@@ -1138,7 +1145,32 @@ void GaussianProcessRegression::
                                       total_sigma2, K_post, n_query))) {
                 K_post = prior;
             } else {
-                used_global_hssvd = true;
+                // The latent training-row formula rewrites the entries of the
+                // channels it matches, so it runs before the certified floor,
+                // which then skips them and counts only what remains.
+                std::vector<char> replaced;
+                if (diagonal_only) {
+                    Eigen::VectorXd diagonal = K_post.col(0);
+                    applyHssvdTrainingRowLatentVariance(
+                        positions, diagonal, total_sigma2, nullptr, &replaced);
+                    K_post = diagonal;
+                } else {
+                    applyHssvdTrainingRowLatentCovariance(
+                        positions, K_post, total_sigma2, &replaced);
+                }
+                Eigen::VectorXd schur_diagonal =
+                    diagonal_only ? Eigen::VectorXd(K_post.col(0))
+                                  : Eigen::VectorXd(K_post.diagonal());
+                const Eigen::VectorXd schur_prior =
+                    diagonal_only ? Eigen::VectorXd(prior.col(0))
+                                  : Eigen::VectorXd(prior.diagonal());
+                hssvd_basis_.floorCertifiedSchurDiagonal(
+                    cross_covariance, schur_prior, total_sigma2, schur_diagonal,
+                    &replaced);
+                if (diagonal_only)
+                    K_post.col(0) = schur_diagonal;
+                else
+                    K_post.diagonal() = schur_diagonal;
             }
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
@@ -1170,18 +1202,6 @@ void GaussianProcessRegression::
 #endif
     }
 
-    if (used_global_hssvd) {
-        const double total_sigma2 = totalPosteriorNoiseVariance();
-        if (diagonal_only) {
-            Eigen::VectorXd diagonal = K_post.col(0);
-            applyHssvdTrainingRowLatentVariance(positions, diagonal,
-                                                total_sigma2);
-            K_post = diagonal;
-        } else {
-            applyHssvdTrainingRowLatentCovariance(positions, K_post,
-                                                  total_sigma2);
-        }
-    }
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
     K_post *= outputVarianceScaleSquared();
 }
@@ -1449,6 +1469,15 @@ bool GaussianProcessRegression::
             local_model.basis, cross_covariance, prior,
             totalPosteriorNoiseVariance(), K_post, positions.rows())) {
         return false;
+    }
+    // The same certified floor as the global posterior, on the local basis
+    // whose cross covariance and Schur complement these are.
+    {
+        Eigen::VectorXd schur_diagonal = K_post.diagonal();
+        local_model.basis.floorCertifiedSchurDiagonal(
+            cross_covariance, prior.diagonal(), totalPosteriorNoiseVariance(),
+            schur_diagonal);
+        K_post.diagonal() = schur_diagonal;
     }
 
     hssvd_last_local_posterior_config_count_for_testing_ =

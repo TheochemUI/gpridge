@@ -6,11 +6,11 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
-#include <quadmath.h>
 
 #include "../../../gpr/linalg/TrainingCholesky.h"
 #include "../../../gpr/linalg/TrainingProduct.h"
 #include "../../../gpr/ml/gp/StableBasis.h"
+#include "../../support/ExactBinary128.h"
 
 namespace {
 class TrainingProductTest : public ::testing::Test {
@@ -65,10 +65,10 @@ TEST_F(TrainingProductTest, RectangularTransposesAndStridedOutputs)
                             static_cast<__float128>(ta ? a(p, i) : a(i, p)) *
                             static_cast<__float128>(tb ? b(j, p) : b(p, j));
                         reference += value;
-                        // A conditional negation of __float128 is miscompiled
-                        // to the signed term here, which makes the bound
-                        // negative and fails an exact product.
-                        magnitude += fabsq(value);
+                        // Not value < 0 ? -value : value: that comparison
+                        // calls __lttf2, which can resolve to a definition
+                        // with another return width; see ExactBinary128.h.
+                        magnitude += gpr_test::exactAbs(value);
                     }
                     EXPECT_NEAR(c(i, j), static_cast<double>(reference),
                                 16 * std::numeric_limits<double>::epsilon() *

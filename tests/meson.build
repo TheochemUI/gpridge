@@ -19,6 +19,8 @@ test_thread_env = {
 }
 test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+# The certificate envelope tests evaluate kernel spectra with mpmath.
+test_env.set('GPR_TEST_PYTHON', find_program('python3').full_path())
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
@@ -1937,11 +1939,6 @@ foreach test : test_array
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
-        link_args: (
-            test.get(0) == 'test_ozaki_scheme'
-            or test.get(0) == 'test_ozaki_scheme_ii'
-            or test.get(0) == 'test_training_product'
-        ) ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's

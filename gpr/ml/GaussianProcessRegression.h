@@ -2618,6 +2618,30 @@ public:
     {
         return reportedVarianceCalibrationFactor();
     }
+    void setHssvdVarianceCalibrationFactorForTesting(double factor) noexcept
+    {
+        hssvd_variance_calibration_factor_ = factor;
+    }
+    // Sets y_scale_ alone, without the validation of restoreOutputTransform
+    // and without invalidating the factor, so a report can be asked for at a
+    // scale no fit produces.
+    void setOutputScaleForTesting(double scale) noexcept
+    {
+        y_scale_ = scale;
+    }
+    // Training-unit variance to physical units, y_scale^2 times the LOO
+    // calibration. A +inf entry (uncertified) stays +inf: a factor that
+    // underflowed to 0 used to turn it into NaN. When y_scale^2 times the
+    // calibration is not a finite normal binary64, each entry is scaled as
+    // ((v y_scale) y_scale) calibration instead, so a finite variance is not
+    // flushed to 0 by an underflowed square; otherwise it is v times that
+    // factor, as before.
+    void scaleTrainingVarianceToPhysical(
+        Eigen::Ref<Eigen::VectorXd> variance) const;
+    [[nodiscard]] double totalPosteriorNoiseVarianceForTesting() const noexcept
+    {
+        return totalPosteriorNoiseVariance();
+    }
     [[nodiscard]] double reportedVarianceCalibrationFactor() const noexcept
     {
         return hssvd_variance_calibration_factor_;
@@ -4543,15 +4567,18 @@ private:
     /// latent variance plus that term, as the dense posterior does.
     void applyHssvdTrainingRowLatentVariance(
         const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
-        double total_sigma2,
-        const Eigen::VectorXd* observation_noise = nullptr) const;
+        double total_sigma2, const Eigen::VectorXd* observation_noise = nullptr,
+        std::vector<char>* replaced = nullptr) const;
+    /// `replaced`, when given, is resized to the number of entries and set to
+    /// 1 for each entry (diagonal entry for the covariance forms) this call
+    /// wrote, so the Schur floor, which must run after it, skips them.
     void applyHssvdTrainingRowLatentCovariance(
         const EigenMatrix& query_positions, EigenMatrix& covariance,
-        double total_sigma2) const;
-    void applyHssvdTrainingRowLatentCrossCovariance(const EigenMatrix& left,
-                                                    const EigenMatrix& right,
-                                                    EigenMatrix& covariance,
-                                                    double total_sigma2) const;
+        double total_sigma2, std::vector<char>* replaced = nullptr) const;
+    void applyHssvdTrainingRowLatentCrossCovariance(
+        const EigenMatrix& left, const EigenMatrix& right,
+        EigenMatrix& covariance, double total_sigma2,
+        std::vector<char>* replaced_diagonal = nullptr) const;
     [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
         const EigenMatrix& query_positions) const;
     void calculateVarianceHssvdDual(Observation& image1);
@@ -4754,6 +4781,18 @@ private:
     // data defines a scale.
     double y_mean_ = 0.0;
     double y_scale_ = 1.0;
+    // y_scale_ is exactly 1 when output normalization is disabled, and the
+    // training and physical units then coincide. Any other value converts
+    // between them only when it is finite and positive and its square is a
+    // finite normal binary64.
+    [[nodiscard]] bool outputScaleConvertsUnits() const noexcept
+    {
+        if (y_scale_ == 1.0) return true;
+        if (!std::isfinite(y_scale_) || !(y_scale_ > 0.0)) return false;
+        const double scale_squared = y_scale_ * y_scale_;
+        return std::isfinite(scale_squared) &&
+               scale_squared >= std::numeric_limits<double>::min();
+    }
     [[nodiscard]] double outputVarianceScaleSquared() const noexcept
     {
         if (!std::isfinite(y_scale_) || !(y_scale_ > 0.0)) return 1.0;

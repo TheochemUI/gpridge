@@ -1768,8 +1768,10 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
-    double total_sigma2, const Eigen::VectorXd* observation_noise) const
+    double total_sigma2, const Eigen::VectorXd* observation_noise,
+    std::vector<char>* replaced) const
 {
+    if (replaced) replaced->assign(static_cast<std::size_t>(VarEG_R.size()), 0);
     // Under the HS-SVD observation model K_r, latent training covariance is
     //   Sigma = eta2 I - eta2^2 (K_r + eta2 I)^{-1}
     // so every channel is in (0, eta2]. Dual variance uses the full dual
@@ -1817,27 +1819,38 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
                           inverse_correction)
                              .sum();
         if (!(q > 0.0) || !std::isfinite(q)) continue;
-        const double latent =
+        double latent =
             statistical_sigma2 - statistical_sigma2 * statistical_sigma2 * q;
         if (!std::isfinite(latent)) continue;
+        if (latent < 0.0)
+            latent = StableBasisND::floorLatentVariance(
+                latent,
+                hssvd_basis_.trainingRowLatentErrorBound(train_channel,
+                                                         statistical_sigma2),
+                nullptr);
         VarEG_R(query_channel) =
             latent +
             (observation_noise ? (*observation_noise)(query_channel) : 0.0);
+        if (replaced) (*replaced)[static_cast<std::size_t>(query_channel)] = 1;
     }
 }
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
     const EigenMatrix& query_positions, EigenMatrix& covariance,
-    double total_sigma2) const
+    double total_sigma2, std::vector<char>* replaced) const
 {
-    applyHssvdTrainingRowLatentCrossCovariance(query_positions, query_positions,
-                                               covariance, total_sigma2);
+    applyHssvdTrainingRowLatentCrossCovariance(
+        query_positions, query_positions, covariance, total_sigma2, replaced);
 }
 
 void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     const EigenMatrix& left, const EigenMatrix& right, EigenMatrix& covariance,
-    double total_sigma2) const
+    double total_sigma2, std::vector<char>* replaced_diagonal) const
 {
+    if (replaced_diagonal)
+        replaced_diagonal->assign(static_cast<std::size_t>(std::min(
+                                      covariance.rows(), covariance.cols())),
+                                  0);
     if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
         return;
     }
@@ -1972,11 +1985,19 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
             double inverse_entry =
                 train_row == train_col ? complement_weight : 0.0;
             inverse_entry += correction(local_row, local_col);
-            const double latent =
+            double latent =
                 (train_row == train_col ? statistical_sigma2 : 0.0) -
                 statistical_sigma2 * statistical_sigma2 * inverse_entry;
             if (!std::isfinite(latent)) continue;
+            if (train_row == train_col && latent < 0.0)
+                latent = StableBasisND::floorLatentVariance(
+                    latent,
+                    hssvd_basis_.trainingRowLatentErrorBound(
+                        train_row, statistical_sigma2),
+                    nullptr);
             covariance(row, col) = latent;
+            if (replaced_diagonal && row == col)
+                (*replaced_diagonal)[static_cast<std::size_t>(row)] = 1;
         }
     }
 }
@@ -2017,14 +2038,20 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 hssvd_basis_, Kstar, N_im, total_sigma2);
             if (projected.size() == Kstar.cols() && projected.allFinite()) {
                 Eigen::VectorXd VarEG_R = prior_diag - projected;
+                // The latent training-row formula replaces the Schur value of
+                // the channels it matches, so it runs first; the certified
+                // floor then sees, and counts, only the entries that remain.
+                std::vector<char> replaced;
                 applyHssvdTrainingRowLatentVariance(
-                    image1.R, VarEG_R, total_sigma2, &observation_noise);
+                    image1.R, VarEG_R, total_sigma2, &observation_noise,
+                    &replaced);
+                hssvd_basis_.floorCertifiedSchurDiagonal(
+                    Kstar, prior_diag, total_sigma2, VarEG_R, &replaced);
 
-                const double s2 = y_scale_ * y_scale_;
                 // LOO calibration factor rescales the REPORTED variance only
                 // (see hssvd_variance_calibration_factor_); the threshold
                 // that gates against it must stay in the model's own units.
-                VarEG_R *= s2 * hssvd_variance_calibration_factor_;
+                scaleTrainingVarianceToPhysical(VarEG_R);
                 image1.E.resize(1, N_im);
                 image1.E =
                     Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
@@ -2074,14 +2101,16 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     priorFromKernelDiagonal(R_mod, observation_noise);
     prior_diag += observation_noise;
     Eigen::VectorXd VarEG_R = prior_diag - projected;
+    std::vector<char> replaced;
     applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
-                                        &observation_noise);
+                                        &observation_noise, &replaced);
+    hssvd_basis_.floorCertifiedSchurDiagonal(Kstar, prior_diag, total_sigma2,
+                                             VarEG_R, &replaced);
 
-    const double s2 = y_scale_ * y_scale_;
     // LOO calibration factor rescales the REPORTED variance only (see
     // hssvd_variance_calibration_factor_); the threshold that gates against
     // it must stay in the model's own units.
-    VarEG_R *= s2 * hssvd_variance_calibration_factor_;
+    scaleTrainingVarianceToPhysical(VarEG_R);
 
     image1.E.resize(1, N_im);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
@@ -2089,6 +2118,22 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
         VarEG_R.data() + N_im, N_im, D);
+}
+
+void GaussianProcessRegression::scaleTrainingVarianceToPhysical(
+    Eigen::Ref<Eigen::VectorXd> variance) const
+{
+    const double y_scale = y_scale_;
+    const double calibration = hssvd_variance_calibration_factor_;
+    const double factor = y_scale * y_scale * calibration;
+    const bool normal_factor =
+        std::isfinite(factor) && factor >= std::numeric_limits<double>::min();
+    for (Eigen::Index i = 0; i < variance.size(); ++i) {
+        const double value = variance(i);
+        if (std::isinf(value) && value > 0.0) continue;
+        variance(i) = normal_factor ? value * factor
+                                    : value * y_scale * y_scale * calibration;
+    }
 }
 
 bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(

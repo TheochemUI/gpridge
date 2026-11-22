@@ -47,6 +47,8 @@ libhwy = ">=1.3.0,<2"
 benchmark = ">=1.9.5,<2"
 openblas = ">=0.3.32,<0.4"
 gcovr = ">=8.3,<9"
+mpmath = ">=1.3,<1.4"
+sympy = ">=1.13,<1.15"
 # test_strip_openblas_needed rewrites a DT_NEEDED entry with patchelf.
 patchelf = ">=0.17.2,<1"
 # test_stable_basis_nd. Stay below 1.4 so a solve that also has sympy 1.14
@@ -195,7 +197,7 @@ pkgconf = ">=2.5.1,<3"
 pytest = ">=9.0.2,<10"
 ase = ">=3.27.0,<4"
 nim = ">=2.2.6,<3"
-sympy = ">=1.13,<2"
+sympy = ">=1.13,<1.15"
 pytest-cov = ">=7.1.0,<8"
 polars = ">=1,<2"
 pyyaml = ">=6,<7"
@@ -307,7 +309,7 @@ bench-cutlass-rff-petmad = { cmd = "bash scripts/bench_cutlass_rff_petmad.sh" }
 
 [feature.sympy_derivation.dependencies]
 python = ">=3.11,<3.13"
-sympy = ">=1.13,<2"
+sympy = ">=1.13,<1.15"
 pytest = ">=9.0.2,<10"
 
 [feature.sympy_derivation.tasks]
