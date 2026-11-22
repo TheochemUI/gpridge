@@ -156,9 +156,8 @@ TEST(DerivativeProvider, ScaledDirectionNormAndZeroDirectionContract)
 
     const Vector position = (Vector(3) << 0.4, -1.2, 2.5).finished();
     const Vector force_at_position = -(expected * position + offset);
-    const double step =
-        gpr::derivatives::FiniteDifferenceOptions{}.relativeStep *
-        position.cwiseAbs().maxCoeff();
+    const double step = gpr::derivatives::finiteDifferenceDirectionStep(
+        position, (Vector(3) << 1.0, -2.0, 2.0).finished());
     const double unit_tolerance = kRoundoffSafety *
                                   std::numeric_limits<double>::epsilon() *
                                   force_at_position.stableNorm() / step;
@@ -571,6 +570,52 @@ TEST(DerivativeProvider, MixedDirectionAnisotropicHessianVectorKeepsCrossTerms)
             EXPECT_GT(cross_term_size, 0.1 * reference.stableNorm());
         }
     }
+}
+
+TEST(DerivativeProvider,
+     RoundoffToleranceFollowsDirectionalStepAtLargeCoordinate)
+{
+    Matrix expected(3, 3);
+    expected << 3.0, -0.5, 0.25, -0.5, 2.0, 0.75, 0.25, 0.75, 4.0;
+    const Vector offset = (Vector(3) << 0.2, -0.4, 0.1).finished();
+    const Vector position = (Vector(3) << 1e4, 0.3, -0.2).finished();
+    const double eps = std::numeric_limits<double>::epsilon();
+
+    // Worst-case roundoff: the force carries a relative error eps whose sign
+    // flips between the two stencil points, so the difference is off by
+    // 2 eps ||F|| and the action by eps ||F|| ||v|| / h, the floor the
+    // tolerance has to follow.
+    const auto finite_difference =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(
+            [=](const Vector& point, Vector& force) {
+                force = -(expected * point + offset);
+                force *= point(0) > position(0) ? 1.0 + eps : 1.0 - eps;
+                return true;
+            });
+    ASSERT_TRUE(finite_difference);
+
+    const Vector direction = (Vector(3) << 1.0, -2.0, 2.0).finished();
+    const Vector force_at_position = -(expected * position + offset);
+    const auto tolerance_for_step = [&](double step) {
+        return kRoundoffSafety * eps * force_at_position.stableNorm() / step *
+               direction.stableNorm();
+    };
+
+    Vector action;
+    ASSERT_TRUE(finite_difference.hessianVector(position, direction, action));
+    const double error = (action - expected * direction).stableNorm();
+    const double step =
+        gpr::derivatives::finiteDifferenceDirectionStep(position, direction);
+    EXPECT_LE(error, tolerance_for_step(step));
+
+    // The direction moves x_1 and x_2 by 2/3 and x_0 (|x_0| = 1e4) by 1/3, so
+    // the infinity-norm step h_0 max|x_i| overstates the step actually taken
+    // and the floor derived from it is too small for the observed error.
+    const double infinity_norm_step =
+        gpr::derivatives::FiniteDifferenceOptions{}.relativeStep *
+        position.cwiseAbs().maxCoeff();
+    EXPECT_GT(infinity_norm_step, 100.0 * step);
+    EXPECT_GT(error, tolerance_for_step(infinity_norm_step));
 }
 
 TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
