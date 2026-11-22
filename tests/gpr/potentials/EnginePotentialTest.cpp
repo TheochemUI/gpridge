@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,18 +32,19 @@ std::string fakeLibrary()
     return path != nullptr ? path : "";
 }
 
-std::vector<unsigned char> springConfig(double k)
+std::vector<unsigned char> springConfig(double k, double variance = 0.25)
 {
-    std::vector<unsigned char> bytes(sizeof k);
+    std::vector<unsigned char> bytes(2 * sizeof k);
     std::memcpy(bytes.data(), &k, sizeof k);
+    std::memcpy(bytes.data() + sizeof k, &variance, sizeof variance);
     return bytes;
 }
 
-std::shared_ptr<pot::EnginePotential> openFake(double k)
+std::shared_ptr<pot::EnginePotential> openFake(double k, double variance = 0.25)
 {
     std::string err;
-    auto engine =
-        pot::EnginePotential::open(fakeLibrary(), springConfig(k), err);
+    auto engine = pot::EnginePotential::open(fakeLibrary(),
+                                             springConfig(k, variance), err);
     EXPECT_NE(engine, nullptr) << err;
     return engine;
 }
@@ -115,7 +117,7 @@ TEST(EnginePotential, ThreeValuedStatusMarksOnlyFatalHandlesDead)
     EXPECT_LT(engine->force(1, fine, kZ, kBox.data(), f, &e, nullptr), 0);
 }
 
-TEST(EnginePotential, WrapperThrowsTheStatusAndFeedsTheVarianceChannel)
+TEST(EnginePotential, WrapperConvertsVarianceToForceNoiseRms)
 {
     auto engine = openFake(1.0);
     ASSERT_NE(engine, nullptr);
@@ -126,7 +128,8 @@ TEST(EnginePotential, WrapperThrowsTheStatusAndFeedsTheVarianceChannel)
                                  kBox.data());
     EXPECT_DOUBLE_EQ(e, 4.5);
     EXPECT_DOUBLE_EQ(energy_noise, 0.0);
-    EXPECT_DOUBLE_EQ(force_noise, 0.25);
+    // This is the forceWithUncertainty path that dimer and NEB use.
+    EXPECT_DOUBLE_EQ(force_noise, 0.5);
 
     const double bad[3] = {2.0e6, 0, 0};
     try {
@@ -139,6 +142,25 @@ TEST(EnginePotential, WrapperThrowsTheStatusAndFeedsTheVarianceChannel)
     }
 }
 
+TEST(EnginePotential, WrapperRejectsInvalidForceVariance)
+{
+    const double x[3] = {3, 0, 0};
+    for (const double variance:
+         {-0.25, std::numeric_limits<double>::infinity()}) {
+        auto engine = openFake(1.0, variance);
+        ASSERT_NE(engine, nullptr);
+        auto wrapper = pot::EnginePotential::wrap(engine);
+        double f[3] = {}, e = 0.0, force_noise = 0.0;
+        EXPECT_THROW(wrapper.forceWithUncertainty(1, x, kZ, f, &e, nullptr,
+                                                  &force_noise, kBox.data()),
+                     std::domain_error);
+        EXPECT_THROW(
+            wrapper.forceBatchWithUncertainty(1, 1, x, kZ, f, &e, nullptr,
+                                              &force_noise, kBox.data()),
+            std::domain_error);
+    }
+}
+
 TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
 {
     auto engine = openFake(1.5);
@@ -147,8 +169,11 @@ TEST(EnginePotential, BatchSurfaceMatchesSingleCallsAndSharesTheBox)
     auto wrapper = pot::EnginePotential::wrap(engine);
     ASSERT_TRUE(wrapper.hasForceBatch());
     const double x[12] = {1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 2, 0};
-    double fb[12] = {}, eb[2] = {};
-    wrapper.forceBatch(2, 2, x, kZ, fb, eb, nullptr, kBox.data());
+    double fb[12] = {}, eb[2] = {}, force_noise[2] = {};
+    wrapper.forceBatchWithUncertainty(2, 2, x, kZ, fb, eb, nullptr, force_noise,
+                                      kBox.data());
+    EXPECT_DOUBLE_EQ(force_noise[0], 0.5);
+    EXPECT_DOUBLE_EQ(force_noise[1], 0.5);
     for (int s = 0; s < 2; ++s) {
         double f[6] = {}, e = 0.0;
         ASSERT_EQ(engine->force(2, x + 6 * s, kZ, kBox.data(), f, &e, nullptr),
