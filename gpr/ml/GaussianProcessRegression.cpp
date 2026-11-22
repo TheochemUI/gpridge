@@ -1674,6 +1674,66 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
     invalidateLikelihoodNoiseDependentState();
 }
 
+GaussianProcessRegression::RefitRestorePoint
+GaussianProcessRegression::retainRefitState() const
+{
+    if (atomic_environment_model_ || sexpat_cov_func == nullptr ||
+        const_cov_fun == nullptr || lik_gaussian == nullptr ||
+        sexpat_cov_func->usesManifoldChart()) {
+        throw std::logic_error(
+            "a refit of this model cannot be undone: only the Gaussian "
+            "likelihood model with a Cartesian kernel keeps a restore point");
+    }
+    RefitRestorePoint point;
+    point.theta_ = sexpat_cov_func->combineParameters();
+    point.theta_includes_likelihood_noise_ = theta_includes_likelihood_noise_;
+    point.physical_sigma2_ = sigma2;
+    point.likelihood_sigma2_ = lik_gaussian->getSigma2();
+    point.constant_sigma2_ = const_cov_fun->getConstSigma2();
+    point.output_mean_ = y_mean_;
+    point.output_scale_ = y_scale_;
+    point.output_mean_frozen_ = y_mean_frozen_;
+    point.priors_ = sexpat_cov_func->priorState();
+    point.has_been_optimized_ = has_been_optimized_;
+    point.active_parameters_ = scg_opt_settings.active_parameters;
+    point.layered_rff_ =
+        rff_features_ > 0 && !rff_replaces_exact_ && rff_model_.isBuilt();
+    return point;
+}
+
+void GaussianProcessRegression::restoreRefitState(
+    const RefitRestorePoint& point, const Observation& rows)
+{
+    if (point.theta_.size() == 0 || sexpat_cov_func == nullptr ||
+        const_cov_fun == nullptr || lik_gaussian == nullptr) {
+        throw std::logic_error("refit restore point is empty");
+    }
+    setParameters(point.theta_);
+    theta_includes_likelihood_noise_ = point.theta_includes_likelihood_noise_;
+    sigma2 = point.physical_sigma2_;
+    lik_gaussian->setSigma2(point.likelihood_sigma2_);
+    const_cov_fun->setConstSigma2(point.constant_sigma2_);
+    y_mean_ = point.output_mean_;
+    y_scale_ = point.output_scale_;
+    y_mean_frozen_ = point.output_mean_frozen_;
+    sexpat_cov_func->restorePriorState(point.priors_);
+    has_been_optimized_ = point.has_been_optimized_;
+    scg_opt_settings.active_parameters = point.active_parameters_;
+    invalidateLikelihoodNoiseDependentState();
+    invalidateObjectiveStationarityHessian();
+
+    updateModelWithFullData(rows);
+    if (!is_decomposed_succesfully) {
+        throw std::runtime_error(
+            "the retained hyperparameters no longer factor the retained rows");
+    }
+    if (point.layered_rff_ && !rff_replaces_exact_ &&
+        rff_features_requested_ > 0 && rows.E.size() > 0 &&
+        !zblPriorMeanActive()) {
+        buildRFFModel(rows, rff_features_requested_);
+    }
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;

@@ -1652,6 +1652,34 @@ public:
         return y_mean_frozen_;
     }
 
+    /// The fitted state that ~setHyperparameters~ and ~optimize~ overwrite
+    /// before a refit knows whether it will finish: the kernel, noise and
+    /// prior parameters, the output coordinates and the fit policy. A value
+    /// snapshot; it holds no observations.
+    class RefitRestorePoint {
+        friend class GaussianProcessRegression;
+        Eigen::VectorXd theta_;
+        bool theta_includes_likelihood_noise_ = false;
+        double physical_sigma2_ = 0.0;
+        double likelihood_sigma2_ = 0.0;
+        double constant_sigma2_ = 0.0;
+        double output_mean_ = 0.0;
+        double output_scale_ = 1.0;
+        bool output_mean_frozen_ = false;
+        SexpatCF::PriorState priors_;
+        bool has_been_optimized_ = false;
+        std::vector<bool> active_parameters_;
+        bool layered_rff_ = false;
+    };
+    /// Throws std::logic_error for a model whose refit this cannot undo: the
+    /// atomic-environment model and a manifold-chart kernel.
+    [[nodiscard]] RefitRestorePoint retainRefitState() const;
+    /// Give back the retained parameters and recondition the posterior on
+    /// ~rows~, the observations the retained state was fitted on. Throws
+    /// std::runtime_error when those rows no longer factor.
+    void restoreRefitState(const RefitRestorePoint& point,
+                           const Observation& rows);
+
     // Two-sided log-Gaussian length-scale prior (was env GPR_LS_PRIOR).
     /// The campaign's population prior on the log length scales per
     /// element pair (gpr/prior/PopulationPrior.h): a pair type the
