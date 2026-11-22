@@ -13,6 +13,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../GaussianProcessRegression.h"
+#include "../ObservationAcquisition.h"
 #include "Helpers.h"
 
 namespace gpr {
@@ -366,6 +367,306 @@ bool GaussianProcessRegression::applyCurvatureConditioningToHessianMatrix(
     }
     hessian = 0.5 * (hessian + hessian.transpose());
     return hessian.allFinite();
+}
+
+double GaussianProcessRegression::calculateDirectionalCurvatureVariance(
+    const Coord& R, const Eigen::VectorXd& direction)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    if (atomic_environment_model_ || active_posterior_ || !sexpat_cov_func ||
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()))
+        return nan;
+    const auto& train_R = full_fit_observations_.R;
+    const Eigen::Index n_train = train_R.rows();
+    const Eigen::Index dof = train_R.cols();
+    if (n_train <= 0 || dof <= 0 || R.rows() != 1 || R.cols() != dof ||
+        !R.allFinite() || direction.size() != dof || !direction.allFinite() ||
+        R_matrix.rows() != n_train * (dof + 1))
+        return nan;
+
+    const double sf2 = sexpat_cov_func->getMagnSigma2();
+    const DescriptorJet target_jet =
+        evaluateSexpatDescriptorJet(R, &direction, *sexpat_cov_func);
+    std::vector<DescriptorJet> train_jets;
+    if (hasCurvatureObservations()) {
+        train_jets = curvature_conditioning_->train_eg_jets;
+    } else {
+        train_jets.reserve(static_cast<std::size_t>(n_train));
+        for (Eigen::Index i = 0; i < n_train; ++i) {
+            train_jets.push_back(evaluateSexpatDescriptorJet(
+                train_R.row(i), nullptr, *sexpat_cov_func));
+        }
+    }
+
+    const std::vector<DescriptorJet> target_jets = {target_jet};
+    const std::vector<CurvatureObservationKind> target_kinds = {
+        CurvatureObservationKind::ScalarCurvature};
+    const Eigen::MatrixXd K_eg_t = assembleEgCurvatureCrossCovariance(
+        train_jets, target_jets, target_kinds, sf2);
+    Eigen::MatrixXd W_t;
+    if (!solveBaseCovarianceColumns(K_eg_t, W_t)) return nan;
+
+    const double prior_var = covCurvatureCurvature(target_jet, target_jet, sf2);
+    double norm_var = prior_var - (K_eg_t.col(0).dot(W_t.col(0)));
+    if (hasCurvatureObservations()) {
+        const auto& state = *curvature_conditioning_;
+        const Eigen::MatrixXd K_obs_t = assembleCurvatureCovariance(
+            state.obs_jets, state.obs_kinds, target_jets, target_kinds, sf2);
+        const Eigen::VectorXd c0 =
+            K_obs_t.col(0) - state.W_eg.transpose() * K_eg_t.col(0);
+        const Eigen::VectorXd z = state.llt.matrixL().solve(c0);
+        norm_var -= z.squaredNorm();
+    }
+    if (!std::isfinite(norm_var)) return nan;
+    const double physical_var = norm_var * outputVarianceScaleSquared();
+    return std::max(0.0, physical_var);
+}
+
+bool GaussianProcessRegression::calculateHvpPosteriorCovariance(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::MatrixXd& covariance_out)
+{
+    covariance_out.resize(0, 0);
+    if (atomic_environment_model_ || active_posterior_ || !sexpat_cov_func ||
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()))
+        return false;
+    const auto& train_R = full_fit_observations_.R;
+    const Eigen::Index n_train = train_R.rows();
+    const Eigen::Index dof = train_R.cols();
+    if (n_train <= 0 || dof <= 0 || R.rows() != 1 || R.cols() != dof ||
+        !R.allFinite() || direction.size() != dof || !direction.allFinite() ||
+        R_matrix.rows() != n_train * (dof + 1))
+        return false;
+
+    const double sf2 = sexpat_cov_func->getMagnSigma2();
+    const DescriptorJet target_jet =
+        evaluateSexpatDescriptorJet(R, &direction, *sexpat_cov_func);
+    std::vector<DescriptorJet> train_jets;
+    if (hasCurvatureObservations()) {
+        train_jets = curvature_conditioning_->train_eg_jets;
+    } else {
+        train_jets.reserve(static_cast<std::size_t>(n_train));
+        for (Eigen::Index i = 0; i < n_train; ++i) {
+            train_jets.push_back(evaluateSexpatDescriptorJet(
+                train_R.row(i), nullptr, *sexpat_cov_func));
+        }
+    }
+
+    const std::vector<DescriptorJet> target_jets = {target_jet};
+    const std::vector<CurvatureObservationKind> target_kinds = {
+        CurvatureObservationKind::HvpVector};
+    const Eigen::MatrixXd K_eg_t = assembleEgCurvatureCrossCovariance(
+        train_jets, target_jets, target_kinds, sf2);
+    Eigen::MatrixXd W_t;
+    if (!solveBaseCovarianceColumns(K_eg_t, W_t)) return false;
+
+    Eigen::MatrixXd cov =
+        covHvpHvp(target_jet, target_jet, sf2) - K_eg_t.transpose() * W_t;
+    if (hasCurvatureObservations()) {
+        const auto& state = *curvature_conditioning_;
+        const Eigen::MatrixXd K_obs_t = assembleCurvatureCovariance(
+            state.obs_jets, state.obs_kinds, target_jets, target_kinds, sf2);
+        const Eigen::MatrixXd C0 = K_obs_t - state.W_eg.transpose() * K_eg_t;
+        const Eigen::MatrixXd Z = state.llt.matrixL().solve(C0);
+        cov.noalias() -= Z.transpose() * Z;
+    }
+    cov = 0.5 * (cov + cov.transpose());
+    cov *= outputVarianceScaleSquared();
+    if (!cov.allFinite()) return false;
+    covariance_out = std::move(cov);
+    return true;
+}
+
+bool GaussianProcessRegression::scoreCurvatureLookaheadCandidates(
+    const Coord& target_R, const Eigen::MatrixXd& target_directions,
+    CurvatureObservationKind target_kind, const Coord& candidates,
+    double candidate_noise_variance,
+    std::vector<CurvatureAcquisitionScore>& scores_out, double curvature_weight,
+    double gradient_weight)
+{
+    scores_out.clear();
+    if (atomic_environment_model_ || active_posterior_ || !sexpat_cov_func ||
+        sexpat_cov_func->usesManifoldChart() ||
+        sexpat_cov_func->usesGeodesicHeatKernel() ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()))
+        return false;
+
+    const auto& train_R = full_fit_observations_.R;
+    const Eigen::Index n_train = train_R.rows();
+    const Eigen::Index dof = train_R.cols();
+    const Eigen::Index n_dirs = target_directions.cols();
+    const Eigen::Index n_cand = candidates.rows();
+    if (n_train <= 0 || dof <= 0 || target_R.rows() != 1 ||
+        target_R.cols() != dof || !target_R.allFinite() ||
+        target_directions.rows() != dof || n_dirs <= 0 ||
+        !target_directions.allFinite() || candidates.cols() != dof ||
+        n_cand <= 0 || !candidates.allFinite() ||
+        !std::isfinite(candidate_noise_variance) ||
+        candidate_noise_variance < 0.0 || !std::isfinite(curvature_weight) ||
+        curvature_weight < 0.0 || !std::isfinite(gradient_weight) ||
+        gradient_weight < 0.0 || R_matrix.rows() != n_train * (dof + 1))
+        return false;
+
+    const double sf2 = sexpat_cov_func->getMagnSigma2();
+    const double s2 = outputVarianceScaleSquared();
+    const double noise_norm =
+        physicalToTrainingNoiseVariance(candidate_noise_variance);
+    const bool has_curv_obs = hasCurvatureObservations();
+
+    // Precompute training descriptor jets once.
+    std::vector<DescriptorJet> train_jets;
+    if (has_curv_obs) {
+        train_jets = curvature_conditioning_->train_eg_jets;
+    } else {
+        train_jets.reserve(static_cast<std::size_t>(n_train));
+        for (Eigen::Index i = 0; i < n_train; ++i) {
+            train_jets.push_back(evaluateSexpatDescriptorJet(
+                train_R.row(i), nullptr, *sexpat_cov_func));
+        }
+    }
+
+    // Build target curvature jets and base posterior projection ONCE.
+    std::vector<DescriptorJet> target_jets;
+    std::vector<CurvatureObservationKind> target_kinds;
+    target_jets.reserve(static_cast<std::size_t>(n_dirs));
+    target_kinds.reserve(static_cast<std::size_t>(n_dirs));
+    for (Eigen::Index k = 0; k < n_dirs; ++k) {
+        const Eigen::VectorXd dir = target_directions.col(k);
+        target_jets.push_back(
+            evaluateSexpatDescriptorJet(target_R, &dir, *sexpat_cov_func));
+        target_kinds.push_back(target_kind);
+    }
+
+    const Eigen::MatrixXd K_eg_T = assembleEgCurvatureCrossCovariance(
+        train_jets, target_jets, target_kinds, sf2);
+    Eigen::MatrixXd W_T;
+    if (!solveBaseCovarianceColumns(K_eg_T, W_T)) return false;
+
+    const Eigen::MatrixXd K_T_T = assembleCurvatureCovariance(
+        target_jets, target_kinds, target_jets, target_kinds, sf2);
+    Eigen::MatrixXd Sigma_T = K_T_T - K_eg_T.transpose() * W_T;
+    Eigen::MatrixXd Z_T;
+    if (has_curv_obs) {
+        const auto& state = *curvature_conditioning_;
+        const Eigen::MatrixXd K_obs_T = assembleCurvatureCovariance(
+            state.obs_jets, state.obs_kinds, target_jets, target_kinds, sf2);
+        const Eigen::MatrixXd C0_obs_T =
+            K_obs_T - state.W_eg.transpose() * K_eg_T;
+        Z_T = state.llt.matrixL().solve(C0_obs_T);
+        Sigma_T.noalias() -= Z_T.transpose() * Z_T;
+    }
+    const double target_curv_var_norm = std::max(0.0, Sigma_T.trace());
+
+    // Optional target gradient block (for joint NeST-BO gradient + curvature).
+    const bool include_gradient = gradient_weight > 0.0;
+    EigenMatrix target_rows;
+    Eigen::VectorXd target_indices;
+    EigenMatrix K_eg_Gt;
+    Eigen::MatrixXd W_Gt;
+    Eigen::MatrixXd Z_Gt;
+    double target_grad_var_norm = 0.0;
+    aux::AuxiliaryFunctionality aux_fn;
+    if (include_gradient) {
+        aux_fn.assembleMatrixOfRepetitiveCoordinates(target_R, target_rows,
+                                                     target_indices);
+        EigenMatrix K_eg_target_full, K_target_prior;
+        evaluateCovarianceMatrix(R_matrix, target_rows, R_indices,
+                                 target_indices, K_eg_target_full, true);
+        evaluateCovarianceMatrix(target_rows, target_rows, target_indices,
+                                 target_indices, K_target_prior, true);
+        K_eg_Gt = K_eg_target_full.rightCols(dof);
+        if (!solveBaseCovarianceColumns(K_eg_Gt, W_Gt)) return false;
+        Eigen::MatrixXd Sigma_Gt = K_target_prior.bottomRightCorner(dof, dof) -
+                                   K_eg_Gt.transpose() * W_Gt;
+        if (has_curv_obs) {
+            const auto& state = *curvature_conditioning_;
+            const DescriptorJet target_eg_jet = evaluateSexpatDescriptorJet(
+                target_R, nullptr, *sexpat_cov_func);
+            const Eigen::MatrixXd K_target_obs =
+                assembleEgCurvatureCrossCovariance(
+                    {target_eg_jet}, state.obs_jets, state.obs_kinds, sf2);
+            const Eigen::MatrixXd C0_obs_Gt =
+                K_target_obs.bottomRows(dof).transpose() -
+                state.W_eg.transpose() * K_eg_Gt;
+            Z_Gt = state.llt.matrixL().solve(C0_obs_Gt);
+            Sigma_Gt.noalias() -= Z_Gt.transpose() * Z_Gt;
+        }
+        target_grad_var_norm = std::max(0.0, Sigma_Gt.trace());
+    }
+
+    scores_out.resize(static_cast<std::size_t>(n_cand));
+    for (Eigen::Index m = 0; m < n_cand; ++m) {
+        Coord cand_R(1, dof);
+        cand_R.row(0) = candidates.row(m);
+
+        EigenMatrix cand_rows;
+        Eigen::VectorXd cand_indices;
+        aux_fn.assembleMatrixOfRepetitiveCoordinates(cand_R, cand_rows,
+                                                     cand_indices);
+        EigenMatrix K_eg_cand, K_cand_prior;
+        evaluateCovarianceMatrix(R_matrix, cand_rows, R_indices, cand_indices,
+                                 K_eg_cand, true);
+        evaluateCovarianceMatrix(cand_rows, cand_rows, cand_indices,
+                                 cand_indices, K_cand_prior, true);
+
+        Eigen::MatrixXd W_cand;
+        if (!solveBaseCovarianceColumns(K_eg_cand, W_cand)) return false;
+        Eigen::MatrixXd Sigma_cand =
+            K_cand_prior - K_eg_cand.transpose() * W_cand;
+
+        const DescriptorJet cand_jet =
+            evaluateSexpatDescriptorJet(cand_R, nullptr, *sexpat_cov_func);
+        const Eigen::MatrixXd K_cand_T = assembleEgCurvatureCrossCovariance(
+            {cand_jet}, target_jets, target_kinds, sf2);
+        Eigen::MatrixXd Sigma_T_cand =
+            K_cand_T.transpose() - W_T.transpose() * K_eg_cand;
+
+        Eigen::MatrixXd Z_cand;
+        if (has_curv_obs) {
+            const auto& state = *curvature_conditioning_;
+            const Eigen::MatrixXd K_cand_obs =
+                assembleEgCurvatureCrossCovariance({cand_jet}, state.obs_jets,
+                                                   state.obs_kinds, sf2);
+            const Eigen::MatrixXd C0_obs_cand =
+                K_cand_obs.transpose() - state.W_eg.transpose() * K_eg_cand;
+            Z_cand = state.llt.matrixL().solve(C0_obs_cand);
+            Sigma_cand.noalias() -= Z_cand.transpose() * Z_cand;
+            Sigma_T_cand.noalias() -= Z_T.transpose() * Z_cand;
+        }
+
+        const auto curv_red = jointObservationVarianceReduction(
+            Sigma_cand, Sigma_T_cand, target_curv_var_norm, noise_norm);
+        if (!curv_red.has_value()) return false;
+
+        CurvatureAcquisitionScore score;
+        score.curvature_variance_reduction = s2 * curv_red->variance_reduction;
+        score.target_curvature_variance = s2 * target_curv_var_norm;
+
+        if (include_gradient) {
+            EigenMatrix K_target_cand;
+            evaluateCovarianceMatrix(target_rows, cand_rows, target_indices,
+                                     cand_indices, K_target_cand, true);
+            Eigen::MatrixXd Sigma_Gt_cand =
+                K_target_cand.bottomRows(dof) - W_Gt.transpose() * K_eg_cand;
+            if (has_curv_obs)
+                Sigma_Gt_cand.noalias() -= Z_Gt.transpose() * Z_cand;
+            const auto grad_red = jointObservationVarianceReduction(
+                Sigma_cand, Sigma_Gt_cand, target_grad_var_norm, noise_norm);
+            if (!grad_red.has_value()) return false;
+            score.gradient_variance_reduction =
+                s2 * grad_red->variance_reduction;
+            score.target_gradient_variance = s2 * target_grad_var_norm;
+        }
+        score.total_score =
+            curvature_weight * score.curvature_variance_reduction +
+            gradient_weight * score.gradient_variance_reduction;
+        scores_out[static_cast<std::size_t>(m)] = score;
+    }
+    return true;
 }
 
 }  // namespace gpr

@@ -128,6 +128,17 @@ struct DescriptorJet {
     const std::vector<DescriptorJet>& right_jets,
     const std::vector<CurvatureObservationKind>& right_kinds, double sf2);
 
+/// Exact one-step lookahead variance-reduction score for a candidate (E, G)
+/// oracle evaluation targeting curvature (and optionally gradient) channels at
+/// a target geometry.
+struct CurvatureAcquisitionScore {
+    double curvature_variance_reduction = 0.0;
+    double target_curvature_variance = 0.0;
+    double gradient_variance_reduction = 0.0;
+    double target_gradient_variance = 0.0;
+    double total_score = 0.0;
+};
+
 /// Exact Schur-complement state attached to a factored [E; G] GP posterior.
 struct CurvatureConditionedState {
     std::uint64_t base_factor_epoch = 0;

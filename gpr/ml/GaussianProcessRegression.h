@@ -1235,6 +1235,25 @@ public:
     void clearCurvatureObservations();
     [[nodiscard]] bool hasCurvatureObservations() const noexcept;
     [[nodiscard]] double curvatureConditioningConditionNumber() const noexcept;
+    /// Exact analytic posterior variance Var[v^T H(R) v | D] in physical units
+    /// (zero finite-difference stencil; includes active curvature
+    /// conditioning).
+    [[nodiscard]] double calculateDirectionalCurvatureVariance(
+        const Coord& R, const Eigen::VectorXd& direction);
+    /// Exact analytic posterior covariance Cov[H(R) v | D] (dof x dof) in
+    /// physical units (includes active curvature conditioning).
+    [[nodiscard]] bool calculateHvpPosteriorCovariance(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::MatrixXd& covariance_out);
+    /// Hessian-aware one-step lookahead acquisition: scores candidate (E, G)
+    /// oracle geometries by exact Schur-complement reduction in target
+    /// curvature (and optional target gradient) posterior variance.
+    [[nodiscard]] bool scoreCurvatureLookaheadCandidates(
+        const Coord& target_R, const Eigen::MatrixXd& target_directions,
+        CurvatureObservationKind target_kind, const Coord& candidates,
+        double candidate_noise_variance,
+        std::vector<CurvatureAcquisitionScore>& scores_out,
+        double curvature_weight = 1.0, double gradient_weight = 0.0);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
