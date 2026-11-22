@@ -1477,28 +1477,30 @@ InternalCoordinateChart::InternalCoordinateChart(
     // does not square B's condition number. Only the compact R factor is
     // dense for the final SVD; this retains the dense-SVD rank cutoff while
     // keeping the primitive-by-Cartesian Wilson matrix sparse.
-    using SparseMatrix = Eigen::SparseMatrix<double>;
-    SparseMatrix wilson(static_cast<Eigen::Index>(primitives.size()), n);
+    SparseWilsonMatrix wilson(static_cast<Eigen::Index>(primitives.size()), n);
     wilson.setFromTriplets(entries.begin(), entries.end());
-    Eigen::SparseQR<SparseMatrix, Eigen::COLAMDOrdering<int>> qr;
-    qr.setPivotThreshold(std::numeric_limits<double>::min());
-    qr.compute(wilson);
-    if (qr.info() != Eigen::Success) return;
-    const Eigen::Index compact_rows = std::min(wilson.rows(), wilson.cols());
+    anchor_qr_.setPivotThreshold(std::numeric_limits<double>::min());
+    anchor_qr_.compute(wilson);
+    if (anchor_qr_.info() != Eigen::Success) return;
+    compact_qr_rows_ = std::min(wilson.rows(), wilson.cols());
     const Eigen::MatrixXd r =
-        Eigen::MatrixXd(qr.matrixR().topRows(compact_rows));
+        Eigen::MatrixXd(anchor_qr_.matrixR().topRows(compact_qr_rows_));
     if (r.size() == 0 || !r.allFinite()) return;
-    Eigen::JacobiSVD<Eigen::MatrixXd> svd(r, Eigen::ComputeThinV);
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(
+        r, Eigen::ComputeThinU | Eigen::ComputeThinV);
     svd.setThreshold(
         std::numeric_limits<double>::epsilon() *
         static_cast<double>(std::max(wilson.rows(), wilson.cols())));
     const Eigen::Index rank = svd.rank();
     if (rank <= 0) return;
-    tangent_basis_ = qr.colsPermutation() * svd.matrixV().leftCols(rank);
-    singular_values_ = svd.singularValues().head(rank);
-    if (!tangent_basis_.allFinite() || !singular_values_.allFinite()) {
+    tangent_basis_ =
+        anchor_qr_.colsPermutation() * svd.matrixV().leftCols(rank);
+    inverse_r_left_ = svd.matrixU().leftCols(rank).transpose();
+    inverse_r_left_.array().colwise() /=
+        svd.singularValues().head(rank).array();
+    if (!tangent_basis_.allFinite() || !inverse_r_left_.allFinite()) {
         tangent_basis_.resize(0, 0);
-        singular_values_.resize(0);
+        inverse_r_left_.resize(0, 0);
         return;
     }
     tangent_projector_.noalias() = tangent_basis_ * tangent_basis_.transpose();
@@ -1517,29 +1519,8 @@ Eigen::VectorXd InternalCoordinateChart::coordinates(
             delta(i) = std::remainder(delta(i), 2.0 * kPi);
         }
     }
-    // z = S^{-1} U^T delta = S^{-2} V^T B^T delta. B^T delta is a Cartesian
-    // vector, so the m left singular vectors are never stored.
-    const PairBox box(internal_coordinates_->cell());
-    Eigen::VectorXd bt_delta = Eigen::VectorXd::Zero(anchor_positions_.size());
-    Eigen::VectorXd gradient(anchor_positions_.size());
-    std::vector<Eigen::Index> unused;
-    SparseRow sparse;
-    for (Eigen::Index row = 0; row < delta.size(); ++row) {
-        primitiveGradient(primitives[static_cast<std::size_t>(row)],
-                          anchor_positions_, box, gradient);
-        harvestRow(primitives[static_cast<std::size_t>(row)], gradient, unused,
-                   false, sparse);
-        for (int i = 0; i < sparse.nnz; ++i) {
-            bt_delta(sparse.column[static_cast<std::size_t>(i)]) +=
-                sparse.value[static_cast<std::size_t>(i)] * delta(row);
-        }
-    }
-    Eigen::VectorXd chart = tangent_basis_.transpose() * bt_delta;
-    for (Eigen::Index mode = 0; mode < chart.size(); ++mode) {
-        const double sigma = singular_values_(mode);
-        chart(mode) /= sigma * sigma;
-    }
-    return chart;
+    const Eigen::VectorXd qt_delta = anchor_qr_.matrixQ().adjoint() * delta;
+    return inverse_r_left_ * qt_delta.head(compact_qr_rows_);
 }
 
 Eigen::MatrixXd InternalCoordinateChart::jacobian(
@@ -1551,33 +1532,32 @@ Eigen::MatrixXd InternalCoordinateChart::jacobian(
             "internal coordinate chart positions have invalid shape or values");
     const Eigen::Index n = anchor_positions_.size();
     const PairBox box(internal_coordinates_->cell());
-    Eigen::MatrixXd cross = Eigen::MatrixXd::Zero(n, n);
-    Eigen::VectorXd gradient_anchor(n);
+    std::vector<Eigen::Triplet<double>> entries;
+    entries.reserve(12 * internal_coordinates_->primitives().size());
     Eigen::VectorXd gradient_query(n);
     std::vector<Eigen::Index> unused;
-    SparseRow left;
     SparseRow right;
-    for (const auto& primitive: internal_coordinates_->primitives()) {
-        primitiveGradient(primitive, anchor_positions_, box, gradient_anchor);
+    const auto& primitives = internal_coordinates_->primitives();
+    for (Eigen::Index row = 0;
+         row < static_cast<Eigen::Index>(primitives.size()); ++row) {
+        const auto& primitive = primitives[static_cast<std::size_t>(row)];
         primitiveGradient(primitive, positions, box, gradient_query);
-        harvestRow(primitive, gradient_anchor, unused, false, left);
         harvestRow(primitive, gradient_query, unused, false, right);
-        for (int i = 0; i < left.nnz; ++i) {
-            const Eigen::Index row = left.column[static_cast<std::size_t>(i)];
-            const double value = left.value[static_cast<std::size_t>(i)];
-            for (int j = 0; j < right.nnz; ++j) {
-                cross(row, right.column[static_cast<std::size_t>(j)]) +=
-                    value * right.value[static_cast<std::size_t>(j)];
-            }
+        for (int i = 0; i < right.nnz; ++i) {
+            entries.emplace_back(row, right.column[static_cast<std::size_t>(i)],
+                                 right.value[static_cast<std::size_t>(i)]);
         }
     }
-    // dz/dx = S^{-2} V^T B0^T B(x). At the anchor this is V^T.
-    Eigen::MatrixXd chart = tangent_basis_.transpose() * cross;
-    for (Eigen::Index mode = 0; mode < chart.rows(); ++mode) {
-        const double sigma = singular_values_(mode);
-        chart.row(mode) /= sigma * sigma;
+    SparseWilsonMatrix wilson(static_cast<Eigen::Index>(primitives.size()), n);
+    wilson.setFromTriplets(entries.begin(), entries.end());
+    Eigen::MatrixXd qt_wilson(compact_qr_rows_, n);
+    for (Eigen::Index column = 0; column < n; ++column) {
+        const Eigen::VectorXd dense_column(wilson.col(column));
+        const Eigen::VectorXd transformed =
+            anchor_qr_.matrixQ().adjoint() * dense_column;
+        qt_wilson.col(column) = transformed.head(compact_qr_rows_);
     }
-    return chart;
+    return inverse_r_left_ * qt_wilson;
 }
 
 Eigen::MatrixXd constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)

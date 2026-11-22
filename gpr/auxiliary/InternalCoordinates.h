@@ -6,6 +6,7 @@
 #define GPR_AUXILIARY_INTERNALCOORDINATES_H_
 
 #include <Eigen/Dense>
+#include <Eigen/SparseQR>
 #include <array>
 #include <memory>
 #include <stdexcept>
@@ -359,13 +360,18 @@ public:
         const Eigen::VectorXd& positions) const override;
 
 private:
+    using SparseWilsonMatrix = Eigen::SparseMatrix<double>;
+    using SparseWilsonQr =
+        Eigen::SparseQR<SparseWilsonMatrix, Eigen::COLAMDOrdering<int>>;
+
     std::shared_ptr<const InternalCoordinateSet> internal_coordinates_;
     Eigen::VectorXd anchor_positions_;
     Eigen::VectorXd anchor_internal_values_;
-    /// Singular values of the anchor Wilson matrix, aligned with the
-    /// columns of ~tangent_basis_~. The left singular vectors are applied
-    /// as B^T without being stored.
-    Eigen::VectorXd singular_values_;
+    SparseWilsonQr anchor_qr_;
+    Eigen::Index compact_qr_rows_ = 0;
+    /// S^-1 U_R^T from the compact R factor's SVD. Applying the sparse QR
+    /// factor's Q^T first gives S^-1 U^T without forming B^T or a Gram matrix.
+    Eigen::MatrixXd inverse_r_left_;
     Eigen::MatrixXd tangent_basis_;
     Eigen::MatrixXd tangent_projector_;
 };
