@@ -1097,11 +1097,19 @@ def status_name(status: int) -> str:
     ...
 
 def neb_request_index_certificate(enable: bool, step: float = 0.0) -> None:
-    """Request that the next NEB search on this thread certify the stopped band."""
+    """Request that the next NEB search on this thread certify the stopped band.
+
+    On the periodic band searches a nonzero ``step`` takes precedence over
+    ``LocalBandConfig.certificate_step``."""
     ...
 
 def neb_request_sidpp(enable: bool) -> None:
-    """Select SIDPP or classic IDPP for the next NEB search on this thread."""
+    """Select SIDPP or classic IDPP for the next NEB search on this thread.
+
+    The periodic band searches take the initializer from
+    ``PeriodicBandConfig.initial`` alone, so the request has no effect on them.
+    ``gp_neb`` and ``run_ocineb`` take theirs from ``GPNEBConfig.use_sidpp``;
+    they discard a pending SIDPP request."""
     ...
 
 def neb_search_potential(
