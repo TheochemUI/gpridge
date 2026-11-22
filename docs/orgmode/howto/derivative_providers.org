@@ -68,10 +68,22 @@ balances the \(O(h^2)\) truncation error of a centred difference against the
 \(O(\epsilon/h)\) roundoff. It divides by the displacement that the double
 precision representation actually gives. For a product it differences along
 \(u=v/\|v\|\), uses
-\(h=h_0/\max_j(|u_j|/\max(|x_j|,s_j))\), and multiplies by \(\|v\|\). This
-weights each characteristic scale by how much the direction moves its
-coordinate. A zero or non-finite direction is rejected by every provider
-without a callback evaluation.
+\(h=(h_0/M)\max\bigl(1,\sqrt[3]{\|x\|_2 M/4}\bigr)\) with
+\(M=\max_j(|u_j|/\max(|x_j|,s_j))\), and multiplies by \(\|v\|\). The base
+step \(h_0/M\) weights each characteristic scale by how much the direction
+moves its coordinate. The factor in front raises it when the large coordinates
+carry little of the direction, where the displacement of a large coordinate
+would fall below the spacing of its floating-point numbers and the stencil
+would drop it. It is the minimiser
+\(h_r=\sqrt[3]{\epsilon\|x\|_2/(4M^2)}\) of the truncation error
+\((hM)^2\) plus the rounding error \(\epsilon\|x\|_2/(2h)\) of the
+displacement, written relative to the base step at the default \(h_0\). That
+rounding error belongs to the whole vector, so the step is continuous in
+\(u\) and a small component of \(v\) on a coordinate of order one does not
+change it. The step is proportional to =relativeStep=, so a stencil at
+\(2h_0\) takes twice the step. The derivation is in
+=docs/design/derivative-provider.md=. A zero or non-finite direction is
+rejected by every provider without a callback evaluation.
 
 The standalone scale and step helpers have non-throwing overloads that write
 to a =double&= result and accept an optional =std::string* reason=. They return
