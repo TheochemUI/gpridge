@@ -1879,6 +1879,92 @@ TEST(CapiRowsAgreeAndWarmRefit, WallClockStopRestoresAnAppendedPosterior)
     EXPECT_GE(stopped, 1);
 }
 
+// A warm refit whose covariance factorization fails after
+// updateModelWithFullData bumps factorEpoch() must report GPR_ERR_OPTIMIZER and
+// restore the retained state rather than committing the unfactored posterior
+// and resetting evidence.
+TEST(CapiRowsAgreeAndWarmRefit, FailedFactorizationRefusesAndRestoresTheModel)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = 2;
+    CountingDimerOracle oracle;
+    double train_R[n_train * n_coords] = {};
+    double train_E[n_train] = {};
+    double train_G[n_train * n_coords] = {};
+    const double distances[n_train] = {0.95, 1.35};
+    for (int row = 0; row < n_train; ++row) {
+        oracle.row(distances[row], train_R + row * n_coords, train_E + row,
+                   train_G + row * n_coords);
+    }
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 2;
+    config.sigma2 = 0.0;
+    config.jitter_sigma2 = 0.0;
+    config.magn_sigma2 = 1.0;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    model->model->setHssvdBackend(false);
+    ASSERT_EQ(gpr_model_train_checked(model, train_R, n_train * n_coords,
+                                      train_E, n_train, train_G,
+                                      n_train * n_coords, n_train, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_TRUE(model->model->isDecomposedSuccessfully());
+
+    double probe_R[n_coords] = {};
+    double probe_E = 0.0;
+    double probe_G[n_coords] = {};
+    oracle.row(1.15, probe_R, &probe_E, probe_G);
+    double surprise_E = 0.0, sd = 0.0;
+    double surprise_G[n_coords] = {};
+    energy_surprise_row(model, probe_R, std::sqrt(2.5), &surprise_E, surprise_G,
+                        &sd);
+    int verdict = -7;
+    double evidence = -7.0;
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  model, probe_R, n_coords, &surprise_E, 1, surprise_G,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    ASSERT_NEAR(evidence, 0.75, 1.0e-9);
+
+    ObservedModel before;
+    observe(model, &before);
+
+    // Duplicate geometries with near-constant energies scale magnSigma2 up so
+    // the rescue jitter ceiling (1e-6) cannot stabilize the singular matrix.
+    double singular_R[n_train * n_coords] = {};
+    double singular_G[n_train * n_coords] = {};
+    for (int row = 0; row < n_train; ++row) {
+        std::memcpy(singular_R + row * n_coords, train_R,
+                    n_coords * sizeof(double));
+        std::memcpy(singular_G + row * n_coords, train_G,
+                    n_coords * sizeof(double));
+    }
+    const double singular_E[n_train] = {0.0, 1.0e-15};
+
+    const int status = gpr_model_train_warm_checked(
+        model, singular_R, n_train * n_coords, singular_E, n_train, singular_G,
+        n_train * n_coords, n_train, n_coords);
+    EXPECT_EQ(status, GPR_ERR_OPTIMIZER) << gpr_last_error();
+    EXPECT_NE(std::string(gpr_last_error()).find("factorization"),
+              std::string::npos)
+        << gpr_last_error();
+    EXPECT_TRUE(model->model->isDecomposedSuccessfully());
+
+    ObservedModel after;
+    observe(model, &after);
+    expect_same_model(before, after);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 // The predictive variance of this interface carries the noise, so a spread
 // is never exactly zero here. An energy of 1e200 is finite but its squared
 // ratio to the spread is not, a force error of 1e200 likewise has no finite

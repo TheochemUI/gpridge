@@ -1929,11 +1929,14 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
     gpr_train_phase_reset();
     gp.setHyperparameters(obs, model->atoms_config, false, false, false);
     gp.optimize(obs);
-    if (gp.factorEpoch() == posterior_before) {
+    if (gp.factorEpoch() == posterior_before ||
+        !gp.isDecomposedSuccessfully()) {
         const std::string cause =
             gp.wallClockLimitReached()
                 ? "on the wall-clock limit"
-                : std::string("(") + gp.lastFitStopReason() + ")";
+                : (!gp.isDecomposedSuccessfully()
+                       ? "because covariance factorization failed"
+                       : std::string("(") + gp.lastFitStopReason() + ")");
         gp.restoreRefitState(restore_point, model->training_data);
         return fail(GPR_ERR_OPTIMIZER,
                     ("warm refit stopped " + cause +
