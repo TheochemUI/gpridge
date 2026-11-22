@@ -365,7 +365,7 @@ bool GaussianProcessRegression::applyCurvatureConditioningToHessianMatrix(
             state.obs_kinds, sf2);
         hessian.col(j).noalias() += state.y_scale * (K_hvp_obs * state.gamma);
     }
-    hessian = 0.5 * (hessian + hessian.transpose());
+    hessian =  0.5 * (hessian + hessian.transpose()).eval();
     return hessian.allFinite();
 }
 
@@ -474,7 +474,7 @@ bool GaussianProcessRegression::calculateHvpPosteriorCovariance(
         const Eigen::MatrixXd Z = state.llt.matrixL().solve(C0);
         cov.noalias() -= Z.transpose() * Z;
     }
-    cov = 0.5 * (cov + cov.transpose());
+    cov =  0.5 * (cov + cov.transpose()).eval();
     cov *= outputVarianceScaleSquared();
     if (!cov.allFinite()) return false;
     covariance_out = std::move(cov);

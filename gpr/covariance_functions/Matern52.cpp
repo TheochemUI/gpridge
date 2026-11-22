@@ -402,7 +402,7 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
                                            hessian.col(c));
             }
         }
-        hessian = 0.5 * (hessian + hessian.transpose());
+        hessian = 0.5 * (hessian + hessian.transpose()).eval();
         return hessian.allFinite();
     };
 }

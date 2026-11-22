@@ -2735,7 +2735,7 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
             if (scale != 1.0) hessian *= scale;
             if (!prior_pairs.empty())
                 priors::addPriorHessianPairsMatrix(prior_pairs, hessian);
-            hessian = 0.5 * (hessian + hessian.transpose());
+            hessian =  0.5 * (hessian + hessian.transpose()).eval();
             return hessian.allFinite();
         }
     }
@@ -2769,7 +2769,7 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
                 if (hasCurvatureObservations() &&
                     !applyCurvatureConditioningToHessianMatrix(R, hessian))
                     return false;
-                hessian = 0.5 * (hessian + hessian.transpose());
+                hessian =  0.5 * (hessian + hessian.transpose()).eval();
                 return hessian.allFinite();
             }
         }
@@ -2779,7 +2779,7 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
     if (!block_action(Eigen::MatrixXd::Identity(dof, dof), hessian) ||
         hessian.rows() != dof || hessian.cols() != dof || !hessian.allFinite())
         return false;
-    hessian = 0.5 * (hessian + hessian.transpose());
+    hessian =  0.5 * (hessian + hessian.transpose()).eval();
     return hessian.allFinite();
 }
 

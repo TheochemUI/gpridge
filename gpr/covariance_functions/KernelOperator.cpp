@@ -194,7 +194,7 @@ KernelOperator::MeanHessianMatrixFunction makeKernelMeanHessianMatrix(
             hessian.rows() != dof || hessian.cols() != dof ||
             !hessian.allFinite())
             return false;
-        hessian = 0.5 * (hessian + hessian.transpose());
+        hessian = 0.5 * (hessian + hessian.transpose()).eval();
         return hessian.allFinite();
     };
 }
@@ -353,7 +353,7 @@ KernelOperator::MeanHessianMatrixFunction Sum::prepareMeanHessianMatrix(
             result += term.cast<long double>();
         }
         hessian = result.cast<double>();
-        hessian = 0.5 * (hessian + hessian.transpose());
+        hessian = 0.5 * (hessian + hessian.transpose()).eval();
         return hessian.allFinite();
     };
 }

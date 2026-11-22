@@ -569,7 +569,7 @@ bool RFFModel::assembleMeanHessian(const PreparedMeanHessian& prepared,
     hessian.noalias() = prepared.WJ.transpose() * weighted;
     InverseDistanceDescriptor::addWeightedPairCurvatureMatrix(
         prepared.pair_curvature_blocks, hessian);
-    hessian = 0.5 * (hessian + hessian.transpose());
+    hessian = 0.5 * (hessian + hessian.transpose()).eval();
     return hessian.allFinite();
 }
 
