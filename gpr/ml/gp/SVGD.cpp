@@ -90,8 +90,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
     // leaves that factor behind. Curvature for the next mixture is the
     // Hessian at the caller's theta, so rebuild that factor first.
     if (R_matrix.rows() > 0 && R_indices.size() == R_matrix.rows())
-        is_decomposed_succesfully =
-            decomposeCovarianceMatrix(R_matrix, R_indices);
+        is_decomposed_succesfully = decomposeForFittedTargets();
     // Predict using SVGD particles as a uniformly weighted mixture.
     LaplaceINLA local_laplace;
     if (!fitLaplaceFromScratch(local_laplace)) {
@@ -268,8 +267,7 @@ GaussianProcessRegression::calculateSvgdMixtureMeanHessianVector(
         laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
                                          lik_gaussian.get());
         if (R_matrix.rows() > 0 && R_indices.size() == R_matrix.rows())
-            is_decomposed_succesfully =
-                decomposeCovarianceMatrix(R_matrix, R_indices);
+            is_decomposed_succesfully = decomposeForFittedTargets();
         LaplaceINLA local_laplace;
         laplace::SteinVariational local_svgd;
         if (fitLaplaceFromScratch(local_laplace) &&

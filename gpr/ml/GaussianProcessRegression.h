@@ -3308,6 +3308,16 @@ protected:
     bool decomposeCovarianceMatrix(const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind);
 
+    /**
+     * @brief Factor the fitted design at the current hyperparameters and
+     * leave the posterior weights those of the fitted targets.
+     *
+     * A device posterior is conditioned on placeholder zero targets by
+     * decomposeCovarianceMatrix; reading its weights before the fitted
+     * targets are set would give a zero mean and a zero Hessian.
+     */
+    bool decomposeForFittedTargets();
+
 public:
     /**
      * @brief Set GP parameters.

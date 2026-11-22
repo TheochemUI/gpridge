@@ -671,6 +671,46 @@ TEST(HssvdCholeskyAgreement, SvgdMapFallbackMeanHessianMatchesRichardson)
         /*fewer_training_applies_than_a_potential=*/false);
 }
 
+TEST(HssvdCholeskyAgreement, SvgdFallbackHessianLeavesTheMapPosteriorIntact)
+{
+    // The fit is rejected for this design, so the Hessian is the MAP mean's.
+    // Re-factoring the design for the fit must leave the posterior weights
+    // those of the fitted targets: a device posterior that kept the
+    // placeholder zero targets would read as a zero mean and a zero
+    // Hessian, and the next prediction would be corrupted.
+    auto cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, trainingSet(), cfg, /*hssvd=*/false);
+    const auto query = queryAt(2.5);
+    gpr::Observation before;
+    before.R = query;
+    gp.calculatePotentialDispatched(before);
+    ASSERT_GT(before.G.cwiseAbs().maxCoeff(), 0.0);
+
+    gp.setUncertaintyMode(gpr::UncertaintyMode::SVGD);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+    direction(3) = 1.0;
+    Eigen::VectorXd action;
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        SCOPED_TRACE(repeat);
+        ASSERT_TRUE(
+            gp.calculateMeanHessianVectorDispatched(query, direction, action));
+        EXPECT_GT(action.cwiseAbs().maxCoeff(), 0.0);
+    }
+
+    gpr::Observation after;
+    after.R = query;
+    gp.calculatePotentialDispatched(after);
+    EXPECT_EQ(after.E, before.E);
+    EXPECT_EQ(after.G, before.G);
+    gpr::Observation map;
+    map.R = query;
+    gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+    gp.calculatePotentialDispatched(map);
+    EXPECT_EQ(after.E, map.E);
+    EXPECT_EQ(after.G, map.G);
+}
+
 TEST(HssvdCholeskyAgreement, BmaMeanHessianMatchesRichardson)
 {
     auto cfg = twoAtomConfig();
