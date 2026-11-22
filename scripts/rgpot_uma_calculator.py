@@ -13,6 +13,29 @@ import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
 
 
+def _single_thread_torch() -> None:
+    """Set one intra-op and one inter-op thread on the C++ torch in the process.
+
+    The engine has loaded libtorch_cpu, so opening it again by name returns
+    that library. at::set_num_threads and at::set_num_interop_threads are its
+    exported C++ entry points; the inter-op count can only be set before the
+    pool starts, as with torch.set_num_interop_threads.
+    """
+    library = ctypes.CDLL("libtorch_cpu.so")
+    set_threads = library._ZN2at15set_num_threadsEi
+    set_threads.argtypes = [ctypes.c_int]
+    set_threads.restype = None
+    set_threads(1)
+    get_interop = library._ZN2at23get_num_interop_threadsEv
+    get_interop.argtypes = []
+    get_interop.restype = ctypes.c_int
+    if get_interop() != 1:
+        set_interop = library._ZN2at23set_num_interop_threadsEi
+        set_interop.argtypes = [ctypes.c_int]
+        set_interop.restype = None
+        set_interop(1)
+
+
 class UmaEngineCalculator(Calculator):
     """Evaluate an AOTI package with the same native oracle as gprn/gprd."""
 
@@ -34,11 +57,16 @@ class UmaEngineCalculator(Calculator):
 
         # Importing torch first binds the engine to the Python process's
         # torch ABI. Its reductions use the campaign's single-thread policy.
-        import torch
-
-        torch.set_num_threads(1)
-        if torch.get_num_interop_threads() != 1:
-            torch.set_num_interop_threads(1)
+        # An engine built against a C++ torch (an installed module) needs no
+        # Python torch; the policy is then set on the torch the engine loads.
+        try:
+            import torch
+        except ImportError:
+            torch = None
+        else:
+            torch.set_num_threads(1)
+            if torch.get_num_interop_threads() != 1:
+                torch.set_num_interop_threads(1)
 
         self.model = str(Path(model).resolve(strict=True))
         self.engine = str(Path(engine).resolve(strict=True))
@@ -58,6 +86,8 @@ class UmaEngineCalculator(Calculator):
 
         self._library = ctypes.CDLL(self.engine)
         lib = self._library
+        if torch is None:
+            _single_thread_torch()
         lib.rgpot_engine_abi_version.argtypes = []
         lib.rgpot_engine_abi_version.restype = ctypes.c_int
         if lib.rgpot_engine_abi_version() != 1:
