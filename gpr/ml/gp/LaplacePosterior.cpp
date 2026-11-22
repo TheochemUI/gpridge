@@ -1150,6 +1150,14 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     image1.G = variance_out.G;
 }
 
+bool GaussianProcessRegression::disableLaplaceFactorsForTesting()
+{
+    if (!ensureLaplacePosterior() || !laplace_posterior_) return false;
+    for (auto& factor: laplace_posterior_->factors)
+        factor.valid = false;
+    return true;
+}
+
 GaussianProcessRegression::MixtureMeanHessianStatus
 GaussianProcessRegression::calculateLaplaceMixtureMeanHessianVector(
     const Coord& R, const Eigen::VectorXd& direction,

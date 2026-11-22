@@ -2489,6 +2489,10 @@ public:
     {
         force_factor_owner_laplace_mean_for_testing_ = value;
     }
+    /// Build the Laplace posterior if needed and mark every factor unusable,
+    /// so that a mixture Hessian finds no factor to contract. False when no
+    /// posterior can be built.
+    [[nodiscard]] bool disableLaplaceFactorsForTesting();
     void resetLaplaceMeanBlockPartitionCallsForTesting() const noexcept
     {
         laplace_mean_block_partition_calls_for_testing_ = 0;
