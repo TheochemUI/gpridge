@@ -1281,7 +1281,7 @@ GaussianProcessRegression::contractFactorMixtureMeanHessian(
                       mpiContext().comm);
     }
 #endif
-    if (status >= 2) return MixtureMeanHessianStatus::Refused;
+    if (status != 1) return MixtureMeanHessianStatus::Refused;
 #ifdef GPR_LINALG_SCALAPACK
     if (mpi_size > 1) {
         if (sum.size() > std::numeric_limits<int>::max())
