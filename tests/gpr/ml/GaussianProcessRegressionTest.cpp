@@ -18318,4 +18318,43 @@ TEST_F(HssvdVarianceCancellationTest,
     EXPECT_THROW((void)gpr_test::mpmathKernelSpectrum(eye), std::runtime_error);
 }
 
+TEST_F(HssvdVarianceCancellationTest,
+       VarianceScaleEnclosureRejectsNegativeOutputScale)
+{
+    using gpr::extended::DoubleDouble;
+    using gpr::extended::varianceScaleEnclosure;
+    using gpr::extended::WorkingReal;
+
+    for (const double bad_scale:
+         {-2.0, -1.0, -std::numeric_limits<double>::min(), -0.0, 0.0}) {
+        EXPECT_FALSE(varianceScaleEnclosure<DoubleDouble>(bad_scale, 1.0).valid)
+            << bad_scale;
+        EXPECT_FALSE(varianceScaleEnclosure<WorkingReal>(bad_scale, 1.0).valid)
+            << bad_scale;
+        if constexpr (gpr::extended::nativeLongDoubleIsExtended()) {
+            EXPECT_FALSE(
+                varianceScaleEnclosure<long double>(bad_scale, 1.0).valid)
+                << bad_scale;
+        }
+    }
+
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    const double saved_scale = this->outputScale();
+
+    gpr::Observation query;
+    query.R = this->R_matrix.topRows(1).leftCols(this->R_matrix.cols() - 1);
+    Eigen::RowVectorXd lo, hi;
+    ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+
+    this->setOutputScaleForTesting(-2.0);
+    EXPECT_FALSE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+    EXPECT_THROW((void)this->hssvdBasisForTesting().borderedNoiseReport(
+                     1.0e-4, -2.0, 1.0),
+                 std::runtime_error);
+
+    this->setOutputScaleForTesting(saved_scale);
+}
+
 }  // namespace gpr::tests
