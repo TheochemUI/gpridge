@@ -9,6 +9,7 @@
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <cmath>
+#include <mutex>
 #include <tuple>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
@@ -71,8 +72,16 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // hyperparameters then assemble the noiseless training kernel,
     // the cross-covariance to the query points, and the test diagonal.
     // BMA::predict adds the noise diagonal itself.
-    auto builder = [this, &R_mod, &R_mod_ind](double ls, double noise_var)
+    // BayesianModelAveraging::fit calls the builder from an OpenMP loop.
+    // The assembly reads the model's kernel, its sigma2 and its geometry
+    // caches, and a kernel cannot be copied per thread without copying the
+    // model, so the builds take turns. Each grid point's factorization and
+    // likelihood still run concurrently.
+    std::mutex kernel_state;
+    auto builder = [this, &R_mod, &R_mod_ind, &kernel_state](double ls,
+                                                             double noise_var)
         -> std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd> {
+        const std::lock_guard<std::mutex> lock(kernel_state);
         sexpat_cov_func->setLengthScale(ls);
         sigma2 = noise_var;
 
@@ -172,8 +181,11 @@ GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
                     n_noise);
 
         const Eigen::VectorXd y = energy_and_gradient;
-        auto train_only = [this](double ls, double noise_var)
+        // The fit calls this from an OpenMP loop; see runBMAGrid.
+        std::mutex kernel_state;
+        auto train_only = [this, &kernel_state](double ls, double noise_var)
             -> std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd> {
+            const std::lock_guard<std::mutex> lock(kernel_state);
             sexpat_cov_func->setLengthScale(ls);
             sigma2 = noise_var;
             EigenMatrix K_train;
