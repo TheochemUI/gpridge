@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = fcc3cd4fdeb601e48b5ebe33fdaf5d3d089c9894
+revision = fdf862ace9d504f438132c8745a30d214d00e8bf
 # fcc3cd4f stores Metatomic uncertainty as a variance (parent cc16c45c).
 # rgpot lands first. The pin below is otherwise the develop pin:
 # develop with the UMA device check: UmaPot refuses a device the AOTI
