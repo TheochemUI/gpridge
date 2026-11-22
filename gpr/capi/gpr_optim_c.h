@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 17
+#define GPR_C_ABI_MINOR 18
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -1296,7 +1296,7 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
                                    size_t G_len, int n_new, int n_coords);
 
 /**
- * @brief Refit on all rows from the fitted hyperparameters.
+ * @brief Refit on all rows from the fitted hyperparameters (ABI 1.18).
  *
  * Like gpr_model_train_checked, except that the optimizer starts at the
  * hyperparameters of the last fit instead of the data-derived defaults, as
@@ -1322,7 +1322,7 @@ typedef enum {
 } gpr_rows_verdict_t;
 
 /**
- * @brief Whether the fitted posterior explains measured rows.
+ * @brief Whether the fitted posterior explains measured rows (ABI 1.18).
  *
  * Each of the n_rows configurations R, its true energy E and its true energy
  * gradient G is compared with the posterior it would be appended to. A force

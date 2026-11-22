@@ -1,4 +1,4 @@
-The C API can now judge measured rows against a trained model before they are
+The C API (C ABI 1.18) can now judge measured rows against a trained model before they are
 appended (`gpr_model_rows_agree_checked`) and refit from the fitted
 hyperparameters instead of the data-derived defaults
 (`gpr_model_train_warm_checked`). The judgement extends the dimer's one-nat
