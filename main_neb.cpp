@@ -1142,8 +1142,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "determinants and Hutch++ traces on the pair-local Gram, which is "
      "never stored; the posterior after each fit is the dense factor, "
      "and the log says so. A miss of the estimator tolerance is a "
-     "reported NaN objective, not the dense solver. It also needs "
-     "--gp-hssvd false."},
+     "reported NaN objective, not the dense solver. It runs with the "
+     "default HS-SVD setting."},
     {"GP model", "--operator-allow-dense <bool>",
      "When the matrix-free estimate misses its tolerance, log a warning "
      "and evaluate that objective with the dense factor. Default false. "
