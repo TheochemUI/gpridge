@@ -2707,29 +2707,18 @@ NB_MODULE(_core, m) {
                             "model not trained; call optimize() first");
             }
             const Eigen::Index n_coords = positions.size();
-            if (n_coords <= 0) {
+            if (n_coords <= 0 || !positions.allFinite()) {
               raise_gpridge("InvalidArgumentError",
-                            "positions must be non-empty");
+                            "positions must be non-empty and finite");
             }
             gpr::FieldMatrixd query_R = positions.transpose();
-            auto action = gp.prepareMeanHessian(query_R);
-            if (!action) {
-              raise_gpridge("UnsupportedError",
-                            "mean Hessian operator unavailable for this model");
-            }
             Eigen::MatrixXd hessian(n_coords, n_coords);
-            Eigen::VectorXd direction = Eigen::VectorXd::Zero(n_coords);
-            Eigen::VectorXd column;
-            for (Eigen::Index j = 0; j < n_coords; ++j) {
-              direction.setZero();
-              direction(j) = 1.0;
-              if (!action(direction, column) || column.size() != n_coords) {
-                raise_gpridge("UnsupportedError",
-                              "mean Hessian action unavailable for this model");
-              }
-              hessian.col(j) = column;
+            if (!gp.predictMeanHessian(query_R, hessian) ||
+                hessian.rows() != n_coords || hessian.cols() != n_coords) {
+              raise_gpridge("UnsupportedError",
+                            "mean Hessian unavailable for this model");
             }
-            return 0.5 * (hessian + hessian.transpose());
+            return hessian;
           },
           "positions"_a,
           "Symmetric posterior-mean Hessian (n_coords x n_coords) at "
@@ -2744,10 +2733,12 @@ NB_MODULE(_core, m) {
                             "model not trained; call optimize() first");
             }
             const Eigen::Index n_coords = positions.size();
-            if (n_coords <= 0 || direction.size() != n_coords) {
+            if (n_coords <= 0 || direction.size() != n_coords ||
+                !positions.allFinite()) {
               raise_gpridge(
                   "InvalidArgumentError",
-                  "positions and direction must have matching non-zero length");
+                  "positions and direction must have matching non-zero length "
+                  "and positions must be finite");
             }
             gpr::FieldMatrixd query_R = positions.transpose();
             auto action = gp.prepareMeanHessian(query_R);

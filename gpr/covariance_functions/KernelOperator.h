@@ -181,6 +181,10 @@ makeKernelMeanHessianMatrix(std::shared_ptr<const KernelOperator> kernel,
                             const Eigen::MatrixXd& training,
                             const Eigen::VectorXd& weights);
 
+[[nodiscard]] KernelOperator::HessianBlockAction withMeanHessianBlockFallback(
+    KernelOperator::HessianBlockAction block_action,
+    KernelOperator::HessianAction vector_action, Eigen::Index dof);
+
 /// K = sum_i K_i on the same [E; G] layout.
 ///
 /// Nonnegative weights live on the summands, not on this operator and not

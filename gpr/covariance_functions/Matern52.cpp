@@ -142,6 +142,19 @@ void addNonAffineChartCurvature(const geometry::CoordinateChart& chart,
     out.noalias() += curvature.transpose() * gradient_q;
 }
 
+Eigen::MatrixXd nonAffineChartHessian(const geometry::CoordinateChart& chart,
+                                      const Eigen::VectorXd& position,
+                                      const Eigen::VectorXd& gradient_q,
+                                      Eigen::Index dof)
+{
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(dof, dof);
+    for (Eigen::Index c = 0; c < dof; ++c)
+        addNonAffineChartCurvature(chart, position, gradient_q,
+                                   Eigen::VectorXd::Unit(dof, c),
+                                   hessian.col(c));
+    return 0.5 * (hessian + hessian.transpose()).eval();
+}
+
 }  // namespace
 
 Matern52::Matern52(std::shared_ptr<const geometry::CoordinateChart> chart,
@@ -324,20 +337,18 @@ KernelOperator::MeanHessianBlockPreparation Matern52::prepareMeanHessianBlock(
         buildMatern52PreparedHessian(*chart, sf2, ls, basis->train_q,
                                      basis->train_b, basis->energy_weights,
                                      position, *state);
+        const Eigen::MatrixXd chart_hessian =
+            state->affine_chart ? Eigen::MatrixXd::Zero(dof, dof)
+                                : nonAffineChartHessian(*chart, position,
+                                                        state->gradient_q, dof);
         return
-            [chart, position, state = std::move(state), dof](
+            [chart_hessian, state = std::move(state), dof](
                 const Eigen::MatrixXd& directions, Eigen::MatrixXd& actions) {
                 if (directions.rows() != dof || directions.cols() == 0 ||
                     !directions.allFinite())
                     return false;
                 applyMatern52ChartHessianBlock(*state, directions, actions);
-                if (!state->affine_chart) {
-                    for (Eigen::Index c = 0; c < directions.cols(); ++c) {
-                        addNonAffineChartCurvature(
-                            *chart, position, state->gradient_q,
-                            directions.col(c), actions.col(c));
-                    }
-                }
+                actions.noalias() += chart_hessian * directions;
                 return actions.allFinite();
             };
     };
@@ -395,13 +406,9 @@ KernelOperator::MeanHessianMatrixFunction Matern52::prepareMeanHessianMatrix(
             -(DJ.array().colwise() * state.psi_vec.array()).matrix();
         hessian.noalias() += DJ.transpose() * d_weighted;
         hessian.noalias() += BJ.transpose() * b_weighted;
-        if (!state.affine_chart) {
-            for (Eigen::Index c = 0; c < dof; ++c) {
-                addNonAffineChartCurvature(*chart, position, state.gradient_q,
-                                           Eigen::VectorXd::Unit(dof, c),
-                                           hessian.col(c));
-            }
-        }
+        if (!state.affine_chart)
+            hessian.noalias() +=
+                nonAffineChartHessian(*chart, position, state.gradient_q, dof);
         hessian = 0.5 * (hessian + hessian.transpose()).eval();
         return hessian.allFinite();
     };

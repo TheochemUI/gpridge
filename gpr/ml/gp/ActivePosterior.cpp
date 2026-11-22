@@ -2657,33 +2657,24 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
             }
             if (block_action) {
                 auto fallback = prepareMeanHessian(R);
-                return [block_action = std::move(block_action),
-                        fallback = std::move(fallback), prior_pairs,
-                        curvature_hessian = std::move(curvature_hessian),
-                        dof](const Eigen::MatrixXd& directions,
-                             Eigen::MatrixXd& actions) {
-                    if (directions.rows() != dof || directions.cols() == 0 ||
-                        !directions.allFinite())
-                        return false;
-                    if (block_action(directions, actions)) {
+                auto structured =
+                    [block_action = std::move(block_action), prior_pairs,
+                     curvature_hessian = std::move(curvature_hessian),
+                     dof](const Eigen::MatrixXd& directions,
+                          Eigen::MatrixXd& actions) {
+                        if (directions.rows() != dof ||
+                            directions.cols() == 0 || !directions.allFinite())
+                            return false;
+                        if (!block_action(directions, actions)) return false;
                         if (!prior_pairs.empty())
                             actions += priors::applyPriorHessianPairs(
                                 prior_pairs, directions);
                         if (curvature_hessian.size() > 0)
                             actions.noalias() += curvature_hessian * directions;
                         return actions.allFinite();
-                    }
-                    if (!fallback) return false;
-                    actions.resize(dof, directions.cols());
-                    Eigen::VectorXd column;
-                    for (Eigen::Index c = 0; c < directions.cols(); ++c) {
-                        if (!fallback(directions.col(c), column) ||
-                            column.size() != dof || !column.allFinite())
-                            return false;
-                        actions.col(c) = column;
-                    }
-                    return actions.allFinite();
-                };
+                    };
+                return withMeanHessianBlockFallback(std::move(structured),
+                                                    std::move(fallback), dof);
             }
         }
     }

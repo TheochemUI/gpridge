@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "../../../gpr/auxiliary/InverseDistanceDescriptor.h"
@@ -16,6 +17,17 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 
 namespace {
+
+class KernelWithoutMeanHessian final : public gpr::KernelOperator {
+public:
+    Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left_positions,
+                                    const Eigen::MatrixXd& right_positions,
+                                    Eigen::Index, Eigen::Index) const override
+    {
+        return Eigen::MatrixXd::Zero(left_positions.rows(),
+                                     right_positions.rows());
+    }
+};
 
 gpr::AtomsConfiguration makeSystemConfig(bool with_frozen, bool periodic,
                                          double pair_cutoff = 0.0)
@@ -456,6 +468,75 @@ TEST(StructuredHessianTest, WeightedPairCurvatureBlocksMatchDirectionalHessian)
         EXPECT_NEAR((mat * dirs - out_dense).norm(), 0.0,
                     1.0e-13 * std::max(1.0, out_dense.norm()));
     }
+}
+
+TEST(StructuredHessianTest,
+     UnsupportedMeanHessianBlockUsesFiniteDifferenceFallback)
+{
+    constexpr Eigen::Index dof = 3;
+    gpr::Coord training(1, dof);
+    training << 0.1, -0.2, 0.4;
+    const Eigen::VectorXd weights = Eigen::VectorXd::Zero(dof + 1);
+    auto kernel = std::make_shared<KernelWithoutMeanHessian>();
+    const auto prepare =
+        gpr::makeKernelMeanHessianBlock(kernel, training, weights);
+    auto block_action = prepare(training.row(0).transpose());
+    ASSERT_TRUE(block_action);
+
+    Eigen::MatrixXd directions(dof, 2);
+    directions << 0.2, -0.7, 0.5, 0.3, -0.4, 0.8;
+    Eigen::MatrixXd actions;
+    EXPECT_FALSE(block_action(directions, actions));
+
+    const Eigen::VectorXd position = training.row(0).transpose();
+    const auto gradient = [](const Eigen::VectorXd& x) {
+        Eigen::VectorXd result(3);
+        result << std::cos(x(0)) + x(1) * x(1), 2.0 * x(0) * x(1),
+            std::exp(x(2));
+        return result;
+    };
+    constexpr double step = 1.0e-4;
+    Eigen::MatrixXd finite_difference(dof, dof);
+    for (Eigen::Index c = 0; c < dof; ++c) {
+        Eigen::VectorXd delta = Eigen::VectorXd::Zero(dof);
+        delta(c) = step;
+        finite_difference.col(c) = (-gradient(position + 2.0 * delta) +
+                                    8.0 * gradient(position + delta) -
+                                    8.0 * gradient(position - delta) +
+                                    gradient(position - 2.0 * delta)) /
+                                   (12.0 * step);
+    }
+    auto fallback = [finite_difference](const Eigen::VectorXd& direction,
+                                        Eigen::VectorXd& action) {
+        action = finite_difference * direction;
+        return true;
+    };
+    auto with_fallback = gpr::withMeanHessianBlockFallback(
+        std::move(block_action), std::move(fallback), dof);
+    ASSERT_TRUE(with_fallback);
+    ASSERT_TRUE(with_fallback(directions, actions));
+    EXPECT_NEAR((actions - finite_difference * directions).norm(), 0.0,
+                1.0e-13);
+}
+
+TEST(StructuredHessianTest, MissingPairTypeLengthScaleThrows)
+{
+    auto conf = makeSystemConfig(/*with_frozen=*/false, /*periodic=*/false);
+    conf.pairtype(0, 0) = 3;
+    conf.n_pt = 3;
+    auto primitive = std::make_shared<gpr::SexpatCF>();
+    primitive->setMagnSigma2(1.5);
+    primitive->getLengthScaleRef().resize(1, conf.n_pt);
+    primitive->getLengthScaleRef().setConstant(0.9);
+    primitive->setConfInfo(conf);
+    const gpr::Sexpat op(primitive);
+
+    const Eigen::Index dof = conf.atoms_mov.positions.cols();
+    gpr::Coord training(1, dof);
+    training.row(0) = conf.atoms_mov.positions.row(0);
+    Eigen::VectorXd weights = Eigen::VectorXd::Ones(dof + 1);
+    EXPECT_THROW((void)op.prepareMeanHessian(training, weights),
+                 std::invalid_argument);
 }
 
 }  // namespace

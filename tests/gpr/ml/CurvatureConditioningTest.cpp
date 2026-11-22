@@ -10,6 +10,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -423,9 +424,9 @@ TEST(CurvatureConditioningTest,
     evaluateSyntheticPES(Rc2, E2, G2, H2);
 
     const std::vector<gpr::CurvatureObservation> curv_obs = {
-        gpr::CurvatureObservation::fromHvp(Rc1, v1, H1 * v1, 2e-4),
+        gpr::CurvatureObservation::fromHvp(Rc1, v1, H1 * v1, 2e-3),
         gpr::CurvatureObservation::fromDirectionalCurvature(
-            Rc2, v2, v2.dot(H2 * v2), 5e-4),
+            Rc2, v2, v2.dot(H2 * v2), 5e-3),
     };
 
     gpr::Coord Rq = R0;
@@ -959,37 +960,6 @@ TEST(CurvatureConditioningTest, UnsupportedKernelReportsNoCurvatureObservations)
     EXPECT_EQ(gp.curvatureConditioningConditionNumber(), 0.0);
 }
 
-TEST(CurvatureConditioningTest,
-     StructuredHessianPathsKeepTheChartFiniteDifferenceFallback)
-{
-    const auto conf = makeSystemConfig(/*with_frozen=*/false,
-                                       /*periodic=*/false);
-    const auto train = makeSyntheticTraining(conf, 3);
-    const gpr::Coord Rq = curvatureQuery(conf);
-    const Eigen::VectorXd v = curvatureDirection(Rq.cols());
-
-    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
-        4, std::vector<char>{},
-        std::vector<gpr::geometry::PrimitiveInternal>{
-            gpr::geometry::PrimitiveInternal::bond(0, 1)});
-    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
-        internals, conf.atoms_mov.positions.row(0).transpose());
-    ASSERT_TRUE(chart->valid());
-
-    gpr::GaussianProcessRegression gp;
-    setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
-    gp.setInternalCoordinateChart(chart, 0.7);
-    gp.updateModelWithFullData(train);
-    ASSERT_TRUE(gp.getSexpAtCovarianceFunction().usesManifoldChart());
-
-    Eigen::VectorXd unsupported;
-    const Eigen::VectorXd weights =
-        Eigen::VectorXd::Zero(train.R.rows() * (train.R.cols() + 1));
-    EXPECT_FALSE(gp.getSexpAtCovarianceFunction().meanHessianVector(
-        train.R, weights, Rq.row(0).transpose(), v, unsupported));
-    expectHessianPathsMatchPotential(gp, Rq, v);
-}
-
 TEST(CurvatureConditioningTest, HssvdLocalActiveSetRefusesConditioning)
 {
     const auto conf = makeSystemConfig(/*with_frozen=*/false,
@@ -1016,5 +986,36 @@ TEST(CurvatureConditioningTest, HssvdLocalActiveSetRefusesConditioning)
     expectHessianPathsMatchPotential(gp, Rq, v);
 
     gp.setHssvdLocalActiveSetSize(2);
+    EXPECT_FALSE(gp.hasCurvatureObservations());
+}
+
+TEST(CurvatureConditioningTest, AssemblersRejectMismatchedJetKinds)
+{
+    const std::vector<gpr::DescriptorJet> jet(1);
+    const std::vector<gpr::CurvatureObservationKind> scalar = {
+        gpr::CurvatureObservationKind::ScalarCurvature};
+
+    EXPECT_THROW(gpr::assembleEgCurvatureCrossCovariance(jet, jet, {}, 1.0),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::assembleCurvatureCovariance(jet, {}, jet, scalar, 1.0),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::assembleCurvatureCovariance(jet, scalar, jet, {}, 1.0),
+                 std::invalid_argument);
+}
+
+TEST(CurvatureConditioningTest, RejectsNonzeroObservationAlongZeroDirection)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord query = curvatureQuery(conf);
+    const Eigen::Index dof = query.cols();
+
+    gpr::GaussianProcessRegression gp;
+    setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+    EXPECT_FALSE(
+        gp.conditionOnCurvatureObservations({gpr::CurvatureObservation::fromHvp(
+            query, Eigen::VectorXd::Zero(dof), Eigen::VectorXd::Ones(dof),
+            1e-4)}));
     EXPECT_FALSE(gp.hasCurvatureObservations());
 }

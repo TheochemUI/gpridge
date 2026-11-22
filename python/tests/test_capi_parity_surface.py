@@ -236,6 +236,10 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
 
     H = gp_core.predict_hessian(q0)
     Hv = gp_core.predict_hessian_action(q0, v)
+    action_columns = np.column_stack(
+        [gp_core.predict_hessian_action(q0, e) for e in np.eye(q0.size)]
+    )
+    np.testing.assert_allclose(H, action_columns, atol=1e-8)
     np.testing.assert_allclose(H @ v, Hv, atol=1e-8)
 
     pf_e, pf_scale, pf_mean, kstar, weights = gp_core.prediction_factors(q0)
@@ -248,6 +252,8 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
         gp_core.set_sigma2(-1.0)
     with pytest.raises(InvalidArgumentError):
         gp_core.predict_hessian(np.array([]))
+    with pytest.raises(InvalidArgumentError):
+        gp_core.predict_hessian(np.full(q0.size, np.nan))
     with pytest.raises(InvalidArgumentError):
         gp_core.predict_hessian_action(q0, np.ones(3))
     with pytest.raises(InvalidArgumentError):

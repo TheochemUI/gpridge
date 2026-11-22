@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <memory>
+#include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
@@ -19,6 +20,20 @@ std::shared_ptr<const gpr::geometry::AffineCoordinateChart> identityChart()
     const Eigen::MatrixXd constraints(0, 2);
     return std::make_shared<gpr::geometry::AffineCoordinateChart>(anchor,
                                                                   constraints);
+}
+
+std::shared_ptr<const gpr::geometry::InternalCoordinateChart> waterChart()
+{
+    Eigen::VectorXd anchor(9);
+    anchor << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0;
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        3, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1),
+            gpr::geometry::PrimitiveInternal::bond(1, 2),
+            gpr::geometry::PrimitiveInternal::angle(0, 1, 2)});
+    return std::make_shared<gpr::geometry::InternalCoordinateChart>(internals,
+                                                                    anchor);
 }
 
 double closedForm(double radius, double signal_variance, double length)
@@ -161,4 +176,45 @@ TEST(Matern52Test, MeanHessianMatchesFiniteDifferenceIncludingZeroSeparation)
                                              dirs.col(0), hv));
         EXPECT_NEAR((hv - H_analytic * dirs.col(0)).norm(), 0.0, 1.0e-12);
     }
+}
+
+TEST(Matern52Test, NonAffineActionsUseTheSymmetricAssembledHessian)
+{
+    const auto chart = waterChart();
+    ASSERT_TRUE(chart->valid());
+    const gpr::Matern52 kernel(chart, 1.9, 0.85);
+    const Eigen::VectorXd anchor = chart->anchor();
+
+    Eigen::MatrixXd training(3, anchor.size());
+    training.row(0) = anchor.transpose();
+    training.row(1) = anchor.transpose();
+    training.row(2) = anchor.transpose();
+    training(1, 0) += 0.04;
+    training(1, 4) -= 0.03;
+    training(2, 3) -= 0.05;
+    training(2, 7) += 0.02;
+    Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(
+        training.rows() * (training.cols() + 1), -0.4, 0.7);
+
+    const auto prepare_block =
+        kernel.prepareMeanHessianBlock(training, weights);
+    const auto prepare_matrix =
+        kernel.prepareMeanHessianMatrix(training, weights);
+    ASSERT_TRUE(static_cast<bool>(prepare_block));
+    ASSERT_TRUE(static_cast<bool>(prepare_matrix));
+
+    Eigen::VectorXd query = anchor;
+    query(0) += 0.02;
+    query(4) -= 0.01;
+    Eigen::MatrixXd hessian;
+    ASSERT_TRUE(prepare_matrix(query, hessian));
+
+    Eigen::MatrixXd directions(training.cols(), 2);
+    directions.col(0) = Eigen::VectorXd::LinSpaced(training.cols(), -0.3, 0.5);
+    directions.col(1) = Eigen::VectorXd::LinSpaced(training.cols(), 0.6, -0.2);
+    Eigen::MatrixXd actions;
+    const auto block = prepare_block(query);
+    ASSERT_TRUE(static_cast<bool>(block));
+    ASSERT_TRUE(block(directions, actions));
+    EXPECT_NEAR((actions - hessian * directions).norm(), 0.0, 1.0e-11);
 }

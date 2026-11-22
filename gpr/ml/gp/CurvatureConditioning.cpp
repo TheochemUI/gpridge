@@ -113,6 +113,9 @@ bool GaussianProcessRegression::conditionOnCurvatureObservations(
             obs.value.size() != obs.channelCount() || !obs.value.allFinite() ||
             !std::isfinite(obs.noise_variance) || obs.noise_variance < 0.0)
             return false;
+        if (obs.direction.squaredNorm() == 0.0 &&
+            obs.value.squaredNorm() != 0.0)
+            return false;
         total_channels += obs.channelCount();
     }
     if (total_channels <= 0) return false;

@@ -172,6 +172,10 @@ struct CoutCapture {
     std::string text() const { return buffer.str(); }
 };
 
+// Outer iterations for the band to walk from the escaped point to the
+// stationary one.
+constexpr int kResumedOuterBudget = 80;
+
 void expectHigherOrderStopEscapesToFirstOrder(
     const std::string& log, const gpr::neb::GPNEBResult& result)
 {
@@ -186,6 +190,10 @@ void expectHigherOrderStopEscapesToFirstOrder(
     EXPECT_FALSE(result.index_continue);
     EXPECT_NE(log.find("min-mode escape"), std::string::npos);
     EXPECT_EQ(log.find("action=continue"), std::string::npos);
+    // The generous wall-clock timeout permits a slow host; retain an
+    // algorithmic guard on the one-acquisition-per-outer-iteration path.
+    EXPECT_LE(result.outer_iterations, kResumedOuterBudget);
+    EXPECT_LE(result.oracle_calls_outer, kResumedOuterBudget);
     // The escape lands where the index is one and the force is not small:
     // the first index-one point on the q1 axis is far from the stationary
     // one at |q1| = 5. The band resumes from there, and the geometry it
@@ -196,10 +204,6 @@ void expectHigherOrderStopEscapesToFirstOrder(
     EXPECT_LT(result.path->saddleForce(image), 0.05);
     EXPECT_LT(result.returned_true_force, 0.05);
 }
-
-// Outer iterations for the band to walk from the escaped point to the
-// stationary one.
-constexpr int kResumedOuterBudget = 80;
 
 }  // namespace
 

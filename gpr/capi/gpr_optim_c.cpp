@@ -1589,13 +1589,16 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
+    if (!query.R.allFinite())
+        return fail(GPR_ERR_INVALID_ARG, "R_query must be finite");
     Eigen::MatrixXd hessian;
-    if (!model->model->predictMeanHessian(query.R, hessian) ||
-        hessian.rows() != n_coords || hessian.cols() != n_coords ||
-        !hessian.allFinite()) {
+    if (!model->model->predictMeanHessian(query.R, hessian)) {
         return fail(GPR_ERR_UNSUPPORTED,
                     "mean Hessian operator unavailable for this model");
     }
+    if (hessian.rows() != n_coords || hessian.cols() != n_coords ||
+        !hessian.allFinite())
+        return fail(GPR_ERR_INTERNAL, "mean Hessian calculation is non-finite");
     const Eigen::MatrixXd symmetric = 0.5 * (hessian + hessian.transpose());
     for (int i = 0; i < n_coords; ++i) {
         for (int j = 0; j < n_coords; ++j) {

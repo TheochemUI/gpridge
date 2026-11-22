@@ -918,10 +918,10 @@ Rules that the functions share:
   ignored; otherwise a call behaves as the unchecked call of the same name.
   The Fortran =GPModel= type calls the checked forms.
 - =gpr_model_predict_hessian= fills a symmetric row-major
-  \(n_{\mathrm{coords}} \times n_{\mathrm{coords}}\) matrix from
-  =n_coords= actions of the operator that
-  =gpr_model_predict_hessian_action= applies once. A model without a
-  mean-Hessian operator returns =GPR_ERR_UNSUPPORTED=.
+  \(n_{\mathrm{coords}} \times n_{\mathrm{coords}}\) matrix from the
+  structured =predictMeanHessian= assembly. The
+  =gpr_model_predict_hessian_action= operator applies one action. A model
+  without a mean-Hessian operator returns =GPR_ERR_UNSUPPORTED=.
 - =gpr_model_prediction_supported= returns the same correlation-support
   decision used by the GP active-learning loops. It adds no distance or
   uncertainty threshold. An untrained model reports zero. The checked form

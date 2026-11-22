@@ -359,6 +359,15 @@ static void test_model_hessian(void)
     CHECK(gpr_model_predict_hessian(model, query, h, 3) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_predict_hessian(untrained, query, h, N_COORDS) ==
           GPR_ERR_NOT_TRAINED);
+    memcpy(unsupported_query, query, sizeof(unsupported_query));
+    unsupported_query[0] = NAN;
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        h[i] = 12345.0;
+    CHECK(gpr_model_predict_hessian(model, unsupported_query, h, N_COORDS) ==
+          GPR_ERR_INVALID_ARG);
+    for (i = 0; i < N_COORDS * N_COORDS; ++i)
+        CHECK(h[i] == 12345.0);
+    CHECK(gpr_model_predict_hessian(model, query, h, N_COORDS) == GPR_SUCCESS);
 
     CHECK(gpr_model_predict_hessian_action(model, query, v, hv, N_COORDS) ==
           GPR_SUCCESS);
@@ -410,8 +419,6 @@ static void test_model_hessian(void)
           GPR_ERR_INVALID_ARG);
     CHECK(gpr_model_predict_hessian_action(untrained, query, v, hv, N_COORDS) ==
           GPR_ERR_NOT_TRAINED);
-    memcpy(unsupported_query, query, sizeof(unsupported_query));
-    unsupported_query[0] = NAN;
     for (i = 0; i < N_COORDS; ++i)
         checked_hv[i] = 12345.0;
     CHECK(gpr_model_predict_hessian_action_checked(

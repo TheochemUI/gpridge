@@ -300,6 +300,10 @@ Eigen::MatrixXd assembleEgCurvatureCrossCovariance(
     const std::vector<DescriptorJet>& obs_jets,
     const std::vector<CurvatureObservationKind>& obs_kinds, double sf2)
 {
+    if (obs_jets.size() != obs_kinds.size()) {
+        throw std::invalid_argument(
+            "curvature observation jets and kinds must have equal lengths");
+    }
     const Eigen::Index n_eg = static_cast<Eigen::Index>(eg_jets.size());
     if (n_eg == 0 || obs_jets.empty()) return {};
     const Eigen::Index dof = eg_jets.front().J.cols();
@@ -365,6 +369,11 @@ Eigen::MatrixXd assembleCurvatureCovariance(
     const std::vector<DescriptorJet>& right_jets,
     const std::vector<CurvatureObservationKind>& right_kinds, double sf2)
 {
+    if (left_jets.size() != left_kinds.size() ||
+        right_jets.size() != right_kinds.size()) {
+        throw std::invalid_argument(
+            "curvature observation jets and kinds must have equal lengths");
+    }
     if (left_jets.empty() || right_jets.empty()) return {};
     const Eigen::Index dof = left_jets.front().J.cols();
     const Eigen::Index rows = totalChannels(left_kinds, dof);

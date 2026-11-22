@@ -173,6 +173,30 @@ KernelOperator::MeanHessianBlockPreparation makeKernelMeanHessianBlock(
         };
 }
 
+KernelOperator::HessianBlockAction withMeanHessianBlockFallback(
+    KernelOperator::HessianBlockAction block_action,
+    KernelOperator::HessianAction vector_action, Eigen::Index dof)
+{
+    if (!block_action || !vector_action || dof <= 0) return {};
+    return [block_action = std::move(block_action),
+            vector_action = std::move(vector_action),
+            dof](const Eigen::MatrixXd& directions, Eigen::MatrixXd& actions) {
+        if (directions.rows() != dof || directions.cols() == 0 ||
+            !directions.allFinite())
+            return false;
+        if (block_action(directions, actions)) return actions.allFinite();
+        actions.resize(dof, directions.cols());
+        Eigen::VectorXd column;
+        for (Eigen::Index c = 0; c < directions.cols(); ++c) {
+            if (!vector_action(directions.col(c), column) ||
+                column.size() != dof || !column.allFinite())
+                return false;
+            actions.col(c) = column;
+        }
+        return actions.allFinite();
+    };
+}
+
 KernelOperator::MeanHessianMatrixFunction makeKernelMeanHessianMatrix(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)

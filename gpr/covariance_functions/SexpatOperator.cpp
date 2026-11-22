@@ -115,6 +115,21 @@ Eigen::MatrixXd assembleRadialPairCovariance(
 }
 }  // namespace
 
+namespace {
+void validateHessianPairTypeLengthScales(const AtomsConfiguration& conf_info,
+                                         const FieldMatrixd& lengths)
+{
+    if (lengths.size() == 1) return;
+    for (Eigen::Index i = 0; i < conf_info.pairtype.size(); ++i) {
+        const Eigen::Index type = conf_info.pairtype.data()[i];
+        if (type >= 0 && type >= lengths.size()) {
+            throw std::invalid_argument(
+                "Sexpat mean Hessian lengthscale missing for pair type");
+        }
+    }
+}
+}  // namespace
+
 Eigen::MatrixXd Sexpat::jointEnergyGradientCrossCovariance(
     const Eigen::MatrixXd& left_positions,
     const Eigen::MatrixXd& right_positions) const
@@ -268,7 +283,10 @@ std::shared_ptr<SexpatPreparedHessian> buildSexpatPreparedHessian(
     hessian->weighted_scalar_ld.resize(n);
     long double scalar_sum = 0.0L;
     const auto inverse_length = [&](Eigen::Index type) -> long double {
-        if (lengths.size() != 1 && type >= lengths.size()) return 0.0L;
+        if (lengths.size() != 1 && (type < 0 || type >= lengths.size())) {
+            throw std::invalid_argument(
+                "Sexpat mean Hessian lengthscale missing for pair type");
+        }
         const long double length =
             lengths.data()[lengths.size() == 1 ? 0 : type];
         return 1.0L / (length * length);
@@ -454,6 +472,8 @@ KernelOperator::MeanHessianPreparation Sexpat::prepareMeanHessian(
         weights.size() != n * (dof + 1) || !training.allFinite() ||
         !weights.allFinite())
         return {};
+    validateHessianPairTypeLengthScales(primitive_->conf_info,
+                                        primitive_->lengthScale);
     auto primitive = std::make_shared<SexpatCF>(*primitive_);
     primitive->clearDistanceCache();
     auto basis = buildSexpatHessianBasis(
@@ -518,6 +538,8 @@ KernelOperator::MeanHessianBlockPreparation Sexpat::prepareMeanHessianBlock(
         weights.size() != n * (dof + 1) || !training.allFinite() ||
         !weights.allFinite())
         return {};
+    validateHessianPairTypeLengthScales(primitive_->conf_info,
+                                        primitive_->lengthScale);
     auto primitive = std::make_shared<SexpatCF>(*primitive_);
     primitive->clearDistanceCache();
     auto basis = buildSexpatHessianBasis(
@@ -548,6 +570,8 @@ KernelOperator::MeanHessianMatrixFunction Sexpat::prepareMeanHessianMatrix(
         weights.size() != n * (dof + 1) || !training.allFinite() ||
         !weights.allFinite())
         return {};
+    validateHessianPairTypeLengthScales(primitive_->conf_info,
+                                        primitive_->lengthScale);
     auto primitive = std::make_shared<SexpatCF>(*primitive_);
     primitive->clearDistanceCache();
     auto basis = buildSexpatHessianBasis(
