@@ -2847,9 +2847,11 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
         hessian.resize(0, 0);
     }
     if (cli.secant_seed_curvature && hessian.rows() == dof &&
-        hessian.cols() == dof)
-        gpr::optim::seedHessianOnSecantRange(hessian,
-                                             dimer.secantHessian().hessian());
+        hessian.cols() == dof && dimer.secantHessian().available()) {
+        const auto seed_status = gpr::optim::seedHessianOnSecantRange(
+            hessian, dimer.secantHessian().hessian());
+        (void)seed_status;
+    }
     if (candidates.size() < 2) {
         out.declined = "no turning bond and no surrogate mode to probe";
         return out;

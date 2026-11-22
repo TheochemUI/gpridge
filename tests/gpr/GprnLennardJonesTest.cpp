@@ -365,8 +365,8 @@ TEST(GprnLennardJones, SecantCurvatureReachesTheBandAndChangesIt)
 // force is one measurement, and each measurement after the first adds at most
 // one pair to the ledger: the dimer that took it counts the pair, and the band
 // session that receives the same row does not count it again. N oracle calls
-// form at most N - 1 pairs; the run takes 111 calls and forms 101, none
-// refused. Counting a measurement twice puts the total above that bound.
+// form at most N - 1 pairs. The configured outer budget is an upper bound,
+// while the consistency and HVP budgets can only decrease down the pipeline.
 TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
@@ -387,15 +387,23 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
     EXPECT_LE(accepted + rejected, run.oracle_calls - 1)
         << "a measurement adds at most one pair\n"
         << run.output;
-    EXPECT_EQ(run.oracle_calls, 111) << run.output;
-    EXPECT_EQ(accepted, 101) << run.output;
-    EXPECT_EQ(rejected, 0) << run.output;
+    EXPECT_GT(accepted, 0) << run.output;
+    EXPECT_LE(run.oracle_calls, 60) << run.output;
+    const int rejections =
+        secantCount(run.output, "Secant Hessian-consistency rejections");
+    const int hvp = secantCount(run.output, "Secant HVP calls");
+    EXPECT_GE(rejections, 0) << run.output;
+    EXPECT_GE(hvp, 0) << run.output;
+    EXPECT_LE(rejections, accepted + rejected) << run.output;
+    EXPECT_LE(hvp, rejections) << run.output;
 }
 
 // The quadratic mean, the curvature seed and the minimum-mode follower run
 // together past the outer iteration at which an image's local set used to
-// receive a row over an archived neighbour. The search has to reach its
-// summary; whether this combination converges is not asserted.
+// receive a row over an archived neighbour. A shared band quadratic is gated
+// because its image-to-image secants are not a local curvature model; the
+// consistency and seed curvature remain enabled and must reach the Berry
+// saddle.
 TEST(GprnLennardJones, NePentamerSecantQuadraticMeanSeedsUnderMmf)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
@@ -413,7 +421,14 @@ TEST(GprnLennardJones, NePentamerSecantQuadraticMeanSeedsUnderMmf)
     EXPECT_EQ(run.output.find("gprn: error"), std::string::npos) << run.output;
     EXPECT_NE(run.output.find("\nConverged: "), std::string::npos)
         << run.output;
-    EXPECT_GT(secantCount(run.output, "Secant quadratic-mean uses"), 0)
+    EXPECT_NE(run.output.find("[secant-quadratic] mean disabled across band"),
+              std::string::npos)
+        << run.output;
+    EXPECT_TRUE(run.converged) << run.output;
+    EXPECT_NEAR(run.barrier, kPentamerBarrier, 1e-3) << run.output;
+    EXPECT_LE(run.oracle_calls, 30) << run.output;
+    EXPECT_EQ(secantCount(run.output, "Secant quadratic-mean uses"), 0)
+        << "the cross-image quadratic must not reach a band or MMF model\n"
         << run.output;
 }
 

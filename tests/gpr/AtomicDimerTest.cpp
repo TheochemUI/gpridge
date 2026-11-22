@@ -1137,6 +1137,24 @@ void AtomicDimerTest::evaluateInitialMidpointForTest(
     dimer.evaluateAccurateEnergyAndForceAtMidPoint(midpoint, potential);
 }
 
+void AtomicDimerTest::purchaseSecantConsistencyForTest(
+    const gpr::Coord& reference, pot::PotentialWrapper& potential)
+{
+    dimer.secant_hessian_ =
+        gpr::optim::SecantHessian(gpr::optim::SecantHessianMethod::SR1);
+    const Eigen::Index dof = reference.cols();
+    Eigen::VectorXd first = reference.row(0).transpose();
+    Eigen::VectorXd second = first;
+    second(0) += 0.1;
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(dof);
+    Eigen::VectorXd changed = zero;
+    changed(0) = 1.0;
+    EXPECT_FALSE(dimer.secant_hessian_.observe(first, zero, 0.0));
+    EXPECT_TRUE(dimer.secant_hessian_.observe(second, changed, 0.05));
+    dimer.secant_pairs_checked_ = 0;
+    dimer.purchaseSecantConsistency(potential);
+}
+
 #ifdef USE_RGMIN
 void AtomicDimerTest::verifyInitialRotationResidualFit()
 {
@@ -1411,6 +1429,34 @@ TEST_F(AtomicDimerTest, SuppliedMidpointAddsNoSecantPairToTheLedger)
     EXPECT_EQ(calls, 0) << "the supplied measurement is used as it is";
     EXPECT_EQ(pairsCounted(dimer), replayed)
         << "whoever supplied the midpoint measured and counted it";
+}
+
+TEST_F(AtomicDimerTest, SecantConsistencyProbeRespectsExhaustedOracleBudget)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    int calls = 0;
+    pot::PotentialWrapper potential([&](long n, const double*, const int*,
+                                        double* force, double* energy, double*,
+                                        const double*) {
+        ++calls;
+        *energy = 0.0;
+        std::fill(force, force + 3 * n, 0.0);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    evaluateInitialMidpointForTest(midpoint, potential);
+    ASSERT_EQ(calls, 1);
+
+    auto config = dimerSecantConfig(false);
+    config.consistency_relative_tolerance = 0.0;
+    dimer.setSecantHessianConfig(config);
+    dimer.setMaxOracleCalls(1);
+    purchaseSecantConsistencyForTest(reference, potential);
+
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(dimer.secantLedger().hvp_calls, 0);
 }
 
 TEST_F(AtomicDimerTest, MeasuredMidpointAddsOneSecantPairToTheLedger)
