@@ -147,13 +147,15 @@ GeometryFixture makeTwoAtomFixture(const std::vector<double>& bond_lengths,
 
 }  // namespace
 
-TEST(MapObjectiveTest, DefaultWeightModeIsAnnealed)
+// A prior is strongest when the data are fewest and the likelihood, which
+// grows with every observation, overwhelms it: the default weighs it fully.
+// Only the barrier on the signal variance keeps its schedule.
+TEST(MapObjectiveTest, DefaultWeightModeIsFull)
 {
     gpr::ScgOptimizationSettings settings;
-    EXPECT_EQ(settings.map_prior_weight_mode,
-              gpr::MapPriorWeightMode::Annealed);
+    EXPECT_EQ(settings.map_prior_weight_mode, gpr::MapPriorWeightMode::Full);
     gpr::GPRSetup setup;
-    EXPECT_EQ(setup.map_prior_weight_mode, gpr::MapPriorWeightMode::Annealed);
+    EXPECT_EQ(setup.map_prior_weight_mode, gpr::MapPriorWeightMode::Full);
     EXPECT_FALSE(setup.map_use_configured_priors);
 }
 
