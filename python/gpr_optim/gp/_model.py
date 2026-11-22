@@ -224,6 +224,12 @@ class GaussianProcess(_CALC_BASE):
         self._evidence_spent = 0.0
         self._evidence_posterior_version = None
 
+    def _current_posterior_state_version(self, gp=None):
+        target = self._gp if gp is None else gp
+        if target is None or not hasattr(target, "posterior_state_version"):
+            return None
+        return target.posterior_state_version()
+
     @staticmethod
     def _chain_from_options(
         *,
@@ -429,7 +435,7 @@ class GaussianProcess(_CALC_BASE):
             self._rgpot_surface._reset_model(gp)
         self._is_fit = True
         self._evidence_spent = 0.0
-        self._evidence_posterior_version = gp.posterior_state_version()
+        self._evidence_posterior_version = self._current_posterior_state_version(gp)
         return self
 
     def to_observation(self):
@@ -459,7 +465,7 @@ class GaussianProcess(_CALC_BASE):
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
         report = dict(self._gp.train_marginal_likelihood(self.to_observation()))
         self._evidence_spent = 0.0
-        self._evidence_posterior_version = self._gp.posterior_state_version()
+        self._evidence_posterior_version = self._current_posterior_state_version()
         return report
 
     def append_fixed(self, atoms_list: Sequence):
@@ -529,7 +535,7 @@ class GaussianProcess(_CALC_BASE):
                 "cumulative evidence is unchanged"
             )
         self._evidence_spent = 0.0
-        self._evidence_posterior_version = self._gp.posterior_state_version()
+        self._evidence_posterior_version = self._current_posterior_state_version()
         return self
 
     def rows_agree(self, atoms_list: Sequence, force_norm=None) -> dict:
@@ -584,22 +590,35 @@ class GaussianProcess(_CALC_BASE):
         rows.G = np.asarray(gradients, dtype=np.float64)
         if force_norm is None:
             force_norm = ConvergenceNorm.L2
-        current_version = self._gp.posterior_state_version()
+        current_version = self._current_posterior_state_version()
         if (
-            self._evidence_posterior_version is not None
+            current_version is not None
+            and self._evidence_posterior_version is not None
             and current_version != self._evidence_posterior_version
         ):
             self._evidence_spent = 0.0
-        judged = dict(
-            self._gp.rows_agree(
-                rows,
-                force_norm,
-                self._evidence_spent,
-                self._evidence_posterior_version,
+        if current_version is not None:
+            judged = dict(
+                self._gp.rows_agree(
+                    rows,
+                    force_norm,
+                    self._evidence_spent,
+                    self._evidence_posterior_version,
+                )
             )
-        )
+            self._evidence_posterior_version = judged.get(
+                "posterior_state_version", current_version
+            )
+        else:
+            judged = dict(
+                self._gp.rows_agree(
+                    rows,
+                    force_norm,
+                    self._evidence_spent,
+                )
+            )
+            self._evidence_posterior_version = judged.get("posterior_state_version")
         self._evidence_spent = judged["evidence_nats"]
-        self._evidence_posterior_version = judged["posterior_state_version"]
         return judged
 
     def calibrate_forces(
