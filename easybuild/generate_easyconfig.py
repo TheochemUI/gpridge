@@ -339,6 +339,10 @@ def render_recipe(
                 "]\n"
                 "configopts += ' -Duse_rgpot_uma=true -Duse_capnp=true'\n"
             )
+        template += (
+            "\n# The drivers load the oracle engine from the library directory.\n"
+            "sanity_check_paths['files'] += ['lib/libuma_engine.so']\n"
+        )
     return template
 
 
