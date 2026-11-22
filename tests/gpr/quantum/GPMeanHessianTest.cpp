@@ -205,7 +205,8 @@ int main()
             check(finite_difference.hessianVector(q, direction, finite_action));
             check(coarse_difference.hessianVector(q, direction, coarse_action));
             const double direction_step =
-                derivatives::finiteDifferenceDirectionStep(q, fine_options);
+                derivatives::finiteDifferenceDirectionStep(q, direction,
+                                                           fine_options);
             const double action_tolerance =
                 kFiniteDifferenceSafety *
                 ((finite_action - coarse_action).stableNorm() / 3.0 +
@@ -216,8 +217,8 @@ int main()
             const double algebra_tolerance =
                 kAlgebraSafety * eps * first.stableNorm();
             check((doubled - 2 * first).stableNorm() <= algebra_tolerance);
-            check(analytic.hessianVector(q, V::Zero(6), zero));
-            check(zero.isZero(0.0));
+            check(!analytic.hessianVector(q, V::Zero(6), zero));
+            check(zero.size() == 0);
             check(!analytic.hessianVector(q, V::Zero(5), zero));
             V invalid = direction;
             invalid[0] = std::numeric_limits<double>::quiet_NaN();

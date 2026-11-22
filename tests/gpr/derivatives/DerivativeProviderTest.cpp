@@ -15,6 +15,14 @@ using gpr::derivatives::Vector;
 
 constexpr double kRoundoffSafety = 64.0;
 
+class NullWhatException final : public std::exception {
+public:
+    [[nodiscard]] const char* what() const noexcept override
+    {
+        return nullptr;
+    }
+};
+
 TEST(DerivativeProvider, AnalyticAndForceDifferenceAgree)
 {
     Matrix expected(3, 3);
@@ -87,7 +95,7 @@ TEST(DerivativeProvider, AnalyticAndForceDifferenceAgree)
         ASSERT_TRUE(coarse_difference.hessianVector(position, direction,
                                                     coarse_action));
         const double direction_step =
-            gpr::derivatives::finiteDifferenceDirectionStep(position,
+            gpr::derivatives::finiteDifferenceDirectionStep(position, direction,
                                                             fine_options);
         const double action_richardson =
             (finite_difference_action - coarse_action).stableNorm() / 3.0;
@@ -180,6 +188,20 @@ TEST(DerivativeProvider, ScaledDirectionNormAndZeroDirectionContract)
         finite_difference.hessianVector(position, Vector::Zero(3), rejected));
     EXPECT_EQ(rejected.size(), 0);
 
+    const auto analytic = gpr::derivatives::makeAnalyticDerivativeProvider(
+        [expected](const Vector&) {
+            return [expected](const Vector& input, Vector& output) {
+                output = expected * input;
+                return true;
+            };
+        });
+    std::string reason;
+    rejected = Vector::Ones(3);
+    EXPECT_FALSE(
+        analytic.hessianVector(position, Vector::Zero(3), rejected, &reason));
+    EXPECT_EQ(rejected.size(), 0);
+    EXPECT_EQ(reason, "direction must be non-zero");
+
     const Vector norm_overflow =
         Vector::Constant(3, std::numeric_limits<double>::max());
     rejected = Vector::Ones(3);
@@ -224,6 +246,34 @@ TEST(DerivativeProvider, CatchesCallbackExceptionsAtBoundary)
     EXPECT_FALSE(action_ok);
     EXPECT_EQ(action.size(), 0);
     EXPECT_NE(reason.find("scf did not converge"), std::string::npos);
+
+    const auto throwing_empty_message =
+        gpr::derivatives::makeAnalyticDerivativeProvider(
+            [](const Vector&) -> gpr::derivatives::HessianAction {
+                throw std::runtime_error("");
+            });
+    hessian = Matrix::Ones(2, 2);
+    reason = "stale reason";
+    hessian_ok = true;
+    EXPECT_NO_THROW(hessian_ok = throwing_empty_message.hessian(
+                        position, hessian, &reason));
+    EXPECT_FALSE(hessian_ok);
+    EXPECT_EQ(hessian.size(), 0);
+    EXPECT_EQ(reason, "derivative evaluation failed");
+
+    const auto throwing_null_message =
+        gpr::derivatives::makeAnalyticDerivativeProvider(
+            [](const Vector&) -> gpr::derivatives::HessianAction {
+                throw NullWhatException{};
+            });
+    hessian = Matrix::Ones(2, 2);
+    reason = "stale reason";
+    hessian_ok = true;
+    EXPECT_NO_THROW(
+        hessian_ok = throwing_null_message.hessian(position, hessian, &reason));
+    EXPECT_FALSE(hessian_ok);
+    EXPECT_EQ(hessian.size(), 0);
+    EXPECT_EQ(reason, "derivative evaluation failed");
 
     const auto throwing_prepare =
         gpr::derivatives::makeAnalyticDerivativeProvider(
@@ -310,8 +360,8 @@ double affineCentralDifferenceActionBound(
     const Matrix abs_expected = expected.cwiseAbs();
     const double direction_norm = direction.stableNorm();
     const Vector unit = direction / direction_norm;
-    const double step =
-        gpr::derivatives::finiteDifferenceDirectionStep(point, options);
+    const double step = gpr::derivatives::finiteDifferenceDirectionStep(
+        point, direction, options);
     const Vector plus = point + step * unit;
     const Vector minus = point - step * unit;
     const double separation = (plus - minus).dot(unit);
@@ -394,15 +444,20 @@ TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
     ASSERT_TRUE(provider);
 
     const Vector point = (Vector(2) << 1e-12, -5e-8).finished();
+    const Vector direction = (Vector(2) << 0.75, -1.25).finished();
     EXPECT_DOUBLE_EQ(
         gpr::derivatives::finiteDifferenceCoordinateStep(point, 0, options),
         options.relativeStep * scales(0));
     EXPECT_DOUBLE_EQ(
         gpr::derivatives::finiteDifferenceCoordinateStep(point, 1, options),
         options.relativeStep * std::abs(point(1)));
-    EXPECT_DOUBLE_EQ(
-        gpr::derivatives::finiteDifferenceDirectionStep(point, options),
-        options.relativeStep * std::abs(point(1)));
+    EXPECT_DOUBLE_EQ(gpr::derivatives::finiteDifferenceDirectionStep(
+                         point, direction, options),
+                     options.relativeStep /
+                         ((direction / direction.stableNorm())
+                              .cwiseAbs()
+                              .cwiseQuotient(point.cwiseAbs().cwiseMax(scales))
+                              .maxCoeff()));
 
     Matrix hessian;
     ASSERT_TRUE(provider.hessian(point, hessian));
@@ -410,7 +465,6 @@ TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
         (hessian - expected).stableNorm(),
         affineCentralDifferenceHessianBound(expected, offset, point, options));
 
-    const Vector direction = (Vector(2) << 0.75, -1.25).finished();
     Vector action;
     ASSERT_TRUE(provider.hessianVector(point, direction, action));
     EXPECT_LE((action - expected * direction).stableNorm(),
@@ -418,13 +472,46 @@ TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
                                                  direction, options));
 
     Matrix bad_hessian = Matrix::Ones(3, 3);
-    EXPECT_FALSE(provider.hessian(Vector::Ones(3), bad_hessian));
+    std::string reason;
+    EXPECT_FALSE(provider.hessian(Vector::Ones(3), bad_hessian, &reason));
     EXPECT_EQ(bad_hessian.size(), 0);
+    EXPECT_EQ(reason, "coordinateScales must match the position dimension");
+    Vector bad_action = Vector::Ones(3);
+    EXPECT_FALSE(provider.hessianVector(Vector::Ones(3), Vector::Ones(3),
+                                        bad_action, &reason));
+    EXPECT_EQ(bad_action.size(), 0);
+    EXPECT_EQ(reason, "coordinateScales must match the position dimension");
 
     gpr::derivatives::FiniteDifferenceOptions invalid_scales;
     invalid_scales.coordinateScales = (Vector(2) << 1.0, 0.0).finished();
     EXPECT_FALSE(gpr::derivatives::makeFiniteDifferenceForceProvider(
         force, invalid_scales));
+}
+
+TEST(DerivativeProvider, DirectionStepUsesOnlyCoordinatesMovedByDirection)
+{
+    constexpr double small_scale = 1e-3;
+    gpr::derivatives::FiniteDifferenceOptions options;
+    options.coordinateScales = (Vector(2) << small_scale, 1e3).finished();
+    const auto provider = gpr::derivatives::makeFiniteDifferenceForceProvider(
+        [small_scale](const Vector& point, Vector& force) {
+            force = Vector::Zero(2);
+            force(0) = small_scale * std::sin(point(0) / small_scale);
+            return true;
+        },
+        options);
+    ASSERT_TRUE(provider);
+
+    const Vector point = Vector::Zero(2);
+    const Vector direction = Vector::Unit(2, 0);
+    EXPECT_DOUBLE_EQ(gpr::derivatives::finiteDifferenceDirectionStep(
+                         point, direction, options),
+                     options.relativeStep * small_scale);
+
+    Vector action;
+    ASSERT_TRUE(provider.hessianVector(point, direction, action));
+    EXPECT_NEAR(action(0), -1.0, 1e-11);
+    EXPECT_DOUBLE_EQ(action(1), 0.0);
 }
 
 TEST(DerivativeProvider, CoordinateStepRejectsInvalidIndicesAndScales)
@@ -436,6 +523,14 @@ TEST(DerivativeProvider, CoordinateStepRejectsInvalidIndicesAndScales)
     EXPECT_THROW(gpr::derivatives::finiteDifferenceCoordinateStep(
                      point, 0, mismatched_scales),
                  std::invalid_argument);
+    EXPECT_THROW(gpr::derivatives::finiteDifferenceDirectionStep(
+                     Vector{}, Vector{}, mismatched_scales),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::derivatives::finiteDifferenceDirectionStep(
+                     point, Vector::Ones(2), mismatched_scales),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::derivatives::coordinateCharacteristicScale(-1),
+                 std::out_of_range);
     EXPECT_THROW(gpr::derivatives::coordinateCharacteristicScale(
                      1, mismatched_scales),
                  std::out_of_range);
@@ -443,6 +538,64 @@ TEST(DerivativeProvider, CoordinateStepRejectsInvalidIndicesAndScales)
                  std::out_of_range);
     EXPECT_THROW(gpr::derivatives::finiteDifferenceCoordinateStep(point, 2),
                  std::out_of_range);
+}
+
+TEST(DerivativeProvider, StepHelpersRejectInvalidNumericInputs)
+{
+    const Vector point = Vector::Zero(2);
+    for (const double invalid:
+         {0.0, -1.0, std::numeric_limits<double>::infinity(),
+          std::numeric_limits<double>::quiet_NaN()}) {
+        gpr::derivatives::FiniteDifferenceOptions options;
+        options.relativeStep = invalid;
+        EXPECT_THROW(
+            gpr::derivatives::finiteDifferenceCoordinateStep(point, 0, options),
+            std::invalid_argument);
+        EXPECT_THROW(gpr::derivatives::finiteDifferenceDirectionStep(
+                         point, Vector::Ones(2), options),
+                     std::invalid_argument);
+
+        options = {};
+        options.coordinateScale = invalid;
+        EXPECT_THROW(
+            gpr::derivatives::coordinateCharacteristicScale(0, options),
+            std::invalid_argument);
+        EXPECT_THROW(
+            gpr::derivatives::finiteDifferenceCoordinateStep(point, 0, options),
+            std::invalid_argument);
+        EXPECT_THROW(gpr::derivatives::finiteDifferenceDirectionStep(
+                         point, Vector::Ones(2), options),
+                     std::invalid_argument);
+
+        options = {};
+        options.coordinateScales = Vector::Ones(2);
+        options.coordinateScales(0) = invalid;
+        EXPECT_THROW(
+            gpr::derivatives::coordinateCharacteristicScale(0, options),
+            std::invalid_argument);
+        EXPECT_THROW(
+            gpr::derivatives::finiteDifferenceCoordinateStep(point, 0, options),
+            std::invalid_argument);
+        EXPECT_THROW(gpr::derivatives::finiteDifferenceDirectionStep(
+                         point, Vector::Ones(2), options),
+                     std::invalid_argument);
+    }
+
+    Vector invalid_point = point;
+    invalid_point(0) = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(
+        gpr::derivatives::finiteDifferenceCoordinateStep(invalid_point, 0),
+        std::invalid_argument);
+    EXPECT_THROW(gpr::derivatives::finiteDifferenceDirectionStep(
+                     invalid_point, Vector::Ones(2)),
+                 std::invalid_argument);
+    invalid_point(0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(
+        gpr::derivatives::finiteDifferenceCoordinateStep(invalid_point, 0),
+        std::invalid_argument);
+    EXPECT_THROW(gpr::derivatives::finiteDifferenceDirectionStep(
+                     invalid_point, Vector::Ones(2)),
+                 std::invalid_argument);
 }
 
 TEST(DerivativeProvider, EnzymeBridgeReportsItsStubState)
