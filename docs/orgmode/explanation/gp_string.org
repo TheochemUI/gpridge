@@ -24,14 +24,15 @@ already uses (=ElementPairContactFloor=, the trust ratio times the shortest
 endpoint pair, raised to the ZBL repulsion onset). Fitting on two endpoints
 of equal energy collapses the amplitude, and the resolution floor
 \(d = \ell\sqrt{\sigma_n^2/\sigma_f^2}/2\) then exceeds the length scale. A
-floor wider than the length scale is not a duplicate test and is not an
-energy bound. A floor inside the length scale still declines a repeat, and
-the posterior upper confidence bound declines a step whose true energy
-rises past it. The bound is =--ucb-kappa= times the larger of the predictive
-standard deviation and the square root of the signal variance, plus the
-range of energies already stored, and it sits on the higher of the
-prediction and those energies. A declined point trains the GP but does not
-become a string node.
+floor wider than the length scale is not a duplicate test. The energy bound
+then uses the configured amplitude until a later fit separates. A floor
+inside the length scale still declines a repeat, and the posterior upper
+confidence bound declines a step whose true energy rises past it. The bound
+is =--ucb-kappa= times the larger of the predictive standard deviation and
+the square root of the signal variance, plus the range of energies already
+stored, and it sits on the higher of the prediction and those energies. A
+point declined for its energy trains the GP but does not become a string
+node. A point outside the contact domain is declined before it is stored.
 
 A node then takes =--gp-string-opt-steps= steps on the GP mean,
 perpendicular to =NEBPath::tangent=. The step is the L-BFGS direction with
@@ -42,10 +43,14 @@ trust ball is projected back with
 =TrustRadius::projectLineToTrustBoundary=. The inner loop stops early when
 the perpendicular force plus =--ucb-kappa= times the perpendicular standard
 deviation (=perpendicularSigma=) is under =--gp-inner-conv-tol=. A proposal
-that repeats a stored row, or is pulled back by the trust or contact bound,
-is replaced by a perpendicular step. The length of the replacement is the
-Barzilai-Borwein scale of the previous accepted move, clipped to the
-coordinate bound. One oracle evaluation is then stored with
+that repeats a stored row, is pulled back by the trust or contact bound, or
+loses ground along the true downhill force is replaced by a perpendicular
+step. Of the GP step and that perpendicular step, the one that gains more
+along the true downhill force is kept. The length is the smaller of the
+coordinate bound and 0.05, or the Barzilai-Borwein scale of the previous
+accepted move when that scale is finite. It shrinks to at most 0.001 only
+when the downhill force being followed is already under the tolerance. One
+oracle evaluation is then stored with
 =ActiveLearningSession::appendObservation=.
 
 * Freezing and growing
@@ -58,12 +63,16 @@ has no interior local maximum. The climbing force is not applied there;
 that node descends along the true force, because the certificate uses the
 full force and the perpendicular part alone leaves the slope in place.
 The climbing node stays active until the full true force is under the same
-tolerance. The replacement step stays short once the perpendicular force is
-under that tolerance, so a slope that is mostly parallel to the chord is
-not walked off. A run that stored no interior image, or that ends
+tolerance. The replacement step stays short only when the downhill force
+being followed is already under that tolerance, so a climbing force along
+the path is still allowed to move. After a node moves, the perpendicular
+forces of its neighbours are measured again, because the move rotates their
+tangents. A run that stored no interior image, or that ends
 unconverged after a step left the contact domain or rose past the posterior
-bound, stops with =GPNEBStopReason::Refused= and a diagnostic. It does not
-fall back to the fixed band. Freezing
+bound, stops with =GPNEBStopReason::Refused= and a diagnostic. =gprn= prints
+=Refusal:= only for that stop. A stall before the iteration budget is
+=IterationBudget= and leaves the diagnostic empty. It does not fall back to
+the fixed band. Freezing
 gives every loud node a turn, so the budget is not spent on the first node
 while the highest one is still the interpolant. Growing starts with the two
 outside seeded nodes and works inward; when a proposal would repeat a stored
