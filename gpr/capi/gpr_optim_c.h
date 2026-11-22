@@ -1667,13 +1667,14 @@ int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
 int gpr_bq_get_lengthscales_checked(gpr_bq_t bq, double* out, size_t out_len);
 
 /**
- * @brief Pin the length scales. A trained model is refit with them held and
- * the signal variance kept at its current value; the observations stay.
+ * @brief Pin the length scales. A trained model is rebuilt with them held and
+ * the signal variance kept at its current value; the observations and the
+ * configured hyperparameter treatment stay unchanged.
  * @param values gpr_bq_n_lengthscales() positive finite doubles
  *               (values_len doubles).
  * @return GPR_SUCCESS; GPR_ERR_INVALID_ARG for a wrong count or a value
  *         that is not positive and finite; another negative status when
- *         the refit fails. A failed call leaves the model unchanged.
+ *         the rebuild fails. A failed call leaves the model unchanged.
  */
 int gpr_bq_set_lengthscales_checked(gpr_bq_t bq, const double* values,
                                     size_t values_len);
@@ -1683,10 +1684,11 @@ int gpr_bq_set_lengthscales_checked(gpr_bq_t bq, const double* values,
 int gpr_bq_get_magn_sigma2(gpr_bq_t bq, double* out);
 
 /**
- * @brief Pin the signal variance. A trained model is refit with it held and
- * the length scales kept (an ARD set stays anisotropic).
+ * @brief Pin the signal variance. A trained model is rebuilt with it held and
+ * the length scales kept (an ARD set stays anisotropic); the configured
+ * hyperparameter treatment stays unchanged.
  * @return GPR_ERR_INVALID_ARG unless `value` is positive and finite; another
- *         negative status when the refit fails (the model is unchanged).
+ *         negative status when the rebuild fails (the model is unchanged).
  */
 int gpr_bq_set_magn_sigma2(gpr_bq_t bq, double value);
 
