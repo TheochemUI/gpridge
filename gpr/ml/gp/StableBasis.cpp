@@ -4442,14 +4442,19 @@ StableBasisND::SchurFloorReport StableBasisND::floorCertifiedSchurDiagonal(
             value(i) = inf;
             ++report.uncertified;
         } else if (value(i) < 0.0) {
-            negative.push_back(i);
+            if (!cross.col(i).allFinite() || !std::isfinite(prior(i))) {
+                value(i) = inf;
+                ++report.uncertified;
+            } else {
+                negative.push_back(i);
+            }
         }
     }
     if (!negative.empty()) {
         std::vector<BorderedVarianceInterval> intervals;
         bool enclosed = false;
         if (supportsBorderedVarianceInterval() && std::isfinite(sigma2) &&
-            sigma2 >= 0.0 && cross.allFinite() && prior.allFinite()) {
+            sigma2 >= 0.0) {
             Eigen::MatrixXd rhs(cross.rows(),
                                 static_cast<Eigen::Index>(negative.size()));
             Eigen::VectorXd prior_subset(rhs.cols());
