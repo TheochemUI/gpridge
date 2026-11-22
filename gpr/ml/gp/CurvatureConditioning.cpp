@@ -154,7 +154,7 @@ bool GaussianProcessRegression::conditionOnCurvatureObservations(
     const double inv_scale2 = inv_scale * inv_scale;
 
     state->schur = K_obs_obs - state->K_eg_obs.transpose() * state->W_eg;
-    state->schur = 0.5 * (state->schur + state->schur.transpose());
+    state->schur = 0.5 * (state->schur + state->schur.transpose()).eval();
     Eigen::Index offset = 0;
     for (const auto& obs: observations) {
         const Eigen::Index count = obs.channelCount();
