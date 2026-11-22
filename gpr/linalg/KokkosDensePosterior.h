@@ -627,50 +627,10 @@ public:
         return counters_ ? *counters_ : TransferCounters{};
     }
 
-private:
-    bool runtime_alive() const noexcept
-    {
-        return Kokkos::is_initialized() && !Kokkos::is_finalized();
-    }
-
-    static scalar_type infinity() noexcept
-    {
-        return std::numeric_limits<scalar_type>::infinity();
-    }
-
-    static bool finite_nonnegative(scalar_type value) noexcept
-    {
-        return std::isfinite(value) && value >= scalar_type(0);
-    }
-
-    void require_valid(const char* operation) const
-    {
-        if (!runtime_alive()) {
-            throw std::runtime_error(std::string(operation) +
-                                     " called after Kokkos finalization");
-        }
-        if (!state_->valid) {
-            throw std::logic_error(std::string(operation) +
-                                   " requires a conditioned posterior");
-        }
-    }
-
-    void allocate_condition_workspace(std::size_t n,
-                                      matrix_type factor = matrix_type())
-    {
-        state_->factor =
-            factor.data() ? factor : matrix_type("resident_gp_factor", n, n);
-        state_->alpha = vector_type("resident_gp_alpha", n);
-        state_->whitened_targets =
-            vector_type("resident_gp_whitened_targets", n);
-        state_->scale = vector_type("resident_gp_scale", n);
-        state_->rhs = matrix_type("resident_gp_rhs", n, 1);
-        state_->scalar_workspace = Kokkos::View<scalar_type*, device_type>(
-            "resident_gp_scalar_workspace", 2);
-        state_->status_workspace =
-            Kokkos::View<int, device_type>("resident_gp_status_workspace");
-    }
-
+    // CUDA refuses an extended __host__ __device__ lambda whose enclosing
+    // function has private or protected access, so this helper, whose
+    // reductions are such lambdas, is a public member. It is not part of
+    // the interface: only condition() and objective_parts() call it.
     void reduce_objective_stats(
         const matrix_type& factor, const vector_type& whitened, std::size_t n,
         const Kokkos::View<scalar_type*, device_type>& stats)
@@ -728,6 +688,52 @@ private:
                 stats(col) = sum + corr;
             });
     }
+
+private:
+    bool runtime_alive() const noexcept
+    {
+        return Kokkos::is_initialized() && !Kokkos::is_finalized();
+    }
+
+    static scalar_type infinity() noexcept
+    {
+        return std::numeric_limits<scalar_type>::infinity();
+    }
+
+    static bool finite_nonnegative(scalar_type value) noexcept
+    {
+        return std::isfinite(value) && value >= scalar_type(0);
+    }
+
+    void require_valid(const char* operation) const
+    {
+        if (!runtime_alive()) {
+            throw std::runtime_error(std::string(operation) +
+                                     " called after Kokkos finalization");
+        }
+        if (!state_->valid) {
+            throw std::logic_error(std::string(operation) +
+                                   " requires a conditioned posterior");
+        }
+    }
+
+    void allocate_condition_workspace(std::size_t n,
+                                      matrix_type factor = matrix_type())
+    {
+        state_->factor =
+            factor.data() ? factor : matrix_type("resident_gp_factor", n, n);
+        state_->alpha = vector_type("resident_gp_alpha", n);
+        state_->whitened_targets =
+            vector_type("resident_gp_whitened_targets", n);
+        state_->scale = vector_type("resident_gp_scale", n);
+        state_->rhs = matrix_type("resident_gp_rhs", n, 1);
+        state_->scalar_workspace = Kokkos::View<scalar_type*, device_type>(
+            "resident_gp_scalar_workspace", 2);
+        state_->status_workspace =
+            Kokkos::View<int, device_type>("resident_gp_status_workspace");
+    }
+
+
 
     template <class DeviceScalarView, class HostScalar>
     void copy_scalar_to_host(const DeviceScalarView& source,
