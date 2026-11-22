@@ -47,6 +47,7 @@
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
 #include "../potentials/PotentialWrapper.h"
+#include "neb_request.hpp"
 
 // ---------------------------------------------------------------------------
 // Thread-local error string
@@ -63,13 +64,12 @@ struct NebRequest {
 };
 static thread_local NebRequest g_neb_request;
 
-class NebRequestScope {
-public:
-    ~NebRequestScope()
-    {
-        g_neb_request = {};
-    }
-};
+void gpr::capi::detail::clear_sidpp_request() noexcept
+{
+    g_neb_request.use_sidpp = -1;
+}
+
+using gpr::capi::detail::NebRequestScope;
 
 // Never throws: an allocation failure keeps an empty message.
 static void set_error(const char* msg) noexcept
@@ -2825,15 +2825,25 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     consume_neb_request(neb_cfg);
 }
 
-static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
+static void apply_certificate_request(gpr::neb::GPNEBConfig& neb_cfg)
 {
     if (g_neb_request.enable) {
         neb_cfg.force_stop_certificate = true;
         if (g_neb_request.step > 0.0)
             neb_cfg.ci_stencil_step = g_neb_request.step;
     }
+}
+
+static void apply_sidpp_request(gpr::neb::GPNEBConfig& neb_cfg)
+{
     if (g_neb_request.use_sidpp >= 0)
         neb_cfg.use_sidpp = g_neb_request.use_sidpp != 0;
+}
+
+static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
+{
+    apply_certificate_request(neb_cfg);
+    apply_sidpp_request(neb_cfg);
     g_neb_request = {};
 }
 
@@ -3285,7 +3295,8 @@ static void apply_periodic_band_config(const gpr_periodic_band_config_t& band,
     cfg.lbfgs_max_move = band.max_move;
     /* use_sidpp only chooses the IDPP algorithm. The kernel builds either
      * path when use_idpp is set, so SIDPP sets both and linear sets neither.
-     * This runs after consume_neb_request, so the explicit initial wins. */
+     * The explicit initial is the only source: gpr_neb_request_sidpp has no
+     * effect on a periodic band. */
     cfg.use_idpp = band.initial == GPR_PERIODIC_BAND_IDPP ||
                    band.initial == GPR_PERIODIC_BAND_SIDPP;
     cfg.use_sidpp = band.initial == GPR_PERIODIC_BAND_SIDPP;
@@ -3333,9 +3344,13 @@ static gpr_neb_t run_periodic_band(
         throw std::invalid_argument(
             "certificate_step must be finite and non-negative");
     gpr::neb::GPNEBConfig neb_cfg = gpr::neb::periodicBandConfig();
-    consume_neb_request(neb_cfg);
     apply_periodic_band_config(band, neb_cfg);
     apply_local_band_config(knobs, neb_cfg);
+    /* band.initial alone chooses the initializer, so the SIDPP request is
+     * dropped unread. The certificate request goes last so that its step
+     * wins over knobs.certificate_step. */
+    apply_certificate_request(neb_cfg);
+    g_neb_request = {};
     return run_configured_local_band(std::move(full_oracle), atoms, box,
                                      R_initial, R_final, n_coords, n_images,
                                      std::move(neb_cfg), calls);
