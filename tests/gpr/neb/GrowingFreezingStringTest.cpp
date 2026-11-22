@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <Eigen/Geometry>
 #include <cmath>
+#include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -625,4 +627,63 @@ TEST(GrowingFreezingString, RefreshesNeighbourPerpAfterAMove)
         std::hypot(result.path->image(1).positions(3) - 1.0 / 3.0,
                    result.path->image(1).positions(4));
     EXPECT_GT(off, 1e-3) << result.path->image(1).positions.transpose();
+}
+
+double posteriorEnergyVariance(gpr::neb::ActiveLearningSession& session,
+                               const Eigen::VectorXd& positions)
+{
+    gpr::Observation variance;
+    variance.R.resize(1, positions.size());
+    variance.R.row(0) = positions.transpose();
+    session.gp.calculateVarianceDispatched(variance);
+    EXPECT_EQ(variance.E.rows(), 1);
+    EXPECT_GE(variance.E.cols(), 1);
+    return variance.E(0, 0);
+}
+
+// Polish appends the trial row and refits before the result is published.
+// The variance on that result has to be the posterior at the polished
+// geometry. The value cached when the node was last measured is the
+// pre-polish posterior.
+TEST(GrowingFreezingString, PolishPublishesPostPolishVariance)
+{
+    const Eigen::VectorXd initial =
+        twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(3) += 1.0;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        const double x = positions(3);
+        const double shift = x - 0.35;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(3) = -4.0 * shift;
+        return std::make_pair(0.2 - 2.0 * shift * shift, gradient);
+    };
+    auto config = stringConfig();
+    config.string_refine_steps = 3;
+    config.max_outer_iter = 0;
+    config.conv_tol = 0.01;
+    config.lbfgs_max_move = 0.15;
+    config.trust_radius = 5.0;
+    config.ucb_kappa = 1.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 1.0;
+        params.max_iter.value = 2;
+        atoms = twoAtomConfig(3.5);
+    };
+    gpr::neb::ActiveLearningSession session;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, &session);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_EQ(result.path->numImages(), 3);
+    EXPECT_GT(result.oracle_calls_outer, 0) << result.stop_diagnostic;
+    const int highest = result.path->highestEnergyImageIndex();
+    ASSERT_GT(highest, 0);
+    ASSERT_LT(highest, result.path->numImages() - 1);
+    const double published = result.path->image(highest).posterior_variance;
+    const double fresh =
+        posteriorEnergyVariance(session, result.path->image(highest).positions);
+    EXPECT_NEAR(published, fresh, 1e-8 * std::max(1.0, std::abs(fresh)))
+        << "published " << published << " fresh " << fresh;
 }

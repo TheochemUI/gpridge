@@ -1130,6 +1130,10 @@ bool polishHighest(StringRun& run)
     node.energy = polish.energy;
     node.gradient = polish.gradient;
     node.evaluated = true;
+    // The polish appends its trial rows and refits before this write.
+    // The variance cached at the last measurement is the pre-polish
+    // posterior, so publish would report that stale value.
+    refreshPosteriorVariances(run);
     node.perp_force = perpendicularForce(
         run, run.nodes[static_cast<std::size_t>(highest - 1)], node,
         run.nodes[static_cast<std::size_t>(highest + 1)], node.gradient);
