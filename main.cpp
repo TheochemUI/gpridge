@@ -2848,9 +2848,15 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     }
     if (cli.secant_seed_curvature && hessian.rows() == dof &&
         hessian.cols() == dof && dimer.secantHessian().available()) {
-        const auto seed_status = gpr::optim::seedHessianOnSecantRange(
-            hessian, dimer.secantHessian().hessian());
-        (void)seed_status;
+        const Eigen::MatrixXd unseeded_hessian = hessian;
+        const auto seed_status = gpr::optim::seedHessianFromSecant(
+            hessian, dimer.secantHessian(), Eigen::MatrixXd::Ones(dof, dof));
+        if (seed_status != gpr::optim::SecantSeedStatus::Seeded) {
+            hessian = unseeded_hessian;
+            std::cout << "[secant-seed] surrogate-index probe keeps the "
+                         "unseeded Hessian: "
+                      << gpr::optim::secantSeedStatusName(seed_status) << "\n";
+        }
     }
     if (candidates.size() < 2) {
         out.declined = "no turning bond and no surrogate mode to probe";

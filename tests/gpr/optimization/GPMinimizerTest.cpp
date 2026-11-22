@@ -242,6 +242,26 @@ TEST(SecantCurvatureTest, ConvexBowlBofillArtefactDoesNotSeedANegativeMode)
     EXPECT_TRUE(seed.direction.isApprox(Eigen::Vector2d(0.0, 1.0), 1.0e-15));
 }
 
+TEST(SecantCurvatureTest, ConvexBowlBofillArtefactDoesNotEnterTheSeededHessian)
+{
+    const Eigen::Matrix2d convex =
+        (Eigen::Matrix2d() << 2.0, 1.0, 1.0, 2.0).finished();
+    const gpr::optim::SecantHessian secant =
+        secantMeasuredOn(gpr::optim::SecantHessianMethod::Bofill, convex,
+                         {Eigen::Vector2d(1.0, 0.0)});
+    ASSERT_LT(secant.hessian().determinant(), 0.0)
+        << "the full-space Bofill update has the known one-step artefact";
+    Eigen::MatrixXd model = Eigen::Matrix2d::Identity();
+    ASSERT_EQ(gpr::optim::seedHessianFromSecant(model, secant,
+                                                Eigen::Matrix2d::Ones()),
+              gpr::optim::SecantSeedStatus::Seeded);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(model);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    EXPECT_GE(spectrum.eigenvalues().minCoeff(), 0.0) << model;
+    const Eigen::Matrix2d expected = Eigen::Vector2d(2.0, 1.0).asDiagonal();
+    EXPECT_TRUE(model.isApprox(expected, 1.0e-12)) << model;
+}
+
 TEST(SecantCurvatureTest, SeedFollowsTheCurrentSignOnly)
 {
     const gpr::optim::SecantHessian secant = secantMeasuredOn(
