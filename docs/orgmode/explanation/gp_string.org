@@ -107,8 +107,9 @@ point is not the saddle of the blocked chord. A path whose
 highest image is not an interior local maximum, because the chord energy
 falls away from an endpoint that is not a minimum of the potential, is not
 a saddle the string can climb. The node descends along the true force, and
-the step becomes short once the perpendicular part is under the tolerance,
-so the parallel slope can remain. =gp_oie= can still move the whole band.
+the step becomes short once the downhill force being followed is under
+the tolerance, so a slope along the path is still allowed to move.
+=gp_oie= can still move the whole band.
 
 * What it does not do
 

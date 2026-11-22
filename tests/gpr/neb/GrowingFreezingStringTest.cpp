@@ -780,3 +780,22 @@ TEST(GrowingFreezingString, SeedBoundIncludesAdmittedInteriors)
         << result.stop_diagnostic;
     EXPECT_NEAR(result.path->image(2).energy, 1.5, 1e-8);
 }
+
+// The step length follows the downhill force, which on a falling chord is
+// the full true force. The explanation page used to shorten that step when
+// the perpendicular part alone was under the tolerance.
+TEST(GrowingFreezingString, ExplanationMatchesTheDownhillStep)
+{
+    std::ifstream page("docs/orgmode/explanation/gp_string.org");
+    ASSERT_TRUE(page) << "docs/orgmode/explanation/gp_string.org";
+    std::string line;
+    int number = 0;
+    std::string window;
+    while (std::getline(page, line)) {
+        ++number;
+        if (number >= 100 && number <= 120) window += line + '\n';
+    }
+    EXPECT_EQ(window.find("perpendicular part"), std::string::npos) << window;
+    EXPECT_NE(window.find("downhill force being followed"), std::string::npos)
+        << window;
+}
