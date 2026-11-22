@@ -353,9 +353,10 @@ rgpot's own engine loader (=EnginePotential::load= in rgpot-core) also
 resolves =rgpot_engine_abi_stamp=, which returns the major, the minor and
 the layout revision. At the rgpot revision this tree pins, it requires the
 same major and the same layout revision, and a plugin minor no greater than
-the host minor (5). It reads a library without the symbol as 1.0, layout
-revision 1, and refuses it with "engine ABI stamp 1.0 (layout 1) cannot serve
-host stamp 1.5 (layout 1)".
+the host minor (5). A library without the symbol is served as 1.0, layout
+revision 1, without the later optional symbols. A newer minor, for example
+"engine ABI stamp 1.6 (layout 1) cannot serve host stamp 1.5 (layout 1)",
+or a different major or layout, is refused.
 
 The block repeats steps 1 to 4 from Python with =ctypes= and reads the
 stamp. It then passes two other blobs: a valid gate struct and 16 zero
