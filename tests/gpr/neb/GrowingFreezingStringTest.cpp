@@ -843,3 +843,43 @@ TEST(GrowingFreezingString, RestoresResolutionDedupIfSeedingThrows)
     EXPECT_TRUE(saw_dedup_off);
     EXPECT_TRUE(session.resolution_dedup_enabled_);
 }
+
+// Equal endpoint energies collapse the amplitude, so the resolution floor
+// no longer separates. Dedup is on, as it is by default. The interior is
+// above the posterior bound and has to be stored as a declined row. With
+// the screen still on, that store throws instead of refusing the search.
+TEST(GrowingFreezingString, CollapsedDeclineEndsRefused)
+{
+    Eigen::VectorXd initial = twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const auto oracle = [&](const Eigen::VectorXd& positions) {
+        const double midpoint = 0.5 * (initial(5) + final_state(5));
+        const double energy =
+            std::abs(positions(5) - midpoint) < 1e-12 ? 100.0 : 0.0;
+        return std::make_pair(energy, Eigen::VectorXd::Zero(positions.size()));
+    };
+    auto config = stringConfig();
+    config.use_resolution_dedup = true;
+    config.string_refine_steps = 0;
+    config.max_outer_iter = 0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 1.0;
+        params.sigma2.value = 1e-8;
+        params.max_iter.value = 20;
+        atoms = twoAtomConfig(3.5);
+    };
+    try {
+        const auto result =
+            gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+        EXPECT_FALSE(result.converged);
+        EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Refused)
+            << result.stop_diagnostic;
+        EXPECT_EQ(result.stop_diagnostic,
+                  "the true energy rose past the posterior bound");
+    } catch (const std::runtime_error& error) {
+        FAIL() << error.what();
+    }
+}

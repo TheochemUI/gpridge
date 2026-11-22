@@ -825,7 +825,19 @@ bool advanceNode(StringRun& run, int index)
     }
     const auto sample = evaluateOracle(run, moved, index);
     if (energyRisesPastBound(run, moved, sample.first)) {
-        storeObservation(run, moved, sample.first, sample.second);
+        // A collapsed amplitude does not separate. Storing this declined
+        // row with the resolution screen on throws, and the search never
+        // reaches the refusal.
+        const bool separate = resolutionFloorSeparates(run);
+        {
+            RestoreDedup restore{run.session, run.config.use_resolution_dedup,
+                                 false};
+            if (!separate) {
+                run.session.setResolutionDedup(false);
+                restore.active = true;
+            }
+            storeObservation(run, moved, sample.first, sample.second);
+        }
         rememberFit(run);
         refreshPosteriorVariances(run);
         ++run.energy_declines;
@@ -900,8 +912,8 @@ void seedInterpolatedImages(StringRun& run)
         // scale. That is not a duplicate test, so the purchase runs with
         // the screen off, as a later node step already does. The guard
         // restores the flag on the way out, including when the oracle
-        // throws. A declined row is stored after that restore, so the
-        // screen is on for a point that does not become a node.
+        // throws. A declined row is stored inside the same guard. With
+        // the screen still on, that store throws instead of refusing.
         const bool separate = resolutionFloorSeparates(run);
         std::pair<double, Eigen::VectorXd> sample;
         bool declined = false;
@@ -915,6 +927,7 @@ void seedInterpolatedImages(StringRun& run)
             sample = evaluateOracle(run, trial, i);
             ++run.result.oracle_calls_initial;
             if (energyRisesPastBound(run, trial, sample.first, &seeded)) {
+                storeObservation(run, trial, sample.first, sample.second);
                 declined = true;
             } else {
                 StringNode node;
@@ -929,7 +942,6 @@ void seedInterpolatedImages(StringRun& run)
             }
         }
         if (declined) {
-            storeObservation(run, trial, sample.first, sample.second);
             rememberFit(run);
             ++run.energy_declines;
             continue;
