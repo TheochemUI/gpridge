@@ -1,5 +1,6 @@
 #include "CapnpParamsTest.h"
 
+#include <capnp/any.h>
 #include <capnp/message.h>
 #include <capnp/serialize.h>
 #include <fcntl.h>
@@ -9,15 +10,131 @@
 
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 
 #include "../../../structures/Structures.h"
 #include "managers/io/CapnProtoManager.h"
 #include "managers/io/FileManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #include "schema/gprd_params.capnp.h"
+#include "schema/params.capnp.h"
 
 namespace gpr {
 namespace tests {
+
+namespace {
+
+// Move-only owner. MappedFixture's constructor throws after open(), and a
+// raw descriptor would leak because the fixture destructor does not run.
+class UniqueFd {
+public:
+    UniqueFd() = default;
+    explicit UniqueFd(int fd) noexcept : fd_(fd) { }
+    ~UniqueFd()
+    {
+        reset();
+    }
+
+    UniqueFd(const UniqueFd&) = delete;
+    UniqueFd& operator=(const UniqueFd&) = delete;
+
+    UniqueFd(UniqueFd&& other) noexcept : fd_(other.release()) { }
+    UniqueFd& operator=(UniqueFd&& other) noexcept
+    {
+        if (this != &other) reset(other.release());
+        return *this;
+    }
+
+    [[nodiscard]] int get() const noexcept
+    {
+        return fd_;
+    }
+
+    void reset(int fd = -1) noexcept
+    {
+        if (fd_ >= 0) close(fd_);
+        fd_ = fd;
+    }
+
+    [[nodiscard]] int release() noexcept
+    {
+        const int fd = fd_;
+        fd_ = -1;
+        return fd;
+    }
+
+private:
+    int fd_ = -1;
+};
+
+class MappedFixture {
+public:
+    explicit MappedFixture(const std::string& path)
+    {
+        fd_ = UniqueFd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+        if (fd_.get() < 0)
+            throw std::runtime_error("Could not open fixture: " + path);
+
+        struct stat file_stats { };
+        if (fstat(fd_.get(), &file_stats) < 0) {
+            throw std::runtime_error("Could not stat fixture: " + path);
+        }
+
+        if (file_stats.st_size <= 0 ||
+            file_stats.st_size % static_cast<off_t>(sizeof(capnp::word)) != 0) {
+            throw std::runtime_error(
+                "Fixture must contain complete Cap'n Proto words: " + path);
+        }
+
+        size_ = static_cast<std::size_t>(file_stats.st_size);
+        mapped_ = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_.get(), 0);
+        if (mapped_ == MAP_FAILED) {
+            mapped_ = nullptr;
+            throw std::runtime_error("Could not map fixture: " + path);
+        }
+    }
+
+    ~MappedFixture()
+    {
+        if (mapped_ != nullptr) munmap(mapped_, size_);
+    }
+
+    MappedFixture(const MappedFixture&) = delete;
+    MappedFixture& operator=(const MappedFixture&) = delete;
+
+    [[nodiscard]] kj::ArrayPtr<const capnp::word> words() const
+    {
+        return kj::ArrayPtr<const capnp::word>(
+            static_cast<const capnp::word*>(mapped_),
+            size_ / sizeof(capnp::word));
+    }
+
+private:
+    UniqueFd fd_;
+    void* mapped_ = nullptr;
+    std::size_t size_ = 0;
+};
+
+// Includes this scan's directory descriptor. A constructor leak shows up as
+// a higher count on the next call, after that directory descriptor is closed.
+std::size_t openFileDescriptorCount()
+{
+    std::size_t count = 0;
+    for (const auto& entry:
+         std::filesystem::directory_iterator("/proc/self/fd")) {
+        const auto name = entry.path().filename();
+        if (name != "." && name != "..") ++count;
+    }
+    return count;
+}
+
+template <typename Bounded>
+std::size_t pointerSlots(Bounded bounded)
+{
+    return static_cast<std::size_t>(capnp::unbound(bounded));
+}
+
+}  // namespace
 
 CapnpParamsTest::CapnpParamsTest() { }
 
@@ -185,6 +302,8 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     legacy.getRunSelector().setIDist(2);
     legacy.getGpr().setGpSigma2(2.5e-4);
     const auto bytes = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader legacy_reader(bytes);
+    EXPECT_TRUE(gpr::io::readerIsLegacyDimer(legacy_reader));
     const auto path =
         std::filesystem::temp_directory_path() / "legacy-gprd.capnp.bin";
     {
@@ -207,7 +326,7 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     std::filesystem::remove(path);
 }
 
-TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
+TEST(ParameterLoading, CurrentLayoutBinaryReadsAsUnified)
 {
     capnp::MallocMessageBuilder message;
     auto written = message.initRoot<gpr::schema::InputParameters>();
@@ -223,12 +342,61 @@ TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
         out.write(reinterpret_cast<const char*>(raw.begin()),
                   static_cast<std::streamsize>(raw.size()));
     }
+    capnp::FlatArrayMessageReader reader(bytes);
+    EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
     gpr::io::UnifiedConfigMessage unified(path.string());
     gpr::InputParameters via;
     gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
     EXPECT_DOUBLE_EQ(via.actdist_fro.value, 9.5);
     EXPECT_DOUBLE_EQ(via.gp_sigma2.value, 7.5e-4);
     std::filesystem::remove(path);
+}
+
+TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
+{
+    const auto path = std::filesystem::temp_directory_path() /
+                      "gpridge-zero-length-capnp-fixture.bin";
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out.is_open());
+    }
+    ASSERT_EQ(std::filesystem::file_size(path), std::uintmax_t{0});
+
+    const auto before = openFileDescriptorCount();
+    EXPECT_THROW({ MappedFixture fixture(path.string()); }, std::runtime_error);
+    const auto after = openFileDescriptorCount();
+    EXPECT_EQ(after, before);
+    std::filesystem::remove(path);
+}
+
+TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
+{
+    // Generated from schema/params.capnp at
+    // 78b19b38305d4469994702ef7e5ba276a79128e1, before later top-level
+    // schema additions. This is a serialized historical unified message, not a
+    // hand-crafted root shape.
+    const auto fixture_path = "tests/data/older-unified-params.bin";
+    MappedFixture fixture(fixture_path);
+    capnp::FlatArrayMessageReader reader(fixture.words());
+    const auto any =
+        reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
+    const std::size_t fixture_root_pointers = any.getPointerSection().size();
+    const std::size_t legacy_root_pointers =
+        pointerSlots(capnp::_::structSize<::InputParameters>().pointers);
+    const std::size_t current_root_pointers = pointerSlots(
+        capnp::_::structSize<gpr::schema::InputParameters>().pointers);
+    EXPECT_EQ(legacy_root_pointers, 15u);
+    EXPECT_EQ(fixture_root_pointers, 22u);
+    EXPECT_GT(fixture_root_pointers, legacy_root_pointers);
+    EXPECT_LT(fixture_root_pointers, current_root_pointers)
+        << "fixture root pointer count drifted to " << fixture_root_pointers
+        << " (legacy " << legacy_root_pointers << ", current "
+        << current_root_pointers << ")";
+    EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
+
+    gpr::io::UnifiedConfigMessage unified(fixture_path);
+    EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
+    EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
 
 } /* namespace tests */
