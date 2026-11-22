@@ -3095,15 +3095,19 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;
         const Eigen::VectorXd& displacement = proposal.cartesian_step;
         // Work at the requested force accuracy sets the model-error
-        // allowance of the energy score through the dual displacement
-        // norm.
+        // allowance of the energy score. The dual displacement norm bounds
+        // that work when the error of every atom lines up with its step;
+        // summed over the atoms of a molecule it grows with their number
+        // and, on a long step, absorbs a model that predicts the wrong sign
+        // of the energy change, so the walk accepted and widened steps whose
+        // force rose fortyfold. Errors of independent atoms add in
+        // quadrature: the allowance is the tolerance times the Euclidean
+        // length of the step.
         const Eigen::VectorXd predicted_change = model * weighted;
         const double predicted_energy_change =
             current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
             0.5 * weighted.dot(predicted_change);
-        const double energy_floor =
-            tolerance *
-            gpr::forceDualNorm(displacement, convergence_force_norm);
+        const double energy_floor = tolerance * displacement.norm();
         gpr::Observation trial;
         gpr::Observation trial_raw;
         if (!probe(x + displacement, trial,
