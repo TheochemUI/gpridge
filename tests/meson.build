@@ -358,7 +358,12 @@ fortran_capi_parity_test = executable(
     dependencies: test_deps,
     link_with: libgpr_optim,
 )
-test('test_fortran_capi_parity', fortran_capi_parity_test, env: test_env, timeout: 300)
+test(
+    'test_fortran_capi_parity',
+    fortran_capi_parity_test,
+    env: test_env,
+    timeout: 300,
+)
 
 fortran_bq_test = executable(
     'test_fortran_bayesian_quadrature',
@@ -1304,7 +1309,12 @@ if linalg_backend == 'kokkos'
         cuda_args: gpr_optim_cuda_args,
         link_language: 'cpp',
     )
-    test('test_kokkos_posterior', kokkos_posterior_test, env: test_env, timeout: 120)
+    test(
+        'test_kokkos_posterior',
+        kokkos_posterior_test,
+        env: test_env,
+        timeout: 120,
+    )
 endif
 
 if rgpot_rpc_enabled
@@ -2672,6 +2682,14 @@ endif
 
 if get_option('use_capnp')
     test(
+        'test_older_unified_params_fixture',
+        find_program('bash'),
+        args: [
+            files('data/check_older_unified_params_fixture.sh'),
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_capnp_params',
         executable(
             'test_capnp_params',
@@ -2764,7 +2782,9 @@ if get_option('use_capnp')
         'test_gen_capnp_params',
         find_program('python3'),
         args: [
-            '-m', 'pytest', '--noconftest',
+            '-m',
+            'pytest',
+            '--noconftest',
             meson.project_source_root() / 'python/tests/test_gen_capnp_params.py',
         ],
         workdir: meson.project_source_root(),
@@ -2774,7 +2794,9 @@ if get_option('use_capnp')
         'test_write_capnp_params_from_toml',
         find_program('python3'),
         args: [
-            '-m', 'pytest', '--noconftest',
+            '-m',
+            'pytest',
+            '--noconftest',
             meson.project_source_root() / 'python/tests/test_prepare_petmad_assets.py::test_write_capnp_params_from_toml',
         ],
         workdir: meson.project_source_root(),
@@ -2850,6 +2872,15 @@ python_for_checks = import('python').find_installation(
     required: false,
 )
 if python_for_checks.found()
+    test(
+        'test_fortran_reference',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'gen_fortran_reference.py',
+            '--check',
+        ],
+        workdir: meson.project_source_root(),
+    )
     test(
         'test_install_closure',
         python_for_checks,

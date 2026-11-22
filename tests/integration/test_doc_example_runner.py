@@ -96,6 +96,17 @@ class DocExampleRunnerTest(unittest.TestCase):
             self.assertIn("print('input')", native[0].body)
             self.assertEqual(native[1].body.strip(), "gprn --help")
 
+    def test_postprocessing_waits_for_an_unavailable_native_producer(self):
+        result, output = self.run_page(
+            "#+begin_src bash\n"
+            "gprn input.toml\n"
+            "#+end_src\n"
+            "#+begin_src bash\n"
+            "test -s band.con\n"
+            "#+end_src\n"
+        )
+        self.assertEqual(result, (0, 2, 0), output)
+
     def run_page(self, text, suffix=".org"):
         with tempfile.TemporaryDirectory(prefix="gpr-doc-listing-") as temporary:
             page = Path(temporary) / f"example{suffix}"
