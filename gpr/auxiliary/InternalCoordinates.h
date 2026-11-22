@@ -197,6 +197,11 @@ public:
         /// and the gradient recheck of an accepted geometry.
         std::size_t wilson_rows_evaluated = 0;
         double residual = 0.0;
+        /// Rank of the anchor Wilson row space at the chart's singular-value
+        /// cutoff. Zero when that factorisation was not formed. Corrections
+        /// are drawn from the rows of this space that the retraction can
+        /// resolve.
+        Eigen::Index anchor_rank = 0;
         RetractionStatus status = RetractionStatus::Failed;
     };
     /// Gauss-Newton retraction onto the linearized internal-coordinate
@@ -209,8 +214,11 @@ public:
     /// retraction. Redundant primitives make the linearized target
     /// inconsistent, so the residual floor is generally far above epsilon
     /// and stationarity of a usable Jacobian ends the iteration. The anchor
-    /// row space and each correction are taken from the Gram matrix of the
-    /// sparse Wilson rows, not from a dense SVD.
+    /// row space comes from the chart's sparse QR and compact-R SVD. A wide
+    /// Wilson matrix refines the unresolved tail of B^T B with that SVD,
+    /// because a left-looking QR of the Gabriel complex does not fit the
+    /// retraction budget. Rows below the dense retraction's relative cutoff
+    /// stay in the reported rank and are not inverted.
     [[nodiscard]] RetractionReport retractLinearizedReport(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const;
