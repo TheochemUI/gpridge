@@ -7,8 +7,8 @@ the Hessian of a scalar energy and its action on a vector. It is independent of
 the GP, optimizer, and potential implementations so the same contract can be
 used in gpridge, rgsaddle, and rgpot.
 
-The interface deliberately does not expose a C ABI. The reserved gpridge C ABI
-minor versions 1.14 and 1.15 are therefore unaffected.
+The interface deliberately does not expose a C ABI, so the gpridge C ABI is
+unaffected by it.
 
 ```cpp :eval no :why interface signature fragment
 bool hessian(const Vector& x, Matrix& H, std::string* reason = nullptr) const noexcept;
