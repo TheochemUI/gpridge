@@ -1230,9 +1230,10 @@ struct GPNEBConfig {
     OieFixedImageLeaseProvider oie_fixed_image_lease;
 
     /// GP string (NEBMode::GP_STRING). Ignored by every other mode.
-    /// Freezing is the freezing-string rule; Growing is the growing-string
-    /// rule. The surrogate, trust radius, acquisition score and saddle
-    /// polish are the ones the band already uses.
+    /// Freezing gives every active node a turn. Growing is retained for
+    /// API compatibility and relaxes the seeded fixed-count chain
+    /// outside-in. The surrogate, trust radius, acquisition score and
+    /// saddle polish are the ones the band already uses.
     StringStyle string_style = StringStyle::Freezing;
     /// Perpendicular steps on the GP mean before the one true evaluation
     /// (Marks and Gomes, JCTC 21, 2025, use two).
@@ -3522,7 +3523,8 @@ struct GPNEBResult {
     bool converged = false;
     GPNEBStopReason stop_reason = GPNEBStopReason::Unspecified;
     /// Empty unless ~stop_reason~ is ~Refused~. Says which bound stopped
-    /// the search.
+    /// the search. A stall before the iteration budget is
+    /// ~IterationBudget~ and leaves this empty.
     std::string stop_diagnostic;
     GPNEBConvergenceStatus convergence_status =
         GPNEBConvergenceStatus::NotConverged;

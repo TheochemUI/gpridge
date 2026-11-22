@@ -753,9 +753,9 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default gp_oie. gp_local relaxes the band on a pair-additive spline "
      "baseline of the whole system plus a Cartesian GP residual over the "
      "atoms that carry the endpoint motion, and measures the worst image "
-     "each round (--gp-local-batch sets how many). gp_string grows or "
-     "freezes a string on the same GP, trust radius and saddle polish. "
-     "Unknown values exit with an error."},
+     "each round (--gp-local-batch sets how many). gp_string relaxes a "
+     "seeded fixed-count string on the same GP, trust radius and saddle "
+     "polish. Unknown values exit with an error."},
     {"NEB core", "--gp-string-style <style>",
      "Scheduling rule for --nebmode gp_string: freezing or growing. "
      "Freezing gives each seeded node a turn; growing relaxes the seeded "
@@ -6135,7 +6135,8 @@ static int runGprn(int argc, char** argv)
             t.setTag("search.certified", certificate.label);
             t.flush();
         }
-        if (!result.stop_diagnostic.empty()) {
+        if (result.stop_reason == gpr::neb::GPNEBStopReason::Refused &&
+            !result.stop_diagnostic.empty()) {
             std::cout << "Refusal: " << result.stop_diagnostic << "\n";
         }
         std::cout << "Certified: " << certificate.label;

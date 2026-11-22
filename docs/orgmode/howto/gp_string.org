@@ -28,12 +28,14 @@ that polish. =--nimages= is the number of seeded interior nodes.
 =--use-mmf= is refused for this mode. =--gp-resolution-dedup= is on by
 default. A point inside a floor that fits under the length scale is not
 purchased. The endpoints are fit before the interpolated images are
-measured, and an image outside the contact domain or the posterior energy
-bound is not stored. If that leaves no step, the run prints =Refusal:= and
-stops. It does not switch to =gp_oie=. On a short path the string measures
-the whole initial band, so it uses more oracle calls than =gp_oie=. On a
-chord that passes atoms through each other the contact domain declines the
-clash. =gp_oie= stops with no interior call. The string can still return a
+measured. An image outside the contact domain is declined before it is
+stored. An image whose true energy rises past the posterior bound trains
+the GP and does not become a node. If that leaves no step, the run prints
+=Refusal:= and stops. It does not switch to =gp_oie=. On a short path the
+string measures the whole initial band, so it uses more oracle calls than
+=gp_oie=. On a chord that passes atoms through each other the contact
+domain declines the clash. =gp_oie= stops with no interior call. The string
+can still return a
 stationary point beside that boundary, and that point is not the saddle of
 the blocked chord. On a chord with no interior local maximum the highest
 node descends along the true force and can finish uncertified, because the

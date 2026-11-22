@@ -546,3 +546,83 @@ TEST(GrowingFreezingString, HcnChordStaysBounded)
         EXPECT_FALSE(result->converged);
     }
 }
+
+// The coordinate bound is below the displacement that counts as a step, so
+// every proposal is rejected without a contact or energy decline. The chain
+// stops before the iteration budget. That stop is IterationBudget, and the
+// diagnostic stays empty: it is set only for a refusal, which is the only
+// stop gprn prints as Refusal.
+TEST(GrowingFreezingString, StallBeforeBudgetIsNotARefusal)
+{
+    const Eigen::VectorXd initial =
+        twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(4) = 1.0;
+        return std::make_pair(0.0, gradient);
+    };
+    auto config = stringConfig();
+    config.string_refine_steps = 0;
+    config.string_opt_steps = 1;
+    config.string_coordinate_bound = 1e-8;
+    config.lbfgs_max_move = 1e-8;
+    config.max_outer_iter = 4;
+    config.conv_tol = 0.05;
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 1, config, nullptr);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IterationBudget);
+    EXPECT_TRUE(result.stop_diagnostic.empty());
+    EXPECT_LT(result.outer_iterations, config.max_outer_iter);
+}
+
+// Two interior nodes lie on a straight chord. The left gradient is parallel
+// to that chord, so the perpendicular force is under the tolerance and the
+// node would freeze. The right node steps off the chord and tilts the left
+// tangent; the same gradient then has a perpendicular part above the
+// tolerance. A stale neighbour force leaves the left node on its seed.
+TEST(GrowingFreezingString, RefreshesNeighbourPerpAfterAMove)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 0.0, 0.0, 1.0, 0.0, 1.0;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        const double x = positions(3);
+        const double y = positions(4);
+        const double shift = x - 1.0 / 3.0;
+        const double v = y - 0.4 * shift;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(3) = 0.2 - 0.4 * v;
+        gradient(4) = v;
+        const double energy = 0.2 * x + 0.5 * v * v;
+        return std::make_pair(energy, gradient);
+    };
+    auto config = stringConfig();
+    config.moving_atoms = {0, 1};
+    config.string_style = gpr::neb::StringStyle::Freezing;
+    config.string_refine_steps = 0;
+    config.string_opt_steps = 1;
+    config.string_coordinate_bound = 0.05;
+    config.lbfgs_max_move = 0.05;
+    config.conv_tol = 0.01;
+    config.max_outer_iter = 4;
+    config.trust_radius = 1.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.max_iter.value = 8;
+        atoms = twoAtomConfig(1.0);
+        atoms.is_frozen(0) = FROZEN_ATOM;
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 2, config, nullptr);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_EQ(result.path->numImages(), 4);
+    const double off =
+        std::hypot(result.path->image(1).positions(3) - 1.0 / 3.0,
+                   result.path->image(1).positions(4));
+    EXPECT_GT(off, 1e-3) << result.path->image(1).positions.transpose();
+}

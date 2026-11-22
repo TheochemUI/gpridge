@@ -8,9 +8,10 @@
  *
  * The endpoints are measured and the GP is fit, then each linearly
  * interpolated image is purchased only when it lies inside the trust ball
- * and inside the element-pair contact domain GP-OIE already uses. A later
- * node step that leaves that domain, or whose true energy rises past the
- * posterior upper confidence bound, is not stored. A search that stores no
+ * and inside the element-pair contact domain GP-OIE already uses. A step
+ * outside that domain is declined before it is stored. A step whose true
+ * energy rises past the posterior upper confidence bound is stored as a
+ * training row and does not become a node. A search that stores no
  * interior image, or that ends unconverged after such a decline, stops
  * with GPNEBStopReason::Refused and a diagnostic. It does not fall back to
  * the fixed band. A node is frozen only when its measured true perpendicular
@@ -442,20 +443,24 @@ Eigen::VectorXd boundStep(const StringRun& run, const Eigen::VectorXd& anchor,
 /// bound. The band is ucb_kappa times the larger of the predictive standard
 /// deviation and the square root of the signal variance, plus the range of
 /// energies already stored, and it sits on the higher of the prediction and
-/// those energies. A fit whose amplitude has collapsed cannot state the
-/// band: the resolution floor already says so, and the contact domain is
-/// the bound until a later fit can.
+/// those energies. A two-endpoint fit of equal energies collapses the
+/// fitted amplitude, and the resolution floor then no longer separates.
+/// The configured amplitude states the band until a later fit can.
 bool energyRisesPastBound(StringRun& run, const Eigen::VectorXd& trial,
                           double true_energy)
 {
     if (!std::isfinite(true_energy)) return true;
-    if (run.cold_start || !resolutionFloorSeparates(run)) return false;
+    if (run.cold_start) return false;
+    const double fitted =
+        run.session.gp.getSexpAtCovarianceFunction().getMagnSigma2();
+    const double prior = run.session.input_parameters.magnSigma2.value;
+    const bool fitted_states = resolutionFloorSeparates(run);
+    const bool prior_states = std::isfinite(prior) && prior > 0.0;
+    if (!fitted_states && !prior_states) return false;
     const SurrogateView view = predictAt(run.session, trial);
     const double sigma = std::sqrt(std::max(0.0, view.variance.energy));
-    const double magn =
-        run.session.gp.getSexpAtCovarianceFunction().getMagnSigma2();
-    const double scale =
-        std::sqrt(std::max(0.0, std::isfinite(magn) ? magn : 0.0));
+    const double magn = fitted_states ? fitted : prior;
+    const double scale = std::sqrt(std::max(0.0, magn));
     double lowest = std::numeric_limits<double>::infinity();
     double highest = -std::numeric_limits<double>::infinity();
     for (const StringNode& node: run.nodes) {
@@ -586,20 +591,22 @@ void refreshPosteriorVariances(StringRun& run)
     }
 }
 
+struct RestoreDedup {
+    ActiveLearningSession& session;
+    bool enabled = false;
+    bool active = false;
+    ~RestoreDedup()
+    {
+        if (active) session.setResolutionDedup(enabled);
+    }
+};
+
 void measureNode(StringRun& run, StringNode& node, int image_index, int left,
                  int right,
                  const std::pair<double, Eigen::VectorXd>* known = nullptr)
 {
     const bool separate = resolutionFloorSeparates(run);
-    struct RestoreDedup {
-        ActiveLearningSession& session;
-        bool enabled = false;
-        bool active = false;
-        ~RestoreDedup()
-        {
-            if (active) session.setResolutionDedup(enabled);
-        }
-    } restore{run.session, run.config.use_resolution_dedup, false};
+    RestoreDedup restore{run.session, run.config.use_resolution_dedup, false};
     if (!separate) {
         run.session.setResolutionDedup(false);
         restore.active = true;
@@ -683,10 +690,10 @@ Eigen::VectorXd downhillPerpendicular(StringRun& run, int index)
     return -g_perp + gradient.dot(tau) * tau;
 }
 
-/// A step off the straight chord. A loud node takes the coordinate
-/// bound along the downhill direction. A node whose perpendicular force is
-/// already under the tolerance takes a short step, enough to leave the
-/// interpolant and short enough that a unit restoring force stays under
+/// A perpendicular step along the true downhill direction. The length is
+/// the smaller of the coordinate bound and 0.05, or the Barzilai-Borwein
+/// scale of the previous accepted move when that scale is finite. The step
+/// shrinks to at most 0.001 only when that downhill force is already under
 /// the tolerance.
 Eigen::VectorXd perturbPerpendicular(StringRun& run, int index)
 {
@@ -719,8 +726,11 @@ Eigen::VectorXd perturbPerpendicular(StringRun& run, int index)
     const double force = step.norm();
     step.normalize();
     double length = std::min(run.config.string_coordinate_bound, 0.05);
-    if (node.evaluated && std::isfinite(node.perp_force) &&
-        node.perp_force <= run.config.conv_tol) {
+    // Shorten only when the force being followed is already under the
+    // tolerance. A quiet perpendicular part can still leave a climbing
+    // force along the path, and that force has to be allowed to move.
+    if (node.evaluated && std::isfinite(force) &&
+        force <= run.config.conv_tol) {
         length = std::min(run.config.string_coordinate_bound, 1e-3);
     } else if (node.previous_positions.size() == node.positions.size() &&
                node.previous_gradient.size() == node.gradient.size()) {
@@ -769,14 +779,25 @@ bool advanceNode(StringRun& run, int index)
     }
     if (run.result.outer_iterations >= run.config.max_outer_iter) return false;
     StringNode& node = run.nodes[static_cast<std::size_t>(index)];
+    const Eigen::VectorXd downhill = downhillPerpendicular(run, index);
+    const bool have_force = downhill.allFinite() && downhill.norm() > 1e-8;
+    const auto along = [&](const Eigen::VectorXd& candidate) {
+        return (candidate - node.positions).dot(downhill);
+    };
     Eigen::VectorXd proposed =
         relaxOnMean(run, node.positions, index - 1, index + 1);
+    const Eigen::VectorXd perp = perturbPerpendicular(run, index);
+    // Keep the step that gains more along the true downhill force. A GP
+    // step that loses ground is not progress.
+    if (have_force && along(perp) > along(proposed)) proposed = perp;
     Eigen::VectorXd moved = boundStep(run, node.positions, proposed);
     const bool pulled_back = (moved - proposed).squaredNorm() > 1e-12;
-    if (pulled_back || storedRow(run, moved)) {
-        // A repeated GP row, or a GP step rejected by the domain, is
-        // replaced unconditionally by the off-chord proposal.
-        proposed = perturbPerpendicular(run, index);
+    // The proposal is replaced by the perpendicular step when the domain
+    // pulled it back, it repeats a stored row, or (moved - x) · downhill
+    // <= 0.
+    if (pulled_back || storedRow(run, moved) ||
+        (have_force && !(along(moved) > 0.0))) {
+        proposed = perp;
         moved = boundStep(run, node.positions, proposed);
     }
     if ((moved - node.positions).squaredNorm() <= 1e-12) {
@@ -785,7 +806,9 @@ bool advanceNode(StringRun& run, int index)
         }
         return false;
     }
-    if (storedRow(run, moved)) {
+    // A real step still has to advance along the true force. A pull-back
+    // that leaves an uphill point is not stored as the node.
+    if (storedRow(run, moved) || (have_force && !(along(moved) > 0.0))) {
         return false;
     }
     const auto sample = evaluateOracle(run, moved, index);
@@ -802,6 +825,10 @@ bool advanceNode(StringRun& run, int index)
     node.previous_gradient = node.gradient;
     node.positions = moved;
     measureNode(run, node, index, index - 1, index + 1, &sample);
+    // A move rotates the tangents at the neighbours, so their stored
+    // perpendicular forces no longer match the chain mayFreeze reads.
+    refreshPerp(run, index - 1);
+    refreshPerp(run, index + 1);
     ++run.result.outer_iterations;
     ++run.result.oracle_calls_outer;
     return true;
@@ -828,8 +855,8 @@ void noteRefusal(StringRun& run)
 void seedInterpolatedImages(StringRun& run)
 {
     // The endpoint posterior is what judges the chord. A collapsed
-    // amplitude does not separate and does not set that bound; the
-    // contact domain still does.
+    // amplitude does not separate; the configured amplitude states the
+    // energy bound, and the contact domain still declines a clash.
     rememberFit(run);
     armContactFloor(run);
     NEBPath band(run.nodes.front().positions, run.nodes.back().positions,
@@ -871,11 +898,17 @@ void seedInterpolatedImages(StringRun& run)
         // scale. That is not a duplicate test, so the row is stored with
         // the screen off, as a later node step already does.
         const bool separate = resolutionFloorSeparates(run);
-        if (!separate) run.session.setResolutionDedup(false);
+        RestoreDedup restore{run.session, run.config.use_resolution_dedup,
+                             false};
+        if (!separate) {
+            run.session.setResolutionDedup(false);
+            restore.active = true;
+        }
         storeObservation(run, node.positions, sample.first, sample.second);
         if (!separate) {
             run.session.setResolutionDedup(run.config.use_resolution_dedup);
         }
+        restore.active = false;
         node.energy = sample.first;
         node.gradient = sample.second;
         node.evaluated = true;
@@ -919,9 +952,10 @@ int pickNextNode(StringRun& run, const std::vector<bool>& skip)
             tangentPath(run, left.positions, left.energy, node.positions,
                         mid_energy, right.positions, right.energy);
         const Eigen::VectorXd tau = unitTangent(path);
-        const SurrogateView view = predictAt(run.session, node.positions);
         forces.push_back(-perpendicular(path, tau, node.gradient));
-        ObservationVariance variance = view.variance;
+        ObservationVariance variance;
+        variance.energy = node.variance;
+        variance.gradient = node.gradient_variance;
         variances.push_back(std::move(variance));
         tangents.push_back(tau);
         evaluated.push_back(skip[static_cast<std::size_t>(i - 1)] ||
@@ -1158,13 +1192,10 @@ void finish(StringRun& run, bool joined, bool polished_quiet)
         run.result.convergence_status = GPNEBConvergenceStatus::NotConverged;
         run.result.converged = false;
     } else {
+        // stop_diagnostic stays empty unless the stop is Refused. A chain
+        // that stalls before the iteration budget is still IterationBudget.
         run.result.stop_reason = GPNEBStopReason::IterationBudget;
         run.result.convergence_status = GPNEBConvergenceStatus::NotConverged;
-        if (run.result.outer_iterations < run.config.max_outer_iter &&
-            run.result.stop_diagnostic.empty()) {
-            run.result.stop_diagnostic =
-                "the seeded string stalled before its iteration budget";
-        }
     }
 }
 

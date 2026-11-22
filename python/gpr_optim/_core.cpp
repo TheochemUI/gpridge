@@ -2925,8 +2925,10 @@ NB_MODULE(_core, m) {
       .value("GP_LOCAL", gpr::neb::NEBMode::GP_LOCAL)
       .value("GP_STRING", gpr::neb::NEBMode::GP_STRING);
 
-  nb::enum_<gpr::neb::StringStyle>(m, "StringStyle", nb::is_arithmetic(),
-                                   "Growth rule for NEBMode::GP_STRING.")
+  nb::enum_<gpr::neb::StringStyle>(
+      m, "StringStyle", nb::is_arithmetic(),
+      "Scheduling rule for NEBMode::GP_STRING. Freezing gives every active "
+      "node a turn. Growing relaxes the seeded fixed-count chain outside-in.")
       .value("Freezing", gpr::neb::StringStyle::Freezing)
       .value("Growing", gpr::neb::StringStyle::Growing);
 

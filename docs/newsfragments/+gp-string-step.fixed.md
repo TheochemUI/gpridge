@@ -1,0 +1,1 @@
+A GP string step is kept only when it advances along the true downhill force, and a neighbour's perpendicular force is refreshed after that move. When a fit collapses the amplitude, the posterior energy bound uses the configured amplitude. A stall before the iteration budget stays `IterationBudget` with an empty diagnostic, and `gprn` prints `Refusal:` only for a refused search.
