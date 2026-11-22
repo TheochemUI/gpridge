@@ -559,7 +559,7 @@ bool dispatchAllEigenpairs(linalg::BackendContext& context,
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = context.distributed();
     st.initialize();
-    if (st.nprocs() > 1 &&
+    if (linalg::unconstrainedLibraryReductions() && st.nprocs() > 1 &&
         sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
         context.distributed_symmetric_eigen(sym, evals_asc, evecs_asc,
                                             driver_name)) {
