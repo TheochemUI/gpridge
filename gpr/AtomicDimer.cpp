@@ -941,7 +941,10 @@ void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
     secant_probe_in_progress_ = true;
     AccurateObservationResult measured{false, false};
     try {
-        measured = evaluateAccurateObservation(probe, potential, true);
+        // This displacement is an explicitly purchased directional probe.
+        // EMD deduplication is for archive rows and must not erase the HVP.
+        measured = evaluateAccurateObservation(probe, potential,
+                                               /*apply_emd_dedup=*/false);
     } catch (...) {
         secant_probe_in_progress_ = false;
         throw;

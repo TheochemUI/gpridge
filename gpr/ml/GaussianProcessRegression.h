@@ -1869,6 +1869,16 @@ public:
                                  const Eigen::MatrixXd& hessian,
                                  double reference_energy);
     void clearSecantQuadraticPrior() noexcept;
+    struct SecantQuadraticPriorState {
+        bool active = false;
+        Eigen::VectorXd position;
+        Eigen::VectorXd gradient;
+        Eigen::MatrixXd hessian;
+        double energy = 0.0;
+        int uses = 0;
+    };
+    [[nodiscard]] SecantQuadraticPriorState retainSecantQuadraticPrior() const;
+    void restoreSecantQuadraticPrior(const SecantQuadraticPriorState& state);
     /// True when the ZBL or Morse prior mean is the one evaluation uses.
     [[nodiscard]] bool physicalPriorMeanActive() const noexcept
     {

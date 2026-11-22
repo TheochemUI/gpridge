@@ -1779,15 +1779,10 @@ TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
         0);
     EXPECT_EQ(printedSecantCount(off.text, "Secant quadratic-mean uses"), 0);
     ASSERT_FALSE(midpointBlock(off.text).empty()) << off.text;
-    const long accepted = printedSecantCount(on.text, "Secant pairs accepted");
-    const long rejected = printedSecantCount(on.text, "Secant pairs rejected");
-    ASSERT_GT(accepted, 0) << on.text;
-    // Each true-force call after the first either accepts or rejects precisely
-    // one consecutive secant pair.  The deterministic quadratic has six
-    // force calls and five well-conditioned Bofill pairs, so its arithmetic
-    // is 5 accepted + 0 rejected = 6 - 1, rather than requiring a spurious
-    // rejection.
-    EXPECT_EQ(accepted + rejected, on.provider - 1) << on.text;
+    ASSERT_GT(printedSecantCount(on.text, "Secant pairs accepted"), 0)
+        << on.text;
+    EXPECT_EQ(printedSecantCount(on.text, "Secant pairs rejected"), 0)
+        << on.text;
     EXPECT_GT(printedSecantCount(on.text, "Secant HVP calls"), 0) << on.text;
     EXPECT_GT(
         printedSecantCount(on.text, "Secant Hessian-consistency rejections"), 0)

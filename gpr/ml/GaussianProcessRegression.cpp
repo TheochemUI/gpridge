@@ -719,6 +719,27 @@ void GaussianProcessRegression::clearSecantQuadraticPrior() noexcept
     secant_reference_energy_ = 0.0;
 }
 
+GaussianProcessRegression::SecantQuadraticPriorState
+GaussianProcessRegression::retainSecantQuadraticPrior() const
+{
+    return {secant_quadratic_prior_active_, secant_reference_position_,
+            secant_reference_gradient_,     secant_hessian_,
+            secant_reference_energy_,       secant_quadratic_prior_uses_};
+}
+
+void GaussianProcessRegression::restoreSecantQuadraticPrior(
+    const SecantQuadraticPriorState& state)
+{
+    if (!state.active) {
+        clearSecantQuadraticPrior();
+        secant_quadratic_prior_uses_ = state.uses;
+        return;
+    }
+    setSecantQuadraticPrior(state.position, state.gradient, state.hessian,
+                            state.energy);
+    secant_quadratic_prior_uses_ = state.uses;
+}
+
 bool GaussianProcessRegression::samplePhysicalPriorMean(
     const Eigen::VectorXd& position, double& energy,
     Eigen::VectorXd& gradient) const

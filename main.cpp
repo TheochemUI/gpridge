@@ -1467,7 +1467,9 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("[BOOL]")
                    .help("Seed the dimer orientation, the measured P-RFO "
                          "Hessian and the surrogate index probe from the "
-                         "true-force secant. Default false.")
+                         "true-force secant. Saddle seeds reject bfgs because "
+                         "its positive-only updates can erase the negative "
+                         "mode. Default false.")
                    .handler([&](std::optional<std::string_view> value) {
                        args.secant_seed_curvature =
                            !value ||

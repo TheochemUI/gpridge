@@ -1421,6 +1421,28 @@ TEST_F(GaussianProcessRegressionTest, SecantQuadraticLayersOnTheZblPrior)
     EXPECT_TRUE(action.isApprox(zbl_action + stored * direction, 1.0e-12));
 }
 
+TEST_F(GaussianProcessRegressionTest, RestoresRetainedSecantQuadraticPrior)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    const Eigen::VectorXd reference = h2ZblPositions(0.30).transpose();
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(reference.size());
+    gradient(2) = -0.4;
+    Eigen::MatrixXd hessian =
+        Eigen::MatrixXd::Identity(reference.size(), reference.size());
+    hessian(2, 2) = 3.0;
+    this->setSecantQuadraticPrior(reference, gradient, hessian, 0.15);
+    const auto retained = this->retainSecantQuadraticPrior();
+
+    this->clearSecantQuadraticPrior();
+    EXPECT_FALSE(this->secantQuadraticPriorActive());
+    this->restoreSecantQuadraticPrior(retained);
+
+    EXPECT_TRUE(this->secantQuadraticPriorActive());
+    EXPECT_TRUE(this->secantQuadraticHessian().isApprox(hessian));
+}
+
 TEST_F(GaussianProcessRegressionTest,
        CartesianHessianIncludesThePhysicalPriorCurvature)
 {
