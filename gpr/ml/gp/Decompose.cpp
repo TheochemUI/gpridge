@@ -2125,6 +2125,13 @@ void GaussianProcessRegression::scaleTrainingVarianceToPhysical(
 {
     const double y_scale = y_scale_;
     const double calibration = hssvd_variance_calibration_factor_;
+    if (!std::isfinite(y_scale) || !(y_scale > 0.0))
+        throw std::domain_error(
+            "training variance scaling needs a finite positive output scale");
+    if (!std::isfinite(calibration) || !(calibration > 0.0))
+        throw std::domain_error(
+            "training variance scaling needs a finite positive calibration "
+            "factor");
     const double factor = y_scale * y_scale * calibration;
     const bool normal_factor =
         std::isfinite(factor) && factor >= std::numeric_limits<double>::min();
