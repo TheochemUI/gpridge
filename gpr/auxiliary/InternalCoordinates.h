@@ -34,13 +34,17 @@ public:
 };
 
 enum class RetractionStatus {
-    /// Gauss-Newton reached a least-squares fixed point, or stopped at the
-    /// best internal-coordinate point the iteration evaluated.
+    /// An accepted Gauss-Newton step whose residual improved, a constraint
+    /// residual already within tolerance, or least-squares stationarity of
+    /// a usable Jacobian. A step that is only below coordinate roundoff is
+    /// not a retraction.
     Retracted,
     /// A valence-angle target lies outside [0, pi]. The Cartesian trial is
     /// retained and the residual is infinite: the target has no inverse.
     AngleDomain,
-    /// No internal-coordinate step was produced.
+    /// No internal-coordinate step was produced. An undefined primitive
+    /// gradient, including a valence angle on its collinear cone, is a
+    /// failure rather than a retracted geometry.
     Failed,
 };
 
@@ -195,13 +199,17 @@ public:
         RetractionStatus status = RetractionStatus::Failed;
     };
     /// Gauss-Newton retraction onto the linearized internal-coordinate
-    /// target. The iteration stops at least-squares stationarity: a step
-    /// below the coordinate resolution, or a residual decrease below the
-    /// residual resolution, both in units of machine epsilon. Redundant
-    /// primitives make the linearized target inconsistent, so the residual
-    /// floor is generally far above epsilon and only stationarity ends the
-    /// iteration. The anchor row space and each correction are taken from
-    /// the Gram matrix of the sparse Wilson rows, not from a dense SVD.
+    /// target. Retracted requires an accepted step whose residual improved,
+    /// a constraint residual within tolerance, or least-squares stationarity
+    /// of a usable Jacobian. A correction below the coordinate resolution
+    /// does not succeed on its own. That resolution is the spread of the
+    /// involved atoms about their centroid, so a translation of the molecule
+    /// does not change it. An undefined primitive gradient fails the
+    /// retraction. Redundant primitives make the linearized target
+    /// inconsistent, so the residual floor is generally far above epsilon
+    /// and stationarity of a usable Jacobian ends the iteration. The anchor
+    /// row space and each correction are taken from the Gram matrix of the
+    /// sparse Wilson rows, not from a dense SVD.
     [[nodiscard]] RetractionReport retractLinearizedReport(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& cartesian_step) const;
