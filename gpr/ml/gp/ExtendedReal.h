@@ -936,8 +936,8 @@ VarianceScaleEnclosure<Work> varianceScaleEnclosure(double y_scale,
 {
     using Prec = WorkingPrecision<Work>;
     VarianceScaleEnclosure<Work> out;
-    if (!std::isfinite(y_scale) || !std::isfinite(calibration) ||
-        !(calibration > 0.0))
+    if (!std::isfinite(y_scale) || !(y_scale > 0.0) ||
+        !std::isfinite(calibration) || !(calibration > 0.0))
         return out;
     const Work y(y_scale);
     const Work square = y * y;
