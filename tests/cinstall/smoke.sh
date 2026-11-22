@@ -219,6 +219,14 @@ if [ ! -f "$includedir/gpr/neb/GPNEB.h" ]; then
     echo "installed prefix has no gpr/neb/GPNEB.h" >&2
     exit 1
 fi
+if [ ! -f "$includedir/gpr_optim/DerivativeProvider.h" ]; then
+    echo "installed prefix has no gpr_optim/DerivativeProvider.h" >&2
+    exit 1
+fi
+if [ ! -f "$includedir/gpr/derivatives/DerivativeProvider.h" ]; then
+    echo "installed prefix has no gpr/derivatives/DerivativeProvider.h" >&2
+    exit 1
+fi
 # The library compiles against subprojects/anneal/include/anneal-core.h.
 # Install copies the build output subprojects/anneal/anneal-core.h, and
 # the staged header has to be that same file.
@@ -415,6 +423,7 @@ fi
 reject_source_include "$eigen_cflags"
 cat >"$out/minimage_consumer.cpp" <<'EOF'
 #include <gpr/auxiliary/MinImage.h>
+#include <gpr_optim/DerivativeProvider.h>
 #include <minimage.h>
 
 #include <cstdio>
@@ -429,6 +438,13 @@ int main()
     const Eigen::Vector3d q(1.0, 0.0, 0.0);
     const double d2 = box.dist2(p, q);
     if (!(d2 > 0.999 && d2 < 1.001)) return 2;
+    const auto provider = gpr::derivatives::makeFiniteDifferenceForceProvider(
+        [](const Eigen::VectorXd& x, Eigen::VectorXd& f) {
+            f = -x;
+            return true;
+        });
+    Eigen::MatrixXd hessian;
+    if (!provider.hessian(Eigen::Vector2d(1.0, 2.0), hessian)) return 3;
     std::printf("%s %g\n", version, d2);
     return 0;
 }
