@@ -276,7 +276,7 @@ test files and not in the design note
 (=docs/design/derivative-provider.md=, which describes the method only):
 
 - 64 is =kRoundoffSafety= in
-  [[https://github.com/TheochemUI/gpridge/blob/8b4df2a3ddb76a747835dc8b757fdfe0d92d422b/tests/gpr/derivatives/DerivativeProviderTest.cpp][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]].
+  [[file:../../../../tests/gpr/derivatives/DerivativeProviderTest.cpp][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]].
   The analytic Hessian uses
   \(64\,\varepsilon\lVert H\rVert_{\mathrm F}\). The finite-difference Hessian uses a
   Richardson comparison of the steps \(h\) and \(2h\), plus a force-roundoff
@@ -312,6 +312,14 @@ test files and not in the design note
     analytic Hessian action on =direction=. It bounds
     \(\lVert H(2v)-2Hv\rVert_2\). The test separately checks that the analytic
     provider rejects a zero direction.
+- 4 is =kMixedStencilSafety= in
+  [[file:../../../../tests/gpr/derivatives/DerivativeProviderTest.cpp][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]],
+  used by the mixed-direction anisotropic HVP test. Its tolerance adds the
+  Richardson term, the force-roundoff floor and a coordinate-rounding term
+  \(\lVert H\rVert_{\mathrm F}\lVert r\rVert_2\lVert v\rVert_2/\mathrm{sep}\),
+  where \(r\) is the part of the representable displacement not along the
+  direction, \(\lvert r_i\rvert\le(\varepsilon/2)(\lvert x_i^+\rvert+\lvert x_i^-\rvert+2h\lvert u_i\rvert)\),
+  and sep is the displacement along the unit direction.
 
 An earlier direct check of the same GP mean-Hessian action had a maximum
 derivative error of \(2.36371\times10^{-7}\) and \(2.36053\times10^{-7}\) for the
