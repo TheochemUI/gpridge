@@ -119,7 +119,8 @@ struct GPRSetup {
     // Condition-number cap for the principled nugget. 0 (or <=1) means use
     // detail::principledKappaMaxDefault(). Was env GPR_KAPPA_MAX.
     double kappa_max;
-    // MAP hyperparameter prior weight mode (annealed default; full = weight 1).
+    // MAP hyperparameter prior weight mode (full default = weight 1; annealed
+    // ties it to the signal-variance barrier strength).
     // Applied to ScgOptimizationSettings when setParameters(GPRSetup) runs.
     MapPriorWeightMode map_prior_weight_mode;
     // When true, MAP optimizers use PriorSqrtt/PriorT|Gaussian params from
@@ -142,7 +143,7 @@ struct GPRSetup {
         ls_prior = false;
         principled_nugget = false;
         kappa_max = 0.;
-        map_prior_weight_mode = MapPriorWeightMode::Annealed;
+        map_prior_weight_mode = MapPriorWeightMode::Full;
         map_use_configured_priors = false;
     }
 };
@@ -251,7 +252,7 @@ struct ScgOptimizationSettings {
     double tail_lower_barrier;
     ScgCurvatureMode curvature_mode;
     GPModelProfile model_profile;
-    /// Annealed (default) or full prior weight; see MapPriorWeightMode.
+    /// Full (default) or annealed prior weight; see MapPriorWeightMode.
     MapPriorWeightMode map_prior_weight_mode;
     /// When true, MAP objective uses configured PriorSqrtt params on magnSigma2
     /// instead of the half-Cauchy default (from setPriorParametersSqrtt).
@@ -294,7 +295,7 @@ struct ScgOptimizationSettings {
         curvature_mode = ScgCurvatureMode::EXACT;
         stationarity_step_stop = false;
         model_profile = GPModelProfile::EXTENDED;
-        map_prior_weight_mode = MapPriorWeightMode::Annealed;
+        map_prior_weight_mode = MapPriorWeightMode::Full;
         map_use_configured_magn_prior = false;
         map_use_lognormal_magn_prior = false;
         map_magn_prior_mu = 0.;
