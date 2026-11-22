@@ -2588,19 +2588,8 @@ if catch2_dep.found()
         modules: ['mpmath'],
         required: false,
     )
-    stable_basis_nd_env = environment(test_thread_env)
-    stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
-    if conda_prefix != ''
-        stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
-    endif
-    if compiler_runtime_dir != ''
-        stable_basis_nd_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
-    endif
     if mpmath_python.found()
-        stable_basis_nd_env.set(
-            'GPR_MPMATH_PYTHON',
-            mpmath_python.full_path(),
-        )
+        test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
     else
         warning(
             'test_stable_basis_nd needs a Python 3 with the mpmath module. ' + 'None was found, so GPR_MPMATH_PYTHON is unset and that test will fail.',
@@ -2618,7 +2607,7 @@ if catch2_dep.found()
             link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
-        env: stable_basis_nd_env,
+        env: test_env,
     )
     test(
         'test_lowrank_solve',
