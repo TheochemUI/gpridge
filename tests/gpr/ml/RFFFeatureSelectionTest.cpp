@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <utility>
 
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -789,4 +790,59 @@ TEST(RFFFeatureSelection, MeanHessianVectorIsExactAndMakesNoPredictions)
         (4.0 * central(0.5 * h) - central(h)) / 3.0;
     EXPECT_LE((hv - richardson).cwiseAbs().maxCoeff(),
               1e-8 * hv.cwiseAbs().maxCoeff());
+}
+
+// The mean of an RFF-replaced model is the feature mean in every uncertainty
+// mode, so its Hessian must be the derivative of that same gradient. The
+// mixture modes once contracted the exact factors the fit had dropped.
+TEST(RFFFeatureSelection, MeanHessianFollowsTheRffMeanInEveryUncertaintyMode)
+{
+    const gpr::AtomsConfiguration conf = pairConfig();
+    const gpr::Observation obs = harmonicPair(64);
+    gpr::Coord query = obs.R.topRows(1);
+    query(0, 3) += 0.031;
+    query(0, 4) -= 0.017;
+    Eigen::VectorXd v(6);
+    v << -0.6, 0.1, 0.2, 0.4, 0.7, -0.3;
+
+    const std::pair<const char*, gpr::UncertaintyMode> modes[] = {
+        {"MAP", gpr::UncertaintyMode::MAP},
+        {"EB", gpr::UncertaintyMode::EB},
+        {"LAPLACE", gpr::UncertaintyMode::LAPLACE},
+        {"LAPLACE_SLICE", gpr::UncertaintyMode::LAPLACE_SLICE},
+        {"SVGD", gpr::UncertaintyMode::SVGD},
+        {"BMA", gpr::UncertaintyMode::BMA},
+    };
+    for (const auto& [name, mode]: modes) {
+        SCOPED_TRACE(name);
+        gpr::GaussianProcessRegression model;
+        prepare(model, conf);
+        model.setUncertaintyMode(mode);
+        model.enableRFFFeatureSelection(0.0);
+        model.updateModelWithFullData(obs);
+        ASSERT_GT(model.getRFFFeatures(), 0);
+
+        const auto action = model.prepareMeanHessian(query);
+        ASSERT_TRUE(static_cast<bool>(action));
+        Eigen::VectorXd hv;
+        ASSERT_TRUE(action(v, hv));
+        ASSERT_EQ(hv.size(), 6);
+
+        // Richardson-extrapolated central difference of the mean gradient.
+        const auto gradient_at = [&](double t) {
+            gpr::Observation image;
+            image.R = query + t * v.transpose();
+            model.calculatePotentialDispatched(image);
+            return Eigen::VectorXd(image.G.row(0).transpose());
+        };
+        const auto central = [&](double h) {
+            return Eigen::VectorXd((gradient_at(h) - gradient_at(-h)) /
+                                   (2.0 * h));
+        };
+        constexpr double h = 1e-3;
+        const Eigen::VectorXd richardson =
+            (4.0 * central(0.5 * h) - central(h)) / 3.0;
+        EXPECT_LE((hv - richardson).cwiseAbs().maxCoeff(),
+                  1e-8 * hv.cwiseAbs().maxCoeff());
+    }
 }
