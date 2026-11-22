@@ -825,6 +825,133 @@ def test_core_train_warm_wall_clock_refusal_and_rollback():
     assert gp.is_decomposed_successfully()
 
 
+class _StubAtoms:
+    """Minimal duck-typed Atoms for GaussianProcess tests without ASE."""
+
+    def __init__(self, positions, energy: float, forces):
+        self.positions = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+        self.numbers = np.array([18, 18], dtype=np.int32)
+        self.cell = np.diag([12.0, 12.0, 12.0])
+        self.pbc = np.array([False, False, False], dtype=bool)
+        self._energy = float(energy)
+        self._forces = np.asarray(forces, dtype=np.float64).reshape(-1, 3)
+
+    def __len__(self) -> int:
+        return len(self.numbers)
+
+    def get_positions(self) -> np.ndarray:
+        return self.positions.copy()
+
+    def get_atomic_numbers(self) -> np.ndarray:
+        return self.numbers.copy()
+
+    def get_masses(self) -> np.ndarray:
+        return np.array([39.948, 39.948], dtype=np.float64)
+
+    def get_potential_energy(self) -> float:
+        return self._energy
+
+    def get_forces(self) -> np.ndarray:
+        return self._forces.copy()
+
+    def copy(self) -> "_StubAtoms":
+        return _StubAtoms(self.positions.copy(), self._energy, self._forces.copy())
+
+
+def _lj_stub_atoms(bond: float) -> _StubAtoms:
+    pos = np.array([0.0, 0.0, 0.0, bond, 0.0, 0.0], dtype=np.float64)
+    energy, gradient = potential_lj(pos, 2)
+    return _StubAtoms(pos, energy, -np.asarray(gradient, dtype=np.float64))
+
+
+def test_high_level_train_warm_keeps_evidence_on_failure():
+    from gpr_optim import Surrogate
+
+    # 1) Failed factorization on GaussianProcess.train_warm must raise and keep
+    # cumulative evidence intact.
+    gp = GaussianProcess(
+        chain=Surrogate.map(),
+        gpr_params={
+            **gpr_optim.default_gpr_parameters(),
+            "max_iter": 2,
+            "sigma2": 0.0,
+            "jitter_sigma2": 0.0,
+            "report_level": 0,
+        },
+    )
+    gp.observe(_lj_stub_atoms(0.95))
+    gp.observe(_lj_stub_atoms(1.35))
+    gp.fit()
+
+    probe_base = _lj_stub_atoms(1.15)
+    pred = gp.predict_with_uncertainty(probe_base)
+    surprise = _StubAtoms(
+        probe_base.get_positions(),
+        pred.energy + float(np.sqrt(2.5)) * pred.energy_std,
+        pred.forces,
+    )
+    zero_surprise = _StubAtoms(
+        probe_base.get_positions(), pred.energy, pred.forces
+    )
+    judged = gp.rows_agree([surprise])
+    assert judged["verdict"] == gpr_optim.RowsVerdict.Consistent
+    assert judged["evidence_nats"] == pytest.approx(0.75, abs=1e-9)
+
+    dup = _lj_stub_atoms(0.95)
+    gp._positions = [dup.get_positions().reshape(-1), dup.get_positions().reshape(-1)]
+    gp._energies = [0.0, 1.0e-15]
+    g_dup = (-dup.get_forces()).reshape(-1)
+    gp._gradients = [g_dup, g_dup.copy()]
+    with pytest.raises(OptimizerError):
+        gp.train_warm()
+    assert gp._evidence_spent == pytest.approx(0.75, abs=1e-9)
+    kept = gp.rows_agree([zero_surprise])
+    assert kept["evidence_nats"] == pytest.approx(0.75, abs=1e-9)
+
+    # 2) Wall-clock refusal keeps cumulative evidence; clearing the limit
+    # allows train_warm to succeed and then resets evidence to zero.
+    gp2 = GaussianProcess(
+        chain=Surrogate.map(),
+        gpr_params={
+            **gpr_optim.default_gpr_parameters(),
+            "max_iter": 100,
+            "report_level": 0,
+        },
+    )
+    for bond in (0.95, 1.05, 1.2, 1.4, 1.7):
+        gp2.observe(_lj_stub_atoms(bond))
+    gp2.fit()
+    probe2 = _lj_stub_atoms(1.3)
+    pred2 = gp2.predict_with_uncertainty(probe2)
+    surprise2 = _StubAtoms(
+        probe2.get_positions(),
+        pred2.energy + float(np.sqrt(2.5)) * pred2.energy_std,
+        pred2.forces,
+    )
+    zero2 = _StubAtoms(probe2.get_positions(), pred2.energy, pred2.forces)
+    assert gp2.rows_agree([surprise2])["evidence_nats"] == pytest.approx(
+        0.75, abs=1e-9
+    )
+
+    gp2.observe(_lj_stub_atoms(1.3))
+    gp2._gp.set_max_wall_seconds(1.0e-9)
+    with pytest.raises(OptimizerError, match="wall-clock"):
+        gp2.train_warm()
+    assert gp2._evidence_spent == pytest.approx(0.75, abs=1e-9)
+    assert gp2.rows_agree([zero2])["evidence_nats"] == pytest.approx(
+        0.75, abs=1e-9
+    )
+
+    gp2._gp.set_max_wall_seconds(0.0)
+    gp2.train_warm()
+    assert gp2._evidence_spent == 0.0
+    pred2_after = gp2.predict_with_uncertainty(probe2)
+    zero2_after = _StubAtoms(
+        probe2.get_positions(), pred2_after.energy, pred2_after.forces
+    )
+    assert gp2.rows_agree([zero2_after])["evidence_nats"] == 0.0
+
+
 def test_gp_minimize_dimer_and_neb_certificate_fields():
     pytest.importorskip("ase")
     from ase import Atoms

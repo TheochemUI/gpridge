@@ -513,7 +513,18 @@ class GaussianProcess(_CALC_BASE):
         """
         if not self._is_fit:
             raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        from gpr_optim._core import GaussianProcessRegression
+        from gpr_optim.errors import OptimizerError
+
         self._gp.train_warm(self.to_observation(), self._atoms_config)
+        if (
+            isinstance(self._gp, GaussianProcessRegression)
+            and not self._gp.is_decomposed_successfully()
+        ):
+            raise OptimizerError(
+                "warm refit did not rebuild the posterior; "
+                "cumulative evidence is unchanged"
+            )
         self._evidence_spent = 0.0
         return self
 
