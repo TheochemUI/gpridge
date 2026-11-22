@@ -1706,6 +1706,17 @@ subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
 
+** ~gpr_neb_request_sidpp~
+
+Select SIDPP (true) or classic IDPP (false) for the next NEB search on this thread. SIDPP is the library default.
+
+#+begin_src fortran :eval no :why declaration-listing
+subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
+  logical, intent(in) :: enable
+  integer, intent(out), optional :: stat
+  character(len=*), intent(inout), optional :: errmsg
+#+end_src
+
 ** ~gpr_neb_search_gp~
 
 GP-accelerated NEB (gpr_neb_search_gp): R_initial and R_final hold every atom of atoms (3*n_atoms values); frozen atoms stay put and the oracle sees full-length arrays. config%mode must be GPR_NEB_GP_OIE or GPR_NEB_GP_AIE. model defaults to the gprn NEB GP settings.
@@ -1865,7 +1876,7 @@ function gpr_periodic_band_config_defaults() result(config)
 | Name | Value |
 |------+-------|
 | ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 15 |
+| ~GPR_C_ABI_MINOR~ | 16 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

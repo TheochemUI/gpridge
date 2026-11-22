@@ -180,6 +180,12 @@ compares =c_sizeof= and the offset of the last member of every =bind(C)=
 type, =AtomsDescriptor= included, with =sizeof= and =offsetof= from a C
 translation unit. =DimerReport= carries the outcome of a dimer search; its
 =max_oracle_calls= is read as a budget. =NEBReport= is =gpr_neb_report_t=.
+When =NEBConfig%use_idpp= is nonzero, SIDPP is the library default. Call
+=gpr_neb_request_sidpp(.false.)= before a search to select classic IDPP, or
+pass =.true.= to select SIDPP explicitly. The request is thread-local and is
+consumed by the next search even when its arguments fail validation. An
+explicit =PeriodicBandConfig%initial= choice takes precedence over the
+request.
 
 ** Module files
 

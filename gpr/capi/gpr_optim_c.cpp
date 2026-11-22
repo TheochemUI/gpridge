@@ -56,11 +56,20 @@ static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
 
 // Consumed by the next NEB search on this thread.
-struct IndexCertificateRequest {
+struct NebRequest {
     bool enable = false;
     double step = 0.0;
+    int use_sidpp = -1;
 };
-static thread_local IndexCertificateRequest g_index_certificate;
+static thread_local NebRequest g_neb_request;
+
+class NebRequestScope {
+public:
+    ~NebRequestScope()
+    {
+        g_neb_request = {};
+    }
+};
 
 // Never throws: an allocation failure keeps an empty message.
 static void set_error(const char* msg) noexcept
@@ -1051,8 +1060,18 @@ int gpr_neb_request_index_certificate(int enable, double step)
     if (!std::isfinite(step) || step < 0.0)
         return fail(GPR_ERR_INVALID_ARG,
                     "certificate step must be finite and non-negative");
-    g_index_certificate.enable = enable != 0;
-    g_index_certificate.step = step;
+    g_neb_request.enable = enable != 0;
+    g_neb_request.step = step;
+    clear_error();
+    return GPR_SUCCESS;
+}
+
+int gpr_neb_request_sidpp(int enable)
+{
+    if (enable != 0 && enable != 1)
+        return fail(GPR_ERR_INVALID_ARG,
+                    "use_sidpp must be 0 (classic IDPP) or 1 (SIDPP)");
+    g_neb_request.use_sidpp = enable;
     clear_error();
     return GPR_SUCCESS;
 }
@@ -2732,7 +2751,7 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
 // Section 9: NEB Search
 // ======================================================================
 
-static void consume_index_certificate(gpr::neb::GPNEBConfig& neb_cfg);
+static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg);
 
 static void apply_c_neb_config(const gpr_neb_config_t* config,
                                gpr::neb::GPNEBConfig& neb_cfg)
@@ -2803,17 +2822,19 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
     neb_cfg.reparam_period = config->reparam_period;
     neb_cfg.reparam_tol = config->reparam_tol;
-    consume_index_certificate(neb_cfg);
+    consume_neb_request(neb_cfg);
 }
 
-static void consume_index_certificate(gpr::neb::GPNEBConfig& neb_cfg)
+static void consume_neb_request(gpr::neb::GPNEBConfig& neb_cfg)
 {
-    if (g_index_certificate.enable) {
+    if (g_neb_request.enable) {
         neb_cfg.force_stop_certificate = true;
-        if (g_index_certificate.step > 0.0)
-            neb_cfg.ci_stencil_step = g_index_certificate.step;
+        if (g_neb_request.step > 0.0)
+            neb_cfg.ci_stencil_step = g_neb_request.step;
     }
-    g_index_certificate = {};
+    if (g_neb_request.use_sidpp >= 0)
+        neb_cfg.use_sidpp = g_neb_request.use_sidpp != 0;
+    g_neb_request = {};
 }
 
 static bool is_gp_neb_mode(int mode)
@@ -2883,6 +2904,7 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                          const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (!oracle || !R_initial || !R_final || !config) {
         (void)fail(GPR_ERR_INVALID_ARG, "null argument to gpr_neb_search");
         return nullptr;
@@ -2931,6 +2953,7 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
                                    int n_images, const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (const int dead = reject_dead_potential(__func__, pot)) {
         (void)dead;
         return nullptr;
@@ -3115,6 +3138,7 @@ gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
                                const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
@@ -3168,6 +3192,7 @@ gpr_neb_t gpr_neb_search_local_potential(
     const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot || !R_initial || !R_final) {
@@ -3258,7 +3283,11 @@ static void apply_periodic_band_config(const gpr_periodic_band_config_t& band,
     cfg.spring_constant_min = band.spring_constant;
     cfg.climbing_image = band.climb != 0;
     cfg.lbfgs_max_move = band.max_move;
-    cfg.use_idpp = band.initial == GPR_PERIODIC_BAND_IDPP;
+    /* use_sidpp only chooses the IDPP algorithm. The kernel builds either
+     * path when use_idpp is set, so SIDPP sets both and linear sets neither.
+     * This runs after consume_neb_request, so the explicit initial wins. */
+    cfg.use_idpp = band.initial == GPR_PERIODIC_BAND_IDPP ||
+                   band.initial == GPR_PERIODIC_BAND_SIDPP;
     cfg.use_sidpp = band.initial == GPR_PERIODIC_BAND_SIDPP;
     cfg.seed = band.seed;
     cfg.verbose = band.verbose != 0;
@@ -3304,9 +3333,9 @@ static gpr_neb_t run_periodic_band(
         throw std::invalid_argument(
             "certificate_step must be finite and non-negative");
     gpr::neb::GPNEBConfig neb_cfg = gpr::neb::periodicBandConfig();
+    consume_neb_request(neb_cfg);
     apply_periodic_band_config(band, neb_cfg);
     apply_local_band_config(knobs, neb_cfg);
-    consume_index_certificate(neb_cfg);
     return run_configured_local_band(std::move(full_oracle), atoms, box,
                                      R_initial, R_final, n_coords, n_images,
                                      std::move(neb_cfg), calls);
@@ -3321,6 +3350,7 @@ gpr_neb_t gpr_neb_search_periodic(gpr_oracle_fn oracle, void* user_data,
                                   const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (!oracle || !R_initial || !R_final) {
         (void)fail(GPR_ERR_INVALID_ARG,
@@ -3352,6 +3382,7 @@ gpr_neb_t gpr_neb_search_periodic_potential(
     const gpr_local_band_config_t* local)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot || !R_initial || !R_final) {
@@ -3643,6 +3674,7 @@ gpr_neb_t gpr_neb_search_gp(gpr_oracle_fn oracle, void* user_data,
                             const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     return gp_neb_from_oracle(oracle, user_data, atoms, model, R_initial,
                               R_final, n_coords, n_images, config, nullptr);
     GPR_CATCH_NULL
@@ -3656,6 +3688,7 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
                             const gpr_ocineb_config_t* oci)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     const gpr_ocineb_config_t defaults = gpr_ocineb_config_defaults();
     return gp_neb_from_oracle(oracle, user_data, atoms, model, R_initial,
                               R_final, n_coords, n_images, config,
@@ -3672,6 +3705,7 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                       const gpr_neb_config_t* config)
 {
     GPR_TRY
+    const NebRequestScope request_scope;
     if (reject_dead_atoms(__func__, atoms) != GPR_SUCCESS) return nullptr;
     if (reject_dead_potential(__func__, pot) != GPR_SUCCESS) return nullptr;
     if (!pot) {

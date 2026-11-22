@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 15
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 16
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -989,6 +989,12 @@ module gpr_optim
       real(c_double), value :: step
     end function
 
+    integer(c_int) function c_gpr_neb_request_sidpp(enable) &
+        bind(C, name='gpr_neb_request_sidpp')
+      import :: c_int
+      integer(c_int), value :: enable
+    end function
+
     type(c_ptr) function c_gpr_neb_search_local(oracle, user_data, atoms, &
         box, R_i, R_f, n_coords, n_images, config, local) &
         bind(C, name='gpr_neb_search_local')
@@ -1686,7 +1692,7 @@ module gpr_optim
   public :: gpr_neb_search_potential
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
   public :: gpr_neb_search_periodic, gpr_neb_search_periodic_potential
-  public :: gpr_neb_request_index_certificate
+  public :: gpr_neb_request_index_certificate, gpr_neb_request_sidpp
   public :: gpr_neb_search_gp, gpr_neb_search_gp_potential, gpr_ocineb_search
   public :: gpr_atoms_config_defaults, gpr_atoms_simple
   public :: gpr_dimer_config_defaults, gpr_model_config_defaults
@@ -3270,6 +3276,18 @@ contains
     if (enable) flag = 1
     call report_status(c_gpr_neb_request_index_certificate(flag, step), &
         stat, errmsg)
+  end subroutine
+
+  !> Select SIDPP (true) or classic IDPP (false) for the next NEB search
+  !> on this thread. SIDPP is the library default.
+  subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
+    logical, intent(in) :: enable
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    integer(c_int) :: flag
+    flag = 0
+    if (enable) flag = 1
+    call report_status(c_gpr_neb_request_sidpp(flag), stat, errmsg)
   end subroutine
 
   function gpr_local_band_config_defaults() result(config)

@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 15
+const GPR_C_ABI_MINOR = 16
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -1388,6 +1388,12 @@ end
 function neb_request_index_certificate(enable::Bool, step::Real=0.0)
     check(ccall((:gpr_neb_request_index_certificate, lib[]), Cint,
                 (Cint, Cdouble), Cint(enable ? 1 : 0), Cdouble(step)))
+    return nothing
+end
+
+function neb_request_sidpp(enable::Bool)
+    check(ccall((:gpr_neb_request_sidpp, lib[]), Cint, (Cint,),
+                Cint(enable ? 1 : 0)))
     return nothing
 end
 

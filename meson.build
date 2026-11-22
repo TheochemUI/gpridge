@@ -2301,6 +2301,8 @@ endif
 # find_package(gpr_optim) follows a staged or relocated prefix.
 gpr_optim_pc = disabler()
 gpr_optim_cmake = disabler()
+c_abi_major = 1
+c_abi_minor = 16
 if get_option('do_install')
     gpr_optim_pc = custom_target(
         'gpr_optim-pc',
@@ -2321,9 +2323,9 @@ if get_option('do_install')
             '--requires=' + minimage_pc_requires,
             '--extra-libs=' + minimage_pc_libs,
             '--variable',
-            'c_abi_major=1',
+            'c_abi_major=' + c_abi_major.to_string(),
             '--variable',
-            'c_abi_minor=15',
+            'c_abi_minor=' + c_abi_minor.to_string(),
             '--variable',
             'homepage_url=https://theochemui.github.io/gpridge/',
             '--variable',
@@ -2358,9 +2360,9 @@ if get_option('do_install')
             '--version',
             meson.project_version(),
             '--abi-major',
-            '1',
+            c_abi_major.to_string(),
             '--abi-minor',
-            '15',
+            c_abi_minor.to_string(),
             '--sanitize',
             get_option('b_sanitize'),
             '--cxx-runtime',
