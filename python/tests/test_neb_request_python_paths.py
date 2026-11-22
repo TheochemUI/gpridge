@@ -17,6 +17,7 @@ import pytest
 
 import gpr_optim
 import gpr_optim._core as core
+from gpr_optim.errors import InvalidArgumentError
 
 N_ATOMS = 3
 N_INTERIOR = 5
@@ -128,4 +129,72 @@ def test_python_neb_clears_the_sidpp_request(python_search):
     sidpp = _initial_band()
     core.neb_request_sidpp(False)
     python_search()
+    assert np.array_equal(_initial_band(), sidpp)
+
+
+def _invalid_neb_search_potential():
+    core.neb_search_potential(
+        gpr_optim.from_rgpot(_lj_force),
+        Z,
+        BOX,
+        REACTANT,
+        PRODUCT[:-1],
+        N_INTERIOR,
+        _standard_config(),
+    )
+
+
+def _invalid_neb_search_gp_potential():
+    core.neb_search_gp_potential(
+        gpr_optim.from_rgpot(_lj_force),
+        gpr_optim.AtomsConfiguration(),
+        REACTANT,
+        PRODUCT[:-1],
+        N_INTERIOR,
+        _standard_config(),
+    )
+
+
+def _invalid_neb_search_local():
+    core.neb_search_local(muller_brown, REACTANT, PRODUCT[:-1], N_INTERIOR)
+
+
+def _invalid_neb_search_local_potential():
+    core.neb_search_local_potential(
+        gpr_optim.from_rgpot(_lj_force),
+        REACTANT,
+        PRODUCT[:-1],
+        N_INTERIOR,
+    )
+
+
+def _invalid_neb_search_periodic():
+    core.neb_search_periodic(muller_brown, REACTANT, PRODUCT[:-1], N_INTERIOR)
+
+
+def _invalid_neb_search_periodic_potential():
+    core.neb_search_periodic_potential(
+        gpr_optim.from_rgpot(_lj_force),
+        REACTANT,
+        PRODUCT[:-1],
+        N_INTERIOR,
+    )
+
+
+PYTHON_C_API_SEARCHES = [
+    pytest.param(_invalid_neb_search_potential, id="potential"),
+    pytest.param(_invalid_neb_search_gp_potential, id="gp-potential"),
+    pytest.param(_invalid_neb_search_local, id="local"),
+    pytest.param(_invalid_neb_search_local_potential, id="local-potential"),
+    pytest.param(_invalid_neb_search_periodic, id="periodic"),
+    pytest.param(_invalid_neb_search_periodic_potential, id="periodic-potential"),
+]
+
+
+@pytest.mark.parametrize("python_search", PYTHON_C_API_SEARCHES)
+def test_python_c_api_shape_error_clears_the_sidpp_request(python_search):
+    sidpp = _initial_band()
+    core.neb_request_sidpp(False)
+    with pytest.raises(InvalidArgumentError, match="initial and final_state"):
+        python_search()
     assert np.array_equal(_initial_band(), sidpp)
