@@ -5,6 +5,7 @@
 #include "EnginePotential.h"
 
 #include <dlfcn.h>
+#include <unistd.h>
 #include <link.h>
 
 #include <algorithm>
@@ -107,12 +108,30 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         return nullptr;
     }
 
+    // An AOTI package's compiled model needs libtorch.so. An engine may link
+    // only libtorch_cpu and libc10, and a model whose own run path names the
+    // environment it was exported in does not search the driver's run paths,
+    // so libtorch.so is loaded here from beside the engine's libtorch_cpu; the
+    // model's dependency then resolves to it by name. It stays loaded, as the
+    // CUDA runtime does, since torch keeps process-wide state.
+    const std::string torch_dir = torchLibraryDirectory(handle);
+    if (!torch_dir.empty()) {
+        const std::string torch_library = torch_dir + "libtorch.so";
+        if (::access(torch_library.c_str(), F_OK) == 0 &&
+            dlopen(torch_library.c_str(), RTLD_NOW | RTLD_LOCAL) == nullptr) {
+            const char* e = dlerror();
+            const std::string loader_error = e != nullptr ? e : "unknown";
+            dlclose(handle);
+            err = "dlopen " + torch_library + ": " + loader_error;
+            return nullptr;
+        }
+    }
+
     void* cuda_runtime = nullptr;
     if (torch_cuda) {
         // libtorch_cuda registers the CUDA device hooks with the
         // libtorch_cpu already loaded for the engine; the loader resolves
         // its libtorch_cpu dependency to that same instance.
-        const std::string torch_dir = torchLibraryDirectory(handle);
         if (torch_dir.empty()) {
             dlclose(handle);
             err = library +
