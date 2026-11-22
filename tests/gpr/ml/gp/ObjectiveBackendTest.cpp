@@ -7,9 +7,9 @@
 // dense one within its own error bounds, the cost-model plan, and the exact
 // result cache of the dense backend.
 
-#include <algorithm>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
