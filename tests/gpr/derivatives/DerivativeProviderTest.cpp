@@ -619,6 +619,52 @@ TEST(DerivativeProvider,
     EXPECT_GT(error, tolerance_for_step(infinity_norm_step));
 }
 
+TEST(DerivativeProvider, DirectionStepStaysRepresentableAtLargeCoordinate)
+{
+    Matrix hessian(2, 2);
+    hessian << 1e6, 0.5, 0.5, 2.0;
+    const Vector center = (Vector(2) << 1e8 + 0.5, 0.3).finished();
+    const auto force = [hessian, center](const Vector& position,
+                                         Vector& value) {
+        value = -hessian * (position - center);
+        return true;
+    };
+    const gpr::derivatives::FiniteDifferenceOptions options;
+    auto coarse_options = options;
+    coarse_options.relativeStep *= 2.0;
+    const auto fine =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(force, options);
+    const auto coarse = gpr::derivatives::makeFiniteDifferenceForceProvider(
+        force, coarse_options);
+    ASSERT_TRUE(fine);
+    ASSERT_TRUE(coarse);
+
+    // x_0 = 1e8 has spacing 1.5e-8, and the direction weight 1e-3 on it moves
+    // x_0 by 6e-9 when the step is sized by x_1 alone: x_0 + h u_0 rounds back
+    // to x_0 and the stencil measures H e_1 / u_1 instead of H v.
+    const Vector x = (Vector(2) << 1e8, 1.0).finished();
+    const Vector direction = (Vector(2) << 1e-3, 1.0).finished();
+    const Vector unit = direction / direction.stableNorm();
+    const double step =
+        gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options);
+    const Vector plus = x + step * unit;
+    const double moved = plus(0) - x(0);
+    EXPECT_LE(std::abs(moved - step * unit(0)), 1e-3 * step * unit(0));
+
+    Vector fine_action, coarse_action;
+    ASSERT_TRUE(fine.hessianVector(x, direction, fine_action));
+    ASSERT_TRUE(coarse.hessianVector(x, direction, coarse_action));
+    const Vector reference = hessian * direction;
+    Vector force_at_x;
+    ASSERT_TRUE(force(x, force_at_x));
+    const double tolerance = mixedDirectionActionTolerance(
+        hessian, force_at_x, x, direction,
+        (fine_action - coarse_action).stableNorm() / 3.0, options);
+    const double error = (fine_action - reference).stableNorm();
+    EXPECT_LE(error, tolerance);
+    EXPECT_LE(tolerance, 1e-2 * reference.stableNorm());
+}
+
 TEST(DerivativeProvider, DirectionStepValidatesCoordinateScalesOncePerCall)
 {
     constexpr Eigen::Index dimension = 1 << 14;
@@ -671,7 +717,7 @@ TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
         gpr::derivatives::makeFiniteDifferenceForceProvider(force, options);
     ASSERT_TRUE(provider);
 
-    const Vector point = (Vector(2) << 1e-12, -5e-8).finished();
+    const Vector point = (Vector(2) << 1e-12, -3e-8).finished();
     const Vector direction = (Vector(2) << 0.75, -1.25).finished();
     EXPECT_DOUBLE_EQ(
         gpr::derivatives::finiteDifferenceCoordinateStep(point, 0, options),
