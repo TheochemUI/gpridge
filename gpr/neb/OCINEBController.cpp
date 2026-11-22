@@ -3314,10 +3314,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     Eigen::VectorXd curvature_seed = initialMode;
     if (neb_config.secant_hessian.seed_curvature) {
         const auto* secant = session.imageSecantHessian(ci_image_idx);
-        if (secant != nullptr && secant->available()) {
-            const Eigen::VectorXd mode =
-                optim::secantLowestMode(*secant, initialMode);
-            if (mode.size() > 0) curvature_seed = mode;
+        if (secant != nullptr) {
+            const optim::SecantSeed seed =
+                optim::secantSeedDirection(*secant, initialMode);
+            if (seed.direction.size() > 0) curvature_seed = seed.direction;
         }
     }
     // A dimer whose oracle failed past its consecutive-failure bound (or at

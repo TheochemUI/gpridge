@@ -364,8 +364,9 @@ TEST(GprnLennardJones, SecantCurvatureReachesTheBandAndChangesIt)
 // The Ne pentamer with the MMF dimer driving the saddle search. Every true
 // force is one measurement, and each measurement after the first adds at most
 // one pair to the ledger: the dimer that took it counts the pair, and the band
-// session that receives the same row does not count it again. 56 oracle calls
-// can form at most 55 pairs; the run forms 54, none refused.
+// session that receives the same row does not count it again. N oracle calls
+// form at most N - 1 pairs; the run takes 111 calls and forms 101, none
+// refused. Counting a measurement twice puts the total above that bound.
 TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
@@ -386,7 +387,8 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
     EXPECT_LE(accepted + rejected, run.oracle_calls - 1)
         << "a measurement adds at most one pair\n"
         << run.output;
-    EXPECT_EQ(accepted, 54) << run.output;
+    EXPECT_EQ(run.oracle_calls, 111) << run.output;
+    EXPECT_EQ(accepted, 101) << run.output;
     EXPECT_EQ(rejected, 0) << run.output;
 }
 

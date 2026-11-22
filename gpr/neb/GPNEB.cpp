@@ -9480,12 +9480,18 @@ void installSecantClimbingDirection(NEBPath& path,
         return;
     }
     const optim::SecantHessian* secant = session->imageSecantHessian(climb);
-    if (secant == nullptr || !secant->available()) {
+    if (secant == nullptr) {
         path.clearClimbingCurvatureDirection();
         return;
     }
-    path.setClimbingCurvatureDirection(
-        optim::secantLowestMode(*secant, path.tangentAt(climb)));
+    const optim::SecantSeed seed =
+        optim::secantSeedDirection(*secant, path.tangentAt(climb));
+    if (seed.direction.size() == 0 ||
+        seed.status == optim::SecantSeedStatus::NoAcceptedPair) {
+        path.clearClimbingCurvatureDirection();
+        return;
+    }
+    path.setClimbingCurvatureDirection(seed.direction);
 }
 
 std::optional<double> secantBandInverseCurvature(ActiveLearningSession* session,
@@ -10566,12 +10572,6 @@ GPNEBResult runGpOieNeb(
         result.stop_reason = GPNEBStopReason::WallClockLimit;
         return true;
     };
-    // Initial band snapshot for the post-convergence channel
-    // survey: the survey re-relaxes perturbed copies of THIS band
-    // on the final surrogate, so it must predate any GP-driven
-    // relaxation.
-    // Seed rows are exempt from the first prune window: the counter
-    // starts at the seeded size so pruning first arms only after
     // The probe is an oracle call like any other: it waits for the wall-clock
     // limit, counts toward the consecutive-failure bound, and an oracle that
     // refuses it leaves the probe unbought.
@@ -10596,6 +10596,12 @@ GPNEBResult runGpOieNeb(
         if (bought) (void)session->refitGP(false);
     };
     apply_secant_consistency();
+    // Initial band snapshot for the post-convergence channel
+    // survey: the survey re-relaxes perturbed copies of THIS band
+    // on the final surrogate, so it must predate any GP-driven
+    // relaxation.
+    // Seed rows are exempt from the first prune window: the counter
+    // starts at the seeded size so pruning first arms only after
     // adaptive_prune_growth ACQUIRED rows, past the activation
     // bootstrap.
     Eigen::Index last_prune_ntrain = training_obs.R.rows();

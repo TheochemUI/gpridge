@@ -55,7 +55,6 @@ public:
         previous_gradient_.resize(0);
         last_step_.resize(0);
         last_gradient_change_.resize(0);
-        measured_steps_.resize(0, 0);
         reference_energy_ = 0.0;
         has_reference_energy_ = false;
         pairs_ = 0;
@@ -112,7 +111,6 @@ public:
             previous_gradient_ = gradient;
             last_step_ = step;
             last_gradient_change_ = gradient_change;
-            appendMeasuredStep(step);
             ++pairs_;
             return true;
         }
@@ -124,7 +122,6 @@ public:
         previous_gradient_ = gradient;
         last_step_ = step;
         last_gradient_change_ = gradient_change;
-        appendMeasuredStep(step);
         ++pairs_;
         return true;
     }
@@ -193,17 +190,6 @@ public:
     {
         return last_step_;
     }
-    /// Orthonormal basis of the span of every accepted step, one column per
-    /// independent direction. Each step is
-    /// reduced to a unit direction first, so neither its length nor the units
-    /// of the Hessian it fed decide membership, and a direction within the
-    /// square root of epsilon of the span adds nothing. It has at most one
-    /// column per dimension however many pairs were accepted.
-    [[nodiscard]] const Eigen::MatrixXd& measuredSteps() const noexcept
-    {
-        return measured_steps_;
-    }
-
     [[nodiscard]] SecantConsistency consistency(
         const Eigen::VectorXd& posterior_action,
         double relative_tolerance) const
@@ -280,25 +266,6 @@ private:
         return std::isfinite(ys) && ys > resolution;
     }
 
-    void appendMeasuredStep(const Eigen::VectorXd& step)
-    {
-        const double length = step.norm();
-        if (!(length > 0.0) || !std::isfinite(length)) return;
-        if (measured_steps_.rows() != step.size())
-            measured_steps_ = Eigen::MatrixXd(step.size(), 0);
-        Eigen::VectorXd direction = step / length;
-        // Two passes: one projection leaves a rounding residue that grows
-        // with the basis size.
-        for (int pass = 0; pass < 2; ++pass)
-            direction -=
-                measured_steps_ * (measured_steps_.transpose() * direction);
-        const double outside = direction.norm();
-        if (!(outside > std::sqrt(std::numeric_limits<double>::epsilon())))
-            return;
-        const Eigen::Index column = measured_steps_.cols();
-        measured_steps_.conservativeResize(step.size(), column + 1);
-        measured_steps_.col(column) = direction / outside;
-    }
     static bool updateBfgs(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
                            const Eigen::VectorXd& gradient_change)
     {
@@ -377,7 +344,6 @@ private:
     Eigen::VectorXd previous_gradient_;
     Eigen::VectorXd last_step_;
     Eigen::VectorXd last_gradient_change_;
-    Eigen::MatrixXd measured_steps_;
     double reference_energy_ = 0.0;
     bool has_reference_energy_ = false;
     std::size_t pairs_ = 0;
