@@ -741,3 +741,42 @@ TEST(GrowingFreezingString, SeedsProductInTheAlignedFrame)
         result.path->image(0).positions + chord / 3.0;
     EXPECT_LT((result.path->image(1).positions - expected_mid).norm(), 1e-8);
 }
+
+// The posterior energy bound is the range of energies already on the
+// string, not only the two endpoints. An interior admitted earlier on the
+// chord has to widen that range before the next image is judged.
+TEST(GrowingFreezingString, SeedBoundIncludesAdmittedInteriors)
+{
+    const Eigen::VectorXd initial =
+        twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(3) += 3.0;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        const double x = positions(3);
+        const double u = 3.0 * x - x * x;
+        const double v = -0.15 + 0.45 * x;
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        gradient(3) = (3.0 - 2.0 * x) * v + u * 0.45;
+        return std::make_pair(u * v, gradient);
+    };
+    auto config = stringConfig();
+    config.string_refine_steps = 0;
+    config.max_outer_iter = 0;
+    config.trust_radius = 10.0;
+    config.ucb_kappa = 1.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 1.0;
+        params.sigma2.value = 1.0;
+        params.max_iter.value = 0;
+        atoms = twoAtomConfig(3.5);
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 2, config, nullptr);
+    ASSERT_NE(result.path, nullptr);
+    EXPECT_EQ(result.path->numImages(), 4) << result.stop_diagnostic;
+    EXPECT_NE(result.stop_reason, gpr::neb::GPNEBStopReason::Refused)
+        << result.stop_diagnostic;
+    EXPECT_NEAR(result.path->image(2).energy, 1.5, 1e-8);
+}

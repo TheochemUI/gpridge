@@ -446,8 +446,11 @@ Eigen::VectorXd boundStep(const StringRun& run, const Eigen::VectorXd& anchor,
 /// those energies. A two-endpoint fit of equal energies collapses the
 /// fitted amplitude, and the resolution floor then no longer separates.
 /// The configured amplitude states the band until a later fit can.
+/// `admitted` holds interiors purchased earlier on this chord that are not
+/// yet in `run.nodes`. Their energies widen the same range.
 bool energyRisesPastBound(StringRun& run, const Eigen::VectorXd& trial,
-                          double true_energy)
+                          double true_energy,
+                          const std::vector<StringNode>* admitted = nullptr)
 {
     if (!std::isfinite(true_energy)) return true;
     if (run.cold_start) return false;
@@ -463,14 +466,21 @@ bool energyRisesPastBound(StringRun& run, const Eigen::VectorXd& trial,
     const double scale = std::sqrt(std::max(0.0, magn));
     double lowest = std::numeric_limits<double>::infinity();
     double highest = -std::numeric_limits<double>::infinity();
-    for (const StringNode& node: run.nodes) {
-        if (!node.evaluated || !std::isfinite(node.energy)) continue;
+    const auto widen = [&](const StringNode& node) {
+        if (!node.evaluated || !std::isfinite(node.energy)) return;
         lowest = std::min(lowest, node.energy);
         highest = std::max(highest, node.energy);
+    };
+    for (const StringNode& node: run.nodes)
+        widen(node);
+    if (admitted != nullptr) {
+        for (const StringNode& node: *admitted)
+            widen(node);
     }
-    // The stored range is the energy scale the data already support. The
-    // posterior band sits on top of it, so a step inside that scale is
-    // kept and a step far above every observation is not.
+    // The stored range is the energy scale the data already support,
+    // including interiors admitted earlier on this chord. The posterior
+    // band sits on top of it, so a step inside that scale is kept and a
+    // step far above every observation is not.
     const double span = std::isfinite(highest) && std::isfinite(lowest)
                             ? highest - lowest
                             : 0.0;
@@ -886,7 +896,7 @@ void seedInterpolatedImages(StringRun& run)
         }
         const auto sample = evaluateOracle(run, trial, i);
         ++run.result.oracle_calls_initial;
-        if (energyRisesPastBound(run, trial, sample.first)) {
+        if (energyRisesPastBound(run, trial, sample.first, &seeded)) {
             storeObservation(run, trial, sample.first, sample.second);
             rememberFit(run);
             ++run.energy_declines;
