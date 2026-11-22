@@ -3265,7 +3265,8 @@ contains
   end subroutine
 
   !> Ask the next band search on this thread for the index certificate.
-  !> step 0 keeps the library stencil step.
+  !> step 0 keeps the library stencil step. On the periodic band searches a
+  !> nonzero step takes precedence over LocalBandConfig%certificate_step.
   subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
     logical, intent(in) :: enable
     real(c_double), intent(in) :: step
@@ -3279,7 +3280,9 @@ contains
   end subroutine
 
   !> Select SIDPP (true) or classic IDPP (false) for the next NEB search
-  !> on this thread. SIDPP is the library default.
+  !> on this thread. SIDPP is the library default. The periodic band
+  !> searches take PeriodicBandConfig%initial alone, so the request has no
+  !> effect on them; they still consume it.
   subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
     logical, intent(in) :: enable
     integer, intent(out), optional :: stat
