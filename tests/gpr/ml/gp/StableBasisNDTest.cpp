@@ -2902,6 +2902,25 @@ TEST_CASE("Variance scale enclosure rounds outward in every working type",
     checkVarianceScaleRoundsOutward<gpr::extended::WorkingReal>();
 }
 
+TEST_CASE("Double-double variance scale retains a normal minimum square",
+          "[hssvd][variance][enclosure][extended]")
+{
+    using gpr::extended::DoubleDouble;
+    using gpr::extended::varianceScaleEnclosure;
+    const double minimum = std::numeric_limits<double>::min();
+    for (const double y_scale: {std::sqrt(minimum), std::sqrt(1.5 * minimum),
+                                std::sqrt(2.0 * minimum)}) {
+        INFO(std::hexfloat << "y_scale = " << y_scale);
+        const DoubleDouble exact_square =
+            DoubleDouble(y_scale) * DoubleDouble(y_scale);
+        const auto scale = varianceScaleEnclosure<DoubleDouble>(y_scale, 1.0);
+        REQUIRE(scale.valid);
+        CHECK(scale.lower > DoubleDouble(0.0));
+        CHECK(scale.lower <= exact_square);
+        CHECK(exact_square <= scale.upper);
+    }
+}
+
 TEST_CASE("Outward product brackets a binary64 product exactly",
           "[hssvd][variance][enclosure]")
 {
