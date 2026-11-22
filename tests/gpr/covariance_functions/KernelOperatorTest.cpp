@@ -916,16 +916,27 @@ TEST(KernelOperatorTest, MeanCurvatureReportsAChartThroughItsWrappers)
             return source->jacobian(x);
         }
     };
+    class UndeclaredKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
+        {
+            return left * right.transpose();
+        }
+    };
     using Curvature = gpr::KernelOperator::MeanCurvature;
     const auto exact =
         std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5);
     const auto refused = std::make_shared<gpr::Pullback>(
         std::make_shared<FlatChart>(), 1.3, 0.5);
-    const auto unknown =
-        std::make_shared<gpr::Sexpat>(std::make_shared<gpr::SexpatCF>());
+    const auto unknown = std::make_shared<UndeclaredKernel>();
     EXPECT_EQ(exact->meanCurvature(), Curvature::Exact);
     EXPECT_EQ(refused->meanCurvature(), Curvature::Refused);
     EXPECT_EQ(unknown->meanCurvature(), Curvature::Unknown);
+    EXPECT_EQ(gpr::Sexpat(std::make_shared<gpr::SexpatCF>()).meanCurvature(),
+              Curvature::Exact);
 
     const auto sum =
         [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
@@ -1072,6 +1083,20 @@ gpr::AtomicEnvironments affineEnvironments(const Eigen::VectorXd& positions)
 }
 
 }  // namespace
+
+TEST(KernelOperatorTest, KernelsWithAnalyticHessiansReportExactCurvature)
+{
+    using Curvature = gpr::KernelOperator::MeanCurvature;
+    const gpr::FieldMatrixd metric = gpr::FieldMatrixd::Constant(1, 1, 1.0);
+    const auto heat =
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            linearReferencePath(), makeTriatomicConfiguration(), metric, 0.7);
+    EXPECT_EQ(gpr::GeodesicHeat(heat).meanCurvature(), Curvature::Exact);
+    const gpr::SpeciesEnvironmentKernel species(
+        affineEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.0);
+    EXPECT_EQ(species.meanCurvature(), Curvature::Exact);
+}
 
 TEST(SpeciesEnvironmentKernelTest,
      TrainingCovarianceReusesTheFittedSymmetricTensor)

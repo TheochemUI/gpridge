@@ -373,6 +373,11 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Exact;
+    }
+
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
@@ -444,6 +449,11 @@ class GeodesicHeat : public KernelOperator {
 public:
     explicit GeodesicHeat(
         std::shared_ptr<const GeodesicHeatEnergyForceKernel> kernel);
+
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Exact;
+    }
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
