@@ -453,8 +453,11 @@ inline double addUp(double a, double b)
         return finiteOverflow(a, b, s) && s < 0.0
                    ? std::numeric_limits<double>::lowest()
                    : s;
-    const double bb = s - a;
-    const double err = (a - (s - bb)) + (b - bb);
+    // Fast2Sum needs its first input to have the greater magnitude. Besides
+    // being shorter than TwoSum, this avoids s - a overflowing when b is the
+    // larger operand and the finite sum lies near DBL_MAX.
+    if (std::fabs(b) > std::fabs(a)) std::swap(a, b);
+    const double err = b - (s - a);
     return err > 0.0 ? stepUp(s) : s;
 }
 
@@ -465,8 +468,8 @@ inline double addDown(double a, double b)
         return finiteOverflow(a, b, s) && s > 0.0
                    ? std::numeric_limits<double>::max()
                    : s;
-    const double bb = s - a;
-    const double err = (a - (s - bb)) + (b - bb);
+    if (std::fabs(b) > std::fabs(a)) std::swap(a, b);
+    const double err = b - (s - a);
     return err < 0.0 ? stepDown(s) : s;
 }
 
