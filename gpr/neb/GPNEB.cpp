@@ -6776,11 +6776,9 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         return preserve_inactive_images(positions + *effective_step);
     }
 
-    // Minimum-distance cap (Eq. 5.3) and per-primitive internal trust,
-    // applied to one image. The retraction and its Cartesian fallback both
-    // use this step: an empty primitive set and a failed Gauss-Newton solve
-    // must keep the same capped, scaled displacement develop returns.
-    const auto scaleImageStep = [&](const Eigen::VectorXd& p,
+    // Minimum-distance cap (Eq. 5.3). It does not evaluate primitives, so a
+    // collinear angle or a non-finite step cannot throw from here.
+    const auto capMinDistance = [&](const Eigen::VectorXd& p,
                                     Eigen::VectorXd s) {
         if (min_distance_capped) {
             // Cap every atom's displacement at 0.5 * (1 - r_limit) * d_min
@@ -6800,6 +6798,15 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                 if (max_disp > cap && cap > 0.0) s *= cap / max_disp;
             }
         }
+        return s;
+    };
+    // Per-primitive internal trust. linearizedChange throws
+    // UndefinedInternalCoordinate for a collinear angle and
+    // std::invalid_argument for a non-finite step. The try below turns
+    // those into one fallback. The fallback itself must not call this
+    // unguarded: it already logged that fallback and bumped the counter.
+    const auto scaleInternalTrust = [&](const Eigen::VectorXd& p,
+                                        Eigen::VectorXd s) {
         if (constrained_step) {
             // MaxInternalStep trust region: scale the Cartesian step so no
             // linearised internal-coordinate change exceeds its trust
@@ -6824,6 +6831,14 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         }
         return s;
     };
+    // Distance cap, then internal-trust scaling, for the attempt inside
+    // the try. The fallback does not use this combined step: it always
+    // applies the distance cap, and it keeps that capped step when trust
+    // scaling throws.
+    const auto scaleImageStep = [&](const Eigen::VectorXd& p,
+                                    Eigen::VectorXd s) {
+        return scaleInternalTrust(p, capMinDistance(p, std::move(s)));
+    };
     const auto reported_cartesian_fallback =
         [&](const char* reason) -> Eigen::VectorXd {
         ++geodesic_retraction_fallbacks_;
@@ -6834,9 +6849,21 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         for (Eigen::Index offset = 0; offset < positions.size();
              offset += per) {
             const Eigen::VectorXd image = positions.segment(offset, per);
-            fallback.segment(offset, per) =
-                image +
-                scaleImageStep(image, effective_step->segment(offset, per));
+            // The distance cap always applies. Trust scaling is skipped for
+            // this image only when the primitive is undefined or the step is
+            // not finite; any other error still leaves stepPositions.
+            Eigen::VectorXd s =
+                capMinDistance(image, effective_step->segment(offset, per));
+            if (constrained_step) {
+                try {
+                    s = scaleInternalTrust(image, s);
+                } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
+                    // Keep the distance-capped step for this image.
+                } catch (const std::invalid_argument&) {
+                    // Keep the distance-capped step for this image.
+                }
+            }
+            fallback.segment(offset, per) = image + s;
         }
         return preserve_inactive_images(std::move(fallback));
     };
