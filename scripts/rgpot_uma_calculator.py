@@ -13,6 +13,24 @@ import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
 
 
+def _load_libtorch_beside_the_engine() -> None:
+    """Load the libtorch.so of the torch the engine linked.
+
+    The compiled model of a package needs libtorch.so. The engine links only
+    libtorch_cpu and libc10, and this process has no run path into torch, so
+    the loader would not find it; a Python torch would have loaded it. It is
+    opened from the directory the engine's libtorch_cpu was loaded from, and
+    globally, so the model's dependency resolves to it.
+    """
+    with open("/proc/self/maps") as maps:
+        for line in maps:
+            path = line.split()[-1]
+            if path.endswith("/libtorch_cpu.so"):
+                ctypes.CDLL(str(Path(path).with_name("libtorch.so")), mode=ctypes.RTLD_GLOBAL)
+                return
+    raise RuntimeError("the UMA engine did not load libtorch_cpu.so")
+
+
 def _single_thread_torch() -> None:
     """Set one intra-op and one inter-op thread on the C++ torch in the process.
 
@@ -87,6 +105,7 @@ class UmaEngineCalculator(Calculator):
         self._library = ctypes.CDLL(self.engine)
         lib = self._library
         if torch is None:
+            _load_libtorch_beside_the_engine()
             _single_thread_torch()
         lib.rgpot_engine_abi_version.argtypes = []
         lib.rgpot_engine_abi_version.restype = ctypes.c_int
