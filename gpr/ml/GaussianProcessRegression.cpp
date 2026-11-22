@@ -192,6 +192,7 @@ void GaussianProcessRegression::setHyperparameterOptimizationMode(
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
+    invalidateCurvatureConditioning();
     full_cartesian_training_dimension_ = -1;
     if (atomic_environment_posterior_)
         atomic_environment_posterior_->invalidate();
@@ -1010,6 +1011,7 @@ void GaussianProcessRegression::setHyperparameters(
     detail::requireJointTrainingObservation(
         all_obs, "GaussianProcessRegression::setHyperparameters",
         /*allow_empty=*/true);
+    invalidateCurvatureConditioning();
     if (atomic_environment_model_) {
         updateConfiguration(conf_info);
         clearModeRefitHint();
@@ -1683,6 +1685,7 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
+    invalidateCurvatureConditioning();
     if (atomic_environment_model_) invalidateLikelihoodNoiseDependentState();
     pending_hyperparameter_posterior_ = {};
 

@@ -71,16 +71,32 @@ void GaussianProcessRegression::clearCurvatureObservations()
     variance_solve_cache_.clear();
 }
 
+void GaussianProcessRegression::invalidateCurvatureConditioning() noexcept
+{
+    if (!curvature_conditioning_) return;
+    curvature_conditioning_.reset();
+    variance_solve_cache_.clear();
+}
+
+bool GaussianProcessRegression::curvatureConditioningSupported() const noexcept
+{
+    // The Schur update is taken against the exact MAP [E; G] posterior. A
+    // mixture or random-feature mean (layered or replacing), and an HS-SVD
+    // local active-set mean Hessian, differentiate a different mean than the
+    // one conditioned.
+    return !atomic_environment_model_ && !active_posterior_ &&
+           sexpat_cov_func && !sexpat_cov_func->usesManifoldChart() &&
+           !sexpat_cov_func->usesGeodesicHeatKernel() &&
+           uncertainty_mode_ == UncertaintyMode::MAP && !rff_model_.isBuilt() &&
+           !(use_hssvd_backend_ && hssvd_local_active_set_size_ > 0);
+}
+
 bool GaussianProcessRegression::conditionOnCurvatureObservations(
     const std::vector<CurvatureObservation>& observations)
 {
     clearCurvatureObservations();
     if (observations.empty()) return true;
-    if (atomic_environment_model_ || active_posterior_ || !sexpat_cov_func ||
-        sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel() ||
-        (rff_replaces_exact_ && rff_model_.isBuilt()))
-        return false;
+    if (!curvatureConditioningSupported()) return false;
 
     const auto& train_R = full_fit_observations_.R;
     const Eigen::Index n_train = train_R.rows();
@@ -365,7 +381,7 @@ bool GaussianProcessRegression::applyCurvatureConditioningToHessianMatrix(
             state.obs_kinds, sf2);
         hessian.col(j).noalias() += state.y_scale * (K_hvp_obs * state.gamma);
     }
-    hessian =  0.5 * (hessian + hessian.transpose()).eval();
+    hessian = 0.5 * (hessian + hessian.transpose()).eval();
     return hessian.allFinite();
 }
 
@@ -373,11 +389,7 @@ double GaussianProcessRegression::calculateDirectionalCurvatureVariance(
     const Coord& R, const Eigen::VectorXd& direction)
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    if (atomic_environment_model_ || active_posterior_ || !sexpat_cov_func ||
-        sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel() ||
-        (rff_replaces_exact_ && rff_model_.isBuilt()))
-        return nan;
+    if (!curvatureConditioningSupported()) return nan;
     const auto& train_R = full_fit_observations_.R;
     const Eigen::Index n_train = train_R.rows();
     const Eigen::Index dof = train_R.cols();
@@ -429,11 +441,7 @@ bool GaussianProcessRegression::calculateHvpPosteriorCovariance(
     Eigen::MatrixXd& covariance_out)
 {
     covariance_out.resize(0, 0);
-    if (atomic_environment_model_ || active_posterior_ || !sexpat_cov_func ||
-        sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel() ||
-        (rff_replaces_exact_ && rff_model_.isBuilt()))
-        return false;
+    if (!curvatureConditioningSupported()) return false;
     const auto& train_R = full_fit_observations_.R;
     const Eigen::Index n_train = train_R.rows();
     const Eigen::Index dof = train_R.cols();
@@ -474,7 +482,7 @@ bool GaussianProcessRegression::calculateHvpPosteriorCovariance(
         const Eigen::MatrixXd Z = state.llt.matrixL().solve(C0);
         cov.noalias() -= Z.transpose() * Z;
     }
-    cov =  0.5 * (cov + cov.transpose()).eval();
+    cov = 0.5 * (cov + cov.transpose()).eval();
     cov *= outputVarianceScaleSquared();
     if (!cov.allFinite()) return false;
     covariance_out = std::move(cov);
@@ -489,11 +497,7 @@ bool GaussianProcessRegression::scoreCurvatureLookaheadCandidates(
     double gradient_weight)
 {
     scores_out.clear();
-    if (atomic_environment_model_ || active_posterior_ || !sexpat_cov_func ||
-        sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel() ||
-        (rff_replaces_exact_ && rff_model_.isBuilt()))
-        return false;
+    if (!curvatureConditioningSupported()) return false;
 
     const auto& train_R = full_fit_observations_.R;
     const Eigen::Index n_train = train_R.rows();

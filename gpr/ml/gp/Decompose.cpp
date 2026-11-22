@@ -269,9 +269,13 @@ void GaussianProcessRegression::ensurePosteriorFactorForPrediction()
     if (!is_decomposed_succesfully || canUseHssvdVariance() ||
         activateMaterializedPosterior())
         return;
+    // Materializing the factor of the same fitted posterior keeps the
+    // curvature observations conditioned on it.
+    auto curvature = std::move(curvature_conditioning_);
     if (!decomposeCovarianceMatrix(R_matrix, R_indices))
         throw std::runtime_error("cannot materialize the fitted posterior");
     refreshPosteriorWeights(energy_and_gradient);
+    curvature_conditioning_ = std::move(curvature);
 }
 
 void GaussianProcessRegression::claimActiveTrainingCholeskyFactor()
@@ -1143,7 +1147,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     hessian_vector = Jtil.transpose() * Hdesc_direction.row(0).transpose() +
                      HJtil.transpose() * Gdesc.row(0).transpose();
     hessian_vector *= y_scale_;
-    return add_physical_prior();
+    return add_physical_prior() && applyCurvatureConditioningToHessianVector(
+                                       R, direction, hessian_vector);
 }
 
 std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
@@ -1465,6 +1470,18 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
 bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     const Coord& R, PreparedHssvdHessianVector& prepared) const
 {
+    // The prepared operator differentiates the [E; G] posterior mean only;
+    // it cannot carry a curvature-conditioning update.
+    if (hasCurvatureObservations()) {
+        prepared = PreparedHssvdHessianVector{};
+        return false;
+    }
+    return prepareMeanHessianVectorHssvdBase(R, prepared);
+}
+
+bool GaussianProcessRegression::prepareMeanHessianVectorHssvdBase(
+    const Coord& R, PreparedHssvdHessianVector& prepared) const
+{
     prepared = PreparedHssvdHessianVector{};
     if (atomic_environment_model_) return false;
     // These descriptor weights differentiate the MAP mean. Mixture and
@@ -1665,14 +1682,16 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
         return false;
 
     PreparedHssvdHessianVector prepared;
-    if (!prepareMeanHessianVectorHssvd(R, prepared)) return false;
+    if (!prepareMeanHessianVectorHssvdBase(R, prepared)) return false;
     Eigen::MatrixXd directions(direction.size(), 1);
     directions.col(0) = direction;
     Eigen::MatrixXd hessian_block;
     if (!applyMeanHessianBlockHssvdImpl(prepared, directions, hessian_block))
         return false;
     hessian_vector = hessian_block.col(0);
-    return hessian_vector.allFinite();
+    return applyCurvatureConditioningToHessianVector(R, direction,
+                                                     hessian_vector) &&
+           hessian_vector.allFinite();
 }
 
 bool GaussianProcessRegression::canUseHssvdVariance() const noexcept
@@ -2934,6 +2953,7 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+    invalidateCurvatureConditioning();
 #ifdef GPR_LINALG_KOKKOS
     if (const auto value = conditionDevicePosterior(
             x, x_ind, Eigen::VectorXd::Zero(x.rows()), true))

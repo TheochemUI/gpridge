@@ -186,6 +186,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     const Eigen::VectorXd& y)
 {
     ScopedPhaseTimer posterior_timer(PhaseTimers::posterior_seconds);
+    invalidateCurvatureConditioning();
     full_cartesian_training_dimension_ = -1;
     if (sexpat_cov_func != nullptr && R_matrix.rows() == y.size() &&
         R_indices.size() == R_matrix.rows()) {

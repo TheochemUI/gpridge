@@ -2628,7 +2628,6 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
     }
     if (!atomic_environment_model_ && !active_posterior_ && sexpat_cov_func &&
         is_decomposed_succesfully && !rff_active &&
-        !hasCurvatureObservations() &&
         uncertainty_mode_ == UncertaintyMode::MAP &&
         (!use_hssvd_backend_ ||
          (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {
@@ -2649,10 +2648,18 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
                 kernel = std::make_shared<Sexpat>(std::move(primitive));
             auto block_action = makeKernelMeanHessianBlock(
                 kernel, positions, weights)(R.row(0).transpose());
+            Eigen::MatrixXd curvature_hessian;
+            if (block_action && hasCurvatureObservations()) {
+                curvature_hessian = Eigen::MatrixXd::Zero(dof, dof);
+                if (!applyCurvatureConditioningToHessianMatrix(
+                        R, curvature_hessian))
+                    return {};
+            }
             if (block_action) {
                 auto fallback = prepareMeanHessian(R);
                 return [block_action = std::move(block_action),
                         fallback = std::move(fallback), prior_pairs,
+                        curvature_hessian = std::move(curvature_hessian),
                         dof](const Eigen::MatrixXd& directions,
                              Eigen::MatrixXd& actions) {
                     if (directions.rows() != dof || directions.cols() == 0 ||
@@ -2662,6 +2669,8 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
                         if (!prior_pairs.empty())
                             actions += priors::applyPriorHessianPairs(
                                 prior_pairs, directions);
+                        if (curvature_hessian.size() > 0)
+                            actions.noalias() += curvature_hessian * directions;
                         return actions.allFinite();
                     }
                     if (!fallback) return false;
@@ -2735,7 +2744,7 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
             if (scale != 1.0) hessian *= scale;
             if (!prior_pairs.empty())
                 priors::addPriorHessianPairsMatrix(prior_pairs, hessian);
-            hessian =  0.5 * (hessian + hessian.transpose()).eval();
+            hessian = 0.5 * (hessian + hessian.transpose()).eval();
             return hessian.allFinite();
         }
     }
@@ -2769,7 +2778,7 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
                 if (hasCurvatureObservations() &&
                     !applyCurvatureConditioningToHessianMatrix(R, hessian))
                     return false;
-                hessian =  0.5 * (hessian + hessian.transpose()).eval();
+                hessian = 0.5 * (hessian + hessian.transpose()).eval();
                 return hessian.allFinite();
             }
         }
@@ -2779,7 +2788,7 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
     if (!block_action(Eigen::MatrixXd::Identity(dof, dof), hessian) ||
         hessian.rows() != dof || hessian.cols() != dof || !hessian.allFinite())
         return false;
-    hessian =  0.5 * (hessian + hessian.transpose()).eval();
+    hessian = 0.5 * (hessian + hessian.transpose()).eval();
     return hessian.allFinite();
 }
 
@@ -2788,13 +2797,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     Eigen::VectorXd& hessian_vector)
 {
     if (!atomic_environment_model_ && !active_posterior_ &&
-        calculateMeanHessianVectorHssvd(R, direction, hessian_vector)) {
-        if (hasCurvatureObservations() &&
-            !applyCurvatureConditioningToHessianVector(R, direction,
-                                                       hessian_vector))
-            return false;
+        calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return hessian_vector.allFinite();
-    }
     hessian_vector.resize(0);
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
         !direction.allFinite() ||

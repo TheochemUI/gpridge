@@ -352,6 +352,7 @@ void GaussianProcessRegression::rffUnstandardizePrediction(
 void GaussianProcessRegression::buildValidatedRFFModel(
     const Observation& training_data, int features)
 {
+    invalidateCurvatureConditioning();
     double energy_noise = 0.0;
     double gradient_noise = 0.0;
     const Observation residual = rffStandardizedResidual(

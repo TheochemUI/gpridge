@@ -3841,6 +3841,75 @@ TEST_F(AtomicDimerTest, ForceQuietGpPhaseRefreshesModeWithoutTranslation)
     verifyForceQuietPhaseRefreshesMode();
 }
 
+TEST_F(AtomicDimerTest, GpModeCurvatureFollowsCurvatureConditioning)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    gpr::GaussianProcessRegression& gp = *dimer.getGPRModel();
+    gp.setHssvdBackend(true);
+    gp.setDisableOutputNormalization(true);
+    gpr::Observation training;
+    appendTriatomicQuadraticObservation(training, reference,
+                                        Eigen::VectorXd::Zero(9));
+    for (Eigen::Index coordinate = 0; coordinate < 9; ++coordinate) {
+        for (double sign: {-1.0, 1.0}) {
+            Eigen::VectorXd displacement = Eigen::VectorXd::Zero(9);
+            displacement(coordinate) = sign * 0.05;
+            appendTriatomicQuadraticObservation(training, reference,
+                                                displacement);
+        }
+    }
+    setObservedDataAndFitGPR(training);
+
+    gpr::Coord orientation = gpr::Coord::Zero(1, 9);
+    orientation(0, 3) = 1.0;
+    orientation(0, 6) = -1.0;
+    const auto base =
+        estimateLowestModeAndCurvatureFromGP(reference, orientation);
+    ASSERT_EQ(base.first.size(), 9);
+    ASSERT_TRUE(std::isfinite(base.second));
+    const Eigen::VectorXd mode = base.first.row(0).transpose().normalized();
+
+    const double observed = base.second - 50.0;
+    ASSERT_TRUE(gp.conditionOnCurvatureObservations(
+        {gpr::CurvatureObservation::fromDirectionalCurvature(
+            reference, mode, observed, 1e-10)}));
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    EXPECT_FALSE(gp.prepareMeanHessianVectorHssvd(reference, prepared));
+
+    // Curvature of the conditioned surrogate potential, from a fourth-order
+    // stencil on its gradient.
+    const auto stencil_curvature = [&](const Eigen::VectorXd& v) {
+        const double h = 1e-4;
+        gpr::Observation stencil;
+        stencil.R.resize(4, 9);
+        constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+        for (int s = 0; s < 4; ++s)
+            stencil.R.row(s) = reference.row(0) + shifts[s] * h * v.transpose();
+        gp.calculatePotentialDispatched(stencil);
+        return v.dot((8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+                      (stencil.G.row(3) - stencil.G.row(0)))
+                         .transpose()) /
+               (12.0 * h);
+    };
+    const double observed_fd = stencil_curvature(mode);
+    EXPECT_NEAR(observed_fd, observed, 1e-4 * std::abs(observed));
+
+    const auto conditioned =
+        estimateLowestModeAndCurvatureFromGP(reference, base.first);
+    ASSERT_EQ(conditioned.first.size(), 9);
+    ASSERT_TRUE(std::isfinite(conditioned.second));
+    const Eigen::VectorXd conditioned_mode =
+        conditioned.first.row(0).transpose().normalized();
+    const double tol = 1e-6 * std::abs(observed);
+    // The lowest projected eigenvalue bounds the Rayleigh quotient of the
+    // conditioned direction, and is the stencil curvature along its mode.
+    EXPECT_LE(conditioned.second, observed_fd + tol);
+    EXPECT_NEAR(conditioned.second, stencil_curvature(conditioned_mode), tol);
+}
+
 TEST_F(AtomicDimerTest, FirstSurrogateActionPreviewMatchesExecutedStep)
 {
     expectFirstSurrogateActionPreviewMatchesExecutedStep(false);

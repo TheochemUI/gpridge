@@ -6,7 +6,9 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -132,6 +134,158 @@ void setupFittedGP(gpr::GaussianProcessRegression& gp,
     gp.setHyperparameters(train, conf);
     gp.optimize(train);
 }
+
+gpr::Observation makeSyntheticTraining(const gpr::AtomsConfiguration& conf,
+                                       int n_train)
+{
+    const int dof = static_cast<int>(conf.atoms_mov.positions.cols());
+    gpr::Observation train;
+    train.R.resize(n_train, dof);
+    train.E.resize(1, n_train);
+    train.G.resize(n_train, dof);
+    const gpr::Coord R0 = conf.atoms_mov.positions;
+    for (int i = 0; i < n_train; ++i) {
+        gpr::Coord Ri = R0;
+        for (int d = 0; d < dof; ++d)
+            Ri(0, d) += 0.12 * i * std::cos(0.7 * d + 0.5 * i);
+        double E = 0.0;
+        Eigen::VectorXd G;
+        Eigen::MatrixXd H;
+        evaluateSyntheticPES(Ri, E, G, H);
+        train.R.row(i) = Ri.row(0);
+        train.E(0, i) = E;
+        train.G.row(i) = G.transpose();
+    }
+    return train;
+}
+
+gpr::Coord curvatureQuery(const gpr::AtomsConfiguration& conf)
+{
+    gpr::Coord Rq = conf.atoms_mov.positions;
+    for (Eigen::Index d = 0; d < Rq.cols(); ++d)
+        Rq(0, d) += 0.09 * std::sin(0.9 * static_cast<double>(d) - 0.4);
+    return Rq;
+}
+
+Eigen::VectorXd curvatureDirection(Eigen::Index dof)
+{
+    Eigen::VectorXd v(dof);
+    for (Eigen::Index d = 0; d < dof; ++d)
+        v(d) = std::cos(1.4 * static_cast<double>(d) + 0.2);
+    return v.normalized();
+}
+
+// Directional curvature of the predicted potential, from a fourth-order
+// stencil on the predicted gradient.
+double fdPotentialCurvature(gpr::GaussianProcessRegression& gp,
+                            const gpr::Coord& R, const Eigen::VectorXd& v)
+{
+    const double h = 1e-4;
+    gpr::Observation stencil;
+    stencil.R.resize(4, R.cols());
+    constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+    for (int s = 0; s < 4; ++s)
+        stencil.R.row(s) = R.row(0) + shifts[s] * h * v.transpose();
+    gp.calculatePotentialDispatched(stencil);
+    const Eigen::VectorXd dg = (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+                                (stencil.G.row(3) - stencil.G.row(0)))
+                                   .transpose() /
+                               (12.0 * h);
+    return v.dot(dg);
+}
+
+// Every public mean-Hessian path at R along v, against the stencil
+// curvature of the predicted potential.
+void expectHessianPathsMatchPotential(gpr::GaussianProcessRegression& gp,
+                                      const gpr::Coord& R,
+                                      const Eigen::VectorXd& v)
+{
+    const Eigen::Index dof = R.cols();
+    const double fd = fdPotentialCurvature(gp, R, v);
+    const double tol = 1e-6 * std::max(1.0, std::abs(fd));
+
+    Eigen::VectorXd hv;
+    auto action = gp.prepareMeanHessian(R);
+    ASSERT_TRUE(static_cast<bool>(action));
+    ASSERT_TRUE(action(v, hv));
+    EXPECT_NEAR(v.dot(hv), fd, tol) << "prepareMeanHessian";
+
+    Eigen::MatrixXd V(dof, 2);
+    V.col(0) = v;
+    V.col(1) = curvatureDirection(dof).reverse();
+    Eigen::MatrixXd HV;
+    auto block = gp.prepareMeanHessianBlock(R);
+    ASSERT_TRUE(static_cast<bool>(block));
+    ASSERT_TRUE(block(V, HV));
+    EXPECT_NEAR(v.dot(HV.col(0)), fd, tol) << "prepareMeanHessianBlock";
+
+    Eigen::MatrixXd H;
+    ASSERT_TRUE(gp.predictMeanHessian(R, H));
+    EXPECT_NEAR(v.dot(H * v), fd, tol) << "predictMeanHessian";
+    EXPECT_LT((H * V - HV).norm(), 1e-8 * std::max(1.0, HV.norm()));
+
+    Eigen::VectorXd hv_dispatched;
+    ASSERT_TRUE(gp.calculateMeanHessianVectorDispatched(R, v, hv_dispatched));
+    EXPECT_NEAR(v.dot(hv_dispatched), fd, tol)
+        << "calculateMeanHessianVectorDispatched";
+
+    // The prepared HS-SVD operator differentiates the unconditioned mean, so
+    // it must refuse a conditioned model rather than drop the update.
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    const bool have_hssvd = gp.prepareMeanHessianVectorHssvd(R, prepared);
+    if (gp.hasCurvatureObservations())
+        EXPECT_FALSE(have_hssvd) << "prepareMeanHessianVectorHssvd";
+    if (have_hssvd) {
+        Eigen::VectorXd hv_hssvd;
+        ASSERT_TRUE(gp.applyMeanHessianVectorHssvd(prepared, v, hv_hssvd));
+        EXPECT_NEAR(v.dot(hv_hssvd), fd, tol) << "applyMeanHessianVectorHssvd";
+        Eigen::MatrixXd HV_hssvd;
+        ASSERT_TRUE(gp.applyMeanHessianBlockHssvd(prepared, V, HV_hssvd));
+        EXPECT_LT((HV_hssvd - HV).norm(), 1e-8 * std::max(1.0, HV.norm()))
+            << "applyMeanHessianBlockHssvd";
+    }
+}
+
+// Every curvature-conditioning entry point refuses a model it cannot
+// condition exactly.
+void expectCurvatureEntryPointsRefuse(gpr::GaussianProcessRegression& gp,
+                                      const gpr::Coord& R,
+                                      const Eigen::VectorXd& v, double observed)
+{
+    EXPECT_FALSE(gp.conditionOnCurvatureObservations(
+        {gpr::CurvatureObservation::fromDirectionalCurvature(R, v, observed,
+                                                             1e-10)}));
+    EXPECT_FALSE(gp.hasCurvatureObservations());
+    EXPECT_TRUE(std::isnan(gp.calculateDirectionalCurvatureVariance(R, v)));
+    Eigen::MatrixXd covariance;
+    EXPECT_FALSE(gp.calculateHvpPosteriorCovariance(R, v, covariance));
+    gpr::Coord candidates = R;
+    candidates.row(0) += 0.05 * v.transpose();
+    std::vector<gpr::CurvatureAcquisitionScore> scores;
+    EXPECT_FALSE(gp.scoreCurvatureLookaheadCandidates(
+        R, v, gpr::CurvatureObservationKind::ScalarCurvature, candidates, 1e-6,
+        scores));
+}
+
+void expectCurvatureEntryPointsAccept(gpr::GaussianProcessRegression& gp,
+                                      const gpr::Coord& R,
+                                      const Eigen::VectorXd& v)
+{
+    EXPECT_TRUE(std::isfinite(gp.calculateDirectionalCurvatureVariance(R, v)));
+    Eigen::MatrixXd covariance;
+    EXPECT_TRUE(gp.calculateHvpPosteriorCovariance(R, v, covariance));
+    gpr::Coord candidates = R;
+    candidates.row(0) += 0.05 * v.transpose();
+    std::vector<gpr::CurvatureAcquisitionScore> scores;
+    EXPECT_TRUE(gp.scoreCurvatureLookaheadCandidates(
+        R, v, gpr::CurvatureObservationKind::ScalarCurvature, candidates, 1e-6,
+        scores));
+}
+
+class ExposedGaussianProcess : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
+};
 
 }  // namespace
 
@@ -536,4 +690,224 @@ TEST(
         std::max(eig_dup.eigenvalues()(0), 1e-30);
     const double cond_schur = gp_hvp.curvatureConditioningConditionNumber();
     EXPECT_LT(cond_schur * 100.0, cond_dup);
+}
+
+TEST(CurvatureConditioningTest,
+     ConditionedHessianPathsAgreeAndPreparedHssvdRefuses)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord Rq = curvatureQuery(conf);
+    const Eigen::VectorXd v = curvatureDirection(Rq.cols());
+    constexpr double observed = -25.0;
+    const std::vector<gpr::CurvatureObservation> obs = {
+        gpr::CurvatureObservation::fromDirectionalCurvature(Rq, v, observed,
+                                                            1e-10)};
+
+    for (bool use_hssvd: {false, true}) {
+        SCOPED_TRACE(use_hssvd ? "hssvd" : "cholesky");
+        gpr::GaussianProcessRegression gp;
+        setupFittedGP(gp, conf, train, use_hssvd);
+        ASSERT_TRUE(gp.conditionOnCurvatureObservations(obs));
+
+        const double fd = fdPotentialCurvature(gp, Rq, v);
+        EXPECT_NEAR(fd, observed, 1e-4 * std::abs(observed));
+        expectHessianPathsMatchPotential(gp, Rq, v);
+
+        // Away from the observation the operator still follows the
+        // conditioned potential.
+        gpr::Coord Rf = Rq;
+        Rf(0, 1) += 0.05;
+        Rf(0, 7) -= 0.04;
+        expectHessianPathsMatchPotential(gp, Rf, v);
+    }
+}
+
+TEST(CurvatureConditioningTest, EveryUncertaintyModeAgreesOrRejectsConditioning)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord Rq = curvatureQuery(conf);
+    const Eigen::VectorXd v = curvatureDirection(Rq.cols());
+    const std::vector<gpr::CurvatureObservation> obs = {
+        gpr::CurvatureObservation::fromDirectionalCurvature(Rq, v, -25.0,
+                                                            1e-10)};
+
+    for (const auto mode:
+         {gpr::UncertaintyMode::LAPLACE, gpr::UncertaintyMode::LAPLACE_SLICE,
+          gpr::UncertaintyMode::EB, gpr::UncertaintyMode::SVGD,
+          gpr::UncertaintyMode::BMA}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        gpr::GaussianProcessRegression gp;
+        setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+        expectCurvatureEntryPointsAccept(gp, Rq, v);
+        gp.setUncertaintyMode(mode);
+        expectCurvatureEntryPointsRefuse(gp, Rq, v, -25.0);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        EXPECT_TRUE(gp.conditionOnCurvatureObservations(obs));
+        gp.setUncertaintyMode(mode);
+        EXPECT_FALSE(gp.hasCurvatureObservations());
+    }
+
+    // Random features, layered beside the MAP posterior or carrying the
+    // LAPLACE_SLICE mean, are refused, and every path differentiates the
+    // one mean the potential uses.
+    {
+        gpr::GaussianProcessRegression gp;
+        setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+        gp.buildRFFModel(train, 64);
+        expectCurvatureEntryPointsRefuse(gp, Rq, v, -25.0);
+        expectHessianPathsMatchPotential(gp, Rq, v);
+    }
+    {
+        gpr::GaussianProcessRegression gp;
+        setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+        gp.buildRFFModel(train, 64);
+        expectCurvatureEntryPointsRefuse(gp, Rq, v, -25.0);
+        expectHessianPathsMatchPotential(gp, Rq, v);
+    }
+
+    // A conditioned MAP model switched to layered random features drops
+    // the conditioning on every path, the potential included.
+    {
+        gpr::GaussianProcessRegression gp;
+        setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+        ASSERT_TRUE(gp.conditionOnCurvatureObservations(obs));
+        gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+        gp.buildRFFModel(train, 64);
+        EXPECT_FALSE(gp.hasCurvatureObservations());
+        expectHessianPathsMatchPotential(gp, Rq, v);
+    }
+}
+
+TEST(CurvatureConditioningTest, AnyPosteriorChangeDropsCurvatureConditioning)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord Rq = curvatureQuery(conf);
+    const Eigen::VectorXd v = curvatureDirection(Rq.cols());
+    const std::vector<gpr::CurvatureObservation> obs = {
+        gpr::CurvatureObservation::fromDirectionalCurvature(Rq, v, -25.0,
+                                                            1e-10)};
+
+    // A mutation that leaves no usable factor is followed by a refit of
+    // both models before their predictions are compared.
+    struct Mutation {
+        const char* name;
+        bool use_hssvd;
+        bool refit;
+        std::function<void(ExposedGaussianProcess&)> apply;
+    };
+    const std::vector<Mutation> mutations = {
+        {"setLikelihoodNoiseVariance", false, true,
+         [&](ExposedGaussianProcess& gp) {
+             ASSERT_EQ(gp.setLikelihoodNoiseVariance(3e-4),
+                       gpr::GaussianProcessRegression::
+                           LikelihoodNoiseVarianceUpdate::Updated);
+         }},
+        {"setParameters", false, false,
+         [&](ExposedGaussianProcess& gp) {
+             Eigen::VectorXd w = gp.packInlaHyperparameters();
+             w.array() += 0.05;
+             gp.setParameters(w);
+         }},
+        {"restoreOutputTransform", false, true,
+         [&](ExposedGaussianProcess& gp) {
+             gp.restoreOutputTransform(gp.outputMean() + 0.3,
+                                       1.2 * gp.outputScale(), false);
+         }},
+        {"setHyperparameters", false, true,
+         [&](ExposedGaussianProcess& gp) {
+             gp.setHyperparameters(train, conf);
+         }},
+        {"buildRFFModel", false, false,
+         [&](ExposedGaussianProcess& gp) { gp.buildRFFModel(train, 32); }},
+        {"decomposeCovarianceMatrix", false, false,
+         [&](ExposedGaussianProcess& gp) {
+             ASSERT_TRUE(gp.decomposeCovarianceMatrix(gp.getRMatrix(),
+                                                      gp.getRIndices()));
+         }},
+        {"setUncertaintyMode", false, false,
+         [&](ExposedGaussianProcess& gp) {
+             gp.setUncertaintyMode(gpr::UncertaintyMode::EB);
+             gp.setUncertaintyMode(gpr::UncertaintyMode::MAP);
+         }},
+        {"setHssvdBackend", true, false,
+         [&](ExposedGaussianProcess& gp) {
+             gp.setHssvdBackend(false);
+             gp.setHssvdBackend(true);
+         }},
+        {"setHssvdLocalActiveSetSize", true, false,
+         [&](ExposedGaussianProcess& gp) {
+             gp.setHssvdLocalActiveSetSize(2);
+             gp.setHssvdLocalActiveSetSize(0);
+         }},
+    };
+
+    for (const auto& mutation: mutations) {
+        SCOPED_TRACE(mutation.name);
+        ExposedGaussianProcess conditioned;
+        ExposedGaussianProcess twin;
+        setupFittedGP(conditioned, conf, train, mutation.use_hssvd);
+        setupFittedGP(twin, conf, train, mutation.use_hssvd);
+        ASSERT_TRUE(conditioned.conditionOnCurvatureObservations(obs));
+        mutation.apply(conditioned);
+        mutation.apply(twin);
+        EXPECT_FALSE(conditioned.hasCurvatureObservations());
+        if (mutation.refit) {
+            conditioned.updateModelWithFullData(train);
+            twin.updateModelWithFullData(train);
+        }
+
+        gpr::Observation a, b;
+        a.R = Rq;
+        b.R = Rq;
+        conditioned.calculatePotentialDispatched(a);
+        twin.calculatePotentialDispatched(b);
+        EXPECT_NEAR(a.E(0, 0), b.E(0, 0),
+                    1e-12 * std::max(1.0, std::abs(b.E(0, 0))));
+        EXPECT_LT((a.G - b.G).norm(), 1e-12 * std::max(1.0, b.G.norm()));
+
+        Eigen::VectorXd hv_a, hv_b;
+        auto action_a = conditioned.prepareMeanHessian(Rq);
+        auto action_b = twin.prepareMeanHessian(Rq);
+        ASSERT_TRUE(static_cast<bool>(action_a));
+        ASSERT_TRUE(static_cast<bool>(action_b));
+        ASSERT_TRUE(action_a(v, hv_a));
+        ASSERT_TRUE(action_b(v, hv_b));
+        EXPECT_LT((hv_a - hv_b).norm(), 1e-12 * std::max(1.0, hv_b.norm()));
+    }
+}
+
+TEST(CurvatureConditioningTest, HssvdLocalActiveSetRefusesConditioning)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord Rq = curvatureQuery(conf);
+    const Eigen::VectorXd v = curvatureDirection(Rq.cols());
+    constexpr double observed = -25.0;
+    const std::vector<gpr::CurvatureObservation> obs = {
+        gpr::CurvatureObservation::fromDirectionalCurvature(Rq, v, observed,
+                                                            1e-10)};
+
+    gpr::GaussianProcessRegression gp;
+    setupFittedGP(gp, conf, train, /*use_hssvd=*/true);
+    gp.setHssvdLocalActiveSetSize(2);
+    expectCurvatureEntryPointsRefuse(gp, Rq, v, observed);
+
+    // The global HS-SVD posterior the Schur update is taken against.
+    gp.setHssvdLocalActiveSetSize(0);
+    expectCurvatureEntryPointsAccept(gp, Rq, v);
+    ASSERT_TRUE(gp.conditionOnCurvatureObservations(obs));
+    EXPECT_NEAR(fdPotentialCurvature(gp, Rq, v), observed,
+                1e-4 * std::abs(observed));
+    expectHessianPathsMatchPotential(gp, Rq, v);
+
+    gp.setHssvdLocalActiveSetSize(2);
+    EXPECT_FALSE(gp.hasCurvatureObservations());
 }

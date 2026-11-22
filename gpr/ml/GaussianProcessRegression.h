@@ -1229,7 +1229,13 @@ public:
     /// Condition the fitted GP posterior on exact second-derivative
     /// observations (directional curvature v^T H(R) v or full HVP H(R) v)
     /// via a low-rank Schur-complement update over the existing [E; G]
-    /// factorization. Automatically invalidated when the model is refit.
+    /// factorization. Only the exact MAP posterior can be conditioned:
+    /// returns false, leaving the model unconditioned, for any other
+    /// uncertainty mode, a built random-feature model (layered or
+    /// replacing), an active or atomic environment posterior, a manifold or
+    /// heat kernel, or an HS-SVD local active set. Any later change to the
+    /// fitted posterior or to those settings drops the conditioning
+    /// (hasCurvatureObservations() turns false); re-condition after it.
     [[nodiscard]] bool conditionOnCurvatureObservations(
         const std::vector<CurvatureObservation>& observations);
     void clearCurvatureObservations();
@@ -1237,23 +1243,30 @@ public:
     [[nodiscard]] double curvatureConditioningConditionNumber() const noexcept;
     /// Exact analytic posterior variance Var[v^T H(R) v | D] in physical units
     /// (zero finite-difference stencil; includes active curvature
-    /// conditioning).
+    /// conditioning). NaN for every model conditionOnCurvatureObservations
+    /// refuses.
     [[nodiscard]] double calculateDirectionalCurvatureVariance(
         const Coord& R, const Eigen::VectorXd& direction);
     /// Exact analytic posterior covariance Cov[H(R) v | D] (dof x dof) in
-    /// physical units (includes active curvature conditioning).
+    /// physical units (includes active curvature conditioning). False for
+    /// every model conditionOnCurvatureObservations refuses.
     [[nodiscard]] bool calculateHvpPosteriorCovariance(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::MatrixXd& covariance_out);
     /// Hessian-aware one-step lookahead acquisition: scores candidate (E, G)
     /// oracle geometries by exact Schur-complement reduction in target
-    /// curvature (and optional target gradient) posterior variance.
+    /// curvature (and optional target gradient) posterior variance. False
+    /// for every model conditionOnCurvatureObservations refuses.
     [[nodiscard]] bool scoreCurvatureLookaheadCandidates(
         const Coord& target_R, const Eigen::MatrixXd& target_directions,
         CurvatureObservationKind target_kind, const Coord& candidates,
         double candidate_noise_variance,
         std::vector<CurvatureAcquisitionScore>& scores_out,
         double curvature_weight = 1.0, double gradient_weight = 0.0);
+    /// Returns false when the model carries curvature observations: the
+    /// prepared operator differentiates the [E; G] posterior mean only.
+    /// prepareMeanHessian and prepareMeanHessianBlock serve the conditioned
+    /// mean.
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
@@ -1309,6 +1322,7 @@ public:
     /// for the reference path (not yet wired).
     void setUncertaintyMode(UncertaintyMode mode)
     {
+        if (mode != uncertainty_mode_) invalidateCurvatureConditioning();
         uncertainty_mode_ = mode;
     }
     UncertaintyMode getUncertaintyMode() const
@@ -1516,6 +1530,7 @@ public:
     // opt out explicitly; this is a runtime knob, not an envvar.
     void setHssvdBackend(bool enabled) noexcept
     {
+        if (enabled != use_hssvd_backend_) invalidateCurvatureConditioning();
         use_hssvd_backend_ = enabled;
     }
     [[nodiscard]] bool getHssvdBackend() const noexcept
@@ -1563,7 +1578,10 @@ public:
     // doi:10.18637/jss.v072.i01). 0 disables the local active-set path.
     void setHssvdLocalActiveSetSize(int size) noexcept
     {
-        hssvd_local_active_set_size_ = size > 0 ? size : 0;
+        const int clamped = size > 0 ? size : 0;
+        if (clamped != hssvd_local_active_set_size_)
+            invalidateCurvatureConditioning();
+        hssvd_local_active_set_size_ = clamped;
     }
     [[nodiscard]] int getHssvdLocalActiveSetSize() const noexcept
     {
@@ -1866,6 +1884,7 @@ public:
 
     void setUseZBLPriorMean(bool use)
     {
+        invalidateCurvatureConditioning();
         use_zbl_prior_mean_ = use;
         configureZBLPriorMean(atoms_config);
     }
@@ -1879,6 +1898,7 @@ public:
     /// flags are set so the residual is not ZBL+Morse stacked.
     void setUseFFPriorMean(bool use)
     {
+        invalidateCurvatureConditioning();
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
     }
@@ -4655,6 +4675,8 @@ private:
         const EigenMatrix& positions, const EigenMatrix& query_rows,
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
         EigenMatrix& K_post);
+    [[nodiscard]] bool prepareMeanHessianVectorHssvdBase(
+        const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool prepareMeanHessianVectorHssvdDualFromWeights(
         const Coord& R, const Eigen::MatrixXd& train_qtil,
         const std::vector<Eigen::MatrixXd>& train_jtil,
@@ -5019,6 +5041,8 @@ private:
         Eigen::VectorXd& hessian_vector) const;
     [[nodiscard]] bool applyCurvatureConditioningToHessianMatrix(
         const Coord& R, Eigen::MatrixXd& hessian) const;
+    [[nodiscard]] bool curvatureConditioningSupported() const noexcept;
+    void invalidateCurvatureConditioning() noexcept;
     std::shared_ptr<CurvatureConditionedState> curvature_conditioning_;
 
     AtomsConfiguration atoms_config;

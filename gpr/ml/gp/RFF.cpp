@@ -38,6 +38,7 @@ void GaussianProcessRegression::buildRFFModel(const Observation& training_data,
     // bakes the NaN into the BLR posterior. Substitute the floor before
     // taking max so the floor is the worst case. The floors live in
     // rffObservationNoise so the automatic selector uses the same ones.
+    invalidateCurvatureConditioning();
     double rff_noise_e = 0.0;
     double rff_noise_g = 0.0;
     rffObservationNoise(rff_noise_e, rff_noise_g);
