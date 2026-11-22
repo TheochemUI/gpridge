@@ -339,7 +339,7 @@ json.dump(brackets, open(sys.argv[2], "w"))
             "GPR_MPMATH_PYTHON is unset; the bordered enclosure needs the "
             "Python Meson configured with the mpmath module");
     }
-    const std::string command = std::string(python) + " " +
+    const std::string command = std::string("'") + python + "' " +
                                 std::string(script_path) + " " + input_path +
                                 " " + output_path + " >" + error_path + " 2>&1";
     if (std::system(command.c_str()) != 0) {
