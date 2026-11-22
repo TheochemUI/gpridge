@@ -1353,8 +1353,8 @@ TEST(InternalCoordinatePrecisionTest,
         x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, bend, 0.0, 3.0, -0.7 * bend,
             0.3 * bend;
         const Eigen::MatrixXd dense_wilson = coordinates->jacobian(x);
-        Eigen::JacobiSVD<Eigen::MatrixXd> dense(dense_wilson,
-                                                Eigen::ComputeThinV);
+        Eigen::JacobiSVD<Eigen::MatrixXd> dense(
+            dense_wilson, Eigen::ComputeThinU | Eigen::ComputeThinV);
         dense.setThreshold(std::numeric_limits<double>::epsilon() *
                            static_cast<double>(std::max(dense_wilson.rows(),
                                                         dense_wilson.cols())));
@@ -1366,11 +1366,38 @@ TEST(InternalCoordinatePrecisionTest,
 
         const InternalCoordinateChart chart(coordinates, x);
         ASSERT_EQ(chart.rank(), rank) << "bend=" << bend;
+        const Eigen::MatrixXd basis_alignment =
+            chart.tangentBasis().transpose() * dense_basis;
         const double relative_error =
             (dense_wilson * (chart.tangentProjector() - dense_projector))
                 .norm() /
             dense_wilson.norm();
         EXPECT_LT(relative_error, 1.0e-10)
+            << "bend=" << bend << " sigma_ratio="
+            << dense.singularValues()(rank - 1) / dense.singularValues()(0);
+
+        Eigen::VectorXd query = x;
+        query(4) += 1.0e-3;
+        query(8) -= 2.0e-3;
+        query(11) += 1.5e-3;
+        Eigen::VectorXd dense_coordinates =
+            dense.matrixU().leftCols(rank).transpose() *
+            (coordinates->values(query) - coordinates->values(x));
+        dense_coordinates.array() /= dense.singularValues().head(rank).array();
+        dense_coordinates = basis_alignment * dense_coordinates;
+        const Eigen::VectorXd sparse_coordinates = chart.coordinates(query);
+        const double coordinate_error =
+            (sparse_coordinates - dense_coordinates).norm();
+        const double coordinate_relative_error =
+            coordinate_error / dense_coordinates.norm();
+        EXPECT_LT(coordinate_relative_error, 2.0e-7)
+            << "bend=" << bend << " coordinate_error=" << coordinate_error;
+
+        Eigen::MatrixXd dense_jacobian =
+            basis_alignment * dense.matrixV().leftCols(rank).transpose();
+        const double jacobian_error =
+            (chart.jacobian(x) - dense_jacobian).norm();
+        EXPECT_LT(jacobian_error, 2.0e-7)
             << "bend=" << bend << " sigma_ratio="
             << dense.singularValues()(rank - 1) / dense.singularValues()(0);
     }
