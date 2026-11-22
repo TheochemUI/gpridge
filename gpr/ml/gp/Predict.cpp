@@ -978,6 +978,9 @@ void GaussianProcessRegression::calculateBackgroundPotentialDispatched(
         if (image1.G.size() > 0) image1.G.array() *= y_scale_;
     }
     addPriorMeanToObservation(image1);
+    if (hasCurvatureObservations()) {
+        applyCurvatureConditioningToPotential(image1);
+    }
 }
 
 namespace {

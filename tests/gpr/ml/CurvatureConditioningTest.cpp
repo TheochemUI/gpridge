@@ -1,0 +1,539 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Cholesky>
+#include <Eigen/Eigenvalues>
+#include <cmath>
+#include <memory>
+#include <vector>
+
+#include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/covariance_functions/KernelOperator.h"
+#include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/ml/CurvatureConditioning.h"
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "structures/Structures.h"
+
+namespace {
+
+gpr::AtomsConfiguration makeSystemConfig(bool with_frozen, bool periodic)
+{
+    gpr::AtomsConfiguration conf;
+    const int n_moving = with_frozen ? 3 : 4;
+    conf.atoms_mov.type.resize(1, n_moving);
+    conf.atoms_mov.positions.resize(1, 3 * n_moving);
+    const double coords[12] = {0.0,  0.15, -0.05, 1.35,  -0.20, 0.25,
+                               0.55, 1.40, 0.35,  -0.60, 0.75,  1.50};
+    for (int i = 0; i < n_moving; ++i) {
+        conf.atoms_mov.type(0, i) = (i < 2) ? 0 : 1;
+        for (int c = 0; c < 3; ++c)
+            conf.atoms_mov.positions(0, 3 * i + c) = coords[3 * i + c];
+    }
+    if (with_frozen) {
+        conf.atoms_froz_active.positions.resize(1, 6);
+        conf.atoms_froz_active.positions << 1.75, -1.25, 0.90, -1.85, 0.85,
+            -1.10;
+        conf.atoms_froz_active.type.resize(1, 2);
+        conf.atoms_froz_active.type << 1, 0;
+    } else {
+        conf.atoms_froz_active.positions.resize(0, 0);
+        conf.atoms_froz_active.type.resize(0, 0);
+    }
+    conf.pairtype.resize(2, 2);
+    conf.pairtype << 0, 1, 1, 2;
+    conf.n_pt = 3;
+    if (periodic) {
+        conf.cell[0] = 8.0;
+        conf.cell[4] = 8.0;
+        conf.cell[8] = 8.0;
+    }
+    return conf;
+}
+
+Eigen::MatrixXd evaluateSexpatJointEgCross(
+    const std::shared_ptr<gpr::SexpatCF>& cf, const gpr::Coord& x,
+    const gpr::Coord& y)
+{
+    gpr::Sexpat op(cf);
+    return op.jointEnergyGradientCrossCovariance(x, y);
+}
+
+template <typename Fn>
+auto fd4(const gpr::Coord& base, const Eigen::VectorXd& dir, double h, Fn&& fn)
+{
+    gpr::Coord p1 = base;
+    gpr::Coord m1 = base;
+    gpr::Coord p2 = base;
+    gpr::Coord m2 = base;
+    p1.row(0) += h * dir.transpose();
+    m1.row(0) -= h * dir.transpose();
+    p2.row(0) += 2.0 * h * dir.transpose();
+    m2.row(0) -= 2.0 * h * dir.transpose();
+    return ((-fn(p2) + 8.0 * fn(p1) - 8.0 * fn(m1) + fn(m2)) / (12.0 * h))
+        .eval();
+}
+
+void evaluateSyntheticPES(const gpr::Coord& R, double& E, Eigen::VectorXd& G,
+                          Eigen::MatrixXd& H)
+{
+    const Eigen::Index dof = R.cols();
+    const Eigen::Index n_atoms = dof / 3;
+    E = 0.0;
+    G = Eigen::VectorXd::Zero(dof);
+    H = Eigen::MatrixXd::Zero(dof, dof);
+    for (Eigen::Index i = 0; i < n_atoms; ++i) {
+        for (Eigen::Index j = i + 1; j < n_atoms; ++j) {
+            const Eigen::Vector3d d = R.row(0).segment<3>(3 * i).transpose() -
+                                      R.row(0).segment<3>(3 * j).transpose();
+            const double r2 = d.squaredNorm();
+            const double r = std::sqrt(r2);
+            const double r0 = 1.6;
+            const double dr = r - r0;
+            const double k = 2.4;
+            E += 0.5 * k * dr * dr;
+            const double fp = k * dr;
+            const double fpp = k;
+            const Eigen::Vector3d g = (fp / r) * d;
+            G.segment<3>(3 * i) += g;
+            G.segment<3>(3 * j) -= g;
+            const Eigen::Matrix3d block =
+                (fp / r) * Eigen::Matrix3d::Identity() +
+                ((fpp - fp / r) / r2) * (d * d.transpose());
+            H.block<3, 3>(3 * i, 3 * i) += block;
+            H.block<3, 3>(3 * j, 3 * j) += block;
+            H.block<3, 3>(3 * i, 3 * j) -= block;
+            H.block<3, 3>(3 * j, 3 * i) -= block;
+        }
+    }
+    for (Eigen::Index d = 0; d < dof; ++d) {
+        const double x = R(0, d);
+        E += 0.15 * x * x + 0.04 * x * x * x;
+        G(d) += 0.30 * x + 0.12 * x * x;
+        H(d, d) += 0.30 + 0.24 * x;
+    }
+}
+
+void setupFittedGP(gpr::GaussianProcessRegression& gp,
+                   const gpr::AtomsConfiguration& conf,
+                   const gpr::Observation& train, bool use_hssvd)
+{
+    gpr::InputParameters p;
+    p.sigma2.value = 1e-4;
+    p.jitter_sigma2.value = 1e-8;
+    p.magnSigma2.value = 1.7;
+    p.max_iter.value = 0;
+    p.report_level.value = 0;
+    p.optimization_alg.value = "SCG_opt";
+    gp.initialize(p, conf);
+    gp.setHssvdBackend(use_hssvd);
+    gp.setHyperparameters(train, conf);
+    gp.optimize(train);
+}
+
+}  // namespace
+
+TEST(CurvatureConditioningTest, AllSevenHermiteBlocksMatchFourthOrderFD)
+{
+    const std::vector<std::pair<bool, bool>> modes = {
+        {false, false},  // isolated 4 atoms
+        {true, false},   // 3 moving + 1 frozen
+        {false, true},   // periodic MIC
+    };
+    for (const auto& [with_frozen, periodic]: modes) {
+        const auto conf = makeSystemConfig(with_frozen, periodic);
+        const int dof = static_cast<int>(conf.atoms_mov.positions.cols());
+        auto cf = std::make_shared<gpr::SexpatCF>();
+        cf->setConfInfo(conf);
+        cf->setMagnSigma2(1.9);
+        cf->getLengthScaleRef().resize(1, conf.n_pt);
+        for (gpr::Index_t i = 0; i < conf.n_pt; ++i)
+            cf->getLengthScaleRef()(0, i) = 0.75 + 0.3 * static_cast<double>(i);
+
+        gpr::Coord x = conf.atoms_mov.positions;
+        gpr::Coord y = x;
+        for (int i = 0; i < dof; ++i)
+            y(0, i) += 0.14 * std::sin(1.3 * i + 0.4);
+
+        Eigen::VectorXd vx(dof), vy(dof);
+        for (int i = 0; i < dof; ++i) {
+            vx(i) = std::cos(0.9 * i + 0.2);
+            vy(i) = std::sin(1.1 * i - 0.3);
+        }
+        vx.normalize();
+        vy.normalize();
+
+        const double sf2 = cf->getMagnSigma2();
+        const auto jx = gpr::evaluateSexpatDescriptorJet(x, &vx, *cf);
+        const auto jy = gpr::evaluateSexpatDescriptorJet(y, &vy, *cf);
+
+        const double h = 1e-3;
+        // 1) K(E_x, H_y) and K(G_x, H_y) = D_w^y [K(E_x, G_y); K(G_x, G_y)]
+        const Eigen::MatrixXd K_eg_H_fd =
+            fd4(y, vy, h, [&](const gpr::Coord& yp) {
+                return evaluateSexpatJointEgCross(cf, x, yp)
+                    .rightCols(dof)
+                    .eval();
+            });
+        const Eigen::RowVectorXd K_E_H_an = gpr::covEnergyHvp(jx, jy, sf2);
+        const Eigen::MatrixXd K_G_H_an = gpr::covGradientHvp(jx, jy, sf2);
+        EXPECT_LT((K_E_H_an - K_eg_H_fd.row(0)).cwiseAbs().maxCoeff(), 1e-8);
+        EXPECT_LT((K_G_H_an - K_eg_H_fd.bottomRows(dof)).cwiseAbs().maxCoeff(),
+                  1e-8);
+
+        // 2) K(E_x, C_y) = K(E_x, H_y) * vy and K(G_x, C_y) = K(G_x, H_y) * vy
+        const double K_E_C_an = gpr::covEnergyCurvature(jx, jy, sf2);
+        const Eigen::VectorXd K_G_C_an = gpr::covGradientCurvature(jx, jy, sf2);
+        EXPECT_NEAR(K_E_C_an, K_E_H_an.dot(vy), 1e-13);
+        EXPECT_LT((K_G_C_an - K_G_H_an * vy).cwiseAbs().maxCoeff(), 1e-13);
+
+        // 3) K(H_x, H_y) = D_v^x K(G_x, H_y)
+        const Eigen::MatrixXd K_H_H_fd =
+            fd4(x, vx, h, [&](const gpr::Coord& xp) {
+                const auto jxp =
+                    gpr::evaluateSexpatDescriptorJet(xp, nullptr, *cf);
+                return gpr::covGradientHvp(jxp, jy, sf2);
+            });
+        const Eigen::MatrixXd K_H_H_an = gpr::covHvpHvp(jx, jy, sf2);
+        EXPECT_LT((K_H_H_an - K_H_H_fd).cwiseAbs().maxCoeff(), 1e-7);
+
+        // 4) Symmetry K(H_x, H_y) == K(H_y, H_x)^T
+        const Eigen::MatrixXd K_Hy_Hx_an = gpr::covHvpHvp(jy, jx, sf2);
+        EXPECT_LT((K_H_H_an - K_Hy_Hx_an.transpose()).cwiseAbs().maxCoeff(),
+                  1e-12);
+
+        // 5) K(C_x, H_y) == vx^T K(H_x, H_y) and K(C_x, C_y) == vx^T K(H_x,
+        // H_y) vy
+        const Eigen::RowVectorXd K_C_H_an = gpr::covCurvatureHvp(jx, jy, sf2);
+        const double K_C_C_an = gpr::covCurvatureCurvature(jx, jy, sf2);
+        EXPECT_LT((K_C_H_an - vx.transpose() * K_H_H_an).cwiseAbs().maxCoeff(),
+                  1e-12);
+        EXPECT_NEAR(K_C_C_an, vx.dot(K_H_H_an * vy), 1e-12);
+
+        // 6) Self-covariance K(H_x, H_x) is symmetric positive semi-definite.
+        const Eigen::MatrixXd K_Hx_Hx = gpr::covHvpHvp(jx, jx, sf2);
+        EXPECT_LT((K_Hx_Hx - K_Hx_Hx.transpose()).cwiseAbs().maxCoeff(), 1e-13);
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(K_Hx_Hx);
+        EXPECT_GE(eig.eigenvalues().minCoeff(), -1e-11);
+    }
+}
+
+TEST(CurvatureConditioningTest,
+     SchurComplementMatchesBruteForceJointGramSolveCholeskyAndHssvd)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const int dof = static_cast<int>(conf.atoms_mov.positions.cols());
+    const int n_train = 3;
+
+    gpr::Observation train;
+    train.R.resize(n_train, dof);
+    train.E.resize(1, n_train);
+    train.G.resize(n_train, dof);
+    const gpr::Coord R0 = conf.atoms_mov.positions;
+    for (int i = 0; i < n_train; ++i) {
+        gpr::Coord Ri = R0;
+        for (int d = 0; d < dof; ++d)
+            Ri(0, d) += 0.12 * i * std::cos(0.7 * d + 0.5 * i);
+        double E = 0.0;
+        Eigen::VectorXd G;
+        Eigen::MatrixXd H;
+        evaluateSyntheticPES(Ri, E, G, H);
+        train.R.row(i) = Ri.row(0);
+        train.E(0, i) = E;
+        train.G.row(i) = G.transpose();
+    }
+
+    gpr::Coord Rc1 = R0;
+    gpr::Coord Rc2 = R0;
+    for (int d = 0; d < dof; ++d) {
+        Rc1(0, d) += 0.06 * std::sin(0.8 * d + 0.1);
+        Rc2(0, d) -= 0.07 * std::cos(0.5 * d - 0.2);
+    }
+    Eigen::VectorXd v1(dof), v2(dof);
+    for (int d = 0; d < dof; ++d) {
+        v1(d) = std::sin(1.2 * d + 0.3);
+        v2(d) = std::cos(0.6 * d - 0.7);
+    }
+    v1.normalize();
+    v2.normalize();
+
+    double E1 = 0.0, E2 = 0.0;
+    Eigen::VectorXd G1, G2;
+    Eigen::MatrixXd H1, H2;
+    evaluateSyntheticPES(Rc1, E1, G1, H1);
+    evaluateSyntheticPES(Rc2, E2, G2, H2);
+
+    const std::vector<gpr::CurvatureObservation> curv_obs = {
+        gpr::CurvatureObservation::fromHvp(Rc1, v1, H1 * v1, 2e-4),
+        gpr::CurvatureObservation::fromDirectionalCurvature(
+            Rc2, v2, v2.dot(H2 * v2), 5e-4),
+    };
+
+    gpr::Coord Rq = R0;
+    for (int d = 0; d < dof; ++d)
+        Rq(0, d) += 0.09 * std::sin(0.9 * d - 0.4);
+    Eigen::VectorXd uq(dof);
+    for (int d = 0; d < dof; ++d)
+        uq(d) = std::cos(1.4 * d + 0.2);
+    uq.normalize();
+
+    for (bool use_hssvd: {false, true}) {
+        gpr::GaussianProcessRegression gp;
+        setupFittedGP(gp, conf, train, use_hssvd);
+        gp.setVarianceConvention(
+            gpr::GaussianProcessRegression::VarianceConvention::Latent);
+
+        gpr::Observation base_pred;
+        base_pred.R = Rq;
+        gp.calculatePotentialDispatched(base_pred);
+        gpr::Observation base_var;
+        base_var.R = Rq;
+        gp.calculateVarianceDispatched(base_var);
+
+        ASSERT_TRUE(gp.conditionOnCurvatureObservations(curv_obs));
+        EXPECT_TRUE(gp.hasCurvatureObservations());
+        EXPECT_GT(gp.curvatureConditioningConditionNumber(), 0.0);
+
+        gpr::Observation cond_pred;
+        cond_pred.R = Rq;
+        gp.calculatePotentialDispatched(cond_pred);
+        gpr::Observation cond_var;
+        cond_var.R = Rq;
+        gp.calculateVarianceDispatched(cond_var);
+
+        Eigen::VectorXd cond_hvp_prepared, cond_hvp_dispatched;
+        auto h_action = gp.prepareMeanHessian(Rq);
+        ASSERT_TRUE(static_cast<bool>(h_action));
+        ASSERT_TRUE(h_action(uq, cond_hvp_prepared));
+        ASSERT_TRUE(gp.calculateMeanHessianVectorDispatched(
+            Rq, uq, cond_hvp_dispatched));
+        Eigen::MatrixXd cond_H;
+        ASSERT_TRUE(gp.predictMeanHessian(Rq, cond_H));
+        EXPECT_LT((cond_hvp_prepared - cond_hvp_dispatched).norm(), 1e-10);
+        EXPECT_LT((cond_H * uq - cond_hvp_prepared).norm(), 1e-10);
+
+        if (!use_hssvd) {
+            aux::AuxiliaryFunctionality aux_fn;
+            gpr::EigenMatrix R_rep, Rq_rep;
+            Eigen::VectorXd R_ind, Rq_ind;
+            aux_fn.assembleMatrixOfRepetitiveCoordinates(train.R, R_rep, R_ind);
+            aux_fn.assembleMatrixOfRepetitiveCoordinates(Rq, Rq_rep, Rq_ind);
+            gpr::EigenMatrix C_eg, K_eg_q, K_q_q;
+            gp.evaluateTrainingCovarianceMatrix(R_rep, R_ind, C_eg, true);
+            gp.evaluateCovarianceMatrix(R_rep, Rq_rep, R_ind, Rq_ind, K_eg_q,
+                                        true);
+            gp.evaluateCovarianceMatrix(Rq_rep, Rq_rep, Rq_ind, Rq_ind, K_q_q,
+                                        true);
+
+            const auto& cf = gp.getSexpAtCovarianceFunction();
+            const double sf2 = cf.getMagnSigma2();
+
+            std::vector<gpr::DescriptorJet> train_jets, obs_jets;
+            std::vector<gpr::CurvatureObservationKind> obs_kinds;
+            for (int i = 0; i < n_train; ++i)
+                train_jets.push_back(gpr::evaluateSexpatDescriptorJet(
+                    train.R.row(i), nullptr, cf));
+            for (const auto& o: curv_obs) {
+                obs_jets.push_back(
+                    gpr::evaluateSexpatDescriptorJet(o.R, &o.direction, cf));
+                obs_kinds.push_back(o.kind);
+            }
+            const auto q_jet_eg =
+                gpr::evaluateSexpatDescriptorJet(Rq, nullptr, cf);
+            const auto q_jet_hvp =
+                gpr::evaluateSexpatDescriptorJet(Rq, &uq, cf);
+
+            const Eigen::MatrixXd K_eg_c =
+                gpr::assembleEgCurvatureCrossCovariance(train_jets, obs_jets,
+                                                        obs_kinds, sf2);
+            const Eigen::MatrixXd K_c_c = gpr::assembleCurvatureCovariance(
+                obs_jets, obs_kinds, obs_jets, obs_kinds, sf2);
+            const Eigen::MatrixXd K_q_c =
+                gpr::assembleEgCurvatureCrossCovariance({q_jet_eg}, obs_jets,
+                                                        obs_kinds, sf2);
+
+            const Eigen::Index m_eg = C_eg.rows();
+            const Eigen::Index m_c = K_c_c.rows();
+            const double y_scale = gp.outputScale();
+            const double y_mean = gp.outputMean();
+
+            Eigen::MatrixXd C_joint(m_eg + m_c, m_eg + m_c);
+            C_joint.topLeftCorner(m_eg, m_eg) = C_eg;
+            C_joint.topRightCorner(m_eg, m_c) = K_eg_c;
+            C_joint.bottomLeftCorner(m_c, m_eg) = K_eg_c.transpose();
+            C_joint.bottomRightCorner(m_c, m_c) = K_c_c;
+            Eigen::Index off = 0;
+            for (const auto& o: curv_obs) {
+                const double sn = o.noise_variance / (y_scale * y_scale);
+                for (Eigen::Index c = 0; c < o.channelCount(); ++c)
+                    C_joint(m_eg + off + c, m_eg + off + c) += sn;
+                off += o.channelCount();
+            }
+
+            Eigen::VectorXd y_joint(m_eg + m_c);
+            for (int i = 0; i < n_train; ++i)
+                y_joint(i) = (train.E(0, i) - y_mean) / y_scale;
+            for (int d = 0; d < dof; ++d)
+                for (int i = 0; i < n_train; ++i)
+                    y_joint((d + 1) * n_train + i) = train.G(i, d) / y_scale;
+            off = 0;
+            for (const auto& o: curv_obs) {
+                y_joint.segment(m_eg + off, o.channelCount()) =
+                    o.value / y_scale;
+                off += o.channelCount();
+            }
+
+            Eigen::LLT<Eigen::MatrixXd> llt(C_joint);
+            ASSERT_EQ(llt.info(), Eigen::Success);
+            const Eigen::VectorXd alpha_joint = llt.solve(y_joint);
+
+            Eigen::MatrixXd K_joint_q(m_eg + m_c, dof + 1);
+            K_joint_q.topRows(m_eg) = K_eg_q;
+            K_joint_q.bottomRows(m_c) = K_q_c.transpose();
+
+            const Eigen::VectorXd mean_q_norm =
+                K_joint_q.transpose() * alpha_joint;
+            const double expected_E = y_scale * mean_q_norm(0) + y_mean;
+            const Eigen::VectorXd expected_G = y_scale * mean_q_norm.tail(dof);
+            EXPECT_NEAR(cond_pred.E(0, 0), expected_E, 1e-10);
+            EXPECT_LT((cond_pred.G.row(0).transpose() - expected_G).norm(),
+                      1e-10);
+
+            const Eigen::MatrixXd V = llt.matrixL().solve(K_joint_q);
+            const Eigen::VectorXd var_q =
+                (y_scale * y_scale * gp.reportedVarianceCalibrationFactor()) *
+                (K_q_q.diagonal() - V.colwise().squaredNorm().transpose());
+            EXPECT_NEAR(cond_var.E(0, 0), var_q(0), 1e-8);
+            EXPECT_LT((cond_var.G.row(0).transpose() - var_q.tail(dof)).norm(),
+                      1e-8);
+
+            const Eigen::MatrixXd K_eg_hq =
+                gpr::assembleEgCurvatureCrossCovariance(
+                    train_jets, {q_jet_hvp},
+                    {gpr::CurvatureObservationKind::HvpVector}, sf2);
+            const Eigen::MatrixXd K_hq_obs = gpr::assembleCurvatureCovariance(
+                {q_jet_hvp}, {gpr::CurvatureObservationKind::HvpVector},
+                obs_jets, obs_kinds, sf2);
+            const Eigen::VectorXd expected_hvp =
+                y_scale * (K_eg_hq.transpose() * alpha_joint.head(m_eg) +
+                           K_hq_obs * alpha_joint.tail(m_c));
+            EXPECT_LT((cond_hvp_prepared - expected_hvp).norm(), 1e-10);
+        }
+
+        // Conditioning must never increase posterior variance.
+        EXPECT_LE(cond_var.E(0, 0), base_var.E(0, 0) + 1e-12);
+        for (int d = 0; d < dof; ++d)
+            EXPECT_LE(cond_var.G(0, d), base_var.G(0, d) + 1e-12);
+
+        // Clearing restores base predictions and variances identically.
+        gp.clearCurvatureObservations();
+        EXPECT_FALSE(gp.hasCurvatureObservations());
+        gpr::Observation restored_pred, restored_var;
+        restored_pred.R = Rq;
+        restored_var.R = Rq;
+        gp.calculatePotentialDispatched(restored_pred);
+        gp.calculateVarianceDispatched(restored_var);
+        EXPECT_NEAR(restored_pred.E(0, 0), base_pred.E(0, 0), 1e-13);
+        EXPECT_LT((restored_pred.G - base_pred.G).norm(), 1e-13);
+        EXPECT_NEAR(restored_var.E(0, 0), base_var.E(0, 0), 1e-13);
+        EXPECT_LT((restored_var.G - base_var.G).norm(), 1e-13);
+
+        // Re-conditioning then refitting auto-invalidates via factor_epoch_.
+        ASSERT_TRUE(gp.conditionOnCurvatureObservations(curv_obs));
+        EXPECT_TRUE(gp.hasCurvatureObservations());
+        gp.optimize(train);
+        EXPECT_FALSE(gp.hasCurvatureObservations());
+    }
+}
+
+TEST(
+    CurvatureConditioningTest,
+    DimerRotationHvpInterpolatesCurvatureWithBetterConditioningThanNearDuplicate)
+{
+    // Moving atoms coupled to a frozen substrate so all 3*N_mov Cartesian
+    // modes are active (no rigid-body zero modes in the pair descriptor).
+    const auto conf = makeSystemConfig(/*with_frozen=*/true,
+                                       /*periodic=*/false);
+    const int dof = static_cast<int>(conf.atoms_mov.positions.cols());
+    const gpr::Coord R0 = conf.atoms_mov.positions;
+
+    gpr::Observation train;
+    train.R.resize(2, dof);
+    train.E.resize(1, 2);
+    train.G.resize(2, dof);
+    for (int i = 0; i < 2; ++i) {
+        gpr::Coord Ri = R0;
+        if (i == 1) {
+            for (int d = 0; d < dof; ++d)
+                Ri(0, d) += 0.25 * std::sin(0.6 * d + 0.3);
+        }
+        double E = 0.0;
+        Eigen::VectorXd G;
+        Eigen::MatrixXd H;
+        evaluateSyntheticPES(Ri, E, G, H);
+        train.R.row(i) = Ri.row(0);
+        train.E(0, i) = E;
+        train.G.row(i) = G.transpose();
+    }
+
+    Eigen::VectorXd n_hat(dof);
+    for (int d = 0; d < dof; ++d)
+        n_hat(d) = std::cos(0.9 * d + 0.1);
+    n_hat.normalize();
+    const double delta = 1e-3;
+    gpr::Coord R_plus = R0;
+    gpr::Coord R_minus = R0;
+    R_plus.row(0) += delta * n_hat.transpose();
+    R_minus.row(0) -= delta * n_hat.transpose();
+
+    double Ep = 0.0, Em = 0.0, E0 = 0.0;
+    Eigen::VectorXd Gp, Gm, G0;
+    Eigen::MatrixXd Hp, Hm, H0;
+    evaluateSyntheticPES(R0, E0, G0, H0);
+    evaluateSyntheticPES(R_plus, Ep, Gp, Hp);
+    evaluateSyntheticPES(R_minus, Em, Gm, Hm);
+
+    const auto dimer_obs = gpr::CurvatureObservation::fromDimerRotationHvp(
+        R0, n_hat, Gm, Gp, 2.0 * delta, 1e-10);
+
+    gpr::GaussianProcessRegression gp_hvp;
+    setupFittedGP(gp_hvp, conf, train, /*use_hssvd=*/false);
+    ASSERT_TRUE(gp_hvp.conditionOnCurvatureObservations({dimer_obs}));
+
+    Eigen::VectorXd predicted_hvp;
+    auto h_action = gp_hvp.prepareMeanHessian(R0);
+    ASSERT_TRUE(static_cast<bool>(h_action));
+    ASSERT_TRUE(h_action(n_hat, predicted_hvp));
+    EXPECT_LT((predicted_hvp - dimer_obs.value).norm(), 1e-6);
+    EXPECT_NEAR(n_hat.dot(predicted_hvp), n_hat.dot(H0 * n_hat), 1e-4);
+
+    // Compare conditioning against appending the near-duplicate endpoint R_plus
+    // directly into the [E; G] covariance matrix.
+    gpr::Observation train_dup;
+    train_dup.R.resize(3, dof);
+    train_dup.E.resize(1, 3);
+    train_dup.G.resize(3, dof);
+    train_dup.R.topRows(2) = train.R;
+    train_dup.E.leftCols(2) = train.E;
+    train_dup.G.topRows(2) = train.G;
+    train_dup.R.row(2) = R_plus.row(0);
+    train_dup.E(0, 2) = Ep;
+    train_dup.G.row(2) = Gp.transpose();
+
+    auto cf =
+        std::make_shared<gpr::SexpatCF>(gp_hvp.getSexpAtCovarianceFunction());
+    const Eigen::MatrixXd K_dup_raw =
+        evaluateSexpatJointEgCross(cf, train_dup.R, train_dup.R);
+    Eigen::MatrixXd K_dup = 0.5 * (K_dup_raw + K_dup_raw.transpose());
+    K_dup.diagonal().array() += 1e-10;
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig_dup(
+        K_dup, Eigen::EigenvaluesOnly);
+    const double cond_dup =
+        eig_dup.eigenvalues()(eig_dup.eigenvalues().size() - 1) /
+        std::max(eig_dup.eigenvalues()(0), 1e-30);
+    const double cond_schur = gp_hvp.curvatureConditioningConditionNumber();
+    EXPECT_LT(cond_schur * 100.0, cond_dup);
+}

@@ -47,6 +47,7 @@
 #include "../prior/PopulationPrior.h"
 #include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
+#include "CurvatureConditioning.h"
 #include "ModeRefitPolicy.h"
 #include "ObservationAcquisition.h"
 #include "PhaseTimers.h"
@@ -1225,6 +1226,15 @@ public:
     /// exploiting rank-structured radial/RFF contractions when available.
     [[nodiscard]] bool predictMeanHessian(const Coord& R,
                                           Eigen::MatrixXd& hessian);
+    /// Condition the fitted GP posterior on exact second-derivative
+    /// observations (directional curvature v^T H(R) v or full HVP H(R) v)
+    /// via a low-rank Schur-complement update over the existing [E; G]
+    /// factorization. Automatically invalidated when the model is refit.
+    [[nodiscard]] bool conditionOnCurvatureObservations(
+        const std::vector<CurvatureObservation>& observations);
+    void clearCurvatureObservations();
+    [[nodiscard]] bool hasCurvatureObservations() const noexcept;
+    [[nodiscard]] double curvatureConditioningConditionNumber() const noexcept;
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
@@ -4980,6 +4990,17 @@ private:
     // corr = (sum(K_diag))^2 * eps / (n^2 * eps - 1)
     bool use_correction_ = false;
     double correction_eps_ = 1e-10;
+
+    [[nodiscard]] bool solveBaseCovarianceColumns(const Eigen::MatrixXd& rhs,
+                                                  Eigen::MatrixXd& solution);
+    void applyCurvatureConditioningToPotential(Observation& image);
+    void applyCurvatureConditioningToVariance(Observation& image);
+    [[nodiscard]] bool applyCurvatureConditioningToHessianVector(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+    [[nodiscard]] bool applyCurvatureConditioningToHessianMatrix(
+        const Coord& R, Eigen::MatrixXd& hessian) const;
+    std::shared_ptr<CurvatureConditionedState> curvature_conditioning_;
 
     AtomsConfiguration atoms_config;
     struct farthest_point_sampling_t {

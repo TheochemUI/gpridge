@@ -1589,6 +1589,9 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     // their own posterior operators.
     if (uncertainty_mode_ == UncertaintyMode::MAP && canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
+        if (hasCurvatureObservations()) {
+            applyCurvatureConditioningToVariance(image1);
+        }
         return;
     }
     switch (uncertainty_mode_) {
@@ -1630,6 +1633,9 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
         const double s2 = y_scale_ * y_scale_;
         if (image1.E.size() > 0) image1.E.array() *= s2;
         if (image1.G.size() > 0) image1.G.array() *= s2;
+    }
+    if (hasCurvatureObservations()) {
+        applyCurvatureConditioningToVariance(image1);
     }
     storeCachedVarianceSolve(image1);
 }

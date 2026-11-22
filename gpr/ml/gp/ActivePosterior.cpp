@@ -2577,7 +2577,13 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
         if (direction.size() != R.cols() || !direction.allFinite())
             return false;
-        if (prepared && prepared(direction, action)) return true;
+        if (prepared && prepared(direction, action)) {
+            if (hasCurvatureObservations() &&
+                !applyCurvatureConditioningToHessianVector(R, direction,
+                                                           action))
+                return false;
+            return action.allFinite();
+        }
         return calculateMeanHessianVectorDispatched(R, direction, action);
     };
 }
@@ -2622,6 +2628,7 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
     }
     if (!atomic_environment_model_ && !active_posterior_ && sexpat_cov_func &&
         is_decomposed_succesfully && !rff_active &&
+        !hasCurvatureObservations() &&
         uncertainty_mode_ == UncertaintyMode::MAP &&
         (!use_hssvd_backend_ ||
          (hssvd_dual_kernel_ && hssvd_local_active_set_size_ == 0))) {
@@ -2672,7 +2679,8 @@ GaussianProcessRegression::prepareMeanHessianBlock(const Coord& R)
         }
     }
     auto hssvd = std::make_shared<PreparedHssvdHessianVector>();
-    if (prepareMeanHessianVectorHssvd(R, *hssvd)) {
+    if (!hasCurvatureObservations() &&
+        prepareMeanHessianVectorHssvd(R, *hssvd)) {
         return
             [this, hssvd = std::move(hssvd), dof](
                 const Eigen::MatrixXd& directions, Eigen::MatrixXd& actions) {
@@ -2758,6 +2766,9 @@ bool GaussianProcessRegression::predictMeanHessian(const Coord& R,
                 hessian.allFinite()) {
                 if (!prior_pairs.empty())
                     priors::addPriorHessianPairsMatrix(prior_pairs, hessian);
+                if (hasCurvatureObservations() &&
+                    !applyCurvatureConditioningToHessianMatrix(R, hessian))
+                    return false;
                 hessian = 0.5 * (hessian + hessian.transpose());
                 return hessian.allFinite();
             }
@@ -2777,8 +2788,13 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     Eigen::VectorXd& hessian_vector)
 {
     if (!atomic_environment_model_ && !active_posterior_ &&
-        calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
-        return true;
+        calculateMeanHessianVectorHssvd(R, direction, hessian_vector)) {
+        if (hasCurvatureObservations() &&
+            !applyCurvatureConditioningToHessianVector(R, direction,
+                                                       hessian_vector))
+            return false;
+        return hessian_vector.allFinite();
+    }
     hessian_vector.resize(0);
     if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
         !direction.allFinite() ||
