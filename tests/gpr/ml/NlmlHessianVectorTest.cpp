@@ -875,6 +875,21 @@ TEST(NlmlHessianVector, ChartProductMatchesRichardsonGradientDifferences)
     }
 }
 
+TEST(NlmlHessianVector, FixedNoiseChartRefusesANoiseHessianVectorComponent)
+{
+    ChartFixture fixed;
+    buildChartFixture(fixed, /*learn_noise=*/false);
+    ASSERT_TRUE(chartGradientAt(fixed, fixed.theta).allFinite());
+    ASSERT_EQ(fixed.theta.size(), 2);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(fixed.theta.size() + 1);
+    direction.head(fixed.theta.size()) << 0.3, -0.4;
+    direction(fixed.theta.size()) = 0.7;
+    Eigen::VectorXd product;
+    EXPECT_FALSE(fixed.model.evaluateNlmlHessianVector(
+        fixed.x_ind, fixed.x, fixed.y, direction, product));
+}
+
 TEST(NlmlHessianVector, ChartProductKeepsTheFactorAndRefusesWhatItCannotDo)
 {
     ChartFixture fixed;
