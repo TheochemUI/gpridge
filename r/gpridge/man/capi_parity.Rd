@@ -36,9 +36,11 @@
 \alias{model_prediction_supported}
 \alias{model_rff_selection}
 \alias{model_set_lengthscales}
+\alias{model_set_linear_solver}
 \alias{model_set_magn_sigma2}
 \alias{model_set_rff_features}
 \alias{model_set_sigma2}
+\alias{model_linear_solver}
 \alias{model_sigma2}
 \alias{model_tp_prefactor}
 \alias{model_train_marginal_likelihood}
@@ -75,9 +77,9 @@
 \alias{train_phase_reset}
 \alias{training_product_configured}
 \alias{version_components}
-\title{Additional C API ABI 1.17 wrappers}
+\title{Additional C API ABI 1.18 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.17) of libgpr_optim, including
+Wrappers exposing the full C API (ABI 1.18) of libgpr_optim, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -134,6 +136,9 @@ model_set_rff_features(model, n_features, force_tol_fraction = 0)
 model_rff_selection(model)
 model_n_lengthscales(model)
 model_set_lengthscales(model, values)
+model_set_linear_solver(model, solver, relative_residual = 0,
+  preconditioner_rank = 0L, probes = 0L, allow_dense = FALSE)
+model_linear_solver(model)
 model_set_magn_sigma2(model, value)
 model_sigma2(model)
 model_set_sigma2(model, value)

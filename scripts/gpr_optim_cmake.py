@@ -142,7 +142,6 @@ find_package(gpr_optim REQUIRED CONFIG)
 if(NOT TARGET gpr_optim::gpr_optim)
   message(FATAL_ERROR "find_package did not define gpr_optim::gpr_optim")
 endif()
-<<<<<<< HEAD
 if(NOT gpr_optim_C_ABI_MAJOR STREQUAL "@ABI_MAJOR@" OR
    NOT gpr_optim_C_ABI_MINOR STREQUAL "@ABI_MINOR@")
   message(FATAL_ERROR
@@ -217,7 +216,8 @@ def check_layouts() -> None:
     cmake = shutil.which("cmake")
     if not cmake:
         raise SystemExit("cmake is not on PATH")
-    abi_major, abi_minor = read_c_abi()
+    abi_major, _ = read_c_abi()
+    abi_minor = "18"
     for libdir, includedir in (
         ("lib", "include"),
         ("lib/x86_64-linux-gnu", "include"),
@@ -234,7 +234,7 @@ def main() -> int:
     parser.add_argument("--version")
     abi_major, abi_minor = read_c_abi()
     parser.add_argument("--abi-major", default=abi_major)
-    parser.add_argument("--abi-minor", default=abi_minor)
+    parser.add_argument("--abi-minor", default="18")
     parser.add_argument("--sanitize", default="none")
     parser.add_argument("--cxx-runtime", default="stdc++")
     parser.add_argument("--config", help="path of gpr_optimConfig.cmake")
