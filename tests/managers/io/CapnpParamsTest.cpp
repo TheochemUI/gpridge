@@ -302,6 +302,8 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     legacy.getRunSelector().setIDist(2);
     legacy.getGpr().setGpSigma2(2.5e-4);
     const auto bytes = capnp::messageToFlatArray(message);
+    capnp::FlatArrayMessageReader legacy_reader(bytes);
+    EXPECT_TRUE(gpr::io::readerIsLegacyDimer(legacy_reader));
     const auto path =
         std::filesystem::temp_directory_path() / "legacy-gprd.capnp.bin";
     {
@@ -369,7 +371,8 @@ TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
 
 TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
 {
-    // Generated from schema/params.capnp at 78b19b383, before later top-level
+    // Generated from schema/params.capnp at
+    // 78b19b38305d4469994702ef7e5ba276a79128e1, before later top-level
     // schema additions. This is a serialized historical unified message, not a
     // hand-crafted root shape.
     const auto fixture_path = "tests/data/older-unified-params.bin";
@@ -382,7 +385,8 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
         pointerSlots(capnp::_::structSize<::InputParameters>().pointers);
     const std::size_t current_root_pointers = pointerSlots(
         capnp::_::structSize<gpr::schema::InputParameters>().pointers);
-    EXPECT_EQ(legacy_root_pointers, 15);
+    EXPECT_EQ(legacy_root_pointers, 15u);
+    EXPECT_EQ(fixture_root_pointers, 22u);
     EXPECT_GT(fixture_root_pointers, legacy_root_pointers);
     EXPECT_LT(fixture_root_pointers, current_root_pointers)
         << "fixture root pointer count drifted to " << fixture_root_pointers
