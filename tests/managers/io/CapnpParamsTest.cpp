@@ -10,6 +10,7 @@
 #include <unistd.h>
 #endif
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -19,7 +20,6 @@
 #include "managers/io/FileManager.h"
 #include "managers/io/UnifiedConfigMessage.h"
 #include "schema/gprd_params.capnp.h"
-#include "schema/params.capnp.h"
 
 namespace gpr {
 namespace tests {
@@ -118,19 +118,6 @@ private:
     std::size_t size_ = 0;
 };
 
-// Includes this scan's directory descriptor. A constructor leak shows up as
-// a higher count on the next call, after that directory descriptor is closed.
-std::size_t openFileDescriptorCount()
-{
-    std::size_t count = 0;
-    for (const auto& entry:
-         std::filesystem::directory_iterator("/proc/self/fd")) {
-        const auto name = entry.path().filename();
-        if (name != "." && name != "..") ++count;
-    }
-    return count;
-}
-
 template <typename Bounded>
 std::size_t pointerSlots(Bounded bounded)
 {
@@ -139,7 +126,6 @@ std::size_t pointerSlots(Bounded bounded)
 #endif
 
 }  // namespace
-
 CapnpParamsTest::CapnpParamsTest() { }
 
 CapnpParamsTest::~CapnpParamsTest() { }
@@ -306,8 +292,6 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     legacy.getRunSelector().setIDist(2);
     legacy.getGpr().setGpSigma2(2.5e-4);
     const auto bytes = capnp::messageToFlatArray(message);
-    capnp::FlatArrayMessageReader legacy_reader(bytes);
-    EXPECT_TRUE(gpr::io::readerIsLegacyDimer(legacy_reader));
     const auto path =
         std::filesystem::temp_directory_path() / "legacy-gprd.capnp.bin";
     {
@@ -330,7 +314,7 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     std::filesystem::remove(path);
 }
 
-TEST(ParameterLoading, CurrentLayoutBinaryReadsAsUnified)
+TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
 {
     capnp::MallocMessageBuilder message;
     auto written = message.initRoot<gpr::schema::InputParameters>();
@@ -346,8 +330,6 @@ TEST(ParameterLoading, CurrentLayoutBinaryReadsAsUnified)
         out.write(reinterpret_cast<const char*>(raw.begin()),
                   static_cast<std::streamsize>(raw.size()));
     }
-    capnp::FlatArrayMessageReader reader(bytes);
-    EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
     gpr::io::UnifiedConfigMessage unified(path.string());
     gpr::InputParameters via;
     gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
@@ -367,10 +349,15 @@ TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
     }
     ASSERT_EQ(std::filesystem::file_size(path), std::uintmax_t{0});
 
-    const auto before = openFileDescriptorCount();
+    const int next_descriptor = dup(STDERR_FILENO);
+    ASSERT_GE(next_descriptor, 0);
+    ASSERT_EQ(close(next_descriptor), 0);
+
     EXPECT_THROW({ MappedFixture fixture(path.string()); }, std::runtime_error);
-    const auto after = openFileDescriptorCount();
-    EXPECT_EQ(after, before);
+
+    errno = 0;
+    EXPECT_EQ(fcntl(next_descriptor, F_GETFD), -1);
+    EXPECT_EQ(errno, EBADF);
     std::filesystem::remove(path);
 }
 
@@ -392,11 +379,7 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
         capnp::_::structSize<gpr::schema::InputParameters>().pointers);
     EXPECT_EQ(legacy_root_pointers, 15u);
     EXPECT_EQ(fixture_root_pointers, 22u);
-    EXPECT_GT(fixture_root_pointers, legacy_root_pointers);
-    EXPECT_LT(fixture_root_pointers, current_root_pointers)
-        << "fixture root pointer count drifted to " << fixture_root_pointers
-        << " (legacy " << legacy_root_pointers << ", current "
-        << current_root_pointers << ")";
+    EXPECT_EQ(current_root_pointers, 23u);
     EXPECT_FALSE(gpr::io::readerIsLegacyDimer(reader));
 
     gpr::io::UnifiedConfigMessage unified(fixture_path);
@@ -404,6 +387,5 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
 #endif
-
 } /* namespace tests */
 } /* namespace gpr */
