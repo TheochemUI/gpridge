@@ -81,10 +81,40 @@ with `h_0 = cbrt(epsilon)` and per-coordinate characteristic length
 For an HVP, the same stencil is taken along `u = v / ||v||` and multiplied by
 `||v||`, where `||v||` is computed after scaling `v` by `||v||_infinity` so
 small directions do not underflow to zero and large directions do not overflow
-before squaring. With `s_j = max(|x_j|, scale_j)`, its scalar step is
-`h = h_0 / max_j(|u_j| / s_j)`, so an unrelated large coordinate scale cannot
-coarsen a direction that does not move that coordinate. A zero or non-finite
-direction returns `false` for every provider.
+before squaring. With `s_j = max(|x_j|, scale_j)` and
+`M = max_j(|u_j| / s_j)`, the base step is `h_0 / M`, so an unrelated large
+coordinate scale cannot coarsen a direction that does not move that
+coordinate.
+
+The base step ignores the spacing of the floating-point numbers near `x`. The
+stencil is formed from `fl(x + h u)` and `fl(x - h u)`, which differ from
+`x ± h u` by at most `(epsilon / 2) |x_j|` per coordinate, so the displacement
+`2 h u` of norm `2 h` carries an error of norm at most `epsilon ||x||_2`. Its
+size relative to the displacement, `epsilon ||x||_2 / (2 h)`, belongs to the
+whole vector and not to one coordinate, so it is bounded and continuous in
+`u`: a small component of `u` on a coordinate of order one does not enter it.
+Together with the truncation error `(h M)²` it gives
+
+`E(h) = (h M)² + epsilon ||x||_2 / (2 h)`,
+
+with `E'(h) = 2 h M² - epsilon ||x||_2 / (2 h²)`. This vanishes where
+`4 M² h³ = epsilon ||x||_2`, and `E''(h) = 6 M² > 0` there, so the minimum is
+
+`h_r = cbrt(epsilon ||x||_2 / (4 M²))`.
+
+At the default `h_0 = cbrt(epsilon)`, `h_r` is `cbrt(||x||_2 M / 4)` times the
+base step `cbrt(epsilon) / M`. The directional step is the base step times the
+larger of one and that ratio:
+
+`h = (h_0 / M) max(1, cbrt(||x||_2 M / 4))`.
+
+At the default `h_0` this is `max(cbrt(epsilon) / M, h_r)`. The ratio exceeds
+one only when the large coordinates carry little of the direction
+(`||x||_2 M > 4`): there the base step moves a large coordinate by less than
+the spacing of its floating-point numbers and the stencil drops it. For any
+other `h_0` the whole step is proportional to `h_0`, so the stencils at `h` and
+`2 h` of a Richardson comparison differ by exactly a factor of two. A zero or
+non-finite direction returns `false` for every provider.
 
 On characteristic scale `s_j = max(|x_j|, scale_j)`, the centered difference
 `(F(x + h_j e_j) - F(x - h_j e_j)) / (2 h_j)` has Taylor truncation remainder

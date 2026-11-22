@@ -482,7 +482,7 @@ struct AnisotropicGaussianWell {
 // relative error per component, while term 2 assumes 2 u; the factor 4
 // covers that gap and the O(s) correction to the Richardson estimate. The
 // factor is not a free slack: with it the bound exceeds the observed error
-// by a factor of 4 to 56 in the cases below.
+// by a factor of 4 to 45 in the cases below.
 constexpr double kMixedStencilSafety = 4.0;
 
 double mixedDirectionActionTolerance(
@@ -561,6 +561,18 @@ TEST(DerivativeProvider, MixedDirectionAnisotropicHessianVectorKeepsCrossTerms)
                 hessian, force_at_x, x, direction, richardson, options);
             const double error = (fine_action - reference).stableNorm();
             EXPECT_LE(error, tolerance);
+
+            // The coarse stencil takes exactly twice the step, so the two
+            // actions differ and the Richardson term estimates the error of
+            // the fine stencil within an order of magnitude.
+            EXPECT_DOUBLE_EQ(
+                gpr::derivatives::finiteDifferenceDirectionStep(x, direction,
+                                                                coarse_options),
+                2.0 * gpr::derivatives::finiteDifferenceDirectionStep(
+                          x, direction, options));
+            EXPECT_GT(richardson, 0.0);
+            EXPECT_GT(richardson, 0.1 * error);
+            EXPECT_LT(richardson, 10.0 * error);
 
             // Dropping the cross terms changes H v by far more than the
             // tolerance, so the comparison above cannot pass without them.
@@ -650,7 +662,9 @@ TEST(DerivativeProvider, DirectionStepStaysRepresentableAtLargeCoordinate)
         gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options);
     const Vector plus = x + step * unit;
     const double moved = plus(0) - x(0);
-    EXPECT_LE(std::abs(moved - step * unit(0)), 1e-3 * step * unit(0));
+    const double half_spacing = 0.5 * (std::nextafter(x(0), 2.0 * x(0)) - x(0));
+    EXPECT_GT(moved, 0.0);
+    EXPECT_LE(std::abs(moved - step * unit(0)), half_spacing);
 
     Vector fine_action, coarse_action;
     ASSERT_TRUE(fine.hessianVector(x, direction, fine_action));
@@ -658,67 +672,94 @@ TEST(DerivativeProvider, DirectionStepStaysRepresentableAtLargeCoordinate)
     const Vector reference = hessian * direction;
     Vector force_at_x;
     ASSERT_TRUE(force(x, force_at_x));
+
+    // The force is linear, so the stencil has no truncation error and the
+    // Richardson term is only the difference of the two roundings. The
+    // coarse stencil takes exactly twice the step and gives another action.
+    EXPECT_DOUBLE_EQ(gpr::derivatives::finiteDifferenceDirectionStep(
+                         x, direction, coarse_options),
+                     2.0 * step);
+    const double richardson = (fine_action - coarse_action).stableNorm() / 3.0;
+    EXPECT_GT(richardson, 0.0);
+
     const double tolerance = mixedDirectionActionTolerance(
-        hessian, force_at_x, x, direction,
-        (fine_action - coarse_action).stableNorm() / 3.0, options);
+        hessian, force_at_x, x, direction, richardson, options);
     const double error = (fine_action - reference).stableNorm();
     EXPECT_LE(error, tolerance);
-    EXPECT_LE(tolerance, 1e-2 * reference.stableNorm());
+    // The stencil that dropped x_0 was off by 99.95 percent. The rounding of
+    // x_0 is now the only leak: it moves by h u_0 = 1.8e-6 on a grid of 1.5e-8
+    // and H is stiff along it, so the a priori bound is 2.5 percent.
+    EXPECT_LE(error, 1e-2 * reference.stableNorm());
+    EXPECT_LE(tolerance, 3e-2 * reference.stableNorm());
 }
 
-// The error model of finiteDifferenceDirectionStep for a coordinate with
-// direction weight u and position x is
-//   E(h) = (h M)^2 + eps |x| / (2 h |u|),
-// the truncation error plus the rounding error of the displacement. With
-//   E'(h) = 2 h M^2 - eps |x| / (2 h^2 |u|)
-// the stationary point solves 4 M^2 |u| h^3 = eps |x|, so
-//   h* = cbrt(eps |x| / (4 M^2 |u|)),
-// and E''(h*) = 6 M^2 > 0 makes it the minimum. The constants below come from
+// The error model of finiteDifferenceDirectionStep is
+//   E(h) = (h M)^2 + eps ||x||_2 / (2 h),
+// the truncation error plus the rounding error of the displacement. The
+// stencil is formed from fl(x +- h u), which differ from x +- h u by at most
+// (eps / 2) |x_i| per coordinate, so the displacement 2 h u of norm 2 h has
+// an error of norm at most eps ||x||_2. With
+//   E'(h) = 2 h M^2 - eps ||x||_2 / (2 h^2)
+// the stationary point solves 4 M^2 h^3 = eps ||x||_2, so
+//   h_r = cbrt(eps ||x||_2 / (4 M^2)),
+// and E''(h_r) = 6 M^2 > 0 makes it the minimum. The constants below come from
 // solving E'(h) = 0 with sympy and evaluating it in exact arithmetic at the
 // inputs of each test.
-double directionErrorModel(double step, double inverse_scale, double position,
-                           double weight)
+double directionErrorModel(double step, double inverse_scale,
+                           double position_norm)
 {
     return std::pow(step * inverse_scale, 2) +
-           std::numeric_limits<double>::epsilon() * std::abs(position) /
-               (2.0 * step * weight);
+           std::numeric_limits<double>::epsilon() * position_norm /
+               (2.0 * step);
 }
 
 double directionErrorModelDerivative(double step, double inverse_scale,
-                                     double position, double weight)
+                                     double position_norm)
 {
     return 2.0 * step * inverse_scale * inverse_scale -
-           std::numeric_limits<double>::epsilon() * std::abs(position) /
-               (2.0 * step * step * weight);
+           std::numeric_limits<double>::epsilon() * position_norm /
+               (2.0 * step * step);
+}
+
+double directionInverseScale(const Vector& x, const Vector& direction,
+                             const Vector& scales)
+{
+    const Vector unit = direction / direction.stableNorm();
+    return (unit.cwiseAbs().array() / x.cwiseAbs().cwiseMax(scales).array())
+        .maxCoeff();
 }
 
 TEST(DerivativeProvider, DirectionStepIsTheMinimumOfTruncationPlusRounding)
 {
     const Vector x = (Vector(2) << 1e8, 1.0).finished();
     const Vector direction = (Vector(2) << 1e-3, 1.0).finished();
-    const Vector unit = direction / direction.stableNorm();
-    const gpr::derivatives::FiniteDifferenceOptions options;
+    gpr::derivatives::FiniteDifferenceOptions options;
     const double step =
         gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options);
 
-    // x_0 sets the step: its optimum 1.77e-2 exceeds the base step
-    // h_0 / M = 6.06e-6 and the one of x_1, 3.81e-6.
-    constexpr double optimum = 0.017706265084864104;
+    // The base step h_0 / M is 6.06e-6. The rounding term of ||x||_2 = 1e8
+    // moves the step to the minimum 1.77e-3 of E.
+    constexpr double optimum = 0.0017706262133821643;
     EXPECT_NEAR(step, optimum, 1e-14 * optimum);
 
-    const double characteristic_inverse =
-        (unit.cwiseAbs().array() /
-         x.cwiseAbs().cwiseMax(options.coordinateScale).array())
-            .maxCoeff();
+    const double inverse_scale =
+        directionInverseScale(x, direction, Vector::Ones(2));
+    const double position_norm = x.stableNorm();
     const double model_at_step =
-        directionErrorModel(step, characteristic_inverse, x(0), unit(0));
+        directionErrorModel(step, inverse_scale, position_norm);
     const double model_at_optimum =
-        directionErrorModel(optimum, characteristic_inverse, x(0), unit(0));
+        directionErrorModel(optimum, inverse_scale, position_norm);
     EXPECT_NEAR(model_at_step / model_at_optimum, 1.0, 1e-12);
-    EXPECT_LE(
-        std::abs(directionErrorModelDerivative(step, characteristic_inverse,
-                                               x(0), unit(0))),
-        1e-9 * 2.0 * step * characteristic_inverse * characteristic_inverse);
+    EXPECT_LE(std::abs(directionErrorModelDerivative(step, inverse_scale,
+                                                     position_norm)),
+              1e-9 * 2.0 * step * inverse_scale * inverse_scale);
+
+    // The step is proportional to relativeStep, so the stencils at h and 2 h
+    // of a Richardson comparison do differ.
+    options.relativeStep *= 2.0;
+    EXPECT_DOUBLE_EQ(
+        gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options),
+        2.0 * step);
 }
 
 TEST(DerivativeProvider, DirectionStepKeepsBaseStepBelowRoundingOptimum)
@@ -727,28 +768,125 @@ TEST(DerivativeProvider, DirectionStepKeepsBaseStepBelowRoundingOptimum)
     options.coordinateScales = (Vector(2) << 1e-8, 2.5e-8).finished();
     const Vector x = (Vector(2) << 1e-12, -5e-8).finished();
     const Vector direction = (Vector(2) << 0.75, -1.25).finished();
-    const Vector unit = direction / direction.stableNorm();
-    const double characteristic_inverse =
-        (unit.cwiseAbs().array() /
-         x.cwiseAbs().cwiseMax(options.coordinateScales).array())
-            .maxCoeff();
-    const double base_step = options.relativeStep / characteristic_inverse;
+    const double inverse_scale =
+        directionInverseScale(x, direction, options.coordinateScales);
+    const double base_step = options.relativeStep / inverse_scale;
     const double step =
         gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options);
 
-    // The rounding optimum of x_1 is 1.0693e-13, below the base step
-    // 1.1770e-13, so the base step stands. A denominator 2 in place of 4
-    // would give 1.3473e-13 and a step 14.47 percent too large.
-    constexpr double optimum_x1 = 1.0693471100901035e-13;
+    // The minimum of E is 1.0159e-13, below the base step 1.1770e-13, so the
+    // base step stands. A coefficient 2 in place of 4 under the cube root
+    // gives 1.3473e-13 for x_1, a step 14.47 percent too large.
+    constexpr double optimum = 1.0159263281487339e-13;
     EXPECT_NEAR(
-        optimum_x1,
-        std::cbrt(std::numeric_limits<double>::epsilon() * std::abs(x(1)) /
-                  (4.0 * characteristic_inverse * characteristic_inverse *
-                   std::abs(unit(1)))),
-        1e-14 * optimum_x1);
-    EXPECT_LT(optimum_x1, base_step);
+        optimum,
+        std::cbrt(std::numeric_limits<double>::epsilon() * x.stableNorm() /
+                  (4.0 * inverse_scale * inverse_scale)),
+        1e-14 * optimum);
+    EXPECT_LT(optimum, base_step);
     EXPECT_DOUBLE_EQ(step, base_step);
     EXPECT_NEAR(step, 1.1769687871110783e-13, 1e-14 * step);
+
+    options.relativeStep *= 2.0;
+    EXPECT_DOUBLE_EQ(
+        gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options),
+        2.0 * step);
+}
+
+TEST(DerivativeProvider, DirectionStepIsContinuousInTheDirectionWeights)
+{
+    const double root_epsilon =
+        std::sqrt(std::numeric_limits<double>::epsilon());
+    const gpr::derivatives::FiniteDifferenceOptions options;
+    for (const Vector& x: {(Vector(2) << 1e8, 1.0).finished(),
+                           (Vector(2) << 1.1, 1.0).finished()}) {
+        SCOPED_TRACE(x(0));
+        const auto step_for = [&](double weight) {
+            return gpr::derivatives::finiteDifferenceDirectionStep(
+                x, (Vector(2) << weight, 1.0).finished(), options);
+        };
+        // The weight of x_0 in the direction crosses sqrt(epsilon), where a
+        // per-component floor jumped, and falls to zero. The weight moves M
+        // only through the normalisation, so the step is constant to rounding
+        // and bounded by its value at weight zero.
+        const double at_zero = step_for(0.0);
+        ASSERT_TRUE(std::isfinite(at_zero));
+        EXPECT_GT(at_zero, 0.0);
+        for (const double weight:
+             {1e-300, 1e-30, 1e-20, 1e-12, 1e-9, root_epsilon * (1.0 - 1e-6),
+              root_epsilon, root_epsilon * (1.0 + 1e-6), 1e-6, 1e-4}) {
+            SCOPED_TRACE(weight);
+            EXPECT_NEAR(step_for(weight), at_zero, 1e-6 * at_zero);
+        }
+        EXPECT_NEAR(step_for(root_epsilon * (1.0 - 1e-6)),
+                    step_for(root_epsilon * (1.0 + 1e-6)), 1e-12 * at_zero);
+    }
+}
+
+// Three-atom Lennard-Jones cluster of the derivative-provider how-to, with
+// sigma = epsilon = 1 and the force and energy Hessian written by hand.
+constexpr int kClusterAtoms = 3;
+
+double clusterPairCoefficient(double r2)
+{
+    const double s6 = std::pow(1.0 / r2, 3);
+    return 24.0 * (2.0 * s6 * s6 - s6) / r2;
+}
+
+bool clusterForce(const Vector& x, Vector& f)
+{
+    f = Vector::Zero(x.size());
+    for (int i = 0; i < kClusterAtoms; ++i)
+        for (int j = i + 1; j < kClusterAtoms; ++j) {
+            const Eigen::Vector3d d = x.segment<3>(3 * i) - x.segment<3>(3 * j);
+            f.segment<3>(3 * i) += clusterPairCoefficient(d.squaredNorm()) * d;
+            f.segment<3>(3 * j) -= clusterPairCoefficient(d.squaredNorm()) * d;
+        }
+    return true;
+}
+
+Matrix clusterEnergyHessian(const Vector& x)
+{
+    Matrix hessian = Matrix::Zero(x.size(), x.size());
+    for (int i = 0; i < kClusterAtoms; ++i)
+        for (int j = i + 1; j < kClusterAtoms; ++j) {
+            const Eigen::Vector3d d = x.segment<3>(3 * i) - x.segment<3>(3 * j);
+            const double r2 = d.squaredNorm();
+            const double s6 = std::pow(1.0 / r2, 3);
+            const double radial_second =
+                (672.0 * s6 * s6 - 192.0 * s6) / (r2 * r2);
+            const Eigen::Matrix3d block =
+                -clusterPairCoefficient(r2) * Eigen::Matrix3d::Identity() +
+                radial_second * d * d.transpose();
+            hessian.block<3, 3>(3 * i, 3 * i) += block;
+            hessian.block<3, 3>(3 * j, 3 * j) += block;
+            hessian.block<3, 3>(3 * i, 3 * j) -= block;
+            hessian.block<3, 3>(3 * j, 3 * i) -= block;
+        }
+    return hessian;
+}
+
+TEST(DerivativeProvider, ClusterProductStaysAccurateForSmallDirectionComponent)
+{
+    Vector x(9);
+    x << 0.0, 0.0, 0.0, 1.1, 0.0, 0.1, 0.5, 1.0, -0.1;
+    const Matrix hessian = clusterEnergyHessian(x);
+    const auto differenced =
+        gpr::derivatives::makeFiniteDifferenceForceProvider(clusterForce);
+    ASSERT_TRUE(differenced);
+
+    // The direction of the how-to with the component on x_3 = 1.1 reduced from
+    // 0.3 to 5e-8. A step that divides the rounding term of x_3 by that weight
+    // grows about 300 times and the product loses its accuracy.
+    for (const double small_component: {0.3, 5e-8, 0.0}) {
+        SCOPED_TRACE(small_component);
+        Vector direction(9);
+        direction << 1.0, -2.0, 0.5, small_component, 0.7, -1.0, 0.0, 1.0, 2.0;
+        const Vector reference = hessian * direction;
+        Vector action;
+        ASSERT_TRUE(differenced.hessianVector(x, direction, action));
+        EXPECT_LE((action - reference).norm() / reference.norm(), 1e-7);
+    }
 }
 
 TEST(DerivativeProvider, DirectionStepValidatesCoordinateScalesOncePerCall)
