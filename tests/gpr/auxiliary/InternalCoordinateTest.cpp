@@ -1226,6 +1226,65 @@ TEST(InternalCoordinateTest, SmallRetractionMatchesDenseFactorization)
                     .isApprox(coords.values(dense.positions), 1.0e-8));
 }
 
+TEST(InternalCoordinateTest, FailedLineSearchDoesNotDependOnTheOrigin)
+{
+    // A bond step the line search cannot improve. Near the origin the
+    // iteration already fails. The same geometry translated by 1e8 used to
+    // look retracted, with the raw Cartesian trial and a residual of 1,
+    // because the roundoff floor scaled with x.norm().
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    using gpr::geometry::RetractionStatus;
+    const InternalCoordinateSet coords(2, {}, {PrimitiveInternal::bond(0, 1)});
+    Eigen::VectorXd step(6);
+    step << 0.0, 0.0, 0.0, -1.0 + 1e-8, 1.0, 0.0;
+    RetractionStatus first = RetractionStatus::Retracted;
+    for (const double shift: {0.0, 1.0e8}) {
+        SCOPED_TRACE(shift);
+        Eigen::VectorXd x(6);
+        x << shift, 0.0, 0.0, shift + 1.0, 0.0, 0.0;
+        const auto report = coords.retractLinearizedReport(x, step);
+        const bool raw_trial_with_unit_residual =
+            report.status == RetractionStatus::Retracted &&
+            report.positions.size() == x.size() &&
+            std::abs(report.residual - 1.0) <= 1e-6 &&
+            report.positions.isApprox(x + step, 0.0);
+        EXPECT_FALSE(raw_trial_with_unit_residual);
+        EXPECT_EQ(report.status, RetractionStatus::Failed);
+        EXPECT_EQ(report.positions.size(), 0);
+        if (shift == 0.0) first = report.status;
+        EXPECT_EQ(report.status, first);
+    }
+}
+
+TEST(InternalCoordinateTest, SingularAngleGradientIsNotARetraction)
+{
+    // The linearized target is pi. The Cartesian trial is still bent, so
+    // the first normal matrix exists, and the accepted Gauss-Newton point
+    // lies on the collinear cone: the angle has a value and no gradient.
+    // That state is a failure, not a retracted geometry.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    using gpr::geometry::RetractionStatus;
+    Eigen::VectorXd x(9);
+    x << -1.0, 0.05, 0.0, 0.0, 0.0, 0.0, 1.0, 0.05, 0.0;
+    const InternalCoordinateSet coords(3, {},
+                                       {PrimitiveInternal::angle(0, 1, 2)});
+    const double theta = coords.values(x)(0);
+    const Eigen::VectorXd gradient = coords.jacobian(x).row(0).transpose();
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(9);
+    direction(1) = -1.0;
+    direction(7) = -1.0;
+    const double slope = gradient.dot(direction);
+    ASSERT_NE(slope, 0.0);
+    const Eigen::VectorXd step = ((M_PI - theta) / slope) * direction;
+    ASSERT_NEAR(theta + gradient.dot(step), M_PI, 1e-12);
+    ASSERT_NO_THROW((void)coords.jacobian(x + step));
+    const auto report = coords.retractLinearizedReport(x, step);
+    EXPECT_EQ(report.status, RetractionStatus::Failed);
+    EXPECT_EQ(report.positions.size(), 0);
+}
+
 TEST(InternalCoordinateTest, FailedRetractionDoesNotReturnCartesian)
 {
     using gpr::geometry::InternalCoordinateSet;

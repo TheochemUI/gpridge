@@ -1040,6 +1040,53 @@ bool truncatedNormalSolve(const Eigen::MatrixXd& normal,
     return any && solution.allFinite();
 }
 
+// Length used to decide that a Cartesian correction is below coordinate
+// resolution. x.norm() is not that length: translating a molecule changes
+// it while every interatomic vector stays put, and a failed line search far
+// from the origin was then reported as a retraction. The primitives are
+// functions of those vectors, so the scale is the RMS distance of the atoms
+// they touch from their centroid. A step much smaller than machine epsilon
+// times that spread cannot change a primitive at the precision the chart
+// resolves, and a cluster tighter than one length unit keeps the unit floor
+// a compact system already used.
+double translationInvariantCoordinateScale(
+    const Eigen::VectorXd& positions,
+    const std::vector<PrimitiveInternal>& primitives,
+    const std::vector<std::size_t>& rows)
+{
+    const Eigen::Index n_atoms = positions.size() / 3;
+    if (n_atoms <= 0 || rows.empty()) return 1.0;
+    std::vector<char> used(static_cast<std::size_t>(n_atoms), 0);
+    int count = 0;
+    for (const std::size_t row: rows) {
+        if (row >= primitives.size()) continue;
+        const PrimitiveInternal& primitive = primitives[row];
+        const int arity = primitive.arity();
+        for (int slot = 0; slot < arity; ++slot) {
+            const int atom = primitive.atoms[static_cast<std::size_t>(slot)];
+            if (atom < 0 || atom >= n_atoms) continue;
+            char& mark = used[static_cast<std::size_t>(atom)];
+            if (mark != 0) continue;
+            mark = 1;
+            ++count;
+        }
+    }
+    if (count <= 0) return 1.0;
+    Eigen::Vector3d centroid = Eigen::Vector3d::Zero();
+    for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
+        if (used[static_cast<std::size_t>(atom)] == 0) continue;
+        centroid += positions.segment<3>(3 * atom);
+    }
+    centroid /= static_cast<double>(count);
+    double sum_sq = 0.0;
+    for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
+        if (used[static_cast<std::size_t>(atom)] == 0) continue;
+        sum_sq += (positions.segment<3>(3 * atom) - centroid).squaredNorm();
+    }
+    const double rms = std::sqrt(sum_sq / static_cast<double>(count));
+    return std::max(1.0, rms);
+}
+
 }  // namespace
 
 InternalCoordinateSet::RetractionReport
@@ -1195,6 +1242,17 @@ InternalCoordinateSet::retractLinearizedReport(
         return report;
     };
     auto finish = [&](const Eigen::VectorXd& retracted) {
+        // An accepted residual can sit on a singular primitive gradient
+        // (a valence angle on its cone has a value and no derivative).
+        // That geometry is Failed, not a retraction.
+        for (const std::size_t row: regular_rows) {
+            try {
+                primitiveGradient(primitives_[row], retracted, box,
+                                  full_gradient);
+            } catch (const std::invalid_argument&) {
+                return fail();
+            }
+        }
         report.positions = retracted;
         report.residual = best_residual;
         report.status = RetractionStatus::Retracted;
@@ -1226,8 +1284,9 @@ InternalCoordinateSet::retractLinearizedReport(
         if (residual.norm() <= residual_tol) return finish(x);
         Eigen::MatrixXd jtj;
         Eigen::VectorXd jtr;
-        if (!normalEquations(x, residual, jtj, jtr))
-            return any_accepted ? finish(best) : fail();
+        // An undefined or vanishing primitive gradient is not a retracted
+        // point, including when an earlier iterate had already been accepted.
+        if (!normalEquations(x, residual, jtj, jtr)) return fail();
         const Eigen::MatrixXd normal =
             correction_basis.transpose() * jtj * correction_basis;
         const Eigen::VectorXd projected = correction_basis.transpose() * jtr;
@@ -1237,7 +1296,7 @@ InternalCoordinateSet::retractLinearizedReport(
         const double jacobian_norm = std::sqrt(std::max(0.0, gram_trace));
         if (!normal.allFinite() || !projected.allFinite() ||
             !(jacobian_norm > 0.0)) {
-            return any_accepted ? finish(best) : fail();
+            return fail();
         }
         // First-order stationarity of the least-squares objective: the
         // residual is orthogonal to the allowed correction derivatives up
@@ -1256,23 +1315,25 @@ InternalCoordinateSet::retractLinearizedReport(
             !(delta_active.norm() > 0.0)) {
             return any_accepted ? finish(best) : fail();
         }
-        // Stationarity: a Gauss-Newton step below the resolution of the
-        // coordinates cannot change the geometry.
-        const double coordinate_scale = std::max(1.0, x.norm());
+        // A correction below the resolution of the interatomic vectors
+        // does not move the geometry. That is not a retraction unless a
+        // step was already accepted or the constraint residual itself is
+        // within tolerance.
+        const double coordinate_scale =
+            translationInvariantCoordinateScale(x, primitives_, regular_rows);
         const double delta_norm = delta_active.norm();
-        if (delta_norm <= eps * coordinate_scale) return finish(best);
+        if (delta_norm <= eps * coordinate_scale) {
+            if (any_accepted || residual.norm() <= residual_tol)
+                return finish(best);
+            return fail();
+        }
         const double residual_before = best_residual;
 
         bool accepted = false;
-        bool reached_roundoff_floor = false;
         double alpha = 1.0;
         for (int ls = 0; ls < std::numeric_limits<double>::digits; ++ls) {
-            // A damped step below the coordinate resolution is the same
-            // geometry: no further halving can improve the residual.
-            if (alpha * delta_norm <= eps * coordinate_scale) {
-                reached_roundoff_floor = true;
-                break;
-            }
+            // Further halving would not change the stored coordinates.
+            if (alpha * delta_norm <= eps * coordinate_scale) break;
             Eigen::VectorXd trial = x;
             for (Eigen::Index col = 0; col < delta_active.size(); ++col) {
                 trial(active_columns_[static_cast<std::size_t>(col)]) +=
@@ -1300,9 +1361,11 @@ InternalCoordinateSet::retractLinearizedReport(
             }
             alpha *= 0.5;
         }
-        if (!accepted)
-            return (any_accepted || reached_roundoff_floor) ? finish(best)
-                                                            : fail();
+        if (!accepted) {
+            if (any_accepted || best_residual <= residual_tol)
+                return finish(best);
+            return fail();
+        }
         if (best_residual <= residual_tol) return finish(best);
         // Stationarity: a decrease below the resolution of the residual is
         // the least-squares floor of an inconsistent (redundant) target.
@@ -1475,8 +1538,12 @@ InternalCoordinateChart::InternalCoordinateChart(
 
     // Sparse QR applies orthogonal transformations directly to B, so it
     // does not square B's condition number. Only the compact R factor is
-    // dense for the final SVD; this retains the dense-SVD rank cutoff while
-    // keeping the primitive-by-Cartesian Wilson matrix sparse.
+    // dense for the final SVD. The rank cutoff below is machine epsilon
+    // times max(m, n), matching constraintFreeBasis and the dense SVD in
+    // the chart parity sweep. Eigen's own default is epsilon times the
+    // diagonal size min(m, n); the wider cutoff is the one those dense
+    // comparisons use, and it drops roundoff singular values of a
+    // primitive-redundant Wilson matrix.
     SparseWilsonMatrix wilson(static_cast<Eigen::Index>(primitives.size()), n);
     wilson.setFromTriplets(entries.begin(), entries.end());
     anchor_qr_.setPivotThreshold(std::numeric_limits<double>::min());
