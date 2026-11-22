@@ -5,12 +5,12 @@
 #include "EnginePotential.h"
 
 #include <dlfcn.h>
-#include <unistd.h>
 #include <link.h>
+#include <unistd.h>
 
 #include <algorithm>
-#include <cstdlib>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <utility>
 
