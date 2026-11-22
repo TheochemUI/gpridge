@@ -1724,6 +1724,8 @@ test(
         files('gpr/potentials/check_engine_abi_stamps.py'),
         meson.project_build_root(),
         find_program('nm').full_path(),
+        meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/engine_c_abi.h',
+        meson.project_source_root() / 'gpr/potentials/rgpot_engine_c_abi.h',
     ],
     depends: engine_abi_stamp_libraries,
     env: test_env,
@@ -2406,6 +2408,12 @@ catch2_dep = dependency(
     required: false,
 )
 if catch2_dep.found()
+    mpmath_python = import('python').find_installation(
+        'python3',
+        modules: ['mpmath'],
+        required: true,
+    )
+    test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
     foreach c2 : [
         ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
         ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp')],
