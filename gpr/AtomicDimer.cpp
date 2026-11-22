@@ -2863,9 +2863,60 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     };
     const auto bofill = [&](const Eigen::VectorXd& s,
                             const Eigen::VectorXd& y) { secant(model, s, y); };
-    // Each trial is one oracle call, as each outer iteration of the dimer
-    // is; the walk takes the dimer's outer-iteration limit and its oracle
-    // budget.
+    // The walk is accelerated by the dimer's GP. A trial whose predicted
+    // force the posterior resolves to the convergence tolerance takes the
+    // posterior mean instead of the oracle; every other trial is measured,
+    // and a measured trial joins the training set and conditions the
+    // posterior at fixed hyperparameters, so the next trials near it are
+    // resolved. A point the walk ends at, refreshes its modes at or
+    // certifies is always measured first.
+    bool current_from_surrogate = false;
+    Eigen::Index surrogate_trials = 0;
+    const auto condition_on = [&](const gpr::Observation& measured) {
+        if (gpr_model == nullptr) return;
+        retainStructuralObservation(measured);
+        synchronizeObservedData();
+        refreshGPRModelFixedTheta();
+    };
+    const auto measure_current = [&]() {
+        if (!current_from_surrogate) return true;
+        gpr::Observation measured;
+        gpr::Observation measured_raw;
+        if (!probe(current.R.row(0).transpose(), measured,
+                   raw_candidate != nullptr ? &measured_raw : nullptr))
+            return false;
+        condition_on(measured);
+        current = measured;
+        if (raw_candidate != nullptr) current_raw = std::move(measured_raw);
+        force = forceNormForConvergence(current.R.row(0), current.G.row(0));
+        current_from_surrogate = false;
+        return true;
+    };
+    const auto surrogate_trial = [&](const Eigen::VectorXd& position,
+                                     gpr::Observation& out) {
+        if (gpr_model == nullptr || gpr_model->failedOptim()) return false;
+        gpr::Observation guess;
+        guess.R.resize(1, dof);
+        guess.R.row(0) = position.transpose();
+        calculateApproximatePotential(guess);
+        if (guess.E.size() != 1 || !guess.E.allFinite() ||
+            guess.G.rows() != 1 || guess.G.cols() != dof ||
+            !guess.G.allFinite())
+            return false;
+        variance_probe_scratch_.R = guess.R;
+        calculateApproximateVariance(variance_probe_scratch_);
+        if (variance_probe_scratch_.G.size() == 0) return false;
+        const double force_variance = maxPredictiveForceVariance(
+            variance_probe_scratch_.G, convergence_force_norm);
+        if (!std::isfinite(force_variance) ||
+            !(force_variance <= tolerance * tolerance))
+            return false;
+        out = std::move(guess);
+        return true;
+    };
+    // Each trial is at most one oracle call, as each outer iteration of the
+    // dimer is; the walk takes the dimer's outer-iteration limit and its
+    // oracle budget.
     for (Eigen::Index trials = 0;
          gpr::iterationAllowedByLimit(trials, max_iter_new_pairs.outer) &&
          !oracleBudgetSpent();
@@ -2961,6 +3012,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // The two lowest curvatures of a secant model carried over a long
         // descent are measured, not inferred, after a rejected step and
         // before the complete stencil is spent on an index-one point.
+        if ((refresh_due || index_one_candidate()) && current_from_surrogate) {
+            if (!measure_current()) break;
+        }
         if ((refresh_due || index_one_candidate()) && !measured_here) {
             if (!refresh()) break;
         }
@@ -3110,9 +3164,16 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         const double energy_floor = tolerance * displacement.norm();
         gpr::Observation trial;
         gpr::Observation trial_raw;
-        if (!probe(x + displacement, trial,
-                   raw_candidate != nullptr ? &trial_raw : nullptr))
-            break;
+        const bool trial_from_surrogate =
+            surrogate_trial(x + displacement, trial);
+        if (trial_from_surrogate) {
+            ++surrogate_trials;
+        } else {
+            if (!probe(x + displacement, trial,
+                       raw_candidate != nullptr ? &trial_raw : nullptr))
+                break;
+            condition_on(trial);
+        }
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
         const Eigen::RowVectorXd cartesian_change =
@@ -3211,15 +3272,18 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         }
         bofill(weighted, change);
         current = trial;
-        if (raw_candidate != nullptr) current_raw = std::move(trial_raw);
+        if (raw_candidate != nullptr && !trial_from_surrogate)
+            current_raw = std::move(trial_raw);
+        current_from_surrogate = trial_from_surrogate;
         force = next;
         measured_here = false;
         ++steps;
     }
     // A walk that left the saddle region, or made no step, leaves the
     // refused midpoint to the order-one restart. Every other end hands
-    // its end point to the next search.
+    // its end point, measured, to the next search.
     if (steps == 0 || abandoned) return false;
+    if (current_from_surrogate && !measure_current()) return false;
     last_refinement_reached_index_one_ = converged;
     retainStructuralObservation(current);
     synchronizeObservedData();
@@ -3236,7 +3300,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     }
     log_man << "Soft second negative mode: measured partitioned RFO from the "
                "stencil Hessian took "
-            << steps << " steps (" << rejected << " rejected, " << expansions
+            << steps << " steps (" << surrogate_trials
+            << " trials from the posterior, " << rejected << " rejected, "
+            << expansions
             << " radius expansions, " << cap_expansions
             << " atomic bound expansions, " << refreshes
             << " measured mode refreshes, " << pair_checks
