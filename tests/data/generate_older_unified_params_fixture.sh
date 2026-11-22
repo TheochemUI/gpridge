@@ -8,6 +8,7 @@ fi
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 schema_commit="78b19b38305d4469994702ef7e5ba276a79128e1"
+schema_snapshot="${repo_root}/tests/data/older-unified-params-schema.capnp"
 output_bin="${repo_root}/tests/data/older-unified-params.bin"
 mode="write"
 
@@ -46,11 +47,18 @@ fi
 
 tmpdir="$(mktemp -d)"
 output_dir="$(dirname "${output_bin}")"
-generated="$(mktemp "${output_dir}/.older-unified-params.bin.tmp.XXXXXX")"
+if [[ "${mode}" == "check" ]]; then
+    generated="$(mktemp "${tmpdir}/.older-unified-params.bin.tmp.XXXXXX")"
+else
+    generated="$(mktemp "${output_dir}/.older-unified-params.bin.tmp.XXXXXX")"
+fi
 trap 'rm -rf "${tmpdir}"; rm -f "${generated}"' EXIT
 
-git -C "${repo_root}" show "${schema_commit}:schema/params.capnp" \
-    >"${tmpdir}/params.capnp"
+if [[ ! -f "${schema_snapshot}" ]]; then
+    echo "error: missing schema snapshot ${schema_snapshot}" >&2
+    exit 1
+fi
+cp "${schema_snapshot}" "${tmpdir}/params.capnp"
 
 cat >"${tmpdir}/fixture.capnp.txt" <<'EOF'
 (
@@ -69,8 +77,8 @@ if [[ "${mode}" == "check" ]]; then
         echo "${output_bin} differs from regenerated fixture" >&2
         exit 1
     fi
-    echo "${output_bin} matches schema commit ${schema_commit}"
+    echo "${output_bin} matches schema snapshot (${schema_commit})"
 else
     mv -f "${generated}" "${output_bin}"
-    echo "wrote ${output_bin} from schema commit ${schema_commit}"
+    echo "wrote ${output_bin} from schema snapshot (${schema_commit})"
 fi

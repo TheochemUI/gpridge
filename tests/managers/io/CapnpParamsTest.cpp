@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <vector>
 
 #include "../../../structures/Structures.h"
 #include "managers/io/CapnProtoManager.h"
@@ -117,13 +118,36 @@ private:
     void* mapped_ = nullptr;
     std::size_t size_ = 0;
 };
+#endif
 
 template <typename Bounded>
 std::size_t pointerSlots(Bounded bounded)
 {
     return static_cast<std::size_t>(capnp::unbound(bounded));
 }
-#endif
+
+std::vector<capnp::word> readFixtureWords(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) {
+        throw std::runtime_error("Could not open fixture: " + path);
+    }
+    in.seekg(0, std::ios::end);
+    const auto size = static_cast<std::size_t>(in.tellg());
+    in.seekg(0, std::ios::beg);
+    if (size == 0 || size % sizeof(capnp::word) != 0) {
+        throw std::runtime_error(
+            "Fixture must contain complete Cap'n Proto words: " + path);
+    }
+
+    std::vector<capnp::word> words(size / sizeof(capnp::word));
+    in.read(reinterpret_cast<char*>(words.data()),
+            static_cast<std::streamsize>(size));
+    if (!in.good() && !in.eof()) {
+        throw std::runtime_error("Could not read fixture: " + path);
+    }
+    return words;
+}
 
 }  // namespace
 CapnpParamsTest::CapnpParamsTest() { }
@@ -338,7 +362,6 @@ TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
     std::filesystem::remove(path);
 }
 
-#ifdef __linux__
 TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
 {
     const auto path = std::filesystem::temp_directory_path() /
@@ -360,6 +383,7 @@ TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
     EXPECT_EQ(errno, EBADF);
     std::filesystem::remove(path);
 }
+#endif
 
 TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
 {
@@ -368,8 +392,9 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     // schema additions. This is a serialized historical unified message, not a
     // hand-crafted root shape.
     const auto fixture_path = "tests/data/older-unified-params.bin";
-    MappedFixture fixture(fixture_path);
-    capnp::FlatArrayMessageReader reader(fixture.words());
+    const auto fixture_words = readFixtureWords(fixture_path);
+    capnp::FlatArrayMessageReader reader(kj::ArrayPtr<const capnp::word>(
+        fixture_words.data(), fixture_words.size()));
     const auto any =
         reader.getRoot<capnp::AnyPointer>().getAs<capnp::AnyStruct>();
     const std::size_t fixture_root_pointers = any.getPointerSection().size();
@@ -386,6 +411,5 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
-#endif
 } /* namespace tests */
 } /* namespace gpr */
