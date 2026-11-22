@@ -45,10 +45,11 @@ namespace {
 /// diagonal.
 bool composeChartDirection(const std::vector<EigenMatrix>& terms,
                            Eigen::Index n_covariance, double noise,
-                           const Eigen::VectorXd& direction, EigenMatrix& first,
-                           EigenMatrix& second)
+                           bool learn_noise, const Eigen::VectorXd& direction,
+                           EigenMatrix& first, EigenMatrix& second)
 {
-    if (terms.empty() || direction.size() > n_covariance + 1 ||
+    if (terms.empty() ||
+        direction.size() > n_covariance + (learn_noise ? 1 : 0) ||
         static_cast<Eigen::Index>(terms.size()) != n_covariance) {
         return false;
     }
@@ -59,7 +60,7 @@ bool composeChartDirection(const std::vector<EigenMatrix>& terms,
     for (Eigen::Index i = 0; i < n_terms; ++i) {
         first.noalias() += direction(i) * terms[static_cast<std::size_t>(i)];
     }
-    if (direction.size() > n_covariance && noise > 0.0) {
+    if (learn_noise && direction.size() > n_covariance && noise > 0.0) {
         const double noise_direction = direction(n_covariance);
         first.diagonal().array() += noise * noise_direction;
         second.diagonal().array() += noise * noise_direction * noise_direction;
@@ -141,9 +142,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
                 x, x_ind, *sexpat_cov_func, dC) ||
             !assembleCompositeJointCovarianceSecondDerivative(
                 x, x_ind, *sexpat_cov_func, direction, Cpp) ||
-            !composeChartDirection(dC, covarianceParameterCount(),
-                                   likelihoodNoiseVariance(), direction, Cp,
-                                   Cpp)) {
+            !composeChartDirection(
+                dC, covarianceParameterCount(), likelihoodNoiseVariance(),
+                lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2(),
+                direction, Cp, Cpp)) {
             return false;
         }
         EigenMatrix C;
@@ -464,9 +466,12 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
                 return false;
             }
             return second.rows() == y.rows() &&
-                   composeChartDirection(
-                       kernel_derivatives, covarianceParameterCount(),
-                       likelihoodNoiseVariance(), dir, first, second) &&
+                   composeChartDirection(kernel_derivatives,
+                                         covarianceParameterCount(),
+                                         likelihoodNoiseVariance(),
+                                         lik_gaussian != nullptr &&
+                                             lik_gaussian->getOptimizeSigma2(),
+                                         dir, first, second) &&
                    first.rows() == y.rows();
         };
         contracted = contract(assemble_chart);
