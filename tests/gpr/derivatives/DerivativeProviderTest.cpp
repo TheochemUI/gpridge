@@ -425,6 +425,154 @@ TEST(DerivativeProvider, AffineForceStepsStayBoundedAcrossCoordinateMagnitudes)
     }
 }
 
+// Single-inducing-point anisotropic Gaussian well E(x) = -exp(-q(x)),
+// q = (1/2) sum_i (x_i - c_i)^2 / l_i^2, with unequal lengthscales l_i. With
+// w_i = (x_i - c_i) / l_i^2 the closed forms are
+//   F = -grad E = -exp(-q) w,   H = exp(-q) (diag(1 / l_i^2) - w w^T).
+// The off-diagonal entries -exp(-q) w_i w_j are the cross terms.
+struct AnisotropicGaussianWell {
+    Vector length;
+    Vector center;
+
+    [[nodiscard]] Vector weights(const Vector& x) const
+    {
+        return (x - center).cwiseQuotient(length.cwiseProduct(length));
+    }
+
+    [[nodiscard]] double envelope(const Vector& x) const
+    {
+        return std::exp(-0.5 *
+                        (x - center).cwiseQuotient(length).squaredNorm());
+    }
+
+    [[nodiscard]] Vector force(const Vector& x) const
+    {
+        return -envelope(x) * weights(x);
+    }
+
+    [[nodiscard]] Matrix hessian(const Vector& x) const
+    {
+        const Vector w = weights(x);
+        Matrix h = -w * w.transpose();
+        h.diagonal() += length.cwiseProduct(length).cwiseInverse();
+        return envelope(x) * h;
+    }
+};
+
+// A priori absolute bound on || A(x, v) - H(x) v ||_2 for the centered
+// directional stencil A = -(F(x + s u) - F(x - s u)) / sep * ||v||, with
+// u = v / ||v||, plus and minus the representable points x +- s u and
+// sep = (plus - minus) . u. Three terms are summed:
+//   1. truncation, estimated by Richardson: the error of a centered stencil
+//      is O(s^2), so the step 2s has 4 times the error of s and
+//      ||A(s) - A(2s)|| / 3 is the leading error of A(s);
+//   2. force-evaluation roundoff, eps ||F(x)|| ||v|| / s;
+//   3. coordinate rounding. plus - minus is not sep u: plus_i and minus_i are
+//      rounded to the grid of x_i +- s u_i, so plus - minus = sep u + r with
+//      |r_i| <= (eps / 2) (|plus_i| + |minus_i| + 2 s |u_i|), the last part
+//      being the rounding of the product s u_i. The stencil differences F
+//      across plus - minus, so it measures H (sep u + r) / sep and the part r
+//      off the direction leaks into the action. It is bounded by
+//      ||H||_F ||r||_2 ||v|| / sep. The grid is set by the largest |x_i|
+//      (here 0.5, spacing 1.1e-16) while a small characteristic scale on the
+//      other coordinate can make s only ~1e6 grid spacings, so the leak is
+//      O(1e-7) relative and is the dominant error in that regime.
+// The sum is multiplied by kMixedStencilSafety. The force is evaluated with
+// one exp and a few products and quotients, at most about 4 ulp (8 u) of
+// relative error per component, while term 2 assumes 2 u; the factor 4
+// covers that gap and the O(s) correction to the Richardson estimate. The
+// factor is not a free slack: with it the bound exceeds the observed error
+// by less than a factor 20 in every case below.
+constexpr double kMixedStencilSafety = 4.0;
+
+double mixedDirectionActionTolerance(
+    const Matrix& hessian, const Vector& force_at_x, const Vector& x,
+    const Vector& direction, double richardson,
+    const gpr::derivatives::FiniteDifferenceOptions& options)
+{
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double direction_norm = direction.stableNorm();
+    const Vector unit = direction / direction_norm;
+    const double step =
+        gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options);
+    const Vector plus = x + step * unit;
+    const Vector minus = x - step * unit;
+    const double separation = (plus - minus).dot(unit);
+    const Vector rounding =
+        0.5 * eps *
+        (plus.cwiseAbs() + minus.cwiseAbs() + 2.0 * step * unit.cwiseAbs());
+    const double force_floor =
+        eps * force_at_x.stableNorm() * direction_norm / step;
+    const double coordinate_rounding = hessian.stableNorm() *
+                                       rounding.stableNorm() * direction_norm /
+                                       separation;
+    return kMixedStencilSafety *
+           (richardson + force_floor + coordinate_rounding);
+}
+
+TEST(DerivativeProvider, MixedDirectionAnisotropicHessianVectorKeepsCrossTerms)
+{
+    const AnisotropicGaussianWell well{
+        (Vector(2) << 0.02, 0.5).finished(),
+        (Vector(2) << 0.0163, -0.3).finished(),
+    };
+    const auto force = [well](const Vector& position, Vector& value) {
+        value = well.force(position);
+        return value.allFinite();
+    };
+    const Vector x = (Vector(2) << 3e-5, 0.5).finished();
+    const Matrix hessian = well.hessian(x);
+    const Vector force_at_x = well.force(x);
+
+    // Default scales give s ~ 1e-5. Characteristic scales far below |x| on
+    // the small coordinate shrink s to ~3e-10 while x_1 = 0.5 keeps its grid,
+    // which is the coordinate-rounding-dominated regime.
+    gpr::derivatives::FiniteDifferenceOptions chart_options;
+    chart_options.coordinateScales = (Vector(2) << 1e-5, 1e-5).finished();
+    const gpr::derivatives::FiniteDifferenceOptions default_options;
+
+    // Mixed-direction (1, 1), once as written (norm sqrt(2), which exercises
+    // the norm rescaling of the provider) and once normalised.
+    const Vector raw_direction = Vector::Ones(2);
+    const Vector unit_direction = raw_direction / raw_direction.stableNorm();
+
+    for (const auto& options: {default_options, chart_options}) {
+        for (const Vector& direction: {raw_direction, unit_direction}) {
+            SCOPED_TRACE(direction.norm());
+            auto coarse_options = options;
+            coarse_options.relativeStep *= 2.0;
+            const auto fine =
+                gpr::derivatives::makeFiniteDifferenceForceProvider(force,
+                                                                    options);
+            const auto coarse =
+                gpr::derivatives::makeFiniteDifferenceForceProvider(
+                    force, coarse_options);
+            ASSERT_TRUE(fine);
+            ASSERT_TRUE(coarse);
+
+            Vector fine_action, coarse_action;
+            ASSERT_TRUE(fine.hessianVector(x, direction, fine_action));
+            ASSERT_TRUE(coarse.hessianVector(x, direction, coarse_action));
+            const Vector reference = hessian * direction;
+            const double richardson =
+                (fine_action - coarse_action).stableNorm() / 3.0;
+            const double tolerance = mixedDirectionActionTolerance(
+                hessian, force_at_x, x, direction, richardson, options);
+            const double error = (fine_action - reference).stableNorm();
+            EXPECT_LE(error, tolerance);
+
+            // Dropping the cross terms changes H v by far more than the
+            // tolerance, so the comparison above cannot pass without them.
+            Matrix diagonal_only = Matrix::Zero(2, 2);
+            diagonal_only.diagonal() = hessian.diagonal();
+            const double cross_term_size =
+                (hessian * direction - diagonal_only * direction).stableNorm();
+            EXPECT_GT(cross_term_size, 1e3 * tolerance);
+            EXPECT_GT(cross_term_size, 0.1 * reference.stableNorm());
+        }
+    }
+}
+
 TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
 {
     Matrix expected(2, 2);
