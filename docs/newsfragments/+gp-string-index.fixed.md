@@ -1,0 +1,1 @@
+A GP string keeps searching after a vibrational-index continue while outer iterations remain, and resumes from the stepped chain. A stop that does not meet the force tolerance reports the iteration budget, an index refusal, or the unconverged search. A contact or posterior decline stays `GPNEBStopReason::Refused`.

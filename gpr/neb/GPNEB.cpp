@@ -20853,6 +20853,38 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
 
 namespace {
 
+/// A GP string that withdraws a converged claim must not keep
+/// GPNEBStopReason::Converged. A contact or posterior refusal, and a
+/// wall-clock stop, already name themselves.
+void sealGpStringStop(GPNEBResult& result, const GPNEBConfig& config,
+                      long spent, long cap)
+{
+    if (result.stop_reason == GPNEBStopReason::WallClockLimit ||
+        result.stop_reason == GPNEBStopReason::Refused) {
+        result.converged = false;
+        result.index_continue = false;
+        return;
+    }
+    if (result.converged) {
+        result.stop_reason = GPNEBStopReason::Converged;
+        result.index_refused = false;
+        result.index_continue = false;
+        return;
+    }
+    result.convergence_status = GPNEBConvergenceStatus::NotConverged;
+    result.index_continue = false;
+    if (result.stop_reason == GPNEBStopReason::IterationBudget) return;
+    const int images = result.path ? result.path->numImages() : 0;
+    const int budget = vibrationalIndexOuterBudget(config, images);
+    const bool budget_spent =
+        (cap >= 0 && spent >= cap) || result.outer_iterations >= budget;
+    if (result.index_refused && !budget_spent) {
+        result.stop_reason = GPNEBStopReason::IndexRefused;
+        return;
+    }
+    result.stop_reason = GPNEBStopReason::IterationBudget;
+}
+
 void resumeFromSteppedPath(GPNEBConfig& cfg, const GPNEBConfig& original,
                            const GPNEBResult& result, long cap, long spent)
 {
@@ -20952,15 +20984,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }
-        if (!result.index_continue || !result.path) return result;
-        // A string has no band step to resume. A refused index ends it.
-        if (cfg.mode == NEBMode::GP_STRING) {
-            result.converged = false;
-            result.convergence_status = GPNEBConvergenceStatus::NotConverged;
-            result.index_refused = true;
-            result.index_continue = false;
+        if (!result.index_continue || !result.path) {
+            if (config.mode == NEBMode::GP_STRING)
+                sealGpStringStop(result, config, spent, cap);
             return result;
         }
+        // A continue resumes the string from the stepped chain while
+        // outer iterations remain. A refused index ends it.
         if (cap < 0)
             cap = vibrationalIndexOuterBudget(config,
                                              result.path->numImages());
@@ -20975,6 +21005,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.convergence_status = GPNEBConvergenceStatus::NotConverged;
             result.index_refused = true;
             result.index_continue = false;
+            if (config.mode == NEBMode::GP_STRING)
+                sealGpStringStop(result, config, spent, cap);
             return result;
         }
         refused_at = claimed;
@@ -20988,6 +21020,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.convergence_status = GPNEBConvergenceStatus::NotConverged;
     result.index_refused = true;
     result.index_continue = false;
+    if (config.mode == NEBMode::GP_STRING)
+        sealGpStringStop(result, config, spent, cap);
     return result;
 }
 

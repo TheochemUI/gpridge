@@ -90,8 +90,12 @@ surrogate Hessian and a true-force check. The string is converged when that
 polish, or the climbing image itself, leaves the true force under
 =--converged-force=. Zero refine steps leaves the node where the string
 measured it. The same =gpNEB= wrapper then applies the vibrational index
-gate when =--force-stop-certificate= is set. A refused index ends the
-string; the search is not started again. The minimum-mode-following hook
+gate when =--force-stop-certificate= is set. A continue decision resumes
+the string from the stepped chain while outer iterations remain. A refused
+index ends the string. A stop that does not meet the force tolerance is
+the iteration budget, an index refusal, or the unconverged search, and it
+is not =Converged=. A contact or posterior decline stays
+=GPNEBStopReason::Refused=. The minimum-mode-following hook
 (=--use-mmf=) is refused for this mode.
 
 * Where it loses to GP-OIE

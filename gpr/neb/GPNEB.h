@@ -3516,6 +3516,9 @@ enum class GPNEBStopReason {
     /// No step stayed inside the contact domain and the posterior
     /// energy bound. The fixed band is not run in its place.
     Refused,
+    /// The vibrational index was refused while outer iterations
+    /// remained. This is not the contact or posterior refusal above.
+    IndexRefused,
 };
 
 struct GPNEBResult {
@@ -3530,7 +3533,9 @@ struct GPNEBResult {
         GPNEBConvergenceStatus::NotConverged;
     /// The vibrational-index gate ran on this result.
     bool index_checked = false;
-    /// A force-quiet point failed the index-1 gate and no budget remains.
+    /// A force-quiet point failed the index-1 gate. On a GP string the
+    /// stop reason is IndexRefused while outer iterations remain, and
+    /// IterationBudget when the budget is what ended the search.
     bool index_refused = false;
     /// The gate stepped the climbing image; the caller resumes the search.
     bool index_continue = false;
@@ -3654,7 +3659,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
  *
  * Opt-in through GPNEBConfig::mode = NEBMode::GP_STRING. gpNEB dispatches
  * here and then applies the same vibrational-index gate as a band. A
- * missing gp_setup is an error. The default NEBMode is unchanged.
+ * continue decision resumes this string from the stepped chain while
+ * outer iterations remain. A missing gp_setup is an error. The default
+ * NEBMode is unchanged.
  */
 GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
                                     const Eigen::VectorXd& initial,

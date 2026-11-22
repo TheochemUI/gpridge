@@ -7,7 +7,9 @@
 #include <Eigen/Geometry>
 #include <cmath>
 #include <fstream>
+#include <iostream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -16,6 +18,8 @@
 #include "../../../data_types/EigenHelpers.h"
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/VibrationalIndexGate.h"
+#include "../../../gpr/optimization/StencilIndex.h"
 
 namespace {
 
@@ -936,4 +940,263 @@ TEST(GrowingFreezingString, CollapsedDeclineEndsRefused)
     } catch (const std::runtime_error& error) {
         FAIL() << error.what();
     }
+}
+
+namespace {
+
+// The Cartesian midpoint of these endpoints is an index-2 stationary
+// point. A force-quiet string certifies it, walks the extra negative
+// mode, and asks the search to continue.
+struct IndexTwoSurface {
+    Eigen::VectorXd reference;
+    Eigen::MatrixXd vibrational;
+    Eigen::VectorXd masses = Eigen::VectorXd::Ones(3);
+
+    IndexTwoSurface()
+    {
+        reference.resize(9);
+        reference << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.1, 0.05;
+        vibrational = gpr::optim::vibrationalComplement(reference, masses);
+    }
+
+    Eigen::VectorXd position(double q0, double q1) const
+    {
+        Eigen::VectorXd q = Eigen::VectorXd::Zero(vibrational.cols());
+        q(0) = q0;
+        q(1) = q1;
+        return reference + vibrational * q;
+    }
+
+    std::pair<double, Eigen::VectorXd> evaluate(const Eigen::VectorXd& x) const
+    {
+        const Eigen::VectorXd q = vibrational.transpose() * (x - reference);
+        const double q0 = q(0);
+        const double q1 = q(1);
+        const double q2 = q.size() > 2 ? q(2) : 0.0;
+        Eigen::VectorXd gq = Eigen::VectorXd::Zero(q.size());
+        gq(0) = 4.0 * q0 * q0 * q0 - 4.0 * q0;
+        gq(1) = -0.1 * q1 + 0.004 * q1 * q1 * q1;
+        if (gq.size() > 2) gq(2) = q2;
+        const double energy = std::pow(q0 * q0 - 1.0, 2) - 0.05 * q1 * q1 +
+                              0.001 * std::pow(q1, 4) + 0.5 * q2 * q2;
+        return {energy, vibrational * gq};
+    }
+};
+
+// Two negative curvatures everywhere the escape is allowed to walk.
+// Past that ball the oracle is non-finite, so the min-mode walk stops
+// while the stencil is still higher order and the force is under the
+// tolerance. The certificate then refuses instead of continuing.
+struct HigherOrderWell {
+    Eigen::VectorXd reference;
+    Eigen::MatrixXd vibrational;
+
+    HigherOrderWell()
+    {
+        reference.resize(9);
+        reference << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.1, 0.05;
+        vibrational = gpr::optim::vibrationalComplement(
+            reference, Eigen::VectorXd::Ones(3));
+    }
+
+    Eigen::VectorXd position(double q0) const
+    {
+        Eigen::VectorXd q = Eigen::VectorXd::Zero(vibrational.cols());
+        q(0) = q0;
+        return reference + vibrational * q;
+    }
+
+    std::pair<double, Eigen::VectorXd> evaluate(const Eigen::VectorXd& x) const
+    {
+        const Eigen::VectorXd displacement = x - reference;
+        if (displacement.norm() > 0.4) {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            return {nan, Eigen::VectorXd::Constant(x.size(), nan)};
+        }
+        const Eigen::VectorXd q = vibrational.transpose() * displacement;
+        const double q0 = q(0);
+        const double q1 = q(1);
+        const double q2 = q.size() > 2 ? q(2) : 0.0;
+        Eigen::VectorXd gq = Eigen::VectorXd::Zero(q.size());
+        gq(0) = -0.02 * q0;
+        gq(1) = -0.02 * q1;
+        if (gq.size() > 2) gq(2) = q2;
+        const double energy = -0.01 * (q0 * q0 + q1 * q1) + 0.5 * q2 * q2;
+        return {energy, vibrational * gq};
+    }
+};
+
+gpr::AtomsConfiguration threeAtomConfig(const Eigen::VectorXd& positions)
+{
+    gpr::AtomsConfiguration cfg;
+    const gpr::Index_t n_atoms =
+        static_cast<gpr::Index_t>(positions.size() / 3);
+    cfg.positions.resize(1, positions.size());
+    cfg.positions.row(0) = positions.transpose();
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, n_atoms);
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                        gpr::coord::at(cfg.positions, i));
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    cfg.atomic_masses = Eigen::VectorXd::Ones(n_atoms);
+    return cfg;
+}
+
+gpr::InputParameters indexSurfaceParams()
+{
+    gpr::InputParameters params = twoAtomParams();
+    params.max_iter.value = 4;
+    return params;
+}
+
+gpr::neb::GPNEBConfig indexStringConfig(const Eigen::VectorXd& reactant)
+{
+    gpr::neb::GPNEBConfig config;
+    config.mode = gpr::neb::NEBMode::GP_STRING;
+    config.n_atoms = 3;
+    config.moving_atoms = {1, 1, 1};
+    config.use_idpp = false;
+    config.use_resolution_dedup = false;
+    config.string_refine_steps = 0;
+    config.string_opt_steps = 1;
+    config.string_coordinate_bound = 0.2;
+    config.lbfgs_max_move = 0.2;
+    config.trust_radius = 20.0;
+    // The contact domain is not what these tests decide. A ratio outside
+    // (0, 1) leaves it disarmed.
+    config.trust_ratio_at_limit = 0.0;
+    config.verbose = false;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = 1e-3;
+    config.force_stop_certificate = true;
+    config.gp_setup = [reactant](gpr::InputParameters& params,
+                                 gpr::AtomsConfiguration& atoms) {
+        params = indexSurfaceParams();
+        atoms = threeAtomConfig(reactant);
+    };
+    return config;
+}
+
+struct CoutCapture {
+    std::stringstream buffer;
+    std::streambuf* previous = nullptr;
+    CoutCapture()
+    {
+        previous = std::cout.rdbuf(buffer.rdbuf());
+    }
+    ~CoutCapture()
+    {
+        std::cout.rdbuf(previous);
+        std::cout << buffer.str();
+    }
+    std::string text() const
+    {
+        return buffer.str();
+    }
+};
+
+void expectStopMatchesConvergence(const gpr::neb::GPNEBResult& result)
+{
+    if (result.converged) {
+        EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::Converged);
+        EXPECT_FALSE(result.index_refused);
+    } else {
+        EXPECT_NE(result.stop_reason, gpr::neb::GPNEBStopReason::Converged)
+            << static_cast<int>(result.stop_reason);
+    }
+    EXPECT_FALSE(result.index_continue);
+}
+
+}  // namespace
+
+// A continue decision with outer iterations left resumes the string from
+// the stepped chain. The resumed search does not meet the force tolerance,
+// so the stop is the iteration budget and the index is not refused.
+TEST(GrowingFreezingString, IndexContinueKeepsSearchingWhileBudgetRemains)
+{
+    gpr::neb::resetForceStopStencilCache();
+    IndexTwoSurface surface;
+    ASSERT_GE(surface.vibrational.cols(), 2);
+    auto oracle = [&](const Eigen::VectorXd& x) { return surface.evaluate(x); };
+    auto config = indexStringConfig(surface.position(-1.0, 0.0));
+    config.max_outer_iter = 2;
+    std::string log;
+    gpr::neb::GPNEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
+                                 surface.position(1.0, 0.0), 1, config);
+        log = capture.text();
+    }
+    EXPECT_NE(log.find("the band resumes"), std::string::npos) << log;
+    EXPECT_FALSE(result.index_refused);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IterationBudget)
+        << static_cast<int>(result.stop_reason);
+    expectStopMatchesConvergence(result);
+    EXPECT_GT(result.outer_iterations, 0);
+}
+
+// The same continue is a budget stop when no outer iteration remains.
+// The historical contact and posterior refusal is a different stop and
+// is covered by the decline tests.
+TEST(GrowingFreezingString, IndexContinueAtExhaustedBudgetStopsForBudget)
+{
+    gpr::neb::resetForceStopStencilCache();
+    IndexTwoSurface surface;
+    auto oracle = [&](const Eigen::VectorXd& x) { return surface.evaluate(x); };
+    auto config = indexStringConfig(surface.position(-1.0, 0.0));
+    config.max_outer_iter = 0;
+    std::string log;
+    gpr::neb::GPNEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, surface.position(-1.0, 0.0),
+                                 surface.position(1.0, 0.0), 1, config);
+        log = capture.text();
+    }
+    EXPECT_NE(log.find("the band resumes"), std::string::npos) << log;
+    EXPECT_TRUE(result.index_refused);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IterationBudget)
+        << static_cast<int>(result.stop_reason);
+    expectStopMatchesConvergence(result);
+}
+
+// A higher-order stencil that the certificate does not step out of is an
+// index refusal while the outer budget remains. That is not Converged.
+TEST(GrowingFreezingString, IndexRefusalStopsWhileBudgetRemains)
+{
+    gpr::neb::resetForceStopStencilCache();
+    HigherOrderWell well;
+    auto oracle = [&](const Eigen::VectorXd& x) { return well.evaluate(x); };
+    auto config = indexStringConfig(well.position(-0.2));
+    config.max_outer_iter = 4;
+    config.conv_tol = 1e6;
+    std::string log;
+    gpr::neb::GPNEBResult result;
+    {
+        CoutCapture capture;
+        result = gpr::neb::gpNEB(oracle, well.position(-0.2),
+                                 well.position(0.2), 1, config);
+        log = capture.text();
+    }
+    EXPECT_EQ(log.find("the band resumes"), std::string::npos) << log;
+    EXPECT_NE(log.find("higher_order=1"), std::string::npos) << log;
+    EXPECT_TRUE(result.index_refused);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.stop_reason, gpr::neb::GPNEBStopReason::IndexRefused)
+        << static_cast<int>(result.stop_reason);
+    expectStopMatchesConvergence(result);
 }

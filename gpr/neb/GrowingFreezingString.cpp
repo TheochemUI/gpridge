@@ -1235,6 +1235,63 @@ void finish(StringRun& run, bool joined, bool polished_quiet)
     }
 }
 
+/// A vibrational-index continue hands back the chain with the climbing
+/// image already stepped. The next pass starts from those positions
+/// instead of interpolating the endpoints again. Rows the session
+/// already stores are not purchased a second time.
+void loadSteppedChain(StringRun& run)
+{
+    const Eigen::MatrixXd& rows = run.config.initial_path;
+    const Eigen::Index images = rows.rows();
+    const Eigen::Index dof = rows.cols();
+    if (images < 3 || dof <= 0 || !rows.allFinite()) {
+        stringError(
+            "the resumed chain is not a finite path of at least three "
+            "images");
+    }
+    run.nodes.clear();
+    run.nodes.reserve(static_cast<std::size_t>(images));
+    for (Eigen::Index image = 0; image < images; ++image) {
+        StringNode node;
+        node.positions = rows.row(image).transpose();
+        run.nodes.push_back(std::move(node));
+    }
+    for (int image = 0; image < static_cast<int>(run.nodes.size()); ++image) {
+        StringNode& node = run.nodes[static_cast<std::size_t>(image)];
+        const int stored =
+            detail::findPositionRow(run.session.training_obs, node.positions);
+        const bool have_row = stored >= 0 &&
+                              run.session.training_obs.E.rows() > stored &&
+                              run.session.training_obs.E.cols() > 0 &&
+                              run.session.training_obs.G.rows() > stored &&
+                              run.session.training_obs.G.cols() == dof;
+        std::pair<double, Eigen::VectorXd> sample;
+        if (have_row) {
+            sample.first = run.session.training_obs.E(stored, 0);
+            sample.second = run.session.training_obs.G.row(stored).transpose();
+        } else {
+            sample = evaluateOracle(run, node.positions, image);
+            storeObservation(run, node.positions, sample.first, sample.second);
+            const bool endpoint =
+                image == 0 || image + 1 == static_cast<int>(run.nodes.size());
+            if (endpoint)
+                ++run.result.oracle_calls_endpoints;
+            else
+                ++run.result.oracle_calls_outer;
+        }
+        node.energy = sample.first;
+        node.gradient = std::move(sample.second);
+        node.evaluated = true;
+    }
+    for (int image = 1; image + 1 < static_cast<int>(run.nodes.size());
+         ++image) {
+        refreshPerp(run, image);
+    }
+    rememberFit(run);
+    armContactFloor(run);
+    refreshPosteriorVariances(run);
+}
+
 }  // namespace
 
 GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
@@ -1259,6 +1316,15 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
         throw std::invalid_argument(
             "GP growing/freezing string requires distinct endpoints");
     }
+    if (config.has_initial_path) {
+        const Eigen::MatrixXd& rows = config.initial_path;
+        if (rows.rows() < 3 || rows.cols() != initial.size() ||
+            !rows.allFinite()) {
+            throw std::invalid_argument(
+                "GP growing/freezing string requires a finite initial path "
+                "of at least three images");
+        }
+    }
 
     std::unique_ptr<ActiveLearningSession> owned;
     if (session == nullptr) {
@@ -1270,10 +1336,11 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
     GPNEBResult result;
     StringRun run{oracle, config, *session, result, true, false, {}, n_images};
     run.rng.seed(config.seed);
-    run.nodes.resize(2);
-    run.nodes[0].positions = initial;
-    run.nodes[1].positions = final_state;
-    {
+    const bool resume = config.has_initial_path;
+    if (!resume) {
+        run.nodes.resize(2);
+        run.nodes[0].positions = initial;
+        run.nodes[1].positions = final_state;
         // Interiors are interpolated after the product is Kabsch-aligned
         // to the reactant. Measuring the raw product would train the GP
         // and publish an endpoint in a different frame from those interiors.
@@ -1285,21 +1352,26 @@ GPNEBResult gpGrowingFreezingString(NEBOracle& oracle,
     }
 
     try {
-        const auto reactant = evaluateOracle(run, initial, 0);
-        storeObservation(run, initial, reactant.first, reactant.second);
-        const Eigen::VectorXd& product_positions = run.nodes[1].positions;
-        const auto product =
-            evaluateOracle(run, product_positions, /*image_index=*/1);
-        storeObservation(run, product_positions, product.first, product.second);
-        result.oracle_calls_endpoints = 2;
-        run.nodes[0].energy = reactant.first;
-        run.nodes[0].gradient = reactant.second;
-        run.nodes[0].evaluated = true;
-        run.nodes[1].energy = product.first;
-        run.nodes[1].gradient = product.second;
-        run.nodes[1].evaluated = true;
+        if (resume) {
+            loadSteppedChain(run);
+        } else {
+            const auto reactant = evaluateOracle(run, initial, 0);
+            storeObservation(run, initial, reactant.first, reactant.second);
+            const Eigen::VectorXd& product_positions = run.nodes[1].positions;
+            const auto product =
+                evaluateOracle(run, product_positions, /*image_index=*/1);
+            storeObservation(run, product_positions, product.first,
+                             product.second);
+            result.oracle_calls_endpoints = 2;
+            run.nodes[0].energy = reactant.first;
+            run.nodes[0].gradient = reactant.second;
+            run.nodes[0].evaluated = true;
+            run.nodes[1].energy = product.first;
+            run.nodes[1].gradient = product.second;
+            run.nodes[1].evaluated = true;
 
-        seedInterpolatedImages(run);
+            seedInterpolatedImages(run);
+        }
 
         const bool joined = driveSeededString(run);
         bool polished_quiet = false;

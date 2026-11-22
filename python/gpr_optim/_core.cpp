@@ -3500,7 +3500,8 @@ NB_MODULE(_core, m) {
       .value("Converged", gpr::neb::GPNEBStopReason::Converged)
       .value("IterationBudget", gpr::neb::GPNEBStopReason::IterationBudget)
       .value("WallClockLimit", gpr::neb::GPNEBStopReason::WallClockLimit)
-      .value("Refused", gpr::neb::GPNEBStopReason::Refused);
+      .value("Refused", gpr::neb::GPNEBStopReason::Refused)
+      .value("IndexRefused", gpr::neb::GPNEBStopReason::IndexRefused);
 
   // GPNEBResult holds a unique_ptr<NEBPath>; expose the relevant
   // getters and a helper that materialises the per-image energies as
