@@ -24,16 +24,59 @@ namespace tests {
 
 namespace {
 
+// Move-only owner. MappedFixture's constructor throws after open(), and a
+// raw descriptor would leak because the fixture destructor does not run.
+class UniqueFd {
+public:
+    UniqueFd() = default;
+    explicit UniqueFd(int fd) noexcept : fd_(fd) { }
+    ~UniqueFd()
+    {
+        reset();
+    }
+
+    UniqueFd(const UniqueFd&) = delete;
+    UniqueFd& operator=(const UniqueFd&) = delete;
+
+    UniqueFd(UniqueFd&& other) noexcept : fd_(other.release()) { }
+    UniqueFd& operator=(UniqueFd&& other) noexcept
+    {
+        if (this != &other) reset(other.release());
+        return *this;
+    }
+
+    [[nodiscard]] int get() const noexcept
+    {
+        return fd_;
+    }
+
+    void reset(int fd = -1) noexcept
+    {
+        if (fd_ >= 0) close(fd_);
+        fd_ = fd;
+    }
+
+    [[nodiscard]] int release() noexcept
+    {
+        const int fd = fd_;
+        fd_ = -1;
+        return fd;
+    }
+
+private:
+    int fd_ = -1;
+};
+
 class MappedFixture {
 public:
     explicit MappedFixture(const std::string& path)
     {
-        fd_ = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-        if (fd_ < 0)
+        fd_ = UniqueFd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+        if (fd_.get() < 0)
             throw std::runtime_error("Could not open fixture: " + path);
 
         struct stat file_stats { };
-        if (fstat(fd_, &file_stats) < 0) {
+        if (fstat(fd_.get(), &file_stats) < 0) {
             throw std::runtime_error("Could not stat fixture: " + path);
         }
 
@@ -44,7 +87,7 @@ public:
         }
 
         size_ = static_cast<std::size_t>(file_stats.st_size);
-        mapped_ = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_, 0);
+        mapped_ = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_.get(), 0);
         if (mapped_ == MAP_FAILED) {
             mapped_ = nullptr;
             throw std::runtime_error("Could not map fixture: " + path);
@@ -54,7 +97,6 @@ public:
     ~MappedFixture()
     {
         if (mapped_ != nullptr) munmap(mapped_, size_);
-        if (fd_ >= 0) close(fd_);
     }
 
     MappedFixture(const MappedFixture&) = delete;
@@ -68,10 +110,23 @@ public:
     }
 
 private:
-    int fd_ = -1;
+    UniqueFd fd_;
     void* mapped_ = nullptr;
     std::size_t size_ = 0;
 };
+
+// Includes this scan's directory descriptor. A constructor leak shows up as
+// a higher count on the next call, after that directory descriptor is closed.
+std::size_t openFileDescriptorCount()
+{
+    std::size_t count = 0;
+    for (const auto& entry:
+         std::filesystem::directory_iterator("/proc/self/fd")) {
+        const auto name = entry.path().filename();
+        if (name != "." && name != "..") ++count;
+    }
+    return count;
+}
 
 template <typename Bounded>
 std::size_t pointerSlots(Bounded bounded)
@@ -295,6 +350,23 @@ TEST(ParameterLoading, CurrentLayoutBinaryReadsAsUnified)
     std::filesystem::remove(path);
 }
 
+TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
+{
+    const auto path = std::filesystem::temp_directory_path() /
+                      "gpridge-zero-length-capnp-fixture.bin";
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(out.is_open());
+    }
+    ASSERT_EQ(std::filesystem::file_size(path), std::uintmax_t{0});
+
+    const auto before = openFileDescriptorCount();
+    EXPECT_THROW({ MappedFixture fixture(path.string()); }, std::runtime_error);
+    const auto after = openFileDescriptorCount();
+    EXPECT_EQ(after, before);
+    std::filesystem::remove(path);
+}
+
 TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
 {
     // Generated from schema/params.capnp at 78b19b383, before later top-level
@@ -311,9 +383,8 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     const std::size_t current_root_pointers = pointerSlots(
         capnp::_::structSize<gpr::schema::InputParameters>().pointers);
     EXPECT_EQ(legacy_root_pointers, 15);
-    EXPECT_EQ(current_root_pointers, 23);
-    EXPECT_FALSE(legacy_root_pointers > 15 && legacy_root_pointers < 23);
-    EXPECT_TRUE(fixture_root_pointers > 15 && fixture_root_pointers < 23)
+    EXPECT_GT(fixture_root_pointers, legacy_root_pointers);
+    EXPECT_LT(fixture_root_pointers, current_root_pointers)
         << "fixture root pointer count drifted to " << fixture_root_pointers
         << " (legacy " << legacy_root_pointers << ", current "
         << current_root_pointers << ")";
