@@ -1607,6 +1607,219 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceBudgetAccumulatesAcrossCalls)
     EXPECT_NEAR(evidence, 0.75, 1.0e-9);
 }
 
+TEST(CapiRowsAgreeAndWarmRefit, PosteriorSettersResetAccumulatedEvidence)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    const double spreads = std::sqrt(2.5);  // 0.75 nat per row
+
+    auto run_c_setter_check = [&](const char* label, auto&& apply_setter) {
+        SCOPED_TRACE(label);
+        FittedDimerModel fixture;
+        ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+        ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+
+        const double* const first_position =
+            fixture.positions + n_train * n_coords;
+        double second_position[n_coords] = {};
+        second_position[3] = 1.5;
+
+        double first_energy = 0.0, sd = 0.0;
+        double first_gradient[n_coords];
+        energy_surprise_row(fixture.model, first_position, spreads,
+                            &first_energy, first_gradient, &sd);
+        ASSERT_GT(sd, 0.0);
+
+        int verdict = -7;
+        double evidence = -7.0;
+        ASSERT_EQ(gpr_model_rows_agree_checked(
+                      fixture.model, first_position, n_coords, &first_energy, 1,
+                      first_gradient, n_coords, 1, n_coords, GPR_NORM_L2,
+                      &verdict, &evidence),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+        EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+
+        apply_setter(fixture);
+
+        double second_energy = 0.0;
+        double second_gradient[n_coords];
+        energy_surprise_row(fixture.model, second_position, spreads,
+                            &second_energy, second_gradient, &sd);
+        ASSERT_GT(sd, 0.0);
+        ASSERT_EQ(gpr_model_rows_agree_checked(
+                      fixture.model, second_position, n_coords, &second_energy,
+                      1, second_gradient, n_coords, 1, n_coords, GPR_NORM_L2,
+                      &verdict, &evidence),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+        EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+    };
+
+    run_c_setter_check("gpr_model_set_sigma2", [](FittedDimerModel& fixture) {
+        double sigma2 = 0.0;
+        ASSERT_EQ(gpr_model_get_sigma2(fixture.model, &sigma2), GPR_SUCCESS);
+        ASSERT_EQ(gpr_model_set_sigma2(fixture.model, sigma2 * 2.5),
+                  GPR_SUCCESS);
+    });
+
+    run_c_setter_check(
+        "gpr_model_set_magn_sigma2", [](FittedDimerModel& fixture) {
+            double magn = 0.0;
+            ASSERT_EQ(gpr_model_get_magn_sigma2(fixture.model, &magn),
+                      GPR_SUCCESS);
+            ASSERT_EQ(gpr_model_set_magn_sigma2(fixture.model, magn * 1.5),
+                      GPR_SUCCESS);
+        });
+
+    run_c_setter_check(
+        "gpr_model_set_lengthscales", [](FittedDimerModel& fixture) {
+            const int n_ls = gpr_model_n_lengthscales(fixture.model);
+            ASSERT_GT(n_ls, 0);
+            std::vector<double> ls(static_cast<std::size_t>(n_ls), 0.0);
+            ASSERT_EQ(gpr_model_get_lengthscales(fixture.model, ls.data()),
+                      GPR_SUCCESS);
+            for (double& v: ls)
+                v *= 1.1;
+            ASSERT_EQ(
+                gpr_model_set_lengthscales(fixture.model, ls.data(), n_ls),
+                GPR_SUCCESS);
+        });
+
+    run_c_setter_check(
+        "gpr_model_set_rff_features", [](FittedDimerModel& fixture) {
+            ASSERT_EQ(gpr_model_set_rff_features(fixture.model, 24, 0.0),
+                      GPR_SUCCESS);
+        });
+
+    run_c_setter_check("cpp_use_ls_prior", [](FittedDimerModel& fixture) {
+        auto* gp = fixture.model->model.get();
+        gp->setUseLsPrior(!gp->getUseLsPrior());
+    });
+
+    run_c_setter_check("cpp_use_zbl_prior_mean", [](FittedDimerModel& fixture) {
+        auto* gp = fixture.model->model.get();
+        gp->setUseZBLPriorMean(!gp->getUseZBLPriorMean());
+    });
+
+    run_c_setter_check("cpp_jitter_sigma2", [](FittedDimerModel& fixture) {
+        auto* gp = fixture.model->model.get();
+        gp->setJitterSigma2(gp->getJitterSigma2() + 1.0e-7);
+    });
+
+    run_c_setter_check("cpp_hyperparameter_objective_mode",
+                       [](FittedDimerModel& fixture) {
+                           auto* gp = fixture.model->model.get();
+                           gp->setHyperparameterObjectiveMode(
+                               gpr::HyperparameterObjectiveMode::LOO);
+                       });
+
+    run_c_setter_check("cpp_hierarchical_prior", [](FittedDimerModel& fixture) {
+        auto* gp = fixture.model->model.get();
+        const Eigen::Index n_ls =
+            gp->getSexpAtCovarianceFunction().getLengthScaleRef().size();
+        Eigen::VectorXd mu = Eigen::VectorXd::Zero(n_ls + 1);
+        gp->setHierarchicalPrior(mu, 0.5);
+    });
+
+    run_c_setter_check("cpp_set_parameters", [](FittedDimerModel& fixture) {
+        auto* gp = fixture.model->model.get();
+        Eigen::VectorXd theta =
+            gp->getSexpAtCovarianceFunction().combineParameters();
+        theta(0) -= std::log(2.0);
+        gp->setParameters(theta);
+    });
+
+    // Mode-changing setters must also bump the posterior stamp monotonically,
+    // even if toggled back, so stale evidence from before the mutation is
+    // never combined with subsequent rows.
+    FittedDimerModel mode_fixture;
+    ASSERT_EQ(mode_fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(mode_fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    auto* gp = mode_fixture.model->model.get();
+    const double* const first_position =
+        mode_fixture.positions + n_train * n_coords;
+    double second_position[n_coords] = {};
+    second_position[3] = 1.5;
+    double first_energy = 0.0, sd = 0.0;
+    double first_gradient[n_coords];
+    energy_surprise_row(mode_fixture.model, first_position, spreads,
+                        &first_energy, first_gradient, &sd);
+    int verdict = -7;
+    double evidence = -7.0;
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  mode_fixture.model, first_position, n_coords, &first_energy,
+                  1, first_gradient, n_coords, 1, n_coords, GPR_NORM_L2,
+                  &verdict, &evidence),
+              GPR_SUCCESS);
+    EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+
+    const auto stamp0 = gp->evidencePosteriorStamp();
+    gp->setUncertaintyMode(gpr::UncertaintyMode::BMA);
+    const auto stamp1 = gp->evidencePosteriorStamp();
+    EXPECT_NE(stamp0, stamp1);
+    gp->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+    const auto stamp2 = gp->evidencePosteriorStamp();
+    EXPECT_NE(stamp1, stamp2);
+    EXPECT_NE(stamp0, stamp2);
+
+    gp->setHssvdBackend(true);
+    EXPECT_NE(gp->evidencePosteriorStamp(), stamp2);
+    gp->setHssvdBackend(false);
+
+    gp->setUseDeltaMethod(true);
+    gp->setUseDeltaMethod(false);
+
+    gp->setUsePsisLaplace(true);
+    gp->setUsePsisLaplace(false);
+
+    gp->setUsePsisDeterministicGrid(true);
+    gp->setUsePsisDeterministicGrid(false);
+
+    gp->setUsePrecisionMatrix(true);
+    gp->setUsePrecisionMatrix(false);
+
+    gp->setDisableOutputNormalization(true);
+    gp->setDisableOutputNormalization(false);
+
+    gp->setPriorMeanStatistic(gpr::PriorMeanStatistic::Maximum);
+    gp->setPriorMeanStatistic(gpr::PriorMeanStatistic::Mean);
+
+    gp->setOutputScaleFloor(true);
+    gp->setOutputScaleFloor(false);
+
+    gp->setUseLogNormalMagnPrior(true);
+    gp->setUseLogNormalMagnPrior(false);
+
+    gp->setRobustNu(4.0);
+    gp->setRobustNu(0.0);
+
+    gp->setPrincipledNugget(!gp->getPrincipledNugget());
+    gp->setKappaMax(gp->getKappaMax() * 0.5);
+
+    gp->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Latent);
+    gp->setVarianceConvention(
+        gpr::GaussianProcessRegression::VarianceConvention::Predictive);
+
+    gp->setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
+    gp->setModelProfile(gpr::GPModelProfile::EXTENDED);
+
+    double second_energy = 0.0;
+    double second_gradient[n_coords];
+    energy_surprise_row(mode_fixture.model, second_position, spreads,
+                        &second_energy, second_gradient, &sd);
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  mode_fixture.model, second_position, n_coords, &second_energy,
+                  1, second_gradient, n_coords, 1, n_coords, GPR_NORM_L2,
+                  &verdict, &evidence),
+              GPR_SUCCESS);
+    EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+}
+
 namespace {
 
 // Everything a caller can observe of a fitted model: its posterior at three

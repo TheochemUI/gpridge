@@ -1324,3 +1324,119 @@ def test_marginal_likelihood_optimizer_restarts():
     facade_report = facade_gp.train_marginal_likelihood()
     assert facade_gp.fit_restarts == 1
     assert facade_report["optimizer_iterations"] == facade_gp.fit_iterations
+
+
+def test_rows_agree_posterior_setters_reset_accumulated_evidence():
+    from gpr_optim import Surrogate
+
+    spreads = float(np.sqrt(2.5))  # 0.75 nat per row
+
+    def _surprise_atoms(gp: GaussianProcess, bond: float) -> _StubAtoms:
+        probe = _lj_stub_atoms(bond)
+        pred = gp.predict_with_uncertainty(probe)
+        assert pred.energy_std > 0.0
+        return _StubAtoms(
+            probe.get_positions(),
+            pred.energy + spreads * pred.energy_std,
+            pred.forces,
+        )
+
+    setters = [
+        ("set_noise_sigma2", lambda g: g._gp.set_noise_sigma2(g._gp.get_noise_sigma2() * 2.5)),
+        ("set_sigma2", lambda g: g._gp.set_sigma2(g._gp.get_sigma2() * 2.5, g.to_observation())),
+        ("set_magn_sigma2", lambda g: g._gp.set_magn_sigma2(g._gp.get_magn_sigma2() * 1.5)),
+        (
+            "set_length_scales",
+            lambda g: g._gp.set_length_scales(
+                [x * 1.1 for x in g._gp.get_length_scales()]
+            ),
+        ),
+        ("set_use_ls_prior", lambda g: g._gp.set_use_ls_prior(True)),
+        ("set_use_zbl_prior_mean", lambda g: g._gp.set_use_zbl_prior_mean(True)),
+        ("set_rff_features_requested", lambda g: g._gp.set_rff_features_requested(24)),
+        (
+            "set_hyperparameter_objective_mode",
+            lambda g: g._gp.set_hyperparameter_objective_mode(
+                gpr_optim.HyperparameterObjectiveMode.LOO
+            ),
+        ),
+        (
+            "set_hyperparameter_optimization_mode",
+            lambda g: g._gp.set_hyperparameter_optimization_mode(
+                gpr_optim.HyperparameterOptimizationMode.MAP_LBFGS
+            ),
+        ),
+    ]
+
+    for name, mutate in setters:
+        gp = GaussianProcess(
+            chain=Surrogate.map(),
+            gpr_params={
+                **gpr_optim.default_gpr_parameters(),
+                "max_iter": 100,
+                "report_level": 0,
+            },
+        )
+        for bond in (0.95, 1.05, 1.2, 1.4, 1.7):
+            gp.observe(_lj_stub_atoms(bond))
+        gp.fit()
+
+        first = gp.rows_agree([_surprise_atoms(gp, 1.3)])
+        assert first["verdict"] == gpr_optim.RowsVerdict.Consistent, name
+        assert first["evidence_nats"] == pytest.approx(0.75, abs=1e-9), name
+
+        mutate(gp)
+
+        second = gp.rows_agree([_surprise_atoms(gp, 1.5)])
+        assert second["verdict"] == gpr_optim.RowsVerdict.Consistent, name
+        assert second["evidence_nats"] == pytest.approx(0.75, abs=1e-9), name
+
+    # Core GaussianProcessRegression.rows_agree also refuses to mix evidence
+    # across posterior_state_version changes when the caller tracks the stamp.
+    core_gp, _, _ = _dimer_core_gp()
+    row_a = _dimer_row(1.3)
+    mean_e, mean_g, var_e, _ = core_gp.predict_full(row_a.R)
+    surprise_a = _dimer_row(1.3)
+    surprise_a.E = mean_e + spreads * np.sqrt(var_e)
+    surprise_a.G = mean_g
+    first_core = core_gp.rows_agree(surprise_a)
+    assert first_core["verdict"] == gpr_optim.RowsVerdict.Consistent
+    assert first_core["evidence_nats"] == pytest.approx(0.75, abs=1e-9)
+
+    version_before = core_gp.posterior_state_version()
+    assert first_core["posterior_state_version"] == version_before
+    core_gp.set_noise_sigma2(core_gp.get_noise_sigma2() * 2.5)
+    assert core_gp.posterior_state_version() != version_before
+
+    for mode_setter in (
+        lambda g: g.set_uncertainty_mode(gpr_optim.UncertaintyMode.BMA),
+        lambda g: g.set_uncertainty_mode(gpr_optim.UncertaintyMode.MAP),
+        lambda g: g.set_hssvd_backend(True),
+        lambda g: g.set_hssvd_backend(False),
+        lambda g: g.set_use_delta_method(True),
+        lambda g: g.set_use_delta_method(False),
+        lambda g: g.set_use_psis_laplace(True),
+        lambda g: g.set_use_psis_laplace(False),
+        lambda g: g.set_disable_output_normalization(True),
+        lambda g: g.set_disable_output_normalization(False),
+        lambda g: g.set_model_profile(gpr_optim.GPModelProfile.GPRD_ZBL),
+        lambda g: g.set_model_profile(gpr_optim.GPModelProfile.EXTENDED),
+    ):
+        prev_ver = core_gp.posterior_state_version()
+        mode_setter(core_gp)
+        assert core_gp.posterior_state_version() != prev_ver
+
+    row_b = _dimer_row(1.5)
+    mean_e2, mean_g2, var_e2, _ = core_gp.predict_full(row_b.R)
+    surprise_b = _dimer_row(1.5)
+    surprise_b.E = mean_e2 + spreads * np.sqrt(var_e2)
+    surprise_b.G = mean_g2
+    second_core = core_gp.rows_agree(
+        surprise_b,
+        gpr_optim.ConvergenceNorm.L2,
+        first_core["evidence_nats"],
+        first_core["posterior_state_version"],
+    )
+    assert second_core["verdict"] == gpr_optim.RowsVerdict.Consistent
+    assert second_core["evidence_nats"] == pytest.approx(0.75, abs=1e-9)
+

@@ -38,14 +38,15 @@ program rows_agree_test
   type(ModelConfig) :: config
   type(MarginalLikelihoodReport) :: fit_report
   real(c_double) :: R(n_total * n_coords), E(n_total), G(n_total * n_coords)
-  real(c_double) :: lengthscale(1), evidence
+  real(c_double) :: lengthscale(1), evidence, magn_val, sigma2_val
+  real(c_double) :: surprise_e, spreads
   real(c_double) :: mean_energy, variance_energy, mean_gradient(n_coords)
   real(c_double) :: variance_gradient(n_coords)
   real(c_double) :: expected_evidence(n_incoming)
   real(c_double) :: expected_fit, expected_warm
   character(len=16) :: solver
   integer :: ierr, verdict, i, n_rows, appends, warm_refits, oracle_calls
-  integer :: solver_length
+  integer :: solver_length, step
 
   if (command_argument_count() /= 1) &
     error stop 'expected one argument: rgmin or compat'
@@ -149,6 +150,67 @@ program rows_agree_test
   ! keep only a relative allowance for floating-point evaluation noise.
   if (abs(evidence - 4999.5d0) > 1.0d-12 * 4999.5d0) &
     error stop 'unexpected energy evidence'
+
+  ! Changing the posterior through a setter must reset accumulated evidence
+  ! so rows_agree never mixes evidence from two posterior states.
+  spreads = sqrt(2.5d0)
+  do step = 1, 4
+    call model%init(config, atoms, ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'setter reset init failed'
+    call model%train_marginal_likelihood(R(1:n_train * n_coords), E(1:n_train), &
+        G(1:n_train * n_coords), n_train, n_coords, fit_report, lengthscale, &
+        ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'setter reset train failed'
+
+    call model%predict_full(R(n_train * n_coords + 1:(n_train + 1) * n_coords), &
+        mean_energy, mean_gradient, variance_energy, variance_gradient, &
+        n_coords, ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'setter reset predict_full failed'
+    surprise_e = mean_energy + spreads * sqrt(variance_energy)
+    call model%rows_agree(R(n_train * n_coords + 1:(n_train + 1) * n_coords), &
+        [surprise_e], mean_gradient, 1, n_coords, GPR_NORM_L2, verdict, &
+        evidence, ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'setter reset first rows_agree failed'
+    if (verdict /= GPR_ROWS_CONSISTENT .or. abs(evidence - 0.75d0) > 1.0d-8) &
+      error stop 'setter reset expected 0.75 nat before setter'
+
+    select case (step)
+    case (1)
+      call model%get_sigma2(sigma2_val, ierr)
+      if (ierr /= GPR_SUCCESS) error stop 'get_sigma2 failed'
+      call model%set_sigma2(sigma2_val * 2.5d0, ierr)
+      if (ierr /= GPR_SUCCESS) error stop 'set_sigma2 failed'
+    case (2)
+      call model%get_magn_sigma2(magn_val, ierr)
+      if (ierr /= GPR_SUCCESS) error stop 'get_magn_sigma2 failed'
+      call model%set_magn_sigma2(magn_val * 1.5d0, ierr)
+      if (ierr /= GPR_SUCCESS) error stop 'set_magn_sigma2 failed'
+    case (3)
+      call model%get_lengthscales(lengthscale, ierr)
+      if (ierr /= GPR_SUCCESS) error stop 'get_lengthscales failed'
+      lengthscale(1) = lengthscale(1) * 1.1d0
+      call model%set_lengthscales(lengthscale, 1, ierr)
+      if (ierr /= GPR_SUCCESS) error stop 'set_lengthscales failed'
+    case (4)
+      call model%set_rff_features(24, 0.0d0, ierr)
+      if (ierr /= GPR_SUCCESS) error stop 'set_rff_features failed'
+    end select
+
+    call model%predict_full(R((n_train + 1) * n_coords + 1:(n_train + 2) * n_coords), &
+        mean_energy, mean_gradient, variance_energy, variance_gradient, &
+        n_coords, ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'setter reset post predict_full failed'
+    surprise_e = mean_energy + spreads * sqrt(variance_energy)
+    call model%rows_agree( &
+        R((n_train + 1) * n_coords + 1:(n_train + 2) * n_coords), &
+        [surprise_e], mean_gradient, 1, n_coords, GPR_NORM_L2, verdict, &
+        evidence, ierr)
+    if (ierr /= GPR_SUCCESS) error stop 'setter reset second rows_agree failed'
+    if (verdict /= GPR_ROWS_CONSISTENT) &
+      error stop 'rows_agree mixed evidence across posterior setter'
+    if (abs(evidence - 0.75d0) > 1.0d-8) &
+      error stop 'rows_agree did not reset evidence after posterior setter'
+  end do
 
   ! A released model has no handle: both calls are refused with the typed
   ! error, and the refused judgement leaves its outputs unwritten.

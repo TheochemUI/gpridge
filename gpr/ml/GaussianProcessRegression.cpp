@@ -13,6 +13,7 @@
 #include "GaussianProcessRegression.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "../numerics/PortableMath.h"
 #include "AtomicInducingPosterior.h"
@@ -130,6 +131,9 @@ GaussianProcessRegression::GaussianProcessRegression(
 #ifdef USE_RGMIN
 void GaussianProcessRegression::setRgminMethod(rgmin_method_t method) noexcept
 {
+    if (rgmin_method_ != method || !rgmin_method_set_) {
+        invalidateEvidencePosteriorVersion();
+    }
     rgmin_method_ = method;
     rgmin_method_set_ = true;
     if (auto* optimizer =
@@ -185,6 +189,11 @@ void GaussianProcessRegression::selectHyperparameterOptimizer(
 void GaussianProcessRegression::setHyperparameterOptimizationMode(
     HyperparameterOptimizationMode mode) noexcept
 {
+    if (hyperparameter_optimization_mode_ != mode ||
+        !hyperparameter_mode_override_.has_value() ||
+        *hyperparameter_mode_override_ != mode) {
+        invalidateEvidencePosteriorVersion();
+    }
     hyperparameter_mode_override_ = mode;
     selectHyperparameterOptimizer(mode);
     ++laplace_model_revision_;
@@ -260,6 +269,7 @@ GaussianProcessRegression::setLikelihoodNoiseVariance(
         atomic_environment_parameters_.tail(2).setConstant(
             std::log(physical_sigma2));
     invalidateLikelihoodNoiseDependentState();
+    invalidateEvidencePosteriorVersion();
 
     if (full_observation == nullptr) {
         return LikelihoodNoiseVarianceUpdate::Updated;
@@ -552,6 +562,7 @@ void GaussianProcessRegression::restoreLengthScaleFitState(
     refreshLengthScaleLeaders();
     ++laplace_model_revision_;
     laplace_posterior_.reset();
+    invalidateEvidencePosteriorVersion();
 #ifdef USE_RGMIN
     // Curvature pairs are expressed in the parameter groups of their fit.
     forgetRgminSessions();
@@ -569,6 +580,7 @@ void GaussianProcessRegression::setLengthScaleTies(bool enabled)
 void GaussianProcessRegression::configureLengthScaleTies(
     const AtomsConfiguration& configuration)
 {
+    invalidateEvidencePosteriorVersion();
     length_scale_ties_ = LengthScaleTies{};
     if (sexpat_cov_func != nullptr)
         sexpat_cov_func->setLengthScalePriorWeights(Eigen::VectorXd());
@@ -891,12 +903,15 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     initialized_ = true;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
+    invalidateEvidencePosteriorVersion();
 }
 
 void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
 {
     if (atomic_environment_model_ && model_profile_ != profile)
         invalidateLikelihoodNoiseDependentState();
+    if (model_profile_ != profile || usesClassicJointEnergyForcePrior(profile))
+        invalidateEvidencePosteriorVersion();
     model_profile_ = profile;
     scg_opt_settings.model_profile = profile;
 
@@ -992,6 +1007,7 @@ void GaussianProcessRegression::applyPopulationPrior(
     if (anchored_count == 0) return;
     sexpat_cov_func->setHierarchicalPrior(mu_log, own_s2_log, s2_log_per);
     sexpat_cov_func->setHierarchicalAnchorMask(std::move(anchored));
+    invalidateEvidencePosteriorVersion();
     if (!population_prior_reported_ && report_level >= 1) {
         log_man << "Population prior: " << anchored_count << " of "
                 << conf_info.n_pt
@@ -1024,6 +1040,7 @@ void GaussianProcessRegression::setHyperparameters(
     }
     if (hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit())
         clearModeRefitHint();
+    invalidateEvidencePosteriorVersion();
     active_posterior_.reset();
     const bool fixed_chart =
         sexpat_cov_func != nullptr && sexpat_cov_func->usesManifoldChart();
@@ -1639,6 +1656,7 @@ void GaussianProcessRegression::setHierarchicalPrior(
 {
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setHierarchicalPrior(mu_log, s2_log);
+        invalidateEvidencePosteriorVersion();
     }
 }
 
@@ -1646,6 +1664,7 @@ void GaussianProcessRegression::clearHierarchicalPrior()
 {
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->clearHierarchicalPrior();
+        invalidateEvidencePosteriorVersion();
     }
 }
 
@@ -1672,6 +1691,85 @@ void GaussianProcessRegression::restoreOutputTransform(double mean,
     y_scale_ = scale;
     y_mean_frozen_ = frozen_mean;
     invalidateLikelihoodNoiseDependentState();
+    invalidateEvidencePosteriorVersion();
+}
+
+GaussianProcessRegression::EvidencePosteriorStamp
+GaussianProcessRegression::evidencePosteriorStamp() const noexcept
+{
+    std::uint64_t hash = 14695981039346656037ULL;
+    const auto mix_bytes = [&hash](const void* data, std::size_t size) {
+        const auto* bytes = static_cast<const unsigned char*>(data);
+        for (std::size_t i = 0; i < size; ++i) {
+            hash ^= static_cast<std::uint64_t>(bytes[i]);
+            hash *= 1099511628211ULL;
+        }
+    };
+    const auto mix_double = [&mix_bytes](double value) {
+        if (value == 0.0) value = 0.0;
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        mix_bytes(&bits, sizeof(bits));
+    };
+    const auto mix_int = [&mix_bytes](std::uint64_t value) {
+        mix_bytes(&value, sizeof(value));
+    };
+
+    mix_double(sigma2);
+    mix_double(jitter_sigma2);
+    mix_double(y_mean_);
+    mix_double(y_scale_);
+    mix_int(static_cast<std::uint64_t>(y_mean_frozen_ ? 1 : 0));
+    mix_int(
+        static_cast<std::uint64_t>(theta_includes_likelihood_noise_ ? 1 : 0));
+    mix_double(lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0);
+    mix_double(const_cov_fun != nullptr ? const_cov_fun->getConstSigma2()
+                                        : 0.0);
+    if (sexpat_cov_func != nullptr) {
+        mix_double(sexpat_cov_func->getMagnSigma2());
+        const auto& ls = sexpat_cov_func->getLengthScaleRef();
+        mix_int(static_cast<std::uint64_t>(ls.size()));
+        for (Eigen::Index i = 0; i < ls.size(); ++i)
+            mix_double(*(ls.data() + i));
+        mix_int(static_cast<std::uint64_t>(
+            sexpat_cov_func->useLogNormalMagnPrior() ? 1 : 0));
+        mix_int(static_cast<std::uint64_t>(
+            sexpat_cov_func->hasHierarchicalPrior() ? 1 : 0));
+        const auto& mu = sexpat_cov_func->hierarchicalPriorMu();
+        mix_int(static_cast<std::uint64_t>(mu.size()));
+        for (Eigen::Index i = 0; i < mu.size(); ++i) {
+            mix_double(mu(i));
+            mix_double(sexpat_cov_func->hierarchicalPriorVariance(i));
+        }
+    }
+    mix_int(static_cast<std::uint64_t>(uncertainty_mode_));
+    mix_int(static_cast<std::uint64_t>(use_zbl_prior_mean_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(use_ff_prior_mean_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(use_ls_prior_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(use_psis_laplace_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(
+        psis_laplace_opts_.deterministic_axial_grid ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(use_delta_method_ ? 1 : 0));
+    mix_double(delta_uh_min_diag_);
+    mix_double(delta_max_ratio_);
+    mix_int(static_cast<std::uint64_t>(rff_features_));
+    mix_int(static_cast<std::uint64_t>(rff_features_requested_));
+    mix_int(static_cast<std::uint64_t>(rff_auto_ ? 1 : 0));
+    mix_double(rff_force_tol_fraction_);
+    mix_int(static_cast<std::uint64_t>(use_hssvd_backend_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(use_alpha_k_predict_mean_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(use_alpha_k_laplace_mean_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(use_precision_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(variance_convention_));
+    mix_int(static_cast<std::uint64_t>(model_profile_));
+    mix_int(static_cast<std::uint64_t>(disable_output_normalization_ ? 1 : 0));
+    mix_int(static_cast<std::uint64_t>(prior_mean_statistic_));
+    mix_int(static_cast<std::uint64_t>(output_scale_floor_ ? 1 : 0));
+    mix_double(robust_nu_);
+    mix_int(static_cast<std::uint64_t>(principled_nugget_ ? 1 : 0));
+    mix_double(kappa_max_);
+    mix_int(static_cast<std::uint64_t>(scg_opt_settings.map_prior_weight_mode));
+    return EvidencePosteriorStamp{evidence_posterior_version_, hash};
 }
 
 GaussianProcessRegression::RefitRestorePoint
@@ -1698,6 +1796,7 @@ GaussianProcessRegression::retainRefitState() const
     point.active_parameters_ = scg_opt_settings.active_parameters;
     point.layered_rff_ =
         rff_features_ > 0 && !rff_replaces_exact_ && rff_model_.isBuilt();
+    point.evidence_posterior_version_ = evidence_posterior_version_;
     return point;
 }
 
@@ -1732,6 +1831,7 @@ void GaussianProcessRegression::restoreRefitState(
         !zblPriorMeanActive()) {
         buildRFFModel(rows, rff_features_requested_);
     }
+    evidence_posterior_version_ = point.evidence_posterior_version_;
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
@@ -1759,6 +1859,7 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
         sigma2 = trainingToPhysicalNoiseVariance(noise);
         lik_gaussian->setSigma2(noise);
     }
+    invalidateEvidencePosteriorVersion();
 }
 
 void GaussianProcessRegression::setInternalCoordinateChart(
@@ -1771,6 +1872,7 @@ void GaussianProcessRegression::setInternalCoordinateChart(
     }
     sexpat_cov_func->setManifoldChart(std::move(chart), length_scale);
     configureExactCompositeKernel();
+    invalidateEvidencePosteriorVersion();
 }
 
 void GaussianProcessRegression::configureExactCompositeKernel()
@@ -1842,14 +1944,17 @@ void GaussianProcessRegression::setGeodesicHeatPrior(
         configureExactCompositeKernel();
     else
         restoreBaseKernelExecutionConfig();
+    invalidateEvidencePosteriorVersion();
 }
 
 void GaussianProcessRegression::clearGeodesicHeatPrior()
 {
     if (sexpat_cov_func)
         setGeodesicHeatPrior(nullptr);
-    else
+    else {
         restoreBaseKernelExecutionConfig();
+        invalidateEvidencePosteriorVersion();
+    }
 }
 
 double GaussianProcessRegression::fitGeodesicHeatPrior(

@@ -935,6 +935,7 @@ void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
         active_posterior_.reset();
         active_kernel_evidence_.clear();
         ++factor_epoch_;
+        invalidateEvidencePosteriorVersion();
     }
     environment_residuals_ = enabled;
     if (enabled) active_posterior_refits_ = true;
@@ -1110,6 +1111,7 @@ void GaussianProcessRegression::advanceActivePosteriorEpoch()
     // to that background; selection changes still miss the subset-ID key.
     if (variance_subset_epoch_ == factor_epoch_) ++variance_subset_epoch_;
     ++factor_epoch_;
+    invalidateEvidencePosteriorVersion();
 }
 
 bool GaussianProcessRegression::canConditionActivePosterior(

@@ -2267,7 +2267,9 @@ NB_MODULE(_core, m) {
       .def(
           "rows_agree",
           [](gpr::GaussianProcessRegression &self, const gpr::Observation &rows,
-             ConvergenceNormType force_norm, double evidence_spent) {
+             ConvergenceNormType force_norm, double evidence_spent,
+             std::optional<std::pair<std::uint64_t, std::uint64_t>>
+                 posterior_state_version) {
             if (self.getAlpha().size() <= 0)
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
@@ -2283,6 +2285,13 @@ NB_MODULE(_core, m) {
                             "coordinate count, matched finite R/E/G rows and "
                             "a non-negative evidence_spent");
             }
+            const auto stamp = self.evidencePosteriorStamp();
+            const auto current_version =
+                std::make_pair(stamp.version, stamp.parameter_hash);
+            if (posterior_state_version.has_value() &&
+                *posterior_state_version != current_version) {
+              evidence_spent = 0.0;
+            }
             double evidence_nats = 0.0;
             gpr::GaussianProcessRegression::MeasuredRowVerdict verdict;
             {
@@ -2295,15 +2304,26 @@ NB_MODULE(_core, m) {
             nb::dict out;
             out["verdict"] = verdict;
             out["evidence_nats"] = evidence_nats;
+            out["posterior_state_version"] = current_version;
             return out;
           },
           "rows"_a, "force_norm"_a = ConvergenceNormType::L2_NORM,
-          "evidence_spent"_a = 0.0,
+          "evidence_spent"_a = 0.0, "posterior_state_version"_a = nb::none(),
           "Judge measured rows (R, E and G) against the fitted posterior. "
           "The evidence of the rows is added to evidence_spent, the "
-          "evidence the caller has already charged since the last fit; "
-          "returns the verdict and the running total in nats. Unbounded "
-          "evidence makes the total +inf, which stays contradicted.")
+          "evidence the caller has already charged since the last fit, unless "
+          "posterior_state_version differs from the current posterior stamp; "
+          "returns the verdict, the running total in nats, and the current "
+          "posterior_state_version. Unbounded evidence makes the total +inf, "
+          "which stays contradicted.")
+      .def(
+          "posterior_state_version",
+          [](const gpr::GaussianProcessRegression &self) {
+            const auto stamp = self.evidencePosteriorStamp();
+            return std::make_pair(stamp.version, stamp.parameter_hash);
+          },
+          "Monotonic version and parameter hash identifying the current "
+          "posterior state for evidence tracking.")
       .def(
           "calibrate_forces",
           [](gpr::GaussianProcessRegression &self,
@@ -2681,12 +2701,26 @@ NB_MODULE(_core, m) {
           "set_noise_sigma2",
           [](gpr::GaussianProcessRegression &gp, double sigma2) {
             gp.getLikGaussian().setSigma2(sigma2);
+            gp.invalidateEvidencePosteriorVersion();
+            if (gp.getAlpha().size() > 0 &&
+                gp.fullFitObservations().R.rows() > 0 &&
+                dynamic_cast<const gpr::StudentTProcessRegression *>(&gp) ==
+                    nullptr) {
+              gp.updateModelWithFullData(gp.fullFitObservations());
+            }
           },
           "sigma2"_a)
       .def(
           "set_magn_sigma2",
           [](gpr::GaussianProcessRegression &gp, double magn_sigma2) {
             gp.getSexpAtCovarianceFunction().setMagnSigma2(magn_sigma2);
+            gp.invalidateEvidencePosteriorVersion();
+            if (gp.getAlpha().size() > 0 &&
+                gp.fullFitObservations().R.rows() > 0 &&
+                dynamic_cast<const gpr::StudentTProcessRegression *>(&gp) ==
+                    nullptr) {
+              gp.updateModelWithFullData(gp.fullFitObservations());
+            }
           },
           "magn_sigma2"_a, "Seed the Sexpat signal variance.")
       .def(
@@ -2706,6 +2740,13 @@ NB_MODULE(_core, m) {
               throw std::invalid_argument("length scale count mismatch");
             for (Eigen::Index i = 0; i < ref.size(); ++i)
               ref(i) = ls[static_cast<std::size_t>(i)];
+            gp.invalidateEvidencePosteriorVersion();
+            if (gp.getAlpha().size() > 0 &&
+                gp.fullFitObservations().R.rows() > 0 &&
+                dynamic_cast<const gpr::StudentTProcessRegression *>(&gp) ==
+                    nullptr) {
+              gp.updateModelWithFullData(gp.fullFitObservations());
+            }
           },
           "length_scales"_a, "Set the Sexpat length scales, one per pair type.")
       .def(

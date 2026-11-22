@@ -170,6 +170,7 @@ bool GaussianProcessRegression::conditionOnHyperparameterPosterior(
     pending_hyperparameter_posterior_ = posterior;
     laplace_posterior_.reset();
     ++laplace_model_revision_;
+    invalidateEvidencePosteriorVersion();
     return true;
 }
 

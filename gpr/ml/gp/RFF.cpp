@@ -53,6 +53,7 @@ void GaussianProcessRegression::buildRFFModel(const Observation& training_data,
                      rff_noise_e, rff_noise_g);
     PhaseTimers::notePeak("rff_build");
     rff_features_ = D_rff;
+    invalidateEvidencePosteriorVersion();
 }
 
 void GaussianProcessRegression::calculatePotentialRFF(Observation& image1)

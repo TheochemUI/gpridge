@@ -248,6 +248,7 @@ void GaussianProcessRegression::setAtomicEnvironmentModel(bool enabled)
     clearModeRefitHint();
     has_been_optimized_ = false;
     ++factor_epoch_;
+    invalidateEvidencePosteriorVersion();
 }
 
 bool GaussianProcessRegression::atomicEnvironmentPosteriorBuilt() const
@@ -310,6 +311,7 @@ void GaussianProcessRegression::restoreAtomicEnvironmentParameterState(
     invalidateLikelihoodNoiseDependentState();
     atomic_environment_parameter_species_ = state.species;
     atomic_environment_parameters_ = state.theta;
+    invalidateEvidencePosteriorVersion();
 }
 
 void GaussianProcessRegression::fitAtomicEnvironmentModel(
@@ -318,6 +320,7 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     detail::requireJointTrainingObservation(observations,
                                             "atomic environment model");
     invalidateLikelihoodNoiseDependentState();
+    invalidateEvidencePosteriorVersion();
     active_posterior_.reset();
     pending_hyperparameter_posterior_ = {};
     fitted_hyperparameter_density_.reset();

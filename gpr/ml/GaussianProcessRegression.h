@@ -553,6 +553,22 @@ public:
         const Observation& rows, ConvergenceNormType force_norm,
         double extra_trial_variance_factor, double evidence_spent,
         double& evidence_total);
+    struct EvidencePosteriorStamp {
+        std::uint64_t version = 0;
+        std::uint64_t parameter_hash = 0;
+        bool operator==(const EvidencePosteriorStamp&) const noexcept = default;
+        bool operator!=(const EvidencePosteriorStamp&) const noexcept = default;
+    };
+    [[nodiscard]] std::uint64_t evidencePosteriorVersion() const noexcept
+    {
+        return evidence_posterior_version_;
+    }
+    void invalidateEvidencePosteriorVersion() noexcept
+    {
+        ++evidence_posterior_version_;
+    }
+    [[nodiscard]] EvidencePosteriorStamp evidencePosteriorStamp()
+        const noexcept;
     /// Fitted hyperparameters installed from outside the optimizer, e.g. a
     /// seed kernel handed over by the band that produced the training rows.
     void markHyperparametersFitted() noexcept
@@ -611,6 +627,9 @@ public:
     /// only if NLML and geometry LOO improve.
     void setAdditivePairResiduals(bool enabled) noexcept
     {
+        if (additive_pair_residuals_ != enabled) {
+            invalidateEvidencePosteriorVersion();
+        }
         additive_pair_residuals_ = enabled;
         // The correction lives in the active refit, as for SOAP.
         if (enabled) active_posterior_refits_ = true;
@@ -1307,7 +1326,10 @@ public:
     /// for the reference path (not yet wired).
     void setUncertaintyMode(UncertaintyMode mode)
     {
-        uncertainty_mode_ = mode;
+        if (uncertainty_mode_ != mode) {
+            uncertainty_mode_ = mode;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     UncertaintyMode getUncertaintyMode() const
     {
@@ -1347,7 +1369,10 @@ public:
     /// Enable the alpha-K contraction for MAP mean prediction.
     void setUseAlphaKPredictMean(bool use) noexcept
     {
-        use_alpha_k_predict_mean_ = use;
+        if (use_alpha_k_predict_mean_ != use) {
+            use_alpha_k_predict_mean_ = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getUseAlphaKPredictMean() const noexcept
     {
@@ -1357,7 +1382,10 @@ public:
     /// Enable the alpha-K contraction for Laplace-mixture mean prediction.
     void setUseAlphaKLaplaceMean(bool use) noexcept
     {
-        use_alpha_k_laplace_mean_ = use;
+        if (use_alpha_k_laplace_mean_ != use) {
+            use_alpha_k_laplace_mean_ = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getUseAlphaKLaplaceMean() const noexcept
     {
@@ -1514,7 +1542,10 @@ public:
     // opt out explicitly; this is a runtime knob, not an envvar.
     void setHssvdBackend(bool enabled) noexcept
     {
-        use_hssvd_backend_ = enabled;
+        if (use_hssvd_backend_ != enabled) {
+            use_hssvd_backend_ = enabled;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getHssvdBackend() const noexcept
     {
@@ -1526,7 +1557,10 @@ public:
     }
     void setHssvdObjectiveContractions(bool enabled) noexcept
     {
-        use_hssvd_objective_contractions_ = enabled;
+        if (use_hssvd_objective_contractions_ != enabled) {
+            use_hssvd_objective_contractions_ = enabled;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getHssvdObjectiveContractions() const noexcept
     {
@@ -1534,7 +1568,11 @@ public:
     }
     void setHssvdDualChopTolerance(double tol) noexcept
     {
-        hssvd_dual_chop_tol_ = (tol > 0.0 && tol < 1.0) ? tol : 0.0;
+        const double clamped = (tol > 0.0 && tol < 1.0) ? tol : 0.0;
+        if (hssvd_dual_chop_tol_ != clamped) {
+            hssvd_dual_chop_tol_ = clamped;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] double getHssvdDualChopTolerance() const noexcept
     {
@@ -1542,7 +1580,11 @@ public:
     }
     void setHssvdDualRandomizedSketch(int sketch_size) noexcept
     {
-        hssvd_dual_randomized_sketch_ = sketch_size > 0 ? sketch_size : 0;
+        const int clamped = sketch_size > 0 ? sketch_size : 0;
+        if (hssvd_dual_randomized_sketch_ != clamped) {
+            hssvd_dual_randomized_sketch_ = clamped;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] int getHssvdDualRandomizedSketch() const noexcept
     {
@@ -1550,7 +1592,10 @@ public:
     }
     void setHssvdDualLapackRrr(bool enabled) noexcept
     {
-        hssvd_dual_lapack_rrr_ = enabled;
+        if (hssvd_dual_lapack_rrr_ != enabled) {
+            hssvd_dual_lapack_rrr_ = enabled;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getHssvdDualLapackRrr() const noexcept
     {
@@ -1561,7 +1606,11 @@ public:
     // doi:10.18637/jss.v072.i01). 0 disables the local active-set path.
     void setHssvdLocalActiveSetSize(int size) noexcept
     {
-        hssvd_local_active_set_size_ = size > 0 ? size : 0;
+        const int clamped = size > 0 ? size : 0;
+        if (hssvd_local_active_set_size_ != clamped) {
+            hssvd_local_active_set_size_ = clamped;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] int getHssvdLocalActiveSetSize() const noexcept
     {
@@ -1572,7 +1621,11 @@ public:
     // acquisition scoring can be localized without changing dimer rotation.
     void setHssvdLocalPosteriorActiveSetSize(int size) noexcept
     {
-        hssvd_local_posterior_active_set_size_ = size > 0 ? size : 0;
+        const int clamped = size > 0 ? size : 0;
+        if (hssvd_local_posterior_active_set_size_ != clamped) {
+            hssvd_local_posterior_active_set_size_ = clamped;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] int getHssvdLocalPosteriorActiveSetSize() const noexcept
     {
@@ -1595,7 +1648,10 @@ public:
     // the forces. Config-routed, not an envvar.
     void setDisableOutputNormalization(bool d) noexcept
     {
-        disable_output_normalization_ = d;
+        if (disable_output_normalization_ != d) {
+            disable_output_normalization_ = d;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     /// The constant the GP reverts to away from its data. The mean of the
     /// residual energies lets a surrogate relaxation find lower energy in
@@ -1606,7 +1662,10 @@ public:
     /// and the acquisition measures the boundary.
     void setPriorMeanStatistic(PriorMeanStatistic statistic) noexcept
     {
-        prior_mean_statistic_ = statistic;
+        if (prior_mean_statistic_ != statistic) {
+            prior_mean_statistic_ = statistic;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] PriorMeanStatistic priorMeanStatistic() const noexcept
     {
@@ -1627,7 +1686,10 @@ public:
     /// collapsing scale only. Default off.
     void setOutputScaleFloor(bool enabled) noexcept
     {
-        output_scale_floor_ = enabled;
+        if (output_scale_floor_ != enabled) {
+            output_scale_floor_ = enabled;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool outputScaleFloor() const noexcept
     {
@@ -1674,6 +1736,7 @@ public:
         bool has_been_optimized_ = false;
         std::vector<bool> active_parameters_;
         bool layered_rff_ = false;
+        std::uint64_t evidence_posterior_version_ = 0;
     };
     /// Throws std::logic_error for a model whose refit this cannot undo: the
     /// atomic-environment model and a manifold-chart kernel.
@@ -1693,6 +1756,7 @@ public:
     {
         population_prior_ = std::move(prior);
         population_prior_reported_ = false;
+        invalidateEvidencePosteriorVersion();
     }
     [[nodiscard]] const priors::PopulationPrior& populationPrior()
         const noexcept
@@ -1707,7 +1771,10 @@ public:
                               const Eigen::VectorXd& ls_k, double own_s2_log);
     void setUseLsPrior(bool use) noexcept
     {
-        use_ls_prior_ = use;
+        if (use_ls_prior_ != use) {
+            use_ls_prior_ = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getUseLsPrior() const noexcept
     {
@@ -1717,6 +1784,9 @@ public:
     /// the half-Student-t or half-Cauchy magnitude prior.
     void setUseLogNormalMagnPrior(bool use) noexcept
     {
+        if (useLogNormalMagnPrior() != use) {
+            invalidateEvidencePosteriorVersion();
+        }
         scg_opt_settings.map_use_lognormal_magn_prior = use;
         if (sexpat_cov_func) sexpat_cov_func->setUseLogNormalMagnPrior(use);
     }
@@ -1734,7 +1804,10 @@ public:
     /// between "static" and "barely moving").
     void setLengthScaleSeedChemicalFloor(bool enabled) noexcept
     {
-        ls_seed_chemical_floor_ = enabled;
+        if (ls_seed_chemical_floor_ != enabled) {
+            ls_seed_chemical_floor_ = enabled;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getLengthScaleSeedChemicalFloor() const noexcept
     {
@@ -1749,7 +1822,11 @@ public:
     /// Gaussian likelihood).
     void setRobustNu(double nu) noexcept
     {
-        robust_nu_ = std::isfinite(nu) && nu > 0.0 ? nu : 0.0;
+        const double normalized = std::isfinite(nu) && nu > 0.0 ? nu : 0.0;
+        if (robust_nu_ != normalized) {
+            robust_nu_ = normalized;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] double robustNu() const noexcept
     {
@@ -1872,7 +1949,10 @@ public:
     }
     void setPrincipledNugget(bool use) noexcept
     {
-        principled_nugget_ = use;
+        if (principled_nugget_ != use) {
+            principled_nugget_ = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getPrincipledNugget() const noexcept
     {
@@ -1883,7 +1963,10 @@ public:
     // 0 (or <=1) selects detail::principledKappaMaxDefault() at the call site.
     void setKappaMax(double kappa_max) noexcept
     {
-        kappa_max_ = kappa_max;
+        if (kappa_max_ != kappa_max) {
+            kappa_max_ = kappa_max;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] double getKappaMax() const noexcept
     {
@@ -1892,6 +1975,9 @@ public:
 
     void setUseZBLPriorMean(bool use)
     {
+        if (use_zbl_prior_mean_ != use) {
+            invalidateEvidencePosteriorVersion();
+        }
         use_zbl_prior_mean_ = use;
         configureZBLPriorMean(atoms_config);
     }
@@ -1905,6 +1991,9 @@ public:
     /// flags are set so the residual is not ZBL+Morse stacked.
     void setUseFFPriorMean(bool use)
     {
+        if (use_ff_prior_mean_ != use) {
+            invalidateEvidencePosteriorVersion();
+        }
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
     }
@@ -1972,7 +2061,10 @@ public:
     /// Cholesky decomps + a Pareto k_hat reliability check.
     void setUsePsisLaplace(bool use) noexcept
     {
-        use_psis_laplace_ = use;
+        if (use_psis_laplace_ != use) {
+            use_psis_laplace_ = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getUsePsisLaplace() const noexcept
     {
@@ -1988,7 +2080,10 @@ public:
     /// GPstuff INLA mode 0).
     void setUsePsisDeterministicGrid(bool use) noexcept
     {
-        psis_laplace_opts_.deterministic_axial_grid = use;
+        if (psis_laplace_opts_.deterministic_axial_grid != use) {
+            psis_laplace_opts_.deterministic_axial_grid = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getUsePsisDeterministicGrid() const noexcept
     {
@@ -2006,7 +2101,10 @@ public:
     /// PSIS sampling burst is skipped entirely.
     void setUseDeltaMethod(bool use) noexcept
     {
-        use_delta_method_ = use;
+        if (use_delta_method_ != use) {
+            use_delta_method_ = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool getUseDeltaMethod() const noexcept
     {
@@ -2034,7 +2132,10 @@ public:
     /// when both are set to 0.
     void setDeltaUHMinDiag(double v) noexcept
     {
-        delta_uh_min_diag_ = v;
+        if (delta_uh_min_diag_ != v) {
+            delta_uh_min_diag_ = v;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] double getDeltaUHMinDiag() const noexcept
     {
@@ -2042,7 +2143,10 @@ public:
     }
     void setDeltaMaxRatio(double v) noexcept
     {
-        delta_max_ratio_ = v;
+        if (delta_max_ratio_ != v) {
+            delta_max_ratio_ = v;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] double getDeltaMaxRatio() const noexcept
     {
@@ -2079,6 +2183,9 @@ public:
             throw std::invalid_argument(
                 "rff feature count must be non-negative");
         }
+        if (rff_features_requested_ != D_rff || rff_auto_) {
+            invalidateEvidencePosteriorVersion();
+        }
         rff_features_requested_ = D_rff;
         rff_auto_ = false;
     }
@@ -2097,6 +2204,10 @@ public:
             force_tol_fraction >= 1.0) {
             throw std::invalid_argument(
                 "rff force tolerance fraction must be in [0, 1)");
+        }
+        if (rff_force_tol_fraction_ != force_tol_fraction ||
+            rff_features_requested_ != 0 || !rff_auto_) {
+            invalidateEvidencePosteriorVersion();
         }
         rff_force_tol_fraction_ = force_tol_fraction;
         rff_features_requested_ = 0;
@@ -2142,7 +2253,11 @@ public:
     /// queries of one factor epoch that select the same configurations.
     void setVarianceSubsetConfigurations(int configurations) noexcept
     {
-        variance_subset_configurations_ = std::max(0, configurations);
+        const int clamped = std::max(0, configurations);
+        if (variance_subset_configurations_ != clamped) {
+            variance_subset_configurations_ = clamped;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     /// The configurations the subset posterior conditions on, chosen by
     /// the caller (the search footprint: every configuration the search
@@ -2151,7 +2266,10 @@ public:
     /// The dimer supplies its search footprint as the subset.
     void setVarianceSubsetFootprint(bool enabled) noexcept
     {
-        variance_subset_footprint_ = enabled;
+        if (variance_subset_footprint_ != enabled) {
+            variance_subset_footprint_ = enabled;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool varianceSubsetFootprint() const noexcept
     {
@@ -2161,7 +2279,10 @@ public:
     {
         std::sort(ids.begin(), ids.end());
         ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-        variance_subset_forced_ids_ = std::move(ids);
+        if (variance_subset_forced_ids_ != ids) {
+            variance_subset_forced_ids_ = std::move(ids);
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] const std::vector<int>& varianceSubsetConfigurationIds()
         const noexcept
@@ -2272,7 +2393,10 @@ public:
     void setHyperparameterObjectiveMode(
         HyperparameterObjectiveMode mode) noexcept
     {
-        hyperparameter_objective_mode_ = mode;
+        if (hyperparameter_objective_mode_ != mode) {
+            hyperparameter_objective_mode_ = mode;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] HyperparameterObjectiveMode getHyperparameterObjectiveMode()
         const noexcept
@@ -2435,8 +2559,11 @@ public:
     }
     void setResidualDiagonalCorrectionForTesting(bool use, double eps) noexcept
     {
-        use_correction_ = use;
-        correction_eps_ = eps;
+        if (use_correction_ != use || correction_eps_ != eps) {
+            use_correction_ = use;
+            correction_eps_ = eps;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     /// Makes evaluateNlmlHessianVector fail while
     /// exactNlmlHessianVectorAvailable() stays true.
@@ -2687,14 +2814,20 @@ public:
     }
     void setHssvdVarianceCalibrationFactorForTesting(double factor) noexcept
     {
-        hssvd_variance_calibration_factor_ = factor;
+        if (hssvd_variance_calibration_factor_ != factor) {
+            hssvd_variance_calibration_factor_ = factor;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     // Sets y_scale_ alone, without the validation of restoreOutputTransform
     // and without invalidating the factor, so a report can be asked for at a
     // scale no fit produces.
     void setOutputScaleForTesting(double scale) noexcept
     {
-        y_scale_ = scale;
+        if (y_scale_ != scale) {
+            y_scale_ = scale;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     // Training-unit variance to physical units, y_scale^2 times the LOO
     // calibration. A +inf entry (uncertified) stays +inf: a factor that
@@ -2823,11 +2956,17 @@ public:
     /// Cartesian joint-block assembly.
     void setDescriptorPredictor(bool enabled) noexcept
     {
-        descriptor_predictor_enabled_ = enabled;
+        if (descriptor_predictor_enabled_ != enabled) {
+            descriptor_predictor_enabled_ = enabled;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     void setVarianceConvention(VarianceConvention convention) noexcept
     {
-        variance_convention_ = convention;
+        if (variance_convention_ != convention) {
+            variance_convention_ = convention;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] VarianceConvention varianceConvention() const noexcept
     {
@@ -3846,7 +3985,10 @@ public:
     /// changes.
     void setUsePrecisionMatrix(bool use)
     {
-        use_precision_ = use;
+        if (use_precision_ != use) {
+            use_precision_ = use;
+            invalidateEvidencePosteriorVersion();
+        }
     }
     [[nodiscard]] bool usePrecisionMatrix() const noexcept
     {
@@ -4139,6 +4281,7 @@ public:
     void setSVGDConfig(const laplace::SteinVariationalConfig& cfg) noexcept
     {
         svgd_config_ = cfg;
+        invalidateEvidencePosteriorVersion();
     }
     [[nodiscard]] const laplace::SteinVariationalConfig& getSVGDConfig()
         const noexcept
@@ -5256,6 +5399,7 @@ protected:
     [[nodiscard]] const Eigen::VectorXd& trainingInverseDiagonalInFactorLayout()
         const;
     [[nodiscard]] Eigen::VectorXd trainingCholeskyDiagonal() const;
+    std::uint64_t evidence_posterior_version_ = 0;
 };
 
 } /* namespace gpr */

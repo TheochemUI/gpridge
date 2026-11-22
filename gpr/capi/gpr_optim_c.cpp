@@ -350,6 +350,25 @@ static int guard_model(const char* function, gpr_model_t model)
     return fail(GPR_ERR_NULL_HANDLE, message.c_str());
 }
 
+static void reset_model_evidence(gpr_model_t model) noexcept
+{
+    if (!model) return;
+    model->evidence_spent = 0.0;
+    model->evidence_stamp =
+        model->model ? model->model->evidencePosteriorStamp()
+                     : gpr::GaussianProcessRegression::EvidencePosteriorStamp{};
+}
+
+static void sync_model_evidence_for_posterior(gpr_model_t model) noexcept
+{
+    if (!model || !model->model) return;
+    const auto current = model->model->evidencePosteriorStamp();
+    if (model->evidence_stamp != current) {
+        model->evidence_spent = 0.0;
+        model->evidence_stamp = current;
+    }
+}
+
 static int guard_bq(const char* function, gpr_bq_t bq)
 {
     if (!bq) return fail_in(function, GPR_ERR_NULL_HANDLE);
@@ -1262,7 +1281,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
     model->initialized = true;
     model->trained = false;
-    model->evidence_spent = 0.0;
+    reset_model_evidence(model);
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1299,7 +1318,7 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
     model->training_data = std::move(obs);
     model->n_coords = n_coords;
     model->trained = true;
-    model->evidence_spent = 0.0;
+    reset_model_evidence(model);
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1404,7 +1423,7 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
     model->model->setHyperparameters(combined, model->atoms_config);
     model->model->optimize(combined);
     model->training_data = std::move(combined);
-    model->evidence_spent = 0.0;
+    reset_model_evidence(model);
 
     return GPR_SUCCESS;
     GPR_CATCH
@@ -1837,7 +1856,7 @@ int gpr_model_train_marginal_likelihood_checked(
     model->training_data = std::move(observation);
     model->n_coords = n_coords;
     model->trained = true;
-    model->evidence_spent = 0.0;
+    reset_model_evidence(model);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -1950,7 +1969,7 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
                         .c_str());
     }
     model->training_data = std::move(obs);
-    model->evidence_spent = 0.0;
+    reset_model_evidence(model);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -1988,6 +2007,7 @@ int gpr_model_rows_agree_checked(gpr_model_t model, const double* R,
     for (int i = 0; i < n_rows; ++i)
         rows.E(i, 0) = E[i];
     rows.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_rows, n_coords);
+    sync_model_evidence_for_posterior(model);
     double evidence_total = 0.0;
     // calculateVarianceDispatched already reports calibrated variance. This
     // binding has no dimer-trial multiplier to apply on top of it.
@@ -3125,6 +3145,12 @@ int gpr_model_set_lengthscales(gpr_model_t model, const double* values,
     for (int i = 0; i < n_values; ++i) {
         *(ls.data() + i) = values[i];
     }
+    model->model->invalidateEvidencePosteriorVersion();
+    if (model->trained && model->type == GPR_MODEL_GP &&
+        model->training_data.R.rows() > 0) {
+        model->model->updateModelWithFullData(model->training_data);
+    }
+    reset_model_evidence(model);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -3149,6 +3175,12 @@ int gpr_model_set_magn_sigma2(gpr_model_t model, double value)
 
     auto& sexpat = model->model->getSexpAtCovarianceFunction();
     sexpat.setMagnSigma2(value);
+    model->model->invalidateEvidencePosteriorVersion();
+    if (model->trained && model->type == GPR_MODEL_GP &&
+        model->training_data.R.rows() > 0) {
+        model->model->updateModelWithFullData(model->training_data);
+    }
+    reset_model_evidence(model);
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -3179,6 +3211,10 @@ int gpr_model_set_sigma2(gpr_model_t model, double value)
         return fail(GPR_ERR_INVALID_ARG,
                     "sigma2 must be finite and greater than zero");
     }
+    if (update != gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Unchanged) {
+        reset_model_evidence(model);
+    }
     return GPR_SUCCESS;
     GPR_CATCH
 }
@@ -3201,6 +3237,8 @@ int gpr_model_set_rff_features(gpr_model_t model, int n_features,
     } else {
         model->model->setRFFFeaturesRequested(n_features);
     }
+    model->model->invalidateEvidencePosteriorVersion();
+    reset_model_evidence(model);
     return GPR_SUCCESS;
     GPR_CATCH
 }

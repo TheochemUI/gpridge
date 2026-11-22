@@ -19,6 +19,7 @@ StudentTProcessRegression::StudentTProcessRegression()
 
 void StudentTProcessRegression::setHyperpriorParameters(double a, double b)
 {
+    if (hp_a_ != a || hp_b_ != b) invalidateEvidencePosteriorVersion();
     hp_a_ = a;
     hp_b_ = b;
 }

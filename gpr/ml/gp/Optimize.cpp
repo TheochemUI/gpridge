@@ -975,11 +975,15 @@ bool GaussianProcessRegression::appendFixedHyperparameters(
 
     struct RequireAppend {
         bool& flag;
+        std::uint64_t& version;
+        std::uint64_t saved_version;
         ~RequireAppend()
         {
             flag = false;
+            version = saved_version;
         }
-    } require{require_factor_append_};
+    } require{require_factor_append_, evidence_posterior_version_,
+              evidence_posterior_version_};
     const Observation previous_observation = full_fit_observations_;
     require_factor_append_ = true;
     try {
@@ -1024,11 +1028,14 @@ GaussianProcessRegression::calibrateHeldOutForces(
     struct RestoreVarianceConvention {
         GaussianProcessRegression& model;
         VarianceConvention saved;
+        std::uint64_t saved_evidence_version;
         ~RestoreVarianceConvention()
         {
             model.setVarianceConvention(saved);
+            model.evidence_posterior_version_ = saved_evidence_version;
         }
-    } restore_variance{*this, varianceConvention()};
+    } restore_variance{*this, varianceConvention(),
+                       evidence_posterior_version_};
     setVarianceConvention(VarianceConvention::Latent);
     Observation variance;
     variance.R = held_out.R;
@@ -4132,6 +4139,7 @@ void GaussianProcessRegression::updateModelWithFullData(
 #endif
     ++full_data_rebuilds_for_testing_;
     ++factor_epoch_;
+    if (!require_factor_append_) invalidateEvidencePosteriorVersion();
     aux::AuxiliaryFunctionality aux_func;
 
     if (this->report_level >= 2) {
@@ -4334,6 +4342,7 @@ void GaussianProcessRegression::updateConfiguration(
     ++laplace_model_revision_;
     laplace_posterior_.reset();
     invalidateObjectiveStationarityHessian();
+    invalidateEvidencePosteriorVersion();
 }
 
 void GaussianProcessRegression::optimizeFactorized(

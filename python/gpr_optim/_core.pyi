@@ -613,7 +613,9 @@ class GaussianProcessRegression:
         rows: Observation,
         force_norm: ConvergenceNorm = ConvergenceNorm.L2,
         evidence_spent: float = 0.0,
+        posterior_state_version: tuple[int, int] | None = None,
     ) -> dict[str, Any]: ...
+    def posterior_state_version(self) -> tuple[int, int]: ...
     def calibrate_forces(
         self, held_out: Observation, nominal_probability: float
     ) -> dict[str, Any]: ...

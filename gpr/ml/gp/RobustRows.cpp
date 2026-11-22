@@ -102,6 +102,7 @@ bool GaussianProcessRegression::updateRobustRowWeights(
     robust_z2_ = z2;
     robust_extra_ = extra;
     lik_gaussian->setGeometryExtraNoise(full_observation.R, extra);
+    if (changed) invalidateEvidencePosteriorVersion();
     if (report_level >= 1) {
         Eigen::Index downweighted = 0;
         for (Eigen::Index g = 0; g < n_geom; ++g)

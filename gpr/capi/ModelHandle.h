@@ -27,6 +27,7 @@ struct gpr_model_s {
     /// Evidence, in nats, that rows judged by gpr_model_rows_agree_checked
     /// have cost since the last hyperparameter fit.
     double evidence_spent = 0.0;
+    gpr::GaussianProcessRegression::EvidencePosteriorStamp evidence_stamp{};
 };
 
 #endif  // GPR_CAPI_MODEL_HANDLE_H
