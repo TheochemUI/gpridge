@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-record="$(/usr/bin/mktemp)"
-temporary="$(/usr/bin/mktemp -d)"
+record="$(mktemp)"
+temporary="$(mktemp -d)"
 trap 'rm -f "${record}"; rm -rf "${temporary}"' EXIT
 export GPR_FIXTURE_MKTEMP_RECORD="${record}"
 
@@ -12,12 +12,20 @@ mktemp()
     if [[ "${1:-}" == */.older-unified-params.bin.tmp.XXXXXX ]]; then
         dirname "${1}" >"${GPR_FIXTURE_MKTEMP_RECORD}"
     fi
-    /usr/bin/mktemp "$@"
+    command mktemp "$@"
 }
 export -f mktemp
 
 output="${temporary}/older-unified-params.bin"
 cp "${repo_root}/tests/data/older-unified-params.bin" "${output}"
+
+"${repo_root}/tests/data/generate_older_unified_params_fixture.sh" --check
+default_tmp_dir="$(cat "${record}")"
+if [[ "${default_tmp_dir}" == "${repo_root}/tests/data" ]]; then
+    echo "fixture check used repository data directory for temp output" >&2
+    exit 1
+fi
+
 "${repo_root}/tests/data/generate_older_unified_params_fixture.sh" \
     --check "--output=${output}"
 

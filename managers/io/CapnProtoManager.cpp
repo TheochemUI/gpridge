@@ -5,6 +5,10 @@
 #include "CapnProtoManager.h"
 
 #include <capnp/any.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "gpr/Enums.h"
 #include "schema/gprd_params.capnp.h"
