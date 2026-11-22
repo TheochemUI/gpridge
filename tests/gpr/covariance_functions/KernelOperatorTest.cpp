@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
@@ -18,6 +19,7 @@
 #include "../../../gpr/covariance_functions/ConstrainedChartCovariance.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
+#include "../../../gpr/covariance_functions/Matern52.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../structures/Structures.h"
@@ -956,6 +958,90 @@ TEST(KernelOperatorTest, MeanCurvatureReportsAChartThroughItsWrappers)
     EXPECT_EQ(gpr::ConditionedKernel(sum({exact, refused}), anchors, noise)
                   .meanCurvature(),
               Curvature::Refused);
+}
+
+TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
+{
+    class FlatChart final : public gpr::geometry::CoordinateChart {
+    public:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> source =
+            makeWaterChart();
+        Eigen::Index rank() const noexcept override
+        {
+            return source->rank();
+        }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return source->anchor();
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return source->tangentBasis();
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return source->tangentProjector();
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            return source->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            return source->jacobian(x);
+        }
+    };
+    const auto exact =
+        std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5);
+    const auto refused = std::make_shared<gpr::Pullback>(
+        std::make_shared<FlatChart>(), 1.3, 0.5);
+    const auto matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            waterAnchor(), Eigen::MatrixXd(0, 9)),
+        1.0, 0.5);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const auto sum =
+        [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
+            return std::make_shared<gpr::Sum>(std::move(summands));
+        };
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::Constant(20, 0.1);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(20, 1e-5);
+    const auto prepares = [&](const gpr::KernelOperator& kernel) {
+        return std::make_pair(
+            static_cast<bool>(kernel.prepareMeanHessian(training, weights)),
+            static_cast<bool>(
+                kernel.prepareMeanHessianVector(training, weights)));
+    };
+    using Prepared = std::pair<bool, bool>;
+    const Prepared both(true, true), neither(false, false);
+    EXPECT_EQ(prepares(*sum({sexpat, sexpat})), both);
+    // A summand with no preparation of its own leaves the sum with none, so
+    // the posterior probes the sum instead of trusting a stand-in.
+    EXPECT_EQ(prepares(*sum({sexpat, exact})), neither);
+    EXPECT_EQ(prepares(*sum({exact, exact})), neither);
+    EXPECT_EQ(prepares(*sum({sexpat, matern})), neither);
+    EXPECT_EQ(prepares(*sum({exact, matern})), neither);
+    EXPECT_EQ(prepares(*sum({matern, matern})), neither);
+    EXPECT_EQ(prepares(*sum({matern})), neither);
+    EXPECT_EQ(prepares(*sum({refused, sexpat})), neither);
+    EXPECT_EQ(sum({refused, sexpat})->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Refused);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(sexpat, training, noise)), both);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, sexpat}), training,
+                                              noise)),
+              both);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(exact, training, noise)),
+              neither);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(matern, training, noise)),
+              neither);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, matern}), training,
+                                              noise)),
+              neither);
 }
 
 TEST(KernelOperatorTest, PullbackHessianVectorUsesExactChartCurvature)

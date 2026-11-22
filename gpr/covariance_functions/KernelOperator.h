@@ -147,6 +147,19 @@ public:
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training);
 
+/// The kernel's own Hessian preparation, or an empty function when it has
+/// none. Unlike makeKernelMeanHessian*, no meanHessianVector stand-in is made,
+/// so an empty result means the kernel has no analytic Hessian to prepare.
+[[nodiscard]] KernelOperator::MeanHessianFunction
+makeAnalyticKernelMeanHessianVector(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::MeanHessianPreparation
+makeAnalyticKernelMeanHessian(
+    const std::shared_ptr<const KernelOperator>& kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
+
 [[nodiscard]] KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
