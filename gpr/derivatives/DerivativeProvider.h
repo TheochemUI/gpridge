@@ -350,8 +350,23 @@ inline bool finiteDifferenceCoordinateStep(
 }
 
 /** @brief Directional central-difference step
- * h = h_0 / max_i(|u_i| / max(|x_i|, scale_i)), where u is the normalized
- * direction. Position, direction and options are validated once per call.
+ * h = max(h_0 / M, max_i h_i), where u is the normalized direction,
+ * M = max_i(|u_i| / max(|x_i|, scale_i)) and
+ * h_i = cbrt(epsilon |x_i| / (2 M^2 |u_i|)) is the rounding-limited step of a
+ * coordinate that the direction moves.
+ *
+ * The base step h_0 / M moves the coordinate with the largest weight by
+ * h_0 max(|x_i|, scale_i). A coordinate with a small weight |u_i| moves by
+ * only h |u_i|, which can be below the spacing of the floating-point numbers
+ * near x_i, so that x_i + h u_i rounds back to x_i and the stencil silently
+ * drops that coordinate. Its displacement then carries a relative rounding
+ * error up to epsilon |x_i| / (2 h |u_i|) while the truncation error of the
+ * stencil is (h M)^2. Their sum is smallest at h_i above, so the step is
+ * raised to that value whenever it exceeds the base step. Components with
+ * |u_i| <= sqrt(epsilon) max_j |u_j| change the action by less than
+ * sqrt(epsilon) of its scale and do not raise the step.
+ *
+ * Position, direction and options are validated once per call.
  *
  * @throws std::invalid_argument if position, direction, or an option is
  * invalid, or if coordinateScales does not match position.
@@ -386,7 +401,20 @@ inline double finiteDifferenceDirectionStep(
         inverse_step_scale =
             std::max(inverse_step_scale, std::abs(unit(i)) / characteristic);
     }
-    return options.relativeStep / inverse_step_scale;
+    double step = options.relativeStep / inverse_step_scale;
+    const double epsilon = std::numeric_limits<double>::epsilon();
+    const double weight_floor = std::sqrt(epsilon) * unit.cwiseAbs().maxCoeff();
+    for (Eigen::Index i = 0; i < position.size(); ++i) {
+        const double weight = std::abs(unit(i));
+        if (!(weight > weight_floor)) continue;
+        const double rounding_limited =
+            std::cbrt(0.5 * epsilon * std::abs(position(i)) /
+                      (weight * inverse_step_scale * inverse_step_scale));
+        if (std::isfinite(rounding_limited)) {
+            step = std::max(step, rounding_limited);
+        }
+    }
+    return step;
 }
 
 /** @brief Non-throwing directional step query.
