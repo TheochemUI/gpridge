@@ -2650,13 +2650,21 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
             : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
                                    : std::vector<priors::PriorHessianPair>{};
-        if (!prior_pairs.empty())
-            prepared = [mean = std::move(prepared), prior_pairs](
-                           const Eigen::VectorXd& direction,
-                           Eigen::VectorXd& action) {
+        const Eigen::MatrixXd secant_hessian = secantQuadraticPriorActive()
+                                                   ? secantQuadraticHessian()
+                                                   : Eigen::MatrixXd();
+        if (!prior_pairs.empty() || secant_hessian.size() > 0)
+            prepared = [mean = std::move(prepared), prior_pairs,
+                        secant_hessian](const Eigen::VectorXd& direction,
+                                        Eigen::VectorXd& action) {
                 if (!mean(direction, action)) return false;
-                action +=
-                    priors::applyPriorHessianPairs(prior_pairs, direction);
+                if (!prior_pairs.empty())
+                    action +=
+                        priors::applyPriorHessianPairs(prior_pairs, direction);
+                if (secant_hessian.size() > 0) {
+                    if (secant_hessian.cols() != direction.size()) return false;
+                    action += secant_hessian * direction;
+                }
                 return action.allFinite();
             };
     }

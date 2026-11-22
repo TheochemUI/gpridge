@@ -1098,12 +1098,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     };
     if (hssvd_dual_kernel_ ||
         (!use_hssvd_backend_ && descriptor_predictor_ready_)) {
-        // The prepared descriptor operator includes the physical prior Hessian.
-        if (!calculateMeanHessianVectorHssvdDual(R, direction, hessian_vector))
-            return false;
-        if (secantQuadraticPriorActive())
-            hessian_vector += secantQuadraticHessian() * direction;
-        return hessian_vector.allFinite();
+        // The prepared descriptor operator includes the physical prior and
+        // secant quadratic Hessians.
+        return calculateMeanHessianVectorHssvdDual(R, direction,
+                                                   hessian_vector);
     }
 
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
@@ -1456,6 +1454,8 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         prepared.prior_hessian_pairs = ff_prior_mean_->hessianPairs(R.row(0));
     else if (zblPriorMeanActive())
         prepared.prior_hessian_pairs = zbl_prior_mean_->hessianPairs(R.row(0));
+    if (secantQuadraticPriorActive())
+        prepared.secant_quadratic_hessian = secantQuadraticHessian();
     prepared.valid = true;
     return true;
 }
@@ -1664,6 +1664,12 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
     if (!prepared.prior_hessian_pairs.empty())
         hessian_block += priors::applyPriorHessianPairs(
             prepared.prior_hessian_pairs, directions);
+    if (prepared.secant_quadratic_hessian.size() > 0) {
+        if (prepared.secant_quadratic_hessian.rows() != directions.rows() ||
+            prepared.secant_quadratic_hessian.cols() != directions.rows())
+            return false;
+        hessian_block += prepared.secant_quadratic_hessian * directions;
+    }
     return hessian_block.allFinite();
 }
 
