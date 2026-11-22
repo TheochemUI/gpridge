@@ -233,8 +233,9 @@ void expectHessianPathsMatchPotential(gpr::GaussianProcessRegression& gp,
     // it must refuse a conditioned model rather than drop the update.
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
     const bool have_hssvd = gp.prepareMeanHessianVectorHssvd(R, prepared);
-    if (gp.hasCurvatureObservations())
+    if (gp.hasCurvatureObservations()) {
         EXPECT_FALSE(have_hssvd) << "prepareMeanHessianVectorHssvd";
+    }
     if (have_hssvd) {
         Eigen::VectorXd hv_hssvd;
         ASSERT_TRUE(gp.applyMeanHessianVectorHssvd(prepared, v, hv_hssvd));
