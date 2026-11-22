@@ -30,6 +30,7 @@
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/covariance_functions/ConditionedKernel.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
+#include "../../../gpr/covariance_functions/Matern52.h"
 #include "../../../gpr/ml/ConditionalPosterior.h"
 #include "../../../gpr/ml/MapObjective.h"
 #include "../../../gpr/ml/gp/CalibrationBounds.h"
@@ -13114,6 +13115,82 @@ TEST(ActivePosteriorTest, CollinearAngleChartDoesNotProbeUntilHessian)
     EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
 }
 
+TEST(ActivePosteriorTest, PairKernelPlusChartIsExactAtACollinearTrainingRow)
+{
+    GaussianProcessRegression model;
+    configureCollinearTriatomicModel(model);
+    Observation full;
+    full.R.resize(2, 9);
+    full.E.resize(2, 1);
+    full.G = Coord::Zero(2, 9);
+    full.R.row(0) = collinearTriatomic(1.0);
+    full.R.row(1) = collinearTriatomic(1.1);
+    full.E(0, 0) = 0.1;
+    full.E(1, 0) = 0.2;
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    // The first residual training row is collinear, where the chart curvature
+    // is undefined. A sum with the pair-type kernel is still exact.
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<gpr::Sum>(
+                  std::vector<std::shared_ptr<const KernelOperator>>{
+                      std::make_shared<gpr::Sexpat>(
+                          model.getSexpAtCovarianceFunction()),
+                      std::make_shared<gpr::Pullback>(collinearAngleChart(),
+                                                      1.2, 0.7)})));
+
+    Eigen::RowVectorXd bent(9);
+    bent << 0.0, 0.0, 0.0, 1.05, 0.0, 0.0, 1.2, 0.9, 0.1;
+    Observation query;
+    query.R = bent;
+    query.E.resize(1, 1);
+    query.G.resize(1, 9);
+    ASSERT_NO_THROW(model.calculatePotentialDispatched(query));
+    Eigen::VectorXd direction(9);
+    direction << 0.1, -0.2, 0.3, 0.2, 0.1, -0.1, -0.3, 0.2, 0.1;
+
+    Eigen::VectorXd action;
+    ASSERT_TRUE(
+        model.calculateMeanHessianVectorDispatched(query.R, direction, action));
+    const auto central = [&](double step) {
+        Observation plus, minus;
+        plus.R = query.R + step * direction.transpose();
+        minus.R = query.R - step * direction.transpose();
+        model.calculatePotentialDispatched(plus);
+        model.calculatePotentialDispatched(minus);
+        return Eigen::VectorXd((plus.G.row(0) - minus.G.row(0)).transpose() /
+                               (2.0 * step));
+    };
+    constexpr double step = 1e-3;
+    const Eigen::VectorXd richardson =
+        (4.0 * central(0.5 * step) - central(step)) / 3.0;
+    EXPECT_LE((action - richardson).norm(),
+              1e-9 * std::max(1.0, richardson.norm()));
+
+    const auto prepared = model.prepareMeanHessian(query.R);
+    ASSERT_TRUE(prepared);
+    Eigen::VectorXd prepared_action;
+    ASSERT_TRUE(prepared(direction, prepared_action));
+    EXPECT_EQ((prepared_action - action).norm(), 0.0);
+
+    // At a collinear query the exact curvature is undefined. An exact Hessian
+    // refuses there; a stencil would return a value, so only a sum that was
+    // wrongly marked as having no analytic Hessian answers.
+    const Coord collinear = collinearTriatomic(1.05);
+    action = Eigen::VectorXd::Constant(9, 8.0);
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(collinear,
+                                                            direction, action));
+    EXPECT_EQ(action.size(), 0);
+    const auto refused = model.prepareMeanHessian(collinear);
+    ASSERT_TRUE(refused);
+    action = Eigen::VectorXd::Constant(9, 8.0);
+    EXPECT_FALSE(refused(direction, action));
+    EXPECT_EQ(action.size(), 0);
+}
+
 TEST(ActivePosteriorTest, ChartWithoutDirectionalJacobianRefusesHessian)
 {
     GaussianProcessRegression model;
@@ -13288,6 +13365,163 @@ TEST(ActivePosteriorTest, DeferredHessianProbeResolvesOnceAcrossThreads)
         }
         EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
     }
+}
+
+namespace {
+
+// A kernel with no closed-form mean Hessian leaves the posterior to the
+// finite-difference stencil: both the dispatched product and the prepared
+// action must come from it, as they do without the composition.
+void expectStencilHessian(std::shared_ptr<const KernelOperator> kernel)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    ASSERT_TRUE(model.conditionActivePosterior(full, std::move(kernel)));
+
+    const Coord position = h2ZblPositions(1.17);
+    Observation query;
+    query.R = position;
+    query.E.resize(1, 1);
+    query.G.resize(1, 6);
+    ASSERT_NO_THROW(model.calculatePotentialDispatched(query));
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+
+    Eigen::VectorXd action;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                           action));
+    ASSERT_EQ(action.size(), 6);
+    EXPECT_TRUE(action.allFinite());
+
+    const auto central = [&](double step) {
+        Observation plus, minus;
+        plus.R = position + step * direction.transpose();
+        minus.R = position - step * direction.transpose();
+        model.calculatePotentialDispatched(plus);
+        model.calculatePotentialDispatched(minus);
+        return Eigen::VectorXd((plus.G.row(0) - minus.G.row(0)).transpose() /
+                               (2.0 * step));
+    };
+    constexpr double step = 1e-3;
+    const Eigen::VectorXd richardson =
+        (4.0 * central(0.5 * step) - central(step)) / 3.0;
+    EXPECT_LE((action - richardson).norm(),
+              1e-6 * std::max(1.0, richardson.norm()));
+
+    const auto prepared = model.prepareMeanHessian(position);
+    ASSERT_TRUE(prepared);
+    Eigen::VectorXd prepared_action;
+    ASSERT_TRUE(prepared(direction, prepared_action));
+    ASSERT_EQ(prepared_action.size(), 6);
+    EXPECT_LE((prepared_action - action).norm(),
+              1e-12 * std::max(1.0, action.norm()));
+}
+
+std::shared_ptr<const KernelOperator> matern52Residual()
+{
+    return std::make_shared<gpr::Matern52>(
+        std::make_shared<ChartWithoutCurvature>(6), 1.2, 0.7);
+}
+
+std::shared_ptr<const KernelOperator> exactPullbackResidual()
+{
+    return std::make_shared<gpr::Pullback>(
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            Eigen::VectorXd::Zero(6), Eigen::MatrixXd(0, 6)),
+        1.2, 0.7);
+}
+
+}  // namespace
+
+TEST(ActivePosteriorTest, ConditionedMaternFallsBackToTheStencil)
+{
+    const Coord anchors = activePosteriorTraining().R.topRows(2);
+    expectStencilHessian(std::make_shared<gpr::ConditionedKernel>(
+        matern52Residual(), anchors, Eigen::VectorXd::Constant(14, 1e-5)));
+}
+
+TEST(ActivePosteriorTest, PullbackPlusMaternFallsBackToTheStencil)
+{
+    expectStencilHessian(std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const KernelOperator>>{
+            exactPullbackResidual(), matern52Residual()}));
+}
+
+TEST(ActivePosteriorTest, ExactPlusUnknownKernelFallsBackToTheStencil)
+{
+    expectStencilHessian(std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const KernelOperator>>{
+            exactPullbackResidual(),
+            std::make_shared<RelativeCoordinateCorrection>()}));
+}
+
+TEST(ActivePosteriorTest, LoneUnknownKernelSumFallsBackToTheStencil)
+{
+    expectStencilHessian(std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const KernelOperator>>{
+            std::make_shared<RelativeCoordinateCorrection>()}));
+}
+
+TEST(ActivePosteriorTest, ConditionedUnknownKernelFallsBackToTheStencil)
+{
+    const Coord anchors = activePosteriorTraining().R.topRows(2);
+    expectStencilHessian(std::make_shared<gpr::ConditionedKernel>(
+        std::make_shared<RelativeCoordinateCorrection>(), anchors,
+        Eigen::VectorXd::Constant(14, 1e-5)));
+}
+
+TEST(ActivePosteriorTest, RefusedChartBesideAnExactKernelStillRefuses)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    auto chart = std::make_shared<ChartWithoutCurvature>(6);
+    ASSERT_FALSE(chart->providesDirectionalJacobian());
+    // The sum has no preparation, so the probe reads its curvature, which is
+    // refused. A stencil would have returned a value.
+    const auto kernel = std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const KernelOperator>>{
+            std::make_shared<gpr::Pullback>(chart, 1.2, 0.7),
+            std::make_shared<gpr::Sexpat>(
+                model.getSexpAtCovarianceFunction())});
+    ASSERT_EQ(kernel->meanCurvature(), KernelOperator::MeanCurvature::Refused);
+    ASSERT_TRUE(model.conditionActivePosterior(full, kernel));
+
+    const Coord position = h2ZblPositions(1.17);
+    Observation query;
+    query.R = position;
+    query.E.resize(1, 1);
+    query.G.resize(1, 6);
+    ASSERT_NO_THROW(model.calculatePotentialDispatched(query));
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    Eigen::VectorXd action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
+    EXPECT_EQ(action.size(), 0);
+    const auto prepared = model.prepareMeanHessian(position);
+    ASSERT_TRUE(prepared);
+    action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(prepared(direction, action));
+    EXPECT_EQ(action.size(), 0);
+}
+
+TEST(ActivePosteriorTest, MaternPlusMaternFallsBackToTheStencil)
+{
+    expectStencilHessian(std::make_shared<gpr::Sum>(
+        std::vector<std::shared_ptr<const KernelOperator>>{
+            matern52Residual(), matern52Residual()}));
 }
 
 TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)

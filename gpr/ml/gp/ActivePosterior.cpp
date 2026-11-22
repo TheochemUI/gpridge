@@ -2495,8 +2495,13 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         background = std::make_shared<Sexpat>(std::move(primitive));
     state.background_mean =
         makeKernelMean(background, state.mean_positions, state.mean_weights);
-    state.background_hessian = makeKernelMeanHessian(
-        background, state.mean_positions, state.mean_weights);
+    // An assembled operator refers to this copy of the primitive, and a
+    // composition without a preparation evaluates it at each query.
+    state.background_hessian =
+        [owner = primitive,
+         hessian = makeKernelMeanHessian(background, state.mean_positions,
+                                         state.mean_weights)](
+            const Eigen::VectorXd& position) { return hessian(position); };
     const double constant =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
     state.background_mean_offset = static_cast<double>(
@@ -2629,8 +2634,14 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             auto kernel = primitive->assembledOperator();
             if (!kernel)
                 kernel = std::make_shared<Sexpat>(std::move(primitive));
-            prepared = makeKernelMeanHessian(kernel, positions,
-                                             weights)(R.row(0).transpose());
+            auto action = makeKernelMeanHessian(kernel, positions,
+                                                weights)(R.row(0).transpose());
+            if (action)
+                prepared = [owner = primitive, action = std::move(action)](
+                               const Eigen::VectorXd& direction,
+                               Eigen::VectorXd& result) {
+                    return action(direction, result);
+                };
             add_physical_prior = static_cast<bool>(prepared);
         }
     }
