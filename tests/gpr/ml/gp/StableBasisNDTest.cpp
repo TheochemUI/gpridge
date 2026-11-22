@@ -3919,6 +3919,38 @@ TEST_CASE("Directed binary64 operations bound every edge case",
     CHECK(dir::divUp(-big, 0.5) == -big);
     CHECK(dir::addUp(big, big) == inf);
     CHECK(dir::addDown(-big, -big) == -inf);
+
+    // Fast2Sum requires its first argument to be the larger magnitude. These
+    // finite sums used to recover a NaN error through s - a when the smaller
+    // operand came first, leaving each result one ulp inside the exact bound.
+    const auto check_directed_sum = [&](double a, double b) {
+        const ExactReal exact =
+            static_cast<ExactReal>(a) + static_cast<ExactReal>(b);
+        const double exact_down = exactDown(exact);
+        const double exact_up = exactUp(exact);
+        CHECK(dir::addDown(a, b) == exact_down);
+        CHECK(dir::addUp(a, b) == exact_up);
+        CHECK(dir::subDown(a, -b) == exact_down);
+        CHECK(dir::subUp(a, -b) == exact_up);
+    };
+    const double near = 0x1.0000000000003p+1022;
+    check_directed_sum(-near, big);
+    check_directed_sum(near, -big);
+    check_directed_sum(big, -near);
+    check_directed_sum(-big, near);
+
+    // Sweep finite near-overflow cancellations with each operand ordering.
+    // Every result is checked against the exact binary128 sum above.
+    std::mt19937_64 random(0x56a14d7c9e2b3f01ULL);
+    for (int i = 0; i < 256; ++i) {
+        const double fraction = static_cast<double>(random() >> 11) * 0x1p-53;
+        const double smaller = std::ldexp(1.0 + 0.5 * fraction, 1022);
+        check_directed_sum(-smaller, big);
+        check_directed_sum(big, -smaller);
+        check_directed_sum(smaller, -big);
+        check_directed_sum(-big, smaller);
+    }
+
     double down = 0.0, up = 0.0;
     gpr::extended::outwardProduct(0.0, std::numeric_limits<double>::quiet_NaN(),
                                   down, up);
