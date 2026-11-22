@@ -1015,6 +1015,7 @@ test_array = [  #
     ['test_capi_potential', files('gpr/capi/CapiPotentialTest.cpp')],
     ['test_capi_search', files('gpr/capi/CapiSearchTest.cpp')],
     ['test_capi_audit', files('gpr/capi/CapiAuditTest.cpp')],
+    ['test_capi_neb_request', files('gpr/capi/CapiNebRequestTest.cpp')],
     ['test_capi_cpp_wrapper', files('gpr/capi/CapiCppWrapperTest.cpp')],
     [
         'test_cache_free_fit_cost',
