@@ -59,6 +59,11 @@ public:
     [[nodiscard]] CrossCovarianceFunction prepareCrossCovariance(
         const Eigen::MatrixXd& training) const override;
 
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return MeanCurvature::Exact;
+    }
+
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
