@@ -50,8 +50,10 @@ gcovr = ">=8.3,<9"
 sympy = ">=1.13,<1.15"
 # test_strip_openblas_needed rewrites a DT_NEEDED entry with patchelf.
 patchelf = ">=0.17.2,<1"
-# test_stable_basis_nd. Stay below 1.4 so a solve that also has sympy 1.14
-# (mpmath<1.4) is not moved onto a sympy release candidate.
+# test_stable_basis_nd's enclosure. The default environment is what the
+# C++ workflows configure with, and it already has Catch2. Stay below 1.4
+# so a solve that also has sympy 1.14 (mpmath<1.4) is not moved onto a
+# sympy release candidate.
 mpmath = ">=1.3,<1.4"
 
 [environments]
