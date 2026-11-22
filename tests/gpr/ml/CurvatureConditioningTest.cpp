@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/covariance_functions/KernelOperator.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/ml/CurvatureConditioning.h"
@@ -796,12 +797,28 @@ TEST(CurvatureConditioningTest, AnyPosteriorChangeDropsCurvatureConditioning)
                                                             1e-10)};
 
     // A mutation that leaves no usable factor is followed by a refit of
-    // both models before their predictions are compared.
+    // both models before their predictions are compared. prepare runs on
+    // both models, and refits them, before the conditioning.
     struct Mutation {
         const char* name;
         bool use_hssvd;
         bool refit;
         std::function<void(ExposedGaussianProcess&)> apply;
+        std::function<void(ExposedGaussianProcess&)> prepare = {};
+    };
+    // Setting the chart switches the kernel to its exact execution config;
+    // clearing it on the covariance leaves that config in place on a model
+    // that can be conditioned again.
+    auto enterExactKernelConfig = [&](ExposedGaussianProcess& gp) {
+        auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            4, std::vector<char>{},
+            std::vector<gpr::geometry::PrimitiveInternal>{
+                gpr::geometry::PrimitiveInternal::bond(0, 1)});
+        auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+            internals, conf.atoms_mov.positions.row(0).transpose());
+        ASSERT_TRUE(chart->valid());
+        gp.setInternalCoordinateChart(chart, 0.7);
+        gp.getSexpAtCovarianceFunction().clearManifoldChart();
     };
     const std::vector<Mutation> mutations = {
         {"setLikelihoodNoiseVariance", false, true,
@@ -847,6 +864,19 @@ TEST(CurvatureConditioningTest, AnyPosteriorChangeDropsCurvatureConditioning)
              gp.setHssvdLocalActiveSetSize(2);
              gp.setHssvdLocalActiveSetSize(0);
          }},
+        {"setJitterSigma2", false, true,
+         [&](ExposedGaussianProcess& gp) { gp.setJitterSigma2(1e-6); }},
+        {"setParameters(GPRSetup)", false, true,
+         [&](ExposedGaussianProcess& gp) {
+             gpr::GPRSetup setup;
+             setup.sigma2 = 2e-4;
+             setup.jitter_sigma2 = 1e-8;
+             gp.setParameters(setup);
+         }},
+        {"configureExactCompositeKernel", true, true, enterExactKernelConfig},
+        {"restoreBaseKernelExecutionConfig", true, true,
+         [&](ExposedGaussianProcess& gp) { gp.clearGeodesicHeatPrior(); },
+         enterExactKernelConfig},
     };
 
     for (const auto& mutation: mutations) {
@@ -855,7 +885,14 @@ TEST(CurvatureConditioningTest, AnyPosteriorChangeDropsCurvatureConditioning)
         ExposedGaussianProcess twin;
         setupFittedGP(conditioned, conf, train, mutation.use_hssvd);
         setupFittedGP(twin, conf, train, mutation.use_hssvd);
+        if (mutation.prepare) {
+            mutation.prepare(conditioned);
+            mutation.prepare(twin);
+            conditioned.updateModelWithFullData(train);
+            twin.updateModelWithFullData(train);
+        }
         ASSERT_TRUE(conditioned.conditionOnCurvatureObservations(obs));
+        ASSERT_TRUE(conditioned.hasCurvatureObservations());
         mutation.apply(conditioned);
         mutation.apply(twin);
         EXPECT_FALSE(conditioned.hasCurvatureObservations());
@@ -881,7 +918,76 @@ TEST(CurvatureConditioningTest, AnyPosteriorChangeDropsCurvatureConditioning)
         ASSERT_TRUE(action_a(v, hv_a));
         ASSERT_TRUE(action_b(v, hv_b));
         EXPECT_LT((hv_a - hv_b).norm(), 1e-12 * std::max(1.0, hv_b.norm()));
+
+        // The refitted posterior conditions afresh.
+        if (mutation.refit) {
+            ASSERT_TRUE(conditioned.conditionOnCurvatureObservations(obs));
+            EXPECT_TRUE(conditioned.hasCurvatureObservations());
+            EXPECT_NEAR(fdPotentialCurvature(conditioned, Rq, v), -25.0,
+                        1e-4 * 25.0);
+        }
     }
+}
+
+TEST(CurvatureConditioningTest, UnsupportedKernelReportsNoCurvatureObservations)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord Rq = curvatureQuery(conf);
+    const Eigen::VectorXd v = curvatureDirection(Rq.cols());
+
+    gpr::GaussianProcessRegression gp;
+    setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+    ASSERT_TRUE(gp.conditionOnCurvatureObservations(
+        {gpr::CurvatureObservation::fromDirectionalCurvature(Rq, v, -25.0,
+                                                             1e-10)}));
+    ASSERT_TRUE(gp.hasCurvatureObservations());
+    EXPECT_GT(gp.curvatureConditioningConditionNumber(), 0.0);
+
+    // A chart set on the covariance itself, past the model's setters, makes
+    // the kernel one the update cannot condition.
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, conf.atoms_mov.positions.row(0).transpose());
+    ASSERT_TRUE(chart->valid());
+    gp.getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    EXPECT_FALSE(gp.hasCurvatureObservations());
+    EXPECT_EQ(gp.curvatureConditioningConditionNumber(), 0.0);
+}
+
+TEST(CurvatureConditioningTest,
+     StructuredHessianPathsKeepTheChartFiniteDifferenceFallback)
+{
+    const auto conf = makeSystemConfig(/*with_frozen=*/false,
+                                       /*periodic=*/false);
+    const auto train = makeSyntheticTraining(conf, 3);
+    const gpr::Coord Rq = curvatureQuery(conf);
+    const Eigen::VectorXd v = curvatureDirection(Rq.cols());
+
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, conf.atoms_mov.positions.row(0).transpose());
+    ASSERT_TRUE(chart->valid());
+
+    gpr::GaussianProcessRegression gp;
+    setupFittedGP(gp, conf, train, /*use_hssvd=*/false);
+    gp.setInternalCoordinateChart(chart, 0.7);
+    gp.updateModelWithFullData(train);
+    ASSERT_TRUE(gp.getSexpAtCovarianceFunction().usesManifoldChart());
+
+    Eigen::VectorXd unsupported;
+    const Eigen::VectorXd weights =
+        Eigen::VectorXd::Zero(train.R.rows() * (train.R.cols() + 1));
+    EXPECT_FALSE(gp.getSexpAtCovarianceFunction().meanHessianVector(
+        train.R, weights, Rq.row(0).transpose(), v, unsupported));
+    expectHessianPathsMatchPotential(gp, Rq, v);
 }
 
 TEST(CurvatureConditioningTest, HssvdLocalActiveSetRefusesConditioning)

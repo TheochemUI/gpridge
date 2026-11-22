@@ -1724,6 +1724,7 @@ void GaussianProcessRegression::setInternalCoordinateChart(
 
 void GaussianProcessRegression::configureExactCompositeKernel()
 {
+    invalidateCurvatureConditioning();
     if (!base_kernel_execution_config_.has_value()) {
         base_kernel_execution_config_ = BaseKernelExecutionConfig{
             use_hssvd_backend_,
@@ -1758,6 +1759,7 @@ void GaussianProcessRegression::configureExactCompositeKernel()
 void GaussianProcessRegression::restoreBaseKernelExecutionConfig()
 {
     if (!base_kernel_execution_config_.has_value()) return;
+    invalidateCurvatureConditioning();
     const BaseKernelExecutionConfig config = *base_kernel_execution_config_;
     base_kernel_execution_config_.reset();
     use_hssvd_backend_ = config.use_hssvd_backend;

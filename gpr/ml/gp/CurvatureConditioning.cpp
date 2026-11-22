@@ -54,7 +54,8 @@ bool GaussianProcessRegression::solveBaseCovarianceColumns(
 bool GaussianProcessRegression::hasCurvatureObservations() const noexcept
 {
     return curvature_conditioning_ != nullptr &&
-           curvature_conditioning_->base_factor_epoch == factor_epoch_;
+           curvature_conditioning_->base_factor_epoch == factor_epoch_ &&
+           curvatureConditioningSupported();
 }
 
 double GaussianProcessRegression::curvatureConditioningConditionNumber()

@@ -107,10 +107,14 @@ conditions. The caller must check the return value; nothing falls back.
 
 Any change to the posterior the update was built on drops it. That covers a
 refit, a factorization, a posterior-weight refresh, the likelihood noise,
-parameters, hyperparameters, output transform or prior mean, a random-feature
-build, and a change of uncertainty mode, HS-SVD backend or local active-set
-size. =hasCurvatureObservations()= then returns =false=; condition again on
-the new posterior if the observations still apply.
+parameters (the =GPRSetup= overload included), jitter, hyperparameters, output
+transform or prior mean, a random-feature build, a change of uncertainty mode,
+HS-SVD backend or local active-set size, and entering or leaving the exact
+kernel configuration of a manifold or heat kernel.
+=hasCurvatureObservations()= then returns =false=; condition again on the new
+posterior if the observations still apply. It also returns =false= while the
+model is one that =conditionOnCurvatureObservations= would refuse, however
+it got there.
 =clearCurvatureObservations()= drops the update explicitly, and
 =curvatureConditioningConditionNumber()= reports the condition number of
 the Schur complement.
