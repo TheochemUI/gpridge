@@ -327,8 +327,14 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 #endif
 )
 {
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
+#ifdef GPR_LINALG_SLATE
+    constexpr auto factorization =
+        gpr::linalg::DistributedFactorization::Library;
+#else
+    constexpr auto factorization =
+        gpr::linalg::DistributedFactorization::Reproducible;
+#endif
+    gpr::linalg::configureDistributedFactorization(factorization);
     gpr::linalg::configureUnconstrainedLibraryReductions(false);
     gpr::linalg::configureLinalgThreads(threads);
     gpr::linalg::configureKernelThreads(1);
