@@ -2875,6 +2875,27 @@ void checkVarianceScaleRoundsOutward()
     CHECK(scaledLowerBound<Work>(-(1.0 + eps), above) == -(1.0 + 3.0 * eps));
     CHECK(scaledUpperBound<Work>(-(1.0 + eps), above) == -(1.0 + eps));
 
+    if constexpr (std::is_same_v<Work, long double>) {
+#if defined(__SIZEOF_FLOAT128__)
+        using ExactScaleReal = __float128;
+#else
+        using ExactScaleReal = long double;
+#endif
+        const double y = 0x1.829dfa44f58cap+0;
+        const double value = 0x1.b66efafe9d71cp+0;
+        const auto scale = varianceScaleEnclosure<Work>(y, 1.0);
+        REQUIRE(scale.valid);
+        const ExactScaleReal exact = static_cast<ExactScaleReal>(y) *
+                                     static_cast<ExactScaleReal>(y) *
+                                     static_cast<ExactScaleReal>(value);
+        CHECK(gpr_test::exactLessEqual(
+            static_cast<ExactScaleReal>(scaledLowerBound<Work>(value, scale)),
+            exact));
+        CHECK(gpr_test::exactLessEqual(
+            exact,
+            static_cast<ExactScaleReal>(scaledUpperBound<Work>(value, scale))));
+    }
+
     CHECK_FALSE(varianceScaleEnclosure<Work>(1.0, 0.0).valid);
     CHECK_FALSE(varianceScaleEnclosure<Work>(
                     1.0, std::numeric_limits<double>::infinity())
