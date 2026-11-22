@@ -2603,8 +2603,7 @@ if catch2_dep.found()
         )
     else
         warning(
-            'test_stable_basis_nd needs a Python 3 with the mpmath module. '
-            + 'None was found, so GPR_MPMATH_PYTHON is unset and that test will fail.',
+            'test_stable_basis_nd needs a Python 3 with the mpmath module. ' + 'None was found, so GPR_MPMATH_PYTHON is unset and that test will fail.',
         )
     endif
     test(
