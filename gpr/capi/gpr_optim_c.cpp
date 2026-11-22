@@ -33,6 +33,7 @@
 #include "../AtomicDimer.h"
 #include "../ParameterDefaults.h"
 #include "../auxiliary/MinImage.h"
+#include "../bo/BayesianQuadrature.h"
 #include "../linalg/LinalgThreads.h"
 #include "../linalg/TeamFactor.h"
 #include "../linalg/TrainingProduct.h"
@@ -173,6 +174,10 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_INVALID_ARG, e.what());
     } catch (const std::domain_error& e) {
         return fail(GPR_ERR_INVALID_ARG, e.what());
+    } catch (const gpr::bo::BayesianQuadratureCholeskyError& e) {
+        return fail(GPR_ERR_CHOLESKY, e.what());
+    } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
+        return fail(GPR_ERR_OPTIMIZER, e.what());
     } catch (const std::exception& e) {
         return fail(g_oracle_failed ? GPR_ERR_ORACLE : GPR_ERR_INTERNAL,
                     e.what());
@@ -212,6 +217,10 @@ struct gpr_model_s {
     bool initialized = false;
     bool trained = false;
     int n_coords = 0;
+};
+
+struct gpr_bq_s {
+    std::unique_ptr<gpr::bo::BayesianQuadratureModel> model;
 };
 
 struct gpr_atoms_s {
@@ -295,6 +304,7 @@ struct LiveHandles {
     std::unordered_set<gpr_model_s*> models;
     std::unordered_set<gpr_potential_s*> potentials;
     std::unordered_set<gpr_neb_s*> neb;
+    std::unordered_set<gpr_bq_s*> bq;
 };
 
 static LiveHandles& live_handles()
@@ -346,6 +356,15 @@ static int guard_model(const char* function, gpr_model_t model)
     if (handle_is_live(live_handles().models, model)) return GPR_SUCCESS;
     const std::string message =
         std::string(function) + ": model handle is not live";
+    return fail(GPR_ERR_NULL_HANDLE, message.c_str());
+}
+
+static int guard_bq(const char* function, gpr_bq_t bq)
+{
+    if (!bq) return fail_in(function, GPR_ERR_NULL_HANDLE);
+    if (handle_is_live(live_handles().bq, bq)) return GPR_SUCCESS;
+    const std::string message =
+        std::string(function) + ": bq handle is not live";
     return fail(GPR_ERR_NULL_HANDLE, message.c_str());
 }
 
@@ -2059,6 +2078,882 @@ int gpr_model_get_noise_floor_report(gpr_model_t model,
     out->sigma2_interval = noise.interval;
     out->floor_active = noise.floor_active ? 1 : 0;
     out->certified = noise.certified ? 1 : 0;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+// ======================================================================
+// Section 6b: Scalar GP and Bayesian Quadrature
+// ======================================================================
+
+static gpr::bo::BayesianQuadratureKernel bq_kernel(gpr_bq_kernel_t kernel)
+{
+    using CppKernel = gpr::bo::BayesianQuadratureKernel;
+    switch (kernel) {
+        case GPR_BQ_KERNEL_SE:
+            return CppKernel::SquaredExponential;
+        case GPR_BQ_KERNEL_MATERN32_PRODUCT:
+            return CppKernel::Matern32Product;
+        case GPR_BQ_KERNEL_MATERN52_PRODUCT:
+            return CppKernel::Matern52Product;
+        case GPR_BQ_KERNEL_MATERN32_ISOTROPIC:
+            return CppKernel::Matern32Isotropic;
+        case GPR_BQ_KERNEL_MATERN52_ISOTROPIC:
+            return CppKernel::Matern52Isotropic;
+    }
+    throw std::invalid_argument("unknown Bayesian quadrature kernel");
+}
+
+static gpr::bo::BayesianQuadratureHyperMode bq_hyper_mode(
+    gpr_bq_hyper_mode_t mode)
+{
+    using CppMode = gpr::bo::BayesianQuadratureHyperMode;
+    switch (mode) {
+        case GPR_BQ_HYPER_FIXED:
+            return CppMode::Fixed;
+        case GPR_BQ_HYPER_ML:
+            return CppMode::MarginalLikelihood;
+        case GPR_BQ_HYPER_MAP:
+            return CppMode::Map;
+        case GPR_BQ_HYPER_TP_MARGINAL:
+            return CppMode::TpMarginal;
+        case GPR_BQ_HYPER_MARGINALIZED:
+            return CppMode::Marginalized;
+    }
+    throw std::invalid_argument(
+        "unknown Bayesian quadrature hyperparameter mode");
+}
+
+static gpr::bo::BayesianQuadratureConfig bq_config(
+    const gpr_bq_config_t& source)
+{
+    gpr::bo::BayesianQuadratureConfig result;
+    result.dimension = source.dimension;
+    result.kernel = bq_kernel(source.kernel);
+    result.ard = source.ard != 0;
+    result.hyper_mode = bq_hyper_mode(source.hyper_mode);
+    result.magn_sigma2 = source.magn_sigma2;
+    result.lengthscale = source.lengthscale;
+    result.extra_sigma2 = source.extra_sigma2;
+    result.optimize_extra_sigma2 = source.optimize_extra_sigma2 != 0;
+    result.jitter_sigma2 = source.jitter_sigma2;
+    result.kappa_max = source.kappa_max;
+    result.use_prior_mean = source.use_prior_mean != 0;
+    result.ls_prior_mu = source.ls_prior_mu;
+    result.ls_prior_s2 = source.ls_prior_s2;
+    result.ls_prior_nu = source.ls_prior_nu;
+    result.tp_hyperprior_a = source.tp_hyperprior_a;
+    result.tp_hyperprior_b = source.tp_hyperprior_b;
+    result.quad_nodes = source.quad_nodes;
+    result.gl_max_panels = source.gl_max_panels;
+    result.max_iter = source.max_iter;
+    result.tol_func = source.tol_func;
+    result.tol_sol = source.tol_sol;
+    result.report_level = source.report_level;
+    result.interpolate_candidate_noise =
+        source.interpolate_candidate_noise != 0;
+    return result;
+}
+
+static Eigen::MatrixXd bq_matrix(const double* values, int rows, int columns)
+{
+    using RowMajorMatrix =
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+    return Eigen::Map<const RowMajorMatrix>(values, rows, columns);
+}
+
+// Row-major output through Eigen's index type: the product of two ints can
+// exceed INT_MAX for a large output, the product of two Eigen::Index cannot.
+static Eigen::Map<
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
+bq_row_major_view(double* values, int rows, int columns)
+{
+    return {values, static_cast<Eigen::Index>(rows),
+            static_cast<Eigen::Index>(columns)};
+}
+
+static void bq_copy_calibration(
+    const gpr::bo::BayesianQuadratureCalibration& source,
+    gpr_calibration_report_t& target)
+{
+    target.components = source.z_scores.size();
+    target.nominal_probability = source.nominal_probability;
+    target.empirical_coverage = source.empirical_coverage;
+    target.calibrated_coverage = source.calibrated_coverage;
+    target.posterior_variance_scale = 1.0;
+    target.calibration_scale = source.calibration_scale;
+    target.mean_standardized_residual = source.mean_standardized_residual;
+    target.rms_standardized_residual = source.rms_standardized_residual;
+    target.mean_log_predictive_density = source.mean_log_predictive_density;
+}
+
+gpr_bq_config_t gpr_bq_config_defaults(void)
+{
+    gpr_bq_config_t config{};
+    config.dimension = 1;
+    config.kernel = GPR_BQ_KERNEL_SE;
+    config.ard = 0;
+    config.hyper_mode = GPR_BQ_HYPER_MARGINALIZED;
+    config.magn_sigma2 = 0.0;
+    config.lengthscale = 0.0;
+    config.extra_sigma2 = 0.0;
+    config.optimize_extra_sigma2 = 0;
+    config.jitter_sigma2 = 1e-12;
+    config.kappa_max = 0.0;
+    config.use_prior_mean = 1;
+    config.ls_prior_mu = 0.0;
+    config.ls_prior_s2 = 1.0;
+    config.ls_prior_nu = 4.0;
+    config.tp_hyperprior_a = 2.0;
+    config.tp_hyperprior_b = 0.0;
+    config.quad_nodes = 0;
+    config.gl_max_panels = 0;
+    config.max_iter = 200;
+    config.tol_func = 1e-6;
+    config.tol_sol = 1e-6;
+    config.report_level = 0;
+    config.interpolate_candidate_noise = 0;
+    return config;
+}
+
+gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config)
+{
+    GPR_TRY
+    const gpr_bq_config_t defaults = gpr_bq_config_defaults();
+    auto result = std::make_unique<gpr_bq_s>();
+    try {
+        result->model = std::make_unique<gpr::bo::BayesianQuadratureModel>(
+            bq_config(config != nullptr ? *config : defaults));
+    } catch (const std::domain_error& error) {
+        fail(GPR_ERR_UNSUPPORTED, error.what());
+        return nullptr;
+    }
+    return publish_handle(live_handles().bq, std::move(result));
+    GPR_CATCH_NULL
+}
+
+void gpr_bq_destroy(gpr_bq_t bq)
+{
+    if (!bq) return;
+    destroy_retired(__func__, "bq", bq, retire_handle(live_handles().bq, bq));
+}
+
+int gpr_bq_reset(gpr_bq_t bq, const gpr_bq_config_t* config)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    const gpr_bq_config_t defaults = gpr_bq_config_defaults();
+    try {
+        bq->model->reset(bq_config(config != nullptr ? *config : defaults));
+    } catch (const std::domain_error& error) {
+        return fail(GPR_ERR_UNSUPPORTED, error.what());
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_dimension(gpr_bq_t bq)
+{
+    if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    return bq->model->dimension();
+}
+
+int gpr_bq_n_observations(gpr_bq_t bq)
+{
+    if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    return bq->model->observationCount();
+}
+
+int gpr_bq_n_lengthscales(gpr_bq_t bq)
+{
+    if (!usable_or_null(__func__, "bq", live_handles().bq, bq)) return 0;
+    return bq->model->lengthscaleCount();
+}
+
+int gpr_bq_train_checked(gpr_bq_t bq, const double* X, size_t X_len,
+                         const double* y, size_t y_len, const double* noise_var,
+                         size_t noise_var_len, int n_obs, int n_dims)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, n_dims);
+    GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("y", y, y_len, n_obs > 0 ? n_obs : -1);
+    if (noise_var != nullptr) {
+        GPR_CHECK_EXTENT("noise_var", noise_var, noise_var_len,
+                         n_obs > 0 ? n_obs : -1);
+    } else if (noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!X || !y || n_obs <= 0 || n_dims != bq->model->dimension() ||
+        !all_finite(X, grid) || !all_finite(y, n_obs)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd noise = Eigen::VectorXd::Zero(n_obs);
+    if (noise_var != nullptr) {
+        noise = Eigen::Map<const Eigen::VectorXd>(noise_var, n_obs);
+        if (!noise.allFinite() || (noise.array() < 0.0).any()) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+    }
+    bq->model->train(bq_matrix(X, n_obs, n_dims),
+                     Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_train_bounded_checked(gpr_bq_t bq, const double* X, size_t X_len,
+                                 const double* y, size_t y_len,
+                                 const double* noise_var, size_t noise_var_len,
+                                 const double* lower, size_t lower_len,
+                                 const double* upper, size_t upper_len,
+                                 int n_obs, int n_dims)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_obs, n_dims);
+    GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("y", y, y_len, n_obs > 0 ? n_obs : -1);
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
+    if (noise_var != nullptr) {
+        GPR_CHECK_EXTENT("noise_var", noise_var, noise_var_len,
+                         n_obs > 0 ? n_obs : -1);
+    } else if (noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!X || !y || !lower || !upper || n_obs <= 0 ||
+        n_dims != bq->model->dimension() || !all_finite(X, grid) ||
+        !all_finite(y, n_obs) || !all_finite(lower, n_dims) ||
+        !all_finite(upper, n_dims)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd noise = Eigen::VectorXd::Zero(n_obs);
+    if (noise_var != nullptr) {
+        noise = Eigen::Map<const Eigen::VectorXd>(noise_var, n_obs);
+        if (!noise.allFinite() || (noise.array() < 0.0).any()) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+    }
+    bq->model->train(bq_matrix(X, n_obs, n_dims),
+                     Eigen::Map<const Eigen::VectorXd>(y, n_obs), noise,
+                     Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+                     Eigen::Map<const Eigen::VectorXd>(upper, n_dims));
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_append_checked(gpr_bq_t bq, const double* X_new, size_t X_len,
+                          const double* y_new, size_t y_len,
+                          const double* noise_var_new, size_t noise_var_len,
+                          int n_new, int n_dims, int refit)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_new, n_dims);
+    GPR_CHECK_EXTENT("X_new", X_new, X_len, grid);
+    GPR_CHECK_EXTENT("y_new", y_new, y_len, n_new > 0 ? n_new : -1);
+    if (noise_var_new != nullptr) {
+        GPR_CHECK_EXTENT("noise_var_new", noise_var_new, noise_var_len,
+                         n_new > 0 ? n_new : -1);
+    } else if (noise_var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!X_new || !y_new || n_new <= 0 || n_dims != bq->model->dimension() ||
+        !all_finite(X_new, grid) || !all_finite(y_new, n_new)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd noise = Eigen::VectorXd::Zero(n_new);
+    if (noise_var_new != nullptr) {
+        noise = Eigen::Map<const Eigen::VectorXd>(noise_var_new, n_new);
+        if (!noise.allFinite() || (noise.array() < 0.0).any()) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+    }
+    bq->model->append(bq_matrix(X_new, n_new, n_dims),
+                      Eigen::Map<const Eigen::VectorXd>(y_new, n_new), noise,
+                      refit != 0);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_fit_hyperparameters_checked(gpr_bq_t bq, gpr_bq_hyper_mode_t mode,
+                                       gpr_bq_fit_report_t* report,
+                                       double* lengthscales_out,
+                                       size_t lengthscales_len)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    const int count = bq->model->lengthscaleCount();
+    if (lengthscales_out != nullptr) {
+        GPR_CHECK_EXTENT("lengthscales_out", lengthscales_out, lengthscales_len,
+                         count);
+    } else if (lengthscales_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const gpr::bo::BayesianQuadratureFitReport fitted =
+        bq->model->fitHyperparameters(bq_hyper_mode(mode));
+    const Eigen::VectorXd lengthscales = bq->model->lengthscales();
+    if (report != nullptr) {
+        report->objective = fitted.objective;
+        report->log_determinant = fitted.log_determinant;
+        report->quadratic = fitted.quadratic;
+        report->signal_variance = fitted.signal_variance;
+        report->noise_variance = fitted.noise_variance;
+        report->n_lengthscales = count;
+        report->optimizer_iterations = fitted.optimizer_iterations;
+        report->failed_trials = fitted.failed_trials;
+    }
+    if (lengthscales_out != nullptr) {
+        std::copy(lengthscales.data(), lengthscales.data() + count,
+                  lengthscales_out);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_get_lengthscales_checked(gpr_bq_t bq, double* out, size_t out_len)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    const int count = bq->model->lengthscaleCount();
+    GPR_CHECK_EXTENT("out", out, out_len, count);
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    const Eigen::VectorXd values = bq->model->lengthscales();
+    std::copy(values.data(), values.data() + count, out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_set_lengthscales_checked(gpr_bq_t bq, const double* values,
+                                    size_t values_len)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    const int count = bq->model->lengthscaleCount();
+    GPR_CHECK_EXTENT("values", values, values_len, count);
+    if (!values || values_len != static_cast<size_t>(count)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    bq->model->setLengthscales(
+        Eigen::Map<const Eigen::VectorXd>(values, count));
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_get_magn_sigma2(gpr_bq_t bq, double* out)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = bq->model->signalVariance();
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_set_magn_sigma2(gpr_bq_t bq, double value)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    bq->model->setSignalVariance(value);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_get_extra_sigma2(gpr_bq_t bq, double* out)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *out = bq->model->extraNoiseVariance();
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_set_extra_sigma2(gpr_bq_t bq, double value)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    bq->model->setExtraNoiseVariance(value);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_predict_batch_checked(gpr_bq_t bq, const double* X_queries,
+                                 size_t X_len, double* mean_out,
+                                 size_t mean_len, double* var_out,
+                                 size_t var_len, int n_queries, int n_dims)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_queries, n_dims);
+    GPR_CHECK_EXTENT("X_queries", X_queries, X_len, grid);
+    GPR_CHECK_EXTENT("mean_out", mean_out, mean_len,
+                     n_queries > 0 ? n_queries : -1);
+    if (var_out != nullptr) {
+        GPR_CHECK_EXTENT("var_out", var_out, var_len,
+                         n_queries > 0 ? n_queries : -1);
+    } else if (var_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!X_queries || !mean_out || n_queries <= 0 ||
+        n_dims != bq->model->dimension() || !all_finite(X_queries, grid)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd means;
+    Eigen::VectorXd variances;
+    bq->model->predict(bq_matrix(X_queries, n_queries, n_dims), means,
+                       var_out != nullptr ? &variances : nullptr);
+    std::copy(means.data(), means.data() + n_queries, mean_out);
+    if (var_out != nullptr) {
+        std::copy(variances.data(), variances.data() + n_queries, var_out);
+    }
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_kernel_mean_checked(gpr_bq_t bq, const double* lower,
+                               size_t lower_len, const double* upper,
+                               size_t upper_len, const double* X, size_t X_len,
+                               int n_points, int n_dims, double* z_out,
+                               size_t z_len)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_points, n_dims);
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
+    if (X != nullptr) GPR_CHECK_EXTENT("X", X, X_len, grid);
+    GPR_CHECK_EXTENT("z_out", z_out, z_len, n_points > 0 ? n_points : -1);
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained() &&
+        (!(bq->model->signalVariance() > 0.0) ||
+         (bq->model->lengthscales().array() <= 0.0).any())) {
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    }
+    if (!lower || !upper || !z_out || n_dims != bq->model->dimension() ||
+        n_points <= 0 || !all_finite(lower, n_dims) ||
+        !all_finite(upper, n_dims)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (X == nullptr &&
+        (X_len != 0 || n_points != bq->model->observationCount())) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::MatrixXd explicit_points;
+    const Eigen::MatrixXd* points = nullptr;
+    if (X != nullptr) {
+        if (!all_finite(X, grid)) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        explicit_points = bq_matrix(X, n_points, n_dims);
+        points = &explicit_points;
+    }
+    const Eigen::VectorXd result = bq->model->kernelMean(
+        Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+        Eigen::Map<const Eigen::VectorXd>(upper, n_dims), points);
+    std::copy(result.data(), result.data() + n_points, z_out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_kernel_double_integral_checked(gpr_bq_t bq, const double* lower,
+                                          size_t lower_len, const double* upper,
+                                          size_t upper_len, int n_dims,
+                                          double* omega_out)
+{
+    GPR_TRY
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained() &&
+        (!(bq->model->signalVariance() > 0.0) ||
+         (bq->model->lengthscales().array() <= 0.0).any())) {
+        return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    }
+    if (!lower || !upper || !omega_out || n_dims != bq->model->dimension()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const double result = bq->model->kernelDoubleIntegral(
+        Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+        Eigen::Map<const Eigen::VectorXd>(upper, n_dims));
+    *omega_out = result;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_integrate_report_checked(gpr_bq_t bq, const double* lower,
+                                    size_t lower_len, const double* upper,
+                                    size_t upper_len, int n_dims,
+                                    gpr_bq_integral_report_t* report)
+{
+    GPR_TRY
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!lower || !upper || !report || n_dims != bq->model->dimension()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const auto source = bq->model->integrateReport(
+        Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+        Eigen::Map<const Eigen::VectorXd>(upper, n_dims));
+    gpr_bq_integral_report_t result{};
+    result.mean = source.mean;
+    result.variance = source.variance;
+    result.std_dev = source.std_dev;
+    result.prior_integral_variance = source.prior_integral_variance;
+    result.explained_variance = source.explained_variance;
+    result.mean_shift_variance = source.mean_shift_variance;
+    result.aleatoric_variance = source.aleatoric_variance;
+    result.epistemic_variance = source.epistemic_variance;
+    result.hyperparameter_variance = source.hyperparameter_variance;
+    result.loo_calibration_scale = source.loo_calibration_scale;
+    result.tp_variance_scale = source.tp_variance_scale;
+    result.condition_number = source.condition_number;
+    result.effective_nugget = source.effective_nugget;
+    result.quadrature_models = source.quadrature_models;
+    *report = result;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+static int bq_measure_report(gpr_bq_t bq, int kind, const double* lower,
+                             size_t lower_len, const double* upper,
+                             size_t upper_len, const double* mean,
+                             size_t mean_len, const double* covariance,
+                             size_t covariance_len, int n_dims,
+                             gpr::bo::BayesianQuadratureIntegralReport* out)
+{
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!out || n_dims != bq->model->dimension() ||
+        (kind != GPR_BQ_MEASURE_LEBESGUE_BOX &&
+         kind != GPR_BQ_MEASURE_UNIFORM_BOX &&
+         kind != GPR_BQ_MEASURE_GAUSSIAN)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    gpr::bo::BayesianQuadratureMeasure measure;
+    if (kind == GPR_BQ_MEASURE_GAUSSIAN) {
+        const long long square = extent_product(n_dims, n_dims);
+        GPR_CHECK_EXTENT("mean", mean, mean_len, n_dims);
+        GPR_CHECK_EXTENT("covariance", covariance, covariance_len, square);
+        if (!mean || !covariance || !all_finite(mean, n_dims) ||
+            !all_finite(covariance, square)) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+        measure.kind = gpr::bo::BayesianQuadratureMeasureKind::Gaussian;
+        measure.mean = Eigen::Map<const Eigen::VectorXd>(mean, n_dims);
+        measure.covariance = bq_matrix(covariance, n_dims, n_dims);
+    } else {
+        GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims);
+        GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims);
+        if (!lower || !upper || !all_finite(lower, n_dims) ||
+            !all_finite(upper, n_dims)) {
+            return GPR_FAIL(GPR_ERR_INVALID_ARG);
+        }
+        measure.kind =
+            kind == GPR_BQ_MEASURE_UNIFORM_BOX
+                ? gpr::bo::BayesianQuadratureMeasureKind::UniformBox
+                : gpr::bo::BayesianQuadratureMeasureKind::LebesgueBox;
+        measure.lower = Eigen::Map<const Eigen::VectorXd>(lower, n_dims);
+        measure.upper = Eigen::Map<const Eigen::VectorXd>(upper, n_dims);
+    }
+    try {
+        *out = bq->model->integrateReport(measure);
+    } catch (const std::domain_error& error) {
+        return fail(GPR_ERR_UNSUPPORTED, error.what());
+    }
+    return GPR_SUCCESS;
+}
+
+static void bq_fill_uncertainty(
+    const gpr::bo::BayesianQuadratureIntegralReport& source,
+    gpr_bq_uncertainty_t* report)
+{
+    report->mean = source.mean;
+    report->variance = source.variance;
+    report->gp_variance = source.gp_variance;
+    report->observation_noise_variance = source.observation_noise_variance;
+    report->hyperparameter_variance = source.hyperparameter_variance;
+    report->numerical_abs_tolerance = source.numerical_abs_tolerance;
+    report->loo_predictive_scale = source.loo_predictive_scale;
+    report->variance_model = source.variance_model;
+    report->measure_mass = source.measure_mass;
+    report->quadrature_models = source.quadrature_models;
+}
+
+int gpr_bq_integrate_measure_checked(gpr_bq_t bq, int kind, const double* lower,
+                                     size_t lower_len, const double* upper,
+                                     size_t upper_len, const double* mean,
+                                     size_t mean_len, const double* covariance,
+                                     size_t covariance_len, int n_dims,
+                                     double* mean_out, double* var_out,
+                                     double* mass_out)
+{
+    GPR_TRY
+    if (!mean_out || !var_out || !mass_out)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    gpr::bo::BayesianQuadratureIntegralReport report;
+    const int status = bq_measure_report(bq, kind, lower, lower_len, upper,
+                                         upper_len, mean, mean_len, covariance,
+                                         covariance_len, n_dims, &report);
+    if (status != GPR_SUCCESS) return status;
+    *mean_out = report.mean;
+    *var_out = report.variance;
+    *mass_out = report.measure_mass;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_integrate_uncertainty_checked(gpr_bq_t bq, int kind,
+                                         const double* lower, size_t lower_len,
+                                         const double* upper, size_t upper_len,
+                                         const double* mean, size_t mean_len,
+                                         const double* covariance,
+                                         size_t covariance_len, int n_dims,
+                                         gpr_bq_uncertainty_t* report)
+{
+    GPR_TRY
+    if (!report) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    gpr::bo::BayesianQuadratureIntegralReport source;
+    const int status = bq_measure_report(bq, kind, lower, lower_len, upper,
+                                         upper_len, mean, mean_len, covariance,
+                                         covariance_len, n_dims, &source);
+    if (status != GPR_SUCCESS) return status;
+    bq_fill_uncertainty(source, report);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_set_basis(gpr_bq_t bq, int basis)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    gpr::bo::BayesianQuadratureBasis value;
+    if (basis == GPR_BQ_BASIS_FOLLOW_CONFIG) {
+        value = gpr::bo::BayesianQuadratureBasis::FollowConfig;
+    } else if (basis == GPR_BQ_BASIS_NONE) {
+        value = gpr::bo::BayesianQuadratureBasis::None;
+    } else if (basis == GPR_BQ_BASIS_CONSTANT) {
+        value = gpr::bo::BayesianQuadratureBasis::Constant;
+    } else if (basis == GPR_BQ_BASIS_AFFINE) {
+        value = gpr::bo::BayesianQuadratureBasis::Affine;
+    } else {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    bq->model->setBasis(value);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_get_basis(gpr_bq_t bq, int* basis_out)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!basis_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    *basis_out = static_cast<int>(bq->model->basis());
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_integrate_checked(gpr_bq_t bq, const double* lower, size_t lower_len,
+                             const double* upper, size_t upper_len, int n_dims,
+                             double* mean_out, double* var_out)
+{
+    GPR_TRY
+    if (!mean_out || !var_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    gpr_bq_integral_report_t report{};
+    const int status = gpr_bq_integrate_report_checked(
+        bq, lower, lower_len, upper, upper_len, n_dims, &report);
+    if (status != GPR_SUCCESS) return status;
+    *mean_out = report.mean;
+    *var_out = report.variance;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_integrate_cumulative_checked(gpr_bq_t bq, const double* lower,
+                                        size_t lower_len,
+                                        const double* upper_limits,
+                                        size_t upper_limits_len, int n_limits,
+                                        int n_dims, double* mean_out,
+                                        size_t mean_len, double* covariance_out,
+                                        size_t covariance_len)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_limits, n_dims);
+    const long long square = extent_product(n_limits, n_limits);
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper_limits", upper_limits, upper_limits_len, grid);
+    GPR_CHECK_EXTENT("mean_out", mean_out, mean_len,
+                     n_limits > 0 ? n_limits : -1);
+    GPR_CHECK_EXTENT("covariance_out", covariance_out, covariance_len, square);
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!lower || !upper_limits || !mean_out || !covariance_out ||
+        n_limits <= 0 || n_dims != bq->model->dimension() ||
+        !all_finite(lower, n_dims) || !all_finite(upper_limits, grid)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const auto result = bq->model->integrateCumulative(
+        Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+        bq_matrix(upper_limits, n_limits, n_dims));
+    std::copy(result.mean.data(), result.mean.data() + n_limits, mean_out);
+    bq_row_major_view(covariance_out, n_limits, n_limits) = result.covariance;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_sample_cumulative_checked(gpr_bq_t bq, const double* lower,
+                                     size_t lower_len,
+                                     const double* upper_limits,
+                                     size_t upper_limits_len, int n_limits,
+                                     int n_dims, int n_draws, uint64_t seed,
+                                     double* draws_out, size_t draws_len)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_limits, n_dims);
+    const long long output = extent_product(n_draws, n_limits);
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper_limits", upper_limits, upper_limits_len, grid);
+    GPR_CHECK_EXTENT("draws_out", draws_out, draws_len, output);
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!lower || !upper_limits || !draws_out || n_limits <= 0 ||
+        n_draws <= 0 || n_dims != bq->model->dimension() ||
+        !all_finite(lower, n_dims) || !all_finite(upper_limits, grid)) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    const Eigen::MatrixXd samples = bq->model->sampleCumulative(
+        Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+        bq_matrix(upper_limits, n_limits, n_dims), n_draws, seed);
+    bq_row_major_view(draws_out, n_draws, n_limits) = samples;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_candidate_variance_reduction_checked(
+    gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
+    size_t upper_len, const double* X_candidates, size_t X_cand_len,
+    const double* cand_noise_var, size_t cand_noise_len, int n_candidates,
+    int n_dims, double* delta_var_out, size_t delta_var_len)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_candidates, n_dims);
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("X_candidates", X_candidates, X_cand_len, grid);
+    GPR_CHECK_EXTENT("delta_var_out", delta_var_out, delta_var_len,
+                     n_candidates > 0 ? n_candidates : -1);
+    if (cand_noise_var != nullptr) {
+        GPR_CHECK_EXTENT("cand_noise_var", cand_noise_var, cand_noise_len,
+                         n_candidates > 0 ? n_candidates : -1);
+    } else if (cand_noise_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!lower || !upper || !X_candidates || !delta_var_out ||
+        n_candidates <= 0 || n_dims != bq->model->dimension()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd noise;
+    const Eigen::VectorXd* noise_pointer = nullptr;
+    if (cand_noise_var != nullptr) {
+        noise = Eigen::Map<const Eigen::VectorXd>(cand_noise_var, n_candidates);
+        noise_pointer = &noise;
+    }
+    const Eigen::VectorXd result = bq->model->candidateVarianceReduction(
+        Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+        Eigen::Map<const Eigen::VectorXd>(upper, n_dims),
+        bq_matrix(X_candidates, n_candidates, n_dims), noise_pointer);
+    std::copy(result.data(), result.data() + n_candidates, delta_var_out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_select_batch_candidates_checked(
+    gpr_bq_t bq, const double* lower, size_t lower_len, const double* upper,
+    size_t upper_len, const double* X_candidates, size_t X_cand_len,
+    const double* cand_noise_var, size_t cand_noise_len, int n_candidates,
+    int n_dims, int batch_size, int* selected_indices_out,
+    size_t selected_indices_len, double* step_reductions_out,
+    size_t step_reductions_len)
+{
+    GPR_TRY
+    const long long grid = extent_product(n_candidates, n_dims);
+    GPR_CHECK_EXTENT("lower", lower, lower_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("upper", upper, upper_len, n_dims > 0 ? n_dims : -1);
+    GPR_CHECK_EXTENT("X_candidates", X_candidates, X_cand_len, grid);
+    GPR_CHECK_EXTENT("selected_indices_out", selected_indices_out,
+                     selected_indices_len, batch_size > 0 ? batch_size : -1);
+    GPR_CHECK_EXTENT("step_reductions_out", step_reductions_out,
+                     step_reductions_len, batch_size > 0 ? batch_size : -1);
+    if (cand_noise_var != nullptr) {
+        GPR_CHECK_EXTENT("cand_noise_var", cand_noise_var, cand_noise_len,
+                         n_candidates > 0 ? n_candidates : -1);
+    } else if (cand_noise_len != 0) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!lower || !upper || !X_candidates || !selected_indices_out ||
+        !step_reductions_out || n_candidates <= 0 ||
+        n_dims != bq->model->dimension()) {
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    }
+    Eigen::VectorXd noise;
+    const Eigen::VectorXd* noise_pointer = nullptr;
+    if (cand_noise_var != nullptr) {
+        noise = Eigen::Map<const Eigen::VectorXd>(cand_noise_var, n_candidates);
+        noise_pointer = &noise;
+    }
+    const auto result = bq->model->selectBatchCandidates(
+        Eigen::Map<const Eigen::VectorXd>(lower, n_dims),
+        Eigen::Map<const Eigen::VectorXd>(upper, n_dims),
+        bq_matrix(X_candidates, n_candidates, n_dims), noise_pointer,
+        batch_size);
+    std::copy(result.indices.begin(), result.indices.end(),
+              selected_indices_out);
+    std::copy(result.reductions.data(), result.reductions.data() + batch_size,
+              step_reductions_out);
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_calibrate_loo_checked(gpr_bq_t bq, double nominal_probability,
+                                 gpr_calibration_report_t* report)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    if (!report) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    const auto source = bq->model->calibrateLoo(nominal_probability);
+    gpr_calibration_report_t result{};
+    bq_copy_calibration(source, result);
+    *report = result;
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_bq_calibrate_loo_scores_checked(gpr_bq_t bq, double nominal_probability,
+                                        gpr_bq_loo_report_t* report,
+                                        double* z_scores_out,
+                                        size_t z_scores_len)
+{
+    GPR_TRY
+    if (const int live = guard_bq(__func__, bq)) return live;
+    if (!bq->model->trained()) return GPR_FAIL(GPR_ERR_NOT_TRAINED);
+    const int count = bq->model->observationCount();
+    GPR_CHECK_EXTENT("z_scores_out", z_scores_out, z_scores_len, count);
+    if (!report || !z_scores_out) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    const auto source = bq->model->calibrateLoo(nominal_probability);
+    gpr_bq_loo_report_t result{};
+    bq_copy_calibration(source, result.summary);
+    result.z_score_count = source.z_scores.size();
+    *report = result;
+    std::copy(source.z_scores.begin(), source.z_scores.end(), z_scores_out);
     return GPR_SUCCESS;
     GPR_CATCH
 }

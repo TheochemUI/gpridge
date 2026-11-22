@@ -28,6 +28,70 @@ The library converts no units. The header states the default of each
 configuration field next to it, and the periodic-band record states its
 lengths in Angstrom and its force in eV/Angstrom.
 
+* Scalar GP and Bayesian quadrature (ABI 1.17)
+
+=gpr_bq_config_defaults= initializes =gpr_bq_config_t=, including its kernel
+and hyperparameter treatment. =gpr_bq_create= constructs a scalar GP/BQ
+handle, =gpr_bq_reset= reconfigures it, and =gpr_bq_destroy= releases it.
+=gpr_bq_dimension=, =gpr_bq_n_observations=, and
+=gpr_bq_n_lengthscales= query its current shape and training set.
+
+Training uses =gpr_bq_train_checked=, which infers the integration box from
+the training extrema, or =gpr_bq_train_bounded_checked=, which stores an
+explicit box that refits and appended rows keep. =gpr_bq_append_checked=
+appends rows and optionally refits. =gpr_bq_fit_hyperparameters_checked= fills =gpr_bq_fit_report_t=, the
+marginal-likelihood fields plus =failed_trials=, and returns the fitted length
+scales. =failed_trials= counts the optimizer trial points whose posterior could
+not be built (a covariance that did not factor, or a non-positive leave-one-out
+precision); each scored as an infinite objective. It is 0 for an ordinary fit,
+and a fit in which every trial failed returns =GPR_ERR_OPTIMIZER= instead of a
+report. Length scales are read
+and changed with =gpr_bq_get_lengthscales_checked= and
+=gpr_bq_set_lengthscales_checked=. The signal variance accessors are
+=gpr_bq_get_magn_sigma2= and =gpr_bq_set_magn_sigma2=; the additional nugget
+accessors are =gpr_bq_get_extra_sigma2= and =gpr_bq_set_extra_sigma2=.
+=gpr_bq_set_basis= selects no, constant, or affine Bayes--Sard moments, or
+=GPR_BQ_BASIS_FOLLOW_CONFIG= to follow =use_prior_mean=, and =gpr_bq_get_basis=
+reports the active selection. The selected basis governs every integral, the
+cumulative covariance, candidate ranking, batch selection, leave-one-out
+calibration, prediction, and the posterior itself. A quadratic basis is not
+provided.
+
+=gpr_bq_predict_batch_checked= predicts scalar posterior means and variances.
+For box measures, =gpr_bq_kernel_mean_checked= evaluates kernel means and
+=gpr_bq_kernel_double_integral_checked= evaluates the kernel double integral.
+=gpr_bq_integrate_checked= returns an integral mean and variance, while
+=gpr_bq_integrate_report_checked= returns their full decomposition.
+=gpr_bq_integrate_measure_checked= integrates against a Lebesgue box, the
+uniform probability on a box, or a Gaussian measure, and
+=gpr_bq_integrate_uncertainty_checked= does the same with the uncertainty
+split by source. A product Matern kernel under a Gaussian measure with a
+non-diagonal covariance is integrated as a joint mixture over the active scale
+nodes. That mixture has a limit of 200000 joint nodes, which allows two
+dimensions; a larger problem returns =GPR_ERR_UNSUPPORTED= and the caller
+chooses another kernel or a diagonal covariance. The reported numerical
+tolerance includes the error of the Matern scale mixture.
+=gpr_bq_integrate_cumulative_checked= computes correlated cumulative
+integrals, and =gpr_bq_sample_cumulative_checked= draws from that joint
+posterior.
+
+Active quadrature can rank points with
+=gpr_bq_candidate_variance_reduction_checked= or greedily choose a batch with
+=gpr_bq_select_batch_candidates_checked=. =gpr_bq_calibrate_loo_checked=
+returns the leave-one-out calibration summary;
+=gpr_bq_calibrate_loo_scores_checked= additionally writes every standardized
+LOO score and reports how many were written.
+
+A =gpr_bq_t= has one writer at a time. The writers are =gpr_bq_reset=, the
+train, append and fit functions, every =set= function and =gpr_bq_destroy=. A
+writer must not overlap any other call on the same handle, because the
+library takes no lock on the handle. Calls on distinct handles may run on
+different threads. A destroyed handle gives =GPR_ERR_NULL_HANDLE= from a
+status function and 0 from a query function; a second =gpr_bq_destroy= sets
+=GPR_ERR_INVALID_ARG= in =gpr_last_status=. When hyperparameter inference
+fails, the call returns =GPR_ERR_OPTIMIZER= and the model keeps its previous
+state. No other treatment is substituted.
+
 * Example: a Muller-Brown band in C
 
 The program below runs a nudged elastic band between two minima of the
@@ -427,8 +491,8 @@ the boundary and become a status.
 | =GPR_ERR_INVALID_ARG=   | -2    | A pointer, size or value is out of range                  |
 | =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
-| =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed           |
-| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked= only) |
+| =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed, or a =gpr_bq_*= call could not factor its covariance (=gpr::bo::BayesianQuadratureCholeskyError=) |
+| =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked=), or a =gpr_bq_*= call failed in hyperparameter inference (=gpr::bo::BayesianQuadratureInferenceError=) |
 | =GPR_ERR_NOT_CONVERGED= | -7    | Reserved: no function returns it                          |
 | =GPR_ERR_SIZE_LIMIT=    | -8    | The problem exceeds an index limit (LP64 ScaLAPACK, MKL)  |
 | =GPR_ERR_ORACLE=        | -9    | The oracle failed past the bound the search tolerates     |
@@ -488,6 +552,8 @@ non-standard exception, whose messages are fixed.
 | =std::length_error=                      | =GPR_ERR_SIZE_LIMIT=  | =what()=                       |
 | =std::invalid_argument=                  | =GPR_ERR_INVALID_ARG= | =what()=                       |
 | =std::domain_error=                      | =GPR_ERR_INVALID_ARG= | =what()=                       |
+| =gpr::bo::BayesianQuadratureCholeskyError= | =GPR_ERR_CHOLESKY= | =what()=                      |
+| any other =gpr::bo::BayesianQuadratureInferenceError= | =GPR_ERR_OPTIMIZER= | =what()=       |
 | any other =std::exception=, after an oracle callback failed during the call | =GPR_ERR_ORACLE= | =what()= |
 | any other =std::exception=, with no oracle failure | =GPR_ERR_INTERNAL= | =what()=                |
 | anything not derived from =std::exception= | =GPR_ERR_INTERNAL=  | =unknown C++ exception=        |
@@ -503,8 +569,18 @@ failure is a C callback that writes a non-finite value. The adapter throws a
 When an exception leaves a search that ran with that flag set, the search
 wrapper marks the calling thread (=run_search=), and
 the handler then reports any =std::exception= that is not one of the first
-four rows as =GPR_ERR_ORACLE= (the =std::exception= clause of
+six rows as =GPR_ERR_ORACLE= (the =std::exception= clause of
 =status_from_exception=).
+
+The two Bayesian quadrature rows apply to the =gpr_bq_*= functions that build
+a posterior: =gpr_bq_train_checked=, =gpr_bq_train_bounded_checked=,
+=gpr_bq_append_checked= and =gpr_bq_fit_hyperparameters_checked=, and on a
+trained model =gpr_bq_set_lengthscales_checked=, =gpr_bq_set_magn_sigma2=,
+=gpr_bq_set_extra_sigma2= and =gpr_bq_set_basis=. =GPR_ERR_CHOLESKY= means
+that the covariance did not factor at the hyperparameters the call uses.
+=GPR_ERR_OPTIMIZER= means that hyperparameter inference failed in another
+way, as when every optimizer trial failed. Either way the model keeps its
+previous state.
 
 Five status functions have a =try= block of their own ahead of the common
 handler. Each catches the types in its row, in the order shown, and returns
@@ -551,7 +627,8 @@ falls through to the table above: =std::bad_alloc= gives =GPR_ERR_ALLOC=,
 =std::domain_error= give =GPR_ERR_INVALID_ARG=, and the other
 =std::logic_error= classes and non-standard exceptions give
 =GPR_ERR_INTERNAL=. A fit never gives =GPR_ERR_ORACLE=. No other function
-returns =GPR_ERR_OPTIMIZER=.
+returns =GPR_ERR_OPTIMIZER=. The =gpr_bq_*= functions that build a posterior
+also return it when hyperparameter inference fails.
 
 Three other places in the file catch an exception without turning it into a
 status. =run_search= sets the oracle mark
@@ -988,10 +1065,11 @@ repository:
 | 1.14  | =gpr_model_predict_energy_variance_interval=, its extent-checked variant, =gpr_model_get_noise_floor_report=, =gpr_noise_floor_report_t= and the Fortran binding. Unsupported factor paths return =GPR_ERR_UNSUPPORTED=. The noise is floored as in training; failure to certify $K + \sigma^2 I$ at it returns =GPR_ERR_CHOLESKY=. |
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
+| 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 16. The R package and the Rust crate check the
+The Julia package pins minor 17. The R package and the Rust crate check the
 library against the header version they were built with.
 
 ** Building against the library
