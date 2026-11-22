@@ -283,7 +283,9 @@ struct ActiveLearningSession {
 
     /// Compare the fitted GP Hessian action with the latest true-force
     /// secant. A disagreement buys one forward force probe. `measure`
-    /// evaluates that probe and retains it.
+    /// evaluates that probe and retains it, and returns false when the oracle
+    /// budget or the oracle itself did not deliver it; that probe is not
+    /// counted.
     template <class Measure>
     bool purchaseSecantConsistencyProbe(Measure&& measure)
     {
@@ -322,7 +324,7 @@ struct ActiveLearningSession {
         const Eigen::VectorXd probe =
             global_secant_.referencePosition() +
             secant_config_.finite_difference_step * consistency.direction;
-        std::forward<Measure>(measure)(probe);
+        if (!std::forward<Measure>(measure)(probe)) return false;
         ++secant_counts_.hvp_calls;
         return true;
     }
