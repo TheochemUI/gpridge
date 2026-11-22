@@ -3,10 +3,12 @@
 #include <capnp/any.h>
 #include <capnp/message.h>
 #include <capnp/serialize.h>
+#ifdef __linux__
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -24,6 +26,7 @@ namespace tests {
 
 namespace {
 
+#ifdef __linux__
 // Move-only owner. MappedFixture's constructor throws after open(), and a
 // raw descriptor would leak because the fixture destructor does not run.
 class UniqueFd {
@@ -133,6 +136,7 @@ std::size_t pointerSlots(Bounded bounded)
 {
     return static_cast<std::size_t>(capnp::unbound(bounded));
 }
+#endif
 
 }  // namespace
 
@@ -352,6 +356,7 @@ TEST(ParameterLoading, CurrentLayoutBinaryReadsAsUnified)
     std::filesystem::remove(path);
 }
 
+#ifdef __linux__
 TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
 {
     const auto path = std::filesystem::temp_directory_path() /
@@ -398,6 +403,7 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(unified.reader().getRunSelector().getIDist(), 17);
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
+#endif
 
 } /* namespace tests */
 } /* namespace gpr */
