@@ -894,6 +894,22 @@ class TestNEB:
         band.write(tmp_path / "band.xyz")
         assert len(ase_io.read(tmp_path / "band.xyz", index=":")) == len(band.images)
 
+    def test_write_xyz_keeps_the_energies_and_forces(self, tmp_path, band):
+        from ase.calculators.calculator import PropertyNotImplementedError
+
+        band.write(tmp_path / "band.xyz")
+        frames = ase_io.read(tmp_path / "band.xyz", index=":")
+        assert band.measured.any()
+        for i, frame in enumerate(frames):
+            assert frame.get_potential_energy() == pytest.approx(
+                band.energies[i], abs=1e-6
+            )
+            if band.measured[i]:
+                assert np.allclose(frame.get_forces(), band.forces[i], atol=1e-6)
+            else:
+                with pytest.raises(PropertyNotImplementedError):
+                    frame.get_forces()
+
     def test_repr_names_the_outcome(self, band):
         text = repr(band)
         assert "converged=True" in text and "barrier=" in text
@@ -1350,6 +1366,13 @@ class TestDimer:
             atol=1e-6,
         )
 
+    def test_write_xyz_keeps_the_energy_and_forces(self, tmp_path, near_saddle):
+        result = gpr_optim.dimer(near_saddle, lj())
+        result.write(tmp_path / "saddle.xyz")
+        frame = ase_io.read(tmp_path / "saddle.xyz")
+        assert frame.get_potential_energy() == pytest.approx(result.energy, abs=1e-6)
+        assert np.allclose(frame.get_forces(), result.forces, atol=1e-6)
+
     def test_frozen_slab(self):
         slab = _periodic_slab()
         frozen_ref = slab.positions[:-1].copy()
@@ -1604,7 +1627,9 @@ class TestMinimize:
             pytest.approx(result.energy)
         )
         result.write(tmp_path / "min.xyz")
-        assert (tmp_path / "min.xyz").exists()
+        frame = ase_io.read(tmp_path / "min.xyz")
+        assert frame.get_potential_energy() == pytest.approx(result.energy, abs=1e-6)
+        assert np.allclose(frame.get_forces(), result.forces, atol=1e-6)
 
     def test_frozen_slab(self):
         slab = _periodic_slab()

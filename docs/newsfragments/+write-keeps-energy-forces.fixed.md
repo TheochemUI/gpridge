@@ -1,0 +1,1 @@
+`NEBResult.write`, `DimerResult.write` and `MinimizeResult.write` keep the energies and forces of the result when the file is not a `.con` file. They used to drop them. A band image the search did not measure has no forces and is written without them.

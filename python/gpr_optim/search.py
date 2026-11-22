@@ -146,8 +146,20 @@ class SearchResult:
         raise NotImplementedError
 
 
-def _write_geometries(path: Any, geometries: Sequence, energies: Any, roles: Any):
-    """Write frames to a ``.con`` file with readcon, else with ``ase.io``."""
+def _write_geometries(
+    path: Any,
+    geometries: Sequence,
+    energies: Any,
+    roles: Any,
+    forces: Any = None,
+):
+    """Write frames to a ``.con`` file with readcon, else with ``ase.io``.
+
+    A format that holds them gets the energy and the forces of every frame:
+    ``energies`` and ``forces`` when given, else the results of the
+    calculator the frame carries. A frame without finite forces is written
+    without them. A ``.con`` file holds the energy only.
+    """
     import os
 
     path = os.fspath(path)
@@ -174,10 +186,25 @@ def _write_geometries(path: Any, geometries: Sequence, energies: Any, roles: Any
         readcon.write_con(path, frames)
         return
     from ase import io
+    from ase.calculators.singlepoint import SinglePointCalculator
 
     clean = []
-    for atoms in geometries:
+    for i, atoms in enumerate(geometries):
         plain = atoms.copy()
+        results = getattr(atoms.calc, "results", None) or {}
+        energy = results.get("energy")
+        if energies is not None and np.isfinite(energies[i]):
+            energy = energies[i]
+        frame_forces = forces[i] if forces is not None else results.get("forces")
+        values = {}
+        if energy is not None:
+            values["energy"] = float(energy)
+        if frame_forces is not None and np.all(np.isfinite(frame_forces)):
+            values["forces"] = np.asarray(frame_forces, dtype=np.float64)
+        if values:
+            for key in values:
+                plain.info.pop(key, None)
+            plain.calc = SinglePointCalculator(plain, **values)
         clean.append(plain)
     io.write(path, clean if len(clean) > 1 else clean[0])
 
@@ -290,7 +317,7 @@ class NEBResult(SearchResult):
         roles = ["intermediate"] * n
         roles[0], roles[-1] = "reactant", "product"
         roles[self.saddle_index] = "saddle"
-        _write_geometries(path, self.images, self.energies, roles)
+        _write_geometries(path, self.images, self.energies, roles, self.forces)
 
     def __repr__(self) -> str:
         return (
@@ -352,7 +379,9 @@ class DimerResult(SearchResult):
 
     def write(self, path: Any, **kwargs: Any) -> None:
         """Write the final midpoint to ``path`` (``.con`` or any ASE format)."""
-        _write_geometries(path, [self.atoms], [self.energy], ["saddle"])
+        _write_geometries(
+            path, [self.atoms], [self.energy], ["saddle"], [self.forces]
+        )
 
     def __repr__(self) -> str:
         return (
@@ -396,7 +425,9 @@ class MinimizeResult(SearchResult):
 
     def write(self, path: Any, **kwargs: Any) -> None:
         """Write the final geometry to ``path`` (``.con`` or any ASE format)."""
-        _write_geometries(path, [self.atoms], [self.energy], ["minimum"])
+        _write_geometries(
+            path, [self.atoms], [self.energy], ["minimum"], [self.forces]
+        )
 
     def __repr__(self) -> str:
         return (
