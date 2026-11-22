@@ -629,6 +629,60 @@ TEST(GrowingFreezingString, RefreshesNeighbourPerpAfterAMove)
     EXPECT_GT(off, 1e-3) << result.path->image(1).positions.transpose();
 }
 
+// The freezing sweep visits the lower index first. That move rotates the
+// tangent at the next node before mayFreeze runs on it in the same pass.
+// The next node's seed force lies along the chord, so a stale value is
+// under the tolerance and the node would be skipped. The budget is two
+// steps, one per node, so a later pass cannot repair that skip.
+TEST(GrowingFreezingString, LaterNodeInTheSameSweepSeesRefreshedPerp)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 0.0, 0.0, 0.0, 1.0, 0.0, 1.0;
+    const auto oracle = [](const Eigen::VectorXd& positions) {
+        const double x = positions(3);
+        const double y = positions(4);
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(positions.size());
+        double energy = 0.0;
+        if (x < 0.5) {
+            energy = 0.05 + 0.4 * y;
+            gradient(4) = 0.4;
+        } else {
+            energy = 0.02;
+            gradient(3) = 0.8;
+        }
+        return std::make_pair(energy, gradient);
+    };
+    auto config = stringConfig();
+    config.moving_atoms = {0, 1};
+    config.string_style = gpr::neb::StringStyle::Freezing;
+    config.string_refine_steps = 0;
+    config.string_opt_steps = 1;
+    config.string_coordinate_bound = 0.1;
+    config.lbfgs_max_move = 0.1;
+    config.conv_tol = 0.01;
+    config.max_outer_iter = 2;
+    config.trust_radius = 2.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.max_iter.value = 4;
+        atoms = twoAtomConfig(1.0);
+        atoms.is_frozen(0) = FROZEN_ATOM;
+    };
+    const auto result =
+        gpr::neb::gpNEB(oracle, initial, final_state, 2, config, nullptr);
+    ASSERT_NE(result.path, nullptr) << result.stop_diagnostic;
+    ASSERT_EQ(result.path->numImages(), 4);
+    const Eigen::VectorXd& later = result.path->image(2).positions;
+    const double off = std::hypot(later(3) - 2.0 / 3.0, later(4));
+    EXPECT_GT(off, 1e-3) << later.transpose() << " iterations "
+                         << result.outer_iterations << " "
+                         << result.stop_diagnostic;
+    EXPECT_LE(result.outer_iterations, 2);
+}
+
 double posteriorEnergyVariance(gpr::neb::ActiveLearningSession& session,
                                const Eigen::VectorXd& positions)
 {
