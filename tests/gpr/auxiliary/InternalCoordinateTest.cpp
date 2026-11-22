@@ -12,8 +12,10 @@
 #include <utility>
 #include <vector>
 
+#include "../../../data_types/Coord.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/auxiliary/MinImage.h"
+#include "../../../gpr/dimer/Dimer.h"
 #ifdef USE_READCON
 #include "../../../managers/io/ReadConLoader.h"
 #include "readcon-core.h"
@@ -1376,6 +1378,123 @@ TEST(InternalCoordinateTest, ThousandDofRetractionStaysWithinBudget)
     EXPECT_LE(
         report.wilson_rows_evaluated,
         primitive_count * static_cast<std::size_t>(report.iterations + 2));
+}
+
+Eigen::Index denseWilsonRank(const Eigen::MatrixXd& wilson)
+{
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(wilson, Eigen::ComputeThinV);
+    svd.setThreshold(
+        std::numeric_limits<double>::epsilon() *
+        static_cast<double>(std::max(wilson.rows(), wilson.cols())));
+    return svd.rank();
+}
+
+// Rigid component of the Gauss-Newton correction. The correction is the
+// displacement from the Cartesian trial, which is where a leaked null mode
+// shows up. The trial itself may carry rigid motion.
+double rigidCorrection(const Eigen::VectorXd& positions,
+                       const Eigen::VectorXd& step,
+                       const Eigen::VectorXd& retracted)
+{
+    gpr::Coord coordinates(1, positions.size());
+    coordinates.row(0) = positions.transpose();
+    const Eigen::MatrixXd rigid = dimer::rigid_motion_basis(coordinates);
+    const Eigen::VectorXd correction = retracted - (positions + step);
+    return (rigid.transpose() * correction).norm();
+}
+
+void expectRigidMotionAtRoundoff(
+    const gpr::geometry::InternalCoordinateSet& coords,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& step,
+    Eigen::Index expected_rank)
+{
+    const Eigen::MatrixXd wilson = coords.activeJacobian(positions);
+    const Eigen::Index dense_rank = denseWilsonRank(wilson);
+    EXPECT_EQ(dense_rank, expected_rank);
+    const auto report = coords.retractLinearizedReport(positions, step);
+    ASSERT_EQ(report.status, gpr::geometry::RetractionStatus::Retracted)
+        << "anchor_rank=" << report.anchor_rank << " dense_rank=" << dense_rank;
+    ASSERT_EQ(report.positions.size(), positions.size());
+    EXPECT_EQ(report.anchor_rank, dense_rank);
+    const double leak = rigidCorrection(positions, step, report.positions);
+    EXPECT_LT(leak, 1e-12) << "anchor_rank=" << report.anchor_rank
+                           << " dense_rank=" << dense_rank;
+}
+
+TEST(InternalCoordinateTest, FreeMoleculeRetractionExcludesRigidMotion)
+{
+    // No frozen atoms. The dense-parity retraction freezes one atom, so a
+    // rigid null mode that leaks through the Gram cutoff never appears
+    // there. Pair distances only: a valence angle at this bend is collinear
+    // and would be replaced rather than kept as a near-null row.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+    {
+        const double bend = 1e-8;
+        Eigen::VectorXd positions(12);
+        positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, bend, 0.0, 3.0,
+            -0.7 * bend, 0.3 * bend;
+        std::vector<PrimitiveInternal> distances;
+        for (int a = 0; a < 4; ++a) {
+            for (int b = a + 1; b < 4; ++b)
+                distances.push_back(PrimitiveInternal::bond(a, b));
+        }
+        const InternalCoordinateSet coords(4, {}, distances);
+        gpr::Coord coordinates(1, positions.size());
+        coordinates.row(0) = positions.transpose();
+        const Eigen::MatrixXd rigid = dimer::rigid_motion_basis(coordinates);
+        ASSERT_EQ(rigid.cols(), 6);
+        Eigen::VectorXd step = 1e-3 * rigid.col(rigid.cols() - 1);
+        step(7) += 1e-4;
+        // The bend is above the chart cutoff, so the dense rank stays above
+        // the exactly-linear distance rank N-1 = 3. A Gram cutoff at
+        // eps * lambda_max mixes that soft row with a rigid null mode.
+        const Eigen::MatrixXd bend_wilson = coords.activeJacobian(positions);
+        const Eigen::Index dense_rank = denseWilsonRank(bend_wilson);
+        ASSERT_GT(dense_rank, 3);
+        expectRigidMotionAtRoundoff(coords, positions, step, dense_rank);
+        if (HasFailure()) return;
+    }
+
+    // Two hundred random five-atom molecules. A Gram cutoff at
+    // eps * lambda_max keeps a rigid eigenvalue on some of these draws and
+    // reports rank 10. The chart factorisation reports 3N - 6 = 9.
+    std::uint64_t state = 0x9E3779B97F4A7C15ull;
+    const auto draw = [&]() {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        return static_cast<double>(state >> 11) /
+               static_cast<double>(1ull << 53);
+    };
+    int accepted = 0;
+    int draws = 0;
+    while (accepted < 200 && draws < 2000) {
+        ++draws;
+        Eigen::VectorXd positions(15);
+        for (Eigen::Index i = 0; i < positions.size(); ++i)
+            positions(i) = 3.0 * draw();
+        double minimum = std::numeric_limits<double>::infinity();
+        for (int a = 0; a < 5; ++a) {
+            for (int b = a + 1; b < 5; ++b) {
+                minimum = std::min(minimum, (positions.segment<3>(3 * a) -
+                                             positions.segment<3>(3 * b))
+                                                .norm());
+            }
+        }
+        if (!(minimum >= 0.4)) continue;
+        std::vector<PrimitiveInternal> distances;
+        for (int a = 0; a < 5; ++a) {
+            for (int b = a + 1; b < 5; ++b)
+                distances.push_back(PrimitiveInternal::bond(a, b));
+        }
+        const InternalCoordinateSet coords(5, {}, distances);
+        Eigen::VectorXd step(15);
+        for (Eigen::Index i = 0; i < step.size(); ++i)
+            step(i) = 0.02 * (draw() - 0.5);
+        expectRigidMotionAtRoundoff(coords, positions, step, 9);
+        if (HasFailure()) return;
+        ++accepted;
+    }
+    EXPECT_EQ(accepted, 200);
 }
 
 }  // namespace
