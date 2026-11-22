@@ -1040,6 +1040,10 @@ public:
     /// without rebuilding or optimizing.
     [[nodiscard]] bool appendFixedHyperparameters(
         const Observation& full_observation);
+    [[nodiscard]] const Observation& fullFitObservations() const noexcept
+    {
+        return full_fit_observations_;
+    }
     [[nodiscard]] Eigen::Index fullFitObservationCount() const noexcept
     {
         return full_fit_observations_.R.rows();

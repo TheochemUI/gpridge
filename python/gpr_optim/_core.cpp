@@ -2197,7 +2197,13 @@ NB_MODULE(_core, m) {
           [](gpr::GaussianProcessRegression &self,
              const gpr::Observation &observations,
              const gpr::AtomsConfiguration &atoms_config) {
-            if (self.getAlpha().size() <= 0)
+            if (dynamic_cast<const gpr::StudentTProcessRegression *>(&self) !=
+                nullptr) {
+              raise_gpridge("InvalidArgumentError",
+                            "warm refit requires a GP model");
+            }
+            if (self.getAlpha().size() <= 0 ||
+                self.fullFitObservations().R.rows() <= 0)
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");
             if (observations.R.rows() <= 0 ||
@@ -2213,11 +2219,46 @@ NB_MODULE(_core, m) {
                   "observations must be non-empty with the fitted coordinate "
                   "count and matched finite R/E/G rows");
             }
+            if (self.wallClockLimitReached()) {
+              raise_gpridge(
+                  "OptimizerError",
+                  "warm refit not started: the wall-clock limit is reached; "
+                  "the model, its rows and its evidence are unchanged");
+            }
+            const gpr::Observation previous_rows = self.fullFitObservations();
+            const auto restore_point = self.retainRefitState();
+            const std::uint64_t posterior_before = self.factorEpoch();
+            bool refit_incomplete = false;
+            std::string stop_message;
             {
               nb::gil_scoped_release release;
-              self.setHyperparameters(observations, atoms_config, false, false,
-                                      false);
-              self.optimize(observations);
+              try {
+                self.setHyperparameters(observations, atoms_config, false,
+                                        false, false);
+                self.optimize(observations);
+              } catch (...) {
+                self.restoreRefitState(restore_point, previous_rows);
+                throw;
+              }
+              if (self.factorEpoch() == posterior_before ||
+                  !self.isDecomposedSuccessfully()) {
+                const std::string cause =
+                    self.wallClockLimitReached()
+                        ? "on the wall-clock limit"
+                        : (!self.isDecomposedSuccessfully()
+                               ? "because covariance factorization failed"
+                               : std::string("(") + self.lastFitStopReason() +
+                                     ")");
+                self.restoreRefitState(restore_point, previous_rows);
+                refit_incomplete = true;
+                stop_message =
+                    "warm refit stopped " + cause +
+                    " before it rebuilt the posterior; the model, its rows "
+                    "and its evidence are unchanged";
+              }
+            }
+            if (refit_incomplete) {
+              raise_gpridge("OptimizerError", stop_message);
             }
           },
           "observations"_a, "atoms_config"_a,
@@ -2786,6 +2827,29 @@ NB_MODULE(_core, m) {
           },
           "Why the last fit stopped (tolerances, gradient, budget, numerical, "
           "library, or unset).")
+      .def(
+          "set_max_wall_seconds",
+          [](gpr::GaussianProcessRegression &self, double seconds) {
+            if (std::isnan(seconds)) {
+              raise_gpridge("InvalidArgumentError",
+                            "max_wall_seconds must not be NaN");
+            }
+            if (seconds > 0.0) {
+              self.setWallClockLimit(
+                  std::make_shared<const gpr::WallClockLimit>(seconds));
+            } else {
+              self.setWallClockLimit(nullptr);
+            }
+          },
+          "seconds"_a,
+          "Set a wall-clock deadline for optimization and warm refits. "
+          "Zero or less clears the deadline.")
+      .def("wall_clock_limit_reached",
+           &gpr::GaussianProcessRegression::wallClockLimitReached,
+           "Whether the configured wall-clock deadline has been reached.")
+      .def("is_decomposed_successfully",
+           &gpr::GaussianProcessRegression::isDecomposedSuccessfully,
+           "Whether the latest covariance factorization succeeded.")
       .def(
           "predict_hessian",
           [](gpr::GaussianProcessRegression &gp,

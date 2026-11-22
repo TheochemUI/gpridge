@@ -51,7 +51,13 @@ from gpr_optim import (
     train_phase_reset,
     version_components,
 )
-from gpr_optim.errors import InvalidArgumentError, NotTrainedError, OracleError
+from gpr_optim.errors import (
+    InternalError,
+    InvalidArgumentError,
+    NotTrainedError,
+    OptimizerError,
+    OracleError,
+)
 
 
 def _lj_atoms(bond: float):
@@ -686,6 +692,137 @@ def test_high_level_rows_agree_keeps_unbounded_evidence_contradicted():
     reset = gp.rows_agree([measured()])
     assert reset["verdict"] == gpr_optim.RowsVerdict.Consistent
     assert reset["evidence_nats"] == 0.0
+
+
+def test_core_train_warm_rollback_on_failure():
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 6))
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.zeros(2, dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+
+    params = gpr_optim.default_gpr_parameters()
+    params["max_iter"] = 2
+    params["sigma2"] = 0.0
+    params["jitter_sigma2"] = 0.0
+    params["report_level"] = 0
+    obs_two = gpr_optim.Observation()
+    r0 = np.array([0.0, 0.0, 0.0, 0.95, 0.0, 0.0])
+    r1 = np.array([0.0, 0.0, 0.0, 1.35, 0.0, 0.0])
+    e0, g0 = potential_lj(r0, 2)
+    e1, g1 = potential_lj(r1, 2)
+    obs_two.R = np.vstack([r0, r1])
+    obs_two.E = np.array([[e0], [e1]], dtype=np.float64)
+    obs_two.G = np.vstack([g0, g1])
+
+    tp = gpr_optim.StudentTProcessRegression()
+    tp.initialize(params, cfg)
+    tp.set_hyperparameters(obs_two, cfg)
+    tp.optimize(obs_two)
+    with pytest.raises(InvalidArgumentError, match="GP model"):
+        tp.train_warm(obs_two, cfg)
+
+    gp = gpr_optim.GaussianProcessRegression()
+    gp.initialize(params, cfg)
+    gp.set_hssvd_backend(False)
+    gp.set_hyperparameters(obs_two, cfg)
+    gp.optimize(obs_two)
+
+    probe = np.array([[0.0, 0.0, 0.0, 1.15, 0.0, 0.0]])
+    before_pred = gp.predict_full(probe)
+    before_ls = gp.get_length_scales()
+    before_magn = gp.get_magn_sigma2()
+    before_sigma2 = gp.get_sigma2()
+
+    singular = gpr_optim.Observation()
+    singular.R = np.vstack([r0, r0])
+    singular.E = np.array([[0.0], [1.0e-15]], dtype=np.float64)
+    singular.G = np.vstack([g0, g0])
+    with pytest.raises(OptimizerError, match="factorization"):
+        gp.train_warm(singular, cfg)
+    assert gp.is_decomposed_successfully()
+    assert gp.get_length_scales() == before_ls
+    assert gp.get_magn_sigma2() == before_magn
+    assert gp.get_sigma2() == before_sigma2
+    for arr_after, arr_before in zip(gp.predict_full(probe), before_pred):
+        np.testing.assert_array_equal(arr_after, arr_before)
+
+
+def test_core_train_warm_rff_throw_restores_retained_state():
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 6))
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.zeros(2, dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+
+    r0 = np.array([0.0, 0.0, 0.0, 0.95, 0.0, 0.0])
+    r1 = np.array([0.0, 0.0, 0.0, 1.45, 0.0, 0.0])
+    e0, g0 = potential_lj(r0, 2)
+    e1, g1 = potential_lj(r1, 2)
+    obs_one = gpr_optim.Observation()
+    obs_one.R = r0.reshape(1, -1)
+    obs_one.E = np.array([[e0]], dtype=np.float64)
+    obs_one.G = np.asarray(g0, dtype=np.float64).reshape(1, -1)
+    obs_two = gpr_optim.Observation()
+    obs_two.R = np.vstack([r0, r1])
+    obs_two.E = np.array([[e0], [e1]], dtype=np.float64)
+    obs_two.G = np.vstack([g0, g1])
+
+    rff_params = gpr_optim.default_gpr_parameters()
+    rff_params["max_iter"] = 10
+    rff_params["sigma2"] = 0.05
+    rff_params["report_level"] = 0
+
+    rff_gp = gpr_optim.GaussianProcessRegression()
+    rff_gp.initialize(rff_params, cfg)
+    rff_gp.enable_rff_feature_selection(0.0)
+    rff_gp.set_hyperparameters(obs_one, cfg)
+    rff_gp.optimize(obs_one)
+
+    probe = np.array([[0.0, 0.0, 0.0, 1.15, 0.0, 0.0]])
+    rff_before_pred = rff_gp.predict_full(probe)
+    rff_before_ls = rff_gp.get_length_scales()
+    rff_before_magn = rff_gp.get_magn_sigma2()
+    rff_before_sigma2 = rff_gp.get_sigma2()
+
+    with pytest.raises(InternalError, match="RFF feature selection"):
+        rff_gp.train_warm(obs_two, cfg)
+    assert rff_gp.get_length_scales() == rff_before_ls
+    assert rff_gp.get_magn_sigma2() == rff_before_magn
+    assert rff_gp.get_sigma2() == rff_before_sigma2
+    for arr_after, arr_before in zip(rff_gp.predict_full(probe), rff_before_pred):
+        np.testing.assert_array_equal(arr_after, arr_before)
+
+
+def test_core_train_warm_wall_clock_refusal_and_rollback():
+    gp, obs, cfg = _dimer_core_gp()
+    probe = _dimer_row(1.3).R
+    before_pred = gp.predict_full(probe)
+    before_ls = gp.get_length_scales()
+    before_magn = gp.get_magn_sigma2()
+    before_sigma2 = gp.get_sigma2()
+
+    all_rows = _stack(obs, _dimer_row(1.3))
+    gp.set_max_wall_seconds(1.0e-9)
+    assert gp.wall_clock_limit_reached()
+    with pytest.raises(OptimizerError, match="wall-clock"):
+        gp.train_warm(all_rows, cfg)
+    assert gp.get_length_scales() == before_ls
+    assert gp.get_magn_sigma2() == before_magn
+    assert gp.get_sigma2() == before_sigma2
+    for arr_after, arr_before in zip(gp.predict_full(probe), before_pred):
+        np.testing.assert_array_equal(arr_after, arr_before)
+
+    gp.set_max_wall_seconds(0.0)
+    assert not gp.wall_clock_limit_reached()
+    gp.train_warm(all_rows, cfg)
+    assert gp.is_decomposed_successfully()
 
 
 def test_gp_minimize_dimer_and_neb_certificate_fields():
