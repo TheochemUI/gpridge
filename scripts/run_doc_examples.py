@@ -638,6 +638,9 @@ class Session:
                 "-Wl,--allow-shlib-undefined",
                 "-lm",
             ]
+            # The public headers instantiate the stdpar backend in a TBB build.
+            if "-DGPR_USE_STDPAR" in build_cxx_flags(libdir):
+                link.append("-ltbb")
             if b.kind == "c":
                 flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
             elif b.kind == "cpp":

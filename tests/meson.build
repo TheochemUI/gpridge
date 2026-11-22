@@ -1275,6 +1275,24 @@ if linalg_backend not in ['scalapack', 'slate']
     )
 endif
 
+deterministic_ranks_threads_exe = executable(
+    'test_deterministic_ranks_threads',
+    sources: files('gpr/linalg/DeterministicRanksThreadsTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_deterministic_ranks_threads',
+    deterministic_ranks_threads_exe,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 300,
+    is_parallel: false,
+)
+
 if distributed_linalg_backend or get_option('use_mpi')
     wall_clock_mpiexec = find_program('mpiexec', 'mpirun', required: true)
     wall_clock_mpi_probe = executable(
@@ -1407,6 +1425,40 @@ if linalg_backend in ['scalapack', 'slate']
         env: test_env,
         timeout: 300,
     )
+    foreach ranks : ['2', '4']
+        test(
+            'test_deterministic_ranks_threads_np' + ranks,
+            mpiexec,
+            args: [
+                '-np',
+                ranks,
+                '--oversubscribe',
+                deterministic_ranks_threads_exe,
+            ],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 300,
+            is_parallel: false,
+        )
+    endforeach
+    test(
+        'test_band_cmp_ranks_grids_threads',
+        find_program('python3'),
+        args: [
+            files('gpr/linalg/test_band_cmp_ranks_grids_threads.py'),
+            '--mpiexec',
+            mpiexec.full_path(),
+            '--test-bin',
+            deterministic_ranks_threads_exe.full_path(),
+            '--workdir',
+            meson.project_source_root(),
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        depends: deterministic_ranks_threads_exe,
+        timeout: 600,
+        is_parallel: false,
+    )
     scalapack_test_exe = executable(
         'test_scalapackbackend',
         sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
@@ -1431,6 +1483,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 300,
+        is_parallel: false,
     )
     test(
         'test_scalapackbackend_np6',
@@ -1439,6 +1492,7 @@ if linalg_backend in ['scalapack', 'slate']
         workdir: meson.project_source_root(),
         env: test_env,
         timeout: 300,
+        is_parallel: false,
     )
 
     mpi_consistency_exe = executable(
@@ -1621,6 +1675,7 @@ if linalg_backend in ['scalapack', 'slate']
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 180,
+            is_parallel: false,
         )
     endforeach
 endif
@@ -1941,6 +1996,7 @@ foreach test : test_array
             workdir: meson.project_source_root(),
             env: test_env,
             timeout: 60,
+            is_parallel: false,
         )
     endif
     if test.get(0) == 'test_potential_collective_failure' and linalg_backend in [
@@ -2290,6 +2346,7 @@ foreach slow_test : [
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
             test(
                 'test_training_quadratic_np' + ranks,
@@ -2332,6 +2389,7 @@ foreach slow_test : [
                 workdir: meson.project_source_root(),
                 env: test_env,
                 timeout: 60,
+                is_parallel: false,
             )
         endforeach
     endif
@@ -2688,6 +2746,22 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'test_check_openblas_hidden.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_check_gprd_rpath',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_check_gprd_rpath.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_build_slate_prefix',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_build_slate_prefix.py',
         ],
         workdir: meson.project_source_root(),
     )

@@ -391,15 +391,56 @@ double KokkosFactor::halfLogDeterminant() const
     auto& state = *workspace_.impl_;
     std::lock_guard<std::mutex> lock(state.mutex);
     state.rejectFinalized();
+    if (order_ <= 0) return 0.0;
     const auto factor = state.factor;
+    const int n = order_;
+    constexpr int kTile = 256;
+    const int n_tiles = (n + kTile - 1) / kTile;
+    detail::device_vector_t tiles(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing,
+                           "gpr resident logdet tiles"),
+        static_cast<std::size_t>(n_tiles));
+    detail::device_vector_t total_view(
+        Kokkos::view_alloc(Kokkos::WithoutInitializing,
+                           "gpr resident logdet scalar"),
+        1);
+    Kokkos::parallel_for(
+        "gpr resident log determinant tiles",
+        Kokkos::RangePolicy<detail::exec_space>(0, n_tiles),
+        KOKKOS_LAMBDA(const int t) {
+            const int begin = t * kTile;
+            const int end = (begin + kTile < n) ? (begin + kTile) : n;
+            double sum = 0.0, corr = 0.0;
+            for (int row = begin; row < end; ++row) {
+                const double term = Kokkos::log(factor(row, row));
+                const double next = sum + term;
+                corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                            ? (sum - next) + term
+                            : (term - next) + sum;
+                sum = next;
+            }
+            tiles(t) = sum + corr;
+        });
+    Kokkos::parallel_for(
+        "gpr resident log determinant fold",
+        Kokkos::RangePolicy<detail::exec_space>(0, 1),
+        KOKKOS_LAMBDA(const int) {
+            double sum = 0.0, corr = 0.0;
+            for (int t = 0; t < n_tiles; ++t) {
+                const double term = tiles(t);
+                const double next = sum + term;
+                corr += Kokkos::abs(sum) >= Kokkos::abs(term)
+                            ? (sum - next) + term
+                            : (term - next) + sum;
+                sum = next;
+            }
+            total_view(0) = sum + corr;
+        });
     double result = 0.0;
-    Kokkos::parallel_reduce(
-        "gpr resident log determinant",
-        Kokkos::RangePolicy<detail::exec_space>(0, order_),
-        KOKKOS_LAMBDA(const int row, double& sum) {
-            sum += Kokkos::log(factor(row, row));
-        },
-        result);
+    Kokkos::View<double, Kokkos::HostSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+        host(&result);
+    Kokkos::deep_copy(host, Kokkos::subview(total_view, 0));
     state.stats.result_download_bytes += sizeof(double);
     return result;
 }
