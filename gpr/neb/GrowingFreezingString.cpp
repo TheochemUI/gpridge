@@ -616,19 +616,21 @@ void measureNode(StringRun& run, StringNode& node, int image_index, int left,
                  const std::pair<double, Eigen::VectorXd>* known = nullptr)
 {
     const bool separate = resolutionFloorSeparates(run);
-    RestoreDedup restore{run.session, run.config.use_resolution_dedup, false};
-    if (!separate) {
-        run.session.setResolutionDedup(false);
-        restore.active = true;
+    std::pair<double, Eigen::VectorXd> sample;
+    {
+        // The destructor is the only restore. Disarming it here would
+        // leave the flag off when the measurement throws.
+        RestoreDedup restore{run.session, run.config.use_resolution_dedup,
+                             false};
+        if (!separate) {
+            run.session.setResolutionDedup(false);
+            restore.active = true;
+        }
+        sample = known != nullptr
+                     ? *known
+                     : evaluateOracle(run, node.positions, image_index);
+        storeObservation(run, node.positions, sample.first, sample.second);
     }
-    const auto measured =
-        known != nullptr ? *known
-                         : evaluateOracle(run, node.positions, image_index);
-    const auto& sample = measured;
-    storeObservation(run, node.positions, sample.first, sample.second);
-    if (!separate)
-        run.session.setResolutionDedup(run.config.use_resolution_dedup);
-    restore.active = false;
     rememberFit(run);
     node.energy = sample.first;
     node.gradient = sample.second;
@@ -894,36 +896,44 @@ void seedInterpolatedImages(StringRun& run)
             }
             continue;
         }
-        const auto sample = evaluateOracle(run, trial, i);
-        ++run.result.oracle_calls_initial;
-        if (energyRisesPastBound(run, trial, sample.first, &seeded)) {
+        // A collapsed amplitude makes the floor wider than the length
+        // scale. That is not a duplicate test, so the purchase runs with
+        // the screen off, as a later node step already does. The guard
+        // restores the flag on the way out, including when the oracle
+        // throws. A declined row is stored after that restore, so the
+        // screen is on for a point that does not become a node.
+        const bool separate = resolutionFloorSeparates(run);
+        std::pair<double, Eigen::VectorXd> sample;
+        bool declined = false;
+        {
+            RestoreDedup restore{run.session, run.config.use_resolution_dedup,
+                                 false};
+            if (!separate) {
+                run.session.setResolutionDedup(false);
+                restore.active = true;
+            }
+            sample = evaluateOracle(run, trial, i);
+            ++run.result.oracle_calls_initial;
+            if (energyRisesPastBound(run, trial, sample.first, &seeded)) {
+                declined = true;
+            } else {
+                StringNode node;
+                node.positions = trial;
+                storeObservation(run, node.positions, sample.first,
+                                 sample.second);
+                node.energy = sample.first;
+                node.gradient = sample.second;
+                node.evaluated = true;
+                seeded.push_back(std::move(node));
+                stored_interior = true;
+            }
+        }
+        if (declined) {
             storeObservation(run, trial, sample.first, sample.second);
             rememberFit(run);
             ++run.energy_declines;
             continue;
         }
-        StringNode node;
-        node.positions = trial;
-        // A collapsed amplitude makes the floor wider than the length
-        // scale. That is not a duplicate test, so the row is stored with
-        // the screen off, as a later node step already does.
-        const bool separate = resolutionFloorSeparates(run);
-        RestoreDedup restore{run.session, run.config.use_resolution_dedup,
-                             false};
-        if (!separate) {
-            run.session.setResolutionDedup(false);
-            restore.active = true;
-        }
-        storeObservation(run, node.positions, sample.first, sample.second);
-        if (!separate) {
-            run.session.setResolutionDedup(run.config.use_resolution_dedup);
-        }
-        restore.active = false;
-        node.energy = sample.first;
-        node.gradient = sample.second;
-        node.evaluated = true;
-        seeded.push_back(std::move(node));
-        stored_interior = true;
     }
     seeded.push_back(run.nodes.back());
     run.nodes = std::move(seeded);

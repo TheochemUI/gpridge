@@ -799,3 +799,47 @@ TEST(GrowingFreezingString, ExplanationMatchesTheDownhillStep)
     EXPECT_NE(window.find("downhill force being followed"), std::string::npos)
         << window;
 }
+
+// Purchasing a seed image suspends resolution deduplication while the floor
+// does not separate. A throw from that purchase has to put the flag back.
+TEST(GrowingFreezingString, RestoresResolutionDedupIfSeedingThrows)
+{
+    const Eigen::VectorXd initial =
+        twoAtomConfig(3.5).positions.row(0).transpose();
+    Eigen::VectorXd final_state = initial;
+    final_state(5) += 0.3;
+    gpr::neb::ActiveLearningSession session;
+    int calls = 0;
+    bool saw_dedup_off = false;
+    const auto oracle = [&](const Eigen::VectorXd& positions)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        if (calls == 3) {
+            saw_dedup_off = !session.resolution_dedup_enabled_;
+            throw std::runtime_error("seed failed");
+        }
+        return {0.0, Eigen::VectorXd::Zero(positions.size())};
+    };
+    auto config = stringConfig();
+    config.use_resolution_dedup = true;
+    config.string_refine_steps = 0;
+    config.max_outer_iter = 0;
+    config.trust_radius = 5.0;
+    config.gp_setup = [](gpr::InputParameters& params,
+                         gpr::AtomsConfiguration& atoms) {
+        params = twoAtomParams();
+        params.magnSigma2.value = 0.0;
+        params.max_iter.value = 0;
+        atoms = twoAtomConfig(3.5);
+    };
+    try {
+        gpr::neb::gpNEB(oracle, initial, final_state, 2, config, &session);
+        FAIL() << "the seed purchase must throw";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("seed failed"),
+                  std::string::npos)
+            << error.what();
+    }
+    EXPECT_TRUE(saw_dedup_off);
+    EXPECT_TRUE(session.resolution_dedup_enabled_);
+}

@@ -1,0 +1,1 @@
+Publish the posterior variance of a polished GP string from the geometry the polish left behind. Align the product endpoint with the interpolated images before measuring it, and let interiors already admitted on the chord widen the seed energy bound. Restoring resolution deduplication is the guard's job when that purchase throws.
