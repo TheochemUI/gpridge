@@ -7,8 +7,11 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace gpr::derivatives {
@@ -19,11 +22,12 @@ using HessianAction = std::function<bool(const Vector&, Vector&)>;
 using HessianPreparation = std::function<HessianAction(const Vector&)>;
 using ForceFunction = std::function<bool(const Vector&, Vector&)>;
 
-/** A type-erased Hessian and Hessian-vector-product provider.
+/** @brief A type-erased Hessian and Hessian-vector-product provider.
  *
  * False means that the derivative is unavailable or that an input/evaluation
- * was invalid. Implementations return the Hessian of the energy; force-based
- * providers therefore negate the force Jacobian.
+ * was invalid; callback exceptions are caught at this boundary and reported
+ * through the optional reason string. Implementations return the Hessian of
+ * the energy; force-based providers therefore negate the force Jacobian.
  */
 class DerivativeProvider {
 public:
@@ -46,40 +50,124 @@ public:
                static_cast<bool>(hessian_vector_);
     }
 
-    [[nodiscard]] bool hessian(const Vector& position, Matrix& result) const
+    [[nodiscard]] bool hessian(const Vector& position, Matrix& result,
+                               std::string* reason = nullptr) const noexcept
     {
         result.resize(0, 0);
-        if (!hessian_ || position.size() == 0 || !position.allFinite() ||
-            !hessian_(position, result) || result.rows() != position.size() ||
-            result.cols() != position.size() || !result.allFinite()) {
-            result.resize(0, 0);
+        if (!hessian_) {
+            setReason(reason, "derivative provider is unavailable");
             return false;
         }
+        if (position.size() == 0 || !position.allFinite()) {
+            setReason(reason, "position must be non-empty and finite");
+            return false;
+        }
+        try {
+            if (!hessian_(position, result)) {
+                result.resize(0, 0);
+                setReason(reason, "hessian callback returned false");
+                return false;
+            }
+        } catch (const std::exception& error) {
+            result.resize(0, 0);
+            setReason(reason, error.what());
+            return false;
+        } catch (...) {
+            result.resize(0, 0);
+            setReason(reason, "hessian callback threw non-standard exception");
+            return false;
+        }
+        if (result.rows() != position.size() ||
+            result.cols() != position.size()) {
+            result.resize(0, 0);
+            setReason(reason, "hessian output shape mismatch");
+            return false;
+        }
+        if (!result.allFinite()) {
+            result.resize(0, 0);
+            setReason(reason, "hessian output contains non-finite entries");
+            return false;
+        }
+        clearReason(reason);
         return true;
     }
 
-    [[nodiscard]] bool hessianVector(const Vector& position,
-                                     const Vector& direction,
-                                     Vector& result) const
+    [[nodiscard]] bool hessianVector(
+        const Vector& position, const Vector& direction, Vector& result,
+        std::string* reason = nullptr) const noexcept
     {
         result.resize(0);
-        if (!hessian_vector_ || position.size() == 0 ||
-            direction.size() != position.size() || !position.allFinite() ||
-            !direction.allFinite() ||
-            !hessian_vector_(position, direction, result) ||
-            result.size() != position.size() || !result.allFinite()) {
-            result.resize(0);
+        if (!hessian_vector_) {
+            setReason(reason, "derivative provider is unavailable");
             return false;
         }
+        if (position.size() == 0 || !position.allFinite()) {
+            setReason(reason, "position must be non-empty and finite");
+            return false;
+        }
+        if (direction.size() != position.size() || !direction.allFinite()) {
+            setReason(reason,
+                      "direction must match position size and be finite");
+            return false;
+        }
+        if (direction.cwiseAbs().maxCoeff() == 0.0) {
+            setReason(reason, "direction must be non-zero");
+            return false;
+        }
+        try {
+            if (!hessian_vector_(position, direction, result)) {
+                result.resize(0);
+                setReason(reason, "hessian-vector callback returned false");
+                return false;
+            }
+        } catch (const std::exception& error) {
+            result.resize(0);
+            setReason(reason, error.what());
+            return false;
+        } catch (...) {
+            result.resize(0);
+            setReason(reason,
+                      "hessian-vector callback threw non-standard exception");
+            return false;
+        }
+        if (result.size() != position.size()) {
+            result.resize(0);
+            setReason(reason, "hessian-vector output size mismatch");
+            return false;
+        }
+        if (!result.allFinite()) {
+            result.resize(0);
+            setReason(reason,
+                      "hessian-vector output contains non-finite entries");
+            return false;
+        }
+        clearReason(reason);
         return true;
     }
 
 private:
+    static void setReason(std::string* reason, const char* message) noexcept
+    {
+        if (reason == nullptr) return;
+        try {
+            *reason = (message && message[0]) ? message
+                                              : "derivative evaluation failed";
+        } catch (...) {
+            reason->clear();
+        }
+    }
+
+    static void clearReason(std::string* reason) noexcept
+    {
+        if (reason != nullptr) reason->clear();
+    }
+
     HessianFunction hessian_;
     HessianVectorFunction hessian_vector_;
 };
 
-/** Adapt an analytic Hessian preparation, such as a fitted GP posterior. */
+/** @brief Adapt an analytic Hessian preparation, such as a fitted GP posterior.
+ */
 inline DerivativeProvider makeAnalyticDerivativeProvider(
     HessianPreparation prepare)
 {
@@ -109,11 +197,210 @@ inline DerivativeProvider makeAnalyticDerivativeProvider(
 }
 
 struct FiniteDifferenceOptions {
-    /** The central first-derivative optimum for O(h^2 + epsilon/h). */
+    /** Optimal dimensionless central-difference step h_0 = cbrt(epsilon).
+     *
+     * On characteristic coordinate scale s_i = max(|x_i|, scale_i), the
+     * centered stencil (F(x + h_i e_i) - F(x - h_i e_i)) / (2 h_i) has Taylor
+     * truncation remainder (h_i^2 / 6) d^3F/dx_i^3 ~ O((h_i / s_i)^2) and
+     * IEEE-754 force evaluation/subtraction roundoff O(epsilon ||F|| / h_i).
+     * Minimizing (h_i / s_i)^2 + epsilon (s_i / h_i) over h_0 = h_i / s_i
+     * balances the two errors at h_0 = cbrt(epsilon).
+     */
     double relativeStep{std::cbrt(std::numeric_limits<double>::epsilon())};
-    /** Coordinate magnitude below which relative stepping uses this scale. */
+    /** Uniform characteristic coordinate length floor in chart units. */
     double coordinateScale{1.0};
+    /** Optional per-coordinate characteristic length floors scale_i > 0.
+     * When empty, every coordinate uses coordinateScale (default 1.0).
+     */
+    Vector coordinateScales{};
 };
+
+namespace detail {
+
+inline void validateStepOptions(const FiniteDifferenceOptions& options)
+{
+    if (!(options.relativeStep > 0.0) || !std::isfinite(options.relativeStep))
+        throw std::invalid_argument("relativeStep must be finite and positive");
+    if (!(options.coordinateScale > 0.0) ||
+        !std::isfinite(options.coordinateScale))
+        throw std::invalid_argument(
+            "coordinateScale must be finite and positive");
+    if (options.coordinateScales.size() > 0 &&
+        (!options.coordinateScales.allFinite() ||
+         !(options.coordinateScales.array() > 0.0).all()))
+        throw std::invalid_argument(
+            "coordinateScales entries must be finite and positive");
+}
+
+inline bool scaledDirectionUnit(const Vector& direction, Vector& unit,
+                                double& norm)
+{
+    if (direction.size() == 0 || !direction.allFinite()) return false;
+    const double scale = direction.cwiseAbs().maxCoeff();
+    if (!(scale > 0.0) || !std::isfinite(scale)) return false;
+    const Vector scaled = direction / scale;
+    const double scaled_norm = scaled.norm();
+    norm = scale * scaled_norm;
+    if (!(norm > 0.0) || !std::isfinite(norm)) return false;
+    unit = scaled / scaled_norm;
+    return unit.allFinite();
+}
+
+inline void setStepReason(std::string* reason, const char* message) noexcept
+{
+    if (reason == nullptr) return;
+    try {
+        *reason =
+            (message && message[0]) ? message : "finite-difference step failed";
+    } catch (...) {
+        reason->clear();
+    }
+}
+
+template <typename Step>
+inline bool evaluateStep(double& result, std::string* reason,
+                         Step&& step) noexcept
+{
+    result = 0.0;
+    try {
+        result = step();
+        if (reason != nullptr) reason->clear();
+        return true;
+    } catch (const std::exception& error) {
+        setStepReason(reason, error.what());
+        return false;
+    } catch (...) {
+        setStepReason(reason, "finite-difference step failed");
+        return false;
+    }
+}
+
+}  // namespace detail
+
+/** @brief Characteristic coordinate length floor scale_i for column.
+ *
+ * @throws std::invalid_argument if a configured scale is non-finite or not
+ * positive.
+ * @throws std::out_of_range if column is negative or not represented by
+ * coordinateScales.
+ */
+inline double coordinateCharacteristicScale(
+    Eigen::Index column, const FiniteDifferenceOptions& options = {})
+{
+    if (column < 0) throw std::out_of_range("coordinate column is negative");
+    detail::validateStepOptions(options);
+    if (options.coordinateScales.size() == 0) return options.coordinateScale;
+    if (column >= options.coordinateScales.size())
+        throw std::out_of_range("coordinate column exceeds coordinateScales");
+    return options.coordinateScales(column);
+}
+
+/** @brief Non-throwing characteristic-scale query.
+ *
+ * On failure, returns false, resets result to zero and records the validation
+ * error through reason when provided.
+ */
+inline bool coordinateCharacteristicScale(
+    Eigen::Index column, double& result,
+    const FiniteDifferenceOptions& options = {},
+    std::string* reason = nullptr) noexcept
+{
+    return detail::evaluateStep(result, reason, [&] {
+        return coordinateCharacteristicScale(column, options);
+    });
+}
+
+/** @brief Per-coordinate central-difference step h_i = h_0 * max(|x_i|,
+ * scale_i).
+ *
+ * @throws std::invalid_argument if position or an option is invalid, or if
+ * coordinateScales does not match position.
+ * @throws std::out_of_range if column does not index position.
+ */
+inline double finiteDifferenceCoordinateStep(
+    const Vector& position, Eigen::Index column,
+    const FiniteDifferenceOptions& options = {})
+{
+    if (options.coordinateScales.size() != 0 &&
+        options.coordinateScales.size() != position.size())
+        throw std::invalid_argument(
+            "coordinateScales must match the position dimension");
+    if (column < 0 || column >= position.size())
+        throw std::out_of_range("coordinate column exceeds position");
+    detail::validateStepOptions(options);
+    if (!position.allFinite())
+        throw std::invalid_argument("position must be finite");
+    const double scale_i = coordinateCharacteristicScale(column, options);
+    return options.relativeStep * std::max(std::abs(position(column)), scale_i);
+}
+
+/** @brief Non-throwing per-coordinate step query.
+ *
+ * On failure, returns false, resets result to zero and records the validation
+ * error through reason when provided.
+ */
+inline bool finiteDifferenceCoordinateStep(
+    const Vector& position, Eigen::Index column, double& result,
+    const FiniteDifferenceOptions& options = {},
+    std::string* reason = nullptr) noexcept
+{
+    return detail::evaluateStep(result, reason, [&] {
+        return finiteDifferenceCoordinateStep(position, column, options);
+    });
+}
+
+/** @brief Directional central-difference step
+ * h = h_0 / max_i(|u_i| / max(|x_i|, scale_i)), where u is the normalized
+ * direction.
+ *
+ * @throws std::invalid_argument if position, direction, or an option is
+ * invalid, or if coordinateScales does not match position.
+ */
+inline double finiteDifferenceDirectionStep(
+    const Vector& position, const Vector& direction,
+    const FiniteDifferenceOptions& options = {})
+{
+    if (position.size() == 0)
+        throw std::invalid_argument("position must be non-empty");
+    if (direction.size() != position.size())
+        throw std::invalid_argument(
+            "direction must match the position dimension");
+    if (options.coordinateScales.size() != 0 &&
+        options.coordinateScales.size() != position.size())
+        throw std::invalid_argument(
+            "coordinateScales must match the position dimension");
+    detail::validateStepOptions(options);
+    if (!position.allFinite())
+        throw std::invalid_argument("position must be finite");
+    Vector unit;
+    double direction_norm = 0.0;
+    if (!detail::scaledDirectionUnit(direction, unit, direction_norm))
+        throw std::invalid_argument(
+            "direction must be non-zero and finite with finite norm");
+    double inverse_step_scale = 0.0;
+    for (Eigen::Index i = 0; i < position.size(); ++i) {
+        const double scale_i = coordinateCharacteristicScale(i, options);
+        const double characteristic = std::max(std::abs(position(i)), scale_i);
+        inverse_step_scale =
+            std::max(inverse_step_scale, std::abs(unit(i)) / characteristic);
+    }
+    return options.relativeStep / inverse_step_scale;
+}
+
+/** @brief Non-throwing directional step query.
+ *
+ * On failure, returns false, resets result to zero and records the validation
+ * error through reason when provided.
+ */
+inline bool finiteDifferenceDirectionStep(
+    const Vector& position, const Vector& direction, double& result,
+    const FiniteDifferenceOptions& options = {},
+    std::string* reason = nullptr) noexcept
+{
+    return detail::evaluateStep(result, reason, [&] {
+        return finiteDifferenceDirectionStep(position, direction, options);
+    });
+}
 
 namespace detail {
 
@@ -127,18 +414,27 @@ inline bool evaluateForce(const ForceFunction& force, const Vector& position,
 
 inline bool validOptions(const FiniteDifferenceOptions& options)
 {
-    return options.relativeStep > 0.0 && std::isfinite(options.relativeStep) &&
-           options.coordinateScale > 0.0 &&
-           std::isfinite(options.coordinateScale);
+    if (!(options.relativeStep > 0.0) || !std::isfinite(options.relativeStep) ||
+        !(options.coordinateScale > 0.0) ||
+        !std::isfinite(options.coordinateScale)) {
+        return false;
+    }
+    if (options.coordinateScales.size() > 0 &&
+        (!options.coordinateScales.allFinite() ||
+         !(options.coordinateScales.array() > 0.0).all())) {
+        return false;
+    }
+    return true;
 }
 
 }  // namespace detail
 
-/** Central differences of a physical force F=-grad(E).
+/** @brief Central differences of a physical force F=-grad(E).
  *
  * Steps are relative to each coordinate for a full Hessian and to the
- * infinity norm of the point for an HVP. The representable displacement,
- * rather than twice the requested step, is used as the denominator.
+ * direction-weighted characteristic scale for an HVP. The representable
+ * displacement, rather than twice the requested step, is used as the
+ * denominator.
  */
 inline DerivativeProvider makeFiniteDifferenceForceProvider(
     ForceFunction force, FiniteDifferenceOptions options = {})
@@ -149,8 +445,7 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
         result.resize(dimension, dimension);
         for (Eigen::Index column = 0; column < dimension; ++column) {
             const double step =
-                options.relativeStep *
-                std::max(options.coordinateScale, std::abs(position(column)));
+                finiteDifferenceCoordinateStep(position, column, options);
             Vector positive = position;
             Vector negative = position;
             positive(column) += step;
@@ -169,16 +464,12 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
     auto hessian_vector = [force, options](const Vector& position,
                                            const Vector& direction,
                                            Vector& result) {
-        const double direction_norm = direction.norm();
-        if (!std::isfinite(direction_norm)) return false;
-        if (direction_norm == 0.0) {
-            result = Vector::Zero(position.size());
-            return true;
-        }
-        const Vector unit = direction / direction_norm;
-        const double position_scale =
-            std::max(options.coordinateScale, position.cwiseAbs().maxCoeff());
-        const double step = options.relativeStep * position_scale;
+        Vector unit;
+        double direction_norm = 0.0;
+        if (!detail::scaledDirectionUnit(direction, unit, direction_norm))
+            return false;
+        const double step =
+            finiteDifferenceDirectionStep(position, direction, options);
         const Vector positive = position + step * unit;
         const Vector negative = position - step * unit;
         const double separation = (positive - negative).dot(unit);
@@ -188,7 +479,7 @@ inline DerivativeProvider makeFiniteDifferenceForceProvider(
             !detail::evaluateForce(force, negative, negative_force))
             return false;
         result =
-            -(positive_force - negative_force) * (direction_norm / separation);
+            (-(positive_force - negative_force) / separation) * direction_norm;
         return true;
     };
     return {std::move(hessian), std::move(hessian_vector)};
@@ -200,10 +491,10 @@ inline constexpr bool kEnzymeToolchainDetected = true;
 inline constexpr bool kEnzymeToolchainDetected = false;
 #endif
 
-/** The Enzyme bridge is intentionally unavailable until its ABI is pinned. */
+/** @brief The Enzyme bridge is unavailable until its ABI is pinned. */
 inline constexpr bool kEnzymeDerivativeProviderAvailable = false;
 
-/** Reserved source-compatible factory for the optional Enzyme bridge. */
+/** @brief Reserved source-compatible factory for the optional Enzyme bridge. */
 inline DerivativeProvider makeEnzymeDerivativeProvider(const ForceFunction&)
 {
     return {};
