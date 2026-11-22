@@ -76,7 +76,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 17
+#define GPR_C_ABI_MINOR 18
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -1354,11 +1354,11 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
 /**
  * @brief Hessian of the posterior mean at a query point.
  *
- * H_out is row-major (n_coords x n_coords) and symmetrized. The matrix is
- * assembled from n_coords actions of the model's mean-Hessian operator, so
- * it is the second derivative of the same mean that gpr_model_predict
- * differentiates once. Models without a mean-Hessian operator return
- * GPR_ERR_UNSUPPORTED.
+ * H_out is row-major (n_coords x n_coords) and symmetrized. Since ABI 1.18
+ * the matrix is the structured mean-Hessian assembly of the radial kernels,
+ * or the analytic Hessian of a random-feature model, so it is the second
+ * derivative of the same mean that gpr_model_predict differentiates once.
+ * Models without a mean-Hessian operator return GPR_ERR_UNSUPPORTED.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)

@@ -159,4 +159,5 @@ The call returns =false= for every model that
 The C API exposes the mean Hessian through =gpr_model_predict_hessian= and
 =gpr_model_predict_hessian_action=, which call =predictMeanHessian= and the
 mean-Hessian action. Curvature conditioning, curvature uncertainty and
-lookahead acquisition are C++ only. The C ABI is 1.14.
+lookahead acquisition are C++ only. =gpr_model_predict_hessian= returns
+the structured =predictMeanHessian= assembly from C ABI 1.18.
