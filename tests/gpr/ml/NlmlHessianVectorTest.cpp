@@ -1007,8 +1007,11 @@ TEST(NlmlHessianVector, ChartStationarityCheckTakesTheProductWithLearnedNoise)
         product.model.getSexpAtCovarianceFunction().usesManifoldChart());
     ASSERT_EQ(product.model.packInlaHyperparameters().size(), 3);
     double shift = 0.0;
-    ASSERT_NO_THROW(product.model.refreshFullDataPosteriorIfObjectiveStationary(
-        product.observation, &shift));
+    bool refreshed = false;
+    ASSERT_NO_THROW(
+        refreshed = product.model.refreshFullDataPosteriorIfObjectiveStationary(
+            product.observation, &shift));
+    static_cast<void>(refreshed);
     EXPECT_EQ(product.model.nlmlHessianVectorFallbacks(), 0);
     EXPECT_EQ(product.model.lastStationarityModel(), 6);
     EXPECT_TRUE(std::isfinite(shift));
