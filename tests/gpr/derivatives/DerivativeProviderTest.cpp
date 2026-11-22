@@ -475,14 +475,14 @@ struct AnisotropicGaussianWell {
 //      off the direction leaks into the action. It is bounded by
 //      ||H||_F ||r||_2 ||v|| / sep. The grid is set by the largest |x_i|
 //      (here 0.5, spacing 1.1e-16) while a small characteristic scale on the
-//      other coordinate can make s only ~1e6 grid spacings, so the leak is
-//      O(1e-7) relative and is the dominant error in that regime.
+//      other coordinate makes s only 1e6 to 1e7 grid spacings, so the leak is
+//      O(1e-8) to O(1e-7) relative and is the dominant error in that regime.
 // The sum is multiplied by kMixedStencilSafety. The force is evaluated with
 // one exp and a few products and quotients, at most about 4 ulp (8 u) of
 // relative error per component, while term 2 assumes 2 u; the factor 4
 // covers that gap and the O(s) correction to the Richardson estimate. The
 // factor is not a free slack: with it the bound exceeds the observed error
-// by less than a factor 20 in every case below.
+// by a factor of 4 to 19 in the cases below.
 constexpr double kMixedStencilSafety = 4.0;
 
 double mixedDirectionActionTolerance(
@@ -525,8 +525,9 @@ TEST(DerivativeProvider, MixedDirectionAnisotropicHessianVectorKeepsCrossTerms)
     const Vector force_at_x = well.force(x);
 
     // Default scales give s ~ 1e-5. Characteristic scales far below |x| on
-    // the small coordinate shrink s to ~3e-10 while x_1 = 0.5 keeps its grid,
-    // which is the coordinate-rounding-dominated regime.
+    // the small coordinate shrink the base step to ~3e-10, which the
+    // rounding floor of finiteDifferenceDirectionStep raises to ~5e-9, while
+    // x_1 = 0.5 keeps its grid: the coordinate-rounding-dominated regime.
     gpr::derivatives::FiniteDifferenceOptions chart_options;
     chart_options.coordinateScales = (Vector(2) << 1e-5, 1e-5).finished();
     const gpr::derivatives::FiniteDifferenceOptions default_options;
