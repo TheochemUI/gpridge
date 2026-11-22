@@ -331,7 +331,10 @@ struct WorkingPrecision<DoubleDouble> {
         if (!std::isfinite(value.hi)) return value;
         const double magnitude = std::abs(value.hi);
         double step = std::ldexp(magnitude, kDoubleDoubleEpsilonExp);
-        if (!(step > 0.0)) step = std::numeric_limits<double>::min();
+        // At the bottom of binary64's normal range, a relative
+        // double-double step underflows. The next representable outward
+        // value is nevertheless one binary64 subnormal away, not DBL_MIN.
+        if (!(step > 0.0)) step = std::numeric_limits<double>::denorm_min();
         return value + DoubleDouble(step);
     }
 
@@ -340,7 +343,7 @@ struct WorkingPrecision<DoubleDouble> {
         if (!std::isfinite(value.hi)) return value;
         const double magnitude = std::abs(value.hi);
         double step = std::ldexp(magnitude, kDoubleDoubleEpsilonExp);
-        if (!(step > 0.0)) step = std::numeric_limits<double>::min();
+        if (!(step > 0.0)) step = std::numeric_limits<double>::denorm_min();
         return value - DoubleDouble(step);
     }
 };
