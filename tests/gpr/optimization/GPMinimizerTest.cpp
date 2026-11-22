@@ -190,6 +190,280 @@ TEST(SecantCurvatureTest, CountsAnExactPairAsAccepted)
     EXPECT_EQ(counts.pairs_rejected, 0);
 }
 
+// A Bofill pair on a stiff, positive definite Hessian that leaves a negative
+// eigenvalue pointing out of the single measured step.
+gpr::optim::SecantHessian stiffOutOfSpanSecant(double stiffness)
+{
+    Eigen::Matrix2d exact;
+    exact << stiffness, 0.5 * stiffness, 0.5 * stiffness, stiffness;
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
+    const Eigen::Vector2d start = Eigen::Vector2d::Zero();
+    const Eigen::Vector2d stop(1.0, 0.0);
+    EXPECT_FALSE(secant.observe(start, exact * start));
+    EXPECT_TRUE(secant.observe(stop, exact * stop));
+    return secant;
+}
+
+TEST(SecantCurvatureTest, OutOfSpanNegativeModeIsRefusedAtEveryStiffness)
+{
+    const Eigen::Vector2d align(0.3, -0.4);
+    for (const double stiffness: {1.0, 1.0e3, 1.0e6, 1.0e9, 1.0e12}) {
+        SCOPED_TRACE(stiffness);
+        const gpr::optim::SecantHessian secant =
+            stiffOutOfSpanSecant(stiffness);
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            secant.hessian());
+        ASSERT_LT(spectrum.eigenvalues()(0), -1.0e-3 * stiffness)
+            << "the update must leave a spurious negative eigenvalue";
+        const Eigen::VectorXd seed =
+            gpr::optim::secantLowestMode(secant, align);
+        ASSERT_EQ(seed.size(), 2);
+        EXPECT_TRUE(seed.isApprox(align.normalized(), 1.0e-14)) << seed;
+    }
+}
+
+TEST(SecantCurvatureTest, SpanFollowsTheStepDirectionNotItsLength)
+{
+    // The same saddle measured with steps of very different length: the
+    // negative mode is in the span of the steps at every scale.
+    for (const double length: {1.0e-6, 1.0, 1.0e6}) {
+        SCOPED_TRACE(length);
+        const Eigen::Matrix2d exact = Eigen::Vector2d(2.0, -3.0).asDiagonal();
+        gpr::optim::SecantHessian secant(
+            gpr::optim::SecantHessianMethod::Bofill);
+        Eigen::Vector2d position = Eigen::Vector2d::Zero();
+        EXPECT_FALSE(secant.observe(position, exact * position));
+        position(0) = length;
+        ASSERT_TRUE(secant.observe(position, exact * position));
+        position(1) = 3.0 * length;
+        ASSERT_TRUE(secant.observe(position, exact * position));
+        const Eigen::VectorXd mode =
+            gpr::optim::secantLowestMode(secant, Eigen::Vector2d(1.0, 1.0));
+        ASSERT_EQ(mode.size(), 2);
+        EXPECT_NEAR(mode(0), 0.0, 1.0e-12);
+        EXPECT_NEAR(std::abs(mode(1)), 1.0, 1.0e-12);
+    }
+}
+
+TEST(SecantCurvatureTest, LowestModeIsAUnitVectorAlignedWithTheCurrentOne)
+{
+    const Eigen::Matrix2d exact = Eigen::Vector2d(2.0, -3.0).asDiagonal();
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    EXPECT_FALSE(secant.observe(position, exact * position));
+    position(0) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    position(1) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    const Eigen::VectorXd up =
+        gpr::optim::secantLowestMode(secant, Eigen::Vector2d(0.2, 7.0));
+    const Eigen::VectorXd down =
+        gpr::optim::secantLowestMode(secant, Eigen::Vector2d(0.2, -7.0));
+    EXPECT_NEAR(up.norm(), 1.0, 1.0e-14);
+    EXPECT_NEAR(down.norm(), 1.0, 1.0e-14);
+    EXPECT_NEAR(up(1), 1.0, 1.0e-12);
+    EXPECT_NEAR(down(1), -1.0, 1.0e-12);
+}
+
+TEST(SecantCurvatureTest, UnresolvedModeReturnsTheNormalisedCurrentDirection)
+{
+    const Eigen::Matrix2d exact = Eigen::Vector2d(2.0, 5.0).asDiagonal();
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    EXPECT_FALSE(secant.observe(position, exact * position));
+    position(0) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    position(1) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    const Eigen::Vector2d align(30.0, 40.0);
+    const Eigen::VectorXd seed = gpr::optim::secantLowestMode(secant, align);
+    EXPECT_NEAR(seed.norm(), 1.0, 1.0e-15);
+    EXPECT_TRUE(seed.isApprox(Eigen::Vector2d(0.6, 0.8), 1.0e-15));
+}
+
+TEST(SecantCurvatureTest, AnUnusableCurrentDirectionIsReportedEmpty)
+{
+    const gpr::optim::SecantHessian none;
+    EXPECT_EQ(gpr::optim::secantLowestMode(none, Eigen::VectorXd()).size(), 0);
+    EXPECT_EQ(
+        gpr::optim::secantLowestMode(none, Eigen::VectorXd::Zero(3)).size(), 0);
+    const gpr::optim::SecantHessian secant = stiffOutOfSpanSecant(1.0);
+    EXPECT_EQ(gpr::optim::secantLowestMode(secant, Eigen::VectorXd()).size(),
+              0);
+    EXPECT_EQ(
+        gpr::optim::secantLowestMode(secant, Eigen::VectorXd::Zero(2)).size(),
+        0);
+    Eigen::VectorXd bad(2);
+    bad << 1.0, std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(gpr::optim::secantLowestMode(secant, bad).size(), 0);
+}
+
+// The orientation-seed rule, one case per branch.
+TEST(SecantCurvatureTest, SeedRuleNegativeModeOutsideTheStepsKeepsDirection)
+{
+    const Eigen::Vector2d align(0.3, -0.4);
+    const gpr::optim::SecantHessian secant = stiffOutOfSpanSecant(1.0e6);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+        secant.hessian());
+    ASSERT_LT(spectrum.eigenvalues()(0), 0.0);
+    const Eigen::VectorXd seed = gpr::optim::secantLowestMode(secant, align);
+    EXPECT_TRUE(seed.isApprox(align.normalized(), 1.0e-14)) << seed;
+}
+
+TEST(SecantCurvatureTest, SeedRuleNegativeModeInsideTheStepsIsUsedAligned)
+{
+    const Eigen::Matrix2d exact = Eigen::Vector2d(2.0, -3.0).asDiagonal();
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    EXPECT_FALSE(secant.observe(position, exact * position));
+    position(0) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    position(1) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    const Eigen::VectorXd with =
+        gpr::optim::secantLowestMode(secant, Eigen::Vector2d(0.9, 0.1));
+    const Eigen::VectorXd against =
+        gpr::optim::secantLowestMode(secant, Eigen::Vector2d(0.9, -0.1));
+    EXPECT_TRUE(with.isApprox(Eigen::Vector2d(0.0, 1.0), 1.0e-12)) << with;
+    EXPECT_TRUE(against.isApprox(Eigen::Vector2d(0.0, -1.0), 1.0e-12))
+        << against;
+}
+
+TEST(SecantCurvatureTest, SeedRuleNoNegativeCurvatureKeepsTheDirection)
+{
+    const Eigen::Matrix2d exact = Eigen::Vector2d(2.0, 5.0).asDiagonal();
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    EXPECT_FALSE(secant.observe(position, exact * position));
+    position(0) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    position(1) = 1.0;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    const Eigen::Vector2d align(-0.6, 0.8);
+    const Eigen::VectorXd seed = gpr::optim::secantLowestMode(secant, align);
+    EXPECT_TRUE(seed.isApprox(align, 1.0e-15)) << seed;
+}
+
+TEST(SecantCurvatureTest, WithoutAnAcceptedPairTheCurrentDirectionIsKept)
+{
+    gpr::optim::SecantHessian secant;
+    EXPECT_FALSE(
+        secant.observe(Eigen::Vector2d::Zero(), Eigen::Vector2d::Zero()));
+    ASSERT_FALSE(secant.available());
+    const Eigen::VectorXd seed =
+        gpr::optim::secantLowestMode(secant, Eigen::Vector2d(0.0, 2.0));
+    EXPECT_TRUE(seed.isApprox(Eigen::Vector2d(0.0, 1.0), 1.0e-15));
+}
+
+TEST(SecantCurvatureTest, RejectedPairLeavesTheReferenceEnergyAlone)
+{
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+    gpr::optim::SecantCurvatureCounts counts;
+    const auto at = [](double x) { return Eigen::VectorXd::Constant(1, x); };
+    gpr::optim::recordSecantObservation(secant, at(0.0), at(0.0), 0.0, counts);
+    gpr::optim::recordSecantObservation(secant, at(1.0), at(1.0), 0.5, counts);
+    ASSERT_EQ(counts.pairs_accepted, 1);
+    // Falling gradient along a step: BFGS refuses negative curvature.
+    gpr::optim::recordSecantObservation(secant, at(2.0), at(0.5), 123.0,
+                                        counts);
+    EXPECT_EQ(counts.pairs_rejected, 1);
+    EXPECT_DOUBLE_EQ(secant.referencePosition()(0), 1.0);
+    ASSERT_TRUE(secant.hasReferenceEnergy());
+    EXPECT_DOUBLE_EQ(secant.referenceEnergy(), 0.5);
+}
+
+TEST(SecantCurvatureTest, AcceptedPairWithoutAnEnergyDropsTheStaleReference)
+{
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+    gpr::optim::SecantCurvatureCounts counts;
+    const auto at = [](double x) { return Eigen::VectorXd::Constant(1, x); };
+    gpr::optim::recordSecantObservation(secant, at(0.0), at(0.0), 0.0, counts);
+    gpr::optim::recordSecantObservation(secant, at(1.0), at(1.0), 0.5, counts);
+    ASSERT_TRUE(secant.hasReferenceEnergy());
+    gpr::optim::recordSecantObservation(
+        secant, at(2.0), at(3.0), std::numeric_limits<double>::quiet_NaN(),
+        counts);
+    EXPECT_EQ(counts.pairs_accepted, 2);
+    EXPECT_DOUBLE_EQ(secant.referencePosition()(0), 2.0);
+    EXPECT_FALSE(secant.hasReferenceEnergy())
+        << "the energy at x = 1 is not the energy at the new reference";
+}
+
+TEST(SecantCurvatureTest, FirstGeometryWithoutAnEnergyHasNoReferenceEnergy)
+{
+    gpr::optim::SecantHessian secant;
+    gpr::optim::SecantCurvatureCounts counts;
+    const auto at = [](double x) { return Eigen::VectorXd::Constant(1, x); };
+    gpr::optim::recordSecantObservation(
+        secant, at(0.0), at(0.0), std::numeric_limits<double>::quiet_NaN(),
+        counts);
+    EXPECT_FALSE(secant.hasReferenceEnergy());
+    gpr::optim::recordSecantObservation(secant, at(1.0), at(2.0), 4.0, counts);
+    EXPECT_DOUBLE_EQ(secant.referenceEnergy(), 4.0);
+}
+
+TEST(SecantHessianTest, MeasuredStepsStayBoundedByTheDimension)
+{
+    const Eigen::Matrix3d exact = Eigen::Vector3d(2.0, -3.0, 5.0).asDiagonal();
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
+    Eigen::Vector3d position = Eigen::Vector3d::Zero();
+    EXPECT_FALSE(secant.observe(position, exact * position));
+    for (int k = 1; k <= 120; ++k) {
+        position(k % 3) += 0.1 * (1 + k % 7);
+        ASSERT_TRUE(secant.observe(position, exact * position)) << k;
+    }
+    EXPECT_EQ(secant.pairs(), 120u);
+    EXPECT_LE(secant.measuredSteps().cols(), 3);
+    EXPECT_EQ(secant.measuredSteps().cols(), 3);
+    const Eigen::MatrixXd gram =
+        secant.measuredSteps().transpose() * secant.measuredSteps();
+    EXPECT_LT((gram - Eigen::Matrix3d::Identity()).norm(), 1.0e-12);
+}
+
+TEST(SecantHessianTest, BfgsAcceptsASmallExactQuadraticStep)
+{
+    // A step of 1e-5 against curvature 3.25 has y.s = 3e-10: far below an
+    // absolute floor of sqrt(eps), and exact.
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+    const Eigen::VectorXd start = Eigen::VectorXd::Zero(1);
+    const Eigen::VectorXd stop = Eigen::VectorXd::Constant(1, 1.0e-5);
+    EXPECT_FALSE(secant.observe(start, 3.25 * start));
+    ASSERT_TRUE(secant.observe(stop, 3.25 * stop));
+    EXPECT_NEAR(secant.hessian()(0, 0), 3.25, 1.0e-12);
+}
+
+TEST(SecantHessianTest, BfgsAcceptsASmallStepAfterTheFirstPair)
+{
+    const Eigen::Matrix2d exact = Eigen::Vector2d(2.0, 3.0).asDiagonal();
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+    Eigen::Vector2d position = Eigen::Vector2d::Zero();
+    EXPECT_FALSE(secant.observe(position, exact * position));
+    position(0) = 1.0e-5;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    position(1) = 1.0e-5;
+    ASSERT_TRUE(secant.observe(position, exact * position));
+    EXPECT_EQ(secant.pairs(), 2u);
+    EXPECT_TRUE(secant.hessian().isApprox(exact, 1.0e-10)) << secant.hessian();
+}
+
+TEST(SecantHessianTest, BfgsStillRefusesCurvatureBelowRoundoff)
+{
+    // y is almost orthogonal to s: the cosine is below sqrt(eps), so y.s is
+    // not distinguishable from zero at any scale.
+    for (const double scale: {1.0e-8, 1.0, 1.0e8}) {
+        SCOPED_TRACE(scale);
+        gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+        Eigen::VectorXd x0 = Eigen::VectorXd::Zero(2);
+        Eigen::VectorXd x1(2);
+        x1 << scale, 0.0;
+        Eigen::VectorXd g1(2);
+        g1 << 1.0e-12 * scale, scale;
+        EXPECT_FALSE(secant.observe(x0, Eigen::VectorXd::Zero(2)));
+        EXPECT_FALSE(secant.observe(x1, g1));
+        EXPECT_FALSE(secant.available());
+    }
+}
+
 TEST(SecantHessianTest, BofillRetainsSaddleCurvature)
 {
     gpr::optim::SecantHessian estimate(gpr::optim::SecantHessianMethod::Bofill);
@@ -205,16 +479,60 @@ TEST(SecantHessianTest, BofillRetainsSaddleCurvature)
 TEST(SecantHessianTest, RejectedPairKeepsTheLastAcceptedReference)
 {
     gpr::optim::SecantHessian estimate(gpr::optim::SecantHessianMethod::BFGS);
-    Eigen::VectorXd x0 = Eigen::VectorXd::Zero(1);
-    Eigen::VectorXd x1 = Eigen::VectorXd::Ones(1);
-    ASSERT_FALSE(estimate.observe(x0, Eigen::VectorXd::Zero(1)));
-    ASSERT_TRUE(estimate.observe(x1, Eigen::VectorXd::Ones(1)));
+    gpr::optim::SecantCurvatureCounts counts;
+    const auto at = [](double x) { return Eigen::VectorXd::Constant(1, x); };
+    gpr::optim::recordSecantObservation(estimate, at(0.0), at(0.0), 0.0,
+                                        counts);
+    gpr::optim::recordSecantObservation(estimate, at(1.0), at(1.0), 0.5,
+                                        counts);
     const Eigen::VectorXd reference = estimate.referencePosition();
-    EXPECT_FALSE(estimate.observe(Eigen::VectorXd::Constant(1, 2.0),
-                                  Eigen::VectorXd::Constant(1, 0.5)));
+    gpr::optim::recordSecantObservation(estimate, at(2.0), at(0.5), 99.0,
+                                        counts);
+    EXPECT_EQ(counts.pairs_rejected, 1);
     EXPECT_TRUE(estimate.referencePosition().isApprox(reference, 0.0));
+    ASSERT_TRUE(estimate.hasReferenceEnergy());
+    EXPECT_DOUBLE_EQ(estimate.referenceEnergy(), 0.5);
     estimate.noteEnergy(std::numeric_limits<double>::quiet_NaN());
     EXPECT_FALSE(estimate.hasReferenceEnergy());
+}
+
+TEST(SecantHessianTest, QuadraticMeanAtTheReferenceIgnoresARefusedPairEnergy)
+{
+    gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::BFGS);
+    gpr::optim::SecantCurvatureCounts counts;
+    const auto at = [](double x) { return Eigen::VectorXd::Constant(1, x); };
+    gpr::optim::recordSecantObservation(secant, at(0.0), at(0.0), 0.0, counts);
+    gpr::optim::recordSecantObservation(secant, at(1.0), at(1.0), 0.5, counts);
+    gpr::optim::recordSecantObservation(secant, at(2.0), at(0.5), 99.0, counts);
+    ASSERT_EQ(counts.pairs_rejected, 1);
+    EXPECT_DOUBLE_EQ(secant.meanEnergy(at(1.0), secant.referenceEnergy()), 0.5);
+}
+
+TEST(SecantCurvatureTest, ResidualFitAnchorsOnTheLastAcceptedEnergy)
+{
+    std::vector<gpr::optim::SecantForceSample> samples;
+    const auto add = [&](double x, double gradient, double energy) {
+        gpr::optim::SecantForceSample sample;
+        sample.position = Eigen::VectorXd::Constant(1, x);
+        sample.gradient = Eigen::VectorXd::Constant(1, gradient);
+        sample.energy = energy;
+        samples.push_back(sample);
+    };
+    add(0.0, 0.0, 0.0);
+    add(1.0, 1.0, 0.5);
+    add(2.0, 0.5, 99.0);
+    const gpr::optim::SecantHessian residual =
+        gpr::optim::secantFittedToResidual(
+            gpr::optim::SecantHessianMethod::BFGS, samples,
+            [](const Eigen::VectorXd& position, double& energy,
+               Eigen::VectorXd& gradient) {
+                energy = 0.1 * position(0);
+                gradient = Eigen::VectorXd::Constant(1, 0.1);
+            });
+    ASSERT_TRUE(residual.available());
+    ASSERT_TRUE(residual.hasReferenceEnergy());
+    EXPECT_DOUBLE_EQ(residual.referencePosition()(0), 1.0);
+    EXPECT_DOUBLE_EQ(residual.referenceEnergy(), 0.5 - 0.1);
 }
 
 TEST(SecantHessianTest, ConsistencyFlagsMisfitPosterior)

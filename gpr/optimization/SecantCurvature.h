@@ -39,35 +39,41 @@ inline void writeSecantCurvatureCounts(std::ostream& out,
     out << "Secant quadratic-mean uses: " << counts.quadratic_mean_uses << "\n";
 }
 
+/// A true-force measurement is counted by whoever measured it. An owner that
+/// receives the measurement afterwards still feeds its Hessian with it, and
+/// passes AlreadyCounted so the ledger holds the pair once.
+enum class SecantAccounting { Count, AlreadyCounted };
+
 /// Record one true-force geometry. A nonzero displacement that the selected
-/// update refuses is a rejected pair; the first geometry is neither.
-inline void recordSecantObservation(SecantHessian& secant,
-                                    const Eigen::VectorXd& position,
-                                    const Eigen::VectorXd& gradient,
-                                    double energy,
-                                    SecantCurvatureCounts& counts)
+/// update refuses is a rejected pair; the first geometry is neither. The
+/// energy joins the reference only with the geometry it was measured at.
+inline void recordSecantObservation(
+    SecantHessian& secant, const Eigen::VectorXd& position,
+    const Eigen::VectorXd& gradient, double energy,
+    SecantCurvatureCounts& counts,
+    SecantAccounting accounting = SecantAccounting::Count)
 {
     const bool had_reference =
         secant.referencePosition().size() == position.size();
     const bool moved =
         had_reference &&
         (secant.referencePosition() - position).squaredNorm() > 0.0;
-    const bool accepted = secant.observe(position, gradient);
-    if (std::isfinite(energy)) secant.noteEnergy(energy);
+    const bool accepted = secant.observe(position, gradient, energy);
+    if (accounting == SecantAccounting::AlreadyCounted) return;
     if (accepted)
         ++counts.pairs_accepted;
     else if (moved)
         ++counts.pairs_rejected;
 }
 
-/// Lowest eigenvector of an accepted secant Hessian, sign-aligned with
-/// `align` when that vector has the same dimension.
-inline Eigen::VectorXd secantLowestMode(const SecantHessian& secant,
-                                        const Eigen::VectorXd& align)
+/// Lowest eigenvector of an accepted secant Hessian when its eigenvalue is a
+/// resolved negative curvature and the eigenvector lies in the span of the
+/// measured steps: the Hessian carries curvature outside that span only as an
+/// artefact of its update. Empty when the secant resolves no such mode.
+inline std::optional<Eigen::VectorXd> secantResolvedNegativeMode(
+    const SecantHessian& secant)
 {
-    if (!secant.available())
-        throw std::logic_error(
-            "secant curvature seed requested but no pair has been accepted");
+    if (!secant.available()) return std::nullopt;
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
         secant.hessian());
     if (spectrum.info() != Eigen::Success ||
@@ -75,27 +81,39 @@ inline Eigen::VectorXd secantLowestMode(const SecantHessian& secant,
         !spectrum.eigenvectors().allFinite())
         throw std::runtime_error("secant curvature seed eigensolve failed");
     const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
-    const double tolerance = std::max(1.0, scale) *
-                             std::sqrt(std::numeric_limits<double>::epsilon());
-    if (!(spectrum.eigenvalues()(0) < -tolerance) ||
-        align.size() != secant.hessian().rows() || !align.allFinite())
-        return align;
+    const double tolerance =
+        scale * std::sqrt(std::numeric_limits<double>::epsilon());
+    if (!(spectrum.eigenvalues()(0) < -tolerance)) return std::nullopt;
     Eigen::VectorXd mode = spectrum.eigenvectors().col(0);
-    const Eigen::MatrixXd& steps = secant.measuredSteps();
-    if (steps.rows() != mode.size() || steps.cols() == 0) return align;
-    const Eigen::VectorXd projection =
-        steps.completeOrthogonalDecomposition().solve(mode);
-    if (!projection.allFinite() ||
-        !(steps * projection).isApprox(mode, tolerance))
-        return align;
     const double norm = mode.norm();
     if (!(norm > 0.0) || !std::isfinite(norm))
         throw std::runtime_error("secant curvature seed mode is degenerate");
     mode /= norm;
-    if (align.size() == mode.size() && align.allFinite() &&
-        mode.dot(align) < 0.0)
-        mode *= -1.0;
+    const Eigen::MatrixXd& basis = secant.measuredSteps();
+    if (basis.rows() != mode.size() || basis.cols() == 0) return std::nullopt;
+    const double outside = (mode - basis * (basis.transpose() * mode)).norm();
+    if (!(outside <= std::sqrt(std::numeric_limits<double>::epsilon())))
+        return std::nullopt;
     return mode;
+}
+
+/// Unit direction to seed a saddle search with: the resolved negative mode,
+/// sign-aligned with `align`, or else `align` itself, normalised, so the
+/// caller keeps its current direction. Empty means `align` is not a usable
+/// direction either, and the caller keeps what it has.
+inline Eigen::VectorXd secantLowestMode(const SecantHessian& secant,
+                                        const Eigen::VectorXd& align)
+{
+    Eigen::VectorXd current;
+    const double current_norm = align.norm();
+    if (align.size() > 0 && align.allFinite() && current_norm > 0.0 &&
+        std::isfinite(current_norm))
+        current = align / current_norm;
+    if (current.size() != secant.hessian().rows()) return current;
+    std::optional<Eigen::VectorXd> mode = secantResolvedNegativeMode(secant);
+    if (!mode) return current;
+    if (mode->dot(current) < 0.0) *mode *= -1.0;
+    return *mode;
 }
 
 /// Inverse curvature 1 / (u^T H u) along the latest accepted step, when

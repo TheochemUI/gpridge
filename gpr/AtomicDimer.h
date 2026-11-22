@@ -2768,7 +2768,11 @@ private:
     std::size_t secant_pairs_checked_ = 0;
     bool secant_probe_in_progress_ = false;
     void syncSecantQuadraticPrior();
-    void recordTrueForceSecant(const gpr::Observation& observation);
+    /// Feed a true-force measurement to the secant. Its pair counts join the
+    /// ledger only when this dimer is the one that measured it.
+    void recordTrueForceSecant(const gpr::Observation& observation,
+                               gpr::optim::SecantAccounting accounting =
+                                   gpr::optim::SecantAccounting::Count);
     void rememberSecantForceSample(const Eigen::VectorXd& position,
                                    const Eigen::VectorXd& gradient,
                                    double energy);

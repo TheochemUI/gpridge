@@ -333,7 +333,8 @@ struct ActiveLearningSession {
     void noteTrueForceSecant(int image_idx, const Eigen::VectorXd& positions,
                              double energy, const Eigen::VectorXd& gradient)
     {
-        observeSecant(image_idx, positions, gradient, energy);
+        observeSecant(image_idx, positions, gradient, energy,
+                      optim::SecantAccounting::Count);
     }
 
     [[nodiscard]] optim::SecantCurvatureCounts secantCounts() const
@@ -1439,9 +1440,11 @@ struct ActiveLearningSession {
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient,
                            ObservationRetention retention =
-                               ObservationRetention::RecordAcquisition)
+                               ObservationRetention::RecordAcquisition,
+                           optim::SecantAccounting secant_accounting =
+                               optim::SecantAccounting::Count)
     {
-        observeSecant(-1, positions, gradient, energy);
+        observeSecant(-1, positions, gradient, energy, secant_accounting);
 #ifdef USE_READCON_DB
         // Every acquisition reaches the ledger, merged draws included.
         if (observation_archive_ &&
@@ -1682,9 +1685,12 @@ struct ActiveLearningSession {
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
                            double energy, const Eigen::VectorXd& gradient,
                            ObservationRetention retention =
-                               ObservationRetention::RecordAcquisition)
+                               ObservationRetention::RecordAcquisition,
+                           optim::SecantAccounting secant_accounting =
+                               optim::SecantAccounting::Count)
     {
-        observeSecant(image_idx, positions, gradient, energy);
+        observeSecant(image_idx, positions, gradient, energy,
+                      secant_accounting);
 #ifdef USE_READCON_DB
         if (observation_archive_ &&
             retention == ObservationRetention::RecordAcquisition)
@@ -1725,12 +1731,15 @@ struct ActiveLearningSession {
     /// Append a force-quality observation at the live chain geometry and bind
     /// its certificate to that image and position. The row is durable because
     /// path certificates must survive restart and covariance refresh.
-    void appendCurrentChainObservation(int image_idx,
-                                       const Eigen::VectorXd& positions,
-                                       double energy,
-                                       const Eigen::VectorXd& gradient)
+    void appendCurrentChainObservation(
+        int image_idx, const Eigen::VectorXd& positions, double energy,
+        const Eigen::VectorXd& gradient,
+        optim::SecantAccounting secant_accounting =
+            optim::SecantAccounting::Count)
     {
-        appendObservation(image_idx, positions, energy, gradient);
+        appendObservation(image_idx, positions, energy, gradient,
+                          ObservationRetention::RecordAcquisition,
+                          secant_accounting);
         if (detail::hasPosition(training_obs, positions)) {
             recordCurrentChainCertificate(image_idx, positions, energy,
                                           gradient);
@@ -3150,25 +3159,26 @@ struct ActiveLearningSession {
 
 private:
     void observeSecant(int image_idx, const Eigen::VectorXd& positions,
-                       const Eigen::VectorXd& gradient, double energy)
+                       const Eigen::VectorXd& gradient, double energy,
+                       optim::SecantAccounting accounting)
     {
         if (!secant_config_.enabled()) return;
-        const auto record = [&](optim::SecantHessian& secant) {
-            optim::recordSecantObservation(secant, positions, gradient, energy,
-                                           secant_counts_);
-        };
         // The global secant is the chronological true-force stream. The
         // quadratic mean refits it, residualized when a physical prior is
-        // active, and the consistency probe reads the same stream. An image
-        // secant is that image's own stream, which seeds its climbing
-        // direction.
-        record(global_secant_);
+        // active, and the consistency probe reads the same stream. Its pair
+        // counts are the session's: one per measurement. An image secant is
+        // that image's own stream of the same measurements, which seeds its
+        // climbing direction, so it never counts them a second time.
+        optim::recordSecantObservation(global_secant_, positions, gradient,
+                                       energy, secant_counts_, accounting);
         rememberSecantForceSample(positions, gradient, energy);
         if (image_idx < 0) return;
         const auto slot = static_cast<std::size_t>(image_idx);
         while (image_secants_.size() <= slot)
             image_secants_.emplace_back(secant_config_.method);
-        record(image_secants_[slot]);
+        optim::recordSecantObservation(image_secants_[slot], positions,
+                                       gradient, energy, secant_counts_,
+                                       optim::SecantAccounting::AlreadyCounted);
     }
 
     void syncSecantQuadraticPrior()

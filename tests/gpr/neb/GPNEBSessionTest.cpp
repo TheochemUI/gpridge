@@ -516,6 +516,104 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
+namespace {
+
+void configureSecantSession(gpr::neb::ActiveLearningSession& session,
+                            gpr::optim::SecantHessianMethod method,
+                            bool quadratic_prior_mean)
+{
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& configuration) {
+        params = makeTwoAtomGPParams();
+        configuration = makeTwoAtomGPConfig();
+    };
+    session.initializePerImage(3);
+    gpr::optim::SecantHessianConfig config;
+    config.method = method;
+    config.consistency_check = true;
+    config.quadratic_prior_mean = quadratic_prior_mean;
+    session.setSecantHessianConfig(config);
+}
+
+Eigen::VectorXd secantProbePosition(double displacement)
+{
+    Eigen::VectorXd position = makeTwoAtomGPConfig().positions.row(0);
+    position(5) += displacement;
+    return position;
+}
+
+Eigen::VectorXd secantProbeGradient(double slope)
+{
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(6);
+    gradient(5) = slope;
+    return gradient;
+}
+
+int pairsCounted(const gpr::optim::SecantCurvatureCounts& counts)
+{
+    return counts.pairs_accepted + counts.pairs_rejected;
+}
+
+}  // namespace
+
+TEST(GPNEBTest, SecantCountsOnePairPerMeasurementWhateverTheImage)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 3; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(1, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    EXPECT_EQ(pairsCounted(session.secantCounts()), 2)
+        << "the image stream and the session stream saw one measurement each";
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_EQ(image->pairs(), session.globalSecantHessian().pairs())
+        << "the image stream still follows every measurement";
+}
+
+TEST(GPNEBTest, SecantCountsOnePairPerMeasurementAcrossImages)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::Bofill,
+                           false);
+    for (int row = 0; row < 4; ++row) {
+        const double x = 0.1 * row;
+        session.appendObservation(row % 2, secantProbePosition(x), 0.5 * x * x,
+                                  secantProbeGradient(x));
+    }
+    EXPECT_EQ(pairsCounted(session.secantCounts()), 3);
+}
+
+TEST(GPNEBTest, RefusedSecantPairNeverSetsTheReferenceEnergyOfAnySecant)
+{
+    gpr::neb::ActiveLearningSession session;
+    configureSecantSession(session, gpr::optim::SecantHessianMethod::BFGS,
+                           true);
+    session.appendObservation(1, secantProbePosition(0.0), 0.0,
+                              secantProbeGradient(0.0));
+    session.appendObservation(1, secantProbePosition(1.0), 0.5,
+                              secantProbeGradient(1.0));
+    // The gradient falls along the step, so BFGS refuses the pair.
+    session.appendObservation(1, secantProbePosition(2.0), 99.0,
+                              secantProbeGradient(0.5));
+    ASSERT_EQ(session.secantCounts().pairs_rejected, 1);
+    const auto& global = session.globalSecantHessian();
+    ASSERT_TRUE(global.hasReferenceEnergy());
+    EXPECT_DOUBLE_EQ(global.referenceEnergy(), 0.5);
+    EXPECT_DOUBLE_EQ(global.referencePosition()(5), 3.5 + 1.0);
+    const auto* image = session.imageSecantHessian(1);
+    ASSERT_NE(image, nullptr);
+    EXPECT_DOUBLE_EQ(image->referenceEnergy(), 0.5);
+    session.conditionGPOnTrainingData();
+    const auto prior = session.gp.retainSecantQuadraticPrior();
+    ASSERT_TRUE(prior.active);
+    EXPECT_DOUBLE_EQ(prior.energy, 0.5)
+        << "the quadratic mean expands about the accepted point";
+}
+
 TEST(GPNEBTest, PruningRefreshesAppendedRowsOnTheGlobalFactor)
 {
     for (const bool nugget: {false, true}) {

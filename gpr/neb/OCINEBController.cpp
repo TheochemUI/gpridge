@@ -107,8 +107,9 @@ void appendAcceptedMmfRecoveryObservation(ActiveLearningSession& session,
         !std::isfinite(accepted.energy)) {
         return;
     }
-    session.appendCurrentChainObservation(image_idx, accepted.positions,
-                                          accepted.energy, accepted.gradient);
+    session.appendCurrentChainObservation(
+        image_idx, accepted.positions, accepted.energy, accepted.gradient,
+        optim::SecantAccounting::AlreadyCounted);
 }
 
 MmfRecoveryAcceptanceDecision classifyMmfRecovery(
@@ -3313,8 +3314,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     Eigen::VectorXd curvature_seed = initialMode;
     if (neb_config.secant_hessian.seed_curvature) {
         const auto* secant = session.imageSecantHessian(ci_image_idx);
-        if (secant != nullptr && secant->available())
-            curvature_seed = optim::secantLowestMode(*secant, initialMode);
+        if (secant != nullptr && secant->available()) {
+            const Eigen::VectorXd mode =
+                optim::secantLowestMode(*secant, initialMode);
+            if (mode.size() > 0) curvature_seed = mode;
+        }
     }
     // A dimer whose oracle failed past its consecutive-failure bound (or at
     // its start) ends the climbing-image refinement, not the band: the
@@ -4022,7 +4026,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
             session.appendObservation(ci_image_idx, staged.positions,
                                       staged.energy, staged.gradient,
-                                      ObservationRetention::AlreadyRecorded);
+                                      ObservationRetention::AlreadyRecorded,
+                                      optim::SecantAccounting::AlreadyCounted);
         }
     } else if (detail::shouldHarvestAcceptedRecoveryObservation(
                    result.trusted_recovery_advanced)) {
@@ -4039,7 +4044,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
             session.appendObservation(ci_image_idx, staged.positions,
                                       staged.energy, staged.gradient,
-                                      ObservationRetention::AlreadyRecorded);
+                                      ObservationRetention::AlreadyRecorded,
+                                      optim::SecantAccounting::AlreadyCounted);
         }
     }
     if (session.trainingRevision() != training_revision_before) {
@@ -5023,7 +5029,8 @@ IndexEscapeResult runIndexEscapeGpDimer(
                  init_observations, dimer_R, dimer_E, dimer_G, e0)) {
             session.appendObservation(staged.positions, staged.energy,
                                       staged.gradient,
-                                      ObservationRetention::AlreadyRecorded);
+                                      ObservationRetention::AlreadyRecorded,
+                                      optim::SecantAccounting::AlreadyCounted);
         }
     }
     out.converged = dimer.getConverged();

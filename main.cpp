@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -2809,13 +2810,14 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     std::vector<Eigen::VectorXd> candidates;
     candidates.push_back(orientation.row(0).transpose());
     if (cli.secant_seed_curvature) {
-        if (!dimer.secantHessian().available())
-            throw std::logic_error(
-                "secant curvature seed requested but no pair has been "
-                "accepted");
-        candidates.insert(candidates.begin() + 1,
-                          gpr::optim::secantLowestMode(dimer.secantHessian(),
-                                                       candidates.front()));
+        // A secant that resolves no negative mode adds no candidate; the
+        // dimer's own direction is already the first one.
+        std::optional<Eigen::VectorXd> seeded =
+            gpr::optim::secantResolvedNegativeMode(dimer.secantHessian());
+        if (seeded && seeded->size() == dof) {
+            if (seeded->dot(candidates.front()) < 0.0) *seeded *= -1.0;
+            candidates.insert(candidates.begin() + 1, std::move(*seeded));
+        }
     }
     std::vector<int> numbers(atoms.atomicNrs.data(),
                              atoms.atomicNrs.data() + atoms.atomicNrs.size());

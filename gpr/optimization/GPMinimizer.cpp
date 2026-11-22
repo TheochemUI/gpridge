@@ -86,7 +86,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     Eigen::VectorXd frozen_theta;
     GaussianProcessRegression* active_gp = nullptr;
     SecantHessian secant(config.secant.method);
-    double secant_reference_energy = std::numeric_limits<double>::quiet_NaN();
     std::size_t checked_secant_pairs = 0;
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
@@ -105,9 +104,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             const bool moved =
                 had_reference &&
                 !(secant.referencePosition().array() == x.array()).all();
-            const bool updated = secant.observe(x, measured.second);
+            const bool updated =
+                secant.observe(x, measured.second, measured.first);
             if (moved && !updated) ++result.secant_update_failures;
-            secant_reference_energy = measured.first;
             result.secant_pairs = static_cast<int>(secant.pairs());
         }
         return measured;
@@ -227,7 +226,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             for (int i = 0; i < n_obs; ++i) {
                 obs.E(i, 0) -=
                     secant.meanEnergy(train_R[static_cast<std::size_t>(i)],
-                                      secant_reference_energy);
+                                      secant.referenceEnergy());
                 obs.G.row(i) -=
                     secant.meanGradient(train_R[static_cast<std::size_t>(i)])
                         .transpose();
@@ -290,7 +289,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         query.R.row(0) = x_curr.transpose();
         gp.calculatePotentialDispatched(query);
         if (config.secant.quadratic_prior_mean && secant.available()) {
-            query.E(0, 0) += secant.meanEnergy(x_curr, secant_reference_energy);
+            query.E(0, 0) +=
+                secant.meanEnergy(x_curr, secant.referenceEnergy());
             query.G.row(0) += secant.meanGradient(x_curr).transpose();
         }
 

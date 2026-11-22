@@ -16730,9 +16730,11 @@ GPNEBResult runGpOieNeb(
                     std::isfinite(refined.energy) &&
                     detail::findRestorableObservationRow(training_obs,
                                                          refined) < 0) {
-                    session->appendObservation(hook_ci_idx, refined.positions,
-                                               refined.energy,
-                                               refined.gradient);
+                    session->appendObservation(
+                        hook_ci_idx, refined.positions, refined.energy,
+                        refined.gradient,
+                        ObservationRetention::RecordAcquisition,
+                        optim::SecantAccounting::AlreadyCounted);
                     session->refreshCovarianceCache();
                     hook_added_training =
                         training_obs.R.rows() > pre_hook_training_rows;
