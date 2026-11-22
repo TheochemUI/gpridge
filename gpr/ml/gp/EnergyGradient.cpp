@@ -448,13 +448,16 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
 #ifndef GPR_LINALG_SCALAPACK
     if (objective_backend_override_ == ObjectiveBackend::Krylov) {
         const auto implicit = evaluateImplicitTrainingObjective(x, x_ind, y);
-        if (!implicit || !std::isfinite(*implicit))
-            return std::numeric_limits<double>::quiet_NaN();
-        double eprior = 0.0;
-        if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
-        if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
-        if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
-        return *implicit + eprior;
+        if (implicit) {
+            if (!std::isfinite(*implicit))
+                return std::numeric_limits<double>::quiet_NaN();
+            double eprior = 0.0;
+            if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
+            if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
+            if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+            is_training_cov_matrix_evaluated = true;
+            return *implicit + eprior;
+        }
     }
 #endif
     const bool profile_energy_split = profile_energy_split_;
@@ -1803,24 +1806,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     FieldMatrixd gdata;
     FieldMatrixd gprior;
 
-    // Note: the calculateTrainingCovarianceMatrix() method is always called in
-    // the evaluateEnergy() method, and we always call for the
-    // evaluateGradient() method after evaluateEnergy() being called (see
-    // evaluateEnergyAndGradient(). So, there is no point to re-evaluate
-    // covariance metrix here. However, we keep it hear guarded by an
-    // if-statement for sake of unit tests. Otherwise, the matrix C will not be
-    // allocated.
-    if (operator_refused_) {
-        gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
-        return;
-    }
-    if (!is_training_cov_matrix_evaluated) {
-        prepareTrainingPermutation(x_ind);
-        evaluateTrainingCovarianceMatrix(x, x_ind, C);
-        if (hasTrainingPermutation())
-            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-    }
-
+    // Dense energy paths normally assembled C already. The operator dispatch
+    // below must run before this fallback so a joint evaluation stays
+    // matrix-free.
     const double hssvd_likelihood_sigma2 =
         lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     const double hssvd_total_sigma2 = hssvd_likelihood_sigma2 + jitter_sigma2;
@@ -1855,13 +1843,23 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
                    krylov_objective_.theta == objectiveParameterStamp();
         };
         if (objective_backend_override_ == ObjectiveBackend::Krylov &&
-            !solver_matches())
+            operator_refused_) {
+            gradient.resize(covarianceParameterCount() +
+                            (theta_includes_likelihood_noise_ ? 1 : 0));
+            gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+            return;
+        }
+        if (objective_backend_override_ == ObjectiveBackend::Krylov &&
+            !solver_matches() && !operator_allow_dense_)
             (void)evaluateImplicitTrainingObjective(x, x_ind, y);
         if (solver_matches()) {
             evaluateKrylovGradient(x, x_ind, gradient, training_geom);
             return;
         }
-        if (objective_backend_override_ == ObjectiveBackend::Krylov) {
+        if (objective_backend_override_ == ObjectiveBackend::Krylov &&
+            !operator_allow_dense_) {
+            gradient.resize(covarianceParameterCount() +
+                            (theta_includes_likelihood_noise_ ? 1 : 0));
             gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
             return;
         }
@@ -1869,6 +1867,12 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     if (!use_hssvd_gradient && L.rows() != y.rows())
         is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
 #endif
+    if (!is_training_cov_matrix_evaluated) {
+        prepareTrainingPermutation(x_ind);
+        evaluateTrainingCovarianceMatrix(x, x_ind, C);
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+    }
     if (!use_hssvd_gradient && b.rows() != y.rows()) {
         calculateMeanPrediction(y);
     }

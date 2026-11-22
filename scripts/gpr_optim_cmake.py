@@ -142,6 +142,7 @@ find_package(gpr_optim REQUIRED CONFIG)
 if(NOT TARGET gpr_optim::gpr_optim)
   message(FATAL_ERROR "find_package did not define gpr_optim::gpr_optim")
 endif()
+<<<<<<< HEAD
 if(NOT gpr_optim_C_ABI_MAJOR STREQUAL "@ABI_MAJOR@" OR
    NOT gpr_optim_C_ABI_MINOR STREQUAL "@ABI_MINOR@")
   message(FATAL_ERROR

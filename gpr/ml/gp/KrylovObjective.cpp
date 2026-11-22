@@ -208,8 +208,8 @@ std::optional<Eigen::VectorXd> GaussianProcessRegression::krylovAddedDiagonal(
     const EigenMatrix& x)
 {
     if (lik_gaussian == nullptr || sexpat_cov_func == nullptr ||
-        const_cov_fun == nullptr || use_correction_ || use_hssvd_backend_ ||
-        hutch_num_probes_ > 0 || sexpat_cov_func->usesManifoldChart() ||
+        const_cov_fun == nullptr || use_correction_ || hutch_num_probes_ > 0 ||
+        sexpat_cov_func->usesManifoldChart() ||
         sexpat_cov_func->usesGeodesicHeatKernel())
         return std::nullopt;
     Eigen::VectorXd added =
@@ -318,9 +318,11 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
     krylov_objective_.covariance.reset();
     krylov_objective_.kernel.reset();
     const auto refuse = [&](const char* reason) -> std::optional<double> {
-        std::fprintf(stderr, "operator-unsupported order=%lld reason=%s\n",
-                     static_cast<long long>(n), reason);
-        std::fflush(stderr);
+        if (report_level >= 1) {
+            std::fprintf(stderr, "operator-unsupported order=%lld reason=%s\n",
+                         static_cast<long long>(n), reason);
+            std::fflush(stderr);
+        }
         operator_refused_ = true;
         return std::numeric_limits<double>::quiet_NaN();
     };
@@ -422,32 +424,39 @@ GaussianProcessRegression::evaluateImplicitTrainingObjective(
                         std::numeric_limits<double>::infinity(), kProbeSeed,
                         operator_minimum_probes_);
     const bool reached = ready && solver->estimatorReached();
-    std::fprintf(stderr,
-                 "operator-mbcg order=%lld rank=%lld block=%lld probes=%lld "
-                 "residual_probes=%lld logdet_variance=%.8g tolerance=%.8g "
-                 "precond=%s peak_bytes=%llu status=%s\n",
-                 static_cast<long long>(n),
-                 static_cast<long long>(solver->rank()),
-                 static_cast<long long>(permuted ? n_chan : 0),
-                 static_cast<long long>(solver->probes()),
-                 static_cast<long long>(solver->residualProbes()),
-                 solver->estimatorVariance(), solver->estimatorTolerance(),
-                 solver->preconditionerKind(),
-                 static_cast<unsigned long long>(solver->peakBytes()),
-                 reached ? "reached" : "short");
-    std::fflush(stderr);
+    if (report_level >= 1) {
+        std::fprintf(stderr,
+                     "operator-mbcg order=%lld rank=%lld block=%lld "
+                     "probes=%lld residual_probes=%lld "
+                     "logdet_variance=%.8g tolerance=%.8g precond=%s "
+                     "peak_bytes=%llu status=%s\n",
+                     static_cast<long long>(n),
+                     static_cast<long long>(solver->rank()),
+                     static_cast<long long>(permuted ? n_chan : 0),
+                     static_cast<long long>(solver->probes()),
+                     static_cast<long long>(solver->residualProbes()),
+                     solver->estimatorVariance(), solver->estimatorTolerance(),
+                     solver->preconditionerKind(),
+                     static_cast<unsigned long long>(solver->peakBytes()),
+                     reached ? "reached" : "short");
+        std::fflush(stderr);
+    }
     matrix_free_resident_bytes_ = solver->peakBytes();
     if (!reached && operator_allow_dense_) {
-        std::fprintf(stderr, "operator-dense-fallback order=%lld\n",
-                     static_cast<long long>(n));
-        std::fflush(stderr);
+        if (report_level >= 1) {
+            std::fprintf(stderr, "operator-dense-fallback order=%lld\n",
+                         static_cast<long long>(n));
+            std::fflush(stderr);
+        }
         operator_refused_ = false;
         return std::nullopt;
     }
     if (!reached) {
-        std::fprintf(stderr, "operator-estimator-short order=%lld\n",
-                     static_cast<long long>(n));
-        std::fflush(stderr);
+        if (report_level >= 1) {
+            std::fprintf(stderr, "operator-estimator-short order=%lld\n",
+                         static_cast<long long>(n));
+            std::fflush(stderr);
+        }
         operator_refused_ = true;
         return std::numeric_limits<double>::quiet_NaN();
     }

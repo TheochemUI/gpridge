@@ -454,8 +454,12 @@ TEST(GPNEBConfigTest, LinearSolverConfigSelectsTheModelSolver)
 
     gpr::neb::GPNEBConfig config;
     config.linear_solver_config.linear_solver = 1;
+#if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_SCALAPACK)
+    EXPECT_THROW(gpr::neb::applyConfigToGP(config, gp), std::invalid_argument);
+#else
     gpr::neb::applyConfigToGP(config, gp);
     EXPECT_EQ(gp.linearSolver(), Solver::Operator);
+#endif
 
     config.linear_solver_config.struct_size = 0;
     EXPECT_THROW(gpr::neb::applyConfigToGP(config, gp), std::invalid_argument);

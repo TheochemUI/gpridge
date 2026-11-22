@@ -27,6 +27,7 @@ class ProbeGP : public gpr::GaussianProcessRegression {
 public:
     using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::C;
+    using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateGradientWithGeometry;
     using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::trainingSolver;
@@ -136,6 +137,19 @@ Evaluation evaluate(Fixture& f)
     return out;
 }
 
+Evaluation evaluateJoint(Fixture& f, const Eigen::VectorXd& theta)
+{
+    Evaluation out;
+    gpr::EnergyAndGradient result(out.energy, out.gradient);
+    f.gp.evaluateEnergyAndGradient(theta, f.x, f.x_ind, f.y, result);
+    return out;
+}
+
+Evaluation evaluateJoint(Fixture& f)
+{
+    return evaluateJoint(f, f.w);
+}
+
 std::size_t inverseBuilds(ProbeGP& gp)
 {
 #ifdef GPR_LINALG_SCALAPACK
@@ -162,12 +176,23 @@ TEST(ObjectiveBackend, DefaultKeepsTheDenseObjective)
         f.gp.setObjectiveBackend(
             gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -2),
         std::invalid_argument);
+    EXPECT_THROW(
+        f.gp.setLinearSolver(
+            gpr::GaussianProcessRegression::LinearSolver::DenseCholesky,
+            std::numeric_limits<double>::infinity(), 0, 0),
+        std::invalid_argument);
 }
 
 TEST(ObjectiveBackend, AdaptiveRankStaysMatrixFree)
 {
     Fixture adaptive;
     buildFixture(adaptive, 1e-2, 1e-3);
+#if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_SCALAPACK)
+    EXPECT_THROW(
+        adaptive.gp.setObjectiveBackendForTesting(
+            gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -1),
+        std::invalid_argument);
+#else
     adaptive.gp.setObjectiveBackendForTesting(
         gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, -1);
     const Evaluation got = evaluate(adaptive);
@@ -181,6 +206,7 @@ TEST(ObjectiveBackend, AdaptiveRankStaysMatrixFree)
         EXPECT_GT(got.gradient.size(), 0);
         EXPECT_TRUE(got.gradient.allFinite());
     }
+#endif
 }
 
 TEST(ObjectiveBackend, DenseObjectiveIsItsFactorsLogDetAndQuadratic)
@@ -236,20 +262,18 @@ TEST(ObjectiveBackend,
     buildFixture(krylov, 1e-2, tolerance);
     dense.gp.setObjectiveBackendForTesting(
         gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+#if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_SCALAPACK)
+    EXPECT_THROW(
+        krylov.gp.setObjectiveBackendForTesting(
+            gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, 8),
+        std::invalid_argument);
+#else
     krylov.gp.setObjectiveBackendForTesting(
         gpr::GaussianProcessRegression::ObjectiveBackend::Krylov, 8);
     const Evaluation reference = evaluate(dense);
     const Evaluation e = evaluate(krylov);
-#ifdef GPR_LINALG_SCALAPACK
-    ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
-              gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
-    EXPECT_EQ(krylov.gp.objectivePlan().order, -1);
-    ASSERT_EQ(krylov.gp.wholeRankCachedCholeskyFactor().rows(),
-              krylov.y.size());
-#else
     ASSERT_EQ(krylov.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
-#endif
     ASSERT_TRUE(std::isfinite(e.energy));
     // Half the log det has standard error at most the tolerance and the
     // quadratic term errs by at most the tolerance: five standard errors.
@@ -263,17 +287,23 @@ TEST(ObjectiveBackend,
         EXPECT_NEAR(e.gradient(j), reference.gradient(j),
                     1e-2 * std::abs(reference.gradient(j)) + 5.0 * tolerance)
             << j;
+#endif
 }
 
 TEST(ObjectiveBackend, OperatorSolverDoesNotStoreTheGram)
 {
     Fixture f;
     buildFixture(f, 1e-2, 1e-2);
+#if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_SCALAPACK)
+    EXPECT_THROW(
+        f.gp.setLinearSolver(
+            gpr::GaussianProcessRegression::LinearSolver::Operator, 0.0, 0, 0),
+        std::invalid_argument);
+#else
     f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
                          0.0, 0, 0);
     const Evaluation result = evaluate(f);
     EXPECT_TRUE(std::isfinite(result.energy));
-#ifndef GPR_LINALG_SCALAPACK
     EXPECT_EQ(f.gp.lastObjectiveBackend(),
               gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
     EXPECT_EQ(f.gp.C.size(), 0);
@@ -284,6 +314,132 @@ TEST(ObjectiveBackend, OperatorSolverDoesNotStoreTheGram)
         (1ull << 20) + static_cast<std::uint64_t>(f.x.size()) * 8u + 4096u);
 #endif
 }
+
+#if !defined(GPR_LINALG_KOKKOS) && !defined(GPR_LINALG_SCALAPACK)
+TEST(ObjectiveBackend, JointOperatorEvaluationDoesNotAssembleTheGram)
+{
+    Fixture f;
+    buildFixture(f, 1e-2, 1.0);
+    f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
+                         0.0, 8, 64);
+
+    const Evaluation result = evaluateJoint(f);
+
+    ASSERT_TRUE(std::isfinite(result.energy));
+    ASSERT_TRUE(result.gradient.allFinite());
+    EXPECT_EQ(f.gp.C.size(), 0);
+    EXPECT_EQ(f.gp.L.size(), 0);
+    EXPECT_EQ(f.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
+}
+
+TEST(ObjectiveBackend, OperatorRunsWithTheDefaultHssvdBackend)
+{
+    Fixture f;
+    buildFixture(f, 1e-2, 1e-2);
+    f.gp.setHssvdBackend(true);
+    f.gp.setHssvdObjectiveContractions(true);
+    f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
+                         0.0, 0, 0);
+    const Evaluation result = evaluateJoint(f);
+    EXPECT_TRUE(std::isfinite(result.energy));
+    EXPECT_TRUE(result.gradient.allFinite());
+    EXPECT_EQ(f.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
+    EXPECT_EQ(f.gp.C.size(), 0);
+    EXPECT_EQ(f.gp.L.size(), 0);
+}
+
+TEST(ObjectiveBackend, DenseFallbackMatchesTheDenseObjective)
+{
+    Fixture dense, fallback;
+    buildFixture(dense, 1e-3, 1e-14);
+    buildFixture(fallback, 1e-3, 1e-14);
+    dense.gp.getConstantCovarianceFunction().setConstSigma2(0.7);
+    fallback.gp.getConstantCovarianceFunction().setConstSigma2(0.7);
+    dense.gp.setLinearSolver(
+        gpr::GaussianProcessRegression::LinearSolver::DenseCholesky, 0.0, 0, 0);
+    fallback.gp.setLinearSolver(
+        gpr::GaussianProcessRegression::LinearSolver::Operator, 1e-14, 1, 2,
+        true);
+
+    const Evaluation reference = evaluateJoint(dense);
+    const Evaluation got = evaluateJoint(fallback);
+
+    ASSERT_TRUE(std::isfinite(reference.energy));
+    ASSERT_TRUE(reference.gradient.allFinite());
+    ASSERT_TRUE(std::isfinite(got.energy));
+    ASSERT_TRUE(got.gradient.allFinite());
+    EXPECT_NEAR(got.energy, reference.energy,
+                1e3 * std::numeric_limits<double>::epsilon() *
+                    std::abs(reference.energy));
+    ASSERT_EQ(got.gradient.size(), reference.gradient.size());
+    for (Eigen::Index j = 0; j < got.gradient.size(); ++j)
+        EXPECT_NEAR(got.gradient(j), reference.gradient(j),
+                    1e4 * std::numeric_limits<double>::epsilon() *
+                        std::max(1.0, std::abs(reference.gradient(j))));
+    EXPECT_EQ(fallback.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+}
+
+TEST(ObjectiveBackend, DenseSwitchClearsAnOperatorRefusal)
+{
+    Fixture f;
+    buildFixture(f, 1e-3, 1e-14);
+    f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
+                         1e-14, 1, 2, false);
+    const Evaluation refused = evaluateJoint(f);
+    ASSERT_FALSE(std::isfinite(refused.energy));
+
+    f.gp.setLinearSolver(
+        gpr::GaussianProcessRegression::LinearSolver::DenseCholesky, 0.0, 0, 0);
+    const Evaluation dense = evaluateJoint(f);
+
+    EXPECT_TRUE(std::isfinite(dense.energy));
+    ASSERT_EQ(dense.gradient.size(), f.w.size());
+    EXPECT_TRUE(dense.gradient.allFinite());
+    EXPECT_EQ(f.gp.lastObjectiveBackend(),
+              gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
+}
+
+TEST(ObjectiveBackend,
+     OperatorLikelihoodGradientWithConstantKernelMatchesFiniteDifference)
+{
+    Fixture f;
+    buildFixture(f, 1e-2, 1.0);
+    f.gp.setHssvdBackend(true);
+    f.gp.setHssvdObjectiveContractions(true);
+    f.gp.getConstantCovarianceFunction().setConstSigma2(0.7);
+    f.gp.getLikGaussian().setOptimizeSigma2(true);
+    f.w.conservativeResize(3);
+    f.w(2) = std::log(1e-2);
+    f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
+                         0.0, 8, 4096);
+
+    const Evaluation analytic = evaluateJoint(f);
+    ASSERT_TRUE(std::isfinite(analytic.energy));
+    ASSERT_EQ(analytic.gradient.size(), f.w.size());
+    ASSERT_TRUE(analytic.gradient.allFinite());
+
+    constexpr double step = 1e-5;
+    Eigen::VectorXd finite_difference(f.w.size());
+    for (Eigen::Index j = 0; j < f.w.size(); ++j) {
+        Eigen::VectorXd plus = f.w;
+        Eigen::VectorXd minus = f.w;
+        plus(j) += step;
+        minus(j) -= step;
+        const double e_plus = evaluateJoint(f, plus).energy;
+        const double e_minus = evaluateJoint(f, minus).energy;
+        ASSERT_TRUE(std::isfinite(e_plus));
+        ASSERT_TRUE(std::isfinite(e_minus));
+        finite_difference(j) = (e_plus - e_minus) / (2.0 * step);
+    }
+    for (Eigen::Index j = 0; j < f.w.size(); ++j)
+        EXPECT_NEAR(analytic.gradient(j), finite_difference(j),
+                    5e-2 + 2e-2 * std::abs(finite_difference(j)))
+            << j;
+}
+#endif
 
 TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)
 {
@@ -357,7 +513,7 @@ TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
     EXPECT_EQ(inverseBuilds(f.gp), after_first + 1);
 }
 
-#ifndef GPR_LINALG_SCALAPACK
+#if !defined(GPR_LINALG_KOKKOS) && !defined(GPR_LINALG_SCALAPACK)
 namespace {
 
 using Solver = gpr::GaussianProcessRegression::LinearSolver;

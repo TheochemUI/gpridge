@@ -1119,7 +1119,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
 
 /**
- * @brief Select the training-covariance solver (ABI 1.16).
+ * @brief Select the training-covariance solver (ABI 1.17).
  *
  * `solver` is 0 for dense Cholesky and 1 for the matrix-free operator
  * solver: the hyperparameter objective and gradient by preconditioned
@@ -1145,7 +1145,7 @@ int gpr_model_set_linear_solver(gpr_model_t model, int solver,
  * @brief The selected training solver: 0 dense Cholesky, 1 operator.
  *
  * -1, with GPR_ERR_NULL_HANDLE as the last error, when `model` is NULL or
- * destroyed (ABI 1.16).
+ * destroyed (ABI 1.17).
  */
 int gpr_model_linear_solver(gpr_model_t model);
 

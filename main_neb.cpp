@@ -503,8 +503,7 @@ struct CliArgs {
     bool use_hssvd_solver = true;        // --gp-hssvd
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
-    // Empty leaves the dense Cholesky path. "operator" selects Krylov and
-    // "tiled" selects the panel factor. Either one is an explicit choice.
+    // Empty leaves the dense Cholesky path; "operator" selects Krylov.
     std::string linear_solver;
     bool operator_allow_dense = false;
     // Spectrum-rank truncation: the fixture kernel carries 99.9

@@ -2409,11 +2409,23 @@ public:
         if (rank < -1)
             throw std::invalid_argument(
                 "Krylov rank must be -1 or nonnegative");
+        if (backend == ObjectiveBackend::Krylov) {
+#ifdef GPR_LINALG_KOKKOS
+            throw std::invalid_argument(
+                "operator linear solver is unavailable with the Kokkos "
+                "backend: the pair-local Gram has no device representation");
+#elif defined(GPR_LINALG_SCALAPACK)
+            throw std::invalid_argument(
+                "operator linear solver is unavailable with the ScaLAPACK "
+                "backend");
+#endif
+        }
         objective_backend_override_ = backend;
         krylov_objective_.forced_rank = rank;
         krylov_objective_.plan = {};
         krylov_objective_.solver.reset();
         krylov_objective_.covariance.reset();
+        operator_refused_ = false;
         last_objective_theta_.resize(0);
     }
     /// @brief Select the training linear solver and its operator settings.
@@ -2423,13 +2435,14 @@ public:
     /// rank. `probes` is the floor of the residual probe count; zero leaves
     /// the count to the tolerance alone. `allow_dense` is the only switch
     /// that may replace a short matrix-free estimate with the dense factor,
-    /// and that replacement is logged. It is off unless the caller sets it.
+    /// and that replacement is logged at report level 1 or above. It is off
+    /// unless the caller sets it.
     void setLinearSolver(LinearSolver solver, double relative_residual,
                          Eigen::Index preconditioner_rank, Eigen::Index probes,
                          bool allow_dense = false)
     {
-        if (!(relative_residual >= 0.0) || preconditioner_rank < 0 ||
-            probes < 0)
+        if (!std::isfinite(relative_residual) || relative_residual < 0.0 ||
+            preconditioner_rank < 0 || probes < 0)
             throw std::invalid_argument(
                 "linear solver settings must be nonnegative");
         if (solver == LinearSolver::Operator)
