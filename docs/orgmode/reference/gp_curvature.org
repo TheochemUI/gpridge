@@ -1,0 +1,158 @@
+#+TITLE: GP curvature API
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+GP curvature API
+================
+#+end_export
+
+The C++ class =gpr::GaussianProcessRegression= differentiates its posterior
+mean twice, can be conditioned on curvature measurements, reports the
+posterior uncertainty of curvature, and scores where a new oracle call would
+reduce that uncertainty most. The declarations are in
+=gpr/ml/GaussianProcessRegression.h=, =gpr/ml/CurvatureConditioning.h= and
+=gpr/covariance_functions/KernelOperator.h=. The members are defined in
+=gpr/ml/gp/ActivePosterior.cpp= (Hessian dispatch),
+=gpr/ml/gp/Decompose.cpp= (the HS-SVD descriptor operator) and
+=gpr/ml/gp/CurvatureConditioning.cpp= (conditioning, curvature uncertainty and
+lookahead). All quantities are in physical units: energy in eV, positions in
+Å, Hessian entries in eV/Å². A Cartesian direction has =dof = 3N= entries for
+=N= moving atoms.
+
+* Mean Hessian
+
+The posterior mean Hessian is available as a vector action, a block action
+and a full matrix. All of them differentiate the mean that
+=calculatePotentialDispatched= predicts, including the ZBL or Morse prior mean
+and any curvature conditioning, so they agree with a finite-difference
+stencil on the predicted gradient.
+
+| Member | Result |
+|--------+--------|
+| =prepareMeanHessian(R)= | =MeanHessianAction=: =action(v, Hv)= applies =H(R) v= |
+| =prepareMeanHessianBlock(R)= | =MeanHessianBlockAction=: =action(Q, HQ)= applies =H(R) Q= to a =dof × K= block |
+| =predictMeanHessian(R, H)= | the symmetric =dof × dof= Hessian |
+| =calculateMeanHessianVectorDispatched(R, v, Hv)= | one product =H(R) v= without preparation |
+| =prepareMeanHessianVectorHssvd(R, prepared)= | the HS-SVD descriptor operator, applied with =applyMeanHessianVectorHssvd= and =applyMeanHessianBlockHssvd= |
+
+A prepared action holds the model's fitted state. Use it only while the
+model is unchanged; prepare a new one after a refit or any setter that
+changes the posterior.
+
+=prepareMeanHessianVectorHssvd= differentiates the =[E; G]= posterior mean
+only. It returns =false= when the model carries curvature observations, and
+=prepareMeanHessian= and =prepareMeanHessianBlock= then serve the conditioned
+mean. The dimer's GP mode estimate follows that order: it tries the HS-SVD
+operator first and falls back to the general actions.
+
+** Kernel operators
+
+Each =KernelOperator= can supply the structured contractions behind these
+members. The fitted training rows and Hermite coefficients go in, and a
+function of the query geometry comes out:
+
+| Member | Returns |
+|--------+---------|
+| =prepareMeanHessian(training, weights)= | =MeanHessianPreparation=, a function from the geometry to a =HessianAction= |
+| =prepareMeanHessianBlock(training, weights)= | =MeanHessianBlockPreparation=, a function from the geometry to a =HessianBlockAction= |
+| =prepareMeanHessianMatrix(training, weights)= | =MeanHessianMatrixFunction=: =f(x, H)= fills the =dof × dof= Hessian |
+
+An empty return means that the operator has no structured form and the
+caller falls back to the next path. =Sexpat=, =Matern52= and =Sum= implement
+all three.
+
+=Sexpat= writes the Hessian as =U^T (diag(k s) U + diag(k) V) + V^T diag(k) U=
+plus sparse 3×3 pair blocks. The pair blocks are precomputed once per
+geometry by =InverseDistanceDescriptor=. Near-duplicate training geometries
+give large Hermite coefficients that cancel, so the double contraction is
+checked against the size of its terms before they cancel. When the
+rounding that size allows exceeds 1e-10 of the result, the contraction is
+redone in long double with one cast at the end. The matrix is that block
+action applied to the identity, so the vector, block and matrix forms agree.
+An empty training set gives a zero Hessian.
+
+The random-feature model =RFFModel= has the analytic mean HVP, block HVP and
+full Hessian of its feature mean.
+
+* Curvature conditioning
+
+A =CurvatureObservation= (in =gpr/ml/CurvatureConditioning.h=) is a scalar
+curvature =v^T H(R) v= or a full product =H(R) v=, with a noise variance:
+
+| Constructor | Observation |
+|-------------+-------------|
+| =fromDirectionalCurvature(R, v, c, noise)= | =v^T H(R) v = c= |
+| =fromHvp(R, v, hv, noise)= | =H(R) v = hv= |
+| =fromDimerRotationHvp(R, n, g0, g1, sep, noise)= | =H(R) n ≈ (g1 - g0) / sep= from a dimer rotation pair |
+
+=conditionOnCurvatureObservations(observations)= conditions the fitted
+posterior on them by an exact low-rank Schur-complement update of the =[E; G]=
+factorization: the dense Cholesky factor or the global HS-SVD factor. The
+Hermite pullback covariances (=covEnergyCurvature=, =covGradientHvp=,
+=covHvpHvp= and the others) are closed forms for =SexpatCF=. After a
+successful call the predicted energy, gradient, variance and every
+mean-Hessian member above use the conditioned posterior.
+
+Only the exact MAP posterior can be conditioned. The call returns =false=,
+and leaves the model unconditioned, for:
+
+- the =LAPLACE=, =LAPLACE_SLICE=, =EB=, =SVGD= and =BMA= uncertainty modes;
+- a built random-feature model, layered beside the exact posterior or
+  replacing it;
+- an HS-SVD local active set (=setHssvdLocalActiveSetSize= above zero);
+- active or atomic-environment posteriors and manifold or heat kernels.
+
+Each of these differentiates a mean other than the one the update
+conditions. The caller must check the return value; nothing falls back.
+
+Any change to the posterior the update was built on drops it. That covers a
+refit, a factorization, a posterior-weight refresh, the likelihood noise,
+parameters, hyperparameters, output transform or prior mean, a random-feature
+build, and a change of uncertainty mode, HS-SVD backend or local active-set
+size. =hasCurvatureObservations()= then returns =false=; condition again on
+the new posterior if the observations still apply.
+=clearCurvatureObservations()= drops the update explicitly, and
+=curvatureConditioningConditionNumber()= reports the condition number of
+the Schur complement.
+
+* Curvature uncertainty
+
+| Member | Result |
+|--------+--------|
+| =calculateDirectionalCurvatureVariance(R, v)= | posterior variance of =v^T H(R) v= |
+| =calculateHvpPosteriorCovariance(R, v, covariance)= | posterior covariance of =H(R) v=, a =dof × dof= matrix |
+
+Both are exact latent posterior moments of the second derivative, with no
+stencil, on the Cholesky or HS-SVD factor, and they include any curvature
+conditioning. They accept the same models as conditioning: the variance is
+NaN and the covariance call returns =false= for every model that
+=conditionOnCurvatureObservations= refuses.
+
+* Lookahead acquisition
+
+=scoreCurvatureLookaheadCandidates(target_R, target_directions, kind,
+candidates, noise, scores, curvature_weight, gradient_weight)= scores each
+candidate geometry by how much one more =(E, G)= oracle evaluation there
+would reduce the curvature variance at =target_R=. =kind= is
+=ScalarCurvature= (one channel per column of =target_directions=) or
+=HvpVector= (=dof= channels per column); the target variance is the trace of
+the posterior covariance of those channels. The reduction is the exact Schur update
+of =gpr::jointObservationVarianceReduction=.
+
+Each =CurvatureAcquisitionScore= holds:
+
+- =curvature_variance_reduction= and =target_curvature_variance=;
+- =gradient_variance_reduction= and =target_gradient_variance=, when
+  =gradient_weight= is positive;
+- =total_score=, which is =curvature_weight= times the curvature reduction
+  plus =gradient_weight= times the gradient reduction.
+
+The call returns =false= for every model that
+=conditionOnCurvatureObservations= refuses.
+
+* C interface
+
+The C API exposes the mean Hessian through =gpr_model_predict_hessian= and
+=gpr_model_predict_hessian_action=, which call =predictMeanHessian= and the
+mean-Hessian action. Curvature conditioning, curvature uncertainty and
+lookahead acquisition are C++ only. The C ABI is 1.14.

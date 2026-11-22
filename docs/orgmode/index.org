@@ -230,6 +230,7 @@ Every command-line flag, TOML key, binding and API symbol.
    reference/native_library_abi
    reference/irc_protocol
    reference/gp_surface
+   reference/gp_curvature
    reference/cpp_api
    autoapi/index
    reference/fortran_api
