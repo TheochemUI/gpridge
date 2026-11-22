@@ -323,8 +323,7 @@ bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
 {
     // The cached training geometry stores O(n^2) distance and derivative
     // fields; the operator solver builds its own O(n) pair-local geometry.
-    return typeid(*this) == typeid(GaussianProcessRegression) &&
-           objective_backend_override_ != ObjectiveBackend::Krylov;
+    return objective_backend_override_ != ObjectiveBackend::Krylov;
 }
 
 namespace {

@@ -1141,7 +1141,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "hyperparameters with preconditioned batched CG, Lanczos log "
      "determinants and Hutch++ traces on the pair-local Gram, which is "
      "never stored; the posterior after each fit is the dense factor, "
-     "and the log says so. A miss of the estimator tolerance is a "
+     "and with report_level >= 1 the log says so. A miss of the estimator "
      "reported NaN objective, not the dense solver. It runs with the "
      "default HS-SVD setting."},
     {"GP model", "--operator-allow-dense <bool>",

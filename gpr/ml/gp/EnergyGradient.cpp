@@ -156,7 +156,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     PhaseTimers::objective_rows += x.rows();
     PhaseTimers::objective_channels += y.size();
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
+        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO &&
+        canUseTrainingGeometryObjective()) {
         // The block geometry does not depend on theta: one build serves
         // every evaluation of the fit (16_oxirane: 31 evaluations per
         // refit each rebuilt and streamed the 3403 blocks of the same ten
@@ -377,7 +378,8 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
         return evaluateLocalNeighborhoodLooEnergy(w, x, x_ind, y);
     }
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
+        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO &&
+        canUseTrainingGeometryObjective()) {
         if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
             const double energy =
                 evaluateEnergyFromGeometry(w, *geom, x, x_ind, y);
@@ -455,8 +457,13 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
             if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
             if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
             if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+            const double energy = *implicit + eprior;
+            if (!std::isfinite(energy)) {
+                is_training_cov_matrix_evaluated = false;
+                return std::numeric_limits<double>::quiet_NaN();
+            }
             is_training_cov_matrix_evaluated = true;
-            return *implicit + eprior;
+            return energy;
         }
     }
 #endif
@@ -685,12 +692,21 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
 #ifndef GPR_LINALG_SCALAPACK
     if (const auto implicit = evaluateImplicitTrainingObjective(x, x_ind, y)) {
+        if (!std::isfinite(*implicit)) {
+            is_training_cov_matrix_evaluated = false;
+            return std::numeric_limits<double>::quiet_NaN();
+        }
         double eprior = 0.0;
         if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
         if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
         if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+        const double energy = *implicit + eprior;
+        if (!std::isfinite(energy)) {
+            is_training_cov_matrix_evaluated = false;
+            return std::numeric_limits<double>::quiet_NaN();
+        }
         is_training_cov_matrix_evaluated = true;
-        return *implicit + eprior;
+        return energy;
     }
 #endif
     // Geometry-driven training-cov assembly. Same algebraic K(theta) as

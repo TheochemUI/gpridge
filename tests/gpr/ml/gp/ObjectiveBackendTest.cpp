@@ -28,9 +28,15 @@ public:
     using gpr::GaussianProcessRegression::backend;
     using gpr::GaussianProcessRegression::C;
     using gpr::GaussianProcessRegression::evaluateEnergy;
+    using gpr::GaussianProcessRegression::evaluateGradientAfterEnergy;
     using gpr::GaussianProcessRegression::evaluateGradientWithGeometry;
     using gpr::GaussianProcessRegression::L;
     using gpr::GaussianProcessRegression::trainingSolver;
+
+    [[nodiscard]] bool trainingCovarianceEvaluatedForTesting() const noexcept
+    {
+        return is_training_cov_matrix_evaluated;
+    }
 };
 
 gpr::InputParameters makeParams(double tolerance)
@@ -341,6 +347,8 @@ TEST(ObjectiveBackend, OperatorRunsWithTheDefaultHssvdBackend)
     f.gp.setHssvdObjectiveContractions(true);
     f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
                          0.0, 0, 0);
+    const std::size_t geometry_builds_before =
+        f.gp.fitGeometryBuildsForTesting();
     const Evaluation result = evaluateJoint(f);
     EXPECT_TRUE(std::isfinite(result.energy));
     EXPECT_TRUE(result.gradient.allFinite());
@@ -348,6 +356,29 @@ TEST(ObjectiveBackend, OperatorRunsWithTheDefaultHssvdBackend)
               gpr::GaussianProcessRegression::ObjectiveBackend::Krylov);
     EXPECT_EQ(f.gp.C.size(), 0);
     EXPECT_EQ(f.gp.L.size(), 0);
+    EXPECT_EQ(f.gp.fitGeometryBuildsForTesting(), geometry_builds_before);
+}
+
+TEST(ObjectiveBackend, OperatorRefusalClearsTrainingCovarianceEvaluatedState)
+{
+    Fixture f;
+    buildFixture(f, 1e-3, 1e-14);
+    f.gp.setHssvdBackend(true);
+    f.gp.setHssvdObjectiveContractions(true);
+    f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
+                         1e-14, 1, 2, false);
+    const Evaluation refused = evaluateJoint(f);
+    ASSERT_FALSE(std::isfinite(refused.energy));
+    EXPECT_FALSE(f.gp.trainingCovarianceEvaluatedForTesting());
+}
+
+TEST(ObjectiveBackend, ExplicitFullRankIsRejectedWithoutDenseFallback)
+{
+    Fixture f;
+    buildFixture(f, 1e-3, 1.0);
+    f.gp.setLinearSolver(gpr::GaussianProcessRegression::LinearSolver::Operator,
+                         0.0, f.y.size(), 2, true);
+    EXPECT_THROW((void)evaluateJoint(f), std::invalid_argument);
 }
 
 TEST(ObjectiveBackend, DenseFallbackMatchesTheDenseObjective)

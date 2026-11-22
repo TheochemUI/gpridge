@@ -247,6 +247,9 @@ bool KrylovCovarianceSolver::prepare(const Eigen::VectorXd& y,
         throw std::invalid_argument("Krylov rank must be -1 or nonnegative");
     if (minimum_probes < 0)
         throw std::invalid_argument("Krylov probe count must be nonnegative");
+    if (rank >= n)
+        throw std::invalid_argument(
+            "Krylov rank must stay below the training order");
     variance_cache_.reset();
     y_ = y;
     flops_ = 0.0;

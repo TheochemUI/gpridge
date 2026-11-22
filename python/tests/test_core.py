@@ -459,6 +459,17 @@ class TestGaussianProcessRegression:
         gp = gpr_optim.GaussianProcessRegression()
         assert gp is not None
 
+    def test_set_linear_solver_round_trip(self):
+        cfg, _obs, params = self._make_config_and_obs(n_obs=3)
+        gp = gpr_optim.GaussianProcessRegression()
+        gp.initialize(params, cfg)
+
+        gp.set_linear_solver(0, 0.0, 0, 0, 0)
+        assert gp.linear_solver() == 0
+
+        with pytest.raises(ValueError):
+            gp.set_linear_solver(2, 0.0, 0, 0, 0)
+
     def test_failed_optimizer_default(self):
         gp = gpr_optim.GaussianProcessRegression()
         assert gp.failed_optimizer is False
