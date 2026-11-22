@@ -482,7 +482,7 @@ struct AnisotropicGaussianWell {
 // relative error per component, while term 2 assumes 2 u; the factor 4
 // covers that gap and the O(s) correction to the Richardson estimate. The
 // factor is not a free slack: with it the bound exceeds the observed error
-// by a factor of 4 to 19 in the cases below.
+// by a factor of 4 to 56 in the cases below.
 constexpr double kMixedStencilSafety = 4.0;
 
 double mixedDirectionActionTolerance(
@@ -526,7 +526,7 @@ TEST(DerivativeProvider, MixedDirectionAnisotropicHessianVectorKeepsCrossTerms)
 
     // Default scales give s ~ 1e-5. Characteristic scales far below |x| on
     // the small coordinate shrink the base step to ~3e-10, which the
-    // rounding floor of finiteDifferenceDirectionStep raises to ~5e-9, while
+    // rounding floor of finiteDifferenceDirectionStep raises to ~4e-9, while
     // x_1 = 0.5 keeps its grid: the coordinate-rounding-dominated regime.
     gpr::derivatives::FiniteDifferenceOptions chart_options;
     chart_options.coordinateScales = (Vector(2) << 1e-5, 1e-5).finished();
@@ -664,6 +664,91 @@ TEST(DerivativeProvider, DirectionStepStaysRepresentableAtLargeCoordinate)
     const double error = (fine_action - reference).stableNorm();
     EXPECT_LE(error, tolerance);
     EXPECT_LE(tolerance, 1e-2 * reference.stableNorm());
+}
+
+// The error model of finiteDifferenceDirectionStep for a coordinate with
+// direction weight u and position x is
+//   E(h) = (h M)^2 + eps |x| / (2 h |u|),
+// the truncation error plus the rounding error of the displacement. With
+//   E'(h) = 2 h M^2 - eps |x| / (2 h^2 |u|)
+// the stationary point solves 4 M^2 |u| h^3 = eps |x|, so
+//   h* = cbrt(eps |x| / (4 M^2 |u|)),
+// and E''(h*) = 6 M^2 > 0 makes it the minimum. The constants below come from
+// solving E'(h) = 0 with sympy and evaluating it in exact arithmetic at the
+// inputs of each test.
+double directionErrorModel(double step, double inverse_scale, double position,
+                           double weight)
+{
+    return std::pow(step * inverse_scale, 2) +
+           std::numeric_limits<double>::epsilon() * std::abs(position) /
+               (2.0 * step * weight);
+}
+
+double directionErrorModelDerivative(double step, double inverse_scale,
+                                     double position, double weight)
+{
+    return 2.0 * step * inverse_scale * inverse_scale -
+           std::numeric_limits<double>::epsilon() * std::abs(position) /
+               (2.0 * step * step * weight);
+}
+
+TEST(DerivativeProvider, DirectionStepIsTheMinimumOfTruncationPlusRounding)
+{
+    const Vector x = (Vector(2) << 1e8, 1.0).finished();
+    const Vector direction = (Vector(2) << 1e-3, 1.0).finished();
+    const Vector unit = direction / direction.stableNorm();
+    const gpr::derivatives::FiniteDifferenceOptions options;
+    const double step =
+        gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options);
+
+    // x_0 sets the step: its optimum 1.77e-2 exceeds the base step
+    // h_0 / M = 6.06e-6 and the one of x_1, 3.81e-6.
+    constexpr double optimum = 0.017706265084864104;
+    EXPECT_NEAR(step, optimum, 1e-14 * optimum);
+
+    const double characteristic_inverse =
+        (unit.cwiseAbs().array() /
+         x.cwiseAbs().cwiseMax(options.coordinateScale).array())
+            .maxCoeff();
+    const double model_at_step =
+        directionErrorModel(step, characteristic_inverse, x(0), unit(0));
+    const double model_at_optimum =
+        directionErrorModel(optimum, characteristic_inverse, x(0), unit(0));
+    EXPECT_NEAR(model_at_step / model_at_optimum, 1.0, 1e-12);
+    EXPECT_LE(
+        std::abs(directionErrorModelDerivative(step, characteristic_inverse,
+                                               x(0), unit(0))),
+        1e-9 * 2.0 * step * characteristic_inverse * characteristic_inverse);
+}
+
+TEST(DerivativeProvider, DirectionStepKeepsBaseStepBelowRoundingOptimum)
+{
+    gpr::derivatives::FiniteDifferenceOptions options;
+    options.coordinateScales = (Vector(2) << 1e-8, 2.5e-8).finished();
+    const Vector x = (Vector(2) << 1e-12, -5e-8).finished();
+    const Vector direction = (Vector(2) << 0.75, -1.25).finished();
+    const Vector unit = direction / direction.stableNorm();
+    const double characteristic_inverse =
+        (unit.cwiseAbs().array() /
+         x.cwiseAbs().cwiseMax(options.coordinateScales).array())
+            .maxCoeff();
+    const double base_step = options.relativeStep / characteristic_inverse;
+    const double step =
+        gpr::derivatives::finiteDifferenceDirectionStep(x, direction, options);
+
+    // The rounding optimum of x_1 is 1.0693e-13, below the base step
+    // 1.1770e-13, so the base step stands. A denominator 2 in place of 4
+    // would give 1.3473e-13 and a step 14.47 percent too large.
+    constexpr double optimum_x1 = 1.0693471100901035e-13;
+    EXPECT_NEAR(
+        optimum_x1,
+        std::cbrt(std::numeric_limits<double>::epsilon() * std::abs(x(1)) /
+                  (4.0 * characteristic_inverse * characteristic_inverse *
+                   std::abs(unit(1)))),
+        1e-14 * optimum_x1);
+    EXPECT_LT(optimum_x1, base_step);
+    EXPECT_DOUBLE_EQ(step, base_step);
+    EXPECT_NEAR(step, 1.1769687871110783e-13, 1e-14 * step);
 }
 
 TEST(DerivativeProvider, DirectionStepValidatesCoordinateScalesOncePerCall)
