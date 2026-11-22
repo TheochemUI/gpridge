@@ -246,6 +246,35 @@ inline bool scaledDirectionUnit(const Vector& direction, Vector& unit,
     return unit.allFinite();
 }
 
+inline void setStepReason(std::string* reason, const char* message) noexcept
+{
+    if (reason == nullptr) return;
+    try {
+        *reason =
+            (message && message[0]) ? message : "finite-difference step failed";
+    } catch (...) {
+        reason->clear();
+    }
+}
+
+template <typename Step>
+inline bool evaluateStep(double& result, std::string* reason,
+                         Step&& step) noexcept
+{
+    result = 0.0;
+    try {
+        result = step();
+        if (reason != nullptr) reason->clear();
+        return true;
+    } catch (const std::exception& error) {
+        setStepReason(reason, error.what());
+        return false;
+    } catch (...) {
+        setStepReason(reason, "finite-difference step failed");
+        return false;
+    }
+}
+
 }  // namespace detail
 
 /** @brief Characteristic coordinate length floor scale_i for column.
@@ -264,6 +293,21 @@ inline double coordinateCharacteristicScale(
     if (column >= options.coordinateScales.size())
         throw std::out_of_range("coordinate column exceeds coordinateScales");
     return options.coordinateScales(column);
+}
+
+/** @brief Non-throwing characteristic-scale query.
+ *
+ * On failure, returns false, resets result to zero and records the validation
+ * error through reason when provided.
+ */
+inline bool coordinateCharacteristicScale(
+    Eigen::Index column, double& result,
+    const FiniteDifferenceOptions& options = {},
+    std::string* reason = nullptr) noexcept
+{
+    return detail::evaluateStep(result, reason, [&] {
+        return coordinateCharacteristicScale(column, options);
+    });
 }
 
 /** @brief Per-coordinate central-difference step h_i = h_0 * max(|x_i|,
@@ -288,6 +332,21 @@ inline double finiteDifferenceCoordinateStep(
         throw std::invalid_argument("position must be finite");
     const double scale_i = coordinateCharacteristicScale(column, options);
     return options.relativeStep * std::max(std::abs(position(column)), scale_i);
+}
+
+/** @brief Non-throwing per-coordinate step query.
+ *
+ * On failure, returns false, resets result to zero and records the validation
+ * error through reason when provided.
+ */
+inline bool finiteDifferenceCoordinateStep(
+    const Vector& position, Eigen::Index column, double& result,
+    const FiniteDifferenceOptions& options = {},
+    std::string* reason = nullptr) noexcept
+{
+    return detail::evaluateStep(result, reason, [&] {
+        return finiteDifferenceCoordinateStep(position, column, options);
+    });
 }
 
 /** @brief Directional central-difference step
@@ -326,6 +385,21 @@ inline double finiteDifferenceDirectionStep(
             std::max(inverse_step_scale, std::abs(unit(i)) / characteristic);
     }
     return options.relativeStep / inverse_step_scale;
+}
+
+/** @brief Non-throwing directional step query.
+ *
+ * On failure, returns false, resets result to zero and records the validation
+ * error through reason when provided.
+ */
+inline bool finiteDifferenceDirectionStep(
+    const Vector& position, const Vector& direction, double& result,
+    const FiniteDifferenceOptions& options = {},
+    std::string* reason = nullptr) noexcept
+{
+    return detail::evaluateStep(result, reason, [&] {
+        return finiteDifferenceDirectionStep(position, direction, options);
+    });
 }
 
 namespace detail {

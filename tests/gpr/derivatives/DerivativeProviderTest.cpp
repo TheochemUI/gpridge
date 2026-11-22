@@ -598,6 +598,63 @@ TEST(DerivativeProvider, StepHelpersRejectInvalidNumericInputs)
                  std::invalid_argument);
 }
 
+TEST(DerivativeProvider, NonThrowingStepHelpersReportValidationFailures)
+{
+    const Vector point = Vector::Zero(2);
+    const Vector direction = Vector::Ones(2);
+    double result = 17.0;
+    std::string reason = "stale";
+
+    gpr::derivatives::FiniteDifferenceOptions invalid_options;
+    invalid_options.coordinateScale = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(gpr::derivatives::coordinateCharacteristicScale(
+        0, result, invalid_options, &reason));
+    EXPECT_DOUBLE_EQ(result, 0.0);
+    EXPECT_EQ(reason, "coordinateScale must be finite and positive");
+
+    invalid_options = {};
+    invalid_options.relativeStep = -1.0;
+    result = 17.0;
+    reason = "stale";
+    EXPECT_FALSE(gpr::derivatives::finiteDifferenceCoordinateStep(
+        point, 0, result, invalid_options, &reason));
+    EXPECT_DOUBLE_EQ(result, 0.0);
+    EXPECT_EQ(reason, "relativeStep must be finite and positive");
+
+    Vector non_finite_point = point;
+    non_finite_point(0) = std::numeric_limits<double>::infinity();
+    result = 17.0;
+    reason = "stale";
+    EXPECT_FALSE(gpr::derivatives::finiteDifferenceCoordinateStep(
+        non_finite_point, 0, result, {}, &reason));
+    EXPECT_DOUBLE_EQ(result, 0.0);
+    EXPECT_EQ(reason, "position must be finite");
+
+    invalid_options = {};
+    invalid_options.coordinateScales = (Vector(2) << 1.0, -1.0).finished();
+    result = 17.0;
+    reason = "stale";
+    EXPECT_FALSE(gpr::derivatives::finiteDifferenceDirectionStep(
+        point, direction, result, invalid_options, &reason));
+    EXPECT_DOUBLE_EQ(result, 0.0);
+    EXPECT_EQ(reason, "coordinateScales entries must be finite and positive");
+
+    non_finite_point(0) = std::numeric_limits<double>::quiet_NaN();
+    result = 17.0;
+    reason = "stale";
+    EXPECT_FALSE(gpr::derivatives::finiteDifferenceDirectionStep(
+        non_finite_point, direction, result, {}, &reason));
+    EXPECT_DOUBLE_EQ(result, 0.0);
+    EXPECT_EQ(reason, "position must be finite");
+
+    result = 0.0;
+    reason = "stale";
+    EXPECT_TRUE(gpr::derivatives::finiteDifferenceDirectionStep(
+        point, direction, result, {}, &reason));
+    EXPECT_GT(result, 0.0);
+    EXPECT_TRUE(reason.empty());
+}
+
 TEST(DerivativeProvider, EnzymeBridgeReportsItsStubState)
 {
     EXPECT_FALSE(gpr::derivatives::kEnzymeDerivativeProviderAvailable);
