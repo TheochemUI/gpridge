@@ -9,6 +9,7 @@
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +22,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -13028,6 +13030,35 @@ public:
     }
 };
 
+// Its curvature is defined only where the H-H separation is 1.2 A, the way a
+// chart's curvature is defined away from a singular geometry. Elsewhere it
+// throws, as an undefined internal coordinate does. The Hessian it reports
+// is zero.
+class CurvatureOnlyAtOneSeparation final : public KernelOperator {
+public:
+    Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                    const Eigen::MatrixXd& right,
+                                    Eigen::Index left_channel,
+                                    Eigen::Index right_channel) const override
+    {
+        return base_.covarianceBlock(left, right, left_channel, right_channel);
+    }
+    [[nodiscard]] bool meanHessianVector(const Coord&, const Eigen::VectorXd&,
+                                         const Eigen::VectorXd& position,
+                                         const Eigen::VectorXd& direction,
+                                         Eigen::VectorXd& action) const override
+    {
+        if (std::abs(position(3) - position(0) - 1.2) > 1e-9)
+            throw gpr::geometry::UndefinedInternalCoordinate(
+                "curvature is undefined at this separation");
+        action = Eigen::VectorXd::Zero(direction.size());
+        return true;
+    }
+
+private:
+    RelativeCoordinateCorrection base_;
+};
+
 }  // namespace
 
 TEST(ActivePosteriorTest, CollinearAngleChartDoesNotProbeUntilHessian)
@@ -13118,6 +13149,145 @@ TEST(ActivePosteriorTest, ChartWithoutDirectionalJacobianRefusesHessian)
     EXPECT_FALSE(prepared(direction, action));
     EXPECT_EQ(action.size(), 0);
     EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+}
+
+TEST(ActivePosteriorTest, NestedChartWithoutDirectionalJacobianRefusesHessian)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    auto chart = std::make_shared<ChartWithoutCurvature>(6);
+    ASSERT_FALSE(chart->providesDirectionalJacobian());
+    const auto pullback = std::make_shared<gpr::Pullback>(chart, 1.2, 0.7);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full,
+        std::make_shared<gpr::Sum>(
+            std::vector<std::shared_ptr<const KernelOperator>>{
+                pullback, std::make_shared<RelativeCoordinateCorrection>()})));
+
+    const Coord position = h2ZblPositions(1.17);
+    Observation query;
+    query.R = position;
+    query.E.resize(1, 1);
+    query.G.resize(1, 6);
+    EXPECT_NO_THROW(model.calculatePotentialDispatched(query));
+    const auto calls = model.getNumberOfPotentialCalls();
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    Eigen::VectorXd action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(position, direction,
+                                                            action));
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+    const auto prepared = model.prepareMeanHessian(position);
+    ASSERT_TRUE(prepared);
+    action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(prepared(direction, action));
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+}
+
+namespace {
+
+void conditionOnCurvatureOnlyAtOneSeparation(GaussianProcessRegression& model)
+{
+    configureActivePosteriorModel(model);
+    const Observation background = activePosteriorTraining();
+    model.updateModelWithFullData(background);
+    Observation full = background;
+    Observation added;
+    added.R.resize(2, 6);
+    added.R.row(0) = h2ZblPositions(1.5);
+    added.R.row(1) = h2ZblPositions(1.6);
+    added.E = EigenMatrix::Constant(2, 1, 0.4);
+    added.G = Coord::Zero(2, 6);
+    full.append(added);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<CurvatureOnlyAtOneSeparation>()));
+}
+
+}  // namespace
+
+TEST(ActivePosteriorTest, UndefinedCurvatureAtOneQueryDoesNotRefuseAnother)
+{
+    GaussianProcessRegression model;
+    conditionOnCurvatureOnlyAtOneSeparation(model);
+    Observation query;
+    query.R = h2ZblPositions(1.05);
+    query.E.resize(1, 1);
+    query.G.resize(1, 6);
+    ASSERT_NO_THROW(model.calculatePotentialDispatched(query));
+    const auto calls = model.getNumberOfPotentialCalls();
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+
+    // Every training row is away from the separation that defines the
+    // curvature, so the first Hessian request probes at an undefined row.
+    Eigen::VectorXd action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_NO_THROW({
+        EXPECT_FALSE(model.calculateMeanHessianVectorDispatched(
+            query.R, direction, action));
+    });
+    EXPECT_EQ(action.size(), 0);
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+
+    const Coord defined = h2ZblPositions(1.2);
+    ASSERT_TRUE(
+        model.calculateMeanHessianVectorDispatched(defined, direction, action));
+    EXPECT_EQ(action.size(), 6);
+    EXPECT_TRUE(action.allFinite());
+    EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+    const auto prepared = model.prepareMeanHessian(defined);
+    ASSERT_TRUE(prepared);
+    Eigen::VectorXd prepared_action;
+    ASSERT_TRUE(prepared(direction, prepared_action));
+    EXPECT_EQ((prepared_action - action).norm(), 0.0);
+}
+
+TEST(ActivePosteriorTest, DeferredHessianProbeResolvesOnceAcrossThreads)
+{
+    constexpr int rounds = 24;
+    constexpr int workers = 8;
+    const Coord defined = h2ZblPositions(1.2);
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    for (int round = 0; round < rounds; ++round) {
+        SCOPED_TRACE(round);
+        GaussianProcessRegression model;
+        conditionOnCurvatureOnlyAtOneSeparation(model);
+        ASSERT_FALSE(HasFatalFailure());
+        const auto calls = model.getNumberOfPotentialCalls();
+
+        std::atomic<int> ready{0};
+        std::atomic<bool> go{false};
+        std::vector<Eigen::VectorXd> actions(workers);
+        std::vector<char> accepted(workers, 0);
+        std::vector<std::thread> threads;
+        for (int worker = 0; worker < workers; ++worker)
+            threads.emplace_back([&, worker] {
+                ++ready;
+                while (!go.load())
+                    std::this_thread::yield();
+                accepted[worker] = model.calculateMeanHessianVectorDispatched(
+                    defined, direction, actions[worker]);
+            });
+        while (ready.load() < workers)
+            std::this_thread::yield();
+        go.store(true);
+        for (auto& thread: threads)
+            thread.join();
+
+        for (int worker = 0; worker < workers; ++worker) {
+            ASSERT_TRUE(accepted[worker]) << worker;
+            EXPECT_EQ((actions[worker] - actions[0]).norm(), 0.0) << worker;
+        }
+        EXPECT_EQ(model.getNumberOfPotentialCalls(), calls);
+    }
 }
 
 TEST(ActivePosteriorTest, DispatchMatchesDenseSequentialConditioning)

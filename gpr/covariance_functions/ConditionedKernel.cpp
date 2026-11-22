@@ -288,6 +288,11 @@ bool ConditionedKernel::meanHessianVector(const Coord& training,
     return action.allFinite();
 }
 
+KernelOperator::MeanCurvature ConditionedKernel::meanCurvature() const noexcept
+{
+    return state_->kernel->meanCurvature();
+}
+
 bool conditionKernelMatrix(
     const Eigen::MatrixXd& joint,
     const std::vector<Eigen::MatrixXd>& derivatives, Eigen::Index anchor_rows,

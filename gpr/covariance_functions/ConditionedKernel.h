@@ -130,6 +130,7 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override;
 
 private:
     friend class ConditionalKernelProjection;
