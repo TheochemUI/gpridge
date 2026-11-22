@@ -276,13 +276,13 @@ test files and not in the design note
 (=docs/design/derivative-provider.md=, which describes the method only):
 
 - 64 is =kRoundoffSafety= in
-  [[https://github.com/TheochemUI/gpridge/blob/develop/tests/gpr/derivatives/DerivativeProviderTest.cpp][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]].
+  [[https://github.com/TheochemUI/gpridge/blob/8b4df2a3ddb76a747835dc8b757fdfe0d92d422b/tests/gpr/derivatives/DerivativeProviderTest.cpp][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]].
   The analytic Hessian uses
-  \(64\,\varepsilon\lVert H\rVert_2\). The finite-difference Hessian uses a
+  \(64\,\varepsilon\lVert H\rVert_{\mathrm F}\). The finite-difference Hessian uses a
   Richardson comparison of the steps \(h\) and \(2h\), plus a force-roundoff
   floor:
   \[
-  64\left(\frac{\lVert D(h)-D(2h)\rVert_2}{3} +
+  64\left(\frac{\lVert D(h)-D(2h)\rVert_{\mathrm F}}{3} +
   \frac{\varepsilon\lVert F(x)\rVert_2}{\min_j h_j}\right).
   \]
   Here \(h_j\) is the actual coordinate step. The action uses the same
@@ -291,15 +291,15 @@ test files and not in the design note
   comparison; the analytic action retains the analytic-Hessian tolerance
   multiplied by \(\lVert v\rVert_2\).
 - 32 is =kFiniteDifferenceSafety= and 256 is =kAlgebraSafety=, both in
-  [[https://github.com/TheochemUI/gpridge/blob/2169c70a1b6ecc42449cefa27c961004a97d23ed/tests/gpr/quantum/GPMeanHessianTest.cpp#L15-L16][=tests/gpr/quantum/GPMeanHessianTest.cpp=]]
+  [[file:../../../../tests/gpr/quantum/GPMeanHessianTest.cpp][=tests/gpr/quantum/GPMeanHessianTest.cpp=]]
   (lines 15 and 16).
   - The factor 32 multiplies a Richardson estimate and force-roundoff floor.
     Let \(D(h)\) be the finite-difference Hessian at the default relative step
-    and \(D(2h)\) the result with the step doubled. With stable Euclidean
-    matrix norms, the result is
+    and \(D(2h)\) the result with the step doubled. With the stable Frobenius
+    matrix norm, the result is
     \[
     \mathrm{tol}_{\mathrm{fd}} =
-    32\left(\frac{\lVert D(h)-D(2h)\rVert_2}{3} +
+    32\left(\frac{\lVert D(h)-D(2h)\rVert_{\mathrm F}}{3} +
     \frac{\varepsilon\lVert F(q)\rVert_2}{\min_j h_j}\right).
     \]
     It bounds the analytic-minus-finite-difference Hessian. The action has its
@@ -311,7 +311,7 @@ test files and not in the design note
     as \(256\,\varepsilon\lVert Hv\rVert_2\), where \(Hv\) is =first=, the
     analytic Hessian action on =direction=. It bounds
     \(\lVert H(2v)-2Hv\rVert_2\). The test separately checks that the analytic
-    provider returns an exact zero for \(H\,0\).
+    provider rejects a zero direction.
 
 An earlier direct check of the same GP mean-Hessian action had a maximum
 derivative error of \(2.36371\times10^{-7}\) and \(2.36053\times10^{-7}\) for the

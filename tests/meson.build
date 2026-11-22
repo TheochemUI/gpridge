@@ -2643,6 +2643,17 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_install_closure_comments',
+        python_for_checks,
+        args: [
+            '-m',
+            'pytest',
+            '-q',
+            meson.project_source_root() / 'scripts' / 'test_check_install_closure.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_single_source_tree',
         python_for_checks,
         args: [

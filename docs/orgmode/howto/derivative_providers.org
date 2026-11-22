@@ -21,12 +21,14 @@ Those calls are separate from the provider interface.
 
 * The contract
 
-The class has two methods, =bool hessian(const Vector& x, Matrix& H) const=
-and =bool hessianVector(const Vector& x, const Vector& v, Vector& Hv) const=.
+The class has two methods,
+=bool hessian(const Vector& x, Matrix& H, std::string* reason = nullptr) const noexcept=
+and
+=bool hessianVector(const Vector& x, const Vector& v, Vector& Hv, std::string* reason = nullptr) const noexcept=.
 
 - Both methods return =false= and leave the output empty (a 0 by 0 matrix or a
   vector of size 0) when the derivative is unavailable, the position is empty
-  or not finite, the direction has the wrong size or is not finite, the
+  or not finite, the direction has the wrong size, is zero or is not finite, the
   provider fails, the result has the wrong shape or the result is not finite.
 - A successful Hessian is square with =x.size()= rows. A successful product
   has =x.size()= entries.
@@ -65,8 +67,11 @@ coordinate instead. It must have the same length as the position. The step
 balances the \(O(h^2)\) truncation error of a centred difference against the
 \(O(\epsilon/h)\) roundoff. It divides by the displacement that the double
 precision representation actually gives. For a product it differences along
-\(v/\|v\|\) and multiplies by \(\|v\|\). A zero or non-finite direction is
-rejected without a force evaluation.
+\(u=v/\|v\|\), uses
+\(h=h_0/\max_j(|u_j|/\max(|x_j|,s_j))\), and multiplies by \(\|v\|\). This
+weights each characteristic scale by how much the direction moves its
+coordinate. A zero or non-finite direction is rejected by every provider
+without a callback evaluation.
 
 =DerivativeProvider::hessian= and =hessianVector= are =noexcept=. They return
 =false= for unavailable derivatives, invalid inputs, failed callbacks and
@@ -211,8 +216,8 @@ Hessians is of order \(10^{-9}\) here. Tests in the repository do not use
 a fixed threshold. They compare stencils at \(h\) and \(2h\). The leading
 truncation terms differ by a factor of four, so \(\|D(h)-D(2h)\|/3\)
 estimates the error of the fine stencil. A named safety factor covers higher
-terms, and an \(\epsilon^{2/3}\) floor stands for the best balance of
-truncation and roundoff (=docs/design/derivative-provider.md=).
+terms, and an \(\epsilon\lVert F\rVert/h\) floor accounts for force evaluation
+roundoff across step \(h\) (=docs/design/derivative-provider.md=).
 
 * The Enzyme option
 

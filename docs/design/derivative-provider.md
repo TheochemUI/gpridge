@@ -81,8 +81,10 @@ with `h_0 = cbrt(epsilon)` and per-coordinate characteristic length
 For an HVP, the same stencil is taken along `u = v / ||v||` and multiplied by
 `||v||`, where `||v||` is computed after scaling `v` by `||v||_infinity` so
 small directions do not underflow to zero and large directions do not overflow
-before squaring. Its position scale is `max_j max(|x_j|, scale_j)`. A zero or
-non-finite direction returns `false`.
+before squaring. With `s_j = max(|x_j|, scale_j)`, its scalar step is
+`h = h_0 / max_j(|u_j| / s_j)`, so an unrelated large coordinate scale cannot
+coarsen a direction that does not move that coordinate. A zero or non-finite
+direction returns `false` for every provider.
 
 On characteristic scale `s_j = max(|x_j|, scale_j)`, the centered difference
 `(F(x + h_j e_j) - F(x - h_j e_j)) / (2 h_j)` has Taylor truncation remainder

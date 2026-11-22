@@ -86,11 +86,13 @@ def broken_shims() -> list[str]:
     return broken
 
 
-def shims_installed() -> bool:
+def shims_installed(text: str | None = None) -> bool:
     """Whether meson.build installs the include/gpr_optim forwarding directory."""
-    with open("meson.build") as handle:
-        text = handle.read()
-    return INSTALL_SHIMS_RE.search(text) is not None
+    if text is None:
+        with open("meson.build") as handle:
+            text = handle.read()
+    uncommented = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+    return INSTALL_SHIMS_RE.search(uncommented) is not None
 
 
 def installed() -> set[str]:
