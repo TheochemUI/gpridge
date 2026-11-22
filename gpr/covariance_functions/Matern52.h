@@ -51,6 +51,23 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
+    [[nodiscard]] bool meanHessianVector(
+        const Coord& training, const Eigen::VectorXd& weights,
+        const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& action) const override;
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianBlockPreparation prepareMeanHessianBlock(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
 private:
     struct ChartPoint {
         Eigen::VectorXd coordinates;

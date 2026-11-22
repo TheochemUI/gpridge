@@ -180,6 +180,34 @@ public:
                                           const Eigen::VectorXd& direction,
                                           EigenMatrix& H_phi_direction,
                                           double far_radius);
+
+    /// Weighted 3x3 local pair Hessian block for sparse descriptor curvature
+    /// accumulation: sum_f w_f * d^2(phi_f)/dx^2.
+    struct WeightedPairCurvatureBlock {
+        Eigen::Index first = 0;
+        Eigen::Index second = 0;
+        bool second_is_moving = false;
+        Eigen::Matrix3d block = Eigen::Matrix3d::Zero();
+    };
+
+    /// Precompute weighted 3x3 pair-curvature blocks once per geometry so
+    /// block HVP and full Hessian assembly run in O(|P| * K) and O(|P|) without
+    /// allocating dense (d_feat x 3*N_mov) directional-Hessian matrices.
+    [[nodiscard]] static std::vector<WeightedPairCurvatureBlock>
+    weightedPairCurvatureBlocks(const Coord& x,
+                                const AtomsConfiguration& conf_info,
+                                const Eigen::VectorXd& feature_weights,
+                                double far_radius = 0.0);
+
+    /// Accumulate sum_p (E_p^T block_p E_p) * directions into out (dof x K).
+    static void addWeightedPairCurvatureAction(
+        const std::vector<WeightedPairCurvatureBlock>& blocks,
+        const Eigen::MatrixXd& directions, Eigen::MatrixXd& out);
+
+    /// Scatter sum_p (E_p^T block_p E_p) directly into symmetric (dof x dof).
+    static void addWeightedPairCurvatureMatrix(
+        const std::vector<WeightedPairCurvatureBlock>& blocks,
+        Eigen::MatrixXd& hessian);
 };
 
 }  // namespace gpr

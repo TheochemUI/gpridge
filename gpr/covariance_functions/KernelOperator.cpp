@@ -136,6 +136,69 @@ KernelOperator::MeanHessianPreparation makeKernelMeanHessian(
         };
 }
 
+KernelOperator::MeanHessianBlockPreparation makeKernelMeanHessianBlock(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel block Hessian");
+    if (auto prepare = kernel->prepareMeanHessianBlock(training, weights))
+        return prepare;
+    const auto prepare_vector =
+        makeKernelMeanHessian(std::move(kernel), training, weights);
+    return
+        [prepare_vector, dof = training.cols()](const Eigen::VectorXd& position)
+            -> KernelOperator::HessianBlockAction {
+            if (position.size() != dof || !position.allFinite()) return {};
+            auto vector_action = prepare_vector(position);
+            if (!vector_action) return {};
+            return [vector_action = std::move(vector_action), dof](
+                       const Eigen::MatrixXd& directions,
+                       Eigen::MatrixXd& actions) {
+                if (directions.rows() != dof || directions.cols() == 0 ||
+                    !directions.allFinite())
+                    return false;
+                actions.resize(dof, directions.cols());
+                Eigen::VectorXd column;
+                for (Eigen::Index c = 0; c < directions.cols(); ++c) {
+                    if (!vector_action(directions.col(c), column) ||
+                        column.size() != dof || !column.allFinite())
+                        return false;
+                    actions.col(c) = column;
+                }
+                return actions.allFinite();
+            };
+        };
+}
+
+KernelOperator::MeanHessianMatrixFunction makeKernelMeanHessianMatrix(
+    std::shared_ptr<const KernelOperator> kernel,
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
+{
+    if (!kernel || training.cols() <= 0 || !training.allFinite() ||
+        weights.size() != training.rows() * (training.cols() + 1) ||
+        !weights.allFinite())
+        throw std::invalid_argument("invalid fitted kernel Hessian matrix");
+    if (auto prepare = kernel->prepareMeanHessianMatrix(training, weights))
+        return prepare;
+    const auto prepare_block =
+        makeKernelMeanHessianBlock(std::move(kernel), training, weights);
+    return [prepare_block, dof = training.cols()](
+               const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
+        if (position.size() != dof || !position.allFinite()) return false;
+        auto block_action = prepare_block(position);
+        if (!block_action) return false;
+        if (!block_action(Eigen::MatrixXd::Identity(dof, dof), hessian) ||
+            hessian.rows() != dof || hessian.cols() != dof ||
+            !hessian.allFinite())
+            return false;
+        hessian = 0.5 * (hessian + hessian.transpose());
+        return hessian.allFinite();
+    };
+}
+
 KernelOperator::CrossCovarianceFunction Sum::prepareCrossCovariance(
     const Eigen::MatrixXd& training) const
 {
@@ -230,6 +293,68 @@ KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
             action = result.cast<double>();
             return action.allFinite();
         };
+    };
+}
+
+KernelOperator::MeanHessianBlockPreparation Sum::prepareMeanHessianBlock(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanHessianBlockPreparation> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMeanHessianBlock(kernel, training, weights));
+    return [terms = std::move(terms), dof = training.cols()](
+               const Eigen::VectorXd& position) -> HessianBlockAction {
+        if (position.size() != dof || !position.allFinite()) return {};
+        std::vector<HessianBlockAction> actions;
+        actions.reserve(terms.size());
+        for (const auto& prepare: terms) {
+            auto action = prepare(position);
+            if (!action) return {};
+            actions.push_back(std::move(action));
+        }
+        return [actions = std::move(actions), dof](
+                   const Eigen::MatrixXd& directions,
+                   Eigen::MatrixXd& result_out) {
+            if (directions.rows() != dof || directions.cols() == 0 ||
+                !directions.allFinite())
+                return false;
+            ExtendedMatrix result =
+                ExtendedMatrix::Zero(dof, directions.cols());
+            for (const auto& apply: actions) {
+                Eigen::MatrixXd term;
+                if (!apply(directions, term) || term.rows() != dof ||
+                    term.cols() != directions.cols())
+                    return false;
+                result += term.cast<long double>();
+            }
+            result_out = result.cast<double>();
+            return result_out.allFinite();
+        };
+    };
+}
+
+KernelOperator::MeanHessianMatrixFunction Sum::prepareMeanHessianMatrix(
+    const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const
+{
+    std::vector<MeanHessianMatrixFunction> terms;
+    terms.reserve(summands_.size());
+    for (const auto& kernel: summands_)
+        terms.push_back(makeKernelMeanHessianMatrix(kernel, training, weights));
+    return [terms = std::move(terms), dof = training.cols()](
+               const Eigen::VectorXd& position, Eigen::MatrixXd& hessian) {
+        if (position.size() != dof || !position.allFinite()) return false;
+        ExtendedMatrix result = ExtendedMatrix::Zero(dof, dof);
+        for (const auto& evaluate: terms) {
+            Eigen::MatrixXd term;
+            if (!evaluate(position, term) || term.rows() != dof ||
+                term.cols() != dof)
+                return false;
+            result += term.cast<long double>();
+        }
+        hessian = result.cast<double>();
+        hessian = 0.5 * (hessian + hessian.transpose());
+        return hessian.allFinite();
     };
 }
 

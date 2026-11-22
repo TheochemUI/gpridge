@@ -39,6 +39,7 @@
 #include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
 #include "../../structures/Structures.h"
+#include "../auxiliary/InverseDistanceDescriptor.h"
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
@@ -1192,6 +1193,8 @@ public:
         Eigen::VectorXd force_kernel_weights;
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
+        std::vector<InverseDistanceDescriptor::WeightedPairCurvatureBlock>
+            pair_curvature_blocks;
         std::vector<priors::PriorHessianPair> prior_hessian_pairs;
         double energy_kernel_weight_sum = 0.0;
         double force_kernel_residual_dot_sum = 0.0;
@@ -1210,9 +1213,18 @@ public:
         Eigen::VectorXd& hessian_vector);
     using MeanHessianAction =
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
+    using MeanHessianBlockAction =
+        std::function<bool(const Eigen::MatrixXd&, Eigen::MatrixXd&)>;
     /// Linear action at one geometry for a rotation or contour solve. The
     /// operator is consumed while this fitted model remains unchanged.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
+    /// Batched linear action H(R) * directions (dof x K) at one geometry.
+    [[nodiscard]] MeanHessianBlockAction prepareMeanHessianBlock(
+        const Coord& R);
+    /// Assemble the symmetric full Cartesian mean Hessian H(R) (dof x dof),
+    /// exploiting rank-structured radial/RFF contractions when available.
+    [[nodiscard]] bool predictMeanHessian(const Coord& R,
+                                          Eigen::MatrixXd& hessian);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(

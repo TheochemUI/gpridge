@@ -10,6 +10,7 @@
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
+#include "../auxiliary/InverseDistanceDescriptor.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../linalg/KernelInverse.h"
 
@@ -95,6 +96,46 @@ public:
      *   variances.
      */
     void calculateVariance(Observation& image) const;
+
+    /// Prepared analytic Hessian state at one geometry x:
+    /// H(x) = (W J_phi)^T diag(-c * alpha_cos * cos(u)) (W J_phi)
+    ///        + sum_p g_{phi, p} * d^2(phi_p)/dx^2.
+    struct PreparedMeanHessian {
+        EigenMatrix WJ;
+        Eigen::VectorXd cos_weights;
+        std::vector<InverseDistanceDescriptor::WeightedPairCurvatureBlock>
+            pair_curvature_blocks;
+        Eigen::Index dof = 0;
+        bool valid = false;
+    };
+
+    /// Prepare exact analytic mean-Hessian factors at one geometry (1 x D).
+    [[nodiscard]] bool prepareMeanHessian(const Coord& R,
+                                          PreparedMeanHessian& prepared) const;
+
+    /// Apply prepared RFF mean Hessian to one direction (D,).
+    [[nodiscard]] bool applyMeanHessianVector(
+        const PreparedMeanHessian& prepared, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+
+    /// Apply prepared RFF mean Hessian to a block of directions (D x K).
+    [[nodiscard]] bool applyMeanHessianBlock(
+        const PreparedMeanHessian& prepared, const Eigen::MatrixXd& directions,
+        Eigen::MatrixXd& hessian_block) const;
+
+    /// Assemble full symmetric RFF mean Hessian (D x D) directly from
+    /// prepared low-rank + sparse pair-curvature factors.
+    [[nodiscard]] bool assembleMeanHessian(const PreparedMeanHessian& prepared,
+                                           Eigen::MatrixXd& hessian) const;
+
+    /// Convenience single-geometry analytic HVP.
+    [[nodiscard]] bool calculateMeanHessianVector(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+
+    /// Convenience single-geometry full analytic Hessian matrix (D x D).
+    [[nodiscard]] bool calculateMeanHessian(const Coord& R,
+                                            Eigen::MatrixXd& hessian) const;
 
     bool isBuilt() const
     {

@@ -46,6 +46,20 @@ template <typename Derived>
     return result;
 }
 
+/// Scatter physical prior 3x3 pair blocks directly into a symmetric Hessian.
+inline void addPriorHessianPairsMatrix(
+    const std::vector<PriorHessianPair>& pairs, Eigen::MatrixXd& hessian)
+{
+    for (const auto& pair: pairs) {
+        hessian.block<3, 3>(pair.first, pair.first) += pair.block;
+        if (pair.second >= 0) {
+            hessian.block<3, 3>(pair.first, pair.second) -= pair.block;
+            hessian.block<3, 3>(pair.second, pair.first) -= pair.block;
+            hessian.block<3, 3>(pair.second, pair.second) += pair.block;
+        }
+    }
+}
+
 }  // namespace priors
 }  // namespace gpr
 

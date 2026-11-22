@@ -585,5 +585,107 @@ TEST(RFFModel, PredictsJointVariance)
     EXPECT_GT(var_far, var_near);
 }
 
+TEST(RFFModelTest, AnalyticMeanHessianMatchesFiniteDifference)
+{
+    for (const bool with_frozen: {false, true}) {
+        const auto conf =
+            with_frozen ? makeConfigWithFrozen() : makeSimpleConfig3();
+        const Eigen::Index D = with_frozen ? 6 : 9;
+
+        Observation train;
+        train.R.resize(3, D);
+        train.E.resize(3, 1);
+        train.G.resize(3, D);
+        if (with_frozen) {
+            train.R.row(0) << 0.0, 0.0, 0.0, 1.2, 0.1, 0.2;
+            train.R.row(1) << 0.1, -0.1, 0.2, 1.3, 0.2, -0.1;
+            train.R.row(2) << -0.15, 0.2, 0.05, 1.05, -0.15, 0.3;
+        } else {
+            train.R.row(0) << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 1.2, 0.1;
+            train.R.row(1) << 0.1, -0.1, 0.05, 1.2, 0.15, -0.05, -0.1, 1.1, 0.2;
+            train.R.row(2) << -0.05, 0.1, -0.1, 1.0, -0.1, 0.1, 0.15, 1.3,
+                -0.05;
+        }
+        for (Eigen::Index i = 0; i < 3; ++i) {
+            train.E(i, 0) = -1.0 + 0.15 * static_cast<double>(i);
+            for (Eigen::Index d = 0; d < D; ++d)
+                train.G(i, d) = 0.05 * static_cast<double>(i + 1) *
+                                std::sin(static_cast<double>(d + 1));
+        }
+
+        SexpatCF kernel;
+        kernel.setMagnSigma2(1.4);
+        kernel.getLengthScaleRef().resize(1, conf.n_pt);
+        for (Eigen::Index p = 0; p < conf.n_pt; ++p)
+            kernel.getLengthScaleRef()(0, p) =
+                0.8 + 0.2 * static_cast<double>(p);
+        kernel.setConfInfo(conf);
+
+        RFFModel rff;
+        rff.build(kernel, conf, train, 64, 1e-6, 1e-4);
+        ASSERT_TRUE(rff.isBuilt());
+
+        Coord query(1, D);
+        if (with_frozen)
+            query << 0.04, 0.07, -0.03, 1.18, 0.02, 0.11;
+        else
+            query << 0.03, -0.04, 0.02, 1.14, 0.05, -0.03, 0.02, 1.22, 0.07;
+
+        Eigen::MatrixXd H_analytic;
+        ASSERT_TRUE(rff.calculateMeanHessian(query, H_analytic));
+        ASSERT_EQ(H_analytic.rows(), D);
+        ASSERT_EQ(H_analytic.cols(), D);
+        EXPECT_NEAR((H_analytic - H_analytic.transpose()).norm(), 0.0, 1.0e-12);
+
+        // 4th-order central FD of RFF gradient.
+        constexpr double h = 1.0e-4;
+        Eigen::MatrixXd H_fd(D, D);
+        for (Eigen::Index j = 0; j < D; ++j) {
+            Observation stencil;
+            stencil.R.resize(4, D);
+            constexpr double shifts[] = {-2.0, -1.0, 1.0, 2.0};
+            for (int s = 0; s < 4; ++s) {
+                stencil.R.row(s) = query.row(0);
+                stencil.R(s, j) += shifts[s] * h;
+            }
+            rff.calculatePotential(stencil);
+            H_fd.col(j) = (8.0 * (stencil.G.row(2) - stencil.G.row(1)) -
+                           (stencil.G.row(3) - stencil.G.row(0)))
+                              .transpose() /
+                          (12.0 * h);
+        }
+        EXPECT_NEAR((H_analytic - H_fd).norm(), 0.0,
+                    1.0e-7 * std::max(1.0, H_fd.norm()));
+
+        // Prepared block action matches full matrix and vector action.
+        RFFModel::PreparedMeanHessian prepared;
+        ASSERT_TRUE(rff.prepareMeanHessian(query, prepared));
+        Eigen::MatrixXd dirs(D, 3);
+        for (Eigen::Index r = 0; r < D; ++r) {
+            dirs(r, 0) = std::cos(static_cast<double>(r + 1));
+            dirs(r, 1) = std::sin(static_cast<double>(2 * r + 1));
+            dirs(r, 2) = 0.3 * static_cast<double>(r) - 0.5;
+        }
+        Eigen::MatrixXd HQ;
+        ASSERT_TRUE(rff.applyMeanHessianBlock(prepared, dirs, HQ));
+        EXPECT_NEAR((HQ - H_analytic * dirs).norm(), 0.0, 1.0e-11);
+
+        Eigen::VectorXd hv;
+        ASSERT_TRUE(rff.calculateMeanHessianVector(query, dirs.col(0), hv));
+        EXPECT_NEAR((hv - H_analytic * dirs.col(0)).norm(), 0.0, 1.0e-11);
+
+        if (!with_frozen) {
+            // Isolated molecular system has exact rigid-translation nullspace.
+            Eigen::VectorXd tx = Eigen::VectorXd::Zero(D);
+            for (Eigen::Index a = 0; a < D / 3; ++a)
+                tx(3 * a) = 1.0;
+            Eigen::VectorXd htx;
+            ASSERT_TRUE(rff.applyMeanHessianVector(prepared, tx, htx));
+            EXPECT_NEAR(htx.norm(), 0.0,
+                        1.0e-11 * std::max(1.0, H_analytic.norm()));
+        }
+    }
+}
+
 }  // namespace tests
 }  // namespace gpr

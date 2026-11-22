@@ -41,11 +41,35 @@ public:
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     using MeanHessianPreparation =
         std::function<HessianAction(const Eigen::VectorXd&)>;
+    using HessianBlockAction =
+        std::function<bool(const Eigen::MatrixXd&, Eigen::MatrixXd&)>;
+    using MeanHessianBlockPreparation =
+        std::function<HessianBlockAction(const Eigen::VectorXd&)>;
+    using MeanHessianMatrixFunction =
+        std::function<bool(const Eigen::VectorXd&, Eigen::MatrixXd&)>;
 
     /// Own the fitted mean coefficients and construct a scoped linear
     /// Hessian operator at each requested geometry. No query is retained by
     /// the fitted model. An empty preparation requests the directional path.
     [[nodiscard]] virtual MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
+
+    /// Own fitted mean coefficients and construct a batched block Hessian
+    /// operator H(x) * Q (dof x K) at each requested geometry. An empty
+    /// preparation falls back to column-wise prepareMeanHessian.
+    [[nodiscard]] virtual MeanHessianBlockPreparation prepareMeanHessianBlock(
+        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
+    {
+        return {};
+    }
+
+    /// Own fitted mean coefficients and directly assemble the symmetric
+    /// (dof x dof) mean Hessian H(x) using rank/sparse kernel structure.
+    /// An empty function falls back to applying the block action to Identity.
+    [[nodiscard]] virtual MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd&, const Eigen::VectorXd&) const
     {
         return {};
@@ -146,6 +170,16 @@ public:
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights);
 
+[[nodiscard]] KernelOperator::MeanHessianBlockPreparation
+makeKernelMeanHessianBlock(std::shared_ptr<const KernelOperator> kernel,
+                           const Eigen::MatrixXd& training,
+                           const Eigen::VectorXd& weights);
+
+[[nodiscard]] KernelOperator::MeanHessianMatrixFunction
+makeKernelMeanHessianMatrix(std::shared_ptr<const KernelOperator> kernel,
+                            const Eigen::MatrixXd& training,
+                            const Eigen::VectorXd& weights);
+
 /// K = sum_i K_i on the same [E; G] layout.
 ///
 /// Nonnegative weights live on the summands, not on this operator and not
@@ -165,6 +199,14 @@ public:
         const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianBlockPreparation prepareMeanHessianBlock(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
@@ -353,6 +395,14 @@ public:
         const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianBlockPreparation prepareMeanHessianBlock(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override;
+
+    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 

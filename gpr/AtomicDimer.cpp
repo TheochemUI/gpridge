@@ -2693,33 +2693,10 @@ Eigen::MatrixXd AtomicDimer::gpMeanHessianAtMidpoint()
     gpr::Coord R(1, dof);
     R.row(0) = origin.transpose();
     Eigen::MatrixXd hessian;
-    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
-    if (gpr_model->prepareMeanHessianVectorHssvd(R, prepared)) {
-        Eigen::MatrixXd block;
-        if (gpr_model->applyMeanHessianBlockHssvd(
-                prepared, Eigen::MatrixXd::Identity(dof, dof), block) &&
-            block.rows() == dof && block.cols() == dof && block.allFinite())
-            hessian = block;
-    }
-    if (hessian.size() == 0) {
-        // The prepared action covers kernels with an analytic contraction;
-        // the dispatched product covers the active posterior and composed
-        // means by a Cartesian stencil of the mean gradient.
-        const auto action = gpr_model->prepareMeanHessian(R);
-        hessian.resize(dof, dof);
-        for (Eigen::Index k = 0; k < dof; ++k) {
-            Eigen::VectorXd column;
-            const Eigen::VectorXd unit = Eigen::VectorXd::Unit(dof, k);
-            const bool ok = (action && action(unit, column) &&
-                             column.size() == dof && column.allFinite()) ||
-                            (gpr_model->calculateMeanHessianVectorDispatched(
-                                 R, unit, column) &&
-                             column.size() == dof && column.allFinite());
-            if (!ok) return {};
-            hessian.col(k) = column;
-        }
-    }
-    return 0.5 * (hessian + hessian.transpose());
+    if (gpr_model->predictMeanHessian(R, hessian) && hessian.rows() == dof &&
+        hessian.cols() == dof && hessian.allFinite())
+        return 0.5 * (hessian + hessian.transpose());
+    return {};
 }
 
 bool AtomicDimer::refineSaddleFromMeasuredHessian(
@@ -6085,10 +6062,16 @@ std::pair<gpr::Coord, double> AtomicDimer::estimateLowestModeAndCurvatureFromGP(
 
     auto full_subspace_solve = [&]() -> std::pair<gpr::Coord, double> {
         Eigen::MatrixXd HQ;
-        const bool have_hessian_block =
+        bool have_hessian_block =
             have_prepared_hssvd &&
             gpr_model->applyMeanHessianBlockHssvd(prepared_hssvd, Q, HQ) &&
             HQ.rows() == dof && HQ.cols() == Q.cols() && HQ.allFinite();
+        if (!have_hessian_block) {
+            const auto block_action = gpr_model->prepareMeanHessianBlock(R);
+            have_hessian_block = block_action && block_action(Q, HQ) &&
+                                 HQ.rows() == dof && HQ.cols() == Q.cols() &&
+                                 HQ.allFinite();
+        }
         if (!have_hessian_block) {
             HQ.resize(dof, Q.cols());
             for (Eigen::Index c = 0; c < Q.cols(); ++c) {

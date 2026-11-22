@@ -1,0 +1,1 @@
+Structured mean-Hessian block and matrix prediction retain the fourth-order gradient-stencil fallback for kernels that do not provide an analytic mean-Hessian-vector product, including manifold-chart kernels. The R binding test and binding documentation now also record C ABI minor 1.18 consistently.

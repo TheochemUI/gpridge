@@ -491,4 +491,103 @@ void RFFModel::calculateVariance(Observation& image) const
     }
 }
 
+bool RFFModel::prepareMeanHessian(const Coord& R,
+                                  PreparedMeanHessian& prepared) const
+{
+    prepared = PreparedMeanHessian{};
+    if (!built_ || R.rows() != 1 || R.cols() <= 0 || !R.allFinite())
+        return false;
+    const Eigen::Index D = R.cols();
+    const Eigen::Index D_rff = W_.rows();
+    if (D_rff <= 0 || alpha_.size() < D_rff || b_.size() != D_rff) return false;
+
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+    InverseDistanceDescriptor::computeWithJacobian(R, conf_info_, phi, J_phi,
+                                                   far_field_radius_);
+    if (phi.size() != W_.cols() || J_phi.rows() != W_.cols() ||
+        J_phi.cols() != D || !phi.allFinite() || !J_phi.allFinite())
+        return false;
+
+    const auto alpha_cos = alpha_.head(D_rff);
+    const Eigen::VectorXd u = W_ * phi + b_;
+    const Eigen::VectorXd sin_weights =
+        (-c_ * alpha_cos.array() * u.array().sin()).matrix();
+    const Eigen::VectorXd cos_weights =
+        (-c_ * alpha_cos.array() * u.array().cos()).matrix();
+    const Eigen::VectorXd grad_phi = W_.transpose() * sin_weights;
+
+    prepared.WJ.noalias() = W_ * J_phi;
+    prepared.cos_weights = cos_weights;
+    prepared.pair_curvature_blocks =
+        InverseDistanceDescriptor::weightedPairCurvatureBlocks(
+            R, conf_info_, grad_phi, far_field_radius_);
+    prepared.dof = D;
+    prepared.valid =
+        prepared.WJ.allFinite() && prepared.cos_weights.allFinite();
+    return prepared.valid;
+}
+
+bool RFFModel::applyMeanHessianBlock(const PreparedMeanHessian& prepared,
+                                     const Eigen::MatrixXd& directions,
+                                     Eigen::MatrixXd& hessian_block) const
+{
+    if (!prepared.valid || directions.rows() != prepared.dof ||
+        directions.cols() == 0 || !directions.allFinite())
+        return false;
+    const Eigen::MatrixXd u_dot = prepared.WJ * directions;  // (D_rff x K)
+    const Eigen::MatrixXd weighted =
+        (u_dot.array().colwise() * prepared.cos_weights.array()).matrix();
+    hessian_block.noalias() = prepared.WJ.transpose() * weighted;
+    InverseDistanceDescriptor::addWeightedPairCurvatureAction(
+        prepared.pair_curvature_blocks, directions, hessian_block);
+    return hessian_block.allFinite();
+}
+
+bool RFFModel::applyMeanHessianVector(const PreparedMeanHessian& prepared,
+                                      const Eigen::VectorXd& direction,
+                                      Eigen::VectorXd& hessian_vector) const
+{
+    if (!prepared.valid || direction.size() != prepared.dof ||
+        !direction.allFinite())
+        return false;
+    Eigen::MatrixXd dirs(prepared.dof, 1);
+    dirs.col(0) = direction;
+    Eigen::MatrixXd out;
+    if (!applyMeanHessianBlock(prepared, dirs, out) || out.cols() != 1)
+        return false;
+    hessian_vector = out.col(0);
+    return hessian_vector.allFinite();
+}
+
+bool RFFModel::assembleMeanHessian(const PreparedMeanHessian& prepared,
+                                   Eigen::MatrixXd& hessian) const
+{
+    if (!prepared.valid || prepared.dof <= 0) return false;
+    const Eigen::MatrixXd weighted =
+        (prepared.WJ.array().colwise() * prepared.cos_weights.array()).matrix();
+    hessian.noalias() = prepared.WJ.transpose() * weighted;
+    InverseDistanceDescriptor::addWeightedPairCurvatureMatrix(
+        prepared.pair_curvature_blocks, hessian);
+    hessian = 0.5 * (hessian + hessian.transpose());
+    return hessian.allFinite();
+}
+
+bool RFFModel::calculateMeanHessianVector(const Coord& R,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& hessian_vector) const
+{
+    PreparedMeanHessian prepared;
+    return prepareMeanHessian(R, prepared) &&
+           applyMeanHessianVector(prepared, direction, hessian_vector);
+}
+
+bool RFFModel::calculateMeanHessian(const Coord& R,
+                                    Eigen::MatrixXd& hessian) const
+{
+    PreparedMeanHessian prepared;
+    return prepareMeanHessian(R, prepared) &&
+           assembleMeanHessian(prepared, hessian);
+}
+
 }  // namespace gpr

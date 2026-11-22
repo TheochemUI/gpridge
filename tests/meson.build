@@ -992,6 +992,7 @@ test_array = [  #
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],
     ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
+    ['test_structured_hessian', files('gpr/covariance_functions/StructuredHessianTest.cpp')],
     [
         'test_kernel_block_audit',
         files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),

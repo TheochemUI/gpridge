@@ -672,4 +672,165 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
     }
 }
 
+std::vector<InverseDistanceDescriptor::WeightedPairCurvatureBlock>
+InverseDistanceDescriptor::weightedPairCurvatureBlocks(
+    const Coord& x, const AtomsConfiguration& conf_info,
+    const Eigen::VectorXd& feature_weights, double far_radius)
+{
+    validateFarRadius(far_radius);
+    if (x.rows() != 1)
+        throw std::invalid_argument("a descriptor requires one geometry row");
+    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
+    if (x.cols() != 3 * N_mov || !x.allFinite())
+        throw std::invalid_argument(
+            "descriptor coordinates have incompatible dimensions");
+
+    std::vector<WeightedPairCurvatureBlock> blocks;
+    if (far_radius > 0.0) {
+        const auto rows = radialPairFeatures(x, conf_info, far_radius);
+        const auto& features = rows.front();
+        if (feature_weights.size() !=
+            static_cast<Eigen::Index>(features.size()))
+            throw std::invalid_argument(
+                "descriptor curvature weights have incompatible size");
+        blocks.reserve(features.size());
+        for (std::size_t index = 0; index < features.size(); ++index) {
+            const auto& feature = features[index];
+            const double w = feature_weights(static_cast<Eigen::Index>(index));
+            if (w == 0.0 || feature.hessian.isZero(0.0)) continue;
+            blocks.push_back({feature.first, feature.second,
+                              feature.second < N_mov, w * feature.hessian});
+        }
+        return blocks;
+    }
+
+    if (conf_info.pair_cutoff > 0.0) {
+        const Eigen::Index size = featureDimension(conf_info);
+        if (feature_weights.size() != size)
+            throw std::invalid_argument(
+                "descriptor curvature weights have incompatible size");
+        const auto rows = cutoffPairFeatures(x, conf_info);
+        std::map<std::pair<Eigen::Index, Eigen::Index>,
+                 const CutoffPairFeature*>
+            pairs;
+        for (const auto& pair: rows.front())
+            pairs[{pair.first, pair.second}] = &pair;
+        blocks.reserve(rows.front().size());
+        Eigen::Index index = 0;
+        const auto append = [&](Eigen::Index first, Eigen::Index second) {
+            const auto found = pairs.find({first, second});
+            const double w = feature_weights(index++);
+            if (found != pairs.end() && w != 0.0) {
+                const auto& pair = *found->second;
+                if (!pair.hessian.isZero(0.0)) {
+                    blocks.push_back({pair.first, pair.second,
+                                      pair.second < N_mov, w * pair.hessian});
+                }
+            }
+        };
+        for (Eigen::Index j = 0; j < N_mov; ++j)
+            for (Eigen::Index i = j + 1; i < N_mov; ++i)
+                if (is_active_pairtype(conf_info,
+                                       moving_pairtype(conf_info, i, j)))
+                    append(j, i);
+        for (Eigen::Index j = 0; j < N_mov; ++j)
+            for (Eigen::Index i = 0; i < N_fro; ++i)
+                if (is_active_pairtype(conf_info,
+                                       frozen_pairtype(conf_info, i, j)))
+                    append(j, N_mov + i);
+        return blocks;
+    }
+
+    const Eigen::Index d_feat = featureDimension(conf_info);
+    if (feature_weights.size() != d_feat)
+        throw std::invalid_argument(
+            "descriptor curvature weights have incompatible size");
+    blocks.reserve(static_cast<std::size_t>(d_feat));
+    const geometry::PairBox box(conf_info.cell);
+    Eigen::Index f = 0;
+
+    for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+        const Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
+        for (Eigen::Index i = j + 1; i < N_mov; ++i) {
+            if (!is_active_pairtype(conf_info,
+                                    moving_pairtype(conf_info, i, j)))
+                continue;
+            const double w = feature_weights(f++);
+            if (w == 0.0) continue;
+            const Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
+            const Eigen::Vector3d delta = box.displacement(xi, xj);
+            const double r = delta.norm();
+            const double inv_r = 1.0 / r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const double inv_r5 = inv_r3 * inv_r * inv_r;
+            const Eigen::Matrix3d h_pair =
+                (-inv_r3 * Eigen::Matrix3d::Identity() +
+                 (3.0 * inv_r5) * (delta * delta.transpose()));
+            blocks.push_back({j, i, true, w * h_pair});
+        }
+    }
+
+    for (Eigen::Index j = 0; j < N_mov; ++j) {
+        const Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
+        for (Eigen::Index i = 0; i < N_fro; ++i) {
+            if (!is_active_pairtype(conf_info,
+                                    frozen_pairtype(conf_info, i, j)))
+                continue;
+            const double w = feature_weights(f++);
+            if (w == 0.0) continue;
+            const Eigen::Vector3d fi =
+                coord::at(conf_info.atoms_froz_active.positions, 0,
+                          static_cast<Index_t>(i));
+            const Eigen::Vector3d delta = box.displacement(fi, xj);
+            const double r = delta.norm();
+            const double inv_r = 1.0 / r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const double inv_r5 = inv_r3 * inv_r * inv_r;
+            const Eigen::Matrix3d h_pair =
+                (-inv_r3 * Eigen::Matrix3d::Identity() +
+                 (3.0 * inv_r5) * (delta * delta.transpose()));
+            blocks.push_back({j, N_mov + i, false, w * h_pair});
+        }
+    }
+
+    return blocks;
+}
+
+void InverseDistanceDescriptor::addWeightedPairCurvatureAction(
+    const std::vector<WeightedPairCurvatureBlock>& blocks,
+    const Eigen::MatrixXd& directions, Eigen::MatrixXd& out)
+{
+    const Eigen::Index cols = directions.cols();
+    if (cols == 0 || blocks.empty()) return;
+    Eigen::Matrix<double, 3, Eigen::Dynamic> relative(3, cols);
+    Eigen::Matrix<double, 3, Eigen::Dynamic> contribution(3, cols);
+    for (const auto& entry: blocks) {
+        const Eigen::Index first_offset = 3 * entry.first;
+        relative = directions.middleRows<3>(first_offset);
+        if (entry.second_is_moving)
+            relative -= directions.middleRows<3>(3 * entry.second);
+        contribution.noalias() = entry.block * relative;
+        out.middleRows<3>(first_offset) += contribution;
+        if (entry.second_is_moving)
+            out.middleRows<3>(3 * entry.second) -= contribution;
+    }
+}
+
+void InverseDistanceDescriptor::addWeightedPairCurvatureMatrix(
+    const std::vector<WeightedPairCurvatureBlock>& blocks,
+    Eigen::MatrixXd& hessian)
+{
+    for (const auto& entry: blocks) {
+        const Eigen::Index a = 3 * entry.first;
+        hessian.block<3, 3>(a, a) += entry.block;
+        if (entry.second_is_moving) {
+            const Eigen::Index b = 3 * entry.second;
+            hessian.block<3, 3>(a, b) -= entry.block;
+            hessian.block<3, 3>(b, a) -= entry.block;
+            hessian.block<3, 3>(b, b) += entry.block;
+        }
+    }
+}
+
 }  // namespace gpr

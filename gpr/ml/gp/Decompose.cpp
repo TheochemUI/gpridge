@@ -1444,6 +1444,13 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.force_kernel_weights = std::move(force_kernel_weights);
     prepared.force_residual_dots = std::move(force_residual_dots);
     prepared.length_scales = hssvd_l_feat_;
+    Eigen::VectorXd scaled_desc_grad(dfeat);
+    for (Eigen::Index k = 0; k < dfeat; ++k)
+        scaled_desc_grad(k) = prepared.desc_grad(k) / prepared.length_scales(k);
+    prepared.pair_curvature_blocks =
+        InverseDistanceDescriptor::weightedPairCurvatureBlocks(
+            prepared.R.row(0), sexpat_cov_func->getConfInfo(), scaled_desc_grad,
+            sexpat_cov_func->farFieldRadius());
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
     prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
@@ -1640,21 +1647,8 @@ bool GaussianProcessRegression::applyMeanHessianBlockHssvdImpl(
         prepared.energy_kernel_weights, prepared.force_kernel_weights,
         prepared.force_residual_dots, prepared.energy_kernel_weight_sum,
         prepared.force_kernel_residual_dot_sum, directions);
-    for (Eigen::Index column = 0; column < directions.cols(); ++column) {
-        EigenMatrix HJ_direction;
-        const Eigen::VectorXd direction = directions.col(column);
-        InverseDistanceDescriptor::computeDirectionalHessian(
-            prepared.R.row(0), sexpat_cov_func->getConfInfo(), direction,
-            HJ_direction, sexpat_cov_func->farFieldRadius());
-        if (HJ_direction.rows() != prepared.Jtil.rows() ||
-            HJ_direction.cols() != directions.rows()) {
-            return false;
-        }
-        for (Eigen::Index k = 0; k < HJ_direction.rows(); ++k)
-            HJ_direction.row(k) /= prepared.length_scales(k);
-        cartesian.col(column).noalias() +=
-            HJ_direction.transpose() * prepared.desc_grad.transpose();
-    }
+    InverseDistanceDescriptor::addWeightedPairCurvatureAction(
+        prepared.pair_curvature_blocks, directions, cartesian);
     hessian_block = cartesian * prepared.y_scale;
     if (!prepared.prior_hessian_pairs.empty())
         hessian_block += priors::applyPriorHessianPairs(
