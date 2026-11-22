@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -22,6 +23,7 @@
 #include "../ml/gp/BorderedCertificateEnvelope.h"
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/capi/ModelHandle.h"
 #include "gpr/capi/gpr_optim_c.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
@@ -1603,6 +1605,278 @@ TEST(CapiRowsAgreeAndWarmRefit, EvidenceBudgetAccumulatesAcrossCalls)
         << gpr_last_error();
     EXPECT_EQ(verdict, GPR_ROWS_CONSISTENT);
     EXPECT_NEAR(evidence, 0.75, 1.0e-9);
+}
+
+namespace {
+
+// Everything a caller can observe of a fitted model: its posterior at three
+// queries, its hyperparameters, its rows and its evidence budget.
+struct ObservedModel {
+    static constexpr int n_queries = 3;
+    static constexpr int n_coords = FittedDimerModel::n_coords;
+    double energy[n_queries] = {};
+    double energy_variance[n_queries] = {};
+    double gradient[n_queries * n_coords] = {};
+    double gradient_variance[n_queries * n_coords] = {};
+    double lengthscale = 0.0;
+    double magn_sigma2 = 0.0;
+    double sigma2 = 0.0;
+    int n_observations = 0;
+    double evidence = 0.0;
+    gpr::Observation rows;
+};
+
+void observe(gpr_model_t model, ObservedModel* out)
+{
+    constexpr int n_coords = ObservedModel::n_coords;
+    double queries[ObservedModel::n_queries * n_coords] = {};
+    const double distances[ObservedModel::n_queries] = {1.1, 1.25, 1.6};
+    for (int q = 0; q < ObservedModel::n_queries; ++q)
+        queries[q * n_coords + 3] = distances[q];
+    for (int q = 0; q < ObservedModel::n_queries; ++q) {
+        ASSERT_EQ(gpr_model_predict_full(
+                      model, queries + q * n_coords, out->energy + q,
+                      out->gradient + q * n_coords, out->energy_variance + q,
+                      out->gradient_variance + q * n_coords, n_coords),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+    }
+    ASSERT_EQ(gpr_model_get_lengthscales(model, &out->lengthscale),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(model, &out->magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(model, &out->sigma2), GPR_SUCCESS);
+    out->n_observations = gpr_model_n_observations(model);
+    out->evidence = model->evidence_spent;
+    out->rows = model->training_data;
+}
+
+// The posterior is compared exactly unless `posterior_rtol` is positive.
+void expect_same_model(const ObservedModel& before, const ObservedModel& after,
+                       double posterior_rtol = 0.0)
+{
+    constexpr int n_coords = ObservedModel::n_coords;
+    const auto same = [posterior_rtol](double kept, double expected,
+                                       const char* what, int where) {
+        if (posterior_rtol == 0.0) {
+            EXPECT_EQ(kept, expected) << what << " " << where;
+        } else {
+            EXPECT_NEAR(kept, expected, posterior_rtol * std::abs(expected))
+                << what << " " << where;
+        }
+    };
+    for (int q = 0; q < ObservedModel::n_queries; ++q) {
+        same(after.energy[q], before.energy[q], "energy", q);
+        same(after.energy_variance[q], before.energy_variance[q],
+             "energy variance", q);
+        for (int i = 0; i < n_coords; ++i) {
+            same(after.gradient[q * n_coords + i],
+                 before.gradient[q * n_coords + i], "gradient",
+                 q * n_coords + i);
+            same(after.gradient_variance[q * n_coords + i],
+                 before.gradient_variance[q * n_coords + i],
+                 "gradient variance", q * n_coords + i);
+        }
+    }
+    EXPECT_EQ(after.lengthscale, before.lengthscale);
+    EXPECT_EQ(after.magn_sigma2, before.magn_sigma2);
+    EXPECT_EQ(after.sigma2, before.sigma2);
+    EXPECT_EQ(after.n_observations, before.n_observations);
+    EXPECT_EQ(after.evidence, before.evidence);
+    ASSERT_EQ(after.rows.R.rows(), before.rows.R.rows());
+    EXPECT_TRUE((after.rows.R.array() == before.rows.R.array()).all());
+    EXPECT_TRUE((after.rows.E.array() == before.rows.E.array()).all());
+    EXPECT_TRUE((after.rows.G.array() == before.rows.G.array()).all());
+}
+
+// Spend part of the evidence budget so that a refit that resets it shows.
+void spend_evidence(FittedDimerModel& fixture)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    const double* const position = fixture.positions + n_train * n_coords;
+    double energy = 0.0, sd = 0.0;
+    double gradient[n_coords];
+    energy_surprise_row(fixture.model, position, std::sqrt(2.5), &energy,
+                        gradient, &sd);
+    int verdict = -7;
+    double evidence = -7.0;
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  fixture.model, position, n_coords, &energy, 1, gradient,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    ASSERT_NEAR(evidence, 0.75, 1.0e-9);
+}
+
+int warm_refit_all_rows(FittedDimerModel& fixture)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_rows = FittedDimerModel::n_train + 1;
+    return gpr_model_train_warm_checked(
+        fixture.model, fixture.positions, n_rows * n_coords, fixture.energies,
+        n_rows, fixture.gradients, n_rows * n_coords, n_rows, n_coords);
+}
+
+}  // namespace
+
+// A warm refit that the wall-clock limit stops has not rebuilt the posterior.
+// It reports GPR_ERR_OPTIMIZER and leaves the posterior, the hyperparameters,
+// the rows and the evidence budget as they were, where it used to report
+// success and drop the budget.
+TEST(CapiRowsAgreeAndWarmRefit, WallClockStopRefusesAndKeepsTheModel)
+{
+    FittedDimerModel fixture;
+    ASSERT_EQ(fixture.init_status, GPR_SUCCESS);
+    ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+    spend_evidence(fixture);
+    ObservedModel before;
+    observe(fixture.model, &before);
+    ASSERT_EQ(before.n_observations, FittedDimerModel::n_train);
+    ASSERT_NEAR(before.evidence, 0.75, 1.0e-9);
+
+    gpr::GaussianProcessRegression& gp = *fixture.model->model;
+    gp.setWallClockLimit(std::make_shared<const gpr::WallClockLimit>(1.0e-9));
+    ASSERT_TRUE(gp.wallClockLimitReached());
+    EXPECT_EQ(warm_refit_all_rows(fixture), GPR_ERR_OPTIMIZER);
+    EXPECT_NE(std::string(gpr_last_error()).find("wall-clock"),
+              std::string::npos)
+        << gpr_last_error();
+    gp.setWallClockLimit(nullptr);
+
+    ObservedModel after;
+    observe(fixture.model, &after);
+    expect_same_model(before, after);
+
+    // Without the limit the same call refits, replaces the rows and resets
+    // the budget.
+    ASSERT_EQ(warm_refit_all_rows(fixture), GPR_SUCCESS) << gpr_last_error();
+    EXPECT_EQ(gpr_model_n_observations(fixture.model),
+              FittedDimerModel::n_train + 1);
+    EXPECT_EQ(fixture.model->evidence_spent, 0.0);
+}
+
+// The limit can stop the fit at any of its checks: before it starts, inside
+// the optimizer, or once the optimizer returns. Stopping at each check in turn
+// gives the model back unchanged every time; a fit that the limit does not
+// stop rebuilds the posterior.
+TEST(CapiRowsAgreeAndWarmRefit, WallClockStopAtEveryCheckRestoresTheModel)
+{
+    const auto limit_after = [](gpr::GaussianProcessRegression& gp,
+                                int allowed_reads,
+                                std::shared_ptr<std::atomic<int>> reads) {
+        const auto start = gpr::WallClockLimit::Clock::now();
+        gp.setWallClockLimit(std::make_shared<const gpr::WallClockLimit>(
+            1.0, [reads, start, allowed_reads] {
+                return reads->fetch_add(1) < allowed_reads
+                           ? start
+                           : start + std::chrono::hours(1);
+            }));
+    };
+
+    // A limit that never stops the fit counts its checks.
+    int checks = 0;
+    {
+        FittedDimerModel fixture;
+        ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+        auto reads = std::make_shared<std::atomic<int>>(0);
+        limit_after(*fixture.model->model, std::numeric_limits<int>::max(),
+                    reads);
+        ASSERT_EQ(warm_refit_all_rows(fixture), GPR_SUCCESS)
+            << gpr_last_error();
+        checks = reads->load();
+        fixture.model->model->setWallClockLimit(nullptr);
+    }
+    ASSERT_GT(checks, 3);
+
+    int not_started = 0, stopped_inside = 0, completed = 0;
+    for (int reads_allowed = 1; reads_allowed <= checks; ++reads_allowed) {
+        SCOPED_TRACE("checks allowed before the stop: " +
+                     std::to_string(reads_allowed));
+        FittedDimerModel fixture;
+        ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+        spend_evidence(fixture);
+        ObservedModel before;
+        observe(fixture.model, &before);
+
+        limit_after(*fixture.model->model, reads_allowed,
+                    std::make_shared<std::atomic<int>>(0));
+        const int status = warm_refit_all_rows(fixture);
+        const std::string message = gpr_last_error();
+        fixture.model->model->setWallClockLimit(nullptr);
+
+        ObservedModel after;
+        observe(fixture.model, &after);
+        if (status == GPR_SUCCESS) {
+            ++completed;
+            EXPECT_EQ(after.n_observations, FittedDimerModel::n_train + 1);
+            EXPECT_EQ(after.evidence, 0.0);
+            continue;
+        }
+        ASSERT_EQ(status, GPR_ERR_OPTIMIZER) << message;
+        if (message.find("not started") != std::string::npos)
+            ++not_started;
+        else
+            ++stopped_inside;
+        EXPECT_NE(message.find("wall-clock"), std::string::npos) << message;
+        expect_same_model(before, after);
+
+        // The model is usable: without the limit the refit goes through.
+        ASSERT_EQ(warm_refit_all_rows(fixture), GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_EQ(gpr_model_n_observations(fixture.model),
+                  FittedDimerModel::n_train + 1);
+        EXPECT_EQ(fixture.model->evidence_spent, 0.0);
+    }
+    EXPECT_GE(not_started, 1);
+    EXPECT_GE(stopped_inside, 1);
+    EXPECT_GE(completed, 1);
+}
+
+// A posterior that rows were appended to by a Cholesky border is rebuilt from
+// the full factor when a stopped refit gives it back. Both factor the same
+// covariance, so the hyperparameters, rows and evidence come back exactly and
+// the posterior to the conditioning of the covariance, not bit for bit.
+TEST(CapiRowsAgreeAndWarmRefit, WallClockStopRestoresAnAppendedPosterior)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_train = FittedDimerModel::n_train;
+    int stopped = 0;
+    for (int reads_allowed = 2; reads_allowed < 160; reads_allowed += 6) {
+        SCOPED_TRACE("checks allowed before the stop: " +
+                     std::to_string(reads_allowed));
+        FittedDimerModel fixture;
+        ASSERT_EQ(fixture.train_status, GPR_SUCCESS) << gpr_last_error();
+        ASSERT_EQ(
+            gpr_model_append_fixed_checked(
+                fixture.model, fixture.positions + n_train * n_coords, n_coords,
+                fixture.energies + n_train, 1,
+                fixture.gradients + n_train * n_coords, n_coords, 1, n_coords),
+            GPR_SUCCESS)
+            << gpr_last_error();
+        ObservedModel before;
+        observe(fixture.model, &before);
+
+        const auto start = gpr::WallClockLimit::Clock::now();
+        auto reads = std::make_shared<std::atomic<int>>(0);
+        fixture.model->model->setWallClockLimit(
+            std::make_shared<const gpr::WallClockLimit>(
+                1.0, [reads, start, reads_allowed] {
+                    return reads->fetch_add(1) < reads_allowed
+                               ? start
+                               : start + std::chrono::hours(1);
+                }));
+        const int status = warm_refit_all_rows(fixture);
+        fixture.model->model->setWallClockLimit(nullptr);
+        if (status == GPR_SUCCESS) continue;
+        ASSERT_EQ(status, GPR_ERR_OPTIMIZER) << gpr_last_error();
+        ++stopped;
+
+        ObservedModel after;
+        observe(fixture.model, &after);
+        expect_same_model(before, after, 1.0e-6);
+    }
+    EXPECT_GE(stopped, 1);
 }
 
 // The predictive variance of this interface carries the noise, so a spread

@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -48,6 +49,7 @@
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
 #include "../potentials/PotentialWrapper.h"
+#include "ModelHandle.h"
 #include "neb_request.hpp"
 
 // ---------------------------------------------------------------------------
@@ -209,23 +211,9 @@ static int status_from_exception() noexcept
 // Opaque struct definitions
 // ---------------------------------------------------------------------------
 
-struct gpr_model_s {
-    gpr_model_type_t type;
-    std::unique_ptr<gpr::GaussianProcessRegression> model;
-    gpr::AtomsConfiguration atoms_config;
-    gpr::Observation training_data;
-    bool initialized = false;
-    bool trained = false;
-    int n_coords = 0;
-    /// Evidence, in nats, that rows judged by gpr_model_rows_agree_checked
-    /// have cost since the last hyperparameter fit.
-    double evidence_spent = 0.0;
-};
-
 struct gpr_bq_s {
     std::unique_ptr<gpr::bo::BayesianQuadratureModel> model;
 };
-
 struct gpr_atoms_s {
     gpr::AtomsConfiguration config;
     int n_total = 0;
@@ -1926,10 +1914,33 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
         obs.E(i, 0) = E[i];
     obs.G = Eigen::Map<const gpr::FieldMatrixd>(G, n_obs, n_coords);
 
+    auto& gp = *model->model;
+    if (gp.wallClockLimitReached()) {
+        return fail(GPR_ERR_OPTIMIZER,
+                    "warm refit not started: the wall-clock limit is reached; "
+                    "the model, its rows and its evidence are unchanged");
+    }
+
+    // The refit overwrites the fitted state before it knows whether it will
+    // finish. A fit that stops on the limit does not rebuild the posterior,
+    // so the retained state goes back and only a rebuilt posterior is kept.
+    const auto restore_point = gp.retainRefitState();
+    const std::uint64_t posterior_before = gp.factorEpoch();
     gpr_train_phase_reset();
-    model->model->setHyperparameters(obs, model->atoms_config, false, false,
-                                     false);
-    model->model->optimize(obs);
+    gp.setHyperparameters(obs, model->atoms_config, false, false, false);
+    gp.optimize(obs);
+    if (gp.factorEpoch() == posterior_before) {
+        const std::string cause =
+            gp.wallClockLimitReached()
+                ? "on the wall-clock limit"
+                : std::string("(") + gp.lastFitStopReason() + ")";
+        gp.restoreRefitState(restore_point, model->training_data);
+        return fail(GPR_ERR_OPTIMIZER,
+                    ("warm refit stopped " + cause +
+                     " before it rebuilt the posterior; the model, its rows "
+                     "and its evidence are unchanged")
+                        .c_str());
+    }
     model->training_data = std::move(obs);
     model->evidence_spent = 0.0;
     return GPR_SUCCESS;

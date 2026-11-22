@@ -1307,7 +1307,15 @@ int gpr_model_append_fixed_checked(gpr_model_t model, const double* R_new,
  * GPR_ERR_NULL_HANDLE before any buffer is examined; a Student-t process
  * model (GPR_MODEL_TP) and any non-finite position, energy or gradient
  * component with GPR_ERR_INVALID_ARG. A refused call leaves the model as it
- * was.
+ * was. A fit that stops on its wall-clock limit before it rebuilds the
+ * posterior returns GPR_ERR_OPTIMIZER. The model then keeps its rows and the
+ * evidence of gpr_model_rows_agree_checked as they were, gets back the
+ * hyperparameters and output coordinates of the last fit, and has its
+ * posterior reconditioned on its rows; a posterior that was extended by
+ * gpr_model_append_fixed_checked is refactored whole, which agrees with the
+ * extended one to the conditioning of the covariance. The optimizer's own
+ * warm-start memory is not restored. Only a refit that rebuilt the posterior
+ * replaces the rows and resets the evidence.
  */
 int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
                                  size_t R_len, const double* E, size_t E_len,
