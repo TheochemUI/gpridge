@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -110,6 +111,63 @@ gpr::Observation makeTrainingSet(const gpr::AtomsConfiguration& conf)
     return obs;
 }
 
+struct SexpatHessianPaths {
+    Eigen::MatrixXd from_vector, block, matrix;
+};
+
+// A near-duplicate pair, dx apart, with opposite Hermite coefficients of
+// size W: the mean Hessian is of size W * dx, built from terms of size W.
+// The vector action always contracts in long double, so it is the reference.
+SexpatHessianPaths cancellingPairHessianPaths(bool with_frozen, double W,
+                                              double dx)
+{
+    const auto conf = makeSystemConfig(with_frozen, /*periodic=*/false);
+    const Eigen::Index dof = conf.atoms_mov.positions.cols();
+    auto primitive = std::make_shared<gpr::SexpatCF>();
+    primitive->setMagnSigma2(1.5);
+    primitive->getLengthScaleRef().resize(1, conf.n_pt);
+    primitive->getLengthScaleRef().setConstant(0.9);
+    primitive->setConfInfo(conf);
+    gpr::Sexpat op(primitive);
+
+    const Eigen::Index n = 2;
+    const Eigen::VectorXd base = conf.atoms_mov.positions.row(0).transpose();
+    Eigen::VectorXd offset(dof);
+    for (Eigen::Index d = 0; d < dof; ++d)
+        offset(d) = std::sin(1.7 * static_cast<double>(d) + 0.3);
+    gpr::Coord training(n, dof);
+    training.row(0) = base.transpose();
+    training.row(1) = (base + dx * offset).transpose();
+    Eigen::VectorXd weights(n * (dof + 1));
+    for (Eigen::Index k = 0; k <= dof; ++k) {
+        const double c = std::cos(2.3 * static_cast<double>(k) + 0.1);
+        weights(k * n) = W * c;
+        weights(k * n + 1) = -W * c;
+    }
+    Eigen::VectorXd query = base;
+    query(1) += 0.3;
+    query(5) -= 0.21;
+
+    SexpatHessianPaths paths;
+    const auto vec_action = op.prepareMeanHessian(training, weights)(query);
+    const auto block_action =
+        op.prepareMeanHessianBlock(training, weights)(query);
+    const auto mat_fn = op.prepareMeanHessianMatrix(training, weights);
+    EXPECT_TRUE(static_cast<bool>(vec_action));
+    EXPECT_TRUE(static_cast<bool>(block_action));
+    EXPECT_TRUE(static_cast<bool>(mat_fn));
+    if (!vec_action || !block_action || !mat_fn) return paths;
+    paths.from_vector.resize(dof, dof);
+    for (Eigen::Index j = 0; j < dof; ++j) {
+        Eigen::VectorXd col;
+        EXPECT_TRUE(vec_action(Eigen::VectorXd::Unit(dof, j), col));
+        paths.from_vector.col(j) = col;
+    }
+    EXPECT_TRUE(block_action(Eigen::MatrixXd::Identity(dof, dof), paths.block));
+    EXPECT_TRUE(mat_fn(query, paths.matrix));
+    return paths;
+}
+
 Eigen::MatrixXd finiteDifferenceHessian(gpr::GaussianProcessRegression& gp,
                                         const gpr::Coord& query, double step)
 {
@@ -208,6 +266,76 @@ TEST(StructuredHessianTest, SexpatBlockAndMatrixMatchVectorAction)
             EXPECT_NEAR((H_direct * shift).norm(), 0.0,
                         1.0e-11 * std::max(1.0, H_direct.norm()));
         }
+    }
+}
+
+TEST(StructuredHessianTest, SexpatOperatorsAcceptEmptyTraining)
+{
+    for (const bool with_frozen: {false, true}) {
+        const auto conf = makeSystemConfig(with_frozen, /*periodic=*/false);
+        const Eigen::Index dof = conf.atoms_mov.positions.cols();
+        auto primitive = std::make_shared<gpr::SexpatCF>();
+        primitive->setMagnSigma2(1.5);
+        primitive->getLengthScaleRef().resize(1, conf.n_pt);
+        primitive->getLengthScaleRef().setConstant(0.9);
+        primitive->setConfInfo(conf);
+        gpr::Sexpat op(primitive);
+
+        const Eigen::MatrixXd training(0, dof);
+        const Eigen::VectorXd weights(0);
+        const Eigen::VectorXd query =
+            conf.atoms_mov.positions.row(0).transpose();
+        const auto vec_action = op.prepareMeanHessian(training, weights)(query);
+        const auto block_action =
+            op.prepareMeanHessianBlock(training, weights)(query);
+        const auto mat_fn = op.prepareMeanHessianMatrix(training, weights);
+        ASSERT_TRUE(static_cast<bool>(vec_action));
+        ASSERT_TRUE(static_cast<bool>(block_action));
+        ASSERT_TRUE(static_cast<bool>(mat_fn));
+
+        const Eigen::MatrixXd dirs = Eigen::MatrixXd::Ones(dof, 3);
+        Eigen::MatrixXd HQ;
+        ASSERT_TRUE(block_action(dirs, HQ));
+        EXPECT_EQ(HQ.rows(), dof);
+        EXPECT_EQ(HQ.cols(), 3);
+        EXPECT_EQ(HQ.cwiseAbs().maxCoeff(), 0.0);
+        Eigen::VectorXd hv;
+        ASSERT_TRUE(vec_action(dirs.col(0), hv));
+        EXPECT_EQ(hv.cwiseAbs().maxCoeff(), 0.0);
+        Eigen::MatrixXd H;
+        ASSERT_TRUE(mat_fn(query, H));
+        EXPECT_EQ(H.rows(), dof);
+        EXPECT_EQ(H.cols(), dof);
+        EXPECT_EQ(H.cwiseAbs().maxCoeff(), 0.0);
+    }
+}
+
+TEST(StructuredHessianTest, SexpatMatrixKeepsCancellingHermiteTerms)
+{
+    for (const bool with_frozen: {false, true}) {
+        SCOPED_TRACE(with_frozen ? "frozen" : "isolated");
+        const auto paths = cancellingPairHessianPaths(with_frozen, 1e12, 1e-12);
+        ASSERT_GT(paths.from_vector.size(), 0);
+        const double scale = paths.from_vector.norm();
+        ASSERT_GT(scale, 0.0);
+        EXPECT_LT((paths.block - paths.from_vector).norm(), 1e-10 * scale);
+        EXPECT_LT((paths.matrix - paths.from_vector).norm(), 1e-10 * scale);
+    }
+}
+
+TEST(StructuredHessianTest, SexpatCancellationGuardIsRelativeToTheResult)
+{
+    // Terms of size 1e5 cancel to a Hessian of size 1e-5: an absolute
+    // roundoff threshold keeps the double contraction, which then carries a
+    // relative error far above 1e-10.
+    for (const bool with_frozen: {false, true}) {
+        SCOPED_TRACE(with_frozen ? "frozen" : "isolated");
+        const auto paths = cancellingPairHessianPaths(with_frozen, 1e5, 1e-10);
+        ASSERT_GT(paths.from_vector.size(), 0);
+        const double scale = paths.from_vector.norm();
+        ASSERT_GT(scale, 0.0);
+        EXPECT_LT((paths.block - paths.from_vector).norm(), 1e-10 * scale);
+        EXPECT_LT((paths.matrix - paths.from_vector).norm(), 1e-10 * scale);
     }
 }
 

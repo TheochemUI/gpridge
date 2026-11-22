@@ -66,8 +66,9 @@ public:
         return {};
     }
 
-    /// Own fitted mean coefficients and directly assemble the symmetric
-    /// (dof x dof) mean Hessian H(x) using rank/sparse kernel structure.
+    /// Own fitted mean coefficients and directly assemble the (dof x dof)
+    /// mean Hessian H(x) using rank/sparse kernel structure. It agrees with
+    /// the block action on the identity and is symmetric up to rounding.
     /// An empty function falls back to applying the block action to Identity.
     [[nodiscard]] virtual MeanHessianMatrixFunction prepareMeanHessianMatrix(
         const Eigen::MatrixXd&, const Eigen::VectorXd&) const
