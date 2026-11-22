@@ -73,6 +73,12 @@ weights each characteristic scale by how much the direction moves its
 coordinate. A zero or non-finite direction is rejected by every provider
 without a callback evaluation.
 
+The standalone scale and step helpers have non-throwing overloads that write
+to a =double&= result and accept an optional =std::string* reason=. They return
+=false=, reset the result to zero and report invalid options, dimensions or
+non-finite positions. Their value-returning overloads expose the same
+validation by throwing =std::invalid_argument= or =std::out_of_range=.
+
 =DerivativeProvider::hessian= and =hessianVector= are =noexcept=. They return
 =false= for unavailable derivatives, invalid inputs, failed callbacks and
 invalid callback outputs; both clear the output first and can describe the
