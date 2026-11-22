@@ -18357,4 +18357,50 @@ TEST_F(HssvdVarianceCancellationTest,
     this->setOutputScaleForTesting(saved_scale);
 }
 
+TEST_F(HssvdVarianceCancellationTest,
+       FloorCertifiedSchurDiagonalScopesNaNCheckToRelevantColumns)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(Eigen::MatrixXd::Ones(1, 1), 0.0, 0.0);
+    ASSERT_TRUE(basis.supportsBorderedVarianceInterval());
+
+    // NaN in an unrelated positive column and in a skipped column must not
+    // prevent certification of the relevant negative column.
+    Eigen::MatrixXd cross(1, 3);
+    cross << 1.0, nan, nan;
+    Eigen::VectorXd prior(3);
+    prior << 1.0, nan, nan;
+    Eigen::VectorXd value(3);
+    value << -1.0e-18, 0.5, -1.0e-18;
+    const std::vector<char> skip = {0, 0, 1};
+    const auto report =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, value, &skip);
+    EXPECT_EQ(report.uncertified, 0);
+    EXPECT_EQ(report.raised, 1);
+    EXPECT_TRUE(std::isfinite(value(0)));
+    EXPECT_GT(value(0), 0.0);
+    EXPECT_DOUBLE_EQ(value(1), 0.5);
+    EXPECT_DOUBLE_EQ(value(2), -1.0e-18);
+
+    // NaN in a relevant negative column (either in cross or prior) must still
+    // fail closed to +inf for that column while finite negative columns are
+    // still certified.
+    Eigen::MatrixXd cross_rel(1, 3);
+    cross_rel << 1.0, nan, 1.0;
+    Eigen::VectorXd prior_rel(3);
+    prior_rel << 1.0, 1.0, nan;
+    Eigen::VectorXd value_rel(3);
+    value_rel << -1.0e-18, -1.0e-18, -1.0e-18;
+    const auto rel_report =
+        basis.floorCertifiedSchurDiagonal(cross_rel, prior_rel, 1.0, value_rel);
+    EXPECT_EQ(rel_report.raised, 1);
+    EXPECT_EQ(rel_report.uncertified, 2);
+    EXPECT_TRUE(std::isfinite(value_rel(0)));
+    EXPECT_GT(value_rel(0), 0.0);
+    EXPECT_EQ(value_rel(1), inf);
+    EXPECT_EQ(value_rel(2), inf);
+}
+
 }  // namespace gpr::tests
