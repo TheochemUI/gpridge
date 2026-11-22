@@ -183,11 +183,41 @@ def test_the_core_source_includes_the_gil_guard_after_nanobind():
     assert source.index("NB_MODULE(_core, m)") > guard
 
 
+def _header_sha256(include):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "resolve_nanobind", ROOT / "python" / "resolve_nanobind.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.header_sha256(include)
+
+
+def _nanobind_linked_into_core():
+    """The nanobind _core was compiled against. Fail if the import differs."""
+    imported = pytest.importorskip("nanobind")
+    linked_version = getattr(core, "_nanobind_version", None)
+    linked_headers = getattr(core, "_nanobind_header_sha256", None)
+    imported_headers = _header_sha256(imported.include_dir())
+    if linked_version != imported.__version__ or linked_headers != imported_headers:
+        pytest.fail(
+            "probe nanobind "
+            f"{imported.__version__} headers {imported_headers} differ from "
+            f"_core nanobind {linked_version} headers {linked_headers}"
+        )
+    return imported
+
+
+def test_the_probe_nanobind_matches_the_one_linked_into_core():
+    _nanobind_linked_into_core()
+
+
 def _preprocess_free_threaded_module(tmp_path, with_guard):
     """Preprocess an NB_MODULE as nanobind sees a free-threaded interpreter."""
     import sysconfig
 
-    nanobind = pytest.importorskip("nanobind")
+    nanobind = _nanobind_linked_into_core()
     compiler = shutil.which("g++") or shutil.which("c++") or shutil.which("clang++")
     if compiler is None:
         pytest.skip("no C++ compiler")
@@ -226,7 +256,7 @@ def test_a_free_threaded_build_would_not_declare_the_gil_unnecessary(tmp_path):
     assert (ROOT / "python/gpr_optim/nb_module_gil.h").is_file()
     plain = _preprocess_free_threaded_module(tmp_path, with_guard=False)
     guarded = _preprocess_free_threaded_module(tmp_path, with_guard=True)
-    nanobind = pytest.importorskip("nanobind")
+    nanobind = _nanobind_linked_into_core()
     major = int(nanobind.__version__.split(".", 1)[0])
     if major >= 3:
         # nanobind 3 moved the free-threaded slot to its compiled runtime.
@@ -421,9 +451,7 @@ def test_gpneb_interpolate_follows_use_idpp():
 
     reactant, product = _crossing_endpoints()
     images = [reactant] + [reactant.copy() for _ in range(3)] + [product]
-    neb = GPNEB(
-        images, oracle=object(), gp=_FakeGP(), use_idpp=False, verbose=False
-    )
+    neb = GPNEB(images, oracle=object(), gp=_FakeGP(), use_idpp=False, verbose=False)
     neb.interpolate()
     np.testing.assert_allclose(
         neb.images[2].get_positions(), _linear_midpoint(), atol=1e-12
@@ -698,7 +726,5 @@ def test_a_mode_that_needs_no_gp_still_runs_without_gp_setup():
     sys.path.insert(0, str(Path(__file__).parent))
     import test_runtime_bindings as t
 
-    result = core.gp_neb(
-        t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config()
-    )
+    result = core.gp_neb(t.muller_brown, t.REACTANT, t.PRODUCT, 7, t.standard_config())
     assert result.converged
