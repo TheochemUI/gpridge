@@ -845,9 +845,10 @@ typedef struct {
     int steps;              /**< Outer-iteration budget. Default: 1000 */
     int climb;              /**< 1: the highest image climbs. Default: 1 */
     int initial; /**< gpr_periodic_band_initial_t. Default: linear. SIDPP
-                    builds the sequential IDPP path. This explicit choice
-                    takes precedence over a pending gpr_neb_request_sidpp
-                    request. */
+                    builds the sequential IDPP path. This field alone
+                    chooses the initializer: gpr_neb_request_sidpp has no
+                    effect on gpr_neb_search_periodic or
+                    gpr_neb_search_periodic_potential. */
     unsigned int seed;      /**< Default: 42 */
     int verbose;            /**< Default: 0 */
     int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
@@ -862,7 +863,10 @@ gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
  * (ABI 1.6). enable 0 is the default. step 0 selects the library stencil
  * step; a negative step is GPR_ERR_INVALID_ARG. The request is consumed
  * by that search. gpr_neb_search_local also honours
- * gpr_local_band_config_t::force_stop_certificate.
+ * gpr_local_band_config_t::force_stop_certificate. On
+ * gpr_neb_search_periodic and gpr_neb_search_periodic_potential a nonzero
+ * step takes precedence over gpr_local_band_config_t::certificate_step, and
+ * step 0 leaves that field's step in place.
  */
 int gpr_neb_request_index_certificate(int enable, double step);
 
@@ -870,8 +874,10 @@ int gpr_neb_request_index_certificate(int enable, double step);
  * @brief Select the IDPP initializer for the next NEB search on this thread
  * (ABI 1.16). enable 1 selects SIDPP and enable 0 selects classic IDPP.
  * SIDPP is the library default. The request is consumed by that search,
- * including when validation rejects the search. For periodic-band searches,
- * the explicit gpr_periodic_band_config_t::initial choice takes precedence.
+ * including when validation rejects the search. It has no effect on
+ * gpr_neb_search_periodic or gpr_neb_search_periodic_potential: those take
+ * the initializer from gpr_periodic_band_config_t::initial alone, and they
+ * still consume the request.
  */
 int gpr_neb_request_sidpp(int enable);
 

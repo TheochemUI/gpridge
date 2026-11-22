@@ -1696,7 +1696,7 @@ subroutine gpr_neb_search_periodic_potential(force, atomic_nrs, R_initial, R_fin
 
 ** ~gpr_neb_request_index_certificate~
 
-Ask the next band search on this thread for the index certificate. step 0 keeps the library stencil step.
+Ask the next band search on this thread for the index certificate. step 0 keeps the library stencil step. On the periodic band searches a nonzero step takes precedence over LocalBandConfig%certificate_step.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
@@ -1708,7 +1708,7 @@ subroutine gpr_neb_request_index_certificate(enable, step, stat, errmsg)
 
 ** ~gpr_neb_request_sidpp~
 
-Select SIDPP (true) or classic IDPP (false) for the next NEB search on this thread. SIDPP is the library default.
+Select SIDPP (true) or classic IDPP (false) for the next NEB search on this thread. SIDPP is the library default. The periodic band searches take PeriodicBandConfig%initial alone, so the request has no effect on them; they still consume it.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_neb_request_sidpp(enable, stat, errmsg)
