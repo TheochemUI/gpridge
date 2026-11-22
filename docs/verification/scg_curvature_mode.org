@@ -25,6 +25,9 @@ This matches the intended branch policy:
 
 What the model does not cover:
 
+- the opt-in =nlml_hessian_vector= mode, which takes the =finite_difference=
+  path, logged, for an objective without the exact NLML Hessian-vector
+  product or when that product fails
 - correctness of the exact-curvature algebra itself
 - floating-point behavior
 - performance claims

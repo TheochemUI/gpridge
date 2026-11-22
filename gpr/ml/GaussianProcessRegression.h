@@ -899,7 +899,8 @@ public:
 
     /// Last stationarity decision: predicted shift, its threshold, and
     /// which curvature model supplied it (0 none, 1 Laplace, 2 Hessian,
-    /// 3 inverse Hessian, 4 BB scalar, 5 same-objective gradient probe).
+    /// 3 inverse Hessian, 4 BB scalar, 5 same-objective gradient probe,
+    /// 6 exact NLML Hessian-vector product under nlml_hessian_vector).
     [[nodiscard]] double lastStationarityShift() const noexcept
     {
         return last_stationarity_shift_;
@@ -1743,6 +1744,23 @@ public:
         return length_scale_ties_;
     }
     void setLengthScaleTies(bool enabled);
+    /// Curvature probes spent by the last length-scale tie screen, whether
+    /// they were exact NLML Hessian-vector products (nlml_hessian_vector)
+    /// rather than gradient differences, and the curvature the screen used
+    /// for each candidate, in candidate order.
+    [[nodiscard]] int lastTieScreenProbes() const noexcept
+    {
+        return last_tie_screen_probes_;
+    }
+    [[nodiscard]] bool lastTieScreenUsedHessianVector() const noexcept
+    {
+        return last_tie_screen_hessian_vector_;
+    }
+    [[nodiscard]] const std::vector<double>& lastTieScreenCurvatures()
+        const noexcept
+    {
+        return last_tie_screen_curvatures_;
+    }
     /// Whether the packed parameter vector of `length_count` log lengths is
     /// governed by ties.
     [[nodiscard]] bool lengthScaleTiesActive(
@@ -2194,6 +2212,47 @@ public:
     {
         return hyperparameter_objective_mode_;
     }
+    /// True when the fitted objective is the Gaussian negative log marginal
+    /// likelihood that evaluateNlmlHessianVector differentiates. False for
+    /// leave-one-out objectives, for the residual diagonal correction, whose
+    /// parameter-dependent shift the product omits, while HS-SVD's Q-form
+    /// objective is active, for ScaLAPACK (the implementation requires a
+    /// replicated inverse), and for subclasses that rescale the likelihood
+    /// (Student-t).
+    [[nodiscard]] virtual bool exactNlmlHessianVectorAvailable() const noexcept
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return false;
+#else
+        return hyperparameter_objective_mode_ ==
+                   HyperparameterObjectiveMode::NLML &&
+               !use_correction_ &&
+               !(use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+                 hssvdObjectiveStampMatches() &&
+                 !hssvd_objective_trace_via_cholesky_);
+#endif
+    }
+    /// True when curvature_mode is nlml_hessian_vector. SCG curvature, the
+    /// length-scale tie screen and the stationarity check then take their
+    /// curvature from evaluateNlmlHessianVector. Where the product is not
+    /// available or fails, each takes the finite_difference path instead:
+    /// SCG's gradient probe, the tie screen's gradient differences and the
+    /// stationarity check's gradient secant.
+    [[nodiscard]] bool nlmlHessianVectorCurvatureRequested() const noexcept
+    {
+        return scg_opt_settings.curvature_mode ==
+               ScgCurvatureMode::NLML_HESSIAN_VECTOR;
+    }
+    /// Times this model routed an nlml_hessian_vector request to the
+    /// finite_difference path (a fit of an objective without the product,
+    /// a tie screen or a stationarity check), each logged at report level 1.
+    [[nodiscard]] int nlmlHessianVectorFallbacks() const noexcept
+    {
+        return nlml_hessian_vector_fallbacks_;
+    }
+    /// Counts and logs one such routing: `where` took the finite_difference
+    /// path because of `why`.
+    void noteNlmlHessianVectorFallback(const char* where, const char* why);
 
     /// Rows the hyperparameter optimizer fits on: the farthest-point
     /// subset of this many rows (plus the latest points) when the training
@@ -2306,6 +2365,17 @@ public:
     [[nodiscard]] bool wallClockLimitReached() const
     {
         return optimizationDeadlineReached(wall_clock_limit_, backend_context_);
+    }
+    void setResidualDiagonalCorrectionForTesting(bool use, double eps) noexcept
+    {
+        use_correction_ = use;
+        correction_eps_ = eps;
+    }
+    /// Makes evaluateNlmlHessianVector fail while
+    /// exactNlmlHessianVectorAvailable() stays true.
+    void setNlmlHessianVectorFailureForTesting(bool fail) noexcept
+    {
+        fail_nlml_hessian_vector_for_testing_ = fail;
     }
     void setScgDampingLimitForTesting(double limit) noexcept
     {
@@ -3585,6 +3655,26 @@ public:
         const TrainingKernelGeometry* training_geom = nullptr);
 
     /**
+     * @brief Exact Hessian-vector product of the negative log marginal
+     *        likelihood, including the covariance-function prior.
+     *
+     * H v = d/deps grad NLML(theta + eps v) at eps = 0. The data term is
+     * contracted from the cached inverse, alpha = K^{-1} y, and the kernel
+     * derivatives already used by the analytic gradient. beta = K^{-1}(D alpha)
+     * is the only new triangular solve. The MAP penalty is not included.
+     *
+     * Returns false when exactNlmlHessianVectorAvailable() is false, for a
+     * missing factor, an HS-SVD Q-form objective, or a failed derivative
+     * assembly. The nlml_hessian_vector curvature mode then takes the
+     * finite_difference path, logged and counted.
+     */
+    bool evaluateNlmlHessianVector(
+        const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+        const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& product,
+        const TrainingKernelGeometry* training_geom = nullptr);
+
+    /**
      * @brief Assemble the full p x p observed-information Hessian of the
      *        negative log marginal likelihood at the current hyperparameters.
      *
@@ -4004,6 +4094,11 @@ private:
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;
     LengthScaleTies length_scale_ties_;
     bool use_length_scale_ties_ = true;
+    int last_tie_screen_probes_ = 0;
+    bool last_tie_screen_hessian_vector_ = false;
+    std::vector<double> last_tie_screen_curvatures_;
+    int nlml_hessian_vector_fallbacks_ = 0;
+    bool fail_nlml_hessian_vector_for_testing_ = false;
     // Only a tied objective may request group contractions. Release
     // screening requires every fine-coordinate derivative separately.
     bool tied_length_scale_gradient_ = false;

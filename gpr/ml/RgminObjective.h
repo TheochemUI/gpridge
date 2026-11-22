@@ -24,6 +24,7 @@
 
 #include "../../structures/Structures.h"
 #include "MapObjective.h"
+#include "NlmlCurvature.h"
 #include "PhaseTimers.h"
 #include "RgminAbi.h"
 
@@ -101,6 +102,9 @@ struct RgminNlmlCtx {
         }
     };
     bool trace_evaluations = false;
+    /// Set once the NLML Hessian-vector curvature callback has declined;
+    /// rgmin then probes the gradient for every later curvature.
+    bool hessian_vector_fallback = false;
     RgminCallbackFailure failure;
 
     RgminNlmlCtx(const gpr::EigenMatrix& positions,
@@ -405,6 +409,41 @@ rgmin_status_t rgminCurv(void* user, const DLManagedTensorVersioned* x,
         }
         *curv_out =
             exact + mapPenaltyDirectionalCurvature(w, dir, ctx->map_cfg);
+        return RGMIN_SUCCESS;
+    } catch (...) {
+        return ctx->captureCallbackError("curvature");
+    }
+}
+
+/// Curvature of the nlml_hessian_vector mode: d^T H d from the holder's exact
+/// NLML Hessian-vector product plus the MAP penalty. A product that fails or
+/// is not finite sets hessian_vector_fallback and answers RGMIN_UNAVAILABLE,
+/// for this and every later direction; rgmin then takes the curvature from
+/// its finite-difference probe, the finite_difference mode's path. An
+/// exception from the holder fails the context as in rgminCurv.
+template <typename Ctx>
+rgmin_status_t rgminNlmlHessianVectorCurv(void* user,
+                                          const DLManagedTensorVersioned* x,
+                                          const DLManagedTensorVersioned* d,
+                                          double* curv_out) noexcept
+{
+    auto* ctx = static_cast<Ctx*>(user);
+    *curv_out = std::numeric_limits<double>::quiet_NaN();
+    if (ctx->failure.failed()) return RGMIN_INTERNAL_ERROR;
+    if (ctx->hessian_vector_fallback) return RGMIN_UNAVAILABLE;
+    try {
+        const Eigen::VectorXd w = tensorToVec(x);
+        const Eigen::VectorXd dir = tensorToVec(d);
+        double exact = std::numeric_limits<double>::quiet_NaN();
+        const bool product = holderNlmlDirectionalCurvature(
+            ctx->holder, ctx->x_ind, ctx->x, ctx->y, dir, exact);
+        const double curvature =
+            exact + mapPenaltyDirectionalCurvature(w, dir, ctx->map_cfg);
+        if (!product || !std::isfinite(curvature)) {
+            ctx->hessian_vector_fallback = true;
+            return RGMIN_UNAVAILABLE;
+        }
+        *curv_out = curvature;
         return RGMIN_SUCCESS;
     } catch (...) {
         return ctx->captureCallbackError("curvature");

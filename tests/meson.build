@@ -2160,6 +2160,23 @@ test(
     timeout: 180,
 )
 
+nlml_hvp_test = executable(
+    'test_nlml_hessian_vector',
+    files('gpr/ml/NlmlHessianVectorTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_nlml_hessian_vector',
+    nlml_hvp_test,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 180,
+)
+
 # Tests that run full GP/TP optimization (slow in debug, need extended timeout)
 foreach slow_test : [
     [
