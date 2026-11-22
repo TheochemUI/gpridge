@@ -571,6 +571,35 @@ TEST(HssvdCholeskyAgreement, LaplaceMeanHessianDoesNotDifferenceThePotential)
     }
 }
 
+TEST(HssvdCholeskyAgreement, LaplaceMixtureWithoutAFactorRefusesTheHessian)
+{
+    auto cfg = twoAtomConfig();
+    gpr::GaussianProcessRegression gp;
+    configure(gp, trainingSet(), cfg, /*hssvd=*/false);
+    gp.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    const auto query = queryAt(2.5);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6);
+    direction(3) = 1.0;
+    Eigen::VectorXd action;
+    ASSERT_TRUE(
+        gp.calculateMeanHessianVectorDispatched(query, direction, action));
+    ASSERT_EQ(action.size(), 6);
+
+    // No rank contracts a factor, so the reduced status stays 0. A zero
+    // product must not be reported as the mixture Hessian, and the stencil
+    // does not replace a refused mixture.
+    ASSERT_TRUE(gp.disableLaplaceFactorsForTesting());
+    action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(
+        gp.calculateMeanHessianVectorDispatched(query, direction, action));
+    EXPECT_EQ(action.size(), 0);
+    const auto prepared = gp.prepareMeanHessian(query);
+    ASSERT_TRUE(prepared);
+    action = Eigen::VectorXd::Constant(6, 8.0);
+    EXPECT_FALSE(prepared(direction, action));
+    EXPECT_EQ(action.size(), 0);
+}
+
 TEST(HssvdCholeskyAgreement, LaplaceMeanHessianMatchesRichardson)
 {
     for (const bool hssvd: {false, true}) {
