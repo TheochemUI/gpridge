@@ -70,7 +70,9 @@ def _initial_band():
     """Initial path of a C API search; its initializer reads the request."""
     pot = gpr_optim.from_rgpot(_lj_force)
     config = _standard_config(max_outer_iter=0, use_idpp=True, n_atoms=N_ATOMS)
-    result = core.neb_search_potential(pot, Z, BOX, REACTANT, PRODUCT, N_INTERIOR, config)
+    result = core.neb_search_potential(
+        pot, Z, BOX, REACTANT, PRODUCT, N_INTERIOR, config
+    )
     return np.array(result.image_energies())
 
 
