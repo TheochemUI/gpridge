@@ -75,7 +75,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 15
+#define GPR_C_ABI_MINOR 16
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -844,7 +844,10 @@ typedef struct {
     double max_move;        /**< Per-atom step cap. Default: 0.2 */
     int steps;              /**< Outer-iteration budget. Default: 1000 */
     int climb;              /**< 1: the highest image climbs. Default: 1 */
-    int initial;            /**< gpr_periodic_band_initial_t. Default: linear */
+    int initial; /**< gpr_periodic_band_initial_t. Default: linear. SIDPP
+                    builds the sequential IDPP path. This explicit choice
+                    takes precedence over a pending gpr_neb_request_sidpp
+                    request. */
     unsigned int seed;      /**< Default: 42 */
     int verbose;            /**< Default: 0 */
     int convergence_norm;   /**< -1, or a gpr_conv_norm_t. Default: -1 */
@@ -862,6 +865,15 @@ gpr_periodic_band_config_t gpr_periodic_band_config_defaults(void);
  * gpr_local_band_config_t::force_stop_certificate.
  */
 int gpr_neb_request_index_certificate(int enable, double step);
+
+/**
+ * @brief Select the IDPP initializer for the next NEB search on this thread
+ * (ABI 1.16). enable 1 selects SIDPP and enable 0 selects classic IDPP.
+ * SIDPP is the library default. The request is consumed by that search,
+ * including when validation rejects the search. For periodic-band searches,
+ * the explicit gpr_periodic_band_config_t::initial choice takes precedence.
+ */
+int gpr_neb_request_sidpp(int enable);
 
 /**
  * @brief Minimizer configuration.

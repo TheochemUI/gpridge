@@ -2478,6 +2478,14 @@ static SEXP gpridge_neb_request_index_certificate(SEXP enable, SEXP step)
     return R_NilValue;
 }
 
+static SEXP gpridge_neb_request_sidpp(SEXP enable)
+{
+    int flag = Rf_asLogical(enable) ? 1 : 0;
+    int status = gpr_neb_request_sidpp(flag);
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_neb_search_potential(SEXP pot, SEXP atomic_numbers,
                                          SEXP box, SEXP reactant, SEXP product,
                                          SEXP n_images, SEXP mode,
@@ -2845,6 +2853,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_oracle_leps", (DL_FUNC)&gpridge_oracle_leps, 1},
     {"gpridge_neb_request_index_certificate",
      (DL_FUNC)&gpridge_neb_request_index_certificate, 2},
+    {"gpridge_neb_request_sidpp", (DL_FUNC)&gpridge_neb_request_sidpp, 1},
     {"gpridge_neb_search", (DL_FUNC)&gpridge_neb_search, 8},
     {"gpridge_neb_search_potential", (DL_FUNC)&gpridge_neb_search_potential,
      10},

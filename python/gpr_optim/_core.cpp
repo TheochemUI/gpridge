@@ -3691,6 +3691,16 @@ NB_MODULE(_core, m) {
       "band.");
 
   m.def(
+      "neb_request_sidpp",
+      [](bool enable) {
+        const int rc = gpr_neb_request_sidpp(enable ? 1 : 0);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "enable"_a,
+      "Select SIDPP or classic IDPP for the next NEB search on this thread.");
+
+  m.def(
       "neb_search_potential",
       [](pot::PotentialWrapper &potential,
          nb::ndarray<const int, nb::numpy> atomic_numbers,

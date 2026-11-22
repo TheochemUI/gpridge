@@ -1188,6 +1188,10 @@ pub fn neb_request_index_certificate(enable: bool, step: f64) -> Result<()> {
     check(unsafe { raw::gpr_neb_request_index_certificate(if enable { 1 } else { 0 }, step) })
 }
 
+pub fn neb_request_sidpp(enable: bool) -> Result<()> {
+    check(unsafe { raw::gpr_neb_request_sidpp(if enable { 1 } else { 0 }) })
+}
+
 pub fn dimer_search_report(
     pot: &Potential,
     atoms: &Atoms,
