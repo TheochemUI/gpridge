@@ -36,6 +36,7 @@
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/neb_request.hpp"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
 #include "gpr/ml/ARDGridSearch.h"
@@ -3688,7 +3689,9 @@ NB_MODULE(_core, m) {
       },
       "enable"_a, "step"_a = 0.0,
       "Request that the next NEB search on this thread certify the stopped "
-      "band.");
+      "band.\n\n"
+      "On the periodic band searches a nonzero step takes precedence over\n"
+      "LocalBandConfig.certificate_step.");
 
   m.def(
       "neb_request_sidpp",
@@ -3698,7 +3701,11 @@ NB_MODULE(_core, m) {
           raise_for_c_status(rc);
       },
       "enable"_a,
-      "Select SIDPP or classic IDPP for the next NEB search on this thread.");
+      "Select SIDPP or classic IDPP for the next NEB search on this thread.\n\n"
+      "The periodic band searches take the initializer from\n"
+      "PeriodicBandConfig.initial alone, so the request has no effect on\n"
+      "them. gp_neb and run_ocineb take theirs from GPNEBConfig.use_sidpp;\n"
+      "they discard a pending SIDPP request.");
 
   m.def(
       "neb_search_potential",
@@ -4097,6 +4104,10 @@ NB_MODULE(_core, m) {
          const Eigen::VectorXd &final_state, int n_images,
          gpr::neb::GPNEBConfig config, nb::object gp_params,
          nb::object atoms_config, nb::object policy) -> gpr::neb::GPNEBResult {
+        // The settings come from `config`. A SIDPP request left pending by
+        // neb_request_sidpp belongs to a C-API search and must not reach the
+        // next one.
+        const gpr::capi::detail::NebRequestScope request_scope;
         // Synthesize gp_setup callback when params + atoms_config
         // are supplied; required for the GP-OIE branch to build its
         // internal surrogate.
@@ -4246,6 +4257,7 @@ NB_MODULE(_core, m) {
          gpr::neb::GPNEBConfig config, gpr::neb::OCINEBConfig oci_config,
          nb::object gp_params, nb::object atoms_config,
          nb::object policy) -> gpr::neb::OCINEBResult {
+        const gpr::capi::detail::NebRequestScope request_scope;
         // gp_setup callback: required for the GP-OIE branch and
         // for the OCINEB dimer to build the per-image surrogate.
         if (!gp_params.is_none() && !atoms_config.is_none()) {
