@@ -2484,31 +2484,62 @@ catch2_dep = dependency(
     required: false,
 )
 if catch2_dep.found()
+    # mpmath belongs to test_stable_basis_nd. test_lowrank_solve does not
+    # use it. Without the module, configure still registers the test and
+    # says so; the test then runs and fails because GPR_MPMATH_PYTHON is
+    # unset. It is not skipped.
     mpmath_python = import('python').find_installation(
         'python3',
         modules: ['mpmath'],
-        required: true,
+        required: false,
     )
-    test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
-    foreach c2 : [
-        ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
-        ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp')],
-    ]
-        test(
-            c2.get(0),
-            executable(
-                c2.get(0),
-                sources: [c2.get(1)],
-                dependencies: [gpr_optim_deps, catch2_dep],
-                include_directories: gpr_optim_incdirs,
-                link_with: libgpr_optim,
-                cpp_args: test_args,
-                link_language: 'cpp',
-            ),
-            workdir: meson.project_source_root(),
-            env: test_env,
+    stable_basis_nd_env = environment(test_thread_env)
+    stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
+    if conda_prefix != ''
+        stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    if compiler_runtime_dir != ''
+        stable_basis_nd_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
+    endif
+    if mpmath_python.found()
+        stable_basis_nd_env.set(
+            'GPR_MPMATH_PYTHON',
+            mpmath_python.full_path(),
         )
-    endforeach
+    else
+        warning(
+            'test_stable_basis_nd needs a Python 3 with the mpmath module. '
+            + 'None was found, so GPR_MPMATH_PYTHON is unset and that test will fail.',
+        )
+    endif
+    test(
+        'test_stable_basis_nd',
+        executable(
+            'test_stable_basis_nd',
+            sources: [files('gpr/ml/gp/StableBasisNDTest.cpp')],
+            dependencies: [gpr_optim_deps, catch2_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: stable_basis_nd_env,
+    )
+    test(
+        'test_lowrank_solve',
+        executable(
+            'test_lowrank_solve',
+            sources: [files('gpr/ml/gp/LowRankSolveTest.cpp')],
+            dependencies: [gpr_optim_deps, catch2_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
 endif
 
 if get_option('use_chemfiles')

@@ -101,8 +101,11 @@ The base symbols are =rgpot_engine_abi_version=, =_available=, =_create=,
 also exports =rgpot_engine_abi_stamp=, which returns ABI 1.5, layout
 revision 1, the stamp of the header copy (=RgpotEngineAbiStamp.cc=). The
 engine loader of the pinned rgpot reads that fifth symbol. It accepts major 1
-and layout revision 1 when the plugin minor is at most the host minor (5), and
-refuses a library without the symbol, which it reads as 1.0, layout revision 1.
+and layout revision 1 when the plugin minor is at most the host minor (5). A
+library without the symbol is served as 1.0, layout revision 1, without the
+later optional symbols. A newer minor, for example "engine ABI stamp 1.6
+(layout 1) cannot serve host stamp 1.5 (layout 1)", or a different major or
+layout, is refused.
 =GprEngineLoaderContractTest.cpp= fails when the library drops one of the
 five symbols or reports another stamp.
 =_force_batch=, =_model_state=, =_set_callbacks=, =_hint= and
