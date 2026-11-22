@@ -562,7 +562,7 @@ non-standard exception, whose messages are fixed.
 =std::out_of_range=, =std::logic_error= and every other class not listed
 above. No exception maps to =GPR_ERR_NULL_HANDLE=, =GPR_ERR_NOT_TRAINED= or
 =GPR_ERR_ABI=; the functions return those directly after their own checks.
-=GPR_ERR_UNSUPPORTED= is also a direct return everywhere except in the two
+=GPR_ERR_UNSUPPORTED= is also a direct return everywhere except in the six
 functions listed below, which turn a caught exception into it. An oracle
 failure is a C callback that writes a non-finite value. The adapter throws a
 =std::runtime_error= and sets a flag (=throw_oracle_failure=).
@@ -582,13 +582,14 @@ that the covariance did not factor at the hyperparameters the call uses.
 way, as when every optimizer trial failed. Either way the model keeps its
 previous state.
 
-Five status functions have a =try= block of their own ahead of the common
+Nine functions have a =try= block of their own ahead of the common
 handler. Each catches the types in its row, in the order shown, and returns
 the status with the exception's =what()= as the message. An exception that
 it does not catch, including one that is not derived from =std::exception=,
 leaves the block and reaches the common handler, so it follows the table
-above. None of the five consults the oracle mark: a fit, a factor, a library
-load or a package check does not run through the search wrapper.
+above. None of the nine consults the oracle mark: a fit, a factor, a library
+load, a package check or a Bayesian quadrature call does not run through the
+search wrapper.
 
 | Function (the =catch= that returns the status) | Catches | Status |
 |-----------------------------------------+---------+--------|
@@ -596,6 +597,8 @@ load or a package check does not run through the search wrapper.
 | =gpr_model_predict_energy_variance_interval= | any other =std::exception=, including =std::bad_alloc=, =std::length_error= and =std::invalid_argument= | =GPR_ERR_INTERNAL= |
 | =gpr_model_train_marginal_likelihood_checked=, its =catch (const std::runtime_error&)= around =optimizeMarginalLikelihood= | =std::runtime_error= and every class derived from it | =GPR_ERR_OPTIMIZER= |
 | =gpr_model_get_noise_floor_report=, its =catch (const std::runtime_error&)= around =tryBorderedNoiseReport= | =std::runtime_error= and every class derived from it | =GPR_ERR_CHOLESKY= |
+| =gpr_bq_create= and =gpr_bq_reset= | =std::domain_error= | =GPR_ERR_UNSUPPORTED= |
+| =gpr_bq_integrate_measure_checked= and =gpr_bq_integrate_uncertainty_checked= | =std::domain_error= | =GPR_ERR_UNSUPPORTED= |
 | =gpr_set_training_product= catch block | =std::invalid_argument=, =std::length_error= and =std::bad_alloc=: rethrown to the common handler, which gives =GPR_ERR_INVALID_ARG=, =GPR_ERR_SIZE_LIMIT= and =GPR_ERR_ALLOC= | as the table above |
 | =gpr_set_training_product= | any other =std::exception=, including =std::runtime_error=, =std::domain_error= and =std::out_of_range= | =GPR_ERR_UNSUPPORTED= |
 | =gpr_check_model_package= catch block | =std::bad_alloc=: rethrown to the common handler | =GPR_ERR_ALLOC= |
