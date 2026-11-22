@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #if defined(_OPENMP)
@@ -88,6 +90,15 @@ std::string describeStatus(const std::string& library, int status)
     return library + ": engine evaluation " +
            (status < 0 ? "failed fatally" : "failed at this input") +
            " (status " + std::to_string(status) + ")";
+}
+
+double forceVarianceToRms(const std::string& library, double variance)
+{
+    if (!std::isfinite(variance) || variance < 0.0) {
+        throw std::domain_error(library +
+                                ": engine reported an invalid force variance");
+    }
+    return std::sqrt(variance);
 }
 
 }  // namespace
@@ -293,14 +304,17 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             }
             // The engine reports one variance scalar; the host's channel for
             // an oracle's own uncertainty is the force noise.
+            const double force_noise =
+                forceVarianceToRms(engine->library(), variance);
             if (energy_noise_rms) *energy_noise_rms = 0.0;
-            if (force_noise_rms) *force_noise_rms = variance;
+            if (force_noise_rms) *force_noise_rms = force_noise;
         });
     if (engine->hasBatch()) {
         wrapper.setForceBatch([engine](long n, std::size_t systems,
                                        const double* positions,
                                        const int* atomic_nrs, double* forces,
-                                       double* energies, double* variances,
+                                       double* energies,
+                                       double* force_noise_rms,
                                        const double* box) {
             // The host's batch surface shares one box; the engine takes one
             // per system.
@@ -308,14 +322,18 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             for (std::size_t s = 0; s < systems; ++s) {
                 std::copy(box, box + 9, boxes.begin() + 9 * s);
             }
-            // The engine's variance is the host's force noise channel, as
-            // in the single call above.
+            std::vector<double> variances(systems);
             const int status = engine->forceBatch(
                 static_cast<long>(systems), n, positions, atomic_nrs,
-                boxes.data(), forces, energies, variances);
+                boxes.data(), forces, energies, variances.data());
             if (status != 0) {
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));
+            }
+            for (std::size_t s = 0; s < systems; ++s) {
+                const double rms =
+                    forceVarianceToRms(engine->library(), variances[s]);
+                if (force_noise_rms) force_noise_rms[s] = rms;
             }
         });
     }
