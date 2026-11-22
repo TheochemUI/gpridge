@@ -358,6 +358,36 @@ fortran_capi_parity_test = executable(
 )
 test('test_fortran_capi_parity', fortran_capi_parity_test, env: test_env, timeout: 300)
 
+fortran_bq_test = executable(
+    'test_fortran_bayesian_quadrature',
+    files('../fortran/gpr_optim.f90', 'fortran/BayesianQuadratureTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_bayesian_quadrature',
+    fortran_bq_test,
+    env: test_env,
+    timeout: 300,
+)
+
+fortran_bq_coverage_test = executable(
+    'test_fortran_bayesian_quadrature_coverage',
+    files('../fortran/gpr_optim.f90', 'fortran/BayesianQuadratureCoverageTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpr_optim,
+)
+test(
+    'test_fortran_bayesian_quadrature_coverage',
+    fortran_bq_coverage_test,
+    env: test_env,
+    timeout: 300,
+)
+
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
 add_languages('c', required: true)
@@ -375,6 +405,21 @@ capi_c99_test = executable(
     build_rpath: env_libdir,
 )
 test('test_capi_c99', capi_c99_test, env: test_env, timeout: 300)
+
+capi_c99_bq_test = executable(
+    'test_capi_c99_bq',
+    files('capi/CapiC99BqTest.c'),
+    dependencies: gpr_optim_dep.partial_dependency(
+        includes: true,
+        links: true,
+        link_args: true,
+    ),
+    c_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+    override_options: ['c_std=c99'],
+    link_language: 'cpp',
+    build_rpath: env_libdir,
+)
+test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 
 # The rest of the C surface, and the GP-accelerated NEB entry points.
 foreach _capi_c : [
@@ -502,6 +547,7 @@ if get_option('do_install')
     if compiler_runtime_dir != ''
         cinstall_env.set('GPR_COMPILER_RUNTIME_DIR', compiler_runtime_dir)
     endif
+    cinstall_env.set('CC', ' '.join(meson.get_compiler('c').cmd_array()))
     cinstall_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
     cinstall_env.set('FC', ' '.join(meson.get_compiler('fortran').cmd_array()))
     test(
@@ -1006,6 +1052,9 @@ test_array = [  #
     ['test_slice_sampler', files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_psis_laplace', files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
     ['test_capi_uq_dispatch', files('gpr/capi/CapiUqDispatchTest.cpp')],
+    ['test_capi_bq', files('gpr/capi/CapiBqTest.cpp')],
+    ['test_capi_bq_coverage', files('gpr/capi/CapiBqCoverageTest.cpp')],
+    ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     [
@@ -1065,6 +1114,34 @@ test_array = [  #
     ],
     ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
+    [
+        'test_bayesian_quadrature_kernel',
+        files('gpr/bo/BayesianQuadratureKernelTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_convergence',
+        files('gpr/bo/BayesianQuadratureConvergenceTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_calibration',
+        files('gpr/bo/BayesianQuadratureCalibrationTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_bounds',
+        files('gpr/bo/BayesianQuadratureBoundsTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_measures',
+        files('gpr/bo/BayesianQuadratureMeasuresTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_basis',
+        files('gpr/bo/BayesianQuadratureBasisTest.cpp'),
+    ],
+    [
+        'test_bayesian_quadrature_hyper_state',
+        files('gpr/bo/BayesianQuadratureHyperStateTest.cpp'),
+    ],
     ['test_radial_derivative', files('gpr/bo/RadialDerivativeTest.cpp')],
     ['test_radial_expression', files('gpr/bo/RadialExpressionTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
@@ -2867,6 +2944,14 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'check_bindings_parity.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_binding_abi_generation',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'sync_binding_abi.py',
         ],
         workdir: meson.project_source_root(),
     )

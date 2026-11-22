@@ -69,7 +69,7 @@ TEST(GradientExactnessTest, MovingPairtypeDerivativeMatchesScalarFormula)
         x1(row, 0) = 0.31 + t;
         x1(row, 1) = -0.42 + 0.5 * t;
         x1(row, 2) = 0.73 - 0.25 * t;
-        x1(row, 3) = 1.18 - 0.3 * t;
+        x1(row, 3) = 118.0 / 100.0 - 0.3 * t;
         x1(row, 4) = 0.22 + 0.7 * t;
         x1(row, 5) = -0.57 + 0.4 * t;
     }

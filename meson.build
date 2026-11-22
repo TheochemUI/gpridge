@@ -62,6 +62,20 @@ gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
 
+c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h'
+c_abi_major = ''
+c_abi_minor = ''
+foreach line : fs.read(c_abi_header).split('\n')
+    if line.startswith('#define GPR_C_ABI_MAJOR ')
+        c_abi_major = line.split(' ')[2].strip()
+    elif line.startswith('#define GPR_C_ABI_MINOR ')
+        c_abi_minor = line.split(' ')[2].strip()
+    endif
+endforeach
+if c_abi_major == '' or c_abi_minor == ''
+    error('cannot derive the C ABI version from ' + c_abi_header)
+endif
+
 if get_option('enzyme') == 'auto'
     enzyme_dep = dependency('enzyme', required: false)
     if enzyme_dep.found()
@@ -724,6 +738,7 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/bo/BayesianQuadrature.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
     'gpr/quantum/ArcTailOptimizer.cpp',
@@ -2301,8 +2316,6 @@ endif
 # find_package(gpr_optim) follows a staged or relocated prefix.
 gpr_optim_pc = disabler()
 gpr_optim_cmake = disabler()
-c_abi_major = 1
-c_abi_minor = 16
 if get_option('do_install')
     gpr_optim_pc = custom_target(
         'gpr_optim-pc',
@@ -2323,9 +2336,9 @@ if get_option('do_install')
             '--requires=' + minimage_pc_requires,
             '--extra-libs=' + minimage_pc_libs,
             '--variable',
-            'c_abi_major=' + c_abi_major.to_string(),
+            'c_abi_major=' + c_abi_major,
             '--variable',
-            'c_abi_minor=' + c_abi_minor.to_string(),
+            'c_abi_minor=' + c_abi_minor,
             '--variable',
             'homepage_url=https://theochemui.github.io/gpridge/',
             '--variable',
@@ -2360,9 +2373,9 @@ if get_option('do_install')
             '--version',
             meson.project_version(),
             '--abi-major',
-            c_abi_major.to_string(),
+            c_abi_major,
             '--abi-minor',
-            c_abi_minor.to_string(),
+            c_abi_minor,
             '--sanitize',
             get_option('b_sanitize'),
             '--cxx-runtime',
@@ -2646,6 +2659,14 @@ if get_option('with_tests')
             args: [c_reference_check, '--self-test'],
             suite: 'docs',
         )
+        # Every gpr_bq_* function is called by a test in C and in each
+        # binding that wraps it.
+        test(
+            'bq_api_test_coverage',
+            find_program('python3'),
+            args: [meson.project_source_root() / 'scripts/check_bq_test_coverage.py'],
+            suite: 'docs',
+        )
     endif
 
     run_command(
@@ -2762,6 +2783,8 @@ if get_option('do_install')
             'ProblemSetUp.inl',
         ],
         'gpr/bo': [
+            'BayesianQuadrature.h',
+            'BayesianQuadratureMoments.h',
             'ExpectedImprovement.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',

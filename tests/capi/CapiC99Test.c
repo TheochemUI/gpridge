@@ -242,6 +242,37 @@ static void test_minimize_oracle_failure(void)
     gpr_atoms_destroy(atoms);
 }
 
+static void test_bayesian_quadrature(void)
+{
+    const double points[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
+    const double values[5] = {0.0, 0.1875, 0.25, 0.1875, 0.0};
+    const double noise[5] = {0.0, 1e-4, 2e-4, 1e-4, 0.0};
+    const double lower = 0.0;
+    const double uppers[3] = {0.25, 0.75, 1.0};
+    double means[3] = {0.0, 0.0, 0.0};
+    double covariance[9] = {0.0};
+    double draws1[12], draws2[12];
+    gpr_bq_config_t config = gpr_bq_config_defaults();
+    gpr_bq_t bq;
+
+    CHECK(config.use_prior_mean == 1);
+    bq = gpr_bq_create(&config);
+    CHECK(bq != NULL);
+    CHECK(gpr_bq_train_checked(bq, points, 5, values, 5, noise, 5, 5, 1) ==
+          GPR_SUCCESS);
+    CHECK(gpr_bq_integrate_cumulative_checked(bq, &lower, 1, uppers, 3, 3, 1,
+                                              means, 3, covariance,
+                                              9) == GPR_SUCCESS);
+    CHECK(gpr_bq_sample_cumulative_checked(bq, &lower, 1, uppers, 3, 3, 1, 4,
+                                           UINT64_C(0x7182), draws1,
+                                           12) == GPR_SUCCESS);
+    CHECK(gpr_bq_sample_cumulative_checked(bq, &lower, 1, uppers, 3, 3, 1, 4,
+                                           UINT64_C(0x7182), draws2,
+                                           12) == GPR_SUCCESS);
+    CHECK(memcmp(draws1, draws2, sizeof draws1) == 0);
+    gpr_bq_destroy(bq);
+}
+
 int main(void)
 {
     test_version_and_abi();
@@ -250,6 +281,7 @@ int main(void)
     test_null_oracle_adapters();
     test_oracle_failure();
     test_minimize_oracle_failure();
+    test_bayesian_quadrature();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
 }
