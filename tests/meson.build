@@ -2688,6 +2688,22 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
+        'test_check_gprd_rpath',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_check_gprd_rpath.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_build_slate_prefix',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'test_build_slate_prefix.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
         'test_strip_openblas_needed',
         python_for_checks,
         args: [
