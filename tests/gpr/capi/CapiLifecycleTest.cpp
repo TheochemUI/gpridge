@@ -12,12 +12,14 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "../ml/gp/BorderedCertificateEnvelope.h"
 #include "../ml/gp/MpmathSpectrumFloor.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/capi/gpr_optim_c.h"
@@ -888,6 +890,9 @@ struct LjSubFloor {
                           0.0, 0.0, 0.0, 1.4, 0.1,  0.0};
     MpmathSpectrumFloor spectrum{};
     double physical_scale = 1.0;
+    // Bounds on the certificate gap in the physical frame from the native
+    // model's stored kernel and its mpmath spectrum.
+    gpr_test::CertificateGapEnvelope gap_envelope{};
 
     ~LjSubFloor()
     {
@@ -976,6 +981,10 @@ LjSubFloor trainLjSubFloor()
     native.setHyperparameters(observations, geometry);
     native.optimize(observations);
     trained.physical_scale = native.outputScale() * native.outputScale();
+    const gpr::StableBasisND& basis = native.hssvdBasisForTesting();
+    trained.gap_envelope = gpr_test::certificateGapEnvelope(
+        gpr_test::mpmathKernelSpectrum(basis.borderedKernelForTesting()),
+        basis.borderedAssemblyErrorForTesting(), trained.physical_scale);
 
     gpr::EigenMatrix signal;
     native.evaluateTrainingCovarianceMatrix(native.getRMatrix(),
@@ -1005,10 +1014,8 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     const double floor_tol =
         spectrumFloorTolerance(trained.spectrum) * trained.physical_scale;
     const double floor = trained.spectrum.floor * trained.physical_scale;
-    // Outward rounding of eps_K. lambda_min_cert is 0, so the gap is that
-    // rounding, in the physical output frame. The band is the mpmath floor
-    // tolerance in the same frame.
-    const double eps_k = 0x1.a2d364f354ef6p-42;
+    // The gap in the physical output frame, sound for the native kernel and
+    // within the resolution of its binary64 eigenpairs.
 
     gpr_noise_floor_report_t noise;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &noise),
@@ -1020,7 +1027,11 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     EXPECT_EQ(noise.sigma2_interval, noise.sigma2_floored);
     EXPECT_EQ(noise.certified, 0);
     EXPECT_NEAR(noise.sigma2_floored, floor, floor_tol);
-    EXPECT_NEAR(noise.certificate_gap, eps_k, floor_tol);
+    EXPECT_TRUE(gpr_test::envelopeContains(
+        trained.gap_envelope, gpr_test::toEnvelope(noise.certificate_gap)))
+        << std::setprecision(17) << "gap " << noise.certificate_gap << " in ["
+        << static_cast<double>(trained.gap_envelope.lower) << ", "
+        << static_cast<double>(trained.gap_envelope.upper) << "]";
     gpr_noise_floor_report_t again;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &again),
               GPR_SUCCESS);
@@ -1071,7 +1082,7 @@ TEST(CapiIntervalFloor, SubFloorNoiseTrainsThenCertifies)
     EXPECT_EQ(analytic_noise.floor_active, 1);
     EXPECT_EQ(analytic_noise.certified, 0);
     EXPECT_EQ(analytic_noise.sigma2_floored, noise.sigma2_floored);
-    EXPECT_NEAR(analytic_noise.certificate_gap, eps_k, floor_tol);
+    EXPECT_EQ(analytic_noise.certificate_gap, noise.certificate_gap);
     gpr_model_destroy(analytic);
 
     gpr_noise_floor_report_t untouched = {-1.0, -1.0, -1.0, -1.0, -1, -1};
@@ -1100,10 +1111,14 @@ TEST(CapiIntervalFloor, SupraGapNoiseCertifies)
               GPR_SUCCESS)
         << gpr_last_error();
     EXPECT_EQ(noise.certified, 0);
-    const double above =
-        std::max(noise.sigma2_floored,
-                 std::nextafter(noise.certificate_gap,
-                                std::numeric_limits<double>::infinity()));
+    // The reported noise is rounded down and the gap rounded up when scaled
+    // by the output-scale enclosure, one binary64 step each, plus one for the
+    // strict inequality: the noise that certifies lies three steps above the
+    // reported gap.
+    double above = noise.certificate_gap;
+    for (int step = 0; step < 3; ++step)
+        above = std::nextafter(above, std::numeric_limits<double>::infinity());
+    above = std::max(noise.sigma2_floored, above);
     ASSERT_EQ(gpr_model_set_sigma2(trained.model, above), GPR_SUCCESS);
     gpr_noise_floor_report_t set;
     ASSERT_EQ(gpr_model_get_noise_floor_report(trained.model, &set),

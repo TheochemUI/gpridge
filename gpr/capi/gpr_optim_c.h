@@ -1495,7 +1495,9 @@ typedef struct gpr_noise_floor_report {
  *
  * Requires the model the interval supports: a trained exact-kernel HS-SVD MAP
  * model. Other models return GPR_ERR_UNSUPPORTED and leave *out untouched; a
- * factor that cannot be built returns GPR_ERR_CHOLESKY. Builds the same
+ * factor that cannot be built returns GPR_ERR_CHOLESKY. An output scale that
+ * is not 1 (normalization disabled) and not finite and positive with a normal
+ * binary64 square returns GPR_ERR_INVALID_ARG. Builds the same
  * factor the interval uses, so a later interval call reuses it.
  */
 int gpr_model_get_noise_floor_report(gpr_model_t model,

@@ -106,7 +106,29 @@ bool workingIsFinite(T value)
 // number of arithmetic operations in that nonnegative expression; the scale
 // itself adds kDirectedScaleOps inside directedGamma.
 constexpr int kAssemblyPairOps = 1;
-constexpr int kEpsKSumOps = 4;
+// eps_K is the sum of six nonnegative contributions: the assembly error, the
+// symmetry and scale residuals, eps_pos, eps_qr and eps_bb. The sum is five
+// additions. Each contribution adds the operations it is formed with, and the
+// deepest of them decides the relative error of the whole sum, since all are
+// nonnegative:
+//   eps_pos  max_d * max_d, 1 + orth, the product with neg_eval, the sum with
+//            es_residual and the product by max_d2: 5.
+//   eps_qr   the Frobenius norm of B (one square per entry, entries - 1
+//            additions, a square root: entries + 1), the sum with qr_residual
+//            and the product with qr_residual: entries + 3.
+//   eps_bb   the squared norm of B (entries) and the product with the
+//            rounding factor of B's own entries: entries + 1.
+// When an entry of B is near underflow, formScaledFactor returns eps_bb and
+// the norm of B in eps_qr already rounded up, so these counts still cover the
+// sum. The doubling of the norm is exact and is not counted. The symmetry,
+// scale, eigen and QR residuals are bounds from frobeniusResidualUpperBound,
+// which already carries the operation depth of their own sums.
+constexpr int kEpsKSumAdditions = 5;
+constexpr int kEpsPosOps = 5;
+constexpr int kEpsQrExtraOps = 3;
+constexpr int kEpsBbExtraOps = 1;
+// B_ij = d_i v_ij sqrt(lambda_j): two products and the square root.
+constexpr int kFormedFactorEntryOps = 3;
 constexpr int kLambdaCertMulOps = 4;
 constexpr int kMuMinOps = 3;
 constexpr int kESplitQOps = 10;
@@ -168,15 +190,16 @@ Extended directedLower(Extended value, long long expression_ops)
     return (scaled > Extended(0)) ? scaled : Extended(0);
 }
 
-long long frobeniusResidualOps(Eigen::Index rank)
+// One entry of R R^T + sigma2 I - Rm^T Rm adds 2 rank products and sigma2, in
+// whatever order the product kernel uses: one rounded product and at most
+// 2 rank additions on any term.
+long long gramResidualEntryOps(Eigen::Index rank)
 {
-    if (rank <= 0) return kEpsKSumOps;
     const long long width = static_cast<long long>(rank);
     if (width > (1LL << 26))
         throw BorderedVarianceError(
             "the bordered factor order exceeds the residual operation count");
-    // Two multiply-adds per Gram entry, plus the four operations of the norm.
-    return 2 * width * width + kEpsKSumOps;
+    return 2 * width + 1;
 }
 
 double kernelAssemblyErrorBound(const Eigen::MatrixXd& kernel,
@@ -200,11 +223,27 @@ double kernelAssemblyErrorBound(const Eigen::MatrixXd& kernel,
         const Extended row_bound = inflation * row_sum;
         if (row_bound > bound) bound = row_bound;
     }
-    double rounded = static_cast<double>(bound);
-    if (static_cast<Extended>(rounded) < bound)
-        rounded =
-            std::nextafter(rounded, std::numeric_limits<double>::infinity());
-    return rounded;
+    return gpr::extended::roundUpToDouble(bound);
+}
+
+// Bound on the exact Frobenius residual of a matrix identity from the
+// residual the working type computed and the entrywise sum of absolute values
+// of the terms that formed it; see gpr::extended::frobeniusResidualUpperBound.
+// A computed residual that cancels to zero still gets a positive bound.
+template <typename Computed, typename AbsTerms>
+gpr::extended::WorkingReal certifiedResidual(const Computed& computed,
+                                             const AbsTerms& abs_terms,
+                                             long long entry_ops)
+{
+    using Extended = gpr::extended::WorkingReal;
+    const Extended bound = gpr::extended::frobeniusResidualUpperBound<Extended>(
+        computed, abs_terms, entry_ops);
+    if (!workingIsFinite(bound)) {
+        throw BorderedVarianceError(
+            "the bordered residual bound exceeds working-precision "
+            "resolution");
+    }
+    return bound;
 }
 
 void validateJointJacobians(const Eigen::MatrixXd& points,
@@ -2870,17 +2909,26 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
                                      Eigen::Index nobs)
 {
     if (Sr.size() == 0) return sigma2;
+    namespace dir = gpr::extended::directed;
     const double neps = static_cast<double>(std::max<Eigen::Index>(1, nobs)) *
                         std::numeric_limits<double>::epsilon();
     if (!(neps > 0.0 && neps < 1.0)) return sigma2;
-    const double kappa_target = 1.0 / neps;
-    const double s2_max = Sr(0) * Sr(0);  // Sr is descending
+    // f = (s2_max - kappa s2_min)/(kappa - 1) with kappa = 1/(n eps) is
+    //   f = (n eps s2_max - s2_min)/(1 - n eps).
+    // n eps is exact in binary64. The floor is a lower limit on the noise, so
+    // the stored value must not fall below f: s2_max, the product with n eps
+    // and the quotient round up, s2_min and the divisor round down, and the
+    // difference rounds up. Round-to-nearest here could store a floor below
+    // the exact value by an ulp.
+    const double s2_max = dir::mulUp(Sr(0), Sr(0));  // Sr is descending
     // The discarded observation-space complement has zero signal in the
     // retained model. Its minimum eigenvalue controls inverse conditioning.
-    const double s2_min = Sr.size() < nobs
-        ? 0.0 : Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
-    const double floor =
-        (s2_max - kappa_target * s2_min) / (kappa_target - 1.0);
+    const double s2_min =
+        Sr.size() < nobs ? 0.0
+                         : dir::mulDown(Sr(Sr.size() - 1), Sr(Sr.size() - 1));
+    const double numerator = dir::subUp(dir::mulUp(neps, s2_max), s2_min);
+    const double denominator = dir::subDown(1.0, neps);
+    const double floor = dir::divUp(numerator, denominator);
     return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
 }
 
@@ -2889,6 +2937,12 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
 double StableBasisND::conditionFlooredNoise(double sigma2) const
 {
     return conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+}
+
+double StableBasisND::conditionFlooredSigma2ForTesting(
+    const Eigen::VectorXd& singular_values, double sigma2, Eigen::Index nobs)
+{
+    return conditionFlooredSigma2(singular_values, sigma2, nobs);
 }
 
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
@@ -3004,6 +3058,7 @@ struct StableBasisND::BorderedFactorCache {
     ExtendedMatrix Q;
     ExtendedMatrix R;
     Extended eps_k = 0.0L;
+    int eps_k_ops = 0;
     Extended lambda_min_cert = 0.0L;
     Extended q_orth_res = 0.0L;
     Extended q_norm_f = 0.0L;
@@ -3085,7 +3140,13 @@ void StableBasisND::buildBorderedFactorLocked() const
                         bordered_kernel_.cast<Extended>();
                     const ExtendedMatrix sym =
                         Extended(0.5L) * (raw + raw.transpose());
-                    const Extended sym_residual = (sym - raw).norm();
+                    // Entry: raw_ij + raw_ji, the half and the subtraction.
+                    const Extended sym_residual = certifiedResidual(
+                        sym - raw,
+                        Extended(0.5L) *
+                                (raw.cwiseAbs() + raw.transpose().cwiseAbs()) +
+                            raw.cwiseAbs(),
+                        3);
 
                     ExtendedVector diag_scale(n);
                     ExtendedVector inv_scale(n);
@@ -3128,6 +3189,7 @@ void StableBasisND::buildBorderedFactorLocked() const
                             static_cast<Extended>(bordered_assembly_error_) +
                                 sym_residual,
                             kAssemblyPairOps);
+                        factor->eps_k_ops = kAssemblyPairOps;
                     } else {
                         ExtendedMatrix equilibrated = sym;
                         for (Eigen::Index i = 0; i < n; ++i) {
@@ -3145,7 +3207,17 @@ void StableBasisND::buildBorderedFactorLocked() const
                                 rescaled(i, j) *= diag_scale(i) * diag_scale(j);
                             }
                         }
-                        const Extended scale_residual = (sym - rescaled).norm();
+                        // Entry: d_i d_j, the product with the entry and the
+                        // subtraction.
+                        ExtendedMatrix rescaled_abs = equilibrated.cwiseAbs();
+                        for (Eigen::Index i = 0; i < n; ++i) {
+                            for (Eigen::Index j = 0; j < n; ++j) {
+                                rescaled_abs(i, j) *=
+                                    workingAbs(diag_scale(i) * diag_scale(j));
+                            }
+                        }
+                        const Extended scale_residual = certifiedResidual(
+                            sym - rescaled, sym.cwiseAbs() + rescaled_abs, 3);
 
                         Eigen::MatrixXd eq_double = equilibrated.cast<double>();
                         eq_double = 0.5 * (eq_double + eq_double.transpose());
@@ -3174,14 +3246,25 @@ void StableBasisND::buildBorderedFactorLocked() const
                                 "semidefinite");
                         }
 
-                        const Extended es_residual =
-                            (equilibrated - evecs_asc * evals_asc.asDiagonal() *
-                                                evecs_asc.transpose())
-                                .norm();
-                        const Extended orth_residual =
-                            (ExtendedMatrix::Identity(n, n) -
-                             evecs_asc.transpose() * evecs_asc)
-                                .norm();
+                        // Entry: V Lambda, the n products of the sum, the
+                        // subtraction. n + 2 operations in any order.
+                        const Extended es_residual = certifiedResidual(
+                            equilibrated - evecs_asc * evals_asc.asDiagonal() *
+                                               evecs_asc.transpose(),
+                            equilibrated.cwiseAbs() +
+                                evecs_asc.cwiseAbs() *
+                                    evals_asc.cwiseAbs().asDiagonal() *
+                                    evecs_asc.transpose().cwiseAbs(),
+                            static_cast<long long>(n) + 2);
+                        // Entry: the n products, the sum and the subtraction
+                        // from the identity.
+                        const Extended orth_residual = certifiedResidual(
+                            ExtendedMatrix::Identity(n, n) -
+                                evecs_asc.transpose() * evecs_asc,
+                            ExtendedMatrix::Identity(n, n) +
+                                evecs_asc.transpose().cwiseAbs() *
+                                    evecs_asc.cwiseAbs(),
+                            static_cast<long long>(n) + 1);
                         if (!(orth_residual < Extended(1)) ||
                             !workingIsFinite(es_residual) ||
                             !workingIsFinite(orth_residual)) {
@@ -3199,14 +3282,16 @@ void StableBasisND::buildBorderedFactorLocked() const
                                 "eigenvalues");
                         }
 
-                        ExtendedMatrix B(n, rk);
-                        for (Eigen::Index j = 0; j < rk; ++j) {
-                            const Eigen::Index src = n - 1 - j;
-                            const Extended s = workingSqrt(evals_asc(src));
-                            for (Eigen::Index i = 0; i < n; ++i) {
-                                B(i, j) = diag_scale(i) * evecs_asc(i, src) * s;
-                            }
+                        const gpr::extended::FormedFactor<Extended> formed =
+                            gpr::extended::formScaledFactor<Extended>(
+                                diag_scale, evecs_asc, evals_asc, rk,
+                                kFormedFactorEntryOps);
+                        if (!workingIsFinite(formed.gram_error)) {
+                            throw BorderedVarianceError(
+                                "the bordered factor entries exceed "
+                                "working-precision resolution");
                         }
+                        const ExtendedMatrix& B = formed.B;
                         Eigen::HouseholderQR<ExtendedMatrix> qr(B);
                         factor->Q =
                             qr.householderQ() * ExtendedMatrix::Identity(n, rk);
@@ -3215,11 +3300,18 @@ void StableBasisND::buildBorderedFactorLocked() const
                                 .topLeftCorner(rk, rk)
                                 .template triangularView<Eigen::Upper>();
                         factor->rk = rk;
-                        const Extended qr_residual =
-                            (B - factor->Q * factor->R).norm();
-                        factor->q_orth_res = (ExtendedMatrix::Identity(rk, rk) -
-                                              factor->Q.transpose() * factor->Q)
-                                                 .norm();
+                        const Extended qr_residual = certifiedResidual(
+                            B - factor->Q * factor->R,
+                            B.cwiseAbs() +
+                                factor->Q.cwiseAbs() * factor->R.cwiseAbs(),
+                            static_cast<long long>(rk) + 1);
+                        factor->q_orth_res = certifiedResidual(
+                            ExtendedMatrix::Identity(rk, rk) -
+                                factor->Q.transpose() * factor->Q,
+                            ExtendedMatrix::Identity(rk, rk) +
+                                factor->Q.transpose().cwiseAbs() *
+                                    factor->Q.cwiseAbs(),
+                            static_cast<long long>(n) + 1);
                         if (!(factor->q_orth_res < Extended(1)) ||
                             !workingIsFinite(qr_residual) ||
                             !workingIsFinite(factor->q_orth_res)) {
@@ -3238,16 +3330,31 @@ void StableBasisND::buildBorderedFactorLocked() const
                         const Extended eps_pos =
                             max_d2 *
                             (es_residual + (1.0L + orth_residual) * neg_eval);
+                        const long long b_entries =
+                            static_cast<long long>(B.size());
+                        if (b_entries > (1LL << 26)) {
+                            throw BorderedVarianceError(
+                                "the bordered factor exceeds the eps_K "
+                                "operation count");
+                        }
                         const Extended eps_qr =
-                            qr_residual * (2.0L * B.norm() + qr_residual);
-                        // Four additions combine the five nonnegative
-                        // contributions. lambda_min_cert is four multiplies
-                        // of nonnegative terms, then rounded down.
+                            qr_residual * (2.0L * formed.norm + qr_residual);
+                        // ||Bh Bh^T - B B^T||_F for the factor formed in
+                        // the working type, with an absolute allowance for
+                        // entries near underflow (see formScaledFactor).
+                        const Extended eps_bb = formed.gram_error;
+                        const long long eps_k_ops =
+                            kEpsKSumAdditions +
+                            std::max<long long>(
+                                kEpsPosOps,
+                                b_entries +
+                                    std::max(kEpsQrExtraOps, kEpsBbExtraOps));
                         factor->eps_k = directedUpper(
                             static_cast<Extended>(bordered_assembly_error_) +
                                 sym_residual + scale_residual + eps_pos +
-                                eps_qr,
-                            kEpsKSumOps);
+                                eps_qr + eps_bb,
+                            eps_k_ops);
+                        factor->eps_k_ops = static_cast<int>(eps_k_ops);
                         factor->lambda_min_cert = directedLower(
                             (rk == n && min_pos_d > Extended(0) &&
                              lambda_min > Extended(0))
@@ -3324,10 +3431,15 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
                 rm_cache->Rm = stacked_qr.matrixQR()
                                    .topLeftCorner(rk, rk)
                                    .template triangularView<Eigen::Upper>();
-                residual = (factor->R * factor->R.transpose() +
-                            sigma2_ext * ExtendedMatrix::Identity(rk, rk) -
-                            rm_cache->Rm.transpose() * rm_cache->Rm)
-                               .norm();
+                residual = certifiedResidual(
+                    factor->R * factor->R.transpose() +
+                        sigma2_ext * ExtendedMatrix::Identity(rk, rk) -
+                        rm_cache->Rm.transpose() * rm_cache->Rm,
+                    factor->R.cwiseAbs() * factor->R.transpose().cwiseAbs() +
+                        sigma2_ext * ExtendedMatrix::Identity(rk, rk) +
+                        rm_cache->Rm.transpose().cwiseAbs() *
+                            rm_cache->Rm.cwiseAbs(),
+                    gramResidualEntryOps(rk));
             } else {
                 // Householder QR of R^T is the LQ factorization of R:
                 // R^T = Q Rm, so Rm^T Rm = R R^T and R = Rm^T Q^T.
@@ -3338,12 +3450,15 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
                 rm_cache->Rm = transpose_qr.matrixQR()
                                    .topLeftCorner(rk, rk)
                                    .template triangularView<Eigen::Upper>();
-                residual = (factor->R * factor->R.transpose() -
-                            rm_cache->Rm.transpose() * rm_cache->Rm)
-                               .norm();
+                residual = certifiedResidual(
+                    factor->R * factor->R.transpose() -
+                        rm_cache->Rm.transpose() * rm_cache->Rm,
+                    factor->R.cwiseAbs() * factor->R.transpose().cwiseAbs() +
+                        rm_cache->Rm.transpose().cwiseAbs() *
+                            rm_cache->Rm.cwiseAbs(),
+                    gramResidualEntryOps(rk));
             }
-            rm_cache->rm_residual =
-                directedUpper(residual, frobeniusResidualOps(rk));
+            rm_cache->rm_residual = residual;
             rm_cache->rm_norm_2 = rm_cache->Rm.norm();
         }
         bordered_cache_.rm = std::move(rm_cache);
@@ -3352,35 +3467,96 @@ StableBasisND::ensureBorderedFactorAndRm(double sigma2) const
     return {factor, bordered_cache_.rm};
 }
 
-BorderedNoiseReport StableBasisND::borderedNoiseReport(double sigma2) const
+StableBasisND::TrainingNoiseReport StableBasisND::borderedTrainingNoiseReport(
+    double sigma2) const
 {
     if (!(sigma2 >= 0.0) || !std::isfinite(sigma2)) {
         throw BorderedVarianceError(
             "bordered variance inputs do not match the stable basis");
     }
-    BorderedNoiseReport report;
-    report.requested = sigma2;
-    report.floored = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
-    report.floor_active = report.floored > report.requested;
-    // The enclosure is computed at the floored noise, not at a larger one.
-    report.interval = report.floored;
+    TrainingNoiseReport out;
+    out.requested = sigma2;
+    out.floored = conditionFlooredSigma2(Sr_, sigma2, Psi_.rows());
+    out.floor_active = out.floored > sigma2;
 
     std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
-    if (!extendedCertificationEnabledLocked()) {
-        report.certificate_gap = std::numeric_limits<double>::infinity();
-        report.certified = false;
-        return report;
-    }
+    if (!extendedCertificationEnabledLocked()) return out;
     buildBorderedFactorLocked();
     const auto factor = bordered_cache_.factor;
     using Extended = gpr::extended::WorkingReal;
     const Extended gap_raw = factor->eps_k - factor->lambda_min_cert;
     const Extended gap_hi =
         gpr::extended::WorkingPrecision<Extended>::nextUp(gap_raw);
-    double gap = static_cast<double>(gap_hi);
-    if (static_cast<Extended>(gap) < gap_hi)
-        gap = std::nextafter(gap, std::numeric_limits<double>::infinity());
-    report.certificate_gap = gap;
+    out.gap = gpr::extended::roundUpToDouble(gap_hi);
+    out.certifiable = true;
+    return out;
+}
+
+BorderedNoiseReport StableBasisND::borderedNoiseReport(double sigma2) const
+{
+    return borderedNoiseReport(sigma2, 1.0);
+}
+
+BorderedNoiseReport StableBasisND::borderedNoiseReport(
+    double sigma2, double output_variance_scale) const
+{
+    if (!(output_variance_scale > 0.0) ||
+        !std::isfinite(output_variance_scale)) {
+        throw BorderedVarianceError(
+            "bordered variance inputs do not match the stable basis");
+    }
+    const TrainingNoiseReport training = borderedTrainingNoiseReport(sigma2);
+    BorderedNoiseReport report;
+    // requested and floored round the same way, so the floor never lowers the
+    // reported noise.
+    double up = 0.0;
+    gpr::extended::outwardProduct(training.requested, output_variance_scale,
+                                  report.requested, up);
+    gpr::extended::outwardProduct(training.floored, output_variance_scale,
+                                  report.floored, up);
+    report.floor_active = training.floor_active;
+    // The enclosure is computed at the floored noise, not at a larger one.
+    report.interval = report.floored;
+    if (!training.certifiable) {
+        report.certificate_gap = std::numeric_limits<double>::infinity();
+        report.certified = false;
+        return report;
+    }
+    // The certificate is decided from the scaled endpoints: floored rounded
+    // down and the gap rounded up, so a one-unit gap in training units that
+    // collapses under the multiply is not certified.
+    double gap_down = 0.0;
+    gpr::extended::outwardProduct(training.gap, output_variance_scale, gap_down,
+                                  report.certificate_gap);
+    report.certified = report.floored > report.certificate_gap;
+    return report;
+}
+
+BorderedNoiseReport StableBasisND::borderedNoiseReport(double sigma2,
+                                                       double y_scale,
+                                                       double calibration) const
+{
+    using Work = gpr::extended::WorkingReal;
+    const auto scale =
+        gpr::extended::varianceScaleEnclosure<Work>(y_scale, calibration);
+    if (!scale.valid) {
+        throw BorderedVarianceError(
+            "bordered variance inputs do not match the stable basis");
+    }
+    const TrainingNoiseReport training = borderedTrainingNoiseReport(sigma2);
+    BorderedNoiseReport report;
+    report.requested =
+        gpr::extended::scaledLowerBound(training.requested, scale);
+    report.floored = gpr::extended::scaledLowerBound(training.floored, scale);
+    report.floor_active = training.floor_active;
+    report.interval = report.floored;
+    if (!training.certifiable) {
+        report.certificate_gap = std::numeric_limits<double>::infinity();
+        report.certified = false;
+        return report;
+    }
+    report.certificate_gap =
+        gpr::extended::scaledUpperBound(training.gap, scale);
     report.certified = report.floored > report.certificate_gap;
     return report;
 }
@@ -3568,6 +3744,10 @@ StableBasisND::noisyBorderedVarianceIntervals(const Eigen::MatrixXd& rhs,
 
         Extended raw_lo = schur - e_lower;
         Extended raw_hi = schur + e_upper;
+        if (!workingIsFinite(raw_lo) || !workingIsFinite(raw_hi)) {
+            throw BorderedVarianceError(
+                "the bordered variance interval is not finite");
+        }
         if (sign == BorderedSchurSign::ClampNegative) {
             if (!(raw_hi >= Extended(0))) {
                 throw BorderedVarianceError(
@@ -3575,13 +3755,9 @@ StableBasisND::noisyBorderedVarianceIntervals(const Eigen::MatrixXd& rhs,
             }
             if (raw_lo < Extended(0)) raw_lo = Extended(0);
         }
-        double lo = static_cast<double>(raw_lo);
-        if (static_cast<Extended>(lo) > raw_lo)
-            lo = std::nextafter(lo, -std::numeric_limits<double>::infinity());
-        double hi = static_cast<double>(raw_hi);
-        if (static_cast<Extended>(hi) < raw_hi)
-            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
-        if (hi < lo) {
+        const double lo = gpr::extended::roundDownToDouble(raw_lo);
+        const double hi = gpr::extended::roundUpToDouble(raw_hi);
+        if (!(hi >= lo)) {
             throw BorderedVarianceError(
                 "bordered variance interval endpoints are inconsistent");
         }
@@ -4032,6 +4208,12 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
     return G;
 }
 
+namespace {
+// The type the design variance accumulates in. It must carry more than
+// binary64, so it follows the working type, not the native long double.
+using DesignVarianceReal = gpr::extended::WorkingReal;
+}  // namespace
+
 Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
     const Eigen::MatrixXd& A_E, const Eigen::VectorXd& kself_exact,
     bool has_exact_kself, double sigma2) const
@@ -4046,12 +4228,12 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         throw BorderedVarianceError(
             "exact prior diagonal size mismatch in design variance");
     }
-    using Extended = long double;
+    using Extended = DesignVarianceReal;
     using ExtendedMatrix =
         Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
     using ExtendedVector = Eigen::Matrix<Extended, Eigen::Dynamic, 1>;
     const Extended sigma2_ext = static_cast<Extended>(sigma2);
-    const Extended s_sig = std::sqrt(sigma2_ext);
+    const Extended s_sig = workingSqrt(sigma2_ext);
     const ExtendedMatrix A_train_ext = A_train_.cast<Extended>();
     const Eigen::Index nobs = A_train_ext.rows();
     const Eigen::Index N = A_train_ext.cols();
@@ -4064,12 +4246,17 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
                                    .topLeftCorner(nobs, nobs)
                                    .template triangularView<Eigen::Upper>();
 
-    const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();  // m x nobs
+    // k*(x*) = A_train a*, formed in the working type. In binary64 each entry
+    // carries a relative error of u, and the solve below is not insensitive
+    // to it: the variance is the minimum over u of |a - A^T u|^2 + sigma2 |u|^2
+    // only for the exact right-hand side, and a perturbation dk raises it by
+    // dk^T (A A^T + sigma2 I)^-1 dk <= |dk|^2/sigma2, which at the condition
+    // floor of a rank-deficient basis is no longer below the final rounding.
     Eigen::VectorXd var(m);
     for (Eigen::Index i = 0; i < m; ++i) {
         const ExtendedVector a_star = A_E.row(i).transpose().cast<Extended>();
         const Extended a_norm2 = a_star.squaredNorm();
-        const ExtendedVector ks = Kstar.row(i).transpose().cast<Extended>();
+        const ExtendedVector ks = A_train_ext * a_star;
         ExtendedVector w = ks;
         R_m.transpose().template triangularView<Eigen::Lower>().solveInPlace(w);
         ExtendedVector u = w;
@@ -4085,10 +4272,7 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
             }
             value += kself - a_norm2;
         }
-        double hi = static_cast<double>(value);
-        if (static_cast<Extended>(hi) < value)
-            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
-        var(i) = hi;
+        var(i) = gpr::extended::roundUpToDouble(value);
     }
     return var;
 }
@@ -4129,6 +4313,255 @@ Eigen::MatrixXd StableBasisND::reconstructKernel(bool truncated) const
     // K_exact = A_full A_full^T (the full Mercer Gram at this max_degree).
     if (A_train_.size() == 0) return Eigen::MatrixXd();
     return A_train_ * A_train_.transpose();
+}
+
+namespace {
+
+// Rounded operations on one term of the latent variance
+//   eta2 - eta2^2 q,  q = w_c + sum_k psi_k^2 (1/(s_k^2 + eta2) - w_c),
+// as the caller forms it in binary64, and the depth a term passes through.
+//   chain      s_k^2, + eta2, the reciprocal, - w_c, psi_k^2 and the product:
+//              6 operations, one per factor of the term.
+//   reduction  the rank terms are added in some order. Any order, including
+//              a blocked dot product, a thread split and a tree over a
+//              process grid, has at most rank - 1 additions on any term, so
+//              rank - 1 bounds every layout and keeps the bound the same for
+//              every rank count, grid and thread count.
+//   assembly   + w_c, eta2 * eta2, the product with q and the subtraction
+//              from eta2: 4 operations.
+inline constexpr long long kLatentTermChainOps = 6;
+inline constexpr long long kLatentAssemblyOps = 4;
+
+// The magnitude is formed in the loop below: a term passes through the same
+// 6 operations, then at most rank additions into `sum` (which starts at the
+// complement weight), then eta2 * eta2, the product with sum and eta2 +.
+inline constexpr long long kLatentMagnitudeAssemblyOps = 3;
+
+long long latentMagnitudeOperationDepth(Eigen::Index rank)
+{
+    return kLatentTermChainOps + static_cast<long long>(rank) +
+           kLatentMagnitudeAssemblyOps;
+}
+
+long long latentVarianceOperationDepth(Eigen::Index rank)
+{
+    const long long reduction = rank > 0 ? static_cast<long long>(rank) - 1 : 0;
+    return kLatentTermChainOps + reduction + kLatentAssemblyOps;
+}
+
+}  // namespace
+
+namespace {
+
+std::atomic<long long> g_schur_floored{0};
+std::atomic<long long> g_schur_proven_negative{0};
+std::atomic<long long> g_schur_uncertified{0};
+std::atomic<long long> g_schur_raised{0};
+
+void recordSchurFloor(const StableBasisND::SchurFloorReport& report) noexcept
+{
+    if (report.floored)
+        g_schur_floored.fetch_add(report.floored, std::memory_order_relaxed);
+    if (report.proven_negative)
+        g_schur_proven_negative.fetch_add(report.proven_negative,
+                                          std::memory_order_relaxed);
+    if (report.uncertified)
+        g_schur_uncertified.fetch_add(report.uncertified,
+                                      std::memory_order_relaxed);
+    if (report.raised)
+        g_schur_raised.fetch_add(report.raised, std::memory_order_relaxed);
+}
+
+}  // namespace
+
+long long StableBasisND::latentVarianceOperationDepthForTesting(
+    Eigen::Index rank) noexcept
+{
+    return latentVarianceOperationDepth(rank);
+}
+
+int StableBasisND::designVarianceWorkingDigitsForTesting() noexcept
+{
+    return std::numeric_limits<DesignVarianceReal>::digits;
+}
+
+Eigen::VectorXd StableBasisND::rangeVarianceFromDesignForTesting(
+    const Eigen::MatrixXd& A_E, double sigma2) const
+{
+    Eigen::VectorXd unused;
+    return rangeVarianceFromDesign(A_E, unused, false, sigma2);
+}
+
+void StableBasisND::borderedEpsKForTesting(double& hi, double& lo,
+                                           int& operations) const
+{
+    using Extended = gpr::extended::WorkingReal;
+    std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
+    buildBorderedFactorLocked();
+    const auto factor = bordered_cache_.factor;
+    hi = static_cast<double>(factor->eps_k);
+    lo = static_cast<double>(factor->eps_k - static_cast<Extended>(hi));
+    operations = factor->eps_k_ops;
+}
+
+StableBasisND::SchurFloorReport StableBasisND::schurFloorTotals() noexcept
+{
+    SchurFloorReport totals;
+    totals.floored = g_schur_floored.load(std::memory_order_relaxed);
+    totals.proven_negative =
+        g_schur_proven_negative.load(std::memory_order_relaxed);
+    totals.uncertified = g_schur_uncertified.load(std::memory_order_relaxed);
+    totals.raised = g_schur_raised.load(std::memory_order_relaxed);
+    return totals;
+}
+
+void StableBasisND::resetSchurFloorTotals() noexcept
+{
+    g_schur_floored.store(0, std::memory_order_relaxed);
+    g_schur_proven_negative.store(0, std::memory_order_relaxed);
+    g_schur_uncertified.store(0, std::memory_order_relaxed);
+    g_schur_raised.store(0, std::memory_order_relaxed);
+}
+
+StableBasisND::SchurFloorReport StableBasisND::floorCertifiedSchurDiagonal(
+    const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior, double sigma2,
+    Eigen::VectorXd& value, const std::vector<char>* skip) const
+{
+    if (cross.cols() != value.size() || prior.size() != value.size() ||
+        cross.rows() != Psi_.rows() ||
+        (skip && static_cast<Eigen::Index>(skip->size()) != value.size()))
+        throw std::invalid_argument(
+            "Schur diagonal certification needs one cross column and one "
+            "prior entry per value");
+    const double inf = std::numeric_limits<double>::infinity();
+    SchurFloorReport report;
+    std::vector<Eigen::Index> negative;
+    for (Eigen::Index i = 0; i < value.size(); ++i) {
+        if (skip && (*skip)[static_cast<std::size_t>(i)]) continue;
+        if (std::isnan(value(i)) || value(i) == -inf) {
+            value(i) = inf;
+            ++report.uncertified;
+        } else if (value(i) < 0.0) {
+            negative.push_back(i);
+        }
+    }
+    if (!negative.empty()) {
+        std::vector<BorderedVarianceInterval> intervals;
+        bool enclosed = false;
+        if (supportsBorderedVarianceInterval() && std::isfinite(sigma2) &&
+            sigma2 >= 0.0 && cross.allFinite() && prior.allFinite()) {
+            Eigen::MatrixXd rhs(cross.rows(),
+                                static_cast<Eigen::Index>(negative.size()));
+            Eigen::VectorXd prior_subset(rhs.cols());
+            for (Eigen::Index k = 0; k < rhs.cols(); ++k) {
+                rhs.col(k) = cross.col(negative[static_cast<std::size_t>(k)]);
+                prior_subset(k) = prior(negative[static_cast<std::size_t>(k)]);
+            }
+            try {
+                intervals = noisyBorderedVarianceIntervals(
+                    rhs, prior_subset, sigma2,
+                    BorderedSchurSign::PreserveSigned);
+                enclosed = intervals.size() == negative.size();
+            } catch (const std::runtime_error&) {
+                enclosed = false;
+            }
+        }
+        for (std::size_t k = 0; k < negative.size(); ++k) {
+            double& entry = value(negative[k]);
+            if (!enclosed) {
+                entry = inf;
+                ++report.uncertified;
+            } else if (intervals[k].upper < 0.0) {
+                entry = inf;
+                ++report.proven_negative;
+            } else if (intervals[k].lower <= 0.0) {
+                // The enclosure contains zero, so the true value may be zero
+                // and the negative computed value is roundoff.
+                entry = 0.0;
+                ++report.floored;
+            } else {
+                // The enclosure is wholly positive: binary64 cancellation put
+                // the computed value below a true value of at least lower.
+                entry = intervals[k].lower;
+                ++report.raised;
+            }
+        }
+    }
+    recordSchurFloor(report);
+    return report;
+}
+
+double StableBasisND::trainingRowLatentErrorBound(
+    Eigen::Index row, double statistical_sigma2) const
+{
+    using Extended = gpr::extended::WorkingReal;
+    const double inf = std::numeric_limits<double>::infinity();
+    if (row < 0 || row >= Psi_.rows() || Psi_.cols() != Sr_.size() ||
+        !(statistical_sigma2 > 0.0) || !std::isfinite(statistical_sigma2))
+        return inf;
+    try {
+        const Eigen::Index rank = Psi_.cols();
+        const Extended eta2(statistical_sigma2);
+        const Extended complement(
+            covarianceComplementWeight(statistical_sigma2));
+        Extended sum = complement;
+        Extended row_norm2 = 0;
+        for (Eigen::Index k = 0; k < rank; ++k) {
+            const Extended psi = static_cast<Extended>(Psi_(row, k));
+            const Extended s = static_cast<Extended>(Sr_(k));
+            const Extended psi2 = psi * psi;
+            const Extended inverse = Extended(1) / (s * s + eta2);
+            sum += psi2 * (inverse + complement);
+            row_norm2 += psi2;
+        }
+        // Magnitude of every term of eta2 - eta2^2 q. Each double operation
+        // on a term costs at most one unit roundoff of that term, and a term
+        // passes through latentVarianceOperationDepth(rank) of them.
+        const long long ops = latentVarianceOperationDepth(rank);
+        const Extended magnitude = directedUpper(
+            eta2 + eta2 * eta2 * sum, latentMagnitudeOperationDepth(rank));
+        const Extended unit(std::ldexp(1.0, -53));
+        const Extended order = static_cast<Extended>(ops);
+        if (!(order * unit < Extended(1))) return inf;
+        const Extended gamma =
+            directedUpper((order * unit) / (Extended(1) - order * unit), 4);
+        Extended bound = directedUpper(gamma * magnitude, 1);
+        // The latent variance is eta2 (1 - eta2 w_c)(1 - ||psi_row||^2) plus
+        // nonnegative terms, so a retained row longer than 1 by delta lets
+        // it fall below zero by at most eta2 delta.
+        const Extended norm2 =
+            directedUpper(row_norm2, 2 * static_cast<long long>(rank) + 2);
+        if (norm2 > Extended(1))
+            bound = directedUpper(bound + eta2 * (norm2 - Extended(1)), 3);
+        if (!gpr::extended::workingFinite(bound)) return inf;
+        return gpr::extended::roundUpToDouble(bound);
+    } catch (const BorderedVarianceError&) {
+        return inf;
+    }
+}
+
+double StableBasisND::floorLatentVariance(double latent, double error_bound,
+                                          SchurFloorReport* report) noexcept
+{
+    if (latent >= 0.0) return latent;
+    const double inf = std::numeric_limits<double>::infinity();
+    SchurFloorReport local;
+    double result = inf;
+    if (!std::isfinite(latent) || !std::isfinite(error_bound) ||
+        !(error_bound >= 0.0))
+        ++local.uncertified;
+    else if (latent + error_bound >= 0.0) {
+        ++local.floored;
+        result = 0.0;
+    } else
+        ++local.proven_negative;
+    recordSchurFloor(local);
+    if (report) {
+        report->floored += local.floored;
+        report->proven_negative += local.proven_negative;
+        report->uncertified += local.uncertified;
+    }
+    return result;
 }
 
 }  // namespace gpr
