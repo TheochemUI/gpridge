@@ -1,0 +1,1 @@
+`gpr_optim.__version__` is read after the directory named by `GPR_PYTHON_BUILD_DIR` joins the package path. It was read before, so a package used from the source tree with its extension in a build directory reported `0+unknown`.

@@ -6,7 +6,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import sys
 from importlib import metadata
 from pathlib import Path
 
@@ -82,3 +86,36 @@ def test_without_core_or_metadata_the_version_is_unknown(monkeypatch):
     monkeypatch.setattr(_version.importlib, "import_module", no_core)
     monkeypatch.setattr(_version.metadata, "version", no_metadata)
     assert _version.resolve_version() == _version.UNKNOWN
+
+
+def test_the_build_directory_is_on_the_path_before_the_version_is_read(tmp_path):
+    import gpr_optim._core as core
+
+    package = tmp_path / "src" / "gpr_optim"
+    shutil.copytree(
+        Path(gpr_optim.__file__).parent,
+        package,
+        ignore=shutil.ignore_patterns("*.so", "__pycache__"),
+    )
+    build = tmp_path / "build"
+    build.mkdir()
+    shutil.copy(core.__file__, build)
+    probe = (
+        "import importlib.metadata as m\n"
+        "def gone(name):\n"
+        "    raise m.PackageNotFoundError(name)\n"
+        "m.version = gone\n"
+        "import gpr_optim\n"
+        "print(gpr_optim.__version__)\n"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(tmp_path / "src")
+    env["GPR_PYTHON_BUILD_DIR"] = str(build)
+    done = subprocess.run(
+        [sys.executable, "-c", probe],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == core.__version__

@@ -94,11 +94,11 @@ from gpr_optim.errors import (
     status_name,
 )
 
-__version__ = _resolve_version()
-
 if _build_ext_dir := _os.environ.get("GPR_PYTHON_BUILD_DIR"):
     __path__.append(_build_ext_dir)
 del _os
+
+__version__ = _resolve_version()
 
 _core_import_error = None
 try:
