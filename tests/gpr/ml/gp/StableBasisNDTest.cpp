@@ -260,11 +260,12 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
 // with no shell, so a quote or a space in the path stays one argument.
 // Combined stdout and stderr are written to combined_output. Returns the
 // exit code, or -1 when the process does not start or does not exit.
+extern "C" char** environ;
+
 int runExecutable(const std::string& executable,
                   const std::vector<std::string>& arguments,
                   const std::string& combined_output)
 {
-    extern "C" char** environ;
     std::vector<char*> argv;
     argv.reserve(arguments.size() + 2);
     argv.push_back(const_cast<char*>(executable.c_str()));
