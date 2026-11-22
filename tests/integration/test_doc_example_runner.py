@@ -149,8 +149,12 @@ class DocExampleRunnerTest(unittest.TestCase):
 
     def test_listing_placeholders_stand_for_one_value(self):
         line = RUNNER["line_matches"]
-        self.assertTrue(line("wall <s>s across <n> calls", "wall 4.6e-05s across 30 calls"))
-        self.assertFalse(line("wall <s>s across <n> calls", "wall fast across 30 calls"))
+        self.assertTrue(
+            line("wall <s>s across <n> calls", "wall 4.6e-05s across 30 calls")
+        )
+        self.assertFalse(
+            line("wall <s>s across <n> calls", "wall fast across 30 calls")
+        )
         self.assertTrue(line("gpr_optim <version>", "gpr_optim 1.12.0"))
         self.assertTrue(line("calls=<positive integer>", "calls=3"))
         self.assertFalse(line("calls=<positive integer>", "calls=0"))
