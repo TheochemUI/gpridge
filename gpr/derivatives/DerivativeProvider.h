@@ -351,7 +351,7 @@ inline bool finiteDifferenceCoordinateStep(
 
 /** @brief Directional central-difference step
  * h = h_0 / max_i(|u_i| / max(|x_i|, scale_i)), where u is the normalized
- * direction.
+ * direction. Position, direction and options are validated once per call.
  *
  * @throws std::invalid_argument if position, direction, or an option is
  * invalid, or if coordinateScales does not match position.
@@ -377,9 +377,11 @@ inline double finiteDifferenceDirectionStep(
     if (!detail::scaledDirectionUnit(direction, unit, direction_norm))
         throw std::invalid_argument(
             "direction must be non-zero and finite with finite norm");
+    const bool per_coordinate = options.coordinateScales.size() != 0;
     double inverse_step_scale = 0.0;
     for (Eigen::Index i = 0; i < position.size(); ++i) {
-        const double scale_i = coordinateCharacteristicScale(i, options);
+        const double scale_i = per_coordinate ? options.coordinateScales(i)
+                                              : options.coordinateScale;
         const double characteristic = std::max(std::abs(position(i)), scale_i);
         inverse_step_scale =
             std::max(inverse_step_scale, std::abs(unit(i)) / characteristic);

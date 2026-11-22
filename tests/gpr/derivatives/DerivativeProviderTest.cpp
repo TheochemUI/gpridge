@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -616,6 +617,40 @@ TEST(DerivativeProvider,
         position.cwiseAbs().maxCoeff();
     EXPECT_GT(infinity_norm_step, 100.0 * step);
     EXPECT_GT(error, tolerance_for_step(infinity_norm_step));
+}
+
+TEST(DerivativeProvider, DirectionStepValidatesCoordinateScalesOncePerCall)
+{
+    constexpr Eigen::Index dimension = 1 << 14;
+    gpr::derivatives::FiniteDifferenceOptions options;
+    options.coordinateScales = Vector::Constant(dimension, 2.0);
+    const Vector position = Vector::Constant(dimension, 0.5);
+    const Vector direction = Vector::Ones(dimension);
+
+    const auto fastest = [](const auto& work) {
+        double best = std::numeric_limits<double>::infinity();
+        for (int repeat = 0; repeat < 7; ++repeat) {
+            const auto start = std::chrono::steady_clock::now();
+            work();
+            const std::chrono::duration<double> elapsed =
+                std::chrono::steady_clock::now() - start;
+            best = std::min(best, elapsed.count());
+        }
+        return best;
+    };
+    volatile double sink = 0.0;
+    // One validation of the scales is one pass over them; the call may make a
+    // small constant number of passes, not one per coordinate.
+    const double one_pass = fastest([&] {
+        sink = sink + (options.coordinateScales.allFinite() &&
+                       (options.coordinateScales.array() > 0.0).all());
+    });
+    const double call = fastest([&] {
+        sink = sink + gpr::derivatives::finiteDifferenceDirectionStep(
+                          position, direction, options);
+    });
+    EXPECT_LT(call, 256.0 * one_pass)
+        << "a call costs " << call / one_pass << " validation passes";
 }
 
 TEST(DerivativeProvider, PerCoordinateCharacteristicScalesConfigureFloor)
