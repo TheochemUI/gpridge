@@ -1927,8 +1927,13 @@ int gpr_model_train_warm_checked(gpr_model_t model, const double* R,
     const auto restore_point = gp.retainRefitState();
     const std::uint64_t posterior_before = gp.factorEpoch();
     gpr_train_phase_reset();
-    gp.setHyperparameters(obs, model->atoms_config, false, false, false);
-    gp.optimize(obs);
+    try {
+        gp.setHyperparameters(obs, model->atoms_config, false, false, false);
+        gp.optimize(obs);
+    } catch (...) {
+        gp.restoreRefitState(restore_point, model->training_data);
+        throw;
+    }
     if (gp.factorEpoch() == posterior_before ||
         !gp.isDecomposedSuccessfully()) {
         const std::string cause =

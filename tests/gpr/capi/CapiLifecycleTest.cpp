@@ -1965,6 +1965,77 @@ TEST(CapiRowsAgreeAndWarmRefit, FailedFactorizationRefusesAndRestoresTheModel)
     gpr_atoms_destroy(atoms);
 }
 
+// If optimize() throws after setHyperparameters() has already mutated the
+// output coordinates and kernel hyperparameters (e.g.
+// RFFFeatureSelectionError), gpr_model_train_warm_checked must restore the
+// retained state before rethrowing so the C API error code/message mapping and
+// the model are intact.
+TEST(CapiRowsAgreeAndWarmRefit, ThrowingOptimizeRestoresRetainedState)
+{
+    constexpr int n_coords = FittedDimerModel::n_coords;
+    constexpr int n_two = 2;
+    CountingDimerOracle oracle;
+    double rows_R[n_two * n_coords] = {};
+    double rows_E[n_two] = {};
+    double rows_G[n_two * n_coords] = {};
+    const double distances[n_two] = {0.95, 1.45};
+    for (int row = 0; row < n_two; ++row) {
+        oracle.row(distances[row], rows_R + row * n_coords, rows_E + row,
+                   rows_G + row * n_coords);
+    }
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 10;
+    // Exceeds the RFF force-tolerance noise gate, while 1 geometry defers it.
+    config.sigma2 = 0.05;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_set_rff_features(model, -1, 0.0), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train_checked(model, rows_R, n_coords, rows_E, 1,
+                                      rows_G, n_coords, 1, n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    double probe_R[n_coords] = {};
+    double probe_E = 0.0;
+    double probe_G[n_coords] = {};
+    oracle.row(1.15, probe_R, &probe_E, probe_G);
+    double surprise_E = 0.0, sd = 0.0;
+    double surprise_G[n_coords] = {};
+    energy_surprise_row(model, probe_R, std::sqrt(2.5), &surprise_E, surprise_G,
+                        &sd);
+    int verdict = -7;
+    double evidence = -7.0;
+    ASSERT_EQ(gpr_model_rows_agree_checked(
+                  model, probe_R, n_coords, &surprise_E, 1, surprise_G,
+                  n_coords, 1, n_coords, GPR_NORM_L2, &verdict, &evidence),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(verdict, GPR_ROWS_CONSISTENT);
+    ASSERT_NEAR(evidence, 0.75, 1.0e-9);
+
+    ObservedModel before;
+    observe(model, &before);
+
+    const int status = gpr_model_train_warm_checked(
+        model, rows_R, n_two * n_coords, rows_E, n_two, rows_G,
+        n_two * n_coords, n_two, n_coords);
+    EXPECT_EQ(status, GPR_ERR_INTERNAL) << gpr_last_error();
+    EXPECT_NE(std::string(gpr_last_error()).find("RFF feature selection"),
+              std::string::npos)
+        << gpr_last_error();
+
+    ObservedModel after;
+    observe(model, &after);
+    expect_same_model(before, after);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 // The predictive variance of this interface carries the noise, so a spread
 // is never exactly zero here. An energy of 1e200 is finite but its squared
 // ratio to the spread is not, a force error of 1e200 likewise has no finite
