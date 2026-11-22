@@ -82,6 +82,19 @@ inline void appendObservationRow(gpr::Observation& obs,
         obs.G(k, j) = gradient(j);
 }
 
+/// Insert a row at position ~k~, shifting the rows from ~k~ down by one.
+inline void insertObservationRow(gpr::Observation& obs, Eigen::Index k,
+                                 const Eigen::VectorXd& positions,
+                                 double energy, const Eigen::VectorXd& gradient)
+{
+    appendObservationRow(obs, positions, energy, gradient);
+    for (Eigen::Index r = obs.R.rows() - 1; r > k; --r) {
+        obs.R.row(r).swap(obs.R.row(r - 1));
+        obs.E.row(r).swap(obs.E.row(r - 1));
+        obs.G.row(r).swap(obs.G.row(r - 1));
+    }
+}
+
 /// Remove row ~k~ from every field of ~obs~, preserving row order.
 inline void eraseObservationRow(gpr::Observation& obs, Eigen::Index k)
 {
@@ -615,11 +628,21 @@ struct ActiveLearningSession {
             // rank-deficient -> non-finite Cholesky factor -> NaN
             // curvature handed back to the dimer.
             if (detail::hasPosition(observations_, positions)) return;
-            detail::appendObservationRow(observations_, positions, energy,
-                                         gradient);
+            // Row k of the local set is selected_indices_[k]; archived
+            // rows ride behind the selected ones. A row bound to a global
+            // index therefore joins the selected rows, ahead of the
+            // archive, or every later refresh would write it over an
+            // archived row.
             if (global_row_index >= 0) {
+                detail::insertObservationRow(
+                    observations_,
+                    static_cast<Eigen::Index>(selected_indices_.size()),
+                    positions, energy, gradient);
                 selected_indices_.push_back(global_row_index);
                 direct_indices_.push_back(global_row_index);
+            } else {
+                detail::appendObservationRow(observations_, positions, energy,
+                                             gradient);
             }
             ++direct_observation_count_;
             recordObservationMutation();
@@ -657,33 +680,20 @@ struct ActiveLearningSession {
         /// conditioning data; shifting unrelated global indices does not.
         void compactAfterRowRemoval(int removed_row)
         {
-            const bool selected_observation_removed =
+            const auto selected =
                 std::find(selected_indices_.begin(), selected_indices_.end(),
-                          removed_row) != selected_indices_.end();
-            if (selected_observation_removed && observations_.R.rows() > 0 &&
-                selected_indices_.size() ==
-                    static_cast<std::size_t>(observations_.R.rows())) {
-                const Eigen::Index D = observations_.R.cols();
-                Eigen::Index kept = 0;
-                for (int idx: selected_indices_) {
-                    if (idx != removed_row) ++kept;
+                          removed_row);
+            const bool selected_observation_removed =
+                selected != selected_indices_.end();
+            if (selected_observation_removed) {
+                // Row k is selected_indices_[k]; archived rows ride behind.
+                const auto position = static_cast<Eigen::Index>(
+                    std::distance(selected_indices_.begin(), selected));
+                if (position >= observations_.R.rows()) {
+                    throw std::logic_error(
+                        "image local set is shorter than its selected rows");
                 }
-                gpr::Observation next;
-                next.R.resize(kept, D);
-                next.E.resize(kept, observations_.E.cols());
-                next.G.resize(kept, observations_.G.cols());
-                Eigen::Index w = 0;
-                for (Eigen::Index r = 0; r < observations_.R.rows(); ++r) {
-                    if (selected_indices_[static_cast<std::size_t>(r)] ==
-                        removed_row) {
-                        continue;
-                    }
-                    next.R.row(w) = observations_.R.row(r);
-                    next.E.row(w) = observations_.E.row(r);
-                    next.G.row(w) = observations_.G.row(r);
-                    ++w;
-                }
-                observations_ = std::move(next);
+                detail::eraseObservationRow(observations_, position);
             }
             auto compact = [removed_row](std::vector<int>& indices) {
                 std::size_t w = 0;

@@ -390,6 +390,31 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
     EXPECT_EQ(rejected, 0) << run.output;
 }
 
+// The quadratic mean, the curvature seed and the minimum-mode follower run
+// together past the outer iteration at which an image's local set used to
+// receive a row over an archived neighbour. The search has to reach its
+// summary; whether this combination converges is not asserted.
+TEST(GprnLennardJones, NePentamerSecantQuadraticMeanSeedsUnderMmf)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const auto run = runGprn(
+        "pentamer-secant-quadratic-mmf", conText(reactant, "20.180", "Ne"),
+        conText(product, "20.180", "Ne"),
+        "--max-iterations 30 --use-mmf true "
+        "--secant-hessian-method bofill --secant-hessian-consistency true "
+        "--secant-seed-curvature true --secant-consistency-tolerance 1e-6 "
+        "--secant-fd-step 0.001 --secant-quadratic-mean true");
+    EXPECT_EQ(run.output.find("duplicate channel for a geometry"),
+              std::string::npos)
+        << run.output;
+    EXPECT_EQ(run.output.find("gprn: error"), std::string::npos) << run.output;
+    EXPECT_NE(run.output.find("\nConverged: "), std::string::npos)
+        << run.output;
+    EXPECT_GT(secantCount(run.output, "Secant quadratic-mean uses"), 0)
+        << run.output;
+}
+
 std::string readCon(const char* relative)
 {
     std::ifstream input(relative);
