@@ -18183,4 +18183,97 @@ TEST_F(HssvdVarianceCancellationTest, LocalCovarianceDiagonalIsCertifiedFloored)
     EXPECT_GT(acted, 0);
 }
 
+TEST_F(HssvdVarianceCancellationTest,
+       ScaleTrainingVarianceToPhysicalRejectsNonFiniteOrNonPositiveScales)
+{
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    const double saved_scale = this->outputScale();
+    const double inf = std::numeric_limits<double>::infinity();
+    Eigen::VectorXd baseline(4);
+    baseline << inf, 0.0, 1.0e-4, 2.5;
+
+    for (const double invalid: {std::numeric_limits<double>::quiet_NaN(), inf,
+                                -inf, 0.0, -0.0, -2.0}) {
+        SCOPED_TRACE(testing::Message()
+                     << "y_scale " << std::setprecision(17) << invalid);
+        this->setOutputScaleForTesting(invalid);
+        Eigen::VectorXd physical = baseline;
+        EXPECT_THROW(this->scaleTrainingVarianceToPhysical(physical),
+                     std::domain_error);
+        EXPECT_EQ(physical(0), baseline(0));
+        EXPECT_EQ(physical(2), baseline(2));
+        EXPECT_EQ(physical(3), baseline(3));
+    }
+
+    this->setOutputScaleForTesting(saved_scale);
+    for (const double invalid: {std::numeric_limits<double>::quiet_NaN(), inf,
+                                -inf, 0.0, -0.0, -1.0}) {
+        SCOPED_TRACE(testing::Message()
+                     << "calibration " << std::setprecision(17) << invalid);
+        this->setHssvdVarianceCalibrationFactorForTesting(invalid);
+        Eigen::VectorXd physical = baseline;
+        EXPECT_THROW(this->scaleTrainingVarianceToPhysical(physical),
+                     std::domain_error);
+        EXPECT_EQ(physical(0), baseline(0));
+        EXPECT_EQ(physical(2), baseline(2));
+        EXPECT_EQ(physical(3), baseline(3));
+    }
+    this->setHssvdVarianceCalibrationFactorForTesting(1.0);
+}
+
+TEST_F(HssvdVarianceCancellationTest,
+       PosteriorCovarianceRejectsNonConvertibleOutputScaleLikeNoiseReport)
+{
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    const double saved_scale = this->outputScale();
+
+    gpr::EigenMatrix query(1, this->R_matrix.cols() - 1);
+    query = this->R_matrix.row(0).head(this->R_matrix.cols() - 1);
+    query(0, 0) += 0.05;
+
+    gpr::EigenMatrix cov_trained;
+    ASSERT_NO_THROW(
+        this->calculateObservationPosteriorCovariance(query, cov_trained));
+    ASSERT_GT(cov_trained.rows(), 0);
+    ASSERT_TRUE(cov_trained.allFinite());
+
+    this->setOutputScaleForTesting(1.0);
+    gpr::EigenMatrix cov_unit;
+    ASSERT_NO_THROW(
+        this->calculateObservationPosteriorCovariance(query, cov_unit));
+    ASSERT_TRUE(cov_unit.allFinite());
+    EXPECT_NO_THROW((void)this->calculateObservationNoiseDiagonal(query));
+
+    const double inf = std::numeric_limits<double>::infinity();
+    for (const double invalid:
+         {std::numeric_limits<double>::quiet_NaN(), inf, -inf, 0.0, -0.0, -2.0,
+          1.0e200, std::numeric_limits<double>::max(), 1.0e-170, 1.0e-200,
+          std::numeric_limits<double>::denorm_min()}) {
+        SCOPED_TRACE(testing::Message()
+                     << "y_scale " << std::setprecision(17) << invalid);
+        this->setOutputScaleForTesting(invalid);
+        gpr::EigenMatrix cov;
+        EXPECT_THROW(this->calculateObservationPosteriorCovariance(query, cov),
+                     std::domain_error);
+        EXPECT_THROW((void)this->calculateObservationNoiseDiagonal(query),
+                     std::domain_error);
+    }
+
+    this->setOutputScaleForTesting(1.0e-170);
+    gpr::EigenMatrix cross;
+    EXPECT_THROW(this->calculateBackgroundObservationPosteriorCrossCovariance(
+                     query, query, cross),
+                 std::domain_error);
+    Eigen::VectorXd weights = Eigen::VectorXd::Ones(cov_unit.rows());
+    EXPECT_THROW(
+        (void)this->calculateObservationFunctionalVariance(query, weights),
+        std::domain_error);
+
+    this->setOutputScaleForTesting(saved_scale);
+}
+
 }  // namespace gpr::tests

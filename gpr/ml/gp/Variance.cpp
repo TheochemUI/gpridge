@@ -460,7 +460,7 @@ Eigen::VectorXd GaussianProcessRegression::calculateObservationNoiseDiagonal(
         positions, rows, indices);
     Eigen::VectorXd noise = likelihoodDiagonal(rows);
     noise.array() += jitter_sigma2;
-    noise *= outputVarianceScaleSquared();
+    noise *= checkedOutputVarianceScaleSquared();
     if (!noise.allFinite() || (noise.array() < 0).any())
         throw std::runtime_error("Gaussian observation noise is invalid");
     return noise;
@@ -790,6 +790,7 @@ void GaussianProcessRegression::
             left.rows() * channels, mean_weights ? 1 : right.rows() * channels);
         return;
     }
+    const double variance_scale2 = checkedOutputVarianceScaleSquared();
     if (detail::matrixExactlyEqual(left, right)) {
         calculateBackgroundObservationPosteriorCovariance(left, covariance,
                                                           false);
@@ -873,7 +874,7 @@ void GaussianProcessRegression::
                 trainingSolver().solve(rhs);
             covariance.col(0).noalias() -=
                 permuteTrainingRows(left_cross).transpose() * action;
-            covariance *= outputVarianceScaleSquared();
+            covariance *= variance_scale2;
             return;
         }
         left_cross = permuteTrainingRows(left_cross);
@@ -881,7 +882,7 @@ void GaussianProcessRegression::
         subtractCholeskyCrossCovariance(trainingSolver(), left_cross,
                                         right_cross, covariance);
     }
-    covariance *= outputVarianceScaleSquared();
+    covariance *= variance_scale2;
     if (mean_weights && !contract)
         covariance = (covariance * *mean_weights).eval();
 }
@@ -891,6 +892,7 @@ void GaussianProcessRegression::
         const EigenMatrix& left, const EigenMatrix& right,
         EigenMatrix& diagonal, EigenMatrix& cross)
 {
+    const double variance_scale2 = checkedOutputVarianceScaleSquared();
     ensurePosteriorFactorForPrediction();
     if (canUseHssvdVariance() || left.rows() >= right.rows() ||
         !hasTrainingCholeskyFactor(R_matrix.rows()) ||
@@ -928,14 +930,15 @@ void GaussianProcessRegression::
     cross.noalias() -= action.transpose() * right_cross;
     variance_subset_queries_ += 2;
 
-    diagonal *= outputVarianceScaleSquared();
-    cross *= outputVarianceScaleSquared();
+    diagonal *= variance_scale2;
+    cross *= variance_scale2;
 }
 
 void GaussianProcessRegression::calculateObservationPosteriorCovariance(
     const EigenMatrix& positions, EigenMatrix& K_post,
     const bool allow_hssvd_local)
 {
+    (void)checkedOutputVarianceScaleSquared();
     if (atomic_environment_model_) {
         calculateAtomicEnvironmentCovariance(positions, K_post);
         return;
@@ -957,6 +960,7 @@ double GaussianProcessRegression::calculateObservationFunctionalVariance(
         !weights.allFinite())
         throw std::invalid_argument("invalid posterior observation functional");
     if (positions.rows() == 0) return 0.0;
+    (void)checkedOutputVarianceScaleSquared();
     if (atomic_environment_model_)
         return calculateAtomicEnvironmentFunctionalVariance(positions, weights);
     if (active_posterior_)
@@ -1022,7 +1026,7 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
         projected_variance = solved.cast<long double>().squaredNorm();
     }
     return static_cast<double>((prior_variance - projected_variance) *
-                               outputVarianceScaleSquared());
+                               checkedOutputVarianceScaleSquared());
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -1103,6 +1107,7 @@ void GaussianProcessRegression::
         K_post.resize(0, 0);
         return;
     }
+    const double variance_scale2 = checkedOutputVarianceScaleSquared();
 
     ensurePosteriorFactorForPrediction();
 
@@ -1203,7 +1208,7 @@ void GaussianProcessRegression::
     }
 
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
-    K_post *= outputVarianceScaleSquared();
+    K_post *= variance_scale2;
 }
 
 bool GaussianProcessRegression::prepareVarianceSubset(
