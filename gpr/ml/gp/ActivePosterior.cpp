@@ -2672,36 +2672,6 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
-    // calculatePotentialDispatched returns the random-feature mean on these
-    // arms before any uncertainty-mode arm, so the Hessian takes this route
-    // first; its Hessian is exact in the features and the descriptor.
-    if (!atomic_environment_model_ && !active_posterior_ &&
-        rff_model_.isBuilt() &&
-        (rff_replaces_exact_ ||
-         (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
-          rff_features_ > 0))) {
-        hessian_vector.resize(0);
-        if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
-            !direction.allFinite() || !sexpat_cov_func)
-            return false;
-        if (direction.norm() == 0.0) {
-            hessian_vector = Eigen::VectorXd::Zero(direction.size());
-            return true;
-        }
-        if (!rff_model_.meanHessianVector(R.row(0).transpose(), direction,
-                                          hessian_vector))
-            return false;
-        if (rff_standardized_targets_ && std::isfinite(y_scale_) &&
-            y_scale_ > 0.0)
-            hessian_vector *= y_scale_;
-        if (ffPriorMeanActive())
-            hessian_vector += priors::applyPriorHessianPairs(
-                ff_prior_mean_->hessianPairs(R.row(0)), direction);
-        else if (zblPriorMeanActive())
-            hessian_vector += priors::applyPriorHessianPairs(
-                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
-        return hessian_vector.allFinite();
-    }
     // Laplace, SVGD, and BMA predictive means are factor mixtures, including
     // when an HSSVD factor of the MAP mean is also available. A mixture that
     // refuses is not replaced by the stencil below.
@@ -2806,6 +2776,27 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             hessian_vector.resize(0);
             return false;
         }
+    }
+    // calculatePotentialDispatched returns the random-feature mean on these
+    // arms; its Hessian is exact in the features and the descriptor.
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        rff_model_.isBuilt() &&
+        (rff_replaces_exact_ ||
+         (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
+          rff_features_ > 0))) {
+        if (!rff_model_.meanHessianVector(R.row(0).transpose(), direction,
+                                          hessian_vector))
+            return false;
+        if (rff_standardized_targets_ && std::isfinite(y_scale_) &&
+            y_scale_ > 0.0)
+            hessian_vector *= y_scale_;
+        if (ffPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                ff_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (zblPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        return hessian_vector.allFinite();
     }
     const Eigen::VectorXd unit = direction / norm;
     double inverse_step_scale = 0.0;
