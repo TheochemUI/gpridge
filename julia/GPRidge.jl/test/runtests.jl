@@ -482,6 +482,18 @@ end
     v = [0.1, -0.2, 0.3, 0.7, -0.4, 0.2]
     hv = model_predict_hessian_action(model, q0, v)
     @test isapprox(H * v, hv; atol=1e-8)
+    for checked in (true, false)
+        bad_query = copy(q0)
+        bad_query[1] = NaN
+        @test bq_status(
+            () -> model_predict_hessian_action(model, bad_query, v; checked),
+        ) == Int(GPR_ERR_INVALID_ARG)
+        bad_direction = copy(v)
+        bad_direction[1] = Inf
+        @test bq_status(
+            () -> model_predict_hessian_action(model, q0, bad_direction; checked),
+        ) == Int(GPR_ERR_INVALID_ARG)
+    end
 
     pf = model_prediction_factors(model, q0)
     @test isfinite(pf.energy)

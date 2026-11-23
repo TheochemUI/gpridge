@@ -2734,11 +2734,11 @@ NB_MODULE(_core, m) {
             }
             const Eigen::Index n_coords = positions.size();
             if (n_coords <= 0 || direction.size() != n_coords ||
-                !positions.allFinite()) {
+                !positions.allFinite() || !direction.allFinite()) {
               raise_gpridge(
                   "InvalidArgumentError",
                   "positions and direction must have matching non-zero length "
-                  "and positions must be finite");
+                  "and must be finite");
             }
             gpr::FieldMatrixd query_R = positions.transpose();
             auto action = gp.prepareMeanHessian(query_R);

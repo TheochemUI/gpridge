@@ -1359,6 +1359,7 @@ int gpr_model_predict_batch_checked(gpr_model_t model, const double* R_queries,
  * or the analytic Hessian of a random-feature model, so it is the second
  * derivative of the same mean that gpr_model_predict differentiates once.
  * Models without a mean-Hessian operator return GPR_ERR_UNSUPPORTED.
+ * A non-finite R_query returns GPR_ERR_INVALID_ARG.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
@@ -1375,6 +1376,7 @@ int gpr_model_predict_hessian(gpr_model_t model, const double* R_query,
  * The operator gpr_model_predict_hessian applies n_coords times, applied
  * once, so a caller that needs directional curvature never forms H. Models
  * without a mean-Hessian operator return GPR_ERR_UNSUPPORTED.
+ * A non-finite R_query or v returns GPR_ERR_INVALID_ARG.
  *
  * @param model    Trained model handle
  * @param R_query  Positions (n_coords)
@@ -1390,7 +1392,8 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
  * @brief Extent-checked mean-Hessian action (ABI 1.12).
  *
  * R_query, v and Hv_out must each hold at least n_coords doubles. A short
- * buffer returns GPR_ERR_INVALID_ARG before Hv_out is written.
+ * buffer or a non-finite R_query or v returns GPR_ERR_INVALID_ARG before
+ * Hv_out is written.
  */
 int gpr_model_predict_hessian_action_checked(gpr_model_t model,
                                              const double* R_query,

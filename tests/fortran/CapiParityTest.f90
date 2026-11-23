@@ -68,6 +68,7 @@ end module capi_parity_callbacks
 
 program capi_parity_test
   use, intrinsic :: iso_c_binding
+  use, intrinsic :: ieee_arithmetic, only: ieee_quiet_nan, ieee_value
   use gpr_optim
   use capi_parity_callbacks
   implicit none
@@ -149,6 +150,16 @@ program capi_parity_test
     end do
     if (abs(dot_val - hv(i)) > 1.0d-8) error stop 'H*v /= Hv'
   end do
+  query(1) = ieee_value(0.0_c_double, ieee_quiet_nan)
+  call model%predict_hessian_action(query, v, hv, n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) &
+      error stop 'non-finite Hessian-action query was not invalid'
+  query(1) = 0.0_c_double
+  v(1) = ieee_value(0.0_c_double, ieee_quiet_nan)
+  call model%predict_hessian_action(query, v, hv, n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) &
+      error stop 'non-finite Hessian-action direction was not invalid'
+  v(1) = 0.1_c_double
 
   call model%prediction_factors(query, n_coords, pf_e, pf_scale, pf_mean, &
       kstar, weights, order, ierr)

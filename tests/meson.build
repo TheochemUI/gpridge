@@ -1851,6 +1851,17 @@ if sympy_pytest_probe.returncode() == 0
         workdir: meson.project_source_root(),
         timeout: 120,
     )
+    test(
+        'test_curvature_operators_symbolic',
+        find_program('python3'),
+        args: [
+            '-m', 'pytest', '--noconftest',
+            meson.project_source_root() / 'tests/symbolic/test_curvature_operators.py',
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 120,
+    )
 endif
 
 escape_runtime_fixture = shared_library(

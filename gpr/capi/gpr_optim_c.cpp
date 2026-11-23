@@ -1624,13 +1624,17 @@ int gpr_model_predict_hessian_action(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
+    if (!query.R.allFinite())
+        return fail(GPR_ERR_INVALID_ARG, "R_query must be finite");
+    const Eigen::VectorXd direction =
+        Eigen::Map<const Eigen::VectorXd>(v, n_coords);
+    if (!direction.allFinite())
+        return fail(GPR_ERR_INVALID_ARG, "v must be finite");
     auto action = model->model->prepareMeanHessian(query.R);
     if (!action) {
         return fail(GPR_ERR_UNSUPPORTED,
                     "mean Hessian operator unavailable for this model");
     }
-    const Eigen::VectorXd direction =
-        Eigen::Map<const Eigen::VectorXd>(v, n_coords);
     Eigen::VectorXd product;
     if (!action(direction, product)) {
         return fail(GPR_ERR_UNSUPPORTED,

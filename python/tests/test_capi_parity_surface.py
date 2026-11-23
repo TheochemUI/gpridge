@@ -257,6 +257,10 @@ def test_core_gp_hvp_support_factors_sigma2_and_errors():
     with pytest.raises(InvalidArgumentError):
         gp_core.predict_hessian_action(q0, np.ones(3))
     with pytest.raises(InvalidArgumentError):
+        gp_core.predict_hessian_action(np.full(q0.size, np.nan), v)
+    with pytest.raises(InvalidArgumentError):
+        gp_core.predict_hessian_action(q0, np.full(q0.size, np.inf))
+    with pytest.raises(InvalidArgumentError):
         gp_core.prediction_supported(np.array([]), cfg, obs)
     with pytest.raises(InvalidArgumentError):
         gp_core.prediction_supported(np.zeros(3), cfg, obs)

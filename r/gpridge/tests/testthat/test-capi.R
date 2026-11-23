@@ -242,6 +242,18 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
   v <- c(0.1, -0.2, 0.3, 0.7, -0.4, 0.2)
   hv <- model_predict_hessian_action(model, q0, v)
   expect_lt(max(abs(as.numeric(H %*% v) - hv)), 1e-8)
+  for (checked in c(TRUE, FALSE)) {
+    err <- tryCatch(
+      model_predict_hessian_action(model, replace(q0, 1L, NaN), v, checked),
+      error = function(e) e
+    )
+    expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+    err <- tryCatch(
+      model_predict_hessian_action(model, q0, replace(v, 1L, Inf), checked),
+      error = function(e) e
+    )
+    expect_identical(err$status, consts$GPR_ERR_INVALID_ARG)
+  }
 
   pf <- model_prediction_factors(model, q0)
   expect_true(is.finite(pf$energy))
