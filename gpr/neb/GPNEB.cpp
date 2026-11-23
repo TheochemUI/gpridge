@@ -15816,15 +15816,16 @@ GPNEBResult runGpOieNeb(
             std::isfinite(max_chain_var) && max_chain_var > 0.0
                 ? std::sqrt(max_chain_var)
                 : std::numeric_limits<double>::quiet_NaN();
-        // That rule is about a barrier the surrogate reports. A climbing
-        // image that carries an oracle energy at its present geometry has a
-        // measured barrier, and a measured barrier above an earlier climb is
-        // the band climbing, not the surrogate running away: an early
-        // corner-cutting climb far below the saddle would otherwise recall
-        // the band after every measured step toward it.
+        // That rule is about a barrier the surrogate reports. An evaluated
+        // climbing image is a measured barrier only when the true-PES
+        // local-maximum check also holds. Such a barrier above an earlier
+        // climb is the band climbing, not the surrogate running away: an
+        // early corner-cutting climb far below the saddle would otherwise
+        // recall the band after every measured step toward it. An evaluated
+        // point without that check can still be a surrogate excursion.
         const bool climb_measured =
             conv_ci_idx > 0 && conv_ci_idx < path.numImages() - 1 &&
-            path.image(conv_ci_idx).evaluated;
+            path.image(conv_ci_idx).evaluated && ci_true_saddle_energy_ok;
         const bool band_excursion =
             !climb_measured && have_best_climb_positions &&
             std::isfinite(band_spread) && std::isfinite(best_climb_barrier) &&
