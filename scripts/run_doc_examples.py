@@ -1209,7 +1209,7 @@ def main() -> int:
         "--prefix",
         type=Path,
         help="install root (a DESTDIR or prefix with lib/pkgconfig/gpr_optim.pc): "
-        "C, C++ and Fortran blocks compile and link against the installed library",
+        "C, C++, Fortran and Rust blocks compile and link against the installed library",
     )
     ap.add_argument(
         "--inventory",
