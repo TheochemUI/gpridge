@@ -18505,4 +18505,343 @@ TEST_F(HssvdVarianceCancellationTest, LocalCovarianceDiagonalIsCertifiedFloored)
     EXPECT_GT(acted, 0);
 }
 
+namespace {
+
+gpr::Observation makeHarmonicDimerObservation(
+    const std::vector<double>& distances, double scale = 1.0,
+    double offset = 0.0)
+{
+    gpr::Observation obs;
+    const Eigen::Index n = static_cast<Eigen::Index>(distances.size());
+    obs.R.resize(n, 6);
+    obs.E.resize(n, 1);
+    obs.G.resize(n, 6);
+    obs.G.setZero();
+    for (Eigen::Index i = 0; i < n; ++i) {
+        obs.R.row(i) = h2ZblPositions(distances[static_cast<std::size_t>(i)]);
+        const double delta = distances[static_cast<std::size_t>(i)] - 1.10;
+        obs.E(i, 0) = offset + scale * (0.5 * delta * delta);
+        obs.G(i, 0) = -scale * delta;
+        obs.G(i, 3) = scale * delta;
+    }
+    return obs;
+}
+
+void expectIdenticalObservation(const gpr::Observation& actual,
+                                const gpr::Observation& expected)
+{
+    ASSERT_EQ(actual.E.rows(), expected.E.rows());
+    ASSERT_EQ(actual.E.cols(), expected.E.cols());
+    for (Eigen::Index r = 0; r < actual.E.rows(); ++r) {
+        for (Eigen::Index c = 0; c < actual.E.cols(); ++c) {
+            EXPECT_EQ(actual.E(r, c), expected.E(r, c))
+                << "E(" << r << ", " << c << ")";
+        }
+    }
+    ASSERT_EQ(actual.G.rows(), expected.G.rows());
+    ASSERT_EQ(actual.G.cols(), expected.G.cols());
+    for (Eigen::Index r = 0; r < actual.G.rows(); ++r) {
+        for (Eigen::Index c = 0; c < actual.G.cols(); ++c) {
+            EXPECT_EQ(actual.G(r, c), expected.G(r, c))
+                << "G(" << r << ", " << c << ")";
+        }
+    }
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest,
+       ManualLayeredRffWithZeroRequestedFeaturesSurvivesRollback)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.95);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+
+    const gpr::Observation obs =
+        makeHarmonicDimerObservation({0.95, 1.15, 1.35}, 2.5, -0.4);
+    gpr::InputParameters params;
+    params.max_iter.value = 5;
+    params.gp_sigma2.value = 1.0e-6;
+    params.sigma2.value = 1.0e-6;
+    params.jitter_sigma2.value = 0.0;
+    params.report_level.value = 0;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(false);
+    this->setUseFFPriorMean(false);
+    this->setHssvdBackend(false);
+    this->setHyperparameters(obs, cfg);
+    this->optimize(obs);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+
+    this->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+    this->setUsePsisLaplace(true);
+
+    const gpr::Observation queries = makeHarmonicDimerObservation({1.02, 1.26});
+    gpr::Observation exact_pred;
+    exact_pred.R = queries.R;
+    this->calculatePotentialDispatched(exact_pred);
+
+    ASSERT_EQ(this->getRFFFeaturesRequested(), 0);
+    this->buildRFFModel(obs, 8);
+    ASSERT_TRUE(this->isRFFBuilt());
+    ASSERT_EQ(this->getRFFFeatures(), 8);
+    ASSERT_EQ(this->getRFFFeaturesRequested(), 0);
+
+    gpr::Observation dispatched_before, rff_pot_before, rff_var_before;
+    dispatched_before.R = queries.R;
+    rff_pot_before.R = queries.R;
+    rff_var_before.R = queries.R;
+    this->calculatePotentialDispatched(dispatched_before);
+    this->calculatePotentialRFF(rff_pot_before);
+    this->calculateVarianceRFF(rff_var_before);
+    expectIdenticalObservation(dispatched_before, rff_pot_before);
+    ASSERT_NE(dispatched_before.E(0, 0), exact_pred.E(0, 0));
+
+    const auto restore_point = this->retainRefitState();
+
+    // Mutate output scaling and RFF state as a failing warm refit does.
+    const gpr::Observation bad_obs =
+        makeHarmonicDimerObservation({0.95, 0.95}, 40.0, 12.0);
+    this->setHyperparameters(bad_obs, cfg, /*preserve_fitted=*/true);
+    this->buildRFFModel(bad_obs, 4);
+    this->restoreRefitState(restore_point, obs);
+
+    EXPECT_TRUE(this->isRFFBuilt());
+    EXPECT_EQ(this->getRFFFeatures(), 8);
+    EXPECT_EQ(this->getRFFFeaturesRequested(), 0);
+
+    gpr::Observation dispatched_after, rff_pot_after, rff_var_after;
+    dispatched_after.R = queries.R;
+    rff_pot_after.R = queries.R;
+    rff_var_after.R = queries.R;
+    this->calculatePotentialDispatched(dispatched_after);
+    this->calculatePotentialRFF(rff_pot_after);
+    this->calculateVarianceRFF(rff_var_after);
+    expectIdenticalObservation(dispatched_after, dispatched_before);
+    expectIdenticalObservation(rff_pot_after, rff_pot_before);
+    expectIdenticalObservation(rff_var_after, rff_var_before);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       RestoredRffPredictionsMatchPreRefitExactlyWithoutResampling)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.90);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+
+    const gpr::Observation obs =
+        makeHarmonicDimerObservation({0.90, 1.05, 1.20, 1.35}, 3.5, -1.2);
+    const gpr::Observation queries =
+        makeHarmonicDimerObservation({0.98, 1.12, 1.28});
+
+    // 1. Automatic RFF replacement with standardized targets and selection
+    // report: a failed warm refit that mutates y_mean_/y_scale_ and
+    // rff_selection_ must restore the exact pre-refit RFF state without
+    // re-sampling under the mutated standardization.
+    {
+        std::vector<double> dists(16);
+        for (int i = 0; i < 16; ++i) {
+            dists[static_cast<std::size_t>(i)] =
+                1.1 + 0.18 * std::sin(0.17 * static_cast<double>(i));
+        }
+        const gpr::Observation auto_obs =
+            makeHarmonicDimerObservation(dists, 1.0, -0.5);
+
+        gpr::GaussianProcessRegression model;
+        gpr::InputParameters params;
+        params.max_iter.value = 5;
+        params.gp_sigma2.value = 1.0e-6;
+        params.sigma2.value = 1.0e-6;
+        params.jitter_sigma2.value = 1.0e-4;
+        params.report_level.value = 0;
+        model.initialize(params, cfg);
+        model.setUseZBLPriorMean(false);
+        model.setUseFFPriorMean(false);
+        model.setHssvdBackend(false);
+        model.setDescriptorPredictor(false);
+        model.setHyperparameters(auto_obs, cfg);
+        model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
+            1, 1, 2.0);
+        model.getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+        model.getConstantCovarianceFunction().setConstSigma2(0.0);
+        ASSERT_NE(model.setLikelihoodNoiseVariance(1.0e-6),
+                  gpr::GaussianProcessRegression::
+                      LikelihoodNoiseVarianceUpdate::Invalid);
+        model.setJitterSigma2(1.0e-4);
+        model.enableRFFFeatureSelection(0.0);
+        model.updateModelWithFullData(auto_obs);
+
+        ASSERT_TRUE(model.isRFFBuilt());
+        ASSERT_TRUE(model.rffFeatureSelectionAuto());
+        const auto sel_before = model.rffFeatureSelection();
+        ASSERT_TRUE(sel_before.accepted);
+        const int features_before = model.getRFFFeatures();
+        ASSERT_GT(features_before, 0);
+
+        gpr::Observation pot_before, var_before, rff_pot_before, rff_var_before;
+        pot_before.R = queries.R;
+        var_before.R = queries.R;
+        rff_pot_before.R = queries.R;
+        rff_var_before.R = queries.R;
+        model.calculatePotentialDispatched(pot_before);
+        model.calculateVarianceDispatched(var_before);
+        model.calculatePotentialRFF(rff_pot_before);
+        model.calculateVarianceRFF(rff_var_before);
+
+        const auto restore_point = model.retainRefitState();
+
+        // Simulate a warm refit on rescaled data whose RFF rebuild fails after
+        // setHyperparameters has already mutated y_mean_, y_scale_ and RFF
+        // state.
+        const gpr::Observation rescaled =
+            makeHarmonicDimerObservation(dists, 80.0, 25.0);
+        model.setHyperparameters(rescaled, cfg, /*preserve_fitted=*/true);
+        model.buildRFFModel(rescaled, 4);
+        const gpr::Observation one_row =
+            makeHarmonicDimerObservation({0.90, 0.90}, 80.0, 25.0);
+        EXPECT_THROW(model.selectRFFFeatures(one_row, 64),
+                     gpr::RFFFeatureSelectionError);
+
+        model.restoreRefitState(restore_point, auto_obs);
+
+        EXPECT_TRUE(model.isRFFBuilt());
+        EXPECT_TRUE(model.rffFeatureSelectionAuto());
+        EXPECT_DOUBLE_EQ(model.rffForceTolFraction(), 0.0);
+        EXPECT_EQ(model.getRFFFeatures(), features_before);
+        const auto sel_after = model.rffFeatureSelection();
+        EXPECT_EQ(sel_after.accepted, sel_before.accepted);
+        EXPECT_EQ(sel_after.features, sel_before.features);
+        EXPECT_EQ(sel_after.status, sel_before.status);
+        EXPECT_EQ(sel_after.detail, sel_before.detail);
+
+        gpr::Observation pot_after, var_after, rff_pot_after, rff_var_after;
+        pot_after.R = queries.R;
+        var_after.R = queries.R;
+        rff_pot_after.R = queries.R;
+        rff_var_after.R = queries.R;
+        model.calculatePotentialDispatched(pot_after);
+        model.calculateVarianceDispatched(var_after);
+        model.calculatePotentialRFF(rff_pot_after);
+        model.calculateVarianceRFF(rff_var_after);
+        expectIdenticalObservation(pot_after, pot_before);
+        expectIdenticalObservation(var_after, var_before);
+        expectIdenticalObservation(rff_pot_after, rff_pot_before);
+        expectIdenticalObservation(rff_var_after, rff_var_before);
+    }
+
+    // 2. Layered RFF where re-sampling from rff_features_requested_ on rows
+    // would produce a different RFF model than the retained one.
+    {
+        gpr::GaussianProcessRegression model;
+        gpr::InputParameters params;
+        params.max_iter.value = 5;
+        params.gp_sigma2.value = 1.0e-6;
+        params.sigma2.value = 1.0e-6;
+        params.jitter_sigma2.value = 0.0;
+        params.report_level.value = 0;
+        model.initialize(params, cfg);
+        model.setUseZBLPriorMean(false);
+        model.setUseFFPriorMean(false);
+        model.setHssvdBackend(false);
+        const gpr::Observation two_rows =
+            makeHarmonicDimerObservation({0.95, 1.35}, 2.5, -0.4);
+        model.setHyperparameters(two_rows, cfg);
+        model.optimize(two_rows);
+        ASSERT_TRUE(model.isDecomposedSuccessfully());
+        model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+        model.setUsePsisLaplace(true);
+
+        // Request 8 features (2 * 8 > 2 * 7 = 14 on two_rows, so exact solve is
+        // not replaced), and build a layered RFF model on obs with 12 features.
+        model.setRFFFeaturesRequested(8);
+        model.buildRFFModel(obs, 12);
+        ASSERT_TRUE(model.isRFFBuilt());
+        ASSERT_EQ(model.getRFFFeatures(), 12);
+        ASSERT_EQ(model.getRFFFeaturesRequested(), 8);
+
+        gpr::Observation pot_before, rff_pot_before, rff_var_before;
+        pot_before.R = queries.R;
+        rff_pot_before.R = queries.R;
+        rff_var_before.R = queries.R;
+        model.calculatePotentialDispatched(pot_before);
+        model.calculatePotentialRFF(rff_pot_before);
+        model.calculateVarianceRFF(rff_var_before);
+
+        const auto restore_point = model.retainRefitState();
+
+        // Mutate the RFF model during a failed refit attempt.
+        model.buildRFFModel(two_rows, 6);
+        ASSERT_EQ(model.getRFFFeatures(), 6);
+
+        model.restoreRefitState(restore_point, two_rows);
+
+        EXPECT_TRUE(model.isRFFBuilt());
+        EXPECT_EQ(model.getRFFFeatures(), 12);
+        EXPECT_EQ(model.getRFFFeaturesRequested(), 8);
+
+        gpr::Observation pot_after, rff_pot_after, rff_var_after;
+        pot_after.R = queries.R;
+        rff_pot_after.R = queries.R;
+        rff_var_after.R = queries.R;
+        model.calculatePotentialDispatched(pot_after);
+        model.calculatePotentialRFF(rff_pot_after);
+        model.calculateVarianceRFF(rff_var_after);
+        expectIdenticalObservation(pot_after, pot_before);
+        expectIdenticalObservation(rff_pot_after, rff_pot_before);
+        expectIdenticalObservation(rff_var_after, rff_var_before);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       SetActivePosteriorRefitsInvalidatesEvidenceStamp)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.atoms_mov.positions.resize(1, 6);
+    cfg.atoms_mov.positions.row(0) = h2ZblPositions(0.95);
+    cfg.atoms_froz_active.positions.resize(0, 0);
+    cfg.atoms_froz_active.type.resize(0, 0);
+
+    const gpr::Observation obs =
+        makeHarmonicDimerObservation({0.95, 1.15, 1.35}, 2.0, 0.0);
+    gpr::InputParameters params;
+    params.max_iter.value = 5;
+    params.gp_sigma2.value = 1.0e-6;
+    params.sigma2.value = 1.0e-6;
+    params.jitter_sigma2.value = 0.0;
+    params.report_level.value = 0;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(false);
+    this->setUseFFPriorMean(false);
+    this->setHyperparameters(obs, cfg);
+    this->optimize(obs);
+    ASSERT_TRUE(this->isDecomposedSuccessfully());
+
+    ASSERT_FALSE(this->activePosteriorRefitsEnabled());
+    const std::uint64_t v0 = this->evidencePosteriorVersion();
+    const auto s0 = this->evidencePosteriorStamp();
+
+    // Setting the same value is a no-op on the version and stamp.
+    this->setActivePosteriorRefits(false);
+    EXPECT_EQ(this->evidencePosteriorVersion(), v0);
+    EXPECT_EQ(this->evidencePosteriorStamp(), s0);
+
+    // Toggling invalidates both the version counter and the stamp.
+    this->setActivePosteriorRefits(true);
+    EXPECT_TRUE(this->activePosteriorRefitsEnabled());
+    const std::uint64_t v1 = this->evidencePosteriorVersion();
+    const auto s1 = this->evidencePosteriorStamp();
+    EXPECT_NE(v1, v0);
+    EXPECT_NE(s1, s0);
+    EXPECT_NE(s1.parameter_hash, s0.parameter_hash);
+
+    this->setActivePosteriorRefits(false);
+    EXPECT_FALSE(this->activePosteriorRefitsEnabled());
+    EXPECT_NE(this->evidencePosteriorVersion(), v1);
+    EXPECT_EQ(this->evidencePosteriorStamp().parameter_hash, s0.parameter_hash);
+}
+
 }  // namespace gpr::tests

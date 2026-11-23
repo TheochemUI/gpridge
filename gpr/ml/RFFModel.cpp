@@ -32,11 +32,69 @@
 // ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
 
+namespace {
+
+std::unique_ptr<linalg::KernelInverse> cloneKernelInverse(
+    const std::unique_ptr<linalg::KernelInverse>& src)
+{
+    if (!src) return nullptr;
+    if (const auto* dense =
+            dynamic_cast<const linalg::DenseLLTInverse*>(src.get())) {
+        return std::make_unique<linalg::DenseLLTInverse>(*dense);
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (const auto* scalapack =
+            dynamic_cast<const linalg::ScalapackPDPotrfInverse*>(src.get())) {
+        return std::make_unique<linalg::ScalapackPDPotrfInverse>(*scalapack);
+    }
+#endif
+    return nullptr;
+}
+
+}  // namespace
+
 RFFModel::RFFModel(std::shared_ptr<const linalg::MpiCommunicator> communication)
     : communication_(std::move(communication))
 {
     if (!communication_)
         throw std::invalid_argument("RFF model requires communication");
+}
+
+RFFModel::RFFModel(const RFFModel& other)
+    : communication_(other.communication_),
+      distributed_state_(other.distributed_state_),
+      built_(other.built_),
+      D_rff_(other.D_rff_),
+      normal_equation_backend_(other.normal_equation_backend_),
+      W_(other.W_),
+      b_(other.b_),
+      c_(other.c_),
+      alpha_(other.alpha_),
+      inverse_(cloneKernelInverse(other.inverse_)),
+      e_ref_(other.e_ref_),
+      conf_info_(other.conf_info_),
+      far_field_radius_(other.far_field_radius_)
+{
+    conf_info_.copy(other.conf_info_);
+}
+
+RFFModel& RFFModel::operator=(const RFFModel& other)
+{
+    if (this == &other) return *this;
+    communication_ = other.communication_;
+    distributed_state_ = other.distributed_state_;
+    built_ = other.built_;
+    D_rff_ = other.D_rff_;
+    normal_equation_backend_ = other.normal_equation_backend_;
+    W_ = other.W_;
+    b_ = other.b_;
+    c_ = other.c_;
+    alpha_ = other.alpha_;
+    inverse_ = cloneKernelInverse(other.inverse_);
+    e_ref_ = other.e_ref_;
+    conf_info_.copy(other.conf_info_);
+    far_field_radius_ = other.far_field_radius_;
+    return *this;
 }
 
 void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,

@@ -606,6 +606,9 @@ public:
     }
     void setActivePosteriorRefits(bool enabled) noexcept
     {
+        if (active_posterior_refits_ != enabled) {
+            invalidateEvidencePosteriorVersion();
+        }
         active_posterior_refits_ = enabled;
         clearModeRefitHint();
     }
@@ -1735,7 +1738,14 @@ public:
         SexpatCF::PriorState priors_;
         bool has_been_optimized_ = false;
         std::vector<bool> active_parameters_;
-        bool layered_rff_ = false;
+        RFFModel rff_model_;
+        int rff_features_ = 0;
+        int rff_features_requested_ = 0;
+        bool rff_auto_ = false;
+        double rff_force_tol_fraction_ = 0.0;
+        bool rff_replaces_exact_ = false;
+        bool rff_standardized_targets_ = false;
+        RFFFeatureSelection rff_selection_;
         std::uint64_t evidence_posterior_version_ = 0;
     };
     /// Throws std::logic_error for a model whose refit this cannot undo: the

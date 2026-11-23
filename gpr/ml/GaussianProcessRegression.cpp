@@ -1769,6 +1769,7 @@ GaussianProcessRegression::evidencePosteriorStamp() const noexcept
     mix_int(static_cast<std::uint64_t>(principled_nugget_ ? 1 : 0));
     mix_double(kappa_max_);
     mix_int(static_cast<std::uint64_t>(scg_opt_settings.map_prior_weight_mode));
+    mix_int(static_cast<std::uint64_t>(active_posterior_refits_ ? 1 : 0));
     return EvidencePosteriorStamp{evidence_posterior_version_, hash};
 }
 
@@ -1794,8 +1795,14 @@ GaussianProcessRegression::retainRefitState() const
     point.priors_ = sexpat_cov_func->priorState();
     point.has_been_optimized_ = has_been_optimized_;
     point.active_parameters_ = scg_opt_settings.active_parameters;
-    point.layered_rff_ =
-        rff_features_ > 0 && !rff_replaces_exact_ && rff_model_.isBuilt();
+    point.rff_model_ = rff_model_;
+    point.rff_features_ = rff_features_;
+    point.rff_features_requested_ = rff_features_requested_;
+    point.rff_auto_ = rff_auto_;
+    point.rff_force_tol_fraction_ = rff_force_tol_fraction_;
+    point.rff_replaces_exact_ = rff_replaces_exact_;
+    point.rff_standardized_targets_ = rff_standardized_targets_;
+    point.rff_selection_ = rff_selection_;
     point.evidence_posterior_version_ = evidence_posterior_version_;
     return point;
 }
@@ -1821,16 +1828,52 @@ void GaussianProcessRegression::restoreRefitState(
     invalidateLikelihoodNoiseDependentState();
     invalidateObjectiveStationarityHessian();
 
-    updateModelWithFullData(rows);
-    if (!is_decomposed_succesfully) {
-        throw std::runtime_error(
-            "the retained hyperparameters no longer factor the retained rows");
+    if (point.rff_replaces_exact_ && point.rff_model_.isBuilt()) {
+        detail::requireJointTrainingObservation(
+            rows, "GaussianProcessRegression::restoreRefitState");
+        active_posterior_.reset();
+        full_fit_observations_ = rows;
+#ifdef GPR_LINALG_SCALAPACK
+        parked_training_cholesky_.clear();
+#endif
+        ++full_data_rebuilds_for_testing_;
+        ++factor_epoch_;
+        aux::AuxiliaryFunctionality aux_func;
+        aux_func.assembleMatrixOfRepetitiveCoordinates(rows.R, R_matrix,
+                                                       R_indices);
+        aux_func.assembleVectorFromEnergyAndGradient(rows, energy_and_gradient);
+        subtractPriorMeanFromTargets(rows.R, rows.E.size(),
+                                     energy_and_gradient);
+        standardizeTargets(energy_and_gradient, rows.E.size());
+        ++laplace_model_revision_;
+        C.resize(0, 0);
+        clearTrainingCholeskyFactor();
+        a.resize(0);
+        b.resize(0);
+        descriptor_predictor_ready_ = false;
+        clearHssvdBasisState();
+        is_decomposed_succesfully = true;
+    } else {
+        rff_features_requested_ = 0;
+        rff_auto_ = false;
+        updateModelWithFullData(rows);
+        if (!is_decomposed_succesfully) {
+            throw std::runtime_error(
+                "the retained hyperparameters no longer factor the retained "
+                "rows");
+        }
     }
-    if (point.layered_rff_ && !rff_replaces_exact_ &&
-        rff_features_requested_ > 0 && rows.E.size() > 0 &&
-        !zblPriorMeanActive()) {
-        buildRFFModel(rows, rff_features_requested_);
-    }
+    y_mean_ = point.output_mean_;
+    y_scale_ = point.output_scale_;
+    y_mean_frozen_ = point.output_mean_frozen_;
+    rff_model_ = point.rff_model_;
+    rff_features_ = point.rff_features_;
+    rff_features_requested_ = point.rff_features_requested_;
+    rff_auto_ = point.rff_auto_;
+    rff_force_tol_fraction_ = point.rff_force_tol_fraction_;
+    rff_replaces_exact_ = point.rff_replaces_exact_;
+    rff_standardized_targets_ = point.rff_standardized_targets_;
+    rff_selection_ = point.rff_selection_;
     evidence_posterior_version_ = point.evidence_posterior_version_;
 }
 

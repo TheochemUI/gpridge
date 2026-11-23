@@ -53,6 +53,10 @@ public:
     RFFModel() = default;
     explicit RFFModel(
         std::shared_ptr<const linalg::MpiCommunicator> communication);
+    RFFModel(const RFFModel& other);
+    RFFModel& operator=(const RFFModel& other);
+    RFFModel(RFFModel&&) noexcept = default;
+    RFFModel& operator=(RFFModel&&) noexcept = default;
 
     enum class NormalEquationBackend {
         Eigen,
