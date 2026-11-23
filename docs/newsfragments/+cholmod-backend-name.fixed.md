@@ -1,0 +1,1 @@
+`gpr_backend_name()` returns `"cholmod"` for a `-Dlinalg_backend=cholmod` build instead of `"eigen"`, and the CHOLMOD factor now counts toward the phase-timer factor total like the other dense backends. No C ABI symbol is added or changed.
