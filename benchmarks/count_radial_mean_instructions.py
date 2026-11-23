@@ -29,9 +29,18 @@ SEED = 1
 def instructions(binary: str, args: list[str]) -> int:
     with tempfile.NamedTemporaryFile() as out:
         run = subprocess.run(
-            ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out.name}",
-             binary, "--evaluate", *args],
-            capture_output=True, text=True, check=True)
+            [
+                "valgrind",
+                "--tool=callgrind",
+                f"--callgrind-out-file={out.name}",
+                binary,
+                "--evaluate",
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     match = re.search(r"Collected\s*:\s*(\d+)", run.stderr)
     if not match:
         raise RuntimeError(f"no callgrind total for {args}:\n{run.stderr}")
@@ -53,8 +62,11 @@ def main() -> int:
                         base[1] = method
                         full = instructions(binary, [*base, str(REPS), str(SEED)])
                         empty = instructions(binary, [*base, "0", str(SEED)])
-                        print(f"{profile}\t{method}\t{kind}\t{n}\t{m}\t"
-                              f"{(full - empty) // REPS}", flush=True)
+                        print(
+                            f"{profile}\t{method}\t{kind}\t{n}\t{m}\t"
+                            f"{(full - empty) // REPS}",
+                            flush=True,
+                        )
     return 0
 
 
