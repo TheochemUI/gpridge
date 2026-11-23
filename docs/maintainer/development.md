@@ -15,6 +15,8 @@ pixi run meson compile -C builddir
 CC=gcc HDF5_DISABLE_VERSION_CHECK=1 pixi run meson test -C builddir --no-suite gpr_optim:docs --print-errorlogs
 ```
 
+`meson test` exports `GPRIDGE_REQUIRE_MPMATH=1` on the shared test environment. The three spectrum comparisons that need the mpmath module then fail if that module is missing. Running one of those binaries without the variable skips the comparisons and exits 77, which Meson records as a skip rather than a pass. `test_stable_basis_nd` is separate: it is registered either way and fails when `GPR_MPMATH_PYTHON` was not configured.
+
 List or filter Meson tests:
 
 ```bash :eval no :why drives the meson suite that contains this check

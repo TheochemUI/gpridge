@@ -20,7 +20,10 @@ test_thread_env = {
 test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 # The certificate envelope tests evaluate kernel spectra with mpmath.
+# GPRIDGE_REQUIRE_MPMATH makes a missing module a failure of those tests.
+# Without the variable they skip and the process exits 77.
 test_env.set('GPR_TEST_PYTHON', find_program('python3').full_path())
+test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,

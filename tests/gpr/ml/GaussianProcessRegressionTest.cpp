@@ -17498,8 +17498,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        EnergyVarianceIntervalGateRejectsNonHssvdAndEnclosesHssvd)
 {
-    if (!mpmathAvailable())
-        GTEST_SKIP() << "the mpmath reference needs the mpmath module";
+    requireMpmathOrSkip();
     gpr::InputParameters params;
     gpr::EigenMatrix R2 = x1.topRows(2);
     gpr::AtomsConfiguration hssvd_conf = conf_info;
