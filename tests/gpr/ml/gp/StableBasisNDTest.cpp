@@ -13,6 +13,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -260,7 +263,20 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
 // with no shell, so a quote or a space in the path stays one argument.
 // Combined stdout and stderr are written to combined_output. Returns the
 // exit code, or -1 when the process does not start or does not exit.
+// posix_spawn takes the process environment. macOS has no POSIX environ
+// symbol; *_NSGetEnviron() is that array.
+#if !defined(__APPLE__)
 extern "C" char** environ;
+#endif
+
+char** processEnvironment()
+{
+#if defined(__APPLE__)
+    return *_NSGetEnviron();
+#else
+    return environ;
+#endif
+}
 
 int runExecutable(const std::string& executable,
                   const std::vector<std::string>& arguments,
@@ -292,7 +308,7 @@ int runExecutable(const std::string& executable,
 
     pid_t child = 0;
     const int spawned = posix_spawn(&child, executable.c_str(), &actions,
-                                    nullptr, argv.data(), environ);
+                                    nullptr, argv.data(), processEnvironment());
     if (spawned != 0) {
         std::ofstream error(combined_output);
         error << "could not start " << executable << ": "
