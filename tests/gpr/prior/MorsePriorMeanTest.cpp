@@ -182,9 +182,11 @@ TEST(MorsePriorMean, FrozenShellBandUsesFixedAtomsAndMinimumImage)
     }
     Eigen::MatrixXd direction(6, 1);
     direction << 0.3, -0.2, 0.1, -0.4, 0.25, 0.05;
-    const Eigen::MatrixXd action =
+    const Eigen::MatrixXd pair_action =
         gpr::priors::MorsePriorMean::applyHessianPairs(prior.hessianPairs(band),
                                                        direction);
+    const Eigen::MatrixXd action = prior.prepareHessianAction(band)(direction);
+    EXPECT_TRUE((action.array() == pair_action.array()).all());
     const Eigen::RowVectorXd step = direction.col(0).transpose();
     const Eigen::RowVectorXd fd =
         (prior.evaluate(Eigen::RowVectorXd(band + h * step)).gradient -

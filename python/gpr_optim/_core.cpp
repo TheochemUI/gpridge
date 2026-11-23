@@ -1101,6 +1101,32 @@ static gpr_neb_config_t to_c_neb_config(const gpr::neb::GPNEBConfig &cfg) {
   return c;
 }
 
+static void cpp_wrapper_force_trampoline(long n_atoms, const double *positions,
+                                         const int *atomic_numbers,
+                                         double *forces, double *energy,
+                                         double *energy_noise_rms,
+                                         const double *box, void *user_data) {
+  if (energy_noise_rms)
+    *energy_noise_rms = 0.0;
+  static_cast<pot::PotentialWrapper *>(user_data)->forceUncounted(
+      n_atoms, positions, atomic_numbers, forces, energy, box);
+}
+
+static CPotentialPtr attach_cheap_prior(const gpr::neb::GPNEBConfig &source,
+                                        gpr_neb_config_t &target) {
+  CPotentialPtr handle(nullptr, &gpr_potential_destroy);
+  if (!source.cheap_prior_potential)
+    return handle;
+  handle.reset(gpr_potential_from_force(cpp_wrapper_force_trampoline,
+                                        source.cheap_prior_potential.get()));
+  if (!handle)
+    raise_for_c_status(gpr_last_status());
+  target.cheap_prior_potential = handle.get();
+  target.cheap_prior_rho = source.cheap_prior_rho;
+  target.cheap_prior_fd_step = source.cheap_prior_fd_step;
+  return handle;
+}
+
 static CAtomsPtr make_c_atoms_from_config(const gpr::AtomsConfiguration &cfg) {
   const Eigen::Index n_pos = cfg.positions.size();
   const Eigen::Index n_froz = cfg.is_frozen.size();
@@ -1689,6 +1715,20 @@ NB_MODULE(_core, m) {
           "parameters"_a, "initial_data"_a, "middle_point"_a,
           "initial_orientation"_a, "atoms_config"_a,
           "Set up the dimer with a parameter dict and initial data.")
+      .def(
+          "set_cheap_potential_prior_mean",
+          [](atmd::AtomicDimer &self, const pot::PotentialWrapper &potential,
+             nb::object rho, double finite_difference_step) {
+            self.setSelfOwnedCheapPriorMean(
+                std::make_shared<pot::PotentialWrapper>(potential),
+                rho.is_none() ? std::numeric_limits<double>::quiet_NaN()
+                              : nb::cast<double>(rho),
+                finite_difference_step);
+          },
+          "potential"_a, "rho"_a = nb::none(),
+          "finite_difference_step"_a = gpr::priors::CheapPotentialPriorMean::
+              kDefaultFiniteDifferenceStep,
+          "Set the cheap-potential prior for the self-owned dimer GP.")
       .def(
           "execute",
           [](atmd::AtomicDimer &self, pot::PotentialWrapper &pot) {
@@ -2525,6 +2565,26 @@ NB_MODULE(_core, m) {
       .def("get_use_ff_prior_mean",
            &gpr::GaussianProcessRegression::getUseFFPriorMean)
       .def(
+          "set_cheap_potential_prior_mean",
+          [](gpr::GaussianProcessRegression &gp,
+             const pot::PotentialWrapper &potential, nb::object rho,
+             double finite_difference_step) {
+            const bool fixed = !rho.is_none();
+            const double scale = fixed ? nb::cast<double>(rho) : 1.0;
+            gp.setCheapPotentialPriorMean(
+                std::make_shared<pot::PotentialWrapper>(potential), scale,
+                fixed, finite_difference_step);
+          },
+          "potential"_a, "rho"_a = nb::none(),
+          "finite_difference_step"_a = gpr::priors::CheapPotentialPriorMean::
+              kDefaultFiniteDifferenceStep,
+          "Use a wrapped cheap potential as the delta-learning prior mean. "
+          "rho=None fits its scale; a float fixes the scale.")
+      .def("get_use_cheap_potential_prior_mean",
+           &gpr::GaussianProcessRegression::getUseCheapPotentialPriorMean)
+      .def("get_cheap_potential_prior_rho",
+           &gpr::GaussianProcessRegression::getCheapPotentialPriorRho)
+      .def(
           "refresh_full_data_posterior_if_objective_stationary",
           [](gpr::GaussianProcessRegression &gp, const gpr::Observation &obs) {
             double shift = std::numeric_limits<double>::quiet_NaN();
@@ -3215,7 +3275,23 @@ NB_MODULE(_core, m) {
           "populates the (parameters, atoms_config) pair gpNEB needs to "
           "initialize() the GP for the GP modes. The GP modes (GP_OIE, GP_AIE) "
           "raise InvalidArgumentError when it is unset (None); the modes "
-          "without a GP ignore it.");
+          "without a GP ignore it.")
+      .def(
+          "set_cheap_potential_prior_mean",
+          [](gpr::neb::GPNEBConfig &config,
+             const pot::PotentialWrapper &potential, nb::object rho,
+             double finite_difference_step) {
+            config.cheap_prior_potential =
+                std::make_shared<pot::PotentialWrapper>(potential);
+            config.cheap_prior_rho =
+                rho.is_none() ? std::numeric_limits<double>::quiet_NaN()
+                              : nb::cast<double>(rho);
+            config.cheap_prior_fd_step = finite_difference_step;
+          },
+          "potential"_a, "rho"_a = nb::none(),
+          "finite_difference_step"_a = gpr::priors::CheapPotentialPriorMean::
+              kDefaultFiniteDifferenceStep,
+          "Use a fitted-scale (rho=None) or fixed-scale cheap prior.");
 
   nb::class_<gpr::neb::PeriodicBandDefaults>(
       m, "PeriodicBandDefaults",
@@ -3758,7 +3834,8 @@ NB_MODULE(_core, m) {
                            &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
-        const gpr_neb_config_t c_cfg = to_c_neb_config(config);
+        gpr_neb_config_t c_cfg = to_c_neb_config(config);
+        CPotentialPtr cheap_prior = attach_cheap_prior(config, c_cfg);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
@@ -3818,7 +3895,8 @@ NB_MODULE(_core, m) {
                            &gpr_potential_destroy);
         if (!cpot)
           raise_for_c_status(gpr_last_status());
-        const gpr_neb_config_t c_cfg = to_c_neb_config(config);
+        gpr_neb_config_t c_cfg = to_c_neb_config(config);
+        CPotentialPtr cheap_prior = attach_cheap_prior(config, c_cfg);
         gpr_neb_t raw = nullptr;
         {
           nb::gil_scoped_release release;
@@ -3860,9 +3938,11 @@ NB_MODULE(_core, m) {
         }
         gpr_neb_config_t c_cfg = gpr_neb_config_defaults();
         const gpr_neb_config_t *cfg_ptr = nullptr;
+        CPotentialPtr cheap_prior(nullptr, &gpr_potential_destroy);
         if (!config.is_none()) {
-          c_cfg =
-              to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
+          const auto &source = nb::cast<const gpr::neb::GPNEBConfig &>(config);
+          c_cfg = to_c_neb_config(source);
+          cheap_prior = attach_cheap_prior(source, c_cfg);
           cfg_ptr = &c_cfg;
         }
         gpr_local_band_config_t c_loc = gpr_local_band_config_defaults();
@@ -3923,9 +4003,11 @@ NB_MODULE(_core, m) {
         }
         gpr_neb_config_t c_cfg = gpr_neb_config_defaults();
         const gpr_neb_config_t *cfg_ptr = nullptr;
+        CPotentialPtr cheap_prior(nullptr, &gpr_potential_destroy);
         if (!config.is_none()) {
-          c_cfg =
-              to_c_neb_config(nb::cast<const gpr::neb::GPNEBConfig &>(config));
+          const auto &source = nb::cast<const gpr::neb::GPNEBConfig &>(config);
+          c_cfg = to_c_neb_config(source);
+          cheap_prior = attach_cheap_prior(source, c_cfg);
           cfg_ptr = &c_cfg;
         }
         gpr_local_band_config_t c_loc = gpr_local_band_config_defaults();

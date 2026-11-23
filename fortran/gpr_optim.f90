@@ -28,7 +28,7 @@ module gpr_optim
 
   !> C ABI version this module was written against (gpr_optim_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 17
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 20
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -817,6 +817,10 @@ module gpr_optim
     real(c_double) :: tp_hyperprior_b = 1.0d-20
     integer(c_int) :: use_zbl_prior_mean = 0
     integer(c_int) :: use_ff_prior_mean = 0
+    type(c_ptr) :: cheap_prior_potential = c_null_ptr
+    real(c_double) :: cheap_prior_rho = &
+      transfer(int(z'7ff8000000000000', c_int64_t), 0.0_c_double)
+    real(c_double) :: cheap_prior_fd_step = 1.0d-4
   end type
 
   !> Result of a prior-free negative log marginal-likelihood fit (ABI 1.13).
@@ -912,6 +916,10 @@ module gpr_optim
     integer(c_int) :: reparam_period = 0
     real(c_double) :: reparam_tol = -1.0d0
     integer(c_int) :: use_ff_prior_mean = 0
+    type(c_ptr) :: cheap_prior_potential = c_null_ptr
+    real(c_double) :: cheap_prior_rho = &
+      transfer(int(z'7ff8000000000000', c_int64_t), 0.0_c_double)
+    real(c_double) :: cheap_prior_fd_step = 1.0d-4
   end type
 
   !> Minimizer configuration (gpr_minimize_config_t). The initializers
@@ -978,6 +986,10 @@ module gpr_optim
     real(c_double) :: es_delta_explore = 0.35d0
     integer(c_int) :: es_half_life = 50
     integer(c_int) :: use_ff_prior_mean = 0
+    type(c_ptr) :: cheap_prior_potential = c_null_ptr
+    real(c_double) :: cheap_prior_rho = &
+      transfer(int(z'7ff8000000000000', c_int64_t), 0.0_c_double)
+    real(c_double) :: cheap_prior_fd_step = 1.0d-4
   end type
 
   !> Outcome of a dimer search (gpr_dimer_report_t). Two fields are
@@ -1308,7 +1320,7 @@ module gpr_optim
     end function
 
     type(DimerConfig) function c_gpr_dimer_config_defaults() &
-        bind(C, name='gpr_dimer_config_defaults')
+        bind(C, name='gpr_dimer_config_defaults_v20')
       import :: DimerConfig
     end function
 
@@ -1457,12 +1469,12 @@ module gpr_optim
 
   interface
     type(ModelConfig) function c_gpr_model_config_defaults() &
-        bind(C, name='gpr_model_config_defaults')
+        bind(C, name='gpr_model_config_defaults_v20')
       import :: ModelConfig
     end function
 
     type(NEBConfig) function c_gpr_neb_config_defaults() &
-        bind(C, name='gpr_neb_config_defaults')
+        bind(C, name='gpr_neb_config_defaults_v20')
       import :: NEBConfig
     end function
 

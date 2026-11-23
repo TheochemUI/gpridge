@@ -99,6 +99,50 @@ static gpr_model_t trained_model(gpr_model_type_t type, gpr_atoms_t atoms)
     return model;
 }
 
+static void harmonic_force(long n_atoms, const double* R, const int* atomic_nrs,
+                           double* F, double* energy, double* energy_noise_rms,
+                           const double* box, void* user_data)
+{
+    long i;
+    (void)atomic_nrs;
+    (void)box;
+    (void)user_data;
+    *energy = 0.0;
+    if (energy_noise_rms) *energy_noise_rms = 0.0;
+    for (i = 0; i < 3 * n_atoms; ++i) {
+        *energy += 0.5 * R[i] * R[i];
+        F[i] = -R[i];
+    }
+}
+
+static void test_cheap_prior_config_round_trip(void)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_potential_t cheap = gpr_potential_from_force(harmonic_force, NULL);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.cheap_prior_potential = cheap;
+    config.cheap_prior_rho = 1.75;
+    config.cheap_prior_fd_step = 2.0e-4;
+    CHECK(atoms != NULL);
+    CHECK(cheap != NULL);
+    CHECK(model != NULL);
+    CHECK(gpr_model_init(model, &config, atoms) == GPR_SUCCESS);
+    /* Initialization owns a copy of the wrapper, not the C handle. */
+    gpr_potential_destroy(cheap);
+    gpr_model_destroy(model);
+
+    model = gpr_model_create(GPR_MODEL_GP);
+    config = gpr_model_config_defaults();
+    config.cheap_prior_potential =
+        gpr_potential_from_force(harmonic_force, NULL);
+    config.cheap_prior_fd_step = 0.0;
+    CHECK(gpr_model_init(model, &config, atoms) == GPR_ERR_INVALID_ARG);
+    gpr_potential_destroy(config.cheap_prior_potential);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 static void test_model_predictions(void)
 {
     const double queries[2 * N_COORDS] = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0,
@@ -1058,6 +1102,7 @@ static void test_marginal_likelihood_restarts(void)
 int main(void)
 {
     test_atoms_descriptor();
+    test_cheap_prior_config_round_trip();
     test_model_predictions();
     test_checked_extents();
     test_model_hessian();

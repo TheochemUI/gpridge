@@ -1066,10 +1066,15 @@ repository:
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
+| 1.20  | Appended cheap-potential prior handles, fitted-or-fixed scale, and Hessian finite-difference step to the model, dimer, and NEB configuration structs. Current headers use suffixed defaults symbols; the unsuffixed symbols retain their frozen prefix return sizes for older callers. |
+
+The current defaults entry points are =gpr_model_config_defaults_v20=,
+=gpr_dimer_config_defaults_v20=, and =gpr_neb_config_defaults_v20=. Source
+calls through the ABI 1.20 header use those names automatically.
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 17. The R package and the Rust crate check the
+The Julia package pins minor 20. The R package and the Rust crate check the
 library against the header version they were built with.
 
 ** Building against the library

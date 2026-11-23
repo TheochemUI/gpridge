@@ -2381,6 +2381,15 @@ public:
     {
         self_owned_use_ff_prior_mean_ = use;
     }
+    void setSelfOwnedCheapPriorMean(
+        std::shared_ptr<pot::PotentialWrapper> potential,
+        double rho = std::numeric_limits<double>::quiet_NaN(),
+        double finite_difference_step = 1.0e-4)
+    {
+        self_owned_cheap_prior_potential_ = std::move(potential);
+        self_owned_cheap_prior_rho_ = rho;
+        self_owned_cheap_prior_fd_step_ = finite_difference_step;
+    }
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
         return alignment_abort_tol_;
@@ -2548,6 +2557,10 @@ private:
         gpr::GPModelProfile::EXTENDED;
     bool self_owned_use_zbl_prior_mean_ = false;
     bool self_owned_use_ff_prior_mean_ = false;
+    std::shared_ptr<pot::PotentialWrapper> self_owned_cheap_prior_potential_;
+    double self_owned_cheap_prior_rho_ =
+        std::numeric_limits<double>::quiet_NaN();
+    double self_owned_cheap_prior_fd_step_ = 1.0e-4;
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
     gpr::Index_t max_oracle_calls_ = 0;

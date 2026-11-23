@@ -10,6 +10,8 @@
 #define GPR_PRIOR_PRIOR_MEAN_HESSIAN_H_
 
 #include <Eigen/Core>
+#include <functional>
+#include <utility>
 #include <vector>
 
 namespace gpr {
@@ -22,6 +24,11 @@ struct PriorHessianPair {
     Eigen::Index second;
     Eigen::Matrix3d block;
 };
+
+/// A prior's physical energy-Hessian action at one fixed geometry. Pair
+/// priors and engine-backed priors share this interface.
+using PriorHessianAction =
+    std::function<Eigen::MatrixXd(const Eigen::MatrixXd&)>;
 
 /// Apply physical prior curvature without forming a dense Hessian.
 template <typename Derived>
@@ -44,6 +51,15 @@ template <typename Derived>
         result.middleRows(pair.second, 3) -= value;
     }
     return result;
+}
+
+[[nodiscard]] inline PriorHessianAction makePriorHessianPairAction(
+    std::vector<PriorHessianPair> pairs)
+{
+    if (pairs.empty()) return {};
+    return [pairs = std::move(pairs)](const Eigen::MatrixXd& directions) {
+        return applyPriorHessianPairs(pairs, directions);
+    };
 }
 
 }  // namespace priors

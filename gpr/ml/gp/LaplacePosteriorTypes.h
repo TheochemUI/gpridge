@@ -29,6 +29,8 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool zbl_mean = false;
     bool ff_mean = false;
+    bool cheap_mean = false;
+    double cheap_rho = 0.0;
     std::shared_ptr<const geometry::InternalCoordinateChart> chart;
     std::shared_ptr<const GeodesicHeatEnergyForceKernel> heat;
     double sigma2_value = 0.0;
@@ -62,6 +64,7 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
                    other.theta_includes_likelihood_noise &&
                model_profile == other.model_profile &&
                zbl_mean == other.zbl_mean && ff_mean == other.ff_mean &&
+               cheap_mean == other.cheap_mean && cheap_rho == other.cheap_rho &&
                chart == other.chart && heat == other.heat &&
                sigma2_value == other.sigma2_value &&
                likelihood_sigma2 == other.likelihood_sigma2 &&

@@ -56,6 +56,12 @@
 
 static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
+// The frozen defaults symbols return the pre-1.20 prefixes. They mark the
+// next configuration consumed on this thread so its absent appended fields
+// are never read. Current headers call the suffixed defaults symbols.
+static thread_local bool g_legacy_model_config = true;
+static thread_local bool g_legacy_dimer_config = true;
+static thread_local bool g_legacy_neb_config = true;
 
 // Consumed by the next NEB search on this thread.
 struct NebRequest {
@@ -723,8 +729,9 @@ gpr_atoms_config_t gpr_atoms_simple(int n_atoms)
     return c;
 }
 
-gpr_model_config_t gpr_model_config_defaults(void)
+gpr_model_config_t gpr_model_config_defaults_v20(void)
 {
+    g_legacy_model_config = false;
     gpr_model_config_t c;
     c.sigma2 = 1e-4;
     c.jitter_sigma2 = 1e-4;
@@ -742,6 +749,10 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_b = 1e-20;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.cheap_prior_potential = nullptr;
+    c.cheap_prior_rho = std::numeric_limits<double>::quiet_NaN();
+    c.cheap_prior_fd_step =
+        gpr::priors::CheapPotentialPriorMean::kDefaultFiniteDifferenceStep;
     return c;
 }
 
@@ -871,6 +882,10 @@ static gpr_dimer_config_t dimer_config_from_parameters(
     c.use_delta_method = 0;
     c.use_zbl_prior_mean = 0;
     c.use_ff_prior_mean = 0;
+    c.cheap_prior_potential = nullptr;
+    c.cheap_prior_rho = std::numeric_limits<double>::quiet_NaN();
+    c.cheap_prior_fd_step =
+        gpr::priors::CheapPotentialPriorMean::kDefaultFiniteDifferenceStep;
     c.report_level = p.report_level.value;
     return c;
 }
@@ -919,15 +934,17 @@ static void apply_dimer_config(gpr::InputParameters& p,
     p.report_level.value = c.report_level;
 }
 
-gpr_dimer_config_t gpr_dimer_config_defaults(void)
+gpr_dimer_config_t gpr_dimer_config_defaults_v20(void)
 {
+    g_legacy_dimer_config = false;
     gpr::InputParameters params;
     gpr::applyGprdDimerDefaults(params);
     return dimer_config_from_parameters(params);
 }
 
-gpr_neb_config_t gpr_neb_config_defaults(void)
+gpr_neb_config_t gpr_neb_config_defaults_v20(void)
 {
+    g_legacy_neb_config = false;
     const gpr::neb::GPNEBConfig native;
     gpr_neb_config_t c;
     c.mode = GPR_NEB_GP_OIE;
@@ -980,7 +997,51 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.reparam_period = 0;
     c.reparam_tol = -1.0;
     c.use_ff_prior_mean = 0;
+    c.cheap_prior_potential = nullptr;
+    c.cheap_prior_rho = std::numeric_limits<double>::quiet_NaN();
+    c.cheap_prior_fd_step =
+        gpr::priors::CheapPotentialPriorMean::kDefaultFiniteDifferenceStep;
     return c;
+}
+
+namespace {
+using LegacyModelConfig = gpr_model_config_abi_1_17_t;
+using LegacyDimerConfig = gpr_dimer_config_abi_1_17_t;
+using LegacyNebConfig = gpr_neb_config_abi_1_17_t;
+}  // namespace
+
+extern "C" LegacyModelConfig legacy_model_config_defaults() __asm__(
+    "gpr_model_config_defaults");
+extern "C" LegacyDimerConfig legacy_dimer_config_defaults() __asm__(
+    "gpr_dimer_config_defaults");
+extern "C" LegacyNebConfig legacy_neb_config_defaults() __asm__(
+    "gpr_neb_config_defaults");
+
+LegacyModelConfig legacy_model_config_defaults()
+{
+    const gpr_model_config_t current = gpr_model_config_defaults_v20();
+    LegacyModelConfig legacy{};
+    std::memcpy(legacy.bytes, &current, sizeof(legacy.bytes));
+    g_legacy_model_config = true;
+    return legacy;
+}
+
+LegacyDimerConfig legacy_dimer_config_defaults()
+{
+    const gpr_dimer_config_t current = gpr_dimer_config_defaults_v20();
+    LegacyDimerConfig legacy{};
+    std::memcpy(legacy.bytes, &current, sizeof(legacy.bytes));
+    g_legacy_dimer_config = true;
+    return legacy;
+}
+
+LegacyNebConfig legacy_neb_config_defaults()
+{
+    const gpr_neb_config_t current = gpr_neb_config_defaults_v20();
+    LegacyNebConfig legacy{};
+    std::memcpy(legacy.bytes, &current, sizeof(legacy.bytes));
+    g_legacy_neb_config = true;
+    return legacy;
 }
 
 static void apply_local_band_config(const gpr_local_band_config_t& local,
@@ -1269,6 +1330,24 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->initialize(params, model->atoms_config);
     model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    if (!g_legacy_model_config && config->cheap_prior_potential != nullptr) {
+        if (!handle_is_live(live_handles().potentials,
+                            config->cheap_prior_potential))
+            return fail(GPR_ERR_NULL_HANDLE,
+                        "gpr_model_init: cheap prior potential is not live");
+        if ((!std::isfinite(config->cheap_prior_rho) &&
+             !std::isnan(config->cheap_prior_rho)) ||
+            !(config->cheap_prior_fd_step > 0.0) ||
+            !std::isfinite(config->cheap_prior_fd_step))
+            return fail(GPR_ERR_INVALID_ARG,
+                        "gpr_model_init: invalid cheap prior rho or FD step");
+        const bool fixed_rho = std::isfinite(config->cheap_prior_rho);
+        model->model->setCheapPotentialPriorMean(
+            std::make_shared<pot::PotentialWrapper>(
+                config->cheap_prior_potential->wrapper),
+            fixed_rho ? config->cheap_prior_rho : 1.0, fixed_rho,
+            config->cheap_prior_fd_step);
+    }
     model->initialized = true;
     model->trained = false;
 
@@ -3402,9 +3481,27 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
     }
 
     gpr::AtomsConfiguration atoms_config = search_atoms_config(*atoms, R_init);
+    std::shared_ptr<pot::PotentialWrapper> cheap_prior;
+    if (!g_legacy_dimer_config && config->cheap_prior_potential != nullptr) {
+        if (!handle_is_live(live_handles().potentials,
+                            config->cheap_prior_potential))
+            return fail(GPR_ERR_NULL_HANDLE,
+                        "dimer cheap prior potential is not live");
+        if ((!std::isfinite(config->cheap_prior_rho) &&
+             !std::isnan(config->cheap_prior_rho)) ||
+            !(config->cheap_prior_fd_step > 0.0) ||
+            !std::isfinite(config->cheap_prior_fd_step))
+            return fail(GPR_ERR_INVALID_ARG,
+                        "invalid dimer cheap prior rho or FD step");
+        cheap_prior = std::make_shared<pot::PotentialWrapper>(
+            config->cheap_prior_potential->wrapper);
+    }
 
     // Create and run dimer
     atmd::AtomicDimer dimer;
+    if (cheap_prior)
+        dimer.setSelfOwnedCheapPriorMean(cheap_prior, config->cheap_prior_rho,
+                                         config->cheap_prior_fd_step);
     dimer.initialize(params, init_obs, mid_obs, orient_coord, atoms_config);
 
     // Apply uncertainty-quantification mode + variance-gate config
@@ -3443,6 +3540,12 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
         }
         gpr->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
         gpr->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+        if (cheap_prior) {
+            const bool fixed_rho = std::isfinite(config->cheap_prior_rho);
+            gpr->setCheapPotentialPriorMean(
+                cheap_prior, fixed_rho ? config->cheap_prior_rho : 1.0,
+                fixed_rho, config->cheap_prior_fd_step);
+        }
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
@@ -3680,6 +3783,22 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
+    if (!g_legacy_neb_config && config->cheap_prior_potential != nullptr) {
+        if (!handle_is_live(live_handles().potentials,
+                            config->cheap_prior_potential))
+            throw std::invalid_argument(
+                "NEB cheap prior potential is not live");
+        if ((!std::isfinite(config->cheap_prior_rho) &&
+             !std::isnan(config->cheap_prior_rho)) ||
+            !(config->cheap_prior_fd_step > 0.0) ||
+            !std::isfinite(config->cheap_prior_fd_step))
+            throw std::invalid_argument(
+                "invalid NEB cheap prior rho or FD step");
+        neb_cfg.cheap_prior_potential = std::make_shared<pot::PotentialWrapper>(
+            config->cheap_prior_potential->wrapper);
+        neb_cfg.cheap_prior_rho = config->cheap_prior_rho;
+        neb_cfg.cheap_prior_fd_step = config->cheap_prior_fd_step;
+    }
     if (config->rff_features < -1) {
         throw std::invalid_argument(
             "rff feature count must be -1 (auto), 0, or positive");
@@ -4465,6 +4584,17 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
             neb_cfg.use_zbl_prior_mean || model->use_zbl_prior_mean != 0;
         neb_cfg.use_ff_prior_mean =
             neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
+        if (!g_legacy_model_config && model->cheap_prior_potential != nullptr) {
+            if (!handle_is_live(live_handles().potentials,
+                                model->cheap_prior_potential))
+                throw std::invalid_argument(
+                    "model cheap prior potential is not live");
+            neb_cfg.cheap_prior_potential =
+                std::make_shared<pot::PotentialWrapper>(
+                    model->cheap_prior_potential->wrapper);
+            neb_cfg.cheap_prior_rho = model->cheap_prior_rho;
+            neb_cfg.cheap_prior_fd_step = model->cheap_prior_fd_step;
+        }
     }
 
     // The kernel's atoms, the frozen ones at their R_initial positions.

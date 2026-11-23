@@ -169,6 +169,13 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
         gpr_model->setModelProfile(self_owned_model_profile_);
         gpr_model->setUseZBLPriorMean(self_owned_use_zbl_prior_mean_);
         gpr_model->setUseFFPriorMean(self_owned_use_ff_prior_mean_);
+        if (self_owned_cheap_prior_potential_) {
+            const bool fixed_rho = std::isfinite(self_owned_cheap_prior_rho_);
+            gpr_model->setCheapPotentialPriorMean(
+                self_owned_cheap_prior_potential_,
+                fixed_rho ? self_owned_cheap_prior_rho_ : 1.0, fixed_rho,
+                self_owned_cheap_prior_fd_step_);
+        }
         // The self-owned surrogate fits exact NLML with SCG. A covering
         // derivative layout, cutoff 0 included, uses the pair tiles. An
         // attached session GP keeps the owner's switch.

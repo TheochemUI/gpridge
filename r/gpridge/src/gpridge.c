@@ -733,15 +733,27 @@ static SEXP gpridge_atoms_simple_config(SEXP n_atoms)
 
 static SEXP gpridge_model_config_defaults(void)
 {
-    gpr_model_config_t c = gpr_model_config_defaults();
-    const char* names[16] = {
-        "sigma2",           "jitter_sigma2",   "magn_sigma2",
-        "const_sigma2",     "prior_mu",        "prior_nu",
-        "prior_s2",         "optim_alg",       "max_iter",
-        "tol_func",         "tol_sol",         "report_level",
-        "tp_hyperprior_a",  "tp_hyperprior_b", "use_zbl_prior_mean",
-        "use_ff_prior_mean"};
-    SEXP elts[16], out;
+    gpr_model_config_t c = gpr_model_config_defaults_v20();
+    const char* names[19] = {"sigma2",
+                             "jitter_sigma2",
+                             "magn_sigma2",
+                             "const_sigma2",
+                             "prior_mu",
+                             "prior_nu",
+                             "prior_s2",
+                             "optim_alg",
+                             "max_iter",
+                             "tol_func",
+                             "tol_sol",
+                             "report_level",
+                             "tp_hyperprior_a",
+                             "tp_hyperprior_b",
+                             "use_zbl_prior_mean",
+                             "use_ff_prior_mean",
+                             "cheap_prior_potential",
+                             "cheap_prior_rho",
+                             "cheap_prior_fd_step"};
+    SEXP elts[19], out;
     PROTECT(elts[0] = scalar_real(c.sigma2));
     PROTECT(elts[1] = scalar_real(c.jitter_sigma2));
     PROTECT(elts[2] = scalar_real(c.magn_sigma2));
@@ -758,8 +770,11 @@ static SEXP gpridge_model_config_defaults(void)
     PROTECT(elts[13] = scalar_real(c.tp_hyperprior_b));
     PROTECT(elts[14] = scalar_int(c.use_zbl_prior_mean));
     PROTECT(elts[15] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(out = named_list(names, elts, 16));
-    UNPROTECT(17);
+    elts[16] = R_NilValue;
+    PROTECT(elts[17] = scalar_real(c.cheap_prior_rho));
+    PROTECT(elts[18] = scalar_real(c.cheap_prior_fd_step));
+    PROTECT(out = named_list(names, elts, 19));
+    UNPROTECT(19);
     return out;
 }
 
@@ -916,8 +931,8 @@ static SEXP gpridge_periodic_band_config_defaults(void)
 
 static SEXP gpridge_dimer_config_defaults(void)
 {
-    gpr_dimer_config_t c = gpr_dimer_config_defaults();
-    const char* names[43] = {"dimer_sep",
+    gpr_dimer_config_t c = gpr_dimer_config_defaults_v20();
+    const char* names[46] = {"dimer_sep",
                              "T_dimer",
                              "conv_norm",
                              "T_anglerot_init",
@@ -959,8 +974,11 @@ static SEXP gpridge_dimer_config_defaults(void)
                              "es_t_min",
                              "es_delta_explore",
                              "es_half_life",
-                             "use_ff_prior_mean"};
-    SEXP elts[43], out;
+                             "use_ff_prior_mean",
+                             "cheap_prior_potential",
+                             "cheap_prior_rho",
+                             "cheap_prior_fd_step"};
+    SEXP elts[46], out;
     PROTECT(elts[0] = scalar_real(c.dimer_sep));
     PROTECT(elts[1] = scalar_real(c.T_dimer));
     PROTECT(elts[2] = scalar_int((int)c.conv_norm));
@@ -1005,15 +1023,18 @@ static SEXP gpridge_dimer_config_defaults(void)
     PROTECT(elts[40] = scalar_real(c.es_delta_explore));
     PROTECT(elts[41] = scalar_int(c.es_half_life));
     PROTECT(elts[42] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(out = named_list(names, elts, 43));
-    UNPROTECT(44);
+    elts[43] = R_NilValue;
+    PROTECT(elts[44] = scalar_real(c.cheap_prior_rho));
+    PROTECT(elts[45] = scalar_real(c.cheap_prior_fd_step));
+    PROTECT(out = named_list(names, elts, 46));
+    UNPROTECT(46);
     return out;
 }
 
 static SEXP gpridge_neb_config_defaults(void)
 {
-    gpr_neb_config_t c = gpr_neb_config_defaults();
-    const char* names[47] = {"mode",
+    gpr_neb_config_t c = gpr_neb_config_defaults_v20();
+    const char* names[50] = {"mode",
                              "conv_tol",
                              "max_outer_iter",
                              "max_inner_iter",
@@ -1059,8 +1080,11 @@ static SEXP gpridge_neb_config_defaults(void)
                              "lbfgs_distance_reset",
                              "reparam_period",
                              "reparam_tol",
-                             "use_ff_prior_mean"};
-    SEXP elts[47], out;
+                             "use_ff_prior_mean",
+                             "cheap_prior_potential",
+                             "cheap_prior_rho",
+                             "cheap_prior_fd_step"};
+    SEXP elts[50], out;
     PROTECT(elts[0] = scalar_int((int)c.mode));
     PROTECT(elts[1] = scalar_real(c.conv_tol));
     PROTECT(elts[2] = scalar_int(c.max_outer_iter));
@@ -1108,8 +1132,11 @@ static SEXP gpridge_neb_config_defaults(void)
     PROTECT(elts[44] = scalar_int(c.reparam_period));
     PROTECT(elts[45] = scalar_real(c.reparam_tol));
     PROTECT(elts[46] = scalar_int(c.use_ff_prior_mean));
-    PROTECT(out = named_list(names, elts, 47));
-    UNPROTECT(48);
+    elts[47] = R_NilValue;
+    PROTECT(elts[48] = scalar_real(c.cheap_prior_rho));
+    PROTECT(elts[49] = scalar_real(c.cheap_prior_fd_step));
+    PROTECT(out = named_list(names, elts, 50));
+    UNPROTECT(50);
     return out;
 }
 
@@ -1163,7 +1190,7 @@ static SEXP gpridge_model_create(SEXP type)
 static SEXP gpridge_model_init(SEXP model, SEXP atoms, SEXP max_iter,
                                SEXP report_level)
 {
-    gpr_model_config_t cfg = gpr_model_config_defaults();
+    gpr_model_config_t cfg = gpr_model_config_defaults_v20();
     int status;
     if (max_iter != R_NilValue) cfg.max_iter = require_int(max_iter);
     if (report_level != R_NilValue) cfg.report_level = require_int(report_level);
@@ -2077,7 +2104,7 @@ static SEXP gpridge_oracle_leps(SEXP r)
 static void fill_neb_config(gpr_neb_config_t* cfg, SEXP mode, SEXP max_outer,
                             SEXP conv_tol, SEXP verbose)
 {
-    *cfg = gpr_neb_config_defaults();
+    *cfg = gpr_neb_config_defaults_v20();
     if (mode != R_NilValue) cfg->mode = (gpr_neb_mode_t)require_int(mode);
     if (max_outer != R_NilValue) cfg->max_outer_iter = require_int(max_outer);
     if (conv_tol != R_NilValue) cfg->conv_tol = require_double(conv_tol);
@@ -2316,7 +2343,7 @@ static SEXP gpridge_dimer_search(SEXP fn, SEXP atoms, SEXP positions,
     if (Rf_length(positions) > INT_MAX)
         Rf_error("coordinate vector is too long");
     n_coords = (int)Rf_length(positions);
-    cfg = gpr_dimer_config_defaults();
+    cfg = gpr_dimer_config_defaults_v20();
     if (t_dimer != R_NilValue) cfg.T_dimer = require_double(t_dimer);
     if (report_level != R_NilValue)
         cfg.report_level = require_int(report_level);
@@ -2396,7 +2423,7 @@ static SEXP gpridge_dimer_search_raw(SEXP fn, SEXP atoms, SEXP positions,
         Rf_error(
             "positions and orientation must be non-empty and the same length");
     n_coords = (int)Rf_length(positions);
-    cfg = gpr_dimer_config_defaults();
+    cfg = gpr_dimer_config_defaults_v20();
     if (t_dimer != R_NilValue) cfg.T_dimer = require_double(t_dimer);
     if (report_level != R_NilValue)
         cfg.report_level = require_int(report_level);
@@ -2442,7 +2469,7 @@ static SEXP gpridge_dimer_search_potential(SEXP pot, SEXP atoms, SEXP positions,
         Rf_error(
             "positions and orientation must be non-empty and the same length");
     n_coords = (int)Rf_length(positions);
-    cfg = gpr_dimer_config_defaults();
+    cfg = gpr_dimer_config_defaults_v20();
     if (t_dimer != R_NilValue) cfg.T_dimer = require_double(t_dimer);
     if (report_level != R_NilValue)
         cfg.report_level = require_int(report_level);

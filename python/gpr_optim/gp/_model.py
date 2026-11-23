@@ -150,6 +150,14 @@ class GaussianProcess(_CALC_BASE):
     gpr_params : dict, optional
         Override for the underlying GPR parameter dict (rare; the
         defaults match the gprd binary).
+    cheap_potential : PotentialWrapper, optional
+        Deterministic lower-cost potential used as the GP prior mean.
+    cheap_prior_rho : float, optional
+        Fixed scale for ``cheap_potential``. By default the scale is fitted
+        from the oracle energies and forces.
+    cheap_prior_fd_step : float, default 1e-4
+        Cartesian displacement in Angstrom used for central-difference
+        prior Hessian actions when the wrapped engine has no analytic action.
     """
 
     implemented_properties: List[str] = ["energy", "forces"]
@@ -168,6 +176,9 @@ class GaussianProcess(_CALC_BASE):
         hyperparameters: str = "scg",
         template_atoms=None,
         gpr_params: Optional[dict] = None,
+        cheap_potential=None,
+        cheap_prior_rho: Optional[float] = None,
+        cheap_prior_fd_step: float = 1.0e-4,
     ):
         if _CALC_BASE is not object:
             super().__init__()
@@ -206,6 +217,15 @@ class GaussianProcess(_CALC_BASE):
             hyperparameters=hyperparameters,
         )
         self._gpr_params = gpr_params or default_gpr_parameters()
+        if cheap_prior_fd_step <= 0.0 or not np.isfinite(cheap_prior_fd_step):
+            raise ValueError("cheap_prior_fd_step must be finite and positive")
+        if cheap_potential is None and cheap_prior_rho is not None:
+            raise ValueError("cheap_prior_rho requires cheap_potential")
+        if cheap_prior_rho is not None and not np.isfinite(cheap_prior_rho):
+            raise ValueError("cheap_prior_rho must be finite")
+        self._cheap_potential = cheap_potential
+        self._cheap_prior_rho = cheap_prior_rho
+        self._cheap_prior_fd_step = float(cheap_prior_fd_step)
         self._template_atoms = (
             template_atoms.copy() if template_atoms is not None else None
         )
@@ -417,6 +437,12 @@ class GaussianProcess(_CALC_BASE):
         parameters["cell_periodic"] = np.asarray(atoms.pbc, dtype=np.int32).copy()
         gp = GaussianProcessRegression()
         gp.initialize(parameters, cfg)
+        if self._cheap_potential is not None:
+            gp.set_cheap_potential_prior_mean(
+                self._cheap_potential,
+                self._cheap_prior_rho,
+                self._cheap_prior_fd_step,
+            )
         gp.set_hyperparameters(obs, cfg)
         self.chain._apply_to_gpr_model(gp)
         gp.optimize(obs)
@@ -795,6 +821,15 @@ class GaussianProcess(_CALC_BASE):
             "likelihood_variance": float(self._gp.get_noise_sigma2()),
             "numerical_jitter_variance": float(self._gp.get_jitter()),
         }
+
+    @property
+    def cheap_prior_rho(self) -> Optional[float]:
+        """Fitted or fixed cheap-prior scale, or ``None`` when disabled."""
+        if not self._is_fit:
+            raise RuntimeError("GP not fit yet; call add_observation()+fit() first")
+        if not self._gp.get_use_cheap_potential_prior_mean():
+            return None
+        return float(self._gp.get_cheap_potential_prior_rho())
 
     @property
     def training_set(self) -> TrainingSet:

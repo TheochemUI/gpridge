@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "../prior/ZBLPriorMean.h"
+#include "ElementContactRadius.h"
 #include "PairDistanceDomain.h"
 
 namespace gpr::geometry {
@@ -91,7 +91,7 @@ public:
         const std::pair<int, int> key{std::min(Zi, Zj), std::max(Zi, Zj)};
         for (const auto& entry: calibrated_)
             if (entry.first == key) return entry.second;
-        return priors::ZBLPriorMean::repulsionOnsetRadius(Zi, Zj);
+        return elementContactFloorRadius(Zi, Zj);
     }
 
     /// Recalibrate the element floors against reference geometries (each
@@ -124,8 +124,7 @@ public:
                     continue;
                 const int zi = atomic_numbers_[pair.first];
                 const int zj = atomic_numbers_[pair.second];
-                const double onset =
-                    priors::ZBLPriorMean::repulsionOnsetRadius(zi, zj);
+                const double onset = elementContactFloorRadius(zi, zj);
                 if (!(onset > 0.0)) continue;
                 const double r =
                     std::sqrt(box.dist2(positions.segment<3>(3 * pair.first),
@@ -143,12 +142,11 @@ public:
             }
         }
         for (const auto& [key, contact]: shortest) {
-            const double covalent_sum =
-                priors::ZBLPriorMean::covalentRadius(key.first) +
-                priors::ZBLPriorMean::covalentRadius(key.second);
+            const double covalent_sum = covalentContactRadius(key.first) +
+                                        covalentContactRadius(key.second);
             if (!(covalent_sum > 0.0)) continue;
-            const double onset = priors::ZBLPriorMean::repulsionOnsetRadius(
-                key.first, key.second);
+            const double onset =
+                elementContactFloorRadius(key.first, key.second);
             const double calibrated = onset * contact / covalent_sum;
             auto it = std::find_if(
                 calibrated_.begin(), calibrated_.end(),

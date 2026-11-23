@@ -2771,6 +2771,7 @@ if get_option('do_install')
             'AdditionalFunctionality.inl',
             'CutoffNeighbors.h',
             'Distance.h',
+            'ElementContactRadius.h',
             'ElementPairContactFloor.h',
             'ForceNorm.h',
             'Gradient.h',
@@ -2951,6 +2952,7 @@ if get_option('do_install')
             'TersoffPotential.h',
         ],
         'gpr/prior': [
+            'CheapPotentialPriorMean.h',
             'CovalentBondPrior.h',
             'MorsePriorMean.h',
             'PopulationPrior.h',

@@ -761,6 +761,19 @@ class GaussianProcessRegression:
     def set_use_zbl_prior_mean(self, use: bool) -> None:
         """Subtract the ZBL repulsive prior mean from the targets."""
         ...
+    def set_cheap_potential_prior_mean(
+        self,
+        potential: PotentialWrapper,
+        rho: float | None = None,
+        finite_difference_step: float = 1.0e-4,
+    ) -> None:
+        """Use a cheap potential as the delta-learning prior mean.
+
+        ``rho=None`` fits the scale; a float fixes it.
+        """
+        ...
+    def get_use_cheap_potential_prior_mean(self) -> bool: ...
+    def get_cheap_potential_prior_rho(self) -> float: ...
     def set_use_ls_prior(self, use: bool) -> None:
         """Karvonen length-scale prior on the fit (gprn --ls-prior)."""
         ...
@@ -917,6 +930,12 @@ class GPNEBConfig:
     gp_setup: Callable[..., None] | None
 
     def __init__(self) -> None: ...
+    def set_cheap_potential_prior_mean(
+        self,
+        potential: PotentialWrapper,
+        rho: float | None = None,
+        finite_difference_step: float = 1.0e-4,
+    ) -> None: ...
 
 class OCINEBConfig:
     """Configuration for the low-level OCINEB dimer-burst phase."""
@@ -1337,6 +1356,12 @@ class AtomicDimer:
         middle_point: Observation,
         initial_orientation: NDArray[np.float64],
         atoms_config: AtomsConfiguration,
+    ) -> None: ...
+    def set_cheap_potential_prior_mean(
+        self,
+        potential: PotentialWrapper,
+        rho: float | None = None,
+        finite_difference_step: float = 1.0e-4,
     ) -> None: ...
     def execute(self, potential: PotentialWrapper) -> None:
         """Run the dimer search. Releases the GIL while it runs.

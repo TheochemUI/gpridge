@@ -112,6 +112,22 @@ static void test_runtime_configuration(void)
     CHECK(gpr_check_model_package(NULL) == GPR_ERR_INVALID_ARG);
 }
 
+static void test_cheap_prior_config_defaults(void)
+{
+    gpr_model_config_t model = gpr_model_config_defaults();
+    gpr_neb_config_t neb = gpr_neb_config_defaults();
+    gpr_dimer_config_t dimer = gpr_dimer_config_defaults();
+    CHECK(model.cheap_prior_potential == NULL);
+    CHECK(isnan(model.cheap_prior_rho));
+    CHECK(model.cheap_prior_fd_step == 1.0e-4);
+    CHECK(neb.cheap_prior_potential == NULL);
+    CHECK(isnan(neb.cheap_prior_rho));
+    CHECK(neb.cheap_prior_fd_step == 1.0e-4);
+    CHECK(dimer.cheap_prior_potential == NULL);
+    CHECK(isnan(dimer.cheap_prior_rho));
+    CHECK(dimer.cheap_prior_fd_step == 1.0e-4);
+}
+
 static gpr_neb_config_t mb_neb_config(void)
 {
     gpr_neb_config_t config = gpr_neb_config_defaults();
@@ -277,6 +293,7 @@ int main(void)
 {
     test_version_and_abi();
     test_runtime_configuration();
+    test_cheap_prior_config_defaults();
     test_muller_brown_neb();
     test_null_oracle_adapters();
     test_oracle_failure();

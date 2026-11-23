@@ -42,6 +42,7 @@
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
+#include "../prior/CheapPotentialPriorMean.h"
 #include "../prior/MorsePriorMean.h"
 #include "../prior/PopulationPrior.h"
 #include "../prior/ZBLPriorMean.h"
@@ -1192,7 +1193,7 @@ public:
         Eigen::VectorXd force_kernel_weights;
         Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
-        std::vector<priors::PriorHessianPair> prior_hessian_pairs;
+        priors::PriorHessianAction prior_hessian_action;
         double energy_kernel_weight_sum = 0.0;
         double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
@@ -1825,6 +1826,12 @@ public:
 
     void setUseZBLPriorMean(bool use)
     {
+        if (use) {
+            use_ff_prior_mean_ = false;
+            ff_prior_mean_.reset();
+            use_cheap_prior_mean_ = false;
+            cheap_prior_mean_.reset();
+        }
         use_zbl_prior_mean_ = use;
         configureZBLPriorMean(atoms_config);
     }
@@ -1838,12 +1845,73 @@ public:
     /// flags are set so the residual is not ZBL+Morse stacked.
     void setUseFFPriorMean(bool use)
     {
+        if (use) {
+            use_zbl_prior_mean_ = false;
+            zbl_prior_mean_.reset();
+            use_cheap_prior_mean_ = false;
+            cheap_prior_mean_.reset();
+        }
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
     }
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {
         return use_ff_prior_mean_;
+    }
+
+    /// Configure a universal/semilocal potential as a delta-learning prior.
+    /// The modes are exclusive: the most recently enabled prior wins.
+    void setCheapPotentialPriorMean(
+        std::shared_ptr<pot::PotentialWrapper> potential, double rho = 1.0,
+        bool fixed_rho = false,
+        double finite_difference_step =
+            priors::CheapPotentialPriorMean::kDefaultFiniteDifferenceStep)
+    {
+        if (!potential)
+            throw std::invalid_argument(
+                "cheap-potential prior requires an available engine");
+        if (!std::isfinite(rho))
+            throw std::invalid_argument("cheap-potential rho must be finite");
+        if (!(finite_difference_step > 0.0) ||
+            !std::isfinite(finite_difference_step))
+            throw std::invalid_argument(
+                "cheap-potential Hessian finite-difference step must be "
+                "positive and finite");
+        const bool changed = !use_cheap_prior_mean_ ||
+                             cheap_prior_potential_.get() != potential.get() ||
+                             cheap_prior_rho_ != rho ||
+                             cheap_prior_rho_fixed_ != fixed_rho ||
+                             cheap_prior_fd_step_ != finite_difference_step;
+        cheap_prior_potential_ = std::move(potential);
+        cheap_prior_rho_ = rho;
+        cheap_prior_rho_fixed_ = fixed_rho;
+        cheap_prior_fd_step_ = finite_difference_step;
+        if (changed) invalidateLikelihoodNoiseDependentState();
+        setUseCheapPotentialPriorMean(true);
+    }
+    void setUseCheapPotentialPriorMean(bool use)
+    {
+        if (use && !cheap_prior_potential_)
+            throw std::logic_error(
+                "cheap-potential prior selected without an available engine");
+        if (use) {
+            use_zbl_prior_mean_ = false;
+            zbl_prior_mean_.reset();
+            use_ff_prior_mean_ = false;
+            ff_prior_mean_.reset();
+        }
+        const bool changed = use_cheap_prior_mean_ != use;
+        use_cheap_prior_mean_ = use;
+        configureCheapPriorMean(atoms_config);
+        if (changed) invalidateLikelihoodNoiseDependentState();
+    }
+    [[nodiscard]] bool getUseCheapPotentialPriorMean() const noexcept
+    {
+        return use_cheap_prior_mean_;
+    }
+    [[nodiscard]] double getCheapPotentialPriorRho() const noexcept
+    {
+        return cheap_prior_mean_ ? cheap_prior_mean_->rho() : cheap_prior_rho_;
     }
 
     void setLogTrainingGeometry(bool enabled) noexcept
@@ -3828,6 +3896,8 @@ private:
     std::uint64_t atomic_environment_noise_revision_ = 0;
     bool atomic_environment_zbl_mean_ = false;
     bool atomic_environment_ff_mean_ = false;
+    bool atomic_environment_cheap_mean_ = false;
+    double atomic_environment_cheap_rho_ = 0.0;
     PriorMeanStatistic atomic_environment_prior_mean_statistic_ =
         PriorMeanStatistic::Mean;
     void fitAtomicEnvironmentModel(const Observation& observations,
@@ -4451,8 +4521,16 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    bool use_cheap_prior_mean_ = false;
+    std::shared_ptr<pot::PotentialWrapper> cheap_prior_potential_;
+    std::unique_ptr<priors::CheapPotentialPriorMean> cheap_prior_mean_;
+    double cheap_prior_rho_ = 1.0;
+    bool cheap_prior_rho_fixed_ = false;
+    double cheap_prior_fd_step_ =
+        priors::CheapPotentialPriorMean::kDefaultFiniteDifferenceStep;
     void configureZBLPriorMean(const AtomsConfiguration& conf_info);
     void configureFFPriorMean(const AtomsConfiguration& conf_info);
+    void configureCheapPriorMean(const AtomsConfiguration& conf_info);
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
     {
         return use_zbl_prior_mean_ && zbl_prior_mean_ &&
@@ -4462,11 +4540,18 @@ private:
     {
         return use_ff_prior_mean_ && ff_prior_mean_ && ff_prior_mean_->active();
     }
-    /// Morse/FF takes precedence so both-on does not stack nuclear + chemical.
+    [[nodiscard]] bool cheapPriorMeanActive() const noexcept
+    {
+        return use_cheap_prior_mean_ && cheap_prior_mean_ &&
+               cheap_prior_mean_->active();
+    }
     [[nodiscard]] bool priorMeanActive() const noexcept
     {
-        return ffPriorMeanActive() || zblPriorMeanActive();
+        return cheapPriorMeanActive() || ffPriorMeanActive() ||
+               zblPriorMeanActive();
     }
+    [[nodiscard]] priors::PriorHessianAction preparePriorHessianAction(
+        const Eigen::RowVectorXd& positions) const;
     void subtractPriorMeanFromTargets(const Coord& positions,
                                       Eigen::Index energy_count,
                                       Eigen::VectorXd& targets) const;

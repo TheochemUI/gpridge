@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 17
+const GPR_C_ABI_MINOR = 20
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -279,9 +279,9 @@ end
 
 atoms_config_defaults() = ccall((:gpr_atoms_config_defaults, lib), AtomsConfig, ())
 atoms_simple_config(n::Integer) = ccall((:gpr_atoms_simple, lib), AtomsConfig, (Cint,), Cint(n))
-model_config_defaults() = ccall((:gpr_model_config_defaults, lib), ModelConfig, ())
-dimer_config_defaults() = ccall((:gpr_dimer_config_defaults, lib), DimerConfig, ())
-neb_config_defaults() = ccall((:gpr_neb_config_defaults, lib), NebConfig, ())
+model_config_defaults() = ccall((:gpr_model_config_defaults_v20, lib), ModelConfig, ())
+dimer_config_defaults() = ccall((:gpr_dimer_config_defaults_v20, lib), DimerConfig, ())
+neb_config_defaults() = ccall((:gpr_neb_config_defaults_v20, lib), NebConfig, ())
 local_band_config_defaults() = ccall((:gpr_local_band_config_defaults, lib), LocalBandConfig, ())
 periodic_band_config_defaults() = ccall((:gpr_periodic_band_config_defaults, lib), PeriodicBandConfig, ())
 minimize_config_defaults() = ccall((:gpr_minimize_config_defaults, lib), MinimizeConfig, ())
@@ -425,7 +425,7 @@ function model_create(type::Integer=GPR_MODEL_GP)
 end
 
 function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=nothing)
-    cfg = ccall((:gpr_model_config_defaults, lib), ModelConfig, ())
+    cfg = ccall((:gpr_model_config_defaults_v20, lib), ModelConfig, ())
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
     pref = Ref(cfg)
@@ -1457,7 +1457,7 @@ function potential_force_with_uncertainty(pot::Potential, positions::AbstractVec
 end
 
 function _neb_config(; mode=nothing, max_outer_iter=nothing, conv_tol=nothing, verbose=nothing)
-    cfg = ccall((:gpr_neb_config_defaults, lib), NebConfig, ())
+    cfg = ccall((:gpr_neb_config_defaults_v20, lib), NebConfig, ())
     mode === nothing || (cfg = with(cfg; mode=Cint(mode)))
     max_outer_iter === nothing || (cfg = with(cfg; max_outer_iter=Cint(max_outer_iter)))
     conv_tol === nothing || (cfg = with(cfg; conv_tol=Cdouble(conv_tol)))
@@ -1663,7 +1663,7 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
     orient = Vector{Float64}(orientation)
     length(initial) == length(orient) && !isempty(initial) ||
         throw(ArgumentError("positions and orientation must be non-empty and the same length"))
-    cfg = ccall((:gpr_dimer_config_defaults, lib), DimerConfig, ())
+    cfg = ccall((:gpr_dimer_config_defaults_v20, lib), DimerConfig, ())
     force_tol === nothing || (cfg = with(cfg; T_dimer=Cdouble(force_tol)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
     pref = Ref(cfg)

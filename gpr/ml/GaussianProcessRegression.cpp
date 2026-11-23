@@ -680,10 +680,30 @@ void GaussianProcessRegression::configureFFPriorMean(
     }
 }
 
+void GaussianProcessRegression::configureCheapPriorMean(
+    const AtomsConfiguration& conf_info)
+{
+    if (!use_cheap_prior_mean_) {
+        cheap_prior_mean_.reset();
+        return;
+    }
+    if (!cheap_prior_potential_)
+        throw std::logic_error(
+            "cheap-potential prior selected without an available engine");
+    cheap_prior_mean_ = std::make_unique<priors::CheapPotentialPriorMean>(
+        conf_info, cheap_prior_potential_, cheap_prior_rho_,
+        cheap_prior_rho_fixed_, cheap_prior_fd_step_);
+}
+
 void GaussianProcessRegression::subtractPriorMeanFromTargets(
     const Coord& positions, Eigen::Index energy_count,
     Eigen::VectorXd& targets) const
 {
+    if (cheapPriorMeanActive()) {
+        cheap_prior_mean_->subtractFromTargets(positions, energy_count,
+                                               targets);
+        return;
+    }
     if (ffPriorMeanActive()) {
         ff_prior_mean_->subtractFromTargets(positions, energy_count, targets);
         return;
@@ -695,6 +715,10 @@ void GaussianProcessRegression::subtractPriorMeanFromTargets(
 void GaussianProcessRegression::addPriorMeanToObservation(
     Observation& observation) const
 {
+    if (cheapPriorMeanActive()) {
+        cheap_prior_mean_->addToObservation(observation);
+        return;
+    }
     if (ffPriorMeanActive()) {
         ff_prior_mean_->addToObservation(observation);
         return;
@@ -709,6 +733,13 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
 {
     energy = 0.0;
     gradient = Eigen::VectorXd::Zero(positions.size());
+    if (cheapPriorMeanActive()) {
+        const auto evaluation =
+            cheap_prior_mean_->evaluate(positions.transpose());
+        energy = evaluation.energy;
+        gradient = evaluation.gradient.transpose();
+        return;
+    }
     if (ffPriorMeanActive()) {
         const auto evaluation = ff_prior_mean_->evaluate(positions.transpose());
         energy = evaluation.energy;
@@ -719,6 +750,18 @@ void GaussianProcessRegression::evaluatePriorMeanTargets(
     const auto evaluation = zbl_prior_mean_->evaluate(positions.transpose());
     energy = evaluation.energy;
     gradient = evaluation.gradient.transpose();
+}
+
+priors::PriorHessianAction GaussianProcessRegression::preparePriorHessianAction(
+    const Eigen::RowVectorXd& positions) const
+{
+    if (cheapPriorMeanActive())
+        return cheap_prior_mean_->prepareHessianAction(positions);
+    if (ffPriorMeanActive())
+        return ff_prior_mean_->prepareHessianAction(positions);
+    if (zblPriorMeanActive())
+        return zbl_prior_mean_->prepareHessianAction(positions);
+    return {};
 }
 
 void GaussianProcessRegression::residualEnergyStatistics(
@@ -741,12 +784,17 @@ void GaussianProcessRegression::residualEnergyStatistics(
     double sum = 0.0;
     double sumsq = 0.0;
     maximum = -std::numeric_limits<double>::infinity();
-    const bool subtract_ff = ffPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_cheap =
+        cheapPriorMeanActive() && observation.R.rows() == n;
+    const bool subtract_ff =
+        !subtract_cheap && ffPriorMeanActive() && observation.R.rows() == n;
     const bool subtract_zbl =
         !subtract_ff && zblPriorMeanActive() && observation.R.rows() == n;
     for (Eigen::Index i = 0; i < n; ++i) {
         double energy = observation.E(i);
-        if (subtract_ff)
+        if (subtract_cheap)
+            energy -= cheap_prior_mean_->energy(observation.R.row(i));
+        else if (subtract_ff)
             energy -= ff_prior_mean_->energy(observation.R.row(i));
         else if (subtract_zbl)
             energy -= zbl_prior_mean_->energy(observation.R.row(i));
@@ -795,6 +843,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                             parameters.cell_periodic.value[2] != 0});
     configureZBLPriorMean(this->atoms_config);
     configureFFPriorMean(this->atoms_config);
+    configureCheapPriorMean(this->atoms_config);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
     PriorBase prior_parameters;
@@ -1012,13 +1061,19 @@ void GaussianProcessRegression::setHyperparameters(
         /*allow_empty=*/true);
     if (atomic_environment_model_) {
         updateConfiguration(conf_info);
+        if (cheapPriorMeanActive()) {
+            cheap_prior_mean_->fitRho(all_obs);
+            cheap_prior_rho_ = cheap_prior_mean_->rho();
+        }
         clearModeRefitHint();
         invalidateLikelihoodNoiseDependentState();
         return;
     }
     if ((hasPendingActivePosteriorRefit() || hasPendingResidualModelRefit()) &&
         !update_sexpat_cf_param && !update_const_cf_param &&
-        !update_sqrt_prior_param && canConditionActivePosterior(all_obs)) {
+        !update_sqrt_prior_param &&
+        !(use_cheap_prior_mean_ && !cheap_prior_rho_fixed_) &&
+        canConditionActivePosterior(all_obs)) {
         active_refit_setup_skipped_ = true;
         return;
     }
@@ -1035,6 +1090,11 @@ void GaussianProcessRegression::setHyperparameters(
     }
     configureZBLPriorMean(conf_info);
     configureFFPriorMean(conf_info);
+    configureCheapPriorMean(conf_info);
+    if (cheapPriorMeanActive()) {
+        cheap_prior_mean_->fitRho(all_obs);
+        cheap_prior_rho_ = cheap_prior_mean_->rho();
+    }
 
     PriorBase prior_parameters;
 
@@ -1410,6 +1470,8 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     stamp.model_profile = model_profile_;
     stamp.zbl_mean = use_zbl_prior_mean_;
     stamp.ff_mean = use_ff_prior_mean_;
+    stamp.cheap_mean = use_cheap_prior_mean_;
+    stamp.cheap_rho = getCheapPotentialPriorRho();
     stamp.sigma2_value = sigma2;
     stamp.likelihood_sigma2 = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     stamp.jitter_sigma2_value = jitter_sigma2;

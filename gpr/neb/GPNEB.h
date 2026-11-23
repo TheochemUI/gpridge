@@ -50,6 +50,10 @@
 #include "gpr/optimization/StencilIndex.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
+namespace pot {
+class PotentialWrapper;
+}
+
 namespace gpr {
 class TrustRadius;
 
@@ -559,6 +563,12 @@ struct GPNEBConfig {
     bool use_zbl_prior_mean = false;
     // Teng/Bao Morse force-field prior mean. Default off.
     bool use_ff_prior_mean = false;
+    // Existing rgpot/PotentialWrapper surface used as a delta-learning mean.
+    // A finite rho is fixed; NaN asks the hyperparameter fit to estimate it.
+    std::shared_ptr<pot::PotentialWrapper> cheap_prior_potential;
+    double cheap_prior_rho = std::numeric_limits<double>::quiet_NaN();
+    // Central force-difference displacement in Angstrom when no engine HVP.
+    double cheap_prior_fd_step = 1.0e-4;
     // Learn the likelihood noise sigma2 as an SCG hyperparameter
     // (Empirical Bayes on the joint [E,F] misfit scale). Honored under
     // the NLML objective; the noise floor still applies after each

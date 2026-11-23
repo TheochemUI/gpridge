@@ -152,15 +152,15 @@ pub fn atoms_simple(n_atoms: i32) -> raw::gpr_atoms_config_t {
 }
 
 pub fn model_config_defaults() -> raw::gpr_model_config_t {
-    unsafe { raw::gpr_model_config_defaults() }
+    unsafe { raw::gpr_model_config_defaults_v20() }
 }
 
 pub fn dimer_config_defaults() -> raw::gpr_dimer_config_t {
-    unsafe { raw::gpr_dimer_config_defaults() }
+    unsafe { raw::gpr_dimer_config_defaults_v20() }
 }
 
 pub fn neb_config_defaults() -> raw::gpr_neb_config_t {
-    unsafe { raw::gpr_neb_config_defaults() }
+    unsafe { raw::gpr_neb_config_defaults_v20() }
 }
 
 pub fn local_band_config_defaults() -> raw::gpr_local_band_config_t {

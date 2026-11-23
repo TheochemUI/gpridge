@@ -127,6 +127,13 @@ public:
         return applyPriorHessianPairs(pairs, directions);
     }
 
+    template <typename Derived>
+    [[nodiscard]] PriorHessianAction prepareHessianAction(
+        const Eigen::MatrixBase<Derived>& positions) const
+    {
+        return makePriorHessianPairAction(hessianPairs(positions));
+    }
+
     void subtractFromTargets(const Coord& positions, Eigen::Index energy_count,
                              Eigen::VectorXd& targets) const
     {

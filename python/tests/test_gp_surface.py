@@ -35,6 +35,50 @@ def fitted_surface() -> GaussianProcess:
     return model.fit()
 
 
+def test_cheap_potential_prior_fits_scale():
+    template = Atoms("H2", positions=[[0.0, 0.0, 0.0], [0.8, 0.1, -0.1]])
+
+    def harmonic(positions, atomic_numbers, forces, box):
+        del atomic_numbers, box
+        forces[:] = -positions
+        return 0.5 * float(np.sum(positions**2))
+
+    cheap = PotentialWrapper(harmonic)
+    scale = 2.25
+    model = GaussianProcess(
+        template_atoms=template,
+        cheap_potential=cheap,
+        gpr_params={**default_gpr_parameters(), "max_iter": 0},
+    )
+    plain = GaussianProcess(
+        template_atoms=template,
+        gpr_params={**default_gpr_parameters(), "max_iter": 0},
+    )
+    samples = (
+        [[0.0, 0.0, 0.0], [0.7, -0.1, 0.2]],
+        [[0.1, 0.0, -0.1], [0.9, 0.2, 0.1]],
+        [[-0.1, 0.2, 0.0], [1.1, -0.1, -0.2]],
+    )
+    for position in samples:
+        atoms = template.copy()
+        atoms.positions[:] = position
+        x = np.asarray(position)
+        energy = 0.5 * scale * float(np.sum(x**2))
+        forces = -scale * x
+        model.add_evaluated_observation(atoms, energy, forces)
+        plain.add_evaluated_observation(atoms, energy, forces)
+    model.fit()
+    plain.fit()
+    assert model.cheap_prior_rho == pytest.approx(scale, abs=2e-15, rel=0.0)
+    query_atoms = template.copy()
+    query_atoms.positions[:] = np.asarray(samples[1]) + [2.0, 0.0, 0.0]
+    expected = 0.5 * scale * float(np.sum(query_atoms.positions**2))
+    cheap_error = abs(model.predict(query_atoms)[0] - expected)
+    plain_error = abs(plain.predict(query_atoms)[0] - expected)
+    assert cheap_error < 1e-10
+    assert cheap_error < plain_error
+
+
 def query(model: GaussianProcess, distance: float = 1.28) -> Atoms:
     atoms = model._template_atoms.copy()
     atoms.positions[1, 0] = distance

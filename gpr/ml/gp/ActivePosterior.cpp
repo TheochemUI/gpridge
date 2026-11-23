@@ -2526,17 +2526,15 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         }
     }
     if (prepared && add_physical_prior) {
-        const auto prior_pairs =
-            ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
-            : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
-                                   : std::vector<priors::PriorHessianPair>{};
-        if (!prior_pairs.empty())
-            prepared = [mean = std::move(prepared), prior_pairs](
+        const auto prior_action = preparePriorHessianAction(R.row(0));
+        if (prior_action)
+            prepared = [mean = std::move(prepared), prior_action](
                            const Eigen::VectorXd& direction,
                            Eigen::VectorXd& action) {
                 if (!mean(direction, action)) return false;
-                action +=
-                    priors::applyPriorHessianPairs(prior_pairs, direction);
+                Eigen::MatrixXd columns(direction.size(), 1);
+                columns.col(0) = direction;
+                action += prior_action(columns).col(0);
                 return action.allFinite();
             };
     }
@@ -2591,12 +2589,11 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (sexpat_cov_func->meanHessianVector(training, weights,
                                                R.row(0).transpose(), direction,
                                                hessian_vector)) {
-            if (ffPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
-            else if (zblPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            if (const auto prior_action = preparePriorHessianAction(R.row(0))) {
+                Eigen::MatrixXd columns(direction.size(), 1);
+                columns.col(0) = direction;
+                hessian_vector += prior_action(columns).col(0);
+            }
             return hessian_vector.allFinite();
         }
     }
@@ -2617,12 +2614,11 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
              (residual_action && residual_action(direction, residual))) &&
             background_action && background_action(direction, hessian_vector)) {
             hessian_vector += residual;
-            if (ffPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
-            else if (zblPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+            if (const auto prior_action = preparePriorHessianAction(R.row(0))) {
+                Eigen::MatrixXd columns(direction.size(), 1);
+                columns.col(0) = direction;
+                hessian_vector += prior_action(columns).col(0);
+            }
             return hessian_vector.allFinite();
         }
     }

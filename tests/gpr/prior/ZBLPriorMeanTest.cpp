@@ -152,5 +152,19 @@ TEST(ZBLPriorMean, UnknownAtomicNumbersDoNotContribute)
     EXPECT_TRUE(evaluation.gradient.isZero(0.0));
 }
 
+TEST(ZBLPriorMean, GenericHessianActionIsBitIdenticalToPairPath)
+{
+    const gpr::priors::ZBLPriorMean prior(make_h2_config());
+    const Eigen::RowVectorXd positions = h2_positions(0.40);
+    Eigen::MatrixXd directions(6, 2);
+    directions << 0.3, -0.2, 0.1, 0.4, -0.5, 0.6, 0.7, -0.8, 0.9, 0.2, -0.1,
+        0.3;
+    const Eigen::MatrixXd pairs = gpr::priors::ZBLPriorMean::applyHessianPairs(
+        prior.hessianPairs(positions), directions);
+    const Eigen::MatrixXd generic =
+        prior.prepareHessianAction(positions)(directions);
+    EXPECT_TRUE((pairs.array() == generic.array()).all());
+}
+
 }  // namespace tests
 }  // namespace gpr

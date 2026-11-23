@@ -86,6 +86,10 @@ public:
         long N, std::size_t B, const double* R, const int* atomicNrs, double* F,
         double* U, double* energy_noise_rms, double* force_noise_rms,
         const double* box)>;
+    /// Analytic energy-Hessian action, when the wrapped engine provides one.
+    using HessianVectorFn = std::function<void(
+        long N, const double* R, const int* atomicNrs, const double* direction,
+        double* action, const double* box)>;
 
     explicit PotentialWrapper(ForceFn fn)
     {
@@ -120,6 +124,36 @@ public:
         const OracleEvaluationScope scope(1);
         m_force_with_uncertainty(N, R, atomicNrs, F, U, energy_noise_rms,
                                  force_noise_rms, box);
+    }
+
+    /// Evaluate a deterministic auxiliary surface without charging it to the
+    /// expensive-oracle counter. Prior means use this path: their calls are
+    /// part of GP algebra, not oracle labels.
+    void forceUncounted(long N, const double* R, const int* atomicNrs,
+                        double* F, double* U, const double* box)
+    {
+        m_force_with_uncertainty(N, R, atomicNrs, F, U, nullptr, nullptr, box);
+    }
+
+    [[nodiscard]] bool hasHessianVector() const noexcept
+    {
+        return static_cast<bool>(m_hessian_vector);
+    }
+
+    void setHessianVector(HessianVectorFn fn)
+    {
+        m_hessian_vector = std::move(fn);
+    }
+
+    void hessianVectorUncounted(long N, const double* R, const int* atomicNrs,
+                                const double* direction, double* action,
+                                const double* box)
+    {
+        if (!m_hessian_vector) {
+            throw std::logic_error(
+                "PotentialWrapper: no analytic Hessian-vector surface");
+        }
+        m_hessian_vector(N, R, atomicNrs, direction, action, box);
     }
 
     static PotentialWrapper from_force_with_uncertainty(
@@ -433,6 +467,7 @@ public:
 private:
     ForceBatchFn m_force_batch;
     ForceBatchWithUncertaintyFn m_force_batch_with_uncertainty;
+    HessianVectorFn m_hessian_vector;
 
     template <typename T>
     struct dependent_false : std::false_type { };

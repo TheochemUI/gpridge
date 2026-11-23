@@ -303,7 +303,7 @@ Observation GaussianProcessRegression::rffResidualObservation(
     const Observation& training_data) const
 {
     Observation residual = training_data;
-    if (!zblPriorMeanActive()) return residual;
+    if (!zblPriorMeanActive() && !cheapPriorMeanActive()) return residual;
     for (Eigen::Index row = 0; row < residual.R.rows(); ++row) {
         double energy_mean = 0.0;
         Eigen::VectorXd gradient_mean;
@@ -616,7 +616,13 @@ RFFFeatureSelection GaussianProcessRegression::selectRFFFeatures(
         }
         exact.getConstantCovarianceFunction().setConstSigma2(
             physical_const_sigma2 / val_scale_sq);
-        if (zblPriorMeanActive()) exact.setUseZBLPriorMean(true);
+        if (cheapPriorMeanActive()) {
+            exact.setCheapPotentialPriorMean(cheap_prior_potential_,
+                                             cheap_prior_mean_->rho(), true,
+                                             cheap_prior_fd_step_);
+        } else if (zblPriorMeanActive()) {
+            exact.setUseZBLPriorMean(true);
+        }
         if (exact.setLikelihoodNoiseVariance(energy_noise) ==
             LikelihoodNoiseVarianceUpdate::Invalid) {
             report.detail =

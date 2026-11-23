@@ -40,9 +40,11 @@
  * from, returns GPR_ERR_ORACLE. gpr_minimize stops at the first failure
  * with GPR_ERR_ORACLE.
  *
- * ABI: GPR_C_ABI_MAJOR changes only when an existing declaration changes
- * in a way that breaks a compiled caller (a struct layout, a signature, a
- * removed symbol); GPR_C_ABI_MINOR counts additions. A caller built
+ * ABI: GPR_C_ABI_MAJOR changes when an existing exported declaration changes
+ * in a way that breaks a compiled caller (an unversioned layout or signature,
+ * or a removed symbol). GPR_C_ABI_MINOR counts additions, including a new
+ * versioned layout whose unsuffixed entry points retain the frozen prefix.
+ * A caller built
  * against this header checks the loaded library with GPR_ABI_CHECK().
  * abi/gpr_optim_c.symbols lists every exported function, and
  * scripts/check_c_abi.py compares that list, the version numbers and the
@@ -76,7 +78,7 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 17
+#define GPR_C_ABI_MINOR 20
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -469,10 +471,24 @@ typedef struct {
     double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
     int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
     int use_ff_prior_mean;  /**< Teng Morse FF prior mean. Default: 0 */
+    gpr_potential_t cheap_prior_potential; /**< Existing cheap potential used
+                                               as the GP prior. Default: NULL */
+    double
+        cheap_prior_rho; /**< Finite: fixed rho; NaN: fit rho. Default: NaN */
+    double
+        cheap_prior_fd_step; /**< Force-difference step in A. Default: 1e-4 */
 } gpr_model_config_t;
 
-/** @brief Library defaults of every gpr_model_config_t field. */
-gpr_model_config_t gpr_model_config_defaults(void);
+/** Frozen prefix returned to callers compiled against ABI 1.17 or earlier. */
+typedef union {
+    double alignment;
+    unsigned char bytes[112];
+} gpr_model_config_abi_1_17_t;
+/** @brief Frozen model defaults prefix for ABI 1.17 and earlier callers. */
+gpr_model_config_abi_1_17_t gpr_model_config_defaults(void);
+/** @brief Library defaults of every ABI 1.20 gpr_model_config_t field. */
+gpr_model_config_t gpr_model_config_defaults_v20(void);
+#define gpr_model_config_defaults gpr_model_config_defaults_v20
 
 /** @brief Prior-free marginal-likelihood fit result (ABI 1.13).
  *
@@ -748,6 +764,9 @@ typedef struct {
     int es_half_life;      /**< Adaptive threshold half-life in observations.
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
+    gpr_potential_t cheap_prior_potential; /**< Cheap GP prior. Default: NULL */
+    double cheap_prior_rho;     /**< Finite: fixed; NaN: fitted. Default: NaN */
+    double cheap_prior_fd_step; /**< FD Hessian step in A. Default: 1e-4 */
 } gpr_dimer_config_t;
 
 /**
@@ -821,7 +840,15 @@ typedef enum {
 } gpr_hyperparameter_objective_t;
 
 /** @brief Library defaults of every gpr_dimer_config_t field. */
-gpr_dimer_config_t gpr_dimer_config_defaults(void);
+typedef union {
+    double alignment;
+    unsigned char bytes[320];
+} gpr_dimer_config_abi_1_17_t;
+/** @brief Frozen dimer defaults prefix for ABI 1.17 and earlier callers. */
+gpr_dimer_config_abi_1_17_t gpr_dimer_config_defaults(void);
+/** @brief Library defaults of every ABI 1.20 dimer configuration field. */
+gpr_dimer_config_t gpr_dimer_config_defaults_v20(void);
+#define gpr_dimer_config_defaults gpr_dimer_config_defaults_v20
 
 /**
  * @brief NEB search configuration.
@@ -913,11 +940,20 @@ typedef struct {
     double reparam_tol;    /**< Legacy spacing control, retained for ABI
                               compatibility. Default: -1 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
-
+    gpr_potential_t cheap_prior_potential; /**< Cheap GP prior. Default: NULL */
+    double cheap_prior_rho;     /**< Finite: fixed; NaN: fitted. Default: NaN */
+    double cheap_prior_fd_step; /**< FD Hessian step in A. Default: 1e-4 */
 } gpr_neb_config_t;
 
-/** @brief Library defaults of every gpr_neb_config_t field. */
-gpr_neb_config_t gpr_neb_config_defaults(void);
+typedef union {
+    double alignment;
+    unsigned char bytes[280];
+} gpr_neb_config_abi_1_17_t;
+/** @brief Frozen NEB defaults prefix for ABI 1.17 and earlier callers. */
+gpr_neb_config_abi_1_17_t gpr_neb_config_defaults(void);
+/** @brief Library defaults of every ABI 1.20 gpr_neb_config_t field. */
+gpr_neb_config_t gpr_neb_config_defaults_v20(void);
+#define gpr_neb_config_defaults gpr_neb_config_defaults_v20
 
 /**
  * @brief Local-band knobs (ABI 1.6), the gp_local_* fields of the C++ config.

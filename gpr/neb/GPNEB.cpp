@@ -8585,6 +8585,16 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
+    if (config.cheap_prior_potential) {
+        const bool fixed_rho = std::isfinite(config.cheap_prior_rho);
+        const double initial_rho = fixed_rho
+                                       ? config.cheap_prior_rho
+                                       : (gp.getUseCheapPotentialPriorMean()
+                                              ? gp.getCheapPotentialPriorRho()
+                                              : 1.0);
+        gp.setCheapPotentialPriorMean(config.cheap_prior_potential, initial_rho,
+                                      fixed_rho, config.cheap_prior_fd_step);
+    }
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
     if (!config.gp_population_prior.empty()) {

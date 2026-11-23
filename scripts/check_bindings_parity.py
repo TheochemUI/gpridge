@@ -23,6 +23,21 @@ import re
 import sys
 from pathlib import Path
 
+LEGACY_CONFIG_DEFAULTS = {
+    "gpr_model_config_defaults",
+    "gpr_dimer_config_defaults",
+    "gpr_neb_config_defaults",
+}
+
+
+def binding_functions(spec: dict) -> list[str]:
+    """Current binding surface; frozen defaults remain C-ABI-only symbols."""
+    return [
+        function
+        for function in spec["functions"]
+        if function not in LEGACY_CONFIG_DEFAULTS
+    ]
+
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "gpr" / "capi" / "gpr_optim_c.h"
 SYMBOLS = ROOT / "abi" / "gpr_optim_c.symbols"
@@ -129,7 +144,7 @@ def check_cpp_wrapper(spec: dict) -> dict:
 
     missing_funcs = [
         fn
-        for fn in spec["functions"]
+        for fn in binding_functions(spec)
         if not re.search(rf"\b{re.escape(fn)}\s*\(", hpp)
     ]
     for fn in missing_funcs:
@@ -181,7 +196,7 @@ def check_fortran(spec: dict) -> dict:
             re.IGNORECASE,
         )
     )
-    missing_funcs = [fn for fn in spec["functions"] if fn not in bound_funcs]
+    missing_funcs = [fn for fn in binding_functions(spec) if fn not in bound_funcs]
     for fn in missing_funcs:
         errors.append(f"fortran: missing bind(C) function {fn}")
 
@@ -282,7 +297,7 @@ def check_rust(spec: dict) -> dict:
 
     missing_funcs = [
         fn
-        for fn in spec["functions"]
+        for fn in binding_functions(spec)
         if not re.search(rf"\braw::{re.escape(fn)}\b", safe_rs)
     ]
     for fn in missing_funcs:
@@ -309,7 +324,7 @@ def check_r(spec: dict) -> dict:
     errors = []
 
     bound_funcs = set(re.findall(r"\b(gpr_\w+)\s*\(", r_c)) & set(spec["functions"])
-    missing_funcs = [fn for fn in spec["functions"] if fn not in bound_funcs]
+    missing_funcs = [fn for fn in binding_functions(spec) if fn not in bound_funcs]
     for fn in missing_funcs:
         errors.append(f"r: missing function {fn} in gpridge.c")
 
@@ -357,7 +372,7 @@ def check_julia(spec: dict) -> dict:
         errors.append(f"ABI version mismatch in capi.jl (expected {spec['abi']})")
 
     bound_funcs = set(re.findall(r":(gpr_\w+)", jl_c)) & set(spec["functions"])
-    missing_funcs = [fn for fn in spec["functions"] if fn not in bound_funcs]
+    missing_funcs = [fn for fn in binding_functions(spec) if fn not in bound_funcs]
     for fn in missing_funcs:
         errors.append(f"julia: missing ccall function {fn}")
 
@@ -648,6 +663,7 @@ def check_python(spec: dict) -> dict:
         "gpr_atoms_n_moving": ("core_cls", "_core", "AtomsConfiguration.count_moving_atoms", (), "int", ()),
         "gpr_atoms_n_pairtypes": ("core_cls", "_core", "AtomsConfiguration.n_pairtypes", (), "int", ()),
         "gpr_model_config_defaults": ("pkg_fn", "_api", "default_gpr_parameters", (), "", ()),
+        "gpr_model_config_defaults_v20": ("pkg_fn", "_api", "default_gpr_parameters", (), "", ()),
         "gpr_model_create": ("core_cls", "_core", "GaussianProcessRegression.__init__", (), "None", ()),
         "gpr_model_destroy": ("core_cls", "_core", "GaussianProcessRegression.__init__", (), "None", ()),
         "gpr_model_type": ("core_cls", "_core", "StudentTProcessRegression.get_tp_prefactor", (), "float", ()),
@@ -699,10 +715,12 @@ def check_python(spec: dict) -> dict:
         "gpr_potential_force": ("core_cls", "_core", "PotentialWrapper.force", ("positions", "atomic_numbers", "box"), "tuple[float, NDArray[np.float64]]", ()),
         "gpr_potential_force_with_uncertainty": ("core_cls", "_core", "PotentialWrapper.force_with_uncertainty", ("positions", "atomic_numbers", "box"), "tuple[float, NDArray[np.float64], float, float]", ()),
         "gpr_dimer_config_defaults": ("core_fn", "_core", "canonical_dimer_parameters", ("report_level",), "dict[str, Any]", ()),
+        "gpr_dimer_config_defaults_v20": ("core_fn", "_core", "canonical_dimer_parameters", ("report_level",), "dict[str, Any]", ()),
         "gpr_dimer_search": ("core_cls", "_core", "AtomicDimer.execute", ("potential",), "None", ("InvalidArgumentError",)),
         "gpr_dimer_search_potential": ("core_cls", "_core", "AtomicDimer.execute", ("potential",), "None", ("InvalidArgumentError",)),
         "gpr_dimer_search_report": ("core_cls", "_core", "AtomicDimer.get_termination_reason", (), "str", ()),
         "gpr_neb_config_defaults": ("core_cls", "_core", "GPNEBConfig.__init__", (), "None", ()),
+        "gpr_neb_config_defaults_v20": ("core_cls", "_core", "GPNEBConfig.__init__", (), "None", ()),
         "gpr_local_band_config_defaults": ("core_cls", "_core", "LocalBandConfig.__init__", (), "None", ()),
         "gpr_periodic_band_config_defaults": ("core_cls", "_core", "PeriodicBandConfig.__init__", (), "None", ()),
         "gpr_neb_request_index_certificate": ("core_fn", "_core", "neb_request_index_certificate", ("enable", "step"), "None", ("InvalidArgumentError",)),
@@ -774,7 +792,7 @@ def check_python(spec: dict) -> dict:
     })
 
     missing_funcs: list[str] = []
-    for fn in spec["functions"]:
+    for fn in binding_functions(spec):
         spec_entry = contracts.get(fn)
         if spec_entry is None:
             missing_funcs.append(fn)
@@ -1080,6 +1098,9 @@ def check_python(spec: dict) -> dict:
             "tp_hyperprior_b": "get_hyperprior_b",
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "cheap_prior_potential": "set_cheap_potential_prior_mean",
+            "cheap_prior_rho": "set_cheap_potential_prior_mean",
+            "cheap_prior_fd_step": "set_cheap_potential_prior_mean",
         },
         "gpr_dimer_config_t": {
             "dimer_sep": "canonical_dimer_parameters",
@@ -1125,10 +1146,16 @@ def check_python(spec: dict) -> dict:
             "es_delta_explore": "default_parameters",
             "es_half_life": "default_parameters",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "cheap_prior_potential": "set_cheap_potential_prior_mean",
+            "cheap_prior_rho": "set_cheap_potential_prior_mean",
+            "cheap_prior_fd_step": "set_cheap_potential_prior_mean",
         },
         "gpr_neb_config_t": {f: f for f in spec["structs"].get("gpr_neb_config_t", [])} | {
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "cheap_prior_potential": "set_cheap_potential_prior_mean",
+            "cheap_prior_rho": "set_cheap_potential_prior_mean",
+            "cheap_prior_fd_step": "set_cheap_potential_prior_mean",
         },
         "gpr_marginal_likelihood_report_t": {
             "objective": "train_marginal_likelihood",

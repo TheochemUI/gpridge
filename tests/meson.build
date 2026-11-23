@@ -1165,6 +1165,8 @@ test_array = [  #
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
     ['test_prior_morse_mean', files('gpr/prior/MorsePriorMeanTest.cpp')],
+    ['test_prior_cheap_potential_mean',
+     files('gpr/prior/CheapPotentialPriorMeanTest.cpp')],
     ['test_prior_teng_baker', files('gpr/prior/TengPriorMeanBakerTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],

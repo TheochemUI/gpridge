@@ -288,7 +288,7 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
 
 [[nodiscard]] inline ModelConfig model_config_defaults()
 {
-    return gpr_model_config_defaults();
+    return gpr_model_config_defaults_v20();
 }
 
 [[nodiscard]] inline BqConfig bq_config_defaults()
@@ -298,12 +298,12 @@ inline void check_abi(int major = GPR_C_ABI_MAJOR, int minor = GPR_C_ABI_MINOR)
 
 [[nodiscard]] inline DimerConfig dimer_config_defaults()
 {
-    return gpr_dimer_config_defaults();
+    return gpr_dimer_config_defaults_v20();
 }
 
 [[nodiscard]] inline NebConfig neb_config_defaults()
 {
-    return gpr_neb_config_defaults();
+    return gpr_neb_config_defaults_v20();
 }
 
 [[nodiscard]] inline LocalBandConfig local_band_config_defaults()

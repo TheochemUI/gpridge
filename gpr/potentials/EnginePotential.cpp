@@ -54,9 +54,12 @@ using destroy_fn = void (*)(RgpotEnginePot*);
 using force_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
                          double*, double*, double*, const double*,
                          rgpot_engine_coord_transform, void*);
+using hvp_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
+                       const double*, double*, const double*);
 using batch_fn = int (*)(RgpotEnginePot*, long, long, const double*, const int*,
                          double*, double*, double*, const double*,
                          rgpot_engine_coord_transform, void*);
+using caps_fn = int (*)(const RgpotEnginePot*, RgpotEngineCaps*);
 using state_fn = unsigned long long (*)(const RgpotEnginePot*);
 using hint_fn = int (*)(RgpotEnginePot*, const void*, std::size_t, char*,
                         std::size_t);
@@ -196,6 +199,14 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
     self->handle_ = handle;
     self->pot_ = pot;
     self->force_ = reinterpret_cast<void*>(force);
+    void* hvp = dlsym(handle, "rgpot_engine_hvp");
+    const auto caps =
+        reinterpret_cast<caps_fn>(dlsym(handle, "rgpot_engine_caps"));
+    RgpotEngineCaps engine_caps{};
+    engine_caps.size = sizeof engine_caps;
+    if (hvp != nullptr && caps != nullptr && caps(pot, &engine_caps) == 0 &&
+        engine_caps.analytic_hvp != 0)
+        self->hvp_ = hvp;
     self->batch_ = dlsym(handle, "rgpot_engine_force_batch");
     self->torch_cuda_ = cuda_runtime;
     self->destroy_ = reinterpret_cast<void*>(destroy);
@@ -233,6 +244,21 @@ int EnginePotential::force(long n_atoms, const double* positions,
     const int status = reinterpret_cast<force_fn>(force_)(
         static_cast<RgpotEnginePot*>(pot_), n_atoms, positions, atomic_nrs,
         forces, energy, variance, box, nullptr, nullptr);
+    if (status < 0) dead_ = true;
+    return status;
+}
+
+int EnginePotential::hessianVector(long n_atoms, const double* positions,
+                                   const int* atomic_nrs,
+                                   const double* direction, const double* box,
+                                   double* action)
+{
+    if (hvp_ == nullptr) return RGPOT_ENGINE_ERR_UNSUPPORTED;
+    if (dead_) return -1;
+    ScopedOracleThreads oracle_threads;
+    const int status = reinterpret_cast<hvp_fn>(hvp_)(
+        static_cast<RgpotEnginePot*>(pot_), n_atoms, positions, atomic_nrs,
+        direction, action, box);
     if (status < 0) dead_ = true;
     return status;
 }
@@ -313,6 +339,19 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             const int status = engine->forceBatch(
                 static_cast<long>(systems), n, positions, atomic_nrs,
                 boxes.data(), forces, energies, variances);
+            if (status != 0) {
+                throw EngineError(engine->library(), status,
+                                  describeStatus(engine->library(), status));
+            }
+        });
+    }
+    if (engine->hasHessianVector()) {
+        wrapper.setHessianVector([engine](long n, const double* positions,
+                                          const int* atomic_nrs,
+                                          const double* direction,
+                                          double* action, const double* box) {
+            const int status = engine->hessianVector(n, positions, atomic_nrs,
+                                                     direction, box, action);
             if (status != 0) {
                 throw EngineError(engine->library(), status,
                                   describeStatus(engine->library(), status));

@@ -4213,19 +4213,24 @@ void GaussianProcessRegression::updateModelWithFullData(
 void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& conf_info)
 {
+    AtomsConfiguration effective_conf = conf_info;
+    if (geometry::cellIsZero(effective_conf.cell) &&
+        !geometry::cellIsZero(atoms_config.cell))
+        std::copy(std::begin(atoms_config.cell), std::end(atoms_config.cell),
+                  std::begin(effective_conf.cell));
     const bool changed_pair_hierarchy =
-        atoms_config.n_pt != conf_info.n_pt ||
-        atoms_config.n_base_pt != conf_info.n_base_pt ||
-        atoms_config.pair_type_parent != conf_info.pair_type_parent;
+        atoms_config.n_pt != effective_conf.n_pt ||
+        atoms_config.n_base_pt != effective_conf.n_base_pt ||
+        atoms_config.pair_type_parent != effective_conf.pair_type_parent;
     const AtomsConfiguration& kernel_conf = sexpat_cov_func != nullptr
                                                 ? sexpat_cov_func->getConfInfo()
                                                 : atoms_config;
     const double far_radius =
         sexpat_cov_func != nullptr ? sexpat_cov_func->farFieldRadius() : 0.0;
-    if (!detail::sameSexpatGeometry(kernel_conf, conf_info, far_radius,
+    if (!detail::sameSexpatGeometry(kernel_conf, effective_conf, far_radius,
                                     far_radius) ||
         (atomic_environment_model_ &&
-         !sameAtomicEnvironmentGeometry(atoms_config, conf_info))) {
+         !sameAtomicEnvironmentGeometry(atoms_config, effective_conf))) {
         // Pair features determine every posterior representation, including
         // parked factors whose dimensions can match a different environment.
         invalidateLikelihoodNoiseDependentState();
@@ -4237,15 +4242,16 @@ void GaussianProcessRegression::updateConfiguration(
         clearModeRefitHint();
         ++factor_epoch_;
     }
-    this->atoms_config = conf_info;
+    this->atoms_config = effective_conf;
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.
-    if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
-    configureZBLPriorMean(conf_info);
-    configureFFPriorMean(conf_info);
+    if (changed_pair_hierarchy) configureLengthScaleTies(effective_conf);
+    configureZBLPriorMean(effective_conf);
+    configureFFPriorMean(effective_conf);
+    configureCheapPriorMean(effective_conf);
 
     if (sexpat_cov_func != nullptr) {
-        sexpat_cov_func->setConfInfo(conf_info);
+        sexpat_cov_func->setConfInfo(effective_conf);
     }
 
     is_training_cov_matrix_evaluated = false;

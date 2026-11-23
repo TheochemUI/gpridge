@@ -71,6 +71,16 @@ public:
               const double* box, double* forces, double* energy,
               double* variance);
 
+    [[nodiscard]] bool hasHessianVector() const noexcept
+    {
+        return hvp_ != nullptr;
+    }
+
+    /// Analytic energy-Hessian action. Returns the engine status.
+    int hessianVector(long n_atoms, const double* positions,
+                      const int* atomic_nrs, const double* direction,
+                      const double* box, double* action);
+
     /// True when the engine exports `rgpot_engine_force_batch`.
     [[nodiscard]] bool hasBatch() const noexcept
     {
@@ -120,6 +130,7 @@ private:
     void* handle_ = nullptr;
     void* pot_ = nullptr;
     void* force_ = nullptr;
+    void* hvp_ = nullptr;
     void* batch_ = nullptr;
     /// The CUDA torch runtime loaded for this engine; it stays loaded.
     void* torch_cuda_ = nullptr;

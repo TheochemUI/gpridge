@@ -94,11 +94,11 @@ program layout_test
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
   call compare('gpr_model_config_t', 1_c_int, c_sizeof(model), &
-      offset_of(c_loc(model), c_loc(model%use_ff_prior_mean)))
+      offset_of(c_loc(model), c_loc(model%cheap_prior_fd_step)))
   call compare('gpr_dimer_config_t', 2_c_int, c_sizeof(dimer), &
-      offset_of(c_loc(dimer), c_loc(dimer%use_ff_prior_mean)))
+      offset_of(c_loc(dimer), c_loc(dimer%cheap_prior_fd_step)))
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
-      offset_of(c_loc(neb), c_loc(neb%use_ff_prior_mean)))
+      offset_of(c_loc(neb), c_loc(neb%cheap_prior_fd_step)))
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
       offset_of(c_loc(minimize), c_loc(minimize%seed)))
   call compare('gpr_dimer_report_t', 5_c_int, c_sizeof(dimer_report), &

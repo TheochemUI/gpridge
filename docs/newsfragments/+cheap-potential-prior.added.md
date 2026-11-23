@@ -1,0 +1,1 @@
+Gaussian-process models can use any existing `PotentialWrapper` or rgpot engine as a scaled prior mean for Δ-learning. The fitted or fixed Kennedy–O'Hagan scale applies to energies, forces and generic Hessian actions; C ABI 1.20 and the Python, R, Julia and Fortran bindings expose the configuration.

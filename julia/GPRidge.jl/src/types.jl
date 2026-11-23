@@ -29,6 +29,9 @@ struct ModelConfig
     tp_hyperprior_b::Cdouble
     use_zbl_prior_mean::Cint
     use_ff_prior_mean::Cint
+    cheap_prior_potential::Ptr{Cvoid}
+    cheap_prior_rho::Cdouble
+    cheap_prior_fd_step::Cdouble
 end
 
 struct NebConfig
@@ -79,6 +82,9 @@ struct NebConfig
     reparam_period::Cint
     reparam_tol::Cdouble
     use_ff_prior_mean::Cint
+    cheap_prior_potential::Ptr{Cvoid}
+    cheap_prior_rho::Cdouble
+    cheap_prior_fd_step::Cdouble
 end
 
 struct LocalBandConfig
@@ -170,6 +176,9 @@ struct DimerConfig
     es_delta_explore::Cdouble
     es_half_life::Cint
     use_ff_prior_mean::Cint
+    cheap_prior_potential::Ptr{Cvoid}
+    cheap_prior_rho::Cdouble
+    cheap_prior_fd_step::Cdouble
 end
 
 struct DimerReport
@@ -384,13 +393,15 @@ const _LAYOUT = (
     (AtomsConfig, 48, (
         (:n_atoms_total, 0), (:is_frozen, 8), (:atom_types, 16),
         (:atomic_nrs, 24), (:positions, 32), (:actdist_fro, 40))),
-    (ModelConfig, 112, (
+    (ModelConfig, 136, (
         (:sigma2, 0), (:jitter_sigma2, 8), (:magn_sigma2, 16),
         (:const_sigma2, 24), (:prior_mu, 32), (:prior_nu, 40), (:prior_s2, 48),
         (:optim_alg, 56), (:max_iter, 60), (:tol_func, 64), (:tol_sol, 72),
         (:report_level, 80), (:tp_hyperprior_a, 88), (:tp_hyperprior_b, 96),
-        (:use_zbl_prior_mean, 104), (:use_ff_prior_mean, 108))),
-    (NebConfig, 280, (
+        (:use_zbl_prior_mean, 104), (:use_ff_prior_mean, 108),
+        (:cheap_prior_potential, 112), (:cheap_prior_rho, 120),
+        (:cheap_prior_fd_step, 128))),
+    (NebConfig, 304, (
         (:mode, 0), (:conv_tol, 8), (:max_outer_iter, 16), (:max_inner_iter, 20),
         (:inner_step_size, 24), (:spring_constant, 32), (:climbing_image, 40),
         (:ci_activation_tol, 48), (:n_atoms, 56), (:use_idpp, 60),
@@ -408,7 +419,8 @@ const _LAYOUT = (
         (:lbfgs_inverse_curvature, 232), (:lbfgs_finite_difference, 240),
         (:lbfgs_auto_scale, 248), (:lbfgs_angle_reset, 252),
         (:lbfgs_distance_reset, 256), (:reparam_period, 260), (:reparam_tol, 264),
-        (:use_ff_prior_mean, 272))),
+        (:use_ff_prior_mean, 272), (:cheap_prior_potential, 280),
+        (:cheap_prior_rho, 288), (:cheap_prior_fd_step, 296))),
     (LocalBandConfig, 184, (
         (:fraction, 0), (:radius, 8), (:window, 16), (:trust, 24),
         (:inner_max, 32), (:refit_iters, 36), (:inner_tol_factor, 40),
@@ -424,7 +436,7 @@ const _LAYOUT = (
         (:fmax, 0), (:spring_constant, 8), (:max_move, 16), (:steps, 24),
         (:climb, 28), (:initial, 32), (:seed, 36), (:verbose, 40),
         (:convergence_norm, 44))),
-    (DimerConfig, 320, (
+    (DimerConfig, 344, (
         (:dimer_sep, 0), (:T_dimer, 8), (:conv_norm, 16), (:T_anglerot_init, 24),
         (:num_iter_initrot, 32), (:T_anglerot_gp, 40), (:num_iter_rot_gp, 48),
         (:initrot_nogp, 52), (:step_length, 56), (:max_step_length, 64),
@@ -439,7 +451,9 @@ const _LAYOUT = (
         (:use_zbl_prior_mean, 260), (:report_level, 264),
         (:es_use_adaptive_threshold, 268), (:es_threshold, 272),
         (:es_adaptive_A, 280), (:es_adaptive_floor, 288), (:es_t_min, 296),
-        (:es_delta_explore, 304), (:es_half_life, 312), (:use_ff_prior_mean, 316))),
+        (:es_delta_explore, 304), (:es_half_life, 312), (:use_ff_prior_mean, 316),
+        (:cheap_prior_potential, 320), (:cheap_prior_rho, 328),
+        (:cheap_prior_fd_step, 336))),
     (DimerReport, 96, (
         (:struct_size, 0), (:converged, 8), (:stop, 12), (:curvature, 16),
         (:final_force_norm, 24), (:n_force_calls, 32), (:n_gp_calls, 40),

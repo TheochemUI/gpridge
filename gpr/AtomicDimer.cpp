@@ -685,8 +685,10 @@ void AtomicDimer::applyLikelihoodNoiseFloorAfterRefit()
 bool AtomicDimer::keepsAbsoluteEnergies() const noexcept
 {
     return uses_external_gp_ || preserve_seed_kernel_ ||
-           (gpr_model != nullptr && (gpr_model->getUseZBLPriorMean() ||
-                                     gpr_model->getUseFFPriorMean()));
+           (gpr_model != nullptr &&
+            (gpr_model->getUseZBLPriorMean() ||
+             gpr_model->getUseFFPriorMean() ||
+             gpr_model->getUseCheapPotentialPriorMean()));
 }
 
 void AtomicDimer::reseedAttachedModelIfWarmStartInfeasible()
