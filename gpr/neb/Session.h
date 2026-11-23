@@ -1530,6 +1530,21 @@ struct ActiveLearningSession {
                                                     virtual_obs_noise_sigma2);
     }
 
+    /// Re-evaluate pin targets after a fitted prior scale changes. Their
+    /// geometries and noise stay fixed; the residual must remain exactly zero
+    /// under the current prior.
+    void refreshVirtualObservationTargets()
+    {
+        for (Eigen::Index r = 0; r < virtual_obs.R.rows(); ++r) {
+            double prior_energy = 0.0;
+            Eigen::VectorXd prior_gradient;
+            gp.evaluatePriorMeanTargets(virtual_obs.R.row(r).transpose(),
+                                        prior_energy, prior_gradient);
+            virtual_obs.E(r, 0) = prior_energy;
+            virtual_obs.G.row(r) = prior_gradient.transpose();
+        }
+    }
+
     /// ~training_obs~ with the virtual rows appended, for covariance
     /// conditioning and prediction. Hyperparameter fitting keeps using
     /// ~training_obs~ directly.
@@ -2785,6 +2800,7 @@ struct ActiveLearningSession {
                                           training_obs);
         }
         if (virtual_obs.R.rows() > 0) {
+            refreshVirtualObservationTargets();
             materializeWithNoiseFloor(gp, composedTrainingObs(),
                                       likelihoodNoiseFloorSigma2());
         }

@@ -1837,7 +1837,10 @@ public:
         }
         use_zbl_prior_mean_ = use;
         configureZBLPriorMean(atoms_config);
-        if (changed) invalidateLikelihoodNoiseDependentState();
+        if (changed) {
+            y_mean_frozen_ = false;
+            invalidateLikelihoodNoiseDependentState();
+        }
     }
     [[nodiscard]] bool getUseZBLPriorMean() const noexcept
     {
@@ -1860,7 +1863,10 @@ public:
         }
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
-        if (changed) invalidateLikelihoodNoiseDependentState();
+        if (changed) {
+            y_mean_frozen_ = false;
+            invalidateLikelihoodNoiseDependentState();
+        }
     }
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {
@@ -1894,7 +1900,10 @@ public:
         cheap_prior_rho_ = rho;
         cheap_prior_rho_fixed_ = fixed_rho;
         cheap_prior_fd_step_ = finite_difference_step;
-        if (changed) invalidateLikelihoodNoiseDependentState();
+        if (changed) {
+            y_mean_frozen_ = false;
+            invalidateLikelihoodNoiseDependentState();
+        }
         setUseCheapPotentialPriorMean(true);
     }
     void setUseCheapPotentialPriorMean(bool use)
@@ -1911,7 +1920,10 @@ public:
         const bool changed = use_cheap_prior_mean_ != use;
         use_cheap_prior_mean_ = use;
         configureCheapPriorMean(atoms_config);
-        if (changed) invalidateLikelihoodNoiseDependentState();
+        if (changed) {
+            y_mean_frozen_ = false;
+            invalidateLikelihoodNoiseDependentState();
+        }
     }
     [[nodiscard]] bool getUseCheapPotentialPriorMean() const noexcept
     {

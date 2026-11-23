@@ -8583,8 +8583,6 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
-    gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
-    gp.setUseFFPriorMean(config.use_ff_prior_mean);
     if (config.cheap_prior_potential) {
         if ((!std::isfinite(config.cheap_prior_rho) &&
              !std::isnan(config.cheap_prior_rho)) ||
@@ -8600,8 +8598,14 @@ void applyConfigToGP(const GPNEBConfig& config,
                                               : 1.0);
         gp.setCheapPotentialPriorMean(config.cheap_prior_potential, initial_rho,
                                       fixed_rho, config.cheap_prior_fd_step);
+    } else if (config.use_ff_prior_mean) {
+        gp.setUseFFPriorMean(true);
+    } else if (config.use_zbl_prior_mean) {
+        gp.setUseZBLPriorMean(true);
     } else {
         gp.setUseCheapPotentialPriorMean(false);
+        gp.setUseFFPriorMean(false);
+        gp.setUseZBLPriorMean(false);
     }
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);

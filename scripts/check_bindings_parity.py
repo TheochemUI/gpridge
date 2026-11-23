@@ -38,17 +38,20 @@ LEGACY_CONFIG_DEFAULTS = {
     "gpr_neb_search_gp",
     "gpr_neb_search_gp_potential",
     "gpr_ocineb_search",
-    "gpr_model_init_v20",
-    "gpr_dimer_search_v20",
-    "gpr_dimer_search_potential_v20",
-    "gpr_dimer_search_report_v20",
-    "gpr_neb_search_v20",
-    "gpr_neb_search_local_v20",
-    "gpr_neb_search_local_potential_v20",
-    "gpr_neb_search_potential_v20",
-    "gpr_neb_search_gp_v20",
-    "gpr_neb_search_gp_potential_v20",
-    "gpr_ocineb_search_v20",
+}
+
+CURRENT_CONFIG_ENTRY_ALIASES = {
+    "gpr_model_init_v20": "gpr_model_init",
+    "gpr_dimer_search_v20": "gpr_dimer_search",
+    "gpr_dimer_search_potential_v20": "gpr_dimer_search_potential",
+    "gpr_dimer_search_report_v20": "gpr_dimer_search_report",
+    "gpr_neb_search_v20": "gpr_neb_search",
+    "gpr_neb_search_local_v20": "gpr_neb_search_local",
+    "gpr_neb_search_local_potential_v20": "gpr_neb_search_local_potential",
+    "gpr_neb_search_potential_v20": "gpr_neb_search_potential",
+    "gpr_neb_search_gp_v20": "gpr_neb_search_gp",
+    "gpr_neb_search_gp_potential_v20": "gpr_neb_search_gp_potential",
+    "gpr_ocineb_search_v20": "gpr_ocineb_search",
 }
 
 
@@ -58,6 +61,24 @@ def binding_functions(spec: dict) -> list[str]:
         function
         for function in spec["functions"]
         if function not in LEGACY_CONFIG_DEFAULTS
+    ]
+
+
+def source_binding_name(function: str) -> str:
+    """Name used by C/C++ sources, where the public macro selects ABI 1.20."""
+    return CURRENT_CONFIG_ENTRY_ALIASES.get(function, function)
+
+
+def current_config_macro_errors() -> list[str]:
+    header = HEADER.read_text(encoding="utf-8")
+    return [
+        f"missing current-layout route: #define {public} {versioned}"
+        for versioned, public in CURRENT_CONFIG_ENTRY_ALIASES.items()
+        if not re.search(
+            rf"^\s*#define\s+{re.escape(public)}\s+{re.escape(versioned)}\s*$",
+            header,
+            re.MULTILINE,
+        )
     ]
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -163,11 +184,14 @@ def check_cpp_wrapper(spec: dict) -> dict:
 
     if "GPR_C_ABI_MAJOR" not in hpp or "GPR_C_ABI_MINOR" not in hpp:
         errors.append("missing ABI version constants")
+    errors.extend(f"cpp: {error}" for error in current_config_macro_errors())
 
     missing_funcs = [
         fn
         for fn in binding_functions(spec)
-        if not re.search(rf"\b{re.escape(fn)}\s*\(", hpp)
+        if not re.search(
+            rf"\b{re.escape(source_binding_name(fn))}\s*\(", hpp
+        )
     ]
     for fn in missing_funcs:
         errors.append(f"cpp: missing function {fn}")
@@ -344,9 +368,14 @@ def check_r(spec: dict) -> dict:
     r_c = (ROOT / "r" / "gpridge" / "src" / "gpridge.c").read_text(encoding="utf-8")
     r_r = (ROOT / "r" / "gpridge" / "R" / "gpridge.R").read_text(encoding="utf-8")
     errors = []
+    errors.extend(f"r: {error}" for error in current_config_macro_errors())
 
     bound_funcs = set(re.findall(r"\b(gpr_\w+)\s*\(", r_c)) & set(spec["functions"])
-    missing_funcs = [fn for fn in binding_functions(spec) if fn not in bound_funcs]
+    missing_funcs = [
+        fn
+        for fn in binding_functions(spec)
+        if source_binding_name(fn) not in bound_funcs
+    ]
     for fn in missing_funcs:
         errors.append(f"r: missing function {fn} in gpridge.c")
 
@@ -641,6 +670,9 @@ def check_python(spec: dict) -> dict:
         "__init__": init_ast,
     }
     errors: list[str] = []
+    errors.extend(
+        f"python: {error}" for error in current_config_macro_errors()
+    )
 
     # 1. Verify every C function against explicit signature, status, and ownership contracts.
     # Contract tuple:
@@ -815,7 +847,7 @@ def check_python(spec: dict) -> dict:
 
     missing_funcs: list[str] = []
     for fn in binding_functions(spec):
-        spec_entry = contracts.get(fn)
+        spec_entry = contracts.get(source_binding_name(fn))
         if spec_entry is None:
             missing_funcs.append(fn)
             errors.append(f"python: unmapped C function {fn}")

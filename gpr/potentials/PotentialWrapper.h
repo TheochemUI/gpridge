@@ -132,6 +132,7 @@ public:
     void forceUncounted(long N, const double* R, const int* atomicNrs,
                         double* F, double* U, const double* box)
     {
+        const OracleEvaluationScope scope(0);
         m_force_with_uncertainty(N, R, atomicNrs, F, U, nullptr, nullptr, box);
     }
 
@@ -153,6 +154,7 @@ public:
             throw std::logic_error(
                 "PotentialWrapper: no analytic Hessian-vector surface");
         }
+        const OracleEvaluationScope scope(0);
         m_hessian_vector(N, R, atomicNrs, direction, action, box);
     }
 

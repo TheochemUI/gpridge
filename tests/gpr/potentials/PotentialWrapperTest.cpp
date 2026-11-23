@@ -136,6 +136,34 @@ TEST(PotentialWrapperTest, WrapLambdaPotential)
     }
 }
 
+TEST(PotentialWrapperTest, UncountedEvaluationSuppressesNestedWrapperCounts)
+{
+    pot::PotentialWrapper inner([](long, const double*, const int*,
+                                   double* forces, double* energy, double*,
+                                   const double*) {
+        *energy = 0.0;
+        std::fill_n(forces, 3, 0.0);
+    });
+    pot::PotentialWrapper outer([&inner](long n, const double* positions,
+                                         const int* atomic_numbers,
+                                         double* forces, double* energy,
+                                         double*, const double* box) {
+        inner.force(n, positions, atomic_numbers, forces, energy, nullptr, box);
+    });
+    const double positions[3] = {};
+    const int atomic_numbers[1] = {1};
+    double forces[3] = {};
+    double energy = 0.0;
+    const double box[9] = {};
+
+    pot::resetOracleEvaluations();
+    outer.forceUncounted(1, positions, atomic_numbers, forces, &energy, box);
+    EXPECT_EQ(pot::oracleEvaluations(), 0);
+
+    outer.force(1, positions, atomic_numbers, forces, &energy, nullptr, box);
+    EXPECT_EQ(pot::oracleEvaluations(), 1);
+}
+
 TEST(PotentialWrapperTest, NullFunctionThrows)
 {
     EXPECT_THROW(pot::PotentialWrapper(nullptr), std::invalid_argument);

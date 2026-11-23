@@ -192,6 +192,7 @@ void GaussianProcessRegression::setHyperparameterOptimizationMode(
 
 void GaussianProcessRegression::invalidateLikelihoodNoiseDependentState()
 {
+    converged_subset_fit_.valid = false;
     full_cartesian_training_dimension_ = -1;
     if (atomic_environment_posterior_)
         atomic_environment_posterior_->invalidate();
@@ -1065,8 +1066,10 @@ void GaussianProcessRegression::setHyperparameters(
             const double previous_rho = cheap_prior_rho_;
             cheap_prior_mean_->fitRho(all_obs);
             cheap_prior_rho_ = cheap_prior_mean_->rho();
-            if (cheap_prior_rho_ != previous_rho)
+            if (cheap_prior_rho_ != previous_rho) {
+                y_mean_frozen_ = false;
                 invalidateLikelihoodNoiseDependentState();
+            }
         }
         clearModeRefitHint();
         invalidateLikelihoodNoiseDependentState();
@@ -1103,8 +1106,10 @@ void GaussianProcessRegression::setHyperparameters(
         const double previous_rho = cheap_prior_rho_;
         cheap_prior_mean_->fitRho(all_obs);
         cheap_prior_rho_ = cheap_prior_mean_->rho();
-        if (cheap_prior_rho_ != previous_rho)
+        if (cheap_prior_rho_ != previous_rho) {
+            y_mean_frozen_ = false;
             invalidateLikelihoodNoiseDependentState();
+        }
     }
 
     PriorBase prior_parameters;

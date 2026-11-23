@@ -755,7 +755,7 @@ gpr_atoms_config_t gpr_atoms_simple(int n_atoms)
 
 gpr_model_config_t gpr_model_config_defaults_v20(void)
 {
-    gpr_model_config_t c;
+    gpr_model_config_t c{};
     c.sigma2 = 1e-4;
     c.jitter_sigma2 = 1e-4;
     c.magn_sigma2 = 0.0;
@@ -967,7 +967,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults_v20(void)
 gpr_neb_config_t gpr_neb_config_defaults_v20(void)
 {
     const gpr::neb::GPNEBConfig native;
-    gpr_neb_config_t c;
+    gpr_neb_config_t c{};
     c.mode = GPR_NEB_GP_OIE;
     c.conv_tol = 0.05;    /* eV/A; standard NEB tolerance */
     c.max_outer_iter = 200;

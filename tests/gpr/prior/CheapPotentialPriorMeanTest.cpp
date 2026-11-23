@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/prior/CheapPotentialPriorMean.h"
 
 namespace gpr::tests {
@@ -97,6 +98,16 @@ TEST(CheapPotentialPriorMean, FixedRhoIsNotRefitted)
                                           harmonicPotential(false), 1.25, true);
     prior.fitRho(scaledHarmonicObservations(3.0));
     EXPECT_DOUBLE_EQ(prior.rho(), 1.25);
+}
+
+TEST(CheapPotentialPriorMean, PriorChangeReleasesFrozenResidualMean)
+{
+    GaussianProcessRegression model;
+    model.restoreOutputTransform(17.0, 1.0, true);
+    ASSERT_TRUE(model.outputMeanFrozen());
+
+    model.setCheapPotentialPriorMean(harmonicPotential(false), 1.25, true);
+    EXPECT_FALSE(model.outputMeanFrozen());
 }
 
 TEST(CheapPotentialPriorMean, RestoresColumnAndRowEnergyLayouts)
