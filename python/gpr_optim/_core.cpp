@@ -2270,6 +2270,11 @@ NB_MODULE(_core, m) {
              ConvergenceNormType force_norm, double evidence_spent,
              std::optional<std::pair<std::uint64_t, std::uint64_t>>
                  posterior_state_version) {
+            if (dynamic_cast<const gpr::StudentTProcessRegression *>(&self) !=
+                nullptr) {
+              raise_gpridge("InvalidArgumentError",
+                            "row agreement requires a GP model");
+            }
             if (self.getAlpha().size() <= 0)
               raise_gpridge("NotTrainedError",
                             "model not trained; call optimize() first");

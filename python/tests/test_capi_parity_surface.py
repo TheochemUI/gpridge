@@ -536,6 +536,38 @@ def test_core_rows_agree_judges_energy_and_budget_arguments():
         gpr_optim.GaussianProcessRegression().rows_agree(row)
 
 
+def test_core_rows_agree_rejects_student_t_process():
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.zeros((1, 6))
+    cfg.is_frozen = np.zeros((1, 2), dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[18, 18]], dtype=np.int32)
+    gpr_optim.initialize_atoms_config(
+        cfg, np.zeros(2, dtype=np.uint32), cfg.positions.copy(), -1.0, 1
+    )
+
+    params = gpr_optim.default_gpr_parameters()
+    params["max_iter"] = 2
+    params["report_level"] = 0
+    obs = gpr_optim.Observation()
+    r0 = np.array([0.0, 0.0, 0.0, 0.95, 0.0, 0.0])
+    r1 = np.array([0.0, 0.0, 0.0, 1.35, 0.0, 0.0])
+    e0, g0 = potential_lj(r0, 2)
+    e1, g1 = potential_lj(r1, 2)
+    obs.R = np.vstack([r0, r1])
+    obs.E = np.array([[e0], [e1]], dtype=np.float64)
+    obs.G = np.vstack([g0, g1])
+
+    tp = gpr_optim.StudentTProcessRegression()
+    with pytest.raises(InvalidArgumentError, match="GP model"):
+        tp.rows_agree(obs)
+    tp.initialize(params, cfg)
+    tp.set_hyperparameters(obs, cfg)
+    tp.optimize(obs)
+    with pytest.raises(InvalidArgumentError, match="GP model"):
+        tp.rows_agree(obs)
+
+
 def test_core_rows_agree_uses_reported_force_variance_exactly_once():
     params = gpr_optim.default_gpr_parameters()
     params["max_iter"] = 100
@@ -724,6 +756,8 @@ def test_core_train_warm_rollback_on_failure():
     tp.optimize(obs_two)
     with pytest.raises(InvalidArgumentError, match="GP model"):
         tp.train_warm(obs_two, cfg)
+    with pytest.raises(InvalidArgumentError, match="GP model"):
+        tp.rows_agree(obs_two)
 
     gp = gpr_optim.GaussianProcessRegression()
     gp.initialize(params, cfg)
