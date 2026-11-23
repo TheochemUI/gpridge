@@ -8,6 +8,9 @@
 // production-regime kernel match (descriptor standardization + eps = 1/l), and
 // the randomized range finder (HMT) reproducing the dense factor.
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <Eigen/Dense>
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
@@ -17,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iomanip>
@@ -37,6 +41,10 @@
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
 #include "gpr/ml/gp/StableBasis.h"
+
+// environ, processEnvironment and runExecutable are declared at file
+// scope, above this namespace.
+#include "RunExecutable.h"
 
 namespace {
 constexpr double EPS = 0.5;  // per-dim shape (flat -> ill-conditioned direct K)
@@ -344,10 +352,8 @@ json.dump(brackets, open(sys.argv[2], "w"))
             "GPR_MPMATH_PYTHON is unset; the bordered enclosure needs the "
             "Python Meson configured with the mpmath module");
     }
-    const std::string command = std::string("'") + python + "' " +
-                                std::string(script_path) + " " + input_path +
-                                " " + output_path + " >" + error_path + " 2>&1";
-    if (std::system(command.c_str()) != 0) {
+    if (runExecutable(python, {script_path, input_path, output_path},
+                      error_path) != 0) {
         std::ifstream error(error_path);
         std::stringstream buffer;
         buffer << error.rdbuf();
@@ -403,6 +409,51 @@ void requireEnclosesMpmath(const gpr::StableBasisND& basis,
         CHECK(intervals[i].lower <= truth[i].first);
         CHECK(intervals[i].upper >= truth[i].second);
     }
+}
+
+TEST_CASE("StableBasisND: an interpreter path with a quote is one argument",
+          "[hssvd][argv]")
+{
+    std::string directory_template =
+        (std::filesystem::temp_directory_path() / "gpridge-argv-XXXXXX")
+            .string();
+    REQUIRE(mkdtemp(directory_template.data()) != nullptr);
+    const std::filesystem::path directory(directory_template);
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{directory};
+    const std::filesystem::path program = directory / "py'thon";
+    {
+        std::ofstream script(program);
+        script << "#!/bin/sh\n"
+                  "out=$1\n"
+                  "shift\n"
+                  "{\n"
+                  "printf '%s\\n' \"$0\"\n"
+                  "printf '%s\\n' \"$@\"\n"
+                  "} > \"$out\"\n";
+        REQUIRE(script.good());
+    }
+    REQUIRE(chmod(program.c_str(), 0755) == 0);
+    const std::filesystem::path record = directory / "argv.txt";
+    const std::filesystem::path capture = directory / "capture.txt";
+    const std::string quoted = "a'b c";
+    const int status = runExecutable(
+        program.string(), {record.string(), quoted}, capture.string());
+    REQUIRE(status == 0);
+    std::ifstream input(record);
+    std::string line;
+    std::vector<std::string> lines;
+    while (std::getline(input, line))
+        lines.push_back(line);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0] == program.string());
+    CHECK(lines[1] == quoted);
 }
 }  // namespace
 
@@ -1934,7 +1985,8 @@ TEST_CASE("StableBasisND: a bordered kernel reuses the cached spectrum",
     base = (0.5 * (base + base.transpose())).eval();
 
     Eigen::VectorXd border(n + 1);
-    for (Eigen::Index i = 0; i < n + 1; ++i) border(i) = 0.1 * nd(rng);
+    for (Eigen::Index i = 0; i < n + 1; ++i)
+        border(i) = 0.1 * nd(rng);
     Eigen::MatrixXd grown(n + 1, n + 1);
     grown.setZero();
     grown.topLeftCorner(n, n) = base;
@@ -1957,11 +2009,11 @@ TEST_CASE("StableBasisND: a bordered kernel reuses the cached spectrum",
     REQUIRE(prefix.rank() == fresh.rank());
     REQUIRE(prefix.rank() == n + 1);
     const double scale = grown.cwiseAbs().maxCoeff();
-    const double tol =
-        1024.0 * std::sqrt(static_cast<double>(n + 1)) *
-        gpr::linalg::symmetricBackwardError(n + 1, scale);
-    const double sv_diff =
-        (prefix.singularValues() - fresh.singularValues()).cwiseAbs().maxCoeff();
+    const double tol = 1024.0 * std::sqrt(static_cast<double>(n + 1)) *
+                       gpr::linalg::symmetricBackwardError(n + 1, scale);
+    const double sv_diff = (prefix.singularValues() - fresh.singularValues())
+                               .cwiseAbs()
+                               .maxCoeff();
     const Eigen::MatrixXd prefix_proj =
         prefix.leftSingularVectors() * prefix.leftSingularVectors().transpose();
     const Eigen::MatrixXd fresh_proj =
