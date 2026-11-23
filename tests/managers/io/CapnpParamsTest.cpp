@@ -27,99 +27,6 @@ namespace tests {
 
 namespace {
 
-#ifdef __linux__
-// Move-only owner. MappedFixture's constructor throws after open(), and a
-// raw descriptor would leak because the fixture destructor does not run.
-class UniqueFd {
-public:
-    UniqueFd() = default;
-    explicit UniqueFd(int fd) noexcept : fd_(fd) { }
-    ~UniqueFd()
-    {
-        reset();
-    }
-
-    UniqueFd(const UniqueFd&) = delete;
-    UniqueFd& operator=(const UniqueFd&) = delete;
-
-    UniqueFd(UniqueFd&& other) noexcept : fd_(other.release()) { }
-    UniqueFd& operator=(UniqueFd&& other) noexcept
-    {
-        if (this != &other) reset(other.release());
-        return *this;
-    }
-
-    [[nodiscard]] int get() const noexcept
-    {
-        return fd_;
-    }
-
-    void reset(int fd = -1) noexcept
-    {
-        if (fd_ >= 0) close(fd_);
-        fd_ = fd;
-    }
-
-    [[nodiscard]] int release() noexcept
-    {
-        const int fd = fd_;
-        fd_ = -1;
-        return fd;
-    }
-
-private:
-    int fd_ = -1;
-};
-
-class MappedFixture {
-public:
-    explicit MappedFixture(const std::string& path)
-    {
-        fd_ = UniqueFd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
-        if (fd_.get() < 0)
-            throw std::runtime_error("Could not open fixture: " + path);
-
-        struct stat file_stats { };
-        if (fstat(fd_.get(), &file_stats) < 0) {
-            throw std::runtime_error("Could not stat fixture: " + path);
-        }
-
-        if (file_stats.st_size <= 0 ||
-            file_stats.st_size % static_cast<off_t>(sizeof(capnp::word)) != 0) {
-            throw std::runtime_error(
-                "Fixture must contain complete Cap'n Proto words: " + path);
-        }
-
-        size_ = static_cast<std::size_t>(file_stats.st_size);
-        mapped_ = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_.get(), 0);
-        if (mapped_ == MAP_FAILED) {
-            mapped_ = nullptr;
-            throw std::runtime_error("Could not map fixture: " + path);
-        }
-    }
-
-    ~MappedFixture()
-    {
-        if (mapped_ != nullptr) munmap(mapped_, size_);
-    }
-
-    MappedFixture(const MappedFixture&) = delete;
-    MappedFixture& operator=(const MappedFixture&) = delete;
-
-    [[nodiscard]] kj::ArrayPtr<const capnp::word> words() const
-    {
-        return kj::ArrayPtr<const capnp::word>(
-            static_cast<const capnp::word*>(mapped_),
-            size_ / sizeof(capnp::word));
-    }
-
-private:
-    UniqueFd fd_;
-    void* mapped_ = nullptr;
-    std::size_t size_ = 0;
-};
-#endif
-
 template <typename Bounded>
 std::size_t pointerSlots(Bounded bounded)
 {
@@ -148,6 +55,19 @@ std::vector<capnp::word> readFixtureWords(const std::string& path)
     }
     return words;
 }
+
+#ifdef __linux__
+std::size_t openFileDescriptorCount()
+{
+    std::size_t count = 0;
+    for (const auto& entry:
+         std::filesystem::directory_iterator("/proc/self/fd")) {
+        const auto name = entry.path().filename();
+        if (name != "." && name != "..") ++count;
+    }
+    return count;
+}
+#endif
 
 }  // namespace
 CapnpParamsTest::CapnpParamsTest() { }
@@ -362,8 +282,70 @@ TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
     std::filesystem::remove(path);
 }
 
+#ifdef __linux__
 TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
 {
+    class UniqueFd {
+    public:
+        UniqueFd() = default;
+        explicit UniqueFd(int fd) noexcept : fd_(fd) { }
+        ~UniqueFd()
+        {
+            if (fd_ >= 0) close(fd_);
+        }
+
+        UniqueFd(const UniqueFd&) = delete;
+        UniqueFd& operator=(const UniqueFd&) = delete;
+
+        [[nodiscard]] int get() const noexcept
+        {
+            return fd_;
+        }
+
+    private:
+        int fd_ = -1;
+    };
+
+    class MappedFixture {
+    public:
+        explicit MappedFixture(const std::string& path)
+            : fd_(open(path.c_str(), O_RDONLY | O_CLOEXEC))
+        {
+            if (fd_.get() < 0)
+                throw std::runtime_error("Could not open fixture: " + path);
+
+            struct stat file_stats { };
+            if (fstat(fd_.get(), &file_stats) < 0) {
+                throw std::runtime_error("Could not stat fixture: " + path);
+            }
+
+            if (file_stats.st_size <= 0 ||
+                file_stats.st_size % static_cast<off_t>(sizeof(capnp::word)) !=
+                    0) {
+                throw std::runtime_error(
+                    "Fixture must contain complete Cap'n Proto words: " + path);
+            }
+
+            size_ = static_cast<std::size_t>(file_stats.st_size);
+            mapped_ =
+                mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_.get(), 0);
+            if (mapped_ == MAP_FAILED) {
+                mapped_ = nullptr;
+                throw std::runtime_error("Could not map fixture: " + path);
+            }
+        }
+
+        ~MappedFixture()
+        {
+            if (mapped_ != nullptr) munmap(mapped_, size_);
+        }
+
+    private:
+        UniqueFd fd_;
+        void* mapped_ = nullptr;
+        std::size_t size_ = 0;
+    };
+
     const auto path = std::filesystem::temp_directory_path() /
                       "gpridge-zero-length-capnp-fixture.bin";
     {
@@ -372,11 +354,13 @@ TEST(ParameterLoading, MappedFixtureClosesDescriptorWhenConstructorThrows)
     }
     ASSERT_EQ(std::filesystem::file_size(path), std::uintmax_t{0});
 
+    const auto before = openFileDescriptorCount();
     const int next_descriptor = dup(STDERR_FILENO);
     ASSERT_GE(next_descriptor, 0);
     ASSERT_EQ(close(next_descriptor), 0);
 
     EXPECT_THROW({ MappedFixture fixture(path.string()); }, std::runtime_error);
+    EXPECT_EQ(openFileDescriptorCount(), before);
 
     errno = 0;
     EXPECT_EQ(fcntl(next_descriptor, F_GETFD), -1);
