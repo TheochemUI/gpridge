@@ -410,8 +410,9 @@ public:
     {
         return true;
     }
-    /// normal_operator D_direction B(positions); throws
-    /// UndefinedInternalCoordinate where a primitive has no curvature.
+    /// Applies the anchor's compact QR coordinate map to
+    /// D_direction B(positions); throws UndefinedInternalCoordinate where a
+    /// primitive has no curvature.
     [[nodiscard]] Eigen::MatrixXd directionalJacobian(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& direction) const override;

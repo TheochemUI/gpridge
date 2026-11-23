@@ -2032,8 +2032,15 @@ Eigen::MatrixXd InternalCoordinateChart::directionalJacobian(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& direction) const
 {
     if (!valid()) return Eigen::MatrixXd{};
-    return normal_operator_ *
-           internal_coordinates_->directionalJacobian(positions, direction);
+    const Eigen::MatrixXd wilson_derivative =
+        internal_coordinates_->directionalJacobian(positions, direction);
+    Eigen::MatrixXd qt_derivative(compact_qr_rows_, wilson_derivative.cols());
+    for (Eigen::Index column = 0; column < wilson_derivative.cols(); ++column) {
+        const Eigen::VectorXd transformed =
+            anchor_qr_.matrixQ().adjoint() * wilson_derivative.col(column);
+        qt_derivative.col(column) = transformed.head(compact_qr_rows_);
+    }
+    return inverse_r_left_ * qt_derivative;
 }
 
 Eigen::MatrixXd constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)
