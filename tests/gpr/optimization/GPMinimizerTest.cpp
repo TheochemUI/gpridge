@@ -252,14 +252,37 @@ TEST(SecantCurvatureTest, ConvexBowlBofillArtefactDoesNotEnterTheSeededHessian)
     ASSERT_LT(secant.hessian().determinant(), 0.0)
         << "the full-space Bofill update has the known one-step artefact";
     Eigen::MatrixXd model = Eigen::Matrix2d::Identity();
-    ASSERT_EQ(gpr::optim::seedHessianFromSecant(model, secant,
-                                                Eigen::Matrix2d::Ones()),
+    ASSERT_EQ(gpr::optim::seedHessianFromSecant(
+                  model, secant, Eigen::Matrix2d::Ones(),
+                  gpr::optim::SecantSeedSupport::MeasuredSteps),
               gpr::optim::SecantSeedStatus::Seeded);
     const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(model);
     ASSERT_EQ(spectrum.info(), Eigen::Success);
     EXPECT_GE(spectrum.eigenvalues().minCoeff(), 0.0) << model;
     const Eigen::Matrix2d expected = Eigen::Vector2d(2.0, 1.0).asDiagonal();
     EXPECT_TRUE(model.isApprox(expected, 1.0e-12)) << model;
+}
+
+TEST(SecantCurvatureTest, WholeHessianSeedKeepsCurvatureOutsideTheMeasuredSteps)
+{
+    const Eigen::Matrix2d convex =
+        (Eigen::Matrix2d() << 2.0, 1.0, 1.0, 2.0).finished();
+    const gpr::optim::SecantHessian secant =
+        secantMeasuredOn(gpr::optim::SecantHessianMethod::Bofill, convex,
+                         {Eigen::Vector2d(1.0, 0.0)});
+    ASSERT_LT(secant.hessian().determinant(), 0.0);
+    Eigen::MatrixXd model = Eigen::Matrix2d::Identity();
+    ASSERT_EQ(gpr::optim::seedHessianFromSecant(model, secant,
+                                                Eigen::Matrix2d::Ones()),
+              gpr::optim::SecantSeedStatus::Seeded)
+        << "the default takes the whole secant Hessian";
+    EXPECT_TRUE(model.isApprox(secant.hessian(), 1.0e-12)) << model;
+    Eigen::MatrixXd explicit_model = Eigen::Matrix2d::Identity();
+    ASSERT_EQ(gpr::optim::seedHessianFromSecant(
+                  explicit_model, secant, Eigen::Matrix2d::Ones(),
+                  gpr::optim::SecantSeedSupport::WholeHessian),
+              gpr::optim::SecantSeedStatus::Seeded);
+    EXPECT_TRUE(explicit_model == model);
 }
 
 TEST(SecantCurvatureTest, SeedFollowsTheCurrentSignOnly)

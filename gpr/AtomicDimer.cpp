@@ -2966,8 +2966,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::MatrixXd model = cartesian_model.cwiseProduct(inverse_mass_weight);
     if (secant_config_.seed_curvature) {
         const gpr::optim::SecantSeedStatus seeded =
-            gpr::optim::seedHessianFromSecant(model, secant_hessian_,
-                                              inverse_mass_weight);
+            gpr::optim::seedHessianFromSecant(
+                model, secant_hessian_, inverse_mass_weight,
+                gpr::optim::SecantSeedSupport::WholeHessian);
         if (seeded != gpr::optim::SecantSeedStatus::Seeded)
             std::cout << "[secant-seed] measured walk keeps the surrogate "
                          "Hessian: "
