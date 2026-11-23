@@ -6776,59 +6776,105 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
         return preserve_inactive_images(positions + *effective_step);
     }
 
+    // Minimum-distance cap (Eq. 5.3). It does not evaluate primitives, so a
+    // collinear angle or a non-finite step cannot throw from here.
+    const auto capMinDistance = [&](const Eigen::VectorXd& p,
+                                    Eigen::VectorXd s) {
+        if (min_distance_capped) {
+            // Cap every atom's displacement at 0.5 * (1 - r_limit) * d_min
+            // so one step cannot close any interatomic contact below
+            // r_limit * d_min. This is the anti-clash brake the
+            // feature-space trust radius cannot provide: a wall geometry
+            // oracled once poisons the amplitude fit for the rest of the run.
+            const double d_min =
+                geometry::minimumPairDistance(p, geodesic_.cell);
+            if (std::isfinite(d_min) && d_min > 0.0) {
+                const double cap =
+                    0.5 * (1.0 - geodesic_.min_distance_ratio_limit) * d_min;
+                double max_disp = 0.0;
+                for (int a = 0; a < geodesic_.n_atoms; ++a) {
+                    max_disp = std::max(max_disp, s.segment(3 * a, 3).norm());
+                }
+                if (max_disp > cap && cap > 0.0) s *= cap / max_disp;
+            }
+        }
+        return s;
+    };
+    // Per-primitive internal trust. linearizedChange throws
+    // UndefinedInternalCoordinate for a collinear angle and
+    // std::invalid_argument for a non-finite step. The try below turns
+    // those into one fallback. The fallback itself must not call this
+    // unguarded: it already logged that fallback and bumped the counter.
+    const auto scaleInternalTrust = [&](const Eigen::VectorXd& p,
+                                        Eigen::VectorXd s) {
+        if (constrained_step) {
+            // MaxInternalStep trust region: scale the Cartesian step so no
+            // linearised internal-coordinate change exceeds its trust
+            // radius. The derived radii test each primitive against its own
+            // inter-image spacing.
+            const Eigen::VectorXd ds_int =
+                geodesic_.internal_coordinates->linearizedChange(p, s);
+            if (ds_int.size() > 0) {
+                double worst_ratio = 1.0;
+                for (Eigen::Index k = 0; k < ds_int.size(); ++k) {
+                    const double radius =
+                        k < geodesic_.internal_trust_per_primitive.size()
+                            ? geodesic_.internal_trust_per_primitive(k)
+                            : 0.0;
+                    if (!(radius > 0.0)) continue;
+                    const double change = std::abs(ds_int(k));
+                    if (std::isfinite(change) && change / radius > worst_ratio)
+                        worst_ratio = change / radius;
+                }
+                if (worst_ratio > 1.0) s /= worst_ratio;
+            }
+        }
+        return s;
+    };
+    // Distance cap, then internal-trust scaling, for the attempt inside
+    // the try. The fallback does not use this combined step: it always
+    // applies the distance cap, and it keeps that capped step when trust
+    // scaling throws.
+    const auto scaleImageStep = [&](const Eigen::VectorXd& p,
+                                    Eigen::VectorXd s) {
+        return scaleInternalTrust(p, capMinDistance(p, std::move(s)));
+    };
+    const auto reported_cartesian_fallback =
+        [&](const char* reason) -> Eigen::VectorXd {
+        ++geodesic_retraction_fallbacks_;
+        std::cerr << "[gpneb] geodesic retraction fallback #"
+                  << geodesic_retraction_fallbacks_ << ": " << reason
+                  << "; using the Cartesian trial" << std::endl;
+        Eigen::VectorXd fallback = positions;
+        for (Eigen::Index offset = 0; offset < positions.size();
+             offset += per) {
+            const Eigen::VectorXd image = positions.segment(offset, per);
+            // The distance cap always applies. Trust scaling is skipped for
+            // this image only when the primitive is undefined or the step is
+            // not finite; any other error still leaves stepPositions.
+            Eigen::VectorXd s =
+                capMinDistance(image, effective_step->segment(offset, per));
+            if (constrained_step) {
+                try {
+                    s = scaleInternalTrust(image, s);
+                } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
+                    // Keep the distance-capped step for this image.
+                } catch (const std::invalid_argument&) {
+                    // Keep the distance-capped step for this image.
+                }
+            }
+            fallback.segment(offset, per) = image + s;
+        }
+        return preserve_inactive_images(std::move(fallback));
+    };
+
     Eigen::VectorXd trial(positions.size());
     try {
         for (Eigen::Index offset = 0; offset < positions.size();
              offset += per) {
             const Eigen::VectorXd p = positions.segment(offset, per);
-            Eigen::VectorXd s = effective_step->segment(offset, per);
-            if (min_distance_capped) {
-                // Minimum-distance step limit (Eq. 5.3): cap every atom's
-                // displacement at 0.5 * (1 - r_limit) * d_min so one step
-                // cannot close any interatomic contact below
-                // r_limit * d_min. This is the anti-clash brake the
-                // feature-space trust radius cannot provide: a wall
-                // geometry oracled once poisons the amplitude fit for the
-                // rest of the run.
-                const double d_min =
-                    geometry::minimumPairDistance(p, geodesic_.cell);
-                if (std::isfinite(d_min) && d_min > 0.0) {
-                    const double cap =
-                        0.5 * (1.0 - geodesic_.min_distance_ratio_limit) *
-                        d_min;
-                    double max_disp = 0.0;
-                    for (int a = 0; a < geodesic_.n_atoms; ++a) {
-                        max_disp =
-                            std::max(max_disp, s.segment(3 * a, 3).norm());
-                    }
-                    if (max_disp > cap && cap > 0.0) s *= cap / max_disp;
-                }
-            }
-            if (constrained_step) {
-                // MaxInternalStep trust region: scale the Cartesian step so
-                // no linearised internal-coordinate change exceeds its trust
-                // radius. Scalar env radius applies across primitives; the
-                // derived radii test each primitive against its own
-                // inter-image spacing.
-                const Eigen::MatrixXd B =
-                    geodesic_.internal_coordinates->jacobian(p);
-                if (B.cols() == s.size() && B.rows() > 0) {
-                    const Eigen::VectorXd ds_int = B * s;
-                    double worst_ratio = 1.0;
-                    for (Eigen::Index k = 0; k < ds_int.size(); ++k) {
-                        const double radius =
-                            k < geodesic_.internal_trust_per_primitive.size()
-                                ? geodesic_.internal_trust_per_primitive(k)
-                                : 0.0;
-                        if (!(radius > 0.0)) continue;
-                        const double change = std::abs(ds_int(k));
-                        if (std::isfinite(change) &&
-                            change / radius > worst_ratio)
-                            worst_ratio = change / radius;
-                    }
-                    if (worst_ratio > 1.0) s /= worst_ratio;
-                }
-            }
+            const Eigen::VectorXd s =
+                scaleImageStep(p, effective_step->segment(offset, per));
             if (!geodesic_.enabled && !constrained_step) {
                 // Min-distance cap only: plain Cartesian step, no
                 // geodesic retraction semantics were requested.
@@ -6847,13 +6893,22 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
                                                          p, s, geodesic_cell);
             }
         }
+    } catch (const gpr::geometry::InternalCoordinateRetractionFailed&) {
+        return reported_cartesian_fallback("internal-coordinate solve failed");
+    } catch (const gpr::geometry::UndefinedInternalCoordinate&) {
+        return reported_cartesian_fallback(
+            "an internal-coordinate primitive is undefined");
     } catch (const std::invalid_argument&) {
-        return preserve_inactive_images(positions + *effective_step);
+        return reported_cartesian_fallback(
+            "the geodesic trial has an invalid argument");
     } catch (const std::runtime_error&) {
-        return preserve_inactive_images(positions + *effective_step);
+        return reported_cartesian_fallback(
+            "the geodesic trial raised a runtime error");
     }
-    return preserve_inactive_images(
-        trial.allFinite() ? trial : positions + *effective_step);
+    if (!trial.allFinite())
+        return reported_cartesian_fallback(
+            "the geodesic trial produced non-finite coordinates");
+    return preserve_inactive_images(std::move(trial));
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
