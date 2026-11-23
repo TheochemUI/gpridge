@@ -408,6 +408,75 @@ TEST(SecantCurvatureTest, HessianSeedingReplacesTheModelOnTheSecantRange)
     EXPECT_TRUE(model.isApprox(exact, 1.0e-12)) << model;
 }
 
+// The model lives in mass-weighted coordinates, where a Cartesian step s
+// is M^{1/2} s. Masses 1 and 4 turn the step (1, 1) into the direction
+// (1, 2), so projecting on the Cartesian step reads the wrong curvature.
+TEST(SecantCurvatureTest, MeasuredStepSeedProjectsOntoTheMassWeightedSteps)
+{
+    const Eigen::Matrix2d exact =
+        (Eigen::Matrix2d() << 3.0, 1.0, 1.0, 2.0).finished();
+    const gpr::optim::SecantHessian secant =
+        secantMeasuredOn(gpr::optim::SecantHessianMethod::Bofill, exact,
+                         {Eigen::Vector2d(1.0, 1.0)});
+    const Eigen::Vector2d masses(1.0, 4.0);
+    const Eigen::Vector2d inverse_root = masses.cwiseSqrt().cwiseInverse();
+    const Eigen::Matrix2d weight = inverse_root * inverse_root.transpose();
+    const Eigen::Vector2d direction = Eigen::Vector2d(1.0, 2.0).normalized();
+    const double curvature =
+        direction.dot((secant.hessian().cwiseProduct(weight)) * direction);
+    ASSERT_GT(std::abs(curvature - 3.0), 0.5);
+    Eigen::MatrixXd model = 3.0 * Eigen::Matrix2d::Identity();
+    ASSERT_EQ(gpr::optim::seedHessianFromSecant(
+                  model, secant, weight,
+                  gpr::optim::SecantSeedSupport::MeasuredSteps),
+              gpr::optim::SecantSeedStatus::Seeded);
+    const Eigen::Matrix2d expected =
+        3.0 * Eigen::Matrix2d::Identity() +
+        (curvature - 3.0) * direction * direction.transpose();
+    EXPECT_TRUE(model.isApprox(expected, 1.0e-12)) << "model\n"
+                                                   << model << "\nexpected\n"
+                                                   << expected;
+}
+
+TEST(SecantCurvatureTest, MeasuredStepSeedIsUnchangedByAUniformMassWeight)
+{
+    const Eigen::Matrix2d exact =
+        (Eigen::Matrix2d() << 3.0, 1.0, 1.0, 2.0).finished();
+    const gpr::optim::SecantHessian secant =
+        secantMeasuredOn(gpr::optim::SecantHessianMethod::Bofill, exact,
+                         {Eigen::Vector2d(1.0, 1.0)});
+    const Eigen::Matrix2d weight = 0.25 * Eigen::Matrix2d::Ones();
+    const Eigen::Vector2d direction = Eigen::Vector2d(1.0, 1.0).normalized();
+    const double curvature =
+        direction.dot((secant.hessian().cwiseProduct(weight)) * direction);
+    Eigen::MatrixXd model = 3.0 * Eigen::Matrix2d::Identity();
+    ASSERT_EQ(gpr::optim::seedHessianFromSecant(
+                  model, secant, weight,
+                  gpr::optim::SecantSeedSupport::MeasuredSteps),
+              gpr::optim::SecantSeedStatus::Seeded);
+    const Eigen::Matrix2d expected =
+        3.0 * Eigen::Matrix2d::Identity() +
+        (curvature - 3.0) * direction * direction.transpose();
+    EXPECT_TRUE(model.isApprox(expected, 1.0e-12)) << model;
+}
+
+TEST(SecantCurvatureTest, MeasuredStepSeedRefusesAWeightThatIsNoCoordinateScale)
+{
+    const gpr::optim::SecantHessian secant = secantMeasuredOn(
+        gpr::optim::SecantHessianMethod::Bofill,
+        Eigen::Vector2d(4.0, 9.0).asDiagonal(), {Eigen::Vector2d(1.0, 1.0)});
+    for (const Eigen::Matrix2d& weight:
+         {Eigen::Matrix2d(Eigen::Matrix2d::Zero()),
+          Eigen::Matrix2d(-Eigen::Matrix2d::Ones())}) {
+        Eigen::MatrixXd model = Eigen::Matrix2d::Identity();
+        EXPECT_THROW((void)gpr::optim::seedHessianFromSecant(
+                         model, secant, weight,
+                         gpr::optim::SecantSeedSupport::MeasuredSteps),
+                     std::invalid_argument);
+        EXPECT_TRUE(model == Eigen::Matrix2d::Identity());
+    }
+}
+
 TEST(SecantCurvatureTest, HessianSeedingResolvesCurvatureAtEveryUnit)
 {
     for (const double unit: {1.0e-12, 1.0e-6, 1.0, 1.0e6, 1.0e12}) {
