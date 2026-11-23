@@ -27,6 +27,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "RunExecutable.h"
+
 struct MpmathSpectrumFloor {
     double floor = 0.0;
     double norm2 = 0.0;
@@ -35,14 +37,13 @@ struct MpmathSpectrumFloor {
 };
 
 // The reference needs the mpmath module of the test interpreter.
+// A bare name is looked up on PATH; there is no shell to quote.
 inline bool mpmathAvailable()
 {
     const char* configured = std::getenv("GPR_TEST_PYTHON");
     const std::string python =
         configured != nullptr && *configured != '\0' ? configured : "python3";
-    const std::string command =
-        "'" + python + "' -c 'import mpmath' >/dev/null 2>&1";
-    return std::system(command.c_str()) == 0;
+    return runExecutable(python, {"-c", "import mpmath"}, "/dev/null") == 0;
 }
 
 // meson test sets GPRIDGE_REQUIRE_MPMATH. A missing module is then a failure.
