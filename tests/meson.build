@@ -20,7 +20,19 @@ test_thread_env = {
 test_env = environment(test_thread_env)
 test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 # The certificate envelope tests evaluate kernel spectra with mpmath.
-test_env.set('GPR_TEST_PYTHON', find_program('python3').full_path())
+# GPRIDGE_REQUIRE_MPMATH makes a missing module a failure of those tests.
+# Without the variable they skip and the process exits 77.
+# GPR_TEST_PYTHON and GPR_MPMATH_PYTHON are that module's interpreter.
+mpmath_python = import('python').find_installation(
+    'python3',
+    modules: ['mpmath'],
+    required: false,
+)
+if mpmath_python.found()
+    test_env.set('GPR_TEST_PYTHON', mpmath_python.full_path())
+    test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
+endif
+test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
@@ -2582,29 +2594,12 @@ if catch2_dep.found()
     # mpmath belongs to test_stable_basis_nd. test_lowrank_solve does not
     # use it. Without the module, configure still registers the test and
     # says so; the test then runs and fails because GPR_MPMATH_PYTHON is
-    # unset. It is not skipped.
-    mpmath_python = import('python').find_installation(
-        'python3',
-        modules: ['mpmath'],
-        required: false,
-    )
-    stable_basis_nd_env = environment(test_thread_env)
-    stable_basis_nd_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
-    if conda_prefix != ''
-        stable_basis_nd_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
-    endif
-    if compiler_runtime_dir != ''
-        stable_basis_nd_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
-    endif
-    if mpmath_python.found()
-        stable_basis_nd_env.set(
-            'GPR_MPMATH_PYTHON',
-            mpmath_python.full_path(),
-        )
-    else
+    # unset. It is not skipped. The interpreter path is set above, from
+    # mpmath_python.full_path(), for both GPR_MPMATH_PYTHON and
+    # GPR_TEST_PYTHON.
+    if not mpmath_python.found()
         warning(
-            'test_stable_basis_nd needs a Python 3 with the mpmath module. '
-            + 'None was found, so GPR_MPMATH_PYTHON is unset and that test will fail.',
+            'test_stable_basis_nd needs a Python 3 with the mpmath module. ' + 'None was found, so GPR_MPMATH_PYTHON is unset and that test will fail.',
         )
     endif
     test(
@@ -2619,7 +2614,7 @@ if catch2_dep.found()
             link_language: 'cpp',
         ),
         workdir: meson.project_source_root(),
-        env: stable_basis_nd_env,
+        env: test_env,
     )
     test(
         'test_lowrank_solve',

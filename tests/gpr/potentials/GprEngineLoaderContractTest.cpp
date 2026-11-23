@@ -110,7 +110,7 @@ TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
            "refuses the library on a mismatch";
 }
 
-TEST_F(GprEngineLoaderContract, ReportsTheAbiStampTheRgpotLoaderRequires)
+TEST_F(GprEngineLoaderContract, ReportsTheAbiStampOfThePinnedHeader)
 {
     using stamp_fn = RgpotEngineAbiStamp (*)();
     auto stamp_of =
