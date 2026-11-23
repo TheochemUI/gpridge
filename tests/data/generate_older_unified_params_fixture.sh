@@ -23,11 +23,12 @@ for arg in "$@"; do
             output_overridden="1"
             ;;
         -*)
-            echo "usage: $0 [--check] [--output=path] [schema-commit]" >&2
+            echo "usage: $0 [--check] [--output=path]" >&2
             exit 2
             ;;
         *)
-            schema_commit="${arg}"
+            echo "usage: $0 [--check] [--output=path]" >&2
+            exit 2
             ;;
     esac
 done
