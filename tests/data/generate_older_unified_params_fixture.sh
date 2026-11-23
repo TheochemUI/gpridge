@@ -11,6 +11,7 @@ schema_commit="78b19b38305d4469994702ef7e5ba276a79128e1"
 schema_snapshot="${repo_root}/tests/data/older-unified-params-schema.capnp"
 output_bin="${repo_root}/tests/data/older-unified-params.bin"
 mode="write"
+output_overridden="0"
 
 for arg in "$@"; do
     case "${arg}" in
@@ -19,6 +20,7 @@ for arg in "$@"; do
             ;;
         --output=*)
             output_bin="${arg#--output=}"
+            output_overridden="1"
             ;;
         -*)
             echo "usage: $0 [--check] [--output=path] [schema-commit]" >&2
@@ -47,7 +49,7 @@ fi
 
 tmpdir="$(mktemp -d)"
 output_dir="$(dirname "${output_bin}")"
-if [[ "${mode}" == "check" ]]; then
+if [[ "${mode}" == "check" && "${output_overridden}" == "0" ]]; then
     generated="$(mktemp "${tmpdir}/.older-unified-params.bin.tmp.XXXXXX")"
 else
     generated="$(mktemp "${output_dir}/.older-unified-params.bin.tmp.XXXXXX")"
