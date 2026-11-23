@@ -98,6 +98,12 @@ public:
     {
         return fixed_rho_;
     }
+    void setRho(double rho)
+    {
+        if (!std::isfinite(rho))
+            throw std::invalid_argument("cheap-potential rho must be finite");
+        rho_ = rho;
+    }
     [[nodiscard]] double finiteDifferenceStep() const noexcept
     {
         return finite_difference_step_;

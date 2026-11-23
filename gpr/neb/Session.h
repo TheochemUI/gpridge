@@ -153,6 +153,8 @@ struct SharedParameterState {
     double likelihood_variance = 0.0;
     double constant_variance = 0.0;
     bool output_mean_frozen = false;
+    bool cheap_prior_active = false;
+    double cheap_prior_rho = 1.0;
     gpr::UncertaintyMode uncertainty_mode = gpr::UncertaintyMode::MAP;
     std::uint64_t hyperparameter_observation_revision = 0;
     std::uint64_t atomic_posterior_revision = 0;
@@ -815,6 +817,8 @@ struct ActiveLearningSession {
                 gp.likelihoodNoiseVariance(),
                 gp.getConstantCovarianceFunction().getConstSigma2(),
                 gp.outputMeanFrozen(),
+                gp.getUseCheapPotentialPriorMean(),
+                gp.getCheapPotentialPriorRho(),
                 gp.getUncertaintyMode(),
                 integratesHyperparameters(gp) ? training_revision_ : 0,
                 gp.atomicEnvironmentModelEnabled() ? gp.factorEpoch() : 0};
@@ -2078,6 +2082,8 @@ struct ActiveLearningSession {
         parkActiveModelBeforeSwitch(i);
         local_gp->restoreLengthScaleFitState(shared_state.length_scales);
         local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
+        if (shared_state.cheap_prior_active)
+            local_gp->setCheapPotentialPriorRho(shared_state.cheap_prior_rho);
         local_gp->synchronizeOutputTransformFrom(gp);
         auto& local_covariance = local_gp->getSexpAtCovarianceFunction();
         const auto& global_covariance = gp.getSexpAtCovarianceFunction();
@@ -2285,6 +2291,9 @@ struct ActiveLearningSession {
                   output_mean_(lease.gp().outputMean()),
                   output_scale_(lease.gp().outputScale()),
                   output_mean_frozen_(lease.gp().outputMeanFrozen()),
+                  cheap_prior_active_(
+                      lease.gp().getUseCheapPotentialPriorMean()),
+                  cheap_prior_rho_(lease.gp().getCheapPotentialPriorRho()),
                   hyperparameter_posterior_(
                       lease.gp().retainHyperparameterPosterior()),
                   active_posterior_(lease.gp().retainActivePosterior())
@@ -2327,6 +2336,8 @@ struct ActiveLearningSession {
                     if (theta_.size() > 0) {
                         auto& gp = lease_->gp();
                         gp.restoreLengthScaleFitState(fit_state_);
+                        if (cheap_prior_active_)
+                            gp.setCheapPotentialPriorRho(cheap_prior_rho_);
                         gp.restoreOutputTransform(output_mean_, output_scale_,
                                                   output_mean_frozen_);
                         gp.setParameters(theta_);
@@ -2373,6 +2384,8 @@ struct ActiveLearningSession {
             double output_mean_;
             double output_scale_;
             bool output_mean_frozen_;
+            bool cheap_prior_active_;
+            double cheap_prior_rho_;
             double physical_noise_ = 0.0;
             double constant_variance_ = 0.0;
             std::shared_ptr<const gpr::GeodesicHeatEnergyForceKernel>
@@ -3014,6 +3027,7 @@ struct ActiveLearningSession {
         }
         parkActiveModelBeforeSwitch(-1);
         if (virtual_obs.R.rows() > 0) {
+            refreshVirtualObservationTargets();
             materializeWithNoiseFloor(gp, composedTrainingObs(),
                                       likelihoodNoiseFloorSigma2());
         } else {

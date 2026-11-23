@@ -1933,6 +1933,22 @@ public:
     {
         return cheap_prior_mean_ ? cheap_prior_mean_->rho() : cheap_prior_rho_;
     }
+    /// Restore or synchronize a fitted scale without changing whether rho is
+    /// fitted or fixed. Used when local and leased models inherit a shared
+    /// hyperparameter domain.
+    void setCheapPotentialPriorRho(double rho)
+    {
+        if (!use_cheap_prior_mean_ || !cheap_prior_mean_)
+            throw std::logic_error(
+                "cheap-potential rho requires an active prior");
+        if (!std::isfinite(rho))
+            throw std::invalid_argument("cheap-potential rho must be finite");
+        if (cheap_prior_rho_ == rho && cheap_prior_mean_->rho() == rho) return;
+        cheap_prior_rho_ = rho;
+        cheap_prior_mean_->setRho(rho);
+        y_mean_frozen_ = false;
+        invalidateLikelihoodNoiseDependentState();
+    }
 
     void setLogTrainingGeometry(bool enabled) noexcept
     {

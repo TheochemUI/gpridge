@@ -108,6 +108,11 @@ TEST(CheapPotentialPriorMean, PriorChangeReleasesFrozenResidualMean)
 
     model.setCheapPotentialPriorMean(harmonicPotential(false), 1.25, true);
     EXPECT_FALSE(model.outputMeanFrozen());
+
+    model.restoreOutputTransform(9.0, 1.0, true);
+    model.setCheapPotentialPriorRho(2.5);
+    EXPECT_DOUBLE_EQ(model.getCheapPotentialPriorRho(), 2.5);
+    EXPECT_FALSE(model.outputMeanFrozen());
 }
 
 TEST(CheapPotentialPriorMean, RestoresColumnAndRowEnergyLayouts)
