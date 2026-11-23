@@ -96,6 +96,15 @@ class DocExampleRunnerTest(unittest.TestCase):
             self.assertIn("print('input')", native[0].body)
             self.assertEqual(native[1].body.strip(), "gprn --help")
 
+    def test_prefix_help_includes_rust_blocks(self):
+        help_text = subprocess.check_output(
+            [sys.executable, str(ROOT / "scripts" / "run_doc_examples.py"), "--help"],
+            text=True,
+        )
+        self.assertIn(
+            "C, C++, Fortran and Rust blocks", " ".join(help_text.split())
+        )
+
     def test_postprocessing_waits_for_an_unavailable_native_producer(self):
         result, output = self.run_page(
             "#+begin_src bash\n"
