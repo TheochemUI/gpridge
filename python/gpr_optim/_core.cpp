@@ -1295,6 +1295,10 @@ static std::array<double, 9> extract_box_9(nb::handle box_obj) {
 NB_MODULE(_core, m) {
   nb::register_exception_translator(translate_gpridge_exception);
   m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
+  // The interpreter that configured this build. The GIL probe refuses a
+  // different nanobind, including the vendored wrap.
+  m.attr("_nanobind_version") = GPR_NANOBIND_VERSION;
+  m.attr("_nanobind_header_sha256") = GPR_NANOBIND_HEADER_SHA256;
 
   // --- Enums ---
   nb::enum_<DistanceMetricType>(m, "DistanceMetricType",
