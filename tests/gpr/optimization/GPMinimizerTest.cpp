@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <functional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -436,6 +437,84 @@ TEST(SecantCurvatureTest, MeasuredStepSeedProjectsOntoTheMassWeightedSteps)
     EXPECT_TRUE(model.isApprox(expected, 1.0e-12)) << "model\n"
                                                    << model << "\nexpected\n"
                                                    << expected;
+}
+
+// Masses 194, 24 and 1 span the range of a heavy atom beside hydrogen. One
+// Bofill step on a convex quadratic leaves a full-space update with a
+// spurious negative eigenvalue, so a measured-step seed is only safe when its
+// projection lives in the coordinates of the Hessian it projects: the
+// weighted step M^{1/2} s, whose weighted gradient change is M^{-1/2} y. The
+// seed must then keep the sign of the true weighted curvature and reproduce it
+// along the measured step.
+TEST(SecantCurvatureTest, MeasuredStepSeedKeepsTheSignOfAConvexMassWeightedBowl)
+{
+    const Eigen::Vector3d masses(194.0, 24.0, 1.0);
+    const Eigen::Vector3d inverse_root = masses.cwiseSqrt().cwiseInverse();
+    const Eigen::Matrix3d weight = inverse_root * inverse_root.transpose();
+    std::mt19937 engine(20260723);
+    std::normal_distribution<double> normal;
+    int wrong_sign = 0;
+    int wrong_ritz = 0;
+    const int cases = 2000;
+    for (int trial = 0; trial < cases; ++trial) {
+        Eigen::Matrix3d factor;
+        for (int k = 0; k < 9; ++k)
+            factor(k / 3, k % 3) = normal(engine);
+        const Eigen::Matrix3d exact =
+            factor * factor.transpose() + 0.05 * Eigen::Matrix3d::Identity();
+        Eigen::Vector3d step;
+        for (int k = 0; k < 3; ++k)
+            step(k) = normal(engine);
+        const gpr::optim::SecantHessian secant = secantMeasuredOn(
+            gpr::optim::SecantHessianMethod::Bofill, exact, {step});
+        const Eigen::Matrix3d weighted_exact = weight.cwiseProduct(exact);
+        Eigen::MatrixXd model = weighted_exact;
+        ASSERT_EQ(gpr::optim::seedHessianFromSecant(
+                      model, secant, weight,
+                      gpr::optim::SecantSeedSupport::MeasuredSteps),
+                  gpr::optim::SecantSeedStatus::Seeded);
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(model);
+        ASSERT_EQ(spectrum.info(), Eigen::Success);
+        const double truth =
+            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(weighted_exact)
+                .eigenvalues()(0);
+        ASSERT_GT(truth, 0.0);
+        if (!(spectrum.eigenvalues()(0) >= -1.0e-12 * truth)) ++wrong_sign;
+        const Eigen::Vector3d direction =
+            masses.cwiseSqrt().cwiseProduct(step).normalized();
+        const double seeded = direction.dot(model * direction);
+        const double measured = direction.dot(weighted_exact * direction);
+        if (std::abs(seeded - measured) > 1.0e-9 * measured) ++wrong_ritz;
+    }
+    EXPECT_EQ(wrong_sign, 0) << "of " << cases << " convex cases";
+    EXPECT_EQ(wrong_ritz, 0) << "of " << cases << " convex cases";
+}
+
+// The whole-Hessian seed that the dimer walk uses takes no steps, so its only
+// coordinate transformation is the mass weight on the Hessian entries. With
+// exact curvature measured along every axis the seeded model is the true
+// mass-weighted Hessian, whatever the masses.
+TEST(SecantCurvatureTest,
+     WholeHessianSeedIsTheMassWeightedHessianAtUnequalMasses)
+{
+    const Eigen::Vector3d masses(194.0, 24.0, 1.0);
+    const Eigen::Vector3d inverse_root = masses.cwiseSqrt().cwiseInverse();
+    const Eigen::Matrix3d weight = inverse_root * inverse_root.transpose();
+    const Eigen::Matrix3d exact = Eigen::Vector3d(3.0, 5.0, 7.0).asDiagonal();
+    const gpr::optim::SecantHessian secant = secantMeasuredOn(
+        gpr::optim::SecantHessianMethod::Bofill, exact,
+        {Eigen::Vector3d(1.0, 0.0, 0.0), Eigen::Vector3d(0.0, 1.0, 0.0),
+         Eigen::Vector3d(0.0, 0.0, 1.0)});
+    const Eigen::Matrix3d expected = weight.cwiseProduct(exact);
+    Eigen::MatrixXd model = Eigen::Matrix3d::Identity();
+    ASSERT_EQ(
+        gpr::optim::seedHessianFromSecant(
+            model, secant, weight, gpr::optim::SecantSeedSupport::WholeHessian),
+        gpr::optim::SecantSeedStatus::Seeded);
+    EXPECT_TRUE(model.isApprox(expected, 1.0e-12)) << model;
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(model);
+    ASSERT_EQ(spectrum.info(), Eigen::Success);
+    EXPECT_NEAR(spectrum.eigenvalues()(0), 3.0 / 194.0, 1.0e-12);
 }
 
 TEST(SecantCurvatureTest, MeasuredStepSeedIsUnchangedByAUniformMassWeight)
