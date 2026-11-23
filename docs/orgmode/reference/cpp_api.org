@@ -41,6 +41,18 @@ Signatures use Eigen and standard-library types, so a C++ program has to
 be built with the compiler, standard library and Eigen version that built
 =libgpr_optim=. A program that cannot do that links the C API instead.
 
+No C++ ABI is versioned. =abi/gpr_optim_c.symbols= records the C functions
+only, and there is no record of C++ class layouts. Adding a data member or
+a virtual function to an installed class changes its size, member offsets
+or virtual table, so a program built against earlier headers has to be
+rebuilt with the library. The exact NLML Hessian-vector product did this:
+=gpr::GaussianProcessRegression= gained the virtual
+=exactNlmlHessianVectorAvailable()= and five data members,
+=funcmin::SCG= and =funcmin::RgminScg= each gained =hessianVectorFallback=,
+=gpr::StudentTProcessRegression= overrides the new virtual, and
+=gpr::ScgCurvatureMode= gained =NLML_HESSIAN_VECTOR=. The C ABI is
+unchanged.
+
 * Entry points
 
 #+begin_export rst

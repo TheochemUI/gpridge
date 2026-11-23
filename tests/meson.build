@@ -1817,6 +1817,27 @@ if mpmath_probe.returncode() == 0
     )
 endif
 
+# The SymPy derivation of the exact NLML Hessian-vector product runs under
+# pytest. An interpreter without pytest or sympy leaves it out.
+sympy_pytest_probe = run_command(
+    find_program('python3'),
+    '-c',
+    'import pytest, sympy',
+    check: false,
+)
+if sympy_pytest_probe.returncode() == 0
+    test(
+        'test_sympy_nlml_hvp',
+        find_program('python3'),
+        args: [
+            '-m', 'pytest', '--noconftest',
+            meson.project_source_root() / 'python/tests/test_sympy_nlml_hvp.py',
+        ],
+        workdir: meson.project_source_root(),
+        timeout: 120,
+    )
+endif
+
 escape_runtime_fixture = shared_library(
     'escape_runtime_fixture',
     'gpr/neb/EscapeRuntimeFixture.cpp',
