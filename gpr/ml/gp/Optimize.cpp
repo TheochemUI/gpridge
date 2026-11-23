@@ -287,33 +287,6 @@ struct CanonicalDistributedMapObjective {
         MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, process_group.comm);
         return ok_int != 0 && std::isfinite(curvature);
     }
-
-    [[nodiscard]] bool exactNlmlHessianVectorAvailable() const
-    {
-        return gp.exactNlmlHessianVectorAvailable();
-    }
-
-    bool evaluateNlmlHessianVector(const Eigen::VectorXd& x_ind,
-                                   const EigenMatrix& x,
-                                   const Eigen::VectorXd& y,
-                                   const Eigen::VectorXd& direction,
-                                   Eigen::VectorXd& product)
-    {
-        const auto process_group = gp.mpiContext();
-        bool ok = gp.evaluateNlmlHessianVector(x_ind, x, y, direction, product,
-                                               &geometry);
-        int ok_int = ok ? 1 : 0;
-        int n = static_cast<int>(product.size());
-        MPI_Bcast(&ok_int, 1, MPI_INT, 0, process_group.comm);
-        MPI_Bcast(&n, 1, MPI_INT, 0, process_group.comm);
-        if (n < 0) n = 0;
-        if (product.size() != n) product.resize(n);
-        if (n > 0) {
-            MPI_Bcast(product.data(), n, MPI_DOUBLE, 0, process_group.comm);
-        }
-        return ok_int != 0 && product.size() == direction.size() &&
-               product.allFinite();
-    }
 };
 #endif
 
@@ -2979,10 +2952,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                      Eigen::VectorXd& hv) {
             if (hessian_vector_probes) {
                 ++probes;
-                if (objective.evaluateNlmlHessianVector(
-                        opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
-                        direction, hv) &&
-                    hv.size() == direction.size()) {
+                if (funcmin::holderNlmlHessianVector(
+                        objective, opt_R_indices, opt_R_matrix,
+                        opt_energy_and_gradient, direction, hv)) {
                     funcmin::mapPenaltyHessianVector(parameters_cf, direction,
                                                      map_objective_config, hv);
                     if (hv.allFinite()) return true;

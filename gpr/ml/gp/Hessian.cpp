@@ -34,6 +34,42 @@ using detail::localTraceProduct;
 using detail::priorParametersVector;
 using detail::symmetrizeObservedInformation;
 
+namespace {
+
+/// First and second directional derivative of the charted covariance along
+/// `direction`. `terms` holds one dK/dtheta per covariance parameter, and
+/// `second` arrives holding the covariance-function part of
+/// sum_ij v_i v_j d^2K/(dtheta_i dtheta_j). A direction longer than the
+/// covariance parameters ends in the learned log noise variance, which adds
+/// noise * v to the first derivative and noise * v^2 to the second along the
+/// diagonal.
+bool composeChartDirection(const std::vector<EigenMatrix>& terms,
+                           Eigen::Index n_covariance, double noise,
+                           bool learn_noise, const Eigen::VectorXd& direction,
+                           EigenMatrix& first, EigenMatrix& second)
+{
+    if (terms.empty() ||
+        direction.size() > n_covariance + (learn_noise ? 1 : 0) ||
+        static_cast<Eigen::Index>(terms.size()) != n_covariance) {
+        return false;
+    }
+    const Eigen::Index n = terms.front().rows();
+    if (second.rows() != n || second.cols() != n) return false;
+    first = EigenMatrix::Zero(n, n);
+    const Eigen::Index n_terms = std::min(direction.size(), n_covariance);
+    for (Eigen::Index i = 0; i < n_terms; ++i) {
+        first.noalias() += direction(i) * terms[static_cast<std::size_t>(i)];
+    }
+    if (learn_noise && direction.size() > n_covariance && noise > 0.0) {
+        const double noise_direction = direction(n_covariance);
+        first.diagonal().array() += noise * noise_direction;
+        second.diagonal().array() += noise * noise_direction * noise_direction;
+    }
+    return first.allFinite() && second.allFinite();
+}
+
+}  // namespace
+
 bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
     const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
@@ -94,16 +130,22 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     // curvature comes from the composite tensors instead:
     //   d^2 L[p,p] = 1/2 tr(C^-1 C_pp) - 1/2 tr(C^-1 C_p C^-1 C_p)
     //                - 1/2 a^T C_pp a + a^T C_p C^-1 C_p a,   a = C^-1 y,
-    // with C_p = p_u K + p_v K_v and C_pp from the second-order tensors
+    // with C_p = sum_i p_i dC/dtheta_i over every covariance direction, plus
+    // noise * p_noise on the diagonal for a learned noise direction, and C_pp
+    // from the second-order tensors
     // (scripts/derive_chart_second_derivatives.py).
     if (sexpat_cov_func && sexpat_cov_func->usesManifoldChart()) {
         std::vector<EigenMatrix> dC;
         EigenMatrix Cpp;
+        EigenMatrix Cp;
         if (!assembleCompositeJointCovarianceDerivatives(
                 x, x_ind, *sexpat_cov_func, dC) ||
-            dC.size() < 2 ||
             !assembleCompositeJointCovarianceSecondDerivative(
-                x, x_ind, *sexpat_cov_func, direction, Cpp)) {
+                x, x_ind, *sexpat_cov_func, direction, Cpp) ||
+            !composeChartDirection(
+                dC, covarianceParameterCount(), likelihoodNoiseVariance(),
+                lik_gaussian != nullptr && lik_gaussian->getOptimizeSigma2(),
+                direction, Cp, Cpp)) {
             return false;
         }
         EigenMatrix C;
@@ -126,7 +168,6 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             return factor.transpose().triangularView<Eigen::Upper>().solve(
                 forward);
         };
-        const EigenMatrix Cp = direction(0) * dC[0] + direction(1) * dC[1];
         const Eigen::VectorXd alpha = solve(y);
         const EigenMatrix CinvCp = solve(Cp);
         const EigenMatrix CinvCpp = solve(Cpp);
@@ -424,24 +465,14 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
                     x, x_ind, *sexpat_cov_func, dir, second)) {
                 return false;
             }
-            first = EigenMatrix::Zero(y.rows(), y.rows());
-            const Eigen::Index n_terms =
-                std::min(dir.size(),
-                         static_cast<Eigen::Index>(kernel_derivatives.size()));
-            for (Eigen::Index i = 0; i < n_terms; ++i) {
-                first.noalias() +=
-                    dir(i) * kernel_derivatives[static_cast<std::size_t>(i)];
-            }
-            if (dir.size() > covarianceParameterCount()) {
-                const double noise = likelihoodNoiseVariance();
-                if (noise > 0.0) {
-                    const double noise_dir = dir(dir.size() - 1);
-                    first.diagonal().array() += noise * noise_dir;
-                    second.diagonal().array() += noise * noise_dir * noise_dir;
-                }
-            }
-            return first.rows() == y.rows() && second.rows() == y.rows() &&
-                   first.allFinite() && second.allFinite();
+            return second.rows() == y.rows() &&
+                   composeChartDirection(kernel_derivatives,
+                                         covarianceParameterCount(),
+                                         likelihoodNoiseVariance(),
+                                         lik_gaussian != nullptr &&
+                                             lik_gaussian->getOptimizeSigma2(),
+                                         dir, first, second) &&
+                   first.rows() == y.rows();
         };
         contracted = contract(assemble_chart);
     } else {
