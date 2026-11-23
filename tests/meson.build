@@ -1828,6 +1828,7 @@ fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
     include_directories: gpr_optim_incdirs,
+    dependencies: dependency('dl', required: false),
     install: false,
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
