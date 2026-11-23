@@ -18276,4 +18276,46 @@ TEST_F(HssvdVarianceCancellationTest,
     this->setOutputScaleForTesting(saved_scale);
 }
 
+TEST_F(HssvdVarianceCancellationTest,
+       BorderedCertificateEnvelopeRequiresMpmathPythonEnv)
+{
+    struct EnvRestore {
+        const char* name;
+        bool had_value = false;
+        std::string previous;
+        explicit EnvRestore(const char* env_name) : name(env_name)
+        {
+            if (const char* current = std::getenv(name)) {
+                had_value = true;
+                previous = current;
+            }
+        }
+        ~EnvRestore()
+        {
+            if (had_value)
+                setenv(name, previous.c_str(), 1);
+            else
+                unsetenv(name);
+        }
+    };
+    const EnvRestore restore_mpmath("GPR_MPMATH_PYTHON");
+    const EnvRestore restore_test("GPR_TEST_PYTHON");
+
+    unsetenv("GPR_MPMATH_PYTHON");
+    setenv("GPR_TEST_PYTHON", "python3", 1);
+    const Eigen::MatrixXd eye = Eigen::MatrixXd::Identity(1, 1);
+    try {
+        (void)gpr_test::mpmathKernelSpectrum(eye);
+        FAIL() << "mpmathKernelSpectrum must fail loudly when "
+                  "GPR_MPMATH_PYTHON is unset";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("GPR_MPMATH_PYTHON"),
+                  std::string::npos)
+            << error.what();
+    }
+
+    setenv("GPR_MPMATH_PYTHON", "", 1);
+    EXPECT_THROW((void)gpr_test::mpmathKernelSpectrum(eye), std::runtime_error);
+}
+
 }  // namespace gpr::tests
