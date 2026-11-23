@@ -53,6 +53,15 @@ rebuilt with the library. The exact NLML Hessian-vector product did this:
 =gpr::ScgCurvatureMode= gained =NLML_HESSIAN_VECTOR=. The C ABI is
 unchanged.
 
+Exact posterior-mean curvature changes the C++ surface again.
+=gpr::KernelOperator= gains the =MeanCurvature= status and the virtual
+=meanCurvature()=. The =gpr::geometry::CoordinateChart= base gains the
+virtual =providesDirectionalJacobian()= and =directionalJacobian()= methods;
+charts that cannot provide the latter leave it empty instead of inviting a
+finite-difference fallback. The exact forward-mode implementation of
+=gpr::tersoffForces(parameters, atoms)= also drops its former =step= argument.
+Programs built against the earlier C++ declarations must be rebuilt.
+
 * Entry points
 
 #+begin_export rst
