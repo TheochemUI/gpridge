@@ -39,6 +39,7 @@ def run(args, override=None):
         [sys.executable, str(GENERATOR), *args],
         capture_output=True,
         text=True,
+        check=False,
         env=env,
         cwd=ROOT,
     )
