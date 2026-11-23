@@ -1082,7 +1082,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
           rff_features_ > 0));
     if (active_posterior_ || feature_mean || !sexpat_cov_func ||
         sexpat_cov_func->usesManifoldChart() ||
-        sexpat_cov_func->usesGeodesicHeatKernel())
+        sexpat_cov_func->usesGeodesicHeatKernel() || R.rows() != 1 ||
+        direction.size() != R.cols())
         return false;
     ++hssvd_hessian_vector_calls_for_testing_;
     const auto prior_action = preparePriorHessianAction(R.row(0));
@@ -1102,8 +1103,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     }
 
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
-        hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
-        direction.size() != R.cols())
+        hssvd_mean_feat_.size() == 0)
         return false;
 
     const Eigen::Index dfeat = hssvd_l_feat_.size();

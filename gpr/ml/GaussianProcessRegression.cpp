@@ -1062,8 +1062,11 @@ void GaussianProcessRegression::setHyperparameters(
     if (atomic_environment_model_) {
         updateConfiguration(conf_info);
         if (cheapPriorMeanActive()) {
+            const double previous_rho = cheap_prior_rho_;
             cheap_prior_mean_->fitRho(all_obs);
             cheap_prior_rho_ = cheap_prior_mean_->rho();
+            if (cheap_prior_rho_ != previous_rho)
+                invalidateLikelihoodNoiseDependentState();
         }
         clearModeRefitHint();
         invalidateLikelihoodNoiseDependentState();
@@ -1088,12 +1091,20 @@ void GaussianProcessRegression::setHyperparameters(
     if (update_sexpat || update_constant || update_sqrt_prior) {
         invalidateObjectiveStationarityHessian();
     }
-    configureZBLPriorMean(conf_info);
-    configureFFPriorMean(conf_info);
-    configureCheapPriorMean(conf_info);
+    AtomsConfiguration prior_conf = conf_info;
+    if (geometry::cellIsZero(prior_conf.cell) &&
+        !geometry::cellIsZero(atoms_config.cell))
+        std::copy(std::begin(atoms_config.cell), std::end(atoms_config.cell),
+                  std::begin(prior_conf.cell));
+    configureZBLPriorMean(prior_conf);
+    configureFFPriorMean(prior_conf);
+    configureCheapPriorMean(prior_conf);
     if (cheapPriorMeanActive()) {
+        const double previous_rho = cheap_prior_rho_;
         cheap_prior_mean_->fitRho(all_obs);
         cheap_prior_rho_ = cheap_prior_mean_->rho();
+        if (cheap_prior_rho_ != previous_rho)
+            invalidateLikelihoodNoiseDependentState();
     }
 
     PriorBase prior_parameters;

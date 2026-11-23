@@ -1153,6 +1153,9 @@ gpr_model_type_t gpr_model_type(gpr_model_t model);
  */
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
+/** @brief ABI 1.20 current-layout entry point. */
+int gpr_model_init_v20(gpr_model_t model, const gpr_model_config_t* config,
+                       gpr_atoms_t atoms);
 
 /**
  * @brief Train the model on observations.
@@ -2127,6 +2130,15 @@ int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
                      const double* E_obs, const double* G_obs, int n_init_obs,
                      double* R_saddle, double* E_saddle, double* orient_out,
                      double* curvature, int* n_force_calls, int* n_gp_calls);
+/** @brief ABI 1.20 current-layout entry point. */
+int gpr_dimer_search_v20(gpr_force_fn force_fn, void* user_data,
+                         gpr_atoms_t atoms, const double* R_init,
+                         const double* orient_init,
+                         const gpr_dimer_config_t* config, const double* R_obs,
+                         const double* E_obs, const double* G_obs,
+                         int n_init_obs, double* R_saddle, double* E_saddle,
+                         double* orient_out, double* curvature,
+                         int* n_force_calls, int* n_gp_calls);
 
 /**
  * @brief Same as gpr_dimer_search, but takes a PotentialWrapper handle.
@@ -2143,6 +2155,13 @@ int gpr_dimer_search_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                double* R_saddle, double* E_saddle,
                                double* orient_out, double* curvature,
                                int* n_force_calls, int* n_gp_calls);
+/** @brief ABI 1.20 current-layout entry point. */
+int gpr_dimer_search_potential_v20(
+    gpr_potential_t pot, gpr_atoms_t atoms, const double* R_init,
+    const double* orient_init, const gpr_dimer_config_t* config,
+    const double* R_obs, const double* E_obs, const double* G_obs,
+    int n_init_obs, double* R_saddle, double* E_saddle, double* orient_out,
+    double* curvature, int* n_force_calls, int* n_gp_calls);
 
 /** @brief Why a dimer search stopped (ABI 1.1). */
 typedef enum {
@@ -2211,6 +2230,14 @@ int gpr_dimer_search_report(gpr_potential_t pot, gpr_atoms_t atoms,
                             const double* G_obs, int n_init_obs,
                             double* R_saddle, double* E_saddle,
                             double* orient_out, gpr_dimer_report_t* report);
+/** @brief ABI 1.20 current-layout entry point. */
+int gpr_dimer_search_report_v20(gpr_potential_t pot, gpr_atoms_t atoms,
+                                const double* R_init, const double* orient_init,
+                                const gpr_dimer_config_t* config,
+                                const double* R_obs, const double* E_obs,
+                                const double* G_obs, int n_init_obs,
+                                double* R_saddle, double* E_saddle,
+                                double* orient_out, gpr_dimer_report_t* report);
 
 /** @} */
 
@@ -2252,6 +2279,11 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
                          const double* R_initial, const double* R_final,
                          int n_coords, int n_images,
                          const gpr_neb_config_t* config);
+/** @brief ABI 1.20 current-layout entry point. */
+gpr_neb_t gpr_neb_search_v20(gpr_oracle_fn oracle, void* user_data,
+                             const double* R_initial, const double* R_final,
+                             int n_coords, int n_images,
+                             const gpr_neb_config_t* config);
 
 /**
  * @brief Local band (ABI 1.6). The result is the same opaque handle as the
@@ -2272,6 +2304,13 @@ gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
                                int n_coords, int n_images,
                                const gpr_neb_config_t* config,
                                const gpr_local_band_config_t* local);
+/** @brief ABI 1.20 current-layout entry point. */
+gpr_neb_t gpr_neb_search_local_v20(gpr_oracle_fn oracle, void* user_data,
+                                   gpr_atoms_t atoms, const double* box,
+                                   const double* R_initial,
+                                   const double* R_final, int n_coords,
+                                   int n_images, const gpr_neb_config_t* config,
+                                   const gpr_local_band_config_t* local);
 
 /**
  * @brief gpr_neb_search_local over a PotentialWrapper (ABI 1.6). With atoms
@@ -2280,6 +2319,12 @@ gpr_neb_t gpr_neb_search_local(gpr_oracle_fn oracle, void* user_data,
  * atomic_nrs may be NULL.
  */
 gpr_neb_t gpr_neb_search_local_potential(
+    gpr_potential_t pot, const int* atomic_nrs, const double* box,
+    gpr_atoms_t atoms, const double* R_initial, const double* R_final,
+    int n_coords, int n_images, const gpr_neb_config_t* config,
+    const gpr_local_band_config_t* local);
+/** @brief ABI 1.20 current-layout entry point. */
+gpr_neb_t gpr_neb_search_local_potential_v20(
     gpr_potential_t pot, const int* atomic_nrs, const double* box,
     gpr_atoms_t atoms, const double* R_initial, const double* R_final,
     int n_coords, int n_images, const gpr_neb_config_t* config,
@@ -2334,6 +2379,13 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
                                    const double* R_final, int n_coords,
                                    int n_images,
                                    const gpr_neb_config_t* config);
+/** @brief ABI 1.20 current-layout entry point. */
+gpr_neb_t gpr_neb_search_potential_v20(gpr_potential_t pot,
+                                       const int* atomic_nrs, const double* box,
+                                       const double* R_initial,
+                                       const double* R_final, int n_coords,
+                                       int n_images,
+                                       const gpr_neb_config_t* config);
 
 /** @brief 1 if converged, 0 otherwise. */
 int gpr_neb_result_converged(gpr_neb_t result);
@@ -2467,6 +2519,13 @@ gpr_neb_t gpr_neb_search_gp(gpr_oracle_fn oracle, void* user_data,
                             const double* R_initial, const double* R_final,
                             int n_coords, int n_images,
                             const gpr_neb_config_t* config);
+/** @brief ABI 1.20 current-layout entry point. */
+gpr_neb_t gpr_neb_search_gp_v20(gpr_oracle_fn oracle, void* user_data,
+                                gpr_atoms_t atoms,
+                                const gpr_model_config_t* model,
+                                const double* R_initial, const double* R_final,
+                                int n_coords, int n_images,
+                                const gpr_neb_config_t* config);
 
 /**
  * @brief gpr_neb_search_gp over a PotentialWrapper handle (ABI 1.2). The atomic
@@ -2482,6 +2541,14 @@ gpr_neb_t gpr_neb_search_gp_potential(gpr_potential_t pot, gpr_atoms_t atoms,
                                       const double* R_final, int n_coords,
                                       int n_images,
                                       const gpr_neb_config_t* config);
+/** @brief ABI 1.20 current-layout entry point. */
+gpr_neb_t gpr_neb_search_gp_potential_v20(gpr_potential_t pot,
+                                          gpr_atoms_t atoms, const double* box,
+                                          const gpr_model_config_t* model,
+                                          const double* R_initial,
+                                          const double* R_final, int n_coords,
+                                          int n_images,
+                                          const gpr_neb_config_t* config);
 
 /**
  * @brief OCINEB controls (ABI 1.2): the minimum-mode dimer bursts that drive
@@ -2527,6 +2594,14 @@ gpr_neb_t gpr_ocineb_search(gpr_oracle_fn oracle, void* user_data,
                             int n_coords, int n_images,
                             const gpr_neb_config_t* config,
                             const gpr_ocineb_config_t* oci);
+/** @brief ABI 1.20 current-layout entry point. */
+gpr_neb_t gpr_ocineb_search_v20(gpr_oracle_fn oracle, void* user_data,
+                                gpr_atoms_t atoms,
+                                const gpr_model_config_t* model,
+                                const double* R_initial, const double* R_final,
+                                int n_coords, int n_images,
+                                const gpr_neb_config_t* config,
+                                const gpr_ocineb_config_t* oci);
 
 /** @} */
 
@@ -2689,6 +2764,20 @@ int gpr_check_model_package(const char* path);
 
 #ifdef __cplusplus
 }
+#endif
+
+#ifndef GPR_CAPI_IMPLEMENTATION
+#define gpr_model_init gpr_model_init_v20
+#define gpr_dimer_search gpr_dimer_search_v20
+#define gpr_dimer_search_potential gpr_dimer_search_potential_v20
+#define gpr_dimer_search_report gpr_dimer_search_report_v20
+#define gpr_neb_search gpr_neb_search_v20
+#define gpr_neb_search_local gpr_neb_search_local_v20
+#define gpr_neb_search_local_potential gpr_neb_search_local_potential_v20
+#define gpr_neb_search_potential gpr_neb_search_potential_v20
+#define gpr_neb_search_gp gpr_neb_search_gp_v20
+#define gpr_neb_search_gp_potential gpr_neb_search_gp_potential_v20
+#define gpr_ocineb_search gpr_ocineb_search_v20
 #endif
 
 #endif /* GPR_OPTIM_C_H */

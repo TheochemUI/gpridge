@@ -1826,6 +1826,9 @@ public:
 
     void setUseZBLPriorMean(bool use)
     {
+        const bool changed =
+            use_zbl_prior_mean_ != use ||
+            (use && (use_ff_prior_mean_ || use_cheap_prior_mean_));
         if (use) {
             use_ff_prior_mean_ = false;
             ff_prior_mean_.reset();
@@ -1834,6 +1837,7 @@ public:
         }
         use_zbl_prior_mean_ = use;
         configureZBLPriorMean(atoms_config);
+        if (changed) invalidateLikelihoodNoiseDependentState();
     }
     [[nodiscard]] bool getUseZBLPriorMean() const noexcept
     {
@@ -1845,6 +1849,9 @@ public:
     /// flags are set so the residual is not ZBL+Morse stacked.
     void setUseFFPriorMean(bool use)
     {
+        const bool changed =
+            use_ff_prior_mean_ != use ||
+            (use && (use_zbl_prior_mean_ || use_cheap_prior_mean_));
         if (use) {
             use_zbl_prior_mean_ = false;
             zbl_prior_mean_.reset();
@@ -1853,6 +1860,7 @@ public:
         }
         use_ff_prior_mean_ = use;
         configureFFPriorMean(atoms_config);
+        if (changed) invalidateLikelihoodNoiseDependentState();
     }
     [[nodiscard]] bool getUseFFPriorMean() const noexcept
     {

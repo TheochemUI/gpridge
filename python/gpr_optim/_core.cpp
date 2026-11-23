@@ -1562,38 +1562,42 @@ NB_MODULE(_core, m) {
                                 double *F, double *U, double * /*variance*/,
                                 const double *box) {
               nb::gil_scoped_acquire gil;
+              try {
 
-              size_t n = static_cast<size_t>(N);
-              size_t shape_n3[] = {n, 3};
-              size_t shape_n[] = {n};
-              size_t shape_33[] = {3, 3};
+                size_t n = static_cast<size_t>(N);
+                size_t shape_n3[] = {n, 3};
+                size_t shape_n[] = {n};
+                size_t shape_33[] = {3, 3};
 
-              auto pos = nb::ndarray<nb::numpy, const double>(R, 2, shape_n3);
-              auto atnrs =
-                  nb::ndarray<nb::numpy, const int>(atomicNrs, 1, shape_n);
-              auto box_arr =
-                  nb::ndarray<nb::numpy, const double>(box, 2, shape_33);
+                auto pos = nb::ndarray<nb::numpy, const double>(R, 2, shape_n3);
+                auto atnrs =
+                    nb::ndarray<nb::numpy, const int>(atomicNrs, 1, shape_n);
+                auto box_arr =
+                    nb::ndarray<nb::numpy, const double>(box, 2, shape_33);
 
-              // Create a writable forces ndarray wrapping F, then
-              // convert to a Python object once so the same numpy
-              // array is both passed to the callback and available
-              // for the post-call copy-back.
-              nb::ndarray<nb::numpy, double> forces_nd(F, 2, shape_n3);
-              nb::object forces_py = nb::cast(forces_nd);
+                // Create a writable forces ndarray wrapping F, then
+                // convert to a Python object once so the same numpy
+                // array is both passed to the callback and available
+                // for the post-call copy-back.
+                nb::ndarray<nb::numpy, double> forces_nd(F, 2, shape_n3);
+                nb::object forces_py = nb::cast(forces_nd);
 
-              nb::object result = fn(pos, atnrs, forces_py, box_arr);
-              double energy = nb::cast<double>(result);
+                nb::object result = fn(pos, atnrs, forces_py, box_arr);
+                double energy = nb::cast<double>(result);
 
-              // Ensure forces reach the C++ buffer. The memcpy is a
-              // harmless no-op when nanobind exports a view of F; if
-              // DLPack produces a copy, this writes the forces back.
-              auto f_out =
-                  nb::cast<nb::ndarray<const double, nb::numpy>>(forces_py);
-              if (f_out.data() != F)
-                std::memcpy(F, f_out.data(), sizeof(double) * 3 * n);
+                // Ensure forces reach the C++ buffer. The memcpy is a
+                // harmless no-op when nanobind exports a view of F; if
+                // DLPack produces a copy, this writes the forces back.
+                auto f_out =
+                    nb::cast<nb::ndarray<const double, nb::numpy>>(forces_py);
+                if (f_out.data() != F)
+                  std::memcpy(F, f_out.data(), sizeof(double) * 3 * n);
 
-              if (U)
-                *U = energy;
+                if (U)
+                  *U = energy;
+              } catch (const nb::python_error &error) {
+                throw std::runtime_error(error.what());
+              }
             };
 
             new (self) pot::PotentialWrapper(std::move(force_fn));

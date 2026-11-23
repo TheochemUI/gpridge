@@ -2386,6 +2386,14 @@ public:
         double rho = std::numeric_limits<double>::quiet_NaN(),
         double finite_difference_step = 1.0e-4)
     {
+        if (!potential)
+            throw std::invalid_argument(
+                "cheap-potential prior requires an available potential");
+        if ((!std::isfinite(rho) && !std::isnan(rho)) ||
+            !(finite_difference_step > 0.0) ||
+            !std::isfinite(finite_difference_step))
+            throw std::invalid_argument(
+                "invalid cheap-potential rho or finite-difference step");
         self_owned_cheap_prior_potential_ = std::move(potential);
         self_owned_cheap_prior_rho_ = rho;
         self_owned_cheap_prior_fd_step_ = finite_difference_step;

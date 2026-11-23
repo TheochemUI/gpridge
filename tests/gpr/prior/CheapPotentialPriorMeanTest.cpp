@@ -128,6 +128,24 @@ TEST(CheapPotentialPriorMean, FittedRhoIgnoresEnergyZero)
     EXPECT_NEAR(prior.rho(), scale, 2e-15);
 }
 
+TEST(CheapPotentialPriorMean, FitsRowEnergyLayoutAndRetainsUnidentifiedScale)
+{
+    constexpr double scale = 2.2;
+    Observation oracle = scaledHarmonicObservations(scale);
+    oracle.E.transposeInPlace();
+    priors::CheapPotentialPriorMean prior(oneAtomConfiguration(),
+                                          harmonicPotential(false));
+    prior.fitRho(oracle);
+    EXPECT_NEAR(prior.rho(), scale, 2e-15);
+
+    Observation stationary;
+    stationary.R = Coord::Zero(1, 3);
+    stationary.E = Eigen::MatrixXd::Constant(1, 1, 37.0);
+    stationary.G = Coord::Zero(1, 3);
+    prior.fitRho(stationary);
+    EXPECT_NEAR(prior.rho(), scale, 2e-15);
+}
+
 TEST(CheapPotentialPriorMean, FiniteDifferenceHessianMatchesAnalyticAction)
 {
     constexpr double rho = 1.7;

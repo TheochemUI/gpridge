@@ -1373,7 +1373,7 @@ impl Model {
     }
 
     pub fn init(&mut self, config: &raw::gpr_model_config_t, atoms: &Atoms) -> Result<()> {
-        check(unsafe { raw::gpr_model_init(self.ptr, config, atoms.as_ptr()) })
+        check(unsafe { raw::gpr_model_init_v20(self.ptr, config, atoms.as_ptr()) })
     }
 
     pub fn train(
@@ -2189,7 +2189,7 @@ pub fn dimer_search_report(
     let mut orient_out = vec![0.0f64; r_init.len()];
     let mut e_saddle = 0.0f64;
     check(unsafe {
-        raw::gpr_dimer_search_report(
+        raw::gpr_dimer_search_report_v20(
             pot.as_ptr(),
             atoms.as_ptr(),
             r_init.as_ptr(),
@@ -2222,7 +2222,7 @@ pub fn dimer_search_potential(
     let mut n_force_calls = 0;
     let mut n_gp_calls = 0;
     check(unsafe {
-        raw::gpr_dimer_search_potential(
+        raw::gpr_dimer_search_potential_v20(
             pot.as_ptr(),
             atoms.as_ptr(),
             r_init.as_ptr(),
@@ -2261,7 +2261,7 @@ pub fn neb_search_potential(
     config: &raw::gpr_neb_config_t,
 ) -> Result<NebResult> {
     let ptr = unsafe {
-        raw::gpr_neb_search_potential(
+        raw::gpr_neb_search_potential_v20(
             pot.as_ptr(),
             atomic_nrs.as_ptr(),
             box_cell.map_or(ptr::null(), |b| b.as_ptr()),
@@ -2287,7 +2287,7 @@ pub fn neb_search_gp_potential(
     config: &raw::gpr_neb_config_t,
 ) -> Result<NebResult> {
     let ptr = unsafe {
-        raw::gpr_neb_search_gp_potential(
+        raw::gpr_neb_search_gp_potential_v20(
             pot.as_ptr(),
             atoms.as_ptr(),
             box_cell.map_or(ptr::null(), |b| b.as_ptr()),
@@ -2315,7 +2315,7 @@ pub fn neb_search_local_potential(
     local: Option<&raw::gpr_local_band_config_t>,
 ) -> Result<NebResult> {
     let ptr = unsafe {
-        raw::gpr_neb_search_local_potential(
+        raw::gpr_neb_search_local_potential_v20(
             pot.as_ptr(),
             atomic_nrs.map_or(ptr::null(), |z| z.as_ptr()),
             box_cell.map_or(ptr::null(), |b| b.as_ptr()),
@@ -2537,7 +2537,7 @@ pub unsafe fn dimer_search_raw(
     let mut curvature = 0.0f64;
     let mut n_force_calls = 0;
     let mut n_gp_calls = 0;
-    check(raw::gpr_dimer_search(
+    check(raw::gpr_dimer_search_v20(
         force_fn,
         user_data,
         atoms.as_ptr(),
@@ -2575,7 +2575,7 @@ pub unsafe fn neb_search_raw(
     n_images: i32,
     config: &raw::gpr_neb_config_t,
 ) -> Result<NebResult> {
-    NebResult::from_raw(raw::gpr_neb_search(
+    NebResult::from_raw(raw::gpr_neb_search_v20(
         oracle,
         user_data,
         r_initial.as_ptr(),
@@ -2598,7 +2598,7 @@ pub unsafe fn neb_search_gp_raw(
     n_images: i32,
     config: &raw::gpr_neb_config_t,
 ) -> Result<NebResult> {
-    NebResult::from_raw(raw::gpr_neb_search_gp(
+    NebResult::from_raw(raw::gpr_neb_search_gp_v20(
         oracle,
         user_data,
         atoms.as_ptr(),
@@ -2624,7 +2624,7 @@ pub unsafe fn neb_search_local_raw(
     config: Option<&raw::gpr_neb_config_t>,
     local: Option<&raw::gpr_local_band_config_t>,
 ) -> Result<NebResult> {
-    NebResult::from_raw(raw::gpr_neb_search_local(
+    NebResult::from_raw(raw::gpr_neb_search_local_v20(
         oracle,
         user_data,
         atoms.map_or(ptr::null_mut(), |a| a.as_ptr()),
@@ -2678,7 +2678,7 @@ pub unsafe fn ocineb_search_raw(
     config: &raw::gpr_neb_config_t,
     oci: Option<&raw::gpr_ocineb_config_t>,
 ) -> Result<NebResult> {
-    NebResult::from_raw(raw::gpr_ocineb_search(
+    NebResult::from_raw(raw::gpr_ocineb_search_v20(
         oracle,
         user_data,
         atoms.as_ptr(),

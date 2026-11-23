@@ -2,6 +2,7 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
+#define GPR_CAPI_IMPLEMENTATION
 #include "gpr_optim_c.h"
 
 #include <Eigen/Dense>
@@ -56,12 +57,35 @@
 
 static thread_local std::string g_last_error;
 static thread_local int g_last_status = 0;
-// The frozen defaults symbols return the pre-1.20 prefixes. They mark the
-// next configuration consumed on this thread so its absent appended fields
-// are never read. Current headers call the suffixed defaults symbols.
-static thread_local bool g_legacy_model_config = true;
-static thread_local bool g_legacy_dimer_config = true;
-static thread_local bool g_legacy_neb_config = true;
+// Current headers mark the next config-consuming call. The marker is consumed
+// independently for each config family, so old binaries never depend on
+// thread history and current callers can move structs between threads.
+static thread_local bool g_current_model_config = false;
+static thread_local bool g_current_dimer_config = false;
+static thread_local bool g_current_neb_config = false;
+
+static bool consume_current_config(bool& flag) noexcept
+{
+    const bool current = flag;
+    flag = false;
+    return current;
+}
+
+class CurrentConfigScope {
+public:
+    explicit CurrentConfigScope(bool& flag) : flag_(flag), previous_(flag)
+    {
+        flag_ = true;
+    }
+    ~CurrentConfigScope()
+    {
+        flag_ = previous_;
+    }
+
+private:
+    bool& flag_;
+    bool previous_;
+};
 
 // Consumed by the next NEB search on this thread.
 struct NebRequest {
@@ -731,7 +755,6 @@ gpr_atoms_config_t gpr_atoms_simple(int n_atoms)
 
 gpr_model_config_t gpr_model_config_defaults_v20(void)
 {
-    g_legacy_model_config = false;
     gpr_model_config_t c;
     c.sigma2 = 1e-4;
     c.jitter_sigma2 = 1e-4;
@@ -936,7 +959,6 @@ static void apply_dimer_config(gpr::InputParameters& p,
 
 gpr_dimer_config_t gpr_dimer_config_defaults_v20(void)
 {
-    g_legacy_dimer_config = false;
     gpr::InputParameters params;
     gpr::applyGprdDimerDefaults(params);
     return dimer_config_from_parameters(params);
@@ -944,7 +966,6 @@ gpr_dimer_config_t gpr_dimer_config_defaults_v20(void)
 
 gpr_neb_config_t gpr_neb_config_defaults_v20(void)
 {
-    g_legacy_neb_config = false;
     const gpr::neb::GPNEBConfig native;
     gpr_neb_config_t c;
     c.mode = GPR_NEB_GP_OIE;
@@ -1008,39 +1029,36 @@ namespace {
 using LegacyModelConfig = gpr_model_config_abi_1_17_t;
 using LegacyDimerConfig = gpr_dimer_config_abi_1_17_t;
 using LegacyNebConfig = gpr_neb_config_abi_1_17_t;
+static_assert(sizeof(LegacyModelConfig) == 112);
+static_assert(sizeof(LegacyDimerConfig) == 320);
+static_assert(sizeof(LegacyNebConfig) == 280);
 }  // namespace
 
-extern "C" LegacyModelConfig legacy_model_config_defaults() __asm__(
-    "gpr_model_config_defaults");
-extern "C" LegacyDimerConfig legacy_dimer_config_defaults() __asm__(
-    "gpr_dimer_config_defaults");
-extern "C" LegacyNebConfig legacy_neb_config_defaults() __asm__(
-    "gpr_neb_config_defaults");
+#undef gpr_model_config_defaults
+#undef gpr_dimer_config_defaults
+#undef gpr_neb_config_defaults
 
-LegacyModelConfig legacy_model_config_defaults()
+extern "C" LegacyModelConfig gpr_model_config_defaults()
 {
     const gpr_model_config_t current = gpr_model_config_defaults_v20();
     LegacyModelConfig legacy{};
     std::memcpy(legacy.bytes, &current, sizeof(legacy.bytes));
-    g_legacy_model_config = true;
     return legacy;
 }
 
-LegacyDimerConfig legacy_dimer_config_defaults()
+extern "C" LegacyDimerConfig gpr_dimer_config_defaults()
 {
     const gpr_dimer_config_t current = gpr_dimer_config_defaults_v20();
     LegacyDimerConfig legacy{};
     std::memcpy(legacy.bytes, &current, sizeof(legacy.bytes));
-    g_legacy_dimer_config = true;
     return legacy;
 }
 
-LegacyNebConfig legacy_neb_config_defaults()
+extern "C" LegacyNebConfig gpr_neb_config_defaults()
 {
     const gpr_neb_config_t current = gpr_neb_config_defaults_v20();
     LegacyNebConfig legacy{};
     std::memcpy(legacy.bytes, &current, sizeof(legacy.bytes));
-    g_legacy_neb_config = true;
     return legacy;
 }
 
@@ -1305,6 +1323,22 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     GPR_TRY
     if (const int live = guard_model(__func__, model)) return live;
     if (!config || !atoms) return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    const bool current_config = consume_current_config(g_current_model_config);
+    std::shared_ptr<pot::PotentialWrapper> cheap_prior;
+    if (current_config && config->cheap_prior_potential != nullptr) {
+        if (!handle_is_live(live_handles().potentials,
+                            config->cheap_prior_potential))
+            return fail(GPR_ERR_NULL_HANDLE,
+                        "gpr_model_init: cheap prior potential is not live");
+        if ((!std::isfinite(config->cheap_prior_rho) &&
+             !std::isnan(config->cheap_prior_rho)) ||
+            !(config->cheap_prior_fd_step > 0.0) ||
+            !std::isfinite(config->cheap_prior_fd_step))
+            return fail(GPR_ERR_INVALID_ARG,
+                        "gpr_model_init: invalid cheap prior rho or FD step");
+        cheap_prior = std::make_shared<pot::PotentialWrapper>(
+            config->cheap_prior_potential->wrapper);
+    }
     if (!handle_is_live(live_handles().atoms, atoms)) {
         return fail(GPR_ERR_NULL_HANDLE,
                     "gpr_model_init: atoms handle is not live");
@@ -1330,23 +1364,13 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     model->model->initialize(params, model->atoms_config);
     model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     model->model->setUseFFPriorMean(config->use_ff_prior_mean != 0);
-    if (!g_legacy_model_config && config->cheap_prior_potential != nullptr) {
-        if (!handle_is_live(live_handles().potentials,
-                            config->cheap_prior_potential))
-            return fail(GPR_ERR_NULL_HANDLE,
-                        "gpr_model_init: cheap prior potential is not live");
-        if ((!std::isfinite(config->cheap_prior_rho) &&
-             !std::isnan(config->cheap_prior_rho)) ||
-            !(config->cheap_prior_fd_step > 0.0) ||
-            !std::isfinite(config->cheap_prior_fd_step))
-            return fail(GPR_ERR_INVALID_ARG,
-                        "gpr_model_init: invalid cheap prior rho or FD step");
+    if (cheap_prior) {
         const bool fixed_rho = std::isfinite(config->cheap_prior_rho);
         model->model->setCheapPotentialPriorMean(
-            std::make_shared<pot::PotentialWrapper>(
-                config->cheap_prior_potential->wrapper),
-            fixed_rho ? config->cheap_prior_rho : 1.0, fixed_rho,
+            cheap_prior, fixed_rho ? config->cheap_prior_rho : 1.0, fixed_rho,
             config->cheap_prior_fd_step);
+    } else {
+        model->model->setUseCheapPotentialPriorMean(false);
     }
     model->initialized = true;
     model->trained = false;
@@ -3482,7 +3506,8 @@ static int gpr_dimer_search_impl(pot::PotentialWrapper wrapper,
 
     gpr::AtomsConfiguration atoms_config = search_atoms_config(*atoms, R_init);
     std::shared_ptr<pot::PotentialWrapper> cheap_prior;
-    if (!g_legacy_dimer_config && config->cheap_prior_potential != nullptr) {
+    const bool current_config = consume_current_config(g_current_dimer_config);
+    if (current_config && config->cheap_prior_potential != nullptr) {
         if (!handle_is_live(live_handles().potentials,
                             config->cheap_prior_potential))
             return fail(GPR_ERR_NULL_HANDLE,
@@ -3783,7 +3808,8 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
-    if (!g_legacy_neb_config && config->cheap_prior_potential != nullptr) {
+    const bool current_config = consume_current_config(g_current_neb_config);
+    if (current_config && config->cheap_prior_potential != nullptr) {
         if (!handle_is_live(live_handles().potentials,
                             config->cheap_prior_potential))
             throw std::invalid_argument(
@@ -4038,7 +4064,9 @@ static const char* resolve_local_configs(const gpr_neb_config_t* config,
                                          const gpr_local_band_config_t*& loc)
 {
     if (!config) {
-        neb_store = gpr_neb_config_defaults();
+        const bool current = g_current_neb_config;
+        neb_store = gpr_neb_config_defaults_v20();
+        g_current_neb_config = current;
         neb = &neb_store;
     } else {
         neb = config;
@@ -4584,11 +4612,19 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
             neb_cfg.use_zbl_prior_mean || model->use_zbl_prior_mean != 0;
         neb_cfg.use_ff_prior_mean =
             neb_cfg.use_ff_prior_mean || model->use_ff_prior_mean != 0;
-        if (!g_legacy_model_config && model->cheap_prior_potential != nullptr) {
+        const bool current_model =
+            consume_current_config(g_current_model_config);
+        if (current_model && model->cheap_prior_potential != nullptr) {
             if (!handle_is_live(live_handles().potentials,
                                 model->cheap_prior_potential))
                 throw std::invalid_argument(
                     "model cheap prior potential is not live");
+            if ((!std::isfinite(model->cheap_prior_rho) &&
+                 !std::isnan(model->cheap_prior_rho)) ||
+                !(model->cheap_prior_fd_step > 0.0) ||
+                !std::isfinite(model->cheap_prior_fd_step))
+                throw std::invalid_argument(
+                    "invalid model cheap prior rho or FD step");
             neb_cfg.cheap_prior_potential =
                 std::make_shared<pot::PotentialWrapper>(
                     model->cheap_prior_potential->wrapper);
@@ -5202,5 +5238,143 @@ int gpr_check_model_package(const char* path)
     }
     return GPR_SUCCESS;
     GPR_CATCH
+}
+
+int gpr_model_init_v20(gpr_model_t model, const gpr_model_config_t* config,
+                       gpr_atoms_t atoms)
+{
+    CurrentConfigScope scope(g_current_model_config);
+    return gpr_model_init(model, config, atoms);
+}
+
+int gpr_dimer_search_v20(gpr_force_fn force_fn, void* user_data,
+                         gpr_atoms_t atoms, const double* R_init,
+                         const double* orient_init,
+                         const gpr_dimer_config_t* config, const double* R_obs,
+                         const double* E_obs, const double* G_obs,
+                         int n_init_obs, double* R_saddle, double* E_saddle,
+                         double* orient_out, double* curvature,
+                         int* n_force_calls, int* n_gp_calls)
+{
+    CurrentConfigScope scope(g_current_dimer_config);
+    return gpr_dimer_search(force_fn, user_data, atoms, R_init, orient_init,
+                            config, R_obs, E_obs, G_obs, n_init_obs, R_saddle,
+                            E_saddle, orient_out, curvature, n_force_calls,
+                            n_gp_calls);
+}
+
+int gpr_dimer_search_potential_v20(
+    gpr_potential_t pot, gpr_atoms_t atoms, const double* R_init,
+    const double* orient_init, const gpr_dimer_config_t* config,
+    const double* R_obs, const double* E_obs, const double* G_obs,
+    int n_init_obs, double* R_saddle, double* E_saddle, double* orient_out,
+    double* curvature, int* n_force_calls, int* n_gp_calls)
+{
+    CurrentConfigScope scope(g_current_dimer_config);
+    return gpr_dimer_search_potential(pot, atoms, R_init, orient_init, config,
+                                      R_obs, E_obs, G_obs, n_init_obs, R_saddle,
+                                      E_saddle, orient_out, curvature,
+                                      n_force_calls, n_gp_calls);
+}
+
+int gpr_dimer_search_report_v20(gpr_potential_t pot, gpr_atoms_t atoms,
+                                const double* R_init, const double* orient_init,
+                                const gpr_dimer_config_t* config,
+                                const double* R_obs, const double* E_obs,
+                                const double* G_obs, int n_init_obs,
+                                double* R_saddle, double* E_saddle,
+                                double* orient_out, gpr_dimer_report_t* report)
+{
+    CurrentConfigScope scope(g_current_dimer_config);
+    return gpr_dimer_search_report(pot, atoms, R_init, orient_init, config,
+                                   R_obs, E_obs, G_obs, n_init_obs, R_saddle,
+                                   E_saddle, orient_out, report);
+}
+
+gpr_neb_t gpr_neb_search_v20(gpr_oracle_fn oracle, void* user_data,
+                             const double* R_initial, const double* R_final,
+                             int n_coords, int n_images,
+                             const gpr_neb_config_t* config)
+{
+    CurrentConfigScope scope(g_current_neb_config);
+    return gpr_neb_search(oracle, user_data, R_initial, R_final, n_coords,
+                          n_images, config);
+}
+
+gpr_neb_t gpr_neb_search_local_v20(gpr_oracle_fn oracle, void* user_data,
+                                   gpr_atoms_t atoms, const double* box,
+                                   const double* R_initial,
+                                   const double* R_final, int n_coords,
+                                   int n_images, const gpr_neb_config_t* config,
+                                   const gpr_local_band_config_t* local)
+{
+    CurrentConfigScope scope(g_current_neb_config);
+    return gpr_neb_search_local(oracle, user_data, atoms, box, R_initial,
+                                R_final, n_coords, n_images, config, local);
+}
+
+gpr_neb_t gpr_neb_search_local_potential_v20(
+    gpr_potential_t pot, const int* atomic_nrs, const double* box,
+    gpr_atoms_t atoms, const double* R_initial, const double* R_final,
+    int n_coords, int n_images, const gpr_neb_config_t* config,
+    const gpr_local_band_config_t* local)
+{
+    CurrentConfigScope scope(g_current_neb_config);
+    return gpr_neb_search_local_potential(pot, atomic_nrs, box, atoms,
+                                          R_initial, R_final, n_coords,
+                                          n_images, config, local);
+}
+
+gpr_neb_t gpr_neb_search_potential_v20(gpr_potential_t pot,
+                                       const int* atomic_nrs, const double* box,
+                                       const double* R_initial,
+                                       const double* R_final, int n_coords,
+                                       int n_images,
+                                       const gpr_neb_config_t* config)
+{
+    CurrentConfigScope scope(g_current_neb_config);
+    return gpr_neb_search_potential(pot, atomic_nrs, box, R_initial, R_final,
+                                    n_coords, n_images, config);
+}
+
+gpr_neb_t gpr_neb_search_gp_v20(gpr_oracle_fn oracle, void* user_data,
+                                gpr_atoms_t atoms,
+                                const gpr_model_config_t* model,
+                                const double* R_initial, const double* R_final,
+                                int n_coords, int n_images,
+                                const gpr_neb_config_t* config)
+{
+    CurrentConfigScope model_scope(g_current_model_config);
+    CurrentConfigScope neb_scope(g_current_neb_config);
+    return gpr_neb_search_gp(oracle, user_data, atoms, model, R_initial,
+                             R_final, n_coords, n_images, config);
+}
+
+gpr_neb_t gpr_neb_search_gp_potential_v20(gpr_potential_t pot,
+                                          gpr_atoms_t atoms, const double* box,
+                                          const gpr_model_config_t* model,
+                                          const double* R_initial,
+                                          const double* R_final, int n_coords,
+                                          int n_images,
+                                          const gpr_neb_config_t* config)
+{
+    CurrentConfigScope model_scope(g_current_model_config);
+    CurrentConfigScope neb_scope(g_current_neb_config);
+    return gpr_neb_search_gp_potential(pot, atoms, box, model, R_initial,
+                                       R_final, n_coords, n_images, config);
+}
+
+gpr_neb_t gpr_ocineb_search_v20(gpr_oracle_fn oracle, void* user_data,
+                                gpr_atoms_t atoms,
+                                const gpr_model_config_t* model,
+                                const double* R_initial, const double* R_final,
+                                int n_coords, int n_images,
+                                const gpr_neb_config_t* config,
+                                const gpr_ocineb_config_t* oci)
+{
+    CurrentConfigScope model_scope(g_current_model_config);
+    CurrentConfigScope neb_scope(g_current_neb_config);
+    return gpr_ocineb_search(oracle, user_data, atoms, model, R_initial,
+                             R_final, n_coords, n_images, config, oci);
 }
 }  // extern "C"

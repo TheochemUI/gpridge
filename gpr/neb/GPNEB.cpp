@@ -8586,6 +8586,12 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
     gp.setUseFFPriorMean(config.use_ff_prior_mean);
     if (config.cheap_prior_potential) {
+        if ((!std::isfinite(config.cheap_prior_rho) &&
+             !std::isnan(config.cheap_prior_rho)) ||
+            !(config.cheap_prior_fd_step > 0.0) ||
+            !std::isfinite(config.cheap_prior_fd_step))
+            throw std::invalid_argument(
+                "invalid cheap-potential rho or finite-difference step");
         const bool fixed_rho = std::isfinite(config.cheap_prior_rho);
         const double initial_rho = fixed_rho
                                        ? config.cheap_prior_rho
@@ -8594,6 +8600,8 @@ void applyConfigToGP(const GPNEBConfig& config,
                                               : 1.0);
         gp.setCheapPotentialPriorMean(config.cheap_prior_potential, initial_rho,
                                       fixed_rho, config.cheap_prior_fd_step);
+    } else {
+        gp.setUseCheapPotentialPriorMean(false);
     }
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);

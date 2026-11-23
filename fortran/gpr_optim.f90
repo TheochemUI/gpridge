@@ -250,7 +250,7 @@ module gpr_optim
     end subroutine
 
     integer(c_int) function c_gpr_model_init(model, config, atoms) &
-        bind(C, name='gpr_model_init')
+        bind(C, name='gpr_model_init_v20')
       import :: c_ptr, c_int
       type(c_ptr), value :: model
       type(*), intent(in) :: config  ! gpr_model_config_t
@@ -1340,7 +1340,7 @@ module gpr_optim
     ! No INTENT on the outputs: an early error leaves them unchanged.
     integer(c_int) function c_gpr_dimer_search_report(pot, atoms, R_init, &
         orient_init, config, R_obs, E_obs, G_obs, n_init_obs, R_saddle, &
-        E_saddle, orient_out, report) bind(C, name='gpr_dimer_search_report')
+        E_saddle, orient_out, report) bind(C, name='gpr_dimer_search_report_v20')
       import :: c_ptr, c_int, c_double, DimerConfig, DimerReport
       type(c_ptr), value :: pot, atoms
       real(c_double), intent(in) :: R_init(*), orient_init(*)
@@ -1353,7 +1353,7 @@ module gpr_optim
     end function
 
     type(c_ptr) function c_gpr_neb_search(oracle, user_data, R_i, R_f, &
-        n_coords, n_images, config) bind(C, name='gpr_neb_search')
+        n_coords, n_images, config) bind(C, name='gpr_neb_search_v20')
       import :: c_ptr, c_int, c_double, c_funptr, NEBConfig
       type(c_funptr), value :: oracle
       type(c_ptr), value :: user_data
@@ -1382,7 +1382,7 @@ module gpr_optim
 
     type(c_ptr) function c_gpr_neb_search_local(oracle, user_data, atoms, &
         box, R_i, R_f, n_coords, n_images, config, local) &
-        bind(C, name='gpr_neb_search_local')
+        bind(C, name='gpr_neb_search_local_v20')
       import :: c_ptr, c_int, c_double, c_funptr, NEBConfig, LocalBandConfig
       type(c_funptr), value :: oracle
       type(c_ptr), value :: user_data, atoms, box
@@ -1393,7 +1393,7 @@ module gpr_optim
 
     type(c_ptr) function c_gpr_neb_search_local_potential(pot, atomic_nrs, &
         box, atoms, R_i, R_f, n_coords, n_images, config, local) &
-        bind(C, name='gpr_neb_search_local_potential')
+        bind(C, name='gpr_neb_search_local_potential_v20')
       import :: c_ptr, c_int, c_double, NEBConfig, LocalBandConfig
       type(c_ptr), value :: pot, atomic_nrs, box, atoms
       real(c_double), intent(in) :: R_i(*), R_f(*)
@@ -1588,7 +1588,7 @@ module gpr_optim
 
     type(c_ptr) function c_gpr_neb_search_potential(pot, atomic_nrs, box, &
         R_i, R_f, n_coords, n_images, config) &
-        bind(C, name='gpr_neb_search_potential')
+        bind(C, name='gpr_neb_search_potential_v20')
       import :: c_ptr, c_int, c_double, NEBConfig
       type(c_ptr), value :: pot
       integer(c_int), intent(in) :: atomic_nrs(*)
@@ -1599,7 +1599,7 @@ module gpr_optim
 
     type(c_ptr) function c_gpr_neb_search_gp(oracle, user_data, atoms, &
         model, R_i, R_f, n_coords, n_images, config) &
-        bind(C, name='gpr_neb_search_gp')
+        bind(C, name='gpr_neb_search_gp_v20')
       import :: c_ptr, c_int, c_double, c_funptr, NEBConfig
       type(c_funptr), value :: oracle
       type(c_ptr), value :: user_data, atoms, model
@@ -1610,7 +1610,7 @@ module gpr_optim
 
     type(c_ptr) function c_gpr_neb_search_gp_potential(pot, atoms, box, &
         model, R_i, R_f, n_coords, n_images, config) &
-        bind(C, name='gpr_neb_search_gp_potential')
+        bind(C, name='gpr_neb_search_gp_potential_v20')
       import :: c_ptr, c_int, c_double, NEBConfig
       type(c_ptr), value :: pot, atoms, box, model
       real(c_double), intent(in) :: R_i(*), R_f(*)
@@ -1620,7 +1620,7 @@ module gpr_optim
 
     type(c_ptr) function c_gpr_ocineb_search(oracle, user_data, atoms, &
         model, R_i, R_f, n_coords, n_images, config, oci) &
-        bind(C, name='gpr_ocineb_search')
+        bind(C, name='gpr_ocineb_search_v20')
       import :: c_ptr, c_int, c_double, c_funptr, NEBConfig
       type(c_funptr), value :: oracle
       type(c_ptr), value :: user_data, atoms, model
@@ -1805,7 +1805,7 @@ module gpr_optim
     integer(c_int) function c_gpr_dimer_search(force_fn, user_data, atoms, &
         R_init, orient_init, config, R_obs, E_obs, G_obs, n_init_obs, &
         R_saddle, E_saddle, orient_out, curvature, n_force_calls, &
-        n_gp_calls) bind(C, name='gpr_dimer_search')
+        n_gp_calls) bind(C, name='gpr_dimer_search_v20')
       import :: c_ptr, c_funptr, c_int, c_double, DimerConfig
       type(c_funptr), value :: force_fn
       type(c_ptr), value :: user_data, atoms, R_obs, E_obs, G_obs
@@ -1819,7 +1819,7 @@ module gpr_optim
     integer(c_int) function c_gpr_dimer_search_potential(pot, atoms, R_init, &
         orient_init, config, R_obs, E_obs, G_obs, n_init_obs, R_saddle, &
         E_saddle, orient_out, curvature, n_force_calls, n_gp_calls) &
-        bind(C, name='gpr_dimer_search_potential')
+        bind(C, name='gpr_dimer_search_potential_v20')
       import :: c_ptr, c_int, c_double, DimerConfig
       type(c_ptr), value :: pot, atoms, R_obs, E_obs, G_obs
       type(c_ptr), value :: orient_out, curvature, n_force_calls, n_gp_calls
@@ -3579,7 +3579,9 @@ contains
     pbox = c_null_ptr
     if (present(box)) pbox = c_loc(box)
     pconfig = c_null_ptr
-    if (present(config)) pconfig = c_loc(config)
+    if (present(config)) then
+      pconfig = c_loc(config)
+    end if
     plocal = c_null_ptr
     if (present(local)) plocal = c_loc(local)
     handle = c_gpr_neb_search_local(c_funloc(oracle), ud, patoms, pbox, &
@@ -3639,7 +3641,9 @@ contains
     pbox = c_null_ptr
     if (present(box)) pbox = c_loc(box)
     pconfig = c_null_ptr
-    if (present(config)) pconfig = c_loc(config)
+    if (present(config)) then
+      pconfig = c_loc(config)
+    end if
     plocal = c_null_ptr
     if (present(local)) plocal = c_loc(local)
     handle = c_gpr_neb_search_local_potential(pot, pz, pbox, patoms, &
@@ -3877,7 +3881,9 @@ contains
     ud = c_null_ptr
     if (present(user_data)) ud = user_data
     pmodel = c_null_ptr
-    if (present(model)) pmodel = c_loc(model)
+    if (present(model)) then
+      pmodel = c_loc(model)
+    end if
     handle = c_gpr_neb_search_gp(c_funloc(oracle), ud, atoms%get_handle(), &
         pmodel, R_initial, R_final, int(size(R_initial), c_int), &
         int(n_images, c_int), config)
@@ -3911,7 +3917,9 @@ contains
     ud = c_null_ptr
     if (present(user_data)) ud = user_data
     pmodel = c_null_ptr
-    if (present(model)) pmodel = c_loc(model)
+    if (present(model)) then
+      pmodel = c_loc(model)
+    end if
     pbox = c_null_ptr
     if (present(box)) pbox = c_loc(box)
     pot = c_gpr_potential_from_force(c_funloc(force), ud)
@@ -3952,7 +3960,9 @@ contains
     ud = c_null_ptr
     if (present(user_data)) ud = user_data
     pmodel = c_null_ptr
-    if (present(model)) pmodel = c_loc(model)
+    if (present(model)) then
+      pmodel = c_loc(model)
+    end if
     poci = c_null_ptr
     if (present(oci)) poci = c_loc(oci)
     handle = c_gpr_ocineb_search(c_funloc(oracle), ud, atoms%get_handle(), &

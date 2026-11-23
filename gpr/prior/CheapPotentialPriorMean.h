@@ -113,12 +113,20 @@ public:
     {
         if (fixed_rho_ || !active()) return;
         if (observation.R.rows() == 0) return;
-        if (observation.R.rows() != observation.E.rows() ||
+        const bool energy_rows = observation.E.rows() == observation.R.rows() &&
+                                 observation.E.cols() >= 1;
+        const bool energy_columns =
+            observation.E.rows() == 1 &&
+            observation.E.cols() == observation.R.rows();
+        if ((!energy_rows && !energy_columns) ||
             observation.R.rows() != observation.G.rows() ||
             observation.R.cols() != coordinates() ||
-            observation.G.cols() != coordinates() || observation.E.cols() < 1)
+            observation.G.cols() != coordinates())
             throw std::invalid_argument(
                 "cheap-potential rho fit requires matching E/G/R rows");
+        const auto oracle_energy = [&](Eigen::Index row) {
+            return energy_rows ? observation.E(row, 0) : observation.E(0, row);
+        };
 
         std::vector<CheapPotentialPriorMeanEvaluation> cheap;
         cheap.reserve(static_cast<std::size_t>(observation.R.rows()));
@@ -127,7 +135,7 @@ public:
         for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
             cheap.push_back(evaluateRaw(observation.R.row(row)));
             cheap_energy_mean += cheap.back().energy;
-            oracle_energy_mean += observation.E(row, 0);
+            oracle_energy_mean += oracle_energy(row);
         }
         const double count = static_cast<double>(observation.R.rows());
         cheap_energy_mean /= count;
@@ -141,16 +149,15 @@ public:
             const auto& value = cheap[static_cast<std::size_t>(row)];
             const double centered_cheap = value.energy - cheap_energy_mean;
             numerator +=
-                centered_cheap * (observation.E(row, 0) - oracle_energy_mean);
+                centered_cheap * (oracle_energy(row) - oracle_energy_mean);
             denominator += centered_cheap * centered_cheap;
             numerator += value.gradient.dot(observation.G.row(row));
             denominator += value.gradient.squaredNorm();
         }
-        if (!(denominator > std::numeric_limits<double>::epsilon()) ||
-            !std::isfinite(numerator) || !std::isfinite(denominator))
+        if (!std::isfinite(numerator) || !std::isfinite(denominator))
             throw std::runtime_error(
-                "cheap-potential rho is not identifiable from the training "
-                "targets");
+                "cheap-potential rho fit produced a non-finite statistic");
+        if (!(denominator > std::numeric_limits<double>::epsilon())) return;
         rho_ = numerator / denominator;
         if (!std::isfinite(rho_))
             throw std::runtime_error(
@@ -194,6 +201,10 @@ public:
             std::vector<double> full_action(reference_positions_.size(), 0.0);
             for (Eigen::Index column = 0; column < directions.cols();
                  ++column) {
+                if (!directions.col(column).allFinite())
+                    throw std::invalid_argument(
+                        "cheap-potential Hessian direction must be finite");
+                if (directions.col(column).isZero(0.0)) continue;
                 scatterMoving(directions.col(column), full_direction);
                 potential_->hessianVectorUncounted(
                     static_cast<long>(atomic_numbers_.size()), full.data(),
@@ -207,8 +218,14 @@ public:
         }
 
         for (Eigen::Index column = 0; column < directions.cols(); ++column) {
+            if (!directions.col(column).allFinite())
+                throw std::invalid_argument(
+                    "cheap-potential Hessian direction must be finite");
             const double norm = directions.col(column).norm();
             if (norm == 0.0) continue;
+            if (!std::isfinite(norm))
+                throw std::invalid_argument(
+                    "cheap-potential Hessian direction norm must be finite");
             const Eigen::VectorXd unit = directions.col(column) / norm;
             Eigen::RowVectorXd plus = positions;
             Eigen::RowVectorXd minus = positions;

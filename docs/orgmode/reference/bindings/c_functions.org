@@ -346,3 +346,23 @@ The setters change process-wide state. Call them before a search starts.
 | =gpr_train_phase_reset= | Zero the train-phase wall times. | none | none | Returns nothing. |
 | =gpr_train_phase_read= | Read the factor, solve, eigensolve, kernel and Hessian wall times since the last reset (ABI 1.3). | seconds | Caller supplies each pointer; any may be =NULL=. | Returns nothing. |
 | =gpr_train_phase_read_leaves= | Read the finer phase times: setup, descriptor, posterior, subset, objective, condition, cache, curvature, energy, schedule (ABI 1.4). | seconds | Caller supplies each pointer; any may be =NULL=. | Returns nothing. |
+
+* ABI 1.20 configuration consumers
+
+These versioned symbols consume the ABI 1.20 configuration layouts. The
+unsuffixed exported symbols remain available to binaries built against older
+headers; source built with this header maps the public names to these entries.
+
+| Function | Purpose | Units and extents | Ownership | Failure |
+|----------+---------+-------------------+-----------+---------|
+| =gpr_model_init_v20= | ABI 1.20 entry for =gpr_model_init=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_dimer_search_v20= | ABI 1.20 entry for =gpr_dimer_search=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_dimer_search_potential_v20= | ABI 1.20 entry for =gpr_dimer_search_potential=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_dimer_search_report_v20= | ABI 1.20 entry for =gpr_dimer_search_report=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_neb_search_v20= | ABI 1.20 entry for =gpr_neb_search=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_neb_search_local_v20= | ABI 1.20 entry for =gpr_neb_search_local=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_neb_search_local_potential_v20= | ABI 1.20 entry for =gpr_neb_search_local_potential=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_neb_search_potential_v20= | ABI 1.20 entry for =gpr_neb_search_potential=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_neb_search_gp_v20= | ABI 1.20 entry for =gpr_neb_search_gp=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_neb_search_gp_potential_v20= | ABI 1.20 entry for =gpr_neb_search_gp_potential=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
+| =gpr_ocineb_search_v20= | ABI 1.20 entry for =gpr_ocineb_search=. | As the unsuffixed function. | As the unsuffixed function. | As the unsuffixed function. |
