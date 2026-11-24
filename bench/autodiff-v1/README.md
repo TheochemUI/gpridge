@@ -6,8 +6,8 @@ methods: analytic (hand-coded), generated (SymPy CSE), hyperdual and jet.
 The protocol is `BENCH-SPEC.md` of the autodiff-v1 handoff. Nothing under
 `gpr/` or `src/` was changed; this directory only measures.
 
-Base: develop f978934ce031ba10f0f81d1225ffa53b302bd93c plus the five
-autodiff-v1 commits (tree 93836baaa0714d664b02042229d16e77b41b9b6f).
+The measurements were taken on pre-merge trees. The build, machine and
+run provenance is `env.txt`.
 
 ## Results
 
@@ -81,7 +81,7 @@ comparable across sessions or machines.
   the timing point estimate flips (generated/analytic 1.0045, 1.0061,
   1.0067 and 1.0143, that is 1.005-1.014), each with a CI that contains
   1 (`contradictions.csv`). Over all 96 timing cells, 9 estimates exceed
-  1 (1.0003-1.0143), all with CIs containing 1.
+  1 (1.0001-1.0143), all with CIs containing 1.
 - Secondary timings: `RFFModel::meanHessianVector`,
   `Pullback::meanHessianVector` and `tersoffForces` were not run; they
   need benchmark harnesses that the patch does not provide.
