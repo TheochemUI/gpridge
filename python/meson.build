@@ -42,9 +42,10 @@ nb_link = []
 if meson.get_compiler('cpp').get_argument_syntax() == 'msvc'
     nb_compile += ['/D_CRT_SECURE_NO_WARNINGS']
 endif
-if py.get_variable('Py_GIL_DISABLED', 0) != 0
-    nb_compile += ['-DNB_FREE_THREADED']
-endif
+# _core has shared mutable state and must retain the GIL on every CPython
+# build. In particular, do not request nanobind's free-threaded module mode:
+# it makes the extension advertise Py_MOD_GIL_NOT_USED on free-threaded
+# CPython.
 if not get_option('debug')
     nb_compile += ['-DNB_COMPACT_ASSERTIONS']
     nb_link += ['-Wl,-s']
