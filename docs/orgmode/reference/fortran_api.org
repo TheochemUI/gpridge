@@ -2882,7 +2882,7 @@ function gpr_committee_create(rule, weights, stat, errmsg) result(self)
 | ~GPR_C_ABI_MAJOR~ | 1 |
 | ~GPR_C_ABI_MINOR~ | 17 |
 
-** Expert merge rules (gpr_expert_merge_t, minor PENDING-RENUMBER)
+** Expert merge rules (gpr_expert_merge_t, ABI 1.15)
 
 | Name | Value |
 |------+-------|
@@ -2891,7 +2891,7 @@ function gpr_committee_create(rule, weights, stat, errmsg) result(self)
 | ~GPR_EXPERT_BCM~ | 2 |
 | ~GPR_EXPERT_RBCM~ | 3 |
 
-** Kennedy-O'Hagan kernel families (gpr_koh_kernel_t, minor PENDING-RENUMBER)
+** Kennedy-O'Hagan kernel families (gpr_koh_kernel_t, ABI 1.15)
 
 | Name | Value |
 |------+-------|
