@@ -4,13 +4,41 @@
 # The same C examples are built again with find_package(gpr_optim).
 #
 # Usage: smoke.sh MESON BUILDDIR SOURCEDIR
-# CXX and FC name the compilers (each may carry a wrapper).
+# CC, CXX and FC name the compilers (each may start with a launcher).
 set -eu
 meson=$1
 build=$(CDPATH= cd -- "$2" && pwd)
 src=$(CDPATH= cd -- "$3" && pwd)
 cxx=${CXX:-c++}
 fc=${FC:-gfortran}
+
+# Sets launcher, compiler and flags from a compiler command such as
+# 'ccache gcc -m64'. Meson hands CC over that way. The shell compiles below
+# run the whole command, but CMake takes the launcher and the compiler
+# apart, and a launcher has no installation prefix to search.
+split_compiler() {
+    launcher=
+    compiler=
+    flags=
+    for word in $1; do
+        if [ -n "$compiler" ]; then
+            flags=${flags:+$flags }$word
+            continue
+        fi
+        case ${word##*/} in
+        ccache | sccache | distcc | icecc)
+            launcher=${launcher:+$launcher;}$word
+            ;;
+        *)
+            compiler=$word
+            ;;
+        esac
+    done
+    if [ -z "$compiler" ]; then
+        echo "no compiler after the launcher in '$1'" >&2
+        exit 1
+    fi
+}
 
 # g++ -print-file-name=libstdc++.so.6, when the configure step recorded
 # one. On EESSI that path is the compat prefix, and the directory also
@@ -376,15 +404,17 @@ if [ "$(run_built "$out/consumer_cxx")" != "$version 1" ]; then
     exit 1
 fi
 
-# The installed C++ headers include <minimage.h>. Eigen is the other
-# public header dependency and is not part of this prefix; it has to come
-# from outside the source tree. minimage itself comes only from
-# gpr_optim.pc (Requires, or -I${includedir} plus -lminimage).
+# The installed C++ headers include <minimage.h> and <Eigen/Dense>. The
+# Eigen wrap ships its headers at ${includedir}/eigen3, and gpr_optim.pc
+# names that directory. A system Eigen is the fallback when this prefix
+# did not ship one. minimage itself comes only from gpr_optim.pc
+# (Requires, or -I${includedir} plus -lminimage).
 eigen_cflags=
 # Meson builds the test environment itself, so CONDA_PREFIX is not
 # necessarily set. The compiler named in CXX lives in that prefix. An
 # EasyBuild module of Eigen names its installation in EBROOTEIGEN.
-cxx_bin=${cxx%% *}
+split_compiler "$cxx"
+cxx_bin=$compiler
 case $cxx_bin in
 */*) ;;
 *)
@@ -396,6 +426,7 @@ case $cxx_bin in
 esac
 cxx_prefix=$(CDPATH= cd -- "$(dirname "$cxx_bin")/.." && pwd)
 for candidate in \
+    "$includedir/eigen3" \
     ${EIGEN_INCLUDE:+$EIGEN_INCLUDE} \
     ${EBROOTEIGEN:+$EBROOTEIGEN/include} \
     ${EBROOTEIGEN:+$EBROOTEIGEN/include/eigen3} \
@@ -422,7 +453,7 @@ for candidate in \
     fi
 done
 if [ -z "$eigen_cflags" ]; then
-    echo "no Eigen headers outside the source tree" >&2
+    echo "installed prefix and system search have no Eigen/Dense" >&2
     exit 1
 fi
 reject_source_include "$eigen_cflags"
@@ -568,10 +599,24 @@ foreach(srcfile IN LISTS capi_sources)
   target_link_libraries(\${name} PRIVATE gpr_optim::gpr_optim m)
 endforeach()
 EOF
-cmake -S "$cmake_src" -B "$out/cmake-build" \
+split_compiler "${CC:-cc}"
+set -- -S "$cmake_src" -B "$out/cmake-build" \
     -Dgpr_optim_DIR="$cmake_dir" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_C_COMPILER="${CC:-cc}"
+    -DCMAKE_C_COMPILER="$compiler"
+if [ -n "$launcher" ]; then
+    set -- "$@" -DCMAKE_C_COMPILER_LAUNCHER="$launcher"
+fi
+if [ -n "$flags" ]; then
+    set -- "$@" -DCMAKE_C_FLAGS="$flags"
+fi
+cmake "$@"
+if [ -n "$launcher" ] &&
+    ! grep -qx "CMAKE_C_COMPILER_LAUNCHER:[A-Z]*=$launcher" \
+        "$out/cmake-build/CMakeCache.txt"; then
+    echo "CMake did not record the C compiler launcher '$launcher'" >&2
+    exit 1
+fi
 cmake --build "$out/cmake-build"
 for bin in "$out"/cmake-build/capi_*; do
     [ -x "$bin" ] || continue

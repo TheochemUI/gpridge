@@ -1083,6 +1083,7 @@ test_array = [  #
     ['test_capi_bq_wrapper', files('gpr/capi/CapiBqWrapperTest.cpp')],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
+    ['test_ocineb_curvature', files('gpr/capi/OcinebCurvatureTest.cpp')],
     [
         'test_capi_fuzz_regression',
         files('gpr/capi/CapiFuzzRegressionTest.cpp'),
@@ -1190,6 +1191,7 @@ test_array = [  #
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
+    ['test_prior_free_inverse', files('gpr/ml/gp/PriorFreeInverseTest.cpp')],
     ['test_team_kernel_threads', files('gpr/linalg/TeamKernelThreadsTest.cpp')],
     ['test_phase_timers', files('gpr/ml/PhaseTimersTest.cpp')],
     [
@@ -1989,6 +1991,7 @@ foreach test : test_array
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
         cpp_args: test_args,
+        link_args: test.get(0) in quadmath_link_targets ? ['-lquadmath'] : [],
         link_language: 'cpp',
     )
     # Suites that run whole searches take 11 to 14 s alone and exceed meson's
@@ -3036,6 +3039,26 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'sync_binding_abi.py',
+        ],
+        workdir: meson.project_source_root(),
+    )
+    test(
+        'test_link_flags',
+        python_for_checks,
+        args: [
+            meson.project_source_root() / 'scripts' / 'check_link_flags.py',
+            '--builddir',
+            meson.global_build_root(),
+            '--meson',
+            find_program('meson', required: true).full_path(),
+            '--openmp',
+            get_option('use_openmp') ? 'true' : 'false',
+            '--openmp-local-oracle',
+            get_option('use_openmp_local_oracle') ? 'true' : 'false',
+            '--source-root',
+            meson.project_source_root(),
+            '--quadmath-users',
+            ','.join(quadmath_link_targets),
         ],
         workdir: meson.project_source_root(),
     )

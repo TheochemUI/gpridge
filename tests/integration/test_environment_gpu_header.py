@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import unittest
 
@@ -21,7 +22,8 @@ static_assert(std::is_same_v<decltype(&Executor::assemble), Signature>);
 
 class EnvironmentGpuHeaderTest(unittest.TestCase):
     def test_backend_details_do_not_hide_the_environment_batch(self):
-        compiler = shlex.split(os.environ.get("CXX", "c++"))
+        default_cxx = shutil.which("g++") or shutil.which("c++") or "c++"
+        compiler = shlex.split(os.environ.get("CXX", default_cxx))
         result = subprocess.run(
             [
                 *compiler,
