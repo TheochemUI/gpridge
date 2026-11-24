@@ -59,7 +59,7 @@ def test_existing_wheel_jobs_do_not_rebuild_the_wheel():
 def test_wheel_build_prerequisites_are_test_dependencies():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     test_dependencies = pyproject["project"]["optional-dependencies"]["test"]
-    for dependency in ("build", "meson", "meson-python", "nanobind"):
+    for dependency in ("build", "meson", "meson-python", "nanobind", "ninja"):
         assert any(
             requirement == dependency
             or requirement.startswith((f"{dependency}=", f"{dependency}>"))
