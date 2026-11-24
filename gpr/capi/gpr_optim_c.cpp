@@ -87,6 +87,12 @@ static void clear_error() noexcept
     g_last_status = 0;
 }
 
+static void clear_non_oracle_error() noexcept
+{
+    // Cleanup must not overwrite a pending oracle failure.
+    if (g_last_status != GPR_ERR_ORACLE) clear_error();
+}
+
 // A status with its message.
 static int fail(int status, const char* msg) noexcept
 {
@@ -338,8 +344,9 @@ static bool handle_is_live(const std::unordered_set<T*>& table, T* pointer)
     return table.find(pointer) != table.end();
 }
 
-// Null keeps the caller's existing null behavior and does not set a status.
-// A non-null pointer that is not in the set is a use after free.
+// Null handles clear thread-local status and error; live handles preserve
+// any existing error state. A non-null pointer not in the set is a use after
+// free.
 template <class T>
 static bool usable_or_null(const char* function, const char* kind,
                            const std::unordered_set<T*>& table, T* pointer)
@@ -349,7 +356,6 @@ static bool usable_or_null(const char* function, const char* kind,
         return false;
     }
     if (handle_is_live(table, pointer)) {
-        clear_error();
         return true;
     }
     const std::string message =
@@ -1189,7 +1195,7 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
 
 void gpr_atoms_destroy(gpr_atoms_t atoms)
 {
-    clear_error();
+    clear_non_oracle_error();
     if (!atoms) return;
     destroy_retired(__func__, "atoms", atoms,
                     retire_handle(live_handles().atoms, atoms));
@@ -1240,7 +1246,7 @@ gpr_model_t gpr_model_create(gpr_model_type_t type)
 
 void gpr_model_destroy(gpr_model_t model)
 {
-    clear_error();
+    clear_non_oracle_error();
     if (!model) return;
     destroy_retired(__func__, "model", model,
                     retire_handle(live_handles().models, model));
@@ -2262,7 +2268,7 @@ gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config)
 
 void gpr_bq_destroy(gpr_bq_t bq)
 {
-    clear_error();
+    clear_non_oracle_error();
     if (!bq) return;
     destroy_retired(__func__, "bq", bq, retire_handle(live_handles().bq, bq));
 }
@@ -3271,9 +3277,7 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data)
 
 void gpr_potential_destroy(gpr_potential_t pot)
 {
-    const int prior_status = gpr_last_status();
-    // Preserve an oracle failure from the operation being cleaned up.
-    if (prior_status != GPR_ERR_ORACLE) clear_error();
+    clear_non_oracle_error();
     if (!pot) return;
     destroy_retired(__func__, "potential", pot,
                     retire_handle(live_handles().potentials, pot));
@@ -4862,7 +4866,7 @@ int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total)
 
 void gpr_neb_result_destroy(gpr_neb_t result)
 {
-    clear_error();
+    clear_non_oracle_error();
     if (!result) return;
     destroy_retired(__func__, "neb", result,
                     retire_handle(live_handles().neb, result));

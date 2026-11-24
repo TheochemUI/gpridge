@@ -9,7 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
+#include <string>
 
 #include "gpr/capi/gpr_optim_c.h"
 
@@ -35,6 +37,14 @@ extern "C" void gpr_fuzz_regression_zero_oracle(int n_coords,
     *energy = 0.0;
     for (int i = 0; i < n_coords; ++i)
         gradient[i] = 0.0;
+}
+
+extern "C" void gpr_fuzz_regression_nan_force(long, const double*, const int*,
+                                              double* forces, double* energy,
+                                              double*, const double*, void*)
+{
+    if (energy) *energy = std::numeric_limits<double>::quiet_NaN();
+    if (forces) forces[0] = 0.0;
 }
 
 namespace {
@@ -180,26 +190,140 @@ TEST(CapiFuzzRegression, PredictAfterDestroyIsAnError)
     EXPECT_EQ(gpr_model_predict(model, query, &energy, gradient, 3),
               GPR_ERR_NULL_HANDLE);
     EXPECT_EQ(gpr_atoms_n_moving(atoms), 1);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
 
     gpr_atoms_destroy(atoms);
     EXPECT_EQ(gpr_atoms_n_moving(atoms), 0);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
 }
 
-TEST(CapiFuzzRegression, AccessorsClearStatusOnNullAndSuccess)
+TEST(CapiFuzzRegression, AccessorsClearNullAndPreserveLiveErrorState)
 {
     (void)gpr_model_init(nullptr, nullptr, nullptr);
     ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
     EXPECT_EQ(gpr_atoms_n_moving(nullptr), 0);
     EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_STREQ(gpr_last_error(), "");
 
-    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
-    ASSERT_NE(model, nullptr);
     (void)gpr_model_init(nullptr, nullptr, nullptr);
     ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
-    EXPECT_EQ(gpr_model_type(model), GPR_MODEL_GP);
+    EXPECT_EQ(gpr_bq_dimension(nullptr), 0);
     EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_STREQ(gpr_last_error(), "");
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_bq_t bq = gpr_bq_create(nullptr);
+    ASSERT_NE(bq, nullptr);
+
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    const std::string expected_error = gpr_last_error();
+    ASSERT_FALSE(expected_error.empty());
+
+    EXPECT_EQ(gpr_model_type(model), GPR_MODEL_GP);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_STREQ(gpr_last_error(), expected_error.c_str());
+
+    EXPECT_EQ(gpr_atoms_n_moving(atoms), 2);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_STREQ(gpr_last_error(), expected_error.c_str());
+
+    EXPECT_GE(gpr_bq_dimension(bq), 1);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_STREQ(gpr_last_error(), expected_error.c_str());
+
+    (void)gpr_training_product_configured();
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
+    EXPECT_STREQ(gpr_last_error(), expected_error.c_str());
+
+    gpr_bq_destroy(bq);
     gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
+TEST(CapiFuzzRegression, DestroyCleanupPreservesOracleErrorAcrossAllHandleTypes)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_bq_t bq = gpr_bq_create(nullptr);
+    ASSERT_NE(bq, nullptr);
+
+    const double initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    const double final_state[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+    gpr_neb_config_t neb_config = gpr_neb_config_defaults();
+    neb_config.mode = GPR_NEB_STANDARD;
+    gpr_neb_t neb = gpr_neb_search(gpr_fuzz_regression_zero_oracle, nullptr,
+                                   initial, final_state, 6, 1, &neb_config);
+    ASSERT_NE(neb, nullptr) << gpr_last_error();
+
+    gpr_potential_t failing_pot =
+        gpr_potential_from_force(gpr_fuzz_regression_nan_force, nullptr);
+    ASSERT_NE(failing_pot, nullptr);
+
+    const double positions[3] = {0.0, 0.0, 0.0};
+    const int atomic_nrs[1] = {1};
+    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    double forces[3] = {};
+    double energy = 0.0;
+    ASSERT_EQ(gpr_potential_force(failing_pot, 1, positions, atomic_nrs, forces,
+                                  &energy, nullptr, box),
+              GPR_ERR_ORACLE);
+    ASSERT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    const std::string oracle_error = gpr_last_error();
+    ASSERT_FALSE(oracle_error.empty());
+
+    gpr_atoms_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_atoms_destroy(atoms);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_model_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_model_destroy(model);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_bq_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_bq_destroy(bq);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    EXPECT_EQ(gpr_neb_result_n_images(neb), 3);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_neb_result_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_neb_result_destroy(neb);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_potential_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    gpr_potential_destroy(failing_pot);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
+
+    EXPECT_EQ(gpr_set_linalg_threads(1), GPR_SUCCESS);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_STREQ(gpr_last_error(), "");
 }
 
 TEST(CapiFuzzRegression, GpNebRejectsExtremeCoordinateCounts)
