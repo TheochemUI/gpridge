@@ -33,17 +33,23 @@ if mpmath_python.found()
     test_env.set('GPR_MPMATH_PYTHON', mpmath_python.full_path())
 endif
 test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
-test(
-    'test_rgmin_abi_floor',
-    find_program('python3'),
-    args: [
-        '-m', 'pytest', '--noconftest',
-        meson.project_source_root() / 'python/tests/test_rgmin_abi_floor.py',
-    ],
-    workdir: meson.project_source_root(),
-    env: test_env,
-    timeout: 60,
+rgmin_abi_floor_pytest_probe = run_command(
+    find_program('python3'), '-c', 'import pytest', check: false,
 )
+if rgmin_abi_floor_pytest_probe.returncode() == 0
+    test_env.set('CXX', ' '.join(cpp_compiler.cmd_array()))
+    test(
+        'test_rgmin_abi_floor',
+        find_program('python3'),
+        args: [
+            '-m', 'pytest', '--noconftest',
+            meson.project_source_root() / 'python/tests/test_rgmin_abi_floor.py',
+        ],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 60,
+    )
+endif
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 compiler_runtime = run_command(
     cpp_compiler,
