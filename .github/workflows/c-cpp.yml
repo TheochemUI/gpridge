@@ -167,3 +167,9 @@ jobs:
         run: |
           pixi run -e python build
           pixi run -e python test-coverage
+
+      - name: Check wheel metadata from built wheel
+        run: |
+          pixi run -e python python -m build --wheel --no-isolation --outdir wheelhouse
+          pixi run -e python python -m pip install --force-reinstall --no-deps wheelhouse/*.whl
+          pixi run -e python pytest python/tests/test_wheel_metadata.py -q

@@ -52,11 +52,14 @@ def _check_build_prerequisites(work, env):
             sys.executable,
             "-c",
             (
-                "import build, json, mesonpy, nanobind, sys;"
+                "import build, json, mesonbuild as meson, mesonpy, nanobind, "
+                "ninja, sys;"
                 "print(json.dumps({"
                 "'build': build.__file__,"
+                "'meson': meson.__file__,"
                 "'mesonpy': mesonpy.__file__,"
                 "'nanobind': nanobind.__file__,"
+                "'ninja': ninja.__file__,"
                 "'sys_path': sys.path"
                 "}))"
             ),
@@ -74,7 +77,7 @@ def _check_build_prerequisites(work, env):
     resolved = json.loads(probe.stdout.splitlines()[-1])
     assert str(ROOT) not in resolved["sys_path"]
     interpreter_prefixes = (sys.prefix, sys.exec_prefix, sys.base_prefix)
-    for name in ("build", "mesonpy", "nanobind"):
+    for name in ("build", "meson", "mesonpy", "nanobind", "ninja"):
         assert _module_path_is_permitted(
             resolved[name], interpreter_prefixes
         ), (
