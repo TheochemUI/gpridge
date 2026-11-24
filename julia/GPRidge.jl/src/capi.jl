@@ -1068,6 +1068,12 @@ end
 model_type(model::Model) =
     ccall((:gpr_model_type, lib), Cint, (Ptr{Cvoid},), handle(model))
 
+"""
+    model_fit_iterations(model)
+
+Optimizer iterations of the last train: with rgmin the SCG steps plus the
+L-BFGS fallback steps, with the builtin SCG the SCG steps only.
+"""
 model_fit_iterations(model::Model) =
     Int(ccall((:gpr_model_fit_iterations, lib), Cint, (Ptr{Cvoid},), handle(model)))
 

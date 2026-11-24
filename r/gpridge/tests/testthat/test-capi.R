@@ -1,3 +1,19 @@
+# Optimizer iterations of the five-row Lennard-Jones fit at max_iter = 25: the
+# MAP fit, and the marginal-likelihood fit of a model that has taken it or of a
+# fresh one. Rgmin counts the SCG steps plus the L-BFGS fallback; the builtin
+# SCG has no fallback. The binding has no build query, but each optimizer ends
+# this fit with its own stop reason: rgmin with "library", the builtin SCG with
+# "tolerances". Any other reason fails, so neither pair is accepted for the
+# other optimizer.
+fit_pins <- function(stop_reason) {
+  switch(
+    stop_reason,
+    library = list(map = 18L, marginal_likelihood = 28L),
+    tolerances = list(map = 14L, marginal_likelihood = 18L),
+    stop("unpinned fit stop reason: ", stop_reason)
+  )
+}
+
 test_that("the C error text is the condition message", {
   err <- tryCatch(
     atoms_create(4L, actdist_fro = -1),
@@ -229,8 +245,9 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
   train_phase_reset()
   model_train(model, positions, energies, gradients)
   set_library_serial(FALSE)
-  map_iters <- model_fit_iterations(model)
-  expect_true(map_iters %in% c(18L, 14L))
+  # MAP pin by stop reason: rgmin "library" 18, builtin SCG "tolerances" 14.
+  pins <- fit_pins(model_fit_stop_reason(model))
+  expect_identical(model_fit_iterations(model), pins$map)
   expect_true(nzchar(model_fit_stop_reason(model)))
   leaves <- train_phase_read_leaves()
   expect_gte(leaves$condition_s, 0)
@@ -267,11 +284,9 @@ test_that("ABI 1.14 HVP, support, RFF, uncertainty, certificate and minimize wor
   ml_after_train <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
-  # Rgmin counts SCG steps plus the L-BFGS fallback (MAP 18 -> 28).
-  # Builtin SCG reports its own steps (MAP 14 -> 18).
-  expected_ml_iters <- if (map_iters == 18L) 28L else 18L
-  expect_identical(ml_after_train$optimizer_iterations, expected_ml_iters)
-  expect_identical(model_fit_iterations(model), expected_ml_iters)
+  # Marginal-likelihood pin: rgmin "library" 28, builtin SCG "tolerances" 18.
+  expect_identical(ml_after_train$optimizer_iterations, pins$marginal_likelihood)
+  expect_identical(model_fit_iterations(model), pins$marginal_likelihood)
   expect_identical(model_fit_restarts(model), 0L)
 
   morse_u <- function(pos, z) {
@@ -331,25 +346,16 @@ test_that("ABI 1.13 checked training and calibration entry points work", {
     gradients[i, ] <- pot$gradient
   }
 
-  # A throwaway MAP fit names the optimizer. This model has never been
-  # fitted, so its marginal likelihood is the first start: 28 with rgmin
-  # (SCG plus the L-BFGS fallback) and 18 with builtin SCG. Re-initializing
-  # a model that already holds a fitted output scale is a different start
-  # (32 and 22); the C API lifecycle test pins that one.
-  probe <- model_create("gp")
-  model_init(probe, atoms_simple(2L), max_iter = 25L, report_level = 0L)
-  model_train(probe, positions, energies, gradients)
-  map_iters <- model_fit_iterations(probe)
-  expect_true(map_iters %in% c(18L, 14L))
-  expected_fresh_ml <- if (map_iters == 18L) 28L else 18L
-
   model <- model_create("gp")
   model_init(model, atoms_simple(2L), max_iter = 25L, report_level = 0L)
   report <- model_train_marginal_likelihood(
     model, positions, energies, gradients
   )
   expect_gt(report$n_lengthscales, 0L)
-  expect_identical(report$optimizer_iterations, expected_fresh_ml)
+  # A never-fitted model: the same marginal-likelihood pin, rgmin "library" 28,
+  # builtin SCG "tolerances" 18.
+  pins <- fit_pins(model_fit_stop_reason(model))
+  expect_identical(report$optimizer_iterations, pins$marginal_likelihood)
   expect_identical(model_fit_iterations(model), report$optimizer_iterations)
   expect_identical(model_fit_restarts(model), 0L)
 

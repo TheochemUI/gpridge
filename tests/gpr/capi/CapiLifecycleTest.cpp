@@ -684,16 +684,15 @@ TEST(CapiEvidenceCalibrationApi,
 #ifdef USE_RGMIN
     // Rgmin SCG hands a stalled step to L-BFGS, and the reported count is
     // the SCG steps plus that fallback. Pass 0 follows MAP and set_sigma2.
-    // Pass 1 follows gpr_model_init, which writes the configured variances
-    // (const_sigma2 defaults to 0) onto a model that still holds the
-    // previous output scale. That is initialization, and the two starts
-    // take different numbers of steps.
+    // Pass 1 follows gpr_model_init, which rebuilds the model: it fits from
+    // the library defaults like a fresh one, so both passes take the same
+    // number of steps.
     constexpr int expected_map_iterations = 18;
-    constexpr int expected_ml_iterations[2] = {28, 32};
+    constexpr int expected_ml_iterations[2] = {28, 28};
 #else
     // Builtin SCG has no fallback, so these are its own steps.
     constexpr int expected_map_iterations = 14;
-    constexpr int expected_ml_iterations[2] = {18, 22};
+    constexpr int expected_ml_iterations[2] = {18, 18};
 #endif
     double positions[n_train * n_coords] = {};
     double energies[n_train] = {};
@@ -843,6 +842,256 @@ TEST(CapiEvidenceCalibrationApi, MarginalLikelihoodRestartKeepsThePriorState)
         EXPECT_EQ(fit.iterations, model.lastFitIterations());
         expect_prior_free(model.getSexpAtCovarianceFunction());
     }
+}
+
+namespace {
+
+struct ReinitFit {
+    gpr_marginal_likelihood_report_t report = {};
+    double lengthscale = -1.0;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    double jitter = -1.0;
+    int fit_iterations = -1;
+};
+
+constexpr int kReinitCoords = 6;
+constexpr int kReinitTrain = 5;
+
+void fitMarginalLikelihoodOf(gpr_model_t model, const double* positions,
+                             const double* energies, const double* gradients,
+                             ReinitFit& out)
+{
+    ASSERT_EQ(
+        gpr_model_train_marginal_likelihood_checked(
+            model, positions, kReinitTrain * kReinitCoords, energies,
+            kReinitTrain, gradients, kReinitTrain * kReinitCoords, kReinitTrain,
+            kReinitCoords, &out.report, &out.lengthscale, 1),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_get_magn_sigma2(model, &out.magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(model, &out.sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_jitter(model, &out.jitter), GPR_SUCCESS);
+    out.fit_iterations = gpr_model_fit_iterations(model);
+}
+
+}  // namespace
+
+// gpr_model_init leaves the model untrained and in the state of a model that
+// was just created and initialised with the same configuration: a fit on it
+// reproduces the fit of a fresh model bit for bit, whatever the model held
+// before.
+TEST(CapiEvidenceCalibrationApi, ReinitialisedModelFitsLikeAFreshModel)
+{
+#ifdef USE_RGMIN
+    // rgmin: the SCG steps plus the L-BFGS fallback steps.
+    constexpr int expected_ml_iterations = 28;
+#else
+    // Builtin SCG (-Duse_rgmin=disabled): SCG steps only.
+    constexpr int expected_ml_iterations = 18;
+#endif
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+
+    gpr_model_t fresh = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(fresh, nullptr);
+    ASSERT_EQ(gpr_model_init(fresh, &config, atoms), GPR_SUCCESS);
+    ReinitFit expected;
+    ASSERT_NO_FATAL_FAILURE(fitMarginalLikelihoodOf(fresh, positions, energies,
+                                                    gradients, expected));
+    EXPECT_EQ(expected.report.optimizer_iterations, expected_ml_iterations);
+    EXPECT_EQ(expected.fit_iterations, expected_ml_iterations);
+
+    gpr_model_t reused = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(reused, nullptr);
+    ASSERT_EQ(gpr_model_init(reused, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(reused, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_set_sigma2(reused, 3.0e-3), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_init(reused, &config, atoms), GPR_SUCCESS);
+
+    EXPECT_EQ(gpr_model_n_observations(reused), 0);
+    double lengthscale = -1.0;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    ASSERT_EQ(gpr_model_n_lengthscales(reused), 1);
+    ASSERT_EQ(gpr_model_get_lengthscales(reused, &lengthscale), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(reused, &magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(reused, &sigma2), GPR_SUCCESS);
+    EXPECT_EQ(lengthscale, 1.0);
+    EXPECT_EQ(magn_sigma2, config.magn_sigma2);
+    EXPECT_EQ(sigma2, config.sigma2);
+
+    ReinitFit actual;
+    ASSERT_NO_FATAL_FAILURE(fitMarginalLikelihoodOf(reused, positions, energies,
+                                                    gradients, actual));
+    EXPECT_EQ(actual.report.optimizer_iterations,
+              expected.report.optimizer_iterations);
+    EXPECT_EQ(actual.fit_iterations, expected.fit_iterations);
+    EXPECT_EQ(actual.report.objective, expected.report.objective);
+    EXPECT_EQ(actual.report.log_determinant, expected.report.log_determinant);
+    EXPECT_EQ(actual.report.quadratic, expected.report.quadratic);
+    EXPECT_EQ(actual.report.signal_variance, expected.report.signal_variance);
+    EXPECT_EQ(actual.report.noise_variance, expected.report.noise_variance);
+    EXPECT_EQ(actual.lengthscale, expected.lengthscale);
+    EXPECT_EQ(actual.magn_sigma2, expected.magn_sigma2);
+    EXPECT_EQ(actual.sigma2, expected.sigma2);
+    EXPECT_EQ(actual.jitter, expected.jitter);
+
+    gpr_model_destroy(reused);
+    gpr_model_destroy(fresh);
+    gpr_atoms_destroy(atoms);
+}
+
+namespace {
+
+constexpr int kReinitQueries = 2;
+
+struct TrainedState {
+    int n_observations = -1;
+    std::vector<double> lengthscales;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    double jitter = -1.0;
+    int fit_iterations = -1;
+    std::string fit_stop_reason;
+    std::vector<double> alpha;
+    gpr_calibration_report_t loo = {};
+    double energy[kReinitQueries] = {};
+    double gradient[kReinitQueries * kReinitCoords] = {};
+    double energy_variance[kReinitQueries] = {};
+    double gradient_variance[kReinitQueries * kReinitCoords] = {};
+};
+
+void readTrainedState(gpr_model_t model, const double* queries,
+                      TrainedState& out)
+{
+    out.n_observations = gpr_model_n_observations(model);
+    const int n_lengthscales = gpr_model_n_lengthscales(model);
+    ASSERT_GT(n_lengthscales, 0);
+    out.lengthscales.assign(n_lengthscales, -1.0);
+    ASSERT_EQ(gpr_model_get_lengthscales(model, out.lengthscales.data()),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(model, &out.magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(model, &out.sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_jitter(model, &out.jitter), GPR_SUCCESS);
+    out.fit_iterations = gpr_model_fit_iterations(model);
+    out.fit_stop_reason = gpr_model_fit_stop_reason(model);
+    out.alpha.assign(
+        static_cast<std::size_t>(out.n_observations) * (kReinitCoords + 1),
+        -1.0);
+    ASSERT_EQ(gpr_model_get_alpha(model, out.alpha.data(),
+                                  static_cast<int>(out.alpha.size())),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_calibrate_loo_checked(model, 0.95, &out.loo),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    for (int q = 0; q < kReinitQueries; ++q) {
+        ASSERT_EQ(gpr_model_predict_full(
+                      model, queries + q * kReinitCoords, out.energy + q,
+                      out.gradient + q * kReinitCoords, out.energy_variance + q,
+                      out.gradient_variance + q * kReinitCoords, kReinitCoords),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+    }
+}
+
+}  // namespace
+
+// A gpr_model_init that fails leaves a trained model as it was: its
+// observations, hyperparameters, fit diagnostics and predictions survive.
+// Every read below is a pure function of the stored posterior evaluated by
+// the same code path in the same process, so the comparisons are bitwise.
+TEST(CapiEvidenceCalibrationApi, FailedReinitialisationKeepsTrainedModel)
+{
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    const double queries[kReinitQueries * kReinitCoords] = {
+        0.0, 0.0, 0.0, 1.07, 0.03, 0.0, 0.0, 0.0, 0.0, 1.5, 0.1, 0.02};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    TrainedState before;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, before));
+    ASSERT_EQ(before.n_observations, kReinitTrain);
+    ASSERT_GT(before.fit_iterations, 0);
+    ASSERT_NE(before.lengthscales[0], 1.0);
+
+    // Each refused configuration differs from the trained one in every
+    // setting a re-init would apply, so applying any of it before the
+    // refusal shows up in the hyperparameters read afterwards.
+    gpr_model_config_t refused = config;
+    refused.sigma2 = 3.0e-3;
+    refused.jitter_sigma2 = 2.5e-4;
+    refused.magn_sigma2 = 4.0;
+    refused.max_iter = 1;
+    refused.optim_alg = GPR_OPT_FACTORIZED;
+    EXPECT_EQ(gpr_model_init(model, &refused, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_STRNE(gpr_last_error(), "");
+    refused.optim_alg = GPR_OPT_SCG;
+    EXPECT_EQ(gpr_model_init(model, nullptr, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_init(model, &refused, nullptr), GPR_ERR_INVALID_ARG);
+    gpr_atoms_t retired = gpr_atoms_create_simple(2);
+    ASSERT_NE(retired, nullptr);
+    gpr_atoms_destroy(retired);
+    EXPECT_EQ(gpr_model_init(model, &refused, retired), GPR_ERR_NULL_HANDLE);
+
+    TrainedState after;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, after));
+    EXPECT_EQ(after.n_observations, before.n_observations);
+    EXPECT_EQ(after.lengthscales, before.lengthscales);
+    EXPECT_EQ(after.magn_sigma2, before.magn_sigma2);
+    EXPECT_EQ(after.sigma2, before.sigma2);
+    EXPECT_EQ(after.jitter, before.jitter);
+    EXPECT_EQ(after.fit_iterations, before.fit_iterations);
+    EXPECT_EQ(after.fit_stop_reason, before.fit_stop_reason);
+    EXPECT_EQ(after.alpha, before.alpha);
+    EXPECT_EQ(std::memcmp(&after.loo, &before.loo, sizeof after.loo), 0);
+    EXPECT_EQ(std::memcmp(after.energy, before.energy, sizeof after.energy), 0);
+    EXPECT_EQ(
+        std::memcmp(after.gradient, before.gradient, sizeof after.gradient), 0);
+    EXPECT_EQ(std::memcmp(after.energy_variance, before.energy_variance,
+                          sizeof after.energy_variance),
+              0);
+    EXPECT_EQ(std::memcmp(after.gradient_variance, before.gradient_variance,
+                          sizeof after.gradient_variance),
+              0);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
 }
 
 // A dimer config that skipped gpr_dimer_config_defaults() has a zero

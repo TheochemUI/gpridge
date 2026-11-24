@@ -172,4 +172,7 @@ minimize(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL, max_oracle_cal
 }
 \value{
 See individual C API functions in \code{gpr_optim_c.h}.
+\code{model_fit_iterations} and the \code{optimizer_iterations} field of the
+marginal-likelihood report count the SCG steps plus the L-BFGS fallback steps
+with rgmin, and the SCG steps only with the builtin SCG.
 }

@@ -492,6 +492,10 @@ typedef struct {
     double signal_variance;
     double noise_variance;
     int n_lengthscales;
+    /** Optimizer iterations of the fit. With rgmin this is the SCG steps plus
+     * the L-BFGS fallback steps; with the builtin SCG it is the SCG steps.
+     * After a restarted marginal-likelihood fit the count covers both passes.
+     */
     int optimizer_iterations;
 } gpr_marginal_likelihood_report_t;
 
@@ -1113,7 +1117,9 @@ gpr_model_type_t gpr_model_type(gpr_model_t model);
 
 /**
  * @brief Initialize model with configuration and atom setup.
- * Must be called before train(). Can be called again to reconfigure.
+ * Must be called before train(). Can be called again to reconfigure: the
+ * model is rebuilt, so it is untrained and later fits start from the library
+ * defaults exactly as on a fresh handle.
  */
 int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
                    gpr_atoms_t atoms);
@@ -1154,9 +1160,14 @@ int gpr_model_train_marginal_likelihood_checked(
  */
 void gpr_train_phase_reset(void);
 
-/** @brief Iterations the last train ran, or -1 when the model is missing.
+/**
+ * @brief Iterations the last train ran, or -1 when the model is missing.
  *
- * After a restarted marginal-likelihood fit this sums both passes. */
+ * With rgmin the count is the SCG steps plus the L-BFGS fallback steps that
+ * finish a stalled SCG fit. With the builtin SCG it is the SCG steps only:
+ * that build has no fallback. After a restarted marginal-likelihood fit this
+ * sums both passes.
+ */
 int gpr_model_fit_iterations(gpr_model_t model);
 /**
  * @brief Restarts the last train needed (ABI 1.15).

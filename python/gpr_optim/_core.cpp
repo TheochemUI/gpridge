@@ -2686,7 +2686,10 @@ NB_MODULE(_core, m) {
           },
           "Number of kernel lengthscale parameters.")
       .def("fit_iterations", &gpr::GaussianProcessRegression::lastFitIterations,
-           "Optimizer iterations the last fit ran.")
+           "Optimizer iterations the last fit ran: with rgmin the SCG steps "
+           "plus the L-BFGS fallback steps, with the builtin SCG the SCG "
+           "steps. After a restarted marginal-likelihood fit the count covers "
+           "both passes.")
       .def("fit_restarts", &gpr::GaussianProcessRegression::lastFitRestarts,
            "Restarts the last fit needed: 1 after a restarted "
            "marginal-likelihood fit, otherwise 0.")
