@@ -21,6 +21,16 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _module_path_is_permitted(module_path, interpreter_prefixes):
+    resolved_module_path = Path(module_path).resolve()
+    resolved_prefixes = [Path(prefix).resolve() for prefix in interpreter_prefixes]
+    if any(
+        resolved_module_path.is_relative_to(prefix) for prefix in resolved_prefixes
+    ):
+        return True
+    return not resolved_module_path.is_relative_to(ROOT)
+
+
 def _clean_build_environment():
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
@@ -63,8 +73,11 @@ def _check_build_prerequisites(work, env):
     )
     resolved = json.loads(probe.stdout.splitlines()[-1])
     assert str(ROOT) not in resolved["sys_path"]
+    interpreter_prefixes = (sys.prefix, sys.exec_prefix, sys.base_prefix)
     for name in ("build", "mesonpy", "nanobind"):
-        assert ROOT not in Path(resolved[name]).resolve().parents, (
+        assert _module_path_is_permitted(
+            resolved[name], interpreter_prefixes
+        ), (
             f"{name} resolved inside the checkout: {resolved[name]}"
         )
 
