@@ -790,8 +790,11 @@ TEST(PolicyCacheTest, GpnebCallsRetainOncePerOuterStepOnSessionAndNonSession)
     DropTailEachCallPolicy session_policy;
     session_cfg.training_policy = &session_policy;
     (void)gpr::neb::gpNEB(ljAt, initial, final_state, 3, session_cfg, &session);
-    EXPECT_EQ(session_policy.retain_calls, 3);
-    EXPECT_EQ(session_policy.input_sizes, expected_inputs);
+    // A cold session has the two endpoint rows before outer zero.
+    // Retain that revision once, then retain each new outer-step revision.
+    EXPECT_EQ(session_policy.retain_calls, 4);
+    const std::vector<int> expected_session_inputs{2, 3, 3, 3};
+    EXPECT_EQ(session_policy.input_sizes, expected_session_inputs);
     EXPECT_EQ(session.training_obs.R.rows(), 2);
 
     gpr::tests::PolicyCacheTest::dimerCallsRetainOncePerObservationRevision();
