@@ -2649,6 +2649,24 @@ if get_option('with_tests')
                 timeout: 60,
             )
         endif
+        capi_shutdown_probe = shared_library(
+            'capi_shutdown_probe',
+            'tests/gpr/CapiShutdownProbe.cpp',
+            install: false,
+            dependencies: [gpr_optim_dep],
+            link_with: [libgpr_optim],
+        )
+        test(
+            'test_capi_shutdown',
+            find_program('python3'),
+            args: [
+                meson.project_source_root() / 'tests/gpr/capi_shutdown.py',
+                '--probe',
+                capi_shutdown_probe,
+            ],
+            env: shutdown_env,
+            timeout: 60,
+        )
         # Every shell, C, C++, Fortran and Rust block of the documentation
         # (org pages, README, Markdown pages) runs as written against this
         # build, and every output listing is checked against what the block

@@ -86,8 +86,11 @@ A =gpr_bq_t= has one writer at a time. The writers are =gpr_bq_reset=, the
 train, append and fit functions, every =set= function and =gpr_bq_destroy=. A
 writer must not overlap any other call on the same handle, because the
 library takes no lock on the handle. Calls on distinct handles may run on
-different threads. A destroyed handle gives =GPR_ERR_NULL_HANDLE= from a
-status function and 0 from a query function; a second =gpr_bq_destroy= sets
+different threads. A query function clears status and error on =NULL= and
+preserves any prior error state on a live handle; a destroyed handle gives
+=GPR_ERR_NULL_HANDLE= from a status function and 0 from a query function.
+=gpr_bq_destroy= clears status and error on =NULL= or a live handle while
+preserving a pending =GPR_ERR_ORACLE=, and a second =gpr_bq_destroy= sets
 =GPR_ERR_INVALID_ARG= in =gpr_last_status=. When hyperparameter inference
 fails, the call returns =GPR_ERR_OPTIMIZER= and the model keeps its previous
 state. No other treatment is substituted.
@@ -488,12 +491,17 @@ a count, a flag or a rank return that value instead: =gpr_atoms_n_moving=,
 =gpr_neb_result_max_energy_image=, =gpr_backend_requires_mpi=, =gpr_mpi_initialized=, =gpr_mpi_world_rank=,
 =gpr_mpi_world_size=, =gpr_omp_max_threads=, =gpr_training_product_configured=.
 
-A status-returning call clears the thread's message and status at entry,
-so after a failure =gpr_last_error_message()= (the same string as
-=gpr_last_error()=) and =gpr_last_status()= describe that failure until the
-next such call. A =NULL= from a constructor leaves its reason the same way.
-Both are thread-local. No call aborts the process: C++ exceptions stop at
-the boundary and become a status.
+A status-returning call, a constructor, a =NULL=-handle call to a
+=usable_or_null= accessor, or a destroy call on =NULL= or a live handle
+clears the thread's message and status at entry (except that all destroy
+calls preserve a pending =GPR_ERR_ORACLE= during cleanup), so after a
+failure =gpr_last_error_message()= (the same string as =gpr_last_error()=)
+and =gpr_last_status()= describe that failure until the next such call;
+a successful call to a count, flag or rank accessor on a live handle leaves
+the thread's status and message untouched. A =NULL= from a constructor
+leaves its reason the same way. Both are thread-local.
+No call aborts the process: C++ exceptions stop at the boundary and become a
+status.
 
 | Status                  | Value | Meaning                                                   |
 |-------------------------+-------+-----------------------------------------------------------|
@@ -537,12 +545,16 @@ Which pointer produces it depends on the family.
   and their potential variants allow a =NULL= atoms handle (every
   coordinate moves).
 - The accessors that return a count, a flag or a rank use
-  =usable_or_null=. A =NULL= handle does not set a status; the function
-  returns its sentinel (0, -1, ="missing"= or =GPR_MODEL_GP=). A handle
-  that is not live sets =GPR_ERR_NULL_HANDLE= and returns that sentinel.
-- The destroy calls return nothing. Destroying a handle that is not live
-  frees nothing and sets =GPR_ERR_INVALID_ARG= in =gpr_last_status()=.
-  Destroying =NULL= is a no-op.
+  =usable_or_null=. Passing =NULL= clears =gpr_last_status()= and
+  =gpr_last_error()= to =GPR_SUCCESS= and returns the sentinel (0, -1,
+  ="missing"= or =GPR_MODEL_GP=); passing a live handle preserves any prior
+  status and error message. A handle that is not live sets
+  =GPR_ERR_NULL_HANDLE= and returns that sentinel.
+- The destroy calls return nothing. Destroying =NULL= or a live handle
+  clears =gpr_last_status()= and =gpr_last_error()= to =GPR_SUCCESS=,
+  while preserving a pending =GPR_ERR_ORACLE= during cleanup. Destroying a
+  handle that is not live frees nothing and sets =GPR_ERR_INVALID_ARG= in
+  =gpr_last_status()=.
 
 =GPR_ERR_NOT_CONVERGED= is defined so that a caller can switch on it;
 the library never returns it today. =gpr_status_name(status)= gives the
@@ -1085,6 +1097,16 @@ The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
 The Julia package pins minor 17. The R package and the Rust crate check the
 library against the header version they were built with.
+
+Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function
+(=gpr_atoms_destroy=, =gpr_model_destroy=, =gpr_potential_destroy=,
+=gpr_neb_result_destroy=, =gpr_bq_destroy=) and every =NULL= call to a
+=usable_or_null= accessor now clears =gpr_last_status()= and
+=gpr_last_error()= to =GPR_SUCCESS= instead of leaving prior non-oracle error
+state behind, while all five destroy calls preserve a pending
+=GPR_ERR_ORACLE= during cleanup and successful live-handle accessors leave
+any existing error state intact. No symbols or struct layouts changed, so
+=GPR_C_ABI_MINOR= remains 17.
 
 ** Building against the library
 
