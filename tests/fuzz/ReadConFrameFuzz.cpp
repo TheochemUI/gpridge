@@ -9,8 +9,8 @@
 //        0  one declared atom and a null atom pointer
 //        1  an atom count whose 3N does not fit in int
 //        2  zero atoms
-//        3  one or two atoms filled from the remaining bytes
-//        4  one atom with out-of-range atomic_number and atom_id
+//        3  one atom with out-of-range atomic_number and atom_id
+//        4  one or two atoms filled from the remaining bytes
 //   1  the remaining bytes are a file for rkr_read_first_frame, and a
 //      parsed frame is handed to loadAtomsConfigurationFromFrame.
 //
