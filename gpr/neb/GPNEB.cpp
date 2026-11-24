@@ -9029,16 +9029,22 @@ int bestEvaluatedSaddleCandidate(const NEBPath& path)
     return best;
 }
 
-bool admitRecoveryGrowthObservation(ActiveLearningSession& session,
-                                    const policy::TrainingPolicy* policy,
-                                    int image_index,
-                                    const Eigen::VectorXd& positions,
-                                    double energy,
-                                    const Eigen::VectorXd& gradient)
+bool admitRecoveryGrowthObservation(
+    ActiveLearningSession& session, const policy::TrainingPolicy* policy,
+    int image_index, const Eigen::VectorXd& positions, double energy,
+    const Eigen::VectorXd& gradient, bool retained_this_outer_step)
 {
     session.appendCurrentChainObservation(image_index, positions, energy,
                                           gradient);
-    return policy != nullptr && session.retainTrainingRowsForPolicy(*policy);
+    if (policy == nullptr) return false;
+    // The outer step's retention already ran on this observation. The policy
+    // is not asked again, and the revision is marked so the refit does not
+    // ask in its place.
+    if (retained_this_outer_step) {
+        session.markCurrentTrainingRevisionRetainedByPolicy(policy);
+        return false;
+    }
+    return session.retainTrainingRowsForPolicy(*policy);
 }
 
 }  // namespace detail
@@ -14759,6 +14765,7 @@ GPNEBResult runGpOieNeb(
                 oracle_indices, oracle_positions_batch,
                 oracle_off_path_position, oracle_context_batch);
         bool pruned_in_outer = false;
+        bool recovery_row_retained_in_outer = false;
         if (!oracle_positions_batch.empty()) {
             if (wallClockReached()) break;
             (void)detail::publishOracleSessionPathCheckpoint(config, path);
@@ -15078,9 +15085,14 @@ GPNEBResult runGpOieNeb(
                 detail::throwIfOracleSessionRestartRequested(
                     config.oracle_session_restart_requested);
             }
-            if (config.training_policy != nullptr)
+            if (config.training_policy != nullptr) {
+                recovery_row_retained_in_outer =
+                    recovery_growth_trial.measured &&
+                    detail::hasPosition(training_obs,
+                                        recovery_growth_trial.positions);
                 pruned_in_outer = retainTrainingObservation(
                     *config.training_policy, training_obs, gp, session);
+            }
         }
 
         // The inner loop already kept this drift. The oracle gradient at
@@ -15153,7 +15165,8 @@ GPNEBResult runGpOieNeb(
                             *session, config.training_policy, fixed_image,
                             recovery_growth_trial.positions,
                             recovery_growth_trial.energy,
-                            recovery_growth_trial.gradient) ||
+                            recovery_growth_trial.gradient,
+                            recovery_row_retained_in_outer) ||
                         pruned_in_outer;
                 }
                 (void)recovery_stencil_anchor.reanchor(path, fixed_image_lease);
