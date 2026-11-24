@@ -126,3 +126,28 @@ TEST(PriorFreeInverse, CompiledBackendAgreesWithThePredicate)
     else
         EXPECT_TRUE(replicated);
 }
+
+TEST(PriorFreeInverse, TraceFactorGuardRejectsNonCholeskyPriorFreeAndStale)
+{
+    EXPECT_TRUE(gpr::useDenseFactorForTrace(
+        /*prior_free_inverse=*/false, /*use_hssvd_gradient=*/false,
+        /*distributed_factor=*/false, 4, 4, 4));
+    EXPECT_FALSE(gpr::useDenseFactorForTrace(
+        /*prior_free_inverse=*/true, /*use_hssvd_gradient=*/false,
+        /*distributed_factor=*/false, 4, 4, 4));
+    EXPECT_FALSE(gpr::useDenseFactorForTrace(
+        /*prior_free_inverse=*/false, /*use_hssvd_gradient=*/true,
+        /*distributed_factor=*/false, 4, 4, 4));
+    EXPECT_FALSE(gpr::useDenseFactorForTrace(
+        /*prior_free_inverse=*/false, /*use_hssvd_gradient=*/false,
+        /*distributed_factor=*/true, 4, 4, 4));
+    EXPECT_FALSE(gpr::useDenseFactorForTrace(
+        /*prior_free_inverse=*/false, /*use_hssvd_gradient=*/false,
+        /*distributed_factor=*/false, 0, 0, 4));
+    EXPECT_FALSE(gpr::useDenseFactorForTrace(
+        /*prior_free_inverse=*/false, /*use_hssvd_gradient=*/false,
+        /*distributed_factor=*/false, 3, 3, 4));
+    EXPECT_FALSE(gpr::useDenseFactorForTrace(
+        /*prior_free_inverse=*/false, /*use_hssvd_gradient=*/false,
+        /*distributed_factor=*/false, 0, 0, 0));
+}

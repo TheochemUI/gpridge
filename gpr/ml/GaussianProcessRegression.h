@@ -2714,6 +2714,11 @@ public:
     {
         return hssvd_objective_trace_inv_noise_;
     }
+    [[nodiscard]] const StructuredPermutation& trainingPermutationForTesting()
+        const noexcept
+    {
+        return training_permutation_;
+    }
     [[nodiscard]] bool hssvdObjectiveUsesDirectInverseForTesting()
         const noexcept
     {
