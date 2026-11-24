@@ -8303,10 +8303,9 @@ int liveOracleCalls(const GPNEBResult& result)
 void noteNebPolicyProgress(ActiveLearningSession* session, int iteration,
                            const GPNEBResult& result, int training_size)
 {
-    if (session == nullptr || session->policy_context == nullptr) return;
-    policy::publishPolicyProgress(session->policy_context, iteration,
-                                  liveOracleCalls(result),
-                                  result.hyperparameter_refits, training_size);
+    if (session == nullptr) return;
+    session->publishPolicyProgress(iteration, liveOracleCalls(result),
+                                   result.hyperparameter_refits, training_size);
 }
 
 double probeEnergyVariance(GaussianProcessRegression& gp,
@@ -8362,7 +8361,7 @@ void filterAcquisitionBatch(
         state.n_coords = static_cast<int>(positions[i].size());
         state.image_index = i < indices.size() ? indices[i] : -1;
         state.gp = &model;
-        if (config.training_policy->should_call_oracle(state))
+        if (policy::consensusShouldCallOracle(*config.training_policy, state))
             keep.push_back(static_cast<int>(i));
     }
     if (keep.size() == positions.size()) return;
@@ -8394,56 +8393,65 @@ bool policyAdmitsRow(const policy::TrainingPolicy& policy,
     for (Eigen::Index row = 0; row < training.R.rows(); ++row)
         current.emplace_back(training.R.row(row).transpose());
     const std::vector<int> indices =
-        policy.select_training_points({candidate}, current);
+        policy::consensusSelectTrainingPoints(policy, {candidate}, current);
     return policy::admitsFirstCandidate(indices);
 }
 
-void retainTrainingObservation(const policy::TrainingPolicy& policy,
+bool retainTrainingObservation(const policy::TrainingPolicy& policy,
                                gpr::Observation& training,
+                               GaussianProcessRegression& gp,
                                ActiveLearningSession* session)
 {
     if (session != nullptr) {
-        session->retainTrainingRowsForPolicy(policy);
-        return;
+        return session->retainTrainingRowsForPolicy(policy);
     }
     const int n = static_cast<int>(training.R.rows());
-    if (n == 0) return;
+    if (n == 0) return false;
     std::vector<Eigen::VectorXd> rows;
     rows.reserve(static_cast<std::size_t>(n));
     for (Eigen::Index row = 0; row < training.R.rows(); ++row)
         rows.emplace_back(training.R.row(row).transpose());
-    const std::vector<int> keep = policy.retain_training_rows(rows);
-    if (policy::indexListIsIdentity(keep, n)) return;
+    const std::vector<int> keep =
+        policy::consensusRetainTrainingRows(policy, rows);
+    const std::vector<int> accepted =
+        policy::canonicalizeRetainedIndices(keep, n);
+    if (policy::indexListIsIdentity(accepted, n)) return false;
     gpr::Observation next;
-    const Eigen::Index kept = static_cast<Eigen::Index>(keep.size());
+    const Eigen::Index kept = static_cast<Eigen::Index>(accepted.size());
     const Eigen::Index dof = training.R.cols();
     next.R.resize(kept, dof);
     next.E.resize(kept, training.E.cols() > 0 ? training.E.cols() : 1);
     next.G.resize(kept, training.G.cols() > 0 ? training.G.cols() : dof);
-    Eigen::Index out = 0;
-    for (const int index: keep) {
-        if (index < 0 || index >= n) continue;
-        const Eigen::Index row = index;
+    for (Eigen::Index out = 0; out < kept; ++out) {
+        const Eigen::Index row = accepted[static_cast<std::size_t>(out)];
         next.R.row(out) = training.R.row(row);
         if (training.E.rows() > row) next.E.row(out) = training.E.row(row);
         if (training.G.rows() > row) next.G.row(out) = training.G.row(row);
-        ++out;
-    }
-    if (out != kept) {
-        next.R.conservativeResize(out, dof);
-        next.E.conservativeResize(out, next.E.cols());
-        next.G.conservativeResize(out, next.G.cols());
     }
     training = std::move(next);
+    const bool had_model =
+        gp.isDecomposedSuccessfully() || gp.hasBeenOptimized();
+    gp.clearModeRefitHint();
+    gp.invalidateTrainingFactorCache();
+    if (had_model && training.R.rows() > 0) {
+        gp.updateModelWithFullData(training);
+    }
+    return true;
 }
 
 bool optimizeUnlessPolicy(GaussianProcessRegression& gp,
                           const gpr::Observation& training,
                           const AtomsConfiguration& atoms, bool reinit,
                           const GPNEBConfig& config, int iteration,
-                          const GPNEBResult& result)
+                          const GPNEBResult& result,
+                          bool pruned_in_outer = false)
 {
     if (config.training_policy != nullptr) {
+        const bool unseeded =
+            !gp.isDecomposedSuccessfully() && !gp.hasBeenOptimized();
+        if (unseeded && training.R.rows() > 0) {
+            gp.setHyperparameters(training, atoms, reinit, reinit, reinit);
+        }
         policy::SearchState state;
         state.kind = config.training_search_kind;
         state.iteration = iteration;
@@ -8453,20 +8461,36 @@ bool optimizeUnlessPolicy(GaussianProcessRegression& gp,
         state.engine_would_retrain = true;
         state.engine_would_rebuild_factor = true;
         state.gp = &gp;
-        if (!config.training_policy->should_retrain_hyperparameters(state)) {
-            // setHyperparameters would reseed. Keep the theta the policy
-            // just read and factor the rows that remain. A prune is not
-            // a suffix, so the append path is not used here.
-            const Eigen::VectorXd theta = gp.packInlaHyperparameters();
-            const double noise = gp.likelihoodNoiseVariance();
-            if (theta.size() > 0) gp.setParameters(theta);
-            if (training.R.rows() > 0 && noise > 0.0) {
-                (void)gp.setLikelihoodNoiseVariance(noise, training);
-            } else if (training.R.rows() > 0) {
-                gp.updateModelWithFullData(training);
+        if (!policy::consensusShouldRetrainHyperparameters(
+                *config.training_policy, state)) {
+            const bool rebuild = policy::consensusShouldRebuildFactor(
+                *config.training_policy, state);
+            gp.clearModeRefitHint();
+            if (training.R.rows() == 0) {
+                gp.invalidateTrainingFactorCache();
+                return false;
             }
+            if (pruned_in_outer && !config.attach_manifold_chart &&
+                gp.isDecomposedSuccessfully()) {
+                return false;
+            }
+            if (!rebuild && gp.trainingFactorAppendable(training.R.rows())) {
+                gp.updateModelWithFullData(training);
+                return false;
+            }
+            if (rebuild) gp.invalidateTrainingFactorCache();
+            gp.updateModelWithFullData(training);
             return false;
         }
+        if (training.R.rows() == 0) {
+            gp.invalidateTrainingFactorCache();
+            return false;
+        }
+        if (!unseeded) {
+            gp.setHyperparameters(training, atoms, reinit, reinit, reinit);
+        }
+        gp.optimize(training);
+        return true;
     }
     gp.setHyperparameters(training, atoms, reinit, reinit, reinit);
     gp.optimize(training);
@@ -9438,29 +9462,6 @@ void resolvePendingFixedPointCampaign(
         }
     }
 }
-struct NebPolicyContextGuard {
-    ActiveLearningSession* session = nullptr;
-    policy::PolicyContext context;
-
-    NebPolicyContextGuard(ActiveLearningSession* owner,
-                          const GPNEBConfig& config)
-    {
-        if (owner == nullptr || config.training_policy == nullptr) return;
-        context.policy = config.training_policy;
-        context.kind = config.training_search_kind;
-        session = owner;
-        session->policy_context = &context;
-    }
-
-    ~NebPolicyContextGuard()
-    {
-        if (session != nullptr) session->policy_context = nullptr;
-    }
-
-    NebPolicyContextGuard(const NebPolicyContextGuard&) = delete;
-    NebPolicyContextGuard& operator=(const NebPolicyContextGuard&) = delete;
-};
-
 // The GP-OIE driver: the outer acquisition loop, the inner GP relaxation, the
 // climbing-image certification and the hook protocol. It shares nothing with
 // the standard and AIE branches beyond the initial path and the values threaded
@@ -9475,9 +9476,11 @@ GPNEBResult runGpOieNeb(
     std::vector<double>& anchor_true_force_profile,
     double anchor_true_max_force,
     const std::vector<Eigen::VectorXd>& ceiling_witness_positions,
-    bool ci_active, double connecting_path_energy_ceiling)
+    bool ci_active, double connecting_path_energy_ceiling,
+    bool had_preexisting_session_rows)
 {
-    NebPolicyContextGuard policy_guard(session, config);
+    ActiveLearningSession::PolicyScope policy_scope(
+        session, config.training_policy, config.training_search_kind);
     // Routing: if the caller supplied an ActiveLearningSession,
     // use its gp / training_obs / atoms_config (shared across NEB
     // + Dimer phases). Otherwise allocate local stack copies and
@@ -9998,6 +10001,10 @@ GPNEBResult runGpOieNeb(
                               static_cast<int>(training_obs.R.rows()));
     bool initial_hyperparameters_refit = true;
     if (session) {
+        if (config.training_policy != nullptr &&
+            !had_preexisting_session_rows) {
+            session->retainTrainingRowsForPolicy(*config.training_policy);
+        }
         initial_hyperparameters_refit = session->refitGP(cold_start);
         // Amplitude is owned by the hyperparameter objective; early
         // training sets can have near-duplicate energies, so a MAD clamp
@@ -14739,6 +14746,7 @@ GPNEBResult runGpOieNeb(
                 config, gp, session, outer, result, training_obs,
                 oracle_indices, oracle_positions_batch,
                 oracle_off_path_position, oracle_context_batch);
+        bool pruned_in_outer = false;
         if (!oracle_positions_batch.empty()) {
             if (wallClockReached()) break;
             (void)detail::publishOracleSessionPathCheckpoint(config, path);
@@ -15059,8 +15067,8 @@ GPNEBResult runGpOieNeb(
                     config.oracle_session_restart_requested);
             }
             if (config.training_policy != nullptr)
-                retainTrainingObservation(*config.training_policy, training_obs,
-                                          session);
+                pruned_in_outer = retainTrainingObservation(
+                    *config.training_policy, training_obs, gp, session);
         }
 
         // The inner loop already kept this drift. The oracle gradient at
@@ -15132,6 +15140,12 @@ GPNEBResult runGpOieNeb(
                         fixed_image, recovery_growth_trial.positions,
                         recovery_growth_trial.energy,
                         recovery_growth_trial.gradient);
+                    if (config.training_policy != nullptr) {
+                        pruned_in_outer = retainTrainingObservation(
+                                              *config.training_policy,
+                                              training_obs, gp, session) ||
+                                          pruned_in_outer;
+                    }
                 }
                 (void)recovery_stencil_anchor.reanchor(path, fixed_image_lease);
                 band_stepper.reset();
@@ -15330,7 +15344,8 @@ GPNEBResult runGpOieNeb(
         bool conditioned_consistent_rows = false;
         if (config.active_posterior_refits) {
             gp.clearModeRefitHint();
-            if (!reinit_hyperparams && refit_oracle_batch.R.rows() > 0) {
+            if (!reinit_hyperparams && !pruned_in_outer &&
+                refit_oracle_batch.R.rows() > 0) {
                 const auto force_norm =
                     path.convergenceForceNorm(refit_oracle_batch.R.cols());
                 // The kernel parameters are held only when the prediction
@@ -15389,21 +15404,63 @@ GPNEBResult runGpOieNeb(
                 ++result.fixed_theta_refreshes;
             } else if (config.active_posterior_refits) {
                 const bool refit =
-                    session ? session->refitGP(reinit_hyperparams)
-                            : optimizeUnlessPolicy(
-                                  gp, training_obs, atoms_config,
-                                  reinit_hyperparams, config, outer, result);
+                    session
+                        ? session->refitGP(reinit_hyperparams)
+                        : optimizeUnlessPolicy(gp, training_obs, atoms_config,
+                                               reinit_hyperparams, config,
+                                               outer, result, pruned_in_outer);
                 if (refit)
                     ++result.hyperparameter_refits;
                 else
                     ++result.fixed_theta_refreshes;
             } else if (fixed_theta_refresh) {
+                bool count_as_refit = false;
                 if (session) {
                     session->refreshCovarianceCache();
+                } else if (config.training_policy != nullptr) {
+                    policy::SearchState state;
+                    state.kind = config.training_search_kind;
+                    state.iteration = outer;
+                    state.oracle_calls = liveOracleCalls(result);
+                    state.training_size =
+                        static_cast<int>(training_obs.R.rows());
+                    state.hyperparameter_refits = result.hyperparameter_refits;
+                    state.engine_would_retrain = false;
+                    state.engine_would_rebuild_factor =
+                        !pruned_in_outer &&
+                        !gp.trainingFactorAppendable(training_obs.R.rows());
+                    state.gp = &gp;
+                    if (policy::consensusShouldRetrainHyperparameters(
+                            *config.training_policy, state)) {
+                        if (training_obs.R.rows() == 0) {
+                            gp.invalidateTrainingFactorCache();
+                        } else {
+                            gp.setHyperparameters(
+                                training_obs, atoms_config, reinit_hyperparams,
+                                reinit_hyperparams, reinit_hyperparams);
+                            gp.optimize(training_obs);
+                            count_as_refit = true;
+                        }
+                    } else {
+                        const bool rebuild =
+                            policy::consensusShouldRebuildFactor(
+                                *config.training_policy, state);
+                        if (training_obs.R.rows() == 0) {
+                            gp.invalidateTrainingFactorCache();
+                        } else if (!(pruned_in_outer &&
+                                     !config.attach_manifold_chart &&
+                                     gp.isDecomposedSuccessfully())) {
+                            if (rebuild) gp.invalidateTrainingFactorCache();
+                            gp.updateModelWithFullData(training_obs);
+                        }
+                    }
                 } else {
                     gp.updateModelWithFullData(training_obs);
                 }
-                ++result.fixed_theta_refreshes;
+                if (count_as_refit)
+                    ++result.hyperparameter_refits;
+                else
+                    ++result.fixed_theta_refreshes;
             } else {
                 bool count_as_hyperparameter_refit = true;
                 if (session) {
@@ -15432,7 +15489,7 @@ GPNEBResult runGpOieNeb(
                 } else {
                     count_as_hyperparameter_refit = optimizeUnlessPolicy(
                         gp, training_obs, atoms_config, reinit_hyperparams,
-                        config, outer, result);
+                        config, outer, result, pruned_in_outer);
                 }
                 if (count_as_hyperparameter_refit)
                     ++result.hyperparameter_refits;
@@ -19827,6 +19884,8 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
     bool ci_active = false;
+    const bool had_preexisting_session_rows =
+        session != nullptr && session->training_obs.R.rows() > 0;
 
     try {
     // Evaluate endpoints (always needed) - parallelized to avoid
@@ -20064,11 +20123,11 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
         return finished;
     }
     if (isGpOieMode(config.mode) && config.gp_setup) {
-        return runGpOieNeb(oracle, config, session, path_ptr, path, result,
-                           oracle_force_progress, anchor_positions,
-                           anchor_true_force_profile, anchor_true_max_force,
-                           ceiling_witness_positions, ci_active,
-                           connecting_path_energy_ceiling);
+        return runGpOieNeb(
+            oracle, config, session, path_ptr, path, result,
+            oracle_force_progress, anchor_positions, anchor_true_force_profile,
+            anchor_true_max_force, ceiling_witness_positions, ci_active,
+            connecting_path_energy_ceiling, had_preexisting_session_rows);
     }
     // ------------------------------------------------------------------
     // Standard / AIE / OIE branches.

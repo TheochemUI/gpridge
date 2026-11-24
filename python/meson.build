@@ -64,7 +64,7 @@ nanobind_dep = declare_dependency(
     dependencies: py.dependency(),
 )
 
-py.extension_module(
+gpr_py_core = py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
     dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps],

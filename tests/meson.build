@@ -1789,6 +1789,43 @@ if linalg_backend in ['scalapack', 'slate']
             is_parallel: false,
         )
     endforeach
+
+    policy_mpi_test_exe = executable(
+        'test_training_policy_mpi',
+        sources: files('gpr/policy/PolicyMpiTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    foreach ranks : ['1', '2', '4']
+        test(
+            'test_training_policy_mpi_np' + ranks,
+            mpiexec,
+            args: ['-np', ranks, '--oversubscribe', policy_mpi_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endforeach
+    policy_mpi_py = find_program('python3', required: false)
+    if policy_mpi_py.found()
+        test(
+            'test_training_policy_mpi_cross_ranks',
+            policy_mpi_py,
+            args: [
+                meson.project_source_root() / 'scripts/verify_mpi_policy_bit_identity.py',
+                mpiexec.full_path(),
+                policy_mpi_test_exe.full_path(),
+            ],
+            depends: [policy_mpi_test_exe],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 240,
+            is_parallel: false,
+        )
+    endif
 endif
 
 executable(
@@ -2345,6 +2382,55 @@ test(
     env: test_env,
     timeout: 180,
 )
+
+py_meson_runner = meson.project_source_root() / 'scripts/run_python_with_build_package.py'
+if get_option('with_python')
+    test(
+        'test_training_policy_python',
+        py,
+        args: [
+            py_meson_runner,
+            '--build-dir',
+            meson.project_build_root(),
+            '--source-dir',
+            meson.project_source_root(),
+            '--require-extension',
+            '--',
+            '@PYTHON@',
+            '-m',
+            'pytest',
+            meson.project_source_root() / 'python/tests/test_training_policy.py',
+        ],
+        depends: [libgpr_optim, gpr_py_core],
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 180,
+    )
+else
+    py3_prog = find_program('python3', required: false)
+    if py3_prog.found()
+        test(
+            'test_training_policy_python',
+            py3_prog,
+            args: [
+                py_meson_runner,
+                '--build-dir',
+                meson.project_build_root(),
+                '--source-dir',
+                meson.project_source_root(),
+                '--',
+                '@PYTHON@',
+                '-m',
+                'pytest',
+                meson.project_source_root() / 'python/tests/test_training_policy.py',
+            ],
+            depends: [libgpr_optim],
+            workdir: meson.project_source_root(),
+            env: test_env,
+            timeout: 180,
+        )
+    endif
+endif
 
 nlml_hvp_test = executable(
     'test_nlml_hessian_vector',

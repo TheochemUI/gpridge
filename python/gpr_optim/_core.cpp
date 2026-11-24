@@ -310,22 +310,42 @@ public:
     }
   }
 
+  void disarm_for_interpreter_shutdown() noexcept { (void)policy_.release(); }
+
 private:
   nb::object policy_;
 };
 
-// The dimer can drop this owner from execute(), which releases the GIL.
-// Destroying the nb::object there needs the GIL back first.
+[[nodiscard]] inline bool python_runtime_is_finalizing() noexcept {
+#if PY_VERSION_HEX >= 0x030D0000
+  return Py_IsFinalizing() != 0;
+#else
+  return _Py_IsFinalizing() != 0;
+#endif
+}
+
+// The dimer can drop this owner from execute(), which releases the GIL, or
+// during/after interpreter finalization (module GC or C++ static teardown).
 struct ReleasePythonPolicy {
-  void operator()(const gpr::policy::TrainingPolicy *policy) const noexcept {
+  void operator()(PythonTrainingPolicy *policy) const noexcept {
     if (policy == nullptr)
       return;
-    if (Py_IsInitialized()) {
-      nb::gil_scoped_acquire gil;
+    if (!Py_IsInitialized()) {
+      policy->disarm_for_interpreter_shutdown();
       delete policy;
-    } else {
-      delete policy;
+      return;
     }
+    if (PyGILState_Check() != 0) {
+      delete policy;
+      return;
+    }
+    if (python_runtime_is_finalizing()) {
+      policy->disarm_for_interpreter_shutdown();
+      delete policy;
+      return;
+    }
+    nb::gil_scoped_acquire gil;
+    delete policy;
   }
 };
 
@@ -1667,6 +1687,22 @@ NB_MODULE(_core, m) {
       "dimer"_a,
       "Test helper: drop the dimer's training policy while the GIL is "
       "released.");
+  m.def(
+      "_stash_training_policy_for_atexit",
+      [](nb::object policy) {
+        static std::shared_ptr<const gpr::policy::TrainingPolicy> atexit_slot;
+        if (policy.is_none()) {
+          atexit_slot.reset();
+          return;
+        }
+        auto owned = std::shared_ptr<PythonTrainingPolicy>(
+            new PythonTrainingPolicy(policy), ReleasePythonPolicy{});
+        atexit_slot = std::shared_ptr<const gpr::policy::TrainingPolicy>(
+            std::move(owned));
+      },
+      "policy"_a.none(),
+      "Test helper: hold a PythonTrainingPolicy in a C++ static slot so its "
+      "ReleasePythonPolicy deleter runs after Py_FinalizeEx at process exit.");
 
   // --- AtomicDimer ---
   nb::class_<atmd::AtomicDimer>(
@@ -1725,7 +1761,7 @@ NB_MODULE(_core, m) {
                 std::shared_ptr<const gpr::policy::TrainingPolicy>(
                     std::move(owned)));
           },
-          "policy"_a,
+          "policy"_a.none(),
           "Training policy for execute(). None restores the engine's "
           "decisions. The dimer keeps the policy alive until the next call.")
       .def("get_final_gradient_at_mid_point",
@@ -4463,6 +4499,8 @@ NB_MODULE(_core, m) {
               &gpr::optim::MinimizationConfig::max_training_points)
       .def_rw("fps_history", &gpr::optim::MinimizationConfig::fps_history)
       .def_rw("jitter_sigma2", &gpr::optim::MinimizationConfig::jitter_sigma2)
+      .def_rw("use_hssvd_solver",
+              &gpr::optim::MinimizationConfig::use_hssvd_solver)
       .def_rw("verbose", &gpr::optim::MinimizationConfig::verbose)
       .def_rw("seed", &gpr::optim::MinimizationConfig::seed);
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <random>
 
 #include "../auxiliary/AdditionalFunctionality.h"
@@ -37,18 +38,25 @@ void retainRows(const policy::TrainingPolicy& policy,
                 std::vector<double>& energies,
                 std::vector<Eigen::VectorXd>& gradients)
 {
-    const std::vector<int> keep = policy.retain_training_rows(positions);
-    if (policy::indexListIsIdentity(keep, static_cast<int>(positions.size()))) {
+    const int n = static_cast<int>(positions.size());
+    if (n == 0) return;
+    const std::vector<int> keep =
+        policy::consensusRetainTrainingRows(policy, positions);
+    if (policy::indexListIsIdentity(keep, n)) {
+        return;
+    }
+    const std::vector<int> accepted =
+        policy::canonicalizeRetainedIndices(keep, n);
+    if (policy::indexListIsIdentity(accepted, n)) {
         return;
     }
     std::vector<Eigen::VectorXd> next_positions;
     std::vector<double> next_energies;
     std::vector<Eigen::VectorXd> next_gradients;
-    next_positions.reserve(keep.size());
-    next_energies.reserve(keep.size());
-    next_gradients.reserve(keep.size());
-    for (const int index: keep) {
-        if (index < 0 || index >= static_cast<int>(positions.size())) continue;
+    next_positions.reserve(accepted.size());
+    next_energies.reserve(accepted.size());
+    next_gradients.reserve(accepted.size());
+    for (const int index: accepted) {
         const std::size_t row = static_cast<std::size_t>(index);
         next_positions.push_back(positions[row]);
         next_energies.push_back(energies[row]);
@@ -76,6 +84,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     std::vector<Eigen::VectorXd> train_G;
     int hyperparameter_refits = 0;
     Eigen::VectorXd frozen_theta;
+    std::unique_ptr<GaussianProcessRegression> policy_gp;
     GaussianProcessRegression* active_gp = nullptr;
 
     // Every attempted evaluation counts toward max_oracle_calls, finite or
@@ -109,11 +118,11 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             state.positions = x.data();
             state.n_coords = d;
             state.gp = active_gp;
-            return policy->should_call_oracle(state);
+            return policy::consensusShouldCallOracle(*policy, state);
         };
     const auto admit = [&](const Eigen::VectorXd& x, double energy,
                            const Eigen::VectorXd& gradient, bool engine_would) {
-        if (!engine_would) return;
+        if (!engine_would) return false;
         bool add = true;
         if (policy != nullptr) {
             policy::CandidatePoint candidate;
@@ -121,7 +130,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             candidate.energy = energy;
             candidate.gradient = gradient;
             const std::vector<int> indices =
-                policy->select_training_points({candidate}, train_R);
+                policy::consensusSelectTrainingPoints(*policy, {candidate},
+                                                      train_R);
             add = policy::admitsFirstCandidate(indices);
         }
         if (add) {
@@ -129,15 +139,16 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             train_E.push_back(energy);
             train_G.push_back(gradient);
         }
-        if (policy != nullptr) retainRows(*policy, train_R, train_E, train_G);
+        return true;
     };
 
     // Step 1: Initial oracle evaluations
+    bool initial_admitted = false;
     if (allow_call(policy::OracleRole::InitialDesign, x_init,
                    std::numeric_limits<double>::quiet_NaN(),
                    std::numeric_limits<double>::infinity(), false, false)) {
         auto [e_init, g_init] = measure(x_init);
-        admit(x_init, e_init, g_init, true);
+        initial_admitted = admit(x_init, e_init, g_init, true);
         result.energy_trajectory.push_back(e_init);
         result.e_final = e_init;
         result.g_final = g_init;
@@ -164,7 +175,7 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         }
         auto [e_p, g_p] = measure(x_p);
         if (std::isfinite(e_p)) {
-            admit(x_p, e_p, g_p, true);
+            initial_admitted = admit(x_p, e_p, g_p, true) || initial_admitted;
             if (e_p < best_observed_energy) {
                 best_observed_energy = e_p;
                 result.x_final = x_p;
@@ -174,6 +185,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 best_observed_g = g_p;
             }
         }
+    }
+    if (policy != nullptr && initial_admitted) {
+        retainRows(*policy, train_R, train_E, train_G);
     }
 
     Eigen::VectorXd x_curr = x_init;
@@ -201,8 +215,6 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         }
 
         // Train GP
-        GaussianProcessRegression gp;
-        active_gp = &gp;
         InputParameters params;
         params.gp_sigma2.value = 1e-8;
         params.jitter_sigma2.value = config.jitter_sigma2;
@@ -218,12 +230,23 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         params.tolerance_sol.value = 1e-4;
         params.report_level.value = config.verbose ? 1 : 0;
 
-        gp.initialize(params, atoms_config);
-        gp.setHyperparameters(obs, atoms_config);
+        GaussianProcessRegression local_gp;
+        GaussianProcessRegression* gp_ptr = &local_gp;
         if (policy == nullptr) {
-            gp.optimize(obs);
+            local_gp.initialize(params, atoms_config);
+            local_gp.setHssvdBackend(config.use_hssvd_solver);
+            local_gp.setHyperparameters(obs, atoms_config);
+            local_gp.optimize(obs);
             ++hyperparameter_refits;
+            active_gp = &local_gp;
         } else {
+            const bool created_now = (policy_gp == nullptr);
+            if (created_now) {
+                policy_gp = std::make_unique<GaussianProcessRegression>();
+                policy_gp->initialize(params, atoms_config);
+                policy_gp->setHssvdBackend(config.use_hssvd_solver);
+                policy_gp->setHyperparameters(obs, atoms_config);
+            }
             policy::SearchState state;
             state.kind = policy::SearchKind::Minimize;
             state.iteration = outer;
@@ -232,23 +255,42 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             state.hyperparameter_refits = hyperparameter_refits;
             state.engine_would_retrain = true;
             state.engine_would_rebuild_factor = true;
-            state.gp = &gp;
-            const bool retrain = policy->should_retrain_hyperparameters(state);
+            state.gp = policy_gp.get();
+            const bool retrain =
+                policy::consensusShouldRetrainHyperparameters(*policy, state);
             if (retrain) {
-                gp.optimize(obs);
-                ++hyperparameter_refits;
-                frozen_theta = gp.packInlaHyperparameters();
-            } else {
-                const Eigen::VectorXd seeded = gp.packInlaHyperparameters();
-                if (frozen_theta.size() > 0 &&
-                    frozen_theta.size() == seeded.size()) {
-                    gp.setParameters(frozen_theta);
-                } else {
-                    frozen_theta = seeded;
+                if (!created_now) {
+                    policy_gp = std::make_unique<GaussianProcessRegression>();
+                    policy_gp->initialize(params, atoms_config);
+                    policy_gp->setHssvdBackend(config.use_hssvd_solver);
+                    policy_gp->setHyperparameters(obs, atoms_config);
                 }
-                gp.updateModelWithFullData(obs);
+                policy_gp->optimize(obs);
+                ++hyperparameter_refits;
+                frozen_theta = policy_gp->packInlaHyperparameters();
+            } else {
+                const bool rebuild =
+                    policy::consensusShouldRebuildFactor(*policy, state);
+                if (!rebuild &&
+                    policy_gp->trainingFactorAppendable(obs.R.rows())) {
+                    policy_gp->updateModelWithFullData(obs);
+                } else {
+                    if (rebuild) policy_gp->invalidateTrainingFactorCache();
+                    const Eigen::VectorXd current_theta =
+                        policy_gp->packInlaHyperparameters();
+                    if (frozen_theta.size() > 0 &&
+                        frozen_theta.size() == current_theta.size()) {
+                        policy_gp->setParameters(frozen_theta);
+                    } else {
+                        frozen_theta = current_theta;
+                    }
+                    policy_gp->updateModelWithFullData(obs);
+                }
             }
+            gp_ptr = policy_gp.get();
+            active_gp = gp_ptr;
         }
+        GaussianProcessRegression& gp = *gp_ptr;
 
         // Step on GP surface: predict at current position
         Observation query;
@@ -270,6 +312,13 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         // The surrogate gradient only proposes a stop. Convergence, x_final,
         // e_final and g_final are the oracle's values at x_curr; a measured
         // gradient above the tolerance becomes the step direction.
+        bool outer_admitted = false;
+        const auto flush_outer_retain = [&]() {
+            if (policy != nullptr && outer_admitted) {
+                retainRows(*policy, train_R, train_E, train_G);
+                outer_admitted = false;
+            }
+        };
         if (g_norm < config.conv_tol) {
             const auto held = std::find_if(
                 train_R.begin(), train_R.end(), [&](const Eigen::VectorXd& x) {
@@ -295,7 +344,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 e_true = measured.first;
                 g_true = measured.second;
                 if (!std::isfinite(e_true) || !g_true.allFinite()) break;
-                admit(x_curr, e_true, g_true, true);
+                outer_admitted =
+                    admit(x_curr, e_true, g_true, true) || outer_admitted;
                 result.energy_trajectory.push_back(e_true);
                 if (e_true <= best_observed_energy) {
                     best_observed_energy = e_true;
@@ -304,11 +354,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 }
             }
             if (g_true.norm() < config.conv_tol) {
-            result.converged = true;
+                flush_outer_retain();
+                result.converged = true;
                 result.x_final = x_curr;
                 result.e_final = e_true;
                 result.g_final = g_true;
-            break;
+                break;
             }
             g_pred = g_true;
             g_norm = g_true.norm();
@@ -317,12 +368,14 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         Eigen::VectorXd x_new = x_curr;
 #ifdef USE_RGMIN
         if (!gp_stepper.step(x_new, g_pred, config.max_move, 1.0)) {
+            flush_outer_retain();
             break;
         }
 #else
         Eigen::VectorXd step = -g_pred;
         double step_norm = step.norm();
         if (!step.allFinite() || !std::isfinite(step_norm)) {
+            flush_outer_retain();
             break;
         }
         if (step_norm > config.max_move) {
@@ -343,21 +396,27 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         const double trusted_inner_radius = 0.95 * config.trust_radius;
         if (min_dist < trusted_inner_radius) {
             x_curr = x_new;
+            flush_outer_retain();
             continue;
         }
 
-        if (!budget_allows()) break;
+        if (!budget_allows()) {
+            flush_outer_retain();
+            break;
+        }
         const double variance = policy == nullptr
                                     ? std::numeric_limits<double>::quiet_NaN()
                                     : energyVarianceAt(gp, x_new);
         if (policy != nullptr &&
             !allow_call(policy::OracleRole::TrustExit, x_new, variance,
                         min_dist, false, false)) {
+            flush_outer_retain();
             continue;
         }
 
         auto [e_new, g_new] = measure(x_new);
-        admit(x_new, e_new, g_new, true);
+        outer_admitted = admit(x_new, e_new, g_new, true) || outer_admitted;
+        flush_outer_retain();
         result.energy_trajectory.push_back(e_new);
 
         if (e_new <= best_observed_energy) {
