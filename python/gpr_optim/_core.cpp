@@ -5494,7 +5494,7 @@ NB_MODULE(_core, m) {
             return nb::make_tuple(report.summary.calibration_scale, scores);
           },
           "nominal_probability"_a);
-=======
+
   auto make_experts_vec = [](const std::vector<double> &means,
                              const std::vector<double> &variances) {
     if (means.size() != variances.size())
