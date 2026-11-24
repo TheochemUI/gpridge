@@ -100,6 +100,11 @@ TEST(CapiFuzzRegression, DestroyNullClearsStaleStatus)
     ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
     gpr_neb_result_destroy(nullptr);
     EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_bq_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
 }
 
 TEST(CapiFuzzRegression, DestroyLiveHandleClearsStaleStatus)
@@ -124,6 +129,13 @@ TEST(CapiFuzzRegression, DestroyLiveHandleClearsStaleStatus)
     (void)gpr_model_init(nullptr, nullptr, nullptr);
     ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
     gpr_potential_destroy(potential);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    gpr_bq_t bq = gpr_bq_create(nullptr);
+    ASSERT_NE(bq, nullptr);
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_bq_destroy(bq);
     EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
 }
 

@@ -29,6 +29,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 #include "gpr/capi/gpr_optim_c.h"
 
@@ -361,11 +362,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, std::size_t size)
                     default:
                         break;
                 }
-                const double r_initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
-                const double r_final[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+                std::vector<double> r_initial(baseline_coords, 0.0);
+                std::vector<double> r_final(baseline_coords, 0.0);
+                if (baseline_coords >= 4) {
+                    r_initial[3] = 1.2;
+                    r_final[3] = 1.4;
+                }
                 gpr_neb_t result = gpr_neb_search_gp(
                     gpr_fuzz_silent_oracle, nullptr, session.atoms, nullptr,
-                    r_initial, r_final, claimed_coords, 3, &config);
+                    r_initial.data(), r_final.data(), claimed_coords, 3,
+                    &config);
                 gpr_neb_result_destroy(result);
                 break;
             }

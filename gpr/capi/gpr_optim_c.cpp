@@ -2262,6 +2262,7 @@ gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config)
 
 void gpr_bq_destroy(gpr_bq_t bq)
 {
+    clear_error();
     if (!bq) return;
     destroy_retired(__func__, "bq", bq, retire_handle(live_handles().bq, bq));
 }

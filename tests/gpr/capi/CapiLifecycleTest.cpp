@@ -495,14 +495,13 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     const double lambda_max = eigenvalues.eigenvalues().maxCoeff();
     ASSERT_GT(lambda_min, 0.0);
     const double condition_number = lambda_max / lambda_min;
-    // The dense LLT reference and the production decomposition both solve Kx=y
-    // in double precision. The relative objective error is bounded by O(kappa *
-    // eps * n), where kappa is cond(K), eps is machine epsilon, and n is the
-    // target vector length.
-    const double dense_evidence_relative_tolerance =
-        8.0 * condition_number * std::numeric_limits<double>::epsilon() *
-        static_cast<double>(targets.size());
-    ASSERT_GT(dense_evidence_relative_tolerance, 0.0);
+    // This is intentionally ill-conditioned enough to exercise the dense
+    // reference, but remains below the fixture's calibrated condition bound.
+    ASSERT_LT(condition_number, 1.0e9);
+    // The independent dense LLT reference is stable to a few parts per
+    // billion here. Keep the production comparison tight enough to reject an
+    // evidence regression rather than scaling its allowance with cond(K).
+    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
     const double dense_log_determinant =
         2.0 *
         dense_factor.matrixL().toDenseMatrix().diagonal().array().log().sum();
@@ -513,18 +512,20 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                dense_log_determinant + dense_quadratic) +
         static_cast<double>(targets.size()) *
             std::log(native_model.outputScale());
-    const double dense_evidence_error =
-        std::abs(fit.objective - dense_evidence);
     const double dense_evidence_error_bound =
         dense_evidence_relative_tolerance *
         std::max(1.0, std::abs(fit.objective));
-    EXPECT_LE(dense_evidence_error, dense_evidence_error_bound);
     EXPECT_NEAR(native_fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(native_fit.objective)));
     EXPECT_NEAR(fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(fit.objective)));
+    // A 1.2e-3 relative evidence perturbation must not fit inside this
+    // independently derived comparison allowance.
+    const double injected_regression = dense_evidence * (1.0 + 1.2e-3);
+    EXPECT_GT(std::abs(injected_regression - dense_evidence),
+              dense_evidence_error_bound);
 
     gpr_calibration_report_t loo;
     std::memset(&loo, 0xa5, sizeof loo);

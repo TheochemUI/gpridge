@@ -2043,9 +2043,10 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
-/** @brief Destroy a potential handle. NULL is a no-op. A second call
- *  reports GPR_ERR_INVALID_ARG through gpr_last_status() and does not
- *  free the handle again. */
+/** @brief Destroy a potential handle. Destroying NULL clears the current
+ *  status and error, except that GPR_ERR_ORACLE is preserved while cleaning up
+ *  an oracle failure. A second call reports GPR_ERR_INVALID_ARG through
+ *  gpr_last_status() and does not free the handle again. */
 void gpr_potential_destroy(gpr_potential_t pot);
 
 /**
