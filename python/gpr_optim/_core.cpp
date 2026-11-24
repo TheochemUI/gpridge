@@ -25,8 +25,6 @@
 #include <nanobind/stl/vector.h>
 #include <nanobind/trampoline.h>
 
-#include "nb_module_gil.h"
-
 #include "backend/Macros.h"
 #include "gpr/AbiReport.h"
 #include "gpr/AtomicDimer.h"
@@ -1319,6 +1317,11 @@ NB_MODULE(_core, m) {
   // different nanobind, including the vendored wrap.
   m.attr("_nanobind_version") = GPR_NANOBIND_VERSION;
   m.attr("_nanobind_header_sha256") = GPR_NANOBIND_HEADER_SHA256;
+#ifdef NB_FREE_THREADED
+  m.attr("_nanobind_free_threaded") = true;
+#else
+  m.attr("_nanobind_free_threaded") = false;
+#endif
 
   // --- Enums ---
   nb::enum_<DistanceMetricType>(m, "DistanceMetricType",
