@@ -107,6 +107,26 @@ void configureUnconstrainedLibraryReductions(bool enabled) noexcept;
 #endif
 }
 
+/// Serialize callers that temporarily force Eigen's global thread budget to 1,
+/// restoring the previous budget when the outermost scope exits. Reentrant on
+/// the owning thread so nested scopes (e.g. AtomicInducingPosterior calling
+/// DenseLLTInverse) neither deadlock nor restore early.
+///
+/// Internal to libgpr_optim: hidden so the shared library's exported symbol set
+/// does not grow, and so no other module can depend on its layout.
+#if defined(__GNUC__)
+class __attribute__((visibility("hidden"))) ScopedSerialEigenThreads {
+#else
+class ScopedSerialEigenThreads {
+#endif
+public:
+    ScopedSerialEigenThreads();
+    ~ScopedSerialEigenThreads();
+    ScopedSerialEigenThreads(const ScopedSerialEigenThreads&) = delete;
+    ScopedSerialEigenThreads& operator=(const ScopedSerialEigenThreads&) =
+        delete;
+};
+
 }  // namespace linalg
 }  // namespace gpr
 

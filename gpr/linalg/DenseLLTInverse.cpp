@@ -6,24 +6,14 @@
 
 #include <stdexcept>
 
+#include "LinalgThreads.h"
+
 namespace gpr {
 namespace linalg {
 namespace {
 // LLT blocking follows Eigen::nbThreads. One thread is the product the
 // compact posterior compares against; a larger team is a different sum.
-struct SerialEigenFactor {
-    int saved = Eigen::nbThreads();
-    SerialEigenFactor()
-    {
-        if (saved != 1) Eigen::setNbThreads(1);
-    }
-    ~SerialEigenFactor()
-    {
-        if (saved != 1) Eigen::setNbThreads(saved);
-    }
-    SerialEigenFactor(const SerialEigenFactor&) = delete;
-    SerialEigenFactor& operator=(const SerialEigenFactor&) = delete;
-};
+using SerialEigenFactor = ScopedSerialEigenThreads;
 }  // namespace
 
 bool DenseLLTInverse::factorise(const EigenMatrix& K)

@@ -1386,6 +1386,23 @@ if linalg_backend not in ['scalapack', 'slate']
     )
 endif
 
+serial_eigen_guard_at_exit_exe = executable(
+    'test_serial_eigen_guard_at_exit',
+    sources: files('gpr/linalg/SerialEigenGuardAtExitTest.cpp'),
+    dependencies: test_deps,
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: test_args,
+    link_language: 'cpp',
+)
+test(
+    'test_serial_eigen_guard_at_exit',
+    serial_eigen_guard_at_exit_exe,
+    workdir: meson.project_source_root(),
+    env: test_env,
+    timeout: 60,
+)
+
 deterministic_ranks_threads_exe = executable(
     'test_deterministic_ranks_threads',
     sources: files('gpr/linalg/DeterministicRanksThreadsTest.cpp'),

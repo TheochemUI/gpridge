@@ -15,6 +15,7 @@
 
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/DenseLLTInverse.h"
+#include "../linalg/LinalgThreads.h"
 #include "../linalg/MpiCollectives.h"
 #include "JointObservation.h"
 
@@ -32,19 +33,15 @@ using PriorSum = linalg::CompensatedSum;
 // timeout when the machine is already saturated: the product waits on a
 // peer the runtime never scheduled. Products here stay on one thread,
 // which is the library product policy.
-struct SerialEigenProducts {
-    int saved = Eigen::nbThreads();
-    SerialEigenProducts()
-    {
-        if (saved != 1) Eigen::setNbThreads(1);
-    }
-    ~SerialEigenProducts()
-    {
-        if (saved != 1) Eigen::setNbThreads(saved);
-    }
-    SerialEigenProducts(const SerialEigenProducts&) = delete;
-    SerialEigenProducts& operator=(const SerialEigenProducts&) = delete;
-};
+//
+// The guard serializes every holder on one process-wide mutex. It must only
+// cover local arithmetic: a collective (MPI_Allreduce, the exact-sum
+// broadcast) entered under it would block while holding the mutex, and two
+// fits on different communicators, or two threads of one rank that reach
+// their collectives in a different order, would then wait on each other
+// through the mutex and the network. fit, evaluate and the statistics
+// reduction therefore take the guard around their local sections only.
+using SerialEigenProducts = linalg::ScopedSerialEigenThreads;
 
 // Keep the rounded product and its FMA residual separate until the complete
 // covariance channel is accumulated; signed Jacobian pairs can cancel exactly.
@@ -713,6 +710,7 @@ struct AtomicInducingPosterior::Impl {
         std::vector<linalg::ExactSum> exact(entry_count);
         std::exception_ptr failure;
         try {
+            [[maybe_unused]] const SerialEigenProducts serial_products;
             Vector precision =
                 Vector::Constant(d + 1, 1.0 / params.gradient_noise);
             precision(0) = 1.0 / params.energy_noise;
@@ -801,6 +799,7 @@ struct AtomicInducingPosterior::Impl {
         Whitening transform;
         std::exception_ptr failure;
         try {
+            [[maybe_unused]] const SerialEigenProducts serial_products;
             params = parse(theta);
             transform = whitening(params);
         } catch (...) {
@@ -808,6 +807,9 @@ struct AtomicInducingPosterior::Impl {
         }
         shareFailure(context(), failure);
         const auto sums = statistics(params, transform);
+        // Every collective of this evaluation is behind us; what follows is
+        // local to the rank.
+        [[maybe_unused]] const SerialEigenProducts serial_products;
         auto posterior = std::make_unique<linalg::DenseLLTInverse>();
         Matrix covariance = sums.gram;
         covariance.diagonal().array() += 1.0;
@@ -974,7 +976,6 @@ Eigen::VectorXd AtomicInducingPosterior::initialParameters(
 AtomicInducingPosterior::Objective AtomicInducingPosterior::evaluate(
     const Vector& theta) const
 {
-    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->clearPending();
     try {
         auto evaluation = impl_->evaluate(theta);
@@ -991,7 +992,6 @@ AtomicInducingPosterior::Objective AtomicInducingPosterior::evaluate(
 }
 bool AtomicInducingPosterior::fit(const Vector& theta)
 {
-    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->clearFit();
     try {
         auto pending = impl_->takePending(theta);
