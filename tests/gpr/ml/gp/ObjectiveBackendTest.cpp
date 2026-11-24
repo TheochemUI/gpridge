@@ -290,19 +290,15 @@ TEST(ObjectiveBackend, PlanFollowsNoiseAndToleranceAtOneOrder)
 #endif
 }
 
-TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
+TEST(ObjectiveBackend, RepeatedGradientAtOneFactorDoesNotReplicateTheInverse)
 {
     Fixture f;
     buildFixture(f, 1e-3, 1e-3);
     f.gp.setObjectiveBackendForTesting(
         gpr::GaussianProcessRegression::ObjectiveBackend::Dense);
     const Evaluation first = evaluate(f);
-#ifdef GPR_LINALG_SCALAPACK
+    // The dense gradient solves against dK and does not replicate K^{-1}.
     EXPECT_EQ(f.gp.gradientReplicatedInverseEntriesForTesting(), 0U);
-#else
-    EXPECT_EQ(f.gp.gradientReplicatedInverseEntriesForTesting(),
-              static_cast<std::size_t>(f.y.size() * f.y.size()));
-#endif
     const auto after_first = inverseBuilds(f.gp);
     Eigen::VectorXd again;
     f.gp.evaluateGradientWithGeometry(f.x, f.x_ind, f.y, again, &f.geom);
@@ -310,5 +306,9 @@ TEST(ObjectiveBackend, RepeatedGradientAtOneFactorFormsTheInverseOnce)
     EXPECT_TRUE((again.array() == first.gradient.array()).all());
     f.w(1) += 0.1;
     (void)evaluate(f);
+#ifdef GPR_LINALG_SCALAPACK
     EXPECT_EQ(inverseBuilds(f.gp), after_first + 1);
+#else
+    EXPECT_EQ(inverseBuilds(f.gp), after_first);
+#endif
 }

@@ -25,6 +25,27 @@ using Vector = Eigen::VectorXd;
 
 using PriorSum = linalg::CompensatedSum;
 
+// Eigen's GEMM and LLT follow Eigen::nbThreads. A team larger than one
+// splits the product (Eigen's parallelize_gemm) and the sum is not the
+// serial sum. prior_trace - gram.trace() then falls below the tolerance in
+// nonnegativeVariance. The same team does not finish inside the suite
+// timeout when the machine is already saturated: the product waits on a
+// peer the runtime never scheduled. Products here stay on one thread,
+// which is the library product policy.
+struct SerialEigenProducts {
+    int saved = Eigen::nbThreads();
+    SerialEigenProducts()
+    {
+        if (saved != 1) Eigen::setNbThreads(1);
+    }
+    ~SerialEigenProducts()
+    {
+        if (saved != 1) Eigen::setNbThreads(saved);
+    }
+    SerialEigenProducts(const SerialEigenProducts&) = delete;
+    SerialEigenProducts& operator=(const SerialEigenProducts&) = delete;
+};
+
 // Keep the rounded product and its FMA residual separate until the complete
 // covariance channel is accumulated; signed Jacobian pairs can cancel exactly.
 void addTripleProduct(PriorSum& total, double scale, double left, double right)
@@ -953,6 +974,7 @@ Eigen::VectorXd AtomicInducingPosterior::initialParameters(
 AtomicInducingPosterior::Objective AtomicInducingPosterior::evaluate(
     const Vector& theta) const
 {
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->clearPending();
     try {
         auto evaluation = impl_->evaluate(theta);
@@ -969,6 +991,7 @@ AtomicInducingPosterior::Objective AtomicInducingPosterior::evaluate(
 }
 bool AtomicInducingPosterior::fit(const Vector& theta)
 {
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->clearFit();
     try {
         auto pending = impl_->takePending(theta);
@@ -1051,6 +1074,7 @@ double AtomicInducingPosterior::inverseCartesianLengthScale(
 
 void AtomicInducingPosterior::calculatePotential(Observation& image) const
 {
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(image.R);
     image.E.resize(1, image.R.rows());
     image.G.resize(image.R.rows(), image.R.cols());
@@ -1078,6 +1102,7 @@ void AtomicInducingPosterior::calculatePotential(Observation& image) const
 }
 void AtomicInducingPosterior::calculateVariance(Observation& image) const
 {
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(image.R);
     image.E.resize(1, image.R.rows());
     image.G.resize(image.R.rows(), image.R.cols());
@@ -1103,6 +1128,7 @@ void AtomicInducingPosterior::calculateVariance(Observation& image) const
 void AtomicInducingPosterior::calculateEnergyVariance(
     const EigenMatrix& positions, Eigen::RowVectorXd& variance) const
 {
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(positions);
     variance.resize(positions.rows());
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
@@ -1125,6 +1151,7 @@ void AtomicInducingPosterior::calculateEnergyVariance(
 void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
                                                   EigenMatrix& covariance) const
 {
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(positions);
     const Eigen::Index n = positions.rows(), d = impl_->dimensions();
     std::vector<Impl::Environment> environments;
@@ -1161,6 +1188,7 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
 double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
                                                    const Vector& weights) const
 {
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(positions);
     const Eigen::Index n = positions.rows(), d = impl_->dimensions();
     if (weights.size() != n * (d + 1) || !weights.allFinite())

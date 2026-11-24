@@ -216,9 +216,17 @@ eigen = dependency(
 )
 if eigen.found()
     eigen_dep = eigen
+    # A system Eigen3 is already on the consumer's include path.
+    eigen_consumer_cflags = ''
+    eigen_consumer_include = ''
 else
     eigen_proj = subproject('eigen')
     eigen_dep = eigen_proj.get_variable('eigen_dep')
+    # The wrap installs headers under includedir/eigen3. Consumers of the
+    # public C++ headers include <Eigen/Dense>, so the .pc file and the
+    # CMake package have to name that directory. A system Eigen3 does not.
+    eigen_consumer_cflags = '-I${includedir}/eigen3'
+    eigen_consumer_include = 'eigen3'
 endif
 
 gpr_optim_deps += eigen_dep
@@ -270,6 +278,11 @@ linkcell_dep = dependency(
         'with_tests=false',
         'with_examples=false',
         'with_gpulite=disabled',
+        # The fused k-nearest region links the compiler OpenMP runtime.
+        # Pass this project's switch so a use_openmp=false build does not
+        # inherit -fopenmp from libgomp. The oracle flag is a different
+        # carve-out and does not turn this region on.
+        'use_openmp=' + (get_option('use_openmp') ? 'true' : 'false'),
     ],
 )
 gpr_optim_deps += linkcell_dep
@@ -1448,6 +1461,17 @@ if get_option('use_rgpot_nwchem')
         )
     endif
 endif
+# A static rgpot archive propagates every dependency of its cell-walk
+# objects, so -fopenmp reaches consumers even through rgpot_dep_no_openmp.
+# Without an OpenMP request rgpot compiles those regions only into a shared
+# librgpot, which keeps the internal walk and exports the dependency
+# without that one edge. rgpot reads its own default_library, so
+# -Drgpot:default_library=static stays serial under a shared top level.
+_rgpot_opts += [
+    'use_openmp=' + (
+        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'shared'
+    ),
+]
 rgpot_engine_abi_stamp_source = files(
     'gpr/potentials/RgpotEngineAbiStamp.cc',
 )
@@ -1525,6 +1549,24 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+# rgpot_dep carries -fopenmp from the cell-walk OpenMP dependency. The
+# umbrella library links that runtime itself. When this project is not
+# using OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which
+# keeps every non-OpenMP link argument. A missing variable is a configure
+# error. Do not fall back to link_args: false, which would also drop the
+# fast-list archive, -ldl, -pthread and the Fortran runtime, and do not
+# keep link_args from the OpenMP-bearing dependency.
+if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
+    rgpot_dep = declare_dependency(
+        dependencies: rgpot_proj.get_variable('rgpot_dep_no_openmp').partial_dependency(
+            compile_args: false,
+            includes: true,
+            link_args: true,
+            links: true,
+        ),
+        compile_args: rgpot_proj.get_variable('_args'),
+    )
+endif
 if get_option('do_install')
     # rgpot-lj and the engines under engines/<name>/ are installed by
     # scripts/install_built_engines.py, and only when the build produced
@@ -2335,6 +2377,7 @@ if get_option('do_install')
             get_option('b_sanitize'),
             '--requires=' + minimage_pc_requires,
             '--extra-libs=' + minimage_pc_libs,
+            '--extra-cflags=' + eigen_consumer_cflags,
             '--variable',
             'c_abi_major=' + c_abi_major,
             '--variable',
@@ -2380,6 +2423,7 @@ if get_option('do_install')
             get_option('b_sanitize'),
             '--cxx-runtime',
             host_machine.system() == 'darwin' ? 'c++' : 'stdc++',
+            '--eigen-include=' + eigen_consumer_include,
             '--config',
             '@OUTPUT0@',
             '--version-file',
@@ -2390,6 +2434,12 @@ if get_option('do_install')
         build_by_default: true,
     )
 endif
+
+# libquadmath is linked only for targets that call it. __float128
+# arithmetic is a compiler builtin and is not on this list. The
+# introspection test reads the same names and rejects every other
+# -lquadmath, including the old name-comparison hits.
+quadmath_link_targets = []
 
 if get_option('with_tests')
     subdir('tests')
@@ -2831,6 +2881,7 @@ if get_option('do_install')
             'CovarianceEquilibration.h',
             'CusolverBackend.h',
             'DenseFactorOperations.h',
+            'DenseFactorTrace.h',
             'DenseLLTInverse.h',
             'DistributedState.h',
             'EigenBackend.h',

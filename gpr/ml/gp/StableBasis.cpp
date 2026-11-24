@@ -30,14 +30,6 @@
 #include "ArrowheadSpectrum.h"
 #include "ExtendedReal.h"
 
-// Eigen 3.4's lapacke.h does not declare the Fortran dsyevr_ entry. Keep
-// the declaration when EIGEN_USE_LAPACKE selects that header.
-extern "C" {
-void dsyevr_(char*, char*, char*, int*, double*, int*, double*, double*, int*,
-             int*, double*, int*, double*, double*, int*, int*, double*, int*,
-             int*, int*, int*);
-}
-
 namespace {
 
 Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> timedSymmetricEigen(
@@ -407,145 +399,52 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
                           std::numeric_limits<double>::infinity());
 }
 
-class LapackRrrLib {
-public:
-    using dsyevr_t = void (*)(char*, char*, char*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              double*, double*, int*, int*, double*, int*,
-                              int*, int*, int*);
+// Host eigenpairs of the dual kernel: Eigen's tridiagonalization and
+// implicit QR, compiled without EIGEN_USE_BLAS. LAPACK dsyevr reduces and
+// back-transforms on the OpenBLAS kernel the CPU selects at load, so its
+// eigenvectors, and the GP-NEB trajectory that follows them, moved with
+// OPENBLAS_CORETYPE. Canonical sign and tie order as for every driver.
+bool hostSymmetricEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                             Eigen::MatrixXd& evecs)
+{
+    if (!gpr::linalg::teamDivideConquerEigen(sym, evals, evecs)) return false;
+    if (evals.size() > 0) gpr::linalg::canonicalizeEigenpairs(evals, evecs);
+    return true;
+}
 
-    static LapackRrrLib& instance()
-    {
-        static LapackRrrLib lib;
-        return lib;
-    }
-
-    bool available() const noexcept
-    {
-        return dsyevr_fn_ != nullptr;
-    }
-
-    bool allEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                       Eigen::MatrixXd& evecs) const
-    {
-        if (!available()) return false;
-        if (sym.rows() != sym.cols()) return false;
-        if (sym.rows() >
-            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
-            return false;
-
-        const int n = static_cast<int>(sym.rows());
-        if (n == 0) {
-            evals.resize(0);
-            evecs.resize(0, 0);
-            return true;
-        }
-
-        const int il = 1;
-        const int iu = n;
-        int m = 0;
-        if (!run(sym, 'A', 0.0, 0.0, il, iu, evals, evecs, m)) return false;
-        return m == n;
-    }
-
-    bool eigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
-                         Eigen::VectorXd& evals, Eigen::MatrixXd& evecs) const
-    {
-        if (!available()) return false;
-        if (sym.rows() != sym.cols()) return false;
-        if (!(min_eval >= 0.0) || !std::isfinite(min_eval)) return false;
-        if (sym.rows() >
-            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
-            return false;
-
-        const int n = static_cast<int>(sym.rows());
-        if (n == 0) {
-            evals.resize(0);
-            evecs.resize(0, 0);
-            return true;
-        }
-
-        const double upper = symmetricEigenUpperBound(sym);
-        if (!(std::isfinite(upper) && upper > min_eval)) return false;
-
-        const int il = 1;
-        const int iu = n;
-        int m = 0;
-        if (!run(sym, 'V', min_eval, upper, il, iu, evals, evecs, m))
-            return false;
-        evals.conservativeResize(m);
-        evecs.conservativeResize(Eigen::NoChange, m);
+// Eigenpairs with lambda > min_eval, ascending: the (vl, vu] value range of
+// the full spectrum with vu the Gershgorin bound.
+bool hostSymmetricEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
+                                  Eigen::VectorXd& evals,
+                                  Eigen::MatrixXd& evecs)
+{
+    if (sym.rows() != sym.cols()) return false;
+    if (!(min_eval >= 0.0) || !std::isfinite(min_eval)) return false;
+    if (sym.rows() == 0) {
+        evals.resize(0);
+        evecs.resize(0, 0);
         return true;
     }
-
-private:
-    bool run(const Eigen::MatrixXd& sym, char range, double vl, double vu,
-             int il, int iu, Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
-             int& m) const
-    {
-        if (!available()) return false;
-        if (sym.rows() != sym.cols()) return false;
-        if (sym.rows() >
-            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
-            return false;
-        char jobz = 'V';
-        char uplo = 'L';
-        char range_arg = range;
-        int n = static_cast<int>(sym.rows());
-        int lda = std::max(1, n);
-        int ldz = std::max(1, n);
-        int il_arg = il;
-        int iu_arg = iu;
-        double vl_arg = vl;
-        double vu_arg = vu;
-        double abstol = 0.0;
-        evals.resize(n);
-        evecs.resize(n, n);
-        std::vector<int> isuppz(static_cast<std::size_t>(std::max(1, 2 * n)));
-
-        // DSYEVR's workspace query returns allocation sizes without reading A.
-        // Populate the matrix only for the eigensolve.
-        Eigen::MatrixXd a(n, n);
-        int lwork = -1;
-        int liwork = -1;
-        int info = 0;
-        double work_query = 0.0;
-        int iwork_query = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), &work_query, &lwork,
-                   &iwork_query, &liwork, &info);
-        if (info != 0) return false;
-
-        lwork = std::max(1, static_cast<int>(std::ceil(work_query)));
-        liwork = std::max(1, iwork_query);
-        std::vector<double> work(static_cast<std::size_t>(lwork));
-        std::vector<int> iwork(static_cast<std::size_t>(liwork));
-        a = sym;
-        info = 0;
-        m = 0;
-        dsyevr_fn_(&jobz, &range_arg, &uplo, &n, a.data(), &lda, &vl_arg,
-                   &vu_arg, &il_arg, &iu_arg, &abstol, &m, evals.data(),
-                   evecs.data(), &ldz, isuppz.data(), work.data(), &lwork,
-                   iwork.data(), &liwork, &info);
-        if (info != 0 || m < 0 || m > n) return false;
-        if (m > 0)
-            gpr::linalg::canonicalizeEigenpairs(evals.head(m), evecs.leftCols(m));
-        return true;
-    }
-
-    dsyevr_t dsyevr_fn_ = &::dsyevr_;
-
-    LapackRrrLib() = default;
-};
+    const double upper = symmetricEigenUpperBound(sym);
+    if (!(std::isfinite(upper) && upper > min_eval)) return false;
+    Eigen::VectorXd all_evals;
+    Eigen::MatrixXd all_evecs;
+    if (!hostSymmetricEigenpairs(sym, all_evals, all_evecs)) return false;
+    Eigen::Index keep = 0;
+    for (Eigen::Index i = 0; i < all_evals.size(); ++i)
+        if (all_evals(i) > min_eval) ++keep;
+    evals = all_evals.tail(keep);
+    evecs = all_evecs.rightCols(keep);
+    return true;
+}
 
 // Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
 // the per-outer HS-SVD bottleneck. Tries the dlopen'd cuSOLVER
-// syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then LAPACK
-// MRRR, then the Eigen caller-side fallback. All three return the same
-// ascending all-eigenpairs decomposition. LapackRrrLib canonicalizes the
-// sign and the near-tie order, so a reconstruction and a mode that follows
-// one column do not depend on which LAPACK was linked.
+// syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then the
+// host solver. Both return the same ascending all-eigenpairs decomposition.
+// The host solver canonicalizes the sign and the near-tie order, so a
+// reconstruction and a mode that follows one column do not depend on the
+// CPU.
 
 namespace {
 // Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
@@ -585,11 +484,12 @@ linalg::CusolverEighLib* availableGpuEigensolver(
 ///   4400   8.407    9.183   30.682
 ///   5200  13.193   14.281   51.785
 ///
-/// dsyevr wins at every size, so nothing displaces it on one rank. What
-/// ranks buy is real though: pdsyev at n=4400 is 8.2 s on one, 5.8 on
-/// four and 4.0 on eight, so above a rank it beats the serial 8.4 s.
-/// Hence the gate is back on nprocs, which is what it was measuring all
-/// along.
+/// dsyevr won at every size on one rank. What ranks buy is real though:
+/// pdsyev at n=4400 is 8.2 s on one, 5.8 on four and 4.0 on eight, so
+/// above a rank it beats the serial 8.4 s. Hence the gate is back on
+/// nprocs, which is what it was measuring all along. One rank now takes
+/// the host solver, which is slower than dsyevr (about 1.6x at n=200 and
+/// 5x at n=2000) and does not follow OPENBLAS_CORETYPE.
 bool dispatchAllEigenpairs(linalg::BackendContext& context,
                            const Eigen::MatrixXd& sym,
                            Eigen::VectorXd& evals_asc,
@@ -627,28 +527,16 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         note_eigen();
         return true;
     }
-    // MRRR (dsyevr) on the OpenBLAS team for this process. That count is
-    // the requested team. dsyevd remains the fallback.
-    const bool valid =
-        LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
-    if (valid) {
-        if (driver_name != nullptr) *driver_name = "dsyevr";
-        note_eigen();
-        return true;
-    }
-    if (linalg::teamDivideConquerEigen(sym, evals, evecs)) {
-        if (driver_name != nullptr) *driver_name = "dsyevd";
-        note_eigen();
-        return true;
-    }
+    const bool valid = hostSymmetricEigenpairs(sym, evals, evecs);
+    if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
     note_eigen();
-    return false;
+    return valid;
 }
 
 // Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the
 // full spectrum, so this matches the LAPACK dsyevr range='V' half-open (vl, vu]
 // semantics by filtering the full ascending decomposition with the same strict
-// lower bound. Falls back to MRRR range='V' when the GPU path is unavailable.
+// lower bound. The host solver filters its full spectrum the same way.
 bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
                          const Eigen::MatrixXd& sym, double min_eval,
                          Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
@@ -677,8 +565,8 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
         }
     }
     const bool valid =
-        LapackRrrLib::instance().eigenpairsAbove(sym, min_eval, evals, evecs);
-    if (valid && driver_name != nullptr) *driver_name = "dsyevr";
+        hostSymmetricEigenpairsAbove(sym, min_eval, evals, evecs);
+    if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
     return valid;
 }
 
@@ -688,7 +576,7 @@ namespace linalg {
 bool covarianceDsyevr(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                       Eigen::MatrixXd& evecs)
 {
-    return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+    return hostSymmetricEigenpairs(sym, evals, evecs);
 }
 }  // namespace linalg
 

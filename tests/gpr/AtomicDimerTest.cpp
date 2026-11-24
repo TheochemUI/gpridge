@@ -8585,8 +8585,13 @@ void AtomicDimerTest::verifyProjectedStepContractsToTheSurrogateSaddle()
     midpoint.R = reference + 0.02 * axis + 0.02 * across;
     dimer.calculateApproximatePotential(midpoint);
     ASSERT_EQ(midpoint.G.cols(), reference.cols());
-    const auto [mode, curvature] =
+    // Plain names, not a structured binding: residual() captures mode,
+    // and Clang 18 rejects that capture when the translation unit is
+    // compiled with -fopenmp.
+    const auto estimated =
         dimer.estimateLowestModeAndCurvatureFromGP(midpoint.R, &axis);
+    const gpr::Coord mode = estimated.first;
+    const double curvature = estimated.second;
     ASSERT_EQ(mode.cols(), reference.cols());
     ASSERT_LT(curvature, 0.0);
     ASSERT_TRUE(dimer.surrogate_spectrum_.valid);

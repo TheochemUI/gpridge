@@ -692,7 +692,8 @@ static void test_analytic_potentials(void)
 static void test_introspection(void)
 {
     static const char* const backends[] = {"slate",    "scalapack", "kokkos",
-                                           "cusolver", "stdpar",    "eigen"};
+                                           "cusolver", "cholmod",   "stdpar",
+                                           "eigen"};
     const char* name = gpr_backend_name();
     int known = 0;
     size_t i;

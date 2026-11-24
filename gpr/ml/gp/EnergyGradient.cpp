@@ -17,6 +17,7 @@
 #include "../GaussianProcessRegression.h"
 #include "../HyperparameterDomain.h"
 #include "Helpers.h"
+#include "PriorFreeInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
@@ -249,8 +250,6 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     Eigen::VectorXd alpha_local;
     Eigen::VectorXd alpha_factor;
     Eigen::VectorXd b_local;
-    EigenMatrix invC;
-    EigenMatrix invC_factor;
     double log_det = 0.0;
     bool factorise_ok = true;
 
@@ -264,18 +263,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         b_local = lower.solve(y_factor);
         alpha_factor = lower.adjoint().solve(b_local);
         log_det = matrix_llt.diagonal().array().log().sum();
-        // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
-        const EigenMatrix L_inv = lower.solve(
-            EigenMatrix::Identity(C_factor.rows(), C_factor.cols()));
-        invC_factor.noalias() = L_inv.transpose() * L_inv;
         if (hasTrainingPermutation()) {
             alpha_local =
                 gpr::unpermuteVector(alpha_factor, training_permutation_);
-            invC = gpr::unpermuteSymmetricMatrix(invC_factor,
-                                                 training_permutation_);
         } else {
             alpha_local = alpha_factor;
-            invC = invC_factor;
         }
         // cond(K) ~ (max L_ii / min L_ii)^2 from the Cholesky diagonal; track
         // it and max|alpha| to attribute the FP hypersensitivity.
@@ -328,16 +320,19 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         return;
     }
 
-    // Gradient w.r.t. hyperparameters via calculateGradientWithCovFunc,
-    // using local alpha + invC computed above.
+    // Gradient w.r.t. hyperparameters. The quadratic term is alpha alpha^T.
+    // The trace solves against each dK instead of forming K^{-1}.
     FieldMatrixd gdata;
     FieldMatrixd gprior;
-    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
+    const EigenMatrix no_inverse;
+    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, no_inverse,
                                  *const_cov_fun, gdata, gprior,
-                                 /*serial_per_rank=*/true, gradient_geometry);
-    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
+                                 /*serial_per_rank=*/true, gradient_geometry,
+                                 &matrix_llt);
+    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, no_inverse,
                                  *sexpat_cov_func, gdata, gprior,
-                                 /*serial_per_rank=*/true, gradient_geometry);
+                                 /*serial_per_rank=*/true, gradient_geometry,
+                                 &matrix_llt);
 
     FieldMatrixd gprior_lik;
     if (lik_gaussian) lik_gaussian->evaluateLogPriorGradient(gprior_lik);
@@ -346,8 +341,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         gpr::field::appendRows(gprior, gprior_lik);
     }
 
-    appendLikelihoodNoiseGradient(alpha_local, invC, EigenMatrix{},
-                                  /*use_solve_based_trace=*/false, gdata,
+    // matrix_llt is this rank's Eigen LLT. The noise trace has to stay
+    // on that dense factor. A collective trace_inverse would write it
+    // over the shared distributed factor cache.
+    appendLikelihoodNoiseGradient(alpha_local, no_inverse, matrix_llt,
+                                  /*use_solve_based_trace=*/true, gdata,
                                   gprior);
 
     if (gprior.size() != 0) {
@@ -2025,23 +2023,15 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             "ScaLAPACK gradient path requires the active distributed "
             "Cholesky factor");
     }
-#else
-    if (!use_hssvd_gradient) {
-        const auto inverse_start =
-            profile_gradient_split ? std::chrono::steady_clock::now()
-                                   : std::chrono::steady_clock::time_point{};
-        invC = trainingSolver().inverse();
-        if (profile_gradient_split)
-            inverse_seconds = elapsed_seconds(inverse_start);
-    }
 #endif
 
-    gradient_replicated_inverse_entries_for_testing_ =
-        static_cast<std::size_t>(invC.size());
+    // The dense gradient does not replicate K^{-1}. Trace terms solve
+    // against dK, so two factors of the same Gram do not each grow their
+    // own inverse by cond(K) * eps.
+    gradient_replicated_inverse_entries_for_testing_ = 0;
     if (!use_hssvd_gradient && hasTrainingPermutation()) {
 #ifndef GPR_LINALG_SCALAPACK
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
-        invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
 #endif
     }
 
@@ -2055,32 +2045,77 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // accumulateBlockContribution estimates the trace from {w_j, z_j} instead
     // of contracting the full dense inverse, leaving the quadratic (alpha-K)
     // term exact. Fixed seed so SCG sees a deterministic gradient surrogate
-    // across NLML evaluations. Active only when a dense inverse is available
-    // (serial / non-distributed path); the distributed path leaves invC empty
-    // and keeps the exact trace. This stage forms w_j = invC*z_j to validate
-    // the estimator against the exact trace; the matrix-free w_j (solve via
-    // the Cholesky factor, no O(N^3) inverse) is the follow-up speed step.
+    // across NLML evaluations. w_j = K^{-1} z_j is a solve against the
+    // factor, in observation order. The distributed path keeps its own trace.
     EigenMatrix hutch_Z, hutch_W;
     {
         const int hutch_m = hutch_num_probes_;
-        if (!use_hssvd_gradient && hutch_m > 0 && invC.size() > 0) {
-            const Eigen::Index N = invC.rows();
+        if (!use_hssvd_gradient && hutch_m > 0 && L.rows() == y.size() &&
+            L.cols() == y.size()) {
+            const Eigen::Index N = y.size();
             std::mt19937 rng(0x9E3779B9u);
             hutch_Z.resize(N, hutch_m);
             for (Eigen::Index a = 0; a < N; ++a)
                 for (int j = 0; j < hutch_m; ++j)
                     hutch_Z(a, j) = (rng() & 1u) ? 1.0 : -1.0;
-            hutch_W.noalias() = invC * hutch_Z;
+            const EigenMatrix Z_factor =
+                hasTrainingPermutation()
+                    ? gpr::permuteMatrixRows(hutch_Z, training_permutation_)
+                    : hutch_Z;
+            const EigenMatrix W_factor = linalg::back_solve_mat(
+                L, linalg::forward_solve_mat(L, Z_factor));
+            hutch_W =
+                hasTrainingPermutation()
+                    ? gpr::unpermuteMatrixRows(W_factor, training_permutation_)
+                    : W_factor;
             hutch_trace_W_ = &hutch_W;
             hutch_trace_Z_ = &hutch_Z;
         }
     }
 
+    // Surrogate fits take tr(K^{-1} dK) from a solve, so two factors of one
+    // Gram do not each grow an inverse by cond(K) * eps. That is the
+    // OCINEB curvature. The prior-free marginal-likelihood fit was measured
+    // on the explicit inverse: the solve disagrees by about that cond(K) *
+    // eps, and this fit then stops one step early (27 against the measured
+    // 28). Eigen forms that inverse again for the prior-free fit only.
+    // CHOLMOD's solve already takes the measured number of steps.
+    // ScaLAPACK and SLATE take the trace from the distributed factor and
+    // never read this inverse.
+    const bool prior_free_inverse = priorFreeReplicatedInverse(
+#ifdef GPR_LINALG_CHOLMOD
+        true,
+#else
+        false,
+#endif
+#ifdef GPR_LINALG_SCALAPACK
+        true,
+#else
+        false,
+#endif
+#ifdef GPR_LINALG_SLATE
+        true,
+#else
+        false,
+#endif
+        unregularized_marginal_likelihood_, use_hssvd_gradient);
+    if (prior_free_inverse) {
+        invC = trainingSolver().inverse();
+        if (hasTrainingPermutation())
+            invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+        gradient_replicated_inverse_entries_for_testing_ =
+            static_cast<std::size_t>(invC.size());
+    }
+    const EigenMatrix* trace_factor = nullptr;
+    if (!prior_free_inverse && !use_hssvd_gradient && L.rows() == y.size() &&
+        L.cols() == y.size())
+        trace_factor = &L;
+
     const auto const_start = std::chrono::steady_clock::now();
     const double inverse_before_const = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *const_cov_fun, gdata, gprior,
-        /*serial_per_rank=*/use_hssvd_gradient, training_geom);
+        /*serial_per_rank=*/use_hssvd_gradient, training_geom, trace_factor);
     const double const_inverse_seconds =
         PhaseTimers::gradient_inverse_seconds - inverse_before_const;
     const double const_seconds =
@@ -2093,7 +2128,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const double inverse_before_sexpat = PhaseTimers::gradient_inverse_seconds;
     calculateGradientWithCovFunc(
         x, x_ind, uDdim, alpha, invC, *sexpat_cov_func, gdata, gprior,
-        /*serial_per_rank=*/use_hssvd_gradient, training_geom);
+        /*serial_per_rank=*/use_hssvd_gradient, training_geom, trace_factor);
     hutch_trace_W_ = nullptr;
     hutch_trace_Z_ = nullptr;
     const double sexpat_inverse_seconds =
@@ -2170,6 +2205,22 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         recordGradientProfileSplit(alpha_seconds, inverse_seconds,
                                    const_seconds, sexpat_seconds);
     }
+}
+
+double GaussianProcessRegression::traceInverseProduct(
+    const EigenMatrix& factor, const EigenMatrix& observation_order) const
+{
+    if (factor.rows() != observation_order.rows() ||
+        factor.cols() != observation_order.cols())
+        return std::numeric_limits<double>::quiet_NaN();
+    if (hasTrainingPermutation() &&
+        static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+            factor.rows()) {
+        return linalg::trace_solve_product(
+            factor, gpr::permuteSymmetricMatrix(observation_order,
+                                                training_permutation_));
+    }
+    return linalg::trace_solve_product(factor, observation_order);
 }
 
 }  // namespace gpr

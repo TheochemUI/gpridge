@@ -819,6 +819,39 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
 
 GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 
+void GaussianProcessRegressionTest::callGradientWithoutFactor(
+    const Eigen::VectorXd& alpha, const gpr::EigenMatrix& inverse,
+    gpr::FieldMatrixd& gdata, gpr::FieldMatrixd& gprior)
+{
+    Eigen::VectorXd uDdim;
+    calculateGradientWithCovFunc(R_matrix, R_indices, uDdim, alpha, inverse,
+                                 getSexpAtCovarianceFunction(), gdata, gprior,
+                                 /*serial_per_rank=*/true, nullptr, nullptr);
+}
+
+void GaussianProcessRegressionTest::setPriorFreeMarginalLikelihood(
+    bool prior_free)
+{
+    unregularized_marginal_likelihood_ = prior_free;
+}
+
+void GaussianProcessRegressionTest::latchScgStall(
+    gpr::GaussianProcessRegression& model, std::size_t dim)
+{
+    model.scg_stalled_ = true;
+    model.scg_stall_scope_ = {};
+    model.scg_stall_scope_.dim = dim;
+    model.scg_stall_scope_.active_parameters.assign(dim, true);
+}
+
+bool GaussianProcessRegressionTest::scgStallLatched(
+    const gpr::GaussianProcessRegression& model, std::size_t dim)
+{
+    return model.scg_stalled_ && model.scg_stall_scope_.dim == dim &&
+           model.scg_stall_scope_.active_parameters ==
+               std::vector<bool>(dim, true);
+}
+
 TEST_F(GaussianProcessRegressionTest, DiagonalMarginalsMatchFullJointPosterior)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
@@ -12621,6 +12654,297 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(this->getSexpAtCovarianceFunction().usesGeodesicHeatKernel(),
                   heat_weight > 0.0);
     }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       MarginalLikelihoodFitRestoresScgStallLatch)
+{
+    // A MAP fit latched SCG as stalled for its parameter space. The
+    // prior-free fit clears that latch for its own objective and must hand
+    // the caller's latch back, so the next MAP fit still starts on L-BFGS.
+    constexpr int n_train = 5;
+    constexpr int n_coords = 6;
+    const double distances[n_train] = {0.95, 1.05, 1.2, 1.4, 1.7};
+    gpr::Observation observation;
+    observation.R = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    observation.E.resize(n_train, 1);
+    observation.G = gpr::FieldMatrixd::Zero(n_train, n_coords);
+    for (int row = 0; row < n_train; ++row) {
+        const double r = distances[row];
+        observation.R(row, 3) = r;
+        observation.E(row, 0) = 4.0 * (std::pow(r, -12) - std::pow(r, -6));
+        const double dE_dr =
+            4.0 * (-12.0 * std::pow(r, -13) + 6.0 * std::pow(r, -7));
+        observation.G(row, 0) = -dE_dr;
+        observation.G(row, 3) = dE_dr;
+    }
+
+    gpr::AtomsConfiguration atoms;
+    atoms.n_pt = 1;
+    atoms.pairtype.resize(1, 1);
+    atoms.pairtype.setZero();
+    atoms.atoms_mov.type.resize(1, 2);
+    atoms.atoms_mov.type.setZero();
+    atoms.is_frozen.resize(1, 2);
+    atoms.is_frozen.setConstant(MOVING_ATOM);
+    atoms.atomicNrs.resize(1, 2);
+    atoms.atomicNrs.setOnes();
+    atoms.id.resize(1, 2);
+    atoms.id << 0, 1;
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-4;
+    params.jitter_sigma2.value = 1e-4;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0.0;
+    params.prior_nu.value = 20.0;
+    params.prior_s2.value = 1.0;
+    params.max_iter.value = 400;
+    params.tolerance_func.value = 1e-3;
+    params.tolerance_sol.value = 1e-3;
+    params.report_level.value = 0;
+    params.optimization_alg.value = "SCG_opt";
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, atoms);
+    model.setHyperparameters(observation, atoms);
+    constexpr std::size_t map_dim = 7;
+    latchScgStall(model, map_dim);
+    ASSERT_TRUE(scgStallLatched(model, map_dim));
+    const auto report = model.optimizeMarginalLikelihood(observation);
+    EXPECT_TRUE(std::isfinite(report.objective));
+    EXPECT_TRUE(scgStallLatched(model, map_dim));
+}
+
+TEST_F(GaussianProcessRegressionTest, PriorFreeGradientMatchesFiniteDifference)
+{
+    // Three observations give a non-trivial observation-tiled training
+    // permutation. Only Eigen forms the replicated inverse for this fit;
+    // the distributed backends gathered an N x N inverse that their
+    // gradient never reads.
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k)
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hasTrainingPermutation());
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    this->setPriorFreeMarginalLikelihood(true);
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const Eigen::VectorXd w0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+    for (Eigen::Index j = 0; j < w0.size(); ++j) {
+        const double h = 1.0e-5;
+        Eigen::VectorXd wp = w0;
+        Eigen::VectorXd wm = w0;
+        wp(j) += h;
+        wm(j) -= h;
+        const double fd =
+            (energy_at(wp).first - energy_at(wm).first) / (2.0 * h);
+        EXPECT_NEAR(g0(j), fd, 1.0e-6 * std::max(1.0, std::abs(fd)))
+            << "parameter " << j;
+    }
+    (void)energy_at(w0);
+#if defined(GPR_LINALG_CHOLMOD) || defined(GPR_LINALG_SCALAPACK) || \
+    defined(GPR_LINALG_SLATE)
+    EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(), 0U);
+#else
+    EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(),
+              static_cast<std::size_t>(y.size() * y.size()));
+#endif
+    this->setPriorFreeMarginalLikelihood(false);
+    this->getSexpAtCovarianceFunction().setParameters(w0);
+}
+
+TEST_F(GaussianProcessRegressionTest, GradientWithoutFactorOrInverseThrows)
+{
+    // Without a factor, an inverse or a trace estimator the block
+    // contraction used to read the empty inverse, and under CHOLMOD, which
+    // never forms one, that was every caller passing trace_factor=nullptr.
+    gpr::InputParameters params;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = x1.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    gpr::Observation obs;
+    obs.R = x1.topRows(2);
+    obs.E.resize(1, 2);
+    obs.E << 0.0, 3.7e-3;
+    obs.G = gpr::FieldMatrixd::Constant(2, x1.cols(), 1.0e-2);
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_FALSE(this->getSexpAtCovarianceFunction().usesManifoldChart());
+
+    const Eigen::VectorXd alpha = Eigen::VectorXd::Ones(this->R_indices.rows());
+    gpr::FieldMatrixd gdata;
+    gpr::FieldMatrixd gprior;
+    const gpr::EigenMatrix no_inverse;
+    EXPECT_THROW(
+        this->callGradientWithoutFactor(alpha, no_inverse, gdata, gprior),
+        std::logic_error);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       ChartGradientWithoutFactorMatchesFiniteDifference)
+{
+    // Callers that do not pass a factor (the Krylov gradient passes
+    // trace_factor=nullptr) must still return tr(C^{-1} dC). Under CHOLMOD
+    // the inverse fallback is compiled out, so a missing factor used to
+    // leave the trace at zero and the gradient silently wrong.
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    Eigen::VectorXd anchor = R2.row(0).transpose();
+    auto internals = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        2, std::vector<char>{},
+        std::vector<gpr::geometry::PrimitiveInternal>{
+            gpr::geometry::PrimitiveInternal::bond(0, 1)});
+    auto chart = std::make_shared<gpr::geometry::InternalCoordinateChart>(
+        internals, anchor);
+    ASSERT_TRUE(chart->valid());
+    this->getSexpAtCovarianceFunction().setManifoldChart(chart, 0.7);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    obs.G.setZero();
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k)
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->getSexpAtCovarianceFunction().usesManifoldChart());
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    const Eigen::VectorXd w0 =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(w0.size(), 2);
+
+    gpr::EigenMatrix C_explicit;
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           C_explicit,
+                                           /*serial_per_rank=*/true);
+    ASSERT_EQ(C_explicit.rows(), y.size());
+    const Eigen::LLT<Eigen::MatrixXd> llt(C_explicit);
+    ASSERT_EQ(llt.info(), Eigen::Success);
+    const Eigen::VectorXd alpha = llt.solve(y);
+
+    gpr::FieldMatrixd gdata;
+    gpr::FieldMatrixd gprior;
+    const gpr::EigenMatrix no_inverse;
+    this->callGradientWithoutFactor(alpha, no_inverse, gdata, gprior);
+    ASSERT_EQ(gdata.size(), w0.size());
+    ASSERT_EQ(gprior.size(), gdata.size());
+    const Eigen::VectorXd analytic =
+        Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
+        Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
+
+    std::vector<gpr::EigenMatrix> dC;
+    ASSERT_TRUE(this->assembleCompositeJointCovarianceDerivatives(
+        this->R_matrix, this->R_indices, this->getSexpAtCovarianceFunction(),
+        dC));
+    const Eigen::MatrixXd Cinv = llt.solve(
+        Eigen::MatrixXd::Identity(C_explicit.rows(), C_explicit.cols()));
+    for (std::size_t j = 0; j < dC.size(); ++j) {
+        const double explicit_grad =
+            0.5 * (Cinv.cwiseProduct(dC[j]).sum() - alpha.dot(dC[j] * alpha));
+        const double prior = Eigen::Map<const Eigen::VectorXd>(
+            gprior.data(), gprior.size())(static_cast<Eigen::Index>(j));
+        EXPECT_NEAR(analytic(static_cast<Eigen::Index>(j)),
+                    explicit_grad + prior,
+                    1.0e-8 * std::max(1.0, std::fabs(explicit_grad)))
+            << "null-factor chart gradient differs from the explicit "
+               "gradient at parameter "
+            << j;
+    }
+
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return energy;
+    };
+    const auto central = [&](Eigen::Index j, double h) {
+        Eigen::VectorXd wp = w0, wm = w0;
+        wp(j) += h;
+        wm(j) -= h;
+        return (energy_at(wp) - energy_at(wm)) / (2.0 * h);
+    };
+    constexpr double h = 2.0e-4;
+    for (Eigen::Index j = 0; j < w0.size(); ++j) {
+        const double fd = (4.0 * central(j, 0.5 * h) - central(j, h)) / 3.0;
+        EXPECT_NEAR(analytic(j), fd, 1.0e-6 * std::max(1.0, std::fabs(fd)))
+            << "parameter " << j;
+    }
+    this->getSexpAtCovarianceFunction().setParameters(w0);
 }
 
 TEST_F(GaussianProcessRegressionTest,

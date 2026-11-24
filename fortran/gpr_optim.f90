@@ -3323,7 +3323,8 @@ contains
     if (rc == GPR_SUCCESS) rc = GPR_ERR_INTERNAL
   end function
 
-  !> "slate", "scalapack", "kokkos", "cusolver", "stdpar" or "eigen".
+  !> "slate", "scalapack", "kokkos", "cusolver", "cholmod", "stdpar" or
+  !> "eigen".
   function gpr_backend_name() result(name)
     character(len=:), allocatable :: name
     name = from_c_string(c_gpr_backend_name())

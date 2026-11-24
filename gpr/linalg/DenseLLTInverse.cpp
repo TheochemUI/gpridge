@@ -8,9 +8,27 @@
 
 namespace gpr {
 namespace linalg {
+namespace {
+// LLT blocking follows Eigen::nbThreads. One thread is the product the
+// compact posterior compares against; a larger team is a different sum.
+struct SerialEigenFactor {
+    int saved = Eigen::nbThreads();
+    SerialEigenFactor()
+    {
+        if (saved != 1) Eigen::setNbThreads(1);
+    }
+    ~SerialEigenFactor()
+    {
+        if (saved != 1) Eigen::setNbThreads(saved);
+    }
+    SerialEigenFactor(const SerialEigenFactor&) = delete;
+    SerialEigenFactor& operator=(const SerialEigenFactor&) = delete;
+};
+}  // namespace
 
 bool DenseLLTInverse::factorise(const EigenMatrix& K)
 {
+    [[maybe_unused]] const SerialEigenFactor serial_factor;
     llt_.compute(K);
     factored_ = (llt_.info() == Eigen::Success);
     return factored_;
@@ -22,6 +40,7 @@ Eigen::VectorXd DenseLLTInverse::solve(const Eigen::VectorXd& b) const
         throw std::logic_error(
             "DenseLLTInverse: solve called before factorise");
     }
+    [[maybe_unused]] const SerialEigenFactor serial_factor;
     return llt_.solve(b);
 }
 
@@ -31,6 +50,7 @@ EigenMatrix DenseLLTInverse::solve_mat(const EigenMatrix& B) const
         throw std::logic_error(
             "DenseLLTInverse: solve_mat called before factorise");
     }
+    [[maybe_unused]] const SerialEigenFactor serial_factor;
     return llt_.solve(B);
 }
 
@@ -59,6 +79,7 @@ double DenseLLTInverse::trace_inv_times(const EigenMatrix& A) const
     // K^{-1} explicitly, so the cost is one O(n^2) solve per RHS column
     // times n columns = O(n^3) total -- same as forming K^{-1} A but
     // without the upper-triangle pollution of dpotri.
+    [[maybe_unused]] const SerialEigenFactor serial_factor;
     const EigenMatrix Z = llt_.solve(A);
     return Z.trace();
 }

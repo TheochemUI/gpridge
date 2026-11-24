@@ -2371,7 +2371,12 @@ TEST(GPNEBTest, MeasuredClimbingStepKeepsNoRadiusAfterMarginalProgress)
         gpr::neb::NEBPath path(positionAtDistance(1.0), positionAtDistance(1.0),
                                1, 0.0);
         path.image(1).positions = positionAtDistance(0.5);
-        const auto [energy, gradient] = surface(path.image(1).positions);
+        // A plain vector, not a structured binding: the oracle lambda
+        // below is compiled into an OpenMP region, and Clang 18 rejects
+        // a capture of a binding.
+        const auto measured = surface(path.image(1).positions);
+        const double energy = measured.first;
+        const Eigen::VectorXd gradient = measured.second;
         path.image(1).energy = energy;
         path.image(1).gradient = gradient;
         path.image(1).evaluated = true;

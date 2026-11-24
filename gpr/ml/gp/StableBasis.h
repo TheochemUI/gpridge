@@ -333,10 +333,12 @@ public:
     // remain the exact-path truncation controls.
     void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
                          double sv_abs_tol = 0.0, double sv_chop_tol = 0.0);
-    // Exact dual-kernel factorization via LAPACK DSYEVR's relatively robust
-    // representation eigensolver (doi:10.1016/j.laa.2003.12.028). Returns
-    // false when the runtime LAPACK symbol is unavailable or the driver fails;
-    // callers keep the deterministic Eigen path as the portable fallback.
+    // Exact dual-kernel factorization: the full spectrum (cuSOLVER when a GPU
+    // is usable, else the host Eigen eigensolver), with the arrowhead border
+    // extension and the value-range cut. The name is the configuration key's;
+    // the host path no longer calls LAPACK DSYEVR, whose OpenBLAS kernels
+    // changed the eigenvectors with OPENBLAS_CORETYPE. Returns false when the
+    // eigensolver fails; callers keep factorizeKernel as the fallback.
     bool factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
                                   double sv_rtol = 1e-13,
                                   double sv_abs_tol = 0.0,
