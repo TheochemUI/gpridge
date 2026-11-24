@@ -2523,6 +2523,10 @@ public:
         full_cholesky_factorizations_for_testing_ = 0;
         serial_factor_reuses_for_testing_ = 0;
     }
+    /// Drop any cached training covariance factor without altering fitted
+    /// hyperparameters or output normalization, forcing the next conditioning
+    /// call to build a full Cholesky factor.
+    void invalidateTrainingFactorCache();
     [[nodiscard]] std::size_t incrementalCholeskyUpdatesForTesting()
         const noexcept
     {

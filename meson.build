@@ -2682,6 +2682,64 @@ if get_option('with_tests')
                 timeout: 900,
             )
         endforeach
+        training_policy_doc = (
+            meson.project_source_root() / 'docs/orgmode/howto/training_policy.org'
+        )
+        doc_py_runner = (
+            meson.project_source_root() / 'scripts/run_python_with_build_package.py'
+        )
+        if get_option('with_python')
+            test(
+                'docs_example_docs_orgmode_howto_training_policy_org',
+                py,
+                args: [
+                    doc_py_runner,
+                    '--build-dir',
+                    meson.project_build_root(),
+                    '--source-dir',
+                    meson.project_source_root(),
+                    '--require-extension',
+                    '--',
+                    '@PYTHON@',
+                    doc_runner,
+                    training_policy_doc,
+                    '--strict',
+                    '--python',
+                    '@PYTHON@',
+                    '--build-dir',
+                    meson.project_build_root(),
+                ],
+                env: test_env,
+                depends: [gprn, gprd, libgpr_optim, gpr_py_core],
+                suite: 'docs',
+                timeout: 300,
+            )
+        else
+            test(
+                'docs_example_docs_orgmode_howto_training_policy_org',
+                find_program('python3'),
+                args: [
+                    doc_py_runner,
+                    '--build-dir',
+                    meson.project_build_root(),
+                    '--source-dir',
+                    meson.project_source_root(),
+                    '--',
+                    '@PYTHON@',
+                    doc_runner,
+                    training_policy_doc,
+                    '--strict',
+                    '--python',
+                    '@PYTHON@',
+                    '--build-dir',
+                    meson.project_build_root(),
+                ],
+                env: test_env,
+                depends: [gprn, gprd, libgpr_optim],
+                suite: 'docs',
+                timeout: 300,
+            )
+        endif
         test(
             'docs_example_lint',
             find_program('python3'),
