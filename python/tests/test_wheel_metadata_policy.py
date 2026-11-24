@@ -14,9 +14,11 @@ from pathlib import Path
 import pytest
 
 from test_wheel_metadata import (
+    WHEEL_ENV,
     _locate_root,
     _module_path_is_permitted,
     _same_path,
+    _select_wheel,
     _sys_path_contains,
 )
 
@@ -50,6 +52,8 @@ def test_wheel_metadata_ci_uses_a_built_wheel_once():
     assert "Check wheel metadata from built wheel" in workflow
     assert "python -m build --wheel --no-isolation --outdir wheelhouse" in workflow
     assert "pip install --force-reinstall --no-deps wheelhouse/*.whl" in workflow
+    assert workflow.count("-m build") == 1
+    assert f"{WHEEL_ENV}: ${{{{ github.workspace }}}}/wheelhouse" in workflow
 
 
 def test_existing_wheel_jobs_do_not_rebuild_the_wheel():
@@ -112,3 +116,30 @@ def test_sys_path_contains_matches_the_checkout_by_resolved_path(tmp_path):
     assert _sys_path_contains([""], checkout, checkout)
     assert not _sys_path_contains(["", str(other)], checkout, other)
     assert not _sys_path_contains([str(checkout / "python")], checkout, other)
+
+
+def test_select_wheel_accepts_one_wheel_or_a_directory_holding_one(tmp_path):
+    wheel = tmp_path / "gpridge-1-py3-none-any.whl"
+    wheel.write_bytes(b"")
+    (tmp_path / "notes.txt").write_text("")
+    assert _select_wheel(str(wheel)) == wheel
+    assert _select_wheel(str(tmp_path)) == wheel
+
+
+def test_select_wheel_rejects_anything_else(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(ValueError, match="found 0"):
+        _select_wheel(str(empty))
+    crowded = tmp_path / "crowded"
+    crowded.mkdir()
+    (crowded / "a-1-py3-none-any.whl").write_bytes(b"")
+    (crowded / "b-1-py3-none-any.whl").write_bytes(b"")
+    with pytest.raises(ValueError, match="found 2"):
+        _select_wheel(str(crowded))
+    not_a_wheel = tmp_path / "gpridge.tar.gz"
+    not_a_wheel.write_bytes(b"")
+    with pytest.raises(ValueError, match="neither a wheel nor a directory"):
+        _select_wheel(str(not_a_wheel))
+    with pytest.raises(ValueError, match="neither a wheel nor a directory"):
+        _select_wheel(str(tmp_path / "missing"))

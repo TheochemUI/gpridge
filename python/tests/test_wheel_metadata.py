@@ -18,6 +18,9 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+WHEEL_ENV = "GPRIDGE_TEST_WHEEL"
+
+
 def _locate_root(module_file):
     if module_file is None:
         raise RuntimeError(
@@ -106,13 +109,22 @@ def _check_build_prerequisites(work, env):
         )
 
 
-def test_wheel_metadata_is_a_single_meson_python_record(tmp_path):
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
-        "project"
-    ]
-    work = tmp_path / "wheel-build"
-    work.mkdir()
-    out = tmp_path / "dist"
+def _select_wheel(supplied):
+    path = Path(supplied)
+    if path.is_dir():
+        wheels = sorted(path.glob("*.whl"))
+        if len(wheels) != 1:
+            raise ValueError(
+                f"{WHEEL_ENV}={supplied} must name a directory holding exactly "
+                f"one wheel, found {len(wheels)}"
+            )
+        return wheels[0]
+    if path.is_file() and path.suffix == ".whl":
+        return path
+    raise ValueError(f"{WHEEL_ENV}={supplied} is neither a wheel nor a directory")
+
+
+def _build_wheel(work, out):
     env = _clean_build_environment()
     _check_build_prerequisites(work, env)
     done = subprocess.run(
@@ -133,9 +145,27 @@ def test_wheel_metadata_is_a_single_meson_python_record(tmp_path):
         text=True,
     )
     assert done.returncode == 0, (done.stdout + done.stderr)[-4000:]
-    wheels = sorted(out.glob("*.whl"))
-    assert len(wheels) == 1
-    with zipfile.ZipFile(wheels[0]) as archive:
+    return _select_wheel(out)
+
+
+@pytest.fixture(scope="module")
+def wheel_path(tmp_path_factory):
+    supplied = os.environ.get(WHEEL_ENV)
+    if supplied is None:
+        return _build_wheel(
+            tmp_path_factory.mktemp("wheel-build"), tmp_path_factory.mktemp("dist")
+        )
+    try:
+        return _select_wheel(supplied)
+    except ValueError as error:
+        pytest.fail(str(error))
+
+
+def test_wheel_metadata_is_a_single_meson_python_record(wheel_path):
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]
+    with zipfile.ZipFile(wheel_path) as archive:
         names = [
             name
             for name in archive.namelist()
