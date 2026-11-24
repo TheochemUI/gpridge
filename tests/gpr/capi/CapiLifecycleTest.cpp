@@ -353,9 +353,6 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     constexpr double nominal_probability = 0.95;
     constexpr double central_normal_95_quantile = 1.959963984540054;
     constexpr double comparison_tolerance = 1.0e-12;
-    // Independent Eigen LLT accumulation differs from the production
-    // compensated factorization by a few parts per billion on this matrix.
-    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
     const double distances[n_train + 2] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3, 3.0};
     double positions[(n_train + 2) * n_coords] = {};
     double energies[n_train + 2] = {};
@@ -492,6 +489,20 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     targets /= native_model.outputScale();
     const Eigen::LLT<Eigen::MatrixXd> dense_factor(covariance);
     ASSERT_EQ(dense_factor.info(), Eigen::Success);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenvalues(covariance);
+    ASSERT_EQ(eigenvalues.info(), Eigen::Success);
+    const double lambda_min = eigenvalues.eigenvalues().minCoeff();
+    const double lambda_max = eigenvalues.eigenvalues().maxCoeff();
+    ASSERT_GT(lambda_min, 0.0);
+    const double condition_number = lambda_max / lambda_min;
+    // The dense LLT reference and the production decomposition both solve Kx=y
+    // in double precision. The relative objective error is bounded by O(kappa *
+    // eps * n), where kappa is cond(K), eps is machine epsilon, and n is the
+    // target vector length.
+    const double dense_evidence_relative_tolerance =
+        8.0 * condition_number * std::numeric_limits<double>::epsilon() *
+        static_cast<double>(targets.size());
+    ASSERT_GT(dense_evidence_relative_tolerance, 0.0);
     const double dense_log_determinant =
         2.0 *
         dense_factor.matrixL().toDenseMatrix().diagonal().array().log().sum();
@@ -502,6 +513,12 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                dense_log_determinant + dense_quadratic) +
         static_cast<double>(targets.size()) *
             std::log(native_model.outputScale());
+    const double dense_evidence_error =
+        std::abs(fit.objective - dense_evidence);
+    const double dense_evidence_error_bound =
+        dense_evidence_relative_tolerance *
+        std::max(1.0, std::abs(fit.objective));
+    EXPECT_LE(dense_evidence_error, dense_evidence_error_bound);
     EXPECT_NEAR(native_fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(native_fit.objective)));
