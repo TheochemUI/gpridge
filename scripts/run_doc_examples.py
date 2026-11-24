@@ -134,7 +134,12 @@ MD_SOURCES = [
 # Pages that show a command from the repository root: the scratch directory
 # gets the repository's examples and input directories and the build tree
 # under their repository names.
-REPO_LAYOUT_PAGES = {"README.org", "README.md", "docs/configuration.md", "python/README.org"}
+REPO_LAYOUT_PAGES = {
+    "README.org",
+    "README.md",
+    "docs/configuration.md",
+    "python/README.org",
+}
 # Files that hold code or command lines and are not run, with the reason.
 # --coverage fails on a tracked org or Markdown file with fenced code that is
 # neither a source above nor named here.
@@ -239,12 +244,12 @@ def build_option_on(build: Path | None, name: str) -> bool:
     if build is None:
         return False
     try:
-        options = json.loads((build / "meson-info" / "intro-buildoptions.json").read_text())
+        options = json.loads(
+            (build / "meson-info" / "intro-buildoptions.json").read_text()
+        )
     except (OSError, ValueError):
         return False
-    return any(
-        o["name"] == name and o["value"] in (True, "enabled") for o in options
-    )
+    return any(o["name"] == name and o["value"] in (True, "enabled") for o in options)
 
 
 def skip_reason(
@@ -577,9 +582,7 @@ class Session:
             (crate / "src" / "main.rs").write_text(b.body)
             manifest = self.workdir / "Cargo.toml"
             deps = manifest.read_text() if manifest.exists() else ""
-            deps = deps.replace(
-                "/path/to/gpridge", str(ROOT)
-            )
+            deps = deps.replace("/path/to/gpridge", str(ROOT))
             (crate / "Cargo.toml").write_text(
                 f'[package]\nname = "doc_block_{index}"\nversion = "0.0.0"\n'
                 f'edition = "2021"\n\n[workspace]\n\n{deps}'
@@ -588,14 +591,28 @@ class Session:
             if self.pc_dir is None and self.build is not None:
                 env["GPR_OPTIM_LIBDIR"] = str(self.build)
                 env["GPR_OPTIM_INCLUDE"] = str(ROOT)
-            cmd = ["cargo", "run", "--quiet", "--manifest-path", str(crate / "Cargo.toml")]
+            cmd = [
+                "cargo",
+                "run",
+                "--quiet",
+                "--manifest-path",
+                str(crate / "Cargo.toml"),
+            ]
             r = subprocess.run(
-                cmd, cwd=self.workdir, env=env, capture_output=True, text=True,
+                cmd,
+                cwd=self.workdir,
+                env=env,
+                capture_output=True,
+                text=True,
                 timeout=900,
             )
             return r.returncode == 0, r.stdout + r.stderr
         r = subprocess.run(
-            cmd, cwd=self.workdir, env=self.env, capture_output=True, text=True,
+            cmd,
+            cwd=self.workdir,
+            env=self.env,
+            capture_output=True,
+            text=True,
             timeout=900,
         )
         return r.returncode == 0, r.stdout + r.stderr
@@ -626,7 +643,11 @@ class Session:
                 "-lm",
             ]
             if b.kind == "fortran":
-                flags = ["-J", str(self.workdir), str(ROOT / "fortran" / "gpr_optim.f90")]
+                flags = [
+                    "-J",
+                    str(self.workdir),
+                    str(ROOT / "fortran" / "gpr_optim.f90"),
+                ]
             else:
                 flags = shlex.split(self.pkg_config("--cflags"))
         else:
@@ -644,7 +665,14 @@ class Session:
             if b.kind == "c":
                 flags = ["-I", str(ROOT), "-I", str(ROOT / "gpr" / "capi")]
             elif b.kind == "cpp":
-                flags = ["-I", str(ROOT), "-I", str(ROOT / "include"), "-I", str(libdir)]
+                flags = [
+                    "-I",
+                    str(ROOT),
+                    "-I",
+                    str(ROOT / "include"),
+                    "-I",
+                    str(libdir),
+                ]
                 flags += build_cxx_flags(libdir)
             else:
                 flags = ["-I", str(ROOT / "fortran"), "-J", str(self.workdir)]
@@ -864,6 +892,7 @@ def run_page(
     session = Session(page, workdir, bindir, build, python, verbose, prefix)
     ran = skipped = failed = 0
     python_pending = False
+    native_pending = False
     span_output: list[str] = []
     span_complete = True
     last_output: str | None = None
@@ -900,6 +929,8 @@ def run_page(
                 python_pending = True
             elif reason is None and python_pending:
                 reason = "follows a python block; pytest runs the page end to end"
+            elif reason is None and native_pending:
+                reason = "follows a native block; run the page with a build tree"
             uses_driver = b.kind == "shell" and re.search(r"\bgpr[nd]\b", b.body)
             if (
                 reason is None
@@ -916,12 +947,14 @@ def run_page(
                     break
             if (
                 reason is None
-                and b.kind in ("c", "cpp", "fortran")
+                and b.kind in ("c", "cpp", "fortran", "rust")
                 and build is None
                 and prefix is None
             ):
                 reason = "no build tree" if not strict else None
             if reason:
+                if reason in ("driver binary not built", "no build tree"):
+                    native_pending = True
                 skipped += 1
                 if b.kind != "file" and not reason.startswith("eval no"):
                     span_complete = False
@@ -1074,7 +1107,7 @@ def classify(block: Block) -> str:
         return "data"
     if (
         "needs-env" in a
-        or         "needs-option" in a
+        or "needs-option" in a
         or "needs-hdf5" in a
         or "needs-bin" in a
         or "needs-build" in a
@@ -1097,7 +1130,6 @@ def inventory(pages: list[Path], as_json: bool) -> int:
             else "markdown"
         )
         row = rows.setdefault(group, {})
-        executable = {b.line for b in blocks_of(page)}
         for b in blocks_of(page):
             key = f"{classify(b)}:{b.kind}"
             row[key] = row.get(key, 0) + 1
@@ -1177,7 +1209,7 @@ def main() -> int:
         "--prefix",
         type=Path,
         help="install root (a DESTDIR or prefix with lib/pkgconfig/gpr_optim.pc): "
-        "C, C++ and Fortran blocks compile and link against the installed library",
+        "C, C++, Fortran and Rust blocks compile and link against the installed library",
     )
     ap.add_argument(
         "--inventory",
