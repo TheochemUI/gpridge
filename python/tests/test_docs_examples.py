@@ -80,21 +80,44 @@ def test_page_runs(page):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def header_abi_minor():
+def header_abi_version():
     import re
 
     header = (ROOT / "gpr" / "capi" / "gpr_optim_c.h").read_text()
-    return int(re.search(r"#define GPR_C_ABI_MINOR (\d+)", header).group(1))
+    major = int(re.search(r"#define GPR_C_ABI_MAJOR (\d+)", header).group(1))
+    minor = int(re.search(r"#define GPR_C_ABI_MINOR (\d+)", header).group(1))
+    return (major, minor)
+
+
+def header_abi_minor():
+    return header_abi_version()[1]
+
+
+def test_runtime_abi_matches_header_macros():
+    import gpr_optim._core as core
+
+    assert core.abi_version() == header_abi_version()
+
+
+def test_c_api_reference_abi_consistency():
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "check_c_api_reference.py")],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_cpp_reference_names_the_current_abi():
     text = (DOCS / "reference" / "cpp_api.org").read_text()
-    assert f"ABI 1.{header_abi_minor()}," in text
+    maj, min_ = header_abi_version()
+    assert f"ABI {maj}.{min_}," in text
 
 
 def test_c_abi_history_ends_at_the_current_minor():
     text = (DOCS / "reference" / "bindings" / "c.org").read_text()
-    assert f"| 1.{header_abi_minor()}  |" in text
+    maj, min_ = header_abi_version()
+    assert f"| {maj}.{min_}  |" in text
 
 
 def test_c_rows_agreement_describes_the_actual_evidence_terms():

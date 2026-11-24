@@ -26,7 +26,11 @@ enum {
     LAYOUT_MARGINAL_LIKELIHOOD_REPORT = 12,
     LAYOUT_CALIBRATION_REPORT = 13,
     LAYOUT_NOISE_FLOOR = 14,
-    LAYOUT_BQ_FIT_REPORT = 15
+    LAYOUT_BQ_FIT_REPORT = 15,
+    LAYOUT_BQ_CONFIG = 16,
+    LAYOUT_BQ_INTEGRAL_REPORT = 17,
+    LAYOUT_BQ_UNCERTAINTY = 18,
+    LAYOUT_BQ_LOO_REPORT = 19
 };
 
 size_t gpr_layout_sizeof(int which);
@@ -67,6 +71,14 @@ size_t gpr_layout_sizeof(int which)
             return sizeof(gpr_noise_floor_report_t);
         case LAYOUT_BQ_FIT_REPORT:
             return sizeof(gpr_bq_fit_report_t);
+        case LAYOUT_BQ_CONFIG:
+            return sizeof(gpr_bq_config_t);
+        case LAYOUT_BQ_INTEGRAL_REPORT:
+            return sizeof(gpr_bq_integral_report_t);
+        case LAYOUT_BQ_UNCERTAINTY:
+            return sizeof(gpr_bq_uncertainty_t);
+        case LAYOUT_BQ_LOO_REPORT:
+            return sizeof(gpr_bq_loo_report_t);
         default:
             return 0;
     }
@@ -109,6 +121,14 @@ size_t gpr_layout_last_offset(int which)
             return offsetof(gpr_noise_floor_report_t, certified);
         case LAYOUT_BQ_FIT_REPORT:
             return offsetof(gpr_bq_fit_report_t, failed_trials);
+        case LAYOUT_BQ_CONFIG:
+            return offsetof(gpr_bq_config_t, interpolate_candidate_noise);
+        case LAYOUT_BQ_INTEGRAL_REPORT:
+            return offsetof(gpr_bq_integral_report_t, quadrature_models);
+        case LAYOUT_BQ_UNCERTAINTY:
+            return offsetof(gpr_bq_uncertainty_t, quadrature_models);
+        case LAYOUT_BQ_LOO_REPORT:
+            return offsetof(gpr_bq_loo_report_t, z_score_count);
         default:
             return 0;
     }

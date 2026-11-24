@@ -84,7 +84,7 @@ TEST(CapiCppWrapper, AbiAndIntrospection)
     EXPECT_GE(pat, 0);
     const auto [abi_maj, abi_min] = capi::abi_version();
     EXPECT_EQ(abi_maj, capi::kAbiMajor);
-    EXPECT_GE(abi_min, capi::kAbiMinor);
+    EXPECT_EQ(abi_min, capi::kAbiMinor);
     EXPECT_FALSE(capi::backend_name().empty());
     EXPECT_GE(capi::omp_max_threads(), 1);
     EXPECT_EQ(capi::linalg_mode(), "reproducible");

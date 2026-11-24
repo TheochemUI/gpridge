@@ -64,7 +64,8 @@ static void test_version_and_abi(void)
     CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
     gpr_abi_version(&major, &minor);
     CHECK(major == GPR_C_ABI_MAJOR);
-    CHECK(minor >= GPR_C_ABI_MINOR);
+    CHECK(minor == GPR_C_ABI_MINOR);
+    CHECK(gpr_abi_check(major, minor) == GPR_SUCCESS);
 
     CHECK(gpr_abi_check(GPR_C_ABI_MAJOR + 1, 0) == GPR_ERR_ABI);
     CHECK(gpr_last_status() == GPR_ERR_ABI);

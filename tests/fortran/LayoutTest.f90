@@ -90,6 +90,19 @@ program layout_test
   type(CalibrationReport), target :: calibration_report
   type(NoiseFloorReport), target :: noise_floor
   type(BQFitReport), target :: bq_fit_report
+  type(BQConfig), target :: bq_config
+  type(BQIntegralReport), target :: bq_integral_report
+  type(BQUncertainty), target :: bq_uncertainty
+  type(BQLooReport), target :: bq_loo_report
+  integer(c_int) :: abi_major, abi_minor
+
+  call gpr_abi_version(abi_major, abi_minor)
+  if (abi_major /= GPR_C_ABI_MAJOR .or. abi_minor /= GPR_C_ABI_MINOR) then
+    print '(a, i0, a, i0, a, i0, a, i0)', 'ABI mismatch: runtime ', &
+        abi_major, '.', abi_minor, ' vs Fortran module ', &
+        GPR_C_ABI_MAJOR, '.', GPR_C_ABI_MINOR
+    mismatches = mismatches + 1
+  end if
 
   call compare('gpr_atoms_config_t', 0_c_int, c_sizeof(atoms), &
       offset_of(c_loc(atoms), c_loc(atoms%actdist_fro)))
@@ -125,6 +138,15 @@ program layout_test
       offset_of(c_loc(noise_floor), c_loc(noise_floor%certified)))
   call compare('gpr_bq_fit_report_t', 15_c_int, c_sizeof(bq_fit_report), &
       offset_of(c_loc(bq_fit_report), c_loc(bq_fit_report%failed_trials)))
+  call compare('gpr_bq_config_t', 16_c_int, c_sizeof(bq_config), &
+      offset_of(c_loc(bq_config), c_loc(bq_config%interpolate_candidate_noise)))
+  call compare('gpr_bq_integral_report_t', 17_c_int, &
+      c_sizeof(bq_integral_report), offset_of(c_loc(bq_integral_report), &
+      c_loc(bq_integral_report%quadrature_models)))
+  call compare('gpr_bq_uncertainty_t', 18_c_int, c_sizeof(bq_uncertainty), &
+      offset_of(c_loc(bq_uncertainty), c_loc(bq_uncertainty%quadrature_models)))
+  call compare('gpr_bq_loo_report_t', 19_c_int, c_sizeof(bq_loo_report), &
+      offset_of(c_loc(bq_loo_report), c_loc(bq_loo_report%z_score_count)))
   if (mismatches /= 0) error stop 'bind(C) layouts differ from the C structs'
 
   ! The variables above still hold their default initialization.

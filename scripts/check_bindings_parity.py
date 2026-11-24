@@ -126,6 +126,16 @@ def check_cpp_wrapper(spec: dict) -> dict:
 
     if "GPR_C_ABI_MAJOR" not in hpp or "GPR_C_ABI_MINOR" not in hpp:
         errors.append("missing ABI version constants")
+    brief_abi = re.search(r"@brief\b[^\n]*\(ABI\s+(\d+)\.(\d+)\)", hpp)
+    if not brief_abi:
+        errors.append("cpp: gpr_optim.hpp @brief missing (ABI MAJOR.MINOR)")
+    else:
+        got_abi = (int(brief_abi.group(1)), int(brief_abi.group(2)))
+        if got_abi != spec["abi"]:
+            errors.append(
+                f"cpp: gpr_optim.hpp @brief states ABI {got_abi[0]}.{got_abi[1]}, "
+                f"header defines {spec['abi'][0]}.{spec['abi'][1]}"
+            )
 
     missing_funcs = [
         fn

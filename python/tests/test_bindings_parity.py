@@ -93,3 +93,37 @@ def test_parity_checker_detects_python_signature_status_and_ownership_drift(tmp_
         assert "nb::rv_policy::copy" in joined
     finally:
         mod.ROOT = orig_root
+
+
+def test_parity_checker_detects_cpp_wrapper_abi_banner_drift(tmp_path):
+    mod = _load_checker()
+    spec = mod.parse_c_header()
+    orig_root = mod.ROOT
+    try:
+        fake_root = tmp_path / "repo"
+        (fake_root / "gpr" / "capi").mkdir(parents=True)
+        (fake_root / "include" / "gpr_optim").mkdir(parents=True)
+        hpp_src = (orig_root / "gpr" / "capi" / "gpr_optim.hpp").read_text(
+            encoding="utf-8"
+        )
+        maj, min_ = spec["abi"]
+        stale_hpp = hpp_src.replace(
+            f"(ABI {maj}.{min_})", f"(ABI {maj}.{max(0, min_ - 1)})"
+        )
+        assert stale_hpp != hpp_src
+        (fake_root / "gpr" / "capi" / "gpr_optim.hpp").write_text(
+            stale_hpp, encoding="utf-8"
+        )
+        (fake_root / "include" / "gpr_optim" / "CapiWrapper.h").write_text(
+            (orig_root / "include" / "gpr_optim" / "CapiWrapper.h").read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+
+        mod.ROOT = fake_root
+        res = mod.check_cpp_wrapper(spec)
+        assert res["ok"] is False
+        assert any("gpr_optim.hpp" in err for err in res["errors"])
+    finally:
+        mod.ROOT = orig_root
