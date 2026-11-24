@@ -1312,14 +1312,16 @@ bool commitOieRecoveryGrowthTrial(NEBPath& path,
                                   const OieRecoveryGrowthTrial& trial);
 
 /// Record the measured observation of an accepted recovery-growth step as a
-/// current-chain row, then retain the training set under ~policy~. Returns
-/// true when retention changed the training set.
-bool admitRecoveryGrowthObservation(ActiveLearningSession& session,
-                                    const policy::TrainingPolicy* policy,
-                                    int image_index,
-                                    const Eigen::VectorXd& positions,
-                                    double energy,
-                                    const Eigen::VectorXd& gradient);
+/// current-chain row. Unless ~retained_this_outer_step~ says the outer step's
+/// retention already ran on this observation, retain the training set under
+/// ~policy~. An observation is retained at most once per outer step: the
+/// policy is not asked a second time, and the session revision is marked so
+/// the refit does not ask either. Returns true when retention changed the
+/// training set.
+bool admitRecoveryGrowthObservation(
+    ActiveLearningSession& session, const policy::TrainingPolicy* policy,
+    int image_index, const Eigen::VectorXd& positions, double energy,
+    const Eigen::VectorXd& gradient, bool retained_this_outer_step);
 
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path, int ci_image_idx,

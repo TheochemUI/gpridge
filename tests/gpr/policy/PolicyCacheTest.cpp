@@ -831,7 +831,8 @@ TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowIsRetainedUnderThePolicy)
 
     DropLastRowPolicy policy;
     const bool pruned = gpr::neb::detail::admitRecoveryGrowthObservation(
-        session, &policy, 1, recovery_row, energy, gradient);
+        session, &policy, 1, recovery_row, energy, gradient,
+        /*retained_this_outer_step=*/false);
 
     EXPECT_TRUE(pruned);
     EXPECT_EQ(policy.retain_calls, 1);
@@ -842,6 +843,35 @@ TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowIsRetainedUnderThePolicy)
     expectImageMaps(session);
 }
 
+TEST(PolicyCacheTest, ReadmittedRecoveryGrowthRowIsRetainedOncePerOuterStep)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareSession(session, 3, true);
+    DropLastRowPolicy policy;
+    gpr::neb::ActiveLearningSession::PolicyScope scope(
+        &session, &policy, gpr::policy::SearchKind::Neb);
+    const Eigen::VectorXd recovery_row = pairAt(1.9);
+    const auto [energy, gradient] = ljAt(recovery_row);
+
+    // The acquisition batch admits the measured row and the outer step
+    // retains it. The policy drops it.
+    session.appendObservation(1, recovery_row, energy, gradient);
+    ASSERT_TRUE(session.retainTrainingRowsForPolicy(policy));
+    ASSERT_EQ(policy.retain_calls, 1);
+    ASSERT_EQ(session.training_obs.R.rows(), 3);
+
+    // The accepted recovery step admits the same observation again.
+    EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
+        session, &policy, 1, recovery_row, energy, gradient,
+        /*retained_this_outer_step=*/true));
+    EXPECT_EQ(policy.retain_calls, 1);
+    EXPECT_TRUE(session.hasCurrentChainCertificate(1, recovery_row));
+
+    // The refit that closes the outer step must not ask in its place.
+    session.refitGP(false);
+    EXPECT_EQ(policy.retain_calls, 1);
+}
+
 TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowWithoutAPolicyIsOnlyAppended)
 {
     gpr::neb::ActiveLearningSession session;
@@ -850,7 +880,8 @@ TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowWithoutAPolicyIsOnlyAppended)
     const auto [energy, gradient] = ljAt(recovery_row);
 
     EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
-        session, nullptr, 1, recovery_row, energy, gradient));
+        session, nullptr, 1, recovery_row, energy, gradient,
+        /*retained_this_outer_step=*/false));
 
     EXPECT_EQ(session.training_obs.R.rows(), 4);
     EXPECT_TRUE(
