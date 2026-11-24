@@ -3270,7 +3270,9 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data)
 
 void gpr_potential_destroy(gpr_potential_t pot)
 {
-    clear_error();
+    const int prior_status = gpr_last_status();
+    // Preserve an oracle failure from the operation being cleaned up.
+    if (prior_status != GPR_ERR_ORACLE) clear_error();
     if (!pot) return;
     destroy_retired(__func__, "potential", pot,
                     retire_handle(live_handles().potentials, pot));
@@ -3881,7 +3883,11 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
         gpr_neb_t result =
             gpr_neb_search_gp(oracle, user_data, atoms, nullptr, R_initial,
                               R_final, n_coords, n_images, config);
+        const int status_before_cleanup = gpr_last_status();
+        const std::string error_before_cleanup = gpr_last_error();
         gpr_atoms_destroy(atoms);
+        if (!result && status_before_cleanup != GPR_SUCCESS)
+            (void)fail(status_before_cleanup, error_before_cleanup.c_str());
         return result;
     }
     if (is_local_neb_mode(config->mode)) {
@@ -3930,7 +3936,11 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
         gpr_neb_t result =
             gpr_neb_search_gp_potential(pot, atoms, box, nullptr, R_initial,
                                         R_final, n_coords, n_images, config);
+        const int status_before_cleanup = gpr_last_status();
+        const std::string error_before_cleanup = gpr_last_error();
         gpr_atoms_destroy(atoms);
+        if (!result && status_before_cleanup != GPR_SUCCESS)
+            (void)fail(status_before_cleanup, error_before_cleanup.c_str());
         return result;
     }
     if (is_local_neb_mode(config->mode)) {
