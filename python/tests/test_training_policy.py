@@ -109,15 +109,11 @@ def test_recipes_change_the_minimizer():
     assert np.isfinite(capped.e_final)
     assert not _same(bare, capped)
 
-    deduped = gp_minimize(
-        _oracle, start, atoms, config, DistanceDedupPolicy(10.0)
-    )
+    deduped = gp_minimize(_oracle, start, atoms, config, DistanceDedupPolicy(10.0))
     assert np.isfinite(deduped.e_final)
     assert not _same(bare, deduped)
 
-    gated = gp_minimize(
-        _oracle, start, atoms, config, VarianceThresholdPolicy(1.0e6)
-    )
+    gated = gp_minimize(_oracle, start, atoms, config, VarianceThresholdPolicy(1.0e6))
     assert gated.oracle_calls < bare.oracle_calls
 
     class CountingFreeze(FreezeHyperparametersPolicy):

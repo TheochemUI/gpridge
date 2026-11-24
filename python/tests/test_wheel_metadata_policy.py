@@ -12,7 +12,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-
 from test_wheel_metadata import (
     WHEEL_ENV,
     _locate_root,

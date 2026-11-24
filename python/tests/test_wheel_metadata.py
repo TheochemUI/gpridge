@@ -44,9 +44,7 @@ def _sys_path_contains(sys_path, directory, cwd):
 def _module_path_is_permitted(module_path, interpreter_prefixes):
     resolved_module_path = Path(module_path).resolve()
     resolved_prefixes = [Path(prefix).resolve() for prefix in interpreter_prefixes]
-    if any(
-        resolved_module_path.is_relative_to(prefix) for prefix in resolved_prefixes
-    ):
+    if any(resolved_module_path.is_relative_to(prefix) for prefix in resolved_prefixes):
         return True
     return not resolved_module_path.is_relative_to(ROOT)
 
@@ -60,9 +58,10 @@ def _clean_build_environment():
 
 
 def _check_build_prerequisites(work, env):
-    if sys.platform.startswith("linux") and shutil.which(
-        "patchelf", path=env.get("PATH")
-    ) is None:
+    if (
+        sys.platform.startswith("linux")
+        and shutil.which("patchelf", path=env.get("PATH")) is None
+    ):
         pytest.fail(
             "Linux wheel metadata builds require patchelf so meson-python can "
             "inspect and rewrite wheel RPATHs"
@@ -102,9 +101,7 @@ def _check_build_prerequisites(work, env):
     assert not _sys_path_contains(resolved["sys_path"], ROOT, work)
     interpreter_prefixes = (sys.prefix, sys.exec_prefix, sys.base_prefix)
     for name in ("build", "meson", "mesonpy", "nanobind"):
-        assert _module_path_is_permitted(
-            resolved[name], interpreter_prefixes
-        ), (
+        assert _module_path_is_permitted(resolved[name], interpreter_prefixes), (
             f"{name} resolved inside the checkout: {resolved[name]}"
         )
 

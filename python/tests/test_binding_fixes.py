@@ -10,17 +10,16 @@ Each test fails on the code before the fix it covers.
 from __future__ import annotations
 
 import io
-import shutil
 import subprocess
 import sys
 import warnings
 from pathlib import Path
-
-import numpy as np
-import pytest
+from typing import ClassVar
 
 import gpr_optim
 import gpr_optim._core as core
+import numpy as np
+import pytest
 from gpr_optim._core import _validate_parameters
 from gpr_optim.errors import InvalidArgumentError, NullHandleError
 
@@ -41,7 +40,6 @@ def _cu2(bond=2.4):
 def test_a_pathlike_logfile_opens_a_file(tmp_path):
     pytest.importorskip("ase")
     from ase.calculators.emt import EMT
-
     from gpr_optim._observers import OracleObservers
 
     log = tmp_path / "oracle.log"
@@ -74,7 +72,7 @@ def _double_well_atoms():
     from ase.calculators.calculator import Calculator, all_changes
 
     class DoubleWell(Calculator):
-        implemented_properties = ["energy", "forces"]
+        implemented_properties: ClassVar[list[str]] = ["energy", "forces"]
 
         def calculate(
             self, atoms=None, properties=("energy",), system_changes=all_changes
@@ -504,7 +502,11 @@ def test_result_image_positions_out_of_range_raises_index_error():
     """Runs in a subprocess: the unchecked read used to crash the process."""
     script = _BAND_SCRIPT.format(tests=str(Path(__file__).parent))
     done = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, timeout=600
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
     )
     assert done.returncode == 0, done.stderr[-500:] or done.returncode
 
