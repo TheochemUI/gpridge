@@ -633,3 +633,58 @@ end
     @test err_pot.status_name == "GPR_ERR_ORACLE"
     @test occursin("boom in pot", err_pot.message)
 end
+
+@testset "runtime library relocation" begin
+    src_lib = GPRidge.library_path()
+    src_dir = dirname(src_lib)
+    lib_name = basename(src_lib)
+    pkg_dir = dirname(dirname(pathof(GPRidge)))
+    julia_exe = Base.julia_cmd()
+
+    mktempdir() do tmp
+        depot = joinpath(tmp, "depot")
+        dir_a = joinpath(tmp, "loc_a")
+        dir_b = joinpath(tmp, "loc_b")
+        mkpath(depot)
+        mkpath(dir_a)
+        mkpath(dir_b)
+
+        function stage_library(dest_dir)
+            dest_lib = joinpath(dest_dir, lib_name)
+            cp(src_lib, dest_lib)
+            for entry in readdir(src_dir)
+                entry == lib_name && continue
+                src_entry = joinpath(src_dir, entry)
+                if startswith(entry, "lib") || entry == "subprojects"
+                    symlink(src_entry, joinpath(dest_dir, entry))
+                end
+            end
+            return dest_lib
+        end
+
+        lib_a = stage_library(dir_a)
+        lib_b = stage_library(dir_b)
+
+        env_a = copy(ENV)
+        env_a["JULIA_DEPOT_PATH"] = depot
+        env_a["GPR_OPTIM_LIBRARY"] = lib_a
+        out_a = readchomp(setenv(
+            `$julia_exe --startup-file=no --project=$pkg_dir -e 'using GPRidge; println(GPRidge.version()); println(GPRidge.bq_config_defaults().dimension)'`,
+            env_a,
+        ))
+        @test occursin(version(), out_a)
+
+        rm(dir_a; recursive=true)
+        @test !ispath(lib_a)
+
+        env_b = copy(ENV)
+        env_b["JULIA_DEPOT_PATH"] = depot
+        env_b["GPR_OPTIM_LIBRARY"] = lib_b
+        out_b = readchomp(setenv(
+            `$julia_exe --startup-file=no --compiled-modules=existing --project=$pkg_dir -e 'using GPRidge; println(GPRidge.version()); println(GPRidge.bq_config_defaults().dimension); GPRidge.neb_request_sidpp(false)'`,
+            env_b,
+        ))
+        @test occursin(version(), out_b)
+        @test endswith(out_b, "\n1")
+    end
+end

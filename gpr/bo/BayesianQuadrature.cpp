@@ -2746,21 +2746,27 @@ void BayesianQuadratureModel::setLengthscales(
     const Eigen::VectorXd saved_fixed = impl_->fixed_lengthscales_;
     const double saved_lengthscale = impl_->config_.lengthscale;
     const double saved_signal = impl_->config_.magn_sigma2;
-    const HyperMode saved_mode = impl_->config_.hyper_mode;
     impl_->current_lengthscales_ = values;
     impl_->fixed_lengthscales_ = impl_->expandedLengthscales(values);
     impl_->config_.lengthscale = values[0];
     if (!trained()) return;
     impl_->config_.magn_sigma2 = impl_->signal_variance_;
     try {
-        fitHyperparameters(HyperMode::Fixed);
+        const auto posteriors = impl_->buildPosteriors(
+            impl_->points_, impl_->values_, impl_->noise_, HyperMode::Fixed);
+        impl_->posteriors_ = posteriors;
+        impl_->updateCurrentParameters();
     } catch (...) {
         impl_->current_lengthscales_ = saved_current;
         impl_->fixed_lengthscales_ = saved_fixed;
         impl_->config_.lengthscale = saved_lengthscale;
         impl_->config_.magn_sigma2 = saved_signal;
-        impl_->config_.hyper_mode = saved_mode;
         throw;
+    }
+    impl_->config_.magn_sigma2 = saved_signal;
+    if (impl_->config_.hyper_mode != HyperMode::Fixed) {
+        impl_->fixed_lengthscales_ = saved_fixed;
+        impl_->config_.lengthscale = saved_lengthscale;
     }
 }
 
@@ -2805,20 +2811,29 @@ void BayesianQuadratureModel::setSignalVariance(double value)
     const double saved_variance = impl_->signal_variance_;
     const double saved_config = impl_->config_.magn_sigma2;
     const Eigen::VectorXd saved_fixed = impl_->fixed_lengthscales_;
-    const HyperMode saved_mode = impl_->config_.hyper_mode;
+    const double saved_lengthscale = impl_->config_.lengthscale;
     impl_->signal_variance_ = value;
     impl_->config_.magn_sigma2 = value;
     if (!trained()) return;
     impl_->fixed_lengthscales_ =
         impl_->expandedLengthscales(impl_->current_lengthscales_);
+    impl_->config_.lengthscale = impl_->current_lengthscales_[0];
     try {
-        fitHyperparameters(HyperMode::Fixed);
+        const auto posteriors = impl_->buildPosteriors(
+            impl_->points_, impl_->values_, impl_->noise_, HyperMode::Fixed);
+        impl_->posteriors_ = posteriors;
+        impl_->updateCurrentParameters();
     } catch (...) {
         impl_->signal_variance_ = saved_variance;
         impl_->config_.magn_sigma2 = saved_config;
         impl_->fixed_lengthscales_ = saved_fixed;
-        impl_->config_.hyper_mode = saved_mode;
+        impl_->config_.lengthscale = saved_lengthscale;
         throw;
+    }
+    impl_->fixed_lengthscales_ = saved_fixed;
+    impl_->config_.lengthscale = saved_lengthscale;
+    if (impl_->config_.hyper_mode != HyperMode::Fixed) {
+        impl_->config_.magn_sigma2 = saved_config;
     }
 }
 

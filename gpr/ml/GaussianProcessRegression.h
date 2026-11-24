@@ -2658,12 +2658,13 @@ public:
         y_scale_ = scale;
     }
     // Training-unit variance to physical units, y_scale^2 times the LOO
-    // calibration. A +inf entry (uncertified) stays +inf: a factor that
-    // underflowed to 0 used to turn it into NaN. When y_scale^2 times the
-    // calibration is not a finite normal binary64, each entry is scaled as
-    // ((v y_scale) y_scale) calibration instead, so a finite variance is not
-    // flushed to 0 by an underflowed square; otherwise it is v times that
-    // factor, as before.
+    // calibration. Non-finite or non-positive y_scale_ or calibration is
+    // rejected with std::domain_error before modifying variance. A +inf entry
+    // (uncertified) stays +inf: a factor that underflowed to 0 used to turn it
+    // into NaN. When y_scale^2 times the calibration is not a finite normal
+    // binary64, each entry is scaled as ((v y_scale) y_scale) calibration
+    // instead, so a finite variance is not flushed to 0 by an underflowed
+    // square; otherwise it is v times that factor, as before.
     void scaleTrainingVarianceToPhysical(
         Eigen::Ref<Eigen::VectorXd> variance) const;
     [[nodiscard]] double totalPosteriorNoiseVarianceForTesting() const noexcept
@@ -4868,6 +4869,14 @@ private:
         const double scale_squared = y_scale_ * y_scale_;
         return std::isfinite(scale_squared) &&
                scale_squared >= std::numeric_limits<double>::min();
+    }
+    [[nodiscard]] double checkedOutputVarianceScaleSquared() const
+    {
+        if (!outputScaleConvertsUnits())
+            throw std::domain_error(
+                "posterior covariance needs a finite positive output scale "
+                "whose square is a normal binary64");
+        return y_scale_ * y_scale_;
     }
     [[nodiscard]] double outputVarianceScaleSquared() const noexcept
     {
