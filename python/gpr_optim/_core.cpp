@@ -3357,7 +3357,8 @@ NB_MODULE(_core, m) {
       .def("learn_weights", &gpr::PosteriorCommittee::learnWeights,
            "calibration_data"_a);
 
-  // =================================================================  // NEB driver bindings -- gpr::neb::gpNEB and friends
+  // ========================================================================
+  // NEB driver bindings -- gpr::neb::gpNEB and friends
   // ========================================================================
   // Lets users build + run a GP-NEB chain from Python without shelling
   // out to the gprn binary. Pairs with the GPRCalculator wrapper so the
