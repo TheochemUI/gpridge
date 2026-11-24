@@ -34,7 +34,7 @@ static inline int rgmin_abi_compatible(const rgmin_abi_stamp_t *) {{ return 1; }
     )
     probe = tmp_path / f"probe-{minor}.cpp"
     probe.write_text('#include "gpr/ml/RgminAbi.h"\n', encoding="ascii")
-    compiler = shlex.split(os.environ.get("CXX", "g++"))
+    compiler = shlex.split(os.environ["CXX"])
     return subprocess.run(
         compiler
         + [
