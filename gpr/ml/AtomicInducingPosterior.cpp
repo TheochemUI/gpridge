@@ -1074,14 +1074,19 @@ double AtomicInducingPosterior::inverseCartesianLengthScale(
 
 void AtomicInducingPosterior::calculatePotential(Observation& image) const
 {
-    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(image.R);
     image.E.resize(1, image.R.rows());
     image.G.resize(image.R.rows(), image.R.cols());
+    std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(image.R.rows()));
+    for (Eigen::Index row = 0; row < image.R.rows(); ++row)
+        environments.push_back(impl_->query(image.R.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
-        const auto environment = impl_->query(image.R.row(row).transpose());
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environment, impl_->fitted_parameters, false)[0],
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
+                             false)[0],
             impl_->inducing_lower);
         if (cross.cols() > std::numeric_limits<int>::max() ||
             cross.rows() > std::numeric_limits<int>::max())
@@ -1102,17 +1107,22 @@ void AtomicInducingPosterior::calculatePotential(Observation& image) const
 }
 void AtomicInducingPosterior::calculateVariance(Observation& image) const
 {
-    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(image.R);
     image.E.resize(1, image.R.rows());
     image.G.resize(image.R.rows(), image.R.cols());
+    std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(image.R.rows()));
+    for (Eigen::Index row = 0; row < image.R.rows(); ++row)
+        environments.push_back(impl_->query(image.R.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     for (Eigen::Index row = 0; row < image.R.rows(); ++row) {
-        const auto environment = impl_->query(image.R.row(row).transpose());
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environment, impl_->fitted_parameters, false)[0],
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
+                             false)[0],
             impl_->inducing_lower);
         const Vector prior = impl_->priorDiagonal(
-            environment, impl_->fitted_parameters, false)[0];
+            environments[row], impl_->fitted_parameters, false)[0];
         const Matrix correction =
             impl_->posterior_factor->solve_mat(cross.transpose()) -
             cross.transpose();
@@ -1128,18 +1138,22 @@ void AtomicInducingPosterior::calculateVariance(Observation& image) const
 void AtomicInducingPosterior::calculateEnergyVariance(
     const EigenMatrix& positions, Eigen::RowVectorXd& variance) const
 {
-    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(positions);
     variance.resize(positions.rows());
+    std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(positions.rows()));
+    for (Eigen::Index row = 0; row < positions.rows(); ++row)
+        environments.push_back(
+            impl_->queryValues(positions.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
-        const auto environment =
-            impl_->queryValues(positions.row(row).transpose());
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environment, impl_->fitted_parameters, false,
+            impl_->crossRows(environments[row], impl_->fitted_parameters, false,
                              true)[0],
             impl_->inducing_lower);
         const double prior = impl_->priorDiagonal(
-            environment, impl_->fitted_parameters, false, true)[0](0);
+            environments[row], impl_->fitted_parameters, false, true)[0](0);
         const Matrix correction =
             impl_->posterior_factor->solve_mat(cross.transpose()) -
             cross.transpose();
@@ -1151,15 +1165,18 @@ void AtomicInducingPosterior::calculateEnergyVariance(
 void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
                                                   EigenMatrix& covariance) const
 {
-    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(positions);
     const Eigen::Index n = positions.rows(), d = impl_->dimensions();
     std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row)
+        environments.push_back(impl_->query(positions.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     Matrix cross(n * (d + 1), impl_->basis.values.rows());
     for (Eigen::Index row = 0; row < n; ++row) {
-        environments.push_back(impl_->query(positions.row(row).transpose()));
         const Matrix block = Impl::whitenRows(
-            impl_->crossRows(environments.back(), impl_->fitted_parameters,
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
                              false)[0],
             impl_->inducing_lower);
         for (Eigen::Index channel = 0; channel <= d; ++channel)
@@ -1188,16 +1205,19 @@ void AtomicInducingPosterior::calculateCovariance(const EigenMatrix& positions,
 double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
                                                    const Vector& weights) const
 {
-    [[maybe_unused]] const SerialEigenProducts serial_products;
     impl_->validateQueries(positions);
     const Eigen::Index n = positions.rows(), d = impl_->dimensions();
     if (weights.size() != n * (d + 1) || !weights.allFinite())
         throw std::invalid_argument("invalid atomic functional weights");
     std::vector<Impl::Environment> environments;
+    environments.reserve(static_cast<std::size_t>(n));
+    for (Eigen::Index row = 0; row < n; ++row)
+        environments.push_back(impl_->query(positions.row(row).transpose()));
+
+    [[maybe_unused]] const SerialEigenProducts serial_products;
     std::vector<std::vector<std::vector<PriorSum>>> projected;
     Vector inducing = Vector::Zero(impl_->basis.values.rows());
     for (Eigen::Index row = 0; row < n; ++row) {
-        environments.push_back(impl_->query(positions.row(row).transpose()));
         Vector local(d + 1);
         for (Eigen::Index channel = 0; channel <= d; ++channel)
             local(channel) = weights(channel * n + row);
@@ -1207,7 +1227,7 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
             impl_->inducing_lower);
         inducing.noalias() += cross.transpose() * local;
         projected.emplace_back();
-        const auto& environment = environments.back();
+        const auto& environment = environments[row];
         for (std::size_t atom = 0; atom < environment.jacobians.size();
              ++atom) {
             const auto& support = environment.support[atom];

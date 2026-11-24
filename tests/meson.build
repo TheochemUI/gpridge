@@ -1423,6 +1423,26 @@ test(
 
 if distributed_linalg_backend or get_option('use_mpi')
     wall_clock_mpiexec = find_program('mpiexec', 'mpirun', required: true)
+    atomic_inducing_mpi_lock_scope = executable(
+        'test_atomic_inducing_mpi_lock_scope',
+        'gpr/ml/AtomicInducingPosteriorMpiLockScopeTest.cpp',
+        dependencies: gpr_optim_dep,
+        include_directories: gpr_optim_incdirs,
+        cpp_args: test_args,
+    )
+    test(
+        'test_atomic_inducing_mpi_lock_scope_np2',
+        wall_clock_mpiexec,
+        args: [
+            '-np',
+            '2',
+            '--oversubscribe',
+            atomic_inducing_mpi_lock_scope,
+        ],
+        env: test_env,
+        timeout: 90,
+        is_parallel: false,
+    )
     wall_clock_mpi_probe = executable(
         'test_wall_clock_mpi_probe',
         'gpr/neb/WallClockMpiProbe.cpp',
