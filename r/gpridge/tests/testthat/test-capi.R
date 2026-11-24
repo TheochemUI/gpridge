@@ -529,6 +529,58 @@ test_that("a callback error stays GPR_ERR_ORACLE over a later C status", {
   )
 })
 
+test_that("nested oracle calls keep the outer callback context", {
+  nested_done <- FALSE
+  outer_calls <- 0L
+  inner <- function(x) {
+    if (nested_done) stop("inner oracle escaped its nested search")
+    list(energy = 0.5 * sum(x * x), gradient = x)
+  }
+  outer <- function(x) {
+    outer_calls <<- outer_calls + 1L
+    if (!nested_done) {
+      neb_search(
+        inner, c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+        max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+      )
+      nested_done <<- TRUE
+    }
+    list(energy = 0.5 * sum(x * x), gradient = x)
+  }
+  result <- neb_search(
+    outer, c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+    max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+  )
+  expect_type(result, "list")
+  expect_gt(outer_calls, 1L)
+})
+
+test_that("callback status must be a non-missing logical scalar", {
+  namespace <- asNamespace("gpridge")
+  original_safe_oracle <- get(".safe_oracle", envir = namespace)
+  assignInNamespace(".safe_oracle", function(fn) fn, ns = "gpridge")
+  on.exit(
+    assignInNamespace(".safe_oracle", original_safe_oracle, ns = "gpridge"),
+    add = TRUE
+  )
+  expect_bad_status <- function(status) {
+    err <- tryCatch(
+      neb_search(
+        function(x) list(ok = status, energy = 0.5 * sum(x * x), gradient = x),
+        c(0, 0), c(1, 0), n_images = 1L, mode = "standard",
+        max_outer_iter = 1L, conv_tol = 1, verbose = 0L
+      ),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, gpr_constants()$GPR_ERR_ORACLE)
+    expect_match(conditionMessage(err), "non-missing logical")
+  }
+  expect_bad_status(logical())
+  expect_bad_status(NA)
+  expect_bad_status("yes")
+})
+
 test_that("Bayesian quadrature runs numerically through the R binding", {
   bq <- bq_create()
   x <- matrix(c(0, 0.2, 0.5, 0.75, 1), ncol = 1)
