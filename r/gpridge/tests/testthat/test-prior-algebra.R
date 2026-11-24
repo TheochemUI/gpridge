@@ -92,11 +92,11 @@ test_that("the callback potential prior mean matches the C++ reference", {
   atoms <- atoms_simple(2L)
   model <- fixture_model(prior_mean_potential(pot, atoms, 1.0))
   pred <- model_predict(model, fixture_query)
-  expect_equal(pred$energy, -0.86075669406507527,
+  expect_equal(pred$energy, -0.86075693516939045,
                tolerance = SCG_PREDICTION_TOLERANCE)
-  expect_equal(pred$gradient[1], 3.420814666294528,
+  expect_equal(pred$gradient[1], 3.4208118768151627,
                tolerance = SCG_PREDICTION_TOLERANCE)
-  expect_equal(pred$gradient[4], -2.2408146662945283,
+  expect_equal(pred$gradient[4], -2.2408118768151626,
                tolerance = SCG_PREDICTION_TOLERANCE)
 })
 

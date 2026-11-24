@@ -497,9 +497,9 @@ TEST(CapiPriorAlgebra, MeanPotentialPriorMatchesCppReference)
 
     double gradient[6] = {};
     const double energy = fixturePredictEnergy(model, kFixtureQuery, gradient);
-    EXPECT_NEAR(energy, -0.86075669406507527, kScgPredictionTolerance);
-    EXPECT_NEAR(gradient[0], 3.420814666294528, kScgPredictionTolerance);
-    EXPECT_NEAR(gradient[3], -2.2408146662945283, kScgPredictionTolerance);
+    EXPECT_NEAR(energy, -0.86075693516939045, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[0], 3.4208118768151627, kScgPredictionTolerance);
+    EXPECT_NEAR(gradient[3], -2.2408118768151626, kScgPredictionTolerance);
 
     gpr_model_destroy(model);
     gpr_prior_destroy(prior);

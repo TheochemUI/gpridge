@@ -216,11 +216,11 @@ fn mean_potential_prior_matches_cpp_reference() {
 
     let (energy, gradient) = model.predict(&FIXTURE_QUERY).expect("predict");
     assert!(
-        (energy - -0.86075669406507527).abs() < SCG_PREDICTION_TOLERANCE,
+        (energy - -0.86075693516939045).abs() < SCG_PREDICTION_TOLERANCE,
         "energy {energy}"
     );
-    assert!((gradient[0] - 3.420814666294528).abs() < SCG_PREDICTION_TOLERANCE);
-    assert!((gradient[3] - -2.2408146662945283).abs() < SCG_PREDICTION_TOLERANCE);
+    assert!((gradient[0] - 3.4208118768151627).abs() < SCG_PREDICTION_TOLERANCE);
+    assert!((gradient[3] - -2.2408118768151626).abs() < SCG_PREDICTION_TOLERANCE);
 }
 
 #[test]

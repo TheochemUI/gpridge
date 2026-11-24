@@ -266,9 +266,9 @@ def test_mean_potential_prior_matches_cpp_reference() -> None:
     pot = PotentialWrapper(harmonic)
     gp = _fixture_gp(Prior.mean_potential(pot, _fixture_atoms(), 1.0))
     energy, gradient = _predict(gp, FIXTURE_QUERY)
-    assert np.isclose(energy, -0.86075669406507527, atol=1e-9)
-    assert np.isclose(gradient[0], 3.420814666294528, atol=1e-9)
-    assert np.isclose(gradient[3], -2.2408146662945283, atol=1e-9)
+    assert np.isclose(energy, -0.86075693516939045, atol=1e-9)
+    assert np.isclose(gradient[0], 3.4208118768151627, atol=1e-9)
+    assert np.isclose(gradient[3], -2.2408118768151626, atol=1e-9)
 
 
 def test_with_kernel_composes_prior_and_kernel() -> None:

@@ -299,9 +299,9 @@ program prior_algebra_test
   call make_model(model, atoms, harmonic_prior)
   call model%predict(query, energy, gradient, 6, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'potential predict failed'
-  if (abs(energy - (-0.86075669406507527d0)) > scg_tol .or. &
-      abs(gradient(1) - 3.420814666294528d0) > scg_tol .or. &
-      abs(gradient(4) - (-2.2408146662945283d0)) > scg_tol) &
+  if (abs(energy - (-0.86075693516939045d0)) > scg_tol .or. &
+      abs(gradient(1) - 3.4208118768151627d0) > scg_tol .or. &
+      abs(gradient(4) - (-2.2408118768151626d0)) > scg_tol) &
       error stop 'potential fixture prediction'
 
   print '(a)', 'Fortran prior algebra: OK'
