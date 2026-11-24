@@ -1222,7 +1222,7 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
         for (Eigen::Index channel = 0; channel <= d; ++channel)
             local(channel) = weights(channel * n + row);
         const Matrix cross = Impl::whitenRows(
-            impl_->crossRows(environments.back(), impl_->fitted_parameters,
+            impl_->crossRows(environments[row], impl_->fitted_parameters,
                              false)[0],
             impl_->inducing_lower);
         inducing.noalias() += cross.transpose() * local;
