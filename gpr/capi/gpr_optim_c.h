@@ -170,10 +170,13 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * of a search is then GPR_ERR_INVALID_ARG, except where a local or
  * periodic band allows a NULL atoms handle. gpr_model_init returns it
  * for an atoms handle that is not live, and GPR_ERR_INVALID_ARG for a
- * NULL atoms handle. usable_or_null leaves the status alone for NULL and
- * sets GPR_ERR_NULL_HANDLE for a handle that is not live; the accessor
- * then returns its sentinel. Destroying a handle that is not live
- * returns GPR_ERR_INVALID_ARG.
+ * NULL atoms handle. usable_or_null clears the thread-local status and
+ * error to GPR_SUCCESS for NULL, preserves any prior error state for a
+ * live handle, and sets GPR_ERR_NULL_HANDLE for a handle that is not live;
+ * the accessor then returns its sentinel. Destroying NULL or a live handle
+ * clears non-oracle status and error to GPR_SUCCESS, while preserving a
+ * pending GPR_ERR_ORACLE during cleanup. Destroying a handle that is not
+ * live sets GPR_ERR_INVALID_ARG.
  *
  * Any other C++ exception that reaches the boundary of a status function
  * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
@@ -208,8 +211,11 @@ const char* gpr_status_name(int status);
 
 /**
  * @brief Status of the last call on this thread that failed (ABI 1.1), like
- * errno: a constructor that returns NULL leaves its reason here. Calls
- * that succeed reset it to GPR_SUCCESS.
+ * errno: a constructor that returns NULL leaves its reason here.
+ * Status-returning calls, constructors, NULL-handle accessors, and
+ * non-oracle destroy calls reset it to GPR_SUCCESS; successful live-handle
+ * and parameterless accessors preserve it, and all destroy calls preserve a
+ * pending GPR_ERR_ORACLE during cleanup.
  */
 int gpr_last_status(void);
 
@@ -1084,9 +1090,11 @@ gpr_minimize_config_t gpr_minimize_config_defaults(void);
  */
 gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config);
 
-/** @brief Destroy atoms configuration. NULL is a no-op. A second call
- *  reports GPR_ERR_INVALID_ARG through gpr_last_status() and does not
- *  free the handle again. */
+/** @brief Destroy atoms configuration. Destroying NULL or a live handle
+ *  clears gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports
+ *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
+ *  handle again. */
 void gpr_atoms_destroy(gpr_atoms_t atoms);
 
 /** @brief Number of moving (non-frozen) atoms. */
@@ -1110,7 +1118,9 @@ int gpr_atoms_n_pairtypes(gpr_atoms_t atoms);
 /** @brief Create a GP or TP model. Returns NULL on failure. */
 gpr_model_t gpr_model_create(gpr_model_type_t type);
 
-/** @brief Destroy model. NULL is a no-op. A second call reports
+/** @brief Destroy model. Destroying NULL or a live handle clears
+ *  gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports
  *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
  *  handle again. */
 void gpr_model_destroy(gpr_model_t model);
@@ -1574,7 +1584,9 @@ gpr_bq_t gpr_bq_create(const gpr_bq_config_t* config);
 
 /**
  * @brief Destroy a handle from gpr_bq_create.
- * NULL is a no-op. A handle that is already destroyed is not touched and sets
+ * Destroying NULL or a live handle clears gpr_last_status() and
+ * gpr_last_error(), while preserving a pending GPR_ERR_ORACLE during cleanup.
+ * A handle that is already destroyed is not touched and sets
  * GPR_ERR_INVALID_ARG in gpr_last_status().
  */
 void gpr_bq_destroy(gpr_bq_t bq);
@@ -2043,10 +2055,10 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
-/** @brief Destroy a potential handle. Destroying NULL clears the current
- *  status and error, except that GPR_ERR_ORACLE is preserved while cleaning up
- *  an oracle failure. A second call reports GPR_ERR_INVALID_ARG through
- *  gpr_last_status() and does not free the handle again. */
+/** @brief Destroy a potential handle. Destroying NULL or a live handle clears
+ *  gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports GPR_ERR_INVALID_ARG
+ *  through gpr_last_status() and does not free the handle again. */
 void gpr_potential_destroy(gpr_potential_t pot);
 
 /**
@@ -2357,7 +2369,9 @@ int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out);
 /** @brief Get all image energies into array of size n_images_total. */
 int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
-/** @brief Destroy NEB result. NULL is a no-op. A second call reports
+/** @brief Destroy NEB result. Destroying NULL or a live handle clears
+ *  gpr_last_status() and gpr_last_error(), while preserving a pending
+ *  GPR_ERR_ORACLE during cleanup. A second call reports
  *  GPR_ERR_INVALID_ARG through gpr_last_status() and does not free the
  *  handle again. */
 void gpr_neb_result_destroy(gpr_neb_t result);
