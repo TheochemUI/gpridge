@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -14,17 +16,68 @@ import zipfile
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _clean_build_environment():
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env["OPENBLAS_CORETYPE"] = "Haswell"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+    return env
+
+
+def _check_build_prerequisites(work, env):
+    if sys.platform.startswith("linux") and shutil.which(
+        "patchelf", path=env.get("PATH")
+    ) is None:
+        pytest.fail(
+            "Linux wheel metadata builds require patchelf so meson-python can "
+            "inspect and rewrite wheel RPATHs"
+        )
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import build, json, mesonpy, nanobind, sys;"
+                "print(json.dumps({"
+                "'build': build.__file__,"
+                "'mesonpy': mesonpy.__file__,"
+                "'nanobind': nanobind.__file__,"
+                "'sys_path': sys.path"
+                "}))"
+            ),
+        ],
+        check=False,
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert probe.returncode == 0, (
+        "declared wheel build prerequisites are unavailable outside the "
+        f"checkout:\n{probe.stdout}{probe.stderr}"
+    )
+    resolved = json.loads(probe.stdout.splitlines()[-1])
+    assert str(ROOT) not in resolved["sys_path"]
+    for name in ("build", "mesonpy", "nanobind"):
+        assert ROOT not in Path(resolved[name]).resolve().parents, (
+            f"{name} resolved inside the checkout: {resolved[name]}"
+        )
 
 
 def test_wheel_metadata_is_a_single_meson_python_record(tmp_path):
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]
+    work = tmp_path / "wheel-build"
+    work.mkdir()
     out = tmp_path / "dist"
-    env = os.environ.copy()
-    env["OPENBLAS_CORETYPE"] = "Haswell"
-    env["OPENBLAS_NUM_THREADS"] = "1"
+    env = _clean_build_environment()
+    _check_build_prerequisites(work, env)
     done = subprocess.run(
         [
             sys.executable,
@@ -34,9 +87,10 @@ def test_wheel_metadata_is_a_single_meson_python_record(tmp_path):
             "--no-isolation",
             "--outdir",
             str(out),
+            str(ROOT),
         ],
         check=False,
-        cwd=ROOT,
+        cwd=work,
         env=env,
         capture_output=True,
         text=True,
