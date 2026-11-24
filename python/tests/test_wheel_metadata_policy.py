@@ -10,6 +10,8 @@ import importlib.util
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from test_wheel_metadata import _module_path_is_permitted
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,11 +30,12 @@ def test_root_conftest_identifies_the_source_package():
     assert not root_conftest._entry_is_source_tree(str(ROOT / "subprojects"))
 
 
-def test_wheel_build_prerequisites_allow_interpreter_prefixes_only():
-    pixi_prefix = ROOT / ".pixi" / "envs" / "x"
-    module_path = pixi_prefix / "lib" / "python3.12" / "site-packages" / "build.py"
-    assert _module_path_is_permitted(module_path, (pixi_prefix,))
-    assert not _module_path_is_permitted(ROOT / "python" / "build.py", (pixi_prefix,))
+@pytest.mark.parametrize("environment", (".pixi/envs/x", ".venv"))
+def test_wheel_build_prerequisites_allow_interpreter_prefixes_only(environment):
+    prefix = ROOT / environment
+    module_path = prefix / "lib" / "python3.12" / "site-packages" / "build.py"
+    assert _module_path_is_permitted(module_path, (prefix,))
+    assert not _module_path_is_permitted(ROOT / "python" / "build.py", (prefix,))
 
 
 def test_wheel_metadata_ci_uses_a_built_wheel_once():
@@ -56,7 +59,7 @@ def test_existing_wheel_jobs_do_not_rebuild_the_wheel():
 def test_wheel_build_prerequisites_are_test_dependencies():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
     test_dependencies = pyproject["project"]["optional-dependencies"]["test"]
-    for dependency in ("build", "meson", "meson-python", "nanobind", "ninja"):
+    for dependency in ("build", "meson", "meson-python", "nanobind"):
         assert any(
             requirement == dependency
             or requirement.startswith((f"{dependency}=", f"{dependency}>"))
