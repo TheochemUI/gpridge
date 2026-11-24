@@ -353,9 +353,6 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     constexpr double nominal_probability = 0.95;
     constexpr double central_normal_95_quantile = 1.959963984540054;
     constexpr double comparison_tolerance = 1.0e-12;
-    // Independent Eigen LLT accumulation differs from the production
-    // compensated factorization by a few parts per billion on this matrix.
-    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
     const double distances[n_train + 2] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3, 3.0};
     double positions[(n_train + 2) * n_coords] = {};
     double energies[n_train + 2] = {};
@@ -492,6 +489,19 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     targets /= native_model.outputScale();
     const Eigen::LLT<Eigen::MatrixXd> dense_factor(covariance);
     ASSERT_EQ(dense_factor.info(), Eigen::Success);
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eigenvalues(covariance);
+    ASSERT_EQ(eigenvalues.info(), Eigen::Success);
+    const double lambda_min = eigenvalues.eigenvalues().minCoeff();
+    const double lambda_max = eigenvalues.eigenvalues().maxCoeff();
+    ASSERT_GT(lambda_min, 0.0);
+    const double condition_number = lambda_max / lambda_min;
+    // This is intentionally ill-conditioned enough to exercise the dense
+    // reference, but remains below the fixture's calibrated condition bound.
+    ASSERT_LT(condition_number, 1.0e9);
+    // The independent dense LLT reference is stable to a few parts per
+    // billion here. Keep the production comparison tight enough to reject an
+    // evidence regression rather than scaling its allowance with cond(K).
+    constexpr double dense_evidence_relative_tolerance = 1.0e-8;
     const double dense_log_determinant =
         2.0 *
         dense_factor.matrixL().toDenseMatrix().diagonal().array().log().sum();
@@ -502,12 +512,37 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
                dense_log_determinant + dense_quadratic) +
         static_cast<double>(targets.size()) *
             std::log(native_model.outputScale());
+    const double dense_evidence_error_bound =
+        dense_evidence_relative_tolerance *
+        std::max(1.0, std::abs(fit.objective));
     EXPECT_NEAR(native_fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(native_fit.objective)));
     EXPECT_NEAR(fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(fit.objective)));
+    // Drive the production evidence calculation with a small relative jitter
+    // perturbation and confirm the resulting shift exceeds the comparison
+    // bound.
+    {
+        gpr_model_t perturbed_model = gpr_model_create(GPR_MODEL_GP);
+        ASSERT_NE(perturbed_model, nullptr);
+        gpr_model_config_t perturbed_config = config;
+        perturbed_config.jitter_sigma2 = config.jitter_sigma2 * (1.0 + 1.2e-3);
+        ASSERT_EQ(gpr_model_init(perturbed_model, &perturbed_config, atoms),
+                  GPR_SUCCESS);
+        gpr_marginal_likelihood_report_t perturbed_fit;
+        double perturbed_lengthscale = -1.0;
+        ASSERT_EQ(gpr_model_train_marginal_likelihood_checked(
+                      perturbed_model, positions, n_train * n_coords, energies,
+                      n_train, gradients, n_train * n_coords, n_train, n_coords,
+                      &perturbed_fit, &perturbed_lengthscale, 1),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_GT(std::abs(perturbed_fit.objective - dense_evidence),
+                  dense_evidence_error_bound);
+        gpr_model_destroy(perturbed_model);
+    }
 
     gpr_calibration_report_t loo;
     std::memset(&loo, 0xa5, sizeof loo);

@@ -55,10 +55,14 @@ own checks. =GPR_ERR_NULL_HANDLE= is not "a handle argument is =NULL=".
   non-null handle that is not live. A =NULL= atoms or potential argument
   of a dimer, minimizer or NEB search is =GPR_ERR_INVALID_ARG=, except
   where a local or periodic band allows a =NULL= atoms handle.
-- An accessor that returns a count, a flag or a rank does not set a
-  status for =NULL=. A handle that is not live sets =GPR_ERR_NULL_HANDLE=
-  and the accessor returns its sentinel. Destroying a handle that is not
-  live returns =GPR_ERR_INVALID_ARG=.
+- An accessor that returns a count, a flag or a rank clears status and
+  error to =GPR_SUCCESS= for =NULL= and preserves any existing error state
+  for a live handle. A handle that is not live sets =GPR_ERR_NULL_HANDLE=
+  and the accessor returns its sentinel. Destroying =NULL= or a live handle
+  clears status and error to =GPR_SUCCESS=, while preserving a pending
+  =GPR_ERR_ORACLE= during cleanup; destroying a handle that is not live
+  sets =GPR_ERR_INVALID_ARG=. This status-clearing behaviour is a contract
+  fix in ABI 1.17 without a minor version bump.
 
 An exception that reaches the common handler (=status_from_exception= in
 =gpr/capi/gpr_optim_c.cpp=) becomes one of these. The handler's order, and
@@ -93,7 +97,11 @@ it. =gpr_model_train_marginal_likelihood_checked= returns
 A constructor or a search that returns a handle returns =NULL= on failure and
 leaves the status and message where =gpr_last_status= and
 =gpr_last_error_message= read them. The message and status belong to the
-calling thread, and the next status-returning call on that thread clears them.
+calling thread, and the next status-returning call, =NULL=-handle accessor
+(=usable_or_null=), or destroy call on that thread clears them (except
+that all destroy calls preserve a pending =GPR_ERR_ORACLE= during cleanup);
+successful count/flag/rank accessors on live handles leave the thread's
+status and message intact.
 A function that returns a count, a flag or a value (the rows say so) returns
 that value instead, and a =NULL= handle gives 0 (or -1 for
 =gpr_model_fit_iterations=, and "missing" for =gpr_model_fit_stop_reason=).
@@ -106,11 +114,11 @@ that value instead, and a =NULL= handle gives 0 (or -1 for
 | =gpr_version_components= | Release version as three integers. | three =int= outputs | Caller supplies each pointer; any may be =NULL=. | Returns nothing; unparsed parts are 0. |
 | =gpr_abi_version= | ABI major and minor of the loaded library. | two =int= outputs | Caller supplies each pointer; any may be =NULL=. | Returns nothing. |
 | =gpr_abi_check= | Check that the loaded library implements the ABI a caller was built against. The macro =GPR_ABI_CHECK()= passes the header's numbers. | header major and minor | none | =GPR_ERR_ABI= with both versions in the message when the major differs or the library minor is lower. |
-| =gpr_last_error= | Message of the last failing call on this thread. | none | Thread-local string, valid until the next status-returning call on the thread; the caller does not free it. | Never fails; never =NULL=, empty after a success. |
+| =gpr_last_error= | Message of the last failing call on this thread. | none | Thread-local string, valid until the next status-returning call, constructor, =NULL=-handle accessor, or non-oracle destroy on the thread; preserved across successful count/flag/rank accessors and when preserving =GPR_ERR_ORACLE= during destroy cleanup; the caller does not free it. | Never fails; never =NULL=, empty after a cleared status. |
 | =gpr_last_error_message= | The same string under the name the bindings call (ABI 1.6). | none | As =gpr_last_error=. | As =gpr_last_error=. |
 | =gpr_last_error_copy= | Copy the message into a caller buffer. | =capacity= bytes | The caller owns =buf=; =buf= may be =NULL= when =capacity= is 0. | Returns the message length; a value of at least =capacity= means the copy was cut. The copy is terminated when =capacity= is above 0. |
 | =gpr_status_name= | Name of a status code, such as "GPR_ERR_ORACLE". | a status code | Static string; the caller does not free it. | Never =NULL=; an unknown code gives a generic name. |
-| =gpr_last_status= | Status of the last failing call on this thread, like =errno=. | none | none | Returns the code; =GPR_SUCCESS= after a success. |
+| =gpr_last_status= | Status of the last failing call on this thread, like =errno=. | none | none | Returns the code; =GPR_SUCCESS= after a status-returning success, constructor success, =NULL=-handle accessor, or non-oracle destroy; preserved across successful count/flag/rank accessors and when preserving =GPR_ERR_ORACLE= during destroy cleanup. |
 
 * Configuration defaults
 
@@ -138,7 +146,7 @@ passes it by pointer; the library reads it during the call.
 |----------+---------+-------------------+-----------+---------|
 | =gpr_atoms_create= | Build the atoms handle from a descriptor. | =is_frozen=, =atom_types=, =atomic_nrs= hold =n_atoms_total= entries; =positions= holds 3 times that | Caller owns the returned handle and destroys it with =gpr_atoms_destroy=. The descriptor and its arrays are read during the call only. | Returns =NULL= with =GPR_ERR_INVALID_ARG= for a =NULL= descriptor, =n_atoms_total= below 1, a negative or non-finite =actdist_fro=, or a type index that is negative or not below =n_atoms_total=. |
 | =gpr_atoms_create_simple= | Handle for \(n\) identical moving atoms. | =n_atoms= atoms | As =gpr_atoms_create=. | As =gpr_atoms_create=, so =NULL= for =n_atoms= below 1. |
-| =gpr_atoms_destroy= | Free an atoms handle. | none | Takes ownership back. Accepts =NULL=. | Returns nothing. |
+| =gpr_atoms_destroy= | Free an atoms handle. | none | Takes ownership back. Accepts =NULL=. | Returns nothing; clears =gpr_last_status= and =gpr_last_error= on =NULL= or a live handle (preserving =GPR_ERR_ORACLE= during cleanup), and sets =GPR_ERR_INVALID_ARG= on a handle that is not live. |
 | =gpr_atoms_n_moving= | Number of moving atoms. | atoms | The handle stays with the caller. | Returns the count; 0 for =NULL=. |
 | =gpr_atoms_n_pairtypes= | Number of pair types of the kernel. | pair types | The handle stays with the caller. | Returns the count; 0 for =NULL=. |
 
@@ -147,7 +155,7 @@ passes it by pointer; the library reads it during the call.
 | Function | Purpose | Units and extents | Ownership | Failure |
 |----------+---------+-------------------+-----------+---------|
 | =gpr_model_create= | Create an empty GP (=GPR_MODEL_GP=) or Student-t (=GPR_MODEL_TP=) model. | none | Caller owns the handle and destroys it with =gpr_model_destroy=. | Returns =NULL= on an allocation failure. |
-| =gpr_model_destroy= | Free a model and the data it copied. | none | Takes ownership back. Accepts =NULL=. | Returns nothing. |
+| =gpr_model_destroy= | Free a model and the data it copied. | none | Takes ownership back. Accepts =NULL=. | Returns nothing; clears =gpr_last_status= and =gpr_last_error= on =NULL= or a live handle (preserving =GPR_ERR_ORACLE= during cleanup), and sets =GPR_ERR_INVALID_ARG= on a handle that is not live. |
 | =gpr_model_type= | Type tag the model was created with. | none | The handle stays with the caller. | Returns the tag; =GPR_MODEL_GP= for =NULL=. |
 | =gpr_model_init= | Configure the model and copy the atoms descriptor. It can be called again to reconfigure: the model is rebuilt, so it is untrained and a later fit starts from the library defaults exactly as on a fresh handle. | one =gpr_model_config_t= | The library copies the atoms descriptor, so the caller may destroy =atoms= afterwards. | =GPR_ERR_NULL_HANDLE= for a =NULL= model or a model or atoms handle that is not live; =GPR_ERR_INVALID_ARG= for a =NULL= config or atoms handle, or for =GPR_OPT_FACTORIZED=. |
 | =gpr_model_train= | Fit hyperparameters and the posterior on \(n\) observations. It replaces earlier training data. | =R= and =G= are \(n \times N\), =E= has \(n\) entries; =n_coords= must equal 3 times the moving atom count | The library copies the arrays, so the caller may free them after the call. | =GPR_ERR_INVALID_ARG= before =gpr_model_init=, for a =NULL= array, a non-positive size or an =n_coords= mismatch. |
@@ -221,11 +229,11 @@ A handle has one writer at a time. The functions that change it are =gpr_bq_rese
 |----------+---------+-------------------+-----------+---------|
 | =gpr_bq_config_defaults= | Returns a =gpr_bq_config_t= holding the documented defaults (ABI 1.17). | one struct returned by value | Nothing is allocated. | None. |
 | =gpr_bq_create= | Builds a scalar GP and Bayesian quadrature handle from a configuration (ABI 1.17). | =config= is one struct, copied; =NULL= selects the defaults | Returns a handle that the caller destroys with =gpr_bq_destroy=. The library keeps a copy of the configuration. | Returns =NULL= and sets =GPR_ERR_INVALID_ARG= for an invalid configuration, or =GPR_ERR_UNSUPPORTED= for an unsupported configuration (=std::domain_error=). |
-| =gpr_bq_destroy= | Releases a handle. | none | Takes the handle back. =NULL= is a no-op. A handle that was already destroyed is not touched. | Returns nothing. A second destroy sets =GPR_ERR_INVALID_ARG= in =gpr_last_status=. |
+| =gpr_bq_destroy= | Releases a handle. | none | Takes the handle back. Accepts =NULL=. A handle that was already destroyed is not touched. | Returns nothing; clears =gpr_last_status= and =gpr_last_error= on =NULL= or a live handle (preserving =GPR_ERR_ORACLE= during cleanup). A second destroy sets =GPR_ERR_INVALID_ARG= in =gpr_last_status=. |
 | =gpr_bq_reset= | Replaces the configuration and drops every observation and any stored box. | =config= is one struct, copied; =NULL= selects the defaults | The handle stays with the caller; it is a writer call. | =GPR_ERR_NULL_HANDLE=; =GPR_ERR_INVALID_ARG= for an invalid configuration or =GPR_ERR_UNSUPPORTED= for an unsupported configuration (=std::domain_error=), leaving the handle unchanged. |
-| =gpr_bq_dimension= | Input dimension of the configuration. | returns a count | Caller keeps the handle. | Returns 0 for =NULL= without changing status, or for a destroyed handle with =GPR_ERR_NULL_HANDLE=. |
-| =gpr_bq_n_observations= | Number of stored observations. | returns a count | Caller keeps the handle. | Returns 0 for =NULL= without changing status, or for a destroyed handle with =GPR_ERR_NULL_HANDLE=. |
-| =gpr_bq_n_lengthscales= | Number of length scales, =dimension= for an ARD configuration and 1 otherwise. | returns a count | Caller keeps the handle. | Returns 0 for =NULL= without changing status, or for a destroyed handle with =GPR_ERR_NULL_HANDLE=. |
+| =gpr_bq_dimension= | Input dimension of the configuration. | returns a count | Caller keeps the handle. | Returns 0 for =NULL= while clearing status and error to =GPR_SUCCESS=, or for a destroyed handle with =GPR_ERR_NULL_HANDLE=. |
+| =gpr_bq_n_observations= | Number of stored observations. | returns a count | Caller keeps the handle. | Returns 0 for =NULL= while clearing status and error to =GPR_SUCCESS=, or for a destroyed handle with =GPR_ERR_NULL_HANDLE=. |
+| =gpr_bq_n_lengthscales= | Number of length scales, =dimension= for an ARD configuration and 1 otherwise. | returns a count | Caller keeps the handle. | Returns 0 for =NULL= while clearing status and error to =GPR_SUCCESS=, or for a destroyed handle with =GPR_ERR_NULL_HANDLE=. |
 | =gpr_bq_train_checked= | Trains on observations and infers the integration box from the training extrema. | =X=: \(n \times d\); =y=, =noise_var=: \(n\); =noise_var= may be =NULL= with length 0 for zero noise; =d= equals the configured dimension | Caller supplies every input; the library copies what it keeps. | =GPR_ERR_INVALID_ARG= for a short buffer, a non-finite value, a negative variance or a dimension mismatch; =GPR_ERR_CHOLESKY= when the covariance does not factor; =GPR_ERR_OPTIMIZER= when hyperparameter inference fails. A failed call leaves the model unchanged. |
 | =gpr_bq_train_bounded_checked= | Trains and stores an explicit integration box that later refits and appends keep. | as =gpr_bq_train_checked=, plus =lower= and =upper=: \(d\) each with =lower[k] < upper[k]= | As =gpr_bq_train_checked=. | As =gpr_bq_train_checked=; a point outside the box or a degenerate box gives =GPR_ERR_INVALID_ARG= and leaves the model unchanged. |
 | =gpr_bq_append_checked= | Appends observations to a trained model, optionally refitting the hyperparameters. | =X_new=: \(m \times d\); =y_new=, =noise_var_new=: \(m\); =refit= nonzero re-infers with the configured treatment | Caller supplies every input; the library copies what it keeps. | As =gpr_bq_train_checked=, plus =GPR_ERR_NOT_TRAINED= before a train. A row outside a stored box gives =GPR_ERR_INVALID_ARG=. |
@@ -258,7 +266,7 @@ A handle has one writer at a time. The functions that change it are =gpr_bq_rese
 |----------+---------+-------------------+-----------+---------|
 | =gpr_potential_from_force_with_uncertainty= | Wrap a force callback with energy- and force-noise channels as a potential handle. | positions and forces in the units of the callback; the noise channels are standard deviations, the energy noise in eV | The library keeps =fn= and =user_data=, so both must outlive the handle. The caller destroys the handle with =gpr_potential_destroy=. | Returns =NULL= with =GPR_ERR_INVALID_ARG= for a =NULL= callback. |
 | =gpr_potential_from_force= | Wrap a plain =gpr_force_fn= (the dimer callback) as a potential handle (ABI 1.1). | as above; the noise slot may be =NULL= | As above. | As above. |
-| =gpr_potential_destroy= | Free a potential handle. | none | Takes ownership back; =user_data= stays with the caller. Accepts =NULL=. | Returns nothing. |
+| =gpr_potential_destroy= | Free a potential handle. | none | Takes ownership back; =user_data= stays with the caller. Accepts =NULL=. | Returns nothing; clears =gpr_last_status= and =gpr_last_error= on =NULL= or a live handle (preserving =GPR_ERR_ORACLE= during cleanup), and sets =GPR_ERR_INVALID_ARG= on a handle that is not live. |
 | =gpr_potential_force= | Evaluate energy and forces once. | =R=, =F=: 3 times =n_atoms=; =atomic_nrs=: =n_atoms=; =box=: 9 values, required | Caller supplies the output arrays; =energy_noise_rms= may be =NULL=. | =GPR_ERR_NULL_HANDLE= for a =NULL= potential or one that is not live; =GPR_ERR_INVALID_ARG= for a bad pointer or size, including a =NULL= =box=; =GPR_ERR_ORACLE= when the callback fails. |
 | =gpr_potential_force_with_uncertainty= | Evaluate energy, forces and both noise channels. | as =gpr_potential_force=; the noise channels are standard deviations | Both noise outputs may be =NULL=. =box= is required. | As =gpr_potential_force=. |
 
@@ -302,7 +310,7 @@ atoms or potential handle that is not live fails with =GPR_ERR_NULL_HANDLE=
 | =gpr_neb_result_image_energy= | Energy of one image. | one =double= | Caller supplies the =double=. | As =gpr_neb_result_image_positions=. |
 | =gpr_neb_result_all_energies= | Energy of every image. | =out= holds =n_total= doubles; at most =n_images= are written | Caller supplies =out=. | =GPR_ERR_NULL_HANDLE= for a =NULL= result, a result that is not live, or a live result with no path; =GPR_ERR_INVALID_ARG= for a =NULL= pointer. |
 | =gpr_neb_result_report= | Fill a =gpr_neb_report_t= from any NEB result: convergence, call counts, refits, barriers, dimer accounting, certificate (ABI 1.2). | the report's counts are calls and iterations | Caller sets =report->struct_size= and supplies the struct. | =GPR_ERR_NULL_HANDLE= for a =NULL= result or a result that is not live; =GPR_ERR_INVALID_ARG= for a =NULL= report or an unset =struct_size=. |
-| =gpr_neb_result_destroy= | Free a NEB result. | none | Takes ownership back. Accepts =NULL=. | Returns nothing. |
+| =gpr_neb_result_destroy= | Free a NEB result. | none | Takes ownership back. Accepts =NULL=. | Returns nothing; clears =gpr_last_status= and =gpr_last_error= on =NULL= or a live handle (preserving =GPR_ERR_ORACLE= during cleanup), and sets =GPR_ERR_INVALID_ARG= on a handle that is not live. |
 
 * Minimizer
 
