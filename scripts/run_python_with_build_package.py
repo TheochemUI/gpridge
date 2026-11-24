@@ -31,15 +31,14 @@ def _prepend_env_path(env: dict[str, str], key: str, paths: list[Path]) -> None:
         return
     existing = env.get(key, "")
     env[key] = (
-        os.pathsep.join(entries + [existing])
-        if existing
-        else os.pathsep.join(entries)
+        os.pathsep.join(entries + [existing]) if existing else os.pathsep.join(entries)
     )
 
 
 def _installed_core_importable(env: dict[str, str]) -> bool:
     probe = subprocess.run(
         [sys.executable, "-c", "import gpr_optim._core"],
+        check=False,
         env=env,
         capture_output=True,
         text=True,
@@ -99,11 +98,11 @@ def main() -> int:
                     (stage_pkg / item.name).symlink_to(item)
             (stage_pkg / built_core.name).symlink_to(built_core)
             _prepend_env_path(env, "PYTHONPATH", [Path(stage_root)])
-            completed = subprocess.run(cmd, env=env)
+            completed = subprocess.run(cmd, check=False, env=env)
             return completed.returncode
 
     if _installed_core_importable(env):
-        completed = subprocess.run(cmd, env=env)
+        completed = subprocess.run(cmd, check=False, env=env)
         return completed.returncode
 
     msg = (
