@@ -11,30 +11,32 @@
 #include <limits.h>
 #include <string.h>
 
-/* One search at a time. The callback SEXP is a .Call argument, so it stays
- * protected for the whole call. An R error is caught here: longjmping out of
- * the C++ library would skip its destructors. */
-static struct {
+/* The C API returns this context through its user-data pointer. An R error is
+ * caught here: longjmping out of the C++ library would skip its destructors. */
+typedef struct {
     SEXP fn;
     int failed;
     char message[8192];
-} cb;
+} callback_context_t;
 
-static void cb_reset(SEXP fn)
+static void cb_reset(callback_context_t* cb, SEXP fn)
 {
-    cb.fn = fn;
-    cb.failed = 0;
-    cb.message[0] = '\0';
+    /* A potential owns one context, so a callback that re-enters that same
+     * potential resets the outer invocation's failure state. Keep this
+     * limitation visible until callback state is made invocation-local. */
+    cb->fn = fn;
+    cb->failed = 0;
+    cb->message[0] = '\0';
 }
 
 /* Record the first R callback failure where it is caught. The library cannot
  * change what this reports: it may reject a later argument or leave its own
  * thread-local status behind, but the callback failure is the cause. */
-static void cb_fail(const char* message)
+static void cb_fail(callback_context_t* cb, const char* message)
 {
-    if (cb.failed) return;
-    snprintf(cb.message, sizeof cb.message, "%s", message);
-    cb.failed = 1;
+    if (cb->failed) return;
+    snprintf(cb->message, sizeof cb->message, "%s", message);
+    cb->failed = 1;
 }
 
 static NORET void gpr_r_error_msg(int status, const char* custom_msg)
@@ -75,10 +77,10 @@ static NORET void gpr_r_error(int status)
     gpr_r_error_msg(status, NULL);
 }
 
-static NORET void cb_r_error(void)
+static NORET void cb_r_error(const callback_context_t* cb)
 {
     gpr_r_error_msg(GPR_ERR_ORACLE,
-                    cb.message[0] ? cb.message : "callback failed");
+                    cb->message[0] ? cb->message : "callback failed");
 }
 
 static SEXP list_elt(SEXP list, const char* name)
@@ -99,33 +101,41 @@ static SEXP list_elt(SEXP list, const char* name)
 
 /* call is protected by the caller. Returns a protected result, or NULL
  * (nothing extra protected) when the R function failed. */
-static SEXP eval_callback(SEXP call)
+static SEXP eval_callback(callback_context_t* cb, SEXP call)
 {
     int err = 0;
     SEXP res = R_tryEvalSilent(call, R_GlobalEnv, &err);
     if (err || res == NULL || res == R_NilValue) {
         const char* m = R_curErrorBuf();
-        cb_fail((m && m[0]) ? m : "callback failed");
+        cb_fail(cb, (m && m[0]) ? m : "callback failed");
         return NULL;
     }
     return PROTECT(res);
 }
 
-static int read_numeric_out(SEXP res, int n_out, double* energy, double* out,
-                            const char* out_name)
+static int read_numeric_out(callback_context_t* cb, SEXP res, int n_out,
+                            double* energy, double* out, const char* out_name)
 {
     SEXP ok, msg, e, g;
-    if (cb.failed || res == NULL) {
+    if (cb->failed || res == NULL) {
         *energy = R_NaN;
         return -1;
     }
     ok = list_elt(res, "ok");
-    if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || LOGICAL(ok)[0] != 1) {
+    if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || Rf_length(ok) != 1 ||
+        LOGICAL(ok)[0] == NA_LOGICAL) {
+        cb_fail(cb,
+                "callback result 'ok' must be exactly one non-missing logical "
+                "value");
+        *energy = R_NaN;
+        return -1;
+    }
+    if (LOGICAL(ok)[0] != 1) {
         msg = list_elt(res, "message");
         if (TYPEOF(msg) == STRSXP && Rf_length(msg) > 0)
-            cb_fail(CHAR(STRING_ELT(msg, 0)));
+            cb_fail(cb, CHAR(STRING_ELT(msg, 0)));
         else
-            cb_fail("callback failed");
+            cb_fail(cb, "callback failed");
         *energy = R_NaN;
         return -1;
     }
@@ -136,7 +146,7 @@ static int read_numeric_out(SEXP res, int n_out, double* energy, double* out,
         char message[256];
         snprintf(message, sizeof message,
                  "callback returned no numeric energy and %s", out_name);
-        cb_fail(message);
+        cb_fail(cb, message);
         *energy = R_NaN;
         return -1;
     }
@@ -148,22 +158,22 @@ static int read_numeric_out(SEXP res, int n_out, double* energy, double* out,
 static void oracle_cb(int n_coords, const double* positions, double* energy,
                       double* gradient, void* user_data)
 {
+    callback_context_t* cb = (callback_context_t*)user_data;
     SEXP pos, call, res;
-    (void)user_data;
-    if (cb.failed || n_coords <= 0) {
+    if (cb == NULL || cb->failed || n_coords <= 0) {
         *energy = R_NaN;
         return;
     }
     PROTECT(pos = Rf_allocVector(REALSXP, n_coords));
     memcpy(REAL(pos), positions, (size_t)n_coords * sizeof(double));
-    PROTECT(call = Rf_lang2(cb.fn, pos));
-    res = eval_callback(call);
+    PROTECT(call = Rf_lang2(cb->fn, pos));
+    res = eval_callback(cb, call);
     if (res == NULL) {
         *energy = R_NaN;
         UNPROTECT(2);
         return;
     }
-    read_numeric_out(res, n_coords, energy, gradient, "gradient");
+    read_numeric_out(cb, res, n_coords, energy, gradient, "gradient");
     UNPROTECT(3);
 }
 
@@ -171,19 +181,19 @@ static void force_cb(long n_atoms, const double* R, const int* atomic_nrs,
                      double* F, double* energy, double* variance,
                      const double* box, void* user_data)
 {
+    callback_context_t* cb = (callback_context_t*)user_data;
     int i, n, n_coords;
     SEXP pos, z, call, res;
     (void)variance;
     (void)box;
-    (void)user_data;
-    if (n_atoms <= 0 || n_atoms > INT_MAX / 3) {
+    if (cb == NULL || n_atoms <= 0 || n_atoms > INT_MAX / 3) {
         *energy = R_NaN;
-        cb_fail("invalid atom count");
+        if (cb != NULL) cb_fail(cb, "invalid atom count");
         return;
     }
     n = (int)n_atoms;
     n_coords = 3 * n;
-    if (cb.failed) {
+    if (cb->failed) {
         *energy = R_NaN;
         return;
     }
@@ -193,14 +203,14 @@ static void force_cb(long n_atoms, const double* R, const int* atomic_nrs,
     PROTECT(z = Rf_allocVector(INTSXP, n));
     for (i = 0; i < n; ++i)
         INTEGER(z)[i] = atomic_nrs ? atomic_nrs[i] : 1;
-    PROTECT(call = Rf_lang3(cb.fn, pos, z));
-    res = eval_callback(call);
+    PROTECT(call = Rf_lang3(cb->fn, pos, z));
+    res = eval_callback(cb, call);
     if (res == NULL) {
         *energy = R_NaN;
         UNPROTECT(3);
         return;
     }
-    read_numeric_out(res, n_coords, energy, F, "forces");
+    read_numeric_out(cb, res, n_coords, energy, F, "forces");
     UNPROTECT(4);
 }
 
@@ -210,18 +220,18 @@ static void force_with_uncertainty_cb(long n_atoms, const double* R,
                                       double* force_noise_rms,
                                       const double* box, void* user_data)
 {
+    callback_context_t* cb = (callback_context_t*)user_data;
     int i, n, n_coords;
     SEXP pos, z, call, res, en_elt, fn_elt;
     (void)box;
-    (void)user_data;
-    if (n_atoms <= 0 || n_atoms > INT_MAX / 3) {
+    if (cb == NULL || n_atoms <= 0 || n_atoms > INT_MAX / 3) {
         *energy = R_NaN;
-        cb_fail("invalid atom count");
+        if (cb != NULL) cb_fail(cb, "invalid atom count");
         return;
     }
     n = (int)n_atoms;
     n_coords = 3 * n;
-    if (cb.failed) {
+    if (cb->failed) {
         *energy = R_NaN;
         return;
     }
@@ -231,14 +241,14 @@ static void force_with_uncertainty_cb(long n_atoms, const double* R,
     PROTECT(z = Rf_allocVector(INTSXP, n));
     for (i = 0; i < n; ++i)
         INTEGER(z)[i] = atomic_nrs ? atomic_nrs[i] : 1;
-    PROTECT(call = Rf_lang3(cb.fn, pos, z));
-    res = eval_callback(call);
+    PROTECT(call = Rf_lang3(cb->fn, pos, z));
+    res = eval_callback(cb, call);
     if (res == NULL) {
         *energy = R_NaN;
         UNPROTECT(3);
         return;
     }
-    if (read_numeric_out(res, n_coords, energy, F, "forces") == 0) {
+    if (read_numeric_out(cb, res, n_coords, energy, F, "forces") == 0) {
         en_elt = list_elt(res, "energy_noise_rms");
         if (energy_noise_rms) {
             *energy_noise_rms =
@@ -405,14 +415,39 @@ static void potential_finalizer(SEXP ext)
     R_ClearExternalPtr(ext);
 }
 
-static SEXP wrap_potential(gpr_potential_t p, SEXP fn_keep)
+static void callback_context_finalizer(SEXP ext)
 {
-    SEXP ext, klass;
-    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_potential"), fn_keep));
+    callback_context_t* cb;
+    if (TYPEOF(ext) != EXTPTRSXP) return;
+    cb = (callback_context_t*)R_ExternalPtrAddr(ext);
+    if (cb == NULL) return;
+    R_Free(cb);
+    R_ClearExternalPtr(ext);
+}
+
+static callback_context_t* potential_callback_context(SEXP pot)
+{
+    SEXP ext = R_ExternalPtrProtected(pot);
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_callback") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("potential callback context is unavailable");
+    return (callback_context_t*)R_ExternalPtrAddr(ext);
+}
+
+static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
+                           SEXP fn_keep)
+{
+    SEXP callback_ext, ext, klass;
+    PROTECT(callback_ext =
+                R_MakeExternalPtr(cb, Rf_install("gpr_callback"), fn_keep));
+    R_RegisterCFinalizerEx(callback_ext, callback_context_finalizer, TRUE);
+    PROTECT(
+        ext = R_MakeExternalPtr(p, Rf_install("gpr_potential"), callback_ext));
     R_RegisterCFinalizerEx(ext, potential_finalizer, TRUE);
     PROTECT(klass = Rf_mkString("gpr_potential"));
     Rf_setAttrib(ext, R_ClassSymbol, klass);
-    UNPROTECT(2);
+    UNPROTECT(3);
     return ext;
 }
 
@@ -1912,20 +1947,28 @@ static SEXP gpridge_model_tp_prefactor(SEXP model)
 static SEXP gpridge_potential_from_force(SEXP fn)
 {
     gpr_potential_t pot;
-    cb_reset(fn);
-    pot = gpr_potential_from_force(force_cb, NULL);
-    if (!pot) gpr_r_error(gpr_last_status());
-    return wrap_potential(pot, fn);
+    callback_context_t* cb = R_Calloc(1, callback_context_t);
+    cb_reset(cb, fn);
+    pot = gpr_potential_from_force(force_cb, cb);
+    if (!pot) {
+        R_Free(cb);
+        gpr_r_error(gpr_last_status());
+    }
+    return wrap_potential(pot, cb, fn);
 }
 
 static SEXP gpridge_potential_from_force_with_uncertainty(SEXP fn)
 {
     gpr_potential_t pot;
-    cb_reset(fn);
+    callback_context_t* cb = R_Calloc(1, callback_context_t);
+    cb_reset(cb, fn);
     pot = gpr_potential_from_force_with_uncertainty(force_with_uncertainty_cb,
-                                                    NULL);
-    if (!pot) gpr_r_error(gpr_last_status());
-    return wrap_potential(pot, fn);
+                                                    cb);
+    if (!pot) {
+        R_Free(cb);
+        gpr_r_error(gpr_last_status());
+    }
+    return wrap_potential(pot, cb, fn);
 }
 
 static SEXP gpridge_potential_force(SEXP pot, SEXP positions,
@@ -1937,7 +1980,8 @@ static SEXP gpridge_potential_force(SEXP pot, SEXP positions,
     double zero_box[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
     const double* box_ptr = zero_box;
     const char* names[3] = {"energy", "forces", "energy_noise_rms"};
-    SEXP elts[3], out, fn_keep;
+    SEXP elts[3], out;
+    callback_context_t* cb;
     gpr_potential_t handle = as_potential(pot);
     if (TYPEOF(atomic_numbers) != INTSXP || Rf_length(atomic_numbers) <= 0)
         Rf_error("atomic_numbers must be a non-empty integer vector");
@@ -1949,12 +1993,12 @@ static SEXP gpridge_potential_force(SEXP pot, SEXP positions,
         box_ptr = REAL(box);
     }
     forces = (double*)R_alloc((size_t)n_coords, sizeof(double));
-    fn_keep = R_ExternalPtrProtected(pot);
-    cb_reset(fn_keep);
+    cb = potential_callback_context(pot);
+    cb_reset(cb, cb->fn);
     status = gpr_potential_force(handle, (long)n, REAL(positions),
                                  INTEGER(atomic_numbers), forces, &energy,
                                  &e_rms, box_ptr);
-    if (cb.failed) cb_r_error();
+    if (cb->failed) cb_r_error(cb);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     PROTECT(elts[0] = scalar_real(energy));
     PROTECT(elts[1] = Rf_allocVector(REALSXP, n_coords));
@@ -1976,7 +2020,8 @@ static SEXP gpridge_potential_force_with_uncertainty(SEXP pot, SEXP positions,
     const double* box_ptr = zero_box;
     const char* names[4] = {"energy", "forces", "energy_noise_rms",
                             "force_noise_rms"};
-    SEXP elts[4], out, fn_keep;
+    SEXP elts[4], out;
+    callback_context_t* cb;
     gpr_potential_t handle = as_potential(pot);
     if (TYPEOF(atomic_numbers) != INTSXP || Rf_length(atomic_numbers) <= 0)
         Rf_error("atomic_numbers must be a non-empty integer vector");
@@ -1988,12 +2033,12 @@ static SEXP gpridge_potential_force_with_uncertainty(SEXP pot, SEXP positions,
         box_ptr = REAL(box);
     }
     forces = (double*)R_alloc((size_t)n_coords, sizeof(double));
-    fn_keep = R_ExternalPtrProtected(pot);
-    cb_reset(fn_keep);
+    cb = potential_callback_context(pot);
+    cb_reset(cb, cb->fn);
     status = gpr_potential_force_with_uncertainty(
         handle, (long)n, REAL(positions), INTEGER(atomic_numbers), forces,
         &energy, &e_rms, &f_rms, box_ptr);
-    if (cb.failed) cb_r_error();
+    if (cb->failed) cb_r_error(cb);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     PROTECT(elts[0] = scalar_real(energy));
     PROTECT(elts[1] = Rf_allocVector(REALSXP, n_coords));
@@ -2211,6 +2256,7 @@ static SEXP gpridge_neb_search(SEXP fn, SEXP reactant, SEXP product,
                                SEXP conv_tol, SEXP verbose)
 {
     int n_coords, n_img;
+    callback_context_t cb;
     double *r0, *r1;
     gpr_neb_config_t cfg;
     gpr_neb_t path;
@@ -2219,11 +2265,11 @@ static SEXP gpridge_neb_search(SEXP fn, SEXP reactant, SEXP product,
     r0 = copy_real(reactant, n_coords);
     r1 = copy_real(product, n_coords);
     fill_neb_config(&cfg, mode, max_outer, conv_tol, verbose);
-    cb_reset(fn);
-    path = gpr_neb_search(oracle_cb, NULL, r0, r1, n_coords, n_img, &cfg);
+    cb_reset(&cb, fn);
+    path = gpr_neb_search(oracle_cb, &cb, r0, r1, n_coords, n_img, &cfg);
     if (cb.failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(&cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2235,6 +2281,7 @@ static SEXP gpridge_neb_local(SEXP fn, SEXP reactant, SEXP product,
                               SEXP refit_iters)
 {
     int n_coords, n_img;
+    callback_context_t cb;
     double *r0, *r1;
     gpr_neb_config_t cfg;
     gpr_local_band_config_t local;
@@ -2249,12 +2296,12 @@ static SEXP gpridge_neb_local(SEXP fn, SEXP reactant, SEXP product,
         local.initial_sweep = require_int(initial_sweep);
     if (inner_max != R_NilValue) local.inner_max = require_int(inner_max);
     if (refit_iters != R_NilValue) local.refit_iters = require_int(refit_iters);
-    cb_reset(fn);
-    path = gpr_neb_search_local(oracle_cb, NULL, NULL, NULL, r0, r1, n_coords,
+    cb_reset(&cb, fn);
+    path = gpr_neb_search_local(oracle_cb, &cb, NULL, NULL, r0, r1, n_coords,
                                 n_img, &cfg, &local);
     if (cb.failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(&cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2266,6 +2313,7 @@ static SEXP gpridge_neb_periodic(SEXP fn, SEXP atoms, SEXP box, SEXP reactant,
                                  SEXP convergence_norm)
 {
     int n_coords, n_img;
+    callback_context_t cb;
     double *r0, *r1, *cell;
     gpr_periodic_band_config_t band;
     gpr_neb_t path;
@@ -2281,12 +2329,12 @@ static SEXP gpridge_neb_periodic(SEXP fn, SEXP atoms, SEXP box, SEXP reactant,
     if (verbose != R_NilValue) band.verbose = require_int(verbose);
     if (convergence_norm != R_NilValue)
         band.convergence_norm = require_int(convergence_norm);
-    cb_reset(fn);
-    path = gpr_neb_search_periodic(oracle_cb, NULL, as_atoms(atoms), cell, r0,
+    cb_reset(&cb, fn);
+    path = gpr_neb_search_periodic(oracle_cb, &cb, as_atoms(atoms), cell, r0,
                                    r1, n_coords, n_img, &band, NULL);
     if (cb.failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(&cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2297,6 +2345,7 @@ static SEXP gpridge_dimer_search(SEXP fn, SEXP atoms, SEXP positions,
                                  SEXP report_level)
 {
     int n_coords, status;
+    callback_context_t cb;
     gpr_dimer_config_t cfg;
     gpr_dimer_report_t report;
     gpr_potential_t pot = NULL;
@@ -2324,17 +2373,17 @@ static SEXP gpridge_dimer_search(SEXP fn, SEXP atoms, SEXP positions,
     orient_out = (double*)R_alloc((size_t)n_coords, sizeof(double));
     memset(&report, 0, sizeof report);
     report.struct_size = sizeof report;
-    cb_reset(fn);
-    pot = gpr_potential_from_force(force_cb, NULL);
+    cb_reset(&cb, fn);
+    pot = gpr_potential_from_force(force_cb, &cb);
     if (!pot) {
-        if (cb.failed) cb_r_error();
+        if (cb.failed) cb_r_error(&cb);
         gpr_r_error(gpr_last_status());
     }
     status = gpr_dimer_search_report(pot, as_atoms(atoms), r0, orient, &cfg,
                                      NULL, NULL, NULL, 0, saddle, &energy,
                                      orient_out, &report);
     gpr_potential_destroy(pot);
-    if (cb.failed) cb_r_error();
+    if (cb.failed) cb_r_error(&cb);
     if (status != GPR_SUCCESS) gpr_r_error(status);
 
     names[0] = "converged";
@@ -2381,6 +2430,7 @@ static SEXP gpridge_dimer_search_raw(SEXP fn, SEXP atoms, SEXP positions,
                                      SEXP report_level)
 {
     int n_coords, status, n_fc = 0, n_gc = 0;
+    callback_context_t cb;
     gpr_dimer_config_t cfg;
     double energy = 0.0, curvature = 0.0;
     double *r0, *orient, *saddle, *orient_out;
@@ -2402,11 +2452,11 @@ static SEXP gpridge_dimer_search_raw(SEXP fn, SEXP atoms, SEXP positions,
     orient = copy_real(orientation, n_coords);
     saddle = (double*)R_alloc((size_t)n_coords, sizeof(double));
     orient_out = (double*)R_alloc((size_t)n_coords, sizeof(double));
-    cb_reset(fn);
-    status = gpr_dimer_search(force_cb, NULL, as_atoms(atoms), r0, orient, &cfg,
+    cb_reset(&cb, fn);
+    status = gpr_dimer_search(force_cb, &cb, as_atoms(atoms), r0, orient, &cfg,
                               NULL, NULL, NULL, 0, saddle, &energy, orient_out,
                               &curvature, &n_fc, &n_gc);
-    if (cb.failed) cb_r_error();
+    if (cb.failed) cb_r_error(&cb);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     PROTECT(elts[0] = Rf_allocVector(REALSXP, n_coords));
     memcpy(REAL(elts[0]), saddle, (size_t)n_coords * sizeof(double));
@@ -2429,7 +2479,8 @@ static SEXP gpridge_dimer_search_potential(SEXP pot, SEXP atoms, SEXP positions,
     gpr_dimer_config_t cfg;
     double energy = 0.0, curvature = 0.0;
     double *r0, *orient, *saddle, *orient_out;
-    SEXP elts[6], out, fn_keep;
+    SEXP elts[6], out;
+    callback_context_t* cb;
     const char* names[6] = {"positions", "energy",        "orientation",
                             "curvature", "n_force_calls", "n_gp_calls"};
     gpr_potential_t handle = as_potential(pot);
@@ -2448,12 +2499,12 @@ static SEXP gpridge_dimer_search_potential(SEXP pot, SEXP atoms, SEXP positions,
     orient = copy_real(orientation, n_coords);
     saddle = (double*)R_alloc((size_t)n_coords, sizeof(double));
     orient_out = (double*)R_alloc((size_t)n_coords, sizeof(double));
-    fn_keep = R_ExternalPtrProtected(pot);
-    cb_reset(fn_keep);
+    cb = potential_callback_context(pot);
+    cb_reset(cb, cb->fn);
     status = gpr_dimer_search_potential(
         handle, as_atoms(atoms), r0, orient, &cfg, NULL, NULL, NULL, 0, saddle,
         &energy, orient_out, &curvature, &n_fc, &n_gc);
-    if (cb.failed) cb_r_error();
+    if (cb->failed) cb_r_error(cb);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     PROTECT(elts[0] = Rf_allocVector(REALSXP, n_coords));
     memcpy(REAL(elts[0]), saddle, (size_t)n_coords * sizeof(double));
@@ -2495,7 +2546,7 @@ static SEXP gpridge_neb_search_potential(SEXP pot, SEXP atomic_numbers,
     gpr_neb_config_t cfg;
     gpr_neb_t path;
     gpr_potential_t handle = as_potential(pot);
-    SEXP fn_keep = R_ExternalPtrProtected(pot);
+    callback_context_t* cb = potential_callback_context(pot);
     check_pair(reactant, product, &n_coords);
     if (TYPEOF(atomic_numbers) != INTSXP ||
         Rf_length(atomic_numbers) * 3 != n_coords)
@@ -2506,12 +2557,12 @@ static SEXP gpridge_neb_search_potential(SEXP pot, SEXP atomic_numbers,
     r1 = copy_real(product, n_coords);
     cell = copy_real(box, 9);
     fill_neb_config(&cfg, mode, max_outer, conv_tol, verbose);
-    cb_reset(fn_keep);
+    cb_reset(cb, cb->fn);
     path = gpr_neb_search_potential(handle, INTEGER(atomic_numbers), cell, r0,
                                     r1, n_coords, n_img, &cfg);
-    if (cb.failed) {
+    if (cb->failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2522,6 +2573,7 @@ static SEXP gpridge_neb_search_gp(SEXP fn, SEXP atoms, SEXP reactant,
                                   SEXP max_outer, SEXP conv_tol, SEXP verbose)
 {
     int n_coords, n_img;
+    callback_context_t cb;
     double *r0, *r1;
     gpr_neb_config_t cfg;
     gpr_neb_t path;
@@ -2532,12 +2584,12 @@ static SEXP gpridge_neb_search_gp(SEXP fn, SEXP atoms, SEXP reactant,
     fill_neb_config(
         &cfg, mode == R_NilValue ? Rf_ScalarInteger(GPR_NEB_GP_OIE) : mode,
         max_outer, conv_tol, verbose);
-    cb_reset(fn);
-    path = gpr_neb_search_gp(oracle_cb, NULL, as_atoms(atoms), NULL, r0, r1,
+    cb_reset(&cb, fn);
+    path = gpr_neb_search_gp(oracle_cb, &cb, as_atoms(atoms), NULL, r0, r1,
                              n_coords, n_img, &cfg);
     if (cb.failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(&cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2554,7 +2606,7 @@ static SEXP gpridge_neb_search_gp_potential(SEXP pot, SEXP atoms, SEXP box,
     gpr_neb_config_t cfg;
     gpr_neb_t path;
     gpr_potential_t handle = as_potential(pot);
-    SEXP fn_keep = R_ExternalPtrProtected(pot);
+    callback_context_t* cb = potential_callback_context(pot);
     check_pair(reactant, product, &n_coords);
     if (box != R_NilValue) {
         require_real(box, 9, "box");
@@ -2566,12 +2618,12 @@ static SEXP gpridge_neb_search_gp_potential(SEXP pot, SEXP atoms, SEXP box,
     fill_neb_config(
         &cfg, mode == R_NilValue ? Rf_ScalarInteger(GPR_NEB_GP_OIE) : mode,
         max_outer, conv_tol, verbose);
-    cb_reset(fn_keep);
+    cb_reset(cb, cb->fn);
     path = gpr_neb_search_gp_potential(handle, as_atoms(atoms), cell, NULL, r0,
                                        r1, n_coords, n_img, &cfg);
-    if (cb.failed) {
+    if (cb->failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2592,7 +2644,7 @@ static SEXP gpridge_neb_local_potential(SEXP pot, SEXP atomic_numbers, SEXP box,
     gpr_local_band_config_t local;
     gpr_neb_t path;
     gpr_potential_t handle = as_potential(pot);
-    SEXP fn_keep = R_ExternalPtrProtected(pot);
+    callback_context_t* cb = potential_callback_context(pot);
     check_pair(reactant, product, &n_coords);
     if (atomic_numbers != R_NilValue) {
         if (TYPEOF(atomic_numbers) != INTSXP ||
@@ -2614,12 +2666,12 @@ static SEXP gpridge_neb_local_potential(SEXP pot, SEXP atomic_numbers, SEXP box,
         local.initial_sweep = require_int(initial_sweep);
     if (inner_max != R_NilValue) local.inner_max = require_int(inner_max);
     if (refit_iters != R_NilValue) local.refit_iters = require_int(refit_iters);
-    cb_reset(fn_keep);
+    cb_reset(cb, cb->fn);
     path = gpr_neb_search_local_potential(handle, z_ptr, cell, a_ptr, r0, r1,
                                           n_coords, n_img, &cfg, &local);
-    if (cb.failed) {
+    if (cb->failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2638,7 +2690,7 @@ static SEXP gpridge_neb_periodic_potential(SEXP pot, SEXP atomic_numbers,
     gpr_periodic_band_config_t band;
     gpr_neb_t path;
     gpr_potential_t handle = as_potential(pot);
-    SEXP fn_keep = R_ExternalPtrProtected(pot);
+    callback_context_t* cb = potential_callback_context(pot);
     check_pair(reactant, product, &n_coords);
     if (atomic_numbers != R_NilValue) {
         if (TYPEOF(atomic_numbers) != INTSXP ||
@@ -2660,12 +2712,12 @@ static SEXP gpridge_neb_periodic_potential(SEXP pot, SEXP atomic_numbers,
     if (verbose != R_NilValue) band.verbose = require_int(verbose);
     if (convergence_norm != R_NilValue)
         band.convergence_norm = require_int(convergence_norm);
-    cb_reset(fn_keep);
+    cb_reset(cb, cb->fn);
     path = gpr_neb_search_periodic_potential(handle, z_ptr, cell, a_ptr, r0, r1,
                                              n_coords, n_img, &band, NULL);
-    if (cb.failed) {
+    if (cb->failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2677,6 +2729,7 @@ static SEXP gpridge_ocineb_search(SEXP fn, SEXP atoms, SEXP reactant,
                                   SEXP use_mmf)
 {
     int n_coords, n_img;
+    callback_context_t cb;
     double *r0, *r1;
     gpr_neb_config_t cfg;
     gpr_ocineb_config_t oci;
@@ -2690,12 +2743,12 @@ static SEXP gpridge_ocineb_search(SEXP fn, SEXP atoms, SEXP reactant,
         max_outer, conv_tol, verbose);
     oci = gpr_ocineb_config_defaults();
     if (use_mmf != R_NilValue) oci.use_mmf = require_int(use_mmf);
-    cb_reset(fn);
-    path = gpr_ocineb_search(oracle_cb, NULL, as_atoms(atoms), NULL, r0, r1,
+    cb_reset(&cb, fn);
+    path = gpr_ocineb_search(oracle_cb, &cb, as_atoms(atoms), NULL, r0, r1,
                              n_coords, n_img, &cfg, &oci);
     if (cb.failed) {
         gpr_neb_result_destroy(path);
-        cb_r_error();
+        cb_r_error(&cb);
     }
     if (!path) gpr_r_error(gpr_last_status());
     return neb_result(path, n_coords);
@@ -2705,6 +2758,7 @@ static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
                              SEXP max_iter, SEXP max_oracle_calls, SEXP verbose)
 {
     int n_coords, converged = 0, n_calls = 0, status;
+    callback_context_t cb;
     double e_final = 0.0;
     double *r0, *r_final, *g_final;
     gpr_minimize_config_t cfg;
@@ -2723,10 +2777,10 @@ static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
     if (max_oracle_calls != R_NilValue)
         cfg.max_oracle_calls = require_int(max_oracle_calls);
     if (verbose != R_NilValue) cfg.verbose = require_int(verbose);
-    cb_reset(fn);
-    status = gpr_minimize(oracle_cb, NULL, r0, n_coords, as_atoms(atoms), &cfg,
+    cb_reset(&cb, fn);
+    status = gpr_minimize(oracle_cb, &cb, r0, n_coords, as_atoms(atoms), &cfg,
                           r_final, &e_final, g_final, &converged, &n_calls);
-    if (cb.failed) cb_r_error();
+    if (cb.failed) cb_r_error(&cb);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     PROTECT(elts[0] = Rf_allocVector(REALSXP, n_coords));
     memcpy(REAL(elts[0]), r_final, (size_t)n_coords * sizeof(double));
