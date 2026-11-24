@@ -10,6 +10,7 @@
 //        1  an atom count whose 3N does not fit in int
 //        2  zero atoms
 //        3  one or two atoms filled from the remaining bytes
+//        4  one atom with out-of-range atomic_number and atom_id
 //   1  the remaining bytes are a file for rkr_read_first_frame, and a
 //      parsed frame is handed to loadAtomsConfigurationFromFrame.
 //
@@ -79,7 +80,7 @@ void synthetic(Input& input)
     frame.angles[0] = frame.angles[1] = frame.angles[2] = 90.0;
     const uint8_t kind = input.u8();
     std::vector<readcon::CAtom> atoms;
-    switch (kind % 4) {
+    switch (kind % 5) {
         case 0:
             frame.num_atoms = 1;
             frame.atoms = nullptr;
@@ -93,6 +94,21 @@ void synthetic(Input& input)
             frame.num_atoms = 0;
             frame.atoms = nullptr;
             break;
+        case 3: {
+            atoms.resize(1);
+            atoms[0].atomic_number =
+                static_cast<uint64_t>(
+                    std::numeric_limits<gpr::Index_t>::max()) +
+                1ULL;
+            atoms[0].atom_id = static_cast<uint64_t>(
+                                   std::numeric_limits<gpr::Index_t>::max()) +
+                               1ULL;
+            atoms[0].x = atoms[0].y = atoms[0].z = 0.0;
+            atoms[0].mass = 1.0;
+            frame.atoms = atoms.data();
+            frame.num_atoms = 1;
+            break;
+        }
         default: {
             const int count = 1 + static_cast<int>(input.u8() % 2);
             atoms.resize(static_cast<std::size_t>(count));
