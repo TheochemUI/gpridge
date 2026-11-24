@@ -27,6 +27,16 @@ static void cb_reset(SEXP fn)
     cb.message[0] = '\0';
 }
 
+/* Record the first R callback failure where it is caught. The library cannot
+ * change what this reports: it may reject a later argument or leave its own
+ * thread-local status behind, but the callback failure is the cause. */
+static void cb_fail(const char* message)
+{
+    if (cb.failed) return;
+    snprintf(cb.message, sizeof cb.message, "%s", message);
+    cb.failed = 1;
+}
+
 static NORET void gpr_r_error_msg(int status, const char* custom_msg)
 {
     char msg[8192];
@@ -67,9 +77,8 @@ static NORET void gpr_r_error(int status)
 
 static NORET void cb_r_error(void)
 {
-    int status = gpr_last_status();
-    if (status == GPR_SUCCESS) status = GPR_ERR_ORACLE;
-    gpr_r_error_msg(status, cb.message[0] ? cb.message : "callback failed");
+    gpr_r_error_msg(GPR_ERR_ORACLE,
+                    cb.message[0] ? cb.message : "callback failed");
 }
 
 static SEXP list_elt(SEXP list, const char* name)
@@ -95,12 +104,8 @@ static SEXP eval_callback(SEXP call)
     int err = 0;
     SEXP res = R_tryEvalSilent(call, R_GlobalEnv, &err);
     if (err || res == NULL || res == R_NilValue) {
-        if (!cb.failed) {
-            const char* m = R_curErrorBuf();
-            snprintf(cb.message, sizeof cb.message, "%s",
-                     (m && m[0]) ? m : "callback failed");
-            cb.failed = 1;
-        }
+        const char* m = R_curErrorBuf();
+        cb_fail((m && m[0]) ? m : "callback failed");
         return NULL;
     }
     return PROTECT(res);
@@ -118,11 +123,9 @@ static int read_numeric_out(SEXP res, int n_out, double* energy, double* out,
     if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || LOGICAL(ok)[0] != 1) {
         msg = list_elt(res, "message");
         if (TYPEOF(msg) == STRSXP && Rf_length(msg) > 0)
-            snprintf(cb.message, sizeof cb.message, "%s",
-                     CHAR(STRING_ELT(msg, 0)));
+            cb_fail(CHAR(STRING_ELT(msg, 0)));
         else
-            snprintf(cb.message, sizeof cb.message, "callback failed");
-        cb.failed = 1;
+            cb_fail("callback failed");
         *energy = R_NaN;
         return -1;
     }
@@ -130,9 +133,10 @@ static int read_numeric_out(SEXP res, int n_out, double* energy, double* out,
     g = list_elt(res, out_name);
     if (TYPEOF(e) != REALSXP || Rf_length(e) != 1 || TYPEOF(g) != REALSXP ||
         Rf_length(g) != n_out) {
-        snprintf(cb.message, sizeof cb.message,
+        char message[256];
+        snprintf(message, sizeof message,
                  "callback returned no numeric energy and %s", out_name);
-        cb.failed = 1;
+        cb_fail(message);
         *energy = R_NaN;
         return -1;
     }
@@ -174,10 +178,7 @@ static void force_cb(long n_atoms, const double* R, const int* atomic_nrs,
     (void)user_data;
     if (n_atoms <= 0 || n_atoms > INT_MAX / 3) {
         *energy = R_NaN;
-        if (!cb.failed) {
-            snprintf(cb.message, sizeof cb.message, "invalid atom count");
-            cb.failed = 1;
-        }
+        cb_fail("invalid atom count");
         return;
     }
     n = (int)n_atoms;
@@ -215,10 +216,7 @@ static void force_with_uncertainty_cb(long n_atoms, const double* R,
     (void)user_data;
     if (n_atoms <= 0 || n_atoms > INT_MAX / 3) {
         *energy = R_NaN;
-        if (!cb.failed) {
-            snprintf(cb.message, sizeof cb.message, "invalid atom count");
-            cb.failed = 1;
-        }
+        cb_fail("invalid atom count");
         return;
     }
     n = (int)n_atoms;

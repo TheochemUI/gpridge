@@ -444,6 +444,91 @@ test_that("callback failures propagate GPR_ERR_ORACLE", {
   expect_match(conditionMessage(err_pot), "boom in pot")
 })
 
+test_that("a callback error stays GPR_ERR_ORACLE over a later C status", {
+  consts <- gpr_constants()
+  atoms <- atoms_simple(2L)
+  start <- c(0, 0, 0, 2.7, 0, 0)
+  end <- c(0, 0, 0, 3.2, 0, 0)
+  box <- c(8, 0, 0, 0, 8, 0, 0, 0, 8)
+
+  # The callback's own gpridge call is refused by the C API, which leaves
+  # GPR_ERR_INVALID_ARG as the thread's last status. The callback then fails
+  # on its third call, after the search has taken its first steps.
+  leave_invalid_arg <- function() {
+    status <- tryCatch(
+      neb_search(
+        function(x) list(energy = 0, gradient = x),
+        c(0, 0), c(1, 0),
+        n_images = 0L, mode = "standard"
+      ),
+      gpridge_error = function(e) e$status
+    )
+    if (!identical(status, consts$GPR_ERR_INVALID_ARG)) {
+      stop("the refused call did not leave GPR_ERR_INVALID_ARG")
+    }
+  }
+  failing_oracle <- function() {
+    n <- 0L
+    function(x) {
+      n <<- n + 1L
+      if (n >= 3L) {
+        leave_invalid_arg()
+        stop("boom after the first calls")
+      }
+      list(energy = 0.5 * sum(x * x), gradient = x)
+    }
+  }
+  failing_force <- function() {
+    n <- 0L
+    function(pos, z) {
+      n <<- n + 1L
+      if (n >= 3L) {
+        leave_invalid_arg()
+        stop("boom after the first calls")
+      }
+      list(energy = 0.5 * sum(pos * pos), forces = -pos)
+    }
+  }
+  expect_oracle_error <- function(expr) {
+    err <- tryCatch(expr, gpridge_error = function(e) e)
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status, consts$GPR_ERR_ORACLE)
+    expect_identical(err$status_name, "GPR_ERR_ORACLE")
+    expect_match(conditionMessage(err), "boom after the first calls")
+  }
+
+  expect_oracle_error(
+    neb_search(
+      failing_oracle(), c(0, 0, 0), c(1, 0, 0),
+      n_images = 3L, mode = "gp_oie", verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    neb_search_gp(
+      failing_oracle(), atoms, start, end,
+      n_images = 3L, verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    ocineb_search(
+      failing_oracle(), atoms, start, end,
+      n_images = 3L, verbose = 0L
+    )
+  )
+  expect_oracle_error(
+    neb_search_potential(
+      potential_from_force(failing_force()), c(29L, 29L), box, start, end,
+      n_images = 3L
+    )
+  )
+  expect_oracle_error(
+    neb_search_gp_potential(
+      potential_from_force(failing_force()), atoms, start, end,
+      n_images = 3L, box = box
+    )
+  )
+})
+
 test_that("Bayesian quadrature runs numerically through the R binding", {
   bq <- bq_create()
   x <- matrix(c(0, 0.2, 0.5, 0.75, 1), ncol = 1)
