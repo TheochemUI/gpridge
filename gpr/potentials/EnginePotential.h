@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "PotentialWrapper.h"
+#include "gpr_engine_curvature.h"
+#include "rgpot_engine_c_abi.h"
 
 namespace pot {
 
@@ -117,6 +119,64 @@ public:
                    const int* atomic_nrs, const double* boxes, double* forces,
                    double* energies, double* variances);
 
+    /// True when the engine exports `rgpot_engine_set_callbacks`.
+    [[nodiscard]] bool hasCallbacks() const noexcept
+    {
+        return set_callbacks_ != nullptr;
+    }
+
+    /// Register host callbacks for a learning engine.
+    int setCallbacks(const RgpotEngineCallbacks& callbacks);
+
+    /// True when the engine exports `rgpot_engine_hessian_checked`.
+    [[nodiscard]] bool hasHessianChecked() const noexcept
+    {
+        return hessian_checked_ != nullptr;
+    }
+
+    /// Extent-checked dense Hessian at one geometry.
+    int hessianChecked(long n_atoms, const double* positions,
+                       std::size_t positions_len, const int* atomic_nrs,
+                       double* hessian_out, std::size_t hessian_len,
+                       const double* box);
+
+    /// True when the engine exports `rgpot_engine_hessian_action_checked`.
+    [[nodiscard]] bool hasHessianActionChecked() const noexcept
+    {
+        return hessian_action_checked_ != nullptr;
+    }
+
+    /// Extent-checked Hessian-vector product with optional operation
+    /// accounting.
+    int hessianActionChecked(long n_atoms, const double* positions,
+                             std::size_t positions_len, const int* atomic_nrs,
+                             const double* direction, std::size_t direction_len,
+                             double* hv_out, std::size_t hv_len,
+                             const double* box, unsigned long long* ops_out,
+                             double* scale_out);
+
+    /// True when the engine exports
+    /// `rgpot_engine_prediction_supported_checked`.
+    [[nodiscard]] bool hasPredictionSupportedChecked() const noexcept
+    {
+        return prediction_supported_checked_ != nullptr;
+    }
+
+    /// Extent-checked prediction-support query.
+    int predictionSupportedChecked(long n_atoms, const double* positions,
+                                   std::size_t positions_len,
+                                   const int* atomic_nrs, const double* box,
+                                   int* supported_out);
+
+    /// True when the engine exports `rgpot_engine_gpr_stats`.
+    [[nodiscard]] bool hasGprStats() const noexcept
+    {
+        return gpr_stats_ != nullptr;
+    }
+
+    /// Read learning-engine operation counters.
+    int gprStats(RgpotEngineGprStats& stats_out) const;
+
     /// Monotone model-state counter; zero for an engine without one.
     [[nodiscard]] unsigned long long modelState() const;
 
@@ -210,6 +270,11 @@ private:
     void* pot_ = nullptr;
     void* force_ = nullptr;
     void* batch_ = nullptr;
+    void* set_callbacks_ = nullptr;
+    void* hessian_checked_ = nullptr;
+    void* hessian_action_checked_ = nullptr;
+    void* prediction_supported_checked_ = nullptr;
+    void* gpr_stats_ = nullptr;
     /// The CUDA torch runtime loaded for this engine; it stays loaded.
     void* torch_cuda_ = nullptr;
     void* destroy_ = nullptr;

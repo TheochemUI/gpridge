@@ -4,12 +4,14 @@
 \alias{model_predict_hessian}
 \title{Predict the mean Hessian}
 \usage{
-model_predict_hessian(model, query)
+model_predict_hessian(model, query, checked = TRUE)
 }
 \arguments{
 \item{model}{A trained `gpr_model`.}
 
 \item{query}{Numeric coordinates.}
+
+\item{checked}{Use the extent-checked C entry point.}
 }
 \value{
 A numeric matrix, the Hessian at `query`.

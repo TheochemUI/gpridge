@@ -1465,14 +1465,27 @@ public:
                                       n_coords));
     }
 
+    void predict_hessian(const double* R_query, std::size_t R_len,
+                         double* H_out, std::size_t H_len, int n_coords) const
+    {
+        check(gpr_model_predict_hessian_checked(handle_, R_query, R_len, H_out,
+                                                H_len, n_coords));
+    }
+
     [[nodiscard]] std::vector<double> predict_hessian(
         const std::vector<double>& R_query) const
     {
         const int n_coords = static_cast<int>(R_query.size());
         std::vector<double> H(static_cast<std::size_t>(n_coords) * n_coords);
-        check(gpr_model_predict_hessian(handle_, R_query.data(), H.data(),
-                                        n_coords));
+        predict_hessian(R_query.data(), R_query.size(), H.data(), H.size(),
+                        n_coords);
         return H;
+    }
+
+    void predict_hessian_unchecked(const double* R_query, double* H_out,
+                                   int n_coords) const
+    {
+        check(gpr_model_predict_hessian(handle_, R_query, H_out, n_coords));
     }
 
     void predict_hessian_action(const double* R_query, std::size_t R_len,

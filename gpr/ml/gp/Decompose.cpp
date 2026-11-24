@@ -2548,10 +2548,16 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
     }
     // Only the dual-kernel path reaches this line, and that basis keeps no
     // Mercer modes, so numBasis() would print a 0 that reads as the rank.
-    std::fprintf(
-        stderr, "[hssvd] dual-kernel rank=%d of nobs=%lld cond(Psi)=%.6f\n",
-        hssvd_basis_.rank(), static_cast<long long>(hssvd_basis_.numObs()),
-        hssvd_basis_.conditionNumber());
+    const Eigen::VectorXd& sr = hssvd_basis_.singularValues();
+    const double eig_kept_min =
+        sr.size() > 0 ? sr(sr.size() - 1) * sr(sr.size() - 1) : 0.0;
+    std::fprintf(stderr,
+                 "[hssvd] dual-kernel rank=%d of nobs=%lld cond(Psi)=%.6f"
+                 " eig_kept_min=%.6e eig_dropped_max=%.6e\n",
+                 hssvd_basis_.rank(),
+                 static_cast<long long>(hssvd_basis_.numObs()),
+                 hssvd_basis_.conditionNumber(), eig_kept_min,
+                 hssvd_basis_.droppedEigenvalueMax());
 }
 
 void GaussianProcessRegression::extendTrainingInverseDiagonal(

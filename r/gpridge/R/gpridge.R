@@ -1259,10 +1259,12 @@ model_noise_floor_report <- function(model) .Call("gpridge_model_noise_floor_rep
 #'
 #' @param model A trained `gpr_model`.
 #' @param query Numeric coordinates.
+#' @param checked Use the extent-checked C entry point.
 #' @return A numeric matrix, the Hessian at `query`.
 #' @export
-model_predict_hessian <- function(model, query) {
-  .Call("gpridge_model_predict_hessian", model, as.numeric(query), PACKAGE = "gpridge")
+model_predict_hessian <- function(model, query, checked = TRUE) {
+  .Call("gpridge_model_predict_hessian", model, as.numeric(query),
+        isTRUE(checked), PACKAGE = "gpridge")
 }
 
 #' Predict a Hessian-vector product

@@ -28,7 +28,7 @@ program extent_check_test
   real(c_double) :: e_ref, g_ref(n_coords), ve_ref, vg_ref(n_coords)
   real(c_double) :: e_out, g_out(n_coords), ve_out, vg_out(n_coords)
   real(c_double) :: be(2), bg(2 * n_coords), bve(2), bvg(2 * n_coords)
-  real(c_double) :: direction(n_coords), hv(n_coords)
+  real(c_double) :: direction(n_coords), hv(n_coords), h(n_coords * n_coords)
   real(c_double) :: gradient(6), energy
   real(c_double) :: append_gradient(n_coords), append_energy
   real(c_double), allocatable :: ls(:)
@@ -155,7 +155,16 @@ program extent_check_test
   call model%predict_batch(query, be, bg, 2, n_coords, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'predict_batch without variances failed'
 
-  ! Hessian action and prediction support use the ABI 1.12 checked calls.
+  ! Hessian, Hessian action and prediction support use the checked calls.
+  h = sentinel
+  call model%predict_hessian(query(1:n_coords - 1), h, n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short Hessian query accepted'
+  call model%predict_hessian(query(1:n_coords), h(1:n_coords * n_coords - 1), &
+      n_coords, ierr)
+  if (ierr /= GPR_ERR_INVALID_ARG) error stop 'short Hessian output accepted'
+  if (any(h /= sentinel)) error stop 'a refused Hessian wrote its output'
+  call model%predict_hessian(query(1:n_coords), h, n_coords, ierr)
+  if (ierr /= GPR_SUCCESS) error stop 'Hessian failed'
   direction = [0.3d0, -0.7d0, 0.2d0, 0.5d0, 1.1d0, -0.4d0]
   hv = sentinel
   call model%predict_hessian_action(query(1:n_coords - 1), direction, hv, &

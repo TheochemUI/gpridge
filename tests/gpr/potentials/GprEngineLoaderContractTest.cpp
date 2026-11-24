@@ -28,9 +28,16 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <limits>
 #include <string>
+#include <vector>
 
+#include "gpr/capi/gpr_optim_c.h"
+#include "gpr/potentials/EnginePotential.h"
+#include "gpr/potentials/gpr_engine_curvature.h"
 #include "gpr/potentials/rgpot_engine_c_abi.h"
 
 namespace {
@@ -41,6 +48,71 @@ std::string enginePath()
 {
     const char* env = std::getenv("GPR_ENGINE_LIBRARY");
     return env != nullptr ? std::string(env) : std::string();
+}
+
+void ljEnergyGradient(const double* x, double& energy,
+                      std::vector<double>& gradient)
+{
+    double bond[3] = {0.0, 0.0, 0.0};
+    double d2 = 0.0;
+    for (int a = 0; a < 3; ++a) {
+        bond[a] = x[3 + a] - x[a];
+        d2 += bond[a] * bond[a];
+    }
+    const double d = std::sqrt(d2);
+    const double inv = 1.0 / d;
+    const double inv2 = inv * inv;
+    const double inv6 = inv2 * inv2 * inv2;
+    const double inv12 = inv6 * inv6;
+    energy = 4.0 * (inv12 - inv6);
+    const double slope = 24.0 * inv * (inv6 - 2.0 * inv12);
+    gradient.assign(6, 0.0);
+    for (int a = 0; a < 3; ++a) {
+        const double comp = slope * bond[a] * inv;
+        gradient[3 + a] = comp;
+        gradient[a] = -comp;
+    }
+}
+
+std::vector<unsigned char> buildResidualConfig(long n_atoms,
+                                               const std::vector<double>& x_ts,
+                                               double e_ts,
+                                               const std::vector<double>& h_ts,
+                                               int hill_policy)
+{
+    const gpr_model_config_t defaults = gpr_model_config_defaults();
+    RgpotEngineGprResidualPrior hdr{};
+    hdr.magic = RGPOT_ENGINE_GPR_RESIDUAL_PRIOR_MAGIC;
+    hdr.version = RGPOT_ENGINE_GPR_RESIDUAL_PRIOR_VERSION;
+    hdr.n_atoms = n_atoms;
+    hdr.hill_policy = hill_policy;
+    hdr.has_gradient = 0;
+    hdr.reference_energy = e_ts;
+    hdr.sigma2 = defaults.sigma2;
+    hdr.jitter_sigma2 = defaults.jitter_sigma2;
+    hdr.magn_sigma2 = defaults.magn_sigma2;
+    hdr.const_sigma2 = defaults.const_sigma2;
+    hdr.prior_mu = defaults.prior_mu;
+    hdr.prior_nu = defaults.prior_nu;
+    hdr.prior_s2 = defaults.prior_s2;
+    hdr.optim_alg = defaults.optim_alg;
+    hdr.max_iter = defaults.max_iter;
+    hdr.tol_func = defaults.tol_func;
+    hdr.tol_sol = defaults.tol_sol;
+    hdr.report_level = defaults.report_level;
+    hdr.tp_hyperprior_a = defaults.tp_hyperprior_a;
+    hdr.tp_hyperprior_b = defaults.tp_hyperprior_b;
+    hdr.use_zbl_prior_mean = defaults.use_zbl_prior_mean;
+    hdr.use_ff_prior_mean = defaults.use_ff_prior_mean;
+
+    std::vector<unsigned char> buf(sizeof(hdr) + (x_ts.size() + h_ts.size()) *
+                                                     sizeof(double));
+    std::memcpy(buf.data(), &hdr, sizeof(hdr));
+    std::memcpy(buf.data() + sizeof(hdr), x_ts.data(),
+                x_ts.size() * sizeof(double));
+    std::memcpy(buf.data() + sizeof(hdr) + x_ts.size() * sizeof(double),
+                h_ts.data(), h_ts.size() * sizeof(double));
+    return buf;
 }
 
 class GprEngineLoaderContract : public ::testing::Test {
@@ -123,6 +195,15 @@ TEST_F(GprEngineLoaderContract, ExportsTheSymbolsEonResolves)
                                    "missing/mismatch\" on this: "
                                 << dlerror();
     }
+    for (const char* opt:
+         {"rgpot_engine_hessian_checked", "rgpot_engine_hessian_action_checked",
+          "rgpot_engine_prediction_supported_checked",
+          "rgpot_engine_predict_variance_checked", "rgpot_engine_gpr_stats",
+          "rgpot_engine_last_error"}) {
+        dlerror();
+        void* sym = dlsym(handle_, opt);
+        EXPECT_NE(sym, nullptr) << opt << " missing: " << dlerror();
+    }
 }
 
 TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
@@ -150,6 +231,143 @@ TEST_F(GprEngineLoaderContract, ReportsTheAbiStampOfThePinnedHeader)
     EXPECT_EQ(stamp.abi_major, RGPOT_ENGINE_ABI_VERSION);
     EXPECT_EQ(stamp.abi_minor, RGPOT_ENGINE_ABI_MINOR);
     EXPECT_EQ(stamp.layout_revision, RGPOT_ENGINE_ABI_LAYOUT_REVISION);
+}
+
+TEST_F(GprEngineLoaderContract, ExportsGenericEngineAbiStampAndCompatibility)
+{
+    using stamp_fn = RgpotEngineAbiStamp (*)();
+    using compat_fn = int (*)(const RgpotEngineAbiStamp*);
+    auto stamp_sym =
+        reinterpret_cast<stamp_fn>(dlsym(handle_, "rgpot_engine_abi_stamp"));
+    auto compat_sym = reinterpret_cast<compat_fn>(
+        dlsym(handle_, "rgpot_engine_abi_compatible"));
+    ASSERT_NE(stamp_sym, nullptr);
+    ASSERT_NE(compat_sym, nullptr);
+
+    const RgpotEngineAbiStamp stamp = stamp_sym();
+    EXPECT_EQ(stamp.abi_major, RGPOT_ENGINE_ABI_VERSION);
+    EXPECT_EQ(stamp.abi_minor, RGPOT_ENGINE_ABI_MINOR);
+    EXPECT_EQ(stamp.layout_revision, RGPOT_ENGINE_ABI_LAYOUT_REVISION);
+
+    EXPECT_EQ(compat_sym(nullptr), 0);
+    EXPECT_EQ(compat_sym(&stamp), 1);
+    const RgpotEngineAbiStamp older_minor{RGPOT_ENGINE_ABI_VERSION, 0,
+                                          RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&older_minor), 0);
+    const RgpotEngineAbiStamp newer_minor{
+        RGPOT_ENGINE_ABI_VERSION,
+        static_cast<unsigned short>(RGPOT_ENGINE_ABI_MINOR + 1),
+        RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&newer_minor), 1);
+    const RgpotEngineAbiStamp wrong_major{
+        static_cast<unsigned short>(RGPOT_ENGINE_ABI_VERSION + 1),
+        RGPOT_ENGINE_ABI_MINOR, RGPOT_ENGINE_ABI_LAYOUT_REVISION};
+    EXPECT_EQ(compat_sym(&wrong_major), 0);
+    const RgpotEngineAbiStamp wrong_layout{
+        RGPOT_ENGINE_ABI_VERSION, RGPOT_ENGINE_ABI_MINOR,
+        static_cast<unsigned short>(RGPOT_ENGINE_ABI_LAYOUT_REVISION + 1)};
+    EXPECT_EQ(compat_sym(&wrong_layout), 0);
+
+    using caps_fn = int (*)(const RgpotEnginePot*, RgpotEngineCaps*);
+    using name_fn = const char* (*)();
+    using version_fn = const char* (*)();
+    using digest_fn =
+        std::size_t (*)(const RgpotEnginePot*, char*, std::size_t);
+    using threads_fn = int (*)(RgpotEnginePot*, int, int);
+    using charge_spin_fn = int (*)(RgpotEnginePot*, int, int);
+    using select_orbitals_fn = int (*)(RgpotEnginePot*, long long);
+    using copy_orbitals_fn = int (*)(RgpotEnginePot*, long long, long long);
+    using neighbor_options_fn =
+        long (*)(const RgpotEnginePot*, RgpotEngineNeighborOptions*, long);
+    using hvp_fn = int (*)(RgpotEnginePot*, long, const double*, const int*,
+                           const double*, double*, const double*);
+    using last_error_fn =
+        std::size_t (*)(const RgpotEnginePot*, char*, std::size_t);
+    using create_fn =
+        RgpotEnginePot* (*)(const void*, std::size_t, char*, std::size_t);
+    using destroy_fn = void (*)(RgpotEnginePot*);
+
+    auto caps_sym =
+        reinterpret_cast<caps_fn>(dlsym(handle_, "rgpot_engine_caps"));
+    auto name_sym =
+        reinterpret_cast<name_fn>(dlsym(handle_, "rgpot_engine_name"));
+    auto version_sym =
+        reinterpret_cast<version_fn>(dlsym(handle_, "rgpot_engine_version"));
+    auto digest_sym = reinterpret_cast<digest_fn>(
+        dlsym(handle_, "rgpot_engine_model_digest"));
+    auto threads_sym = reinterpret_cast<threads_fn>(
+        dlsym(handle_, "rgpot_engine_set_num_threads"));
+    auto charge_spin_sym = reinterpret_cast<charge_spin_fn>(
+        dlsym(handle_, "rgpot_engine_set_charge_spin"));
+    auto select_orbitals_sym = reinterpret_cast<select_orbitals_fn>(
+        dlsym(handle_, "rgpot_engine_select_orbitals"));
+    auto copy_orbitals_sym = reinterpret_cast<copy_orbitals_fn>(
+        dlsym(handle_, "rgpot_engine_copy_orbitals"));
+    auto neighbor_options_sym = reinterpret_cast<neighbor_options_fn>(
+        dlsym(handle_, "rgpot_engine_neighbor_options"));
+    auto hvp_sym = reinterpret_cast<hvp_fn>(dlsym(handle_, "rgpot_engine_hvp"));
+    auto last_error_sym = reinterpret_cast<last_error_fn>(
+        dlsym(handle_, "rgpot_engine_last_error"));
+    auto create_sym =
+        reinterpret_cast<create_fn>(dlsym(handle_, "rgpot_engine_create"));
+    auto destroy_sym =
+        reinterpret_cast<destroy_fn>(dlsym(handle_, "rgpot_engine_destroy"));
+
+    ASSERT_NE(caps_sym, nullptr);
+    ASSERT_NE(name_sym, nullptr);
+    ASSERT_NE(version_sym, nullptr);
+    ASSERT_NE(digest_sym, nullptr);
+    ASSERT_NE(threads_sym, nullptr);
+    ASSERT_NE(charge_spin_sym, nullptr);
+    ASSERT_NE(select_orbitals_sym, nullptr);
+    ASSERT_NE(copy_orbitals_sym, nullptr);
+    ASSERT_NE(neighbor_options_sym, nullptr);
+    ASSERT_NE(hvp_sym, nullptr);
+    ASSERT_NE(last_error_sym, nullptr);
+    ASSERT_NE(create_sym, nullptr);
+    ASSERT_NE(destroy_sym, nullptr);
+
+    EXPECT_STREQ(name_sym(), "gpr");
+    EXPECT_EQ(std::string(version_sym()).rfind("gpr/", 0), 0u);
+
+    char err[256]{};
+    RgpotEnginePot* pot = create_sym(nullptr, 0, err, sizeof err);
+    ASSERT_NE(pot, nullptr) << err;
+
+    RgpotEngineCaps caps{};
+    caps.size = sizeof(RgpotEngineCaps);
+    EXPECT_EQ(caps_sym(pot, &caps), 0);
+    EXPECT_EQ(caps.size, sizeof(RgpotEngineCaps));
+    EXPECT_EQ(caps.reentrancy, 1);
+    EXPECT_EQ(caps.orbital_selection, 0);
+    EXPECT_EQ(caps.orbital_copy, 0);
+    EXPECT_EQ(caps.analytic_hvp, 0);
+
+    char digest[65] = {'x'};
+    EXPECT_EQ(digest_sym(pot, digest, sizeof digest), 0u);
+    EXPECT_EQ(digest[0], '\0');
+
+    EXPECT_EQ(threads_sym(pot, 0, 0), RGPOT_ENGINE_OK);
+    EXPECT_EQ(threads_sym(pot, -1, 0), RGPOT_ENGINE_OK);
+    EXPECT_EQ(threads_sym(pot, 1, 1), RGPOT_ENGINE_ERR_UNSUPPORTED);
+    EXPECT_GT(last_error_sym(pot, err, sizeof err), 0u);
+    EXPECT_EQ(charge_spin_sym(pot, 0, 0), RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_EQ(charge_spin_sym(pot, 0, 1), RGPOT_ENGINE_ERR_UNSUPPORTED);
+    EXPECT_EQ(select_orbitals_sym(nullptr, 0), RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_EQ(select_orbitals_sym(pot, 0), RGPOT_ENGINE_ERR_UNSUPPORTED);
+    EXPECT_GT(last_error_sym(pot, err, sizeof err), 0u);
+    EXPECT_EQ(copy_orbitals_sym(nullptr, 0, 1), RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_EQ(copy_orbitals_sym(pot, 0, 1), RGPOT_ENGINE_ERR_UNSUPPORTED);
+    EXPECT_GT(last_error_sym(pot, err, sizeof err), 0u);
+    EXPECT_EQ(neighbor_options_sym(pot, nullptr, 0), 0);
+    const double pos_hvp[3] = {0.0, 0.0, 0.0};
+    const int z_hvp[1] = {1};
+    const double dir_hvp[3] = {1.0, 0.0, 0.0};
+    double hv_out[3] = {0.0, 0.0, 0.0};
+    const double box_hvp[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    EXPECT_EQ(hvp_sym(pot, 1, pos_hvp, z_hvp, dir_hvp, hv_out, box_hvp),
+              RGPOT_ENGINE_ERR_UNSUPPORTED);
+    destroy_sym(pot);
 }
 
 TEST_F(GprEngineLoaderContract, CreatesWithTheEmptyConfigEonPassesByDefault)
@@ -216,6 +434,740 @@ TEST_F(GprEngineLoaderContract, RejectsAConfigItCannotRead)
         << "an unreadable config was accepted rather than reported";
     EXPECT_NE(std::string(err).find("gpr engine"), std::string::npos)
         << "failure did not name the engine: " << err;
+}
+
+TEST(GprEngineResidualPrior, CurvatureActionMatchesDenseHessianAndCountsOps)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    const std::vector<double> v = {0.3, -0.7, 0.2, 0.5, 1.1, -0.4};
+    const auto cfg = buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP);
+    std::string err;
+    auto engine = pot::EnginePotential::open(path, cfg, err);
+    ASSERT_NE(engine, nullptr) << err;
+    ASSERT_TRUE(engine->hasHessianChecked());
+    ASSERT_TRUE(engine->hasHessianActionChecked());
+    ASSERT_TRUE(engine->hasPredictionSupportedChecked());
+    ASSERT_TRUE(engine->hasGprStats());
+
+    const int z[2] = {1, 1};
+    std::vector<double> hv(d, 0.0);
+    unsigned long long ops = 0;
+    double scale = 0.0;
+    ASSERT_EQ(engine->hessianActionChecked(2, x_ts.data(), x_ts.size(), z,
+                                           v.data(), v.size(), hv.data(),
+                                           hv.size(), nullptr, &ops, &scale),
+              RGPOT_ENGINE_OK);
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double bar0 = static_cast<double>(ops) * eps * scale;
+    for (std::size_t row = 0; row < d; ++row) {
+        double expected = 0.0;
+        for (std::size_t col = 0; col < d; ++col) {
+            expected += h_ts[row * d + col] * v[col];
+        }
+        EXPECT_LE(std::abs(hv[row] - expected), bar0);
+    }
+
+    // Learn 4 LJ geometries via LEARN_POINTS hint, plus a duplicate to check
+    // bitwise deduplication.
+    std::vector<double> xs;
+    std::vector<double> es;
+    std::vector<double> gs;
+    for (int i = 0; i < 4; ++i) {
+        const double bond = 1.0 + 0.15 * static_cast<double>(i);
+        const double lat = 0.05 * static_cast<double>(i);
+        const std::vector<double> x = {0.0, 0.0, 0.0, bond, lat, 0.0};
+        double e = 0.0;
+        std::vector<double> g;
+        ljEnergyGradient(x.data(), e, g);
+        xs.insert(xs.end(), x.begin(), x.end());
+        es.push_back(e);
+        gs.insert(gs.end(), g.begin(), g.end());
+        if (i == 1) {
+            xs.insert(xs.end(), x.begin(), x.end());
+            es.push_back(e);
+            gs.insert(gs.end(), g.begin(), g.end());
+        }
+    }
+    RgpotEngineGprHint hint{};
+    hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+    hint.n_points = static_cast<long>(es.size());
+    hint.n_coords = static_cast<long>(d);
+    std::vector<unsigned char> msg(
+        sizeof(hint) + (xs.size() + es.size() + gs.size()) * sizeof(double));
+    std::memcpy(msg.data(), &hint, sizeof(hint));
+    double* payload = reinterpret_cast<double*>(msg.data() + sizeof(hint));
+    std::copy(xs.begin(), xs.end(), payload);
+    std::copy(es.begin(), es.end(), payload + xs.size());
+    std::copy(gs.begin(), gs.end(), payload + xs.size() + es.size());
+    ASSERT_EQ(engine->hint(msg, err), RGPOT_ENGINE_OK) << err;
+
+    EXPECT_EQ(engine->modelState(), 0u);
+    testing::internal::CaptureStderr();
+    ASSERT_EQ(engine->hessianActionChecked(2, x_ts.data(), x_ts.size(), z,
+                                           v.data(), v.size(), hv.data(),
+                                           hv.size(), nullptr, &ops, &scale),
+              RGPOT_ENGINE_OK);
+    const std::string hssvd_stderr = testing::internal::GetCapturedStderr();
+    double hssvd_cond = 0.0;
+    int hssvd_rank = 0;
+    long long hssvd_nobs = 0;
+    double hssvd_eig_kept_min = 0.0;
+    double hssvd_eig_dropped_max = -1.0;
+    ASSERT_EQ(std::sscanf(hssvd_stderr.c_str(),
+                          "[hssvd] dual-kernel rank=%d of nobs=%lld"
+                          " cond(Psi)=%lf eig_kept_min=%le eig_dropped_max=%le",
+                          &hssvd_rank, &hssvd_nobs, &hssvd_cond,
+                          &hssvd_eig_kept_min, &hssvd_eig_dropped_max),
+              5)
+        << hssvd_stderr;
+    EXPECT_GE(hssvd_cond, 1.0);
+    EXPECT_EQ(hssvd_rank, 8);
+    EXPECT_EQ(hssvd_nobs, 28);
+    // Golden from scripts/verify_goldens.py (numpy=1.26.4, scipy=1.11.4;
+    // single-stage barrier_strength=1.0 MAP objective + 28x28 Hermite SExpAt
+    // eigendecomposition): at w_opt = [1.980775, -2.054727] (MAP = 6362.42),
+    // the smallest kept eigenvalue lambda_8(K) is 1.873423e-2 (engine:
+    // 1.873767e-2, vs largest eigenvalue lambda_1(K) = sr(0)^2 = 2.0447e+03
+    // for mutant h01).
+    EXPECT_NEAR(hssvd_eig_kept_min, 1.873423e-2, 5.0e-6);
+    EXPECT_LT(hssvd_eig_kept_min, 2.0447e+03 * 1.0e-4);
+    EXPECT_DOUBLE_EQ(hssvd_eig_dropped_max, 0.0);
+    EXPECT_EQ(engine->modelState(), 1u);
+    EXPECT_EQ(ops, 294u);
+
+    std::vector<double> hess(d * d, 0.0);
+    ASSERT_EQ(engine->hessianChecked(2, x_ts.data(), x_ts.size(), z,
+                                     hess.data(), hess.size(), nullptr),
+              RGPOT_ENGINE_OK);
+    const double bar1 = static_cast<double>(ops) * eps * scale;
+    for (std::size_t row = 0; row < d; ++row) {
+        double expected = 0.0;
+        for (std::size_t col = 0; col < d; ++col) {
+            expected += hess[row * d + col] * v[col];
+        }
+        EXPECT_LE(std::abs(hv[row] - expected), bar1);
+    }
+
+    // Outside kernel support returns RGPOT_ENGINE_ERR_OUTSIDE_SUPPORT;
+    // non-finite query returns RGPOT_ENGINE_ERR_INVALID.
+    const std::vector<double> outside(d, 0.0);
+    EXPECT_EQ(engine->hessianActionChecked(2, outside.data(), outside.size(), z,
+                                           v.data(), v.size(), hv.data(),
+                                           hv.size(), nullptr, &ops, &scale),
+              RGPOT_ENGINE_ERR_OUTSIDE_SUPPORT);
+    std::vector<double> non_finite = x_ts;
+    non_finite[0] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(engine->hessianActionChecked(
+                  2, non_finite.data(), non_finite.size(), z, v.data(),
+                  v.size(), hv.data(), hv.size(), nullptr, &ops, &scale),
+              RGPOT_ENGINE_ERR_INVALID);
+
+    // Surrogate phase evaluates without calling the oracle.
+    RgpotEngineGprHint phase_hint{};
+    phase_hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    phase_hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    phase_hint.kind = RGPOT_ENGINE_GPR_HINT_SET_PHASE;
+    phase_hint.phase = RGPOT_GPR_PHASE_SURROGATE;
+    std::vector<unsigned char> phase_msg(sizeof(phase_hint));
+    std::memcpy(phase_msg.data(), &phase_hint, sizeof(phase_hint));
+    ASSERT_EQ(engine->hint(phase_msg, err), RGPOT_ENGINE_OK) << err;
+
+    std::vector<double> f_surr(d, 0.0);
+    double e_surr = 0.0;
+    ASSERT_EQ(engine->force(2, x_ts.data(), z, nullptr, f_surr.data(), &e_surr,
+                            nullptr),
+              RGPOT_ENGINE_OK);
+
+    RgpotEngineGprStats stats{};
+    ASSERT_EQ(engine->gprStats(stats), RGPOT_ENGINE_OK);
+    EXPECT_EQ(stats.observations, 4u);
+    EXPECT_EQ(stats.fits, 1u);
+    EXPECT_EQ(stats.gp_hessians, 2u);
+    EXPECT_EQ(stats.gp_predictions, 1u);
+    EXPECT_EQ(stats.true_energy_calls, 0u);
+    EXPECT_EQ(stats.true_gradient_calls, 0u);
+}
+
+TEST(GprEngineResidualPrior, SupportsNonCartesianAndHeterogeneousSystems)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const gpr_model_config_t defaults = gpr_model_config_defaults();
+
+    // 1D non-Cartesian coordinate system (n_coords = 1, n_atoms = 5).
+    RgpotEngineGprResidualPrior hdr1{};
+    hdr1.magic = RGPOT_ENGINE_GPR_RESIDUAL_PRIOR_MAGIC;
+    hdr1.version = RGPOT_ENGINE_GPR_RESIDUAL_PRIOR_VERSION;
+    hdr1.n_atoms = 5;
+    hdr1.n_coords = 1;
+    hdr1.hill_policy = RGPOT_GPR_HILL_GP;
+    hdr1.has_gradient = 0;
+    hdr1.has_atomic_nrs = 0;
+    hdr1.reference_energy = 0.0;
+    hdr1.sigma2 = defaults.sigma2;
+    hdr1.jitter_sigma2 = defaults.jitter_sigma2;
+    hdr1.magn_sigma2 = defaults.magn_sigma2;
+    hdr1.const_sigma2 = defaults.const_sigma2;
+    hdr1.prior_mu = defaults.prior_mu;
+    hdr1.prior_nu = defaults.prior_nu;
+    hdr1.prior_s2 = defaults.prior_s2;
+    hdr1.optim_alg = defaults.optim_alg;
+    hdr1.max_iter = defaults.max_iter;
+    hdr1.tol_func = defaults.tol_func;
+    hdr1.tol_sol = defaults.tol_sol;
+    hdr1.report_level = defaults.report_level;
+    hdr1.tp_hyperprior_a = defaults.tp_hyperprior_a;
+    hdr1.tp_hyperprior_b = defaults.tp_hyperprior_b;
+    hdr1.use_zbl_prior_mean = defaults.use_zbl_prior_mean;
+    hdr1.use_ff_prior_mean = defaults.use_ff_prior_mean;
+
+    const double x0_1d = 0.0;
+    const double h0_1d = -2.0;
+
+    // Mismatched n_atoms is rejected with a diagnostic message.
+    {
+        RgpotEngineGprResidualPrior bad_hdr = hdr1;
+        bad_hdr.n_atoms = 999;
+        std::vector<unsigned char> bad_cfg(sizeof(bad_hdr) +
+                                           2 * sizeof(double));
+        std::memcpy(bad_cfg.data(), &bad_hdr, sizeof(bad_hdr));
+        std::memcpy(bad_cfg.data() + sizeof(bad_hdr), &x0_1d, sizeof(double));
+        std::memcpy(bad_cfg.data() + sizeof(bad_hdr) + sizeof(double), &h0_1d,
+                    sizeof(double));
+        std::string bad_err;
+        auto bad_eng = pot::EnginePotential::open(path, bad_cfg, bad_err);
+        EXPECT_EQ(bad_eng, nullptr);
+        EXPECT_NE(bad_err.find("n_atoms"), std::string::npos) << bad_err;
+    }
+
+    // Negative n_coords and non-finite saddle state are rejected at create.
+    {
+        RgpotEngineGprResidualPrior neg_hdr = hdr1;
+        neg_hdr.n_coords = -2;
+        std::vector<unsigned char> neg_cfg(sizeof(neg_hdr) +
+                                           2 * sizeof(double));
+        std::memcpy(neg_cfg.data(), &neg_hdr, sizeof(neg_hdr));
+        std::memcpy(neg_cfg.data() + sizeof(neg_hdr), &x0_1d, sizeof(double));
+        std::memcpy(neg_cfg.data() + sizeof(neg_hdr) + sizeof(double), &h0_1d,
+                    sizeof(double));
+        std::string neg_err;
+        auto neg_eng = pot::EnginePotential::open(path, neg_cfg, neg_err);
+        EXPECT_EQ(neg_eng, nullptr);
+        EXPECT_NE(neg_err.find("n_coords"), std::string::npos) << neg_err;
+
+        const double nan_val = std::numeric_limits<double>::quiet_NaN();
+        std::vector<unsigned char> nan_cfg(sizeof(hdr1) + 2 * sizeof(double));
+        std::memcpy(nan_cfg.data(), &hdr1, sizeof(hdr1));
+        std::memcpy(nan_cfg.data() + sizeof(hdr1), &nan_val, sizeof(double));
+        std::memcpy(nan_cfg.data() + sizeof(hdr1) + sizeof(double), &h0_1d,
+                    sizeof(double));
+        std::string nan_err;
+        auto nan_eng = pot::EnginePotential::open(path, nan_cfg, nan_err);
+        EXPECT_EQ(nan_eng, nullptr);
+        EXPECT_NE(nan_err.find("finite"), std::string::npos) << nan_err;
+    }
+
+    std::vector<unsigned char> cfg1(sizeof(hdr1) + 2 * sizeof(double));
+    std::memcpy(cfg1.data(), &hdr1, sizeof(hdr1));
+    std::memcpy(cfg1.data() + sizeof(hdr1), &x0_1d, sizeof(double));
+    std::memcpy(cfg1.data() + sizeof(hdr1) + sizeof(double), &h0_1d,
+                sizeof(double));
+
+    std::string err;
+    auto eng1 = pot::EnginePotential::open(path, cfg1, err);
+    ASSERT_NE(eng1, nullptr) << err;
+    const int z_emb[5] = {1, 1, 1, 1, 1};
+    const double xs_1d[3] = {-0.2, 0.0, 0.2};
+    const double es_1d[3] = {-0.04, 0.0, -0.04};
+    const double gs_1d[3] = {0.4, 0.0, -0.4};
+    RgpotEngineGprHint hint1{};
+    hint1.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint1.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint1.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+    hint1.n_points = 3;
+    hint1.n_coords = 1;
+    std::vector<unsigned char> msg1(sizeof(hint1) + 9 * sizeof(double));
+    std::memcpy(msg1.data(), &hint1, sizeof(hint1));
+    double* p1 = reinterpret_cast<double*>(msg1.data() + sizeof(hint1));
+    std::copy(xs_1d, xs_1d + 3, p1);
+    std::copy(es_1d, es_1d + 3, p1 + 3);
+    std::copy(gs_1d, gs_1d + 3, p1 + 6);
+    ASSERT_EQ(eng1->hint(msg1, err), RGPOT_ENGINE_OK) << err;
+
+    const double q_1d = 0.05;
+    const double v_1d = 1.0;
+    double hv_1d = 0.0;
+    double hess_1d = 0.0;
+    unsigned long long ops_1d = 0;
+    double scale_1d = 0.0;
+    ASSERT_EQ(eng1->hessianActionChecked(5, &q_1d, 1, z_emb, &v_1d, 1, &hv_1d,
+                                         1, nullptr, &ops_1d, &scale_1d),
+              RGPOT_ENGINE_OK);
+    ASSERT_EQ(eng1->hessianChecked(5, &q_1d, 1, z_emb, &hess_1d, 1, nullptr),
+              RGPOT_ENGINE_OK);
+    const double eps = std::numeric_limits<double>::epsilon();
+    EXPECT_LE(std::abs(hv_1d - hess_1d),
+              static_cast<double>(ops_1d) * eps * scale_1d);
+
+    // 2D asymmetric surface f(x, y) = -x^2 + 2 y^2 + 0.5 (x^3 + y^3):
+    // +y and -y have distinct energies, gradients, and curvatures, testing
+    // injectivity and accuracy of the non-Cartesian coordinate embedding.
+    RgpotEngineGprResidualPrior hdr2 = hdr1;
+    hdr2.n_atoms = 5;
+    hdr2.n_coords = 2;
+    hdr2.sigma2 = 1.0e-8;
+    hdr2.jitter_sigma2 = 1.0e-5;
+    hdr2.tol_func = 1.0e-4;
+    hdr2.tol_sol = 1.0e-4;
+    const double x0_2d[2] = {0.0, 0.0};
+    const double h0_2d[4] = {-2.0, 0.0, 0.0, 4.0};
+    std::vector<unsigned char> cfg2(sizeof(hdr2) + 6 * sizeof(double));
+    std::memcpy(cfg2.data(), &hdr2, sizeof(hdr2));
+    std::memcpy(cfg2.data() + sizeof(hdr2), x0_2d, sizeof(x0_2d));
+    std::memcpy(cfg2.data() + sizeof(hdr2) + sizeof(x0_2d), h0_2d,
+                sizeof(h0_2d));
+    auto eng2 = pot::EnginePotential::open(path, cfg2, err);
+    ASSERT_NE(eng2, nullptr) << err;
+
+    const double pts_2d[5][2] = {
+        {0.0, 0.0}, {0.2, 0.0}, {-0.2, 0.0}, {0.0, 0.2}, {0.0, -0.2}};
+    std::vector<double> xs_2d;
+    std::vector<double> es_2d;
+    std::vector<double> gs_2d;
+    for (const auto& pt: pts_2d) {
+        const double x = pt[0];
+        const double y = pt[1];
+        xs_2d.push_back(x);
+        xs_2d.push_back(y);
+        es_2d.push_back(-x * x + 2.0 * y * y + 0.5 * (x * x * x + y * y * y));
+        gs_2d.push_back(-2.0 * x + 1.5 * x * x);
+        gs_2d.push_back(4.0 * y + 1.5 * y * y);
+    }
+    RgpotEngineGprHint hint2{};
+    hint2.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint2.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint2.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+    hint2.n_points = 5;
+    hint2.n_coords = 2;
+    std::vector<unsigned char> msg2(sizeof(hint2) + 25 * sizeof(double));
+    std::memcpy(msg2.data(), &hint2, sizeof(hint2));
+    double* p2 = reinterpret_cast<double*>(msg2.data() + sizeof(hint2));
+    std::copy(xs_2d.begin(), xs_2d.end(), p2);
+    std::copy(es_2d.begin(), es_2d.end(), p2 + 10);
+    std::copy(gs_2d.begin(), gs_2d.end(), p2 + 15);
+    ASSERT_EQ(eng2->hint(msg2, err), RGPOT_ENGINE_OK) << err;
+
+    RgpotEngineGprHint phase_surr{};
+    phase_surr.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    phase_surr.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    phase_surr.kind = RGPOT_ENGINE_GPR_HINT_SET_PHASE;
+    phase_surr.phase = RGPOT_GPR_PHASE_SURROGATE;
+    std::vector<unsigned char> phase_msg(sizeof(phase_surr));
+    std::memcpy(phase_msg.data(), &phase_surr, sizeof(phase_surr));
+    ASSERT_EQ(eng2->hint(phase_msg, err), RGPOT_ENGINE_OK) << err;
+
+    const double q_pos[2] = {0.0, 0.2};
+    const double q_neg[2] = {0.0, -0.2};
+    double f_pos[2] = {0.0, 0.0};
+    double f_neg[2] = {0.0, 0.0};
+    double e_pos = 0.0;
+    double e_neg = 0.0;
+    ASSERT_EQ(eng2->force(5, q_pos, z_emb, nullptr, f_pos, &e_pos, nullptr),
+              RGPOT_ENGINE_OK);
+    ASSERT_EQ(eng2->force(5, q_neg, z_emb, nullptr, f_neg, &e_neg, nullptr),
+              RGPOT_ENGINE_OK);
+    EXPECT_NEAR(e_pos, 0.084, 5.0e-3);
+    EXPECT_NEAR(e_neg, 0.076, 5.0e-3);
+    EXPECT_GT(e_pos - e_neg, 5.0e-3);
+    EXPECT_NEAR(-f_pos[1], 0.86, 5.0e-3);
+    EXPECT_NEAR(-f_neg[1], -0.74, 5.0e-3);
+
+    const double qh_pos[2] = {0.0, 0.1};
+    const double qh_neg[2] = {0.0, -0.1};
+    double h_pos[4] = {0.0, 0.0, 0.0, 0.0};
+    double h_neg[4] = {0.0, 0.0, 0.0, 0.0};
+    ASSERT_EQ(eng2->hessianChecked(5, qh_pos, 2, z_emb, h_pos, 4, nullptr),
+              RGPOT_ENGINE_OK);
+    ASSERT_EQ(eng2->hessianChecked(5, qh_neg, 2, z_emb, h_neg, 4, nullptr),
+              RGPOT_ENGINE_OK);
+    EXPECT_NEAR(h_pos[3], 4.3, 0.15);
+    EXPECT_NEAR(h_neg[3], 3.7, 0.15);
+    EXPECT_GT(h_pos[3] - h_neg[3], 0.3);
+
+    // Batch-order insensitivity: staged learning with an intermediate fit on a
+    // narrower subset must produce the identical posterior to all-at-once
+    // learning of the same 5 observations.
+    auto eng2_staged = pot::EnginePotential::open(path, cfg2, err);
+    ASSERT_NE(eng2_staged, nullptr) << err;
+    {
+        RgpotEngineGprHint h_batch1{};
+        h_batch1.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        h_batch1.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        h_batch1.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+        h_batch1.n_points = 2;
+        h_batch1.n_coords = 2;
+        std::vector<unsigned char> m_b1(sizeof(h_batch1) + 10 * sizeof(double));
+        std::memcpy(m_b1.data(), &h_batch1, sizeof(h_batch1));
+        double* pb1 = reinterpret_cast<double*>(m_b1.data() + sizeof(h_batch1));
+        std::copy(xs_2d.begin(), xs_2d.begin() + 4, pb1);
+        std::copy(es_2d.begin(), es_2d.begin() + 2, pb1 + 4);
+        std::copy(gs_2d.begin(), gs_2d.begin() + 4, pb1 + 6);
+        ASSERT_EQ(eng2_staged->hint(m_b1, err), RGPOT_ENGINE_OK) << err;
+        ASSERT_EQ(eng2_staged->hint(phase_msg, err), RGPOT_ENGINE_OK) << err;
+        double f_tmp[2] = {0.0, 0.0};
+        double e_tmp = 0.0;
+        ASSERT_EQ(eng2_staged->force(5, q_pos, z_emb, nullptr, f_tmp, &e_tmp,
+                                     nullptr),
+                  RGPOT_ENGINE_OK);
+
+        RgpotEngineGprHint h_batch2{};
+        h_batch2.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        h_batch2.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        h_batch2.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+        h_batch2.n_points = 3;
+        h_batch2.n_coords = 2;
+        std::vector<unsigned char> m_b2(sizeof(h_batch2) + 15 * sizeof(double));
+        std::memcpy(m_b2.data(), &h_batch2, sizeof(h_batch2));
+        double* pb2 = reinterpret_cast<double*>(m_b2.data() + sizeof(h_batch2));
+        std::copy(xs_2d.begin() + 4, xs_2d.end(), pb2);
+        std::copy(es_2d.begin() + 2, es_2d.end(), pb2 + 6);
+        std::copy(gs_2d.begin() + 4, gs_2d.end(), pb2 + 9);
+        ASSERT_EQ(eng2_staged->hint(m_b2, err), RGPOT_ENGINE_OK) << err;
+
+        double f_pos_staged[2] = {0.0, 0.0};
+        double e_pos_staged = 0.0;
+        double h_pos_staged[4] = {0.0, 0.0, 0.0, 0.0};
+        ASSERT_EQ(eng2_staged->force(5, q_pos, z_emb, nullptr, f_pos_staged,
+                                     &e_pos_staged, nullptr),
+                  RGPOT_ENGINE_OK);
+        ASSERT_EQ(eng2_staged->hessianChecked(5, qh_pos, 2, z_emb, h_pos_staged,
+                                              4, nullptr),
+                  RGPOT_ENGINE_OK);
+        EXPECT_DOUBLE_EQ(e_pos_staged, e_pos);
+        EXPECT_DOUBLE_EQ(f_pos_staged[0], f_pos[0]);
+        EXPECT_DOUBLE_EQ(f_pos_staged[1], f_pos[1]);
+        for (int k = 0; k < 4; ++k) {
+            EXPECT_DOUBLE_EQ(h_pos_staged[k], h_pos[k]);
+        }
+
+        // Adding an outlier point at (0, 0.6) shifts max_abs well above rms and
+        // requires the kEmbedScaleFactor*(d + kEmbedAnchors)*(rms + max_abs)
+        // separation to keep the inverse-distance embedding in the linear
+        // regime without collapsing resolution.
+        const double x_out[2] = {0.0, 0.6};
+        const double e_out_pt = 2.0 * 0.36 + 0.5 * 0.216;
+        const double g_out_pt[2] = {0.0, 4.0 * 0.6 + 1.5 * 0.36};
+        RgpotEngineGprHint h_out{};
+        h_out.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        h_out.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        h_out.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+        h_out.n_points = 1;
+        h_out.n_coords = 2;
+        std::vector<unsigned char> m_out(sizeof(h_out) + 5 * sizeof(double));
+        std::memcpy(m_out.data(), &h_out, sizeof(h_out));
+        double* pout = reinterpret_cast<double*>(m_out.data() + sizeof(h_out));
+        std::copy(x_out, x_out + 2, pout);
+        pout[2] = e_out_pt;
+        std::copy(g_out_pt, g_out_pt + 2, pout + 3);
+        ASSERT_EQ(eng2->hint(m_out, err), RGPOT_ENGINE_OK) << err;
+        const double q_out[2] = {0.0, 0.35};
+        double h_out_q[4] = {0.0, 0.0, 0.0, 0.0};
+        ASSERT_EQ(eng2->hessianChecked(5, q_out, 2, z_emb, h_out_q, 4, nullptr),
+                  RGPOT_ENGINE_OK);
+        // Golden from scripts/verify_goldens.py (numpy=1.26.4, scipy=1.11.4;
+        // simplex embedding L = 66.4945, single-stage barrier_strength=1.0 MAP
+        // objective on FPS subset {1..5} -> w_opt = [1.965041, -9.462927],
+        // MAP = 36.1182, analytical posterior Hessian on all 6 rows):
+        // H_yy(0, 0.35) = 5.058210722.
+        EXPECT_NEAR(h_out_q[3], 5.058210722, 5.0e-6);
+    }
+}
+
+namespace {
+
+RgpotEngineGprResidualPrior makeResidualPriorHeader1d()
+{
+    const gpr_model_config_t defaults = gpr_model_config_defaults();
+    RgpotEngineGprResidualPrior h{};
+    h.magic = RGPOT_ENGINE_GPR_RESIDUAL_PRIOR_MAGIC;
+    h.version = RGPOT_ENGINE_GPR_RESIDUAL_PRIOR_VERSION;
+    h.n_atoms = 5;
+    h.n_coords = 1;
+    h.hill_policy = RGPOT_GPR_HILL_GP;
+    h.sigma2 = defaults.sigma2;
+    h.jitter_sigma2 = defaults.jitter_sigma2;
+    h.magn_sigma2 = defaults.magn_sigma2;
+    h.const_sigma2 = defaults.const_sigma2;
+    h.prior_mu = defaults.prior_mu;
+    h.prior_nu = defaults.prior_nu;
+    h.prior_s2 = defaults.prior_s2;
+    h.optim_alg = defaults.optim_alg;
+    h.max_iter = defaults.max_iter;
+    h.tol_func = defaults.tol_func;
+    h.tol_sol = defaults.tol_sol;
+    h.report_level = defaults.report_level;
+    h.tp_hyperprior_a = defaults.tp_hyperprior_a;
+    h.tp_hyperprior_b = defaults.tp_hyperprior_b;
+    h.use_zbl_prior_mean = defaults.use_zbl_prior_mean;
+    h.use_ff_prior_mean = defaults.use_ff_prior_mean;
+    return h;
+}
+
+std::vector<unsigned char> makeResidualPriorConfig1d(
+    const RgpotEngineGprResidualPrior& h, double x0, double h0)
+{
+    std::vector<unsigned char> c(sizeof(h) + 2 * sizeof(double));
+    std::memcpy(c.data(), &h, sizeof(h));
+    std::memcpy(c.data() + sizeof(h), &x0, sizeof(double));
+    std::memcpy(c.data() + sizeof(h) + sizeof(double), &h0, sizeof(double));
+    return c;
+}
+
+std::vector<unsigned char> makeLearnHint1d(const std::vector<double>& xs,
+                                           const std::vector<double>& es,
+                                           const std::vector<double>& gs)
+{
+    RgpotEngineGprHint hint{};
+    hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+    hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+    hint.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+    hint.n_points = static_cast<long>(es.size());
+    hint.n_coords = 1;
+    std::vector<unsigned char> m(
+        sizeof(hint) + (xs.size() + es.size() + gs.size()) * sizeof(double));
+    std::memcpy(m.data(), &hint, sizeof(hint));
+    double* p = reinterpret_cast<double*>(m.data() + sizeof(hint));
+    std::copy(xs.begin(), xs.end(), p);
+    std::copy(es.begin(), es.end(), p + xs.size());
+    std::copy(gs.begin(), gs.end(), p + xs.size() + es.size());
+    return m;
+}
+
+int runLearnHint1d(const std::string& path, const std::vector<double>& xs,
+                   const std::vector<double>& es, const std::vector<double>& gs,
+                   unsigned long long& obs, std::string& err)
+{
+    auto eng = pot::EnginePotential::open(
+        path, makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+        err);
+    if (!eng) return -100;
+    const int rc = eng->hint(makeLearnHint1d(xs, es, gs), err);
+    RgpotEngineGprStats st{};
+    eng->gprStats(st);
+    obs = st.observations;
+    return rc;
+}
+
+}  // namespace
+
+TEST(GprEngineResidualPrior,
+     RejectsNonFiniteHyperparametersAndLearnInputsAndDegenerateScales)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const double nan_val = std::numeric_limits<double>::quiet_NaN();
+
+    // Non-finite sigma2 in the residual prior header is rejected at create.
+    {
+        auto h = makeResidualPriorHeader1d();
+        h.sigma2 = nan_val;
+        std::string err;
+        auto eng = pot::EnginePotential::open(
+            path, makeResidualPriorConfig1d(h, 0.0, -2.0), err);
+        EXPECT_EQ(eng, nullptr);
+        EXPECT_NE(err.find("finite"), std::string::npos) << err;
+    }
+
+    // Non-finite energy, gradient, or coordinate in LEARN_POINTS is rejected
+    // before any observation is recorded.
+    {
+        unsigned long long obs = 99;
+        std::string err;
+        EXPECT_NE(
+            runLearnHint1d(path, {-0.2, 0.0, 0.2}, {-0.04, nan_val, -0.04},
+                           {0.4, 0.0, -0.4}, obs, err),
+            RGPOT_ENGINE_OK);
+        EXPECT_EQ(obs, 0u);
+        EXPECT_NE(err.find("finite energies"), std::string::npos) << err;
+    }
+    {
+        unsigned long long obs = 99;
+        std::string err;
+        EXPECT_NE(runLearnHint1d(path, {-0.2, 0.0, 0.2}, {-0.04, 0.0, -0.04},
+                                 {0.4, nan_val, -0.4}, obs, err),
+                  RGPOT_ENGINE_OK);
+        EXPECT_EQ(obs, 0u);
+        EXPECT_NE(err.find("finite coordinates and gradients"),
+                  std::string::npos)
+            << err;
+    }
+    {
+        unsigned long long obs = 99;
+        std::string err;
+        EXPECT_NE(
+            runLearnHint1d(path, {-0.2, nan_val, 0.2}, {-0.04, 0.0, -0.04},
+                           {0.4, 0.0, -0.4}, obs, err),
+            RGPOT_ENGINE_OK);
+        EXPECT_EQ(obs, 0u);
+        EXPECT_NE(err.find("finite coordinates and gradients"),
+                  std::string::npos)
+            << err;
+    }
+
+    // Zero coordinate spread (single observation at x_ts) fails closed with
+    // RGPOT_ENGINE_ERR_INVALID when fitting the embedded model.
+    {
+        std::string err;
+        auto eng = pot::EnginePotential::open(
+            path,
+            makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0, -2.0),
+            err);
+        ASSERT_NE(eng, nullptr) << err;
+        ASSERT_EQ(eng->hint(makeLearnHint1d({0.0}, {0.0}, {0.0}), err),
+                  RGPOT_ENGINE_OK)
+            << err;
+        const int z[5] = {1, 1, 1, 1, 1};
+        const double q = 0.05;
+        const double v = 1.0;
+        double hv = 0.0;
+        double scale = 0.0;
+        unsigned long long ops = 0;
+        EXPECT_EQ(eng->hessianActionChecked(5, &q, 1, z, &v, 1, &hv, 1, nullptr,
+                                            &ops, &scale),
+                  RGPOT_ENGINE_ERR_INVALID);
+    }
+
+    // Overflowing displacement (x - x_ts -> inf) fails closed with
+    // RGPOT_ENGINE_ERR_INVALID.
+    {
+        std::string err;
+        auto eng = pot::EnginePotential::open(
+            path,
+            makeResidualPriorConfig1d(makeResidualPriorHeader1d(), -1.0e308,
+                                      -2.0),
+            err);
+        ASSERT_NE(eng, nullptr) << err;
+        ASSERT_EQ(eng->hint(makeLearnHint1d({1.0e308}, {0.0}, {0.0}), err),
+                  RGPOT_ENGINE_OK)
+            << err;
+        const int z[5] = {1, 1, 1, 1, 1};
+        const double q = 1.0e308;
+        const double v = 1.0;
+        double hv = 0.0;
+        double scale = 0.0;
+        unsigned long long ops = 0;
+        EXPECT_EQ(eng->hessianActionChecked(5, &q, 1, z, &v, 1, &hv, 1, nullptr,
+                                            &ops, &scale),
+                  RGPOT_ENGINE_ERR_INVALID);
+        EXPECT_NE(eng->lastError().find("non-finite coordinate displacement"),
+                  std::string::npos)
+            << eng->lastError();
+    }
+
+    // Overflowing saddle energy, gradient, Hessian, and Hessian-action outputs
+    // fail closed with RGPOT_ENGINE_ERR_EVAL without mutating stats.
+    {
+        std::string err;
+        auto h = makeResidualPriorHeader1d();
+        h.reference_energy = 1.0e308;
+        auto eng = pot::EnginePotential::open(
+            path, makeResidualPriorConfig1d(h, 0.0, 1.0e308), err);
+        ASSERT_NE(eng, nullptr) << err;
+        RgpotEngineGprHint phase_hint{};
+        phase_hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        phase_hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        phase_hint.kind = RGPOT_ENGINE_GPR_HINT_SET_PHASE;
+        phase_hint.phase = RGPOT_GPR_PHASE_SURROGATE;
+        phase_hint.n_coords = 1;
+        std::vector<unsigned char> phase_msg(sizeof(phase_hint));
+        std::memcpy(phase_msg.data(), &phase_hint, sizeof(phase_hint));
+        ASSERT_EQ(eng->hint(phase_msg, err), RGPOT_ENGINE_OK) << err;
+
+        const int z[5] = {1, 1, 1, 1, 1};
+        const double q = 2.0;
+        double e_out = 0.0;
+        double f_out = 0.0;
+        EXPECT_EQ(eng->forceBatch(1, 5, &q, z, nullptr, &f_out, &e_out, nullptr),
+                  RGPOT_ENGINE_ERR_EVAL);
+        EXPECT_NE(eng->lastError().find("non-finite energy"), std::string::npos)
+            << eng->lastError();
+
+        auto h_grad = makeResidualPriorHeader1d();
+        h_grad.has_gradient = 1;
+        h_grad.reference_energy = -1.5e308;
+        std::vector<unsigned char> cfg_grad(sizeof(h_grad) +
+                                            3 * sizeof(double));
+        const double x0_grad = 0.0;
+        const double g0_grad = 1.0e308;
+        const double h0_grad = 1.0e308;
+        std::memcpy(cfg_grad.data(), &h_grad, sizeof(h_grad));
+        std::memcpy(cfg_grad.data() + sizeof(h_grad), &x0_grad, sizeof(double));
+        std::memcpy(cfg_grad.data() + sizeof(h_grad) + sizeof(double), &g0_grad,
+                    sizeof(double));
+        std::memcpy(cfg_grad.data() + sizeof(h_grad) + 2 * sizeof(double),
+                    &h0_grad, sizeof(double));
+        auto eng_grad = pot::EnginePotential::open(path, cfg_grad, err);
+        ASSERT_NE(eng_grad, nullptr) << err;
+        ASSERT_EQ(eng_grad->hint(phase_msg, err), RGPOT_ENGINE_OK) << err;
+        const double q_grad = 1.0;
+        EXPECT_EQ(eng_grad->forceBatch(1, 5, &q_grad, z, nullptr, &f_out,
+                                       &e_out, nullptr),
+                  RGPOT_ENGINE_ERR_EVAL);
+        EXPECT_NE(eng_grad->lastError().find("non-finite gradient"),
+                  std::string::npos)
+            << eng_grad->lastError();
+
+        const double v = 2.0;
+        double hv = 0.0;
+        double scale = 0.0;
+        unsigned long long ops = 0;
+        EXPECT_EQ(eng->hessianActionChecked(5, &q, 1, z, &v, 1, &hv, 1, nullptr,
+                                            &ops, &scale),
+                  RGPOT_ENGINE_ERR_EVAL);
+        EXPECT_NE(eng->lastError().find("non-finite Hessian action"),
+                  std::string::npos)
+            << eng->lastError();
+
+        auto eng_hess = pot::EnginePotential::open(
+            path,
+            makeResidualPriorConfig1d(makeResidualPriorHeader1d(), 0.0,
+                                      1.79e308),
+            err);
+        ASSERT_NE(eng_hess, nullptr) << err;
+        ASSERT_EQ(
+            eng_hess->hint(
+                makeLearnHint1d({-0.2, 0.0, 0.2}, {8.0e306, 0.0, 8.0e306},
+                                {-8.0e307, 0.0, 8.0e307}),
+                err),
+            RGPOT_ENGINE_OK)
+            << err;
+        const double q0 = 0.0;
+        double h_val = 0.0;
+        EXPECT_EQ(eng_hess->hessianChecked(5, &q0, 1, z, &h_val, 1, nullptr),
+                  RGPOT_ENGINE_ERR_EVAL);
+        EXPECT_NE(eng_hess->lastError().find("non-finite Hessian"),
+                  std::string::npos)
+            << eng_hess->lastError();
+
+        RgpotEngineGprStats st{};
+        eng_hess->gprStats(st);
+        EXPECT_EQ(st.gp_hessians, 0u);
+    }
 }
 
 }  // namespace
