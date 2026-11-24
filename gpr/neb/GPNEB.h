@@ -1311,6 +1311,16 @@ struct OieRecoveryGrowthTrial {
 bool commitOieRecoveryGrowthTrial(NEBPath& path,
                                   const OieRecoveryGrowthTrial& trial);
 
+/// Record the measured observation of an accepted recovery-growth step as a
+/// current-chain row, then retain the training set under ~policy~. Returns
+/// true when retention changed the training set.
+bool admitRecoveryGrowthObservation(ActiveLearningSession& session,
+                                    const policy::TrainingPolicy* policy,
+                                    int image_index,
+                                    const Eigen::VectorXd& positions,
+                                    double energy,
+                                    const Eigen::VectorXd& gradient);
+
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path, int ci_image_idx,
                                        int outer_iter);

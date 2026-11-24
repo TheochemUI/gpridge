@@ -9029,6 +9029,18 @@ int bestEvaluatedSaddleCandidate(const NEBPath& path)
     return best;
 }
 
+bool admitRecoveryGrowthObservation(ActiveLearningSession& session,
+                                    const policy::TrainingPolicy* policy,
+                                    int image_index,
+                                    const Eigen::VectorXd& positions,
+                                    double energy,
+                                    const Eigen::VectorXd& gradient)
+{
+    session.appendCurrentChainObservation(image_index, positions, energy,
+                                          gradient);
+    return policy != nullptr && session.retainTrainingRowsForPolicy(*policy);
+}
+
 }  // namespace detail
 
 namespace {
@@ -15136,16 +15148,13 @@ GPNEBResult runGpOieNeb(
             if (accepted) {
                 recovery_growth_backtrack_target.clear();
                 if (session) {
-                    session->appendCurrentChainObservation(
-                        fixed_image, recovery_growth_trial.positions,
-                        recovery_growth_trial.energy,
-                        recovery_growth_trial.gradient);
-                    if (config.training_policy != nullptr) {
-                        pruned_in_outer = retainTrainingObservation(
-                                              *config.training_policy,
-                                              training_obs, gp, session) ||
-                                          pruned_in_outer;
-                    }
+                    pruned_in_outer =
+                        detail::admitRecoveryGrowthObservation(
+                            *session, config.training_policy, fixed_image,
+                            recovery_growth_trial.positions,
+                            recovery_growth_trial.energy,
+                            recovery_growth_trial.gradient) ||
+                        pruned_in_outer;
                 }
                 (void)recovery_stencil_anchor.reanchor(path, fixed_image_lease);
                 band_stepper.reset();
