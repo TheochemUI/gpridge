@@ -1269,11 +1269,11 @@ function _reset_cb!(cb::Callback)
     return cb
 end
 
-function _throw_callback_error(cb::Callback, status::Integer=GPR_ERR_ORACLE)
-    st = Int(status) == 0 ? GPR_ERR_ORACLE : Cint(status)
-    name = status_name(st)
+# A callback failure is an oracle failure whatever the library returned or
+# left as its last status afterwards.
+function _throw_callback_error(cb::Callback)
     msg = isempty(cb.message) ? last_error_message() : cb.message
-    throw(GPRidgeError(st, name, msg))
+    throw(GPRidgeError(GPR_ERR_ORACLE, status_name(GPR_ERR_ORACLE), msg))
 end
 
 function oracle_trampoline(n::Cint, x::Ptr{Cdouble}, energy::Ptr{Cdouble},
@@ -1432,7 +1432,7 @@ function potential_force(pot::Potential, positions::AbstractVector{<:Real},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, cell)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[])
 end
@@ -1457,7 +1457,7 @@ function potential_force_with_uncertainty(pot::Potential, positions::AbstractVec
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
               handle(pot), Clong(n), pos, z, forces, energy, e_rms, f_rms, cell)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (energy=energy[], forces=forces, energy_noise_rms=e_rms[], force_noise_rms=f_rms[])
 end
@@ -1547,10 +1547,7 @@ function _run_oracle(body, oracle)
         path = GC.@preserve callback begin
             body(pointer_from_objref(callback))
         end
-        if callback.failed
-            st = ccall((:gpr_last_status, lib[]), Cint, ())
-            _throw_callback_error(callback, st)
-        end
+        callback.failed && _throw_callback_error(callback)
         res = check_ptr(path)
         path = C_NULL
         return res
@@ -1563,10 +1560,7 @@ end
 
 function _finish_neb_potential(pot::Potential, path::Ptr{Cvoid})
     try
-        if pot.cb.failed
-            st = ccall((:gpr_last_status, lib[]), Cint, ())
-            _throw_callback_error(pot.cb, st)
-        end
+        pot.cb.failed && _throw_callback_error(pot.cb)
         res = check_ptr(path)
         path = C_NULL
         return res
@@ -1697,7 +1691,7 @@ function dimer_search(force, atoms::Atoms, positions, orientation;
             ccall((:gpr_potential_destroy, lib[]), Cvoid, (Ptr{Cvoid},), pot)
         end
     end
-    callback.failed && _throw_callback_error(callback, status)
+    callback.failed && _throw_callback_error(callback)
     check(status)
     filled = report[]
     return (
@@ -1906,7 +1900,7 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
               Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
               r_final, e_final, g_final, conv, ncalls)
     end
-    cb.failed && _throw_callback_error(cb, status)
+    cb.failed && _throw_callback_error(cb)
     check(status)
     return (x_final=r_final, e_final=e_final[], g_final=g_final,
             converged=conv[] != 0, oracle_calls=Int(ncalls[]))
@@ -1937,7 +1931,7 @@ function dimer_search_raw(force, atoms::Atoms, positions, orientation;
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    cb.failed && _throw_callback_error(cb, status)
+    cb.failed && _throw_callback_error(cb)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
@@ -1968,7 +1962,7 @@ function dimer_search_potential(pot::Potential, atoms::Atoms, positions, orienta
               Ptr{Cdouble}(0), Ptr{Cdouble}(0), Ptr{Cdouble}(0), Cint(0),
               saddle, energy, orient_out, curvature, nfc, ngc)
     end
-    pot.cb.failed && _throw_callback_error(pot.cb, status)
+    pot.cb.failed && _throw_callback_error(pot.cb)
     check(status)
     return (positions=saddle, energy=energy[], orientation=orient_out,
             curvature=curvature[], n_force_calls=Int(nfc[]), n_gp_calls=Int(ngc[]))
