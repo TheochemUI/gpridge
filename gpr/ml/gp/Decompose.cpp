@@ -2937,6 +2937,17 @@ bool GaussianProcessRegression::reuseSerialFactorIfCurrent(
 #endif
 }
 
+bool GaussianProcessRegression::decomposeForFittedTargets()
+{
+    const bool decomposed = decomposeCovarianceMatrix(R_matrix, R_indices);
+#ifdef GPR_LINALG_KOKKOS
+    if (decomposed && hasDevicePosterior() && device_targets_placeholder_ &&
+        energy_and_gradient.size() == R_matrix.rows())
+        refreshPosteriorWeights(energy_and_gradient);
+#endif
+    return decomposed;
+}
+
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {

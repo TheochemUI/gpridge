@@ -4341,9 +4341,10 @@ bool GaussianProcessRegression::observationBandInfluence(
     // is the opposite of inert.
     //
     // Reported per observation as the worst over the band's energy
-    // channel of the mean shift and the standard-deviation inflation,
-    // both in the model's own target units so one noise-sigma gate
-    // covers both.
+    // channel and every Cartesian force channel of the mean shift and
+    // the standard-deviation inflation, both in the model's own target
+    // units so one noise-sigma gate covers both. A row that leaves the
+    // energy profile untouched can still move a force the search reads.
     const Eigen::Index n_obs = observation.R.rows();
     const Eigen::Index dim = observation.R.cols();
     if (n_obs == 0 || dim == 0 || band_positions.rows() == 0 ||
@@ -4533,17 +4534,26 @@ bool GaussianProcessRegression::observationBandInfluence(
     };
     const Eigen::VectorXd alpha = solve(y);
 
-    // Band queries on the energy channel only: the pruning question is
-    // how far the reported energy profile moves.
+    // Band queries on the energy channel and every Cartesian force
+    // channel. Channel 0 is the energy; channel c = 1..dim is the
+    // derivative along Cartesian coordinate c - 1, the same trailing
+    // column assembleMatrixOfRepetitiveCoordinates writes.
     const Eigen::Index n_band = band_positions.rows();
-    EigenMatrix xq(n_band, dim + 1);
-    xq.leftCols(dim) = band_positions;
-    xq.col(dim).setZero();
-    const Eigen::VectorXd xq_ind = Eigen::VectorXd::Zero(n_band);
+    const Eigen::Index n_queries = n_band * block;
+    EigenMatrix xq(n_queries, dim + 1);
+    Eigen::VectorXd xq_ind(n_queries);
+    for (Eigen::Index channel = 0; channel < block; ++channel) {
+        const Eigen::Index row0 = channel * n_band;
+        xq.middleRows(row0, n_band).leftCols(dim) = band_positions;
+        xq.middleRows(row0, n_band)
+            .col(dim)
+            .setConstant(static_cast<double>(channel));
+        xq_ind.segment(row0, n_band).setConstant(static_cast<double>(channel));
+    }
     EigenMatrix K_qt;
     evaluateCovarianceMatrix(xq, x, xq_ind, x_ind, K_qt,
                              /*serial_per_rank=*/true);
-    if (K_qt.rows() != n_band || K_qt.cols() != order) return false;
+    if (K_qt.rows() != n_queries || K_qt.cols() != order) return false;
 
     const EigenMatrix W = solve(K_qt.transpose()).transpose();
     // Only one geometry's precision block is needed at a time:
@@ -4608,7 +4618,7 @@ bool GaussianProcessRegression::observationBandInfluence(
         }
         double worst = 0.0;
         Eigen::VectorXd w_j(block);
-        for (Eigen::Index i = 0; i < n_band; ++i) {
+        for (Eigen::Index i = 0; i < n_queries; ++i) {
             double shift = 0.0;
             for (Eigen::Index r = 0; r < block; ++r) {
                 w_j(r) = W(i, idx(r));

@@ -330,10 +330,11 @@ isolated and periodic cases (=docs/orgmode/explanation/line_integral_instanton.o
 On develop, default. =gpr_model_predict_hessian=,
 =gpr_model_predict_hessian_action= (ABI 1.8) and
 =gpr_model_predict_hessian_action_checked= (ABI 1.12) call the same
-mean-Hessian operator. A model with random features or with a composed prior
-mean uses a fourth-order central difference of the posterior gradient
-instead of the analytic operator. Whether that path is accurate for a model
-with random features has no test.
+mean-Hessian operator. A random-feature mean uses the exact cosine-feature
+Hessian-vector product. =MeanHessianVectorIsExactAndMakesNoPredictions=
+checks that product against a Richardson difference and a frozen
+potential-call count. A mean with no analytic contraction still uses a
+fourth-order central difference of the posterior gradient.
 
 The ledger describes a branch with HVP variance, curvature mean and variance
 and a surface-functional variance (ABI 1.3 and 1.4, ledger 2026-11-12 and

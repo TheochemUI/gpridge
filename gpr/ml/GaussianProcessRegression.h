@@ -785,8 +785,7 @@ public:
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
 
     // Objective-value entrypoint for LOCAL_LOO. The hyperparameter gradient
-    // is built from this scalar objective via central finite differences; it
-    // still evaluates the complete joint training kernel and target vector.
+    // differentiates this scalar on each neighborhood's own rows.
     [[nodiscard]] double evaluateLocalNeighborhoodLooEnergy(
         const Eigen::VectorXd& w, const EigenMatrix& x,
         const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y);
@@ -1114,13 +1113,13 @@ public:
     void optimizeChemistryFactorized(const Observation& observation);
 
     /**
-     * @brief Per-observation influence on the band energy profile.
+     * @brief Per-observation influence on the band posterior.
      *
      * Fills @p influence with, for each row of @p observation, the
      * largest shift its removal would produce in the posterior energy
-     * at any point of @p band_positions, computed exactly by the block
-     * downdate identity (derivation and verification in
-     * scripts/derive_adaptive_pruning_influence.py). Values are in the
+     * or a Cartesian force at any point of @p band_positions, computed
+     * exactly by the block downdate identity (derivation and verification
+     * in scripts/derive_adaptive_pruning_influence.py). Values are in the
      * model's target units, so a caller prunes by comparing against the
      * likelihood noise. Returns false when the model cannot be
      * factored, in which case nothing may be pruned. With collective=true,
@@ -1202,12 +1201,22 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
-    /// Differentiate the physical posterior mean. Uses analytic HSSVD
-    /// curvature where available and a fourth-order Cartesian stencil for
-    /// composed means without a matching analytic Hessian contraction.
+    /// Differentiate the physical posterior mean. Analytic contractions
+    /// cover the HSSVD, pair-kernel, feature, and Laplace-mixture means.
+    /// A prepared contraction that refuses is a failure. The Cartesian
+    /// stencil remains only for means that have no exact contraction.
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector);
+    enum class MixtureMeanHessianStatus { NotApplicable, Refused, Computed };
+    /// Weighted sum of exact pair-kernel Hessian-vector products at the
+    /// cached Laplace factors, including the block-assembled mean.
+    /// NotApplicable when the predictive mean is not that mixture. Refused
+    /// when the mixture is the mean and a factor contraction fails.
+    [[nodiscard]] MixtureMeanHessianStatus
+    calculateLaplaceMixtureMeanHessianVector(const Coord& R,
+                                             const Eigen::VectorXd& direction,
+                                             Eigen::VectorXd& hessian_vector);
     using MeanHessianAction =
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
     /// Linear action at one geometry for a rotation or contour solve. The
@@ -2491,6 +2500,10 @@ public:
     {
         force_factor_owner_laplace_mean_for_testing_ = value;
     }
+    /// Build the Laplace posterior if needed and mark every factor unusable,
+    /// so that a mixture Hessian finds no factor to contract. False when no
+    /// posterior can be built.
+    [[nodiscard]] bool disableLaplaceFactorsForTesting();
     void resetLaplaceMeanBlockPartitionCallsForTesting() const noexcept
     {
         laplace_mean_block_partition_calls_for_testing_ = 0;
@@ -3310,6 +3323,16 @@ protected:
     bool decomposeCovarianceMatrix(const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind);
 
+    /**
+     * @brief Factor the fitted design at the current hyperparameters and
+     * leave the posterior weights those of the fitted targets.
+     *
+     * A device posterior is conditioned on placeholder zero targets by
+     * decomposeCovarianceMatrix; reading its weights before the fitted
+     * targets are set would give a zero mean and a zero Hessian.
+     */
+    bool decomposeForFittedTargets();
+
 public:
     /**
      * @brief Set GP parameters.
@@ -3511,7 +3534,11 @@ public:
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, const gpr::FieldMatrixd& geom_dist,
         Eigen::Index i, Eigen::Index n_geom, Eigen::Index n_blocks,
-        double total_sigma2);
+        double total_sigma2, Eigen::VectorXd* parameter_gradient = nullptr);
+    [[nodiscard]] double evaluateLocalNeighborhoodLooObjective(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        Eigen::VectorXd* gradient);
 
 public:
     /// True after the most recent optimize() / optimizeFactorized() call
@@ -3887,6 +3914,7 @@ private:
         const std::vector<bool>& active_lengths,
         bool compare_cartesian_residual, bool select_components);
     void prepareActivePosteriorMeanExpansion(ActivePosteriorState& state);
+    void resolveResidualHessianProbe(const ActivePosteriorState& state);
     [[nodiscard]] Eigen::VectorXd conditionalBackgroundMeanWeights(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
     void selectEnvironmentResidual(ActivePosteriorState& state);
@@ -4026,6 +4054,32 @@ private:
         const LaplacePosteriorState& state, const Observation& query,
         Observation& mean_out,
         std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
+    [[nodiscard]] MixtureMeanHessianStatus
+    calculateSvgdMixtureMeanHessianVector(const Coord& R,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& hessian_vector);
+    [[nodiscard]] MixtureMeanHessianStatus calculateBmaMixtureMeanHessianVector(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector);
+    /// Pair-kernel Hessian of one mixture weight vector at the kernel's
+    /// current hyperparameters. `alpha` is in training-row order.
+    [[nodiscard]] bool kernelMixtureComponentHessian(
+        const Eigen::VectorXd& alpha, const Eigen::VectorXd& position,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& action) const;
+    [[nodiscard]] bool finishMixtureMeanHessian(
+        Eigen::VectorXd sum, const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+    [[nodiscard]] MixtureMeanHessianStatus contractFactorMixtureMeanHessian(
+        const LaplacePosteriorState& state, const Coord& R,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector);
+    /// Derivative of the MAP mean that a failed mixture predict uses.
+    /// NotApplicable when that mean already has its own exact arm, or when
+    /// the kernel has no analytic Hessian. Refused when the contraction
+    /// exists and is not finite.
+    [[nodiscard]] MixtureMeanHessianStatus
+    calculateMapFallbackMeanHessianVector(const Coord& R,
+                                          const Eigen::VectorXd& direction,
+                                          Eigen::VectorXd& hessian_vector);
     [[nodiscard]] bool calculateLaplaceObservationCovariance(
         const EigenMatrix& positions, EigenMatrix& covariance,
         const Eigen::VectorXd* weights = nullptr);

@@ -177,6 +177,13 @@ public:
         const Eigen::VectorXd& positions) const;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const;
+    /// Derivative of jacobian(positions) along a Cartesian direction, exact
+    /// by forward-over-forward AutoDiff of each primitive. Throws
+    /// UndefinedInternalCoordinate where a primitive has no curvature,
+    /// including a valence angle at collinearity.
+    [[nodiscard]] Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const;
     [[nodiscard]] Eigen::MatrixXd activeJacobian(
         const Eigen::VectorXd& positions) const;
     [[nodiscard]] Eigen::VectorXd activeStep(
@@ -289,6 +296,23 @@ public:
         const Eigen::VectorXd& positions) const = 0;
     [[nodiscard]] virtual Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const = 0;
+    /// False when directionalJacobian is the empty default. A Hessian that
+    /// needs this derivative refuses; it does not difference the Jacobian.
+    [[nodiscard]] virtual bool providesDirectionalJacobian() const noexcept
+    {
+        return false;
+    }
+    /// Exact derivative of jacobian(positions) along direction. A chart
+    /// without second derivatives returns an empty matrix, and consumers
+    /// that need its curvature refuse rather than difference the Jacobian.
+    [[nodiscard]] virtual Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const
+    {
+        (void)positions;
+        (void)direction;
+        return Eigen::MatrixXd{};
+    }
 };
 
 /// Affine coordinates z = N^T (x - anchor), with orthonormal N spanning ker A.
@@ -319,6 +343,13 @@ public:
         const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
+    {
+        return true;
+    }
+    [[nodiscard]] Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const override;
 
 private:
     void validatePositions(const Eigen::VectorXd& positions) const;
@@ -375,6 +406,16 @@ public:
         const Eigen::VectorXd& positions) const override;
     [[nodiscard]] Eigen::MatrixXd jacobian(
         const Eigen::VectorXd& positions) const override;
+    [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
+    {
+        return true;
+    }
+    /// Applies the anchor's compact QR coordinate map to
+    /// D_direction B(positions); throws UndefinedInternalCoordinate where a
+    /// primitive has no curvature.
+    [[nodiscard]] Eigen::MatrixXd directionalJacobian(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& direction) const override;
 
 private:
     using SparseWilsonMatrix = Eigen::SparseMatrix<double>;

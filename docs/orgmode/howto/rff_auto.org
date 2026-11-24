@@ -194,5 +194,6 @@ accepted True features <positive integer> fit 45 holdout 15
 - Automatic selection does not support the atomic-environment model, the
   Student-t process, the Morse force-field prior, manifold or geodesic-heat
   kernels or a corrected-noise diagonal. Those combinations are refused.
-- The Hessian of an RFF-backed model comes from a finite-difference stencil
-  of the predicted gradient. No test checks its accuracy.
+- The Hessian-vector product of an RFF-backed model is the exact
+  cosine-feature curvature. =MeanHessianVectorIsExactAndMakesNoPredictions=
+  checks it against a Richardson difference and a frozen potential-call count.

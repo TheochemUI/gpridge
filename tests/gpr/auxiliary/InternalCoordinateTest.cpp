@@ -1613,3 +1613,145 @@ TEST(InternalCoordinatePrecisionTest, AngleValueResolvesSmallBends)
     x(7) = 1e-7;
     EXPECT_NEAR(coordinates.values(x)(0), std::acos(-1.0) - 1e-7, 1e-14);
 }
+
+namespace {
+
+struct CurvatureFixture {
+    std::vector<gpr::geometry::PrimitiveInternal> primitives;
+    Eigen::VectorXd positions;
+    Eigen::VectorXd u, v;
+};
+
+CurvatureFixture curvatureFixture()
+{
+    using gpr::geometry::PrimitiveInternal;
+    CurvatureFixture f;
+    f.primitives = {
+        PrimitiveInternal::bond(0, 1),
+        PrimitiveInternal::bond(2, 3),
+        PrimitiveInternal::angle(0, 1, 2),
+        PrimitiveInternal::dihedral(0, 1, 2, 3),
+        PrimitiveInternal::linearBend(1, 2, 3, Eigen::Vector3d(0.0, 0.6, 0.8)),
+    };
+    f.positions.resize(12);
+    f.positions << 0.1, -0.2, 0.05, 1.05, 0.1, -0.1, 1.3, 1.1, 0.2, 2.1, 1.4,
+        0.9;
+    f.u.resize(12);
+    f.v.resize(12);
+    f.u << 0.3, -0.1, 0.2, -0.5, 0.4, 0.1, 0.2, 0.3, -0.6, 0.1, -0.2, 0.5;
+    f.v << -0.2, 0.5, 0.1, 0.3, -0.3, 0.4, -0.1, 0.2, 0.3, 0.6, 0.1, -0.4;
+    return f;
+}
+
+Eigen::MatrixXd richardsonJacobianDerivative(
+    const gpr::geometry::InternalCoordinateSet& set, const Eigen::VectorXd& x,
+    const Eigen::VectorXd& v, double h)
+{
+    const auto central = [&](double step) {
+        return Eigen::MatrixXd(
+            (set.jacobian(x + step * v) - set.jacobian(x - step * v)) /
+            (2.0 * step));
+    };
+    return (4.0 * central(0.5 * h) - central(h)) / 3.0;
+}
+
+TEST(InternalCoordinateCurvatureTest, DirectionalJacobianMatchesRichardson)
+{
+    const CurvatureFixture f = curvatureFixture();
+    const gpr::geometry::InternalCoordinateSet set(4, {}, f.primitives);
+    const Eigen::MatrixXd exact = set.directionalJacobian(f.positions, f.v);
+    const Eigen::MatrixXd fd =
+        richardsonJacobianDerivative(set, f.positions, f.v, 1e-3);
+    ASSERT_EQ(exact.rows(), 5);
+    EXPECT_LE((exact - fd).cwiseAbs().maxCoeff(),
+              1e-8 * exact.cwiseAbs().maxCoeff());
+}
+
+TEST(InternalCoordinateCurvatureTest, PrimitiveHessiansAreSymmetric)
+{
+    const CurvatureFixture f = curvatureFixture();
+    const gpr::geometry::InternalCoordinateSet set(4, {}, f.primitives);
+    const Eigen::VectorXd uhv = set.directionalJacobian(f.positions, f.v) * f.u;
+    const Eigen::VectorXd vhu = set.directionalJacobian(f.positions, f.u) * f.v;
+    EXPECT_LE((uhv - vhu).cwiseAbs().maxCoeff(),
+              1e-14 * uhv.cwiseAbs().maxCoeff());
+}
+
+TEST(InternalCoordinateCurvatureTest, BondCurvatureMatchesClosedForm)
+{
+    using gpr::geometry::PrimitiveInternal;
+    const CurvatureFixture f = curvatureFixture();
+    const gpr::geometry::InternalCoordinateSet set(
+        4, {}, {PrimitiveInternal::bond(0, 1)});
+    const Eigen::Vector3d d = f.positions.segment<3>(3) - f.positions.head<3>();
+    const double r = d.norm();
+    const Eigen::Matrix3d block =
+        (Eigen::Matrix3d::Identity() - d * d.transpose() / (r * r)) / r;
+    Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(12, 12);
+    hessian.block<3, 3>(0, 0) = block;
+    hessian.block<3, 3>(3, 3) = block;
+    hessian.block<3, 3>(0, 3) = -block;
+    hessian.block<3, 3>(3, 0) = -block;
+    const Eigen::RowVectorXd expected = (hessian * f.v).transpose();
+    const Eigen::MatrixXd exact = set.directionalJacobian(f.positions, f.v);
+    EXPECT_LE((exact.row(0) - expected).cwiseAbs().maxCoeff(),
+              1e-14 * expected.cwiseAbs().maxCoeff());
+}
+
+TEST(InternalCoordinateCurvatureTest, MinimumImageLegsKeepTheirCurvature)
+{
+    using gpr::geometry::PrimitiveInternal;
+    constexpr double L = 4.0;
+    const std::array<double, 9> cell = {L, 0.0, 0.0, 0.0, L, 0.0, 0.0, 0.0, L};
+    const std::vector<PrimitiveInternal> primitives = {
+        PrimitiveInternal::bond(0, 1), PrimitiveInternal::angle(0, 1, 2),
+        PrimitiveInternal::dihedral(0, 1, 2, 3)};
+    const gpr::geometry::InternalCoordinateSet periodic(4, {}, primitives,
+                                                        cell);
+    const gpr::geometry::InternalCoordinateSet open(4, {}, primitives);
+    CurvatureFixture f = curvatureFixture();
+    Eigen::VectorXd wrapped = f.positions;
+    wrapped(0) += L;
+    wrapped(7) -= L;
+    EXPECT_LE((periodic.directionalJacobian(wrapped, f.v) -
+               open.directionalJacobian(f.positions, f.v))
+                  .cwiseAbs()
+                  .maxCoeff(),
+              1e-13);
+}
+
+TEST(InternalCoordinateCurvatureTest, CollinearAngleRefusesCurvature)
+{
+    using gpr::geometry::PrimitiveInternal;
+    gpr::geometry::InternalCoordinateSet set(
+        3, {}, {PrimitiveInternal::angle(0, 1, 2)});
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    const Eigen::VectorXd v = Eigen::VectorXd::Ones(9);
+    EXPECT_THROW((void)set.directionalJacobian(x, v),
+                 gpr::geometry::UndefinedInternalCoordinate);
+}
+
+TEST(InternalCoordinateCurvatureTest, ChartCurvatureIsNormalOperatorTimesSet)
+{
+    const CurvatureFixture f = curvatureFixture();
+    const auto set = std::make_shared<gpr::geometry::InternalCoordinateSet>(
+        4, std::vector<char>{}, f.primitives);
+    const gpr::geometry::InternalCoordinateChart chart(set, f.positions);
+    ASSERT_TRUE(chart.valid());
+    Eigen::VectorXd x = f.positions + 0.02 * f.u;
+    const Eigen::MatrixXd exact = chart.directionalJacobian(x, f.v);
+    const auto central = [&](double step) {
+        return Eigen::MatrixXd(
+            (chart.jacobian(x + step * f.v) - chart.jacobian(x - step * f.v)) /
+            (2.0 * step));
+    };
+    const Eigen::MatrixXd fd = (4.0 * central(5e-4) - central(1e-3)) / 3.0;
+    EXPECT_LE((exact - fd).cwiseAbs().maxCoeff(),
+              1e-8 * exact.cwiseAbs().maxCoeff());
+    const gpr::geometry::AffineCoordinateChart affine(f.positions,
+                                                      Eigen::MatrixXd(0, 12));
+    EXPECT_EQ(affine.directionalJacobian(x, f.v).cwiseAbs().maxCoeff(), 0.0);
+}
+
+}  // namespace

@@ -11,12 +11,15 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/covariance_functions/ConditionedKernel.h"
 #include "../../../gpr/covariance_functions/ConstrainedChartCovariance.h"
 #include "../../../gpr/covariance_functions/KernelOperator.h"
 #include "../../../gpr/covariance_functions/ManifoldEnergyForceKernel.h"
+#include "../../../gpr/covariance_functions/Matern52.h"
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../structures/Structures.h"
@@ -884,6 +887,239 @@ TEST(KernelOperatorTest, ChartHeatHessianActionIncludesBothComponents)
               2e-6 * std::max(1.0, expected.norm()));
 }
 
+TEST(KernelOperatorTest, MeanCurvatureReportsAChartThroughItsWrappers)
+{
+    class FlatChart final : public gpr::geometry::CoordinateChart {
+    public:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> source =
+            makeWaterChart();
+        Eigen::Index rank() const noexcept override
+        {
+            return source->rank();
+        }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return source->anchor();
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return source->tangentBasis();
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return source->tangentProjector();
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            return source->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            return source->jacobian(x);
+        }
+    };
+    class UndeclaredKernel final : public gpr::KernelOperator {
+    public:
+        Eigen::MatrixXd covarianceBlock(const Eigen::MatrixXd& left,
+                                        const Eigen::MatrixXd& right,
+                                        Eigen::Index,
+                                        Eigen::Index) const override
+        {
+            return left * right.transpose();
+        }
+    };
+    using Curvature = gpr::KernelOperator::MeanCurvature;
+    const auto exact =
+        std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5);
+    const auto refused = std::make_shared<gpr::Pullback>(
+        std::make_shared<FlatChart>(), 1.3, 0.5);
+    const auto unknown = std::make_shared<UndeclaredKernel>();
+    EXPECT_EQ(exact->meanCurvature(), Curvature::Exact);
+    EXPECT_EQ(refused->meanCurvature(), Curvature::Refused);
+    EXPECT_EQ(unknown->meanCurvature(), Curvature::Unknown);
+    EXPECT_EQ(gpr::Sexpat(std::make_shared<gpr::SexpatCF>()).meanCurvature(),
+              Curvature::Exact);
+
+    const auto sum =
+        [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
+            return std::make_shared<gpr::Sum>(std::move(summands));
+        };
+    EXPECT_EQ(sum({exact, exact})->meanCurvature(), Curvature::Exact);
+    EXPECT_EQ(sum({exact, unknown})->meanCurvature(), Curvature::Unknown);
+    EXPECT_EQ(sum({exact, refused, unknown})->meanCurvature(),
+              Curvature::Refused);
+    EXPECT_EQ(sum({exact, sum({unknown, refused})})->meanCurvature(),
+              Curvature::Refused);
+
+    const gpr::Coord anchors = queryPositions().topRows(2);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(20, 1e-5);
+    EXPECT_EQ(gpr::ConditionedKernel(exact, anchors, noise).meanCurvature(),
+              Curvature::Exact);
+    EXPECT_EQ(gpr::ConditionedKernel(sum({exact, refused}), anchors, noise)
+                  .meanCurvature(),
+              Curvature::Refused);
+}
+
+TEST(KernelOperatorTest, MeanHessianPreparationNeedsAPreparationInEveryKernel)
+{
+    class FlatChart final : public gpr::geometry::CoordinateChart {
+    public:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> source =
+            makeWaterChart();
+        Eigen::Index rank() const noexcept override
+        {
+            return source->rank();
+        }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return source->anchor();
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return source->tangentBasis();
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return source->tangentProjector();
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            return source->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            return source->jacobian(x);
+        }
+    };
+    const auto exact =
+        std::make_shared<gpr::Pullback>(makeWaterChart(), 1.3, 0.5);
+    const auto refused = std::make_shared<gpr::Pullback>(
+        std::make_shared<FlatChart>(), 1.3, 0.5);
+    const auto matern = std::make_shared<gpr::Matern52>(
+        std::make_shared<gpr::geometry::AffineCoordinateChart>(
+            waterAnchor(), Eigen::MatrixXd(0, 9)),
+        1.0, 0.5);
+    gpr::SexpatCF primitive;
+    primitive.setConfInfo(makeTriatomicConfiguration());
+    primitive.setMagnSigma2(1.3);
+    primitive.setLengthScale(0.5);
+    const auto sexpat = std::make_shared<gpr::Sexpat>(primitive);
+    const auto sum =
+        [](std::vector<std::shared_ptr<const gpr::KernelOperator>> summands) {
+            return std::make_shared<gpr::Sum>(std::move(summands));
+        };
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::Constant(20, 0.1);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Constant(20, 1e-5);
+    const auto prepares = [&](const gpr::KernelOperator& kernel) {
+        return std::make_pair(
+            static_cast<bool>(kernel.prepareMeanHessian(training, weights)),
+            static_cast<bool>(
+                kernel.prepareMeanHessianVector(training, weights)));
+    };
+    using Prepared = std::pair<bool, bool>;
+    const Prepared both(true, true), neither(false, false);
+    EXPECT_EQ(prepares(*sum({sexpat, sexpat})), both);
+    // A summand with no preparation of its own leaves the sum with none, so
+    // the posterior probes the sum instead of trusting a stand-in.
+    EXPECT_EQ(prepares(*sum({sexpat, exact})), neither);
+    EXPECT_EQ(prepares(*sum({exact, exact})), neither);
+    EXPECT_EQ(prepares(*sum({sexpat, matern})), neither);
+    EXPECT_EQ(prepares(*sum({exact, matern})), neither);
+    EXPECT_EQ(prepares(*sum({matern, matern})), neither);
+    EXPECT_EQ(prepares(*sum({matern})), neither);
+    EXPECT_EQ(prepares(*sum({refused, sexpat})), neither);
+    EXPECT_EQ(sum({refused, sexpat})->meanCurvature(),
+              gpr::KernelOperator::MeanCurvature::Refused);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(sexpat, training, noise)), both);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, sexpat}), training,
+                                              noise)),
+              both);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(exact, training, noise)),
+              neither);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(matern, training, noise)),
+              neither);
+    EXPECT_EQ(prepares(gpr::ConditionedKernel(sum({sexpat, matern}), training,
+                                              noise)),
+              neither);
+}
+
+TEST(KernelOperatorTest, PullbackHessianVectorUsesExactChartCurvature)
+{
+    class CountingChart final : public gpr::geometry::CoordinateChart {
+    public:
+        std::shared_ptr<const gpr::geometry::CoordinateChart> source =
+            makeWaterChart();
+        mutable int jacobian_count = 0;
+        Eigen::Index rank() const noexcept override
+        {
+            return source->rank();
+        }
+        const Eigen::VectorXd& anchor() const noexcept override
+        {
+            return source->anchor();
+        }
+        const Eigen::MatrixXd& tangentBasis() const noexcept override
+        {
+            return source->tangentBasis();
+        }
+        const Eigen::MatrixXd& tangentProjector() const noexcept override
+        {
+            return source->tangentProjector();
+        }
+        Eigen::VectorXd coordinates(const Eigen::VectorXd& x) const override
+        {
+            return source->coordinates(x);
+        }
+        Eigen::MatrixXd jacobian(const Eigen::VectorXd& x) const override
+        {
+            ++jacobian_count;
+            return source->jacobian(x);
+        }
+        bool providesDirectionalJacobian() const noexcept override
+        {
+            return true;
+        }
+        Eigen::MatrixXd directionalJacobian(
+            const Eigen::VectorXd& x, const Eigen::VectorXd& v) const override
+        {
+            return source->directionalJacobian(x, v);
+        }
+    };
+    const auto chart = std::make_shared<CountingChart>();
+    const gpr::Pullback pullback(chart, 1.3, 0.6);
+    const gpr::Coord training = queryPositions();
+    const Eigen::VectorXd weights = Eigen::VectorXd::LinSpaced(20, -0.6, 0.9);
+    Eigen::VectorXd point = waterAnchor();
+    point(1) += 0.04;
+    point(5) -= 0.03;
+    const Eigen::VectorXd u = Eigen::VectorXd::LinSpaced(9, -0.5, 0.4);
+    Eigen::VectorXd v = Eigen::VectorXd::LinSpaced(9, 0.3, -0.2);
+    v(4) = 0.7;
+    Eigen::VectorXd hu, hv;
+    chart->jacobian_count = 0;
+    ASSERT_TRUE(pullback.meanHessianVector(training, weights, point, v, hv));
+    // One Jacobian per training row and one at the query; a difference of
+    // the chart Jacobian evaluates four more.
+    EXPECT_EQ(chart->jacobian_count, training.rows() + 1);
+    ASSERT_TRUE(pullback.meanHessianVector(training, weights, point, u, hu));
+    EXPECT_LE(std::abs(u.dot(hv) - v.dot(hu)),
+              1e-13 * hv.cwiseAbs().maxCoeff() * u.cwiseAbs().maxCoeff());
+
+    const auto gradient = [&](double t) {
+        const gpr::Coord at = (point + t * v).transpose();
+        return Eigen::VectorXd(
+            (pullback.jointEnergyGradientCrossCovariance(at, training) *
+             weights)
+                .tail(9));
+    };
+    const auto central = [&](double h) {
+        return Eigen::VectorXd((gradient(h) - gradient(-h)) / (2.0 * h));
+    };
+    const Eigen::VectorXd fd = (4.0 * central(5e-4) - central(1e-3)) / 3.0;
+    EXPECT_LE((hv - fd).cwiseAbs().maxCoeff(), 1e-8 * hv.cwiseAbs().maxCoeff());
+}
+
 TEST(KernelOperatorTest, GeodesicHeatRejectsNullKernel)
 {
     EXPECT_THROW((void)gpr::GeodesicHeat(nullptr), std::invalid_argument);
@@ -933,6 +1169,20 @@ gpr::AtomicEnvironments affineEnvironments(const Eigen::VectorXd& positions)
 }
 
 }  // namespace
+
+TEST(KernelOperatorTest, KernelsWithAnalyticHessiansReportExactCurvature)
+{
+    using Curvature = gpr::KernelOperator::MeanCurvature;
+    const gpr::FieldMatrixd metric = gpr::FieldMatrixd::Constant(1, 1, 1.0);
+    const auto heat =
+        std::make_shared<const gpr::GeodesicHeatEnergyForceKernel>(
+            linearReferencePath(), makeTriatomicConfiguration(), metric, 0.7);
+    EXPECT_EQ(gpr::GeodesicHeat(heat).meanCurvature(), Curvature::Exact);
+    const gpr::SpeciesEnvironmentKernel species(
+        affineEnvironments,
+        gpr::SpeciesEnvironmentKernel::LengthScales{{1, 0.7}, {8, 1.1}}, 1.0);
+    EXPECT_EQ(species.meanCurvature(), Curvature::Exact);
+}
 
 TEST(SpeciesEnvironmentKernelTest,
      TrainingCovarianceReusesTheFittedSymmetricTensor)
