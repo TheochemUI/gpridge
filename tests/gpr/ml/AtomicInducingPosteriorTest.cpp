@@ -1248,10 +1248,9 @@ TEST(AtomicInducingPosteriorTest,
     }
 }
 
-// calculatePotential runs the descriptor while it holds the serial Eigen
-// guard, so a descriptor callback executes inside the guard's scope. These
-// tests use that to place two callers at known points of the guard, which the
-// randomized concurrent tests above cannot do.
+// Prediction descriptors run before the serial Eigen guard. These tests
+// control callback progress explicitly, which the randomized concurrent tests
+// above cannot do.
 namespace guard_probe {
 struct RestoreThreads {
     int value = Eigen::nbThreads();
@@ -1301,76 +1300,42 @@ Observation singleQuery()
 }
 }  // namespace guard_probe
 
-TEST(AtomicInducingPosteriorTest, GuardKeepsEigenSerialWhileAnotherCallerWaits)
+TEST(AtomicInducingPosteriorTest, DescriptorCallbackDoesNotHoldSerialEigenGuard)
 {
     using namespace std::chrono_literals;
     guard_probe::RestoreThreads restore;
 
-    std::mutex m;
-    std::condition_variable cv;
-    bool armed = false, a_inside = false, b_inside = false, a_done = false;
-    bool b_entered_while_a_inside = false;
-    int threads_seen_by_b = -1;
-
-    std::thread::id a_id, b_id;
+    std::atomic<bool> armed{false};
+    std::promise<bool> second_finished;
+    auto finished = second_finished.get_future();
+    std::thread second;
+    bool completed_before_timeout = false;
+    auto model_b = guard_probe::fitted(descriptor);
     const auto probe = [&](const Vector& x) {
-        if (armed) {
-            std::unique_lock<std::mutex> lock(m);
-            if (std::this_thread::get_id() == a_id) {
-                a_inside = true;
-                cv.notify_all();
-                // A correct guard keeps B out until A has left, so this wait
-                // runs to its deadline. An unsynchronized guard lets B in at
-                // once.
-                cv.wait_for(lock, 300ms, [&]() { return b_inside; });
-                b_entered_while_a_inside = b_inside;
-            } else if (std::this_thread::get_id() == b_id) {
-                b_inside = true;
-                cv.notify_all();
-                cv.wait(lock, [&]() { return a_done; });
-                threads_seen_by_b = Eigen::nbThreads();
-            }
+        if (armed.exchange(false)) {
+            second = std::thread([&]() {
+                auto image = guard_probe::singleQuery();
+                model_b.calculatePotential(image);
+                second_finished.set_value(true);
+            });
+            completed_before_timeout =
+                finished.wait_for(3s) == std::future_status::ready;
         }
         return descriptor(x);
     };
     auto model_a = guard_probe::fitted(probe);
-    auto model_b = guard_probe::fitted(probe);
 
     guard_probe::configureTeam();
     if (::testing::Test::HasFatalFailure()) return;
 
     auto image_a = guard_probe::singleQuery();
-    auto image_b = guard_probe::singleQuery();
-    {
-        std::lock_guard<std::mutex> lock(m);
-        armed = true;
-    }
-    std::thread a([&]() {
-        {
-            std::lock_guard<std::mutex> lock(m);
-            a_id = std::this_thread::get_id();
-        }
-        model_a.calculatePotential(image_a);
-        std::lock_guard<std::mutex> lock(m);
-        a_done = true;
-        cv.notify_all();
-    });
-    std::thread b([&]() {
-        {
-            std::unique_lock<std::mutex> lock(m);
-            cv.wait(lock, [&]() { return a_inside; });
-            b_id = std::this_thread::get_id();
-        }
-        model_b.calculatePotential(image_b);
-    });
-    a.join();
-    b.join();
+    armed = true;
+    model_a.calculatePotential(image_a);
+    if (second.joinable()) second.join();
 
-    EXPECT_FALSE(b_entered_while_a_inside)
-        << "a second caller entered the guarded section while the first held "
-           "it";
-    EXPECT_EQ(threads_seen_by_b, 1)
-        << "the second caller must see one Eigen thread inside its own guard";
+    EXPECT_TRUE(completed_before_timeout)
+        << "a descriptor callback waited for a caller blocked by the serial "
+           "Eigen guard";
     EXPECT_EQ(Eigen::nbThreads(), guard_probe::expectedRestoredThreads());
 }
 
@@ -1399,8 +1364,9 @@ TEST(AtomicInducingPosteriorTest,
     armed = true;
     EXPECT_THROW(thrower.calculatePotential(image), std::runtime_error);
     armed = false;
-    // The throw happened with the guard held, so the callback saw one thread.
-    EXPECT_EQ(threads_inside_throw.load(), 1);
+    // Descriptors run outside the guard and see the configured thread team.
+    EXPECT_EQ(threads_inside_throw.load(),
+              guard_probe::expectedRestoredThreads());
     EXPECT_EQ(Eigen::nbThreads(), guard_probe::expectedRestoredThreads());
 
     // A different thread must be able to take the process-wide guard. If the
