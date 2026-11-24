@@ -800,6 +800,64 @@ TEST(PolicyCacheTest, GpnebCallsRetainOncePerOuterStepOnSessionAndNonSession)
     gpr::tests::PolicyCacheTest::dimerCallsRetainOncePerObservationRevision();
 }
 
+namespace {
+
+struct DropLastRowPolicy : gpr::policy::TrainingPolicy {
+    mutable int retain_calls = 0;
+    mutable std::vector<int> input_sizes;
+
+    std::vector<int> retain_training_rows(
+        const std::vector<Eigen::VectorXd>& rows) const override
+    {
+        ++retain_calls;
+        const int n = static_cast<int>(rows.size());
+        input_sizes.push_back(n);
+        std::vector<int> keep(static_cast<std::size_t>(n > 2 ? n - 1 : n));
+        std::iota(keep.begin(), keep.end(), 0);
+        return keep;
+    }
+};
+
+}  // namespace
+
+TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowIsRetainedUnderThePolicy)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareSession(session, 3, true);
+    const Eigen::VectorXd recovery_row = pairAt(1.9);
+    const auto [energy, gradient] = ljAt(recovery_row);
+    ASSERT_FALSE(
+        gpr::neb::detail::hasPosition(session.training_obs, recovery_row));
+
+    DropLastRowPolicy policy;
+    const bool pruned = gpr::neb::detail::admitRecoveryGrowthObservation(
+        session, &policy, 1, recovery_row, energy, gradient);
+
+    EXPECT_TRUE(pruned);
+    EXPECT_EQ(policy.retain_calls, 1);
+    EXPECT_EQ(policy.input_sizes, std::vector<int>{4});
+    EXPECT_EQ(session.training_obs.R.rows(), 3);
+    EXPECT_FALSE(
+        gpr::neb::detail::hasPosition(session.training_obs, recovery_row));
+    expectImageMaps(session);
+}
+
+TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowWithoutAPolicyIsOnlyAppended)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareSession(session, 3, true);
+    const Eigen::VectorXd recovery_row = pairAt(1.9);
+    const auto [energy, gradient] = ljAt(recovery_row);
+
+    EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
+        session, nullptr, 1, recovery_row, energy, gradient));
+
+    EXPECT_EQ(session.training_obs.R.rows(), 4);
+    EXPECT_TRUE(
+        gpr::neb::detail::hasPosition(session.training_obs, recovery_row));
+    EXPECT_TRUE(session.hasCurrentChainCertificate(1, recovery_row));
+}
+
 namespace gpr::tests {
 
 void PolicyCacheTest::dimerCallsRetainOncePerObservationRevision()
