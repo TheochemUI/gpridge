@@ -849,7 +849,7 @@ TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowIsRetainedUnderThePolicy)
     DropLastRowPolicy policy;
     const bool pruned = gpr::neb::detail::admitRecoveryGrowthObservation(
         session, &policy, 1, recovery_row, energy, gradient,
-        /*retained_this_outer_step=*/false);
+        /*admitted_this_outer_step=*/false);
 
     EXPECT_TRUE(pruned);
     EXPECT_EQ(policy.retain_calls, 1);
@@ -880,7 +880,7 @@ TEST(PolicyCacheTest, ReadmittedRecoveryGrowthRowIsRetainedOncePerOuterStep)
     // The accepted recovery step admits the same observation again.
     EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
         session, &policy, 1, recovery_row, energy, gradient,
-        /*retained_this_outer_step=*/true));
+        /*admitted_this_outer_step=*/true));
     EXPECT_EQ(policy.retain_calls, 1);
     EXPECT_TRUE(session.hasCurrentChainCertificate(1, recovery_row));
 
@@ -926,7 +926,7 @@ TEST(PolicyCacheTest, KeptRecoveryGrowthRowIsCertifiedAndNotAppendedAgain)
     // row survived retention, so only its certificate is recorded.
     EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
         session, &policy, 1, recovery_row, energy, gradient,
-        /*retained_this_outer_step=*/true));
+        /*admitted_this_outer_step=*/true));
 
     EXPECT_EQ(session.training_obs.R.rows(), 4);
     // A repeated draw would have raised the row's multiplicity to two.
@@ -947,6 +947,104 @@ TEST(PolicyCacheTest, KeptRecoveryGrowthRowIsCertifiedAndNotAppendedAgain)
 #endif
 }
 
+TEST(PolicyCacheTest, AdmittedRecoveryGrowthRowWithoutAPolicyIsNotAppendedAgain)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareSession(session, 3, true);
+#ifdef USE_READCON_DB
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    const std::string archive_dir =
+        ::testing::TempDir() + "/policy-admitted-recovery-row-no-policy";
+    std::filesystem::remove_all(archive_dir);
+    gpr::neb::ObservationArchive archive(archive_dir, {1, 1}, box);
+    session.setObservationArchive(&archive);
+#endif
+    const Eigen::VectorXd recovery_row = pairAt(1.9);
+    const auto [energy, gradient] = ljAt(recovery_row);
+
+    // The acquisition batch admits the measured row. No policy retains it.
+    session.appendObservation(1, recovery_row, energy, gradient);
+    ASSERT_EQ(session.training_obs.R.rows(), 4);
+    const std::uint64_t revision = session.trainingRevision();
+    const int direct_draws = session.image_models[1].directObservationCount();
+#ifdef USE_READCON_DB
+    const auto archived = archive.size();
+#endif
+
+    EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
+        session, nullptr, 1, recovery_row, energy, gradient,
+        /*admitted_this_outer_step=*/false));
+
+    EXPECT_EQ(session.training_obs.R.rows(), 4);
+    const auto row_index = static_cast<std::size_t>(3);
+    const int draws = row_index < session.training_multiplicity.size()
+                          ? session.training_multiplicity[row_index]
+                          : 1;
+    EXPECT_EQ(draws, 1);
+    EXPECT_EQ(session.trainingRevision(), revision);
+    EXPECT_EQ(session.image_models[1].directObservationCount(), direct_draws);
+#ifdef USE_READCON_DB
+    EXPECT_EQ(archive.size(), archived);
+#endif
+    EXPECT_TRUE(session.hasCurrentChainCertificate(1, recovery_row));
+#ifdef USE_READCON_DB
+    session.setObservationArchive(nullptr);
+#endif
+}
+
+TEST(PolicyCacheTest, DroppedRecoveryGrowthRowIsAdmittedOnceAndArchivedOnce)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareSession(session, 3, true);
+    DropLastRowPolicy policy;
+    gpr::neb::ActiveLearningSession::PolicyScope scope(
+        &session, &policy, gpr::policy::SearchKind::Neb);
+#ifdef USE_READCON_DB
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    const std::string archive_dir =
+        ::testing::TempDir() + "/policy-dropped-recovery-row";
+    std::filesystem::remove_all(archive_dir);
+    gpr::neb::ObservationArchive archive(archive_dir, {1, 1}, box);
+    session.setObservationArchive(&archive);
+    const auto archive_start = archive.size();
+#endif
+    const Eigen::VectorXd recovery_row = pairAt(1.9);
+    const auto [energy, gradient] = ljAt(recovery_row);
+
+    // The acquisition batch admits and archives the measured row, and the
+    // outer step's retention drops it.
+    session.appendObservation(1, recovery_row, energy, gradient);
+    ASSERT_TRUE(session.retainTrainingRowsForPolicy(policy));
+    ASSERT_EQ(policy.retain_calls, 1);
+    ASSERT_EQ(session.training_obs.R.rows(), 3);
+    const std::uint64_t revision = session.trainingRevision();
+#ifdef USE_READCON_DB
+    ASSERT_EQ(archive.size(), archive_start + 1);
+#endif
+
+    // The accepted step admits the row again for its certificate. That is a
+    // new training row, but not a new oracle result.
+    EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
+        session, &policy, 1, recovery_row, energy, gradient,
+        /*admitted_this_outer_step=*/true));
+
+    EXPECT_EQ(session.training_obs.R.rows(), 4);
+    const auto row_index = static_cast<std::size_t>(3);
+    const int draws = row_index < session.training_multiplicity.size()
+                          ? session.training_multiplicity[row_index]
+                          : 1;
+    EXPECT_EQ(draws, 1);
+    EXPECT_EQ(session.trainingRevision(), revision + 1);
+    EXPECT_EQ(policy.retain_calls, 1);
+    EXPECT_TRUE(session.hasCurrentChainCertificate(1, recovery_row));
+#ifdef USE_READCON_DB
+    EXPECT_EQ(archive.size(), archive_start + 1);
+    session.setObservationArchive(nullptr);
+#endif
+}
+
 TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowWithoutAPolicyIsOnlyAppended)
 {
     gpr::neb::ActiveLearningSession session;
@@ -956,7 +1054,7 @@ TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowWithoutAPolicyIsOnlyAppended)
 
     EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
         session, nullptr, 1, recovery_row, energy, gradient,
-        /*retained_this_outer_step=*/false));
+        /*admitted_this_outer_step=*/false));
 
     EXPECT_EQ(session.training_obs.R.rows(), 4);
     EXPECT_TRUE(
