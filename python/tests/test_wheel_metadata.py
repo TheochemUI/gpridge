@@ -18,7 +18,24 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+def _locate_root(module_file):
+    if module_file is None:
+        raise RuntimeError(
+            "cannot locate the checkout root because __file__ is None for "
+            "test_wheel_metadata.py"
+        )
+    return Path(module_file).resolve().parents[2]
+
+
+ROOT = _locate_root(__file__)
+
+
+def _same_path(left, right):
+    return os.path.realpath(left) == os.path.realpath(right)
+
+
+def _sys_path_contains(sys_path, directory, cwd):
+    return any(_same_path(os.path.join(cwd, entry), directory) for entry in sys_path)
 
 
 def _module_path_is_permitted(module_path, interpreter_prefixes):
@@ -79,7 +96,7 @@ def _check_build_prerequisites(work, env):
         f"checkout:\n{probe.stdout}{probe.stderr}"
     )
     resolved = json.loads(probe.stdout.splitlines()[-1])
-    assert str(ROOT) not in resolved["sys_path"]
+    assert not _sys_path_contains(resolved["sys_path"], ROOT, work)
     interpreter_prefixes = (sys.prefix, sys.exec_prefix, sys.base_prefix)
     for name in ("build", "meson", "mesonpy", "nanobind"):
         assert _module_path_is_permitted(

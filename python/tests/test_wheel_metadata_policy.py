@@ -7,12 +7,18 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from test_wheel_metadata import _module_path_is_permitted
+from test_wheel_metadata import (
+    _locate_root,
+    _module_path_is_permitted,
+    _same_path,
+    _sys_path_contains,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 WHEEL_TEST = "python/tests/test_wheel_metadata.py"
@@ -65,3 +71,44 @@ def test_wheel_build_prerequisites_are_test_dependencies():
             or requirement.startswith((f"{dependency}=", f"{dependency}>"))
             for requirement in test_dependencies
         )
+
+
+def test_locate_root_rejects_a_missing_module_file():
+    with pytest.raises(RuntimeError, match="__file__ is None"):
+        _locate_root(None)
+
+
+def test_locate_root_follows_a_symlinked_module_file(tmp_path):
+    checkout = tmp_path / "checkout"
+    tests = checkout / "python" / "tests"
+    tests.mkdir(parents=True)
+    module = tests / "test_wheel_metadata.py"
+    module.write_text("")
+    link = tmp_path / "linked_test.py"
+    link.symlink_to(module)
+    assert _locate_root(str(link)) == checkout.resolve()
+
+
+def test_same_path_resolves_symlinks_and_dot_segments(tmp_path):
+    real = tmp_path / "real"
+    (real / "child").mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    assert _same_path(link, real)
+    assert _same_path(real / "child" / "..", real)
+    assert not _same_path(real / "child", real)
+
+
+def test_sys_path_contains_matches_the_checkout_by_resolved_path(tmp_path):
+    checkout = tmp_path / "checkout"
+    other = tmp_path / "other"
+    checkout.mkdir()
+    other.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(checkout, target_is_directory=True)
+    assert _sys_path_contains([str(other), str(alias)], checkout, other)
+    assert _sys_path_contains([str(checkout) + os.sep], checkout, other)
+    assert _sys_path_contains(["../alias"], checkout, other)
+    assert _sys_path_contains([""], checkout, checkout)
+    assert not _sys_path_contains(["", str(other)], checkout, other)
+    assert not _sys_path_contains([str(checkout / "python")], checkout, other)
