@@ -320,6 +320,14 @@ d2E/dx2^2 9.668 (H v = Hv checked)
 The library prints a diagnostic line starting with =[hssvd]= on standard
 error during a train; it does not affect the result.
 
+=gpr_model_fit_iterations= returns the optimizer iterations of the last
+train. With rgmin that is the SCG steps plus the L-BFGS fallback steps that
+finish a stalled SCG fit; with the builtin SCG it is the SCG steps only,
+because that build has no fallback. After a restarted marginal-likelihood
+fit the count covers both passes. =gpr_model_fit_stop_reason= names the
+optimizer that ended the fit: "library" or "budget" when the rgmin fallback
+ended it, and "tolerances", "gradient", "budget" or "numerical" when SCG did.
+
 * Marginal likelihood, residual calibration and fixed-parameter appends
 
 ABI 1.13 adds a complete low-level workflow for reproducible GP studies.
@@ -330,7 +338,9 @@ barrier terms; positivity remains the parameter domain, not a tuned prior.
 The report returns the selected objective and its log-determinant and
 quadratic components in physical output coordinates, together with physical
 signal and noise variances, optimizer iteration count and number of length
-scales. The caller supplies the length-scale output buffer and its extent.
+scales. The iteration count is the SCG steps plus the L-BFGS fallback steps
+with rgmin, and the SCG steps only with the builtin SCG. The caller supplies
+the length-scale output buffer and its extent.
 
 =gpr_model_calibrate_forces_checked= takes positions and true held-out energy
 gradients that were not used for training. For each Cartesian force component
@@ -457,9 +467,10 @@ its =is_frozen= and =atom_types= arrays belong to the caller.
 with one pair type, and =gpr_atoms_create_simple(n)= creates the handle from it.
 
 A GP model goes through these steps: created, initialised
-(=gpr_model_init=, which can be called again to reconfigure and leaves the
-model untrained), trained (=gpr_model_train=, which replaces the training
-data) and updated (=gpr_model_update=, which appends observations and
+(=gpr_model_init=, which can be called again to reconfigure: the model is
+rebuilt, so it is untrained and fits from the library defaults like a fresh
+one), trained (=gpr_model_train=, which replaces the training data) and
+updated (=gpr_model_update=, which appends observations and
 optimises the hyperparameters again on the whole set; it is not a rank-one
 update of the factorisation). A call out of order returns
 =GPR_ERR_INVALID_ARG= (train before init) or =GPR_ERR_NOT_TRAINED=

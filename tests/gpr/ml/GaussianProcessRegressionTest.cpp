@@ -8153,6 +8153,126 @@ TEST_F(GaussianProcessRegressionTest,
         cold.getSexpAtCovarianceFunction().combineParameters(), 1e-9));
 }
 
+TEST_F(GaussianProcessRegressionTest, FitIterationsCountEveryOptimizerRun)
+{
+    // The SCG run spends its whole budget of three iterations against an
+    // unreachable tolerance. Under rgmin the L-BFGS run that follows spends
+    // its three as well, and the fit has taken both: six iterations. The
+    // builtin SCG has no second run.
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    gpr::GaussianProcessRegression model;
+    configureOneStepFit(model, cfg);
+    model.setScgMaxIterationsForTesting(3);
+    model.setSubsetFailureEscalation(false);
+    model.optimize(pairLocalObservation(cfg, 3));
+    EXPECT_TRUE(model.failedOptim());
+#ifdef USE_RGMIN
+    // rgmin: 3 SCG steps plus 3 L-BFGS fallback steps.
+    EXPECT_TRUE(model.lastScgFallbackUsedForTesting());
+    EXPECT_EQ(model.lastFitIterations(), 6);
+#else
+    // Builtin SCG (-Duse_rgmin=disabled): the 3 SCG steps only.
+    EXPECT_FALSE(model.lastScgFallbackUsedForTesting());
+    EXPECT_EQ(model.lastFitIterations(), 3);
+#endif
+}
+
+#ifdef USE_RGMIN
+namespace {
+
+// A stall latch needs an SCG that cannot take a step: with its damping limit
+// below the starting damping it fails at once and the fit goes to L-BFGS.
+//
+// The control fit that follows lets SCG take one step and then end on a
+// one-iteration budget, which sets no stall verdict of its own. The latch is
+// therefore still set afterwards only if it held and sent the fit straight to
+// L-BFGS; a fit that ran SCG would leave it clear.
+void stallScgAndHoldTheLatch(gpr::GaussianProcessRegression& model,
+                             const gpr::Observation& observation)
+{
+    model.setLaplaceSkipScgThreshold(0.0);
+    model.setScgDampingLimitForTesting(1e-30);
+    model.optimize(observation);
+    ASSERT_TRUE(model.scgStalledForTesting());
+    ASSERT_TRUE(model.lastScgFallbackUsedForTesting());
+
+    model.setScgDampingLimitForTesting(1e16);
+    model.setScgMaxIterationsForTesting(1);
+    model.optimize(observation);
+    ASSERT_TRUE(model.scgStalledForTesting());
+    ASSERT_TRUE(model.lastScgFallbackUsedForTesting());
+}
+
+void expectLatchDropped(gpr::GaussianProcessRegression& model,
+                        const gpr::Observation& observation)
+{
+    model.optimize(observation);
+    EXPECT_FALSE(model.scgStalledForTesting());
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, ScgStallLatchHoldsOnTheSameObjective)
+{
+    const gpr::AtomsConfiguration cfg = makeTiedPairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 8, 8);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta(), 0);
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
+}
+
+TEST_F(GaussianProcessRegressionTest, ScgStallLatchEndsWithATieRelease)
+{
+    const gpr::AtomsConfiguration cfg = makeTiedPairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 8, 8);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta(), 0);
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
+
+    ASSERT_FALSE(model.lengthScaleTies().released[3]);
+    model.releaseLengthScaleTieForTesting(3);
+    model.optimize(observation);
+    expectLatchDropped(model, observation);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       ScgStallLatchEndsWithAChangeOfOutputNormalization)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    const gpr::Observation observation = pairLocalObservation(cfg, 8, 8);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta(), 0);
+    model.setUseZBLPriorMean(false);
+    model.setDisableOutputNormalization(false);
+    ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
+
+    model.setDisableOutputNormalization(true);
+    model.optimize(observation);
+    expectLatchDropped(model, observation);
+}
+
+TEST_F(GaussianProcessRegressionTest, ScgStallLatchEndsWithAChangeOfZblPrior)
+{
+    // Two atoms 0.37 A apart sit inside the switched-ZBL range, so the prior
+    // is active once it is enabled.
+    gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    cfg.atoms_mov.positions.block(0, 3, 1, 3) << 0.3, 0.2, 0.1;
+    const gpr::Observation observation = pairLocalObservation(cfg, 8, 8);
+    gpr::GaussianProcessRegression model;
+    configurePairLocalModel(model, cfg, pairLocalTheta(), 0);
+    model.setUseZBLPriorMean(false);
+    ASSERT_NO_FATAL_FAILURE(stallScgAndHoldTheLatch(model, observation));
+
+    model.setUseZBLPriorMean(true);
+    expectLatchDropped(model, observation);
+}
+
+#endif
+
 TEST_F(GaussianProcessRegressionTest,
        UnchangedFitSubsetSkipsTheFitAndHoldsTheTheta)
 {
