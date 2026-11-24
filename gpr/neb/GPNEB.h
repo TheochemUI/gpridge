@@ -1316,7 +1316,9 @@ bool commitOieRecoveryGrowthTrial(NEBPath& path,
 /// retention already ran on this observation, retain the training set under
 /// ~policy~. An observation is retained at most once per outer step: the
 /// policy is not asked a second time, and the session revision is marked so
-/// the refit does not ask either. Returns true when retention changed the
+/// the refit does not ask either. A row that survived that retention is not
+/// appended again; only its certificate is recorded, so the oracle result is
+/// archived and counted once. Returns true when retention changed the
 /// training set.
 bool admitRecoveryGrowthObservation(
     ActiveLearningSession& session, const policy::TrainingPolicy* policy,

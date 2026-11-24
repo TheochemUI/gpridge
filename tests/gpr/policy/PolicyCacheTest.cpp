@@ -5,9 +5,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <numeric>
 #include <random>
+#include <string>
 #include <vector>
 
 #include "gpr/AtomicDimer.h"
@@ -818,6 +822,19 @@ struct DropLastRowPolicy : gpr::policy::TrainingPolicy {
     }
 };
 
+struct KeepEveryRowPolicy : gpr::policy::TrainingPolicy {
+    mutable int retain_calls = 0;
+
+    std::vector<int> retain_training_rows(
+        const std::vector<Eigen::VectorXd>& rows) const override
+    {
+        ++retain_calls;
+        std::vector<int> keep(rows.size());
+        std::iota(keep.begin(), keep.end(), 0);
+        return keep;
+    }
+};
+
 }  // namespace
 
 TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowIsRetainedUnderThePolicy)
@@ -870,6 +887,64 @@ TEST(PolicyCacheTest, ReadmittedRecoveryGrowthRowIsRetainedOncePerOuterStep)
     // The refit that closes the outer step must not ask in its place.
     session.refitGP(false);
     EXPECT_EQ(policy.retain_calls, 1);
+}
+
+TEST(PolicyCacheTest, KeptRecoveryGrowthRowIsCertifiedAndNotAppendedAgain)
+{
+    gpr::neb::ActiveLearningSession session;
+    prepareSession(session, 3, true);
+    KeepEveryRowPolicy policy;
+    gpr::neb::ActiveLearningSession::PolicyScope scope(
+        &session, &policy, gpr::policy::SearchKind::Neb);
+#ifdef USE_READCON_DB
+    std::array<double, 9> box{};
+    box[0] = box[4] = box[8] = 25.0;
+    const std::string archive_dir =
+        ::testing::TempDir() + "/policy-kept-recovery-row";
+    std::filesystem::remove_all(archive_dir);
+    gpr::neb::ObservationArchive archive(archive_dir, {1, 1}, box);
+    session.setObservationArchive(&archive);
+#endif
+    const Eigen::VectorXd recovery_row = pairAt(1.9);
+    const auto [energy, gradient] = ljAt(recovery_row);
+
+    // The acquisition batch admits the measured row and the outer step
+    // retains it. The policy keeps every row.
+    session.appendObservation(1, recovery_row, energy, gradient);
+    ASSERT_FALSE(session.retainTrainingRowsForPolicy(policy));
+    ASSERT_EQ(session.training_obs.R.rows(), 4);
+    ASSERT_TRUE(
+        gpr::neb::detail::hasPosition(session.training_obs, recovery_row));
+    ASSERT_EQ(policy.retain_calls, 1);
+    const std::uint64_t revision = session.trainingRevision();
+    const int direct_draws = session.image_models[1].directObservationCount();
+#ifdef USE_READCON_DB
+    const auto archived = archive.size();
+#endif
+
+    // The accepted recovery step admits the same oracle result again. The
+    // row survived retention, so only its certificate is recorded.
+    EXPECT_FALSE(gpr::neb::detail::admitRecoveryGrowthObservation(
+        session, &policy, 1, recovery_row, energy, gradient,
+        /*retained_this_outer_step=*/true));
+
+    EXPECT_EQ(session.training_obs.R.rows(), 4);
+    // A repeated draw would have raised the row's multiplicity to two.
+    const auto row_index = static_cast<std::size_t>(3);
+    const int draws = row_index < session.training_multiplicity.size()
+                          ? session.training_multiplicity[row_index]
+                          : 1;
+    EXPECT_EQ(draws, 1);
+    EXPECT_EQ(session.trainingRevision(), revision);
+    EXPECT_EQ(session.image_models[1].directObservationCount(), direct_draws);
+#ifdef USE_READCON_DB
+    EXPECT_EQ(archive.size(), archived);
+#endif
+    EXPECT_TRUE(session.hasCurrentChainCertificate(1, recovery_row));
+    EXPECT_EQ(policy.retain_calls, 1);
+#ifdef USE_READCON_DB
+    session.setObservationArchive(nullptr);
+#endif
 }
 
 TEST(PolicyCacheTest, AcceptedRecoveryGrowthRowWithoutAPolicyIsOnlyAppended)

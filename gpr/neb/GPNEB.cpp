@@ -9034,12 +9034,22 @@ bool admitRecoveryGrowthObservation(
     int image_index, const Eigen::VectorXd& positions, double energy,
     const Eigen::VectorXd& gradient, bool retained_this_outer_step)
 {
+    // The outer step's retention already ran on this observation. A row it
+    // kept is the one oracle result already in the training set, so only its
+    // certificate is recorded; appending it again would archive it twice and
+    // count the result as a second draw.
+    if (retained_this_outer_step &&
+        hasPosition(session.training_obs, positions)) {
+        session.recordCurrentChainCertificate(image_index, positions, energy,
+                                              gradient);
+        return false;
+    }
     session.appendCurrentChainObservation(image_index, positions, energy,
                                           gradient);
     if (policy == nullptr) return false;
-    // The outer step's retention already ran on this observation. The policy
-    // is not asked again, and the revision is marked so the refit does not
-    // ask in its place.
+    // A row retention dropped is admitted again. The policy is not asked a
+    // second time, and the revision is marked so the refit does not ask in
+    // its place.
     if (retained_this_outer_step) {
         session.markCurrentTrainingRevisionRetainedByPolicy(policy);
         return false;
