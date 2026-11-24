@@ -20,7 +20,8 @@ posterior solver selector, `gpr_model_set_hssvd_backend`,
 `gpr_model_get_hssvd_backend` and `gpr_model_config_t::use_hssvd_backend`,
 the 1.20 posterior-derivative and rate-prefactor functions, the 1.21
 vibrational-stencil request, the 1.22 rigid-null deflation getter and
-setter, and the 1.23 free-energy surrogate (`gpr_fes_*`).
+setter, the 1.23 free-energy surrogate (`gpr_fes_*`), and the 1.23
+extent-checked `gpr_model_predict_hessian_checked`.
 A later C callback struct for this interface takes the next free minor when it
 lands, with no reserved rows. The four-argument
 `gpr::optim::gp_minimize` symbol is unchanged. The policy is a separate

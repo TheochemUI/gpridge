@@ -1788,6 +1788,18 @@ module gpr_optim
       integer(c_int), value :: n_queries, n_coords
     end function
 
+    integer(c_int) function c_gpr_model_predict_hessian_checked( &
+        model, R_q, R_len, H, H_len, n_coords) &
+        bind(C, name='gpr_model_predict_hessian_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: model
+      real(c_double), intent(in) :: R_q(*)
+      integer(c_size_t), value :: R_len
+      real(c_double) :: H(*)
+      integer(c_size_t), value :: H_len
+      integer(c_int), value :: n_coords
+    end function
+
     integer(c_int) function c_gpr_model_predict_hessian_action_checked( &
         model, R_q, R_len, v, v_len, Hv, Hv_len, n_coords) &
         bind(C, name='gpr_model_predict_hessian_action_checked')
@@ -3164,20 +3176,14 @@ contains
   subroutine gpmodel_predict_hessian(self, R_query, H_out, n_coords, ierr)
     class(GPModel), intent(inout) :: self
     real(c_double), intent(in), contiguous :: R_query(:)
-    real(c_double), intent(out), contiguous :: H_out(:)
+    real(c_double), contiguous :: H_out(:)
     integer, intent(in) :: n_coords
     integer, intent(out), optional :: ierr
     integer(c_int) :: rc
 
-    if (n_coords <= 0 .or. size(R_query) < n_coords .or. &
-        size(H_out, kind=c_size_t) < &
-        int(n_coords, c_size_t) * int(n_coords, c_size_t)) then
-      rc = GPR_ERR_INVALID_ARG
-    else
-      rc = c_gpr_model_predict_hessian(self%handle, R_query, H_out, &
-          int(n_coords, c_int))
-    end if
-    if (rc /= GPR_SUCCESS) H_out = 0.0_c_double
+    rc = c_gpr_model_predict_hessian_checked(self%handle, &
+        R_query, size(R_query, kind=c_size_t), &
+        H_out, size(H_out, kind=c_size_t), int(n_coords, c_int))
     call report_status(rc, ierr)
   end subroutine
 
