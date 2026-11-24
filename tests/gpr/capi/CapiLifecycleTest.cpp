@@ -977,11 +977,13 @@ namespace {
 constexpr int kReinitQueries = 2;
 
 struct TrainedState {
+    gpr_model_type_t type = GPR_MODEL_GP;
     int n_observations = -1;
     std::vector<double> lengthscales;
     double magn_sigma2 = -1.0;
     double sigma2 = -1.0;
     double jitter = -1.0;
+    double tp_prefactor = -1.0;
     int fit_iterations = -1;
     std::string fit_stop_reason;
     std::vector<double> alpha;
@@ -995,6 +997,7 @@ struct TrainedState {
 void readTrainedState(gpr_model_t model, const double* queries,
                       TrainedState& out)
 {
+    out.type = gpr_model_type(model);
     out.n_observations = gpr_model_n_observations(model);
     const int n_lengthscales = gpr_model_n_lengthscales(model);
     ASSERT_GT(n_lengthscales, 0);
@@ -1004,6 +1007,14 @@ void readTrainedState(gpr_model_t model, const double* queries,
     ASSERT_EQ(gpr_model_get_magn_sigma2(model, &out.magn_sigma2), GPR_SUCCESS);
     ASSERT_EQ(gpr_model_get_sigma2(model, &out.sigma2), GPR_SUCCESS);
     ASSERT_EQ(gpr_model_get_jitter(model, &out.jitter), GPR_SUCCESS);
+    if (out.type == GPR_MODEL_TP) {
+        ASSERT_EQ(gpr_model_tp_prefactor(model, &out.tp_prefactor), GPR_SUCCESS)
+            << gpr_last_error();
+    } else {
+        ASSERT_EQ(gpr_model_calibrate_loo_checked(model, 0.95, &out.loo),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+    }
     out.fit_iterations = gpr_model_fit_iterations(model);
     out.fit_stop_reason = gpr_model_fit_stop_reason(model);
     out.alpha.assign(
@@ -1011,9 +1022,6 @@ void readTrainedState(gpr_model_t model, const double* queries,
         -1.0);
     ASSERT_EQ(gpr_model_get_alpha(model, out.alpha.data(),
                                   static_cast<int>(out.alpha.size())),
-              GPR_SUCCESS)
-        << gpr_last_error();
-    ASSERT_EQ(gpr_model_calibrate_loo_checked(model, 0.95, &out.loo),
               GPR_SUCCESS)
         << gpr_last_error();
     for (int q = 0; q < kReinitQueries; ++q) {
@@ -1026,7 +1034,216 @@ void readTrainedState(gpr_model_t model, const double* queries,
     }
 }
 
+void expectTrainedStateEqual(const TrainedState& actual,
+                             const TrainedState& expected)
+{
+    EXPECT_EQ(actual.type, expected.type);
+    EXPECT_EQ(actual.n_observations, expected.n_observations);
+    EXPECT_EQ(actual.lengthscales, expected.lengthscales);
+    EXPECT_EQ(actual.magn_sigma2, expected.magn_sigma2);
+    EXPECT_EQ(actual.sigma2, expected.sigma2);
+    EXPECT_EQ(actual.jitter, expected.jitter);
+    EXPECT_EQ(actual.tp_prefactor, expected.tp_prefactor);
+    EXPECT_EQ(actual.fit_iterations, expected.fit_iterations);
+    EXPECT_EQ(actual.fit_stop_reason, expected.fit_stop_reason);
+    EXPECT_EQ(actual.alpha, expected.alpha);
+    EXPECT_EQ(std::memcmp(&actual.loo, &expected.loo, sizeof actual.loo), 0);
+    EXPECT_EQ(std::memcmp(actual.energy, expected.energy, sizeof actual.energy),
+              0);
+    EXPECT_EQ(
+        std::memcmp(actual.gradient, expected.gradient, sizeof actual.gradient),
+        0);
+    EXPECT_EQ(std::memcmp(actual.energy_variance, expected.energy_variance,
+                          sizeof actual.energy_variance),
+              0);
+    EXPECT_EQ(std::memcmp(actual.gradient_variance, expected.gradient_variance,
+                          sizeof actual.gradient_variance),
+              0);
+}
+
 }  // namespace
+
+// gpr_model_init on GPR_MODEL_TP reconstructs the Student-t subtype and
+// restores tp_hyperprior_a and tp_hyperprior_b, so a re-initialized TP model
+// reproduces a fresh TP model bit for bit on state, prefactor, and predictions,
+// while differing measurably from a TP with different hyperpriors.
+TEST(CapiEvidenceCalibrationApi, ReinitialisedTpModelFitsLikeAFreshModel)
+{
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    const double queries[kReinitQueries * kReinitCoords] = {
+        0.0, 0.0, 0.0, 1.07, 0.03, 0.0, 0.0, 0.0, 0.0, 1.5, 0.1, 0.02};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+    config.tp_hyperprior_a = 3.5;
+    config.tp_hyperprior_b = 2.5;
+
+    gpr_model_config_t flat_config = config;
+    flat_config.tp_hyperprior_a = 1e-20;
+    flat_config.tp_hyperprior_b = 1e-20;
+
+    gpr_model_t fresh = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(fresh, nullptr);
+    ASSERT_EQ(gpr_model_init(fresh, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(fresh, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    TrainedState expected;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(fresh, queries, expected));
+    EXPECT_EQ(expected.type, GPR_MODEL_TP);
+    EXPECT_GT(expected.tp_prefactor, 0.0);
+    EXPECT_TRUE(std::isfinite(expected.tp_prefactor));
+
+    gpr_model_t flat_tp = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(flat_tp, nullptr);
+    ASSERT_EQ(gpr_model_init(flat_tp, &flat_config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(flat_tp, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    TrainedState flat_state;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(flat_tp, queries, flat_state));
+    EXPECT_NE(expected.tp_prefactor, flat_state.tp_prefactor);
+    EXPECT_NE(expected.energy_variance[0], flat_state.energy_variance[0]);
+
+    gpr_model_t gp = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(gp, nullptr);
+    ASSERT_EQ(gpr_model_init(gp, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(gp, positions, energies, gradients, kReinitTrain,
+                              kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    double gp_prefactor = -1.0;
+    EXPECT_EQ(gpr_model_tp_prefactor(gp, &gp_prefactor), GPR_ERR_INVALID_ARG);
+    EXPECT_DOUBLE_EQ(gp_prefactor, -1.0);
+    TrainedState gp_state;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(gp, queries, gp_state));
+    EXPECT_NE(expected.energy_variance[0], gp_state.energy_variance[0]);
+
+    gpr_model_t reused = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(reused, nullptr);
+    ASSERT_EQ(gpr_model_init(reused, &flat_config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(reused, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_set_sigma2(reused, 3.0e-3), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_init(reused, &config, atoms), GPR_SUCCESS);
+
+    EXPECT_EQ(gpr_model_type(reused), GPR_MODEL_TP);
+    EXPECT_EQ(gpr_model_n_observations(reused), 0);
+    double sentinel = -1.0;
+    EXPECT_EQ(gpr_model_tp_prefactor(reused, &sentinel), GPR_ERR_NOT_TRAINED);
+    EXPECT_DOUBLE_EQ(sentinel, -1.0);
+    EXPECT_EQ(gpr_model_get_alpha(reused, &sentinel, 1), GPR_ERR_NOT_TRAINED);
+    EXPECT_DOUBLE_EQ(sentinel, -1.0);
+    double lengthscale = -1.0;
+    double magn_sigma2 = -1.0;
+    double sigma2 = -1.0;
+    double jitter = -1.0;
+    ASSERT_EQ(gpr_model_n_lengthscales(reused), 1);
+    ASSERT_EQ(gpr_model_get_lengthscales(reused, &lengthscale), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_magn_sigma2(reused, &magn_sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_sigma2(reused, &sigma2), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_get_jitter(reused, &jitter), GPR_SUCCESS);
+    EXPECT_EQ(lengthscale, 1.0);
+    EXPECT_EQ(magn_sigma2, config.magn_sigma2);
+    EXPECT_EQ(sigma2, config.sigma2);
+    EXPECT_EQ(jitter, config.jitter_sigma2);
+
+    ASSERT_EQ(gpr_model_train(reused, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    TrainedState actual;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(reused, queries, actual));
+    expectTrainedStateEqual(actual, expected);
+    EXPECT_NE(actual.tp_prefactor, flat_state.tp_prefactor);
+    EXPECT_NE(actual.energy_variance[0], flat_state.energy_variance[0]);
+
+    gpr_model_destroy(reused);
+    gpr_model_destroy(gp);
+    gpr_model_destroy(flat_tp);
+    gpr_model_destroy(fresh);
+    gpr_atoms_destroy(atoms);
+}
+
+// A gpr_model_init that fails leaves a trained TP model as it was: its
+// subtype, observations, hyperparameters, prefactor, and predictions survive.
+TEST(CapiEvidenceCalibrationApi, FailedTpReinitialisationKeepsTrainedModel)
+{
+    double positions[kReinitTrain * kReinitCoords] = {};
+    double energies[kReinitTrain] = {};
+    double gradients[kReinitTrain * kReinitCoords] = {};
+    for (int row = 0; row < kReinitTrain; ++row) {
+        positions[row * kReinitCoords + 3] = 1.0 + 0.12 * row;
+        positions[row * kReinitCoords + 4] = 0.04 * row;
+        gpr_potential_lj(positions + row * kReinitCoords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * kReinitCoords);
+    }
+    const double queries[kReinitQueries * kReinitCoords] = {
+        0.0, 0.0, 0.0, 1.07, 0.03, 0.0, 0.0, 0.0, 0.0, 1.5, 0.1, 0.02};
+
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_TP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    config.max_iter = 25;
+    config.report_level = 0;
+    config.tp_hyperprior_a = 3.5;
+    config.tp_hyperprior_b = 2.5;
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients,
+                              kReinitTrain, kReinitCoords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+
+    TrainedState before;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, before));
+    ASSERT_EQ(before.type, GPR_MODEL_TP);
+    ASSERT_EQ(before.n_observations, kReinitTrain);
+    ASSERT_GT(before.fit_iterations, 0);
+    ASSERT_GT(before.tp_prefactor, 0.0);
+
+    gpr_model_config_t refused = config;
+    refused.sigma2 = 3.0e-3;
+    refused.jitter_sigma2 = 2.5e-4;
+    refused.magn_sigma2 = 4.0;
+    refused.tp_hyperprior_a = 0.25;
+    refused.tp_hyperprior_b = 0.5;
+    refused.max_iter = 1;
+    refused.optim_alg = GPR_OPT_FACTORIZED;
+    EXPECT_EQ(gpr_model_init(model, &refused, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_STRNE(gpr_last_error(), "");
+    refused.optim_alg = GPR_OPT_SCG;
+    EXPECT_EQ(gpr_model_init(model, nullptr, atoms), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_model_init(model, &refused, nullptr), GPR_ERR_INVALID_ARG);
+    gpr_atoms_t retired = gpr_atoms_create_simple(2);
+    ASSERT_NE(retired, nullptr);
+    gpr_atoms_destroy(retired);
+    EXPECT_EQ(gpr_model_init(model, &refused, retired), GPR_ERR_NULL_HANDLE);
+
+    TrainedState after;
+    ASSERT_NO_FATAL_FAILURE(readTrainedState(model, queries, after));
+    expectTrainedStateEqual(after, before);
+
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
 
 // A gpr_model_init that fails leaves a trained model as it was: its
 // observations, hyperparameters, fit diagnostics and predictions survive.
