@@ -39,6 +39,7 @@
 #include <string>
 
 #include "../../../support/ExactBinary128.h"
+#include "RunExecutable.h"
 #include "gpr/ml/gp/ExtendedReal.h"
 
 namespace gpr_test {
@@ -92,6 +93,12 @@ struct KernelSpectrum {
 // the stored binary64 values, and is symmetrized there exactly.
 inline KernelSpectrum mpmathKernelSpectrum(const Eigen::MatrixXd& kernel)
 {
+    const char* python = std::getenv("GPR_MPMATH_PYTHON");
+    if (python == nullptr || python[0] == '\0') {
+        throw std::runtime_error(
+            "GPR_MPMATH_PYTHON is unset; the bordered certificate envelope "
+            "needs the Python Meson configured with the mpmath module");
+    }
     std::random_device seed;
     const std::string stem = "/tmp/gpridge-mpmath-gap-" +
                              std::to_string(seed()) + "-" +
@@ -134,11 +141,8 @@ with open(sys.argv[2], "w") as out:
         }
         if (!input) throw std::runtime_error("could not write the kernel");
     }
-    const char* python = std::getenv("GPR_TEST_PYTHON");
-    const std::string command = std::string(python ? python : "python3") + " " +
-                                script_path + " " + input_path + " " +
-                                output_path + " >" + error_path + " 2>&1";
-    const int status = std::system(command.c_str());
+    const int status = runExecutable(
+        python, {script_path, input_path, output_path}, error_path);
     std::string lambda_hex, diag_hex;
     KernelSpectrum out;
     bool read = false;

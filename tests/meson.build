@@ -1879,6 +1879,7 @@ test_env.set('GPR_TEST_RGSADDLE_LIBRARY', escape_runtime_fixture.full_path())
 fake_engine = shared_library(
     'fake_engine',
     'gpr/potentials/FakeEngine.cpp',
+    dependencies: [cpp_compiler.find_library('dl', required: false)],
     include_directories: gpr_optim_incdirs,
     install: false,
 )

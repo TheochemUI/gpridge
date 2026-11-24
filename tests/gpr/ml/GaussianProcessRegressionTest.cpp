@@ -19269,4 +19269,224 @@ TEST_F(HssvdVarianceCancellationTest, LocalCovarianceDiagonalIsCertifiedFloored)
     EXPECT_GT(acted, 0);
 }
 
+TEST_F(HssvdVarianceCancellationTest,
+       ScaleTrainingVarianceToPhysicalRejectsNonFiniteOrNonPositiveScales)
+{
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    const double saved_scale = this->outputScale();
+    const double inf = std::numeric_limits<double>::infinity();
+    Eigen::VectorXd baseline(4);
+    baseline << inf, 0.0, 1.0e-4, 2.5;
+
+    for (const double invalid: {std::numeric_limits<double>::quiet_NaN(), inf,
+                                -inf, 0.0, -0.0, -2.0}) {
+        SCOPED_TRACE(testing::Message()
+                     << "y_scale " << std::setprecision(17) << invalid);
+        this->setOutputScaleForTesting(invalid);
+        Eigen::VectorXd physical = baseline;
+        EXPECT_THROW(this->scaleTrainingVarianceToPhysical(physical),
+                     std::domain_error);
+        EXPECT_EQ(physical(0), baseline(0));
+        EXPECT_EQ(physical(2), baseline(2));
+        EXPECT_EQ(physical(3), baseline(3));
+    }
+
+    this->setOutputScaleForTesting(saved_scale);
+    for (const double invalid: {std::numeric_limits<double>::quiet_NaN(), inf,
+                                -inf, 0.0, -0.0, -1.0}) {
+        SCOPED_TRACE(testing::Message()
+                     << "calibration " << std::setprecision(17) << invalid);
+        this->setHssvdVarianceCalibrationFactorForTesting(invalid);
+        Eigen::VectorXd physical = baseline;
+        EXPECT_THROW(this->scaleTrainingVarianceToPhysical(physical),
+                     std::domain_error);
+        EXPECT_EQ(physical(0), baseline(0));
+        EXPECT_EQ(physical(2), baseline(2));
+        EXPECT_EQ(physical(3), baseline(3));
+    }
+    this->setHssvdVarianceCalibrationFactorForTesting(1.0);
+}
+
+TEST_F(HssvdVarianceCancellationTest,
+       PosteriorCovarianceRejectsNonConvertibleOutputScaleLikeNoiseReport)
+{
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    const double saved_scale = this->outputScale();
+
+    gpr::EigenMatrix query(1, this->R_matrix.cols() - 1);
+    query = this->R_matrix.row(0).head(this->R_matrix.cols() - 1);
+    query(0, 0) += 0.05;
+
+    gpr::EigenMatrix cov_trained;
+    ASSERT_NO_THROW(
+        this->calculateObservationPosteriorCovariance(query, cov_trained));
+    ASSERT_GT(cov_trained.rows(), 0);
+    ASSERT_TRUE(cov_trained.allFinite());
+
+    this->setOutputScaleForTesting(1.0);
+    gpr::EigenMatrix cov_unit;
+    ASSERT_NO_THROW(
+        this->calculateObservationPosteriorCovariance(query, cov_unit));
+    ASSERT_TRUE(cov_unit.allFinite());
+    EXPECT_NO_THROW((void)this->calculateObservationNoiseDiagonal(query));
+
+    const double inf = std::numeric_limits<double>::infinity();
+    for (const double invalid:
+         {std::numeric_limits<double>::quiet_NaN(), inf, -inf, 0.0, -0.0, -2.0,
+          1.0e200, std::numeric_limits<double>::max(), 1.0e-170, 1.0e-200,
+          std::numeric_limits<double>::denorm_min()}) {
+        SCOPED_TRACE(testing::Message()
+                     << "y_scale " << std::setprecision(17) << invalid);
+        this->setOutputScaleForTesting(invalid);
+        gpr::EigenMatrix cov;
+        EXPECT_THROW(this->calculateObservationPosteriorCovariance(query, cov),
+                     std::domain_error);
+        EXPECT_THROW((void)this->calculateObservationNoiseDiagonal(query),
+                     std::domain_error);
+    }
+
+    this->setOutputScaleForTesting(1.0e-170);
+    gpr::EigenMatrix cross;
+    EXPECT_THROW(this->calculateBackgroundObservationPosteriorCrossCovariance(
+                     query, query, cross),
+                 std::domain_error);
+    Eigen::VectorXd weights = Eigen::VectorXd::Ones(cov_unit.rows());
+    EXPECT_THROW(
+        (void)this->calculateObservationFunctionalVariance(query, weights),
+        std::domain_error);
+
+    this->setOutputScaleForTesting(saved_scale);
+}
+
+TEST_F(HssvdVarianceCancellationTest,
+       BorderedCertificateEnvelopeRequiresMpmathPythonEnv)
+{
+    struct EnvRestore {
+        const char* name;
+        bool had_value = false;
+        std::string previous;
+        explicit EnvRestore(const char* env_name) : name(env_name)
+        {
+            if (const char* current = std::getenv(name)) {
+                had_value = true;
+                previous = current;
+            }
+        }
+        ~EnvRestore()
+        {
+            if (had_value)
+                setenv(name, previous.c_str(), 1);
+            else
+                unsetenv(name);
+        }
+    };
+    const EnvRestore restore_mpmath("GPR_MPMATH_PYTHON");
+    const EnvRestore restore_test("GPR_TEST_PYTHON");
+
+    unsetenv("GPR_MPMATH_PYTHON");
+    setenv("GPR_TEST_PYTHON", "python3", 1);
+    const Eigen::MatrixXd eye = Eigen::MatrixXd::Identity(1, 1);
+    try {
+        (void)gpr_test::mpmathKernelSpectrum(eye);
+        FAIL() << "mpmathKernelSpectrum must fail loudly when "
+                  "GPR_MPMATH_PYTHON is unset";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("GPR_MPMATH_PYTHON"),
+                  std::string::npos)
+            << error.what();
+    }
+
+    setenv("GPR_MPMATH_PYTHON", "", 1);
+    EXPECT_THROW((void)gpr_test::mpmathKernelSpectrum(eye), std::runtime_error);
+}
+
+TEST_F(HssvdVarianceCancellationTest,
+       VarianceScaleEnclosureRejectsNegativeOutputScale)
+{
+    using gpr::extended::DoubleDouble;
+    using gpr::extended::varianceScaleEnclosure;
+    using gpr::extended::WorkingReal;
+
+    for (const double bad_scale:
+         {-2.0, -1.0, -std::numeric_limits<double>::min(), -0.0, 0.0}) {
+        EXPECT_FALSE(varianceScaleEnclosure<DoubleDouble>(bad_scale, 1.0).valid)
+            << bad_scale;
+        EXPECT_FALSE(varianceScaleEnclosure<WorkingReal>(bad_scale, 1.0).valid)
+            << bad_scale;
+        if constexpr (gpr::extended::nativeLongDoubleIsExtended()) {
+            EXPECT_FALSE(
+                varianceScaleEnclosure<long double>(bad_scale, 1.0).valid)
+                << bad_scale;
+        }
+    }
+
+    const CancellationVariance trained =
+        this->predict(1.0e-4, 0.0, 1.0e-9, 0.05, 1.0e-3, 1.0);
+    ASSERT_TRUE(trained.built);
+    const double saved_scale = this->outputScale();
+
+    gpr::Observation query;
+    query.R = this->R_matrix.topRows(1).leftCols(this->R_matrix.cols() - 1);
+    Eigen::RowVectorXd lo, hi;
+    ASSERT_TRUE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+
+    this->setOutputScaleForTesting(-2.0);
+    EXPECT_FALSE(this->tryGateEnergyVarianceInterval(query, lo, hi));
+    EXPECT_THROW((void)this->hssvdBasisForTesting().borderedNoiseReport(
+                     1.0e-4, -2.0, 1.0),
+                 std::runtime_error);
+
+    this->setOutputScaleForTesting(saved_scale);
+}
+
+TEST_F(HssvdVarianceCancellationTest,
+       FloorCertifiedSchurDiagonalScopesNaNCheckToRelevantColumns)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(Eigen::MatrixXd::Ones(1, 1), 0.0, 0.0);
+    ASSERT_TRUE(basis.supportsBorderedVarianceInterval());
+
+    // NaN in an unrelated positive column and in a skipped column must not
+    // prevent certification of the relevant negative column.
+    Eigen::MatrixXd cross(1, 3);
+    cross << 1.0, nan, nan;
+    Eigen::VectorXd prior(3);
+    prior << 1.0, nan, nan;
+    Eigen::VectorXd value(3);
+    value << -1.0e-18, 0.5, -1.0e-18;
+    const std::vector<char> skip = {0, 0, 1};
+    const auto report =
+        basis.floorCertifiedSchurDiagonal(cross, prior, 1.0, value, &skip);
+    EXPECT_EQ(report.uncertified, 0);
+    EXPECT_EQ(report.raised, 1);
+    EXPECT_TRUE(std::isfinite(value(0)));
+    EXPECT_GT(value(0), 0.0);
+    EXPECT_DOUBLE_EQ(value(1), 0.5);
+    EXPECT_DOUBLE_EQ(value(2), -1.0e-18);
+
+    // NaN in a relevant negative column (either in cross or prior) must still
+    // fail closed to +inf for that column while finite negative columns are
+    // still certified.
+    Eigen::MatrixXd cross_rel(1, 3);
+    cross_rel << 1.0, nan, 1.0;
+    Eigen::VectorXd prior_rel(3);
+    prior_rel << 1.0, 1.0, nan;
+    Eigen::VectorXd value_rel(3);
+    value_rel << -1.0e-18, -1.0e-18, -1.0e-18;
+    const auto rel_report =
+        basis.floorCertifiedSchurDiagonal(cross_rel, prior_rel, 1.0, value_rel);
+    EXPECT_EQ(rel_report.raised, 1);
+    EXPECT_EQ(rel_report.uncertified, 2);
+    EXPECT_TRUE(std::isfinite(value_rel(0)));
+    EXPECT_GT(value_rel(0), 0.0);
+    EXPECT_EQ(value_rel(1), inf);
+    EXPECT_EQ(value_rel(2), inf);
+}
+
 }  // namespace gpr::tests
