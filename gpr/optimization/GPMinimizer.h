@@ -22,8 +22,12 @@
 #define GPR_OPTIMIZATION_GPMINIMIZER_H_
 
 #include <Eigen/Dense>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -34,10 +38,25 @@
 namespace gpr {
 namespace optim {
 
+/// First layout of MinimizationConfig and MinimizationResult that carries
+/// its own size. Bump when either struct's layout changes, including a
+/// reorder that keeps the size.
+inline constexpr std::uint32_t kMinimizationLayoutVersion = 1;
+
+struct MinimizationResult;
+
 /**
  * @brief Configuration for GP-guided minimization.
+ *
+ * The first 16 bytes are the layout stamp. gp_minimize reads those bytes
+ * before any other member, so a caller built against an older header is
+ * refused instead of having its trust radius interpreted as a version.
  */
 struct MinimizationConfig {
+    std::uint32_t abi_version = kMinimizationLayoutVersion;
+    std::uint32_t reserved = 0;
+    std::uint32_t config_bytes = 0;
+    std::uint32_t result_bytes = 0;
     double trust_radius = 0.1;
     double conv_tol = 5e-3;  // oracle gradient norm at the reported point
     int max_iter = 500;
@@ -53,6 +72,8 @@ struct MinimizationConfig {
     unsigned int seed = 42;
     /// True-force secant curvature features. Every member is off by default.
     SecantHessianConfig secant;
+
+    MinimizationConfig();
 };
 
 /**
@@ -77,6 +98,60 @@ struct MinimizationResult {
         std::numeric_limits<double>::quiet_NaN();
     std::vector<double> energy_trajectory;
 };
+
+inline MinimizationConfig::MinimizationConfig()
+    : abi_version(kMinimizationLayoutVersion),
+      reserved(0),
+      config_bytes(static_cast<std::uint32_t>(sizeof(MinimizationConfig))),
+      result_bytes(static_cast<std::uint32_t>(sizeof(MinimizationResult)))
+{
+}
+
+/// Byte counts of the minimization structs this translation unit compiled.
+struct MinimizationLayoutStamp {
+    std::uint32_t version = 0;
+    std::uint32_t config_bytes = 0;
+    std::uint32_t result_bytes = 0;
+};
+
+[[nodiscard]] inline MinimizationLayoutStamp
+compiledMinimizationLayout() noexcept
+{
+    return {kMinimizationLayoutVersion,
+            static_cast<std::uint32_t>(sizeof(MinimizationConfig)),
+            static_cast<std::uint32_t>(sizeof(MinimizationResult))};
+}
+
+/// What libgpr_optim was built with. Defined in the library, not inline.
+[[nodiscard]] MinimizationLayoutStamp libraryMinimizationLayout();
+
+[[nodiscard]] inline std::string minimizationLayoutMismatch(
+    const MinimizationLayoutStamp& driver,
+    const MinimizationLayoutStamp& library)
+{
+    if (driver.version == library.version &&
+        driver.config_bytes == library.config_bytes &&
+        driver.result_bytes == library.result_bytes)
+        return {};
+    return "libgpr_optim minimization layout mismatch: this program was "
+           "built against layout " +
+           std::to_string(driver.version) + " (MinimizationConfig " +
+           std::to_string(driver.config_bytes) + " bytes, MinimizationResult " +
+           std::to_string(driver.result_bytes) +
+           " bytes) but the loaded library reports layout " +
+           std::to_string(library.version) + " (MinimizationConfig " +
+           std::to_string(library.config_bytes) +
+           " bytes, MinimizationResult " +
+           std::to_string(library.result_bytes) +
+           " bytes). Rebuild the caller against this libgpr_optim.";
+}
+
+inline void requireMinimizationLayout()
+{
+    const std::string message = minimizationLayoutMismatch(
+        compiledMinimizationLayout(), libraryMinimizationLayout());
+    if (!message.empty()) throw std::runtime_error(message);
+}
 
 /**
  * @brief Oracle function: positions -> (energy, gradient).

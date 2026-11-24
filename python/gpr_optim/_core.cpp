@@ -4484,6 +4484,11 @@ NB_MODULE(_core, m) {
          const gpr::AtomsConfiguration &atoms_config,
          const gpr::optim::MinimizationConfig &config,
          nb::object policy) -> gpr::optim::MinimizationResult {
+        try {
+          gpr::optim::requireMinimizationLayout();
+        } catch (const std::exception &e) {
+          raise_gpridge("ABIError", e.what());
+        }
         auto policy_holder = hold_policy(std::move(policy));
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {

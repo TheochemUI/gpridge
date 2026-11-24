@@ -6,9 +6,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../ml/GaussianProcessRegression.h"
@@ -60,13 +63,52 @@ void retainRows(const policy::TrainingPolicy& policy,
     gradients.swap(next_gradients);
 }
 
+void refuseStaleMinimizationConfig(const MinimizationConfig& config)
+{
+    struct Prefix {
+        std::uint32_t abi_version;
+        std::uint32_t reserved;
+        std::uint32_t config_bytes;
+        std::uint32_t result_bytes;
+    };
+    static_assert(std::is_standard_layout_v<MinimizationConfig>);
+    static_assert(sizeof(Prefix) == 16);
+    static_assert(offsetof(MinimizationConfig, abi_version) == 0);
+    static_assert(offsetof(MinimizationConfig, reserved) == 4);
+    static_assert(offsetof(MinimizationConfig, config_bytes) == 8);
+    static_assert(offsetof(MinimizationConfig, result_bytes) == 12);
+    static_assert(offsetof(MinimizationConfig, trust_radius) == 16);
+    Prefix prefix{};
+    std::memcpy(&prefix, &config, sizeof(prefix));
+    const auto expected = compiledMinimizationLayout();
+    if (prefix.abi_version == expected.version &&
+        prefix.config_bytes == expected.config_bytes &&
+        prefix.result_bytes == expected.result_bytes)
+        return;
+    throw std::runtime_error(
+        "MinimizationConfig layout mismatch: caller reported version " +
+        std::to_string(prefix.abi_version) + " (" +
+        std::to_string(prefix.config_bytes) + " config bytes, " +
+        std::to_string(prefix.result_bytes) +
+        " result bytes) but this libgpr_optim has version " +
+        std::to_string(expected.version) + " (" +
+        std::to_string(expected.config_bytes) + " config bytes, " +
+        std::to_string(expected.result_bytes) + " result bytes)");
+}
+
 }  // namespace
+
+MinimizationLayoutStamp libraryMinimizationLayout()
+{
+    return compiledMinimizationLayout();
+}
 
 MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                                const AtomsConfiguration& atoms_config,
                                const MinimizationConfig& config,
                                const policy::TrainingPolicy* policy)
 {
+    refuseStaleMinimizationConfig(config);
     // Direct BFGS maintains positive definiteness for positive-curvature
     // secants. SR1 and Bofill deliberately retain indefinite curvature, so
     // they cannot safely initialise a minimization Newton solve.
