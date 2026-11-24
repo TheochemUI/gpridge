@@ -10003,8 +10003,7 @@ GPNEBResult runGpOieNeb(
     if (session) {
         if (config.training_policy != nullptr &&
             !had_preexisting_session_rows) {
-            session->markCurrentTrainingRevisionRetainedByPolicy(
-                config.training_policy);
+            session->retainTrainingRowsForPolicy(*config.training_policy);
         }
         initial_hyperparameters_refit = session->refitGP(cold_start);
         // Amplitude is owned by the hyperparameter objective; early
@@ -15142,16 +15141,10 @@ GPNEBResult runGpOieNeb(
                         recovery_growth_trial.energy,
                         recovery_growth_trial.gradient);
                     if (config.training_policy != nullptr) {
-                        if (!oracle_positions_batch.empty()) {
-                            session
-                                ->markCurrentTrainingRevisionRetainedByPolicy(
-                                    config.training_policy);
-                        } else {
-                            pruned_in_outer = retainTrainingObservation(
-                                                  *config.training_policy,
-                                                  training_obs, gp, session) ||
-                                              pruned_in_outer;
-                        }
+                        pruned_in_outer = retainTrainingObservation(
+                                              *config.training_policy,
+                                              training_obs, gp, session) ||
+                                          pruned_in_outer;
                     }
                 }
                 (void)recovery_stencil_anchor.reanchor(path, fixed_image_lease);
