@@ -309,8 +309,10 @@ struct LiveHandles {
 
 static LiveHandles& live_handles()
 {
-    static LiveHandles handles;
-    return handles;
+    // Deliberately leaked: callbacks and atexit handlers can still call the
+    // C API while other static objects are being torn down.
+    static LiveHandles* handles = new LiveHandles();
+    return *handles;
 }
 
 template <class T>
@@ -342,8 +344,14 @@ template <class T>
 static bool usable_or_null(const char* function, const char* kind,
                            const std::unordered_set<T*>& table, T* pointer)
 {
-    if (!pointer) return false;
-    if (handle_is_live(table, pointer)) return true;
+    if (!pointer) {
+        clear_error();
+        return false;
+    }
+    if (handle_is_live(table, pointer)) {
+        clear_error();
+        return true;
+    }
     const std::string message =
         std::string(function) + ": " + kind + " handle is not live";
     (void)fail(GPR_ERR_NULL_HANDLE, message.c_str());
@@ -1181,6 +1189,7 @@ gpr_atoms_t gpr_atoms_create(const gpr_atoms_config_t* config)
 
 void gpr_atoms_destroy(gpr_atoms_t atoms)
 {
+    clear_error();
     if (!atoms) return;
     destroy_retired(__func__, "atoms", atoms,
                     retire_handle(live_handles().atoms, atoms));
@@ -1231,6 +1240,7 @@ gpr_model_t gpr_model_create(gpr_model_type_t type)
 
 void gpr_model_destroy(gpr_model_t model)
 {
+    clear_error();
     if (!model) return;
     destroy_retired(__func__, "model", model,
                     retire_handle(live_handles().models, model));
@@ -3260,6 +3270,7 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data)
 
 void gpr_potential_destroy(gpr_potential_t pot)
 {
+    clear_error();
     if (!pot) return;
     destroy_retired(__func__, "potential", pot,
                     retire_handle(live_handles().potentials, pot));
@@ -4459,10 +4470,12 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
                               const std::shared_ptr<long>& calls)
 {
     const int n_total = atoms.n_total;
+    const Eigen::Index full_coord_count =
+        3 * static_cast<Eigen::Index>(n_total);
     const Eigen::VectorXd full_initial =
-        Eigen::Map<const Eigen::VectorXd>(R_initial, 3 * n_total);
+        Eigen::Map<const Eigen::VectorXd>(R_initial, full_coord_count);
     const Eigen::VectorXd full_final =
-        Eigen::Map<const Eigen::VectorXd>(R_final, 3 * n_total);
+        Eigen::Map<const Eigen::VectorXd>(R_final, full_coord_count);
 
     BandLayout layout;
     std::vector<int> moving_numbers;
@@ -4570,11 +4583,20 @@ static const char* check_gp_neb_args(gpr_atoms_t atoms,
                                      int n_images,
                                      const gpr_neb_config_t* config)
 {
+    constexpr std::size_t kCoordWidth = 3;
     if (!atoms || !R_initial || !R_final || !config)
         return "GP NEB needs non-null atoms, R_initial, R_final and config";
     if (!handle_is_live(live_handles().atoms, atoms))
         return "atoms handle is not live";
-    if (n_coords != 3 * atoms->n_total)
+    if (atoms->n_total <= 0) return "atoms handle has no atoms";
+    const std::size_t total_atoms = static_cast<std::size_t>(atoms->n_total);
+    if (total_atoms > std::numeric_limits<std::size_t>::max() / kCoordWidth)
+        return "atom count overflows coordinate count";
+    const std::size_t expected_coords = total_atoms * kCoordWidth;
+    if (expected_coords >
+        static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        return "atom count does not fit in int coordinate count";
+    if (n_coords < 0 || static_cast<std::size_t>(n_coords) != expected_coords)
         return "n_coords must equal 3 * n_atoms_total of the atoms handle";
     if (n_images <= 0) return "n_images must be positive";
     if (atoms->n_moving <= 0) return "the atoms handle has no moving atom";
@@ -4829,6 +4851,7 @@ int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total)
 
 void gpr_neb_result_destroy(gpr_neb_t result)
 {
+    clear_error();
     if (!result) return;
     destroy_retired(__func__, "neb", result,
                     retire_handle(live_handles().neb, result));

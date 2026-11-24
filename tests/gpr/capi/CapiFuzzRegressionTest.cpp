@@ -26,6 +26,17 @@ extern "C" void gpr_fuzz_regression_zero_force(long, const double*, const int*,
     if (forces) forces[0] = 0.0;
 }
 
+extern "C" void gpr_fuzz_regression_zero_oracle(int n_coords,
+                                                const double* positions,
+                                                double* energy,
+                                                double* gradient, void*)
+{
+    if (!positions || !energy || !gradient) return;
+    *energy = 0.0;
+    for (int i = 0; i < n_coords; ++i)
+        gradient[i] = 0.0;
+}
+
 namespace {
 
 constexpr int kUnrepresentableAtoms = std::numeric_limits<int>::max() / 3 + 1;
@@ -65,6 +76,55 @@ TEST(CapiFuzzRegression, DoubleDestroyAtomsIsAnError)
 
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
     EXPECT_NE(gpr_last_error()[0], '\0');
+}
+
+TEST(CapiFuzzRegression, DestroyNullClearsStaleStatus)
+{
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+
+    gpr_atoms_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_model_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_potential_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_neb_result_destroy(nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+}
+
+TEST(CapiFuzzRegression, DestroyLiveHandleClearsStaleStatus)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_atoms_destroy(atoms);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_model_destroy(model);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    gpr_potential_t potential =
+        gpr_potential_from_force(gpr_fuzz_regression_zero_force, nullptr);
+    ASSERT_NE(potential, nullptr);
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    gpr_potential_destroy(potential);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
 }
 
 TEST(CapiFuzzRegression, DoubleDestroyModelIsAnError)
@@ -114,6 +174,45 @@ TEST(CapiFuzzRegression, PredictAfterDestroyIsAnError)
     EXPECT_EQ(gpr_last_status(), GPR_ERR_NULL_HANDLE);
 }
 
+TEST(CapiFuzzRegression, AccessorsClearStatusOnNullAndSuccess)
+{
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_EQ(gpr_atoms_n_moving(nullptr), 0);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    (void)gpr_model_init(nullptr, nullptr, nullptr);
+    ASSERT_NE(gpr_last_status(), GPR_SUCCESS);
+    EXPECT_EQ(gpr_model_type(model), GPR_MODEL_GP);
+    EXPECT_EQ(gpr_last_status(), GPR_SUCCESS);
+    gpr_model_destroy(model);
+}
+
+TEST(CapiFuzzRegression, GpNebRejectsExtremeCoordinateCounts)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    const double initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    const double final_state[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_GP_OIE;
+
+    EXPECT_EQ(gpr_neb_search_gp(gpr_fuzz_regression_zero_oracle, nullptr, atoms,
+                                nullptr, initial, final_state,
+                                std::numeric_limits<int>::max(), 3, &config),
+              nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_neb_search_gp(gpr_fuzz_regression_zero_oracle, nullptr, atoms,
+                                nullptr, initial, final_state,
+                                std::numeric_limits<int>::min(), 3, &config),
+              nullptr);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+
+    gpr_atoms_destroy(atoms);
+}
+
 #ifdef USE_READCON
 TEST(CapiFuzzRegression, ReadConRejectsNullAtomPointer)
 {
@@ -143,6 +242,35 @@ TEST(CapiFuzzRegression, ReadConRejectsUnrepresentableAtomCount)
     gpr::Coord positions;
     gpr::InputParameters parameters;
 
+    EXPECT_THROW(gpr::io::loadAtomsConfigurationFromFrame(
+                     frame, atoms, positions, parameters),
+                 std::invalid_argument);
+}
+
+TEST(CapiFuzzRegression, ReadConRejectsOutOfRangeAtomFields)
+{
+    readcon::CFrame frame{};
+    frame.num_atoms = 1;
+    readcon::CAtom atom{};
+    atom.x = atom.y = atom.z = 0.0;
+    atom.mass = 1.0;
+    atom.atomic_number =
+        static_cast<uint64_t>(std::numeric_limits<gpr::Index_t>::max()) + 1ULL;
+    atom.atom_id = 0;
+    frame.atoms = &atom;
+    frame.cell[0] = frame.cell[1] = frame.cell[2] = 10.0;
+    frame.angles[0] = frame.angles[1] = frame.angles[2] = 90.0;
+    gpr::AtomsConfiguration atoms;
+    gpr::Coord positions;
+    gpr::InputParameters parameters;
+
+    EXPECT_THROW(gpr::io::loadAtomsConfigurationFromFrame(
+                     frame, atoms, positions, parameters),
+                 std::invalid_argument);
+
+    atom.atomic_number = 1;
+    atom.atom_id =
+        static_cast<uint64_t>(std::numeric_limits<gpr::Index_t>::max()) + 1ULL;
     EXPECT_THROW(gpr::io::loadAtomsConfigurationFromFrame(
                      frame, atoms, positions, parameters),
                  std::invalid_argument);
