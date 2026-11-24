@@ -521,11 +521,28 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     EXPECT_NEAR(fit.objective, dense_evidence,
                 dense_evidence_relative_tolerance *
                     std::max(1.0, std::abs(fit.objective)));
-    // A 1.2e-3 relative evidence perturbation must not fit inside this
-    // independently derived comparison allowance.
-    const double injected_regression = dense_evidence * (1.0 + 1.2e-3);
-    EXPECT_GT(std::abs(injected_regression - dense_evidence),
-              dense_evidence_error_bound);
+    // Drive the production evidence calculation with a small relative jitter
+    // perturbation and confirm the resulting shift exceeds the comparison
+    // bound.
+    {
+        gpr_model_t perturbed_model = gpr_model_create(GPR_MODEL_GP);
+        ASSERT_NE(perturbed_model, nullptr);
+        gpr_model_config_t perturbed_config = config;
+        perturbed_config.jitter_sigma2 = config.jitter_sigma2 * (1.0 + 1.2e-3);
+        ASSERT_EQ(gpr_model_init(perturbed_model, &perturbed_config, atoms),
+                  GPR_SUCCESS);
+        gpr_marginal_likelihood_report_t perturbed_fit;
+        double perturbed_lengthscale = -1.0;
+        ASSERT_EQ(gpr_model_train_marginal_likelihood_checked(
+                      perturbed_model, positions, n_train * n_coords, energies,
+                      n_train, gradients, n_train * n_coords, n_train, n_coords,
+                      &perturbed_fit, &perturbed_lengthscale, 1),
+                  GPR_SUCCESS)
+            << gpr_last_error();
+        EXPECT_GT(std::abs(perturbed_fit.objective - dense_evidence),
+                  dense_evidence_error_bound);
+        gpr_model_destroy(perturbed_model);
+    }
 
     gpr_calibration_report_t loo;
     std::memset(&loo, 0xa5, sizeof loo);
