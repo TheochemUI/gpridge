@@ -574,9 +574,10 @@ test_that("callback status must be a non-missing logical scalar", {
     )
     expect_s3_class(err, "gpridge_error")
     expect_identical(err$status, gpr_constants()$GPR_ERR_ORACLE)
-    expect_match(conditionMessage(err), "non-missing logical")
+  expect_match(conditionMessage(err), "exactly one non-missing logical")
   }
   expect_bad_status(logical())
+  expect_bad_status(c(TRUE, FALSE))
   expect_bad_status(NA)
   expect_bad_status("yes")
 })

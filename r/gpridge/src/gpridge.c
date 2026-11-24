@@ -21,6 +21,9 @@ typedef struct {
 
 static void cb_reset(callback_context_t* cb, SEXP fn)
 {
+    /* A potential owns one context, so a callback that re-enters that same
+     * potential resets the outer invocation's failure state. Keep this
+     * limitation visible until callback state is made invocation-local. */
     cb->fn = fn;
     cb->failed = 0;
     cb->message[0] = '\0';
@@ -119,9 +122,11 @@ static int read_numeric_out(callback_context_t* cb, SEXP res, int n_out,
         return -1;
     }
     ok = list_elt(res, "ok");
-    if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || Rf_length(ok) < 1 ||
+    if (ok == R_NilValue || TYPEOF(ok) != LGLSXP || Rf_length(ok) != 1 ||
         LOGICAL(ok)[0] == NA_LOGICAL) {
-        cb_fail(cb, "callback result 'ok' must be a non-missing logical value");
+        cb_fail(cb,
+                "callback result 'ok' must be exactly one non-missing logical "
+                "value");
         *energy = R_NaN;
         return -1;
     }
@@ -416,7 +421,7 @@ static void callback_context_finalizer(SEXP ext)
     if (TYPEOF(ext) != EXTPTRSXP) return;
     cb = (callback_context_t*)R_ExternalPtrAddr(ext);
     if (cb == NULL) return;
-    Free(cb);
+    R_Free(cb);
     R_ClearExternalPtr(ext);
 }
 
@@ -1942,11 +1947,11 @@ static SEXP gpridge_model_tp_prefactor(SEXP model)
 static SEXP gpridge_potential_from_force(SEXP fn)
 {
     gpr_potential_t pot;
-    callback_context_t* cb = Calloc(1, callback_context_t);
+    callback_context_t* cb = R_Calloc(1, callback_context_t);
     cb_reset(cb, fn);
     pot = gpr_potential_from_force(force_cb, cb);
     if (!pot) {
-        Free(cb);
+        R_Free(cb);
         gpr_r_error(gpr_last_status());
     }
     return wrap_potential(pot, cb, fn);
@@ -1955,12 +1960,12 @@ static SEXP gpridge_potential_from_force(SEXP fn)
 static SEXP gpridge_potential_from_force_with_uncertainty(SEXP fn)
 {
     gpr_potential_t pot;
-    callback_context_t* cb = Calloc(1, callback_context_t);
+    callback_context_t* cb = R_Calloc(1, callback_context_t);
     cb_reset(cb, fn);
     pot = gpr_potential_from_force_with_uncertainty(force_with_uncertainty_cb,
                                                     cb);
     if (!pot) {
-        Free(cb);
+        R_Free(cb);
         gpr_r_error(gpr_last_status());
     }
     return wrap_potential(pot, cb, fn);
