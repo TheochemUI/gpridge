@@ -47,19 +47,23 @@ def _check_build_prerequisites(work, env):
             "Linux wheel metadata builds require patchelf so meson-python can "
             "inspect and rewrite wheel RPATHs"
         )
+    if shutil.which("ninja", path=env.get("PATH")) is None:
+        pytest.fail(
+            "Wheel metadata builds require the ninja executable so meson can "
+            "build the wheel"
+        )
     probe = subprocess.run(
         [
             sys.executable,
             "-c",
             (
                 "import build, json, mesonbuild as meson, mesonpy, nanobind, "
-                "ninja, sys;"
+                "sys;"
                 "print(json.dumps({"
                 "'build': build.__file__,"
                 "'meson': meson.__file__,"
                 "'mesonpy': mesonpy.__file__,"
                 "'nanobind': nanobind.__file__,"
-                "'ninja': ninja.__file__,"
                 "'sys_path': sys.path"
                 "}))"
             ),
@@ -77,7 +81,7 @@ def _check_build_prerequisites(work, env):
     resolved = json.loads(probe.stdout.splitlines()[-1])
     assert str(ROOT) not in resolved["sys_path"]
     interpreter_prefixes = (sys.prefix, sys.exec_prefix, sys.base_prefix)
-    for name in ("build", "meson", "mesonpy", "nanobind", "ninja"):
+    for name in ("build", "meson", "mesonpy", "nanobind"):
         assert _module_path_is_permitted(
             resolved[name], interpreter_prefixes
         ), (
