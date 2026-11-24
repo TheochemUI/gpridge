@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -863,6 +864,26 @@ struct GaussianProcessRegression::ActivePosteriorState {
     KernelOperator::MeanFunction residual_mean;
     KernelOperator::CrossCovarianceFunction residual_cross;
     KernelOperator::MeanHessianPreparation residual_hessian;
+    // True when the residual kernel implements a Hessian. A kernel whose
+    // contraction is the unsupported default is not a refusal: the
+    // Cartesian difference of the dispatched mean remains the derivative.
+    // Written again when a Hessian is requested. The stored posterior is
+    // const, so the deferred probe updates these through that const view.
+    // Copies of the model share this state, so the probe runs once under
+    // residual_hessian_probe_once; the flags are read only after it returns.
+    mutable bool residual_hessian_analytic = false;
+    // The meanHessianVector probe is deferred until a Hessian is requested.
+    // Conditioning must not evaluate chart curvature.
+    bool residual_hessian_probe_pending = false;
+    mutable std::once_flag residual_hessian_probe_once;
+    // A chart without directionalJacobian refuses the product; it is not
+    // left for the Cartesian difference. The kernel and its components fix
+    // this, so it is read from them and never recorded.
+    [[nodiscard]] bool residualCurvatureRefused() const noexcept
+    {
+        return kernel && kernel->meanCurvature() ==
+                             KernelOperator::MeanCurvature::Refused;
+    }
     LaplacePosteriorStamp background;
     double output_mean;
     double output_scale;
@@ -2403,10 +2424,32 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         state.kernel ? makeKernelMean(state.kernel, state.observations.R,
                                       state.posterior.weights())
                      : KernelOperator::MeanFunction{};
-    state.residual_hessian =
-        state.kernel ? makeKernelMeanHessian(state.kernel, state.observations.R,
-                                             state.posterior.weights())
-                     : KernelOperator::MeanHessianPreparation{};
+    state.residual_hessian = {};
+    state.residual_hessian_analytic = false;
+    if (state.kernel) {
+        const auto& training = state.observations.R;
+        const auto& weights = state.posterior.weights();
+        // prepareMeanHessian / prepareMeanHessianVector return an empty
+        // function when the kernel has no closed form. The virtual
+        // meanHessianVector then distinguishes Pullback-style formulas,
+        // which return a product, from the unsupported default.
+        const bool prepared_hessian = static_cast<bool>(
+            state.kernel->prepareMeanHessian(training, weights));
+        const bool prepared_vector =
+            !prepared_hessian &&
+            static_cast<bool>(
+                state.kernel->prepareMeanHessianVector(training, weights));
+        const bool implemented = prepared_hessian || prepared_vector;
+        // Do not call meanHessianVector here. Curvature at a collinear
+        // valence angle is undefined, and conditioning has not asked for a
+        // Hessian.
+        state.residual_hessian_probe_pending =
+            !implemented && training.rows() > 0 && training.cols() > 0 &&
+            weights.size() == training.rows() * (training.cols() + 1);
+        state.residual_hessian_analytic = implemented;
+        state.residual_hessian =
+            makeKernelMeanHessian(state.kernel, training, weights);
+    }
     state.mean_weights.resize(0);
     state.background_mean = {};
     state.background_hessian = {};
@@ -2452,13 +2495,57 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         background = std::make_shared<Sexpat>(std::move(primitive));
     state.background_mean =
         makeKernelMean(background, state.mean_positions, state.mean_weights);
-    state.background_hessian = makeKernelMeanHessian(
-        background, state.mean_positions, state.mean_weights);
+    // An assembled operator refers to this copy of the primitive, and a
+    // composition without a preparation evaluates it at each query.
+    state.background_hessian =
+        [owner = primitive,
+         hessian = makeKernelMeanHessian(background, state.mean_positions,
+                                         state.mean_weights)](
+            const Eigen::VectorXd& position) { return hessian(position); };
     const double constant =
         const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
     state.background_mean_offset = static_cast<double>(
         static_cast<long double>(y_mean_) +
         constant * state.mean_weights.head(count).cast<long double>().sum());
+}
+
+void GaussianProcessRegression::resolveResidualHessianProbe(
+    const ActivePosteriorState& state)
+{
+    if (!state.residual_hessian_probe_pending || !state.kernel) return;
+    std::call_once(state.residual_hessian_probe_once, [&state] {
+        const auto& training = state.observations.R;
+        const auto& weights = state.posterior.weights();
+        if (training.rows() <= 0 || training.cols() <= 0 ||
+            weights.size() != training.rows() * (training.cols() + 1))
+            return;
+        // The kernel and its components report a chart's capability, so
+        // a chart nested in a sum or a conditioning is seen as well as one
+        // at the top. A chart that cannot supply curvature refuses the
+        // product instead of falling through to a four-point difference.
+        switch (state.kernel->meanCurvature()) {
+            case KernelOperator::MeanCurvature::Refused:
+                state.residual_hessian_analytic = false;
+                return;
+            case KernelOperator::MeanCurvature::Exact:
+                state.residual_hessian_analytic = true;
+                return;
+            case KernelOperator::MeanCurvature::Unknown:
+                break;
+        }
+        try {
+            Eigen::VectorXd probe;
+            Eigen::VectorXd axis = Eigen::VectorXd::Zero(training.cols());
+            axis(0) = 1.0;
+            state.residual_hessian_analytic = state.kernel->meanHessianVector(
+                training, weights, training.row(0).transpose(), axis, probe);
+        } catch (const geometry::UndefinedInternalCoordinate&) {
+            // A formula that is undefined at this row is implemented. The
+            // row says nothing about a query, which is judged where it is
+            // contracted.
+            state.residual_hessian_analytic = true;
+        }
+    });
 }
 
 GaussianProcessRegression::MeanHessianAction
@@ -2475,26 +2562,53 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
         active_posterior_->background_hessian) {
         requireActivePosteriorBackground();
+        resolveResidualHessianProbe(*active_posterior_);
+        if (active_posterior_->residualCurvatureRefused()) {
+            return
+                [](const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
+                    (void)direction;
+                    action.resize(0);
+                    return false;
+                };
+        }
         const auto& state = *active_posterior_;
         auto background = state.background_hessian(R.row(0).transpose());
         auto residual = state.residual_hessian
                             ? state.residual_hessian(R.row(0).transpose())
                             : MeanHessianAction{};
-        if (background && (!state.kernel || residual)) {
+        // A residual kernel with no analytic Hessian is left unprepared,
+        // so the dispatched difference remains the derivative. A chart
+        // that lacks directionalJacobian is not that kernel: it refused
+        // above.
+        if (background && (!state.kernel || state.residual_hessian_analytic) &&
+            (!state.kernel || residual)) {
             prepared = [background = std::move(background),
                         residual = std::move(residual),
                         dof = R.cols()](const Eigen::VectorXd& direction,
                                         Eigen::VectorXd& action) {
                 if (direction.size() != dof || !direction.allFinite() ||
-                    !background(direction, action) || action.size() != dof)
+                    !background(direction, action) || action.size() != dof) {
+                    action.resize(0);
                     return false;
+                }
                 if (residual) {
                     Eigen::VectorXd term;
-                    if (!residual(direction, term) || term.size() != dof)
+                    bool contracted = false;
+                    try {
+                        contracted = residual(direction, term);
+                    } catch (const geometry::UndefinedInternalCoordinate&) {
+                    }
+                    if (!contracted || term.size() != dof) {
+                        action.resize(0);
                         return false;
+                    }
                     action += term;
                 }
-                return action.allFinite();
+                if (!action.allFinite()) {
+                    action.resize(0);
+                    return false;
+                }
+                return true;
             };
             add_physical_prior = true;
         }
@@ -2520,8 +2634,14 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             auto kernel = primitive->assembledOperator();
             if (!kernel)
                 kernel = std::make_shared<Sexpat>(std::move(primitive));
-            prepared = makeKernelMeanHessian(kernel, positions,
-                                             weights)(R.row(0).transpose());
+            auto action = makeKernelMeanHessian(kernel, positions,
+                                                weights)(R.row(0).transpose());
+            if (action)
+                prepared = [owner = primitive, action = std::move(action)](
+                               const Eigen::VectorXd& direction,
+                               Eigen::VectorXd& result) {
+                    return action(direction, result);
+                };
             add_physical_prior = static_cast<bool>(prepared);
         }
     }
@@ -2553,7 +2673,8 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
         if (direction.size() != R.cols() || !direction.allFinite())
             return false;
-        if (prepared && prepared(direction, action)) return true;
+        // A prepared exact action that refuses is not replaced by a stencil.
+        if (prepared) return prepared(direction, action);
         return calculateMeanHessianVectorDispatched(R, direction, action);
     };
 }
@@ -2562,6 +2683,55 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)
 {
+    // calculatePotentialDispatched returns the random-feature mean on these
+    // arms before any uncertainty-mode arm, so the Hessian takes this route
+    // first; its Hessian is exact in the features and the descriptor.
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        rff_model_.isBuilt() &&
+        (rff_replaces_exact_ ||
+         (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
+          rff_features_ > 0))) {
+        hessian_vector.resize(0);
+        if (R.rows() != 1 || R.cols() != direction.size() || !R.allFinite() ||
+            !direction.allFinite() || !sexpat_cov_func)
+            return false;
+        if (direction.norm() == 0.0) {
+            hessian_vector = Eigen::VectorXd::Zero(direction.size());
+            return true;
+        }
+        if (!rff_model_.meanHessianVector(R.row(0).transpose(), direction,
+                                          hessian_vector))
+            return false;
+        if (rff_standardized_targets_ && std::isfinite(y_scale_) &&
+            y_scale_ > 0.0)
+            hessian_vector *= y_scale_;
+        if (ffPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                ff_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (zblPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        return hessian_vector.allFinite();
+    }
+    // Laplace, SVGD, and BMA predictive means are factor mixtures, including
+    // when an HSSVD factor of the MAP mean is also available. A mixture that
+    // refuses is not replaced by the stencil below.
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+         uncertainty_mode_ == UncertaintyMode::SVGD ||
+         uncertainty_mode_ == UncertaintyMode::BMA)) {
+        const auto mixture = uncertainty_mode_ == UncertaintyMode::LAPLACE
+                                 ? calculateLaplaceMixtureMeanHessianVector(
+                                       R, direction, hessian_vector)
+                             : uncertainty_mode_ == UncertaintyMode::SVGD
+                                 ? calculateSvgdMixtureMeanHessianVector(
+                                       R, direction, hessian_vector)
+                                 : calculateBmaMixtureMeanHessianVector(
+                                       R, direction, hessian_vector);
+        if (mixture == MixtureMeanHessianStatus::Computed)
+            return hessian_vector.allFinite();
+        if (mixture == MixtureMeanHessianStatus::Refused) return false;
+    }
     if (!atomic_environment_model_ && !active_posterior_ &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return true;
@@ -2588,21 +2758,26 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         const Eigen::Index count = a.size() / (R.cols() + 1);
         const Coord training = R_matrix.topRows(count).leftCols(R.cols());
         const Eigen::VectorXd weights = y_scale_ * unpermuteTrainingVector(a);
-        if (sexpat_cov_func->meanHessianVector(training, weights,
-                                               R.row(0).transpose(), direction,
-                                               hessian_vector)) {
-            if (ffPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    ff_prior_mean_->hessianPairs(R.row(0)), direction);
-            else if (zblPriorMeanActive())
-                hessian_vector += priors::applyPriorHessianPairs(
-                    zbl_prior_mean_->hessianPairs(R.row(0)), direction);
-            return hessian_vector.allFinite();
-        }
+        if (!sexpat_cov_func->meanHessianVector(training, weights,
+                                                R.row(0).transpose(), direction,
+                                                hessian_vector))
+            return false;
+        if (ffPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                ff_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (zblPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+        return hessian_vector.allFinite();
     }
     if (!atomic_environment_model_ && active_posterior_ &&
         active_posterior_->mean_weights.size() > 0) {
         requireActivePosteriorBackground();
+        resolveResidualHessianProbe(*active_posterior_);
+        if (active_posterior_->residualCurvatureRefused()) {
+            hessian_vector.resize(0);
+            return false;
+        }
         const auto& state = *active_posterior_;
         const auto residual_action =
             state.residual_hessian
@@ -2613,9 +2788,22 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 ? state.background_hessian(R.row(0).transpose())
                 : MeanHessianAction{};
         Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
-        if ((!state.kernel ||
-             (residual_action && residual_action(direction, residual))) &&
-            background_action && background_action(direction, hessian_vector)) {
+        // Only an implemented contraction that then fails is a refusal.
+        // The default kernel Hessian is unsupported, not a failed formula.
+        const bool exact_ready =
+            (!state.kernel || state.residual_hessian_analytic) &&
+            (static_cast<bool>(state.kernel) ||
+             static_cast<bool>(state.residual_hessian) ||
+             static_cast<bool>(state.background_hessian));
+        bool residual_ready = !state.kernel;
+        if (state.kernel && residual_action) {
+            try {
+                residual_ready = residual_action(direction, residual);
+            } catch (const geometry::UndefinedInternalCoordinate&) {
+            }
+        }
+        if (residual_ready && background_action &&
+            background_action(direction, hessian_vector)) {
             hessian_vector += residual;
             if (ffPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(
@@ -2624,6 +2812,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                 hessian_vector += priors::applyPriorHessianPairs(
                     zbl_prior_mean_->hessianPairs(R.row(0)), direction);
             return hessian_vector.allFinite();
+        }
+        if (exact_ready) {
+            hessian_vector.resize(0);
+            return false;
         }
     }
     const Eigen::VectorXd unit = direction / norm;
@@ -2671,6 +2863,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         }
     }
     if (!std::isfinite(inverse_step_scale)) return false;
+    // Laplace, SVGD, and BMA already returned above, including a failed
+    // mixture whose MAP mean has a pair-kernel product. What remains is a
+    // mean with no analytic Hessian: an active-posterior residual, an
+    // atomic environment, or a gradient-only arc model.
     const double step = std::pow(std::numeric_limits<double>::epsilon(), 0.2) /
                         (inverse_step_scale > 0.0 ? inverse_step_scale : 1.0);
     Observation stencil;

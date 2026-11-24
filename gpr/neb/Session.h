@@ -2511,8 +2511,9 @@ struct ActiveLearningSession {
     }
 
     /// Adaptive pruning: drop training observations whose removal moves
-    /// the posterior energy at every band point by less than the
-    /// likelihood noise. The influence is the exact block downdate
+    /// the posterior energy and every Cartesian force at every band
+    /// point by less than the likelihood noise. The influence is the
+    /// exact block downdate
     /// (see ~GaussianProcessRegression::observationBandInfluence~ and
     /// scripts/derive_adaptive_pruning_influence.py), so the threshold
     /// is a unit comparison against noise rather than a tuned constant:

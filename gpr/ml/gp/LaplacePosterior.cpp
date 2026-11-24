@@ -1150,4 +1150,198 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     image1.G = variance_out.G;
 }
 
+bool GaussianProcessRegression::disableLaplaceFactorsForTesting()
+{
+    if (!ensureLaplacePosterior() || !laplace_posterior_) return false;
+    for (auto& factor: laplace_posterior_->factors)
+        factor.valid = false;
+    return true;
+}
+
+GaussianProcessRegression::MixtureMeanHessianStatus
+GaussianProcessRegression::calculateLaplaceMixtureMeanHessianVector(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector)
+{
+    hessian_vector.resize(0);
+    const Eigen::Index dof = R.cols();
+    if (uncertainty_mode_ != UncertaintyMode::LAPLACE ||
+        atomic_environment_model_ || active_posterior_ ||
+        sexpat_cov_func == nullptr || R.rows() != 1 ||
+        direction.size() != dof || dof <= 0 || !R.allFinite() ||
+        !direction.allFinite())
+        return MixtureMeanHessianStatus::NotApplicable;
+    if (!ensureLaplacePosterior() || !laplace_posterior_ ||
+        !laplace_posterior_->valid)
+        return calculateMapFallbackMeanHessianVector(R, direction,
+                                                     hessian_vector);
+    // The block assembly and the alpha-K contraction are the same mean.
+    // Both are differentiated here; a factor that cannot be contracted
+    // refuses instead of falling through to a difference.
+    return contractFactorMixtureMeanHessian(*laplace_posterior_, R, direction,
+                                            hessian_vector);
+}
+
+bool GaussianProcessRegression::kernelMixtureComponentHessian(
+    const Eigen::VectorXd& alpha, const Eigen::VectorXd& position,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& action) const
+{
+    action.resize(0);
+    const Eigen::Index dof = position.size();
+    if (sexpat_cov_func == nullptr || direction.size() != dof || dof <= 0 ||
+        !position.allFinite() || !direction.allFinite() || !alpha.allFinite())
+        return false;
+    const Eigen::Index molecular =
+        3 * static_cast<Eigen::Index>(
+                sexpat_cov_func->getConfInfo().atoms_mov.type.size());
+    if (dof != molecular) return false;
+    const detail::ObservationChannelLayout layout(R_indices);
+    if (!layout.valid() || layout.rowsPerChannel() <= 0) return false;
+    if (R_matrix.cols() < dof || alpha.size() != R_matrix.rows() ||
+        !layout.repeatsCoordinates(R_matrix, dof))
+        return false;
+    const Eigen::Index n = layout.rowsPerChannel();
+    const Coord training = R_matrix.topRows(n).leftCols(dof);
+    const Eigen::VectorXd* weights = &alpha;
+    Eigen::VectorXd embedded;
+    if (!layout.completeCartesian(dof)) {
+        embedded = Eigen::VectorXd::Zero(n * (dof + 1));
+        Eigen::Index covered = 0;
+        for (Eigen::Index channel = 0; channel <= dof; ++channel) {
+            const auto block = layout.block(static_cast<Index_t>(channel));
+            if (block.count == 0) continue;
+            if (block.count != n || block.start < 0 ||
+                block.start + n > alpha.size())
+                return false;
+            embedded.segment(channel * n, n) = alpha.segment(block.start, n);
+            covered += n;
+        }
+        if (covered != alpha.size()) return false;
+        weights = &embedded;
+    } else if (alpha.size() != n * (dof + 1)) {
+        return false;
+    }
+    return sexpat_cov_func->meanHessianVector(training, *weights, position,
+                                              direction, action) &&
+           action.size() == dof && action.allFinite();
+}
+
+bool GaussianProcessRegression::finishMixtureMeanHessian(
+    Eigen::VectorXd sum, const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector) const
+{
+    if (std::isfinite(y_scale_)) sum *= y_scale_;
+    hessian_vector = std::move(sum);
+    if (ffPriorMeanActive())
+        hessian_vector += priors::applyPriorHessianPairs(
+            ff_prior_mean_->hessianPairs(R.row(0)), direction);
+    else if (zblPriorMeanActive())
+        hessian_vector += priors::applyPriorHessianPairs(
+            zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+    return hessian_vector.size() == direction.size() &&
+           hessian_vector.allFinite();
+}
+
+GaussianProcessRegression::MixtureMeanHessianStatus
+GaussianProcessRegression::contractFactorMixtureMeanHessian(
+    const LaplacePosteriorState& state, const Coord& R,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector)
+{
+    hessian_vector.resize(0);
+    const Eigen::Index dof = R.cols();
+    if (!state.valid || sexpat_cov_func == nullptr || R.rows() != 1 ||
+        direction.size() != dof || dof <= 0 || !R.allFinite() ||
+        !direction.allFinite())
+        return MixtureMeanHessianStatus::Refused;
+
+    const Eigen::VectorXd position = R.row(0).transpose();
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
+    Eigen::VectorXd sum = Eigen::VectorXd::Zero(dof);
+    int local_status = 0;
+    const int mpi_size = state.signature.mpi_size;
+    const int mpi_rank = state.signature.mpi_rank;
+    for (std::size_t k = 0; k < state.factors.size(); ++k) {
+        const auto& factor = state.factors[k];
+        if (!factor.valid || !(factor.weight > 0.0)) continue;
+        if (mpi_size > 1 && static_cast<int>(k % static_cast<std::size_t>(
+                                                     mpi_size)) != mpi_rank)
+            continue;
+        if (factor.theta.size() < 2) {
+            local_status = 2;
+            break;
+        }
+        guard.applyTheta(factor.theta);
+        Eigen::VectorXd action;
+        if (!kernelMixtureComponentHessian(factor.alpha, position, direction,
+                                           action)) {
+            local_status = 2;
+            break;
+        }
+        sum.noalias() += factor.weight * action;
+        local_status = 1;
+    }
+
+    int status = local_status;
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_size > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, &status, 1, MPI_INT, MPI_MAX,
+                      mpiContext().comm);
+    }
+#endif
+    if (status != 1) return MixtureMeanHessianStatus::Refused;
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_size > 1) {
+        if (sum.size() > std::numeric_limits<int>::max())
+            return MixtureMeanHessianStatus::Refused;
+        backend().ordered_sum_bcast(sum.data(), static_cast<int>(sum.size()));
+    }
+#endif
+    if (!finishMixtureMeanHessian(std::move(sum), R, direction, hessian_vector))
+        return MixtureMeanHessianStatus::Refused;
+    return MixtureMeanHessianStatus::Computed;
+}
+
+GaussianProcessRegression::MixtureMeanHessianStatus
+GaussianProcessRegression::calculateMapFallbackMeanHessianVector(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector)
+{
+    hessian_vector.resize(0);
+    // The stable-basis and random-feature means are not this contraction.
+    // Each has an exact product later in the dispatcher. The descriptor
+    // form of the pair kernel is the same mean, so it is contracted here
+    // with the pair formula; its prepared product is not always available.
+    const bool stable_basis =
+        use_hssvd_backend_ && hssvd_basis_valid_ &&
+        hssvd_basis_.numObs() == energy_and_gradient.size() &&
+        hssvd_p_.size() > 0 && hssvd_mean_feat_.size() > 0;
+    if (stable_basis || (rff_replaces_exact_ && rff_model_.isBuilt()))
+        return MixtureMeanHessianStatus::NotApplicable;
+
+    const auto& positions = full_fit_observations_.R;
+#ifdef GPR_LINALG_KOKKOS
+    materializeDeviceAlpha();
+#endif
+    const Eigen::VectorXd alpha = unpermuteTrainingVector(a);
+    if (sexpat_cov_func == nullptr || positions.rows() <= 0 ||
+        positions.cols() != R.cols() ||
+        alpha.size() != positions.rows() * (R.cols() + 1) ||
+        !alpha.allFinite() || !std::isfinite(y_scale_))
+        return MixtureMeanHessianStatus::NotApplicable;
+
+    Eigen::VectorXd action;
+    if (!sexpat_cov_func->meanHessianVector(
+            positions, alpha, R.row(0).transpose(), direction, action) ||
+        action.size() != direction.size()) {
+        // The kernel declined the formula. The Cartesian stencil is then
+        // the derivative of this mean, as it is in MAP mode.
+        return MixtureMeanHessianStatus::NotApplicable;
+    }
+    if (!finishMixtureMeanHessian(std::move(action), R, direction,
+                                  hessian_vector))
+        return MixtureMeanHessianStatus::Refused;
+    return MixtureMeanHessianStatus::Computed;
+}
+
 }  // namespace gpr
