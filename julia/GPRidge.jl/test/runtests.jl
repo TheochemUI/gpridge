@@ -634,6 +634,69 @@ end
     @test occursin("boom in pot", err_pot.message)
 end
 
+@testset "oracle callback errors outrank a later C status" begin
+    atoms = atoms_simple(2)
+    start = [0.0, 0.0, 0.0, 2.7, 0.0, 0.0]
+    stop = [0.0, 0.0, 0.0, 3.2, 0.0, 0.0]
+    box = [8.0, 0.0, 0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 8.0]
+
+    # The callback's own library call is refused, which leaves
+    # GPR_ERR_INVALID_ARG as the thread's last status. The callback then fails
+    # on its third call, after the search has taken its first steps.
+    function leave_invalid_arg()
+        refused = try
+            neb_search(x -> (0.0, x), [0.0, 0.0], [1.0, 0.0]; n_images=0, mode=NEB_STANDARD)
+            nothing
+        catch caught
+            caught
+        end
+        refused isa GPRidgeError && refused.status == GPR_ERR_INVALID_ARG ||
+            error("the refused call did not leave GPR_ERR_INVALID_ARG")
+    end
+    function failing(result)
+        calls = Ref(0)
+        return (args...) -> begin
+            calls[] += 1
+            if calls[] >= 3
+                leave_invalid_arg()
+                error("boom after the first calls")
+            end
+            return result(args...)
+        end
+    end
+    failing_oracle() = failing(x -> (0.5 * sum(abs2, x), x))
+    failing_force() = failing((pos, _z) -> (0.5 * sum(abs2, pos), -pos))
+
+    function oracle_error(call)
+        return try
+            call()
+            nothing
+        catch caught
+            caught
+        end
+    end
+    function check_oracle_error(err)
+        @test err isa GPRidgeError
+        @test err.status == GPR_ERR_ORACLE
+        @test err.status_name == "GPR_ERR_ORACLE"
+        @test occursin("boom after the first calls", err.message)
+    end
+
+    check_oracle_error(oracle_error(() -> neb_search(
+        failing_oracle(), [0.0, 0.0, 0.0], [1.0, 0.0, 0.0];
+        n_images=3, mode=NEB_GP_OIE, verbose=0)))
+    check_oracle_error(oracle_error(() -> neb_search_gp(
+        failing_oracle(), atoms, start, stop; n_images=3, verbose=0)))
+    check_oracle_error(oracle_error(() -> ocineb_search(
+        failing_oracle(), atoms, start, stop; n_images=3, verbose=0)))
+    check_oracle_error(oracle_error(() -> neb_search_potential(
+        potential_from_force(failing_force()), [29, 29], box, start, stop;
+        n_images=3)))
+    check_oracle_error(oracle_error(() -> neb_search_gp_potential(
+        potential_from_force(failing_force()), atoms, start, stop;
+        n_images=3, box=box)))
+end
+
 @testset "runtime library relocation" begin
     src_lib = GPRidge.library_path()
     src_dir = dirname(src_lib)
