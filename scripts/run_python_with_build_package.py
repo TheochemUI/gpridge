@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,7 +90,13 @@ def main() -> int:
             for item in src_pkg.iterdir():
                 if item.name == "__pycache__":
                     continue
-                (stage_pkg / item.name).symlink_to(item)
+                if item.name == "__init__.py":
+                    # Copy __init__.py rather than symlinking so root conftest.py
+                    # does not mistake this staged build tree for the source tree
+                    # when an older wheel is also installed in site-packages.
+                    shutil.copy2(item, stage_pkg / item.name)
+                else:
+                    (stage_pkg / item.name).symlink_to(item)
             (stage_pkg / built_core.name).symlink_to(built_core)
             _prepend_env_path(env, "PYTHONPATH", [Path(stage_root)])
             completed = subprocess.run(cmd, env=env)
