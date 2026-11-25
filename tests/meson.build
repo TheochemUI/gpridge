@@ -792,6 +792,17 @@ test(
     ],
 )
 
+# New virtuals inserted before covarianceBlock reinterpret every later vtable
+# slot for callers compiled against the public 1.17 header.
+test(
+    'test_kernel_operator_vtable_layout',
+    find_program('python3'),
+    args: [
+        meson.project_source_root() / 'scripts' / 'check_kernel_operator_vtable.py',
+        meson.project_source_root() / 'gpr' / 'covariance_functions' / 'KernelOperator.h',
+    ],
+)
+
 # The declarative catalogue is the cross-surface contract for every TOML
 # option.  Keep it in sync with the canonical Cap'n Proto schema and CLI
 # reference before a binding adds another projection.
@@ -1021,10 +1032,6 @@ test_array = [  #
         files('gpr/covariance_functions/ManifoldEnergyForceKernelTest.cpp'),
     ],
     ['test_matern52', files('gpr/covariance_functions/Matern52Test.cpp')],
-    [
-        'test_radial_mean_hessian',
-        files('gpr/covariance_functions/RadialMeanHessianTest.cpp'),
-    ],
     [
         'test_kernel_block_audit',
         files('gpr/covariance_functions/KernelBlockAuditTest.cpp'),
@@ -3037,25 +3044,6 @@ if get_option('with_fuzzers')
             link_language: 'cpp',
         )
     endif
-endif
-
-# SymPy proves the radial mean-Hessian identities. The check belongs to
-# the test suite: -Dwith_tests=false does not import the module.
-if get_option('with_tests')
-    python_with_sympy = import('python').find_installation(
-        'python3',
-        modules: ['sympy'],
-        required: true,
-    )
-    test(
-        'test_radial_mean_hessian_derivation',
-        python_with_sympy,
-        args: [
-            meson.project_source_root() / 'scripts' / 'derive_radial_mean_hessian.py',
-            '--check',
-        ],
-        timeout: 300,
-    )
 endif
 
 # The public forwarding headers under include/gpr_optim are never compiled by

@@ -17328,12 +17328,6 @@ public:
                 [](const Eigen::VectorXd&, Eigen::VectorXd&) { return false; };
         };
     }
-
-    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
-    {
-        return [](const Eigen::VectorXd&, Eigen::MatrixXd&) { return false; };
-    }
 };
 
 // The preparation exists, so the kernel is exact, but the query yields no
@@ -17346,12 +17340,6 @@ public:
         const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
     {
         return [](const Eigen::VectorXd&) -> HessianAction { return {}; };
-    }
-
-    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd&, const Eigen::VectorXd&) const override
-    {
-        return [](const Eigen::VectorXd&, Eigen::MatrixXd&) { return false; };
     }
 };
 

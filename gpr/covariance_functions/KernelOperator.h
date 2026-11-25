@@ -53,16 +53,6 @@ public:
         return {};
     }
 
-    /// @brief Dense Hessian of the fitted mean at one query.
-    ///
-    /// Assembled without one Hessian action per column. An empty function
-    /// requests the columns of the prepared Hessian action.
-    [[nodiscard]] virtual MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd&, const Eigen::VectorXd&) const
-    {
-        return {};
-    }
-
     /// Immutable observation functionals for a fixed right operand. Query
     /// geometries are evaluated afresh; an empty function requests fallback.
     [[nodiscard]] virtual CrossCovarianceFunction prepareCrossCovariance(
@@ -222,10 +212,6 @@ public:
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
 
-    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
-
     [[nodiscard]] MeanFunction prepareMean(
         const Eigen::MatrixXd& training,
         const Eigen::VectorXd& weights) const override;
@@ -278,19 +264,6 @@ public:
 
     [[nodiscard]] JointCovarianceTileFunction prepareJointCovarianceTiles(
         const Eigen::MatrixXd& positions) const override;
-
-    /// @brief Affine-chart mean Hessian, prepared once on the training chart.
-    ///
-    /// Other charts return empty and take meanHessianVector.
-    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
-    [[nodiscard]] MeanHessianFunction prepareMeanHessianVector(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
-    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
@@ -439,14 +412,6 @@ public:
     {
         return MeanCurvature::Exact;
     }
-
-    /// @brief Dense Sexpat mean Hessian from two GEMMs and the pair blocks.
-    ///
-    /// The products run over the training rows in long double, the 3x3 pair
-    /// blocks are added, then the action's translation frame is applied.
-    [[nodiscard]] MeanHessianMatrixFunction prepareMeanHessianMatrix(
-        const Eigen::MatrixXd& training,
-        const Eigen::VectorXd& weights) const override;
 
     [[nodiscard]] bool meanHessianVector(
         const Coord& training, const Eigen::VectorXd& weights,
