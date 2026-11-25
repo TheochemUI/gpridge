@@ -40,7 +40,24 @@ _KNOWN_LICENSES = {
     "blas": "BSD-3-Clause",
     "benchmark": "Apache-2.0",
     "vesin": "BSD-3-Clause",
+    "ira": "BSD-3-Clause",
+    "tomlplusplus": "MIT",
+    "rgsaddle-headers": "MIT",
+    "gpulite": "MIT",
+    "eindir-core": "MIT",
+    "rgsaddle": "MIT",
+    "dlpk": "Apache-2.0",
 }
+_STATIC_COMPONENTS = (
+    ("ira", "1.0.0"),
+    ("tomlplusplus", "3.4.0"),
+    ("rgsaddle-headers", "0.1.0"),
+    ("gpulite", "1.1.1"),
+    ("Eigen3", "3.4.0"),
+    ("eindir-core", "0.6.0"),
+    ("rgsaddle", "0.1.0"),
+    ("dlpk", "0.1.5"),
+)
 
 
 def dependency_license(dependency: dict[str, Any]) -> str:
@@ -633,6 +650,29 @@ def collect_components(
     return components
 
 
+def static_components(source_root: Path, existing: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Inventory vendored headers and Cargo crates that static archives embed."""
+    if not (source_root / "subprojects").is_dir():
+        return []
+    names = {str(item["name"]).lower() for item in existing}
+    components: list[dict[str, Any]] = []
+    for name, version in _STATIC_COMPONENTS:
+        if name.lower() in names:
+            continue
+        components.append(
+            {
+                "name": name,
+                "version": version,
+                "purl": f"pkg:generic/{name}@{version}",
+                "license": dependency_license({"name": name}),
+                "files": [],
+                "header_only": True,
+                "origin": "in-tree",
+            }
+        )
+    return components
+
+
 def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "bom-ref": item["purl"],
@@ -1071,6 +1111,8 @@ def main() -> None:
             for extra in components_from_manifest(manifest, root, build_root):
                 by_name[extra["name"]] = extra
             components = [by_name[name] for name in sorted(by_name)]
+        components.extend(static_components(root, components))
+        components.sort(key=lambda item: item["name"].lower())
     except InTreeArtifactMissing as exc:
         raise SystemExit(str(exc)) from exc
     source_digest_value, source_scope = source_digest(root)
