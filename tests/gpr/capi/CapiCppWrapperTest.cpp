@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <type_traits>
 #include <vector>
@@ -487,6 +488,14 @@ TEST(CapiCppWrapper, DerivativesAndPrefactorsOnLjDimer)
         capi::htst_half_from_hessian(H, x0, capi::HtstKind::Minimum);
     EXPECT_EQ(surrogate.info.n_modes, 1);
     EXPECT_EQ(surrogate.info.n_projected, 5);
+    // A caller's Hessian measures every vibrational mode; the flags follow
+    // the order of the frequencies.
+    ASSERT_EQ(surrogate.measured.size(), x0.size());
+    EXPECT_EQ(surrogate.info.n_measured, 1);
+    EXPECT_EQ(
+        std::count(surrogate.measured.begin(), surrogate.measured.end(), 1),
+        surrogate.info.n_measured);
+    EXPECT_EQ(surrogate.measured.front(), 1);
     auto measured_options = capi::htst_options_defaults();
     measured_options.mode = GPR_HTST_MEASURED;
     capi::LjParams lj{2, 1.0, 1.0};
