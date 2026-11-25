@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp`.
-The page lists 285 flags.
+The page lists 286 flags.
 
 ## Build and invoke
 
@@ -210,6 +210,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-learn-noise <bool>` | bool | `false` | Learn the likelihood noise as a hyperparameter (NLML objective only). |
 | `--gp-output-scale-floor <bool>` | bool | `false` | Floor the output standardization scale at the energy the gradient data imply, so a near-flat energy target does not amplify the standardized gradients. Raises a collapsing scale only. |
 | `--gp-no-output-norm <bool>` | bool | `false` | Disable output (energy/force target) normalization. |
+| `--gp-rigid-null-deflation <bool>` | bool | `false` | Deflate per-geometry rigid-motion nullspace modes from the free-system kernel before factorization. |
 | `--gp-virtual-obs <bool>` | bool | `false` | Enable conditioning-only virtual observations at internal-trust clip points. |
 | `--gp-virtual-obs-noise <sigma>` | float | `0.04` | Heteroscedastic noise tag for virtual observations. |
 | `--gp-drift-budget <bool>` | bool | `true` | Anchored cumulative drift budget in the inner loop; false leaves the kernel-support bound and per-step certifier as the only inner trust gates. |
