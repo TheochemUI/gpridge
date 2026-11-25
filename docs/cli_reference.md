@@ -380,10 +380,11 @@ When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-
 ### Cartesian validation stencil
 
 `--oracle-stencil` and `--oracle-stencil-step` are accepted by both drivers.
-The stencil is a central-difference measurement set of `6N + 1` Cartesian positions for `N` atoms (the centre is reused when it was already measured), with each position evaluated by the oracle and shared out over the MPI ranks.
+The stencil is a central-difference measurement set along the vibrational directions of the saddle, the complement of mass-weighted rigid translation and rotation: `2(3N - 6) + 1` positions for `N` free atoms, with `3N - 5` directions for a linear molecule, `3N - 3` in a periodic cell, and, when atoms are frozen, every moving coordinate in `gprn` and every coordinate in `gprd` (the centre is reused when it was already measured). Each position is evaluated by the oracle and shared out over the MPI ranks.
+The vibrational eigenvalues and the stencil resolution read only the measured directions; the rigid columns of the written Cartesian Hessian follow from invariance about the centre gradient.
 In `gprn`, its calls count towards `Oracle calls (with validation)` and are excluded from `Oracle calls (to convergence)`.
 In `gprd`, the `Cartesian validation stencil` line reports the validation calls and wall time separately from `Oracle calls (dimer total)`.
-The JSON file keeps the unprojected gradients in eV/Angstrom.
+The JSON file keeps the unprojected gradients in eV/Angstrom. Schema 3 adds `directions`, one Cartesian row per displaced direction; a stencil along every coordinate is still written as schema 1, and readers accept schemas 1, 2 and 3.
 `scripts/validate_saddle.py --oracle-stencil FILE` reads the file without loading a model or making further oracle calls; the stencil supplies the geometry, species and cell, and `--displacement` must equal `--oracle-stencil-step`.
 Basin descents with `--irc-step` need a live model because they request positions outside the measured stencil.
 

@@ -85,8 +85,8 @@ setter comment says the independent validation reports such modes as
 unresolved at the same value. An escape doubles its measured displacement
 along the negative mode while the measured energy keeps falling.
 
-With =--oracle-stencil=, =gprd= reads the complete Cartesian stencil it
-measures at a converged midpoint as the validation reads it: the mass-weighted
+With =--oracle-stencil=, =gprd= reads the stencil it measures along the
+vibrational directions of a converged midpoint as the validation reads it: the mass-weighted
 Hessian on the vibrational complement, signed against the norm of its
 antisymmetric part, with every weak mode refined by four more gradients. A
 midpoint that this stencil shows to be a higher-order saddle is not reported.

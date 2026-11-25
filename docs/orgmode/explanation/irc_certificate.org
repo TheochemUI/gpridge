@@ -56,14 +56,28 @@ gives the limits of this claim.
 A force below tolerance does not give the number of downhill directions.
 The index check measures the Hessian \(H\) of the oracle by central
 differences of the gradient with step \(h\) (0.01 Angstrom by default,
-=--oracle-stencil-step=), which costs two gradient calls per Cartesian
-coordinate. It restricts \(H\) to the vibrational complement of rigid
-translation and rotation, in mass-weighted coordinates.
+=--oracle-stencil-step=). It restricts \(H\) to the vibrational complement
+of rigid translation and rotation, in mass-weighted coordinates, and only
+that complement is displaced: two gradient calls along each column of an
+orthonormal Cartesian basis \(B\) of \(\ker(R^\top M)\), with \(R\) the
+rigid motions and \(M\) the masses. That is \(2(3N-6)\) calls for \(N\) free
+atoms, \(2(3N-5)\) for a linear molecule and \(2(3N-3)\) in a periodic cell,
+where rotations are not symmetries. Frozen atoms anchor every rigid motion
+and never move, so each moving coordinate is displaced instead. The
+mass-weighted vibrational modes \(Q\) satisfy \(M^{-1/2}Q=BC\) with
+\(C=B^\top M^{-1/2}Q\), so \(Q^\top M^{-1/2}HM^{-1/2}Q=C^\top(B^\top HB)C\) reads
+only the measured columns \(HB\) and assumes nothing of the oracle. Only
+consumers of a full Cartesian Hessian read the rigid columns, which follow
+from invariance about the centre gradient \(g\): a translation has zero
+action and a rotation \(\omega\) about the centroid acts as
+\(\omega\times g\).
 
 The finite-difference matrix is not exactly symmetric, and its asymmetry
 measures the error of the stencil. Let \(A=\tfrac12(\tilde H-\tilde H^\top)\)
-be the antisymmetric part of the raw matrix and
-\(\varepsilon=\lVert A\rVert_2\) its spectral norm. An eigenvalue
+be the antisymmetric part of the raw mass-weighted matrix and
+\(\varepsilon=\lVert A\rVert_2\) its spectral norm, taken on the block the
+eigenvalues come from, \(Q^\top AQ\), when the rigid columns were not
+measured. An eigenvalue
 \(\lambda\) of the symmetrized matrix counts as negative when
 \(\lambda<-\varepsilon\) and as unresolved when \(\lvert\lambda\rvert\le\varepsilon\).
 The saddle is first order when exactly one eigenvalue is negative and
@@ -256,8 +270,8 @@ from the saved saddle reproduces both ends bit for bit.
 
 A measured force-stop stencil is written to =oracle-stencil.json=
 beside =--output= (or to the =--oracle-stencil= path): the central
-difference rows in eV and eV/Angstrom, and the refinement probes with
-their bounds.
+difference rows in eV and eV/Angstrom, the directions they were displaced
+along (schema 3), and the refinement probes with their bounds.
 
 * Limits and assumptions
 
