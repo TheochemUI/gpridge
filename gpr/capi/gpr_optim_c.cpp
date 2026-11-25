@@ -4824,7 +4824,8 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
                                   const double* R_initial,
                                   const double* R_final, int n_coords,
                                   int n_images, const gpr_neb_config_t* config,
-                                  const std::shared_ptr<long>& calls)
+                                  const std::shared_ptr<long>& calls,
+                                  const gpr::AtomsConfiguration& atoms)
 {
     htst::lastSearchHalves() = {};
     gpr::neb::GPNEBConfig neb_cfg;
@@ -4836,10 +4837,36 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
         Eigen::Map<const Eigen::VectorXd>(R_initial, n_coords);
     Eigen::VectorXd final_state =
         Eigen::Map<const Eigen::VectorXd>(R_final, n_coords);
+    const htst::SearchRequest request = htst::takeSearchRequest();
+    htst::validateSearchRequest(request, atoms, n_coords);
+    htst::EvaluationRecord record;
+    const auto evaluate = cpp_oracle;
+    if (request.enabled) {
+        cpp_oracle = [evaluate, &record](const Eigen::VectorXd& positions) {
+            const auto evaluated = evaluate(positions);
+            record.add(positions, evaluated.first, evaluated.second);
+            return evaluated;
+        };
+    }
     auto result = std::make_unique<gpr_neb_s>();
     result->result = gpr::neb::gpNEB(std::move(cpp_oracle), initial,
                                      final_state, n_images, neb_cfg);
     result->callback_calls = *calls;
+    if (request.enabled) {
+        Eigen::VectorXd climbing;
+        const auto& neb = result->result;
+        if (neb.path && neb.max_energy_image >= 0 &&
+            neb.max_energy_image < neb.path->numImages())
+            climbing = neb.path->image(neb.max_energy_image).positions;
+        const htst::SearchHalves halves = htst::bandHalves(
+            record, initial, final_state, climbing, neb.force_stop_positions,
+            neb.force_stop_gradients, neb.force_stop_displacement,
+            htst::searchParameters(), atoms,
+            [evaluate](const Eigen::VectorXd& x) { return evaluate(x).second; },
+            request);
+        result->prefactor = stored_halves(halves);
+        htst::lastSearchHalves() = halves;
+    }
     return publish_handle(live_handles().neb, std::move(result));
 }
 
@@ -4887,11 +4914,16 @@ gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
 
     auto failed = make_oracle_flag();
     auto calls = std::make_shared<long>(0);
+    gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_coords / 3);
+    gpr_atoms_s atoms{make_atoms_config(&atoms_cfg), n_coords / 3,
+                      n_coords / 3, 1, 0.0, false};
+    gpr::AtomsConfiguration atom_config =
+        search_atoms_config(atoms, R_initial);
     auto cpp_oracle =
         make_c_neb_oracle(oracle, user_data, n_coords, failed, calls);
     return run_search(failed, [&] {
         return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
-                                n_coords, n_images, config, calls);
+                                n_coords, n_images, config, calls, atom_config);
     });
     GPR_CATCH_NULL
 }
@@ -4952,9 +4984,16 @@ gpr_neb_t gpr_neb_search_potential(gpr_potential_t pot, const int* atomic_nrs,
         ++*calls;
         return lazy(positions);
     };
+    gpr_atoms_config_t atoms_cfg = gpr_atoms_simple(n_atoms);
+    atoms_cfg.atomic_nrs = atomic_nrs;
+    gpr_atoms_s atoms{make_atoms_config(&atoms_cfg), n_atoms, n_atoms, 1, 0.0,
+                      true};
+    gpr::AtomsConfiguration atom_config =
+        search_atoms_config(atoms, R_initial);
+    gpr::geometry::copyMicLattice(atom_config.cell, box_arr.data());
     return run_search(pot->failed, [&] {
         return run_c_neb_search(std::move(cpp_oracle), R_initial, R_final,
-                                n_coords, n_images, config, calls);
+                                n_coords, n_images, config, calls, atom_config);
     });
     GPR_CATCH_NULL
 }
