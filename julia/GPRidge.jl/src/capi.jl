@@ -1,5 +1,5 @@
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 19
+const GPR_C_ABI_MINOR = 23
 
 # Status codes
 const GPR_SUCCESS = Cint(0)
@@ -1742,6 +1742,12 @@ end
 function neb_request_sidpp(enable::Bool)
     check(ccall((:gpr_neb_request_sidpp, lib[]), Cint, (Cint,),
                 Cint(enable ? 1 : 0)))
+    return nothing
+end
+
+function neb_request_vibrational_stencil(mode::Integer)
+    check(ccall((:gpr_neb_request_vibrational_stencil, lib[]), Cint, (Cint,),
+                Cint(mode)))
     return nothing
 end
 

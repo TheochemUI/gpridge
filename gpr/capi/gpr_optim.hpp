@@ -1633,6 +1633,11 @@ inline void neb_request_sidpp(bool enable)
     check(gpr_neb_request_sidpp(enable ? 1 : 0));
 }
 
+inline void neb_request_vibrational_stencil(int mode)
+{
+    check(gpr_neb_request_vibrational_stencil(mode));
+}
+
 inline void minimize_request_max_inner_steps(int max_inner_steps)
 {
     check(gpr_minimize_request_max_inner_steps(max_inner_steps));

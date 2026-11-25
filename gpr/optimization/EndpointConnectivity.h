@@ -511,10 +511,12 @@ inline std::string formatEndpointConnectivity(
 
 /// Directions of the IRC's Hessian stencils at a free geometry: the held
 /// validation directions when they fit, so rows measured at the saddle are
-/// read again, and gpr::optim::vibrationalStencilDirections otherwise.
+/// read again, and otherwise the requested stencil. Full is every
+/// coordinate. Vibrational is vibrationalStencilDirections.
 inline Eigen::MatrixXd ircStencilDirections(
     const Eigen::VectorXd& center, const Eigen::VectorXd& masses,
-    const Eigen::MatrixXd* held_directions)
+    const Eigen::MatrixXd* held_directions,
+    VibrationalStencil mode = VibrationalStencil::Full)
 {
     if (held_directions != nullptr &&
         held_directions->rows() == center.size() &&
@@ -522,8 +524,8 @@ inline Eigen::MatrixXd ircStencilDirections(
         held_directions->cols() <= center.size() &&
         held_directions->allFinite())
         return *held_directions;
-    return vibrationalStencilDirections(center, masses, /*periodic=*/false,
-                                        /*anchored=*/false);
+    return stencilDirectionsForMode(mode, center, masses, /*periodic=*/false,
+                                    /*anchored=*/false);
 }
 
 /// Central-difference Hessian along `directions`, as Cartesian columns:
@@ -703,7 +705,7 @@ inline EndpointSpectrum spectrumOfColumns(
 }
 
 /// The spectrum of one Hessian stencil along `held_directions`, or along
-/// the vibrational complement at `positions` (ircStencilDirections).
+/// the default full Cartesian stencil at `positions` (ircStencilDirections).
 inline EndpointSpectrum spectrumAt(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
     double step,
@@ -1259,7 +1261,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const std::function<bool()>* stop = nullptr,
     const std::vector<KnownOracleRow>* known = nullptr,
     const Eigen::MatrixXd* model_hessian = nullptr,
-    const Eigen::MatrixXd* held_directions = nullptr)
+    const Eigen::MatrixXd* held_directions = nullptr,
+    VibrationalStencil stencil = VibrationalStencil::Full)
 {
     EndpointConnectivityReport report;
     const Eigen::Index dof = saddle.size();
@@ -1532,7 +1535,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // The saddle is measured along the validation stencil's directions, so
     // the rows the search measured there are read again.
     const Eigen::MatrixXd saddle_directions =
-        ircStencilDirections(saddle, masses, held_directions);
+        ircStencilDirections(saddle, masses, held_directions, stencil);
     const Eigen::MatrixXd saddle_points =
         centralDifferencePoints(saddle, hessian_step, saddle_directions);
     bool stencil_held = saddle_points.cols() > 0;
@@ -2025,7 +2028,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     Oracle, RelaxedEndpointCache* = nullptr, double = defaultStencilStep(),
     const std::function<bool()>* = nullptr,
     const std::vector<KnownOracleRow>* = nullptr,
-    const Eigen::MatrixXd* = nullptr)
+    const Eigen::MatrixXd* = nullptr, const Eigen::MatrixXd* = nullptr,
+    VibrationalStencil = VibrationalStencil::Full)
 {
     return {};
 }

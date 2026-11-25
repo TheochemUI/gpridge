@@ -162,6 +162,7 @@ public:
         bool supply_unit_masses, bool complete_stencil_follows = false);
     void verifyPreliminaryIndexProbeTracksCoupledMode();
     void verifyForceStopCertificateMeasuresOnlyVibrations();
+    void verifyForceStopCertificateDefaultMeasuresEveryCoordinate();
     void verifyPreliminaryIndexProbeReturnsMeasuredMode(bool coupled);
     void verifyProgressiveMeasuredSpectrum(bool negative_complement,
                                            bool coupled_complement = false,
