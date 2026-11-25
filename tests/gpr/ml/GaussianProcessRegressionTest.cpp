@@ -18640,8 +18640,8 @@ TEST_F(GaussianProcessRegressionTest,
        BatchedVarianceSolveAgreesWithTheInverseForm)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
-    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.0,
-                                       0.0);
+    configureLikelihoodNoiseFloorModel(*this, training, conf_info, true, 0.05,
+                                       0.05);
     this->setHssvdBackend(false);
     this->setUsePrecisionMatrix(true);
     this->setVarianceConvention(VarianceConvention::Latent);
