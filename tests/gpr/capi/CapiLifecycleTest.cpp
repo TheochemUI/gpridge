@@ -297,9 +297,14 @@ TEST_P(CapiModelState, HssvdBackendDefaultsAndCholeskyOptInTrains)
               GPR_SUCCESS);
     ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
     EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
-    EXPECT_EQ(gpr_model_set_hssvd_backend(model, 7), GPR_ERR_INVALID_ARG);
-    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
-    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        EXPECT_EQ(gpr_model_set_hssvd_backend(model, invalid),
+                  GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    }
 
     config.use_hssvd_backend = GPR_HSSVD_BACKEND_HSSVD;
     ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
@@ -326,10 +331,14 @@ TEST(CapiModelStateValidation, ZeroInitKeepsTheHssvdDefault)
     ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
     EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
 
-    zero.use_hssvd_backend = 7;
-    EXPECT_EQ(gpr_model_init(model, &zero, atoms), GPR_ERR_INVALID_ARG);
-    ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
-    EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        zero.use_hssvd_backend = invalid;
+        EXPECT_EQ(gpr_model_init(model, &zero, atoms), GPR_ERR_INVALID_ARG);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        ASSERT_EQ(gpr_model_get_hssvd_backend(model, &enabled), GPR_SUCCESS);
+        EXPECT_EQ(enabled, GPR_HSSVD_BACKEND_CHOLESKY);
+    }
 
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
@@ -418,6 +427,64 @@ TEST(CapiModelStateValidation, HssvdBackendRejectsInvalidAndUninitializedModels)
     EXPECT_EQ(gpr_model_get_hssvd_backend(model, nullptr), GPR_ERR_INVALID_ARG);
     EXPECT_EQ(enabled, 12345);
     gpr_model_destroy(model);
+}
+
+void countingZeroOracle(int n_coords, const double*, double* energy,
+                        double* gradient, void* user_data)
+{
+    ++*static_cast<int*>(user_data);
+    *energy = 0.0;
+    std::fill(gradient, gradient + n_coords, 0.0);
+}
+
+void countingZeroForce(long n_atoms, const double*, const int*, double* forces,
+                       double* energy, double*, const double*, void* user_data)
+{
+    ++*static_cast<int*>(user_data);
+    *energy = 0.0;
+    std::fill(forces, forces + 3 * n_atoms, 0.0);
+}
+
+TEST(CapiModelStateValidation, GpNebSearchesRefuseHssvdBackendOutsideTheEnum)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    ASSERT_NE(atoms, nullptr);
+    int potential_calls = 0;
+    gpr_potential_t potential =
+        gpr_potential_from_force(countingZeroForce, &potential_calls);
+    ASSERT_NE(potential, nullptr);
+    const double initial[6] = {0.0, 0.0, 0.0, 1.2, 0.0, 0.0};
+    const double final_state[6] = {0.0, 0.0, 0.0, 1.4, 0.0, 0.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.mode = GPR_NEB_GP_OIE;
+    const gpr_ocineb_config_t oci = gpr_ocineb_config_defaults();
+    gpr_model_config_t model = gpr_model_config_defaults();
+    const auto expectRefused = [](gpr_neb_t result) {
+        EXPECT_EQ(result, nullptr);
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+        EXPECT_NE(std::string(gpr_last_error()).find("use_hssvd_backend"),
+                  std::string::npos)
+            << gpr_last_error();
+        gpr_neb_result_destroy(result);
+    };
+    for (const int invalid: {-1, 3, 7}) {
+        SCOPED_TRACE(invalid);
+        model.use_hssvd_backend = invalid;
+        int oracle_calls = 0;
+        expectRefused(gpr_neb_search_gp(countingZeroOracle, &oracle_calls,
+                                        atoms, &model, initial, final_state, 6,
+                                        3, &config));
+        expectRefused(gpr_ocineb_search(countingZeroOracle, &oracle_calls,
+                                        atoms, &model, initial, final_state, 6,
+                                        3, &config, &oci));
+        expectRefused(gpr_neb_search_gp_potential(potential, atoms, nullptr,
+                                                  &model, initial, final_state,
+                                                  6, 3, &config));
+        EXPECT_EQ(oracle_calls, 0);
+    }
+    EXPECT_EQ(potential_calls, 0);
+    gpr_potential_destroy(potential);
+    gpr_atoms_destroy(atoms);
 }
 
 }  // namespace

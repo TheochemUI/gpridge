@@ -475,6 +475,7 @@ foreach _capi_c : [
     ['test_capi_gp_neb', 'capi/CapiGpNebTest.c'],
     ['test_capi_neb_sidpp', 'capi/CapiNebSidppTest.c'],
     ['test_capi_neb_abi_1_14_caller', 'capi/CapiNebAbi114CallerTest.c'],
+    ['test_capi_hssvd_diagnostic', 'capi/CapiHssvdDiagnosticTest.c'],
 ]
     _capi_c_exe = executable(
         _capi_c[0],
@@ -3148,6 +3149,18 @@ if python_for_checks.found()
                 'pytest',
                 '-q',
                 meson.project_source_root() / 'scripts' / 'test_check_install_closure.py',
+            ],
+            workdir: meson.project_source_root(),
+        )
+        test(
+            'test_check_bindings_parity_julia_structs',
+            python_for_checks,
+            args: [
+                '-m',
+                'pytest',
+                '-q',
+                '--import-mode=importlib',
+                meson.project_source_root() / 'scripts' / 'test_check_bindings_parity.py',
             ],
             workdir: meson.project_source_root(),
         )
