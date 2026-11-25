@@ -2510,7 +2510,13 @@ def spdx3_document(
         )
     relate("depends", root_id, "dependsOn", [package_ids[item] for item in top_level])
     graph.extend(license_graph)
-    graph[0]["element"] = [item["spdxId"] for item in graph if "spdxId" in item]
+    # SPDX 3 forbids an element of type SpdxDocument in `element` and in
+    # `rootElement`. The document is the collection, not one of its members.
+    graph[0]["element"] = [
+        item["spdxId"]
+        for item in graph
+        if "spdxId" in item and item.get("type") != "SpdxDocument"
+    ]
     return {"@context": SPDX3_CONTEXT, "@graph": graph}
 
 
