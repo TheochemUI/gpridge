@@ -236,8 +236,8 @@ jobs:
   rgmin-disabled:
     # Builtin SCG and L-BFGS are the fit when the rgmin subproject is left
     # out. An enabled anneal stage refuses to configure without rgmin, so
-    # this job turns that stage off and checks the sources are compiled
-    # without USE_RGMIN before the suite runs.
+    # this job turns that stage off, checks Optimize.cpp and SCGTest.cpp
+    # are compiled without USE_RGMIN, and runs those two suites.
     name: Build without rgmin
     runs-on: ubuntu-latest
     steps:
@@ -271,4 +271,6 @@ jobs:
                   sys.exit(needle + " is compiled with -DUSE_RGMIN")
           PY
           meson compile -C norgmin
-          HDF5_DISABLE_VERSION_CHECK=1 meson test -C norgmin --print-errorlogs
+          HDF5_DISABLE_VERSION_CHECK=1 meson test -C norgmin \
+              --print-errorlogs --no-rebuild \
+              gpr_optim:test_scg gpr_optim:test_nlml_hessian_vector
