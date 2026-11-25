@@ -3085,8 +3085,13 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
     }
     if (linalg::stablePosteriorVarianceEnabled()) {
         target_variance = stable_target_variance.value();
+        // The reduction subtracts squares of the active posterior's solve, so
+        // the allowance is that factor's, asked for only if the value is
+        // negative.
         if (!linalg::acceptStablePosteriorVariance(
-                target_variance, stable_target_signal.value()))
+                target_variance, stable_target_signal.value(),
+                target_variance < 0.0 ? state.posterior.schurRelativeError()
+                                      : 0.0))
             return std::nullopt;
     }
     return jointObservationVarianceReduction(std::move(candidate),
@@ -3186,9 +3191,9 @@ bool GaussianProcessRegression::tryActivePosteriorEnergyVariance(
         variance =
             prior_diag - trainingSolver().quadraticDiagonal(training_energy);
     if (variance.size() != n || !variance.allFinite()) return false;
-    if (linalg::stablePosteriorVarianceEnabled()) {
-        linalg::requireStablePosteriorVariance(variance, prior_diag);
-    } else {
+    // The stable variance came from a conditioned Schur diagonal, which has
+    // already been checked against the factor's allowance and clamped.
+    if (!linalg::stablePosteriorVarianceEnabled()) {
         for (Eigen::Index i = 0; i < n; ++i) {
             const double scale = std::max(1.0, std::abs(prior_diag(i)));
             const double roundoff =

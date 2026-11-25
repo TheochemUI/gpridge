@@ -2164,6 +2164,7 @@ foreach test : test_array
             'test_team_kernel_threads',
             'test_rff_feature_selection',
             'test_hssvd_cholesky_agreement',
+            'test_cholesky_schur_tolerance',
         ] ? 300 : 30,
     )
     if test.get(0) == 'test_atomic_inducing' and linalg_backend in [

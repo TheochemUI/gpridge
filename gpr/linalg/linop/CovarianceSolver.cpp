@@ -203,7 +203,9 @@ Eigen::VectorXd DenseCholeskySolver::posteriorVarianceDiagonal(
     if (resident_) {
         if (!stablePosteriorVarianceEnabled())
             return prior - resident_->squaredNorms(B);
-        return borderedCholeskyDiagonal(prior, resident_->forward(B));
+        return borderedCholeskyDiagonalWith(prior, resident_->forward(B), [&] {
+            return resident_->schurRelativeError();
+        });
     }
 #endif
     return backend_.bordered_cholesky_diagonal(factor_, B, prior);
@@ -215,7 +217,7 @@ double DenseCholeskySolver::schurRelativeError() const
         static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
         std::numeric_limits<double>::epsilon();
 #ifdef GPR_LINALG_KOKKOS
-    if (resident_) return compensated;
+    if (resident_) return resident_->schurRelativeError();
 #endif
     if (factor_.size() != 0) return denseCholeskySchurRelativeError(factor_);
 #ifdef GPR_LINALG_SCALAPACK
