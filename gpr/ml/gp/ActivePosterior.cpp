@@ -2727,7 +2727,7 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             }
         }
     }
-    if (!step) {
+    if (!step && !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
         auto hessian = std::make_shared<PreparedHssvdHessianVector>();
         if (prepareMeanHessianVectorHssvd(R, *hessian))
             step = [this, hessian = std::move(hessian)](
@@ -2894,7 +2894,8 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         hessian.resize(0, 0);
         return false;
     }
-    if (!atomic_environment_model_ && !active_posterior_) {
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd) {
         PreparedHssvdHessianVector prepared;
         if (prepareMeanHessianVectorHssvd(R, prepared)) {
             if (applyMeanHessianBlockHssvd(
@@ -2992,6 +2993,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (mixture == MixtureMeanHessianStatus::Refused) return false;
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
+        !optimizer_state_->mean_hessian.map_kernel_overrides_hssvd &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return true;
     hessian_vector.resize(0);

@@ -77,6 +77,11 @@ public:
         const Coord& training, const Eigen::VectorXd& weights,
         const Eigen::VectorXd& position, const Eigen::VectorXd& direction,
         Eigen::VectorXd& action) const override;
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Unknown;
+    }
 
 private:
     struct ChartPoint {

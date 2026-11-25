@@ -12,7 +12,6 @@
 #include <utility>
 
 #include "ConditionedKernel.h"
-#include "Matern52.h"
 #include "RadialMeanHessian.h"
 #include "SexpatCF.h"
 #include "SpeciesEnvironmentKernel.h"
@@ -155,17 +154,8 @@ KernelOperator::MeanHessianFunction makeKernelMeanHessianVector(
     std::shared_ptr<const KernelOperator> kernel,
     const Eigen::MatrixXd& training, const Eigen::VectorXd& weights)
 {
-    requireFittedKernel(kernel, training, weights,
-                        "invalid fitted kernel derivative");
-    if (auto prepare = kernel->prepareMeanHessian(training, weights)) {
-        return [prepare = std::move(prepare)](const Eigen::VectorXd& position,
-                                              const Eigen::VectorXd& direction,
-                                              Eigen::VectorXd& action) {
-            const auto apply = prepare(position);
-            return apply && apply(direction, action);
-        };
-    }
-    if (auto prepared = kernel->prepareMeanHessianVector(training, weights))
+    if (auto prepared =
+            makeAnalyticKernelMeanHessianVector(kernel, training, weights))
         return prepared;
     return [kernel = std::move(kernel), training, weights](
                const Eigen::VectorXd& position,
@@ -227,7 +217,11 @@ RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
                 if (any_exact_or_refusal) exact_refusal = true;
                 return {};
             }
-            std::vector<RefusalAwareHessianAction> actions;
+            struct PreparedAction {
+                RefusalAwareHessianAction apply;
+                bool has_exact_or_refusal = false;
+            };
+            std::vector<PreparedAction> actions;
             actions.reserve(terms.size());
             bool query_failed = false;
             for (const auto& term: terms) {
@@ -236,10 +230,10 @@ RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
                 if (child_refused) exact_refusal = true;
                 if (!action) {
                     query_failed = true;
-                    if (term.has_exact_or_refusal || any_exact_or_refusal)
-                        exact_refusal = true;
+                    if (term.has_exact_or_refusal) exact_refusal = true;
                 } else {
-                    actions.push_back(std::move(action));
+                    actions.push_back(
+                        {std::move(action), term.has_exact_or_refusal});
                 }
             }
             if (query_failed) return {};
@@ -252,13 +246,13 @@ RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
                 }
                 ExtendedVector result = ExtendedVector::Zero(dof);
                 bool failed = false;
-                for (const auto& apply: actions) {
+                for (const auto& prepared: actions) {
                     Eigen::VectorXd term;
                     bool child_refused = false;
-                    if (!apply(direction, term, child_refused) ||
+                    if (!prepared.apply(direction, term, child_refused) ||
                         term.size() != dof || !term.allFinite()) {
                         failed = true;
-                        if (child_refused || any_exact_or_refusal)
+                        if (child_refused || prepared.has_exact_or_refusal)
                             exact_refusal = true;
                     } else if (!failed) {
                         result += term.cast<long double>();
@@ -303,13 +297,8 @@ RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
             };
         };
     }
-    const auto* pullback = dynamic_cast<const Pullback*>(kernel.get());
     const bool leaf_refuses =
-        dynamic_cast<const Matern52*>(kernel.get()) != nullptr ||
-        dynamic_cast<const Sexpat*>(kernel.get()) != nullptr ||
-        (pullback != nullptr &&
-         pullback->squaredExponential().derivative() !=
-             ManifoldEnergyForceKernel::Derivative::Value) ||
+        kernel->meanCurvature() != KernelOperator::MeanCurvature::Unknown ||
         static_cast<bool>(kernel->prepareMeanHessianMatrix(training, weights));
     if (all_exact != nullptr) *all_exact = false;
     if (has_exact_or_refusal != nullptr) *has_exact_or_refusal = leaf_refuses;
@@ -325,9 +314,18 @@ RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
         return [fitted, position, dof, leaf_refuses](
                    const Eigen::VectorXd& direction, Eigen::VectorXd& result,
                    bool& exact_refusal) {
-            if (direction.size() != dof || !direction.allFinite() ||
-                !fitted(position, direction, result) || result.size() != dof ||
-                !result.allFinite()) {
+            if (direction.size() != dof || !direction.allFinite()) {
+                if (leaf_refuses) exact_refusal = true;
+                return false;
+            }
+            bool applied = false;
+            try {
+                applied = fitted(position, direction, result);
+            } catch (const geometry::UndefinedInternalCoordinate&) {
+                exact_refusal = true;
+                return false;
+            }
+            if (!applied || result.size() != dof || !result.allFinite()) {
                 if (leaf_refuses) exact_refusal = true;
                 return false;
             }
@@ -401,6 +399,7 @@ std::shared_ptr<const AffineChartMeanHessian> AffineChartMeanHessian::make(
         !weights.allFinite() || !(variance > 0.0) || !(length > 0.0))
         return nullptr;
     const Eigen::MatrixXd& basis = affine->tangentBasis();
+    if (basis.cols() == 0) return nullptr;
     const Eigen::MatrixXd centres =
         (training.rowwise() - affine->anchor().transpose()) * basis;
     const Eigen::MatrixXd gradient_weights =
@@ -569,7 +568,9 @@ KernelOperator::MeanHessianPreparation Sum::prepareMeanHessian(
     std::vector<MeanHessianPreparation> terms;
     terms.reserve(summands_.size());
     for (const auto& kernel: summands_) {
-        auto term = makeAnalyticKernelMeanHessian(kernel, training, weights);
+        if (!kernel)
+            throw std::invalid_argument("invalid fitted kernel Hessian");
+        auto term = kernel->prepareMeanHessian(training, weights);
         if (!term) return {};
         terms.push_back(std::move(term));
     }

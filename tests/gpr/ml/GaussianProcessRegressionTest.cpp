@@ -17420,6 +17420,7 @@ TEST(ActivePosteriorTest, MapExactActionReturningFalseIsNotAStencil)
     model.updateModelWithFullData(full);
     model.setMapMeanKernelForTesting(std::make_shared<RefusingHessianSexpat>(
         model.getSexpAtCovarianceFunction()));
+    model.setMapMeanKernelOverridesHssvdForTesting(true);
     const Coord position = h2ZblPositions(1.17);
     Eigen::VectorXd direction(6), action;
     direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
@@ -17577,6 +17578,7 @@ TEST(ActivePosteriorTest,
             model.setHssvdBackend(false);
             model.updateModelWithFullData(full);
             model.setMapMeanKernelForTesting(composites[idx]);
+            model.setMapMeanKernelOverridesHssvdForTesting(true);
             Eigen::VectorXd action;
             const auto hessian = model.prepareMeanHessian(position);
             ASSERT_TRUE(hessian);
@@ -17623,6 +17625,7 @@ TEST(ActivePosteriorTest, HssvdMapDoesNotBuildUnusedExactSexpatHessianAction)
 
         model.setMapMeanKernelForTesting(
             std::make_shared<Sexpat>(model.getSexpAtCovarianceFunction()));
+        model.setMapMeanKernelOverridesHssvdForTesting(!spectral);
         model.resetHssvdHessianVectorCallsForTesting();
         model.resetDispatchedMapMeanHessianActionsForTesting();
         Eigen::VectorXd consumed;
