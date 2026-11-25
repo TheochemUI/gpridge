@@ -17646,6 +17646,69 @@ TEST(ActivePosteriorTest,
     EXPECT_LT((dense - expected_dense).norm(), 1e-12 * expected_dense.norm());
 }
 
+// A MAP kernel whose generic child has no analytic contraction and does not
+// refuse leaves the dense matrix to the action columns, whose miss reaches
+// the stencil. That holds for the generic kernel alone and beside an exact
+// Sexpat summand; neither is a refusal.
+TEST(ActivePosteriorTest, MapDenseHessianOfANonRefusingGenericChildIsNotRefused)
+{
+    const auto full = activePosteriorTraining();
+    const Coord position = h2ZblPositions(1.17);
+    const Eigen::Index dof = position.cols();
+    GaussianProcessRegression template_model;
+    configureActivePosteriorModel(template_model);
+    const auto exact_sexpat =
+        std::make_shared<Sexpat>(template_model.getSexpAtCovarianceFunction());
+    const auto generic = std::make_shared<RelativeCoordinateCorrection>();
+    using Kernels = std::vector<std::shared_ptr<const KernelOperator>>;
+    const Kernels kernels{
+        generic,
+        std::make_shared<Sum>(Kernels{exact_sexpat, generic}),
+        std::make_shared<Sum>(Kernels{generic, exact_sexpat}),
+    };
+    for (std::size_t idx = 0; idx < kernels.size(); ++idx) {
+        SCOPED_TRACE(idx);
+        ASSERT_EQ(kernels[idx]->meanCurvature(),
+                  KernelOperator::MeanCurvature::Unknown);
+        GaussianProcessRegression model;
+        configureActivePosteriorModel(model);
+        model.setHssvdBackend(false);
+        model.updateModelWithFullData(full);
+        model.setMapMeanKernelForTesting(kernels[idx]);
+        model.setMapMeanKernelOverridesHssvdForTesting(true);
+
+        const auto action = model.prepareMeanHessian(position);
+        ASSERT_TRUE(action);
+        Eigen::MatrixXd columns(dof, dof);
+        for (Eigen::Index j = 0; j < dof; ++j) {
+            Eigen::VectorXd column;
+            ASSERT_TRUE(action(Eigen::VectorXd::Unit(dof, j), column));
+            columns.col(j) = column;
+        }
+        Eigen::MatrixXd dense;
+        ASSERT_TRUE(model.calculateMeanHessian(position, dense));
+        ASSERT_EQ(dense.rows(), dof);
+        ASSERT_EQ(dense.cols(), dof);
+        EXPECT_LT((dense - columns).norm(), 1e-12 * columns.norm());
+
+        // Central difference of the dispatched gradient, independent of the
+        // stencil inside the action.
+        constexpr double step = 1e-5;
+        Eigen::MatrixXd reference(dof, dof);
+        for (Eigen::Index j = 0; j < dof; ++j) {
+            Observation plus, minus;
+            plus.R = minus.R = position;
+            plus.R(0, j) += step;
+            minus.R(0, j) -= step;
+            model.calculatePotentialDispatched(plus);
+            model.calculatePotentialDispatched(minus);
+            reference.col(j) = (plus.G - minus.G).transpose() / (2.0 * step);
+        }
+        EXPECT_LT((dense - reference).norm(),
+                  2e-6 * std::max(1.0, reference.norm()));
+    }
+}
+
 // The exact-refusal flag is one call's answer. A later direction whose
 // exact term succeeds, or whose miss is generic, must not inherit it.
 TEST(ActivePosteriorTest, ExactRefusalDoesNotLeakIntoTheNextCall)

@@ -204,7 +204,9 @@ bool evaluate(const Problem& p, const Prepared& prepared,
               const std::string& method, Output& out)
 {
     const Eigen::Index dof = p.query.size();
-    if (method == "dense") return prepared.dense(p.query, out.matrix);
+    if (method == "dense")
+        return prepared.dense(p.query, out.matrix) ==
+               gpr::KernelOperator::MeanHessianStatus::Computed;
     if (method == "columns") {
         const auto action = prepared.prepare(p.query);
         if (!action) return false;
@@ -288,7 +290,10 @@ Result run(const Problem& p, const std::string& method, int reps)
     prepared.action = prepared.prepare(p.query);
     Eigen::MatrixXd reference;
     Result result;
-    if (!prepared.action || !prepared.dense(p.query, reference)) return result;
+    if (!prepared.action ||
+        prepared.dense(p.query, reference) !=
+            gpr::KernelOperator::MeanHessianStatus::Computed)
+        return result;
     Output out;
     const auto start = std::chrono::steady_clock::now();
     result.ok = timedRegion(p, prepared, method, reps, out);
