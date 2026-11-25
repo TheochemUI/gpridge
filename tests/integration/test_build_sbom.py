@@ -1715,8 +1715,10 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
 
 def test_anneal_pin_is_not_patched() -> None:
     wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
-    assert "diff_files" not in wrap
-    assert "patch_directory" not in wrap
+    # The comment names the mechanisms that are not used. Only an
+    # assignment would apply a patch onto the pin.
+    assert re.search(r"(?m)^\s*diff_files\s*=", wrap) is None
+    assert re.search(r"(?m)^\s*patch_directory\s*=", wrap) is None
     assert not (
         ROOT / "subprojects" / "packagefiles" / "anneal" / "deterministic-archive.patch"
     ).exists()
