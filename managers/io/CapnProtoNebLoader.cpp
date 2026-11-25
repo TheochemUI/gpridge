@@ -4,9 +4,11 @@
 
 // Reader adapters share the same mappings for binary and TOML configuration.
 
+#include <iostream>
+
 #include "CapnProtoManager.h"
 #include "UnifiedConfigMessage.h"
-#include <iostream>
+#include "gpr/ml/gp/RigidNullDeflation.h"
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/OCINEBController.h"
@@ -265,6 +267,10 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.use_hssvd_solver = hssvd.getUseSolver();
     config.principled_nugget = hssvd.getPrincipledNugget();
     config.kappa_max = hssvd.getKappaMax();
+    config.use_rigid_null_deflation =
+        params.getGpr().getUseRigidNullDeflation();
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        config.use_rigid_null_deflation, config.principled_nugget);
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
 }
@@ -406,6 +412,9 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.profile_energy_split.value = gp.getProfileEnergySplit();
     parameters.profile_gradient_split.value = gp.getProfileGradientSplit();
     parameters.use_rigid_null_deflation.value = gp.getUseRigidNullDeflation();
+    gpr::detail::validateRigidNullDeflationConfiguration(
+        parameters.use_rigid_null_deflation.value,
+        params.getHsSvd().getPrincipledNugget());
     parameters.log_training_geometry.value = gp.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value = gp.getLogRankBlockCholesky();
     const auto prior = gp.getPrior();

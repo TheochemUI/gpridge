@@ -48,10 +48,10 @@ $Cxx.namespace("gpr::schema");
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
-# 4, InputParameters.oraclePlugin.
+# 4, InputParameters.oraclePlugin; 5, GprModel.useRigidNullDeflation.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 4;
+const currentSchemaVersion :UInt16 = 5;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
