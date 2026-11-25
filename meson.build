@@ -1913,6 +1913,14 @@ foreach arg : gpr_optim_args
         canonical_tile_args += arg
     endif
 endforeach
+# The tiles DSO instantiates Eigen too, and it does not link the OpenBLAS
+# version script. Hide those instantiations here. A rejected version script
+# stops configure for this library and for libgpr_optim below.
+gpr_eigen_hide_map = meson.project_source_root() / 'scripts' / 'hide-eigen-instantiations.map'
+gpr_eigen_hide_arg = '-Wl,--version-script=' + gpr_eigen_hide_map
+if not cpp_compiler.has_link_argument(gpr_eigen_hide_arg)
+    error('The linker rejected --version-script for scripts/hide-eigen-instantiations.map. Eigen instantiations would stay interposable.')
+endif
 libgpr_canonical_tiles = shared_library(
     'gpr_canonical_tiles',
     'gpr/linalg/CanonicalTileKernels.cpp',
@@ -1922,6 +1930,8 @@ libgpr_canonical_tiles = shared_library(
         '-fvisibility-inlines-hidden',
     ],
     gnu_symbol_visibility: 'hidden',
+    link_args: [gpr_eigen_hide_arg],
+    link_depends: files('scripts/hide-eigen-instantiations.map'),
     install: get_option('do_install') or gpr_wheel_libs,
     install_dir: gpr_wheel_libdir,
     install_rpath: gpr_wheel_rpath,
@@ -1940,11 +1950,6 @@ gpr_optim_deps += declare_dependency(link_with: libgpr_canonical_tiles)
 # configure: continuing would leave the instantiations interposable.
 gpr_optim_link_args = []
 gpr_optim_link_depends = openblas_uma_link_depends
-gpr_eigen_hide_map = meson.project_source_root() / 'scripts' / 'hide-eigen-instantiations.map'
-gpr_eigen_hide_arg = '-Wl,--version-script=' + gpr_eigen_hide_map
-if not cpp_compiler.has_link_argument(gpr_eigen_hide_arg)
-    error('The linker rejected --version-script for scripts/hide-eigen-instantiations.map. Eigen instantiations would stay interposable.')
-endif
 if openblas_archive == ''
     gpr_optim_link_args += [gpr_eigen_hide_arg]
     gpr_optim_link_depends += files('scripts/hide-eigen-instantiations.map')

@@ -333,6 +333,75 @@ def check_quadmath(targets: list[dict], users: list[str], source_root: Path) -> 
     return errors
 
 
+EIGEN_HIDE_MAP = "hide-eigen-instantiations.map"
+OPENBLAS_HIDE_MAP = "hide-openblas-cblas.map"
+
+
+def _named_edges(ninja_edges: dict[str, list[str]], names: tuple[str, ...]) -> list[str]:
+    return [output for output in ninja_edges if Path(output).name in names]
+
+
+def _has_map(args: list[str], name: str) -> bool:
+    return any(name in arg for arg in args)
+
+
+def check_eigen_symbol_hiding(
+    targets: list[dict], ninja_edges: dict[str, list[str]]
+) -> list[str]:
+    """Eigen instantiations are local in the tiles DSO and in libgpr_optim.
+
+    libgpr_optim may use hide-openblas-cblas.map instead. That map carries
+    the same Eigen patterns, and a link accepts one anonymous version script.
+    """
+    errors: list[str] = []
+    by_name = {
+        str(target.get("name") or ""): target
+        for target in targets
+        if not target.get("subproject")
+    }
+    tiles_target = by_name.get("gpr_canonical_tiles")
+    optim_target = by_name.get("gpr_optim")
+    if tiles_target is None:
+        errors.append("gpr_canonical_tiles is not a build target")
+    elif not _has_map(_link_parameters(tiles_target), EIGEN_HIDE_MAP):
+        errors.append(
+            "gpr_canonical_tiles does not link scripts/hide-eigen-instantiations.map"
+        )
+    if optim_target is None:
+        errors.append("gpr_optim is not a build target")
+    else:
+        optim_args = _link_parameters(optim_target)
+        if not (
+            _has_map(optim_args, EIGEN_HIDE_MAP) or _has_map(optim_args, OPENBLAS_HIDE_MAP)
+        ):
+            errors.append(
+                "gpr_optim links neither hide-eigen-instantiations.map nor "
+                "hide-openblas-cblas.map"
+            )
+
+    tiles_edges = _named_edges(
+        ninja_edges, ("libgpr_canonical_tiles.so", "libgpr_canonical_tiles.dylib")
+    )
+    optim_edges = _named_edges(ninja_edges, ("libgpr_optim.so", "libgpr_optim.dylib"))
+    if not tiles_edges:
+        errors.append("build.ninja has no libgpr_canonical_tiles link edge")
+    for output in tiles_edges:
+        if not _has_map(ninja_edges[output], EIGEN_HIDE_MAP):
+            errors.append(
+                f"{output} LINK_ARGS omit scripts/hide-eigen-instantiations.map"
+            )
+    if not optim_edges:
+        errors.append("build.ninja has no libgpr_optim link edge")
+    for output in optim_edges:
+        args = ninja_edges[output]
+        if _has_map(args, EIGEN_HIDE_MAP) or _has_map(args, OPENBLAS_HIDE_MAP):
+            continue
+        errors.append(
+            f"{output} LINK_ARGS hide neither Eigen instantiations nor OpenBLAS CBLAS"
+        )
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--builddir", required=True, type=Path)
@@ -356,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as exc:
         return _fail([str(exc)])
     errors = check_openmp(targets, ninja_edges, enabled, builddir)
+    errors.extend(check_eigen_symbol_hiding(targets, ninja_edges))
     if args.quadmath_users is not None:
         users = [item for item in args.quadmath_users.split(",") if item]
         errors.extend(check_quadmath(targets, users, args.source_root))
