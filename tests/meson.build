@@ -3224,8 +3224,19 @@ if python_for_checks.found()
             timeout: 900,
         )
     else
-        message('Skipping test_build_sbom: pytest and jsonschema are required')
+        warning('test_build_sbom skipped: pytest and jsonschema are required')
+        test(
+            'test_build_sbom',
+            python_for_checks,
+            args: [
+                '-c',
+                'import sys; sys.stderr.write("SKIP: test_build_sbom requires pytest and jsonschema\\n"); sys.exit(77)',
+            ],
+            workdir: meson.project_source_root(),
+        )
     endif
+else
+    warning('Python 3 was not found; skipping Python-based meson tests including test_build_sbom')
 endif
 
 if featomic_dep.found()
