@@ -802,6 +802,48 @@ TEST(CapiEvidenceCalibrationApi, EvidenceCalibrationAndFixedFactorAppend)
     gpr_atoms_destroy(atoms);
 }
 
+TEST(CapiEvidenceCalibrationApi, CholeskyBackendAppendsAfterPlainTraining)
+{
+    // gpr_model_train on the default HS-SVD backend keeps no Cholesky factor
+    // to extend; selecting the Cholesky backend before training lets later
+    // rows join at the fitted hyperparameters.
+    constexpr int n_coords = 6;
+    constexpr int n_train = 5;
+    const double distances[n_train + 1] = {0.95, 1.05, 1.2, 1.4, 1.7, 1.3};
+    double positions[(n_train + 1) * n_coords] = {};
+    double energies[n_train + 1] = {};
+    double gradients[(n_train + 1) * n_coords] = {};
+    for (int row = 0; row < n_train + 1; ++row) {
+        positions[row * n_coords + 3] = distances[row];
+        gpr_potential_lj(positions + row * n_coords, 2, 1.0, 1.0,
+                         energies + row, gradients + row * n_coords);
+    }
+    gpr_atoms_t atoms = gpr_atoms_create_simple(2);
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(atoms, nullptr);
+    ASSERT_NE(model, nullptr);
+    gpr_model_config_t config = gpr_model_config_defaults();
+    ASSERT_EQ(gpr_model_init(model, &config, atoms), GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_set_hssvd_backend(model, GPR_HSSVD_BACKEND_CHOLESKY),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    ASSERT_EQ(gpr_model_train(model, positions, energies, gradients, n_train,
+                              n_coords),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    const int fit_iterations = gpr_model_fit_iterations(model);
+    ASSERT_EQ(
+        gpr_model_append_fixed_checked(
+            model, positions + n_train * n_coords, n_coords, energies + n_train,
+            1, gradients + n_train * n_coords, n_coords, 1, n_coords),
+        GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(gpr_model_n_observations(model), n_train + 1);
+    EXPECT_EQ(gpr_model_fit_iterations(model), fit_iterations);
+    gpr_model_destroy(model);
+    gpr_atoms_destroy(atoms);
+}
+
 TEST(CapiEvidenceCalibrationApi,
      MarginalLikelihoodConvergesAfterMapTrainUnderDefaultNoise)
 {
