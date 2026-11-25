@@ -1,7 +1,7 @@
 ! SPDX-License-Identifier: MIT
 ! Copyright (c) gpridge developers
 !
-! Posterior-mean derivatives and harmonic prefactors (ABI 1.15) through the
+! Posterior-mean derivatives and harmonic prefactors (ABI 1.19) through the
 ! Fortran module, on a Lennard-Jones dimer whose one vibration is the
 ! stretch with k = 72 / r_min^2.
 
