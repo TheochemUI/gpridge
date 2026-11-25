@@ -1517,6 +1517,11 @@ TEST(CapiHarmonicPrefactor, FrozenAndPeriodicGeometrySkipTheRightMotions)
         std::invalid_argument);
 }
 
+TEST(CapiHarmonicPrefactor, SearchPrefactorsAreOptIn)
+{
+    EXPECT_FALSE(gpr::htst::SearchRequest{}.enabled);
+}
+
 TEST(CapiHarmonicPrefactor, SearchPrefactorValidatesMassCountAndScopesRequest)
 {
     Counted oracle;
