@@ -119,10 +119,8 @@ contains
     do it = 1, 40000
       x(3 * n_frozen + 1:) = adatom
       call system_energy(x, e, g)
-      ! Step, then test, as CapiGpNebTest.c does: both tests start their
-      ! bands from the same hollow.
-      adatom = adatom - 0.004d0 * g(3 * n_frozen + 1:)
       if (sum(g(3 * n_frozen + 1:)**2) < 1.0d-20) exit
+      adatom = adatom - 0.004d0 * g(3 * n_frozen + 1:)
     end do
   end subroutine
 

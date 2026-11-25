@@ -484,6 +484,7 @@ def test_fortran_flush_is_a_no_op_without_libgfortran(monkeypatch):
 
 
 def test_gfn2_water_gradient_matches_the_pool():
+    pytest.importorskip("tblite")
     from gpr_optim.instanton.gfn2 import GFN2, GFN2Pool, scf_accuracy
 
     assert scf_accuracy(1e-4, 100.0) == pytest.approx(1.0)
