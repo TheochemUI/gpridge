@@ -215,6 +215,73 @@ def meson_project_keywords(text: str) -> dict[str, str | list[str]]:
     return keywords
 
 
+_LICENSE_TOKEN = re.compile(r"\(|\)|[^\s()]+")
+
+
+def _strip_outer_parentheses(expression: str) -> str:
+    text = expression.strip()
+    while text.startswith("(") and text.endswith(")"):
+        depth = 0
+        for match in _LICENSE_TOKEN.finditer(text):
+            depth += {"(": 1, ")": -1}.get(match.group(), 0)
+            if depth == 0 and match.end() < len(text):
+                return text
+        text = text[1:-1].strip()
+    return text
+
+
+def _top_level_terms(expression: str) -> tuple[str, list[str]]:
+    """``(operator, operands)`` of an SPDX expression at parenthesis depth 0.
+
+    ``OR`` binds looser than ``AND``, so an expression with a top-level
+    ``OR`` is one disjunction. Otherwise its top-level ``AND`` operands are
+    returned, each without redundant outer parentheses.
+    """
+    text = _strip_outer_parentheses(expression)
+    splits: dict[str, list[tuple[int, int]]] = {"OR": [], "AND": []}
+    depth = 0
+    for match in _LICENSE_TOKEN.finditer(text):
+        token = match.group()
+        if token == "(":
+            depth += 1
+        elif token == ")":
+            depth -= 1
+        elif depth == 0 and token.upper() in splits:
+            splits[token.upper()].append(match.span())
+    operator = "OR" if splits["OR"] else "AND"
+    operands: list[str] = []
+    start = 0
+    for begin, end in splits[operator]:
+        operands.append(_strip_outer_parentheses(text[start:begin]))
+        start = end
+    operands.append(_strip_outer_parentheses(text[start:]))
+    return operator, operands
+
+
+def _license_conjunction(expressions: list[str]) -> str:
+    """The SPDX conjunction of several expressions, grouped as written.
+
+    A disjunction operand is parenthesised, so ``A OR B`` and ``C`` become
+    ``(A OR B) AND C``. When one expression's ``AND`` operands already
+    cover every other expression's, that expression is kept verbatim.
+    """
+    terms: list[str] = []
+    covered: list[tuple[str, list[str]]] = []
+    for expression in expressions:
+        operator, operands = _top_level_terms(expression)
+        own = operands if operator == "AND" else [_strip_outer_parentheses(expression)]
+        covered.append((expression.strip(), own))
+        for term in own:
+            if term not in terms:
+                terms.append(term)
+    for expression, own in covered:
+        if set(terms) <= set(own):
+            return expression
+    return " AND ".join(
+        f"({term})" if _top_level_terms(term)[0] == "OR" else term for term in terms
+    )
+
+
 def _normalise_license(value: str | list[str] | None) -> str | None:
     if value is None:
         return None
@@ -228,7 +295,7 @@ def _normalise_license(value: str | list[str] | None) -> str | None:
         return None
     if len(names) == 1:
         return names[0]
-    return " AND ".join(f"({name})" if " " in name else name for name in names)
+    return _license_conjunction(names)
 
 
 def wrap_metadata(subprojects: Path, name: str) -> dict[str, str]:
@@ -254,7 +321,8 @@ def _spdx_expression(text: str) -> str | None:
     """SPDX-License-Identifier headers, joined with AND when several are set.
 
     One header that is already an expression is kept as written. Several
-    identifiers are a conjunction, which is how SPDX combines repeated tags.
+    headers are a conjunction, which is how SPDX combines repeated tags;
+    a header that is a disjunction stays grouped inside it.
     """
     found: list[str] = []
     for match in _SPDX_LICENSE_LINE.finditer(text):
@@ -265,11 +333,7 @@ def _spdx_expression(text: str) -> str | None:
         return None
     if len(found) == 1:
         return found[0]
-    compounds = [item for item in found if re.search(r"\b(?:AND|OR|WITH)\b", item)]
-    simples = [item for item in found if item not in compounds]
-    if len(compounds) == 1 and all(item in compounds[0] for item in simples):
-        return compounds[0]
-    return " AND ".join(found)
+    return _license_conjunction(found)
 
 
 def _meson_header_spdx(text: str) -> str | None:

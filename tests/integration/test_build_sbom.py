@@ -2376,6 +2376,40 @@ def test_license_file_honours_spdx_identifier_headers(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        (["MIT OR Apache-2.0", "BSD-3-Clause"], "(MIT OR Apache-2.0) AND BSD-3-Clause"),
+        (["BSD-3-Clause", "MIT OR Apache-2.0"], "BSD-3-Clause AND (MIT OR Apache-2.0)"),
+        (["MIT-0 OR Apache-2.0", "MIT"], "(MIT-0 OR Apache-2.0) AND MIT"),
+        (["(MIT OR Apache-2.0) AND Zlib", "Zlib"], "(MIT OR Apache-2.0) AND Zlib"),
+        (
+            ["GPL-3.0-or-later AND Apache-2.0", "Apache-2.0"],
+            "GPL-3.0-or-later AND Apache-2.0",
+        ),
+        (
+            ["GPL-2.0-only WITH Classpath-exception-2.0", "MIT"],
+            "GPL-2.0-only WITH Classpath-exception-2.0 AND MIT",
+        ),
+        (
+            ["(MIT OR Apache-2.0)", "Zlib OR BSD-2-Clause"],
+            "(MIT OR Apache-2.0) AND (Zlib OR BSD-2-Clause)",
+        ),
+    ],
+)
+def test_combined_license_headers_keep_their_grouping(
+    tmp_path: Path, headers: list[str], expected: str
+) -> None:
+    module = _generator_module()
+    text = "".join(f"// SPDX-License-Identifier: {item}\n" for item in headers)
+    assert module._spdx_expression(text) == expected
+    directory = tmp_path / "dual"
+    directory.mkdir()
+    (directory / "LICENSE").write_text(text, encoding="utf-8")
+    assert module._license_file_title(directory) == expected
+    assert module._normalise_license(headers) == expected
+
+
 def test_recipe_sbom_install_follows_do_install() -> None:
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
     start = build.index("'gpridge-recipe-sbom'")
