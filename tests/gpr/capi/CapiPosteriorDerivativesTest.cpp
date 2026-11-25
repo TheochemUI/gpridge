@@ -574,6 +574,55 @@ TEST_P(CapiPosteriorDerivatives,
     }
 }
 
+TEST_P(CapiPosteriorDerivatives, UnrepresentableCurvatureVarianceIsRefused)
+{
+    // The variance of v^T H v scales as |v|^4 and that of tr(A dH) as |A|^2.
+    // Scales of 1e200 or 1e-200 push either past DBL_MAX or below the normal
+    // range: a refusal, never inf, NaN or a flushed zero.
+    const auto U = randomVectors(n * d, 29U);
+    std::vector<double> reference(static_cast<std::size_t>(n));
+    gpr_derivative_report_t report = freshReport();
+    ASSERT_EQ(gpr_model_hessian_bilinear_covariance(
+                  m.model, nullptr, queries.data(), n, d, U.data(), 1, U.data(),
+                  1, reference.data(), &report),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    for (const double scale: {1e200, 1e-200}) {
+        std::vector<double> V(U.size());
+        for (std::size_t i = 0; i < U.size(); ++i)
+            V[i] = scale * U[i];
+        std::vector<double> cov(static_cast<std::size_t>(n), -7.0);
+        EXPECT_EQ(gpr_model_hessian_bilinear_covariance(
+                      m.model, nullptr, queries.data(), n, d, V.data(), 1,
+                      V.data(), 1, cov.data(), &report),
+                  GPR_ERR_UNSUPPORTED)
+            << scale;
+        EXPECT_NE(std::string(gpr_last_error()).find("double"),
+                  std::string::npos)
+            << gpr_last_error();
+        for (const double value: cov)
+            EXPECT_EQ(value, -7.0);
+
+        std::vector<double> A(static_cast<std::size_t>(n) * d * d);
+        for (int b = 0; b < n; ++b)
+            for (int i = 0; i < d; ++i)
+                for (int j = 0; j < d; ++j)
+                    A[(static_cast<std::size_t>(b) * d + i) * d + j] =
+                        scale * U[static_cast<std::size_t>(b) * d + i] *
+                        U[static_cast<std::size_t>(b) * d + j];
+        std::vector<double> var(static_cast<std::size_t>(n), -7.0);
+        EXPECT_EQ(gpr_model_hessian_trace_variance(
+                      m.model, nullptr, queries.data(), n, d, A.data(),
+                      var.data(), &report),
+                  GPR_ERR_UNSUPPORTED)
+            << scale;
+        for (const double value: var)
+            EXPECT_EQ(value, -7.0);
+    }
+    for (const double value: reference)
+        EXPECT_TRUE(std::isnormal(value)) << value;
+}
+
 TEST_P(CapiPosteriorDerivatives, CurvatureVarianceConvergesInTheStencilStep)
 {
     const auto U = randomVectors(n * d, 23U);

@@ -125,7 +125,10 @@ DerivativeReport meanHessianActions(
 /// posterior gradient process along each w_j, so this is the covariance of
 /// that stencil: a probabilistic estimate with O(h^2) truncation in
 /// variance_step, not a bound. Forms the 2 kr (d + 1) joint posterior
-/// covariance block per point (O(kr^2 d^2) memory).
+/// covariance block per point (O(kr^2 d^2) memory). The three Hessian
+/// uncertainty functions refuse with Unsupported, outputs untouched, when
+/// a result overflows, is NaN, or flushes a nonzero value below the normal
+/// double range (direction norms far from 1 scale it by their fourth power).
 DerivativeReport hessianBilinearCovariance(
     GaussianProcessRegression& gp, const Eigen::MatrixXd& points,
     const std::vector<Eigen::MatrixXd>& left,

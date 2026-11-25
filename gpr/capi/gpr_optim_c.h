@@ -2087,7 +2087,9 @@ int gpr_model_mean_hessian_action_batch_checked(
  * n_right vectors, laid out as in gpr_model_mean_hessian_action_batch.
  * cov_out receives one (n_left*n_right)^2 covariance matrix per point,
  * row-major, over the pairs indexed i*n_right + j. A probabilistic
- * estimate, not a bound.
+ * estimate, not a bound. The covariance scales as the fourth power of the
+ * vector norms: GPR_ERR_UNSUPPORTED, outputs untouched, when an entry
+ * overflows, is NaN or underflows the normal double range.
  */
 int gpr_model_hessian_bilinear_covariance(
     gpr_model_t model, const gpr_derivative_options_t* options, const double* R,
@@ -2105,7 +2107,9 @@ int gpr_model_hessian_bilinear_covariance_checked(
  * @brief Posterior variance of tr(A dH) for one symmetric A per point.
  *
  * A holds n_points symmetric n_coords x n_coords matrices, row-major.
- * var_out receives n_points variances. A probabilistic estimate.
+ * var_out receives n_points variances. A probabilistic estimate;
+ * GPR_ERR_UNSUPPORTED as for gpr_model_hessian_bilinear_covariance when a
+ * variance leaves the normal double range.
  */
 int gpr_model_hessian_trace_variance(gpr_model_t model,
                                      const gpr_derivative_options_t* options,
