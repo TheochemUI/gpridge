@@ -28,8 +28,8 @@ builds, two machines or two rank counts can still change the result.
 their GP bands to the backend's count in =tests/meson.build=. The C
 test also pins an FNV-1a digest of every oracle evaluation, in call
 order, and of the finished band. The correctness workflow runs both
-tests in builds at =x86-64-v2=, =x86-64-v3=, =native=, with Highway and
-at the compiler default. The count is one number and the digest is one
+tests and =test_gp_neb_eigen_interposition= in builds at =x86-64-v2=,
+=x86-64-v3=, =native=, with Highway and at the compiler default. The count is one number and the digest is one
 bit pattern, so a build that rounds differently takes another count or
 another digest and fails.
 =test_gp_neb_eigen_interposition= runs that C test again beside a

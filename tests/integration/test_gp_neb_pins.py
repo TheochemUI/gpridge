@@ -171,6 +171,20 @@ class DeterminismPageTest(unittest.TestCase):
         self.assertIn("A missing build root", text)
         self.assertIn("=libgpr_canonical_tiles=", text)
         self.assertIn("=scripts/hide-eigen-instantiations.map=", text)
+        self.assertIn(
+            "runs both\ntests and =test_gp_neb_eigen_interposition=",
+            text,
+        )
+
+    def test_correctness_workflow_builds_and_runs_the_interposition_check(self):
+        text = (ROOT / ".github" / "workflows" / "correctness.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("tests/test_capi_gp_neb_vectorized_eigen", text)
+        self.assertIn(
+            "test_capi_gp_neb test_fortran_gp_neb test_gp_neb_eigen_interposition",
+            text,
+        )
 
 
 class BuildRootDiscoveryTest(unittest.TestCase):

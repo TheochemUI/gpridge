@@ -124,13 +124,17 @@ jobs:
       - name: Build the GP-NEB tests
         run: |
           meson compile -C build-candidate \
-            tests/test_capi_gp_neb tests/test_fortran_gp_neb
+            tests/test_capi_gp_neb \
+            tests/test_capi_gp_neb_vectorized_eigen \
+            tests/test_fortran_gp_neb
 
       - name: Check the pinned GP-NEB oracle calls
-        # The two tests pin the oracle calls of the GP-OIE and OCINEB bands
-        # in tests/meson.build. The counts are the same at every level, so a
-        # build that rounds differently takes a different number of calls
-        # and fails.
+        # The C and Fortran tests pin the oracle calls of the GP-OIE and
+        # OCINEB bands in tests/meson.build. The interposition test runs
+        # the C executable again beside a vectorized Eigen consumer and
+        # compares call counts and digests. The counts are the same at
+        # every level, so a build that rounds differently takes a
+        # different number of calls and fails.
         run: |
           meson test -C build-candidate --no-rebuild --print-errorlogs \
-            test_capi_gp_neb test_fortran_gp_neb
+            test_capi_gp_neb test_fortran_gp_neb test_gp_neb_eigen_interposition
