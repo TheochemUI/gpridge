@@ -1,4 +1,4 @@
-//! ABI 1.15 posterior-mean derivatives and harmonic prefactors on a
+//! ABI 1.19 posterior-mean derivatives and harmonic prefactors on a
 //! Muller-Brown triatomic: q = (r01, r02, r12) - offset, E = MB(q0, q1) +
 //! 50 q2^2. The GP models inverse distances, so it sees all of q.
 

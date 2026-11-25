@@ -87,7 +87,8 @@ struct Half {
     int n_negative = 0;
     double ln_sum = 0.0;
     /// GP-variance estimate of the spread of ln_sum from the unmeasured
-    /// directions, including inter-mode covariance across positive modes.
+    /// positive modes: the root-sum-square of their independent diagonal
+    /// curvature variances. Covariance between modes is not included.
     /// Zero for a measured Hessian. A probabilistic estimate, not a bound.
     double ln_sum_std = 0.0;
     /// |nu| of the unstable saddle mode; zero for a minimum.
@@ -130,8 +131,8 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
 /// Which Hessian a search's half is built from.
 enum class Mode { Refined = 0, Measured = 1, Surrogate = 2 };
 
-/// The halves the searches started on this thread compute. The default,
-/// enabled surrogate halves, adds no oracle call.
+/// The halves an opted-in search on this thread computes. enabled is
+/// false until a caller opts in. The surrogate mode adds no oracle call.
 struct SearchRequest {
     /// Prefactor post-processing is opt-in: it can add roughly 2x geometric
     /// mean wall time (and up to 12x for individual systems) without changing

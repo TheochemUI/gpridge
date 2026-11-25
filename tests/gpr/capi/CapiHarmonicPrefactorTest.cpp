@@ -363,6 +363,19 @@ TEST(CapiHarmonicPrefactor, SaddleIndexAndVineyardRatio)
     EXPECT_EQ(gpr_htst_ln_prefactor(&saddle, &minimum, &ln_nu, &ln_nu_std),
               GPR_ERR_INVALID_ARG);
 
+    // The Vineyard ratio needs one more real mode at the minimum than at
+    // the saddle. Equal counts and a gap of two are refused.
+    gpr_htst_half_t same_count = minimum;
+    same_count.n_modes = saddle.n_modes;
+    EXPECT_EQ(gpr_htst_ln_prefactor(&same_count, &saddle, &ln_nu, &ln_nu_std),
+              GPR_ERR_INVALID_ARG);
+    gpr_htst_half_t two_extra = minimum;
+    two_extra.n_modes = saddle.n_modes + 2;
+    EXPECT_EQ(gpr_htst_ln_prefactor(&two_extra, &saddle, &ln_nu, &ln_nu_std),
+              GPR_ERR_INVALID_ARG);
+    EXPECT_EQ(gpr_htst_ln_prefactor(&minimum, &saddle, &ln_nu, &ln_nu_std),
+              GPR_SUCCESS);
+
     // The same Hessian named a minimum has the wrong index, never NaN.
     gpr_htst_half_t wrong = freshHalf();
     ASSERT_EQ(gpr_htst_half_from_hessian(&options, nullptr, 0, saddle_h, x, 3,
@@ -1073,6 +1086,113 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
     gpr_atoms_destroy(atoms);
 }
 
+void harmonicBowl(int n_coords, const double* x, double* energy,
+                  double* gradient, void* /*user_data*/)
+{
+    double e = 0.0;
+    for (int i = 0; i < n_coords; ++i) {
+        e += 0.5 * x[i] * x[i];
+        gradient[i] = x[i];
+    }
+    *energy = e;
+}
+
+void expectRequestedHalves(gpr_neb_t neb, int n_coords)
+{
+    const int kinds[3] = {GPR_HTST_MINIMUM, GPR_HTST_SADDLE, GPR_HTST_MINIMUM};
+    for (int point = 0; point < 3; ++point) {
+        gpr_htst_half_t half = freshHalf();
+        ASSERT_EQ(
+            gpr_neb_result_prefactor(neb, point, &half, nullptr, nullptr, 0),
+            GPR_SUCCESS)
+            << point << " " << gpr_last_error();
+        EXPECT_EQ(half.n_coords, n_coords);
+        EXPECT_EQ(half.kind, kinds[point]);
+        EXPECT_EQ(half.source, GPR_HTST_SOURCE_SURROGATE);
+        EXPECT_TRUE(std::isfinite(half.ln_sum));
+        EXPECT_TRUE(half.status == GPR_HTST_OK ||
+                    half.status == GPR_HTST_NOT_CONVERGED ||
+                    half.status == GPR_HTST_WRONG_INDEX ||
+                    half.status == GPR_HTST_UNAVAILABLE);
+        gpr_htst_half_t same = freshHalf();
+        ASSERT_EQ(gpr_search_prefactor(point, &same, nullptr, nullptr, 0),
+                  GPR_SUCCESS);
+        EXPECT_EQ(same.n_coords, half.n_coords);
+        EXPECT_EQ(same.kind, half.kind);
+        EXPECT_EQ(same.status, half.status);
+        EXPECT_EQ(same.ln_sum, half.ln_sum);
+    }
+}
+
+TEST(CapiHarmonicPrefactor, LocalAndPeriodicNebReportRequestedHalves)
+{
+    const double reactant[9] = {0.20, 0.00, 0.00, 0.00, 0.10,
+                                0.00, 0.00, 0.00, 0.05};
+    const double product[9] = {-0.15, 0.00, 0.00, 0.00, -0.10,
+                               0.00,  0.00, 0.00, -0.04};
+    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    gpr_neb_config_t config = gpr_neb_config_defaults();
+    config.verbose = 0;
+    config.max_outer_iter = 1;
+    config.conv_tol = 1.0;
+    gpr_local_band_config_t local = gpr_local_band_config_defaults();
+    local.initial_sweep = 0;
+    local.inner_max = 1;
+    local.refit_iters = 0;
+    local.window = 4;
+    local.phase = 0;
+
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    gpr_neb_t path =
+        gpr_neb_search_local(harmonicBowl, nullptr, nullptr, nullptr, reactant,
+                             product, 9, 1, &config, &local);
+    ASSERT_NE(path, nullptr) << gpr_last_error();
+    ASSERT_NO_FATAL_FAILURE(expectRequestedHalves(path, 9));
+    gpr_neb_result_destroy(path);
+
+    gpr_periodic_band_config_t periodic = gpr_periodic_band_config_defaults();
+    periodic.fmax = 10.0;
+    periodic.steps = 1;
+    periodic.verbose = 0;
+    periodic.climb = 1;
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    path = gpr_neb_search_periodic(harmonicBowl, nullptr, nullptr, box,
+                                   reactant, product, 9, 3, &periodic, &local);
+    ASSERT_NE(path, nullptr) << gpr_last_error();
+    ASSERT_NO_FATAL_FAILURE(expectRequestedHalves(path, 9));
+    gpr_neb_result_destroy(path);
+
+    // One atom has no vibrational complement. The opted-in search still
+    // stores that outcome instead of dropping the request.
+    const double one_a[3] = {0.3, 0.0, 0.0};
+    const double one_b[3] = {-0.2, 0.0, 0.0};
+    ASSERT_EQ(gpr_request_prefactor(nullptr, nullptr, 0), GPR_SUCCESS);
+    path = gpr_neb_search_local(harmonicBowl, nullptr, nullptr, nullptr, one_a,
+                                one_b, 3, 1, &config, &local);
+    ASSERT_NE(path, nullptr) << gpr_last_error();
+    gpr_htst_half_t empty = freshHalf();
+    ASSERT_EQ(gpr_neb_result_prefactor(path, GPR_HTST_REACTANT, &empty, nullptr,
+                                       nullptr, 0),
+              GPR_SUCCESS)
+        << gpr_last_error();
+    EXPECT_EQ(empty.status, GPR_HTST_UNAVAILABLE);
+    EXPECT_EQ(empty.n_coords, 3);
+    EXPECT_EQ(empty.n_modes, 0);
+    gpr_neb_result_destroy(path);
+
+    gpr_htst_options_t off = gpr_htst_options_defaults();
+    off.enabled = 0;
+    ASSERT_EQ(gpr_request_prefactor(&off, nullptr, 0), GPR_SUCCESS);
+    path = gpr_neb_search_local(harmonicBowl, nullptr, nullptr, nullptr,
+                                reactant, product, 9, 1, &config, &local);
+    ASSERT_NE(path, nullptr) << gpr_last_error();
+    gpr_htst_half_t absent = freshHalf();
+    EXPECT_EQ(gpr_neb_result_prefactor(path, GPR_HTST_REACTANT, &absent,
+                                       nullptr, nullptr, 0),
+              GPR_ERR_UNSUPPORTED);
+    gpr_neb_result_destroy(path);
+}
+
 // ------------------------------------------------- condition_fixed + Hessian
 
 class RgpotTriatomicSurface {
@@ -1680,9 +1800,13 @@ TEST(CapiHarmonicPrefactor, DiagonalUncertaintyMatchesIndependentModeReference)
                                                W.data(), &total_var, nullptr),
               GPR_SUCCESS)
         << gpr_last_error();
-    // The full trace functional remains covered separately; it includes the
-    // inter-mode covariance deliberately excluded from the diagonal estimate.
-    EXPECT_NE(total_var, diagonal_total_var);
+    // ln_sum_std is the diagonal sum. The full trace of the same weights is
+    // a different functional, so the two must differ by more than 1e-8 of
+    // the larger magnitude. A bitwise != would also pass a one-ulp gap.
+    const double variance_gap = std::abs(total_var - diagonal_total_var);
+    const double variance_scale =
+        std::max(std::abs(total_var), std::abs(diagonal_total_var));
+    EXPECT_GT(variance_gap, 1e-8 * variance_scale);
     EXPECT_NEAR(surr.ln_sum_std, std::sqrt(std::max(diagonal_total_var, 0.0)),
                 1e-10);
     EXPECT_GT(surr.ln_sum_std, max_mode_std * 1.1);

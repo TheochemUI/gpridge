@@ -1023,7 +1023,7 @@ minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
         .opt_int(verbose), PACKAGE = "gpridge")
 }
 
-# Posterior-mean derivatives and harmonic prefactors (ABI 1.15). Points are
+# Posterior-mean derivatives and harmonic prefactors (ABI 1.19). Points are
 # matrices with one point per row; see ?prefactors.
 
 .points <- function(x) {
