@@ -28,15 +28,12 @@ additions. The layout revision changes when a struct layout changes.
 ** rgmin
 
 GPRidge calls the rgmin C ABI of one major version and needs a minimum minor.
-The source file states why that minor is the floor. Minor 27 declares solver
-reuse (=rgmin_solver_rebase=, =rgmin_solver_push_pair=,
-=rgmin_solver_pair_count=, =rgmin_solver_search_direction=), scaled conjugate
-gradients with options and the lowest eigenpair. Minor 28 makes
-=rgmin_solver_rebase= also reset the step scale and the acceptance window,
-which the persistent MAP session relies on at every warm start (comment in
-=gpr/ml/RgminAbi.h=). The revision pinned in =subprojects/rgmin.wrap= declares
-its own minor and layout revision in its =rgmin.h=; the start-up report below
-prints both.
+The source file states why that minor is the floor. Minor 43 declares
+=rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to
+preserve the caller-computed reciprocal curvature. The revision pinned in
+=subprojects/rgmin.wrap= declares its own minor and layout revision in
+=subprojects/rgmin/include/rgmin.h= (currently 1.52/5); the start-up report
+below prints both.
 
 The Meson check stops configuration with the required and the found version
 when the major differs or the minor is lower. The check does not run when
@@ -136,7 +133,7 @@ numbers follow the revisions pinned in =subprojects/*.wrap= and
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.43/5 loaded=1.43/5 status=verified
+[startup] abi library=rgmin header=1.52/5 loaded=1.52/5 status=verified
 [startup] abi library=readcon-core header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=readcon-db header=1.1/1 loaded=1.1/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED

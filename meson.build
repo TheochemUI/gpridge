@@ -1275,9 +1275,9 @@ rgmin_opt = get_option('use_rgmin')
 if not rgmin_opt.disabled()
     rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
     if rgmin_dep.found()
-        # The C ABI gpr_optim calls: major 1, minor 28 or newer (28 makes
-        # rgmin_solver_rebase reset the step scale and the acceptance
-        # window). Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
+        # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
+        # in gpr/ml/RgminAbi.h.
         # The header is read through the dependency: its own include
         # directories for the subproject, the dependency for an installed
         # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
@@ -1305,7 +1305,7 @@ if not rgmin_opt.disabled()
                     'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
                 )
                 rgmin_abi_major = '1'
-                rgmin_abi_minor = '28'
+                rgmin_abi_minor = '43'
             endif
         else
             rgmin_abi_major = rgmin_cpp.get_define(
@@ -1319,9 +1319,9 @@ if not rgmin_opt.disabled()
                 dependencies: rgmin_dep,
             )
         endif
-        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 28
+        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 43
             error(
-                'rgmin C ABI 1.28 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
+                'rgmin C ABI 1.43 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
                     rgmin_abi_major,
                     rgmin_abi_minor,
                 ),
