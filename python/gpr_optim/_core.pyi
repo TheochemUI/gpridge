@@ -693,6 +693,7 @@ class HtstHalf:
     imaginary_frequency: float
     frequencies: NDArray[np.float64]
     measured: list[int]
+    message: str
 
 HTST_OMEGA_EV_ANGSTROM_AMU: float
 

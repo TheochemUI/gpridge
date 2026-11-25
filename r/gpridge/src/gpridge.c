@@ -2582,6 +2582,7 @@ static SEXP gpridge_model_condition_fixed_hessian(SEXP model, SEXP positions,
             as_model(model), &o, r_new, REAL(energies), g_new, n_new, h_new,
             hvp_fn, &cb, r_q, n_query, n_coords, e, g, var_e, var_g, &report);
     }
+    if (hvp != R_NilValue && cb.failed) cb_r_error(&cb);
     if (status != GPR_SUCCESS) derivative_error(status, &report);
     PROTECT(elts[0] = Rf_allocVector(REALSXP, n_query));
     memcpy(REAL(elts[0]), e, (size_t)n_query * sizeof(double));

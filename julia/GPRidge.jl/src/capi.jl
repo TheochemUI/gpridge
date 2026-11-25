@@ -2355,6 +2355,7 @@ function model_condition_fixed_hessian(model::Model, positions,
                   e, g, var_e, var_g, report)
         end
     end
+    cb.failed && _throw_callback_error(cb)
     check(status)
     return (energy=e, gradient=_rows_matrix(g, n_query, n_coords), energy_variance=var_e,
             gradient_variance=_rows_matrix(var_g, n_query, n_coords), report=report[])

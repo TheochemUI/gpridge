@@ -887,6 +887,18 @@ end
     @test cond_half.half.source == GPR_HTST_SOURCE_CONDITIONED
     @test cond_half.half.oracle_calls == 0
     @test isapprox(cond_half.half.ln_sum, analytic; atol=1e-12)
+
+    hvp_err = try
+        model_condition_fixed_hessian(
+            model, x0, [p0.energy], p0.gradient, x0;
+            hvp=(x, v) -> error("boom in hvp"),
+        )
+        nothing
+    catch e
+        e
+    end
+    @test hvp_err isa GPRidgeError && hvp_err.status == GPR_ERR_ORACLE
+    @test occursin("boom in hvp", hvp_err.message)
 end
 
 @testset "search prefactors" begin
