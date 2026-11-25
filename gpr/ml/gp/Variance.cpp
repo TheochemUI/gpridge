@@ -1018,13 +1018,14 @@ void GaussianProcessRegression::
     cross.noalias() -= action.transpose() * right_cross;
     variance_subset_queries_ += 2;
 
-    for (Eigen::Index row = 0; row < diagonal.rows(); ++row) {
-        const double scale = linalg::stablePosteriorVarianceEnabled()
-                                 ? std::abs(prior(row))
-                                 : std::max(1.0, std::abs(prior(row)));
-        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
-        if (diagonal(row, 0) < 0.0 && std::abs(diagonal(row, 0)) <= roundoff)
-            diagonal(row, 0) = 0.0;
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        for (Eigen::Index row = 0; row < diagonal.rows(); ++row) {
+            const double roundoff =
+                std::numeric_limits<double>::epsilon() * std::abs(prior(row));
+            if (diagonal(row, 0) < 0.0 &&
+                std::abs(diagonal(row, 0)) <= roundoff)
+                diagonal(row, 0) = 0.0;
+        }
     }
     diagonal *= variance_scale2;
     cross *= variance_scale2;
@@ -1416,15 +1417,15 @@ void GaussianProcessRegression::
     }
 
     if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
-    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-        const Eigen::Index column = diagonal_only ? 0 : i;
-        const double scale = linalg::stablePosteriorVarianceEnabled()
-                                 ? std::abs(prior(i, column))
-                                 : std::max(1.0, std::abs(prior(i, column)));
-        const double roundoff = std::numeric_limits<double>::epsilon() * scale;
-        if (K_post(i, column) < 0.0 &&
-            std::abs(K_post(i, column)) <= roundoff) {
-            K_post(i, column) = 0.0;
+    if (linalg::stablePosteriorVarianceEnabled()) {
+        for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+            const Eigen::Index column = diagonal_only ? 0 : i;
+            const double roundoff = std::numeric_limits<double>::epsilon() *
+                                    std::abs(prior(i, column));
+            if (K_post(i, column) < 0.0 &&
+                std::abs(K_post(i, column)) <= roundoff) {
+                K_post(i, column) = 0.0;
+            }
         }
     }
     K_post *= variance_scale2;
