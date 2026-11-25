@@ -1459,6 +1459,71 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+// A uniform force is outside the span of an inverse-distance kernel, so a
+// nearly noiseless fit carries it as large translation weights. The
+// descriptor Hessian must cancel them as exactly as the predicted mean does.
+TEST_F(GaussianProcessRegressionTest,
+       DescriptorHessianCancelsTranslationWeightsLikeThePredictedMean)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Observation training =
+        makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
+    for (Eigen::Index i = 0; i < training.R.rows(); ++i) {
+        const double delta = training.R(i, 3) - 0.35;
+        training.E(i, 0) += 2.5 * delta * delta;
+        training.G(i, 0) += 0.6 - 5.0 * delta;
+        training.G(i, 3) += 0.6 + 5.0 * delta;
+        training.G(i, 1) += 0.4;
+        training.G(i, 4) += 0.4;
+    }
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-12;
+    params.jitter_sigma2.value = 0.0;
+    initialize(params, cfg);
+    setUseZBLPriorMean(true);
+    setHssvdBackend(false);
+    setDisableOutputNormalization(true);
+    setHyperparameters(training, cfg);
+    getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    updateModelWithFullData(training);
+
+    for (const double distance: {0.30, 0.40, 0.50}) {
+        SCOPED_TRACE(distance);
+        const gpr::Coord position = h2ZblPositions(distance);
+        Eigen::VectorXd direction(6);
+        direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
+        direction.normalize();
+        constexpr double step = 1e-6;
+        gpr::Observation plus, minus;
+        plus.R = position + step * direction.transpose();
+        minus.R = position - step * direction.transpose();
+        calculatePotentialDispatched(plus);
+        calculatePotentialDispatched(minus);
+        const Eigen::VectorXd reference =
+            ((plus.G - minus.G) / (2.0 * step)).transpose();
+        const double tolerance = 1e-6 * std::max(1.0, reference.norm());
+
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(
+            calculateMeanHessianVectorHssvd(position, direction, actual));
+        EXPECT_LE((actual - reference).norm(), tolerance);
+        const auto action = prepareMeanHessian(position);
+        ASSERT_TRUE(action);
+        Eigen::VectorXd prepared_action;
+        ASSERT_TRUE(action(direction, prepared_action));
+        EXPECT_LE((prepared_action - reference).norm(), tolerance);
+    }
+}
+
 // A prepared HS-SVD block that does not apply is a final refusal of the
 // dense matrix. The action columns would still answer, but a failed apply
 // must not return their matrix.
