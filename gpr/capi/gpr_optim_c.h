@@ -2061,11 +2061,11 @@ int gpr_fes_config_init(gpr_fes_config_t* out, size_t out_size);
  *        sigma2 and jitter_sigma2 are added to the noise variance of every
  *        F observation, in the unit of F squared, and never to a gradient
  *        observation; magn_sigma2 > 0 fixes the signal variance and 0
- *        fits it; max_iter, tol_func, tol_sol and report_level drive the SCG
- *        fit of the signal variance and length scales (max_iter 0 keeps the
- *        initial values). optim_alg must be GPR_OPT_SCG. const_sigma2,
- *        use_zbl_prior_mean and use_ff_prior_mean must be zero. prior_mu,
- *        prior_nu, prior_s2 and the tp_hyperprior fields are not read: the
+ *        fits it; max_iter, tol_func, tol_sol and report_level (in [0, 255])
+ *        drive the SCG fit of the signal variance and length scales
+ *        (max_iter 0 keeps the initial values). optim_alg must be GPR_OPT_SCG.
+ * const_sigma2, use_zbl_prior_mean and use_ff_prior_mean must be zero.
+ * prior_mu, prior_nu, prior_s2 and the tp_hyperprior fields are not read: the
  *        prior mean is the mean of the observed F.
  * @param fes_config Copied; NULL selects gpr_fes_config_init().
  * @param grad_noise_var dimension non-negative variances, copied; entry k
@@ -2117,7 +2117,8 @@ int gpr_fes_n_observations(gpr_fes_t fes);
  * @param reference_variance Noise variance at the largest weight; positive.
  * @param min_relative_weight In (0, 1].
  * @param noise_var_out n_obs variances, written only on success.
- * @return GPR_SUCCESS or GPR_ERR_INVALID_ARG.
+ * @return GPR_SUCCESS, or GPR_ERR_INVALID_ARG for an invalid argument or a
+ *         variance that overflows a double.
  */
 int gpr_fes_noise_from_weights_checked(const double* weights,
                                        size_t weights_len,
@@ -2254,7 +2255,8 @@ int gpr_fes_rate_config_init(gpr_fes_rate_config_t* out, size_t out_size);
  * @param diffusion dimension positive diagonal entries of the diffusion
  *        tensor; entry k in the squared unit of coordinate k per time.
  * @param config Read up to config->struct_size; required.
- * @param report Written up to report->struct_size only on success.
+ * @param report Written up to min(report->struct_size, sizeof) only on
+ *        success, with struct_size set to that count.
  * @return GPR_SUCCESS; GPR_ERR_NULL_HANDLE; GPR_ERR_NOT_TRAINED;
  *         GPR_ERR_INVALID_ARG for a short path, out-of-range or adjacent
  *         indices, a diffusion whose length is not dimension or that holds
