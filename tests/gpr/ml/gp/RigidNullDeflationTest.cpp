@@ -1086,4 +1086,96 @@ TEST(RigidNullDeflationTest, RejectsPrincipledNuggetCombination)
     }
 }
 
+TEST(RigidNullDeflationTest,
+     FreeMoleculeHessianWithNonzeroNoiseMatchesUndeflated)
+{
+    auto cfg = freeFourAtomConfig();
+    gpr::Observation obs = makeThreeGeometryTrainingSet();
+    // Perturb gradients with non-conservative rigid-motion noise so a_rigid != 0.
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index a = 0; a < 4; ++a) {
+            obs.G(i, 3 * a + 0) += 0.15 * (1.0 + 0.3 * static_cast<double>(i));
+            obs.G(i, 3 * a + 1) -= 0.10 * (1.0 + 0.2 * static_cast<double>(i));
+            obs.G(i, 3 * a + 2) += 0.08 * (1.0 - 0.1 * static_cast<double>(i));
+        }
+    }
+
+    auto setup_noisy_gp = [&](bool enable_deflation, TestGP& gp) {
+        gpr::InputParameters params;
+        params.gp_sigma2.value = 1e-2;
+        params.sigma2.value = 1e-2;
+        params.jitter_sigma2.value = 1e-5;
+        params.magnSigma2.value = 1.25;
+        params.constSigma2.value = 0.8;
+        params.report_level.value = 0;
+        params.use_rigid_null_deflation.value = enable_deflation;
+        gp.initialize(params, cfg);
+        gp.setHssvdBackend(false);
+        gp.setDisableOutputNormalization(true);
+        gp.setUseZBLPriorMean(false);
+        gp.setHyperparameters(obs, cfg, false, false, false);
+        gpr::GPRSetup setup;
+        setup.sigma2 = 1e-2;
+        setup.jitter_sigma2 = 1e-5;
+        gp.setParameters(setup);
+        gp.getLikGaussian().setSigma2(1e-2);
+        gp.getLikGaussian().setOptimizeSigma2(true);
+        gp.getConstantCovarianceFunction().setConstSigma2(0.8);
+        gp.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1,
+                                                                    cfg.n_pt);
+        gp.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1.1);
+        gp.getSexpAtCovarianceFunction().setMagnSigma2(1.25);
+        gp.getSexpAtCovarianceFunction().setConfInfo(cfg);
+        gp.updateModelWithFullData(const_cast<gpr::Observation&>(obs));
+    };
+
+    TestGP gp_ref;
+    setup_noisy_gp(/*enable_deflation=*/false, gp_ref);
+    ASSERT_TRUE(gp_ref.isDecomposedSuccessfully());
+    ASSERT_FALSE(gp_ref.rigidDeflationDiagnostic().applied);
+
+    TestGP gp_def;
+    setup_noisy_gp(/*enable_deflation=*/true, gp_def);
+    ASSERT_TRUE(gp_def.isDecomposedSuccessfully());
+    ASSERT_TRUE(gp_def.rigidDeflationDiagnostic().applied);
+
+    const gpr::EigenMatrix x = gp_ref.getRMatrix();
+    const Eigen::VectorXd x_ind = gp_ref.getRIndices();
+    const Eigen::VectorXd& y = gp_ref.getTargets();
+
+    // 3 hyperparameters: magn_sigma2, lengthscale, noise sigma2.
+    constexpr int p = 3;
+    Eigen::MatrixXd H_ref, H_def;
+    ASSERT_TRUE(gp_ref.assembleExactHessian(x_ind, x, y, p, H_ref));
+    ASSERT_TRUE(gp_def.assembleExactHessian(x_ind, x, y, p, H_def));
+    ASSERT_EQ(H_def.rows(), p);
+    ASSERT_EQ(H_def.cols(), p);
+    for (int i = 0; i < p; ++i) {
+        for (int j = 0; j < p; ++j) {
+            expectRelativeClose(H_def(i, j), H_ref(i, j), 1e-10,
+                                "assembleExactHessian");
+        }
+    }
+
+    Eigen::VectorXd dir(p);
+    dir << 0.4, -0.7, 0.55;
+    double curv_ref = 0.0;
+    double curv_def = 0.0;
+    ASSERT_TRUE(
+        gp_ref.evaluateDirectionalCurvature(x_ind, x, y, dir, curv_ref));
+    ASSERT_TRUE(
+        gp_def.evaluateDirectionalCurvature(x_ind, x, y, dir, curv_def));
+    expectRelativeClose(curv_def, curv_ref, 1e-10,
+                        "evaluateDirectionalCurvature");
+
+    Eigen::VectorXd hvp_ref, hvp_def;
+    ASSERT_TRUE(gp_ref.evaluateNlmlHessianVector(x_ind, x, y, dir, hvp_ref));
+    ASSERT_TRUE(gp_def.evaluateNlmlHessianVector(x_ind, x, y, dir, hvp_def));
+    ASSERT_EQ(hvp_def.size(), p);
+    for (int i = 0; i < p; ++i) {
+        expectRelativeClose(hvp_def(i), hvp_ref(i), 1e-10,
+                            "evaluateNlmlHessianVector");
+    }
+}
+
 }  // namespace
