@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <cstring>
 #include <fstream>
 #include <initializer_list>
 #include <iomanip>
@@ -38,6 +39,7 @@
 #include "BorderedCertificateEnvelope.h"
 #include "BorderedVarianceExactFixture.h"
 #include "gpr/linalg/CanonicalEigen.h"
+#include "gpr/linalg/ExactSchur.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
 #include "gpr/ml/gp/StableBasis.h"
@@ -2899,6 +2901,219 @@ TEST_CASE(
         CHECK(restored.certified);
         CHECK(restored.interval == restored.floored);
     }
+}
+
+TEST_CASE(
+    "StableBasisND: default-off posteriorVarianceEnergyAffine matches develop "
+    "bitwise",
+    "[hssvd][affine][default-off]")
+{
+    REQUIRE_FALSE(gpr::linalg::stablePosteriorVarianceEnabled());
+
+    Eigen::VectorXd bvec(4);
+    bvec << 1.0, -2.0, 0.5, 1.5;
+    bvec.normalize();
+    Eigen::VectorXd u(5);
+    u << -1.1, -0.4, 0.2, 0.8, 1.4;
+    Eigen::MatrixXd X(u.size(), bvec.size());
+    for (Eigen::Index i = 0; i < u.size(); ++i)
+        X.row(i) = u(i) * bvec.transpose();
+    const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
+
+    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(X.rows()));
+    for (Eigen::Index i = 0; i < X.rows(); ++i) {
+        Eigen::MatrixXd J(4, 2);
+        J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i, 0.5,
+            0.2, -0.4 - 0.03 * i;
+        jac[static_cast<std::size_t>(i)] = J;
+    }
+
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+    REQUIRE(basis.cols() == 1);
+    Eigen::MatrixXd coords;
+    Eigen::MatrixXd residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
+    REQUIRE(residuals.norm() < 1e-12);
+
+    std::vector<Eigen::MatrixXd> jac_tangent(jac.size()),
+        jac_normal(jac.size());
+    for (std::size_t i = 0; i < jac.size(); ++i) {
+        jac_tangent[i] = basis.transpose() * jac[i];
+        jac_normal[i] = jac[i] - basis * jac_tangent[i];
+    }
+
+    const double magn = 1.3;
+    const double eps = 1.0;
+    const int max_degree = 24;
+    const double mode_prune_rtol = 1e-13;
+    gpr::StableBasisND sb;
+    sb.factorizeGPCartesianAffine(
+        coords, Eigen::VectorXd::Constant(basis.cols(), eps), ALPHA, magn,
+        max_degree, jac_tangent, jac_normal, /*component_major=*/false,
+        /*sv_rtol=*/1e-13, /*sketch_size=*/0, /*n_power_iter=*/2,
+        mode_prune_rtol);
+
+    Eigen::MatrixXd Xq(2, 4);
+    Xq << 0.25, -0.1, 0.35, -0.2, 1.0, -1.8, 0.9, 1.2;
+    Xq = Xq.rowwise() - X.colwise().mean();
+    Eigen::MatrixXd Uq, Rq;
+    gpr::StableBasisND::projectToAffineSpan(Xq, basis, Uq, Rq);
+
+    const double sigma2 = 1e-6;
+    const Eigen::VectorXd actual_off =
+        sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
+
+    // Recompute the develop posteriorVarianceEnergyAffine formula directly:
+    // designAtAffineEnergy with kself_exact(i) = Phi_s.row(i).squaredNorm()
+    // fed into the long-double stacked-QR rangeVarianceFromDesign path.
+    const double beta = std::pow(1.0 + std::pow(2.0 * eps / ALPHA, 2), 0.25);
+    const double delta2 = ALPHA * ALPHA / 2.0 * (beta * beta - 1.0);
+    const double denom = ALPHA * ALPHA + delta2 + eps * eps;
+    const double r = eps * eps / denom;
+    const double lam0 = std::sqrt(ALPHA * ALPHA / denom);
+    const double scl = std::sqrt(magn);
+
+    Eigen::VectorXd lamfull(max_degree + 1);
+    for (int n = 0; n <= max_degree; ++n) {
+        const double s = std::sqrt(lam0) * std::pow(std::sqrt(r), n);
+        lamfull(n) = scl * s;
+    }
+    const double thresh = mode_prune_rtol * lamfull.maxCoeff();
+    std::vector<int> kept_degrees;
+    for (int n = 0; n <= max_degree; ++n)
+        if (lamfull(n) >= thresh) kept_degrees.push_back(n);
+    const Eigen::Index N = static_cast<Eigen::Index>(kept_degrees.size());
+    REQUIRE(N == sb.numBasis());
+    Eigen::VectorXd sqrt_lam(N);
+    for (Eigen::Index j = 0; j < N; ++j)
+        sqrt_lam(j) = lamfull(kept_degrees[static_cast<std::size_t>(j)]);
+
+    auto eval_1d = [&](const Eigen::MatrixXd& U, Eigen::MatrixXd& Phi,
+                       Eigen::MatrixXd& dPhi) {
+        Phi.resize(U.rows(), N);
+        dPhi.resize(U.rows(), N);
+        for (Eigen::Index i = 0; i < U.rows(); ++i) {
+            const double xk = U(i, 0);
+            const double uu = ALPHA * beta * xk;
+            const double env = std::exp(-delta2 * xk * xk);
+            Eigen::VectorXd psi(max_degree + 1);
+            psi(0) = std::sqrt(beta);
+            if (max_degree >= 1) psi(1) = std::sqrt(2.0) * std::sqrt(beta) * uu;
+            for (int n = 1; n < max_degree; ++n)
+                psi(n + 1) =
+                    std::sqrt(2.0 / (n + 1)) * uu * psi(n) -
+                    std::sqrt(static_cast<double>(n) / (n + 1)) * psi(n - 1);
+            for (Eigen::Index j = 0; j < N; ++j) {
+                const int n = kept_degrees[static_cast<std::size_t>(j)];
+                Phi(i, j) = env * psi(n);
+                const double dpsi =
+                    (n > 0) ? ALPHA * beta * std::sqrt(2.0 * n) * psi(n - 1)
+                            : 0.0;
+                dPhi(i, j) = env * (dpsi - 2.0 * delta2 * xk * psi(n));
+            }
+        }
+    };
+
+    const Eigen::Index affine_full_dim = jac_normal[0].rows();
+    const Eigen::Index ncols = N * (1 + affine_full_dim);
+    Eigen::MatrixXd Phi_train, dPhi_train;
+    eval_1d(coords, Phi_train, dPhi_train);
+    const Eigen::MatrixXd Phi_s_train =
+        Phi_train.array().rowwise() * sqrt_lam.transpose().array();
+    const Eigen::MatrixXd dPhi_s_train =
+        dPhi_train.array().rowwise() * sqrt_lam.transpose().array();
+
+    const Eigen::Index M = coords.rows();
+    Eigen::Index ngrad = 0;
+    for (const auto& J: jac_tangent)
+        ngrad += J.cols();
+    const Eigen::Index nobs = M + ngrad;
+    Eigen::MatrixXd A_train = Eigen::MatrixXd::Zero(nobs, ncols);
+    A_train.block(0, 0, M, N) = Phi_s_train;
+    const double sqrt2 = std::sqrt(2.0);
+    Eigen::Index row = M;
+    for (Eigen::Index i = 0; i < M; ++i) {
+        const auto ui = static_cast<std::size_t>(i);
+        for (Eigen::Index comp = 0; comp < jac_tangent[ui].cols(); ++comp) {
+            A_train.block(row, 0, 1, N) =
+                jac_tangent[ui](0, comp) * dPhi_s_train.row(i);
+            for (Eigen::Index p = 0; p < affine_full_dim; ++p) {
+                A_train.block(row, (p + 1) * N, 1, N) =
+                    sqrt2 * jac_normal[ui](p, comp) * Phi_s_train.row(i);
+            }
+            ++row;
+        }
+    }
+
+    Eigen::MatrixXd Phi_q, dPhi_q;
+    eval_1d(Uq, Phi_q, dPhi_q);
+    const Eigen::MatrixXd Phi_s_q =
+        Phi_q.array().rowwise() * sqrt_lam.transpose().array();
+    Eigen::VectorXd kself_develop(Uq.rows());
+    for (Eigen::Index i = 0; i < Uq.rows(); ++i)
+        kself_develop(i) = Phi_s_q.row(i).squaredNorm();
+    Eigen::MatrixXd A_E = Eigen::MatrixXd::Zero(Uq.rows(), ncols);
+    for (Eigen::Index i = 0; i < Uq.rows(); ++i) {
+        const double scale = std::exp(-Rq.row(i).squaredNorm());
+        A_E.block(i, 0, 1, N) = scale * Phi_s_q.row(i);
+        for (Eigen::Index p = 0; p < affine_full_dim; ++p)
+            A_E.block(i, (p + 1) * N, 1, N) =
+                scale * sqrt2 * Rq(i, p) * Phi_s_q.row(i);
+    }
+
+    using Extended = long double;
+    using ExtendedMatrix =
+        Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
+    using ExtendedVector = Eigen::Matrix<Extended, Eigen::Dynamic, 1>;
+    const double sigma2_eff = sb.conditionFlooredNoise(sigma2);
+    const Extended sigma2_ext = static_cast<Extended>(sigma2_eff);
+    const Extended s_sig = std::sqrt(sigma2_ext);
+    const ExtendedMatrix A_train_ext = A_train.cast<Extended>();
+    ExtendedMatrix stacked(ncols + nobs, nobs);
+    stacked.topRows(ncols) = A_train_ext.transpose();
+    stacked.bottomRows(nobs) = s_sig * ExtendedMatrix::Identity(nobs, nobs);
+    Eigen::HouseholderQR<ExtendedMatrix> qr(stacked);
+    const ExtendedMatrix R_m = qr.matrixQR()
+                                   .topLeftCorner(nobs, nobs)
+                                   .template triangularView<Eigen::Upper>();
+    const Eigen::MatrixXd Kstar = A_E * A_train.transpose();
+    Eigen::VectorXd expected_develop(Uq.rows());
+    for (Eigen::Index i = 0; i < Uq.rows(); ++i) {
+        const ExtendedVector a_star = A_E.row(i).transpose().cast<Extended>();
+        const Extended a_norm2 = a_star.squaredNorm();
+        const ExtendedVector ks = Kstar.row(i).transpose().cast<Extended>();
+        ExtendedVector w = ks;
+        R_m.transpose().template triangularView<Eigen::Lower>().solveInPlace(w);
+        ExtendedVector u_vec = w;
+        R_m.template triangularView<Eigen::Upper>().solveInPlace(u_vec);
+        const ExtendedVector res = a_star - A_train_ext.transpose() * u_vec;
+        Extended value = res.squaredNorm() + sigma2_ext * u_vec.squaredNorm();
+        const Extended kself = static_cast<Extended>(kself_develop(i));
+        value += kself - a_norm2;
+        double hi = static_cast<double>(value);
+        if (static_cast<Extended>(hi) < value)
+            hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
+        expected_develop(i) = hi;
+    }
+
+    REQUIRE(actual_off.size() == expected_develop.size());
+    for (Eigen::Index i = 0; i < actual_off.size(); ++i) {
+        char msg[160];
+        std::snprintf(
+            msg, sizeof(msg), "i=%lld expected_develop=%a actual_off=%a",
+            static_cast<long long>(i), expected_develop(i), actual_off(i));
+        INFO(msg);
+        CHECK(std::memcmp(&actual_off(i), &expected_develop(i),
+                          sizeof(double)) == 0);
+    }
+
+    gpr::linalg::configureStablePosteriorVariance(true);
+    const Eigen::VectorXd actual_on =
+        sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
+    gpr::linalg::configureStablePosteriorVariance(false);
+    CHECK(std::memcmp(actual_off.data(), actual_on.data(),
+                      static_cast<std::size_t>(actual_off.size()) *
+                          sizeof(double)) != 0);
 }
 
 namespace {
