@@ -650,6 +650,33 @@ test_that("callback status must be a non-missing logical scalar", {
   expect_bad_status("yes")
 })
 
+test_that("bq_train noise_var is one value per observation", {
+  bq <- bq_create(list(dimension = 1L))
+  x <- matrix(c(0, 0.5, 1), ncol = 1)
+  y <- c(0, 0.25, 1)
+  expect_error(bq_train(bq, x, y, 0), "nrow(x)", fixed = TRUE)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  expect_error(bq_train(bq, x, y, c(0, 0)), "nrow(x)", fixed = TRUE)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  expect_error(bq_train(bq, x, y, rep(0, 4)), "nrow(x)", fixed = TRUE)
+  expect_identical(bq_call(bq, "n_observations"), 0L)
+  bq_train(bq, x, y, rep(0, 3))
+  expect_identical(bq_call(bq, "n_observations"), 3L)
+
+  bounded <- bq_create(list(dimension = 1L))
+  expect_error(
+    bq_train_bounded(bounded, x, y, 1e-8, 0, 1),
+    "nrow(x)", fixed = TRUE
+  )
+  expect_identical(bq_call(bounded, "n_observations"), 0L)
+  bq_train_bounded(bounded, x, y, rep(1e-8, 3), 0, 1)
+  expect_identical(bq_call(bounded, "n_observations"), 3L)
+
+  single <- bq_create(list(dimension = 1L))
+  bq_train(single, matrix(0.3, ncol = 1), 1.5, 0)
+  expect_identical(bq_call(single, "n_observations"), 1L)
+})
+
 test_that("Bayesian quadrature runs numerically through the R binding", {
   bq <- bq_create()
   x <- matrix(c(0, 0.2, 0.5, 0.75, 1), ncol = 1)
