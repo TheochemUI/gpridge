@@ -298,15 +298,37 @@ def test_meson_sbom_target_excludes_stress_tests_and_allows_a_clean_build() -> N
     assert int(timeout.group(1)) >= 900
 
 
+def _sbom_modules_missing_branch() -> str:
+    """The branch that runs when an SBOM module, other than pytest, is absent."""
+    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
+    marker = "elif _sbom_python_modules.returncode() != 0"
+    start = tests_meson.index(marker)
+    rest = tests_meson[start:]
+    return rest[: rest.index("\n    else\n")]
+
+
 def test_meson_sbom_target_emits_warning_and_visible_skip_when_modules_missing() -> (
     None
 ):
+    branch = _sbom_modules_missing_branch()
+    assert "warning(" in branch
+    assert "test(\n            'test_build_sbom'" in branch
     tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
-    section = tests_meson[tests_meson.index("_sbom_python_modules =") :]
-    else_block = section[section.index("else") :]
-    assert "warning(" in else_block
-    assert "'test_build_sbom'" in else_block
-    assert "Python 3 was not found" in else_block
+    assert (
+        "Python 3 was not found; skipping Python-based meson tests including test_build_sbom"
+        in tests_meson
+    )
+    # No pytest means the test is not registered. The default environment
+    # is that interpreter, and registering it would make meson test fail.
+    omitted = tests_meson[
+        tests_meson.index(
+            "\n    else\n",
+            tests_meson.index("elif _sbom_python_modules.returncode() != 0"),
+        ) :
+    ]
+    omitted = omitted[: omitted.index("endif")]
+    assert "test(" not in omitted
+    assert "not registered" in omitted
 
 
 def _sbom_prerequisite_block() -> tuple[list[str], str]:
@@ -314,9 +336,7 @@ def _sbom_prerequisite_block() -> tuple[list[str], str]:
     tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
     modules = re.search(r"_sbom_modules = \[([^\]]*)\]", tests_meson)
     assert modules is not None
-    section = tests_meson[tests_meson.index("_sbom_python_modules =") :]
-    fallback = section[section.index("else") : section.index("endif")]
-    code = re.search(r"'-c',\s*'([^']*)'", fallback)
+    code = re.search(r"'-c',\s*'([^']*)'", _sbom_modules_missing_branch())
     assert code is not None
     return re.findall(r"'([^']+)'", modules.group(1)), code.group(1).replace(
         "\\\\", "\\"
@@ -326,12 +346,14 @@ def _sbom_prerequisite_block() -> tuple[list[str], str]:
 def test_meson_sbom_prerequisites_cover_every_import_and_fail_under_ci() -> None:
     modules, code = _sbom_prerequisite_block()
     assert {
-        "pytest",
         "jsonschema",
         "nanobind",
         "spdx_tools",
         "license_expression",
     } <= set(modules)
+    assert "pytest" not in modules
+    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
+    assert "_sbom_pytest = run_command(" in tests_meson
     environment = {key: value for key, value in os.environ.items() if key != "CI"}
     local = subprocess.run(
         [sys.executable, "-c", code, "missing modules"],
