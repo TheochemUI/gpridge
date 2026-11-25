@@ -138,8 +138,14 @@ public:
 
 private:
     friend class ConditionalKernelProjection;
+    friend RefusalAwareHessianPreparation makeRefusalAwareKernelMeanHessian(
+        std::shared_ptr<const KernelOperator> kernel,
+        const Eigen::MatrixXd& training, const Eigen::VectorXd& weights,
+        bool* all_exact, bool* has_exact_or_refusal);
     struct State;
     explicit ConditionedKernel(std::unique_ptr<State> state);
+    [[nodiscard]] const std::shared_ptr<const KernelOperator>& childKernel()
+        const noexcept;
     [[nodiscard]] std::pair<Coord, Eigen::VectorXd> meanExpansion(
         const Eigen::MatrixXd& training, const Eigen::VectorXd& weights) const;
     std::unique_ptr<State> state_;

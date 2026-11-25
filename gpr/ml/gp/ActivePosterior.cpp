@@ -862,6 +862,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
     Eigen::VectorXd mean_weights;
     KernelOperator::MeanFunction background_mean;
     KernelOperator::MeanHessianPreparation background_hessian;
+    RefusalAwareHessianPreparation background_hessian_refusal;
     bool background_hessian_exact = false;
     KernelOperator::MeanHessianMatrixFunction background_hessian_matrix;
     double background_mean_offset = 0.0;
@@ -888,6 +889,7 @@ struct GaussianProcessRegression::ActivePosteriorState {
         return kernel && kernel->meanCurvature() ==
                              KernelOperator::MeanCurvature::Refused;
     }
+    RefusalAwareHessianPreparation residual_hessian_refusal;
     bool residual_hessian_exact = false;
     KernelOperator::MeanHessianMatrixFunction residual_hessian_matrix;
     LaplacePosteriorStamp background;
@@ -2457,10 +2459,15 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
         state.residual_hessian_exact = prepared_hessian;
         state.residual_hessian =
             makeKernelMeanHessian(state.kernel, training, weights);
+        state.residual_hessian_refusal =
+            makeRefusalAwareKernelMeanHessian(
+                state.kernel, training, weights,
+                &state.residual_hessian_exact);
     }
     state.mean_weights.resize(0);
     state.background_mean = {};
     state.background_hessian = {};
+    state.background_hessian_refusal = {};
     state.background_hessian_exact = false;
     state.residual_hessian_matrix =
         state.kernel ? state.kernel->prepareMeanHessianMatrix(
@@ -2514,6 +2521,9 @@ void GaussianProcessRegression::prepareActivePosteriorMeanExpansion(
     auto background_hessian = background->prepareMeanHessian(
         state.mean_positions, state.mean_weights);
     state.background_hessian_exact = static_cast<bool>(background_hessian);
+    state.background_hessian_refusal = makeRefusalAwareKernelMeanHessian(
+        background, state.mean_positions, state.mean_weights,
+        &state.background_hessian_exact);
     if (!background_hessian)
         background_hessian = makeKernelMeanHessian(
             background, state.mean_positions, state.mean_weights);
@@ -2591,7 +2601,8 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
     using HessianStep = std::function<bool(
         const Eigen::VectorXd&, Eigen::VectorXd&, bool& exact_refusal)>;
     HessianStep step;
-    const auto refused = [](const Eigen::VectorXd&, Eigen::VectorXd&) {
+    const auto refused = [](const Eigen::VectorXd&, Eigen::VectorXd& action) {
+        action.resize(0);
         return false;
     };
     if (active_posterior_ && active_posterior_->mean_weights.size() > 0 &&
@@ -2617,69 +2628,119 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
             residual_prepare = &hook.residual;
             background_exact = hook.background_exact;
             residual_stored_exact = hook.residual_exact;
-        }
-        const bool residual_exact =
-            static_cast<bool>(state.kernel) && residual_stored_exact;
-        auto background = *background_prepare
-                              ? (*background_prepare)(R.row(0).transpose())
-                              : MeanHessianAction{};
-        auto residual = *residual_prepare
-                            ? (*residual_prepare)(R.row(0).transpose())
-                            : MeanHessianAction{};
-        // A residual kernel with no analytic Hessian is left unprepared,
-        // so the dispatched difference remains the derivative. A chart
-        // that lacks directionalJacobian is not that kernel: it refused
-        // above.
-        const bool residual_ready =
-            !state.kernel || static_cast<bool>(residual);
-        // One exact term and one generic term is not an all-exact mean, but
-        // a refusal of the exact term still owns the composed operator.
-        if ((background_exact && !background) ||
-            (residual_exact && !residual_ready))
-            return refused;
-        if (background && residual_ready) {
-            step = [background = std::move(background),
-                    residual = std::move(residual), dof = R.cols(),
-                    background_exact, residual_exact](
-                       const Eigen::VectorXd& direction,
-                       Eigen::VectorXd& action, bool& exact_refusal) {
-                if (direction.size() != dof || !direction.allFinite())
-                    return false;
-                if (!background(direction, action) || action.size() != dof) {
-                    if (background_exact) exact_refusal = true;
-                    return false;
-                }
-                if (residual) {
-                    Eigen::VectorXd term;
-                    if (!residual(direction, term) || term.size() != dof) {
-                        if (residual_exact) exact_refusal = true;
+            const bool residual_exact =
+                static_cast<bool>(state.kernel) && residual_stored_exact;
+            auto background = *background_prepare
+                                  ? (*background_prepare)(R.row(0).transpose())
+                                  : MeanHessianAction{};
+            auto residual = *residual_prepare
+                                ? (*residual_prepare)(R.row(0).transpose())
+                                : MeanHessianAction{};
+            const bool residual_ready =
+                !state.kernel || static_cast<bool>(residual);
+            if ((background_exact && !background) ||
+                (residual_exact && !residual_ready))
+                return refused;
+            if (background && residual_ready) {
+                step = [background = std::move(background),
+                        residual = std::move(residual), dof = R.cols(),
+                        background_exact, residual_exact](
+                           const Eigen::VectorXd& direction,
+                           Eigen::VectorXd& action, bool& exact_refusal) {
+                    if (direction.size() != dof || !direction.allFinite())
+                        return false;
+                    if (!background(direction, action) ||
+                        action.size() != dof) {
+                        if (background_exact) exact_refusal = true;
                         return false;
                     }
-                    action += term;
-                }
-                if (!action.allFinite()) {
-                    if (background_exact || residual_exact)
-                        exact_refusal = true;
-                    return false;
-                }
-                return true;
-            };
-            add_physical_prior = true;
+                    if (residual) {
+                        Eigen::VectorXd term;
+                        if (!residual(direction, term) || term.size() != dof) {
+                            if (residual_exact) exact_refusal = true;
+                            return false;
+                        }
+                        action += term;
+                    }
+                    if (!action.allFinite()) {
+                        if (background_exact || residual_exact)
+                            exact_refusal = true;
+                        return false;
+                    }
+                    return true;
+                };
+                add_physical_prior = true;
+            }
+        } else {
+            const bool residual_exact =
+                static_cast<bool>(state.kernel) && residual_stored_exact;
+            bool query_refused = false;
+            auto background = state.background_hessian_refusal
+                                  ? state.background_hessian_refusal(
+                                        R.row(0).transpose(), query_refused)
+                                  : RefusalAwareHessianAction{};
+            auto residual = state.residual_hessian_refusal
+                                ? state.residual_hessian_refusal(
+                                      R.row(0).transpose(), query_refused)
+                                : RefusalAwareHessianAction{};
+            const bool residual_ready =
+                !state.kernel || static_cast<bool>(residual);
+            // One exact term and one generic term is not an all-exact mean,
+            // but a refusal of an exact child still owns the composed operator.
+            if (query_refused || (background_exact && !background) ||
+                (residual_exact && !residual_ready))
+                return refused;
+            if (background && residual_ready) {
+                step = [background = std::move(background),
+                        residual = std::move(residual), dof = R.cols(),
+                        background_exact, residual_exact](
+                           const Eigen::VectorXd& direction,
+                           Eigen::VectorXd& action, bool& exact_refusal) {
+                    if (direction.size() != dof || !direction.allFinite())
+                        return false;
+                    if (!background(direction, action, exact_refusal) ||
+                        action.size() != dof) {
+                        if (background_exact) exact_refusal = true;
+                        if (!exact_refusal && residual) {
+                            Eigen::VectorXd unused;
+                            (void)residual(direction, unused, exact_refusal);
+                        }
+                        return false;
+                    }
+                    if (residual) {
+                        Eigen::VectorXd term;
+                        if (!residual(direction, term, exact_refusal) ||
+                            term.size() != dof) {
+                            if (residual_exact) exact_refusal = true;
+                            return false;
+                        }
+                        action += term;
+                    }
+                    if (!action.allFinite()) {
+                        if (background_exact || residual_exact)
+                            exact_refusal = true;
+                        return false;
+                    }
+                    return true;
+                };
+                add_physical_prior = true;
+            }
         }
     } else if (Eigen::VectorXd weights;
                auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
         const auto& positions = full_fit_observations_.R;
-        auto prepare = kernel->prepareMeanHessian(positions, weights);
-        exact = static_cast<bool>(prepare);
-        if (!prepare)
-            prepare = makeKernelMeanHessian(kernel, positions, weights);
-        auto action = prepare(R.row(0).transpose());
-        if (exact && !action) return refused;
+        auto prepare = makeRefusalAwareKernelMeanHessian(kernel, positions,
+                                                         weights, &exact);
+        bool query_refused = false;
+        auto action = prepare ? prepare(R.row(0).transpose(), query_refused)
+                              : RefusalAwareHessianAction{};
+        if (query_refused || (exact && !action)) return refused;
         if (action) {
             step = [action = std::move(action)](
                        const Eigen::VectorXd& direction,
-                       Eigen::VectorXd& result,
-                       bool&) { return action(direction, result); };
+                       Eigen::VectorXd& result, bool& exact_refusal) {
+                return action(direction, result, exact_refusal);
+            };
             add_physical_prior = true;
         }
     }
@@ -2711,20 +2772,29 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
         return [dof = R.cols(), step = std::move(step)](
                    const Eigen::VectorXd& direction, Eigen::VectorXd& action) {
             bool exact_refusal = false;
-            return direction.size() == dof && direction.allFinite() &&
-                   step(direction, action, exact_refusal);
+            if (direction.size() != dof || !direction.allFinite() ||
+                !step(direction, action, exact_refusal)) {
+                action.resize(0);
+                return false;
+            }
+            return true;
         };
     return [this, R, step = std::move(step)](const Eigen::VectorXd& direction,
                                              Eigen::VectorXd& action) {
         // The refusal belongs to this call. It is not kept for the next
         // direction, and it is not visible to another thread or model.
         bool exact_refusal = false;
-        if (direction.size() != R.cols() || !direction.allFinite())
+        if (direction.size() != R.cols() || !direction.allFinite()) {
+            action.resize(0);
             return false;
+        }
         if (step && step(direction, action, exact_refusal)) return true;
         // Refusal of an exact term is final. A generic term that misses
         // still falls through to the stencil.
-        if (exact_refusal) return false;
+        if (exact_refusal) {
+            action.resize(0);
+            return false;
+        }
         return calculateMeanHessianVectorDispatched(R, direction, action);
     };
 }
@@ -2829,7 +2899,8 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         hessian.resize(0, 0);
         return false;
     }
-    if (!atomic_environment_model_ && !active_posterior_) {
+    if (!atomic_environment_model_ && !active_posterior_ &&
+        !optimizer_state_->mean_hessian.map_kernel) {
         PreparedHssvdHessianVector prepared;
         if (prepareMeanHessianVectorHssvd(R, prepared)) {
             if (applyMeanHessianBlockHssvd(
@@ -2902,41 +2973,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             return hessian_vector.allFinite();
         if (mixture == MixtureMeanHessianStatus::Refused) return false;
     }
-    // An exact MAP preparation owns a refusal. Checked before the HS-SVD
-    // product so a false or empty action cannot fall through to it or to
-    // the stencil. A successful action is kept for when that product is
-    // unavailable.
-    bool have_exact_map = false;
-    Eigen::VectorXd exact_map;
-    if (!atomic_environment_model_ && !active_posterior_ && R.rows() == 1 &&
-        R.cols() == direction.size() && R.allFinite() &&
-        direction.allFinite()) {
-        Eigen::VectorXd weights;
-        if (auto kernel = mapSexpatMeanKernel(direction.size(), weights)) {
-            if (auto prepare = kernel->prepareMeanHessian(
-                    full_fit_observations_.R, weights)) {
-                const auto action = prepare(R.row(0).transpose());
-                if (!action || !action(direction, exact_map) ||
-                    exact_map.size() != direction.size() ||
-                    !exact_map.allFinite()) {
-                    hessian_vector.resize(0);
-                    return false;
-                }
-                if (ffPriorMeanActive())
-                    exact_map += priors::applyPriorHessianPairs(
-                        ff_prior_mean_->hessianPairs(R.row(0)), direction);
-                else if (zblPriorMeanActive())
-                    exact_map += priors::applyPriorHessianPairs(
-                        zbl_prior_mean_->hessianPairs(R.row(0)), direction);
-                if (!exact_map.allFinite()) {
-                    hessian_vector.resize(0);
-                    return false;
-                }
-                have_exact_map = true;
-            }
-        }
-    }
     if (!atomic_environment_model_ && !active_posterior_ &&
+        !optimizer_state_->mean_hessian.map_kernel &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return true;
     hessian_vector.resize(0);
@@ -2946,6 +2984,49 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         return false;
     if (atomic_environment_model_ && !atomicEnvironmentPosteriorBuilt())
         return false;
+    // Build the exact MAP kernel action only when the spectral or prepared
+    // descriptor contraction did not already consume the call.
+    if (!atomic_environment_model_ && !active_posterior_) {
+        Eigen::VectorXd weights;
+        if (auto kernel = mapSexpatMeanKernel(direction.size(), weights)) {
+            bool all_exact = false;
+            bool has_exact_or_refusal = false;
+            auto prepare = makeRefusalAwareKernelMeanHessian(
+                kernel, full_fit_observations_.R, weights, &all_exact,
+                &has_exact_or_refusal);
+            if (all_exact || has_exact_or_refusal) {
+                ++optimizer_state_->mean_hessian.dispatched_map_hessian_actions;
+                bool exact_refusal = false;
+                const auto action =
+                    prepare ? prepare(R.row(0).transpose(), exact_refusal)
+                            : RefusalAwareHessianAction{};
+                const bool ok =
+                    action &&
+                    action(direction, hessian_vector, exact_refusal) &&
+                    hessian_vector.size() == direction.size() &&
+                    hessian_vector.allFinite();
+                if (!ok) {
+                    if (all_exact || exact_refusal) {
+                        hessian_vector.resize(0);
+                        return false;
+                    }
+                    hessian_vector.resize(0);
+                } else {
+                    if (ffPriorMeanActive())
+                        hessian_vector += priors::applyPriorHessianPairs(
+                            ff_prior_mean_->hessianPairs(R.row(0)), direction);
+                    else if (zblPriorMeanActive())
+                        hessian_vector += priors::applyPriorHessianPairs(
+                            zbl_prior_mean_->hessianPairs(R.row(0)), direction);
+                    if (!hessian_vector.allFinite()) {
+                        hessian_vector.resize(0);
+                        return false;
+                    }
+                    return true;
+                }
+            }
+        }
+    }
     const double norm = direction.norm();
     if (!std::isfinite(norm)) return false;
     if (norm == 0.0) {
@@ -2953,6 +3034,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         return true;
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
+        !optimizer_state_->mean_hessian.map_kernel &&
         is_decomposed_succesfully &&
         uncertainty_mode_ == UncertaintyMode::MAP &&
         (sexpat_cov_func->usesManifoldChart() ||
@@ -2983,20 +3065,23 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             return false;
         }
         const auto& state = *active_posterior_;
+        bool exact_refusal = false;
         const auto residual_action =
-            state.residual_hessian
-                ? state.residual_hessian(R.row(0).transpose())
-                : MeanHessianAction{};
+            state.residual_hessian_refusal
+                ? state.residual_hessian_refusal(R.row(0).transpose(),
+                                                 exact_refusal)
+                : RefusalAwareHessianAction{};
         const auto background_action =
-            state.background_hessian
-                ? state.background_hessian(R.row(0).transpose())
-                : MeanHessianAction{};
+            state.background_hessian_refusal
+                ? state.background_hessian_refusal(R.row(0).transpose(),
+                                                   exact_refusal)
+                : RefusalAwareHessianAction{};
         const bool background_exact = state.background_hessian_exact;
         const bool residual_exact =
             static_cast<bool>(state.kernel) && state.residual_hessian_exact;
         // A missing action from an exact term refuses the whole mean, even
         // when the other term is a generic stencil.
-        if ((background_exact && !background_action) ||
+        if (exact_refusal || (background_exact && !background_action) ||
             (residual_exact && !residual_action)) {
             hessian_vector.resize(0);
             return false;
@@ -3004,10 +3089,12 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         Eigen::VectorXd residual = Eigen::VectorXd::Zero(direction.size());
         const bool residual_ok =
             !state.kernel ||
-            (residual_action && residual_action(direction, residual) &&
+            (residual_action &&
+             residual_action(direction, residual, exact_refusal) &&
              residual.size() == direction.size());
         const bool background_ok =
-            background_action && background_action(direction, hessian_vector) &&
+            background_action &&
+            background_action(direction, hessian_vector, exact_refusal) &&
             hessian_vector.size() == direction.size();
         if (residual_ok && background_ok) {
             hessian_vector += residual;
@@ -3022,17 +3109,13 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         // An exact term that misses or returns false refuses the composed
         // mean. A generic partner that misses does not: the stencil below
         // still serves a mean with no exact term in the failure.
-        if ((background_exact && !background_ok) ||
+        if (exact_refusal || (background_exact && !background_ok) ||
             (residual_exact && !residual_ok) ||
             ((background_exact || residual_exact) && residual_ok &&
              background_ok)) {
             hessian_vector.resize(0);
             return false;
         }
-    }
-    if (have_exact_map) {
-        hessian_vector = std::move(exact_map);
-        return true;
     }
     const Eigen::VectorXd unit = direction / norm;
     double inverse_step_scale = 0.0;

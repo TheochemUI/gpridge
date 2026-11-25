@@ -30,6 +30,7 @@ struct GaussianProcessRegression::OptimizerState {
         GaussianProcessRegression::MeanHessianPreparation residual;
         bool residual_exact = false;
         mutable bool hssvd_block_apply_fails = false;
+        mutable std::size_t dispatched_map_hessian_actions = 0;
     };
     MeanHessianTesting mean_hessian;
 };
