@@ -835,6 +835,21 @@ void GaussianProcessRegressionTest::setPriorFreeMarginalLikelihood(
     unregularized_marginal_likelihood_ = prior_free;
 }
 
+void GaussianProcessRegressionTest::setTrainingCholeskyFactorForTesting(
+    const gpr::EigenMatrix& factor)
+{
+    L = factor;
+}
+
+void GaussianProcessRegressionTest::callAppendLikelihoodNoiseGradient(
+    const Eigen::VectorXd& alpha, const gpr::EigenMatrix& invC,
+    const gpr::EigenMatrix& L_factor, bool use_solve_based_trace,
+    gpr::FieldMatrixd& gdata, gpr::FieldMatrixd& gprior) const
+{
+    appendLikelihoodNoiseGradient(alpha, invC, L_factor, use_solve_based_trace,
+                                  gdata, gprior);
+}
+
 void GaussianProcessRegressionTest::latchScgStall(
     gpr::GaussianProcessRegression& model, std::size_t dim)
 {
@@ -12795,6 +12810,240 @@ TEST_F(GaussianProcessRegressionTest, PriorFreeGradientMatchesFiniteDifference)
 #endif
     this->setPriorFreeMarginalLikelihood(false);
     this->getSexpAtCovarianceFunction().setParameters(w0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       PriorFreeLearnedNoiseGradientMatchesFiniteDifference)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2(3, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    R2.row(2) = x1.row(0);
+    R2(2, 0) += 0.04;
+    R2(2, 4) -= 0.03;
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 3);
+    obs.E << 0.0, 3.7e-3, -2.1e-3;
+    obs.G.resize(3, R2.cols());
+    for (Eigen::Index i = 0; i < obs.G.rows(); ++i) {
+        for (Eigen::Index k = 0; k < obs.G.cols(); ++k)
+            obs.G(i, k) = 1.0e-2 * std::sin(1.0 + 0.7 * i + 0.3 * k);
+    }
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+    this->setPriorFreeMarginalLikelihood(true);
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const Eigen::VectorXd base_w =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd w0(base_w.size() + 1);
+    w0.head(base_w.size()) = base_w;
+    w0(base_w.size()) = std::log(1.0e-2);
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+#if !defined(GPR_LINALG_CHOLMOD) && !defined(GPR_LINALG_SCALAPACK) && \
+    !defined(GPR_LINALG_SLATE)
+    // A prior-free Eigen fit takes the learned-noise trace from the explicit
+    // inverse it already holds, the same one the covariance derivatives read.
+    // The dense factor gives the same number up to cond(K) * eps, so a finite
+    // difference cannot tell the two apart; the bits of the component can.
+    {
+        Eigen::VectorXd alpha = this->trainingSolver().unwhiten(this->b);
+        gpr::EigenMatrix invC = this->trainingSolver().inverse();
+        if (this->hasTrainingPermutation()) {
+            alpha = this->unpermuteTrainingVector(alpha);
+            invC = gpr::unpermuteSymmetricMatrix(
+                invC, this->trainingPermutationForTesting());
+        }
+        const double expected = 0.5 * this->likelihoodNoiseVariance() *
+                                (invC.trace() - alpha.squaredNorm());
+        EXPECT_EQ(g0(g0.size() - 1), expected);
+    }
+#endif
+    for (Eigen::Index j = 0; j < w0.size(); ++j) {
+        const double h = 1.0e-5;
+        Eigen::VectorXd wp = w0;
+        Eigen::VectorXd wm = w0;
+        wp(j) += h;
+        wm(j) -= h;
+        const double fd =
+            (energy_at(wp).first - energy_at(wm).first) / (2.0 * h);
+        EXPECT_NEAR(g0(j), fd, 1.0e-6 * std::max(1.0, std::abs(fd)))
+            << "parameter " << j;
+    }
+#if defined(GPR_LINALG_CHOLMOD) || defined(GPR_LINALG_SCALAPACK) || \
+    defined(GPR_LINALG_SLATE)
+    EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(), 0U);
+#else
+    EXPECT_EQ(this->gradientReplicatedInverseEntriesForTesting(),
+              static_cast<std::size_t>(y.size() * y.size()));
+#endif
+    this->setPriorFreeMarginalLikelihood(false);
+    this->getSexpAtCovarianceFunction().setParameters(w0.head(w0.size() - 1));
+    this->getLikGaussian().setSigma2(1.0e-2);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       HssvdAndPriorFreeLearnedNoiseGradientIgnoresStaleFactor)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2(2, x1.cols());
+    R2.row(0) = x1.row(0);
+    R2.row(1) = x1.row(1);
+    gpr::AtomsConfiguration conf = conf_info;
+    conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, conf);
+    this->setHssvdBackend(false);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef() =
+        gpr::FieldMatrixd::Constant(1, conf.n_pt, 0.5);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(1.3);
+
+    gpr::Observation obs;
+    obs.R = R2;
+    obs.E.resize(1, 2);
+    obs.E << 0.0, 3.7e-3;
+    obs.G = gpr::FieldMatrixd::Constant(2, x1.cols(), 1.0e-2);
+    this->updateModelWithFullData(obs);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(obs, y);
+
+    // Populate a stale Cholesky factor at mismatched parameters first, then
+    // switch to HS-SVD Q-form with learned noise and check finite differences.
+    const Eigen::VectorXd base_w =
+        this->getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd w_stale(base_w.size() + 1);
+    w_stale.head(base_w.size()) = base_w.array() + 0.4;
+    w_stale(base_w.size()) = std::log(5.0e-2);
+    this->setParameters(w_stale);
+    ASSERT_TRUE(std::isfinite(
+        this->evaluateEnergy(this->R_matrix, this->R_indices, y)));
+
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    Eigen::VectorXd w0(base_w.size() + 1);
+    w0.head(base_w.size()) = base_w;
+    w0(base_w.size()) = std::log(1.0e-2);
+
+    const auto energy_at = [&](const Eigen::VectorXd& w) {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        this->evaluateEnergyAndGradient(w, this->R_matrix, this->R_indices, y,
+                                        eg);
+        return std::make_pair(energy, gradient);
+    };
+    const auto [e0, g0] = energy_at(w0);
+    ASSERT_TRUE(std::isfinite(e0));
+    ASSERT_EQ(g0.size(), w0.size());
+    for (Eigen::Index j = 0; j < w0.size(); ++j) {
+        const double h = 1.0e-5;
+        Eigen::VectorXd wp = w0;
+        Eigen::VectorXd wm = w0;
+        wp(j) += h;
+        wm(j) -= h;
+        const double fd =
+            (energy_at(wp).first - energy_at(wm).first) / (2.0 * h);
+        EXPECT_NEAR(g0(j), fd, 1.0e-6 * std::max(1.0, std::abs(fd)))
+            << "parameter " << j;
+    }
+
+    // A prior-free fit under the HS-SVD backend keeps the dense factor from
+    // the earlier fit in the model and takes the explicit inverse for its
+    // traces. The learned-noise component must be built from that inverse,
+    // exactly as for the Eigen backend, and not from the held factor.
+    {
+        this->setPriorFreeMarginalLikelihood(true);
+        // The explicit inverse and the dense factor agree up to
+        // cond(K) * eps, which grows as the noise shrinks. Several noise
+        // levels keep the bit comparison from landing on a coincidence.
+        for (const double noise: {1.0e-2, 1.0e-3, 1.0e-4, 1.0e-5}) {
+            Eigen::VectorXd w = w0;
+            w(w.size() - 1) = std::log(noise);
+            const auto [e_pf, g_pf] = energy_at(w);
+            ASSERT_TRUE(std::isfinite(e_pf)) << "noise " << noise;
+            ASSERT_EQ(g_pf.size(), w.size());
+#if !defined(GPR_LINALG_CHOLMOD) && !defined(GPR_LINALG_SCALAPACK) && \
+    !defined(GPR_LINALG_SLATE)
+            ASSERT_EQ(this->gradientReplicatedInverseEntriesForTesting(),
+                      static_cast<std::size_t>(y.size() * y.size()));
+            Eigen::VectorXd alpha = this->trainingSolver().unwhiten(this->b);
+            gpr::EigenMatrix invC = this->trainingSolver().inverse();
+            if (this->hasTrainingPermutation()) {
+                alpha = this->unpermuteTrainingVector(alpha);
+                invC = gpr::unpermuteSymmetricMatrix(
+                    invC, this->trainingPermutationForTesting());
+            }
+            const double expected = 0.5 * this->likelihoodNoiseVariance() *
+                                    (invC.trace() - alpha.squaredNorm());
+            EXPECT_EQ(g_pf(g_pf.size() - 1), expected) << "noise " << noise;
+#endif
+        }
+        this->setPriorFreeMarginalLikelihood(false);
+    }
+
+    // With learned noise off and an absent factor,
+    // appendLikelihoodNoiseGradient returns early without reading L_factor or
+    // invC.
+    this->setParameters(base_w);
+    this->setTrainingCholeskyFactorForTesting(gpr::EigenMatrix{});
+    gpr::FieldMatrixd gdata_off;
+    gpr::FieldMatrixd gprior_off;
+    this->callAppendLikelihoodNoiseGradient(
+        Eigen::VectorXd::Ones(y.size()), gpr::EigenMatrix{}, gpr::EigenMatrix{},
+        false, gdata_off, gprior_off);
+    EXPECT_EQ(gdata_off.size(), 0);
+    EXPECT_EQ(gprior_off.size(), 0);
+
+    // With learned noise on and an empty noise_trace_factor (as guarded for
+    // prior_free_inverse on Eigen), appendLikelihoodNoiseGradient uses invC.
+    this->setParameters(w0);
+    const Eigen::VectorXd alpha = Eigen::VectorXd::Constant(y.size(), 0.2);
+    const gpr::EigenMatrix invC =
+        2.0 * gpr::EigenMatrix::Identity(y.size(), y.size());
+    gpr::FieldMatrixd gdata_inv;
+    gpr::FieldMatrixd gprior_inv;
+    this->callAppendLikelihoodNoiseGradient(alpha, invC, gpr::EigenMatrix{},
+                                            false, gdata_inv, gprior_inv);
+    ASSERT_EQ(gdata_inv.size(), 1);
+    const double expected_noise_grad =
+        0.5 * 1.0e-2 * (invC.trace() - alpha.squaredNorm());
+    EXPECT_NEAR(gdata_inv(0, 0), expected_noise_grad, 1.0e-12);
 }
 
 TEST_F(GaussianProcessRegressionTest, GradientWithoutFactorOrInverseThrows)

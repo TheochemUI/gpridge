@@ -193,7 +193,7 @@ void GaussianProcessRegression::evaluateKrylovGradient(
         gprior_lik *= -1.;
         gpr::field::appendRows(gprior, gprior_lik);
     }
-    appendLikelihoodNoiseGradient(alpha, no_inverse, L,
+    appendLikelihoodNoiseGradient(alpha, no_inverse, no_inverse,
                                   /*use_solve_based_trace=*/false, gdata,
                                   gprior);
     if (gprior.size() != 0) {

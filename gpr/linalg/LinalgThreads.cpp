@@ -4,6 +4,7 @@
 #include <Eigen/Core>
 #include <atomic>
 #include <cstdlib>
+#include <mutex>
 
 #include "LocalExecutor.h"
 #include "TileParallel.h"
@@ -36,7 +37,44 @@ std::atomic<bool> unconstrained_library_reductions{
 std::atomic<DistributedFactorization> factorization{
     DistributedFactorization::Reproducible};
 std::atomic<std::uint64_t> factorization_generation{0};
+
+struct SerialEigenThreadState {
+    std::recursive_mutex mutex;
+    int depth = 0;
+    int saved_threads = 1;
+};
+
+// The state is process-lifetime and is never destroyed. A function-local
+// static would run its destructor during exit, and a later static destructor
+// that fits a model or factors a matrix would then lock a destroyed mutex.
+// The allocation is reclaimed by the operating system at exit.
+SerialEigenThreadState& serialEigenThreadState()
+{
+    static SerialEigenThreadState& state = *new SerialEigenThreadState;
+    return state;
+}
 }  // namespace
+
+ScopedSerialEigenThreads::ScopedSerialEigenThreads()
+{
+    auto& state = serialEigenThreadState();
+    state.mutex.lock();
+    if (state.depth == 0) {
+        state.saved_threads = Eigen::nbThreads();
+        if (state.saved_threads != 1) Eigen::setNbThreads(1);
+    }
+    ++state.depth;
+}
+
+ScopedSerialEigenThreads::~ScopedSerialEigenThreads()
+{
+    auto& state = serialEigenThreadState();
+    --state.depth;
+    if (state.depth == 0 && state.saved_threads != 1) {
+        Eigen::setNbThreads(state.saved_threads);
+    }
+    state.mutex.unlock();
+}
 
 DistributedFactorization distributedFactorization() noexcept
 {
@@ -85,7 +123,11 @@ void configureLinalgThreads(int threads)
     // different oracle-call count, so products stay single threaded under
     // both selections. The requested count is still recorded; reproducible
     // mode spends it on independent tiles.
-    Eigen::setNbThreads(1);
+    {
+        const std::lock_guard<std::recursive_mutex> lock(
+            serialEigenThreadState().mutex);
+        Eigen::setNbThreads(1);
+    }
 #ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(1);
 #endif
@@ -106,7 +148,11 @@ void configureProductThreads(int threads)
     // BLAS. Products stay at one thread so the restore cannot reintroduce
     // a thread-count-dependent reduction.
     (void)threads;
-    Eigen::setNbThreads(1);
+    {
+        const std::lock_guard<std::recursive_mutex> lock(
+            serialEigenThreadState().mutex);
+        Eigen::setNbThreads(1);
+    }
 #ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(1);
 #endif
