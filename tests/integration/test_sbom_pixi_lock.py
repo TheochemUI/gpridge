@@ -15,6 +15,4 @@ def test_pixi_python_environment_locks_modern_jsonschema() -> None:
     assert requirement == ">=4,<5"
     assert "cffconvert" not in manifest["feature"]["python"]["dependencies"]
     locked = (ROOT / "pixi.lock").read_text(encoding="utf-8")
-    assert re.search(
-        r"name: jsonschema\s+version: 4\.", locked, flags=re.MULTILINE
-    )
+    assert re.search(r"name: jsonschema\s+version: 4\.", locked, flags=re.MULTILINE)
