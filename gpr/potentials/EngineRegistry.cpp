@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 
@@ -88,6 +89,76 @@ std::string joinPath(const std::string& dir, const std::string& name)
 {
     if (dir.empty()) return name;
     return dir.back() == '/' ? dir + name : dir + "/" + name;
+}
+
+/// Bind @p name: --engine-dir is authoritative, and otherwise the first
+/// default directory holding the file wins, else the bare name is left to
+/// the loader's own search.
+void locateLibrary(const EngineRequest& request, const std::string& name,
+                   EngineBinding& binding)
+{
+    if (!request.engine_dir.empty()) {
+        // An explicit directory is authoritative: no search past it.
+        binding.library = joinPath(request.engine_dir, name);
+        return;
+    }
+    binding.searched = engineSearchDirectories(request, request.potential);
+    // First directory holding the file; else the bare name, left to the
+    // loader's own search (rpath, LD_LIBRARY_PATH).
+    binding.library = name;
+    for (const std::string& dir: binding.searched) {
+        const std::string candidate = joinPath(dir, name);
+        std::error_code ec;
+        if (std::filesystem::exists(candidate, ec)) {
+            binding.library = candidate;
+            break;
+        }
+    }
+}
+
+bool readParamsFile(const std::string& path, std::vector<unsigned char>& out,
+                    std::string& err)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        err = "cannot read engine parameters " + path;
+        return false;
+    }
+    out.assign(std::istreambuf_iterator<char>(in), {});
+    if (in.bad()) {
+        err = "cannot read engine parameters " + path;
+        return false;
+    }
+    return true;
+}
+
+bool resolvePlugin(const EngineRequest& request, const char* table_library,
+                   EngineBinding& binding, std::string& err)
+{
+    binding = {};
+    binding.model_path = request.model_path;
+    const std::string label =
+        request.plugin_name.empty() ? request.potential : request.plugin_name;
+    if (!request.library.empty()) {
+        if (request.library.find('/') != std::string::npos)
+            binding.library = request.library;
+        else
+            locateLibrary(request, request.library, binding);
+    } else if (table_library != nullptr && table_library[0] != '\0') {
+        locateLibrary(request, table_library, binding);
+    } else {
+        err = "engine parameters for '" + label +
+              "' need a library: pass --potential-library or set "
+              "[oracle.plugin] library_path";
+        return false;
+    }
+    if (!request.params_payload.empty()) {
+        binding.config = request.params_payload;
+    } else if (!readParamsFile(request.params_path, binding.config, err)) {
+        return false;
+    }
+    binding.params_arm = "plugin:" + label;
+    return true;
 }
 
 #ifdef GPR_ENGINE_REGISTRY_SCHEMA
@@ -241,6 +312,21 @@ bool engineIsGeneric(const std::string& potential)
     return entry != nullptr && entry->generic;
 }
 
+bool engineRequestIsPlugin(const EngineRequest& request)
+{
+    return !request.params_payload.empty() || !request.params_path.empty();
+}
+
+OraclePathChoice selectOraclePath(const std::string& requested,
+                                  const std::string& potential, bool plugin)
+{
+    if (plugin && requested != "direct")
+        return {true, requested == "engine"
+                          ? "--oracle-path engine"
+                          : "default: the engine parameters name a plugin"};
+    return selectOraclePath(requested, potential);
+}
+
 OraclePathChoice selectOraclePath(const std::string& requested,
                                   const std::string& potential)
 {
@@ -324,6 +410,9 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
                    std::string& err)
 {
     const Entry* entry = find(request.potential);
+    if (engineRequestIsPlugin(request))
+        return resolvePlugin(request, entry ? entry->library : nullptr,
+                             binding, err);
     if (entry == nullptr) {
         err =
             "no engine is registered for potential '" + request.potential + "'";
@@ -334,24 +423,7 @@ bool resolveEngine(const EngineRequest& request, EngineBinding& binding,
     if (!request.library.empty()) {
         binding.library = request.library;
     } else if (entry->library[0] != '\0') {
-        if (!request.engine_dir.empty()) {
-            // An explicit directory is authoritative: no search past it.
-            binding.library = joinPath(request.engine_dir, entry->library);
-        } else {
-            binding.searched =
-                engineSearchDirectories(request, request.potential);
-            // First directory holding the file; else the bare name, left to
-            // the loader's own search (rpath, LD_LIBRARY_PATH).
-            binding.library = entry->library;
-            for (const std::string& dir: binding.searched) {
-                const std::string candidate = joinPath(dir, entry->library);
-                std::error_code ec;
-                if (std::filesystem::exists(candidate, ec)) {
-                    binding.library = candidate;
-                    break;
-                }
-            }
-        }
+        locateLibrary(request, entry->library, binding);
     } else {
         err = "potential '" + request.potential +
               "' has no shipped engine library; pass --potential-library";

@@ -2933,6 +2933,39 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    # An engine plugin selected by [oracle.plugin] alone: the in-tree
+    # harmonic engine with a parameters file, and rgpot's classical engine
+    # against the compiled Lennard-Jones when the subproject built it.
+    # A disabler passed as an argument disables the whole call, so the
+    # fallback is an empty list that adds nothing.
+    _classical_engine = []
+    _classical_engine += rgpot_proj.get_variable('classical_engine', [])
+    _oracle_plugin_depends = [fake_engine]
+    if _classical_engine.length() == 1
+        test_env.set(
+            'GPR_CLASSICAL_ENGINE_LIBRARY',
+            _classical_engine[0].full_path(),
+        )
+        _oracle_plugin_depends += _classical_engine
+    endif
+    test(
+        'test_oracle_plugin_config',
+        executable(
+            'test_oracle_plugin_config',
+            sources: [
+                files('gpr/potentials/OraclePluginConfigTest.cpp'),
+                gen_capnp_unified[1],
+            ],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader, param_capnp],
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+        depends: _oracle_plugin_depends,
+    )
     # Both run under pytest. An interpreter without it (the Python module
     # of a toolchain stack, say) cannot run them, and they are left out.
     _pytest_check = run_command(
