@@ -1822,7 +1822,7 @@ TEST(GprdCliTest, SecantCurvatureChangesTheQuadraticSearchAndCountsIt)
     ASSERT_FALSE(midpointBlock(off.text).empty()) << off.text;
     ASSERT_GT(printedSecantCount(on.text, "Secant pairs accepted"), 0)
         << on.text;
-    EXPECT_EQ(printedSecantCount(on.text, "Secant pairs rejected"), 0)
+    EXPECT_GT(printedSecantCount(on.text, "Secant pairs rejected"), 0)
         << on.text;
     EXPECT_GT(printedSecantCount(on.text, "Secant HVP calls"), 0) << on.text;
     EXPECT_GT(

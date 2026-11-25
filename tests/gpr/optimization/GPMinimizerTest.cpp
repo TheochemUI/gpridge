@@ -178,7 +178,7 @@ TEST(SecantHessianTest, ResidualQuadraticMatchesOnTheSpannedSteps)
     EXPECT_LT((action - total * direction).norm(), 1.0e-10);
 }
 
-TEST(SecantCurvatureTest, CountsAnExactPairAsAccepted)
+TEST(SecantCurvatureTest, CountsAnAcceptedPairAndAColinearRejection)
 {
     gpr::optim::SecantHessian secant(gpr::optim::SecantHessianMethod::Bofill);
     gpr::optim::SecantCurvatureCounts counts;
@@ -194,8 +194,8 @@ TEST(SecantCurvatureTest, CountsAnExactPairAsAccepted)
     gpr::optim::recordSecantObservation(secant, position, exact * position,
                                         0.5 * position.dot(exact * position),
                                         counts);
-    EXPECT_EQ(counts.pairs_accepted, 2);
-    EXPECT_EQ(counts.pairs_rejected, 0);
+    EXPECT_EQ(counts.pairs_accepted, 1);
+    EXPECT_EQ(counts.pairs_rejected, 1);
 }
 
 TEST(SecantHessianTest, BofillRetainsSaddleCurvature)
