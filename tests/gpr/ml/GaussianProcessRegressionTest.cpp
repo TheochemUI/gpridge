@@ -17861,6 +17861,74 @@ TEST(ActivePosteriorTest,
     EXPECT_LT((dense - expected_dense).norm(), 1e-12 * expected_dense.norm());
 }
 
+namespace {
+
+// The inverse-distance Hessian, counting each directional application.
+class CountingHessianSexpat final : public Sexpat {
+public:
+    CountingHessianSexpat(const SexpatCF& primitive,
+                          std::shared_ptr<std::size_t> applications)
+        : Sexpat(primitive), applications_(std::move(applications))
+    {
+    }
+
+    [[nodiscard]] MeanHessianPreparation prepareMeanHessian(
+        const Eigen::MatrixXd& training,
+        const Eigen::VectorXd& weights) const override
+    {
+        auto prepare = Sexpat::prepareMeanHessian(training, weights);
+        if (!prepare) return {};
+        return [prepare = std::move(prepare), applications = applications_](
+                   const Eigen::VectorXd& position) -> HessianAction {
+            auto action = prepare(position);
+            if (!action) return {};
+            return
+                [action = std::move(action), applications](
+                    const Eigen::VectorXd& direction, Eigen::VectorXd& result) {
+                    ++*applications;
+                    return action(direction, result);
+                };
+        };
+    }
+
+private:
+    std::shared_ptr<std::size_t> applications_;
+};
+
+}  // namespace
+
+TEST(ActivePosteriorTest, ExactDirectionalCurvatureContractsTheResidualOnce)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setHssvdBackend(false);
+    const auto full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    auto applications = std::make_shared<std::size_t>(0);
+    ASSERT_TRUE(model.conditionActivePosterior(
+        full, std::make_shared<CountingHessianSexpat>(
+                  model.getSexpAtCovarianceFunction(), applications)));
+    const Coord position = h2ZblPositions(1.17);
+    Eigen::VectorXd direction(6), action;
+    direction << 0.2, -0.3, 0.4, -0.7, 0.8, 0.6;
+    const auto hessian = model.prepareMeanHessian(position);
+    ASSERT_TRUE(hessian);
+    ASSERT_TRUE(hessian(direction, action));
+    const double expected = direction.dot(action);
+
+    *applications = 0;
+    double curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(model.calculateExactDirectionalCurvature(position, direction,
+                                                         curvature));
+    // One rotation contracts one direction, not one column per coordinate.
+    EXPECT_EQ(*applications, 1u);
+    EXPECT_NEAR(curvature, expected, 1e-12 * std::max(1.0, std::abs(expected)));
+}
+
 // A MAP kernel whose generic child has no analytic contraction and does not
 // refuse leaves the dense matrix to the action columns, whose miss reaches
 // the stencil. That holds for the generic kernel alone and beside an exact
