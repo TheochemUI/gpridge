@@ -226,12 +226,18 @@ model_create <- function(type = c("gp", "tp")) {
 #' @param atoms A `gpr_atoms` handle.
 #' @param max_iter Optimizer iteration budget, or `NULL` for the library default.
 #' @param report_level `0` silent, `1` summary, `2` verbose, or `NULL`.
+#' @param use_hssvd_backend Posterior solver: a `GPR_HSSVD_BACKEND_*` value
+#'   from [gpr_constants()], passed unchanged, `TRUE` for HSSVD, `FALSE` for
+#'   CHOLESKY, or `NULL` for the library default. Any other number is
+#'   refused with `GPR_ERR_INVALID_ARG`.
 #' @return `model`, invisibly.
 #' @export
-model_init <- function(model, atoms, max_iter = NULL, report_level = NULL) {
+model_init <- function(model, atoms, max_iter = NULL, report_level = NULL,
+                       use_hssvd_backend = NULL) {
   .Call(
     "gpridge_model_init", model, atoms,
-    .opt_int(max_iter), .opt_int(report_level), PACKAGE = "gpridge")
+    .opt_int(max_iter), .opt_int(report_level), use_hssvd_backend,
+    PACKAGE = "gpridge")
   invisible(model)
 }
 
@@ -963,13 +969,7 @@ model_set_sigma2 <- function(model, value) {
 model_jitter <- function(model) .Call("gpridge_model_jitter", model, PACKAGE = "gpridge")
 #' @export
 model_set_hssvd_backend <- function(model, enabled) {
-  choice <- if (is.logical(enabled)) {
-    if (isTRUE(enabled)) gpr_constants()$GPR_HSSVD_BACKEND_HSSVD
-    else gpr_constants()$GPR_HSSVD_BACKEND_CHOLESKY
-  } else {
-    as.integer(enabled)
-  }
-  .Call("gpridge_model_set_hssvd_backend", model, choice, PACKAGE = "gpridge")
+  .Call("gpridge_model_set_hssvd_backend", model, enabled, PACKAGE = "gpridge")
   invisible(model)
 }
 #' @export
