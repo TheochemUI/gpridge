@@ -10,15 +10,18 @@ import importlib.util
 import os
 import shlex
 import tomllib
+import zipfile
 from pathlib import Path, PurePosixPath
 
 import pytest
+import test_wheel_metadata as wheel_metadata
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from test_wheel_metadata import (
     WHEEL_ENV,
     _locate_root,
     _module_path_is_permitted,
+    _resolve_wheel,
     _same_path,
     _select_wheel,
     _sys_path_contains,
@@ -48,14 +51,67 @@ def test_wheel_build_prerequisites_allow_interpreter_prefixes_only(environment):
     assert not _module_path_is_permitted(ROOT / "python" / "build.py", (prefix,))
 
 
-def test_wheel_metadata_ci_uses_a_built_wheel_once():
-    workflow = (ROOT / ".github" / "workflows" / "c-cpp.yml").read_text()
-    assert workflow.count("pytest python/tests/test_wheel_metadata.py") == 1
-    assert "Check wheel metadata from built wheel" in workflow
-    assert "python -m build --wheel --no-isolation --outdir wheelhouse" in workflow
-    assert "pip install --force-reinstall --no-deps wheelhouse/*.whl" in workflow
-    assert workflow.count("-m build") == 1
-    assert f"{WHEEL_ENV}: ${{{{ github.workspace }}}}/wheelhouse" in workflow
+def _must_not_build():
+    raise AssertionError("a supplied wheel must not trigger a wheel build")
+
+
+def test_a_supplied_wheel_is_used_without_building(tmp_path):
+    wheel = tmp_path / "gpr_optim-1-py3-none-any.whl"
+    wheel.write_bytes(b"")
+    assert _resolve_wheel({WHEEL_ENV: str(tmp_path)}, _must_not_build) == wheel
+    assert _resolve_wheel({WHEEL_ENV: str(wheel)}, _must_not_build) == wheel
+
+
+def test_a_bad_supplied_wheel_is_an_error_not_a_build(tmp_path):
+    with pytest.raises(ValueError) as raised:
+        _resolve_wheel({WHEEL_ENV: str(tmp_path)}, _must_not_build)
+    assert str(raised.value) == (
+        f"{WHEEL_ENV}={tmp_path} must name a directory holding exactly one "
+        "wheel, found 0"
+    )
+
+
+def test_without_a_supplied_wheel_exactly_one_is_built(tmp_path):
+    built = []
+
+    def build():
+        built.append(tmp_path / "built.whl")
+        return built[-1]
+
+    assert _resolve_wheel({}, build) == tmp_path / "built.whl"
+    assert built == [tmp_path / "built.whl"]
+
+
+def _synthetic_wheel(path, extra_members=()):
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    lines = [
+        "Metadata-Version: 2.1",
+        "Name: gpr_optim",
+        "Version: 0.7.0",
+        f"Summary: {project['description']}",
+        f"Requires-Python: {project['requires-python']}",
+        *(f"Requires-Dist: {dependency}" for dependency in project["dependencies"]),
+        'Requires-Dist: pytest>=7; extra == "test"',
+    ]
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("gpr_optim-0.7.0.dist-info/METADATA", "\n".join(lines))
+        for member in extra_members:
+            archive.writestr(member, "Name: gpr_optim\n")
+    return path
+
+
+def test_the_metadata_check_accepts_a_single_matching_record(tmp_path):
+    wheel = _synthetic_wheel(tmp_path / "gpr_optim-0.7.0-py3-none-any.whl")
+    wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)
+
+
+def test_the_metadata_check_rejects_a_second_record(tmp_path):
+    wheel = _synthetic_wheel(
+        tmp_path / "gpr_optim-0.7.0-py3-none-any.whl",
+        extra_members=("gpr_optim/METADATA",),
+    )
+    with pytest.raises(AssertionError):
+        wheel_metadata.test_wheel_metadata_is_a_single_meson_python_record(wheel)
 
 
 def _project_path(argument):

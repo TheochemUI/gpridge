@@ -159,15 +159,23 @@ def _unconditional_requirements(texts):
     return requirements
 
 
+def _resolve_wheel(environ, build):
+    """The wheel named by ``WHEEL_ENV`` in ``environ``, else ``build()``."""
+    supplied = environ.get(WHEEL_ENV)
+    if supplied is None:
+        return build()
+    return _select_wheel(supplied)
+
+
 @pytest.fixture(scope="module")
 def wheel_path(tmp_path_factory):
-    supplied = os.environ.get(WHEEL_ENV)
-    if supplied is None:
+    def build():
         return _build_wheel(
             tmp_path_factory.mktemp("wheel-build"), tmp_path_factory.mktemp("dist")
         )
+
     try:
-        return _select_wheel(supplied)
+        return _resolve_wheel(os.environ, build)
     except ValueError as error:
         pytest.fail(str(error))
 
