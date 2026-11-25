@@ -168,7 +168,7 @@ program search_test
 
   ! Minimizer on Muller-Brown with gpr_minimize_request_max_inner_steps.
   min_config = MinimizeConfig()
-  if (min_config%n_initial_perturb /= 0) &
+  if (min_config%n_initial_perturb /= 4) &
       error stop 'MinimizeConfig n_initial_perturb default'
   min_config%verbose = 0
   call gpr_minimize_request_max_inner_steps(0, stat, message)
