@@ -20,9 +20,9 @@ The operation result.
 This complete low-level surface accepts the operation names `reset`,
 `dimension`, `n_observations`, `n_lengthscales`, `train`, `append`,
 `fit_hyperparameters`, `lengthscales`, `set_lengthscales`, and
-`train_bounded`. Signal and noise variance getters and setters, `predict`,
-kernel integrals, cumulative
-integrals and samples, candidate selection, and LOO calibration.
+`train_bounded`. It also accepts the signal and noise variance getters
+and setters, `predict`, kernel integrals, cumulative integrals and
+samples, candidate selection, and LOO calibration.
 `fit_hyperparameters` returns a list whose `failed_trials` entry counts the
 optimizer trial points whose posterior could not be built; a fit in which
 every trial failed raises `gpridge_error` instead.

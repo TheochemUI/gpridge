@@ -13,7 +13,8 @@ bq_train_bounded(bq, x, y, noise_var, lower, upper)
 
 \item{y}{Numeric training outputs, one per row of `x`.}
 
-\item{noise_var}{Observation noise variance.}
+\item{noise_var}{Numeric vector. It takes `nrow(x)` values, one per
+observation. Any other length is an error and leaves the model unchanged.}
 
 \item{lower, upper}{Numeric box bounds, one entry per input coordinate.}
 }

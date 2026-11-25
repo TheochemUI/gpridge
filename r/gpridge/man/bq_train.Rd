@@ -13,7 +13,8 @@ bq_train(bq, x, y, noise_var)
 
 \item{y}{Numeric training outputs, one per row of `x`.}
 
-\item{noise_var}{Observation noise variance.}
+\item{noise_var}{Numeric vector. It takes `nrow(x)` values, one per
+observation. Any other length is an error and leaves the model unchanged.}
 }
 \value{
 `bq`, invisibly.
