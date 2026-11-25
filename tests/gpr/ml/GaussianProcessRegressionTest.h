@@ -53,6 +53,12 @@ public:
                               std::size_t dim);
     static bool scgStallLatched(const gpr::GaussianProcessRegression& model,
                                 std::size_t dim);
+    // The dual alpha-K the predictor contracts, and the alpha-K of the
+    // local active set refit at a query, are private posterior state.
+    const gpr::SexpatCF::PreparedAlphaK& hssvdDualAlphaKForTesting() const;
+    bool prepareHssvdLocalMeanForTesting(
+        const gpr::Coord& position, Eigen::Index& config_count,
+        gpr::SexpatCF::PreparedAlphaK& local_mean) const;
 };
 
 } /* namespace tests */

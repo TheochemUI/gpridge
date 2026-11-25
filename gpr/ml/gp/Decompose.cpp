@@ -1355,18 +1355,15 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
             hssvd_train_jtil_[static_cast<std::size_t>(src)]);
     }
     model.predict_weights = weights.alpha;
-    model.force_jacobian_weights = Eigen::MatrixXd::Zero(nlocal, dfeat);
-    for (Eigen::Index i = 0; i < nlocal; ++i) {
-        const Eigen::MatrixXd& Ji =
-            model.train_jtil[static_cast<std::size_t>(i)];
+    for (const auto& Ji: model.train_jtil)
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
-        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
-        for (Eigen::Index c = 0; c < dof; ++c) {
-            const double wG = model.predict_weights(nlocal + c * nlocal + i);
-            gi.noalias() += wG * Ji.col(c).transpose();
-        }
-        model.force_jacobian_weights.row(i) = gi;
-    }
+    SexpatCF::PreparedAlphaK alpha_k;
+    if (!sexpat_cov_func->prepareAlphaK(model.train_x.topRows(nlocal),
+                                        model.predict_weights.head(nlocal),
+                                        model.predict_weights, alpha_k))
+        return false;
+    model.force_jacobian_weights = descriptorForceJacobianWeights(
+        alpha_k, model.train_jtil, model.predict_weights);
     model.config_count = nlocal;
     model.observation_count = local_y.size();
     model.condition_number = model.basis.conditionNumber();

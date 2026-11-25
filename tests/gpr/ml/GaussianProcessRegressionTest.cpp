@@ -412,6 +412,20 @@ gpr::Observation makeZblPriorObservation(
     return obs;
 }
 
+// A quadratic bond term plus a uniform force on both atoms, which no
+// inverse-distance kernel represents.
+void addUniformForceToH2Targets(gpr::Observation& training)
+{
+    for (Eigen::Index i = 0; i < training.R.rows(); ++i) {
+        const double delta = training.R(i, 3) - 0.35;
+        training.E(i, 0) += 2.5 * delta * delta;
+        training.G(i, 0) += 0.6 - 5.0 * delta;
+        training.G(i, 3) += 0.6 + 5.0 * delta;
+        training.G(i, 1) += 0.4;
+        training.G(i, 4) += 0.4;
+    }
+}
+
 TrainingGeometryInputs configureTrainingGeometryModel(
     gpr::GaussianProcessRegression& model,
     const gpr::AtomsConfiguration& conf_info)
@@ -867,6 +881,25 @@ bool GaussianProcessRegressionTest::scgStallLatched(
     return model.scg_stalled_ && model.scg_stall_scope_.dim == dim &&
            model.scg_stall_scope_.active_parameters ==
                std::vector<bool>(dim, true);
+}
+
+const gpr::SexpatCF::PreparedAlphaK&
+GaussianProcessRegressionTest::hssvdDualAlphaKForTesting() const
+{
+    return hssvd_dual_alpha_k_prepared_;
+}
+
+bool GaussianProcessRegressionTest::prepareHssvdLocalMeanForTesting(
+    const gpr::Coord& position, Eigen::Index& config_count,
+    gpr::SexpatCF::PreparedAlphaK& local_mean) const
+{
+    HssvdDualLocalModel local;
+    if (!buildHssvdDualLocalModel(position, local)) return false;
+    config_count = local.config_count;
+    return sexpat_cov_func->prepareAlphaK(
+        local.train_x.topRows(local.config_count),
+        local.predict_weights.head(local.config_count), local.predict_weights,
+        local_mean);
 }
 
 TEST_F(GaussianProcessRegressionTest, DiagonalMarginalsMatchFullJointPosterior)
@@ -1688,14 +1721,7 @@ TEST_F(GaussianProcessRegressionTest,
     const gpr::priors::ZBLPriorMean prior(cfg);
     gpr::Observation training =
         makeZblPriorObservation(prior, {0.30, 0.36, 0.42});
-    for (Eigen::Index i = 0; i < training.R.rows(); ++i) {
-        const double delta = training.R(i, 3) - 0.35;
-        training.E(i, 0) += 2.5 * delta * delta;
-        training.G(i, 0) += 0.6 - 5.0 * delta;
-        training.G(i, 3) += 0.6 + 5.0 * delta;
-        training.G(i, 1) += 0.4;
-        training.G(i, 4) += 0.4;
-    }
+    addUniformForceToH2Targets(training);
     gpr::InputParameters params;
     params.sigma2.value = 1e-12;
     params.jitter_sigma2.value = 0.0;
@@ -1733,6 +1759,81 @@ TEST_F(GaussianProcessRegressionTest,
         Eigen::VectorXd prepared_action;
         ASSERT_TRUE(action(direction, prepared_action));
         EXPECT_LE((prepared_action - reference).norm(), tolerance);
+    }
+}
+
+// The local active set refits the configurations nearest the query, and its
+// Hessian has to differentiate the mean of that refit with the translation
+// weights cancelled as its predictor cancels them.
+TEST_F(GaussianProcessRegressionTest,
+       LocalActiveSetHessianCancelsTranslationWeightsLikeItsMean)
+{
+    gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    cfg.positions = h2ZblPositions(0.36);
+    cfg.atoms_mov.positions = cfg.positions;
+    cfg.is_frozen.resize(1, 2);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, 2);
+    cfg.id << 0, 1;
+    cfg.type = cfg.atoms_mov.type;
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    gpr::Observation training =
+        makeZblPriorObservation(prior, {0.30, 0.34, 0.38, 0.42, 0.46});
+    addUniformForceToH2Targets(training);
+    gpr::InputParameters params;
+    params.sigma2.value = 1e-12;
+    params.jitter_sigma2.value = 0.0;
+    initialize(params, cfg);
+    setUseZBLPriorMean(true);
+    setHssvdBackend(true);
+    setDisableOutputNormalization(true);
+    setHyperparameters(training, cfg);
+    getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(1, 1, 0.3);
+    getSexpAtCovarianceFunction().setMagnSigma2(1.0);
+    updateModelWithFullData(training);
+    ASSERT_TRUE(hasReusableHssvdPosterior());
+    constexpr int active = 3;
+    ASSERT_LT(active, training.R.rows());
+    setHssvdLocalActiveSetSize(active);
+
+    for (const double distance: {0.33, 0.40, 0.45}) {
+        SCOPED_TRACE(distance);
+        const gpr::Coord position = h2ZblPositions(distance);
+        Eigen::VectorXd direction(6);
+        direction << -0.3, 0.4, 0.2, 0.3, -0.4, -0.2;
+        direction.normalize();
+
+        Eigen::Index local_count = 0;
+        SexpatCF::PreparedAlphaK local_mean;
+        ASSERT_TRUE(
+            prepareHssvdLocalMeanForTesting(position, local_count, local_mean));
+        ASSERT_EQ(local_count, active);
+        const auto mean_gradient = [&](const gpr::Coord& x) {
+            Eigen::VectorXd energy = Eigen::VectorXd::Zero(1);
+            Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                          Eigen::RowMajor>
+                gradient = Eigen::MatrixXd::Zero(1, 6);
+            getSexpAtCovarianceFunction().predictMeanAlphaKPrepared(
+                local_mean, x, energy, gradient);
+            const Eigen::VectorXd kernel = gradient.row(0).transpose();
+            const Eigen::VectorXd physical =
+                prior.evaluate(x.row(0)).gradient.transpose();
+            return Eigen::VectorXd(outputScale() * kernel + physical);
+        };
+        constexpr double step = 1e-6;
+        const gpr::Coord plus = position + step * direction.transpose();
+        const gpr::Coord minus = position - step * direction.transpose();
+        const Eigen::VectorXd reference =
+            (mean_gradient(plus) - mean_gradient(minus)) / (2.0 * step);
+        const double tolerance = 1e-6 * std::max(1.0, reference.norm());
+
+        PreparedHssvdHessianVector prepared;
+        ASSERT_TRUE(prepareMeanHessianVectorHssvd(position, prepared));
+        ASSERT_EQ(hssvdLastLocalActiveSetConfigCountForTesting(), active)
+            << "the Hessian did not come from the local active set";
+        Eigen::VectorXd actual;
+        ASSERT_TRUE(applyMeanHessianVectorHssvd(prepared, direction, actual));
+        EXPECT_LE((actual - reference).norm(), tolerance);
     }
 }
 

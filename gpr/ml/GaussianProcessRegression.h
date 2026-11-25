@@ -4736,6 +4736,13 @@ private:
     void predictPotentialHssvd(Observation& image1);
     void predictPotentialHssvdDual(Observation& image1);
     void refreshHssvdDualForceJacobianWeights();
+    /// Per-training sum_c w_ic Jtil_ic in standardized descriptor
+    /// coordinates, contracted pairwise from `alpha_k` when it was prepared
+    /// for the same training rows and weights.
+    [[nodiscard]] Eigen::MatrixXd descriptorForceJacobianWeights(
+        const SexpatCF::PreparedAlphaK& alpha_k,
+        const std::vector<Eigen::MatrixXd>& train_jtil,
+        const Eigen::VectorXd& predict_weights) const;
     /// Cross covariance of query configurations against every joint training
     /// row in the dual (descriptor) kernel. With energy_only the query side
     /// carries one column per configuration instead of (dof + 1).
