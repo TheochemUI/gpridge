@@ -452,7 +452,6 @@ static void destroy_retired(const char* function, const char* kind,
         delete pointer;
         return;
     }
-    if (g_last_status == GPR_ERR_ORACLE) return;
     const std::string message =
         std::string(function) + ": " + kind + " handle is not live";
     (void)fail(GPR_ERR_INVALID_ARG, message.c_str());

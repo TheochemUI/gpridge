@@ -192,6 +192,57 @@ TEST(CapiFuzzRegression, DoubleDestroyPotentialIsAnError)
     EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
 }
 
+TEST(CapiFuzzRegression, OracleErrorDoesNotMaskDoubleDestroy)
+{
+    gpr_atoms_t atoms = gpr_atoms_create_simple(1);
+    ASSERT_NE(atoms, nullptr);
+    gpr_potential_t potential =
+        gpr_potential_from_force(gpr_fuzz_regression_nan_force, nullptr);
+    ASSERT_NE(potential, nullptr);
+
+    const double positions[3] = {};
+    const int atomic_nrs[1] = {1};
+    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    double forces[3] = {};
+    double energy = 0.0;
+    ASSERT_EQ(gpr_potential_force(potential, 1, positions, atomic_nrs, forces,
+                                  &energy, nullptr, box),
+              GPR_ERR_ORACLE);
+
+    gpr_atoms_destroy(atoms);
+    ASSERT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
+    gpr_atoms_destroy(atoms);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(gpr_last_error()[0], '\0');
+
+    gpr_potential_destroy(potential);
+}
+
+TEST(CapiFuzzRegression, OracleErrorDoesNotMaskUnrelatedDeadHandle)
+{
+    gpr_model_t model = gpr_model_create(GPR_MODEL_GP);
+    ASSERT_NE(model, nullptr);
+    gpr_model_destroy(model);
+
+    gpr_potential_t potential =
+        gpr_potential_from_force(gpr_fuzz_regression_nan_force, nullptr);
+    ASSERT_NE(potential, nullptr);
+    const double positions[3] = {};
+    const int atomic_nrs[1] = {1};
+    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+    double forces[3] = {};
+    double energy = 0.0;
+    ASSERT_EQ(gpr_potential_force(potential, 1, positions, atomic_nrs, forces,
+                                  &energy, nullptr, box),
+              GPR_ERR_ORACLE);
+
+    gpr_model_destroy(model);
+    EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG);
+    EXPECT_NE(gpr_last_error()[0], '\0');
+
+    gpr_potential_destroy(potential);
+}
+
 TEST(CapiFuzzRegression, PredictAfterDestroyIsAnError)
 {
     gpr_atoms_t atoms = gpr_atoms_create_simple(1);
@@ -326,10 +377,6 @@ TEST(CapiFuzzRegression, DestroyCleanupPreservesOracleErrorAcrossAllHandleTypes)
     EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
 
     gpr_neb_result_destroy(nullptr);
-    EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
-    EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
-
-    gpr_neb_result_destroy(neb);
     EXPECT_EQ(gpr_last_status(), GPR_ERR_ORACLE);
     EXPECT_STREQ(gpr_last_error(), oracle_error.c_str());
 
