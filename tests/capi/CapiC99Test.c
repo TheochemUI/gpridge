@@ -264,6 +264,52 @@ static void test_minimize_oracle_failure(void)
     gpr_atoms_destroy(atoms);
 }
 
+/* One outer cycle without perturbations on Muller-Brown from (-0.5, 1.4). A
+ * cap of one inner surrogate step ends the cycle at the start point with the
+ * single initial measurement. The default cap relaxes the surrogate and
+ * measures the relaxed point as well, which has a lower energy. */
+static void test_minimize_max_inner_steps_takes_effect(void)
+{
+    const double start[2] = {-0.5, 1.4};
+    double x[2], e, g[2], e_start, g_start[2];
+    int converged = -1, n_calls = -1, oracle_calls = 0;
+    double e_capped;
+    gpr_atoms_t atoms = gpr_atoms_create_simple(1);
+    gpr_minimize_config_t config = gpr_minimize_config_defaults();
+    config.verbose = 0;
+    config.n_initial_perturb = 0;
+    config.max_iter = 1;
+    config.conv_tol = 1.0e-3;
+    CHECK(atoms != NULL);
+    gpr_potential_muller_brown(start, &e_start, g_start);
+
+    CHECK(gpr_minimize_request_max_inner_steps(1) == GPR_SUCCESS);
+    CHECK(gpr_minimize(mb_oracle, &oracle_calls, start, 2, atoms, &config, x,
+                       &e, g, &converged, &n_calls) == GPR_SUCCESS);
+    CHECK(n_calls == 1);
+    CHECK(oracle_calls == 1);
+    CHECK(x[0] == start[0] && x[1] == start[1]);
+    CHECK(e == e_start);
+    e_capped = e;
+
+    /* The request was spent by that call: the next one runs the default. */
+    oracle_calls = 0;
+    CHECK(gpr_minimize(mb_oracle, &oracle_calls, start, 2, atoms, &config, x,
+                       &e, g, &converged, &n_calls) == GPR_SUCCESS);
+    CHECK(n_calls == 2);
+    CHECK(oracle_calls == 2);
+    CHECK(e < e_capped - 1.0);
+
+    /* Asking for the library default of 200 gives the same search. */
+    oracle_calls = 0;
+    CHECK(gpr_minimize_request_max_inner_steps(200) == GPR_SUCCESS);
+    CHECK(gpr_minimize(mb_oracle, &oracle_calls, start, 2, atoms, &config, x,
+                       &e, g, &converged, &n_calls) == GPR_SUCCESS);
+    CHECK(n_calls == 2);
+    CHECK(e < e_capped - 1.0);
+    gpr_atoms_destroy(atoms);
+}
+
 static void test_bayesian_quadrature(void)
 {
     const double points[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
@@ -303,6 +349,7 @@ int main(void)
     test_null_oracle_adapters();
     test_oracle_failure();
     test_minimize_oracle_failure();
+    test_minimize_max_inner_steps_takes_effect();
     test_bayesian_quadrature();
     if (failures) fprintf(stderr, "%d checks failed\n", failures);
     return failures ? 1 : 0;
