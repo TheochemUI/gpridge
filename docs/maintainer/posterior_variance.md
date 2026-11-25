@@ -3,8 +3,8 @@
 The cancellation-free implementation is opt-in with
 `--stable-posterior-variance`. The default retains the historical reductions
 because the stable variance changes search decisions in the 44-cell
-determinism gate. Promotion of the option follows the acceptance
-study. No study document is kept in this repository.
+determinism gate. Making the option the default waits on an acceptance study
+of that gate. No study document is kept in this repository.
 
 Posterior variances must not be evaluated as a binary64 subtraction of two
 independently rounded quantities at the prior scale. Near an observed point,
@@ -110,3 +110,7 @@ backward-error scale is \(n\varepsilon\), and an inverse can amplify that
 projector residual by \(1/\sigma^2\), so those conditioning paths retain the
 historical \(\gamma_n s_{\max}^2\) floor. Separating the two floors prevents
 the variance from growing with \(n\) without weakening rank-deficient solves.
+`StableBasisND::varianceFlooredNoise` returns the local floor and
+`conditionFlooredNoise` the conditioning floor; the training-row identity
+inverts the same matrix as the inverse diagonal and therefore keeps the
+conditioning floor.
