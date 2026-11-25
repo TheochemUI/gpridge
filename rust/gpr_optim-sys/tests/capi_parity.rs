@@ -96,6 +96,53 @@ extern "C" fn flat_morse_plateau_force(
 }
 
 #[test]
+fn use_hssvd_backend_selects_the_solver_and_refuses_values_other_than_0_or_1() {
+    let atoms = safe::Atoms::simple(2).expect("atoms");
+    let mut model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
+    let mut cfg = safe::model_config_defaults();
+    cfg.max_iter = 25;
+    cfg.use_hssvd_backend = 0;
+    model.init(&cfg, &atoms).expect("init with the Cholesky solver");
+    assert!(!model.hssvd_backend().expect("hssvd_backend"));
+
+    let n_obs = 5;
+    let n_coords = 6;
+    let mut r = vec![0.0f64; n_obs * n_coords];
+    let mut e = vec![0.0f64; n_obs];
+    let mut g = vec![0.0f64; n_obs * n_coords];
+    for i in 0..n_obs {
+        let x = [0.0, 0.0, 0.0, 1.0 + 0.12 * (i as f64), 0.04 * (i as f64), 0.0];
+        let (ei, gi) = safe::potential_lj(&x, 2, 1.0, 1.0).expect("lj");
+        r[i * n_coords..(i + 1) * n_coords].copy_from_slice(&x);
+        e[i] = ei;
+        g[i * n_coords..(i + 1) * n_coords].copy_from_slice(&gi);
+    }
+    model
+        .train(&r, &e, &g, n_obs as i32, n_coords as i32)
+        .expect("train");
+    assert!(!model.hssvd_backend().expect("hssvd_backend"));
+    let q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0];
+    assert!(model.predict(&q0).expect("cholesky predict").0.is_finite());
+
+    for invalid in [7, -1, 2] {
+        let mut bad = cfg;
+        bad.use_hssvd_backend = invalid;
+        let err = model.init(&bad, &atoms).expect_err("init refuses the value");
+        assert_eq!(err.status, gpr::GPR_ERR_INVALID_ARG as i32, "{invalid}");
+        assert!(err.message.contains("use_hssvd_backend"), "{}", err.message);
+        assert_eq!(model.n_observations(), n_obs as i32);
+        let status = unsafe { gpr::gpr_model_set_hssvd_backend(model.as_ptr(), invalid) };
+        assert_eq!(status, gpr::GPR_ERR_INVALID_ARG as i32, "{invalid}");
+        assert!(!model.hssvd_backend().expect("hssvd_backend"));
+    }
+
+    model.set_hssvd_backend(true).expect("set_hssvd_backend");
+    assert!(model.hssvd_backend().expect("hssvd_backend"));
+    model.set_hssvd_backend(false).expect("set_hssvd_backend");
+    assert!(!model.hssvd_backend().expect("hssvd_backend"));
+}
+
+#[test]
 fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     safe::abi_check().expect("abi_check");
     let (maj, min) = safe::abi_version();

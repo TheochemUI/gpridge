@@ -353,6 +353,56 @@ end
     @test length(variance.gradient) == n_coords
 end
 
+@testset "use_hssvd_backend selects the solver and refuses values other than 0 or 1" begin
+    n_obs = 5
+    positions = zeros(n_obs, 6)
+    energies = zeros(n_obs)
+    gradients = zeros(n_obs, 6)
+    for i in 1:n_obs
+        x = [0.0, 0.0, 0.0, 1.0 + 0.12 * (i - 1), 0.04 * (i - 1), 0.0]
+        pot = lennard_jones(x; n_atoms=2)
+        positions[i, :] = x
+        energies[i] = pot.energy
+        gradients[i, :] = pot.gradient
+    end
+    atoms = atoms_simple(2)
+    model = model_create(GPR_MODEL_GP)
+    model_init(model, atoms; max_iter=25, use_hssvd_backend=false)
+    @test !model_hssvd_backend(model)
+    model_train(model, positions, energies, gradients)
+    @test !model_hssvd_backend(model)
+    @test isfinite(model_predict(model, [0.0, 0.0, 0.0, 1.2, 0.02, 0.0]).energy)
+
+    for invalid in (7, -1, 2)
+        err = try
+            model_init(model, atoms; use_hssvd_backend=invalid)
+            nothing
+        catch caught
+            caught
+        end
+        @test err isa GPRidgeError
+        @test err.status_name == "GPR_ERR_INVALID_ARG"
+        @test occursin("use_hssvd_backend", err.message)
+        @test model_n_observations(model) == n_obs
+        err = try
+            model_set_hssvd_backend(model, invalid)
+            nothing
+        catch caught
+            caught
+        end
+        @test err isa GPRidgeError
+        @test err.status_name == "GPR_ERR_INVALID_ARG"
+        @test !model_hssvd_backend(model)
+    end
+
+    model_set_hssvd_backend(model, 1)
+    @test model_hssvd_backend(model)
+    model_set_hssvd_backend(model, false)
+    @test !model_hssvd_backend(model)
+    model_init(model, atoms; use_hssvd_backend=true)
+    @test model_hssvd_backend(model)
+end
+
 @testset "Muller-Brown" begin
     oracle = function (x)
         pot = muller_brown(x)

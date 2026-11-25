@@ -317,6 +317,33 @@ static int require_int(SEXP x)
     return v;
 }
 
+/* TRUE and FALSE give 1 and 0. A whole number reaches the C API unchanged,
+ * which refuses anything but 0 and 1. */
+static int require_flag(SEXP x, const char* what)
+{
+    double v;
+    if (Rf_length(x) != 1) Rf_error("%s must be a single value", what);
+    switch (TYPEOF(x)) {
+        case LGLSXP:
+            if (LOGICAL(x)[0] == NA_LOGICAL)
+                Rf_error("%s must not be NA", what);
+            return LOGICAL(x)[0];
+        case INTSXP:
+            if (INTEGER(x)[0] == NA_INTEGER)
+                Rf_error("%s must not be NA", what);
+            return INTEGER(x)[0];
+        case REALSXP:
+            v = REAL(x)[0];
+            if (v >= INT_MIN && v <= INT_MAX && v == (double)(int)v)
+                return (int)v;
+            break;
+        default:
+            break;
+    }
+    Rf_error("%s must be TRUE, FALSE or a whole number", what);
+    return 0;
+}
+
 static double require_double(SEXP x)
 {
     double v = Rf_asReal(x);
@@ -1212,7 +1239,8 @@ static SEXP gpridge_model_init(SEXP model, SEXP atoms, SEXP max_iter,
     if (max_iter != R_NilValue) cfg.max_iter = require_int(max_iter);
     if (report_level != R_NilValue) cfg.report_level = require_int(report_level);
     if (use_hssvd_backend != R_NilValue)
-        cfg.use_hssvd_backend = Rf_asLogical(use_hssvd_backend) == TRUE;
+        cfg.use_hssvd_backend =
+            require_flag(use_hssvd_backend, "use_hssvd_backend");
     status = gpr_model_init(as_model(model), &cfg, as_atoms(atoms));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
@@ -1936,7 +1964,7 @@ static SEXP gpridge_model_hssvd_backend(SEXP model)
 static SEXP gpridge_model_set_hssvd_backend(SEXP model, SEXP enabled)
 {
     int status = gpr_model_set_hssvd_backend(as_model(model),
-                                             Rf_asLogical(enabled) == TRUE);
+                                             require_flag(enabled, "enabled"));
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
 }

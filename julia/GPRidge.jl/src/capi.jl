@@ -430,7 +430,7 @@ function model_init(model::Model, atoms::Atoms; max_iter=nothing, report_level=n
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     report_level === nothing || (cfg = with(cfg; report_level=Cint(report_level)))
     use_hssvd_backend === nothing ||
-        (cfg = with(cfg; use_hssvd_backend=Cint(use_hssvd_backend ? 1 : 0)))
+        (cfg = with(cfg; use_hssvd_backend=Cint(use_hssvd_backend)))
     pref = Ref(cfg)
     status = GC.@preserve pref begin
         ccall((:gpr_model_init, lib[]), Cint,
@@ -1142,9 +1142,9 @@ function model_hssvd_backend(model::Model)
     return out[] != 0
 end
 
-function model_set_hssvd_backend(model::Model, enabled::Bool)
+function model_set_hssvd_backend(model::Model, enabled::Integer)
     check(ccall((:gpr_model_set_hssvd_backend, lib[]), Cint,
-                (Ptr{Cvoid}, Cint), handle(model), Cint(enabled ? 1 : 0)))
+                (Ptr{Cvoid}, Cint), handle(model), Cint(enabled)))
     return model
 end
 

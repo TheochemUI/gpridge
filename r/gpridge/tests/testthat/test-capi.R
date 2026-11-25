@@ -27,6 +27,56 @@ test_that("the C error text is the condition message", {
   expect_identical(err$status_name, status_name(err$status))
 })
 
+test_that("use_hssvd_backend selects the solver and refuses values other than 0 or 1", {
+  n_obs <- 5L
+  positions <- matrix(0, n_obs, 6L)
+  energies <- numeric(n_obs)
+  gradients <- matrix(0, n_obs, 6L)
+  for (i in seq_len(n_obs)) {
+    x <- c(0, 0, 0, 1 + 0.12 * (i - 1), 0.04 * (i - 1), 0)
+    pot <- lennard_jones(x, 2L)
+    positions[i, ] <- x
+    energies[i] <- pot$energy
+    gradients[i, ] <- pot$gradient
+  }
+  atoms <- atoms_simple(2L)
+  model <- model_create("gp")
+  model_init(model, atoms, max_iter = 25L, use_hssvd_backend = FALSE)
+  expect_false(model_hssvd_backend(model))
+  model_train(model, positions, energies, gradients)
+  expect_false(model_hssvd_backend(model))
+  expect_true(is.finite(model_predict(model, c(0, 0, 0, 1.2, 0.02, 0))$energy))
+
+  for (invalid in list(7L, -1L, 2L, 2)) {
+    err <- tryCatch(
+      model_init(model, atoms, use_hssvd_backend = invalid),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+    expect_match(conditionMessage(err), "use_hssvd_backend", fixed = TRUE)
+    expect_identical(model_n_observations(model), n_obs)
+    err <- tryCatch(
+      model_set_hssvd_backend(model, invalid),
+      gpridge_error = function(e) e
+    )
+    expect_s3_class(err, "gpridge_error")
+    expect_identical(err$status_name, "GPR_ERR_INVALID_ARG")
+    expect_false(model_hssvd_backend(model))
+  }
+  expect_error(model_set_hssvd_backend(model, NA), "NA", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, 0.5), "whole number", fixed = TRUE)
+  expect_error(model_set_hssvd_backend(model, "yes"), "whole number", fixed = TRUE)
+  expect_false(model_hssvd_backend(model))
+
+  model_set_hssvd_backend(model, 1L)
+  expect_true(model_hssvd_backend(model))
+  model_set_hssvd_backend(model, 0)
+  expect_false(model_hssvd_backend(model))
+  model_init(model, atoms, use_hssvd_backend = 1L)
+  expect_true(model_hssvd_backend(model))
+})
+
 test_that("a GP mode on a length that is not three times an atom count is the C refusal", {
   err <- tryCatch(
     neb_search(

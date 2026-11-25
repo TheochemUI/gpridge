@@ -21,8 +21,9 @@ model_init(
 
 \item{report_level}{`0` silent, `1` summary, `2` verbose, or `NULL`.}
 
-\item{use_hssvd_backend}{`TRUE` for the HS-SVD stable-basis solver, `FALSE`
-for the Cholesky factor, or `NULL` for the library default.}
+\item{use_hssvd_backend}{`TRUE` or `1` for the HS-SVD stable-basis solver,
+`FALSE` or `0` for the Cholesky factor, or `NULL` for the library
+default. Any other value raises a `gpridge_error`.}
 }
 \value{
 `model`, invisibly.

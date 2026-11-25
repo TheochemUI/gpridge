@@ -226,8 +226,9 @@ model_create <- function(type = c("gp", "tp")) {
 #' @param atoms A `gpr_atoms` handle.
 #' @param max_iter Optimizer iteration budget, or `NULL` for the library default.
 #' @param report_level `0` silent, `1` summary, `2` verbose, or `NULL`.
-#' @param use_hssvd_backend `TRUE` for the HS-SVD stable-basis solver, `FALSE`
-#'   for the Cholesky factor, or `NULL` for the library default.
+#' @param use_hssvd_backend `TRUE` or `1` for the HS-SVD stable-basis solver,
+#'   `FALSE` or `0` for the Cholesky factor, or `NULL` for the library
+#'   default. Any other value raises a `gpridge_error`.
 #' @return `model`, invisibly.
 #' @export
 model_init <- function(model, atoms, max_iter = NULL, report_level = NULL,
@@ -235,7 +236,7 @@ model_init <- function(model, atoms, max_iter = NULL, report_level = NULL,
   .Call(
     "gpridge_model_init", model, atoms,
     .opt_int(max_iter), .opt_int(report_level),
-    if (is.null(use_hssvd_backend)) NULL else isTRUE(use_hssvd_backend),
+    use_hssvd_backend,
     PACKAGE = "gpridge")
   invisible(model)
 }
@@ -857,7 +858,7 @@ model_set_sigma2 <- function(model, value) {
 model_hssvd_backend <- function(model) .Call("gpridge_model_hssvd_backend", model, PACKAGE = "gpridge")
 #' @export
 model_set_hssvd_backend <- function(model, enabled) {
-  .Call("gpridge_model_set_hssvd_backend", model, isTRUE(enabled), PACKAGE = "gpridge")
+  .Call("gpridge_model_set_hssvd_backend", model, enabled, PACKAGE = "gpridge")
   invisible(model)
 }
 #' @export
