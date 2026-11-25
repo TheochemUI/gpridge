@@ -11,7 +11,7 @@
 //   bench_mean_hessian run KERNEL METHOD N D [REPS]
 //   bench_mean_hessian sweep [MAX_SECONDS_PER_CALL]
 //
-// KERNEL  sexpat | pullback_se | matern52
+// KERNEL  sexpat | pullback_se
 // METHOD  dense      Hessian assembled from the stable action interface
 //         columns    prepared Hessian action applied to the D unit vectors
 //         hvp        prepare at the query, then one Hessian action
@@ -41,7 +41,6 @@
 #include "../backend/Macros.h"
 #include "../gpr/auxiliary/InternalCoordinates.h"
 #include "../gpr/covariance_functions/KernelOperator.h"
-#include "../gpr/covariance_functions/Matern52.h"
 #include "../gpr/covariance_functions/SexpatCF.h"
 #include "../structures/Structures.h"
 #include "../tests/gpr/covariance_functions/inverse_distance_mean_reference.h"
@@ -50,7 +49,6 @@
 namespace {
 
 struct Problem {
-    std::string kernel_name;
     std::shared_ptr<const gpr::KernelOperator> kernel;
     std::shared_ptr<const gpr::geometry::AffineCoordinateChart> chart;
     Eigen::MatrixXd training;
@@ -112,7 +110,6 @@ Problem makeProblem(const std::string& kernel, Eigen::Index n, Eigen::Index dof)
                                            dof, [&] { return uniform(rng); }));
     };
     Problem p;
-    p.kernel_name = kernel;
     p.training.resize(n, dof);
     for (Eigen::Index j = 0; j < n; ++j)
         p.training.row(j) = jitter(0.1).transpose();
@@ -143,24 +140,12 @@ Problem makeProblem(const std::string& kernel, Eigen::Index n, Eigen::Index dof)
     for (Eigen::Index j = 0; j < n; ++j)
         spread += (p.training.row(j).transpose() - p.query).norm();
     p.length = 0.7 * spread / static_cast<double>(n);
-    if (kernel == "pullback_se")
-        p.kernel =
-            std::make_shared<gpr::Pullback>(p.chart, p.variance, p.length);
-    else if (kernel == "matern52")
-        p.kernel =
-            std::make_shared<gpr::Matern52>(p.chart, p.variance, p.length);
-    else {
+    if (kernel != "pullback_se") {
         std::fprintf(stderr, "unknown kernel %s\n", kernel.c_str());
         std::exit(2);
     }
+    p.kernel = std::make_shared<gpr::Pullback>(p.chart, p.variance, p.length);
     return p;
-}
-
-radial_mean_reference::Shape shape(const Problem& p)
-{
-    return p.kernel_name == "matern52"
-               ? radial_mean_reference::Shape::Matern52
-               : radial_mean_reference::Shape::SquaredExponential;
 }
 
 Eigen::VectorXd meanGradient(const Problem& p, const Eigen::VectorXd& x)
@@ -228,20 +213,21 @@ bool evaluate(const Problem& p, const Prepared& prepared,
                                            p.direction, out.vector);
     if (method == "ad_dense") {
         out.matrix =
-            p.chart
-                ? radial_mean_reference::autodiffHessian(
-                      shape(p), p.variance, p.length, p.chart->tangentBasis(),
-                      p.chart->anchor(), p.training, p.weights, p.query)
-                : inverse_distance_mean_reference::autodiffHessian(
-                      p.training, p.weights, p.variance, p.length, p.query);
+            p.chart ? radial_mean_reference::autodiffHessian(
+                          radial_mean_reference::Shape::SquaredExponential,
+                          p.variance, p.length, p.chart->tangentBasis(),
+                          p.chart->anchor(), p.training, p.weights, p.query)
+                    : inverse_distance_mean_reference::autodiffHessian(
+                          p.training, p.weights, p.variance, p.length, p.query);
         return true;
     }
     if (method == "ad_hvp") {
         out.vector =
             p.chart ? radial_mean_reference::autodiffHessianVector(
-                          shape(p), p.variance, p.length,
-                          p.chart->tangentBasis(), p.chart->anchor(),
-                          p.training, p.weights, p.query, p.direction)
+                          radial_mean_reference::Shape::SquaredExponential,
+                          p.variance, p.length, p.chart->tangentBasis(),
+                          p.chart->anchor(), p.training, p.weights, p.query,
+                          p.direction)
                     : inverse_distance_mean_reference::autodiffHessianVector(
                           p.training, p.weights, p.variance, p.length, p.query,
                           p.direction);
@@ -320,7 +306,7 @@ void print(const std::string& kernel, const std::string& method, Eigen::Index n,
 }
 
 const char* kHeader =
-    "kernel,method,N,D,reps,seconds_per_call_agent_local,rel_error_vs_"
+    "kernel,method,N,D,reps,seconds_per_call,rel_error_vs_"
     "closed_form,checksum,status\n";
 
 }  // namespace
@@ -347,7 +333,7 @@ int main(int argc, char** argv)
         // Seconds of each method at the last (N, D) per kernel, to skip a
         // cell whose predicted cost (linear in N, cubic in D) is over budget.
         std::map<std::string, std::pair<double, double>> last;
-        for (const char* kernel: {"sexpat", "pullback_se", "matern52"}) {
+        for (const char* kernel: {"sexpat", "pullback_se"}) {
             for (const Eigen::Index dof: {9, 30, 90}) {
                 for (const Eigen::Index n: {50, 200, 800}) {
                     const Problem p = makeProblem(kernel, n, dof);
