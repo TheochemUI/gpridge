@@ -49,6 +49,25 @@ std::string writeTempToml(const std::string& content)
     return path;
 }
 
+struct EnvGuard {
+    std::string name, saved;
+    bool had;
+    explicit EnvGuard(const char* n) : name(n)
+    {
+        const char* v = std::getenv(n);
+        had = v != nullptr;
+        if (had) saved = v;
+        unsetenv(n);
+    }
+    ~EnvGuard()
+    {
+        if (had)
+            setenv(name.c_str(), saved.c_str(), 1);
+        else
+            unsetenv(name.c_str());
+    }
+};
+
 TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
 {
     for (const std::string norm:
@@ -467,7 +486,7 @@ TEST(TomlConfigLoader, UnknownKeysCanBeIgnoredForForwardCompatibility)
         "[band]\nnimages = 7\nmax_iteration = 3\n[run]\nreactant='a.con'\n"
         "[oracle.parameters]\nfuture_arm = 1\n"
         "[oracle.parameters.morse]\ncutoff = 5.0\nfuture_field = 2.0\n");
-    unsetenv("GPR_TOML_ALLOW_UNKNOWN_KEYS");
+    const EnvGuard allow_unknown_keys("GPR_TOML_ALLOW_UNKNOWN_KEYS");
     {
         capnp::MallocMessageBuilder message;
         EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
@@ -489,7 +508,6 @@ TEST(TomlConfigLoader, UnknownKeysCanBeIgnoredForForwardCompatibility)
         message.getRoot<gpr::schema::InputParameters>().asReader();
     EXPECT_EQ(root.getMethod().getNeb().getNImages(), 7);
     EXPECT_DOUBLE_EQ(root.getPotentialConfig().getMorse().getCutoff(), 5.0);
-    unsetenv("GPR_TOML_ALLOW_UNKNOWN_KEYS");
     std::remove(path.c_str());
 }
 
