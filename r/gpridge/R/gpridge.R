@@ -972,6 +972,11 @@ dimer_search_potential <- function(pot, atoms, positions, orientation,
         .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
 }
 #' @export
+minimize_request_max_inner_steps <- function(max_inner_steps) {
+  .Call("gpridge_minimize_request_max_inner_steps", as.integer(max_inner_steps), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
 minimize <- function(oracle, x_init, atoms, conv_tol = NULL, max_iter = NULL,
                      max_oracle_calls = NULL, verbose = NULL) {
   .Call("gpridge_minimize", .safe_oracle(oracle), as.numeric(x_init), atoms,

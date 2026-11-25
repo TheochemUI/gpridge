@@ -100,7 +100,7 @@ program layout_test
   call compare('gpr_neb_config_t', 3_c_int, c_sizeof(neb), &
       offset_of(c_loc(neb), c_loc(neb%use_ff_prior_mean)))
   call compare('gpr_minimize_config_t', 4_c_int, c_sizeof(minimize), &
-      offset_of(c_loc(minimize), c_loc(minimize%max_inner_steps)))
+      offset_of(c_loc(minimize), c_loc(minimize%seed)))
   call compare('gpr_dimer_report_t', 5_c_int, c_sizeof(dimer_report), &
       offset_of(c_loc(dimer_report), c_loc(dimer_report%certified)))
   call compare('gpr_neb_report_t', 6_c_int, c_sizeof(neb_report), &
@@ -288,8 +288,6 @@ program layout_test
       call drift('MinimizeConfig%verbose')
   if (minimize%seed /= library_minimize%seed) &
       call drift('MinimizeConfig%seed')
-  if (minimize%max_inner_steps /= library_minimize%max_inner_steps) &
-      call drift('MinimizeConfig%max_inner_steps')
 
   ! OCINEBConfig: the initializers against gpr_ocineb_config_defaults().
   library_oci = gpr_ocineb_config_defaults()
@@ -469,8 +467,6 @@ program layout_test
   if (minimize%max_iter /= 500) error stop 'MinimizeConfig max_iter'
   if (minimize%jitter_sigma2 /= 1.0d-6) error stop 'MinimizeConfig jitter'
   if (minimize%seed /= 42) error stop 'MinimizeConfig seed'
-  if (minimize%max_inner_steps /= 200) &
-      error stop 'MinimizeConfig max_inner_steps'
 
   oci = OCINEBConfig()
   if (oci%use_mmf /= 1) error stop 'OCINEBConfig use_mmf'

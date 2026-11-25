@@ -58,6 +58,7 @@ gpr_linalg_mode
 gpr_local_band_config_defaults
 gpr_minimize
 gpr_minimize_config_defaults
+gpr_minimize_request_max_inner_steps
 gpr_model_append_fixed_checked
 gpr_model_calibrate_forces_checked
 gpr_model_calibrate_loo_checked

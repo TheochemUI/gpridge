@@ -34,6 +34,7 @@
 #include "gpr/auxiliary/Distance.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/capi/minimize_request.hpp"
 #include "gpr/capi/neb_request.hpp"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TrainingProduct.h"
@@ -4529,11 +4530,27 @@ NB_MODULE(_core, m) {
               &gpr::optim::MinimizationResult::energy_trajectory);
 
   m.def(
+      "minimize_request_max_inner_steps",
+      [](int max_inner_steps) {
+        const int rc = gpr_minimize_request_max_inner_steps(max_inner_steps);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "max_inner_steps"_a,
+      "Set the inner surrogate L-BFGS step cap for the next C API\n"
+      "gpr_minimize call on this thread (must be >= 1). gp_minimize reads\n"
+      "MinimizationConfig.max_inner_steps directly and clears any pending\n"
+      "request.");
+
+  m.def(
       "gp_minimize",
       [](nb::callable py_oracle, const Eigen::VectorXd &x_init,
          const gpr::AtomsConfiguration &atoms_config,
          const gpr::optim::MinimizationConfig &config,
          nb::object policy) -> gpr::optim::MinimizationResult {
+        // minimize_request_max_inner_steps belongs to a C-API search and must
+        // not reach a later C search on this thread.
+        const gpr::capi::detail::MinimizeRequestScope request_scope;
         auto policy_holder = hold_policy(std::move(policy));
         gpr::optim::OracleFn cpp_oracle = [&py_oracle](const Eigen::VectorXd &x)
             -> std::pair<double, Eigen::VectorXd> {

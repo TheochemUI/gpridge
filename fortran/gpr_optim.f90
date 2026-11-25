@@ -916,8 +916,9 @@ module gpr_optim
 
   !> Minimizer configuration (gpr_minimize_config_t). The initializers
   !> are gpr_minimize_config_defaults(), which MinimizeConfig() returns.
-  !> max_iter bounds outer surrogate-relaxation cycles of up to
-  !> max_inner_steps (default 200, must be >= 1) inner surrogate steps each.
+  !> max_iter bounds outer surrogate-relaxation cycles (up to 200 inner
+  !> surrogate steps by default; override via
+  !> gpr_minimize_request_max_inner_steps).
   type, public, bind(C) :: MinimizeConfig
     real(c_double) :: trust_radius = 0.1d0
     real(c_double) :: conv_tol = 5.0d-3
@@ -932,7 +933,6 @@ module gpr_optim
     real(c_double) :: jitter_sigma2 = 1.0d-6
     integer(c_int) :: verbose = 1
     integer(c_int) :: seed = 42
-    integer(c_int) :: max_inner_steps = 200
   end type
 
   !> Dimer search configuration. Field order matches gpr_dimer_config_t;
@@ -1437,6 +1437,13 @@ module gpr_optim
       type(c_ptr), value :: r
       real(c_double), intent(out) :: out(*)
       integer(c_int), value :: n
+    end function
+
+    integer(c_int) function c_gpr_minimize_request_max_inner_steps( &
+        max_inner_steps) &
+        bind(C, name='gpr_minimize_request_max_inner_steps')
+      import :: c_int
+      integer(c_int), value :: max_inner_steps
     end function
 
     integer(c_int) function c_gpr_minimize(oracle, user_data, R_init, &
@@ -2064,6 +2071,7 @@ module gpr_optim
 
   ! Searches
   public :: gpr_neb_search, gpr_dimer_search, gpr_minimize
+  public :: gpr_minimize_request_max_inner_steps
   public :: gpr_dimer_search_potential, gpr_dimer_search_raw
   public :: gpr_neb_search_potential
   public :: gpr_neb_search_local, gpr_neb_search_local_potential
@@ -4107,13 +4115,26 @@ contains
     call report_status(rc, stat, errmsg)
   end subroutine
 
+  !> Set the inner surrogate L-BFGS step cap (default 200, must be >= 1)
+  !> for the next gpr_minimize call on this thread. The request is
+  !> consumed by that call, including when validation rejects it.
+  subroutine gpr_minimize_request_max_inner_steps(max_inner_steps, stat, &
+      errmsg)
+    integer, intent(in) :: max_inner_steps
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status( &
+        c_gpr_minimize_request_max_inner_steps(int(max_inner_steps, c_int)), &
+        stat, errmsg)
+  end subroutine
+
   !> GP-accelerated minimization from R_init. R_final, E_final and G_final
   !> are always an exact oracle evaluation at R_final (never a surrogate
   !> prediction or an averaged near-coincident row); converged is true when
   !> its gradient norm is below conv_tol. config%max_iter bounds outer
-  !> surrogate-relaxation cycles (up to config%max_inner_steps inner steps each,
-  !> default 200). The first failed oracle evaluation ends the run with
-  !> GPR_ERR_ORACLE.
+  !> surrogate-relaxation cycles (up to 200 inner steps each by default,
+  !> or the cap set by gpr_minimize_request_max_inner_steps). The first
+  !> failed oracle evaluation ends the run with GPR_ERR_ORACLE.
   subroutine gpr_minimize(oracle, R_init, atoms, config, R_final, E_final, &
       converged, n_oracle_calls, stat, errmsg, G_final, user_data)
     procedure(gpr_oracle_interface) :: oracle

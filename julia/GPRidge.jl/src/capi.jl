@@ -1876,6 +1876,12 @@ function ocineb_search(oracle, atoms::Atoms, reactant, product; n_images::Intege
     return _consume_neb(path, length(initial))
 end
 
+function minimize_request_max_inner_steps(max_inner_steps::Integer)
+    check(ccall((:gpr_minimize_request_max_inner_steps, lib[]), Cint, (Cint,),
+                Cint(max_inner_steps)))
+    return nothing
+end
+
 function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
                   conv_tol=nothing, max_iter=nothing, max_oracle_calls=nothing,
                   verbose=nothing, max_inner_steps=nothing)
@@ -1886,7 +1892,7 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     max_oracle_calls === nothing || (cfg = with(cfg; max_oracle_calls=Cint(max_oracle_calls)))
     verbose === nothing || (cfg = with(cfg; verbose=Cint(verbose)))
-    max_inner_steps === nothing || (cfg = with(cfg; max_inner_steps=Cint(max_inner_steps)))
+    max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
     pref = Ref(cfg)
     r_final = Vector{Float64}(undef, n_coords)
     g_final = Vector{Float64}(undef, n_coords)

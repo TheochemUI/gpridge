@@ -318,7 +318,6 @@ struct MinimizeConfig
     jitter_sigma2::Cdouble
     verbose::Cint
     seed::Cuint
-    max_inner_steps::Cint
 end
 
 struct OciNebConfig
@@ -492,12 +491,11 @@ const _LAYOUT = (
         (:reverse_barrier, 72), (:dimer_ran, 80), (:dimer_converged, 84),
         (:dimer_oracle_calls, 88), (:mmf_bursts, 96), (:certified, 104),
         (:index, 108), (:n_certificate_calls, 112))),
-    (MinimizeConfig, 80, (
+    (MinimizeConfig, 72, (
         (:trust_radius, 0), (:conv_tol, 8), (:max_iter, 16),
         (:max_oracle_calls, 20), (:gp_train_iter, 24), (:n_initial_perturb, 28),
         (:perturb_scale, 32), (:max_move, 40), (:max_training_points, 48),
-        (:fps_history, 52), (:jitter_sigma2, 56), (:verbose, 64), (:seed, 68),
-        (:max_inner_steps, 72))),
+        (:fps_history, 52), (:jitter_sigma2, 56), (:verbose, 64), (:seed, 68))),
     (OciNebConfig, 80, (
         (:use_mmf, 0), (:trigger_force, 8), (:trigger_factor, 16),
         (:max_steps, 24), (:alignment_cos_tol, 32), (:force_tolerance, 40),

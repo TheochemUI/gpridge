@@ -792,7 +792,9 @@ has gradient norm under =conv_tol=. On success =R_final=, =E_final= and
 surrogate prediction or an averaged near-coincident row): the converged
 point, or the lowest-energy oracle evaluation when the search did not
 converge. =config.max_iter= bounds outer surrogate-relaxation cycles, each
-running up to 200 inner surrogate steps. The C entry calls
+running up to 200 inner surrogate steps, or up to the cap that
+=gpr_minimize_request_max_inner_steps= (ABI 1.18) set for the next call on
+the calling thread. The C entry calls
 =gpr::optim::gp_minimize= with no training policy, so the initial point
 is measured before any surrogate step, and a point is measured before it
 is reported. =G_final=, =converged= and =n_oracle_calls= may be =NULL=;
@@ -1095,7 +1097,7 @@ repository:
 | 1.15  | =gpr_model_fit_restarts=, the restart count of the last train, with the C++ wrapper, Fortran, Python, Rust, R and Julia bindings. A prior-free marginal-likelihood fit whose first start does not converge restarts once, and its report's =optimizer_iterations= cover both passes. No struct layout changed. |
 | 1.16  | =gpr_neb_request_sidpp= selects SIDPP or classic IDPP for the next NEB search on the calling thread. =gpr_neb_config_t= remains byte-for-byte compatible with ABI 1.14. A periodic band with =initial= SIDPP builds that sequential IDPP path. |
 | 1.17  | Bayesian quadrature model lifecycle, hyperparameters, prediction, scalar and cumulative integration, seeded cumulative sampling, candidate reduction, batch selection, and LOO diagnostics. |
-| 1.18  | =gpr_minimize_config_t::max_inner_steps= (default 200, must be >= 1) bounds inner surrogate L-BFGS steps per outer cycle of =gpr_minimize=. |
+| 1.18  | =gpr_minimize_request_max_inner_steps= sets the inner surrogate L-BFGS step cap (default 200, must be >= 1) for the next =gpr_minimize= call on the calling thread without changing =gpr_minimize_config_t= layout. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.

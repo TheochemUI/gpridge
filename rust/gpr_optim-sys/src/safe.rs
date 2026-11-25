@@ -2176,6 +2176,10 @@ pub fn neb_request_sidpp(enable: bool) -> Result<()> {
     check(unsafe { raw::gpr_neb_request_sidpp(if enable { 1 } else { 0 }) })
 }
 
+pub fn minimize_request_max_inner_steps(max_inner_steps: i32) -> Result<()> {
+    check(unsafe { raw::gpr_minimize_request_max_inner_steps(max_inner_steps) })
+}
+
 pub fn dimer_search_report(
     pot: &Potential,
     atoms: &Atoms,

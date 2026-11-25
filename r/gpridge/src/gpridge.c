@@ -799,7 +799,7 @@ static SEXP gpridge_model_config_defaults(void)
 static SEXP gpridge_minimize_config_defaults(void)
 {
     gpr_minimize_config_t c = gpr_minimize_config_defaults();
-    const char* names[14] = {"trust_radius",
+    const char* names[13] = {"trust_radius",
                              "conv_tol",
                              "max_iter",
                              "max_oracle_calls",
@@ -811,9 +811,8 @@ static SEXP gpridge_minimize_config_defaults(void)
                              "fps_history",
                              "jitter_sigma2",
                              "verbose",
-                             "seed",
-                             "max_inner_steps"};
-    SEXP elts[14], out;
+                             "seed"};
+    SEXP elts[13], out;
     PROTECT(elts[0] = scalar_real(c.trust_radius));
     PROTECT(elts[1] = scalar_real(c.conv_tol));
     PROTECT(elts[2] = scalar_int(c.max_iter));
@@ -827,9 +826,8 @@ static SEXP gpridge_minimize_config_defaults(void)
     PROTECT(elts[10] = scalar_real(c.jitter_sigma2));
     PROTECT(elts[11] = scalar_int(c.verbose));
     PROTECT(elts[12] = scalar_real((double)c.seed));
-    PROTECT(elts[13] = scalar_int(c.max_inner_steps));
-    PROTECT(out = named_list(names, elts, 14));
-    UNPROTECT(15);
+    PROTECT(out = named_list(names, elts, 13));
+    UNPROTECT(14);
     return out;
 }
 
@@ -2756,6 +2754,14 @@ static SEXP gpridge_ocineb_search(SEXP fn, SEXP atoms, SEXP reactant,
     return neb_result(path, n_coords);
 }
 
+static SEXP gpridge_minimize_request_max_inner_steps(SEXP max_inner_steps)
+{
+    int status =
+        gpr_minimize_request_max_inner_steps(require_int(max_inner_steps));
+    if (status != GPR_SUCCESS) gpr_r_error(status);
+    return R_NilValue;
+}
+
 static SEXP gpridge_minimize(SEXP fn, SEXP x_init, SEXP atoms, SEXP conv_tol,
                              SEXP max_iter, SEXP max_oracle_calls, SEXP verbose)
 {
@@ -3430,6 +3436,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_dimer_search_raw", (DL_FUNC)&gpridge_dimer_search_raw, 6},
     {"gpridge_dimer_search_potential", (DL_FUNC)&gpridge_dimer_search_potential,
      6},
+    {"gpridge_minimize_request_max_inner_steps",
+     (DL_FUNC)&gpridge_minimize_request_max_inner_steps, 1},
     {"gpridge_minimize", (DL_FUNC)&gpridge_minimize, 7},
     {NULL, NULL, 0}};
 

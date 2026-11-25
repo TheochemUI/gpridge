@@ -166,22 +166,22 @@ program search_test
       saddle, e_saddle, report, stat)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'size mismatch accepted'
 
-  ! Minimizer on Muller-Brown with configurable max_inner_steps and validation.
+  ! Minimizer on Muller-Brown with gpr_minimize_request_max_inner_steps.
   min_config = MinimizeConfig()
-  if (min_config%max_inner_steps /= 200) &
-      error stop 'MinimizeConfig max_inner_steps default'
+  if (min_config%n_initial_perturb /= 0) &
+      error stop 'MinimizeConfig n_initial_perturb default'
   min_config%verbose = 0
-  min_config%max_inner_steps = 0
-  r_min_init = r_reactant
-  call gpr_minimize(mb_oracle, r_min_init, atoms, min_config, r_min_final, &
-      e_min_final, min_converged, min_calls, stat, message)
+  call gpr_minimize_request_max_inner_steps(0, stat, message)
   if (stat /= GPR_ERR_INVALID_ARG) &
       error stop 'max_inner_steps=0 accepted in Fortran'
   if (index(message, 'max_inner_steps') == 0) &
       error stop 'max_inner_steps=0 message missing'
 
-  min_config%max_inner_steps = 5
+  call gpr_minimize_request_max_inner_steps(5, stat, message)
+  if (stat /= GPR_SUCCESS) &
+      error stop 'gpr_minimize_request_max_inner_steps(5) failed'
   min_config%max_iter = 2
+  r_min_init = r_reactant
   oracle_calls = 0
   call gpr_minimize(mb_oracle, r_min_init, atoms, min_config, r_min_final, &
       e_min_final, min_converged, min_calls, stat, message)

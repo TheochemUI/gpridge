@@ -9,6 +9,7 @@
  */
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -236,22 +237,25 @@ static void test_minimize_oracle_failure(void)
     config.verbose = 0;
 
     CHECK(atoms != NULL);
-    CHECK(config.max_inner_steps == 200);
+    CHECK(sizeof(gpr_minimize_config_t) == 72);
+    CHECK(offsetof(gpr_minimize_config_t, seed) == 68);
+    CHECK(config.n_initial_perturb == 0);
     CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
                        g, &converged, &n_calls) == GPR_ERR_ORACLE);
     CHECK(strstr(gpr_last_error(), "oracle") != NULL);
 
-    config.max_inner_steps = 0;
-    CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
-                       g, &converged, &n_calls) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_minimize_request_max_inner_steps(0) == GPR_ERR_INVALID_ARG);
     CHECK(strstr(gpr_last_error(), "max_inner_steps") != NULL);
 
-    config.max_inner_steps = -1;
-    CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
-                       g, &converged, &n_calls) == GPR_ERR_INVALID_ARG);
+    CHECK(gpr_minimize_request_max_inner_steps(-1) == GPR_ERR_INVALID_ARG);
     CHECK(strstr(gpr_last_error(), "max_inner_steps") != NULL);
 
-    config.max_inner_steps = 2;
+    /* A rejected gpr_minimize call consumes any pending request. */
+    CHECK(gpr_minimize_request_max_inner_steps(2) == GPR_SUCCESS);
+    CHECK(gpr_minimize(gpr_oracle_muller_brown, NULL, start, 0, atoms, &config,
+                       x, &e, g, &converged, &n_calls) == GPR_ERR_INVALID_ARG);
+
+    CHECK(gpr_minimize_request_max_inner_steps(2) == GPR_SUCCESS);
     config.max_iter = 1;
     config.conv_tol = 1.0e-3;
     CHECK(gpr_minimize(gpr_oracle_muller_brown, NULL, start, 2, atoms, &config,
