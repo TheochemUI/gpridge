@@ -867,6 +867,31 @@ bool GaussianProcessRegressionTest::scgStallLatched(
                std::vector<bool>(dim, true);
 }
 
+void GaussianProcessRegressionTest::backgroundPosteriorCovariance(
+    gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& positions,
+    gpr::EigenMatrix& covariance)
+{
+    model.calculateBackgroundObservationPosteriorCovariance(positions,
+                                                            covariance, false);
+}
+
+void GaussianProcessRegressionTest::backgroundMarginalAndCrossCovariance(
+    gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& left,
+    const gpr::EigenMatrix& right, gpr::EigenMatrix& diagonal,
+    gpr::EigenMatrix& cross)
+{
+    model.calculateBackgroundObservationMarginalAndCrossCovariance(
+        left, right, diagonal, cross);
+}
+
+double GaussianProcessRegressionTest::backgroundFunctionalVariance(
+    gpr::GaussianProcessRegression& model, const gpr::EigenMatrix& positions,
+    const Eigen::VectorXd& weights)
+{
+    return model.calculateBackgroundObservationFunctionalVariance(positions,
+                                                                  weights);
+}
+
 TEST_F(GaussianProcessRegressionTest, DiagonalMarginalsMatchFullJointPosterior)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
@@ -15217,6 +15242,77 @@ TEST(ActivePosteriorTest,
             }
         }
     }
+}
+
+TEST(ActivePosteriorTest, BackgroundBlocksRejectNonConvertibleOutputScale)
+{
+    Observation full;
+    full.R.resize(6, 6);
+    full.E.resize(6, 1);
+    full.G = Coord::Zero(6, 6);
+    for (Eigen::Index i = 0; i < 6; ++i) {
+        const double distance = 0.8 + 0.13 * i;
+        full.R.row(i) = h2ZblPositions(distance);
+        full.E(i, 0) = std::pow(distance - 1.0, 2);
+        full.G(i, 0) = -2.0 * (distance - 1.0);
+        full.G(i, 3) = -full.G(i, 0);
+    }
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.topRows(3);
+    background.G = full.G.topRows(3);
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setPrincipledNugget(true);
+    model.setKappaMax(10000.0);
+    model.updateModelWithFullData(background);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    model.setVarianceSubsetConfigurationIds({0, 2});
+    const double saved_scale = model.outputScale();
+    // The squared scale 1e-340 is subnormal, so it does not convert units.
+    const double tiny_scale = 1.0e-170;
+
+    // Conditioning forms the background covariance of the added rows.
+    model.setOutputScaleForTesting(tiny_scale);
+    EXPECT_THROW((void)model.conditionActivePosterior(full, nullptr),
+                 std::domain_error);
+    model.setOutputScaleForTesting(saved_scale);
+    ASSERT_TRUE(model.conditionActivePosterior(full, nullptr));
+
+    // The active posterior reads the background covariance at the conditioned
+    // geometry, the subset marginal-and-cross moments of a single query and
+    // the background functional without a checked entry point in front.
+    model.setOutputScaleForTesting(tiny_scale);
+    const gpr::EigenMatrix query = h2ZblPositions(1.07);
+    gpr::EigenMatrix covariance, diagonal, cross;
+    EXPECT_THROW(GaussianProcessRegressionTest::backgroundPosteriorCovariance(
+                     model, full.R, covariance),
+                 std::domain_error);
+    EXPECT_THROW(
+        GaussianProcessRegressionTest::backgroundMarginalAndCrossCovariance(
+            model, query, full.R, diagonal, cross),
+        std::domain_error);
+    const Eigen::VectorXd weights = Eigen::VectorXd::Ones(7);
+    EXPECT_THROW(
+        (void)GaussianProcessRegressionTest::backgroundFunctionalVariance(
+            model, query, weights),
+        std::domain_error);
+
+    model.setOutputScaleForTesting(saved_scale);
+    GaussianProcessRegressionTest::backgroundMarginalAndCrossCovariance(
+        model, query, full.R, diagonal, cross);
+    EXPECT_TRUE(diagonal.allFinite());
+    EXPECT_TRUE(cross.allFinite());
+    Observation restored;
+    restored.R = query;
+    model.setVarianceConvention(
+        GaussianProcessRegression::VarianceConvention::Latent);
+    ASSERT_NO_THROW(model.calculateVarianceDispatched(restored));
+    Eigen::VectorXd variance;
+    aux::AuxiliaryFunctionality{}.assembleVectorFromEnergyAndGradient(restored,
+                                                                      variance);
+    ASSERT_GT(variance.size(), 0);
+    EXPECT_TRUE(variance.allFinite());
 }
 
 TEST(ActivePosteriorTest, MarginalQueryAvoidsResidualJointSelfMatrices)
