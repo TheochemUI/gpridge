@@ -201,7 +201,7 @@ def test_meson_sbom_target_excludes_stress_tests_and_allows_a_clean_build() -> N
     tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
     block = tests_meson[tests_meson.index("'test_build_sbom'") :]
     block = block[: block.index("else")]
-    assert "'-m', 'not slow'" in block
+    assert re.search(r"'-m',\s*'not slow'", block)
     timeout = re.search(r"timeout:\s*(\d+)", block)
     assert timeout is not None
     assert int(timeout.group(1)) >= 900
