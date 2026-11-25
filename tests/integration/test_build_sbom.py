@@ -2999,38 +2999,43 @@ def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
 
 
 def _require_git_checkout(subprojects: Path, name: str) -> Path:
-    """The checkout of a wrap; skipped only outside CI.
+    """The git checkout of a wrap, or a test failure.
 
-    A source archive ships no ``.git``. CI configures the git wrap, so a
-    missing checkout there is a failure.
+    The callers check the checkout's git state after the session build has
+    fetched the wrap. A source archive ships no ``.git`` and a wrap that is
+    not ``[wrap-git]`` has none, so those tests fail there; they need a
+    repository clone with the git wrap.
     """
     checkout = subprojects / name
     if (checkout / ".git").is_dir():
         return checkout
     wrap = subprojects / f"{name}.wrap"
-    if os.environ.get("CI") and wrap.is_file() and "[wrap-git]" in wrap.read_text():
+    if wrap.is_file() and "[wrap-git]" in wrap.read_text(encoding="utf-8"):
         pytest.fail(f"{name} is a git wrap but {checkout} is not a git checkout")
-    pytest.skip(f"{name} wrap is not a git checkout")
+    pytest.fail(f"{wrap} is not a [wrap-git] wrap, so {checkout} has no git state")
 
 
-def test_missing_git_wrap_checkout_fails_under_ci(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("ci", ["true", None])
+@pytest.mark.parametrize(
+    "wrap", ["[wrap-git]\nurl = https://example\n", "[wrap-file]\n", None]
+)
+def test_missing_git_wrap_checkout_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ci: str | None, wrap: str | None
 ) -> None:
-    def outcome() -> type[BaseException] | None:
-        try:
-            _require_git_checkout(tmp_path, "anneal")
-        except (pytest.fail.Exception, pytest.skip.Exception) as exc:
-            return type(exc)
-        return None
-
     (tmp_path / "anneal").mkdir()
-    (tmp_path / "anneal.wrap").write_text("[wrap-git]\nurl = https://example\n")
-    monkeypatch.setenv("CI", "true")
-    assert outcome() is pytest.fail.Exception
-    monkeypatch.delenv("CI")
-    assert outcome() is pytest.skip.Exception
+    if wrap is not None:
+        (tmp_path / "anneal.wrap").write_text(wrap)
+    if ci is None:
+        monkeypatch.delenv("CI", raising=False)
+    else:
+        monkeypatch.setenv("CI", ci)
+    try:
+        _require_git_checkout(tmp_path, "anneal")
+        outcome: type[BaseException] | None = None
+    except (pytest.fail.Exception, pytest.skip.Exception) as exc:
+        outcome = type(exc)
+    assert outcome is pytest.fail.Exception
     (tmp_path / "anneal" / ".git").mkdir()
-    monkeypatch.setenv("CI", "true")
     assert _require_git_checkout(tmp_path, "anneal") == tmp_path / "anneal"
 
 
