@@ -5,7 +5,7 @@ and full Hessian from `gpr/derivatives/RadialMeanDerivatives.h`, by four
 methods: analytic (hand-coded), generated (SymPy CSE), hyperdual and jet.
 The protocol is given under "Protocol as run" and "Commands" below; the
 `BENCH-SPEC.md` of the autodiff-v1 handoff that it was taken from was never
-committed to this repository. Nothing under `gpr/` or `src/` was changed;
+committed to this repository. Nothing under `gpr/` was changed;
 this directory only measures. File names without a directory in this README
 are in `bench/autodiff-v1/`.
 
@@ -256,8 +256,8 @@ python3 bench/autodiff-v1/analyze.py
 
 ## Files
 
-- `raw/radial-seed{1..6}.json.gz`: main grid, one process per seed.
-- `raw/radial-seed1-aa.json.gz`: A/A rerun of seed 1 after seed 6.
+- `bench/autodiff-v1/raw/radial-seed{1..6}.json.gz`: main grid, one process per seed.
+- `bench/autodiff-v1/raw/radial-seed1-aa.json.gz`: A/A rerun of seed 1 after seed 6.
 - `env.txt`: lscpu, compiler, flags, pinning, thread variables, governor
   and turbo state.
 - `counts.tsv`, `instructions.tsv`: deterministic cross-check.
