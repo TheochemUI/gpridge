@@ -1892,7 +1892,6 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     max_iter === nothing || (cfg = with(cfg; max_iter=Cint(max_iter)))
     max_oracle_calls === nothing || (cfg = with(cfg; max_oracle_calls=Cint(max_oracle_calls)))
     verbose === nothing || (cfg = with(cfg; verbose=Cint(verbose)))
-    max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
     pref = Ref(cfg)
     r_final = Vector{Float64}(undef, n_coords)
     g_final = Vector{Float64}(undef, n_coords)
@@ -1900,11 +1899,17 @@ function minimize(oracle, x_init::AbstractVector{<:Real}, atoms::Atoms;
     conv = Ref{Cint}(0)
     ncalls = Ref{Cint}(0)
     cb = Callback(oracle)
-    status = GC.@preserve cb r0 pref r_final g_final e_final conv ncalls begin
+    atoms_handle = handle(atoms)
+    n_c = Cint(n_coords)
+    # The request is spent by the next gpr_minimize call on this thread, so it
+    # is made only once nothing before that call can throw: a request left
+    # pending by a failed validation would reach an unrelated later search.
+    max_inner_steps === nothing || minimize_request_max_inner_steps(max_inner_steps)
+    status = GC.@preserve atoms cb r0 pref r_final g_final e_final conv ncalls begin
         ccall((:gpr_minimize, lib[]), Cint,
               (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cdouble}, Cint, Ptr{Cvoid}, Ptr{MinimizeConfig},
                Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cint}),
-              oracle_c[], pointer_from_objref(cb), r0, Cint(n_coords), handle(atoms),
+              oracle_c[], pointer_from_objref(cb), r0, n_c, atoms_handle,
               Base.unsafe_convert(Ptr{MinimizeConfig}, pref),
               r_final, e_final, g_final, conv, ncalls)
     end
