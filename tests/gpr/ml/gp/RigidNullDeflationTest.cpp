@@ -1178,4 +1178,61 @@ TEST(RigidNullDeflationTest,
     }
 }
 
+TEST(RigidNullDeflationTest, PeriodicMicModeCountsFor1D2DAnd3D)
+{
+    struct PeriodicCase {
+        int dims;
+        int expected_modes_per_geom;
+    };
+    const PeriodicCase cases[] = {
+        {1, 4},
+        {2, 3},
+        {3, 3},
+    };
+    const gpr::Observation obs = makeThreeGeometryTrainingSet();
+
+    for (const auto& c: cases) {
+        auto cfg = freeFourAtomConfig();
+        std::fill_n(cfg.cell, 9, 0.0);
+        if (c.dims >= 1) cfg.cell[0] = 15.0;
+        if (c.dims >= 2) cfg.cell[4] = 15.0;
+        if (c.dims >= 3) cfg.cell[8] = 15.0;
+
+        gpr::EigenMatrix R, B;
+        ASSERT_TRUE(gpr::detail::buildRigidMotionBasisForGeometry(
+            obs.R.row(0), cfg.cell, R, B));
+        EXPECT_EQ(R.cols(), c.expected_modes_per_geom)
+            << "dims=" << c.dims;
+        EXPECT_EQ(B.cols(), 12 - c.expected_modes_per_geom)
+            << "dims=" << c.dims;
+
+        TestGP gp_def;
+        configureFixedModel(gp_def, obs, cfg, /*hssvd=*/false,
+                            /*enable_deflation=*/true);
+        ASSERT_TRUE(gp_def.isDecomposedSuccessfully()) << "dims=" << c.dims;
+        EXPECT_TRUE(gp_def.rigidDeflationDiagnostic().applied)
+            << "dims=" << c.dims;
+        EXPECT_EQ(gp_def.rigidDeflationDiagnostic().rigid_modes,
+                  3 * c.expected_modes_per_geom)
+            << "dims=" << c.dims;
+        EXPECT_EQ(gp_def.getL().rows(),
+                  3 + 3 * (12 - c.expected_modes_per_geom))
+            << "dims=" << c.dims;
+
+        TestGP gp_ref;
+        configureFixedModel(gp_ref, obs, cfg, /*hssvd=*/false,
+                            /*enable_deflation=*/false);
+        gpr::Observation mean_ref = makeTwoTestPoints();
+        gpr::Observation mean_def = makeTwoTestPoints();
+        gp_ref.calculatePotential(mean_ref);
+        gp_def.calculatePotential(mean_def);
+        for (Eigen::Index i = 0; i < mean_ref.E.size(); ++i) {
+            const std::string label =
+                "periodic dims=" + std::to_string(c.dims);
+            expectRelativeClose(mean_def.E(0, i), mean_ref.E(0, i), 1e-10,
+                                label.c_str());
+        }
+    }
+}
+
 }  // namespace
