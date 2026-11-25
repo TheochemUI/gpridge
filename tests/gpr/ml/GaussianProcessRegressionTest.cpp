@@ -19254,6 +19254,120 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT((off - on).cwiseAbs().maxCoeff(), 0.0);
 }
 #endif
+
+TEST_F(GaussianProcessRegressionTest,
+       DefaultOffPosteriorCovarianceDiagonalMatchesDevelopBitwise)
+{
+    if (!serialFactorPlacement)
+        GTEST_SKIP() << "serial host Cholesky reference requires serial factor";
+    ASSERT_FALSE(linalg::stablePosteriorVarianceEnabled());
+
+    const Observation training = makeLikelihoodNoiseFloorObservation(x1);
+    const Eigen::Index dof = training.R.cols();
+    const Eigen::Index repeat = dof + 1;
+    const Eigen::Index ntrain = training.R.rows();
+
+    EigenMatrix queries(4, dof);
+    queries.row(0) = training.R.row(0);
+    queries.row(1) = training.R.row(1);
+    queries.row(2) = training.R.row(0);
+    queries.row(2).array() += 1.0e-9;
+    queries.row(3) = training.R.row(1);
+    queries.row(3).array() += 1.0e-7;
+
+    EigenMatrix query_rows;
+    Eigen::VectorXd query_indices;
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        queries, query_rows, query_indices);
+
+    int total_entries = 0;
+    int expected_negatives = 0;
+    int actual_negatives = 0;
+    int mismatches = 0;
+    std::ostringstream diff_report;
+
+    for (const double sigma2: {1.0e-28, 1.0e-20, 1.0e-16, 1.0e-12, 1.0e-8}) {
+        for (const int subset: {0, 1}) {
+            configureLikelihoodNoiseFloorModel(*this, training, conf_info, true,
+                                               sigma2, sigma2);
+            this->setHssvdBackend(false);
+            this->setVarianceSubsetConfigurations(subset);
+            this->setVarianceSubsetFootprint(false);
+            this->updateModelWithFullData(training);
+            ASSERT_TRUE(this->is_decomposed_succesfully);
+
+            EigenMatrix actual;
+            this->calculateObservationPosteriorCovariance(queries, actual);
+
+            EigenMatrix prior;
+            this->evaluateCovarianceMatrix(query_rows, query_rows,
+                                           query_indices, query_indices, prior,
+                                           /*serial_per_rank=*/true);
+
+            EigenMatrix solved;
+            if (subset == 0) {
+                EigenMatrix cross;
+                this->evaluateCovarianceMatrix(
+                    this->getRMatrix(), query_rows, this->getRIndices(),
+                    query_indices, cross, /*serial_per_rank=*/false);
+                solved = this->trainingSolver().whitenColumns(
+                    this->permuteTrainingRows(cross));
+            } else {
+                EigenMatrix local_x(repeat, this->getRMatrix().cols());
+                Eigen::VectorXd local_ind(repeat);
+                for (Eigen::Index block = 0; block < repeat; ++block) {
+                    const Eigen::Index src = block * ntrain;
+                    local_x.row(block) = this->getRMatrix().row(src);
+                    local_ind(block) = this->getRIndices()(src);
+                }
+                EigenMatrix local_kernel;
+                this->evaluateTrainingCovarianceMatrix(
+                    local_x, local_ind, local_kernel, /*serial_per_rank=*/true);
+                linalg::BackendContext subset_backend;
+                EigenMatrix subset_factor;
+                ASSERT_TRUE(
+                    subset_backend.cholesky(local_kernel, subset_factor));
+                EigenMatrix cross;
+                this->evaluateCovarianceMatrix(local_x, query_rows, local_ind,
+                                               query_indices, cross,
+                                               /*serial_per_rank=*/true);
+                solved = subset_backend.forward_solve_mat(subset_factor, cross);
+            }
+
+            EigenMatrix expected = prior - solved.transpose() * solved;
+            expected = 0.5 * (expected + expected.transpose()).eval();
+
+            ASSERT_EQ(actual.rows(), expected.rows());
+            ASSERT_EQ(actual.cols(), expected.cols());
+            for (Eigen::Index i = 0; i < actual.rows(); ++i) {
+                const double act = actual(i, i);
+                const double exp = expected(i, i);
+                ++total_entries;
+                if (exp < 0.0) ++expected_negatives;
+                if (act < 0.0) ++actual_negatives;
+                if (std::memcmp(&act, &exp, sizeof(double)) != 0) {
+                    ++mismatches;
+                    char line[160];
+                    std::snprintf(line, sizeof(line),
+                                  "s2=%.0e sub=%d i=%lld expected=%a "
+                                  "actual=%a\n",
+                                  sigma2, subset, static_cast<long long>(i),
+                                  exp, act);
+                    diff_report << line;
+                }
+            }
+        }
+    }
+
+    EXPECT_GT(expected_negatives, 0);
+    EXPECT_EQ(mismatches, 0)
+        << "default-off diagonal differed on " << mismatches << "/"
+        << total_entries
+        << " entries (expected_negatives=" << expected_negatives
+        << ", actual_negatives=" << actual_negatives << "):\n"
+        << diff_report.str();
+}
+
 namespace {
 
 struct CancellationVariance {
