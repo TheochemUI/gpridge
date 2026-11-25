@@ -89,6 +89,8 @@ markers = [
 ]
 
 [tool.meson-python.args]
+# sbom=auto (the default) writes the in-tree build SBOM. A compatible
+# eb-stack on PATH additionally writes the recipe-level companion document.
 setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
          '-Dwith_python=true', '-Dwith_tests=false', '-Dwith_drivers=disabled',
          '-Ddo_install=false',
