@@ -189,8 +189,12 @@ public:
     }
 
 private:
+    // The widest integer the compiler offers is a GNU extension; __extension__
+    // keeps -Wpedantic quiet for every includer of this header.
+    __extension__ typedef unsigned __int128 ExactWide;
+
     struct Factor {
-        unsigned __int128 significand = 0;
+        ExactWide significand = 0;
         int lsb = 0;
         bool negative = false;
         bool nonfinite = false;
@@ -217,8 +221,7 @@ private:
     }
 
     /// Adds an integer whose least bit has weight 2^(bit - kOrigin).
-    void addMagnitude(unsigned __int128 magnitude, int bit,
-                      bool negative) noexcept
+    void addMagnitude(ExactWide magnitude, int bit, bool negative) noexcept
     {
         if (magnitude == 0) return;
         std::uint32_t piece[4];

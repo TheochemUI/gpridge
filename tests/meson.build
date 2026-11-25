@@ -331,6 +331,14 @@ foreach quantum_case : quantum_standalone
     )
 endforeach
 
+exact_sum_pedantic = executable(
+    'test_exact_sum_pedantic',
+    'gpr/linalg/ExactSumPedanticTest.cpp',
+    include_directories: gpr_optim_incdirs,
+    cpp_args: ['-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+)
+test('test_exact_sum_pedantic', exact_sum_pedantic, timeout: 30)
+
 public_dependency_consumer = executable(
     'test_public_dependency_consumer',
     'gpr/linalg/PublicDependencyConsumer.cpp',
