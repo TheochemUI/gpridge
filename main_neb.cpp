@@ -2019,9 +2019,6 @@ CliArgs parseCli(int argc, char** argv)
     auto flagFalse = [&](const char* name, bool& field) {
         parser.add(Option(name).handler([&field] { field = false; }));
     };
-    auto flagTrue = [&](const char* name, bool& field) {
-        parser.add(Option(name).handler([&field] { field = true; }));
-    };
 
     parser.add(Option("--help", "-h").handler([&] {
         printGroupedHelp(argc > 0 ? argv[0] : "gprn");
@@ -2257,8 +2254,9 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
-    // Documented as a bare flag: keep default false, set true when present.
-    flagTrue("--stable-posterior-variance", a.stable_posterior_variance);
+    parser.add(Option("--stable-posterior-variance").handler([&a]() {
+        a.stable_posterior_variance = true;
+    }));
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);
