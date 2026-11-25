@@ -5,19 +5,20 @@
 """Gaussian-process free-energy surrogate on collective variables.
 
 :class:`FreeEnergySurrogate` learns a free energy :math:`F(s)` from values
-and, optionally, mean forces :math:`\\nabla F` at points of a
+and, optionally, gradients :math:`\\nabla F` at points of a
 collective-variable space, and estimates an overdamped Kramers-Langer rate
 along a path with its posterior uncertainty. The library converts no units:
 :math:`F`, its noise variances, ``beta`` and ``diffusion`` share whatever
 units the caller uses. The surrogate does not see a bias potential; convert
 a metadynamics bias, an umbrella-sampling window or a histogram to
-:math:`F` first.
+:math:`F` first. A mean force, as thermodynamic integration or adaptive
+biasing reports it, is :math:`-\\nabla F`; negate it into ``grad_F``.
 
 Example::
 
     fes = FreeEnergySurrogate(2)
-    fes.train(s, F, F_noise_var=var_F, grad_F=mean_force,
-              grad_noise_var=var_force)
+    fes.train(s, F, F_noise_var=var_F, grad_F=-mean_force,
+              grad_noise_var=var_mean_force)
     F_mean, _, F_var = fes.predict(grid, with_variance=True)
     report = fes.rate_path(path, 0, len(path) - 1, beta=1.0,
                            diffusion=[1.0, 1.0])
@@ -157,7 +158,9 @@ class FreeEnergySurrogate:
     ) -> None:
         """Replace the training data and fit the hyperparameters.
 
-        ``s`` and ``grad_F`` have shape ``(n, dimension)``. ``grad_noise_var``
+        ``grad_F`` is the gradient :math:`\\nabla F`, the negative of the
+        mean force. ``s`` and ``grad_F`` have shape ``(n, dimension)``.
+        ``grad_noise_var``
         is required with ``grad_F`` and has the same shape, and
         ``grad_present`` marks the rows whose gradient is observed; without
         it every row is. A failed train keeps the previous posterior.
