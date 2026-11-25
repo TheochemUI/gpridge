@@ -74,7 +74,9 @@ search_prefactor(point, n_coords = NULL, checked = TRUE)
 \item{matrices}{List of one symmetric matrix per point.}
 \item{energies, gradients}{Oracle energies and gradients of the new rows.}
 \item{options}{A list as returned by \code{derivative_options_defaults()}
-  or \code{htst_options_defaults()}, or \code{NULL} for the defaults.}
+  or \code{htst_options_defaults()}, or \code{NULL} for the defaults. For
+  \code{request_prefactor}, \code{NULL} instead selects the surrogate with
+  \code{enabled = 1}.}
 \item{residuals}{Return the six rigid-generator norms per point.}
 \item{checked}{Use the extent-checked C entry points.}
 \item{hessian}{Square numeric matrix at \code{x} (or at the fixed point
