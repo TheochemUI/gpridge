@@ -51,6 +51,12 @@ public:
         const Eigen::MatrixXd& right_positions, Eigen::Index left_channel,
         Eigen::Index right_channel) const override;
 
+    [[nodiscard]] MeanCurvature meanCurvature() const noexcept override
+    {
+        return chart().providesDirectionalJacobian() ? MeanCurvature::Exact
+                                                     : MeanCurvature::Refused;
+    }
+
 private:
     struct ChartPoint {
         Eigen::VectorXd coordinates;
