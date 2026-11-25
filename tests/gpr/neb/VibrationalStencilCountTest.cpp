@@ -297,3 +297,41 @@ TEST(VibrationalStencilCount, BandForceStopCertificateDisplacesOnlyVibrations)
     EXPECT_EQ(result.force_stop_certificate_calls, 2 * (3 * 4 - 6));
     EXPECT_EQ(counted->calls, 2 * (3 * 4 - 6));
 }
+
+TEST(VibrationalStencilCount, LoneAtomCertificateDisplacesEveryCoordinate)
+{
+    // One atom moves only in an external field: its three coordinates are
+    // its frame, and the band certificate displaces each of them.
+    gpr::neb::resetForceStopStencilCache();
+    const Eigen::Vector3d minimum(0.1, -0.2, 0.3);
+    int calls = 0;
+    gpr::neb::NEBOracle bowl = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        const Eigen::VectorXd d = x - minimum;
+        return std::pair<double, Eigen::VectorXd>{0.5 * d.squaredNorm(), d};
+    };
+    const Eigen::VectorXd centre = minimum;
+    Eigen::VectorXd shift = Eigen::VectorXd::Zero(3);
+    shift(0) = 0.3;
+
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path =
+        std::make_unique<gpr::neb::NEBPath>(centre - shift, centre + shift, 1);
+    auto& climbing = result.path->image(1);
+    climbing.positions = centre;
+    climbing.energy = 0.0;
+    climbing.gradient = Eigen::VectorXd::Zero(3);
+    climbing.evaluated = true;
+
+    gpr::neb::GPNEBConfig config;
+    config.force_stop_certificate = true;
+    config.saddle_stage_follows = false;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = kStep;
+    gpr::neb::certifyForceStoppedNeb(result, bowl, config, nullptr);
+    EXPECT_EQ(result.force_stop_certificate_calls, 2 * 3);
+    EXPECT_EQ(calls, 2 * 3);
+    EXPECT_FALSE(result.force_stop_certified);
+}

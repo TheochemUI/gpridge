@@ -119,7 +119,8 @@ inline Eigen::MatrixXd physicalCurvatureBasis(
 /// Displacement directions of every true-oracle Hessian stencil: the
 /// orthonormal Cartesian basis B of ker(R^T M), 3N-6 columns (3N-5 for a
 /// linear molecule, 3N-3 in a periodic cell, where rotations are not
-/// symmetries). An anchored geometry keeps every coordinate. Frozen atoms
+/// symmetries). An anchored geometry keeps every coordinate, and so does a
+/// lone atom, whose energy can only vary in an external field. Frozen atoms
 /// (nonzero `frozen` flags, one per atom) anchor the rest and never move:
 /// the directions are then the moving atoms' coordinate axes. With Q the
 /// mass-weighted vibrational basis, M^{-1/2} Q = B C for C = B^T M^{-1/2} Q,
@@ -141,7 +142,7 @@ inline Eigen::MatrixXd vibrationalStencilDirections(
         }
         return axes;
     }
-    if (anchored || dimension % 3 != 0)
+    if (anchored || dimension == 3 || dimension % 3 != 0)
         return Eigen::MatrixXd::Identity(dimension, dimension);
     return detail::rigidMotionComplement(positions.transpose(), masses,
                                          !periodic);
