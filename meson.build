@@ -1406,7 +1406,9 @@ if not anneal_opt.disabled() and is_variable('rgmin_dep') and rgmin_dep.found()
         endif
     endif
 elif anneal_opt.enabled()
-    error('use_anneal=enabled needs use_rgmin')
+    error(
+        'use_anneal=enabled needs use_rgmin; configure use_rgmin=disabled with -Duse_anneal=disabled',
+    )
 endif
 _rgpot_opts = [
     'pure_lib=true',
