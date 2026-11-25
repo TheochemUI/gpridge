@@ -268,7 +268,7 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
             hssvd_basis_, rhs, totalPosteriorNoiseVariance());
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return {};
     return unpermuteTrainingVector(
-        trainingSolver().solve(permuteTrainingVector(rhs)));
+        solveTrainingCovarianceInFactorLayout(permuteTrainingVector(rhs)));
 }
 
 void GaussianProcessRegression::calculateMapVarianceInTrainingUnits(
@@ -378,7 +378,11 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         for (Index_t r = 0; r < mod_rows; ++r)
             VarEG_R(q_perm[r]) = VarEG_perm(r);
 #else
-        VarEG_R = V - trainingSolver().quadraticDiagonal(KK);
+        const EigenMatrix kk_eval =
+            rigid_deflation_.isActiveForFullOrder(KK.rows())
+                ? rigid_deflation_.projectRows(KK)
+                : KK;
+        VarEG_R = V - trainingSolver().quadraticDiagonal(kk_eval);
 #endif
     }
 
@@ -658,8 +662,11 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     if (KK.rows() != R_matrix.rows() || KK.cols() != n) return false;
     Eigen::VectorXd prior_diag = cov_matrix.diagonal();
     priorFromTrainingDiagonal(R_e, prior_diag);
+    const EigenMatrix kk_eval = rigid_deflation_.isActiveForFullOrder(KK.rows())
+                                    ? rigid_deflation_.projectRows(KK)
+                                    : KK;
     const Eigen::VectorXd var_e =
-        prior_diag - trainingSolver().quadraticDiagonal(KK);
+        prior_diag - trainingSolver().quadraticDiagonal(kk_eval);
     if (var_e.size() != n || !var_e.allFinite()) return false;
     energy_variance =
         (y_scale_ * y_scale_ * hssvd_variance_calibration_factor_) *
@@ -871,7 +878,7 @@ void GaussianProcessRegression::
             const Eigen::VectorXd rhs =
                 permuteTrainingVector(right_cross * *mean_weights);
             const Eigen::VectorXd action =
-                trainingSolver().solve(rhs);
+                solveTrainingCovarianceInFactorLayout(rhs);
             covariance.col(0).noalias() -=
                 permuteTrainingRows(left_cross).transpose() * action;
             covariance *= variance_scale2;
@@ -879,6 +886,10 @@ void GaussianProcessRegression::
         }
         left_cross = permuteTrainingRows(left_cross);
         right_cross = permuteTrainingRows(right_cross);
+        if (rigid_deflation_.isActiveForFullOrder(left_cross.rows())) {
+            left_cross = rigid_deflation_.projectRows(left_cross);
+            right_cross = rigid_deflation_.projectRows(right_cross);
+        }
         subtractCholeskyCrossCovariance(trainingSolver(), left_cross,
                                         right_cross, covariance);
     }
@@ -1021,8 +1032,12 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
         const Eigen::VectorXd rhs =
             (cross.cast<long double>() * weights.cast<long double>())
                 .cast<double>();
-        const Eigen::VectorXd solved =
-            trainingSolver().whiten(permuteTrainingVector(rhs));
+        const Eigen::VectorXd rhs_perm = permuteTrainingVector(rhs);
+        const Eigen::VectorXd rhs_proj =
+            rigid_deflation_.isActiveForFullOrder(rhs_perm.size())
+                ? rigid_deflation_.projectVector(rhs_perm)
+                : rhs_perm;
+        const Eigen::VectorXd solved = trainingSolver().whiten(rhs_proj);
         projected_variance = solved.cast<long double>().squaredNorm();
     }
     return static_cast<double>((prior_variance - projected_variance) *
@@ -1198,8 +1213,11 @@ void GaussianProcessRegression::
         const EigenMatrix cross_covariance =
             trainingCrossCovarianceInFactorRows(query_rows, query_indices,
                                                 /*serial_per_rank=*/false);
-        const EigenMatrix solved =
-            trainingSolver().whitenColumns(cross_covariance);
+        const EigenMatrix cross_proj =
+            rigid_deflation_.isActiveForFullOrder(cross_covariance.rows())
+                ? rigid_deflation_.projectRows(cross_covariance)
+                : cross_covariance;
+        const EigenMatrix solved = trainingSolver().whitenColumns(cross_proj);
         if (diagonal_only)
             K_post = prior.col(0) - solved.colwise().squaredNorm().transpose();
         else

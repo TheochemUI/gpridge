@@ -286,7 +286,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
     const bool factor_ready = hasTrainingCholeskyFactor(y.rows());
-    if (b.rows() != y.rows() || !factor_ready) {
+    if (b.rows() != activeFactorOrder(y.rows()) || !factor_ready) {
         // Distributed Cholesky leaves the dense member empty. Ownership
         // and order distinguish its live factor from a consumed or foreign
         // factor before the triangular solves.
@@ -307,13 +307,20 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     } else
 #endif
         alpha = trainingSolver().unwhiten(b);
+    const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
+    if (deflated && alpha.size() == rigid_deflation_.deflated_rows) {
+        alpha = rigid_deflation_.liftVectorZeroRigid(alpha);
+    }
     EigenMatrix solve_first =
-        trainingSolver().solveColumns(first);
+        deflated ? trainingSolver().solveColumns(
+                       rigid_deflation_.projectSymmetric(first))
+                 : trainingSolver().solveColumns(first);
     const double trace_adad =
         backend().trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
-    const Eigen::VectorXd z =
-        trainingSolver().solve(v);
+    const Eigen::VectorXd z = deflated
+                                  ? solveTrainingCovarianceInFactorLayout(v)
+                                  : trainingSolver().solve(v);
 
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
@@ -322,6 +329,9 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 #endif
     } else {
         EigenMatrix invC = trainingSolver().inverse();
+        if (deflated) {
+            invC = rigid_deflation_.liftInverse(invC);
+        }
         trace_ae = backend().trace_product(invC, second);
     }
 
@@ -385,9 +395,10 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
     }
     if (!hasTrainingCholeskyFactor(y.rows())) return false;
 #ifdef GPR_LINALG_KOKKOS
-    if (!hasDevicePosterior() && b.rows() != y.rows()) return false;
+    if (!hasDevicePosterior() && b.rows() != activeFactorOrder(y.rows()))
+        return false;
 #else
-    if (b.rows() != y.rows()) return false;
+    if (b.rows() != activeFactorOrder(y.rows())) return false;
 #endif
 
     Eigen::VectorXd alpha;
@@ -399,6 +410,14 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
 #endif
         alpha = trainingSolver().unwhiten(b);
     EigenMatrix inverse = trainingSolver().inverse();
+    const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
+    if (deflated) {
+        if (alpha.size() == rigid_deflation_.deflated_rows) {
+            alpha = rigid_deflation_.liftVectorZeroRigid(alpha) +
+                    rigid_deflation_.a_rigid;
+        }
+        inverse = rigid_deflation_.liftInverse(inverse);
+    }
     if (alpha.size() != y.rows() || !alpha.allFinite() ||
         inverse.rows() != y.rows() || inverse.cols() != y.rows() ||
         !inverse.allFinite()) {
@@ -424,7 +443,9 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
         if (!assemble(direction, directional, second_direction)) return false;
         factor_frame(directional);
         const Eigen::VectorXd beta =
-            trainingSolver().solve(directional * alpha);
+            deflated
+                ? solveTrainingCovarianceInFactorLayout(directional * alpha)
+                : trainingSolver().solve(directional * alpha);
         if (beta.size() != alpha.size() || !beta.allFinite()) return false;
         const EigenMatrix metric = (inverse * directional) * inverse;
         for (Eigen::Index i = 0; i < p; ++i) {
@@ -706,7 +727,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
     EigenMatrix invC;
     if (!use_hssvd_curvature) {
         const bool factor_ready = hasTrainingCholeskyFactor(y.rows());
-        if (b.rows() != y.rows() || !factor_ready) {
+        if (b.rows() != activeFactorOrder(y.rows()) || !factor_ready) {
             // Every polarization probe uses the same owned training factor.
             if (!factor_ready && x.rows() > 0) {
                 (void)decomposeCovarianceMatrix(x, x_ind);
@@ -723,10 +744,17 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         } else
 #endif
             alpha = trainingSolver().unwhiten(b);
+        const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
+        if (deflated && alpha.size() == rigid_deflation_.deflated_rows) {
+            alpha = rigid_deflation_.liftVectorZeroRigid(alpha);
+        }
         // The trace tr(C^-1 C_dd) is linear in the second derivative.
         // One inverse of the common training factor serves every direction;
         // solving against each C_dd repeats cubic work for the same operator.
         invC = trainingSolver().inverse();
+        if (deflated) {
+            invC = rigid_deflation_.liftInverse(invC);
+        }
         if (invC.rows() != y.size() || invC.cols() != y.size() ||
             !invC.allFinite())
             return false;
@@ -768,13 +796,17 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
+        const bool deflated = rigid_deflation_.isActiveForFullOrder(y.rows());
         const EigenMatrix solve_first =
-            trainingSolver().solveColumns(first);
+            deflated ? trainingSolver().solveColumns(
+                           rigid_deflation_.projectSymmetric(first))
+                     : trainingSolver().solveColumns(first);
         const double trace_adad =
             backend().trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z =
-            trainingSolver().solve(v);
+        const Eigen::VectorXd z = deflated
+                                      ? solveTrainingCovarianceInFactorLayout(v)
+                                      : trainingSolver().solve(v);
 
         const double trace_ae = backend().trace_product(invC, second);
 
