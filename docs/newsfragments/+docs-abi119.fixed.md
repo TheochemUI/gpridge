@@ -1,0 +1,1 @@
+The R and Julia binding page, the C page, the HS-SVD guide and the numerics record now describe C ABI 1.19. They no longer say that the packages expose the 1.18 surface, that the Julia package pins minor 18, or that the C API has no HS-SVD switch, and the HS-SVD guide lists the C, Fortran, R and Julia solver selectors.
