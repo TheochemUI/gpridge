@@ -184,13 +184,81 @@ inline std::optional<double> secantPositiveInverseScale(
     return 1.0 / curvature;
 }
 
-/// Replace `model` on the resolved Ritz range of `secant_hessian` projected
-/// onto `measured_steps`, and leave the orthogonal complement unchanged.
-/// Curvature outside the measured-step span is not evidence for modifying the
-/// model. An eigenvalue is resolved when its magnitude exceeds the square root
-/// of epsilon times the largest projected magnitude, so the criterion has no
-/// units. A secant with no such eigenvalue leaves `model` unchanged.
+/// Which part of a secant Hessian may replace the model. WholeHessian takes
+/// every resolved eigenvector of the secant Hessian, including curvature
+/// outside the measured steps; the Hessian-driven walks rely on that. A
+/// MeasuredSteps seed takes only the Ritz pairs of the Hessian projected onto
+/// the measured steps, so a one-step update's unmeasured curvature never
+/// reaches the model.
+enum class SecantSeedSupport { WholeHessian, MeasuredSteps };
+
+namespace detail {
+
+/// Replace `model` on the resolved eigenvectors of `ritz`, which lives in the
+/// coordinates of `basis` (the identity when `basis` is null), and leave the
+/// orthogonal complement unchanged.
+[[nodiscard]] inline SecantSeedStatus seedModelOnRitzSpan(
+    Eigen::MatrixXd& model, const Eigen::MatrixXd& ritz,
+    const Eigen::MatrixXd* basis)
+{
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(ritz);
+    if (spectrum.info() != Eigen::Success ||
+        !spectrum.eigenvalues().allFinite() ||
+        !spectrum.eigenvectors().allFinite())
+        throw std::runtime_error("secant curvature seed eigensolve failed");
+    const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
+    const double tolerance =
+        scale * std::sqrt(std::numeric_limits<double>::epsilon());
+    Eigen::MatrixXd span(model.rows(), 0);
+    Eigen::VectorXd values(0);
+    for (Eigen::Index k = 0; k < spectrum.eigenvalues().size(); ++k) {
+        if (!(std::abs(spectrum.eigenvalues()(k)) > tolerance)) continue;
+        const Eigen::Index column = span.cols();
+        span.conservativeResize(model.rows(), column + 1);
+        values.conservativeResize(column + 1);
+        span.col(column) =
+            basis != nullptr
+                ? Eigen::VectorXd(*basis * spectrum.eigenvectors().col(k))
+                : Eigen::VectorXd(spectrum.eigenvectors().col(k));
+        values(column) = spectrum.eigenvalues()(k);
+    }
+    if (span.cols() == 0) return SecantSeedStatus::NoResolvedCurvature;
+    const Eigen::MatrixXd complement =
+        Eigen::MatrixXd::Identity(model.rows(), model.cols()) -
+        span * span.transpose();
+    model = complement * model * complement +
+            span * values.asDiagonal() * span.transpose();
+    model = 0.5 * (model + model.transpose());
+    return SecantSeedStatus::Seeded;
+}
+
+}  // namespace detail
+
+/// Replace `model` on the range of `secant_hessian` with that Hessian's
+/// action and leave the orthogonal complement unchanged. An eigenvalue is in
+/// the range when its magnitude exceeds the square root of epsilon times the
+/// largest magnitude, so the criterion has no units. A secant with no such
+/// eigenvalue carries no curvature to seed, and `model` stays as it is.
 [[nodiscard]] inline SecantSeedStatus seedHessianOnSecantRange(
+    Eigen::MatrixXd& model, const Eigen::MatrixXd& secant_hessian)
+{
+    if (model.rows() == 0 || model.rows() != model.cols() ||
+        secant_hessian.rows() != model.rows() ||
+        secant_hessian.cols() != model.cols() || !model.allFinite() ||
+        !secant_hessian.allFinite())
+        throw std::invalid_argument(
+            "secant curvature seed requires matching finite Hessians");
+    const Eigen::MatrixXd symmetric =
+        0.5 * (secant_hessian + secant_hessian.transpose());
+    return detail::seedModelOnRitzSpan(model, symmetric, nullptr);
+}
+
+/// As above, but only on the Ritz pairs of `secant_hessian` projected onto the
+/// span of `measured_steps`. Curvature outside that span is not evidence for
+/// modifying the model. The tolerance is relative to the largest projected
+/// magnitude. `measured_steps` must be expressed in the coordinates of
+/// `model` and `secant_hessian`.
+[[nodiscard]] inline SecantSeedStatus seedHessianOnMeasuredStepRange(
     Eigen::MatrixXd& model, const Eigen::MatrixXd& secant_hessian,
     const Eigen::MatrixXd& measured_steps)
 {
@@ -212,49 +280,30 @@ inline std::optional<double> secantPositiveInverseScale(
     const Eigen::MatrixXd symmetric =
         0.5 * (secant_hessian + secant_hessian.transpose());
     const Eigen::MatrixXd projected = basis.transpose() * symmetric * basis;
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-        0.5 * (projected + projected.transpose()));
-    if (spectrum.info() != Eigen::Success ||
-        !spectrum.eigenvalues().allFinite() ||
-        !spectrum.eigenvectors().allFinite())
-        throw std::runtime_error("secant curvature seed eigensolve failed");
-    const double scale = spectrum.eigenvalues().cwiseAbs().maxCoeff();
-    const double tolerance =
-        scale * std::sqrt(std::numeric_limits<double>::epsilon());
-    Eigen::MatrixXd span(model.rows(), 0);
-    Eigen::VectorXd values(0);
-    for (Eigen::Index k = 0; k < spectrum.eigenvalues().size(); ++k) {
-        if (!(std::abs(spectrum.eigenvalues()(k)) > tolerance)) continue;
-        const Eigen::Index column = span.cols();
-        span.conservativeResize(model.rows(), column + 1);
-        values.conservativeResize(column + 1);
-        span.col(column) = basis * spectrum.eigenvectors().col(k);
-        values(column) = spectrum.eigenvalues()(k);
-    }
-    if (span.cols() == 0) return SecantSeedStatus::NoResolvedCurvature;
-    const Eigen::MatrixXd complement =
-        Eigen::MatrixXd::Identity(model.rows(), model.cols()) -
-        span * span.transpose();
-    model = complement * model * complement +
-            span * values.asDiagonal() * span.transpose();
-    model = 0.5 * (model + model.transpose());
-    return SecantSeedStatus::Seeded;
+    return detail::seedModelOnRitzSpan(
+        model, 0.5 * (projected + projected.transpose()), &basis);
 }
 
 /// Seed `model` from `secant`, whose Hessian is first weighted entry by entry
 /// by `weight` (the mass weighting the model lives in). Refuses, leaving
 /// `model` unchanged, when the secant has no accepted pair or was measured in
 /// another dimension.
+///
+/// `support` picks the part of the weighted Hessian that is taken.
 [[nodiscard]] inline SecantSeedStatus seedHessianFromSecant(
     Eigen::MatrixXd& model, const SecantHessian& secant,
-    const Eigen::MatrixXd& weight)
+    const Eigen::MatrixXd& weight,
+    SecantSeedSupport support = SecantSeedSupport::WholeHessian)
 {
     if (!secant.available()) return SecantSeedStatus::NoAcceptedPair;
     if (secant.hessian().rows() != model.rows() ||
         weight.rows() != model.rows() || weight.cols() != model.cols())
         return SecantSeedStatus::DimensionMismatch;
-    return seedHessianOnSecantRange(
-        model, secant.hessian().cwiseProduct(weight), secant.measuredSteps());
+    const Eigen::MatrixXd weighted = secant.hessian().cwiseProduct(weight);
+    if (support == SecantSeedSupport::WholeHessian)
+        return seedHessianOnSecantRange(model, weighted);
+    return seedHessianOnMeasuredStepRange(model, weighted,
+                                          secant.measuredSteps());
 }
 
 /// One true-force geometry, kept so a quadratic mean can be refitted to the
