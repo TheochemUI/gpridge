@@ -4407,10 +4407,11 @@ contains
   end function
 
   !> Noise variances from relative sample weights; an approximation that
-  !> ignores correlation between samples (see the C reference).
+  !> ignores correlation between samples (see the C reference). noise_var
+  !> has one entry per weight.
   subroutine fes_noise_from_weights(weights, reference_variance, &
       min_relative_weight, noise_var, stat, errmsg)
-    real(c_double), intent(in) :: weights(:)
+    real(c_double), intent(in), contiguous :: weights(:)
     real(c_double), intent(in) :: reference_variance, min_relative_weight
     real(c_double), intent(inout) :: noise_var(:)
     integer, intent(out), optional :: stat
@@ -4418,6 +4419,11 @@ contains
     integer(c_int) :: rc
     real(c_double), allocatable :: out(:)
 
+    if (size(noise_var) /= size(weights)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'fes_noise_from_weights: noise_var needs one entry per weight')
+      return
+    end if
     allocate(out(size(noise_var)))
     rc = c_gpr_fes_noise_from_weights_checked(weights, &
         int(size(weights), c_size_t), reference_variance, &
@@ -4492,7 +4498,7 @@ contains
   subroutine fes_train(self, s, F, F_noise_var, grad_F, grad_noise_var, &
       grad_present, stat, errmsg)
     class(FESSurrogate), intent(inout) :: self
-    real(c_double), intent(in) :: s(:,:), F(:)
+    real(c_double), intent(in), contiguous :: s(:,:), F(:)
     real(c_double), intent(in), optional :: F_noise_var(:)
     real(c_double), intent(in), optional :: grad_F(:,:), grad_noise_var(:,:)
     logical, intent(in), optional :: grad_present(:)
@@ -4546,11 +4552,12 @@ contains
     call report_status(rc, stat, errmsg)
   end subroutine
 
-  !> Posterior mean F at the columns of s, with the mean gradient
+  !> Posterior mean F(n) at the n columns of s, with the mean gradient
   !> grad_F(dimension, n) and the latent variance var_F(n) when present.
+  !> Outputs of any other shape are rejected unwritten.
   subroutine fes_predict(self, s, F, grad_F, var_F, stat, errmsg)
     class(FESSurrogate), intent(in) :: self
-    real(c_double), intent(in) :: s(:,:)
+    real(c_double), intent(in), contiguous :: s(:,:)
     real(c_double), intent(inout) :: F(:)
     real(c_double), intent(inout), optional :: grad_F(:,:), var_F(:)
     integer, intent(out), optional :: stat
@@ -4561,6 +4568,25 @@ contains
     integer(c_size_t) :: grad_len, var_len
     integer(c_int) :: rc
 
+    if (size(F) /= size(s, 2)) then
+      call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+          'FESSurrogate%predict: F needs one entry per column of s')
+      return
+    end if
+    if (present(grad_F)) then
+      if (any(shape(grad_F) /= shape(s))) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%predict: grad_F needs the shape of s')
+        return
+      end if
+    end if
+    if (present(var_F)) then
+      if (size(var_F) /= size(s, 2)) then
+        call report_status(GPR_ERR_INVALID_ARG, stat, errmsg, &
+            'FESSurrogate%predict: var_F needs one entry per column of s')
+        return
+      end if
+    end if
     allocate(mean(size(F)))
     grad_ptr = c_null_ptr
     var_ptr = c_null_ptr
@@ -4594,9 +4620,9 @@ contains
   subroutine fes_rate_path(self, path, reactant, product, diffusion, config, &
       report, stat, errmsg)
     class(FESSurrogate), intent(in) :: self
-    real(c_double), intent(in) :: path(:,:)
+    real(c_double), intent(in), contiguous :: path(:,:)
     integer, intent(in) :: reactant, product
-    real(c_double), intent(in) :: diffusion(:)
+    real(c_double), intent(in), contiguous :: diffusion(:)
     type(FESRateConfig), intent(in) :: config
     type(FESRateReport), intent(inout) :: report
     integer, intent(out), optional :: stat

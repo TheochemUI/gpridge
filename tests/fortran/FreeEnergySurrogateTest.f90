@@ -8,7 +8,7 @@ program free_energy_surrogate_test
   use gpr_optim
   implicit none
 
-  type(FESSurrogate) :: fes, copy
+  type(FESSurrogate) :: fes, copy, strided
   type(FESConfig) :: config
   type(FESRateConfig) :: rate_config
   type(FESRateReport) :: report, again
@@ -18,7 +18,9 @@ program free_energy_surrogate_test
   real(c_double) :: query(2, 2), mean(2), mean_grad(2, 2), var(2)
   real(c_double) :: path(2, 9), uphill(2, 3)
   real(c_double), parameter :: unit_diffusion(2) = 1.0_c_double
-  real(c_double) :: weights(3), noise(3)
+  real(c_double) :: weights(3), noise(3), long_noise(4)
+  real(c_double) :: long_mean(3), long_grad(2, 3), long_var(3)
+  real(c_double) :: wide_s(4, 70), wide_F(70), wide_query(3, 4), wide_mean(4)
   real(c_double) :: x, y
   integer :: i, j, k, stat
   character(len=256) :: message
@@ -75,6 +77,43 @@ program free_energy_surrogate_test
     if (var(i) < 0.0_c_double .or. var(i) > 1e-3_c_double) &
         error stop 'variance'
   end do
+
+  long_mean = -2.0_c_double
+  long_grad = -2.0_c_double
+  long_var = -2.0_c_double
+  call fes%predict(query, long_mean, stat=stat)
+  if (stat /= GPR_ERR_INVALID_ARG .or. any(long_mean /= -2.0_c_double)) &
+      error stop 'mean longer than the queries'
+  call fes%predict(query, mean, grad_F=long_grad, stat=stat)
+  if (stat /= GPR_ERR_INVALID_ARG .or. any(long_grad /= -2.0_c_double)) &
+      error stop 'gradient wider than the queries'
+  call fes%predict(query, mean, var_F=long_var, stat=stat)
+  if (stat /= GPR_ERR_INVALID_ARG .or. any(long_var /= -2.0_c_double)) &
+      error stop 'variance longer than the queries'
+
+  ! Strided sections of larger arrays train and predict like the
+  ! contiguous arrays they select.
+  wide_s = 9.0_c_double
+  wide_s(2:3, 1:70:2) = s
+  wide_F = 9.0_c_double
+  wide_F(2:70:2) = F
+  strided = FESSurrogate(2)
+  call strided%train(wide_s(2:3, 1:70:2), wide_F(2:70:2), F_noise, grad, &
+      grad_noise, present_rows, stat=stat)
+  if (stat /= GPR_SUCCESS) error stop 'strided train'
+  wide_query = 9.0_c_double
+  wide_query(1:3:2, 1:4:2) = query
+  wide_mean = 9.0_c_double
+  call strided%predict(wide_query(1:3:2, 1:4:2), wide_mean(2:4:2), stat=stat)
+  if (stat /= GPR_SUCCESS) error stop 'strided predict'
+  copy = FESSurrogate(2)
+  call copy%train(s, F, F_noise, grad, grad_noise, present_rows, stat=stat)
+  call copy%predict(query, mean, stat=stat)
+  if (any(wide_mean(2:4:2) /= mean)) error stop 'strided sections differ'
+  if (wide_mean(1) /= 9.0_c_double .or. wide_mean(3) /= 9.0_c_double) &
+      error stop 'strided predict wrote between the elements'
+  call copy%release()
+  call strided%release()
 
   call fes%train(s, F, F_noise, grad, stat=stat, errmsg=message)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'partial gradient trio'
@@ -137,6 +176,12 @@ program free_energy_surrogate_test
       stat=stat)
   if (stat /= GPR_ERR_INVALID_ARG .or. any(noise /= -3.0_c_double)) &
       error stop 'invalid weights'
+  weights(2) = 1.0_c_double
+  long_noise = -3.0_c_double
+  call fes_noise_from_weights(weights, 0.01_c_double, 0.5_c_double, &
+      long_noise, stat=stat)
+  if (stat /= GPR_ERR_INVALID_ARG .or. any(long_noise /= -3.0_c_double)) &
+      error stop 'noise longer than the weights'
 
   fes = FESSurrogate(0, stat=stat)
   if (stat /= GPR_ERR_INVALID_ARG .or. fes%is_valid()) &
