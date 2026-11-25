@@ -20573,7 +20573,13 @@ protected:
             getSexpAtCovarianceFunction().combineParameters();
         gradient =
             Eigen::VectorXd::Zero(std::max<Eigen::Index>(theta.size(), 1));
-        gradient(0) = 1.0;
+        // The first three evaluations are SCG's start, curvature probe and
+        // accepted step. A unit gradient there moves the point on flat
+        // energy. One iteration then exhausts the budget and hands that
+        // point back. Later evaluations, including the L-BFGS recovery,
+        // see a zero gradient so that recovery can report success without
+        // lowering the objective.
+        if (seen.size() <= 3) gradient(0) = 1.0;
     }
 };
 
@@ -20582,15 +20588,17 @@ protected:
 TEST_F(GaussianProcessRegressionTest, RestoredScgPointIsThePointThatIsKept)
 {
     // Constant energy and a nonzero gradient let SCG accept a step that
-    // does not lower the objective. L-BFGS then cannot beat that value by
-    // 1e-3, so the fit reports "restored scg point" and must keep the SCG
-    // point rather than the hyperparameters from before optimize().
+    // does not lower the objective. The iteration budget stops SCG on that
+    // point. L-BFGS then cannot beat that value by 1e-3, so the fit reports
+    // "restored scg point" and must keep the SCG point rather than the
+    // hyperparameters from before optimize().
     const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
     const gpr::Observation obs = pairLocalObservation(cfg, 8);
 
     FlatWalkScgRestoreRegression model;
     gpr::InputParameters params;
     params.report_level.value = 0;
+    params.curvature_mode.value = "finite_difference";
     params.use_training_geometry_handle.value = false;
     model.initialize(params, cfg);
     model.setDisableOutputNormalization(true);
@@ -20606,7 +20614,7 @@ TEST_F(GaussianProcessRegressionTest, RestoredScgPointIsThePointThatIsKept)
     sexpat.setConfInfo(cfg);
     model.setModelProfile(gpr::GPModelProfile::GPRD_ZBL);
     model.setRequireScgFallbackImprovement(true);
-    model.setScgDampingLimitForTesting(1.0e-30);
+    model.setScgMaxIterationsForTesting(1);
     model.setFitTolerancesForTesting(1.0e-12, 1.0e-12);
     model.setSubsetFailureEscalation(false);
 
@@ -20619,13 +20627,17 @@ TEST_F(GaussianProcessRegressionTest, RestoredScgPointIsThePointThatIsKept)
     ASSERT_TRUE(model.have_start);
     ASSERT_GE(model.seen.size(), 3u);
     // Call 0 is the start, call 1 the curvature probe, call 2 the accepted
-    // SCG step. Lambda is already past the testing limit, so SCG stops there.
-    const Eigen::VectorXd& scg_point = model.seen[2];
-    EXPECT_GT((scg_point - model.seen[0]).norm(), 1e-4);
+    // step. The objective frame shifts the log-magnitude that the kernel
+    // stores during the fit and puts it back on the way out, so the kept
+    // point differs from the input by that step.
+    const Eigen::VectorXd probe = model.seen[1] - model.seen[0];
+    const Eigen::VectorXd scg_step = model.seen[2] - model.seen[0];
+    EXPECT_LT(probe.norm(), 1e-3);
+    EXPECT_GT(scg_step.norm(), 1e-3);
     EXPECT_TRUE(model.failedOptim());
     EXPECT_STREQ(model.lastFitStopReason(), "restored scg point");
-    EXPECT_LT((fitted - scg_point).norm(), 1e-8);
-    EXPECT_GT((fitted - initial).norm(), 1e-4);
+    EXPECT_LT((fitted - (initial + scg_step)).norm(), 1e-8);
+    EXPECT_GT((fitted - initial).norm(), 1e-3);
 }
 #endif
 

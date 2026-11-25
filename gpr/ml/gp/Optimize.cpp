@@ -763,7 +763,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // successful set of hyperparameters.
     updateModelWithFullData(observation);
 
-    if (!is_decomposed_succesfully) {
+    if (!is_decomposed_succesfully &&
+        !optimizer_state_->last_fallback_rejected) {
         if (report_level >= 1) {
             log_man << "Reverting to the last feasible hyperparameters after "
                        "full-dataset factorization failed.\n";
