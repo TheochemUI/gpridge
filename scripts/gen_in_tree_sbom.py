@@ -38,6 +38,7 @@ SYSTEM_LIBRARY_DIRECTORIES: tuple[str, ...] = (
 _LIBRARY_NAME = re.compile(r"^lib(.+?)\.(?:so(?:\..*)?|a|dylib)$")
 NOASSERTION = "NOASSERTION"
 CURATED = "curated"
+SOURCE_TREE_PROPERTY = "gpridge:source-tree-sha256"
 ROOT_LICENSE_SOURCE = "project-argument"
 UNKNOWN_VERSIONS = frozenset({"", "unknown", "undefined"})
 # Licenses of components that ship no license metadata of their own: system
@@ -1492,7 +1493,6 @@ def cyclonedx_document(
                     if known_license(license_text)
                     else {}
                 ),
-                "hashes": [{"alg": "SHA-256", "content": source_digest_value}],
                 "properties": properties,
             }
         },
@@ -1510,6 +1510,20 @@ def _package_checksum(digest: str) -> list[dict[str, str]]:
     return [{"algorithm": "SHA256", "checksumValue": digest}]
 
 
+def source_tree_statement(digest: str, scope: str) -> str:
+    """The root annotation that carries the source-tree digest.
+
+    The digest is this generator's own encoding of the tracked tree, not
+    the checksum of any file or archive, so it is never a package hash.
+    """
+    return (
+        f"{SOURCE_TREE_PROPERTY}={digest} gpridge:source-digest-scope={scope}. "
+        "SHA-256 over the gpridge source-tree encoding (each tracked path's "
+        "git mode, path and content, length-prefixed); it is not the "
+        "checksum of a distributed file."
+    )
+
+
 def spdx2_document(
     name: str,
     version: str,
@@ -1518,6 +1532,7 @@ def spdx2_document(
     created: str,
     namespace_digest: str,
     source_digest_value: str,
+    source_scope: str,
 ) -> dict[str, Any]:
     root_id = f"SPDXRef-Package-{_safe_id(name)}"
     root_declared, root_concluded = license_fields(license_text, ROOT_LICENSE_SOURCE)
@@ -1529,7 +1544,14 @@ def spdx2_document(
             "downloadLocation": "NOASSERTION",
             "licenseConcluded": root_concluded,
             "licenseDeclared": root_declared,
-            "checksums": _package_checksum(source_digest_value),
+            "annotations": [
+                {
+                    "annotationDate": created,
+                    "annotationType": "OTHER",
+                    "annotator": "Tool: gpridge-sbom",
+                    "comment": source_tree_statement(source_digest_value, source_scope),
+                }
+            ],
         }
     ]
     files: list[dict[str, Any]] = []
@@ -1630,6 +1652,7 @@ def spdx3_document(
     created: str,
     namespace_digest: str,
     source_digest_value: str,
+    source_scope: str,
 ) -> dict[str, Any]:
     """SPDX 3.0.1 JSON-LD.
 
@@ -1698,13 +1721,14 @@ def spdx3_document(
             "name": name,
             "creationInfo": creation,
             "software_packageVersion": version,
-            "verifiedUsing": [
-                {
-                    "type": "Hash",
-                    "algorithm": "sha256",
-                    "hashValue": source_digest_value,
-                }
-            ],
+        },
+        {
+            "type": "Annotation",
+            "spdxId": f"{namespace}#source-tree-digest",
+            "creationInfo": creation,
+            "annotationType": "other",
+            "subject": root_id,
+            "statement": source_tree_statement(source_digest_value, source_scope),
         },
     ]
     package_ids: list[str] = []
@@ -2153,6 +2177,7 @@ def main() -> None:
         {"name": "gpridge:git-commit", "value": commit},
         {"name": "gpridge:git-dirty", "value": dirty},
         {"name": "gpridge:source-digest-scope", "value": source_scope},
+        {"name": SOURCE_TREE_PROPERTY, "value": source_digest_value},
         {
             "name": "gpridge:meson-project-version",
             "value": str(project.get("version", args.version)),
@@ -2194,6 +2219,7 @@ def main() -> None:
             created,
             digest,
             source_digest_value,
+            source_scope,
         )
     )
     spdx3 = canonical(
@@ -2205,6 +2231,7 @@ def main() -> None:
             created,
             digest,
             source_digest_value,
+            source_scope,
         )
     )
     for path, data in ((args.cdx, cdx), (args.spdx, spdx), (args.spdx3, spdx3)):
