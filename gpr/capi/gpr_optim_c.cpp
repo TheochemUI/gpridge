@@ -79,9 +79,16 @@ struct MinimizeRequest {
 };
 static thread_local MinimizeRequest g_minimize_request;
 
-void gpr::capi::detail::clear_minimize_request() noexcept
+int gpr::capi::detail::pending_minimize_request() noexcept
 {
+    return g_minimize_request.max_inner_steps;
+}
+
+int gpr::capi::detail::take_minimize_request() noexcept
+{
+    const int pending = g_minimize_request.max_inner_steps;
     g_minimize_request.max_inner_steps = -1;
+    return pending;
 }
 
 using gpr::capi::detail::MinimizeRequestScope;
@@ -4944,8 +4951,8 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
     min_cfg.jitter_sigma2 = config->jitter_sigma2;
     min_cfg.verbose = (config->verbose != 0);
     min_cfg.seed = config->seed;
-    if (g_minimize_request.max_inner_steps >= 1) {
-        min_cfg.max_inner_steps = g_minimize_request.max_inner_steps;
+    if (request_scope.max_inner_steps() >= 1) {
+        min_cfg.max_inner_steps = request_scope.max_inner_steps();
     }
 
     Eigen::VectorXd x_init =
