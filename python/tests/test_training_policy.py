@@ -472,3 +472,40 @@ def test_invalid_initial_oracle_and_max_training_points_retention():
     assert res.converged
     assert np.isfinite(res.e_final)
     assert all(np.isfinite(e) for e in res.energy_trajectory)
+
+
+def test_near_coincident_opposite_gradients_do_not_converge_from_averaged_row():
+    evaluations = []
+
+    def cancelling_pair(positions):
+        x = np.asarray(positions, dtype=np.float64).copy()
+        idx = len(evaluations) + 1
+        g = np.zeros(6, dtype=np.float64)
+        g[3] = 1.0 if idx == 1 else -1.0
+        energy = 1.0 if idx == 1 else (0.5 if idx == 2 else 2.0)
+        evaluations.append((x, energy, g))
+        return energy, g
+
+    config = MinimizationConfig()
+    config.verbose = False
+    config.n_initial_perturb = 1
+    config.perturb_scale = 1.0e-7
+    config.max_iter = 1
+    config.max_oracle_calls = 3
+
+    res = gp_minimize(
+        cancelling_pair,
+        np.array([0.0, 0.0, 0.0, 1.4, 0.0, 0.0]),
+        _atoms(),
+        config,
+    )
+    assert not res.converged
+    assert res.oracle_calls == 3
+    assert res.e_final == 0.5
+    assert res.g_final[3] == -1.0
+    assert any(
+        np.array_equal(x, res.x_final)
+        and e == res.e_final
+        and np.array_equal(g, res.g_final)
+        for x, e, g in evaluations
+    )

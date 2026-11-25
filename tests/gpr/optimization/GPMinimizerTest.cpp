@@ -30,6 +30,7 @@ TEST(GPMinimizerTest, ConstructConfig)
 {
     gpr::optim::MinimizationConfig config;
     EXPECT_EQ(config.max_iter, 500);
+    EXPECT_EQ(gpr::optim::MinimizationConfig::kDefaultMaxInnerSteps, 200);
     EXPECT_NEAR(config.trust_radius, 0.1, 1e-15);
     EXPECT_NEAR(config.conv_tol, 5e-3, 1e-15);
 }
@@ -362,20 +363,24 @@ TEST(GPMinimizerTest, NeverRetrainPolicyLeavesHyperparameterRefitsAtZero)
     EXPECT_EQ(policy.max_seen_refits, 0);
 }
 
-TEST(GPMinimizerTest, NearCoincidentTrainingRowUsesSessionCoincidenceLookup)
+TEST(
+    GPMinimizerTest,
+    NearCoincidentOppositeGradientsRequireExactOracleMatchAndDoNotConvergeFromAveragedRow)
 {
     Eigen::VectorXd x_init(6);
     x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
 
     int calls = 0;
+    std::vector<std::tuple<Eigen::VectorXd, double, Eigen::VectorXd>>
+        evaluations;
     const auto cancelling_pair =
-        [&calls](
+        [&calls, &evaluations](
             const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         ++calls;
         Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
         g(3) = (calls == 1) ? 1.0 : -1.0;
-        const double energy = (calls == 1) ? 1.0 : 0.5;
-        (void)x;
+        const double energy = (calls == 1) ? 1.0 : (calls == 2 ? 0.5 : 2.0);
+        evaluations.emplace_back(x, energy, g);
         return {energy, g};
     };
 
@@ -396,13 +401,139 @@ TEST(GPMinimizerTest, NearCoincidentTrainingRowUsesSessionCoincidenceLookup)
     config.n_initial_perturb = 1;
     config.perturb_scale = 1.0e-7;
     config.max_iter = 1;
+    config.max_oracle_calls = 3;
 
     const auto result = gpr::optim::gp_minimize(
         cancelling_pair, x_init, pairConfiguration(), config, &recorder);
 
+    EXPECT_FALSE(result.converged);
+    EXPECT_GE(recorder.convergence_checks, 1);
+    EXPECT_EQ(result.oracle_calls, 3);
+    EXPECT_EQ(result.e_final, 0.5);
+    EXPECT_EQ(result.g_final(3), -1.0);
+    bool matched_exact_eval = false;
+    for (const auto& [x_eval, e_eval, g_eval]: evaluations) {
+        if ((x_eval.array() == result.x_final.array()).all() &&
+            e_eval == result.e_final &&
+            (g_eval.array() == result.g_final.array()).all()) {
+            matched_exact_eval = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(matched_exact_eval);
+}
+
+TEST(GPMinimizerTest, UnmeasuredNearCoincidentPointTriggersConvergenceCheck)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    int calls = 0;
+    std::vector<std::tuple<Eigen::VectorXd, double, Eigen::VectorXd>>
+        evaluations;
+    const auto cancelling_tiny_grad =
+        [&calls, &evaluations](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        double energy = 0.0;
+        if (calls == 1) {
+            energy = 1.0;
+            g(3) = 5.0e-7;
+        } else if (calls == 2) {
+            energy = 2.0;
+            g(3) = -5.0e-7;
+        } else {
+            energy = 0.25;
+            g(3) = 0.0;
+        }
+        evaluations.emplace_back(x, energy, g);
+        return {energy, g};
+    };
+
+    struct RoleRecorder : gpr::policy::DefaultTrainingPolicy {
+        mutable int convergence_checks = 0;
+        bool should_call_oracle(
+            const gpr::policy::SearchState& state) const override
+        {
+            if (state.role == gpr::policy::OracleRole::ConvergenceCheck) {
+                ++convergence_checks;
+            }
+            return true;
+        }
+    } recorder;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.n_initial_perturb = 1;
+    config.perturb_scale = 1.0e-7;
+    config.conv_tol = 1.0e-8;
+    config.trust_radius = 0.1;
+    config.max_move = 0.1;
+    config.max_iter = 1;
+
+    const auto result = gpr::optim::gp_minimize(
+        cancelling_tiny_grad, x_init, pairConfiguration(), config, &recorder);
+
     EXPECT_TRUE(result.converged);
-    EXPECT_EQ(recorder.convergence_checks, 0);
+    EXPECT_GE(recorder.convergence_checks, 1);
+    EXPECT_EQ(result.oracle_calls, 3);
+    EXPECT_EQ(result.e_final, 0.25);
+    EXPECT_EQ(result.g_final.norm(), 0.0);
+    ASSERT_EQ(evaluations.size(), 3u);
+    EXPECT_TRUE(
+        (result.x_final.array() == std::get<0>(evaluations[2]).array()).all());
+}
+
+TEST(GPMinimizerTest, DeclinedAdmissionDoesNotReMeasureSamePoint)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+    int calls = 0;
+    std::vector<Eigen::VectorXd> queried;
+    const auto high_exit_oracle =
+        [&calls, &queried](
+            const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
+        ++calls;
+        queried.push_back(x);
+        if (calls == 1) {
+            return ljPair(x);
+        }
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(3) = -10.0;
+        return {10.0, g};
+    };
+
+    struct AdmitOnlyInitialPolicy : gpr::policy::DefaultTrainingPolicy {
+        mutable int seen = 0;
+        std::vector<int> select_training_points(
+            const std::vector<gpr::policy::CandidatePoint>& candidates,
+            const std::vector<Eigen::VectorXd>&) const override
+        {
+            ++seen;
+            if (seen == 1 && !candidates.empty()) {
+                return {0};
+            }
+            return {};
+        }
+    } policy;
+
+    gpr::optim::MinimizationConfig config;
+    config.verbose = false;
+    config.trust_radius = 0.015;
+    config.max_move = 0.1;
+    config.max_iter = 5;
+    config.max_oracle_calls = 5;
+
+    const auto result = gpr::optim::gp_minimize(
+        high_exit_oracle, x_init, pairConfiguration(), config, &policy);
+
+    EXPECT_FALSE(result.converged);
     EXPECT_EQ(result.oracle_calls, 2);
+    ASSERT_EQ(queried.size(), 2u);
+    EXPECT_FALSE((queried[0].array() == queried[1].array()).all());
+    EXPECT_TRUE((result.x_final.array() == x_init.array()).all());
 }
 
 TEST(GPMinimizerTest,
@@ -721,6 +852,104 @@ TEST(GPMinimizerTest, MaxTrainingPointsRetainsNewestObservation)
     expectOracleResult(result, ljPair, config.conv_tol);
     EXPECT_TRUE(result.converged);
     EXPECT_GE(policy.checks, 4);
+}
+
+TEST(GPMinimizerTest,
+     LbfgsHistoryResetPreventsStaleCurvatureStallingAndConverges)
+{
+    // 1) Aggressive trust-region 3-atom and 2-atom LJ minimizations hit both
+    // surrogate refits and rejected-energy / overshoot resets. With
+    // gp_stepper.forget(), both converge rapidly; without the resets, stale
+    // L-BFGS curvature pairs stall the inner stepper and fail to converge.
+    {
+        gpr::AtomsConfiguration tri_cfg;
+        tri_cfg.atoms_mov.type.resize(1, 3);
+        tri_cfg.atoms_mov.type.setConstant(0);
+        tri_cfg.pairtype.resize(1, 1);
+        tri_cfg.pairtype(0, 0) = 0;
+        tri_cfg.n_pt = 1;
+
+        Eigen::VectorXd tri_init(9);
+        tri_init << 0.0, 0.0, 0.0, 1.35, 0.0, 0.0, 0.675, 1.15, 0.0;
+
+        gpr::optim::MinimizationConfig cfg;
+        cfg.verbose = false;
+        cfg.trust_radius = 0.22;
+        cfg.max_move = 0.22;
+        cfg.conv_tol = 5.0e-3;
+        cfg.max_iter = 20;
+        cfg.max_oracle_calls = 20;
+
+        const auto tri_res =
+            gpr::optim::gp_minimize(ljPair, tri_init, tri_cfg, cfg);
+        expectOracleResult(tri_res, ljPair, cfg.conv_tol);
+        EXPECT_TRUE(tri_res.converged);
+        EXPECT_LE(tri_res.oracle_calls, 10);
+        EXPECT_LE(tri_res.total_iterations, 60);
+
+        Eigen::VectorXd pair_far(6);
+        pair_far << 0.0, 0.0, 0.0, 1.5, 0.0, 0.0;
+        cfg.trust_radius = 0.25;
+        cfg.max_move = 0.25;
+        const auto pair_res =
+            gpr::optim::gp_minimize(ljPair, pair_far, pairConfiguration(), cfg);
+        expectOracleResult(pair_res, ljPair, cfg.conv_tol);
+        EXPECT_TRUE(pair_res.converged);
+        EXPECT_LE(pair_res.oracle_calls, 10);
+        EXPECT_LE(pair_res.total_iterations, 60);
+    }
+
+    // 2) After an oracle evaluation with e_new > best_observed_energy rolls
+    // back to best_observed_x while retraining is suppressed by policy, the
+    // rollback gp_stepper.forget() clears stale curvature history so later
+    // outer cycles keep the steepest-descent probe scaling.
+    {
+        Eigen::VectorXd x_init(6);
+        x_init << 0.0, 0.0, 0.0, 1.4, 0.0, 0.0;
+
+        int calls = 0;
+        const auto high_exit_oracle = [&calls](const Eigen::VectorXd& x)
+            -> std::pair<double, Eigen::VectorXd> {
+            ++calls;
+            if (calls == 1) {
+                return ljPair(x);
+            }
+            Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+            g(3) = -100.0;
+            return {10.0, g};
+        };
+
+        struct RollbackFreezePolicy : gpr::policy::DefaultTrainingPolicy {
+            mutable std::vector<std::pair<gpr::policy::OracleRole, int>> events;
+            bool should_retrain_hyperparameters(
+                const gpr::policy::SearchState&) const override
+            {
+                return false;
+            }
+            bool should_call_oracle(
+                const gpr::policy::SearchState& state) const override
+            {
+                if (state.role != gpr::policy::OracleRole::InitialDesign) {
+                    events.emplace_back(state.role, state.iteration);
+                }
+                return true;
+            }
+        } policy;
+
+        gpr::optim::MinimizationConfig config;
+        config.verbose = false;
+        config.trust_radius = 0.02;
+        config.max_move = 0.02;
+        config.conv_tol = 1.0e-4;
+        config.max_iter = 3;
+
+        const auto result = gpr::optim::gp_minimize(
+            high_exit_oracle, x_init, pairConfiguration(), config, &policy);
+
+        EXPECT_FALSE(result.converged);
+        ASSERT_EQ(policy.events.size(), 3u);
+        EXPECT_EQ(policy.events[2].second - policy.events[1].second, 5);
+    }
 }
 
 }  // namespace
