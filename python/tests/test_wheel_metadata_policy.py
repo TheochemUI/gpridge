@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 import test_wheel_metadata as wheel_metadata
+import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from test_wheel_metadata import (
@@ -170,29 +171,137 @@ def _project_path(argument):
     return PurePosixPath(argument.removeprefix("{project}/").rstrip("/"))
 
 
+def _commands(script):
+    """Words of each simple command in a shell script."""
+    commands = []
+    for line in script.replace("\\\n", " ").splitlines():
+        current = []
+        for token in shlex.split(line, comments=True):
+            if token in ("&&", "||", ";"):
+                commands.append(current)
+                current = []
+            else:
+                current.append(token)
+        commands.append(current)
+    return [words for words in commands if words]
+
+
+def _pixi_run(words):
+    """The words ``pixi run [options]`` runs, or None for any other command."""
+    if words[:2] != ["pixi", "run"]:
+        return None
+    rest = words[2:]
+    while rest and rest[0].startswith("-"):
+        if rest.pop(0) in ("-e", "--environment", "--manifest-path"):
+            rest.pop(0)
+    return rest
+
+
+def _unwrapped(words):
+    run = _pixi_run(words)
+    return words if run is None else run
+
+
 def _pytest_runs(command):
     """(targets, ignored paths) of each pytest invocation in a shell command."""
-    tokens = shlex.split(command)
-    commands, current = [], []
-    for token in tokens:
-        if token in ("&&", "||", ";"):
-            commands.append(current)
-            current = []
-        else:
-            current.append(token)
-    commands.append(current)
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    testpaths = pyproject["tool"]["pytest"]["ini_options"]["testpaths"]
     runs = []
-    for words in commands:
-        if not words or words[0] != "pytest":
+    for words in map(_unwrapped, _commands(command)):
+        if words[:1] == ["pytest"]:
+            arguments = words[1:]
+        elif words[:3] == ["python", "-m", "pytest"]:
+            arguments = words[3:]
+        else:
             continue
-        targets = [_project_path(w) for w in words[1:] if not w.startswith("-")]
+        targets = [_project_path(w) for w in arguments if not w.startswith("-")]
         ignored = [
             _project_path(w.removeprefix("--ignore="))
-            for w in words[1:]
+            for w in arguments
             if w.startswith("--ignore=")
         ]
-        runs.append((targets, ignored))
+        runs.append((targets or [PurePosixPath(p) for p in testpaths], ignored))
     return runs
+
+
+def _wheel_outdirs(command):
+    """Output directory of each ``python -m build --wheel`` in a shell command."""
+    outdirs = []
+    for words in map(_unwrapped, _commands(command)):
+        if words[:3] != ["python", "-m", "build"] or "--wheel" not in words:
+            continue
+        outdir = "dist"
+        for option, value in zip(words, words[1:]):
+            if option in ("--outdir", "-o"):
+                outdir = value
+        for word in words:
+            if word.startswith("--outdir="):
+                outdir = word.removeprefix("--outdir=")
+        outdirs.append(outdir)
+    return outdirs
+
+
+def _pixi_tasks():
+    """Task name -> every definition of it in pixi.toml."""
+    pixi = tomllib.loads((ROOT / "pixi.toml").read_text())
+    tables = [pixi.get("tasks", {})]
+    tables += [feature.get("tasks", {}) for feature in pixi["feature"].values()]
+    tasks = {}
+    for table in tables:
+        for name, task in table.items():
+            definition = {"cmd": task} if isinstance(task, str) else task
+            tasks.setdefault(name, []).append(definition)
+    return tasks
+
+
+def _expanded(command, tasks, seen=frozenset()):
+    """``command`` and the commands of every pixi task it runs."""
+    expanded = [command]
+    for words in _commands(command):
+        run = _pixi_run(words)
+        if run and run[0] in tasks and run[0] not in seen:
+            expanded += _task_commands(run[0], tasks, seen | {run[0]})
+    return expanded
+
+
+def _task_commands(name, tasks, seen):
+    commands = []
+    for task in tasks[name]:
+        for dependency in task.get("depends-on", []):
+            if not isinstance(dependency, str):
+                dependency = dependency["task"]
+            if dependency not in seen:
+                commands += _task_commands(dependency, tasks, seen | {dependency})
+        if "cmd" in task:
+            commands += _expanded(task["cmd"], tasks, seen)
+    return commands
+
+
+def _wheel_test_steps(workflows, tasks):
+    """(steps that collect the metadata test, those not given a built wheel)."""
+    wheel_test = PurePosixPath(WHEEL_TEST)
+    workspace = PurePosixPath("${{ github.workspace }}")
+    collecting, unsupplied = [], []
+    for file_name, workflow in workflows.items():
+        for job_id, job in workflow["jobs"].items():
+            built = set()
+            for index, step in enumerate(job.get("steps", [])):
+                commands = _expanded(step.get("run", ""), tasks)
+                for command in commands:
+                    built.update(workspace / d for d in _wheel_outdirs(command))
+                runs = [run for command in commands for run in _pytest_runs(command)]
+                if all(
+                    wheel_test in ignored
+                    for ignored in _runs_collecting(runs, wheel_test)
+                ):
+                    continue
+                where = f"{file_name}: {job_id}: {step.get('name', index)}"
+                collecting.append(where)
+                env = {**workflow.get("env", {}), **job.get("env", {})}
+                env.update(step.get("env", {}))
+                if WHEEL_ENV not in env or PurePosixPath(env[WHEEL_ENV]) not in built:
+                    unsupplied.append(where)
+    return collecting, unsupplied
 
 
 def _runs_collecting(runs, path):
@@ -225,6 +334,68 @@ def test_existing_wheel_jobs_do_not_rebuild_the_wheel():
         assert collecting, f"no pytest run collects {WHEEL_TEST}: {command}"
         for ignored in collecting:
             assert wheel_test in ignored, command
+
+
+def test_ci_supplies_the_built_wheel_to_every_wheel_metadata_run():
+    workflows = {
+        path.name: yaml.safe_load(path.read_text())
+        for path in sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    }
+    collecting, unsupplied = _wheel_test_steps(workflows, _pixi_tasks())
+    assert collecting, f"no CI workflow step runs {WHEEL_TEST}"
+    assert unsupplied == [], f"{WHEEL_ENV} must name the wheel the job built"
+
+
+def test_wheel_test_steps_flag_runs_without_the_built_wheel():
+    build = "python -m build --wheel --no-isolation --outdir wheelhouse"
+    supplied = {WHEEL_ENV: "${{ github.workspace }}/wheelhouse"}
+    elsewhere = {WHEEL_ENV: "${{ github.workspace }}/dist"}
+    tasks = {
+        "build": [{"cmd": "pip install -e ."}],
+        "test": [{"cmd": "pytest python/tests/ -v", "depends-on": ["build"]}],
+        "coverage": [
+            {"cmd": f"pytest python/tests/ --ignore={WHEEL_TEST}", "depends-on": []}
+        ],
+    }
+
+    def job(*steps):
+        return {"steps": [{"name": str(i), **step} for i, step in enumerate(steps)]}
+
+    workflow = {
+        "env": {"UNRELATED": "1"},
+        "jobs": {
+            "supplied": job(
+                {"run": build}, {"run": f"pytest {WHEEL_TEST}", "env": supplied}
+            ),
+            "job-env": job({"run": f"{build}\npixi run -e python pytest {WHEEL_TEST}"})
+            | {"env": supplied},
+            "unset": job({"run": f"{build}\npytest {WHEEL_TEST} -q"}),
+            "elsewhere": job(
+                {"run": f"{build}\npytest {WHEEL_TEST}", "env": elsewhere}
+            ),
+            "never-built": job({"run": f"pytest {WHEEL_TEST}", "env": supplied}),
+            "task": job({"run": "pixi run -e python test"}),
+            "bare": job({"run": "python -m pytest -q"}),
+            "ignored": job({"run": "pixi run coverage\npytest python/tests/a.py"}),
+        },
+    }
+    collecting, unsupplied = _wheel_test_steps({"ci.yml": workflow}, tasks)
+    assert collecting == [
+        "ci.yml: supplied: 1",
+        "ci.yml: job-env: 0",
+        "ci.yml: unset: 0",
+        "ci.yml: elsewhere: 0",
+        "ci.yml: never-built: 0",
+        "ci.yml: task: 0",
+        "ci.yml: bare: 0",
+    ]
+    assert unsupplied == [
+        "ci.yml: unset: 0",
+        "ci.yml: elsewhere: 0",
+        "ci.yml: never-built: 0",
+        "ci.yml: task: 0",
+        "ci.yml: bare: 0",
+    ]
 
 
 def test_wheel_build_prerequisites_are_test_dependencies():
