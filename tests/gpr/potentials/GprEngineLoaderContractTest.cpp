@@ -1397,3 +1397,112 @@ TEST(GprEngineResidualPrior, RejectsLearnPointsWhosePayloadSizeOverflows)
     ASSERT_EQ(eng->gprStats(st), RGPOT_ENGINE_OK);
     EXPECT_EQ(st.observations, 0u);
 }
+
+TEST(GprEngineResidualPrior,
+     SetTrainingWindowsFitsAndAppendsAtFixedHyperparameters)
+{
+    const std::string path = enginePath();
+    if (path.empty()) {
+        GTEST_SKIP() << "set GPR_ENGINE_LIBRARY to the built libgpr_engine.so";
+    }
+    const std::size_t d = 6;
+    const std::vector<double> x_ts = {0.0, 0.0, 0.0, 1.2, 0.02, 0.0};
+    std::vector<double> h_ts(d * d, 0.0);
+    for (std::size_t i = 0; i < d; ++i) {
+        h_ts[i * d + i] = static_cast<double>(i + 1);
+    }
+    const auto cfg = buildResidualConfig(2, x_ts, 0.0, h_ts, RGPOT_GPR_HILL_GP);
+    const auto learn = [d](int from, int to) {
+        RgpotEngineGprHint hint{};
+        hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        hint.kind = RGPOT_ENGINE_GPR_HINT_LEARN_POINTS;
+        hint.n_points = to - from;
+        hint.n_coords = static_cast<long>(d);
+        std::vector<double> xs, es, gs;
+        for (int i = from; i < to; ++i) {
+            const std::vector<double> x = {0.0,           0.0,      0.0,
+                                           1.0 + 0.1 * i, 0.04 * i, 0.0};
+            double e = 0.0;
+            std::vector<double> g;
+            ljEnergyGradient(x.data(), e, g);
+            xs.insert(xs.end(), x.begin(), x.end());
+            es.push_back(e);
+            gs.insert(gs.end(), g.begin(), g.end());
+        }
+        std::vector<unsigned char> m(sizeof(hint) +
+                                     (xs.size() + es.size() + gs.size()) *
+                                         sizeof(double));
+        std::memcpy(m.data(), &hint, sizeof(hint));
+        double* p = reinterpret_cast<double*>(m.data() + sizeof(hint));
+        std::copy(xs.begin(), xs.end(), p);
+        std::copy(es.begin(), es.end(), p + xs.size());
+        std::copy(gs.begin(), gs.end(), p + xs.size() + es.size());
+        return m;
+    };
+    const auto training = [](long window, int fixed) {
+        RgpotEngineGprHint hint{};
+        hint.magic = RGPOT_ENGINE_GPR_HINT_MAGIC;
+        hint.version = RGPOT_ENGINE_GPR_HINT_VERSION;
+        hint.kind = RGPOT_ENGINE_GPR_HINT_SET_TRAINING;
+        hint.n_points = window;
+        hint.phase = fixed;
+        std::vector<unsigned char> m(sizeof(hint));
+        std::memcpy(m.data(), &hint, sizeof(hint));
+        return m;
+    };
+    const int z[2] = {1, 1};
+    std::string err;
+
+    auto rejecting = pot::EnginePotential::open(path, cfg, err);
+    ASSERT_NE(rejecting, nullptr) << err;
+    EXPECT_EQ(rejecting->hint(training(-1, 0), err), RGPOT_ENGINE_ERR_INVALID);
+    EXPECT_EQ(rejecting->hint(training(0, 2), err), RGPOT_ENGINE_ERR_INVALID);
+
+    auto fixed = pot::EnginePotential::open(path, cfg, err);
+    ASSERT_NE(fixed, nullptr) << err;
+    ASSERT_EQ(fixed->hint(training(0, 1), err), RGPOT_ENGINE_OK) << err;
+    ASSERT_EQ(fixed->hint(learn(0, 4), err), RGPOT_ENGINE_OK) << err;
+    std::vector<double> hess(d * d, 0.0);
+    ASSERT_EQ(fixed->hessianChecked(2, x_ts.data(), d, z, hess.data(),
+                                    hess.size(), nullptr),
+              RGPOT_ENGINE_OK)
+        << fixed->lastError();
+    ASSERT_EQ(fixed->hint(learn(4, 6), err), RGPOT_ENGINE_OK) << err;
+    ASSERT_EQ(fixed->hessianChecked(2, x_ts.data(), d, z, hess.data(),
+                                    hess.size(), nullptr),
+              RGPOT_ENGINE_OK)
+        << fixed->lastError();
+    RgpotEngineGprStats st{};
+    ASSERT_EQ(fixed->gprStats(st), RGPOT_ENGINE_OK);
+    EXPECT_EQ(st.fits, 1u);
+    EXPECT_EQ(st.fixed_appends, 1u);
+    EXPECT_EQ(st.observations, 6u);
+
+    // A window of two trains on the two most recent rows only.
+    const std::vector<double> q = {0.0, 0.0, 0.0, 1.1, 0.04, 0.0};
+    const auto hessian_after = [&](const std::vector<unsigned char>* setup,
+                                   int from, int to) {
+        std::vector<double> h(d * d, 0.0);
+        auto eng = pot::EnginePotential::open(path, cfg, err);
+        EXPECT_NE(eng, nullptr) << err;
+        if (!eng) return h;
+        if (setup != nullptr) {
+            EXPECT_EQ(eng->hint(*setup, err), RGPOT_ENGINE_OK) << err;
+        }
+        EXPECT_EQ(eng->hint(learn(from, to), err), RGPOT_ENGINE_OK) << err;
+        EXPECT_EQ(
+            eng->hessianChecked(2, q.data(), d, z, h.data(), h.size(), nullptr),
+            RGPOT_ENGINE_OK)
+            << eng->lastError();
+        return h;
+    };
+    const auto window2 = training(2, 0);
+    const auto windowed = hessian_after(&window2, 0, 4);
+    const auto recent = hessian_after(nullptr, 2, 4);
+    const auto all = hessian_after(nullptr, 0, 4);
+    for (std::size_t k = 0; k < d * d; ++k) {
+        EXPECT_DOUBLE_EQ(windowed[k], recent[k]) << k;
+    }
+    EXPECT_NE(windowed, all);
+}

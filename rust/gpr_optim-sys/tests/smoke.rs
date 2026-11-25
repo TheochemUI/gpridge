@@ -332,3 +332,89 @@ fn curvature_session_matches_dense_hessian_and_reports_counts() {
         Err(GprEngineError::Runtime(_))
     ));
 }
+
+#[cfg(feature = "runtime")]
+#[test]
+fn training_window_and_fixed_refits_shape_the_session_fits() {
+    use gpr_optim_sys::session::{GprCurvatureEngineSession, GprPhase, HillPolicy};
+    use std::path::Path;
+
+    let libdir = std::env::var("GPR_OPTIM_LIBDIR")
+        .expect("GPR_OPTIM_LIBDIR must point to the directory containing built libgpr_optim and libgpr_engine");
+    let suffix = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let lib_path = Path::new(&libdir).join(format!("libgpr_optim.{suffix}"));
+
+    let d = 6;
+    let x_ts = vec![0.0, 0.0, 0.0, 1.2, 0.02, 0.0];
+    let mut h_ts = vec![0.0; d * d];
+    for i in 0..d {
+        h_ts[i * d + i] = (i + 1) as f64;
+    }
+    let lj = |x: &[f64]| {
+        let bond: Vec<f64> = (0..3).map(|a| x[3 + a] - x[a]).collect();
+        let r = bond.iter().map(|b| b * b).sum::<f64>().sqrt();
+        let inv6 = r.powi(-6);
+        let e = 4.0 * (inv6 * inv6 - inv6);
+        let slope = 24.0 / r * (inv6 - 2.0 * inv6 * inv6);
+        let mut g = vec![0.0; 6];
+        for a in 0..3 {
+            g[3 + a] = slope * bond[a] / r;
+            g[a] = -g[3 + a];
+        }
+        (e, g)
+    };
+    let rows = |range: std::ops::Range<i32>| {
+        let (mut xs, mut energy, mut gradient) = (Vec::new(), Vec::new(), Vec::new());
+        for i in range {
+            let x = vec![0.0, 0.0, 0.0, 1.0 + 0.1 * f64::from(i), 0.04 * f64::from(i), 0.0];
+            let (e, g) = lj(&x);
+            xs.extend_from_slice(&x);
+            energy.push(e);
+            gradient.extend_from_slice(&g);
+        }
+        (xs, energy, gradient)
+    };
+    let open = || {
+        let mut s =
+            GprCurvatureEngineSession::open(&lib_path, &x_ts, 0.0, &h_ts, HillPolicy::Gp, |_| {})
+                .expect("open session");
+        s.set_phase(GprPhase::Orbit).expect("orbit phase");
+        s
+    };
+
+    // Fixed refits: one full fit, then the later rows are appended.
+    let mut fixed = open();
+    fixed.set_training(0, true).expect("fixed refits");
+    let (xs, e, g) = rows(0..4);
+    fixed.learn_points(&xs, e.len(), &e, &g).expect("learn");
+    fixed.hessian(&x_ts).expect("first fit");
+    let (xs, e, g) = rows(4..6);
+    fixed.learn_points(&xs, e.len(), &e, &g).expect("learn");
+    fixed.hessian(&x_ts).expect("appended fit");
+    let stats = fixed.stats().expect("stats");
+    assert_eq!(stats.fits, 1, "one full fit");
+    assert_eq!(stats.fixed_appends, 1, "the later rows were appended");
+    assert_eq!(stats.observations, 6);
+
+    // A window of two trains on the two most recent rows only, so it matches
+    // a session that learned just those rows.
+    let mut windowed = open();
+    windowed.set_training(2, false).expect("window");
+    let (xs, e, g) = rows(0..4);
+    windowed.learn_points(&xs, e.len(), &e, &g).expect("learn");
+    let mut recent = open();
+    let (xs, e, g) = rows(2..4);
+    recent.learn_points(&xs, e.len(), &e, &g).expect("learn");
+    let q = rows(1..2).0;
+    let h_windowed = windowed.hessian(&q).expect("windowed fit");
+    let h_recent = recent.hessian(&q).expect("recent fit");
+    assert_eq!(h_windowed, h_recent);
+    let mut full = open();
+    let (xs, e, g) = rows(0..4);
+    full.learn_points(&xs, e.len(), &e, &g).expect("learn");
+    assert_ne!(full.hessian(&q).expect("full fit"), h_windowed);
+}

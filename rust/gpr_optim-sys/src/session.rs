@@ -52,6 +52,9 @@ pub struct GpStats {
     pub gp_predictions: u64,
     pub fits: u64,
     pub observations: u64,
+    /// Refits that appended rows at fixed hyperparameters (see
+    /// [`GprCurvatureEngineSession::set_training`]); `fits` counts the full ones.
+    pub fixed_appends: u64,
 }
 
 /// One directional Hessian-vector product with operation accounting.
@@ -982,6 +985,46 @@ impl GprCurvatureEngineSession {
         Ok(supported != 0)
     }
 
+    /// Train later full fits on the most recent `window` observations (all of
+    /// them at zero). With `fixed_refits` the session selects the Cholesky
+    /// posterior and, after the first full fit, appends later observations at
+    /// the fitted hyperparameters, falling back to a full fit where the
+    /// posterior cannot be extended. Takes effect at the next fit.
+    pub fn set_training(
+        &mut self,
+        window: usize,
+        fixed_refits: bool,
+    ) -> Result<(), GprEngineError> {
+        let window = c_long::try_from(window).map_err(|_| {
+            GprEngineError::Value(format!("training window {window} exceeds c_long"))
+        })?;
+        let hint = raw::RgpotEngineGprHint {
+            magic: raw::RGPOT_ENGINE_GPR_HINT_MAGIC,
+            version: raw::RGPOT_ENGINE_GPR_HINT_VERSION,
+            kind: raw::rgpot_engine_gpr_hint_kind_RGPOT_ENGINE_GPR_HINT_SET_TRAINING as c_int,
+            phase: c_int::from(fixed_refits),
+            n_points: window,
+            n_coords: self.n_dof as c_long,
+        };
+        let mut errbuf = vec![0 as c_char; 512];
+        let rc = unsafe {
+            (self.eng.hint)(
+                self.eng.pot.as_ptr(),
+                (&hint as *const raw::RgpotEngineGprHint).cast::<c_void>(),
+                std::mem::size_of::<raw::RgpotEngineGprHint>(),
+                errbuf.as_mut_ptr(),
+                errbuf.len(),
+            )
+        };
+        if rc == raw::RGPOT_ENGINE_ERR_INVALID as c_int {
+            return Err(GprEngineError::Value(text_of_c_chars(&errbuf)));
+        }
+        if rc != raw::RGPOT_ENGINE_OK as c_int {
+            return Err(GprEngineError::Runtime(text_of_c_chars(&errbuf)));
+        }
+        Ok(())
+    }
+
     /// Record `n` true evaluations of degree `deriv` (0, 1 or 2) performed by the host.
     pub fn record_true_calls(&mut self, n: u64, deriv: u8) -> Result<(), GprEngineError> {
         let hint = raw::RgpotEngineGprHint {
@@ -1019,6 +1062,7 @@ impl GprCurvatureEngineSession {
             gp_predictions: 0,
             fits: 0,
             observations: 0,
+            fixed_appends: 0,
         };
         let rc = unsafe { (self.eng.gpr_stats)(self.eng.pot.as_ptr(), &mut raw_stats) };
         if rc != raw::RGPOT_ENGINE_OK as c_int {
@@ -1035,6 +1079,7 @@ impl GprCurvatureEngineSession {
             gp_predictions: raw_stats.gp_predictions,
             fits: raw_stats.fits,
             observations: raw_stats.observations,
+            fixed_appends: raw_stats.fixed_appends,
         })
     }
 
