@@ -1,0 +1,1 @@
+Internal-coordinate retraction no longer reports success when a line search dies on a tiny step, or when the accepted geometry has an undefined primitive gradient. The length that decides a tiny step is the spread of the involved atoms about their centroid, so translating the molecule does not change the result.

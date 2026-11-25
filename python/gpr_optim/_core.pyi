@@ -88,6 +88,124 @@ class AcquisitionType(IntEnum):
     TPE = 7
     PSBAX = 8
 
+class BQMeasure(IntEnum):
+    LebesgueBox: int
+    UniformBox: int
+    Gaussian: int
+
+class BQBasis(IntEnum):
+    FollowConfig = -1
+    None_: int
+    Constant: int
+    Affine: int
+
+class BQKernel(IntEnum):
+    SE = 0
+    Matern32Product = 1
+    Matern52Product = 2
+    Matern32Isotropic = 3
+    Matern52Isotropic = 4
+
+class BQHyperMode(IntEnum):
+    Fixed = 0
+    ML = 1
+    MAP = 2
+    TPMarginal = 3
+    Marginalized = 4
+
+class BQConfig:
+    dimension: int
+    kernel: BQKernel
+    ard: int
+    hyper_mode: BQHyperMode
+    magn_sigma2: float
+    lengthscale: float
+    extra_sigma2: float
+    optimize_extra_sigma2: int
+    jitter_sigma2: float
+    kappa_max: float
+    use_prior_mean: int
+    ls_prior_mu: float
+    ls_prior_s2: float
+    ls_prior_nu: float
+    tp_hyperprior_a: float
+    tp_hyperprior_b: float
+    quad_nodes: int
+    gl_max_panels: int
+    max_iter: int
+    tol_func: float
+    tol_sol: float
+    report_level: int
+    interpolate_candidate_noise: int
+    def __init__(self) -> None: ...
+
+class BQIntegralReport:
+    mean: float
+    variance: float
+    std_dev: float
+    prior_integral_variance: float
+    explained_variance: float
+    mean_shift_variance: float
+    aleatoric_variance: float
+    epistemic_variance: float
+    hyperparameter_variance: float
+    loo_calibration_scale: float
+    tp_variance_scale: float
+    condition_number: float
+    effective_nugget: float
+    quadrature_models: int
+
+class BQUncertainty:
+    mean: float
+    variance: float
+    gp_variance: float
+    observation_noise_variance: float
+    hyperparameter_variance: float
+    numerical_abs_tolerance: float
+    loo_predictive_scale: float
+    variance_model: float
+    measure_mass: float
+    quadrature_models: int
+
+class BayesianQuadrature:
+    def __init__(self, config: BQConfig = ...) -> None: ...
+    def reset(self, config: BQConfig) -> None: ...
+    dimension: int
+    n_observations: int
+    n_lengthscales: int
+    lengthscales: list[float]
+    magn_sigma2: float
+    extra_sigma2: float
+    def train(self, x: NDArray[np.float64], y: NDArray[np.float64],
+              noise_var: NDArray[np.float64]) -> None: ...
+    def train_bounded(self, x: NDArray[np.float64], y: NDArray[np.float64],
+                      noise_var: NDArray[np.float64], lower: NDArray[np.float64],
+                      upper: NDArray[np.float64]) -> None: ...
+    def append(self, x: NDArray[np.float64], y: NDArray[np.float64],
+               noise_var: NDArray[np.float64], refit: bool = False) -> None: ...
+    def fit_hyperparameters(self, mode: BQHyperMode) -> dict[str, Any]: ...
+    def predict(self, x: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def kernel_mean(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                    x: NDArray[np.float64]) -> NDArray[np.float64]: ...
+    def kernel_double_integral(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> float: ...
+    def integrate(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> tuple[float, float]: ...
+    def integrate_measure(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> tuple[float, float, float]: ...
+    def integrate_uncertainty(self, kind: BQMeasure, lower: NDArray[np.float64], upper: NDArray[np.float64], mean: NDArray[np.float64], covariance: NDArray[np.float64]) -> BQUncertainty: ...
+    def set_basis(self, basis: BQBasis) -> None: ...
+    @property
+    def basis(self) -> BQBasis: ...
+    def integrate_report(self, lower: NDArray[np.float64], upper: NDArray[np.float64]) -> BQIntegralReport: ...
+    def integrate_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def sample_cumulative(self, lower: NDArray[np.float64], upper_limits: NDArray[np.float64],
+                          n_draws: int, seed: int = 0) -> NDArray[np.float64]: ...
+    def candidate_variance_reduction(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                                     candidates: NDArray[np.float64], noise_var: NDArray[np.float64] | None = None) -> NDArray[np.float64]: ...
+    def select_batch_candidates(self, lower: NDArray[np.float64], upper: NDArray[np.float64],
+                                candidates: NDArray[np.float64], noise_var: NDArray[np.float64] | None,
+                                batch_size: int) -> tuple[list[int], list[float]]: ...
+    def calibrate_loo(self, nominal_probability: float) -> dict[str, Any]: ...
+    def calibrate_loo_scores(self, nominal_probability: float) -> tuple[float, list[float]]: ...
+
 class BandEngineKind(IntEnum):
     """Inner-band stepper.
 
@@ -326,6 +444,35 @@ class PotentialWrapper:
         box: NDArray[np.float64],
     ) -> tuple[float, NDArray[np.float64], float, float]: ...
 
+class NoiseFloorReport:
+    """Condition-floored noise and certificate gap of a trained model."""
+
+    sigma2_requested: float
+    sigma2_floored: float
+    certificate_gap: float
+    sigma2_interval: float
+    floor_active: bool
+    certified: bool
+
+class RgpotGPSurface:
+    """Trained GPRidge posterior mean implementing rgpot::PotentialBase."""
+
+    def __init__(self, model: GaussianProcessRegression) -> None: ...
+    def _reset_model(self, model: GaussianProcessRegression) -> None: ...
+    def __call__(
+        self,
+        positions: NDArray[np.float64],
+        atomic_numbers: NDArray[np.int32],
+        box: NDArray[np.float64],
+    ) -> tuple[float, NDArray[np.float64], float]: ...
+    def evaluate(
+        self,
+        positions: NDArray[np.float64],
+        atomic_numbers: NDArray[np.int32],
+        box: NDArray[np.float64],
+    ) -> dict[str, Any]: ...
+    def surface_epoch(self) -> int: ...
+
 class RFFFeatureSelection:
     """Stored report from automatic random-feature selection."""
 
@@ -539,6 +686,7 @@ class GaussianProcessRegression:
     def get_sigma2(self) -> float: ...
     def n_lengthscales(self) -> int: ...
     def fit_iterations(self) -> int: ...
+    def fit_restarts(self) -> int: ...
     def fit_stop_reason(self) -> str: ...
     def predict_hessian(
         self, positions: NDArray[np.float64]
@@ -548,6 +696,10 @@ class GaussianProcessRegression:
         positions: NDArray[np.float64],
         direction: NDArray[np.float64],
     ) -> NDArray[np.float64]: ...
+    def predict_energy_variance_interval(
+        self, positions: NDArray[np.float64]
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
+    def noise_floor_report(self) -> NoiseFloorReport: ...
     def prediction_supported(
         self,
         positions: NDArray[np.float64],
@@ -1078,7 +1230,19 @@ def status_name(status: int) -> str:
     ...
 
 def neb_request_index_certificate(enable: bool, step: float = 0.0) -> None:
-    """Request that the next NEB search on this thread certify the stopped band."""
+    """Request that the next NEB search on this thread certify the stopped band.
+
+    On the periodic band searches a nonzero ``step`` takes precedence over
+    ``LocalBandConfig.certificate_step``."""
+    ...
+
+def neb_request_sidpp(enable: bool) -> None:
+    """Select SIDPP or classic IDPP for the next NEB search on this thread.
+
+    The periodic band searches take the initializer from
+    ``PeriodicBandConfig.initial`` alone, so the request has no effect on them.
+    ``gp_neb`` and ``run_ocineb`` take theirs from ``GPNEBConfig.use_sidpp``;
+    they discard a pending SIDPP request."""
     ...
 
 def neb_search_potential(
@@ -1150,9 +1314,11 @@ def gp_neb(
     config: GPNEBConfig = ...,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
+    policy: object | None = None,
 ) -> GPNEBResult:
     """Run the gpr::neb::gpNEB driver. Config uses GPNEBConfig field
-    initializers, not the gprn CLI defaults."""
+    initializers, not the gprn CLI defaults. ``policy`` is a training
+    policy, or None for the engine's own decisions."""
     ...
 
 def run_ocineb(
@@ -1164,8 +1330,10 @@ def run_ocineb(
     oci_config: OCINEBConfig = ...,
     gp_params: dict[str, Any] | None = None,
     atoms_config: AtomsConfiguration | None = None,
+    policy: object | None = None,
 ) -> OCINEBResult:
-    """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst."""
+    """Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF dimer burst.
+    ``policy`` is a training policy, or None for the engine's own decisions."""
     ...
 
 # ---------- Drivers --------------------------------------------------
@@ -1190,6 +1358,9 @@ class AtomicDimer:
 
         Raises ``InvalidArgumentError`` when the atoms configuration has no
         moving-atom set or the dimer separation is not positive."""
+        ...
+    def set_training_policy(self, policy: object | None) -> None:
+        """Install a training policy for ``execute``. None restores the engine."""
         ...
     def get_final_gradient_at_mid_point(self) -> NDArray[np.float64]:
         """Flat gradient dE/dR at the final mid-point, in eV/Angstrom.
@@ -1361,6 +1532,7 @@ class MinimizationConfig:
     max_training_points: int
     fps_history: int
     jitter_sigma2: float
+    use_hssvd_solver: bool
     verbose: bool
     seed: int
     def __init__(self) -> None: ...
@@ -1383,13 +1555,47 @@ class MinimizationResult:
     @property
     def energy_trajectory(self) -> list[float]: ...
 
+class PolicyState:
+    """Read-only search state passed to a training policy."""
+
+    kind: str
+    role: str
+    iteration: int
+    oracle_calls: int
+    training_size: int
+    hyperparameter_refits: int
+    image_index: int
+    posterior_variance: float
+    force_variance: float
+    trust_radius: float
+    distance_to_training: float
+    engine_would_call_oracle: bool
+    engine_would_retrain: bool
+    engine_would_rebuild_factor: bool
+    within_trust: bool
+    surrogate_proposes_stop: bool
+    @property
+    def positions(self) -> NDArray[np.float64]: ...
+    @property
+    def hyperparameters(self) -> NDArray[np.float64]: ...
+
+class PolicyCandidate:
+    """One measured row offered to ``select_training_points``."""
+
+    positions: NDArray[np.float64]
+    energy: float
+    gradient: NDArray[np.float64]
+    posterior_variance: float
+
 def gp_minimize(
     oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
     x_init: NDArray[np.float64],
     atoms_config: AtomsConfiguration,
     config: MinimizationConfig = ...,
+    policy: object | None = None,
 ) -> MinimizationResult:
-    """Run GP-accelerated geometry minimization."""
+    """Run GP-accelerated geometry minimization. ``policy`` is a training
+    policy, or None for the engine's own decisions."""
     ...
 
 def train_phase_reset() -> None:

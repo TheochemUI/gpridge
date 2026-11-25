@@ -728,9 +728,8 @@ struct GPNEBConfig {
     // HS-SVD eigen-form solver backend (#87).
     bool use_hssvd_solver = true;
     bool use_hssvd_objective_contractions = true;
-    // chop_tol and dual_lapack_rrr struct defaults are conservative;
-    // gprn CLI sets chop_tol=1e-6 and dual_lapack_rrr=true by default
-    // (dual route: nobs x nobs instead of N x N, 30% wall saving).
+    // The struct defaults are the gprn CLI defaults: chop at 1e-6 and
+    // take the dual LAPACK RRR route (nobs x nobs instead of N x N).
     double hssvd_dual_chop_tol = 1e-6;
     int hssvd_dual_randomized_sketch = 0;
     bool hssvd_dual_lapack_rrr = true;
@@ -1218,6 +1217,12 @@ struct GPNEBConfig {
     using OieFixedImageLeaseProvider = std::function<OieFixedImageLease(
         const NEBPath& path, int ci_image_idx, int outer_iter)>;
     OieFixedImageLeaseProvider oie_fixed_image_lease;
+
+    /// Null keeps every training decision the engine already makes.
+    /// The pointer is not owned. It must outlive the search.
+    const policy::TrainingPolicy* training_policy = nullptr;
+    /// Label published to the policy. runOCINEB sets OciNeb.
+    policy::SearchKind training_search_kind = policy::SearchKind::Neb;
 };
 
 namespace detail {
@@ -1305,6 +1310,22 @@ struct OieRecoveryGrowthTrial {
 
 bool commitOieRecoveryGrowthTrial(NEBPath& path,
                                   const OieRecoveryGrowthTrial& trial);
+
+/// Record the measured observation of an accepted recovery-growth step as a
+/// current-chain row. A row the training set still holds came from the
+/// acquisition batch, which archived it and counted the draw: only its
+/// certificate is recorded, with or without a policy. Otherwise the row is
+/// appended. ~admitted_this_outer_step~ says the batch admitted the row and the
+/// outer step's retention then dropped it: it is appended without a second
+/// archive entry, and the policy is not asked a second time. A row the batch
+/// never admitted is a new oracle result: it is archived and the training set
+/// is retained under ~policy~. The session revision is marked so the refit
+/// does not ask in place of retention. Returns true when retention changed the
+/// training set.
+bool admitRecoveryGrowthObservation(
+    ActiveLearningSession& session, const policy::TrainingPolicy* policy,
+    int image_index, const Eigen::VectorXd& positions, double energy,
+    const Eigen::VectorXd& gradient, bool admitted_this_outer_step);
 
 [[nodiscard]] int resolveOieFixedImage(const GPNEBConfig& config,
                                        const NEBPath& path, int ci_image_idx,
@@ -3114,6 +3135,12 @@ public:
     {
         return active_images_;
     }
+    /// Number of requested geodesic retractions that failed and therefore
+    /// used the explicitly reported Cartesian trial.
+    [[nodiscard]] std::size_t geodesicRetractionFallbacks() const noexcept
+    {
+        return geodesic_retraction_fallbacks_;
+    }
 
 private:
     NEBPath& path_;
@@ -3123,6 +3150,7 @@ private:
     int fixed_image_index_ = -1;
     std::vector<char> active_images_;
     bool clean_ = false;
+    mutable std::size_t geodesic_retraction_fallbacks_ = 0;
 
     [[nodiscard]] bool imageIsActive(int image_idx) const;
     [[nodiscard]] bool hasFrozenContacts() const noexcept;

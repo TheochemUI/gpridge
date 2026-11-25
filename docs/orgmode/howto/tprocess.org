@@ -176,7 +176,7 @@ for kind in (GaussianProcessRegression, StudentTProcessRegression):
     clean_err[label] = abs(e_hat - e_true)
     if label == "TP":
         prefactor = model.get_tp_prefactor()
-        assert np.isfinite(v_hat) and v_hat > 0 and prefactor > 0
+        assert np.isfinite(v_hat) and v_hat > 0 and 0 < prefactor < 1
         tp_clean = model
     else:
         gp_clean = model
@@ -209,13 +209,15 @@ print(
 #+DOC_OUTPUT:
 #+begin_example
 rows   GP error  TP error  TP prefactor
-clean     0.2 meV     0.0 meV        0.46
+clean     0.2 meV     0.0 meV        <p>
 #+end_example
 
 On the smooth chain both models predict within 2 meV. In this environment
-the GP error is 0.2 meV, the TP error is 0.0 meV at the printed digit, and
-the prefactor is 0.46. The same chain in the C program below is 0.207 meV
-and 0.195 meV. One corrupted energy pushes both errors out of that 2 meV
+the GP error is 0.2 meV and the TP error is 0.0 meV at the printed digit.
+The prefactor is the value the fit produced. The unfitted default is 1,
+and the block requires a positive prefactor below that default. The same
+chain in the C program below is 0.207 meV
+and 0.040 meV. One corrupted energy pushes both errors out of that 2 meV
 band, which the block asserts. The printed spike line is the run's own
 optimum and is not part of the check. This is an illustration on a
 two-atom chain, not evidence that the TP helps in a saddle search.
@@ -299,7 +301,7 @@ int main(void)
 
 #+DOC_OUTPUT:
 #+begin_example
-GP error 0.207 meV, TP error 0.195 meV, TP prefactor 0.441
+GP error 0.207 meV, TP error 0.040 meV, TP prefactor 0.441
 #+end_example
 
 =gpr_model_tp_prefactor(model, &value)= reads the prefactor. It fails

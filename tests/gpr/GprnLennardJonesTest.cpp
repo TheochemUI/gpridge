@@ -32,6 +32,7 @@ struct GprnRun {
     std::string output;
     double barrier = NAN;
     bool converged = false;
+    bool certified = false;
     int oracle_calls = -1;
     // Coordinates of the last moving atom in every image of the written band.
     std::vector<std::array<double, 3>> moving_atom;
@@ -99,6 +100,9 @@ GprnRun runGprn(const std::string& name, const std::string& reactant,
     if (std::regex_search(run.output, match,
                           std::regex(R"(\nConverged: (\w+))")))
         run.converged = match[1] == "yes";
+    if (std::regex_search(run.output, match,
+                          std::regex(R"(\nCertified: (\w+))")))
+        run.certified = match[1] == "yes";
     if (std::regex_search(
             run.output, match,
             std::regex(R"(\nOracle calls \(to convergence\): (\d+))")))
@@ -201,6 +205,21 @@ std::pair<std::vector<Atom>, std::vector<Atom>> pentamerEndpoints()
 constexpr double kPentamerBarrier = 0.623237;
 
 }  // namespace
+
+TEST(GprnLennardJones, DocumentationPentamerCertifiesReferenceTrajectory)
+{
+    ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
+    const auto [reactant, product] = pentamerEndpoints();
+    const auto run =
+        runGprn("pentamer-documentation", conText(reactant, "20.180", "Ne"),
+                conText(product, "20.180", "Ne"),
+                "--gp-model-profile gprd_zbl --gp-observation-archive off");
+    ASSERT_EQ(run.status, 0) << run.output;
+    EXPECT_TRUE(run.converged) << run.output;
+    EXPECT_EQ(run.oracle_calls, 17) << run.output;
+    EXPECT_DOUBLE_EQ(run.barrier, kPentamerBarrier) << run.output;
+    EXPECT_TRUE(run.certified) << run.output;
+}
 
 // A band carrying only the adatom (the surface is fixed) keeps its spacing
 // under the springs: the standard band climbs to the hop saddle with its

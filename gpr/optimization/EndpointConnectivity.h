@@ -1549,20 +1549,46 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.calls = state.calls;
         return report;
     }
-    // The eigensolver's sign is arbitrary. The component of largest
-    // magnitude is made positive so a replay computes the same forward.
+    // The eigensolver's sign is arbitrary. Orient forward toward the
+    // product along the Kabsch-aligned endpoint chord when that
+    // projection resolves the sign; otherwise make the first component
+    // within a relative 1e-3 of the maximum magnitude positive so a
+    // symmetric saddle does not flip forward and reverse on 1e-5 noise.
+    const Eigen::VectorXd aligned_reactant =
+        aux::kabschAlignProductToReactant(saddle, relaxed_reactant);
+    const Eigen::VectorXd aligned_product =
+        aux::kabschAlignProductToReactant(saddle, relaxed_product);
+    Eigen::VectorXd reaction_chord;
+    if (aligned_reactant.size() == dof && aligned_product.size() == dof &&
+        aligned_reactant.allFinite() && aligned_product.allFinite()) {
+        reaction_chord =
+            projectOutRigidMotions(saddle, aligned_product - aligned_reactant);
+        const double chord_norm = reaction_chord.norm();
+        if (chord_norm > 0.0)
+            reaction_chord /= chord_norm;
+        else
+            reaction_chord.resize(0);
+    }
     const auto signed_mode = [&](const EndpointSpectrum& spec) {
         Eigen::VectorXd direction =
             projectOutRigidMotions(saddle, spec.cartesian);
         if (!(direction.norm() > 0.0)) return direction;
         direction.normalize();
+        constexpr double kRelativeTieTolerance = 1e-3;
+        if (reaction_chord.size() == dof) {
+            const double projection = direction.dot(reaction_chord);
+            if (std::abs(projection) > kRelativeTieTolerance) {
+                if (projection < 0.0) direction = -direction;
+                return direction;
+            }
+        }
+        const double biggest = direction.cwiseAbs().maxCoeff();
+        const double tie_floor = (1.0 - kRelativeTieTolerance) * biggest;
         Eigen::Index pivot = 0;
-        double biggest = 0.0;
         for (Eigen::Index i = 0; i < direction.size(); ++i) {
-            const double magnitude = std::abs(direction(i));
-            if (magnitude > biggest) {
-                biggest = magnitude;
+            if (std::abs(direction(i)) >= tie_floor) {
                 pivot = i;
+                break;
             }
         }
         if (direction(pivot) < 0.0) direction = -direction;

@@ -352,8 +352,10 @@ lennard_jones <- function(x, n_atoms, epsilon = 1, sigma = 1) {
 #' Nudged elastic band
 #'
 #' `oracle` is `function(positions)` and returns a list with numeric
-#' `energy` and `gradient`. `mode = "gp_oie"` or `"gp_aie"` is refused by
-#' the C entry `gpr_neb_search`; that failure is a `gpridge_error`.
+#' `energy` and `gradient`. `mode = "gp_oie"` or `"gp_aie"` runs when the
+#' coordinate length is three times an atom count. A length that is not a
+#' multiple of three is refused by `gpr_neb_search`; that failure is a
+#' `gpridge_error`.
 #'
 #' @param oracle R function of the positions.
 #' @param reactant,product Numeric endpoint coordinates of equal length.
@@ -456,13 +458,107 @@ dimer_search <- function(force, atoms, positions, orientation,
     .opt_num(force_tol), .opt_int(report_level), PACKAGE = "gpridge")
 }
 
+#' Bayesian quadrature model (ABI 1.17)
+#'
+#' `config` is a named list using fields of `gpr_bq_config_t`.
+#' @param config Named configuration overrides.
+#' @return A managed `gpr_bq` handle.
+#' @export
+bq_create <- function(config = list()) {
+  .Call("gpridge_bq_create", config, PACKAGE = "gpridge")
+}
+
+#' Invoke a Bayesian quadrature operation
+#'
+#' This complete low-level surface accepts the operation names `reset`,
+#' `dimension`, `n_observations`, `n_lengthscales`, `train`, `append`,
+#' `fit_hyperparameters`, `lengthscales`, `set_lengthscales`, and
+#' `train_bounded`. Signal and noise variance getters and setters, `predict`,
+#' kernel integrals, cumulative
+#' integrals and samples, candidate selection, and LOO calibration.
+#' `fit_hyperparameters` returns a list whose `failed_trials` entry counts the
+#' optimizer trial points whose posterior could not be built; a fit in which
+#' every trial failed raises `gpridge_error` instead.
+#' An operation that builds a posterior (`train`, `train_bounded`, `append`,
+#' `fit_hyperparameters`, and on a trained model `set_lengthscales`,
+#' `set_magn_sigma2`, `set_extra_sigma2` and `set_basis`) raises `gpridge_error` with `status` `GPR_ERR_CHOLESKY` when
+#' the covariance does not factor and `GPR_ERR_OPTIMIZER` when hyperparameter
+#' inference fails, and leaves the model unchanged.
+#' @param bq A `gpr_bq` handle.
+#' @param operation Operation name.
+#' @param ... Named payload values.
+#' @return The operation result.
+#' @export
+bq_call <- function(bq, operation, ...) {
+  .Call("gpridge_bq_call", bq, as.character(operation), list(...),
+        PACKAGE = "gpridge")
+}
+
+#' Train a Bayesian quadrature model
+#' @export
+bq_train <- function(bq, x, y, noise_var) {
+  bq_call(bq, "train", x = as.matrix(x), y = as.numeric(y),
+          noise_var = as.numeric(noise_var))
+  invisible(bq)
+}
+
+#' Train a Bayesian quadrature model on an explicit box
+#'
+#' `lower` and `upper` are finite, `lower < upper` in every coordinate, and
+#' every training row lies in the closed box. The stored box is used when
+#' length scales are fitted.
+#' @export
+bq_train_bounded <- function(bq, x, y, noise_var, lower, upper) {
+  bq_call(bq, "train_bounded", x = as.matrix(x), y = as.numeric(y),
+          noise_var = as.numeric(noise_var), lower = as.numeric(lower),
+          upper = as.numeric(upper))
+  invisible(bq)
+}
+
+#' Predict scalar GP means and variances
+#' @export
+bq_predict <- function(bq, x) bq_call(bq, "predict", x = as.matrix(x))
+
+#' Integrate the scalar GP over a box
+#' @export
+bq_integrate <- function(bq, lower, upper, report = FALSE) {
+  bq_call(bq, if (isTRUE(report)) "integrate_report" else "integrate",
+          lower = as.numeric(lower), upper = as.numeric(upper))
+}
+
+#' Integrate under a Lebesgue box, a uniform box, or a Gaussian measure
+#' @export
+bq_integrate_measure <- function(bq, kind, lower = numeric(), upper = numeric(),
+                                 mean = numeric(), covariance = numeric()) {
+  bq_call(bq, "integrate_measure", kind = as.integer(kind),
+          lower = as.numeric(lower), upper = as.numeric(upper),
+          mean = as.numeric(mean), covariance = as.numeric(covariance))
+}
+
+#' Split integral uncertainty by source
+#' @export
+bq_integrate_uncertainty <- function(bq, kind, lower = numeric(),
+                                     upper = numeric(), mean = numeric(),
+                                     covariance = numeric()) {
+  bq_call(bq, "integrate_uncertainty", kind = as.integer(kind),
+          lower = as.numeric(lower), upper = as.numeric(upper),
+          mean = as.numeric(mean), covariance = as.numeric(covariance))
+}
+
+#' Select a Bayes-Sard basis
+#' @export
+bq_set_basis <- function(bq, basis) {
+  bq_call(bq, "set_basis", basis = as.integer(basis))
+  invisible(bq)
+}
+
 #' Enum constants of the gpr_optim C API
 #'
 #' @export
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 15L,
+    GPR_C_ABI_MINOR = 18L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -504,6 +600,23 @@ gpr_constants <- function() {
     GPR_DIST_EMD = 2L,
     GPR_MODEL_GP = 0L,
     GPR_MODEL_TP = 1L,
+    GPR_BQ_KERNEL_SE = 0L,
+    GPR_BQ_KERNEL_MATERN32_PRODUCT = 1L,
+    GPR_BQ_KERNEL_MATERN52_PRODUCT = 2L,
+    GPR_BQ_KERNEL_MATERN32_ISOTROPIC = 3L,
+    GPR_BQ_KERNEL_MATERN52_ISOTROPIC = 4L,
+    GPR_BQ_HYPER_FIXED = 0L,
+    GPR_BQ_HYPER_ML = 1L,
+    GPR_BQ_HYPER_MAP = 2L,
+    GPR_BQ_HYPER_TP_MARGINAL = 3L,
+    GPR_BQ_HYPER_MARGINALIZED = 4L,
+    GPR_BQ_MEASURE_LEBESGUE_BOX = 0L,
+    GPR_BQ_MEASURE_UNIFORM_BOX = 1L,
+    GPR_BQ_MEASURE_GAUSSIAN = 2L,
+    GPR_BQ_BASIS_FOLLOW_CONFIG = -1L,
+    GPR_BQ_BASIS_NONE = 0L,
+    GPR_BQ_BASIS_CONSTANT = 1L,
+    GPR_BQ_BASIS_AFFINE = 2L,
     GPR_UQ_MAP = 0L,
     GPR_UQ_BMA = 1L,
     GPR_UQ_LAPLACE = 2L,
@@ -621,23 +734,50 @@ ocineb_config_defaults <- function() .Call("gpridge_ocineb_config_defaults", PAC
 
 #' @export
 model_type <- function(model) .Call("gpridge_model_type", model, PACKAGE = "gpridge")
+#' Update a fitted model with a complete replacement training set.
+#'
+#' @param model A `gpr_model` handle.
+#' @param positions Numeric training positions, one row per observation.
+#' @param energies Numeric energy observations, one per row of `positions`.
+#' @param gradients Numeric energy gradients matching `positions`.
+#' @param checked Whether to use the extent-checked C entry point.
+#' @return `model`, invisibly.
 #' @export
 model_update <- function(model, positions, energies, gradients, checked = TRUE) {
   .Call("gpridge_model_update", model, as.matrix(positions), as.numeric(energies),
         as.matrix(gradients), isTRUE(checked), PACKAGE = "gpridge")
   invisible(model)
 }
+#' Append observations without changing fitted hyperparameters.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param positions Numeric new positions, one row per observation.
+#' @param energies Numeric new energy observations.
+#' @param gradients Numeric new energy gradients matching `positions`.
+#' @return `model`, invisibly.
 #' @export
 model_append_fixed <- function(model, positions, energies, gradients) {
   .Call("gpridge_model_append_fixed", model, as.matrix(positions),
         as.numeric(energies), as.matrix(gradients), PACKAGE = "gpridge")
   invisible(model)
 }
+#' Calibrate force uncertainty on held-out observations.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param positions Numeric held-out positions, one row per observation.
+#' @param gradients Numeric held-out energy gradients matching `positions`.
+#' @param nominal_probability Central interval probability in `(0, 1)`.
+#' @return A calibration report.
 #' @export
 model_calibrate_forces <- function(model, positions, gradients, nominal_probability) {
   .Call("gpridge_model_calibrate_forces", model, as.matrix(positions),
         as.matrix(gradients), as.numeric(nominal_probability), PACKAGE = "gpridge")
 }
+#' Calibrate uncertainty from leave-one-out residuals.
+#'
+#' @param model A fitted `gpr_model` handle.
+#' @param nominal_probability Central interval probability in `(0, 1)`.
+#' @return A calibration report.
 #' @export
 model_calibrate_loo <- function(model, nominal_probability) {
   .Call("gpridge_model_calibrate_loo", model, as.numeric(nominal_probability),
@@ -652,6 +792,13 @@ model_predict_batch <- function(model, queries, with_variance = TRUE, checked = 
   .Call("gpridge_model_predict_batch", model, as.matrix(queries),
         isTRUE(with_variance), isTRUE(checked), PACKAGE = "gpridge")
 }
+#' @export
+model_predict_energy_variance_interval <- function(model, queries, checked = TRUE) {
+  .Call("gpridge_model_predict_energy_variance_interval", model,
+        as.matrix(queries), isTRUE(checked), PACKAGE = "gpridge")
+}
+#' @export
+model_noise_floor_report <- function(model) .Call("gpridge_model_noise_floor_report", model, PACKAGE = "gpridge")
 #' @export
 model_predict_hessian <- function(model, query) {
   .Call("gpridge_model_predict_hessian", model, as.numeric(query), PACKAGE = "gpridge")
@@ -673,6 +820,8 @@ model_prediction_factors <- function(model, query, capacity = 1024L) {
 }
 #' @export
 model_fit_iterations <- function(model) .Call("gpridge_model_fit_iterations", model, PACKAGE = "gpridge")
+#' @export
+model_fit_restarts <- function(model) .Call("gpridge_model_fit_restarts", model, PACKAGE = "gpridge")
 #' @export
 model_fit_stop_reason <- function(model) .Call("gpridge_model_fit_stop_reason", model, PACKAGE = "gpridge")
 #' @export
@@ -759,6 +908,11 @@ oracle_leps <- function(r) .Call("gpridge_oracle_leps", as.numeric(r), PACKAGE =
 #' @export
 neb_request_index_certificate <- function(enable, step = 0) {
   .Call("gpridge_neb_request_index_certificate", isTRUE(enable), as.numeric(step), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+#' @export
+neb_request_sidpp <- function(enable) {
+  .Call("gpridge_neb_request_sidpp", isTRUE(enable), PACKAGE = "gpridge")
   invisible(NULL)
 }
 #' @export

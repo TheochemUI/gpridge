@@ -1,0 +1,9 @@
+lengthScale 0
+magnSigma2 nan
+constSigma2 -1
+sigma2 inf
+identity v9 not-a-kernel
+chart 999999 1
+heat -1 1
+pairCutoff -1 0
+atomisticLengthScale 1000000000000

@@ -2,19 +2,26 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-/// libgpr_engine.so against the contract eOn's loader actually applies.
+/// libgpr_engine.so against the contracts its hosts' loaders actually apply.
 ///
 /// eOn selects a backend by which library it dlopens
 /// (client/potentials/Rgpot/GenericEngineLoader.cpp), and it resolves a
 /// fixed four-symbol set, compares rgpot_engine_abi_version() against
 /// its own RGPOT_ENGINE_ABI_VERSION, then calls create. Anything less
 /// and it throws "engine C ABI missing/mismatch" before a single force
-/// is asked for.
+/// is asked for. rgpot's own loader (EnginePotential::load in rgpot-core)
+/// also reads a fifth symbol, rgpot_engine_abi_stamp, and accepts the
+/// same major and layout revision when the plugin minor is at most its
+/// own RGPOT_ENGINE_ABI_MINOR. A library without the symbol is served as
+/// {1, 0, 1} without the later optional symbols. A newer minor (for
+/// example "engine ABI stamp 1.6 (layout 1) cannot serve host stamp 1.5
+/// (layout 1)") or a different major or layout is refused. This test
+/// still requires the loaded stamp to equal the header macros.
 ///
-/// That contract lives in another repository, so nothing here fails when
-/// it breaks. These pin it from this side: a change that drops a symbol,
-/// renames one, or moves the ABI version breaks this test rather than
-/// breaking eOn silently at load time.
+/// Those contracts live in other repositories, so nothing here fails when
+/// they break. These pin them from this side: a change that drops a symbol,
+/// renames one, or moves the ABI version or stamp breaks this test rather
+/// than breaking a host silently at load time.
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
@@ -101,6 +108,23 @@ TEST_F(GprEngineLoaderContract, ReportsTheAbiVersionEonCompilesAgainst)
     EXPECT_EQ(abi(), RGPOT_ENGINE_ABI_VERSION)
         << "eOn compares this against its own copy of the header and "
            "refuses the library on a mismatch";
+}
+
+TEST_F(GprEngineLoaderContract, ReportsTheAbiStampOfThePinnedHeader)
+{
+    using stamp_fn = RgpotEngineAbiStamp (*)();
+    auto stamp_of =
+        reinterpret_cast<stamp_fn>(dlsym(handle_, "rgpot_engine_abi_stamp"));
+    ASSERT_NE(stamp_of, nullptr)
+        << "rgpot's loader serves a library without rgpot_engine_abi_stamp "
+           "as {1, 0, 1} without the later optional symbols; a newer minor "
+           "(for example \"engine ABI stamp 1.6 (layout 1) cannot serve "
+           "host stamp 1.5 (layout 1)\") or a different major or layout "
+           "is refused";
+    const RgpotEngineAbiStamp stamp = stamp_of();
+    EXPECT_EQ(stamp.abi_major, RGPOT_ENGINE_ABI_VERSION);
+    EXPECT_EQ(stamp.abi_minor, RGPOT_ENGINE_ABI_MINOR);
+    EXPECT_EQ(stamp.layout_revision, RGPOT_ENGINE_ABI_LAYOUT_REVISION);
 }
 
 TEST_F(GprEngineLoaderContract, CreatesWithTheEmptyConfigEonPassesByDefault)

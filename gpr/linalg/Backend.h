@@ -173,6 +173,7 @@ double log_det_cholesky(const EigenMatrix& L);
 #endif
 
 #include "CholeskyUpdate.h"
+#include "DenseFactorTrace.h"
 
 namespace gpr {
 namespace linalg {

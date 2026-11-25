@@ -361,12 +361,14 @@ RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
                         return nullptr;
                     }
                     return pot.release();
-                } catch (const std::exception& e) {
+                } catch (const std::exception&) {
+                    // A zero-filled buffer is not a Cap'n Proto root. The
+                    // exception text includes a process-specific stack, so the
+                    // caller receives the same stable diagnosis as the
+                    // non-Cap'n Proto size check.
                     set_err(errbuf, errlen,
-                            (std::string("gpr engine: config is not a "
-                                         "GprParams message: ") +
-                             e.what())
-                                .c_str());
+                            "gpr engine: config is neither an "
+                            "RgpotEngineGprGate nor a GprParams message");
                     return nullptr;
                 }
             }
@@ -374,7 +376,7 @@ RgpotEnginePot* rgpot_engine_create(const void* config, std::size_t config_len,
             if (config_len != sizeof(RgpotEngineGprGate)) {
                 set_err(errbuf, errlen,
                         "gpr engine: config is neither an RgpotEngineGprGate "
-                        "nor a size this build understands");
+                        "nor a GprParams message");
                 return nullptr;
             }
             RgpotEngineGprGate gate{};

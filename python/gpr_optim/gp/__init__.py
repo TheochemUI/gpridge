@@ -60,6 +60,18 @@ Example::
     dimer.run(fmax=0.01)
 """
 
-from gpr_optim.gp._model import GaussianProcess, Prediction
+from gpr_optim.gp._model import (
+    FitDiagnostics,
+    GaussianProcess,
+    NoiseReport,
+    Prediction,
+    TrainingSet,
+)
 
-__all__ = ["GaussianProcess", "Prediction"]
+__all__ = [
+    "FitDiagnostics",
+    "GaussianProcess",
+    "NoiseReport",
+    "Prediction",
+    "TrainingSet",
+]

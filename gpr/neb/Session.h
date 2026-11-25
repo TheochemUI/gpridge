@@ -48,6 +48,7 @@
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/policy/TrainingPolicy.h"
 #include "structures/Structures.h"
 
 namespace gpr {
@@ -575,6 +576,59 @@ struct ActiveLearningSession {
             }
             if (selected_observation_removed) {
                 recordObservationMutation();
+            }
+        }
+
+        /// Rewrite global-row indices after a policy prune. ~old_to_new~
+        /// maps a previous training row to its row in ~global~, or -1 when
+        /// that row was dropped. The local observations and, when this
+        /// image already has a posterior, its factor follow the new order.
+        void remapGlobalRows(const std::vector<int>& old_to_new,
+                             const gpr::Observation& global)
+        {
+            const std::vector<int> previous_selected = selected_indices_;
+            const std::size_t direct_before = direct_indices_.size();
+            auto rewrite = [&old_to_new](std::vector<int>& indices) {
+                std::vector<int> next;
+                next.reserve(indices.size());
+                for (const int old_index: indices) {
+                    if (old_index < 0 || static_cast<std::size_t>(old_index) >=
+                                             old_to_new.size())
+                        continue;
+                    const int mapped =
+                        old_to_new[static_cast<std::size_t>(old_index)];
+                    if (mapped >= 0) next.push_back(mapped);
+                }
+                indices.swap(next);
+            };
+            rewrite(selected_indices_);
+            rewrite(direct_indices_);
+            if (direct_indices_.size() < direct_before) {
+                const int removed =
+                    static_cast<int>(direct_before - direct_indices_.size());
+                direct_observation_count_ =
+                    std::max(0, direct_observation_count_ - removed);
+            }
+            if (selected_indices_ == previous_selected) return;
+            gpr::Observation local;
+            for (const int row: selected_indices_) {
+                if (row < 0 || row >= global.R.rows()) continue;
+                const double energy =
+                    row < global.E.rows() ? global.E(row, 0) : 0.0;
+                Eigen::VectorXd gradient(global.R.cols());
+                if (row < global.G.rows())
+                    gradient = global.G.row(row).transpose();
+                else
+                    gradient.setZero();
+                detail::appendObservationRow(
+                    local, global.R.row(row).transpose(), energy, gradient);
+            }
+            observations_ = std::move(local);
+            recordObservationMutation();
+            if (gp_ && observations_.R.rows() > 0 && gp_->hasBeenOptimized()) {
+                const Eigen::VectorXd theta = gp_->packInlaHyperparameters();
+                if (theta.size() > 0) gp_->setParameters(theta);
+                gp_->updateModelWithFullData(observations_);
             }
         }
 
@@ -1336,6 +1390,92 @@ struct ActiveLearningSession {
                                      1);
     }
 
+    /// Rows of ~training_obs~ were replaced outside append and prune.
+    /// The fitted factor no longer matches, so the next refit rebuilds it.
+    void noteExternalTrainingEdit() noexcept
+    {
+        recordTrainingMutation();
+    }
+
+    void markCurrentTrainingRevisionRetainedByPolicy(
+        const policy::TrainingPolicy* policy) noexcept
+    {
+        policy_retained_owner_ = policy;
+        policy_retained_training_revision_ = training_revision_;
+    }
+
+    /// Apply ~policy.retain_training_rows~. An identity list does nothing.
+    /// Any other list rebuilds the training set, the multiplicity, every
+    /// image index map, and the factor at the current hyperparameters.
+    /// The fitted revision is left alone: theta was not re-optimised.
+    bool retainTrainingRowsForPolicy(const policy::TrainingPolicy& policy)
+    {
+        const int n = static_cast<int>(training_obs.R.rows());
+        if (n == 0) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
+        std::vector<Eigen::VectorXd> rows;
+        rows.reserve(static_cast<std::size_t>(n));
+        for (Eigen::Index row = 0; row < training_obs.R.rows(); ++row)
+            rows.emplace_back(training_obs.R.row(row).transpose());
+        const std::vector<int> keep =
+            policy::consensusRetainTrainingRows(policy, rows);
+        const std::vector<int> accepted =
+            policy::canonicalizeRetainedIndices(keep, n);
+        if (policy::indexListIsIdentity(accepted, n)) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
+
+        std::vector<int> old_to_new(static_cast<std::size_t>(n), -1);
+        gpr::Observation next;
+        std::vector<int> next_multiplicity;
+        next_multiplicity.reserve(accepted.size());
+        for (std::size_t pos = 0; pos < accepted.size(); ++pos) {
+            const int index = accepted[pos];
+            old_to_new[static_cast<std::size_t>(index)] = static_cast<int>(pos);
+            const Eigen::Index row = index;
+            const double energy =
+                row < training_obs.E.rows() ? training_obs.E(row, 0) : 0.0;
+            Eigen::VectorXd gradient(training_obs.R.cols());
+            if (row < training_obs.G.rows())
+                gradient = training_obs.G.row(row).transpose();
+            else
+                gradient.setZero();
+            detail::appendObservationRow(
+                next, training_obs.R.row(row).transpose(), energy, gradient);
+            const int count =
+                static_cast<std::size_t>(index) < training_multiplicity.size()
+                    ? training_multiplicity[static_cast<std::size_t>(index)]
+                    : 1;
+            next_multiplicity.push_back(count);
+        }
+        if (policy::indexListIsIdentity(accepted, n)) {
+            markCurrentTrainingRevisionRetainedByPolicy(&policy);
+            return false;
+        }
+
+        training_obs = std::move(next);
+        training_multiplicity = std::move(next_multiplicity);
+        for (auto& model: image_models)
+            model.remapGlobalRows(old_to_new, training_obs);
+        recordTrainingMutation();
+        markCurrentTrainingRevisionRetainedByPolicy(&policy);
+        acquired_evidence_nats_ = 0.0;
+        if (training_obs.R.rows() == 0) {
+            gp_model_ready_ = false;
+            kernel_requires_refit_ = true;
+            return true;
+        }
+        if (initialised && gp_model_ready_) {
+            parkActiveModelBeforeSwitch(-1);
+            gp.invalidateTrainingFactorCache();
+            conditionGPOnTrainingData();
+        }
+        return true;
+    }
+
     /// Repeated-observation count per training row (>= 1), aligned
     /// with ~training_obs~ rows.
     std::vector<int> training_multiplicity;
@@ -1476,12 +1616,13 @@ struct ActiveLearningSession {
     /// Append a force-quality observation at the live chain geometry and bind
     /// its certificate to that image and position. The row is durable because
     /// path certificates must survive restart and covariance refresh.
-    void appendCurrentChainObservation(int image_idx,
-                                       const Eigen::VectorXd& positions,
-                                       double energy,
-                                       const Eigen::VectorXd& gradient)
+    void appendCurrentChainObservation(
+        int image_idx, const Eigen::VectorXd& positions, double energy,
+        const Eigen::VectorXd& gradient,
+        ObservationRetention retention =
+            ObservationRetention::RecordAcquisition)
     {
-        appendObservation(image_idx, positions, energy, gradient);
+        appendObservation(image_idx, positions, energy, gradient, retention);
         if (detail::hasPosition(training_obs, positions)) {
             recordCurrentChainCertificate(image_idx, positions, energy,
                                           gradient);
@@ -2390,8 +2531,9 @@ struct ActiveLearningSession {
     }
 
     /// Adaptive pruning: drop training observations whose removal moves
-    /// the posterior energy at every band point by less than the
-    /// likelihood noise. The influence is the exact block downdate
+    /// the posterior energy and every Cartesian force at every band
+    /// point by less than the likelihood noise. The influence is the
+    /// exact block downdate
     /// (see ~GaussianProcessRegression::observationBandInfluence~ and
     /// scripts/derive_adaptive_pruning_influence.py), so the threshold
     /// is a unit comparison against noise rather than a tuned constant:
@@ -2578,8 +2720,59 @@ struct ActiveLearningSession {
     /// ~reinit_seeds~ controls whether ~setHyperparameters~ re-derives
     /// seeds from data statistics (cold) or warm-starts from the
     /// previous fit. See ~GPNEB.cpp~ for the cold/warm rationale.
-    void refitGP(bool reinit_seeds)
+    /// Returns false when a training policy keeps the hyperparameters
+    /// and only the factor is updated.
+    bool refitGP(bool reinit_seeds)
     {
+        bool pruned_now = false;
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr &&
+            (policy_retained_owner_ != policy_context_->policy ||
+             policy_retained_training_revision_ != training_revision_)) {
+            pruned_now = retainTrainingRowsForPolicy(*policy_context_->policy);
+        }
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr) {
+            policy::SearchState state;
+            state.kind = policy_context_->kind;
+            state.iteration = policy_context_->iteration;
+            state.oracle_calls = policy_context_->oracle_calls;
+            state.training_size = static_cast<int>(training_obs.R.rows());
+            state.hyperparameter_refits =
+                policy_context_->hyperparameter_refits;
+            state.engine_would_retrain = true;
+            state.engine_would_rebuild_factor = true;
+            state.gp = &gp;
+            const policy::TrainingPolicy* policy = policy_context_->policy;
+            if (!policy::consensusShouldRetrainHyperparameters(*policy,
+                                                               state)) {
+                const bool rebuild =
+                    policy::consensusShouldRebuildFactor(*policy, state);
+                gp.clearModeRefitHint();
+                if (!initialised) initialise();
+                if (!rebuild && gp_model_ready_ &&
+                    gp.trainingFactorAppendable(training_obs.R.rows())) {
+                    parkActiveModelBeforeSwitch(-1);
+                    gp.updateModelWithFullData(virtual_obs.R.rows() > 0
+                                                   ? composedTrainingObs()
+                                                   : training_obs);
+                    conditioned_training_revision_ = training_revision_;
+                    markActiveModel(-1);
+                } else if (!pruned_now || !gp_model_ready_) {
+                    if (rebuild && gp_model_ready_) {
+                        parkActiveModelBeforeSwitch(-1);
+                        gp.invalidateTrainingFactorCache();
+                    }
+                    conditionGPOnTrainingData();
+                } else if (rebuild && gp_model_ready_) {
+                    // retainTrainingRowsForPolicy already invalidated and
+                    // rebuilt the factor on the pruned rows.
+                }
+                fitted_training_revision_ = training_revision_;
+                conditioned_training_revision_ = training_revision_;
+                kernel_requires_refit_ = false;
+                gp_model_ready_ = training_obs.R.rows() > 0;
+                return false;
+            }
+        }
         if (!initialised) initialise();
         parkActiveModelBeforeSwitch(-1);
         // Coordinate updates retain the other component in the likelihood.
@@ -2639,6 +2832,70 @@ struct ActiveLearningSession {
         kernel_requires_refit_ = false;
         acquired_evidence_nats_ = 0.0;
         markActiveModel(-1);
+        return true;
+    }
+
+    /// RAII guard binding a TrainingPolicy and SearchKind to an
+    /// ActiveLearningSession for the duration of a search phase and
+    /// restoring any enclosing PolicyContext on scope exit.
+    class PolicyScope {
+    public:
+        PolicyScope(ActiveLearningSession* session,
+                    const policy::TrainingPolicy* policy,
+                    policy::SearchKind kind = policy::SearchKind::Neb)
+        {
+            if (session == nullptr || policy == nullptr) return;
+            session_ = session;
+            previous_ = std::move(session_->policy_context_);
+            auto ctx = std::make_shared<policy::PolicyContext>();
+            ctx->policy = policy;
+            ctx->kind = kind;
+            session_->policy_context_ = std::move(ctx);
+        }
+
+        ~PolicyScope() noexcept
+        {
+            if (session_ != nullptr) {
+                session_->policy_context_ = std::move(previous_);
+            }
+        }
+
+        PolicyScope(const PolicyScope&) = delete;
+        PolicyScope& operator=(const PolicyScope&) = delete;
+
+        PolicyScope(PolicyScope&& other) noexcept
+            : session_(other.session_), previous_(std::move(other.previous_))
+        {
+            other.session_ = nullptr;
+        }
+
+        PolicyScope& operator=(PolicyScope&&) = delete;
+
+        void publishProgress(int iteration, int oracle_calls, int refits,
+                             int training_size) noexcept
+        {
+            if (session_ != nullptr) {
+                session_->publishPolicyProgress(iteration, oracle_calls, refits,
+                                                training_size);
+            }
+        }
+
+    private:
+        ActiveLearningSession* session_ = nullptr;
+        std::shared_ptr<policy::PolicyContext> previous_;
+    };
+
+    [[nodiscard]] const policy::PolicyContext* activePolicyContext()
+        const noexcept
+    {
+        return policy_context_.get();
+    }
+
+    void publishPolicyProgress(int iteration, int oracle_calls, int refits,
+                               int training_size) noexcept
+    {
+        policy::publishPolicyProgress(policy_context_.get(), iteration,
+                                      oracle_calls, refits, training_size);
     }
 
     /// A covariance refresh can condition the current theta on new rows, but
@@ -2722,6 +2979,39 @@ struct ActiveLearningSession {
                 growth >= refit_training_revisions_) {
                 refitGP(/*reinit_seeds=*/false);
                 return;
+            }
+        }
+        if (policy_context_ != nullptr && policy_context_->policy != nullptr) {
+            bool pruned_now = false;
+            if (policy_retained_owner_ != policy_context_->policy ||
+                policy_retained_training_revision_ != training_revision_) {
+                pruned_now =
+                    retainTrainingRowsForPolicy(*policy_context_->policy);
+            }
+            if (training_obs.R.rows() == 0) return;
+            policy::SearchState state;
+            state.kind = policy_context_->kind;
+            state.iteration = policy_context_->iteration;
+            state.oracle_calls = policy_context_->oracle_calls;
+            state.training_size = static_cast<int>(training_obs.R.rows());
+            state.hyperparameter_refits =
+                policy_context_->hyperparameter_refits;
+            state.engine_would_retrain = false;
+            state.engine_would_rebuild_factor =
+                !pruned_now &&
+                !gp.trainingFactorAppendable(training_obs.R.rows());
+            state.gp = &gp;
+            const policy::TrainingPolicy* policy = policy_context_->policy;
+            if (policy::consensusShouldRetrainHyperparameters(*policy, state)) {
+                refitGP(/*reinit_seeds=*/false);
+                return;
+            }
+            const bool rebuild =
+                policy::consensusShouldRebuildFactor(*policy, state);
+            if (pruned_now && gp_model_ready_) return;
+            if (rebuild && gp_model_ready_) {
+                parkActiveModelBeforeSwitch(-1);
+                gp.invalidateTrainingFactorCache();
             }
         }
         conditionGPOnTrainingData();
@@ -2903,6 +3193,10 @@ private:
         std::numeric_limits<std::uint64_t>::max();
     std::uint64_t fitted_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t policy_retained_training_revision_ =
+        std::numeric_limits<std::uint64_t>::max();
+    const policy::TrainingPolicy* policy_retained_owner_ = nullptr;
+    std::shared_ptr<policy::PolicyContext> policy_context_;
     mutable std::uint64_t global_surrogate_revision_ = 0;
     mutable std::uint64_t global_surrogate_training_revision_ =
         std::numeric_limits<std::uint64_t>::max();

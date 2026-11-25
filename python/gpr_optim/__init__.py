@@ -103,6 +103,14 @@ try:
         AcquisitionType,
         BandEngineKind,
         BayesianModelAveraging,
+        BayesianQuadrature,
+        BQConfig,
+        BQBasis,
+        BQHyperMode,
+        BQIntegralReport,
+        BQKernel,
+        BQMeasure,
+        BQUncertainty,
         BMAPrediction,
         ConvergenceNorm,
         DebugLevels,
@@ -135,6 +143,7 @@ try:
         PriorSqrtt,
         PriorT,
         PriorUnif,
+        RgpotGPSurface,
         UncertaintyMode,
         _validate_parameters,
         abi_report,
@@ -144,6 +153,8 @@ try:
         check_abi,
         check_model_package,
         gp_minimize,
+        PolicyCandidate,
+        PolicyState,
         initialize_atoms_config,
         linalg_mode,
         mpi_initialized,
@@ -153,6 +164,7 @@ try:
         neb_idpp_path,
         neb_linear_path,
         neb_request_index_certificate,
+        neb_request_sidpp,
         neb_search_gp_potential,
         neb_search_local,
         neb_search_local_potential,
@@ -196,11 +208,24 @@ try:
         neb_oracle_from_calculator,
         path_matrix_from_images,
     )
+    from gpr_optim.policy import (
+        DefaultPolicy,
+        DistanceDedupPolicy,
+        FreezeHyperparametersPolicy,
+        SizeCapPolicy,
+        VarianceThresholdPolicy,
+    )
     from gpr_optim.session import GPNEBSession, map_acquisition
 
     # Public class-based API
     from gpr_optim.surrogate import Surrogate
-    from gpr_optim.gp import GaussianProcess, Prediction
+    from gpr_optim.gp import (
+        FitDiagnostics,
+        GaussianProcess,
+        NoiseReport,
+        Prediction,
+        TrainingSet,
+    )
     from gpr_optim.neb import GPNEB, GPLocalBand, search_local, search_periodic
     from gpr_optim.dimer import GPDimer
 
@@ -243,6 +268,9 @@ __all__ = [
     "status_name",
     # New class-based API (preferred)
     "GaussianProcess",
+    "TrainingSet",
+    "NoiseReport",
+    "FitDiagnostics",
     "Prediction",
     "GPDimer",
     "GPLocalBand",
@@ -262,6 +290,14 @@ __all__ = [
     "AcquisitionType",
     "BandEngineKind",
     "BayesianModelAveraging",
+    "BayesianQuadrature",
+    "BQConfig",
+    "BQBasis",
+    "BQHyperMode",
+    "BQIntegralReport",
+    "BQKernel",
+    "BQMeasure",
+    "BQUncertainty",
     "BMAPrediction",
     "DebugLevels",
     "DistanceMetricType",
@@ -280,7 +316,15 @@ __all__ = [
     "PeriodicBandConfig",
     "PeriodicBandInitial",
     "gp_minimize",
+    "DefaultPolicy",
+    "DistanceDedupPolicy",
+    "FreezeHyperparametersPolicy",
+    "PolicyCandidate",
+    "PolicyState",
+    "SizeCapPolicy",
+    "VarianceThresholdPolicy",
     "neb_request_index_certificate",
+    "neb_request_sidpp",
     "neb_search_potential",
     "neb_search_gp_potential",
     "neb_search_local",
@@ -304,6 +348,7 @@ __all__ = [
     "PriorSqrtt",
     "PriorT",
     "PriorUnif",
+    "RgpotGPSurface",
     "StudentTProcessRegression",
     "UncertaintyMode",
     # NEB path steps (nanobind; pyeonclient-style)

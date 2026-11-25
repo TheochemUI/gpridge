@@ -55,9 +55,26 @@ if get_option('use_capnp')
 endif
 gpr_optim_extra_sources = []
 gpr_optim_link_with = []
+# Static libraries whose every object belongs to the shared library, also
+# those no other object of it refers to.
+gpr_optim_link_whole = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
+
+c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpr_optim_c.h'
+c_abi_major = ''
+c_abi_minor = ''
+foreach line : fs.read(c_abi_header).split('\n')
+    if line.startswith('#define GPR_C_ABI_MAJOR ')
+        c_abi_major = line.split(' ')[2].strip()
+    elif line.startswith('#define GPR_C_ABI_MINOR ')
+        c_abi_minor = line.split(' ')[2].strip()
+    endif
+endforeach
+if c_abi_major == '' or c_abi_minor == ''
+    error('cannot derive the C ABI version from ' + c_abi_header)
+endif
 
 if get_option('enzyme') == 'auto'
     enzyme_dep = dependency('enzyme', required: false)
@@ -81,9 +98,6 @@ endif
 if get_option('with_fuzzers')
     if not get_option('with_tests')
         error('with_fuzzers=true requires with_tests=true')
-    endif
-    if not get_option('use_capnp')
-        error('with_fuzzers=true requires use_capnp=true')
     endif
     if cpp_compiler.get_id() != 'clang'
         error('with_fuzzers=true requires Clang, which provides libFuzzer')
@@ -202,9 +216,17 @@ eigen = dependency(
 )
 if eigen.found()
     eigen_dep = eigen
+    # A system Eigen3 is already on the consumer's include path.
+    eigen_consumer_cflags = ''
+    eigen_consumer_include = ''
 else
     eigen_proj = subproject('eigen')
     eigen_dep = eigen_proj.get_variable('eigen_dep')
+    # The wrap installs headers under includedir/eigen3. Consumers of the
+    # public C++ headers include <Eigen/Dense>, so the .pc file and the
+    # CMake package have to name that directory. A system Eigen3 does not.
+    eigen_consumer_cflags = '-I${includedir}/eigen3'
+    eigen_consumer_include = 'eigen3'
 endif
 
 gpr_optim_deps += eigen_dep
@@ -256,6 +278,11 @@ linkcell_dep = dependency(
         'with_tests=false',
         'with_examples=false',
         'with_gpulite=disabled',
+        # The fused k-nearest region links the compiler OpenMP runtime.
+        # Pass this project's switch so a use_openmp=false build does not
+        # inherit -fopenmp from libgomp. The oracle flag is a different
+        # carve-out and does not turn this region on.
+        'use_openmp=' + (get_option('use_openmp') ? 'true' : 'false'),
     ],
 )
 gpr_optim_deps += linkcell_dep
@@ -284,6 +311,14 @@ if torch_in_process
         # OpenBLAS). That is the shared-DSO interpose path again.
         _ob_search_dirs += [env_libdir]
     else
+        # An EasyBuild toolchain names its OpenBLAS installation; its static
+        # archive is the one to take before any host copy.
+        _eb_openblas = run_command(
+            'printenv', 'EBROOTOPENBLAS', check: false,
+        ).stdout().strip()
+        if _eb_openblas != ''
+            _ob_search_dirs += [_eb_openblas / 'lib', _eb_openblas / 'lib64']
+        endif
         _ob_search_dirs += [
             '/usr/lib',
             '/usr/lib64',
@@ -441,10 +476,46 @@ elif linalg_backend == 'kokkos'
         )
     endforeach
     kokkos_devices = kokkos_dep.get_variable(cmake: 'Kokkos_DEVICES').split(';')
+    # The execution and memory kinds the backend traits report. Kokkos picks
+    # its default execution space in this order: a device space, then the host
+    # thread spaces, then Serial.
+    if 'OPENMPTARGET' in kokkos_devices or 'OPENACC' in kokkos_devices
+        error('The Kokkos backend does not support OpenMPTarget or OpenACC')
+    endif
+    kokkos_execution = 'Serial'
+    kokkos_memory = 'Host'
+    if 'CUDA' in kokkos_devices
+        kokkos_execution = 'Cuda'
+        kokkos_memory = 'CudaDevice'
+    elif 'HIP' in kokkos_devices
+        kokkos_execution = 'Hip'
+        kokkos_memory = 'HipDevice'
+    elif 'SYCL' in kokkos_devices
+        kokkos_execution = 'Sycl'
+        kokkos_memory = 'SyclDevice'
+    elif 'OPENMP' in kokkos_devices or 'THREADS' in kokkos_devices or 'HPX' in kokkos_devices
+        kokkos_execution = 'HostThreads'
+    endif
+    gpr_optim_args += [
+        '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+        '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
+    ]
     kokkos_tpls = kokkos_kernels_dep.get_variable(
         cmake: 'KokkosKernels_TPLS',
         default_value: '',
     ).split(';')
+    # Kokkos Kernels 5.1 does not export KokkosKernels_TPLS. Its installed
+    # configuration header names the same libraries, so a vendor BLAS that
+    # the variable does not list is looked up there.
+    foreach vendor_blas : ['CUBLAS', 'ROCBLAS']
+        if vendor_blas not in kokkos_tpls and cpp_compiler.has_header_symbol(
+            'KokkosKernels_config.h',
+            'KOKKOSKERNELS_ENABLE_TPL_' + vendor_blas,
+            dependencies: kokkos_kernels_dep.partial_dependency(includes: true),
+        )
+            kokkos_tpls += vendor_blas
+        endif
+    endforeach
     kokkos_cuda = 'CUDA' in kokkos_devices
     foreach device : ['CUDA', 'HIP', 'SYCL']
         if device in kokkos_devices
@@ -459,8 +530,14 @@ elif linalg_backend == 'kokkos'
                         'The Kokkos CUDA installation must export one CUDA architecture',
                     )
                 endif
+                # Every device unit includes KokkosBackend.h, which takes the
+                # execution and memory kinds from the build: the library, its
+                # tests and the benchmarks alike.
                 gpr_optim_cuda_args += [
                     '-std=c++20',
+                    '-DGPR_LINALG_KOKKOS',
+                    '-DGPR_KOKKOS_EXECUTION_KIND=' + kokkos_execution,
+                    '-DGPR_KOKKOS_MEMORY_KIND=' + kokkos_memory,
                     '-DEIGEN_NO_CUDA',
                     '-DEIGEN_NO_HIP',
                     '--extended-lambda',
@@ -470,6 +547,14 @@ elif linalg_backend == 'kokkos'
                 ]
                 if simd_baseline != '' and simd_arg in gpr_optim_args
                     gpr_optim_cuda_args += ['-Xcompiler=' + simd_arg]
+                endif
+                # A Kokkos installation with both OpenMP and CUDA refuses a
+                # translation unit compiled without OpenMP. Its CMake target
+                # carries the flag in a generator expression Meson does not
+                # evaluate, so the device units name it and link the runtime.
+                if 'OPENMP' in kokkos_devices
+                    gpr_optim_cuda_args += ['-Xcompiler=-fopenmp']
+                    kokkos_deps += dependency('openmp', language: 'cpp')
                 endif
                 kokkos_deps += dependency(
                     'CUDAToolkit',
@@ -522,11 +607,13 @@ elif linalg_backend == 'kokkos'
             ],
             dependencies: [eigen_dep] + kokkos_full_deps + kokkos_deps,
             include_directories: gpr_optim_incdirs,
-            cuda_args: gpr_optim_cuda_args + ['-DGPR_LINALG_KOKKOS'],
+            cuda_args: gpr_optim_cuda_args,
             pic: true,
             install: false,
         )
-        gpr_optim_link_with += kokkos_backend
+        # The environment assembly in this archive is called only by its
+        # test, so a plain link would leave it out of the shared library.
+        gpr_optim_link_whole += kokkos_backend
     else
         gpr_optim_extra_sources += files(
             'gpr/linalg/KokkosBackend.cpp',
@@ -664,6 +751,7 @@ if get_option('gp_predict_via_pcg')
 endif
 
 gpr_optim_sources = files(
+    'gpr/bo/BayesianQuadrature.cpp',
     'gpr/quantum/GaussianSegments.cpp',
     'gpr/quantum/ArcTailNewton.cpp',
     'gpr/quantum/ArcTailOptimizer.cpp',
@@ -1187,9 +1275,9 @@ rgmin_opt = get_option('use_rgmin')
 if not rgmin_opt.disabled()
     rgmin_dep = dependency('rgmin', required: rgmin_opt.enabled())
     if rgmin_dep.found()
-        # The C ABI gpr_optim calls: major 1, minor 28 or newer (28 makes
-        # rgmin_solver_rebase reset the step scale and the acceptance
-        # window). Keep in step with GPR_RGMIN_ABI_* in gpr/ml/RgminAbi.h.
+        # The C ABI gpr_optim calls: major 1, minor 43 or newer (43 adds
+        # rgmin_lbfgs_pairs_push_rho). Keep in step with GPR_RGMIN_ABI_*
+        # in gpr/ml/RgminAbi.h.
         # The header is read through the dependency: its own include
         # directories for the subproject, the dependency for an installed
         # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
@@ -1217,7 +1305,7 @@ if not rgmin_opt.disabled()
                     'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
                 )
                 rgmin_abi_major = '1'
-                rgmin_abi_minor = '28'
+                rgmin_abi_minor = '43'
             endif
         else
             rgmin_abi_major = rgmin_cpp.get_define(
@@ -1231,9 +1319,9 @@ if not rgmin_opt.disabled()
                 dependencies: rgmin_dep,
             )
         endif
-        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 28
+        if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 43
             error(
-                'rgmin C ABI 1.28 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
+                'rgmin C ABI 1.43 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
                     rgmin_abi_major,
                     rgmin_abi_minor,
                 ),
@@ -1333,11 +1421,14 @@ if get_option('use_rgpot_mopac')
     # Frontend is rgpot::MOPACPot (dlopen libmopacc.so). No in-tree engine.
     gpr_optim_args += ['-DGPRN_HAS_MOPAC']
 endif
-if get_option('use_rgpot_metatomic') or get_option('use_rgpot_uma')
-    # potlib emits -DRGPOT_HAS_UMA from inside its metatomic branch, so UmaPot
-    # rides on with_metatomic. Naming the UMA switch separately keeps
-    # --potential uma discoverable from the build options.
+if get_option('use_rgpot_metatomic')
+    # The metatomic engine needs torch and the metatensor and metatomic
+    # packages of a Python environment; it brings the UMA engine with it.
     _rgpot_opts += ['with_metatomic=true']
+elif get_option('use_rgpot_uma')
+    # The UMA engine alone needs torch only, which may be a libtorch tree
+    # named by RGPOT_TORCH_ROOT: a stack with no Python torch can build it.
+    _rgpot_opts += ['with_uma=true']
 endif
 if get_option('use_rgpot_uma')
     # libuma_engine.so (generic engine ABI, capnp UmaParams config) needs
@@ -1370,6 +1461,20 @@ if get_option('use_rgpot_nwchem')
         )
     endif
 endif
+# A static rgpot archive propagates every dependency of its cell-walk
+# objects, so -fopenmp reaches consumers even through rgpot_dep_no_openmp.
+# Without an OpenMP request rgpot compiles those regions only into a shared
+# librgpot, which keeps the internal walk and exports the dependency
+# without that one edge. rgpot reads its own default_library, so
+# -Drgpot:default_library=static stays serial under a shared top level.
+_rgpot_opts += [
+    'use_openmp=' + (
+        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'shared'
+    ),
+]
+rgpot_engine_abi_stamp_source = files(
+    'gpr/potentials/RgpotEngineAbiStamp.cc',
+)
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
 # A call site for a PotentialConfig arm is compiled only when that arm's
@@ -1444,6 +1549,24 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+# rgpot_dep carries -fopenmp from the cell-walk OpenMP dependency. The
+# umbrella library links that runtime itself. When this project is not
+# using OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which
+# keeps every non-OpenMP link argument. A missing variable is a configure
+# error. Do not fall back to link_args: false, which would also drop the
+# fast-list archive, -ldl, -pthread and the Fortran runtime, and do not
+# keep link_args from the OpenMP-bearing dependency.
+if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
+    rgpot_dep = declare_dependency(
+        dependencies: rgpot_proj.get_variable('rgpot_dep_no_openmp').partial_dependency(
+            compile_args: false,
+            includes: true,
+            link_args: true,
+            links: true,
+        ),
+        compile_args: rgpot_proj.get_variable('_args'),
+    )
+endif
 if get_option('do_install')
     # rgpot-lj and the engines under engines/<name>/ are installed by
     # scripts/install_built_engines.py, and only when the build produced
@@ -1521,6 +1644,10 @@ if rgpot_proj.get_variable('has_metatomic')
         rgpot_proj.get_variable('mts_dep'),
         rgpot_proj.get_variable('mta_dep'),
     ]
+elif rgpot_proj.get_variable('has_uma')
+    # The UMA oracle alone: the registry still sets torch's thread counts, so
+    # the library links torch itself, without the metatomic libraries.
+    gpr_optim_deps += [rgpot_proj.get_variable('torch_dep')]
 endif
 # The CPMD oracle dlopens this plugin. It is the rgpot engine ABI in front of
 # CPMDPot, which itself dlopens libcpmdc.so. A build without Cap'n Proto cannot
@@ -1535,7 +1662,10 @@ cpmd_engine_lib = disabler()
 if get_option('use_capnp')
     cpmd_engine_lib = shared_library(
         'cpmd_engine',
-        'gpr/potentials/CpmdEngineAbi.cc',
+        [
+            'gpr/potentials/CpmdEngineAbi.cc',
+            rgpot_engine_abi_stamp_source,
+        ],
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
         install: false,
@@ -1560,7 +1690,10 @@ if get_option('use_capnp') and 'CP2K' in _rgpot_schema_arms and fs.is_file(
 ) and _rgpot_has_cp2k
     cp2k_engine_lib = shared_library(
         'cp2k_engine',
-        'gpr/potentials/Cp2kEngineAbi.cc',
+        [
+            'gpr/potentials/Cp2kEngineAbi.cc',
+            rgpot_engine_abi_stamp_source,
+        ],
         dependencies: rgpot_dep,
         cpp_args: gpr_optim_args,
         install: false,
@@ -1588,7 +1721,10 @@ lammps_engine_lib = disabler()
 if build_lammps_engine
     lammps_engine_lib = shared_library(
         'lammps_engine',
-        'gpr/potentials/LammpsEngineAbi.cc',
+        [
+            'gpr/potentials/LammpsEngineAbi.cc',
+            rgpot_engine_abi_stamp_source,
+        ],
         dependencies: [
             rgpot_dep,
             declare_dependency(link_args: ['-ldl']),
@@ -1703,7 +1839,7 @@ libgpr_optim = library(
     cpp_args: gpr_optim_args,
     cuda_args: gpr_optim_cuda_args,
     link_with: gpr_optim_link_with,
-    link_whole: core_math_project.get_variable('core_math_lib'),
+    link_whole: [core_math_project.get_variable('core_math_lib')] + gpr_optim_link_whole,
     link_language: 'cpp',
     link_depends: openblas_uma_link_depends,
     build_rpath: env_libdir,
@@ -1804,7 +1940,7 @@ gpr_engine_deps = gpr_optim_deps
 
 libgpr_engine = shared_library(
     'gpr_engine',
-    files('gpr/potentials/GprEngineAbi.cpp'),
+    files('gpr/potentials/GprEngineAbi.cpp') + rgpot_engine_abi_stamp_source,
     dependencies: gpr_engine_deps,
     cpp_args: gpr_optim_args,
     build_rpath: env_libdir,
@@ -1816,6 +1952,13 @@ libgpr_engine = shared_library(
     install: get_option('do_install') or gpr_wheel_libs,
     install_dir: gpr_wheel_libdir,
 )
+
+engine_abi_stamp_libraries = [libgpr_engine]
+foreach engine : [cpmd_engine_lib, cp2k_engine_lib, lammps_engine_lib]
+    if not is_disabler(engine)
+        engine_abi_stamp_libraries += engine
+    endif
+endforeach
 
 if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
     test(
@@ -2151,6 +2294,8 @@ if build_drivers
             rgpot_proj.get_variable('mts_dep'),
             rgpot_proj.get_variable('mta_dep'),
         ]
+    elif rgpot_proj.get_variable('has_uma')
+        gprd_extra_deps += [rgpot_proj.get_variable('torch_dep')]
     endif
     if get_option('use_capnp')
         gprd_extra_deps += [capnp_rpc_dep]
@@ -2232,10 +2377,11 @@ if get_option('do_install')
             get_option('b_sanitize'),
             '--requires=' + minimage_pc_requires,
             '--extra-libs=' + minimage_pc_libs,
+            '--extra-cflags=' + eigen_consumer_cflags,
             '--variable',
-            'c_abi_major=1',
+            'c_abi_major=' + c_abi_major,
             '--variable',
-            'c_abi_minor=15',
+            'c_abi_minor=' + c_abi_minor,
             '--variable',
             'homepage_url=https://theochemui.github.io/gpridge/',
             '--variable',
@@ -2270,13 +2416,14 @@ if get_option('do_install')
             '--version',
             meson.project_version(),
             '--abi-major',
-            '1',
+            c_abi_major,
             '--abi-minor',
-            '15',
+            c_abi_minor,
             '--sanitize',
             get_option('b_sanitize'),
             '--cxx-runtime',
             host_machine.system() == 'darwin' ? 'c++' : 'stdc++',
+            '--eigen-include=' + eigen_consumer_include,
             '--config',
             '@OUTPUT0@',
             '--version-file',
@@ -2287,6 +2434,12 @@ if get_option('do_install')
         build_by_default: true,
     )
 endif
+
+# libquadmath is linked only for targets that call it. __float128
+# arithmetic is a compiler builtin and is not on this list. The
+# introspection test reads the same names and rejects every other
+# -lquadmath, including the old name-comparison hits.
+quadmath_link_targets = []
 
 if get_option('with_tests')
     subdir('tests')
@@ -2496,6 +2649,24 @@ if get_option('with_tests')
                 timeout: 60,
             )
         endif
+        capi_shutdown_probe = shared_library(
+            'capi_shutdown_probe',
+            'tests/gpr/CapiShutdownProbe.cpp',
+            install: false,
+            dependencies: [gpr_optim_dep],
+            link_with: [libgpr_optim],
+        )
+        test(
+            'test_capi_shutdown',
+            find_program('python3'),
+            args: [
+                meson.project_source_root() / 'tests/gpr/capi_shutdown.py',
+                '--probe',
+                capi_shutdown_probe,
+            ],
+            env: shutdown_env,
+            timeout: 60,
+        )
         # Every shell, C, C++, Fortran and Rust block of the documentation
         # (org pages, README, Markdown pages) runs as written against this
         # build, and every output listing is checked against what the block
@@ -2529,6 +2700,64 @@ if get_option('with_tests')
                 timeout: 900,
             )
         endforeach
+        training_policy_doc = (
+            meson.project_source_root() / 'docs/orgmode/howto/training_policy.org'
+        )
+        doc_py_runner = (
+            meson.project_source_root() / 'scripts/run_python_with_build_package.py'
+        )
+        if get_option('with_python')
+            test(
+                'docs_example_docs_orgmode_howto_training_policy_org',
+                py,
+                args: [
+                    doc_py_runner,
+                    '--build-dir',
+                    meson.project_build_root(),
+                    '--source-dir',
+                    meson.project_source_root(),
+                    '--require-extension',
+                    '--',
+                    '@PYTHON@',
+                    doc_runner,
+                    training_policy_doc,
+                    '--strict',
+                    '--python',
+                    '@PYTHON@',
+                    '--build-dir',
+                    meson.project_build_root(),
+                ],
+                env: test_env,
+                depends: [gprn, gprd, libgpr_optim, gpr_py_core],
+                suite: 'docs',
+                timeout: 300,
+            )
+        else
+            test(
+                'docs_example_docs_orgmode_howto_training_policy_org',
+                find_program('python3'),
+                args: [
+                    doc_py_runner,
+                    '--build-dir',
+                    meson.project_build_root(),
+                    '--source-dir',
+                    meson.project_source_root(),
+                    '--',
+                    '@PYTHON@',
+                    doc_runner,
+                    training_policy_doc,
+                    '--strict',
+                    '--python',
+                    '@PYTHON@',
+                    '--build-dir',
+                    meson.project_build_root(),
+                ],
+                env: test_env,
+                depends: [gprn, gprd, libgpr_optim],
+                suite: 'docs',
+                timeout: 300,
+            )
+        endif
         test(
             'docs_example_lint',
             find_program('python3'),
@@ -2539,6 +2768,29 @@ if get_option('with_tests')
             'docs_example_coverage',
             find_program('python3'),
             args: [doc_runner, '--coverage'],
+            suite: 'docs',
+        )
+        # Every C function has a row in the reference tables and a
+        # documentation comment in the header.
+        c_reference_check = meson.project_source_root() / 'scripts/check_c_api_reference.py'
+        test(
+            'docs_c_api_reference',
+            find_program('python3'),
+            args: [c_reference_check],
+            suite: 'docs',
+        )
+        test(
+            'docs_c_api_reference_self_test',
+            find_program('python3'),
+            args: [c_reference_check, '--self-test'],
+            suite: 'docs',
+        )
+        # Every gpr_bq_* function is called by a test in C and in each
+        # binding that wraps it.
+        test(
+            'bq_api_test_coverage',
+            find_program('python3'),
+            args: [meson.project_source_root() / 'scripts/check_bq_test_coverage.py'],
             suite: 'docs',
         )
     endif
@@ -2657,6 +2909,8 @@ if get_option('do_install')
             'ProblemSetUp.inl',
         ],
         'gpr/bo': [
+            'BayesianQuadrature.h',
+            'BayesianQuadratureMoments.h',
             'ExpectedImprovement.h',
             'ParameterSearch.h',
             'ScalarGaussianProcess.h',
@@ -2673,7 +2927,6 @@ if get_option('do_install')
             'ConstrainedChartCovariance.h',
             'EnvironmentGpuApi.h',
             'EnvironmentKernelWork.h',
-            'EnvironmentKokkosAssembly.h',
             'FeatomicEnvironmentDescriptor.h',
             'GaussianEnvironmentWeights.h',
             'GeodesicHeatEnergyForceKernel.h',
@@ -2704,6 +2957,7 @@ if get_option('do_install')
             'CovarianceEquilibration.h',
             'CusolverBackend.h',
             'DenseFactorOperations.h',
+            'DenseFactorTrace.h',
             'DenseLLTInverse.h',
             'DistributedState.h',
             'EigenBackend.h',
@@ -2755,6 +3009,7 @@ if get_option('do_install')
             'MapObjective.h',
             'MapPriorBarrier.h',
             'ModeRefitPolicy.h',
+            'NlmlCurvature.h',
             'ObservationAcquisition.h',
             'ParamOpt.h',
             'PermutationUtils.h',
@@ -2810,6 +3065,9 @@ if get_option('do_install')
             'SketchedHessianH0.h',
             'StencilIndex.h',
         ],
+        'gpr/policy': [
+            'TrainingPolicy.h',
+        ],
         'gpr/potentials': [
             'ActiveGP.h',
             'ActiveGPPotential.h',
@@ -2853,5 +3111,14 @@ if get_option('do_install')
         endforeach
         install_headers(_paths, subdir: subdir)
     endforeach
+    # EnvironmentKokkosAssembly.h errors without GPR_LINALG_KOKKOS, so only a
+    # Kokkos build installs it. It sits outside _impl_headers because
+    # scripts/check_install_closure.py reads that dict as a literal.
+    if linalg_backend == 'kokkos'
+        install_headers(
+            'gpr/covariance_functions/EnvironmentKokkosAssembly.h',
+            subdir: 'gpr/covariance_functions',
+        )
+    endif
 
 endif

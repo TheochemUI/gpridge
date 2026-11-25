@@ -74,6 +74,61 @@ TEST(GprMeanPotentialTest, ForceMatchesDispatchedPotential)
     EXPECT_NEAR(var[0], gate(0), 1e-9);
 }
 
+TEST(GprMeanPotentialTest, ImplementsRgpotPotentialBase)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    pot::GprMeanPotential surface(model);
+    rgpot::PotentialBase& rgpot_surface = surface;
+
+    rgpot::types::AtomMatrix positions(2, 3);
+    for (int i = 0; i < 6; ++i)
+        positions.data()[i] = train.R(0, i);
+    const std::vector<int> atomic_numbers{29, 1};
+    const std::array<std::array<double, 3>, 3> box{};
+    const std::array<double, 9> box_flat{};
+    const auto [energy, forces, variance] =
+        rgpot_surface(positions, atomic_numbers, box);
+
+    std::vector<double> direct_forces(6);
+    double direct_energy = 0.0;
+    double direct_variance = 0.0;
+    surface.force(2, train.R.row(0).data(), atomic_numbers.data(),
+                  direct_forces.data(), &direct_energy, &direct_variance,
+                  box_flat.data());
+    EXPECT_DOUBLE_EQ(energy, direct_energy);
+    EXPECT_DOUBLE_EQ(variance, direct_variance);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_DOUBLE_EQ(forces.data()[i], direct_forces[i]);
+}
+
+TEST(GprMeanPotentialTest, ExposesRgpotAnalyticHessianAction)
+{
+    gpr::GaussianProcessRegression model;
+    const gpr::Observation train = twoPoint();
+    fitCholesky(model, train);
+    pot::GprMeanPotential surface(model);
+    const std::vector<int> atomic_numbers{29, 1};
+    const std::array<double, 9> box{};
+    const std::array<double, 6> direction{1.0, -2.0, 3.0, -4.0, 5.0, -6.0};
+    std::array<double, 6> action{};
+    const Eigen::RowVectorXd positions = train.R.row(0);
+    const rgpot::ForceInput input{.nAtoms = 2,
+                                  .pos = positions.data(),
+                                  .atmnrs = atomic_numbers.data(),
+                                  .box = box.data()};
+
+    surface.hessianVectorImpl(input, direction.data(), action.data());
+    Eigen::VectorXd expected;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(
+        positions, Eigen::Map<const Eigen::VectorXd>(direction.data(), 6),
+        expected));
+    ASSERT_EQ(expected.size(), 6);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_DOUBLE_EQ(action[static_cast<std::size_t>(i)], expected(i));
+}
+
 TEST(GprMeanPotentialTest, ForceBatchMatchesTwoSequentialForces)
 {
     gpr::GaussianProcessRegression model;

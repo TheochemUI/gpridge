@@ -126,32 +126,99 @@ int main()
             check(analytic.hessian(q, matrix));
             check(finite_difference.hessian(q, finite_matrix));
             check(coarse_difference.hessian(q, coarse_matrix));
-            const double richardson_error =
-                (finite_matrix - coarse_matrix).norm() / 3.0;
-            const double optimal_step_error =
-                std::pow(std::numeric_limits<double>::epsilon(), 2.0 / 3.0) *
-                std::max(1.0, finite_matrix.norm());
-            const double derivative_tolerance =
-                kFiniteDifferenceSafety *
-                (richardson_error + optimal_step_error);
-            const double largestError = (matrix - finite_matrix).norm();
+            V force_at_q;
+            check(force(q, force_at_q));
+            const double eps = std::numeric_limits<double>::epsilon();
+            const auto min_hessian_step = [&](const V& point) {
+                double step = derivatives::finiteDifferenceCoordinateStep(
+                    point, 0, fine_options);
+                for (Eigen::Index col = 1; col < point.size(); ++col) {
+                    step = std::min(step,
+                                    derivatives::finiteDifferenceCoordinateStep(
+                                        point, col, fine_options));
+                }
+                return step;
+            };
+            const auto richardson_hessian_tolerance =
+                [&](const M& fine, const M& coarse, double force_norm,
+                    const V& point) {
+                    const double richardson_error =
+                        (fine - coarse).stableNorm() / 3.0;
+                    const double roundoff_floor =
+                        eps * force_norm / min_hessian_step(point);
+                    return kFiniteDifferenceSafety *
+                           (richardson_error + roundoff_floor);
+                };
+            const double derivative_tolerance = richardson_hessian_tolerance(
+                finite_matrix, coarse_matrix, force_at_q.stableNorm(), q);
+            const double min_column_step = min_hessian_step(q);
+            const double large_force_norm =
+                matrix.stableNorm() /
+                (fine_options.relativeStep * fine_options.relativeStep);
+            check(richardson_hessian_tolerance(finite_matrix, finite_matrix,
+                                               large_force_norm, q) >=
+                  eps * large_force_norm / min_column_step);
+            const M tiny_hessian = eps * matrix;
+            check(richardson_hessian_tolerance(tiny_hessian, tiny_hessian, eps,
+                                               V::Ones(q.size())) <
+                  tiny_hessian.stableNorm());
+            const double largestError = (matrix - finite_matrix).stableNorm();
             check(largestError <= derivative_tolerance);
-            check(matrix.norm() >
-                  std::sqrt(std::numeric_limits<double>::epsilon()));
-            check((matrix - matrix.transpose()).norm() <= derivative_tolerance);
+            double secant_curvature = 0.0;
+            for (std::size_t j = 1; j < points.size(); ++j) {
+                const double span = (points[j] - points[0]).stableNorm();
+                if (span > 0.0) {
+                    secant_curvature =
+                        std::max(secant_curvature,
+                                 (measured[j].gradient - measured[0].gradient)
+                                         .stableNorm() /
+                                     span);
+                }
+            }
+            const auto has_curvature_scale = [&](const M& candidate) {
+                return candidate.stableNorm() >
+                       std::sqrt(std::sqrt(eps)) * secant_curvature;
+            };
+            const auto is_analytic_symmetric = [&](const M& candidate) {
+                return (candidate - candidate.transpose()).stableNorm() <=
+                       kAlgebraSafety * eps * candidate.stableNorm();
+            };
+            check(has_curvature_scale(matrix));
+            const double collapsed_norm =
+                std::sqrt(std::sqrt(eps) * std::cbrt(eps)) * secant_curvature;
+            check(!has_curvature_scale((collapsed_norm / matrix.stableNorm()) *
+                                       matrix));
+            check(is_analytic_symmetric(matrix));
+            M skew_perturbed = matrix;
+            skew_perturbed(0, 1) += 0.25 * derivative_tolerance;
+            skew_perturbed(1, 0) -= 0.25 * derivative_tolerance;
+            check(!is_analytic_symmetric(skew_perturbed));
+            check((finite_matrix - finite_matrix.transpose()).stableNorm() <=
+                  std::min(2.0 * derivative_tolerance,
+                           std::cbrt(eps) * matrix.stableNorm()));
             const V direction = V::LinSpaced(6, .2, 1.3);
-            V first, finite_action, doubled, zero;
+            V first, finite_action, coarse_action, doubled, zero;
             check(analytic.hessianVector(q, direction, first));
+            check((matrix * direction - first).stableNorm() <=
+                  kAlgebraSafety * eps * matrix.stableNorm() *
+                      direction.stableNorm());
             check(finite_difference.hessianVector(q, direction, finite_action));
-            check((first - finite_action).norm() <=
-                  derivative_tolerance * direction.norm());
+            check(coarse_difference.hessianVector(q, direction, coarse_action));
+            const double direction_step =
+                derivatives::finiteDifferenceDirectionStep(q, direction,
+                                                           fine_options);
+            const double action_tolerance =
+                kFiniteDifferenceSafety *
+                ((finite_action - coarse_action).stableNorm() / 3.0 +
+                 (eps * force_at_q.stableNorm() / direction_step) *
+                     direction.stableNorm());
+            check((first - finite_action).stableNorm() <= action_tolerance);
             check(analytic.hessianVector(q, 2 * direction, doubled));
             const double algebra_tolerance =
-                kAlgebraSafety * std::numeric_limits<double>::epsilon() *
-                std::max(1.0, first.norm());
-            check((doubled - 2 * first).norm() <= algebra_tolerance);
-            check(analytic.hessianVector(q, V::Zero(6), zero));
-            check(zero.norm() <= algebra_tolerance);
+                kAlgebraSafety * eps * first.stableNorm();
+            check((doubled - 2 * first).stableNorm() <= algebra_tolerance);
+            check(!analytic.hessianVector(q, V::Zero(6), zero));
+            check(zero.size() == 0);
             check(!analytic.hessianVector(q, V::Zero(5), zero));
             V invalid = direction;
             invalid[0] = std::numeric_limits<double>::quiet_NaN();
@@ -160,10 +227,24 @@ int main()
                 V translated = x;
                 translated[0] += 18.;
                 translated[1] -= 8.;
+                const V q_translated = metric.weighted(translated);
                 V image;
-                check(analytic.hessianVector(metric.weighted(translated),
-                                             direction, image));
-                check((image - first).norm() <= derivative_tolerance);
+                check(analytic.hessianVector(q_translated, direction, image));
+                const double coordinate_amplification =
+                    std::max(q.stableNorm(), q_translated.stableNorm()) /
+                    q.stableNorm();
+                const double image_tolerance = kAlgebraSafety * eps *
+                                               coordinate_amplification *
+                                               first.stableNorm();
+                const auto analytic_images_agree = [&](const V& candidate,
+                                                       const V& reference) {
+                    return (candidate - reference).stableNorm() <=
+                           image_tolerance;
+                };
+                check(analytic_images_agree(image, first));
+                V drifted = image;
+                drifted[0] += 0.5 * derivative_tolerance;
+                check(!analytic_images_agree(drifted, first));
             }
             std::cout << "periodic=" << periodic
                       << " maximum_derivative_error=" << largestError

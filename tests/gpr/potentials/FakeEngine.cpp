@@ -11,6 +11,9 @@
 // fatally (status -2).
 
 #define RGPOT_ENGINE_BUILD
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 #include <cstdio>
 #include <cstring>
 #include <new>
@@ -21,12 +24,25 @@ struct RgpotEnginePot {
     double k = 1.0;
     unsigned long long state = 0;
     unsigned long long hints = 0;
+    int last_omp_max_threads = 1;
 };
 
 namespace {
 
+int query_omp_max_threads()
+{
+#ifndef _WIN32
+    using GetThreads = int (*)();
+    static const auto fn = reinterpret_cast<GetThreads>(
+        dlsym(RTLD_DEFAULT, "omp_get_max_threads"));
+    if (fn != nullptr) return fn();
+#endif
+    return 1;
+}
+
 int evaluate(RgpotEnginePot* pot, long n, const double* x, double* f, double* e)
 {
+    pot->last_omp_max_threads = query_omp_max_threads();
     if (n > 0 && x[0] > 1.0e6) return 3;
     if (n > 0 && x[0] < -1.0e6) return -2;
     double energy = 0.0;
@@ -79,7 +95,11 @@ int rgpot_engine_force(RgpotEnginePot* pot, long n, const double* x, const int*,
                        rgpot_engine_coord_transform, void*)
 {
     const int status = evaluate(pot, n, x, f, e);
-    if (status == 0 && variance != nullptr) *variance = 0.25;
+    if (status == 0 && variance != nullptr) {
+        *variance = (pot->k == 999.0)
+                        ? static_cast<double>(pot->last_omp_max_threads)
+                        : 0.25;
+    }
     return status;
 }
 
@@ -92,7 +112,11 @@ int rgpot_engine_force_batch(RgpotEnginePot* pot, long systems, long n,
         const int status =
             evaluate(pot, n, x + 3 * n * s, f + 3 * n * s, e + s);
         if (status != 0) return status;
-        if (variances != nullptr) variances[s] = 0.25;
+        if (variances != nullptr) {
+            variances[s] = (pot->k == 999.0)
+                               ? static_cast<double>(pot->last_omp_max_threads)
+                               : 0.25;
+        }
     }
     return 0;
 }

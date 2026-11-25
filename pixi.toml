@@ -47,8 +47,14 @@ libhwy = ">=1.3.0,<2"
 benchmark = ">=1.9.5,<2"
 openblas = ">=0.3.32,<0.4"
 gcovr = ">=8.3,<9"
+sympy = ">=1.13,<1.15"
 # test_strip_openblas_needed rewrites a DT_NEEDED entry with patchelf.
 patchelf = ">=0.17.2,<1"
+# test_stable_basis_nd's enclosure. The default environment is what the
+# C++ workflows configure with, and it already has Catch2. Stay below 1.4
+# so a solve that also has sympy 1.14 (mpmath<1.4) is not moved onto a
+# sympy release candidate.
+mpmath = ">=1.3,<1.4"
 
 [environments]
 analysis = {features = ["analysis"]}
@@ -180,6 +186,9 @@ depends-on = ["mkrst", "doxybuild", "sphinxbld", "install-doxyhtml"]
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"
 meson-python = ">=0.19.0,<0.20"
+python-build = ">=1.2,<2"
+meson = ">=1.10,<2"
+ninja = ">=1.13,<2"
 gcc_linux-64 = ">=14"
 gxx_linux-64 = ">=14"
 gfortran_linux-64 = ">=14"
@@ -192,7 +201,7 @@ pkgconf = ">=2.5.1,<3"
 pytest = ">=9.0.2,<10"
 ase = ">=3.27.0,<4"
 nim = ">=2.2.6,<3"
-sympy = ">=1.13,<2"
+sympy = ">=1.13,<1.15"
 pytest-cov = ">=7.1.0,<8"
 polars = ">=1,<2"
 pyyaml = ">=6,<7"
@@ -247,7 +256,7 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 install-cbindgen = { cmd = "bash scripts/install_cbindgen_pixi.sh" }
 build = { cmd = "pip install --no-build-isolation -e .", depends-on = ["install-cbindgen"] }
 test = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
+test-coverage = { cmd = "export GPR_ENGINE_LIBRARY=$(echo $PIXI_PROJECT_ROOT/build/cp*/libgpr_engine.so) && pytest python/tests/ tests/integration/ --ignore=python/tests/test_wheel_metadata.py --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 # Needs a meson build tree with gprn, gprd and libgpr_optim in ./builddir
 # (or GPRIDGE_BUILD_DIR): every code block of the org pages runs as written.
@@ -304,7 +313,7 @@ bench-cutlass-rff-petmad = { cmd = "bash scripts/bench_cutlass_rff_petmad.sh" }
 
 [feature.sympy_derivation.dependencies]
 python = ">=3.11,<3.13"
-sympy = ">=1.13,<2"
+sympy = ">=1.13,<1.15"
 pytest = ">=9.0.2,<10"
 
 [feature.sympy_derivation.tasks]
@@ -314,6 +323,7 @@ derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_fea
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
 derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kff_contraction.py -v" }
 derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
+derive-nlml-hvp = { cmd = "pytest --noconftest python/tests/test_sympy_nlml_hvp.py -v" }
 derive-joint-force-readiness = { cmd = "python scripts/derive_joint_force_readiness.py" }
 derive-manifold-energy-force-gp = { cmd = "python scripts/derive_sella_internal_coordinate_prior.py" }
 derive-soft-geodesic-energy-force-gp = { cmd = "python scripts/derive_soft_geodesic_energy_force_gp.py" }

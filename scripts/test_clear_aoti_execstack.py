@@ -95,6 +95,21 @@ def main() -> int:
         # develop eb357630 descends from e75577bd and still ships
         # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
         "eb3576308e9d31df8ebfc573c206ebe3da69805d",
+        # Unmerged engine ABI stamp head, based on d92589ed, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "0fdb413a30b7070eefe5fa6d09e9fbf686342079",
+        # develop merge of rgpot#365 (b900d3fe + 0fdb413a), retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "fca10042c9345dbaeafdd150bfa0deb22f43a0d2",
+        # fca10042 plus the torch 2.8 constants-blob fix, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "39de3cde166be91a322be17a231936eb0768b431",
+        # develop with the UMA device check, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "066fc855d3deed9b650258b2738edfd0e8cd89cd",
+        # develop with the UMA-only build option, retains
+        # CppCore/rgpot/UmaPot/aoti_execstack.hpp.
+        "cc16c45c7a9468d3a63ddd690628e58d092451be",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

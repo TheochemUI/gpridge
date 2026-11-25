@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Verify byte-identical band .con files across ranks {1,2,4}, process grids, and threads {1,2,4,8}."""
+
+from __future__ import annotations
+
+import argparse
+import filecmp
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+CELLS = ("16_oxirane", "19_hnccs", "11_grignard")
+GRIDS_BY_RANKS = {
+    1: (1,),
+    2: (1, 2),
+    4: (1, 2, 4),
+}
+THREADS = (1, 2, 4, 8)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mpiexec", required=True)
+    parser.add_argument("--test-bin", required=True)
+    parser.add_argument("--workdir", required=True)
+    args = parser.parse_args()
+
+    with tempfile.TemporaryDirectory(prefix="gpr_band_cmp_") as tmp:
+        dump_dir = Path(tmp)
+        env = os.environ.copy()
+        env["GPR_DUMP_BAND_CON_DIR"] = str(dump_dir)
+
+        for np in (1, 2, 4):
+            cmd = [
+                args.mpiexec,
+                "-np",
+                str(np),
+                "--oversubscribe",
+                args.test_bin,
+                "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandAndPosteriorBitIdenticalAcrossRanksGridsThreads",
+            ]
+            proc = subprocess.run(
+                cmd,
+                cwd=args.workdir,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode != 0:
+                sys.stderr.write(proc.stdout)
+                sys.stderr.write(proc.stderr)
+                return proc.returncode
+
+        for cell in CELLS:
+            ref = dump_dir / f"{cell}_np1_r1_t1.con"
+            if not ref.is_file() or ref.stat().st_size == 0:
+                sys.stderr.write(f"missing reference band file: {ref}\n")
+                return 1
+            for np, grid_rows in GRIDS_BY_RANKS.items():
+                for nprow in grid_rows:
+                    for thr in THREADS:
+                        cand = dump_dir / f"{cell}_np{np}_r{nprow}_t{thr}.con"
+                        if not cand.is_file():
+                            sys.stderr.write(f"missing candidate band file: {cand}\n")
+                            return 1
+                        if not filecmp.cmp(ref, cand, shallow=False):
+                            sys.stderr.write(
+                                f"cmp mismatch for {cell}: {cand.name} != {ref.name}\n"
+                            )
+                            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -92,7 +92,7 @@ program capi_parity_test
   real(c_double) :: f_out(n_coords), e_out, en_rms, fn_rms
   real(c_double) :: r_sad(n_coords), e_sad, orient(n_coords), r_init(n_coords)
   integer(c_int) :: z(2)
-  integer :: i, j, ierr, order, iters
+  integer :: i, j, ierr, order, iters, expected_iters
   logical :: hssvd_backend
   character(len=:), allocatable :: reason
 
@@ -142,10 +142,20 @@ program capi_parity_test
   call gpr_train_phase_read_leaves(condition_s=cond_s)
   if (cond_s < 0.0d0) error stop 'negative condition_s'
 
+  ! The stop reason names the optimizer configuration. rgmin ("library"): 18
+  ! SCG plus L-BFGS fallback steps. Builtin SCG ("tolerances",
+  ! -Duse_rgmin=disabled): 14 SCG steps.
   iters = model%fit_iterations()
-  if (iters < 0) error stop 'fit_iterations negative'
   reason = model%fit_stop_reason()
-  if (len_trim(reason) == 0) error stop 'empty fit_stop_reason'
+  select case (trim(reason))
+  case ('library')
+    expected_iters = 18
+  case ('tolerances')
+    expected_iters = 14
+  case default
+    error stop 'unpinned fit_stop_reason'
+  end select
+  if (iters /= expected_iters) error stop 'fit_iterations differs from its pin'
 
   query = [0.0d0, 0.0d0, 0.0d0, 1.2d0, 0.02d0, 0.0d0]
   v = [0.1d0, -0.2d0, 0.3d0, 0.7d0, -0.4d0, 0.2d0]

@@ -33,6 +33,26 @@ public:
     io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.
+
+    // TEST_F generates a subclass, and friendship is not inherited, so the
+    // private gradient is reached from this member.
+    void callGradientWithoutFactor(const Eigen::VectorXd& alpha,
+                                   const gpr::EigenMatrix& inverse,
+                                   gpr::FieldMatrixd& gdata,
+                                   gpr::FieldMatrixd& gprior);
+    void setPriorFreeMarginalLikelihood(bool prior_free);
+    void setTrainingCholeskyFactorForTesting(const gpr::EigenMatrix& factor);
+    void callAppendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,
+                                           const gpr::EigenMatrix& invC,
+                                           const gpr::EigenMatrix& L_factor,
+                                           bool use_solve_based_trace,
+                                           gpr::FieldMatrixd& gdata,
+                                           gpr::FieldMatrixd& gprior) const;
+    // The SCG-stall latch is private state of another model.
+    static void latchScgStall(gpr::GaussianProcessRegression& model,
+                              std::size_t dim);
+    static bool scgStallLatched(const gpr::GaussianProcessRegression& model,
+                                std::size_t dim);
 };
 
 } /* namespace tests */

@@ -36,6 +36,8 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <string>
 #include <vector>
 
 #include "gpr/linalg/MpiContext.h"
@@ -59,6 +61,36 @@ namespace detail {
 struct StableBasisPosteriorWeights {
     Eigen::VectorXd alpha;
     Eigen::VectorXd reduced;
+};
+
+struct BorderedVarianceInterval {
+    double lower = 0.0;
+    double upper = 0.0;
+};
+
+/// ClampNegative treats the inputs as a PSD bordered covariance: a negative
+/// lower endpoint becomes 0 when the upper endpoint is nonnegative, and a
+/// negative upper endpoint is refused. PreserveSigned reports the signed
+/// Schur value, including a negative one.
+enum class BorderedSchurSign { ClampNegative, PreserveSigned };
+
+/// The noise a trained stable basis conditions on, and how far the factor's
+/// backward error eats into it. `floored` is the condition-floored noise
+/// that every mean, log-determinant and LOO route inverts;
+/// `certificate_gap` = eps_k - lambda_min_cert, so M = K + floored I is
+/// certified positive definite exactly when floored > certificate_gap.
+/// `interval` is that same floored noise: both enclosure endpoints are
+/// proved there. A platform that cannot form the extended-precision factor
+/// reports `certified` false and an infinite gap. All noise values are in
+/// the units of the sigma2 passed to the report; the GP converts them to
+/// the physical output frame.
+struct BorderedNoiseReport {
+    double requested = 0.0;
+    double floored = 0.0;
+    double certificate_gap = 0.0;
+    double interval = 0.0;
+    bool floor_active = false;
+    bool certified = false;
 };
 
 // 1D HS-SVD stable basis for K(x,z) = exp(-eps^2 (x-z)^2). The d-dimensional
@@ -301,10 +333,12 @@ public:
     // remain the exact-path truncation controls.
     void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
                          double sv_abs_tol = 0.0, double sv_chop_tol = 0.0);
-    // Exact dual-kernel factorization via LAPACK DSYEVR's relatively robust
-    // representation eigensolver (doi:10.1016/j.laa.2003.12.028). Returns
-    // false when the runtime LAPACK symbol is unavailable or the driver fails;
-    // callers keep the deterministic Eigen path as the portable fallback.
+    // Exact dual-kernel factorization: the full spectrum (cuSOLVER when a GPU
+    // is usable, else the host Eigen eigensolver), with the arrowhead border
+    // extension and the value-range cut. The name is the configuration key's;
+    // the host path no longer calls LAPACK DSYEVR, whose OpenBLAS kernels
+    // changed the eigenvectors with OPENBLAS_CORETYPE. Returns false when the
+    // eigensolver fails; callers keep factorizeKernel as the fallback.
     bool factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
                                   double sv_rtol = 1e-13,
                                   double sv_abs_tol = 0.0,
@@ -419,6 +453,112 @@ public:
     // floating-point range residual as an independent noise-space target.
     Eigen::VectorXd noisyRangeSelfQuadratic(const Eigen::MatrixXd& rhs,
                                             double sigma2) const;
+    /// Two-sided variational Schur variance intervals [lower, upper] for
+    ///   s_j = prior_diag(j) - rhs_j^T (K + sigma2 I)^(-1) rhs_j.
+    /// Requires a stored kernel and a strictly positive certified minimum
+    /// eigenvalue mu_min of M = K + sigma2 I at the condition-floored noise.
+    /// The default entry point clamps a negative lower endpoint to zero when
+    /// the upper endpoint is nonnegative and throws std::runtime_error when
+    /// the upper endpoint is negative or M cannot be certified.
+    /// sigma2 is floored through conditionFlooredNoise, the noise the mean,
+    /// log-determinant and LOO routes invert, so M is the matrix the trained
+    /// factor used. Endpoints are rounded outward to binary64.
+    std::vector<BorderedVarianceInterval> noisyBorderedVarianceIntervals(
+        const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior_diag,
+        double sigma2) const;
+    /// Same enclosure. PreserveSigned keeps a negative Schur value.
+    std::vector<BorderedVarianceInterval> noisyBorderedVarianceIntervals(
+        const Eigen::MatrixXd& rhs, const Eigen::VectorXd& prior_diag,
+        double sigma2, BorderedSchurSign sign) const;
+    /// Condition-floored noise for the requested sigma2, the certificate gap
+    /// of the stored kernel factor and the noise the interval certifies.
+    /// Builds (and caches) the factor, and throws BorderedVarianceError when
+    /// it cannot be built.
+    BorderedNoiseReport borderedNoiseReport(double sigma2) const;
+    /// The same report in the units of an output frame scaled by
+    /// `output_variance_scale` (a positive finite factor, y_scale^2). The
+    /// certificate is decided after scaling, from the scaled endpoints:
+    /// `floored` is rounded down and `certificate_gap` up to binary64, so
+    /// `certified` holds exactly when the reported floored exceeds the
+    /// reported gap. A unit gap that survives in training units can collapse
+    /// under the multiply and is then not certified. `requested` is rounded
+    /// down like `floored`, so `floored >= requested` still holds, and
+    /// `interval` equals `floored`.
+    BorderedNoiseReport borderedNoiseReport(double sigma2,
+                                            double output_variance_scale) const;
+    /// The same report for the output frame y_scale^2 * calibration, with the
+    /// scale kept in the working type: it is the outward-rounded enclosure
+    /// [lower, upper] of y_scale^2 * calibration (varianceScaleEnclosure), not
+    /// a binary64 y_scale * y_scale. `floored` and `requested` are rounded
+    /// down through lower, `certificate_gap` up through upper, so the
+    /// certificate is the strict comparison of the reported endpoints and
+    /// agrees with the energy variance interval gate. Throws
+    /// BorderedVarianceError when the enclosure is not positive and finite.
+    BorderedNoiseReport borderedNoiseReport(double sigma2, double y_scale,
+                                            double calibration) const;
+
+    /// What floorCertifiedSchurDiagonal did to a diagonal.
+    struct SchurFloorReport {
+        /// Negative entries set to 0: the enclosure contains zero (lower
+        /// endpoint <= 0 <= upper endpoint), so it does not refute a true
+        /// value of 0 and the negative computed value is roundoff.
+        Eigen::Index floored = 0;
+        /// Entries whose enclosure lies entirely below 0. The posterior is
+        /// negative, not roundoff. They are set to +inf, never to 0.
+        Eigen::Index proven_negative = 0;
+        /// Negative or non-finite entries with no enclosure: the factor is
+        /// not certifiable or M is not certified positive definite. Set to
+        /// +inf.
+        Eigen::Index uncertified = 0;
+        /// Negative entries whose enclosure lies entirely above 0: the true
+        /// value is at least the lower endpoint, and the computed value fell
+        /// below it by binary64 cancellation. Set to the lower endpoint.
+        Eigen::Index raised = 0;
+    };
+    /// Process-wide totals of SchurFloorReport over every call.
+    [[nodiscard]] static SchurFloorReport schurFloorTotals() noexcept;
+    static void resetSchurFloorTotals() noexcept;
+    /// `value(j)` is a computed Schur diagonal
+    ///   prior(j) - cross_j^T (K + sigma2 I)^(-1) cross_j.
+    /// Nonnegative entries are untouched; no entry is left negative or NaN.
+    /// A negative entry is replaced by the smallest nonnegative value of the
+    /// outward-rounded bordered enclosure of that same quantity: 0 where the
+    /// enclosure contains zero (lower <= 0 <= upper, counted as floored), and
+    /// the lower endpoint where it is entirely positive (counted as raised).
+    /// Where the enclosure is entirely negative the entry becomes +inf and
+    /// counts as proven negative. A NaN or -inf entry, and a negative one
+    /// without an enclosure, becomes +inf and counts as uncertified.
+    /// `skip`, when given, has one flag per entry. A flagged entry has already
+    /// been replaced by another certified formula (the latent training-row
+    /// variance), so it is neither floored nor counted: the counts describe
+    /// the entries that remain in `value`.
+    SchurFloorReport floorCertifiedSchurDiagonal(
+        const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior,
+        double sigma2, Eigen::VectorXd& value,
+        const std::vector<char>* skip = nullptr) const;
+    /// Upper bound on the binary64 rounding error of the training-row latent
+    /// variance eta2 - eta2^2 q(row), q the diagonal of (K_r + eta2 I)^-1
+    /// assembled from the retained spectrum. It includes the departure of the
+    /// retained row from unit norm, which the nonnegativity of the latent
+    /// variance assumes. Infinite when it cannot be bounded.
+    [[nodiscard]] double trainingRowLatentErrorBound(Eigen::Index row,
+                                                     double sigma2) const;
+    /// Floors a computed latent variance. A nonnegative value, +inf included,
+    /// is returned as is. A negative value whose error bound reaches 0 is
+    /// roundoff and becomes 0. One whose bound stays negative is proven
+    /// negative and becomes +inf. A NaN or -inf value, or a negative one whose
+    /// bound is NaN, infinite or negative, has no certificate: it becomes +inf
+    /// and counts as uncertified.
+    static double floorLatentVariance(double latent, double error_bound,
+                                      SchurFloorReport* report) noexcept;
+    /// Whether this factorization retained the exact assembled kernel needed
+    /// by noisyBorderedVarianceIntervals. Design-only factorizations are not
+    /// eligible for certification.
+    [[nodiscard]] bool supportsBorderedVarianceInterval() const noexcept
+    {
+        return bordered_kernel_.rows() == Psi_.rows() &&
+               bordered_kernel_.cols() == Psi_.rows();
+    }
     // Diagonal of (K + sigma2 I)^-1 in the HS-SVD observation basis:
     //   inv_diag_i = sigma2^-1 * (1 - sum_j Psi_ij^2 S_j^2/(S_j^2+sigma2)).
     // This is the exact inverse diagonal for the retained eigenspace plus
@@ -563,6 +703,11 @@ public:
     /// applies, exposed so external covariance assembly inverts the
     /// SAME regularized operator.
     [[nodiscard]] double conditionFlooredNoise(double sigma2) const;
+    /// The condition floor of a descending singular spectrum, as
+    /// conditionFlooredNoise computes it from the retained one.
+    [[nodiscard]] static double conditionFlooredSigma2ForTesting(
+        const Eigen::VectorXd& singular_values, double sigma2,
+        Eigen::Index nobs);
 
     int rank() const
     {
@@ -593,6 +738,43 @@ public:
     bool usedFastKernelEigensolverForTesting() const noexcept
     {
         return fast_kernel_eigensolver_used_;
+    }
+    [[nodiscard]] int borderedFactorBuildsForTesting() const noexcept
+    {
+        std::lock_guard<std::mutex> lock(bordered_cache_.mutex);
+        return bordered_cache_.builds;
+    }
+    /// Force the extended-precision certificate off, or back on. On cannot
+    /// succeed where the platform has neither an extended long double nor
+    /// IEEE binary64 for the double-double fallback. Clears the factor cache.
+    void assumeExtendedCertificationForTesting(bool available);
+    /// Significand digits of the working type the design-variance
+    /// accumulation runs in.
+    [[nodiscard]] static int designVarianceWorkingDigitsForTesting() noexcept;
+    /// Operations a term of the training-row latent variance passes through,
+    /// which trainingRowLatentErrorBound scales the unit roundoff by.
+    [[nodiscard]] static long long latentVarianceOperationDepthForTesting(
+        Eigen::Index rank) noexcept;
+    /// The design variance of the rows of A_E at sigma2, and the retained
+    /// training design it contracts against.
+    [[nodiscard]] Eigen::VectorXd rangeVarianceFromDesignForTesting(
+        const Eigen::MatrixXd& A_E, double sigma2) const;
+    [[nodiscard]] const Eigen::MatrixXd& trainingDesignForTesting() const
+    {
+        return A_train_;
+    }
+    /// The bordered factor's eps_K as hi + lo binary64 limbs, and the number
+    /// of rounded operations the directed margin on it counts.
+    void borderedEpsKForTesting(double& hi, double& lo, int& operations) const;
+    /// The exact stored kernel and its binary64 assembly error bound, the two
+    /// inputs eps_K is derived from.
+    [[nodiscard]] const Eigen::MatrixXd& borderedKernelForTesting() const
+    {
+        return bordered_kernel_;
+    }
+    [[nodiscard]] double borderedAssemblyErrorForTesting() const
+    {
+        return bordered_assembly_error_;
     }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
@@ -658,6 +840,16 @@ private:
         return *backend_context_;
     }
 
+    // The noise report in training units, before any output scale.
+    struct TrainingNoiseReport {
+        double requested = 0.0;
+        double floored = 0.0;
+        double gap = std::numeric_limits<double>::infinity();
+        bool floor_active = false;
+        bool certifiable = false;
+    };
+    TrainingNoiseReport borderedTrainingNoiseReport(double sigma2) const;
+
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
     // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
     // scaled Hermite recurrence (avoids 2^n n! overflow).
@@ -702,6 +894,7 @@ private:
     // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
     Eigen::VectorXd rangeVarianceFromDesign(const Eigen::MatrixXd& A_E,
                                             const Eigen::VectorXd& kself_exact,
+                                            bool has_exact_kself,
                                             double sigma2) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
@@ -709,6 +902,69 @@ private:
     void factorizeFromDesignRandomized(const Eigen::MatrixXd& A, int sketch,
                                        int n_power, double sv_rtol,
                                        double sv_abs_tol);
+    void clearBorderedCache() noexcept;
+
+    struct BorderedFactorCache;
+    struct BorderedRmCache;
+
+    struct BorderedCacheState {
+        mutable std::mutex mutex;
+        std::shared_ptr<const BorderedFactorCache> factor;
+        std::string error;
+        std::shared_ptr<const BorderedRmCache> rm;
+        int builds = 0;
+        // -1 follows the platform, 0 forces the certificate off, 1 requests
+        // it. A request cannot enable a platform that has no working type.
+        int extended_override = -1;
+
+        BorderedCacheState() = default;
+        BorderedCacheState(const BorderedCacheState& other)
+        {
+            std::lock_guard<std::mutex> lock(other.mutex);
+            factor = other.factor;
+            error = other.error;
+            rm = other.rm;
+            builds = other.builds;
+            extended_override = other.extended_override;
+        }
+        BorderedCacheState& operator=(const BorderedCacheState& other)
+        {
+            if (this == &other) return *this;
+            std::scoped_lock lock(mutex, other.mutex);
+            factor = other.factor;
+            error = other.error;
+            rm = other.rm;
+            builds = other.builds;
+            extended_override = other.extended_override;
+            return *this;
+        }
+        BorderedCacheState(BorderedCacheState&& other) noexcept
+        {
+            std::lock_guard<std::mutex> lock(other.mutex);
+            factor = std::move(other.factor);
+            error = std::move(other.error);
+            rm = std::move(other.rm);
+            builds = other.builds;
+            extended_override = other.extended_override;
+        }
+        BorderedCacheState& operator=(BorderedCacheState&& other) noexcept
+        {
+            if (this == &other) return *this;
+            std::scoped_lock lock(mutex, other.mutex);
+            factor = std::move(other.factor);
+            error = std::move(other.error);
+            rm = std::move(other.rm);
+            builds = other.builds;
+            extended_override = other.extended_override;
+            return *this;
+        }
+    };
+
+    bool extendedCertificationEnabledLocked() const;
+    void buildBorderedFactorLocked() const;
+    std::pair<std::shared_ptr<const BorderedFactorCache>,
+              std::shared_ptr<const BorderedRmCache>>
+    ensureBorderedFactorAndRm(double sigma2) const;
 
     int dim_ = 0;
     int M_ = 0;
@@ -742,6 +998,9 @@ private:
     Eigen::MatrixXd cached_spectrum_matrix_;
     Eigen::VectorXd cached_spectrum_evals_;
     Eigen::MatrixXd cached_spectrum_evecs_;
+    Eigen::MatrixXd bordered_kernel_;
+    double bordered_assembly_error_ = 0.0;
+    mutable BorderedCacheState bordered_cache_;
     double condition_number_ = 0.0;
 };
 
