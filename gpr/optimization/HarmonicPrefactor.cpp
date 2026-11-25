@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "../auxiliary/MinImage.h"
 #include "../ml/PosteriorDerivatives.h"
@@ -110,24 +111,49 @@ Spectrum spectrum(const Eigen::MatrixXd& hessian, const Eigen::VectorXd& x,
     return out;
 }
 
-/// ln_sum, frequencies and index of a spectrum. `spread` holds the
-/// estimated ln nu standard deviation of each mode, or is empty.
+double zeroCutoff(const Spectrum& s, Eigen::Index dof)
+{
+    return 64.0 * std::numeric_limits<double>::epsilon() *
+           static_cast<double>(std::max<Eigen::Index>(1, dof)) *
+           s.eigenvalues.cwiseAbs().maxCoeff();
+}
+
+Half unavailableHalf(Kind kind, Source source, Eigen::Index n_coords,
+                     std::string message)
+{
+    Half half;
+    half.status = Status::Unavailable;
+    half.kind = kind;
+    half.source = source;
+    half.n_coords = static_cast<int>(n_coords);
+    half.message = std::move(message);
+    return half;
+}
+
+/// ln_sum, frequencies and index of a spectrum. `ln_sum_std` is the
+/// correlated GP-variance spread across positive unmeasured directions.
 Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
-               const Options& options, const Eigen::VectorXd& spread)
+               const Options& options, double ln_sum_std)
 {
     Half half;
     half.kind = kind;
     half.n_coords = static_cast<int>(x.size());
     half.n_projected = s.n_projected;
     const Eigen::Index modes = s.eigenvalues.size();
-    if (modes == 0 || !s.eigenvalues.allFinite()) {
+    if (modes == 0) {
         half.status = Status::Unavailable;
+        half.message = "no vibrational modes remain after rigid projection";
+        return half;
+    }
+    if (!s.eigenvalues.allFinite()) {
+        half.status = Status::Unavailable;
+        half.message = "Hessian eigenvalues are not finite";
         return half;
     }
     const double to_frequency = options.omega_scale / kTwoPi;
     half.frequencies.resize(modes);
-    const double zero_cut = 1e-8 * s.eigenvalues.cwiseAbs().maxCoeff();
-    double ln_sum = 0.0, variance = 0.0;
+    const double zero_cut = zeroCutoff(s, x.size());
+    double ln_sum = 0.0;
     int negative = 0, real = 0;
     for (Eigen::Index i = 0; i < modes; ++i) {
         const double value = s.eigenvalues(i);
@@ -149,12 +175,11 @@ Half summarize(const Spectrum& s, const Eigen::VectorXd& x, Kind kind,
         half.frequencies(i) = frequency;
         ln_sum += std::log(frequency);
         ++real;
-        if (spread.size() == modes) variance += spread(i) * spread(i);
     }
     half.n_negative = negative;
     half.n_modes = real;
     half.ln_sum = ln_sum;
-    half.ln_sum_std = std::sqrt(variance);
+    half.ln_sum_std = ln_sum_std;
     const int expected = kind == Kind::Saddle ? 1 : 0;
     half.status = negative == expected && real + negative == modes
                       ? Status::Ok
@@ -213,7 +238,7 @@ Half fromHessian(const Eigen::MatrixXd& hessian, const Eigen::VectorXd& x,
     if (hessian.rows() != x.size() || hessian.cols() != x.size() ||
         !hessian.allFinite())
         throw std::invalid_argument("HTST needs a finite d x d Hessian");
-    Half half = summarize(spectrum(hessian, x, options), x, kind, options, {});
+    Half half = summarize(spectrum(hessian, x, options), x, kind, options, 0.0);
     half.source = Source::Measured;
     if (half.status != Status::Unavailable) {
         half.converged = true;
@@ -264,11 +289,9 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
     if (!report.ok()) {
         if (report.status == posterior::DerivativeStatus::InvalidArgument)
             throw std::invalid_argument(report.message);
-        Half half;
-        half.kind = kind;
-        half.source = oracle ? Source::Refined : Source::Surrogate;
-        half.n_coords = static_cast<int>(dof);
-        return half;
+        return unavailableHalf(kind,
+                               oracle ? Source::Refined : Source::Surrogate,
+                               dof, report.message);
     }
     const Eigen::MatrixXd surrogate_hessian = hessians[0];
     posterior::DerivativeOptions variance_options;
@@ -299,29 +322,48 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
             if (out <= 0.01 * total) inside[static_cast<std::size_t>(i)] = 1;
             if (out > 1e-16 * total) open.push_back(i);
         }
+        const double zero_cut = zeroCutoff(s, dof);
+        double ln_sum_std = 0.0;
         if (!open.empty()) {
             const Eigen::Index count = static_cast<Eigen::Index>(open.size());
-            Eigen::MatrixXd points = x.transpose().replicate(count, 1);
-            std::vector<Eigen::MatrixXd> blocks(open.size());
-            for (std::size_t k = 0; k < open.size(); ++k)
-                blocks[k] = outside.col(open[k]).transpose();
+            Eigen::MatrixXd block(count, dof);
+            for (Eigen::Index k = 0; k < count; ++k)
+                block.row(k) =
+                    outside.col(open[static_cast<std::size_t>(k)]).transpose();
             std::vector<Eigen::MatrixXd> covariance;
             const auto status = posterior::hessianBilinearCovariance(
-                gp, points, blocks, blocks, variance_options, covariance);
+                gp, x.transpose(), {block}, {block}, variance_options,
+                covariance);
             if (!status.ok()) {
-                half = summarize(s, x, kind, options, {});
+                half = summarize(s, x, kind, options, 0.0);
                 half.status = Status::Unavailable;
+                half.message = status.message;
                 break;
             }
-            for (std::size_t k = 0; k < open.size(); ++k) {
-                const Eigen::Index i = open[k];
+            const Eigen::MatrixXd& cov = covariance[0];
+            Eigen::VectorXd weights = Eigen::VectorXd::Zero(count);
+            for (Eigen::Index k = 0; k < count; ++k) {
+                const Eigen::Index i = open[static_cast<std::size_t>(k)];
                 spread(i) = 0.5 *
-                            std::sqrt(std::max(covariance[k](0, 0), 0.0)) /
+                            std::sqrt(std::max(
+                                cov(k * count + k, k * count + k), 0.0)) /
                             std::max(std::abs(s.eigenvalues(i)),
                                      std::numeric_limits<double>::min());
+                if (s.eigenvalues(i) > zero_cut)
+                    weights(k) = 0.5 / s.eigenvalues(i);
             }
+            double correlated_variance = 0.0;
+            for (Eigen::Index a = 0; a < count; ++a) {
+                if (weights(a) == 0.0) continue;
+                for (Eigen::Index b = 0; b < count; ++b) {
+                    if (weights(b) == 0.0) continue;
+                    correlated_variance += weights(a) * weights(b) *
+                                           cov(a * count + a, b * count + b);
+                }
+            }
+            ln_sum_std = std::sqrt(std::max(0.0, correlated_variance));
         }
-        half = summarize(s, x, kind, options, spread);
+        half = summarize(s, x, kind, options, ln_sum_std);
         half.measured = inside;
         half.n_measured = static_cast<int>(S.cols());
         half.oracle_calls = calls;
@@ -336,13 +378,14 @@ Half refined(GaussianProcessRegression& gp, const GradientOracle& oracle,
                 pick = i;
             }
         if (round > 0 && std::abs(half.ln_sum - previous) < options.tolerance &&
-            widest < options.tolerance) {
+            widest < options.tolerance && half.ln_sum_std < options.tolerance) {
             half.converged = true;
             break;
         }
         if (!oracle) {
             half.source = Source::Surrogate;
-            half.converged = widest < options.tolerance;
+            half.converged = widest < options.tolerance &&
+                             half.ln_sum_std < options.tolerance;
             break;
         }
         if (pick < 0 || S.cols() >= budget || S.cols() >= dof) {
@@ -479,47 +522,46 @@ Half searchHalf(const EvaluationRecord& record, const Eigen::VectorXd& x,
                    ? Source::Measured
                    : (request.mode == Mode::Refined ? Source::Refined
                                                     : Source::Surrogate));
-    const Options options = geometryOptions(request.options, atoms, x.size());
-    validate(x, options);
-    (void)coordinateMasses(x, options);
-    if (stencil_hessian) {
-        Half half = fromHessian(*stencil_hessian, x, kind, options);
-        half.source = Source::Stencil;
-        return half;
-    }
-    if (request.mode == Mode::Measured)
-        return measured(oracle, x, kind, options);
-    const Observation obs = record.nearest(x, kSearchHalfRows);
-    if (obs.R.rows() == 0) {
-        Half half;
-        half.kind = kind;
-        half.source = requested_source;
-        half.n_coords = static_cast<int>(x.size());
-        return half;
-    }
-    GaussianProcessRegression gp;
     try {
+        const Options options =
+            geometryOptions(request.options, atoms, x.size());
+        validate(x, options);
+        (void)coordinateMasses(x, options);
+        if (stencil_hessian) {
+            Half half = fromHessian(*stencil_hessian, x, kind, options);
+            half.source = Source::Stencil;
+            return half;
+        }
+        if (request.mode == Mode::Measured) {
+            if (!oracle)
+                return unavailableHalf(kind, requested_source, x.size(),
+                                       "measured prefactor requires an oracle");
+            return measured(oracle, x, kind, options);
+        }
+        const Observation obs = record.nearest(x, kSearchHalfRows);
+        if (obs.R.rows() == 0)
+            return unavailableHalf(kind, requested_source, x.size(),
+                                   "no evaluations near stationary point");
+        GaussianProcessRegression gp;
         gp.initialize(params, atoms);
         gp.setUseZBLPriorMean(false);
         gp.setUseFFPriorMean(false);
         gp.setHyperparameters(obs, atoms);
         gp.optimize(obs);
-    } catch (const std::runtime_error&) {
-        Half half;
-        half.kind = kind;
-        half.source = requested_source;
-        half.n_coords = static_cast<int>(x.size());
-        return half;
+        if (!gp.isDecomposedSuccessfully())
+            return unavailableHalf(kind, requested_source, x.size(),
+                                   "GP Cholesky decomposition failed");
+        return request.mode == Mode::Refined
+                   ? refined(gp, oracle, x, kind, options)
+                   : surrogate(gp, x, kind, options);
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& error) {
+        return unavailableHalf(kind, requested_source, x.size(), error.what());
+    } catch (...) {
+        return unavailableHalf(kind, requested_source, x.size(),
+                               "prefactor computation failed");
     }
-    if (!gp.isDecomposedSuccessfully()) {
-        Half half;
-        half.kind = kind;
-        half.source = requested_source;
-        half.n_coords = static_cast<int>(x.size());
-        return half;
-    }
-    return request.mode == Mode::Refined ? refined(gp, oracle, x, kind, options)
-                                         : surrogate(gp, x, kind, options);
 }
 
 InputParameters searchParameters()
@@ -553,14 +595,29 @@ Eigen::MatrixXd stencilHessian(const Eigen::MatrixXd& positions,
                                const Eigen::MatrixXd& gradients, double step)
 {
     const Eigen::Index dof = positions.rows();
-    if (dof == 0 || positions.cols() != 2 * dof + 1 || !(step > 0.0) ||
-        !gradients.allFinite())
+    if (dof == 0 || positions.cols() != 2 * dof + 1 || !std::isfinite(step) ||
+        !(step > 0.0) || !positions.allFinite() || !gradients.allFinite())
         return {};
     const bool by_column =
         gradients.rows() == dof && gradients.cols() == 2 * dof + 1;
     const bool by_row =
         gradients.rows() == 2 * dof + 1 && gradients.cols() == dof;
     if (!by_column && !by_row) return {};
+    const Eigen::VectorXd center = positions.col(0);
+    const double tol = std::max(
+        1e-9 * step, 64.0 * std::numeric_limits<double>::epsilon() *
+                         std::max(1.0, center.cwiseAbs().maxCoeff() + step));
+    for (Eigen::Index j = 0; j < dof; ++j) {
+        Eigen::VectorXd expected_plus = center;
+        expected_plus(j) += step;
+        Eigen::VectorXd expected_minus = center;
+        expected_minus(j) -= step;
+        if ((positions.col(2 * j + 1) - expected_plus)
+                    .lpNorm<Eigen::Infinity>() > tol ||
+            (positions.col(2 * j + 2) - expected_minus)
+                    .lpNorm<Eigen::Infinity>() > tol)
+            return {};
+    }
     const auto gradient = [&](Eigen::Index k) -> Eigen::VectorXd {
         return by_column ? Eigen::VectorXd(gradients.col(k))
                          : Eigen::VectorXd(gradients.row(k).transpose());

@@ -292,6 +292,7 @@ struct StoredHalf {
     gpr_htst_half_t half{};
     std::vector<double> frequencies;
     std::vector<int> measured;
+    std::string message;
 };
 using StoredHalves = std::array<StoredHalf, 3>;
 
@@ -3670,6 +3671,7 @@ StoredHalf stored_half(const htst::Half& h, int n_coords)
     for (std::size_t i = 0;
          i < h.measured.size() && i < static_cast<std::size_t>(n_coords); ++i)
         out.measured[i] = h.measured[i];
+    out.message = h.message;
     return out;
 }
 
@@ -3716,6 +3718,8 @@ int read_stored_half(const char* function, const StoredHalves& halves,
                      ": n_coords must be the search's moving coordinates")
                         .c_str());
     write_half(stored, half, frequencies_out, measured_out);
+    if (stored.half.status == GPR_HTST_UNAVAILABLE && !stored.message.empty())
+        set_error(stored.message.c_str());
     return GPR_SUCCESS;
 }
 
@@ -5962,10 +5966,8 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
         const auto gradient = [cpp_oracle](const Eigen::VectorXd& x) {
             return cpp_oracle(x).second;
         };
-        htst::lastSearchHalves()[GPR_HTST_REACTANT] = run_search(failed, [&] {
-            return htst::minimumHalf(record, result.x_final, atoms->config,
-                                     gradient, request);
-        });
+        htst::lastSearchHalves()[GPR_HTST_REACTANT] = htst::minimumHalf(
+            record, result.x_final, atoms->config, gradient, request);
     }
 
     std::memcpy(R_final, result.x_final.data(), n_coords * sizeof(double));

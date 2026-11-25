@@ -2329,9 +2329,9 @@ gpr_htst_options_t gpr_htst_options_defaults(void);
  * Set struct_size to sizeof(gpr_htst_half_t); the library writes only the
  * first struct_size bytes. ln_sum is in ln of the frequency unit set by
  * omega_scale. ln_sum_std is the GP-variance estimate of the spread of
- * ln_sum from directions the oracle did not measure (modes treated as
- * independent): an estimate, never a certificate, and 0 for a measured
- * Hessian. oracle_calls counts this half's own oracle calls.
+ * ln_sum from the unmeasured directions, including inter-mode covariance
+ * across positive modes: an estimate, never a certificate, and 0 for a
+ * measured Hessian. oracle_calls counts this half's own oracle calls.
  */
 typedef struct gpr_htst_half {
     size_t struct_size;
