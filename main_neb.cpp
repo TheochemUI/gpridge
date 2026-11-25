@@ -1061,7 +1061,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Compare the band GP's Hessian action with the true-force secant and "
      "buy one force probe on mismatch. Default false."},
     {"GP model", "--secant-quadratic-mean <bool>",
-     "Use the secant quadratic as the band GP mean. Default false."},
+     "Use the secant quadratic as the band GP mean, added to a ZBL or Morse "
+     "prior when that prior is on. Default false."},
     {"GP model", "--secant-seed-curvature <bool>",
      "Seed the inner-relaxation scale, the climbing direction and dimer or "
      "P-RFO curvature from true-force secants. Default false."},

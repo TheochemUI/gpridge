@@ -1461,7 +1461,8 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--secant-quadratic-mean")
                    .argName("[BOOL]")
                    .help("Use the accepted secant quadratic as the GP prior "
-                         "mean. Default false.")
+                         "mean, added to a ZBL or Morse prior when that prior "
+                         "is on. Default false.")
                    .handler([&](std::optional<std::string_view> value) {
                        args.secant_quadratic_mean =
                            !value ||
