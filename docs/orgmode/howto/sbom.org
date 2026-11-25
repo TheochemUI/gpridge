@@ -74,8 +74,15 @@ directory inside some other repository does not inherit that repository's
 commit.
 
 Each dependency is hashed from the library that matches its name, or from the
-first =-l= argument when the name does not match. Every other resolved
-library is its own SPDX file. A header-only dependency is recorded with no
+first =-l= argument when the name does not match. That library is the only
+file the package =CONTAINS=. Every other resolved library is its own SPDX
+file and a link dependency: the package =DEPENDS_ON= the component whose
+artifact it is (=gtest_main= on =gtest=), else on the file (=hdf5= on
+=libsz=). The root depends on the Meson dependencies, in-tree libraries,
+subprojects and Python bindings directly; a crate compiled into an in-tree
+Cargo archive is a dependency of that archive's component, and robin-map of
+nanobind, which vendors it. CycloneDX =dependencies= carries the same
+component edges. A header-only dependency is recorded with no
 file hash. A library this build produces and links into =libgpr_optim= is
 hashed from that file; =meson.build= lists these in
 =sbom-in-tree-libraries.json=, which is a generator input. Other configured

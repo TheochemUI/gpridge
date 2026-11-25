@@ -894,6 +894,138 @@ def test_gtest_main_is_not_hashed_as_libgtest(tmp_path: Path) -> None:
     assert files["libgtest_main.a"] == hashlib.sha256(main).hexdigest()
 
 
+def _spdx2_edges(document: dict) -> set[tuple[str, str, str]]:
+    names = {item["SPDXID"]: item["name"] for item in document["packages"]}
+    names.update(
+        {item["SPDXID"]: Path(item["fileName"]).name for item in document["files"]}
+    )
+    names["SPDXRef-DOCUMENT"] = "DOCUMENT"
+    return {
+        (
+            names[item["spdxElementId"]],
+            item["relationshipType"],
+            names[item["relatedSpdxElement"]],
+        )
+        for item in document["relationships"]
+    }
+
+
+def _spdx3_edges(document: dict) -> set[tuple[str, str, str]]:
+    graph = document["@graph"]
+    names = {
+        item["spdxId"]: Path(item["name"]).name
+        if item["type"] == "software_File"
+        else item["name"]
+        for item in graph
+        if item.get("type") in {"software_Package", "software_File"}
+    }
+    return {
+        (names[item["from"]], item["relationshipType"], names[target])
+        for item in graph
+        if item.get("relationshipType") in {"contains", "dependsOn"}
+        for target in item["to"]
+    }
+
+
+def test_relationships_follow_the_resolved_link_edges(tmp_path: Path) -> None:
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    for name in ("gmp", "mpfr", "hdf5", "sz"):
+        (libdir / f"lib{name}.so").write_bytes(name.encode())
+    output = _generate_case(
+        tmp_path,
+        [
+            {"name": "gmp", "version": "6.3.0", "link_args": [f"-L{libdir}", "-lgmp"]},
+            {
+                "name": "mpfr",
+                "version": "4.2.1",
+                "link_args": [f"-L{libdir}", "-lmpfr", "-lgmp"],
+            },
+            {
+                "name": "hdf5",
+                "version": "1.14.3",
+                "link_args": [f"-L{libdir}", "-lhdf5", "-lsz"],
+            },
+        ],
+    )
+    spdx = json.loads((output / "gpridge.spdx.json").read_text())
+    assert _spdx2_edges(spdx) == {
+        ("DOCUMENT", "DESCRIBES", "gpr_optim"),
+        ("gpr_optim", "DEPENDS_ON", "gmp"),
+        ("gpr_optim", "DEPENDS_ON", "hdf5"),
+        ("gpr_optim", "DEPENDS_ON", "mpfr"),
+        ("gmp", "CONTAINS", "libgmp.so"),
+        ("hdf5", "CONTAINS", "libhdf5.so"),
+        ("hdf5", "DEPENDS_ON", "libsz.so"),
+        ("mpfr", "CONTAINS", "libmpfr.so"),
+        ("mpfr", "DEPENDS_ON", "gmp"),
+    }
+    assert len(spdx["files"]) == len({item["fileName"] for item in spdx["files"]}) == 4
+    spdx3 = json.loads((output / "gpridge.spdx3.json").read_text())
+    assert _spdx3_edges(spdx3) == {
+        (left, kind.lower().replace("depends_on", "dependsOn"), right)
+        for left, kind, right in _spdx2_edges(spdx)
+        if kind != "DESCRIBES"
+    }
+    cdx = json.loads((output / "gpridge.cdx.json").read_text())
+    assert cdx["dependencies"] == [
+        {
+            "ref": cdx["metadata"]["component"]["bom-ref"],
+            "dependsOn": [
+                "pkg:generic/gmp@6.3.0",
+                "pkg:generic/hdf5@1.14.3",
+                "pkg:generic/mpfr@4.2.1",
+            ],
+        },
+        {"ref": "pkg:generic/mpfr@4.2.1", "dependsOn": ["pkg:generic/gmp@6.3.0"]},
+    ]
+
+
+def test_crates_and_vendored_code_hang_off_their_owning_component() -> None:
+    module = _generator_module()
+    artifact = {"path": "/build/libanneal.a", "relative": "build/libanneal.a", "sha256": "0" * 64}
+
+    def component(name: str, **extra) -> dict:
+        return {
+            "name": name,
+            "version": "1",
+            "purl": f"pkg:generic/{name}@1",
+            "license": "MIT",
+            "license_source": "cargo-manifest",
+            "files": [],
+            **extra,
+        }
+
+    components = [
+        component("anneal-core", files=[artifact], sha256=artifact["sha256"]),
+        component("nanobind"),
+        component("rgsaddle", parent="anneal-core"),
+        component("robin-map", parent="nanobind"),
+    ]
+    top, edges = module.dependency_graph(components)
+    assert top == ["anneal-core", "nanobind"]
+    assert edges["anneal-core"]["packages"] == ["rgsaddle"]
+    assert edges["nanobind"]["packages"] == ["robin-map"]
+    document = module.spdx2_document(
+        "gpr_optim",
+        "1",
+        "MIT",
+        components,
+        "1970-01-01T00:00:00Z",
+        "x",
+        "0" * 64,
+        "tracked-tree",
+    )
+    assert _spdx2_edges(document) == {
+        ("DOCUMENT", "DESCRIBES", "gpr_optim"),
+        ("gpr_optim", "DEPENDS_ON", "anneal-core"),
+        ("gpr_optim", "DEPENDS_ON", "nanobind"),
+        ("anneal-core", "CONTAINS", "libanneal.a"),
+        ("anneal-core", "DEPENDS_ON", "rgsaddle"),
+        ("nanobind", "DEPENDS_ON", "robin-map"),
+    }
+
+
 def test_header_only_dependency_is_recorded_without_a_hash(tmp_path: Path) -> None:
     output = _generate_case(
         tmp_path,
@@ -948,6 +1080,7 @@ def test_cargo_child_crates_follow_their_parent_archive(tmp_path: Path) -> None:
     assert components["rgsaddle"]["license"] == "MIT"
     assert components["rgsaddle"]["license_source"] == "curated"
     assert components["rgsaddle"]["subproject"] == "anneal"
+    assert components["rgsaddle"]["parent"] == "anneal-core"
     assert module.static_components(metadata, []) == []
 
 

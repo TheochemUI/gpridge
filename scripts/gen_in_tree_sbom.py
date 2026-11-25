@@ -1330,17 +1330,16 @@ def static_components(
     """Crates compiled into an in-tree Cargo archive that the build produced."""
     names = {str(item["name"]).lower() for item in existing}
     parents = {
-        str(item["name"]).lower(): str(item.get("subproject") or "")
-        for item in existing
-        if item.get("subproject")
+        str(item["name"]).lower(): item for item in existing if item.get("subproject")
     }
     components: list[dict[str, Any]] = []
     for name, crate, owners in _STATIC_COMPONENT_METADATA:
         if name.lower() in names:
             continue
-        owner = next((parents[item] for item in owners if item in parents), None)
-        if owner is None:
+        parent = next((parents[item] for item in owners if item in parents), None)
+        if parent is None:
             continue
+        owner = str(parent["subproject"])
         directory = metadata.directory(owner)
         version = cargo_lock_version(directory, crate)
         if version is None:
@@ -1358,6 +1357,7 @@ def static_components(
             "header_only": False,
             "origin": "in-tree",
             "subproject": owner,
+            "parent": str(parent["name"]),
         }
         if not known_license(license_text):
             component.pop("license_source")
@@ -1476,6 +1476,44 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def dependency_graph(
+    components: list[dict[str, Any]],
+) -> tuple[list[str], dict[str, dict[str, list[Any]]]]:
+    """``(top_level, edges)`` from the resolved libraries and owning archives.
+
+    A component contains only its own artifact, the first of its files.
+    Another resolved library is a link dependency: on the component whose
+    artifact it is, else on the file itself. A component with a ``parent``
+    (a crate compiled into that archive, or code that parent vendors) is a
+    dependency of the parent; every other component is a direct dependency
+    of the root. ``edges[name]`` has ``contains`` and ``files`` (file
+    entries) and ``packages`` (component names).
+    """
+    owners: dict[str, str] = {}
+    for item in components:
+        if item["files"]:
+            owners.setdefault(item["files"][0]["relative"], item["name"])
+    edges: dict[str, dict[str, list[Any]]] = {
+        item["name"]: {"contains": [], "packages": [], "files": []}
+        for item in components
+    }
+    for item in components:
+        node = edges[item["name"]]
+        parent = item.get("parent")
+        if parent:
+            edges[parent]["packages"].append(item["name"])
+        for position, entry in enumerate(item["files"]):
+            owner = item["name"] if position == 0 else owners.get(entry["relative"])
+            if owner == item["name"]:
+                node["contains"].append(entry)
+            elif owner is None:
+                node["files"].append(entry)
+            elif owner not in node["packages"]:
+                node["packages"].append(owner)
+    top_level = [item["name"] for item in components if not item.get("parent")]
+    return top_level, edges
+
+
 def cyclonedx_document(
     name: str,
     version: str,
@@ -1491,6 +1529,8 @@ def cyclonedx_document(
         "properties": properties,
         "source": source_digest_value,
     }
+    top_level, edges = dependency_graph(components)
+    purls = {item["name"]: item["purl"] for item in components}
     serial = uuid.uuid5(UUID_NAMESPACE, canonical(payload).decode()).urn
     return {
         "bomFormat": "CycloneDX",
@@ -1515,8 +1555,18 @@ def cyclonedx_document(
         "dependencies": [
             {
                 "ref": f"pkg:generic/{name}@{version}",
-                "dependsOn": [item["purl"] for item in components],
-            }
+                "dependsOn": [purls[item] for item in top_level],
+            },
+            *(
+                {
+                    "ref": item["purl"],
+                    "dependsOn": [
+                        purls[other] for other in edges[item["name"]]["packages"]
+                    ],
+                }
+                for item in components
+                if edges[item["name"]]["packages"]
+            ),
         ],
     }
 
@@ -1569,17 +1619,44 @@ def spdx2_document(
             ],
         }
     ]
+    top_level, edges = dependency_graph(components)
+    package_ids = {
+        item["name"]: f"SPDXRef-Package-{index}-{_safe_id(item['name'])}"
+        for index, item in enumerate(components)
+    }
     files: list[dict[str, Any]] = []
     file_ids: dict[str, str] = {}
-    relationships = [
-        {
-            "spdxElementId": "SPDXRef-DOCUMENT",
-            "relationshipType": "DESCRIBES",
-            "relatedSpdxElement": root_id,
-        }
-    ]
-    for index, item in enumerate(components):
-        package_id = f"SPDXRef-Package-{index}-{_safe_id(item['name'])}"
+
+    def file_id(entry: dict[str, str]) -> str:
+        relative = entry["relative"]
+        found = file_ids.get(relative)
+        if found is None:
+            found = f"SPDXRef-File-{len(file_ids)}-{_safe_id(Path(relative).name)}"
+            file_ids[relative] = found
+            files.append(
+                {
+                    "SPDXID": found,
+                    "fileName": relative,
+                    "checksums": _package_checksum(entry["sha256"]),
+                }
+            )
+        return found
+
+    def relate(source: str, kind: str, target: str) -> None:
+        relationships.append(
+            {
+                "spdxElementId": source,
+                "relationshipType": kind,
+                "relatedSpdxElement": target,
+            }
+        )
+
+    relationships: list[dict[str, str]] = []
+    relate("SPDXRef-DOCUMENT", "DESCRIBES", root_id)
+    for item in top_level:
+        relate(root_id, "DEPENDS_ON", package_ids[item])
+    for item in components:
+        package_id = package_ids[item["name"]]
         declared, concluded = license_fields(
             item["license"], str(item.get("license_source") or "")
         )
@@ -1610,33 +1687,13 @@ def spdx2_document(
         if comments:
             package["comment"] = "; ".join(comments)
         packages.append(package)
-        relationships.append(
-            {
-                "spdxElementId": root_id,
-                "relationshipType": "DEPENDS_ON",
-                "relatedSpdxElement": package_id,
-            }
-        )
-        for entry in item["files"]:
-            relative = entry["relative"]
-            file_id = file_ids.get(relative)
-            if file_id is None:
-                file_id = f"SPDXRef-File-{len(file_ids)}-{_safe_id(item['name'])}"
-                file_ids[relative] = file_id
-                files.append(
-                    {
-                        "SPDXID": file_id,
-                        "fileName": relative,
-                        "checksums": _package_checksum(entry["sha256"]),
-                    }
-                )
-            relationships.append(
-                {
-                    "spdxElementId": package_id,
-                    "relationshipType": "CONTAINS",
-                    "relatedSpdxElement": file_id,
-                }
-            )
+        node = edges[item["name"]]
+        for entry in node["contains"]:
+            relate(package_id, "CONTAINS", file_id(entry))
+        for other in node["packages"]:
+            relate(package_id, "DEPENDS_ON", package_ids[other])
+        for entry in node["files"]:
+            relate(package_id, "DEPENDS_ON", file_id(entry))
     return {
         "SPDXID": "SPDXRef-DOCUMENT",
         "spdxVersion": "SPDX-2.3",
@@ -1746,11 +1803,51 @@ def spdx3_document(
             "statement": source_tree_statement(source_digest_value, source_scope),
         },
     ]
-    package_ids: list[str] = []
+    top_level, edges = dependency_graph(components)
+    package_ids = {
+        item["name"]: f"{namespace}#package-{index}-{_safe_id(item['name'])}"
+        for index, item in enumerate(components)
+    }
     file_ids: dict[str, str] = {}
+
+    def file_id(entry: dict[str, str]) -> str:
+        relative = entry["relative"]
+        found = file_ids.get(relative)
+        if found is None:
+            found = f"{namespace}#file-{len(file_ids)}-{_safe_id(Path(relative).name)}"
+            file_ids[relative] = found
+            graph.append(
+                {
+                    "type": "software_File",
+                    "spdxId": found,
+                    "name": relative,
+                    "creationInfo": creation,
+                    "verifiedUsing": [
+                        {
+                            "type": "Hash",
+                            "algorithm": "sha256",
+                            "hashValue": entry["sha256"],
+                        }
+                    ],
+                }
+            )
+        return found
+
+    def relate(tag: str, source: str, kind: str, targets: list[str]) -> None:
+        if targets:
+            graph.append(
+                {
+                    "type": "Relationship",
+                    "spdxId": f"{namespace}#{tag}",
+                    "creationInfo": creation,
+                    "from": source,
+                    "relationshipType": kind,
+                    "to": targets,
+                }
+            )
+
     for index, item in enumerate(components):
-        package_id = f"{namespace}#package-{index}-{_safe_id(item['name'])}"
-        package_ids.append(package_id)
+        package_id = package_ids[item["name"]]
         package: dict[str, Any] = {
             "type": "software_Package",
             "spdxId": package_id,
@@ -1776,51 +1873,21 @@ def spdx3_document(
             str(item.get("license_source") or ""),
             str(index),
         )
-        contained: list[str] = []
-        for entry in item["files"]:
-            relative = entry["relative"]
-            file_id = file_ids.get(relative)
-            if file_id is None:
-                file_id = f"{namespace}#file-{len(file_ids)}-{_safe_id(item['name'])}"
-                file_ids[relative] = file_id
-                graph.append(
-                    {
-                        "type": "software_File",
-                        "spdxId": file_id,
-                        "name": relative,
-                        "creationInfo": creation,
-                        "verifiedUsing": [
-                            {
-                                "type": "Hash",
-                                "algorithm": "sha256",
-                                "hashValue": entry["sha256"],
-                            }
-                        ],
-                    }
-                )
-            contained.append(file_id)
-        if contained:
-            graph.append(
-                {
-                    "type": "Relationship",
-                    "spdxId": f"{namespace}#contains-{index}",
-                    "creationInfo": creation,
-                    "from": package_id,
-                    "relationshipType": "contains",
-                    "to": contained,
-                }
-            )
-    if package_ids:
-        graph.append(
-            {
-                "type": "Relationship",
-                "spdxId": f"{namespace}#depends",
-                "creationInfo": creation,
-                "from": root_id,
-                "relationshipType": "dependsOn",
-                "to": package_ids,
-            }
+        node = edges[item["name"]]
+        relate(
+            f"contains-{index}",
+            package_id,
+            "contains",
+            [file_id(entry) for entry in node["contains"]],
         )
+        relate(
+            f"depends-{index}",
+            package_id,
+            "dependsOn",
+            [package_ids[other] for other in node["packages"]]
+            + [file_id(entry) for entry in node["files"]],
+        )
+    relate("depends", root_id, "dependsOn", [package_ids[item] for item in top_level])
     graph.extend(license_graph)
     graph[0]["element"] = [item["spdxId"] for item in graph if "spdxId" in item]
     return {"@context": SPDX3_CONTEXT, "@graph": graph}
@@ -2052,6 +2119,7 @@ def python_components(
             "files": [],
             "header_only": True,
             "origin": "system",
+            "parent": "nanobind",
         }
         if rm_version_source:
             rm_component["version_source"] = rm_version_source
