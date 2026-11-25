@@ -878,7 +878,8 @@ Eigen::VectorXd AtomicDimer::secantQuadraticHessianAction(
     return gpr_model->secantQuadraticHessian() * direction;
 }
 
-void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation)
+void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation,
+                                        gpr::optim::SecantAccounting accounting)
 {
     if (!secant_config_.enabled()) return;
     for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
@@ -890,7 +891,7 @@ void AtomicDimer::recordTrueForceSecant(const gpr::Observation& observation)
         gpr::optim::recordSecantObservation(
             secant_hessian_, observation.R.row(row).transpose(),
             observation.G.row(row).transpose(), observation.E(row, 0),
-            secant_counts_);
+            secant_counts_, accounting);
         rememberSecantForceSample(observation.R.row(row).transpose(),
                                   observation.G.row(row).transpose(),
                                   observation.E(row, 0));
@@ -963,9 +964,9 @@ void AtomicDimer::purchaseSecantConsistency(pot::PotentialWrapper& potential)
 
 void AtomicDimer::seedOrientationFromSecant(gpr::Coord& orient) const
 {
-    if (!secant_hessian_.available())
-        throw std::logic_error(
-            "secant curvature seed requested but no pair has been accepted");
+    // Without an accepted pair, or without a resolved negative mode, the
+    // secant has no direction to offer and the orientation stays as it is.
+    if (!secant_hessian_.available()) return;
     if (orient.rows() < 1 || orient.cols() == 0)
         throw std::logic_error(
             "secant curvature seed requested but the dimer has no orientation");
@@ -6722,7 +6723,11 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     bool observations_changed = (E_zero_level.array() != 0.0).any();
     problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
     problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
-    recordTrueForceSecant(middle_point);
+    // A supplied midpoint was measured, and counted, by whoever supplied it.
+    recordTrueForceSecant(middle_point,
+                          supplied_measurement
+                              ? gpr::optim::SecantAccounting::AlreadyCounted
+                              : gpr::optim::SecantAccounting::Count);
 
     bool retained_seed = false;
     if (all_obs.R.cols() == middle_point.R.cols() &&
