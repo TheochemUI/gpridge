@@ -125,8 +125,42 @@ def test_meson_sbom_target_emits_warning_and_visible_skip_when_modules_missing()
     else_block = section[section.index("else") :]
     assert "warning(" in else_block
     assert "'test_build_sbom'" in else_block
-    assert "sys.exit(77)" in else_block
     assert "Python 3 was not found" in else_block
+
+
+def _sbom_prerequisite_block() -> tuple[list[str], str]:
+    """The modules the Meson lane checks and its fallback test's ``-c`` code."""
+    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
+    modules = re.search(r"_sbom_modules = \[([^\]]*)\]", tests_meson)
+    assert modules is not None
+    section = tests_meson[tests_meson.index("_sbom_python_modules =") :]
+    fallback = section[section.index("else") : section.index("endif")]
+    code = re.search(r"'-c',\s*'([^']*)'", fallback)
+    assert code is not None
+    return re.findall(r"'([^']+)'", modules.group(1)), code.group(1).replace(
+        "\\\\", "\\"
+    )
+
+
+def test_meson_sbom_prerequisites_cover_every_import_and_fail_under_ci() -> None:
+    modules, code = _sbom_prerequisite_block()
+    assert {"pytest", "jsonschema", "nanobind", "spdx_tools"} <= set(modules)
+    environment = {key: value for key, value in os.environ.items() if key != "CI"}
+    local = subprocess.run(
+        [sys.executable, "-c", code, "missing modules"],
+        env=environment,
+        capture_output=True,
+        text=True,
+    )
+    assert local.returncode == 77
+    assert local.stderr == "missing modules\n"
+    ci = subprocess.run(
+        [sys.executable, "-c", code, "missing modules"],
+        env={**environment, "CI": "true"},
+        capture_output=True,
+        text=True,
+    )
+    assert ci.returncode == 1
 
 
 @pytest.mark.slow
