@@ -2726,22 +2726,35 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 add_physical_prior = true;
             }
         }
-    } else if (Eigen::VectorXd weights;
-               auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
-        const auto& positions = full_fit_observations_.R;
-        auto prepare = makeRefusalAwareKernelMeanHessian(kernel, positions,
-                                                         weights, &exact);
-        bool query_refused = false;
-        auto action = prepare ? prepare(R.row(0).transpose(), query_refused)
-                              : RefusalAwareHessianAction{};
-        if (query_refused || (exact && !action)) return refused;
-        if (action) {
-            step = [action = std::move(action)](
+    }
+    if (!step) {
+        auto hessian = std::make_shared<PreparedHssvdHessianVector>();
+        if (prepareMeanHessianVectorHssvd(R, *hessian))
+            step = [this, hessian = std::move(hessian)](
                        const Eigen::VectorXd& direction,
-                       Eigen::VectorXd& result, bool& exact_refusal) {
-                return action(direction, result, exact_refusal);
+                       Eigen::VectorXd& action, bool&) {
+                return applyMeanHessianVectorHssvd(*hessian, direction, action);
             };
-            add_physical_prior = true;
+    }
+    if (!step) {
+        Eigen::VectorXd weights;
+        auto kernel = mapSexpatMeanKernel(R.cols(), weights);
+        if (kernel) {
+            const auto& positions = full_fit_observations_.R;
+            auto prepare = makeRefusalAwareKernelMeanHessian(kernel, positions,
+                                                             weights, &exact);
+            bool query_refused = false;
+            auto action = prepare ? prepare(R.row(0).transpose(), query_refused)
+                                  : RefusalAwareHessianAction{};
+            if (query_refused || (exact && !action)) return refused;
+            if (action) {
+                step = [action = std::move(action)](
+                           const Eigen::VectorXd& direction,
+                           Eigen::VectorXd& result, bool& exact_refusal) {
+                    return action(direction, result, exact_refusal);
+                };
+                add_physical_prior = true;
+            }
         }
     }
     if (step && add_physical_prior) {
@@ -2757,15 +2770,6 @@ GaussianProcessRegression::prepareMeanHessian(const Coord& R)
                 action +=
                     priors::applyPriorHessianPairs(prior_pairs, direction);
                 return action.allFinite();
-            };
-    }
-    if (!step) {
-        auto hessian = std::make_shared<PreparedHssvdHessianVector>();
-        if (prepareMeanHessianVectorHssvd(R, *hessian))
-            step = [this, hessian = std::move(hessian)](
-                       const Eigen::VectorXd& direction,
-                       Eigen::VectorXd& action, bool&) {
-                return applyMeanHessianVectorHssvd(*hessian, direction, action);
             };
     }
     if (step && exact)
@@ -2876,7 +2880,36 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
                                              state.residual_hessian, residual));
             if (*exact && state.kernel) hessian += residual;
         }
-    } else if (Eigen::VectorXd weights; !atomic_environment_model_) {
+    }
+    if (exact) {
+        if (*exact && hessian.rows() == dof && hessian.cols() == dof) {
+            if (ffPriorMeanActive())
+                priors::addPriorHessianPairs(
+                    ff_prior_mean_->hessianPairs(R.row(0)), hessian);
+            else if (zblPriorMeanActive())
+                priors::addPriorHessianPairs(
+                    zbl_prior_mean_->hessianPairs(R.row(0)), hessian);
+            if (hessian.allFinite()) return true;
+        }
+        hessian.resize(0, 0);
+        return false;
+    }
+    if (!atomic_environment_model_ && !active_posterior_) {
+        PreparedHssvdHessianVector prepared;
+        if (prepareMeanHessianVectorHssvd(R, prepared)) {
+            if (applyMeanHessianBlockHssvd(
+                    prepared, Eigen::MatrixXd::Identity(dof, dof), hessian) &&
+                hessian.rows() == dof && hessian.cols() == dof &&
+                hessian.allFinite())
+                return true;
+            // A prepared block that does not apply has refused. The action
+            // columns, and the stencil behind them, are not a substitute.
+            hessian.resize(0, 0);
+            return false;
+        }
+    }
+    if (Eigen::VectorXd weights;
+        !atomic_environment_model_ && !active_posterior_) {
         if (auto kernel = mapSexpatMeanKernel(dof, weights)) {
             const auto& positions = full_fit_observations_.R;
             auto dense = kernel->prepareMeanHessianMatrix(positions, weights);
@@ -2898,21 +2931,6 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         }
         hessian.resize(0, 0);
         return false;
-    }
-    if (!atomic_environment_model_ && !active_posterior_ &&
-        !optimizer_state_->mean_hessian.map_kernel) {
-        PreparedHssvdHessianVector prepared;
-        if (prepareMeanHessianVectorHssvd(R, prepared)) {
-            if (applyMeanHessianBlockHssvd(
-                    prepared, Eigen::MatrixXd::Identity(dof, dof), hessian) &&
-                hessian.rows() == dof && hessian.cols() == dof &&
-                hessian.allFinite())
-                return true;
-            // A prepared block that does not apply has refused. The action
-            // columns, and the stencil behind them, are not a substitute.
-            hessian.resize(0, 0);
-            return false;
-        }
     }
     if (columns(prepareMeanHessian(R), hessian) && hessian.allFinite())
         return true;
@@ -2974,7 +2992,6 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (mixture == MixtureMeanHessianStatus::Refused) return false;
     }
     if (!atomic_environment_model_ && !active_posterior_ &&
-        !optimizer_state_->mean_hessian.map_kernel &&
         calculateMeanHessianVectorHssvd(R, direction, hessian_vector))
         return true;
     hessian_vector.resize(0);
