@@ -3,8 +3,11 @@
 Serial timings of the exact GP posterior-mean Hessian-vector product (HVP)
 and full Hessian from `gpr/derivatives/RadialMeanDerivatives.h`, by four
 methods: analytic (hand-coded), generated (SymPy CSE), hyperdual and jet.
-The protocol is `BENCH-SPEC.md` of the autodiff-v1 handoff. Nothing under
-`gpr/` or `src/` was changed; this directory only measures.
+The protocol is given under "Protocol as run" and "Commands" below; the
+`BENCH-SPEC.md` of the autodiff-v1 handoff that it was taken from was never
+committed to this repository. Nothing under `gpr/` or `src/` was changed;
+this directory only measures. File names without a directory in this README
+are in `bench/autodiff-v1/`.
 
 The measurements were taken on pre-merge trees. The build, machine and
 run provenance is `env.txt`.
@@ -73,9 +76,9 @@ comparable across sessions or machines.
   KVM guest (no cpufreq, intel_pstate or boost interface); see
   `env.txt`.
 - Instruction counts: `instructions.tsv` comes from callgrind on this
-  meson release build. It differs from the handoff `data/instr.tsv` in
-  all 216 rows, with the same method ranking in all 54 cells (details
-  below).
+  meson release build (see "Commands"). It differs from the handoff
+  `data/instr.tsv` in all 216 rows, with the same method ranking in all
+  54 cells (details below). The handoff file is not in this repository.
 - Generated vs analytic against instructions: generated has fewer
   instructions than analytic in all 54 instruction cells. In 4 of them
   the timing point estimate flips (generated/analytic 1.0045, 1.0061,
@@ -140,17 +143,23 @@ size:
 | jet | hessian | 0.99 to 1.00 | 1.87 to 2.04 | 1.87 to 2.04 |
 
 Over m = 3 to 81 none of the methods reaches the asymptotic exponent in m
-listed in the spec (1 and 2 for the closed forms, 2 and 3 for hyperdual).
+listed in the handoff `BENCH-SPEC.md` (1 and 2 for the closed forms, 2 and
+3 for hyperdual), which is not in this repository.
 
 ### Deterministic cross-check
 
 - `counts.tsv` (`--counts`) is byte-identical to the handoff
   `data/counts.tsv` (sha256
   4ae91088f82c6e7156e1e68170df93170240639d3b755d7829c1b86a46d45746).
-- `instructions.tsv` differs from the handoff `data/instr.tsv` in all 216
-  rows (same keys, same row order). Within every one of the 54
-  (profile, kind, n, m) cells the method ranking is the same. Ratios of
-  this build to the handoff values, per method and kind:
+  The handoff file is not in this repository; the hash is the record of
+  the comparison, and `sha256sum bench/autodiff-v1/counts.tsv` returns
+  it for the committed file. The `--counts` command under "Commands"
+  regenerates the file.
+- `instructions.tsv` differs from the handoff `data/instr.tsv` (not in
+  this repository) in all 216 rows (same keys, same row order). Within
+  every one of the 54 (profile, kind, n, m) cells the method ranking is
+  the same. Ratios of this build to the handoff values, per method and
+  kind:
 
   | method | hvp (min, median, max) | hessian (min, median, max) |
   |---|---|---|
@@ -188,7 +197,7 @@ run() {
     build-bench/benchmarks/bench_radial_mean_derivatives \
       --benchmark_repetitions=10 --benchmark_min_time=0.2s \
       --benchmark_enable_random_interleaving=true \
-      --benchmark_format=json --benchmark_out=raw/$2.json
+      --benchmark_format=json --benchmark_out=bench/autodiff-v1/raw/$2.json
 }
 for seed in 1 2 3 4 5 6; do run $seed radial-seed$seed; done
 run 1 radial-seed1-aa
@@ -201,14 +210,14 @@ hex digits of the sha256 of `/etc/machine-id`:
 ```
 MID=$(sha256sum /etc/machine-id | cut -c1-16)
 sed -i "s/\"host_name\": \"[^\"]*\",/\"host_name\": \"machine-$MID\",/" \
-    raw/*.json
+    bench/autodiff-v1/raw/*.json
 ```
 
 Each scrubbed file is then stored compressed, and the uncompressed `.json`
 files are not committed:
 
 ```
-for f in raw/*.json; do gzip -n -9 "$f"; done
+for f in bench/autodiff-v1/raw/*.json; do gzip -n -9 "$f"; done
 ```
 
 `gzip -n` omits the name and time stamp, so the `.gz` bytes are
@@ -225,22 +234,24 @@ scrubbed content) and of each `.gz`:
 | `radial-seed5.json` | `8367844fc1290894738d26c3d0a1732877014c6af9b0fa965dd3988b60bf6820` | `b33cbaf8474c1b278601fc9124ba6c9ddd368b0f119cf7097f9b37b7eebdcff5` |
 | `radial-seed6.json` | `53350d876b0a23faffda954ef833ee48853bb71917eef52ea975ca3c52b65630` | `fe2295e5f952d5fb88364b5766dbd4affe8c02306be563d64fbf604fffe08f7c` |
 
-`zcat raw/radial-seed1.json.gz | sha256sum` checks a file without
-unpacking it.
+`zcat bench/autodiff-v1/raw/radial-seed1.json.gz | sha256sum` checks a
+file without unpacking it.
 
 Deterministic cross-check (valgrind 3.22):
 
 ```
-build-bench/benchmarks/bench_radial_mean_derivatives --counts > counts.tsv
+build-bench/benchmarks/bench_radial_mean_derivatives --counts \
+    > bench/autodiff-v1/counts.tsv
 python3 benchmarks/count_radial_mean_instructions.py \
-    build-bench/benchmarks/bench_radial_mean_derivatives > instructions.tsv
+    build-bench/benchmarks/bench_radial_mean_derivatives \
+    > bench/autodiff-v1/instructions.tsv
 ```
 
-Analysis (numpy), from this directory; it reads the `.json.gz` files
-directly:
+Analysis (numpy); it locates its inputs relative to its own path and reads
+the `.json.gz` files directly:
 
 ```
-python3 analyze.py
+python3 bench/autodiff-v1/analyze.py
 ```
 
 ## Files
