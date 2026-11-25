@@ -149,8 +149,8 @@ the introspected properties before serialization, including a path glued to
 =-Wl,-rpath-link,=.
 
 The integration test validates the generated CycloneDX 1.5, SPDX 2.3, and SPDX
-3.0.1 documents against their official JSON schemas. It also checks artifact
-hashes and verifies that a second run is byte-identical.
+3.0.1 documents against the official JSON schemas stored beside the test. It
+also checks artifact hashes and verifies that a second run is byte-identical.
 
 * Checking a prefix
 
