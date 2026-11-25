@@ -169,6 +169,35 @@ Eigen::MatrixXd stencilCovariance(GaussianProcessRegression& gp,
     return 0.5 * (covariance + covariance.transpose());
 }
 
+/// Restores the posterior to the training rows when conditionFixed leaves
+/// early, whether by a refusal or by an exception.
+class TrainingRollback {
+public:
+    TrainingRollback(GaussianProcessRegression& gp, const Observation& training)
+        : gp_(gp), training_(training)
+    {
+    }
+    TrainingRollback(const TrainingRollback&) = delete;
+    TrainingRollback& operator=(const TrainingRollback&) = delete;
+    ~TrainingRollback()
+    {
+        if (!armed_) return;
+        try {
+            gp_.updateModelWithFullData(training_);
+        } catch (...) {
+        }
+    }
+    void release() noexcept
+    {
+        armed_ = false;
+    }
+
+private:
+    GaussianProcessRegression& gp_;
+    const Observation& training_;
+    bool armed_ = true;
+};
+
 }  // namespace
 
 Eigen::MatrixXd rigidGenerators(const Eigen::VectorXd& positions)
@@ -578,11 +607,11 @@ DerivativeReport conditionFixed(
 
     Observation combined = training;
     combined.append(added);
+    TrainingRollback rollback(gp, training);
     const bool appended = gp.appendFixedHyperparameters(combined);
     if (!appended) {
         gp.updateModelWithFullData(combined);
         if (!gp.isDecomposedSuccessfully()) {
-            gp.updateModelWithFullData(training);
             return refuse(DerivativeStatus::Unsupported,
                           "posterior cannot be refactored with the added rows");
         }
@@ -596,7 +625,6 @@ DerivativeReport conditionFixed(
         query.R = queries.row(b);
         gp.calculatePotentialDispatched(query);
         if (query.E.size() < 1 || query.G.size() != dof) {
-            gp.updateModelWithFullData(training);
             return refuse(DerivativeStatus::Unsupported,
                           "posterior mean is unavailable");
         }
@@ -608,10 +636,8 @@ DerivativeReport conditionFixed(
     unchecked.project_rigid = false;
     DerivativeReport report =
         posteriorVariances(gp, queries, unchecked, ve, vg);
-    if (!report.ok()) {
-        gp.updateModelWithFullData(training);
-        return report;
-    }
+    if (!report.ok()) return report;
+    rollback.release();
     training = std::move(combined);
     if (has_fixed_curvature)
         gp.setConditionedHessian(added.R.row(0).transpose(), validated_hessian);
