@@ -4350,6 +4350,161 @@ TEST_CASE(
     CHECK(worst <= 1.0L);
 }
 
+TEST_CASE(
+    "StableBasisND: stable mean and variance are the moments of one "
+    "posterior when directions are discarded",
+    "[hssvd][variance][stable][accuracy]")
+{
+    // A kernel with the geometric spectrum 10^(-i/2). Truncating at a
+    // relative singular value cutoff below the eigensolver's own floor
+    // sqrt(gamma_n) discards directions below its resolution (a null
+    // complement, dropped_s2_max == 0); a
+    // cutoff of 1e-3 discards directions the solver does resolve
+    // (dropped_s2_max > 0). In both cases the observed directions of the
+    // posterior are the retained ones, and a query's cross-covariance
+    // component along a discarded direction is unresolved: it may neither
+    // shift the mean nor reduce the variance.
+    const StablePosteriorVarianceScope stable_variance;
+    constexpr int order = 40;
+    constexpr int queries = 6;
+    std::mt19937 rng(5);
+    std::normal_distribution<double> normal;
+    Eigen::MatrixXd random(order, order);
+    for (int row = 0; row < order; ++row)
+        for (int col = 0; col < order; ++col)
+            random(row, col) = normal(rng);
+    const Eigen::MatrixXd Q =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(random).householderQ() *
+        Eigen::MatrixXd::Identity(order, order);
+    Eigen::VectorXd spectrum(order);
+    for (int i = 0; i < order; ++i)
+        spectrum(i) = std::pow(10.0, -0.5 * i);
+    Eigen::MatrixXd kernel = Q * spectrum.asDiagonal() * Q.transpose();
+    kernel = 0.5 * (kernel + kernel.transpose());
+    const Eigen::VectorXd y = smoothObservations(order);
+
+    struct Case {
+        const char* name;
+        double sv_rtol;
+        bool null_complement;
+    };
+    for (const Case problem: {Case{"null complement", 1e-8, true},
+                              Case{"resolved complement", 1e-3, false}}) {
+        DYNAMIC_SECTION(problem.name)
+        {
+            gpr::StableBasisND basis;
+            basis.factorizeKernel(kernel, problem.sv_rtol, 0.0, 0.0);
+            REQUIRE(basis.rank() > 0);
+            REQUIRE(basis.rank() < order);
+            REQUIRE((basis.droppedEigenvalueMax() == 0.0) ==
+                    problem.null_complement);
+
+            const double sigma2 = 1e-5;
+            const double noise = basis.conditionFlooredNoise(sigma2);
+
+            // Query features beta (one column per query) in the eigenbasis
+            // of the kernel: the cross-covariance is k* = Q S beta, so the
+            // retained coordinates are exactly beta_i, a discarded direction
+            // contributes s_i beta_i (small, but divided by sigma2 when read
+            // as a weight), and the prior is |beta|^2 plus unrepresented mass.
+            // Features beyond the truncated spectrum are made larger than the
+            // retained ones, as when the design reaches past the basis.
+            constexpr double beyond_retained_scale = 10.0;
+            Eigen::MatrixXd features(order, queries);
+            for (int col = 0; col < queries; ++col)
+                for (int i = 0; i < order; ++i)
+                    features(i, col) =
+                        normal(rng) *
+                        (i < basis.rank() ? 1.0 : beyond_retained_scale);
+            const Eigen::MatrixXd cross =
+                Q * spectrum.cwiseSqrt().asDiagonal() * features;
+            const Eigen::MatrixXd prior_matrix =
+                features.transpose() * features +
+                0.3 * Eigen::MatrixXd::Identity(queries, queries);
+            const Eigen::VectorXd prior = prior_matrix.diagonal();
+            const LongMatrix kernel_long = kernel.cast<long double>();
+            const Eigen::SelfAdjointEigenSolver<LongMatrix> exact(kernel_long);
+            const LongMatrix vectors = exact.eigenvectors().rowwise().reverse();
+
+            // Reference, in extended precision from the exact eigenpairs: the
+            // posterior of the kernel whose retained eigenpairs are the
+            // basis's and whose discarded directions carry the signal
+            // eigenvalue the basis records for them (dropped_s2_max). A
+            // resolved complement is observed with that eigenvalue and the
+            // cross covariance is read in full. A null complement has no
+            // signal, so a query's component along it is not read at all.
+            const LongMatrix retained = vectors.leftCols(basis.rank());
+            const LongVector eigenvalues =
+                exact.eigenvalues().reverse().head(basis.rank());
+            const LongMatrix retained_projector =
+                retained * retained.transpose();
+            LongMatrix noisy =
+                retained * eigenvalues.asDiagonal() * retained.transpose();
+            if (!problem.null_complement)
+                noisy +=
+                    static_cast<long double>(basis.droppedEigenvalueMax()) *
+                    (LongMatrix::Identity(order, order) - retained_projector);
+            noisy.diagonal().array() += static_cast<long double>(noise);
+            const Eigen::LDLT<LongMatrix> factor(noisy);
+            const LongMatrix cross_read =
+                problem.null_complement
+                    ? LongMatrix(retained_projector * cross.cast<long double>())
+                    : LongMatrix(cross.cast<long double>());
+            const LongVector alpha_ref = factor.solve(y.cast<long double>());
+            const LongMatrix solved = factor.solve(cross_read);
+
+            const Eigen::VectorXd alpha = basis.solveNoisy(y, sigma2);
+            const Eigen::VectorXd mean = basis.posteriorMean(cross, alpha);
+            const Eigen::VectorXd variance =
+                basis.posteriorVarianceDiagonal(cross, prior, sigma2);
+            const Eigen::MatrixXd covariance =
+                basis.posteriorCovariance(cross, prior_matrix, sigma2);
+            REQUIRE(mean.size() == queries);
+            REQUIRE(variance.size() == queries);
+            REQUIRE(covariance.rows() == queries);
+
+            // The eigensolver's backward error is order * eps relative to
+            // the largest eigenvalue (1); the shift `noise` amplifies it by
+            // (1 + noise) / noise in the solve.
+            const long double backward =
+                static_cast<long double>(order) *
+                std::numeric_limits<double>::epsilon() * (1.0 + noise) / noise;
+            long double naive_error = 0.0L;
+            for (int col = 0; col < queries; ++col) {
+                const long double mean_reference =
+                    cross_read.col(col).dot(alpha_ref);
+                const long double variance_reference =
+                    static_cast<long double>(prior(col)) -
+                    cross_read.col(col).dot(solved.col(col));
+                const long double mean_tolerance =
+                    backward * cross.col(col).norm() * alpha.norm();
+                const long double variance_tolerance =
+                    backward * cross.col(col).squaredNorm();
+                CHECK(std::abs(static_cast<long double>(mean(col)) -
+                               mean_reference) <= mean_tolerance);
+                CHECK(std::abs(static_cast<long double>(variance(col)) -
+                               variance_reference) <= variance_tolerance);
+                CHECK(std::abs(static_cast<long double>(covariance(col, col)) -
+                               variance_reference) <= variance_tolerance);
+                CHECK(variance(col) >= 0.0);
+                naive_error = std::max(naive_error,
+                                       std::abs(static_cast<long double>(
+                                                    cross.col(col).dot(alpha)) -
+                                                mean_reference) /
+                                           mean_tolerance);
+            }
+            // With a null complement the unprojected k*^T alpha is what the
+            // mean used to be; it misses the shared reference by many
+            // tolerances, which is the inconsistency this test pins. With a
+            // resolved complement alpha already is the consistent mean.
+            if (problem.null_complement)
+                CHECK(naive_error > 10.0L);
+            else
+                CHECK(naive_error <= 1.0L);
+        }
+    }
+}
+
 // Each directed operation over every pair of edge values: zeros of both signs,
 // subnormals, the smallest normal, operands near the underflow guard, DBL_MAX,
 // infinities and NaN. Where the exact value is finite the result is a bound

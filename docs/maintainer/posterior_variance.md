@@ -61,7 +61,12 @@ uses its largest discarded signal eigenvalue and contributes nonnegative tail
 and damping terms in the same way. A complement below the eigensolver's
 backward-error threshold is the null space of the retained model; its
 projection residual remains in the unresolved prior tail rather than being
-divided by an artificial signal eigenvalue. The implementation
+divided by an artificial signal eigenvalue. The mean treats the two
+complements the same way: with a resolved complement the observation-space
+weights \(\alpha\) already carry \(w_c=1/(\delta+\sigma^2)\) along it, as the
+variance does; with a null complement `posteriorMeanWeights` restricts
+\(\alpha\) to the retained basis, so a residual that the variance leaves
+unresolved is not multiplied by \(1/\sigma^2\) in the mean. The implementation
 reorthogonalizes the projected cross covariance once before squaring it and
 reduces all terms with `ExactSum`.
 

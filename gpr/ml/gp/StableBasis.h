@@ -642,6 +642,16 @@ public:
                                                       double sigma2) const;
     // log det(K + sigma2 I) for the marginal likelihood.
     double logDetNoisy(double sigma2) const;
+    // Weights that, applied to a query's cross-covariance, give the posterior
+    // mean whose variance posteriorVarianceDiagonal reports. With the stable
+    // variance off, or a resolved discarded complement, they are alpha
+    // itself; with it on and a null complement they are alpha restricted to
+    // the retained basis (see the definition for why).
+    Eigen::VectorXd posteriorMeanWeights(const Eigen::VectorXd& alpha) const;
+    // Posterior mean of each column of cross (nobs x m) from
+    // alpha = solveNoisy(...): cross^T posteriorMeanWeights(alpha).
+    Eigen::VectorXd posteriorMean(const Eigen::MatrixXd& cross,
+                                  const Eigen::VectorXd& alpha) const;
     // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
     Eigen::VectorXd posteriorMeanEnergy(const Eigen::MatrixXd& Xstar,
                                         const Eigen::VectorXd& alpha) const;
