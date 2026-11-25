@@ -1460,8 +1460,8 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 // A prepared HS-SVD block that does not apply is a final refusal of the
-// dense matrix. The action columns would still answer, and at d241d76d
-// the failed apply used them and returned that matrix. It must not.
+// dense matrix. The action columns would still answer, but a failed apply
+// must not return their matrix.
 TEST_F(GaussianProcessRegressionTest,
        FailedHssvdBlockApplyRefusesTheDenseMatrix)
 {
