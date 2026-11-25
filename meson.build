@@ -457,8 +457,10 @@ if get_option('use_openblas')
     # 6df202d77): the macros route the hyperparameter product through
     # OpenBLAS, and the Newton step then changes the oracle count.
     # The GP factor, triangular solve and hyperparameter gradient use
-    # Eigen's own blocked kernels. The stable-basis eigenpairs stay on
-    # the LAPACK the build linked, not a dlopen of liblapack.so.
+    # Eigen's own blocked kernels. Stable-basis eigenpairs use that same
+    # Eigen self-adjoint solver, through teamDivideConquerEigen or
+    # timedSymmetricEigen, or cuSOLVER syevd. They do not use the LAPACK
+    # this build linked, and they do not dlopen liblapack.so.
     # Threaded reductions stay off in configureLinalgThreads.
     if torch_in_process
         if openblas_archive == ''

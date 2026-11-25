@@ -102,7 +102,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-hssvd-objective-contractions [<BOOL>]` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <TOL>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
 | `--gp-hssvd-dual-randomized-sketch <N>` | int | `0` | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |
-| `--gp-hssvd-dual-lapack-rrr [<BOOL>]` | bool | `true` | Use LAPACK RRR for the dual eigendecomposition (production default). |
+| `--gp-hssvd-dual-lapack-rrr [<BOOL>]` | bool | `true` | Dual-kernel eigendecomposition. true calls factorizeKernelLapackRrr, which calls fastAllEigenpairs: cuSOLVER syevd on one MPI rank when that library loads, otherwise Eigen teamDivideConquerEigen. The option name is historical; this path does not call LAPACK dsyevr_. false calls factorizeKernel, which uses timedSymmetricEigen only. |
 | `--gp-hssvd-local-active-set-size <N>` | int | `0` | Local active-set size for per-image HS-SVD; 0 uses the default. |
 | `--gp-hssvd-local-posterior-active-set-size <N>` | int | `0` | Local posterior active-set size; 0 uses the default. |
 | `--gp-no-output-norm [<BOOL>]` | bool | `false` | Disable output (energy/force target) normalization. |

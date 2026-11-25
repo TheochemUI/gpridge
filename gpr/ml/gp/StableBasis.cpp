@@ -1353,10 +1353,9 @@ void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
     }
 
     const Eigen::MatrixXd sym = 0.5 * (noisy_kernel + noisy_kernel.transpose());
-    // cuSOLVER syevd is divide-and-conquer -- the GPU equivalent of Eigen's
-    // SelfAdjointEigenSolver -- so it is the faithful accelerator for this
-    // (non-RRR) path. The flag's MRRR algorithm choice is preserved on the
-    // CPU fallback below.
+    // cuSOLVER syevd is divide-and-conquer, the GPU form of Eigen's
+    // SelfAdjointEigenSolver, so it accelerates this path. The CPU
+    // fallback below is timedSymmetricEigen. It is not LAPACK MRRR.
     auto* cusolver = availableGpuEigensolver(backend().mpi());
     Eigen::VectorXd evals_gpu;
     Eigen::MatrixXd evecs_gpu;
@@ -1625,9 +1624,11 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
-    // Same dispatch as the full-refactorize paths: distributed across ranks
-    // when there is more than one, else cuSOLVER above the size floor and
-    // LAPACK below it. The projected block is near-full-size on
+    // Same dispatch as the full-refactorize paths: dispatchAllEigenpairs
+    // when more than one rank can distribute the order, else
+    // fastAllEigenpairs (cuSOLVER syevd, or teamDivideConquerEigen), else
+    // timedSymmetricEigen. None of these calls LAPACK dsyevr_. The
+    // projected block is near-full-size on
     // flat-spectrum kernels, so this eigensolve dominates the per-append
     // cost and is the one worth spreading.
     // This block is a diagonal bordered by the appended rows, because U

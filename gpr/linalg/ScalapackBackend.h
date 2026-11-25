@@ -523,8 +523,9 @@ inline bool distributed_thin_svd(
     return true;
 }
 
-// PDSYEV/PDSYEVR (and SLATE heev) lose to a rank-0 LAPACK eigensolve
-// below this order: the tridiagonal reduction is all latency. Hermes
+// PDSYEV/PDSYEVR (and SLATE heev) lose to a rank-0 host eigensolve
+// (fastAllEigenpairs, then timedSymmetricEigen) below this order: the
+// tridiagonal reduction is all latency. Hermes
 // dimers sit at n ~ 30-400; the paper 24-atom cells reach n ~ 3000.
 inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 512;
 

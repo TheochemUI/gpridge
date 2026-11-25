@@ -1276,8 +1276,12 @@ constexpr FlagDoc kFlagDocs[] = {
      "Randomized sketch size for the dual eigendecomposition; 0 "
      "disables sketching. Default 0."},
     {"GP model", "--gp-hssvd-dual-lapack-rrr <bool>",
-     "Use LAPACK RRR for the dual eigendecomposition (production "
-     "default). Default true."},
+     "Dual-kernel eigendecomposition. true calls factorizeKernelLapackRrr, "
+     "which calls fastAllEigenpairs: cuSOLVER syevd on one MPI rank when "
+     "that library loads, otherwise Eigen teamDivideConquerEigen. The "
+     "option name is historical; this path does not call LAPACK dsyevr_. "
+     "false calls factorizeKernel, which uses timedSymmetricEigen only. "
+     "Default true."},
     {"GP model", "--gp-hssvd-local-active-set-size N",
      "Local active-set size for per-image HS-SVD; 0 uses the default. "
      "Default 0."},
@@ -4227,8 +4231,11 @@ static int runGprn(int argc, char** argv)
     gpr::linalg::configureKernelThreads(cli.kernel_threads);
     gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     gpr::linalg::configureTrainingProductLibrary(cli.training_product_library);
-    // libnwchemc ships LAPACK symbols that clash with the dual-RRR
-    // eigensolve; force the Eigen dual path when the oracle is NWChem.
+    // libnwchemc exports LAPACK symbols. The flag used to select dsyevr_,
+    // which those symbols clashed with. true still selects
+    // factorizeKernelLapackRrr, now fastAllEigenpairs (cuSOLVER syevd,
+    // else teamDivideConquerEigen), which does not call dsyevr_. NWChem
+    // keeps the flag off and uses factorizeKernel (timedSymmetricEigen).
     if (cli.potential == "nwchem") {
         cli.hssvd_dual_lapack_rrr = false;
     }

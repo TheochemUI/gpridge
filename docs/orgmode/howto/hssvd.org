@@ -9,8 +9,9 @@ path on a deliberately ill-conditioned training set, and lists what the record
 measured for it, including the variants that did not pay off.
 
 *Status:* on by default in =gprn=, =gprd= and the C++ library. The Python
-=Surrogate= default is off. The C API has no switch on develop, so the library
-default applies. See [[file:../explanation/methods/numerics.org][Methods: numerics]] for the full record.
+=Surrogate= default is off. The C API selects the posterior solver with
+=gpr_model_set_hssvd_backend= (ABI 1.19). See
+[[file:../explanation/methods/numerics.org][Methods: numerics]] for the full record.
 
 * What it does
 
@@ -52,10 +53,13 @@ spectrum below a chop tolerance of 1e-6. (Sources: =gpr/ml/gp/StableBasis.cpp=
 | TOML      | =[gp.hssvd] use_solver=, =dual_chop_tol=, =dual_lapack_rrr=, =dual_randomized_sketch= |
 | Python    | =Surrogate.map().hssvd()=, =GaussianProcessRegression.set_hssvd_backend(bool)= |
 | C++       | =GaussianProcessRegression::setHssvdBackend(bool)=                        |
-| C API     | none on develop. =origin/feat/capi-hssvd-backend= (=909c3c085=, ABI 1.16) adds one. |
+| C API     | =gpr_model_set_hssvd_backend= (ABI 1.19): 0 keeps the library default, 1 selects HS-SVD, 2 selects Cholesky. |
 
 The defaults are =--gp-hssvd-dual-chop-tol 1e-6=, =--gp-hssvd-dual-lapack-rrr
 true= and =--gp-hssvd-dual-randomized-sketch 0=, which turns the sketch off.
+=--gp-hssvd-dual-lapack-rrr true= calls =factorizeKernelLapackRrr= and then
+=fastAllEigenpairs=. =false= calls =factorizeKernel= (=timedSymmetricEigen=
+only). The option name is historical: neither call uses LAPACK =dsyevr_=.
 The Python =Surrogate= default is off, so the high-level Python class does not
 use HS-SVD unless =.hssvd()= is called. The paper campaign passes
 =--gp-hssvd false= (=bench/uma/canonical_argv=). A one-time =[hssvd]= line on the

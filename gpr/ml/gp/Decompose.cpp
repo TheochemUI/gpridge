@@ -562,9 +562,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                  kernel, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
                  hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
-        hssvd_dual_driver = hssvd_basis_.usedLapackRrrValueRange()
-                                ? "lapack_rrr_range"
-                                : "lapack_rrr";
+        // Log the eigensolver factorizeKernelLapackRrr ran.
+        // fastAllEigenpairs records cusolver_syevd or eigen_selfadjoint.
+        // A cache or arrowhead extension records its own token. None of
+        // these calls LAPACK dsyevr_.
+        hssvd_dual_driver = hssvd_basis_.lastKernelFactorizeDriver();
         hssvd_dual_factorized = true;
     } else {
         ++hssvd_full_factorizations_for_testing_;

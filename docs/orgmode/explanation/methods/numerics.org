@@ -24,16 +24,21 @@ With this basis
 \[ (K+\sigma^{2}I)^{-1}y=\Psi\,\mathrm{diag}\!\left(\frac{1}{S_i^{2}+\sigma^{2}}\right)\Psi^{T}y+\frac{1}{\sigma^{2}}\left(y-\Psi\Psi^{T}y\right) \]
 
 and \(\log\det(K+\sigma^{2}I)=\sum_i\log(S_i^{2}+\sigma^{2})+(n-r)\log\sigma^{2}\)
-(=34930aee1=). The production route is the dual form. It eigendecomposes the
-\(n_{\mathrm{obs}}\times n_{\mathrm{obs}}\) kernel with LAPACK RRR and chops the
-spectrum at \(10^{-6}\) (=2937db94f=).
+(=34930aee1=). The production route is the dual form. With
+=--gp-hssvd-dual-lapack-rrr= (the default) it calls
+=factorizeKernelLapackRrr=, which calls =fastAllEigenpairs=: cuSOLVER
+=syevd= on one MPI rank when that library loads, otherwise Eigen's
+=teamDivideConquerEigen=. That path does not call LAPACK =dsyevr_=.
+=false= calls =factorizeKernel=, which uses =timedSymmetricEigen= only.
+The spectrum is chopped at \(10^{-6}\) (=2937db94f=).
 
 *Status.* On develop, default in =gprn=, =gprd= and the C++ library
 (=23530462a=, =7b1169da7=, 2026-06-09). The Python =Surrogate= default is
 off. The paper campaign passes =--gp-hssvd false=
-(=docs/orgmode/howto/gp_settings.org=). The C API has no switch on develop. A
-switch, =gpr_model_set_hssvd_backend=, exists on =origin/feat/capi-hssvd-backend=
-(=909c3c085=, ABI 1.16). That commit is not an ancestor of develop.
+(=docs/orgmode/howto/gp_settings.org=). The C API selects the posterior
+solver with =gpr_model_set_hssvd_backend= (ABI 1.19,
+=gpr/capi/gpr_optim_c.h=): 0 keeps the library default, 1 selects HS-SVD
+and 2 selects Cholesky.
 
 *Use.* See [[file:../../howto/hssvd.org][Use the HS-SVD solver]]. The flags are
 =--gp-hssvd=, =--gp-hssvd-dual-chop-tol=, =--gp-hssvd-dual-lapack-rrr= and

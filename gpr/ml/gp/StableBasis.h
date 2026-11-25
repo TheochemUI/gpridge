@@ -357,15 +357,19 @@ public:
     // the quadratic form and logdet are exact eigen-contractions.
     void factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
                               double sigma2);
-    // LAPACK RRR variant of factorizeNoisyKernel; returns false when the
-    // runtime symbol is unavailable so callers keep the Eigen fallback.
+    // Same eigensolve as factorizeKernelLapackRrr: fastAllEigenpairs
+    // (cuSOLVER syevd, else teamDivideConquerEigen). Returns false when
+    // that solve fails so callers keep factorizeNoisyKernel.
     bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
                                        double sigma2);
 #ifdef GPR_LINALG_SCALAPACK
-    // Distributed exact dual-kernel factorization. Orders at or above
-    // kMinDistributedSymmetricEigenOrder use PDSYEV/PDSYEVR (or SLATE
-    // heev). Smaller dual kernels stay on a rank-0 LAPACK eigensolve plus
-    // broadcast: pdsyev of n~200 on 16 ranks is slower than serial.
+    // Distributed exact dual-kernel factorization. dispatchAllEigenpairs
+    // calls distributed_symmetric_eigen only when
+    // GPR_UNCONSTRAINED_REDUCTIONS is set, more than one rank is present
+    // and the order is at least kMinDistributedSymmetricEigenOrder.
+    // Otherwise the root runs fastAllEigenpairs (cuSOLVER syevd, else
+    // teamDivideConquerEigen) and, if that fails, timedSymmetricEigen,
+    // then broadcasts.
     bool factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                                     double sv_rtol = 1e-13,
                                     double sv_abs_tol = 0.0,

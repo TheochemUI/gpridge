@@ -2277,7 +2277,11 @@ NwchemNormalizedRecipe normalizeNwchemRecipe(const CliArgs& cli)
     return out;
 }
 
-// libnwchemc ships LAPACK symbols that clash with the dual-RRR eigensolve.
+// libnwchemc exports LAPACK symbols. The flag used to select dsyevr_,
+// which those symbols clashed with. true still selects
+// factorizeKernelLapackRrr, now fastAllEigenpairs (cuSOLVER syevd, else
+// teamDivideConquerEigen), which does not call dsyevr_. NWChem keeps the
+// flag off and uses factorizeKernel (timedSymmetricEigen).
 void applyNwchemSafeGpDefaults(CliArgs& cli)
 {
     if (cli.potential != "nwchem") return;

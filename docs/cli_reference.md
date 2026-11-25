@@ -265,7 +265,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-hssvd-objective-contractions <bool>` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <tol>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |
 | `--gp-hssvd-dual-randomized-sketch <N>` | int | `0` | Randomized sketch size for the dual eigendecomposition; 0 disables sketching. |
-| `--gp-hssvd-dual-lapack-rrr <bool>` | bool | `true` | Use LAPACK RRR for the dual eigendecomposition (production default). |
+| `--gp-hssvd-dual-lapack-rrr <bool>` | bool | `true` | Dual-kernel eigendecomposition. true calls factorizeKernelLapackRrr, which calls fastAllEigenpairs: cuSOLVER syevd on one MPI rank when that library loads, otherwise Eigen teamDivideConquerEigen. The option name is historical; this path does not call LAPACK dsyevr_. false calls factorizeKernel, which uses timedSymmetricEigen only. |
 | `--gp-hssvd-local-active-set-size <N>` | int | `0` | Local active-set size for per-image HS-SVD; 0 uses the default. |
 | `--gp-hssvd-local-posterior-active-set-size <N>` | int | `0` | Local posterior active-set size; 0 uses the default. |
 | `--neb-per-image-min-train <N>` | int | `3` | Minimum training points before a per-image local GP activates. |
@@ -352,7 +352,7 @@ A compiled backend can still need an external calculator library or a model file
 `--potential-config` takes a Cap'n Proto `PotentialConfig` message; a TOML file carries the same message under `[oracle]`, see {doc}`/reference/config_keys`.
 Both drivers default `--potential` to the built-in Lennard-Jones oracle (`lj`). Production calculations should still pass the potential explicitly.
 
-When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing, because `libnwchemc` exports LAPACK symbols that clash with the dual-RRR eigensolve.
+When `--potential nwchem` is selected, both drivers set `--gp-hssvd-dual-lapack-rrr` to `false` after parsing, so the dual kernel uses `factorizeKernel` (`timedSymmetricEigen`). `true` calls `factorizeKernelLapackRrr` and then `fastAllEigenpairs` (cuSOLVER `syevd` on one MPI rank when that library loads, otherwise Eigen `teamDivideConquerEigen`) and does not call LAPACK `dsyevr_`. The flag stays off because `libnwchemc` exports LAPACK symbols that clashed with the old `dsyevr_` dual eigensolve.
 
 ## Output / report
 
