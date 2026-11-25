@@ -41,7 +41,12 @@ NOASSERTION = "NOASSERTION"
 CURATED = "curated"
 SOURCE_TREE_PROPERTY = "gpridge:source-tree-sha256"
 ROOT_LICENSE_SOURCE = "project-argument"
-UNKNOWN_VERSIONS = frozenset({"", "unknown", "undefined"})
+UNKNOWN_VERSIONS = frozenset({"", "unknown", "undefined", "noassertion"})
+# Meson dependencies the C library provides and reports without a version.
+_LIBC_PROVIDED = frozenset({"dl", "threads"})
+_GLIBC_RELEASE = re.compile(
+    rb"GNU C Library [^\n\0]{0,200}? release version (\d+\.\d+(?:\.\d+)?)"
+)
 # Licenses of components that ship no license metadata of their own: system
 # libraries found through pkg-config or the linker, and code vendored without
 # a manifest. Subproject metadata always takes precedence over this table.
@@ -468,7 +473,7 @@ class SubprojectMetadata:
         revision = wrap.get("revision", "").strip()
         if revision and revision.lower() != "head":
             return revision, "wrap-revision"
-        return "unknown", ""
+        return NOASSERTION, ""
 
     def license(self, subproject: str, crate: str | None = None) -> tuple[str, str]:
         """``(license, source)``; ``NOASSERTION`` when no metadata declares one."""
@@ -508,7 +513,7 @@ class SubprojectMetadata:
             if version:
                 return version, "cargo-lock", ""
             return (
-                "unknown",
+                NOASSERTION,
                 "",
                 f"{directory.name}/Cargo.lock has no {crate} package",
             )
@@ -521,12 +526,12 @@ class SubprojectMetadata:
             if match:
                 return match.group(1), "vendored-source", ""
             return (
-                "unknown",
+                NOASSERTION,
                 "",
                 f"{subproject}/{relative} has no {name} version marker",
             )
         version, source = self.version(subproject)
-        if version == "unknown":
+        if version == NOASSERTION:
             return (
                 version,
                 "",
@@ -959,6 +964,38 @@ def openmp_runtime(compilers: dict[str, Any]) -> tuple[str, ...]:
     return ("gomp", "omp")
 
 
+def libc_release(compilers: dict[str, Any]) -> str | None:
+    """glibc release of the ``libc.so.6`` the recorded C or C++ driver links.
+
+    The driver names the file with ``-print-file-name``; its release banner
+    gives the version. None when there is no driver, no such file, or no
+    glibc banner (another C library).
+    """
+    host = compilers.get("host") if isinstance(compilers, dict) else None
+    if not isinstance(host, dict):
+        return None
+    for language in ("c", "cpp"):
+        record = host.get(language)
+        command = record.get("exelist") if isinstance(record, dict) else None
+        if not isinstance(command, list) or not command:
+            continue
+        try:
+            completed = subprocess.run(
+                [*command, "-print-file-name=libc.so.6"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            return None
+        path = Path(completed.stdout.strip())
+        if not path.is_absolute() or not path.is_file():
+            return None
+        match = _GLIBC_RELEASE.search(path.read_bytes())
+        return match.group(1).decode() if match else None
+    return None
+
+
 def resolve_libraries(
     dependency: dict[str, Any],
     system_dirs: tuple[str, ...] = SYSTEM_LIBRARY_DIRECTORIES,
@@ -1262,11 +1299,14 @@ def collect_components(
     *,
     hash_files: bool = True,
     openmp: tuple[str, ...] = ("gomp", "omp"),
+    libc: str | None = None,
 ) -> list[dict[str, Any]]:
     """Meson's resolved dependencies, one component per name.
 
-    A dependency Meson reports without a version is kept, with version
-    ``unknown`` and the reason. ``hash_files=False`` records the same
+    A dependency Meson reports without a version is kept. ``dl`` and
+    ``threads`` take ``libc``, the release of the C library the compiler
+    links, when it is known; any other has version ``NOASSERTION`` and the
+    reason. ``hash_files=False`` records the same
     components without opening any library (a source distribution).
     """
     components: list[dict[str, Any]] = []
@@ -1284,14 +1324,17 @@ def collect_components(
             continue
         seen.add(name.lower())
         version_reason = ""
+        version_source = ""
         if not isinstance(version, str) or version.strip().lower() in UNKNOWN_VERSIONS:
             kind = dependency.get("type")
-            version = "unknown"
+            version = NOASSERTION
             version_reason = (
                 f"Meson reports no version for the {kind} dependency {name}"
                 if isinstance(kind, str) and kind
                 else f"Meson reports no version for dependency {name}"
             )
+            if libc is not None and name in _LIBC_PROVIDED:
+                version, version_source, version_reason = libc, "glibc-release", ""
         in_tree = dependency_is_in_tree(dependency, build_root)
         unresolved: list[str] = []
         if not hash_files:
@@ -1321,6 +1364,8 @@ def collect_components(
         }
         if version_reason:
             component["version_reason"] = version_reason
+        if version_source:
+            component["version_source"] = version_source
         if license_source:
             component["license_source"] = license_source
         if unresolved:
@@ -1421,7 +1466,7 @@ def _cyclonedx_component(item: dict[str, Any]) -> dict[str, Any]:
         "bom-ref": item["purl"],
         "type": "library",
         "name": item["name"],
-        "version": item["version"],
+        **({} if item["version"] == NOASSERTION else {"version": item["version"]}),
         "purl": item["purl"],
     }
     if item.get("sha256"):
@@ -1873,11 +1918,15 @@ def spdx3_document(
             "spdxId": package_id,
             "name": item["name"],
             "creationInfo": creation,
-            "software_packageVersion": item["version"],
+            **(
+                {}
+                if item["version"] == NOASSERTION
+                else {"software_packageVersion": item["version"]}
+            ),
             "software_packageUrl": item["purl"],
         }
         if item.get("version_reason"):
-            package["description"] = f"Version unknown: {item['version_reason']}"
+            package["description"] = f"No version: {item['version_reason']}"
         if item.get("sha256"):
             package["verifiedUsing"] = [
                 {
@@ -1994,7 +2043,7 @@ def _robin_map_version(robin_dir: Path) -> tuple[str, str, str]:
     header = robin_dir / "tsl" / "robin_growth_policy.h"
     if not header.is_file():
         return (
-            "unknown",
+            NOASSERTION,
             "",
             f"{robin_dir.name}/tsl/robin_growth_policy.h is missing",
         )
@@ -2004,7 +2053,7 @@ def _robin_map_version(robin_dir: Path) -> tuple[str, str, str]:
         match = re.search(rf"^\s*#\s*define\s+{macro}\s+(\d+)\b", text, re.M)
         if not match:
             return (
-                "unknown",
+                NOASSERTION,
                 "",
                 f"{header.name} does not define {macro}",
             )
@@ -2057,7 +2106,9 @@ def python_components(
     if not isinstance(nb, dict):
         return []
     components: list[dict[str, Any]] = []
-    version = str(nb.get("version") or "unknown").strip() or "unknown"
+    version = str(nb.get("version") or "").strip()
+    if version.lower() in UNKNOWN_VERSIONS:
+        version = NOASSERTION
     raw_source = str(nb.get("source") or "")
     raw_robin = str(nb.get("robin") or "")
     header_sha = str(nb.get("header_sha256") or "")
@@ -2080,7 +2131,7 @@ def python_components(
         "purl": purl("nanobind", version),
         "license": nb_license,
         "license_source": nb_license_source,
-        "version_source": "python-package" if version != "unknown" else "",
+        "version_source": "python-package" if version != NOASSERTION else "",
         "files": files,
         "header_only": False,
         "origin": "system",
@@ -2106,7 +2157,7 @@ def python_components(
             rm_header_sha = _tree_sha256(robin_dir) if hash_files else ""
         else:
             rm_version, rm_version_source, rm_version_reason = (
-                "unknown",
+                NOASSERTION,
                 "",
                 f"robin-map include directory is missing: {raw_robin}",
             )
@@ -2243,6 +2294,7 @@ def main() -> None:
             targets=targets,
             hash_files=hash_files,
             openmp=openmp_runtime(raw_compilers),
+            libc=libc_release(raw_compilers),
         )
         by_name = {item["name"].lower(): item for item in components}
         for extra in components_from_manifest(
