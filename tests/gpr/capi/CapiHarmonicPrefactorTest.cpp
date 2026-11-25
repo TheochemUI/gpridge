@@ -458,6 +458,72 @@ TEST(CapiHarmonicPrefactor, LnPrefactorRefusesHalvesOfDifferentOmegaScale)
               GPR_ERR_INVALID_ARG);
 }
 
+TEST(CapiHarmonicPrefactor, LnPrefactorRefusesForeignOrNonFiniteHalves)
+{
+    // gpr_htst_half_t is caller-owned and can arrive from a stored result,
+    // another system or another build, so ln_prefactor checks what it adds.
+    gpr_htst_options_t options = gpr_htst_options_defaults();
+    options.project_translation = 0;
+    options.project_rotation = 0;
+    const double x[3] = {0.2, -0.1, 0.4};
+    const double saddle_h[9] = {-2.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 5.0};
+    const double minimum_h[9] = {1.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 5.0};
+    gpr_htst_half_t minimum = freshHalf(), saddle = freshHalf();
+    ASSERT_EQ(gpr_htst_half_from_hessian(&options, nullptr, 0, minimum_h, x, 3,
+                                         GPR_HTST_MINIMUM, nullptr, &minimum),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_htst_half_from_hessian(&options, nullptr, 0, saddle_h, x, 3,
+                                         GPR_HTST_SADDLE, nullptr, &saddle),
+              GPR_SUCCESS);
+    const auto refused = [](const gpr_htst_half_t& min,
+                            const gpr_htst_half_t& sad) {
+        double ln_nu = 7.0, ln_nu_std = 7.0;
+        const int status =
+            gpr_htst_ln_prefactor(&min, &sad, &ln_nu, &ln_nu_std);
+        return status == GPR_ERR_INVALID_ARG &&
+               gpr_last_status() == GPR_ERR_INVALID_ARG && ln_nu == 7.0 &&
+               ln_nu_std == 7.0;
+    };
+
+    gpr_htst_half_t other_system = saddle;
+    other_system.n_coords = 6;
+    EXPECT_TRUE(refused(minimum, other_system));
+    EXPECT_NE(std::string(gpr_last_error()).find("n_coords"),
+              std::string::npos);
+
+    for (const double bad: {std::numeric_limits<double>::infinity(),
+                            -std::numeric_limits<double>::infinity(),
+                            std::numeric_limits<double>::quiet_NaN()}) {
+        gpr_htst_half_t bad_sum = minimum;
+        bad_sum.ln_sum = bad;
+        EXPECT_TRUE(refused(bad_sum, saddle)) << bad;
+        gpr_htst_half_t bad_std = saddle;
+        bad_std.ln_sum_std = bad;
+        EXPECT_TRUE(refused(minimum, bad_std)) << bad;
+    }
+    gpr_htst_half_t negative_std = minimum;
+    negative_std.ln_sum_std = -0.5;
+    EXPECT_TRUE(refused(negative_std, saddle));
+
+    // Finite sums whose difference or spread overflows.
+    gpr_htst_half_t high = minimum, low = saddle;
+    high.ln_sum = 1e308;
+    low.ln_sum = -1e308;
+    EXPECT_TRUE(refused(high, low));
+    EXPECT_NE(std::string(gpr_last_error()).find("overflows"),
+              std::string::npos);
+    high = minimum;
+    low = saddle;
+    high.ln_sum_std = 1.5e308;
+    low.ln_sum_std = 1.5e308;
+    EXPECT_TRUE(refused(high, low));
+
+    double ln_nu = 0.0;
+    EXPECT_EQ(gpr_htst_ln_prefactor(&minimum, &saddle, &ln_nu, nullptr),
+              GPR_SUCCESS);
+    EXPECT_NEAR(ln_nu, std::log(1.0 / kTwoPi), 1e-14);
+}
+
 /// The half of diag(lambda) at one unit-mass atom with no projection.
 gpr_htst_half_t diagonalHalf(const double (&lambda)[3], double omega_scale,
                              int kind, double* frequencies = nullptr)
