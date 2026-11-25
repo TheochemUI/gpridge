@@ -88,11 +88,13 @@ void GprMeanPotential::hessianVectorImpl(const rgpot::ForceInput& in,
     for (Eigen::Index i = 0; i < n; ++i)
         positions(0, i) = in.pos[i];
     const Eigen::Map<const Eigen::VectorXd> vector(direction, n);
+    // The prepared operator owns an exact refusal. The dispatched product
+    // would replace that refusal with a finite-difference stencil.
+    const auto apply =
+        const_cast<GprMeanPotential*>(this)->model().prepareMeanHessian(
+            positions);
     Eigen::VectorXd result;
-    if (!const_cast<GprMeanPotential*>(this)
-             ->model()
-             .calculateMeanHessianVectorDispatched(positions, vector, result) ||
-        result.size() != n)
+    if (!apply || !apply(vector, result) || result.size() != n)
         throw std::runtime_error("GP Hessian action is unavailable");
     std::copy_n(result.data(), n, action);
 }
