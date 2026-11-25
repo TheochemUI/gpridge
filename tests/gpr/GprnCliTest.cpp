@@ -1099,6 +1099,41 @@ TEST(GprnCliTest, PrintResolvedConfigRoundTripsThroughBinaryConfig)
               std::string(reader.getProduct().cStr()));
 }
 
+TEST(GprnCliTest, PrintResolvedConfigPreservesBinaryValuesWithoutCliOverrides)
+{
+    NebConfigFixture fixture;
+    const auto source_path = fixture.write(
+        "source.toml",
+        "[run]\nreactant = 'file-r.con'\nproduct = 'file-p.con'\n"
+        "[band]\nmode = 'gp_oie'\nnimages = 17\nspring_constant = 7.25\n");
+    gpr::io::UnifiedConfigMessage source_message(source_path);
+    capnp::MallocMessageBuilder source_copy;
+    source_copy.setRoot(source_message.reader());
+    const auto source_words = capnp::messageToFlatArray(source_copy);
+    const auto source_bytes = source_words.asBytes();
+    const auto binary_path = fixture.write(
+        "source.bin",
+        std::string(reinterpret_cast<const char*>(source_bytes.begin()),
+                    source_bytes.size()));
+    std::array<char*, 5> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--config"),
+        const_cast<char*>(binary_path.c_str()),
+        const_cast<char*>("--print-resolved-config"),
+        nullptr,
+    };
+
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(gprn_main_for_test(4, argv.data()), 0);
+    const std::string binary = testing::internal::GetCapturedStdout();
+    const auto resolved_path = fixture.write("resolved.bin", binary);
+    gpr::io::UnifiedConfigMessage resolved(resolved_path);
+    const auto neb = resolved.reader().getMethod().getNeb();
+    EXPECT_EQ(neb.getMode(), gpr::schema::NebMode::GP_OIE);
+    EXPECT_EQ(neb.getNImages(), 17);
+    EXPECT_DOUBLE_EQ(neb.getSpringConstant(), 7.25);
+}
+
 TEST(GprnCliTest, PrintResolvedConfigRoundTripsAllConfigBackedCliFlags)
 {
     NebConfigFixture fixture;

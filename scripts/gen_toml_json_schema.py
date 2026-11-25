@@ -53,12 +53,30 @@ VALUE_OVERRIDES: dict[str, list[str]] = {
     "linalg.mode": ["reproducible", "library"],
 }
 
+LOADER_CONSTRAINTS = {
+    "linalg.threads": "value < 1",
+    "uncertainty.rff_features": "value < 0",
+    "uncertainty.rff_force_tol_fraction": "value >= 1.0",
+}
 
-def _integral_schema(minimum: int | None = None) -> dict[str, Any]:
+
+def _integral_schema(cpp_type: str, minimum: int | None = None) -> dict[str, Any]:
     node: dict[str, Any] = {
         "type": ["integer", "number"],
         "multipleOf": 1,
     }
+    limits = {
+        "int32_t": (-(2**31), 2**31 - 1),
+        "int64_t": (-(2**63), 2**63 - 1),
+        "uint32_t": (0, 2**32 - 1),
+        "uint64_t": (0, 2**64 - 1),
+    }
+    try:
+        type_minimum, type_maximum = limits[cpp_type]
+    except KeyError as error:
+        raise ValueError(f"No integer schema limits for {cpp_type}") from error
+    node["minimum"] = type_minimum
+    node["maximum"] = type_maximum
     if minimum is not None:
         node["minimum"] = minimum
     return node
@@ -68,9 +86,17 @@ def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
     if key.path == "uncertainty.rff_features":
         return {
             "oneOf": [
-                _integral_schema(minimum=1),
+                _integral_schema(key.cpp_type, minimum=0),
                 {"type": "string", "enum": ["auto"]},
             ]
+        }
+    if key.path == "uncertainty.rff_force_tol_fraction":
+        return {"type": "number", "minimum": 0, "exclusiveMaximum": 1}
+    if key.path == "oracle.metatomic.so3_policy":
+        return {
+            "type": "string",
+            "pattern": "^(?:[rR][aA][wW]|[aA][lL][wW][aA][yY][sS]|"
+            "[aA][dD][aA][pP][tT][iI][vV][eE])$",
         }
     values = list(config.enum_values(loader_text, key.path))
     values += VALUE_OVERRIDES.get(key.path, [])
@@ -80,9 +106,18 @@ def _schema_for_leaf(key: config.Key, loader_text: str) -> dict[str, Any]:
         return {"type": "string", "enum": values}
     mapped = TYPE_MAP.get(key.cpp_type, "string")
     if mapped == "integer":
-        minimum = 0 if key.cpp_type.startswith("uint") else None
-        return _integral_schema(minimum=minimum)
+        minimum = 1 if key.path == "linalg.threads" else None
+        return _integral_schema(key.cpp_type, minimum=minimum)
     return {"type": mapped}
+
+
+def _check_loader_constraints(loader_text: str) -> None:
+    for key, expression in LOADER_CONSTRAINTS.items():
+        if expression not in loader_text:
+            raise RuntimeError(
+                f"Schema constraint for {key} no longer matches the TOML loader: "
+                f"expected {expression!r}"
+            )
 
 
 def _node() -> dict[str, Any]:
@@ -95,6 +130,7 @@ def _node() -> dict[str, Any]:
 
 def generate() -> dict[str, Any]:
     loader_text = config.LOADER.read_text(encoding="utf-8")
+    _check_loader_constraints(loader_text)
     structs = config.parse_schema(config.SCHEMA.read_text(encoding="utf-8"))
     keys = config.parse_loader(loader_text, structs)
 
@@ -147,7 +183,10 @@ def main() -> int:
 
     rendered = json.dumps(generate(), indent=2, sort_keys=True) + "\n"
     if args.check:
-        if not args.output.exists() or args.output.read_text(encoding="utf-8") != rendered:
+        if (
+            not args.output.exists()
+            or args.output.read_text(encoding="utf-8") != rendered
+        ):
             print(
                 f"{args.output.relative_to(ROOT)} is stale; run "
                 "python scripts/gen_toml_json_schema.py --write"

@@ -70,6 +70,7 @@ This runs five intermediate images and takes the remaining values from the file.
 Add `--dump-cli-args` to print the command-line settings after the file is applied, without starting a search.
 The dump does not show the binary-file overrides described below, because they are applied when the run configuration is built.
 Add `--print-resolved-config` to print the resolved unified binary configuration to stdout.
+Only flags explicitly supplied on the command line override values from the input configuration.
 Redirect it to a file and re-read it verbatim:
 
 ```sh :needs-option use_capnp
@@ -83,6 +84,8 @@ Trace settings belong to `[run]`.
 The loader rejects any other key, in these tables or at the top level.
 `schema/toml-config.schema.json` is the machine-readable JSON Schema generated
 from the same loader + Cap'n Proto sources (`python scripts/gen_toml_json_schema.py --write`).
+The schema is not stricter than the TOML loader: it accepts the same value
+domains, including case-insensitive `oracle.metatomic.so3_policy`.
 
 These `[gp]` keys set the GP initialization.
 Each is applied only when the file supplies it, and an explicit zero counts as supplied:

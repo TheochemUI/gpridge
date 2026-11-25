@@ -25,6 +25,8 @@
           "type": "string"
         },
         "oie_evals": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -32,6 +34,8 @@
           ]
         },
         "per_image_knn": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -39,6 +43,8 @@
           ]
         },
         "per_image_min_train": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -139,6 +145,8 @@
               "type": "number"
             },
             "memory": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -149,6 +157,8 @@
               "type": "number"
             },
             "sketch_h0_rank": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -156,6 +166,8 @@
               ]
             },
             "sketch_history": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -163,6 +175,7 @@
               ]
             },
             "sketch_seed": {
+              "maximum": 18446744073709551615,
               "minimum": 0,
               "multipleOf": 1,
               "type": [
@@ -174,6 +187,8 @@
           "type": "object"
         },
         "max_inner_iter": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -181,6 +196,8 @@
           ]
         },
         "max_iterations": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -197,6 +214,8 @@
               "type": "number"
             },
             "ci_stability_count": {
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -213,6 +232,8 @@
               "type": "boolean"
             },
             "max_inner_iter": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -220,6 +241,8 @@
               ]
             },
             "max_phases": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -227,6 +250,8 @@
               ]
             },
             "max_rot_iter": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -234,6 +259,8 @@
               ]
             },
             "max_steps": {
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -269,6 +296,8 @@
           "type": "string"
         },
         "nimages": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -276,6 +305,8 @@
           ]
         },
         "reparam_period": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -319,6 +350,8 @@
               "type": "boolean"
             },
             "dual_randomized_sketch": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -326,6 +359,8 @@
               ]
             },
             "local_active_set_size": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -333,6 +368,8 @@
               ]
             },
             "local_posterior_active_set_size": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -381,6 +418,8 @@
           "type": "boolean"
         },
         "max_iter": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -406,6 +445,8 @@
           "type": "boolean"
         },
         "scalapack_block_size": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -413,6 +454,8 @@
           ]
         },
         "scalapack_nprow": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -442,6 +485,8 @@
           "type": "string"
         },
         "threads": {
+          "maximum": 2147483647,
+          "minimum": 1,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -467,6 +512,8 @@
               "type": "string"
             },
             "rotations": {
+              "maximum": 2147483647,
+              "minimum": -2147483648,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -474,11 +521,7 @@
               ]
             },
             "so3_policy": {
-              "enum": [
-                "raw",
-                "always",
-                "adaptive"
-              ],
+              "pattern": "^(?:[rR][aA][wW]|[aA][lL][wW][aA][yY][sS]|[aA][dD][aA][pP][tT][iI][vV][eE])$",
               "type": "string"
             },
             "so3_probe": {
@@ -511,6 +554,8 @@
           "type": "number"
         },
         "max_iterations": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -527,6 +572,7 @@
           "type": "string"
         },
         "seed": {
+          "maximum": 4294967295,
           "minimum": 0,
           "multipleOf": 1,
           "type": [
@@ -559,6 +605,8 @@
           "type": "number"
         },
         "half_life": {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
           "multipleOf": 1,
           "type": [
             "integer",
@@ -622,7 +670,8 @@
         "rff_features": {
           "oneOf": [
             {
-              "minimum": 1,
+              "maximum": 2147483647,
+              "minimum": 0,
               "multipleOf": 1,
               "type": [
                 "integer",
@@ -638,6 +687,8 @@
           ]
         },
         "rff_force_tol_fraction": {
+          "exclusiveMaximum": 1,
+          "minimum": 0,
           "type": "number"
         },
         "variance_arm": {

@@ -3,7 +3,6 @@
 
 """TOML schema drift and behavior checks."""
 
-from importlib.metadata import PackageNotFoundError, version as pkg_version
 import json
 from pathlib import Path
 import re
@@ -20,14 +19,6 @@ SCHEMA_PATH = ROOT / "schema" / "toml-config.schema.json"
 
 
 def _validator_cls() -> Any:
-    try:
-        raw_version = pkg_version("jsonschema")
-    except PackageNotFoundError:
-        raw_version = getattr(jsonschema, "__version__", "0")
-    major_match = re.match(r"(\d+)", str(raw_version))
-    major = int(major_match.group(1)) if major_match else 0
-    if major >= 4 and hasattr(jsonschema, "Draft202012Validator"):
-        return jsonschema.Draft202012Validator
     for name in (
         "Draft202012Validator",
         "Draft201909Validator",
@@ -133,7 +124,6 @@ def test_schema_nests_subtables_and_enforces_enums():
             "nlml",
         },
         ("trust", "metric"): {"max1dlog", "max_1d_log", "rmsd", "emd"},
-        ("oracle", "metatomic", "so3_policy"): {"raw", "always", "adaptive"},
     }
     for path, values in expected_enums.items():
         node = props
@@ -143,33 +133,64 @@ def test_schema_nests_subtables_and_enforces_enums():
 
     assert props["uncertainty"]["properties"]["rff_features"] == {
         "oneOf": [
-            {"type": ["integer", "number"], "multipleOf": 1, "minimum": 1},
+            {
+                "type": ["integer", "number"],
+                "multipleOf": 1,
+                "minimum": 0,
+                "maximum": 2147483647,
+            },
             {"type": "string", "enum": ["auto"]},
         ]
     }
     assert props["band"]["properties"]["nimages"] == {
         "type": ["integer", "number"],
         "multipleOf": 1,
+        "minimum": -2147483648,
+        "maximum": 2147483647,
+    }
+    assert props["linalg"]["properties"]["threads"] == {
+        "type": ["integer", "number"],
+        "multipleOf": 1,
+        "minimum": 1,
+        "maximum": 2147483647,
+    }
+    assert props["uncertainty"]["properties"]["rff_force_tol_fraction"] == {
+        "type": "number",
+        "minimum": 0,
+        "exclusiveMaximum": 1,
     }
     assert props["run"]["properties"]["seed"] == {
         "type": ["integer", "number"],
         "multipleOf": 1,
         "minimum": 0,
+        "maximum": 4294967295,
     }
 
 
 def test_schema_validates_rff_features_integral_numbers_and_convergence_force_norm():
     validator = _validator()
-    for valid_rff in ("1", "64", "64.0", '"auto"'):
-        assert _schema_errors(validator, f"[uncertainty]\nrff_features = {valid_rff}\n") == []
-    for invalid_rff in ("0", "-1", '"bogus"', "true", "1.5"):
-        assert _schema_errors(validator, f"[uncertainty]\nrff_features = {invalid_rff}\n")
+    for valid_rff in ("0", "1", "64", "64.0", '"auto"'):
+        assert (
+            _schema_errors(validator, f"[uncertainty]\nrff_features = {valid_rff}\n")
+            == []
+        )
+    for invalid_rff in ("-1", '"bogus"', "true", "1.5"):
+        assert _schema_errors(
+            validator, f"[uncertainty]\nrff_features = {invalid_rff}\n"
+        )
 
     for valid_int in ("3", "3.0"):
         assert _schema_errors(validator, f"[band]\nnimages = {valid_int}\n") == []
-    for invalid_int in ("3.5", '"3"', "true"):
+    for invalid_int in ("3.5", '"3"', "true", "2147483648", "-2147483649"):
         assert _schema_errors(validator, f"[band]\nnimages = {invalid_int}\n")
     assert _schema_errors(validator, "[run]\nseed = -1\n")
+    assert _schema_errors(validator, "[linalg]\nthreads = 0\n")
+    assert _schema_errors(validator, "[uncertainty]\nrff_force_tol_fraction = 1.0\n")
+    for policy in ("raw", "RAW", "AlWaYs", "ADAPTIVE"):
+        assert (
+            _schema_errors(validator, f'[oracle.metatomic]\nso3_policy = "{policy}"\n')
+            == []
+        )
 
     for alias in (
         "auto",
