@@ -435,20 +435,44 @@ static callback_context_t* potential_callback_context(SEXP pot)
     return (callback_context_t*)R_ExternalPtrAddr(ext);
 }
 
-static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
-                           SEXP fn_keep)
+typedef struct {
+    gpr_potential_t p;
+    callback_context_t* cb;
+    SEXP fn_keep;
+} potential_wrap_context_t;
+
+static void wrap_potential_cleanup(void* data, Rboolean jump)
 {
+    potential_wrap_context_t* context = (potential_wrap_context_t*)data;
+    (void)jump;
+    if (context->p != NULL) gpr_potential_destroy(context->p);
+    if (context->cb != NULL) R_Free(context->cb);
+}
+
+static SEXP wrap_potential_impl(void* data)
+{
+    potential_wrap_context_t* context = (potential_wrap_context_t*)data;
     SEXP callback_ext, ext, klass;
-    PROTECT(callback_ext =
-                R_MakeExternalPtr(cb, Rf_install("gpr_callback"), fn_keep));
+    PROTECT(callback_ext = R_MakeExternalPtr(
+                context->cb, Rf_install("gpr_callback"), context->fn_keep));
     R_RegisterCFinalizerEx(callback_ext, callback_context_finalizer, TRUE);
-    PROTECT(
-        ext = R_MakeExternalPtr(p, Rf_install("gpr_potential"), callback_ext));
+    context->cb = NULL;
+    PROTECT(ext = R_MakeExternalPtr(context->p, Rf_install("gpr_potential"),
+                                    callback_ext));
     R_RegisterCFinalizerEx(ext, potential_finalizer, TRUE);
+    context->p = NULL;
     PROTECT(klass = Rf_mkString("gpr_potential"));
     Rf_setAttrib(ext, R_ClassSymbol, klass);
     UNPROTECT(3);
     return ext;
+}
+
+static SEXP wrap_potential(gpr_potential_t p, callback_context_t* cb,
+                           SEXP fn_keep)
+{
+    potential_wrap_context_t context = {p, cb, fn_keep};
+    return R_UnwindProtect(wrap_potential_impl, &context,
+                           wrap_potential_cleanup, &context, R_NilValue);
 }
 
 static void require_real(SEXP x, int n, const char* what)
