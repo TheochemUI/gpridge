@@ -2955,7 +2955,13 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         if (hessian_vector.size() != direction.size() ||
             !hessian_vector.allFinite())
             return false;
-        const double value = direction.dot(hessian_vector);
+        Eigen::MatrixXd hessian;
+        Eigen::VectorXd contracted = hessian_vector;
+        if (calculateMeanHessian(R, hessian) &&
+            hessian.rows() == direction.size() &&
+            hessian.cols() == direction.size())
+            contracted = hessian * direction;
+        const double value = direction.dot(contracted);
         if (!std::isfinite(value)) return false;
         curvature = value;
         return true;
@@ -2978,24 +2984,24 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         if (!state.background_hessian || !state.background_hessian_exact ||
             (state.kernel && !state.residual_hessian_exact))
             return false;
-        auto background = state.background_hessian(position);
-        MeanHessianAction residual;
-        if (state.kernel) {
-            if (!state.residual_hessian) return false;
-            residual = state.residual_hessian(position);
-            if (!residual) return false;
-        }
-        if (!background) return false;
-        Eigen::VectorXd hessian_vector;
-        if (!background(direction, hessian_vector) ||
-            hessian_vector.size() != direction.size())
+        Eigen::MatrixXd hessian;
+        if (!state.background_hessian_matrix ||
+            state.background_hessian_matrix(position, hessian) !=
+                KernelOperator::MeanHessianStatus::Computed ||
+            hessian.rows() != direction.size() ||
+            hessian.cols() != direction.size())
             return false;
-        if (residual) {
-            Eigen::VectorXd term;
-            if (!residual(direction, term) || term.size() != direction.size())
+        if (state.kernel) {
+            Eigen::MatrixXd residual;
+            if (!state.residual_hessian_matrix ||
+                state.residual_hessian_matrix(position, residual) !=
+                    KernelOperator::MeanHessianStatus::Computed ||
+                residual.rows() != direction.size() ||
+                residual.cols() != direction.size())
                 return false;
-            hessian_vector += term;
+            hessian += residual;
         }
+        Eigen::VectorXd hessian_vector = hessian * direction;
         add_prior(hessian_vector);
         return finish(hessian_vector);
     }
@@ -3039,12 +3045,16 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
 
     if (Eigen::VectorXd weights;
         auto kernel = mapSexpatMeanKernel(R.cols(), weights)) {
-        const auto prepare =
-            kernel->prepareMeanHessian(full_fit_observations_.R, weights);
-        if (!prepare) return false;
-        const auto action = prepare(position);
-        Eigen::VectorXd hessian_vector;
-        if (!action || !action(direction, hessian_vector)) return false;
+        Eigen::MatrixXd hessian;
+        const auto dense = makeKernelMeanHessianMatrix(
+            kernel, full_fit_observations_.R, weights);
+        if (!dense ||
+            dense(position, hessian) !=
+                KernelOperator::MeanHessianStatus::Computed ||
+            hessian.rows() != direction.size() ||
+            hessian.cols() != direction.size())
+            return false;
+        Eigen::VectorXd hessian_vector = hessian * direction;
         add_prior(hessian_vector);
         return finish(hessian_vector);
     }
