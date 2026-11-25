@@ -2623,7 +2623,11 @@ def main() -> None:
     parser.add_argument("--meson-info", type=Path, required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--license", default="MIT")
+    parser.add_argument(
+        "--license",
+        help="the root's SPDX expression; default: the project() license "
+        "in intro-projectinfo.json",
+    )
     parser.add_argument("--cdx", type=Path, required=True)
     parser.add_argument("--spdx", type=Path, required=True)
     parser.add_argument("--spdx3", type=Path, required=True)
@@ -2659,6 +2663,15 @@ def main() -> None:
     if not isinstance(python_manifest, dict):
         raise SystemExit("--python-components must be a JSON object")
     project = read_json(args.meson_info, "intro-projectinfo.json", {})
+    root_license = (
+        args.license
+        if args.license is not None
+        else _normalise_license(project.get("license"))
+    )
+    if root_license is None:
+        raise SystemExit(
+            "no root license: pass --license or declare license: in project()"
+        )
     options, withheld_options = published_build_options(
         read_json(args.meson_info, "intro-buildoptions.json", []),
         root,
@@ -2696,8 +2709,13 @@ def main() -> None:
         components.extend(static_components(metadata, components))
         components.extend(subproject_components(metadata, components, target_records))
         components.sort(key=lambda item: item["name"].lower())
-        if args.license != NOASSERTION:
-            checked_license(args.license, "--license")
+        if root_license != NOASSERTION:
+            checked_license(
+                root_license,
+                "--license"
+                if args.license is not None
+                else "the project() license in intro-projectinfo.json",
+            )
         for item in components:
             if item["license"] != NOASSERTION:
                 checked_license(
@@ -2742,7 +2760,7 @@ def main() -> None:
     cdx_document = cyclonedx_document(
         args.name,
         args.version,
-        args.license,
+        root_license,
         components,
         properties,
         source_digest_value,
@@ -2754,7 +2772,7 @@ def main() -> None:
         lambda namespace: spdx2_document(
             args.name,
             args.version,
-            args.license,
+            root_license,
             components,
             created,
             namespace,
@@ -2769,7 +2787,7 @@ def main() -> None:
         lambda namespace: spdx3_document(
             args.name,
             args.version,
-            args.license,
+            root_license,
             components,
             created,
             namespace,

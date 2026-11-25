@@ -127,9 +127,12 @@ writes the version =unknown=.
 Every subproject the build configured is a component: the list is
 =intro-projectinfo.json='s =subprojects=, which covers in-tree subprojects,
 wraps, and fallbacks. A wrap's checkout directory comes from the =directory=
-key of its =.wrap= file. No version or license is written in =meson.build=;
-=gpridge:version-source= and =gpridge:license-source= name the metadata each
-value came from.
+key of its =.wrap= file. The SBOM target in =meson.build= passes no license
+and only =meson.project_version()=: the root package takes the version and
+the =license= of this project's =project()= call, the latter from
+=intro-projectinfo.json= (=--license= overrides it). Every other component's
+version and license come from its own metadata, and
+=gpridge:version-source= and =gpridge:license-source= name which.
 
 | Value   | Source                 | Read from                                                      |
 |---------+------------------------+----------------------------------------------------------------|
