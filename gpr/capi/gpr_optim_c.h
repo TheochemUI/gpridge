@@ -176,7 +176,8 @@ size_t gpr_last_error_copy(char* buf, size_t capacity);
  * the accessor then returns its sentinel. Destroying NULL or a live handle
  * clears non-oracle status and error to GPR_SUCCESS, while preserving a
  * pending GPR_ERR_ORACLE during cleanup. Destroying a handle that is not
- * live sets GPR_ERR_INVALID_ARG.
+ * live sets GPR_ERR_INVALID_ARG, except that double destroy and bogus-pointer
+ * misuse are not reported while a pending GPR_ERR_ORACLE is preserved.
  *
  * Any other C++ exception that reaches the boundary of a status function
  * becomes: std::bad_alloc -> GPR_ERR_ALLOC; std::length_error ->
@@ -215,7 +216,8 @@ const char* gpr_status_name(int status);
  * Status-returning calls, constructors, NULL-handle accessors, and
  * non-oracle destroy calls reset it to GPR_SUCCESS; successful live-handle
  * and parameterless accessors preserve it, and all destroy calls preserve a
- * pending GPR_ERR_ORACLE during cleanup.
+ * pending GPR_ERR_ORACLE during cleanup. While that status is pending,
+ * destroy does not report double destroy or a bogus pointer.
  */
 int gpr_last_status(void);
 
