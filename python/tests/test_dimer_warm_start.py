@@ -2,10 +2,11 @@
 
 The GP that GPNEB filled carries the climbing-image data, so a dimer that
 starts at the climbing image finds the saddle with its first oracle call.
-A force stop includes a Cartesian index certificate: one displacement
-either side of the midpoint along each coordinate is measured and counts
-as an oracle call. The search itself costs one call and the certificate
-2 * 3 * n_atoms more.
+A force stop includes an index certificate: one displacement either side
+of the midpoint along each vibrational direction is measured and counts as
+an oracle call. The pair is a linear molecule with 3N - 5 = 1 vibration,
+the bond stretch. The search itself costs one call and the certificate
+2 * (3N - 5) more.
 """
 
 import numpy as np
@@ -75,13 +76,19 @@ def test_warm_dimer_stops_on_its_first_call_and_spends_the_rest_on_the_certifica
     assert dimer.run(fmax=fmax, steps=100)
     assert dimer.termination_reason == "force_converged"
 
-    n_coordinates = 3 * len(oracle.positions[0])
+    n_vibrations = 3 * len(oracle.positions[0]) - 5
     assert dimer.oracle_calls == len(oracle.positions)
     assert oracle.fmax[0] < fmax
-    assert dimer.oracle_calls == 1 + 2 * n_coordinates
+    assert dimer.oracle_calls == 1 + 2 * n_vibrations
     assert gp.n_observations - observations == dimer.oracle_calls
 
-    centre = oracle.positions[0].ravel()
-    for geometry in oracle.positions[1:]:
-        changed = np.flatnonzero(geometry.ravel() != centre)
-        assert changed.size == 1
+    # Each displacement stretches the bond: equal masses keep the centre
+    # of mass, and the atoms move along the bond, so nothing rotates.
+    centre = oracle.positions[0]
+    bond = (centre[1] - centre[0]) / np.linalg.norm(centre[1] - centre[0])
+    displacements = [geometry - centre for geometry in oracle.positions[1:]]
+    for delta in displacements:
+        assert np.linalg.norm(delta) > 0.0
+        assert np.allclose(delta.sum(axis=0), 0.0, atol=1e-12)
+        assert np.allclose(np.cross(delta, bond), 0.0, atol=1e-12)
+    assert np.allclose(displacements[0], -displacements[1], atol=1e-12)
