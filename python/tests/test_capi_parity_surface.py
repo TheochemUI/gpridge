@@ -166,6 +166,10 @@ def test_introspection_timing_and_analytic_potentials():
 
 def test_core_gp_hvp_support_factors_sigma2_and_errors():
     gp_core = gpr_optim.GaussianProcessRegression()
+    assert gp_core.get_hssvd_backend()
+    gp_core.set_hssvd_backend(False)
+    assert not gp_core.get_hssvd_backend()
+    gp_core.set_hssvd_backend(True)
     with pytest.raises(NotTrainedError):
         gp_core.predict_hessian(np.zeros(6))
     with pytest.raises(NotTrainedError):

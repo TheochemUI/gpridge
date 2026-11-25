@@ -152,7 +152,7 @@ class KokkosRecipeTest(unittest.TestCase):
 
         for backend, cuda in (("kokkos", "13.3.0"), ("cusolver", "12.9.1")):
             text = GEN.render_recipe(
-                "v0.7.0", "gpridge.tar.gz", "0" * 64, backend, cuda=cuda
+                "v1.2.3", "gpridge.tar.gz", "0" * 64, backend, cuda=cuda
             )
             recipe = {"SYSTEM": "SYSTEM"}
             exec(compile(text, "generated.eb", "exec"), recipe)

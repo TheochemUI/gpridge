@@ -346,6 +346,19 @@ def check_r(spec: dict) -> dict:
     }
 
 
+def julia_struct_fields(text: str) -> dict[str, list[str]]:
+    """Field names of every top-level Julia struct, in declaration order."""
+    structs: dict[str, list[str]] = {}
+    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)^end\b", text, re.DOTALL | re.MULTILINE):
+        fields = []
+        for line in m.group(2).splitlines():
+            line = line.split("#", 1)[0].strip()
+            if "::" in line:
+                fields.append(line.split("::", 1)[0].strip())
+        structs[m.group(1)] = fields
+    return structs
+
+
 def check_julia(spec: dict) -> dict:
     jl_c = (ROOT / "julia" / "GPRidge.jl" / "src" / "capi.jl").read_text(encoding="utf-8")
     jl_t = (ROOT / "julia" / "GPRidge.jl" / "src" / "types.jl").read_text(encoding="utf-8")
@@ -376,15 +389,7 @@ def check_julia(spec: dict) -> dict:
                 missing_enums.append(k)
                 errors.append(f"julia: missing/mismatched enum value {k} (expected {val}, got {jl_consts.get(k)})")
 
-    jl_structs: dict[str, list[str]] = {}
-    for m in re.finditer(r"struct\s+(\w+)\s*\n(.*?)end", jl_t, re.DOTALL):
-        sname, body = m.group(1), m.group(2)
-        fields = []
-        for line in body.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if "::" in line:
-                fields.append(line.split("::", 1)[0].strip())
-        jl_structs[sname] = fields
+    jl_structs = julia_struct_fields(jl_t)
 
     struct_map = {
         "gpr_atoms_config_t": "AtomsConfig",
@@ -690,6 +695,8 @@ def check_python(spec: dict) -> dict:
         "gpr_model_get_noise_floor_report": ("core_cls", "_core", "GaussianProcessRegression.noise_floor_report", (), "NoiseFloorReport", ("NotTrainedError", "UnsupportedError", "CholeskyError")),
         "gpr_model_get_rff_selection": ("core_cls", "_core", "GaussianProcessRegression.rff_feature_selection", (), "RFFFeatureSelection", ()),
         "gpr_model_get_jitter": ("core_cls", "_core", "GaussianProcessRegression.get_jitter", (), "float", ()),
+        "gpr_model_set_hssvd_backend": ("core_cls", "_core", "GaussianProcessRegression.set_hssvd_backend", ("enabled",), "None", ()),
+        "gpr_model_get_hssvd_backend": ("core_cls", "_core", "GaussianProcessRegression.get_hssvd_backend", (), "bool", ()),
         "gpr_model_n_observations": ("pkg_cls", "gp", "GaussianProcess.n_observations", (), "int", ()),
         "gpr_model_get_alpha": ("core_cls", "_core", "GaussianProcessRegression.get_alpha", (), "NDArray[np.float64]", ("NotTrainedError",)),
         "gpr_model_tp_prefactor": ("core_cls", "_core", "StudentTProcessRegression.get_tp_prefactor", (), "float", ()),
@@ -730,6 +737,7 @@ def check_python(spec: dict) -> dict:
         "gpr_neb_result_destroy": ("core_cls", "_core", "GPNEBResult.path", (), "", ()),
         "gpr_neb_result_report": ("core_cls", "_core", "GPNEBResult.reverse_barrier_energy", (), "float", ()),
         "gpr_minimize_config_defaults": ("core_cls", "_core", "MinimizationConfig.__init__", (), "None", ()),
+        "gpr_minimize_request_max_inner_steps": ("core_fn", "_core", "minimize_request_max_inner_steps", ("max_inner_steps",), "None", ()),
         "gpr_minimize": ("core_fn", "_core", "gp_minimize", ("oracle", "x_init", "atoms_config", "config"), "MinimizationResult", ()),
         "gpr_potential_lj": ("core_fn", "_core", "potential_lj", ("positions", "n_atoms", "epsilon", "sigma"), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
         "gpr_potential_muller_brown": ("core_fn", "_core", "potential_muller_brown", ("xy",), "tuple[float, NDArray[np.float64]]", ("InvalidArgumentError",)),
@@ -916,6 +924,9 @@ def check_python(spec: dict) -> dict:
         "GPR_ERR_INTERNAL": ("errors", "InternalError"),
         "GPR_OPT_SCG": ("core_enum", "OptimizationAlgorithms.SCG_opt"),
         "GPR_OPT_FACTORIZED": ("core_enum", "OptimizationAlgorithms.INLA_opt"),
+        "GPR_HSSVD_BACKEND_DEFAULT": ("core_enum", "HssvdBackend.Default"),
+        "GPR_HSSVD_BACKEND_HSSVD": ("core_enum", "HssvdBackend.Hssvd"),
+        "GPR_HSSVD_BACKEND_CHOLESKY": ("core_enum", "HssvdBackend.Cholesky"),
         "GPR_NEB_STANDARD": ("core_enum", "NEBMode.Standard"),
         "GPR_NEB_AIE": ("core_enum", "NEBMode.AIE"),
         "GPR_NEB_OIE": ("core_enum", "NEBMode.OIE"),
@@ -1080,6 +1091,7 @@ def check_python(spec: dict) -> dict:
             "tp_hyperprior_b": "get_hyperprior_b",
             "use_zbl_prior_mean": "set_use_zbl_prior_mean",
             "use_ff_prior_mean": "set_use_ff_prior_mean",
+            "use_hssvd_backend": "set_hssvd_backend",
         },
         "gpr_dimer_config_t": {
             "dimer_sep": "canonical_dimer_parameters",

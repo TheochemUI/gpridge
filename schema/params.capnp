@@ -48,11 +48,11 @@ $Cxx.namespace("gpr::schema");
 #
 # Versions: 1, the schema before schemaVersion; 2, LinearAlgebra.mode,
 # threads and trainingProductLibrary; 3, InputParameters.potentialConfig;
-# 4, canonical dimer defaults publish prior_nu=20 and prior_s2=1. A version
-# 4 message that omits gpr.prior reads as those defaults. A message of an
-# earlier version, or a legacy gprd_params message, that omits it keeps
-# reading as zeros; nothing converts them, and GP initialization rejects a
-# non-positive nu or s2 by name.
+# 4, InputParameters.oraclePlugin, and canonical dimer defaults publish
+# prior_nu=20 and prior_s2=1. A version 4 message that omits gpr.prior reads
+# as those defaults. A message of an earlier version, or a legacy gprd_params
+# message, that omits it keeps reading as zeros; nothing converts them, and GP
+# initialization rejects a non-positive nu or s2 by name.
 # =====================================================================
 
 const currentSchemaVersion :UInt16 = 4;
@@ -617,6 +617,18 @@ enum GpInitializationField {
   solutionTolerance @5;
 }
 
+# An rgpot engine plugin named by its library and the parameters message
+# handed to rgpot_engine_create, so a backend needs no entry in the engine
+# table. The field names follow the plugin arm of the rgconf
+# PotentialConfig. paramsPath and opaquePayload are alternatives; the payload
+# wins when both are set.
+struct OraclePlugin {
+  pluginName @0 :Text;      # label for reports; not used to find the library
+  libraryPath @1 :Text;     # engine library, a path or a name for the search
+  paramsPath @2 :Text;      # file whose bytes are passed to the engine
+  opaquePayload @3 :Data;   # the same bytes carried in the message
+}
+
 # Metatomic oracle controls; model and device are shared top-level fields.
 struct MetatomicConfig {
   rotations @0 :Int32 = 0;
@@ -664,6 +676,10 @@ struct InputParameters {
 
   # Oracle constructor settings use the canonical rgpot configuration.
   potentialConfig @25 :Rgpot.PotentialConfig;
+
+  # Engine plugin for the oracle. Set, it selects the engine path whatever
+  # the potential name.
+  oraclePlugin @26 :OraclePlugin;
 
   # --- Method selection: a run is either a dimer search or a NEB. ---
   method :union {

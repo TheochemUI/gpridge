@@ -1849,6 +1849,23 @@ impl Model {
         Ok(out)
     }
 
+    pub fn set_hssvd_backend(&mut self, enabled: bool) -> Result<()> {
+        let selection = if enabled {
+            raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_HSSVD
+        } else {
+            raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_CHOLESKY
+        };
+        check(unsafe {
+            raw::gpr_model_set_hssvd_backend(self.ptr, selection as i32)
+        })
+    }
+
+    pub fn hssvd_backend(&self) -> Result<bool> {
+        let mut out = 0i32;
+        check(unsafe { raw::gpr_model_get_hssvd_backend(self.ptr, &mut out) })?;
+        Ok(out != raw::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_CHOLESKY as i32)
+    }
+
     pub fn n_observations(&self) -> i32 {
         unsafe { raw::gpr_model_n_observations(self.ptr) }
     }
@@ -2174,6 +2191,10 @@ pub fn neb_request_index_certificate(enable: bool, step: f64) -> Result<()> {
 
 pub fn neb_request_sidpp(enable: bool) -> Result<()> {
     check(unsafe { raw::gpr_neb_request_sidpp(if enable { 1 } else { 0 }) })
+}
+
+pub fn minimize_request_max_inner_steps(max_inner_steps: i32) -> Result<()> {
+    check(unsafe { raw::gpr_minimize_request_max_inner_steps(max_inner_steps) })
 }
 
 pub fn dimer_search_report(

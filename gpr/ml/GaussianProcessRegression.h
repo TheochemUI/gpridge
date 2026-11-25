@@ -1205,10 +1205,12 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
-    /// Differentiate the physical posterior mean. Analytic contractions
-    /// cover the HSSVD, pair-kernel, feature, and Laplace-mixture means.
-    /// A prepared contraction that refuses is a failure. The Cartesian
-    /// stencil remains only for means that have no exact contraction.
+    /// Differentiate the physical posterior mean. The HS-SVD product is
+    /// tried before the exact MAP preparation, which runs only when that
+    /// product is unavailable. An exact MAP preparation that is empty or
+    /// returns false is then a refusal and is not replaced by the
+    /// fourth-order Cartesian stencil. A mean with no analytic contraction
+    /// still uses the stencil.
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector);
@@ -1223,9 +1225,33 @@ public:
                                              Eigen::VectorXd& hessian_vector);
     using MeanHessianAction =
         std::function<bool(const Eigen::VectorXd&, Eigen::VectorXd&)>;
-    /// Linear action at one geometry for a rotation or contour solve. The
-    /// operator is consumed while this fitted model remains unchanged.
+    using MeanHessianPreparation =
+        std::function<MeanHessianAction(const Eigen::VectorXd&)>;
+    /// @brief Linear action of the physical posterior mean at one geometry.
+    ///
+    /// The operator is consumed while this fitted model remains unchanged.
+    /// An exact kernel that returns no action, or an action that returns
+    /// false, has refused. In a mean with one exact term and one generic
+    /// term, refusal of the exact term is final. Outside an active
+    /// posterior, a prepared HS-SVD product is the action before the exact
+    /// MAP kernel is consulted.
     [[nodiscard]] MeanHessianAction prepareMeanHessian(const Coord& R);
+    /// @brief Dense Hessian of the physical posterior mean at one geometry.
+    ///
+    /// The sources are tried in this order. An active posterior whose
+    /// background and residual are both exact assembles their matrices, and
+    /// a refusal is final. Otherwise, outside an atomic environment or an
+    /// active posterior, a prepared HS-SVD block applied to the identity is
+    /// the matrix, before any exact MAP kernel is consulted; a failed apply
+    /// returns false and leaves the matrix empty, and the action columns and
+    /// the stencil are not substitutes. When that block is not prepared, the
+    /// MAP kernel assembles its matrix from its refusal-aware action. A
+    /// refusal by an exact term is final. A generic term without an analytic
+    /// contraction is not a refusal: the matrix is then the columns of
+    /// prepareMeanHessian(R), whose generic miss uses the stencil of the
+    /// mean gradient.
+    [[nodiscard]] bool calculateMeanHessian(const Coord& R,
+                                            Eigen::MatrixXd& hessian);
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
@@ -1552,15 +1578,40 @@ public:
     {
         return hssvd_local_posterior_active_set_size_;
     }
+    /// @brief Install the kernel used as the MAP mean expansion.
+    ///
+    /// Tests supply an exact operator the fitted covariance cannot express.
+    /// A null pointer restores the Sexpat expansion.
+    void setMapMeanKernelForTesting(
+        std::shared_ptr<const KernelOperator> kernel);
+    /// @brief Make an installed MAP test kernel take precedence over HS-SVD.
+    void setMapMeanKernelOverridesHssvdForTesting(bool override) noexcept;
+    /// @brief Replace the active posterior's Hessian actions for one test.
+    ///
+    /// The fitted mean stays in place. A true exact flag makes a false
+    /// action a refusal of that call only.
+    bool installActivePosteriorHessianActionsForTesting(
+        MeanHessianPreparation background, bool background_exact,
+        MeanHessianPreparation residual, bool residual_exact);
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
     }
+    /// @brief Make the dense HS-SVD block apply fail for one test.
+    ///
+    /// The vector product is unchanged. The dense assembly treats the
+    /// failed apply as a final refusal and does not build action columns.
+    void setHssvdHessianBlockApplyFailsForTesting(bool fail) const noexcept;
     [[nodiscard]] std::size_t getHssvdHessianVectorCallsForTesting()
         const noexcept
     {
         return hssvd_hessian_vector_calls_for_testing_;
     }
+    /// @brief Reset the count of exact MAP Hessian actions built by dispatch.
+    void resetDispatchedMapMeanHessianActionsForTesting() const noexcept;
+    /// @brief Count of exact MAP Hessian actions built by dispatch.
+    [[nodiscard]] std::size_t getDispatchedMapMeanHessianActionsForTesting()
+        const noexcept;
 
     // Disable output target standardization (y_scale_=1, y_mean_=0): the GP
     // trains on raw E/G targets. For the HS-SVD path, whose stable basis solves
@@ -3925,6 +3976,10 @@ private:
     bool active_refit_setup_skipped_ = false;
     bool residual_model_refit_ = false;
     std::vector<bool> active_refit_lengths_;
+    /// The MAP Sexpat mean as a kernel expansion over the full training set,
+    /// or null when the fitted model is not that expansion.
+    [[nodiscard]] std::shared_ptr<const KernelOperator> mapSexpatMeanKernel(
+        Eigen::Index dof, Eigen::VectorXd& weights);
     [[nodiscard]] bool canConditionActivePosterior(
         const Observation& full_observation) const;
     bool measureModeRefitTrust(const Observation& oracle, double& force_sd,
