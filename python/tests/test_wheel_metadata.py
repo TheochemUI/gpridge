@@ -13,10 +13,12 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from collections import Counter
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
 
 import pytest
+from packaging.markers import Marker
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -147,16 +149,33 @@ def _build_wheel(work, out):
     return _select_wheel(out)
 
 
-def _unconditional_requirements(texts):
-    """Name -> specifier of each requirement that applies without an extra."""
-    requirements = {}
-    for text in texts:
-        requirement = Requirement(text)
-        if requirement.marker is None or requirement.marker.evaluate({"extra": ""}):
-            requirements[canonicalize_name(requirement.name)] = str(
-                requirement.specifier
-            )
-    return requirements
+def _requirement_key(requirement):
+    return (
+        canonicalize_name(requirement.name),
+        frozenset(canonicalize_name(extra) for extra in requirement.extras),
+        requirement.specifier,
+        requirement.url,
+        None if requirement.marker is None else str(requirement.marker),
+    )
+
+
+def _requirements(texts):
+    """Multiset of the parsed requirements in ``texts``."""
+    return Counter(_requirement_key(Requirement(text)) for text in texts)
+
+
+def _declared_requirements(project):
+    """Multiset of the Requires-Dist entries ``project`` declares."""
+    texts = list(project.get("dependencies", []))
+    for extra, dependencies in project.get("optional-dependencies", {}).items():
+        for text in dependencies:
+            requirement = Requirement(text)
+            marker = f"extra == {canonicalize_name(extra)!r}"
+            if requirement.marker is not None:
+                marker = f"({requirement.marker}) and {marker}"
+            requirement.marker = Marker(marker)
+            texts.append(str(requirement))
+    return _requirements(texts)
 
 
 def _resolve_wheel(environ, build):
@@ -201,6 +220,6 @@ def test_wheel_metadata_is_a_single_meson_python_record(wheel_path):
     )
     assert message["Summary"] == project["description"]
     assert message["Requires-Python"] == project["requires-python"]
-    assert _unconditional_requirements(
-        message.get_all("Requires-Dist") or []
-    ) == _unconditional_requirements(project["dependencies"])
+    assert _requirements(message.get_all("Requires-Dist") or []) == (
+        _declared_requirements(project)
+    )
