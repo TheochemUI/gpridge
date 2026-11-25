@@ -559,7 +559,6 @@ def _schema_registry():
 
 @pytest.fixture(scope="module")
 def official_schemas() -> dict[str, dict]:
-    pytest.importorskip("jsonschema")
     missing = [name for name in _SCHEMA_FILES.values() if not (_SCHEMA_DIR / name).is_file()]
     assert not missing, missing
     return {
@@ -2156,6 +2155,16 @@ def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
     assert refused.returncode != 0
     assert not source_header.exists()
     assert "refusing" in refused.stderr
+
+
+def test_python_test_extra_installs_the_session_build_tools() -> None:
+    import tomllib
+
+    extra = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["optional-dependencies"]["test"]
+    names = {re.split(r"[<>=!~ \[]", item, maxsplit=1)[0].lower() for item in extra}
+    assert {"meson", "ninja", "jsonschema", "pytest"} <= names
 
 
 @pytest.mark.slow
