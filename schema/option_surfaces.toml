@@ -1095,6 +1095,15 @@ cli = "`--rff-force-tol-fraction`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
+key = "uncertainty.stable_posterior_variance"
+type = "bool"
+default = "`false`"
+doc = "Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance."
+capnp = "Uncertainty.stablePosteriorVariance"
+cli = "`--stable-posterior-variance`"
+surfaces = ["toml", "capnp", "cli"]
+
+[[option]]
 key = "uncertainty.variance_arm"
 type = "string: `psis`, `psis-random`, `psis_random`, `delta`, `delta-method`, `delta_method`, `none`, `psis-deterministic`, `psis_deterministic`"
 default = "`psis-deterministic`"
