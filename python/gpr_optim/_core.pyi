@@ -1506,7 +1506,7 @@ def check_abi() -> None:
 class MinimizationConfig:
     """Configuration for GP-accelerated geometry minimization. ``max_iter``
     bounds outer surrogate-relaxation cycles of up to ``max_inner_steps``
-    inner surrogate steps each (default 200)."""
+    inner surrogate steps each (default 200, must be >= 1)."""
 
     trust_radius: float
     conv_tol: float

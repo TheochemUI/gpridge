@@ -4490,7 +4490,7 @@ NB_MODULE(_core, m) {
       m, "MinimizationConfig",
       "Configuration for GP-accelerated geometry minimization. max_iter bounds "
       "outer surrogate-relaxation cycles of up to max_inner_steps inner "
-      "surrogate steps each (default 200).")
+      "surrogate steps each (default 200, must be >= 1).")
       .def(nb::init<>())
       .def_rw("trust_radius", &gpr::optim::MinimizationConfig::trust_radius)
       .def_rw("conv_tol", &gpr::optim::MinimizationConfig::conv_tol)

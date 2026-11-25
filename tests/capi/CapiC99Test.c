@@ -236,9 +236,27 @@ static void test_minimize_oracle_failure(void)
     config.verbose = 0;
 
     CHECK(atoms != NULL);
+    CHECK(config.max_inner_steps == 200);
     CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
                        g, &converged, &n_calls) == GPR_ERR_ORACLE);
     CHECK(strstr(gpr_last_error(), "oracle") != NULL);
+
+    config.max_inner_steps = 0;
+    CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
+                       g, &converged, &n_calls) == GPR_ERR_INVALID_ARG);
+    CHECK(strstr(gpr_last_error(), "max_inner_steps") != NULL);
+
+    config.max_inner_steps = -1;
+    CHECK(gpr_minimize(failing_oracle, &state, start, 2, atoms, &config, x, &e,
+                       g, &converged, &n_calls) == GPR_ERR_INVALID_ARG);
+    CHECK(strstr(gpr_last_error(), "max_inner_steps") != NULL);
+
+    config.max_inner_steps = 2;
+    config.max_iter = 1;
+    config.conv_tol = 1.0e-3;
+    CHECK(gpr_minimize(gpr_oracle_muller_brown, NULL, start, 2, atoms, &config,
+                       x, &e, g, &converged, &n_calls) == GPR_SUCCESS);
+    CHECK(n_calls >= 1);
     gpr_atoms_destroy(atoms);
 }
 

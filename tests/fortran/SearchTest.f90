@@ -67,9 +67,13 @@ program search_test
   type(NEBResult) :: path
   type(DimerConfig) :: dimer_config, library_defaults
   type(DimerReport) :: report
+  type(MinimizeConfig) :: min_config
   type(AtomsConfig) :: atoms
   real(c_double), allocatable :: energies(:)
   real(c_double) :: R(6), orient(6), saddle(6), e_saddle
+  real(c_double) :: r_min_init(2), r_min_final(2), e_min_final
+  logical :: min_converged
+  integer :: min_calls
   character(len=256) :: message
   integer :: stat
 
@@ -161,6 +165,29 @@ program search_test
   call gpr_dimer_search(bond_force, atoms, R(1:3), orient, dimer_config, &
       saddle, e_saddle, report, stat)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'size mismatch accepted'
+
+  ! Minimizer on Muller-Brown with configurable max_inner_steps and validation.
+  min_config = MinimizeConfig()
+  if (min_config%max_inner_steps /= 200) &
+      error stop 'MinimizeConfig max_inner_steps default'
+  min_config%verbose = 0
+  min_config%max_inner_steps = 0
+  r_min_init = r_reactant
+  call gpr_minimize(mb_oracle, r_min_init, atoms, min_config, r_min_final, &
+      e_min_final, min_converged, min_calls, stat, message)
+  if (stat /= GPR_ERR_INVALID_ARG) &
+      error stop 'max_inner_steps=0 accepted in Fortran'
+  if (index(message, 'max_inner_steps') == 0) &
+      error stop 'max_inner_steps=0 message missing'
+
+  min_config%max_inner_steps = 5
+  min_config%max_iter = 2
+  oracle_calls = 0
+  call gpr_minimize(mb_oracle, r_min_init, atoms, min_config, r_min_final, &
+      e_min_final, min_converged, min_calls, stat, message)
+  if (stat /= GPR_SUCCESS) error stop 'Fortran gpr_minimize failed'
+  if (min_calls < 1 .or. min_calls /= oracle_calls) &
+      error stop 'Fortran gpr_minimize oracle call count'
 
   print '(a)', 'fortran search test passed'
 end program search_test
